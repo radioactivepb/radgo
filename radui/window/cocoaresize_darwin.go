@@ -28,6 +28,7 @@ type edgeDrag struct {
 	at     darwin.Point // the pointer at the press, on the screen, y up
 	frame  darwin.Rect  // the window's frame then
 	dx, dy int          // the edge that follows: -1 left or bottom, 1 right or top, 0 none
+	real   bool         // the press came from the mouse, not from a program
 }
 
 // holdEdge returns the resize that may follow press, a left press; its
@@ -38,7 +39,7 @@ func (cw *cocoaWindow) holdEdge(press darwin.ID) edgeDrag {
 	if !cw.resizable() || !inResizeBorder(p.X, frame.Size.H-p.Y, frame.Size.W, frame.Size.H, true) || cw.onSystemButton(press) {
 		return edgeDrag{}
 	}
-	d := edgeDrag{win: cw, at: eventOnScreen(press), frame: frame}
+	d := edgeDrag{win: cw, at: eventOnScreen(press), frame: frame, real: realLeftDown()}
 	d.dx, d.dy = heldEdges(p.X, p.Y, frame.Size.W, frame.Size.H)
 	return d
 }
@@ -66,35 +67,63 @@ func heldEdges(x, y, w, h float64) (dx, dy int) {
 // corner macOS 27 waits for about 5 points.
 const edgeSlop = 8
 
+// madeUpNumber is the event number of the mouse-ups of mouseUpLike. The
+// window server counts up from 0.
+const madeUpNumber = -105
+
 // startEdgeDrag hands AppKit ev, the press of b.hold or a drag after it.
 // started is whether AppKit takes it for a resize, wait whether a later
 // drag may still tell.
+//
+// AppKit's loop has taken the mouse-up put behind ev if that is gone from
+// the queue afterwards. -currentEvent does not tell: with a trackpad it
+// is another event by then.
 func (b *cocoaBackend) startEdgeDrag(ev darwin.ID) (started, wait bool) {
 	d := b.hold
-	was := b.nsapp.Send("currentEvent")
 	b.nsapp.Send("postEvent:atStart:", mouseUpLike(ev), true)
 	b.nsapp.Send("sendEvent:", ev)
-	if last := b.nsapp.Send("currentEvent"); last == was || last == 0 || last.SendUint("type") != evLeftUp {
-		// No loop: the mouse-up is still first in the queue.
-		b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
-			uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, true)
-		p := eventOnScreen(ev)
-		return false, math.Hypot(p.X-d.at.X, p.Y-d.at.Y) <= edgeSlop
+	up := b.nextLeftUp()
+	if up != 0 {
+		if int(up.SendUint("eventNumber")) == madeUpNumber {
+			p := eventOnScreen(ev)
+			return false, math.Hypot(p.X-d.at.X, p.Y-d.at.Y) <= edgeSlop
+		}
+		b.nsapp.Send("postEvent:atStart:", up, true) // the real one, which ends the resize
 	}
 	if b.pen.down {
 		b.penLeave() // its PenDown is reported already
 	}
 	b.edge, b.hold, b.sizing = edgePress{}, edgeDrag{}, d
-	b.dragEdge(ev)
+	b.dragEdge(eventOnScreen(ev), ev.SendUint("modifierFlags"))
 	b.dismissGrabs() // the app closes its menus on presses it sees
+	// AppKit's loop may have thrown away what came after ev: the pointer
+	// can be further on, and the button up.
+	if d.real {
+		b.dragEdge(darwin.Class("NSEvent").SendPoint("mouseLocation"), ev.SendUint("modifierFlags"))
+		if up == 0 && !realLeftDown() && b.peekLeftUp() == 0 {
+			b.endEdgeDrag()
+		}
+	}
 	return true, false
+}
+
+// nextLeftUp takes the first left mouse-up out of the queue, or returns 0.
+func (b *cocoaBackend) nextLeftUp() darwin.ID {
+	return b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+		uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, true)
+}
+
+// peekLeftUp returns the first left mouse-up in the queue, or 0.
+func (b *cocoaBackend) peekLeftUp() darwin.ID {
+	return b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+		uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, false)
 }
 
 // mouseUpLike returns a left mouse-up at the place of ev.
 func mouseUpLike(ev darwin.ID) darwin.ID {
 	return darwin.Class("NSEvent").Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
 		uint64(evLeftUp), ev.SendPoint("locationInWindow"), ev.SendUint("modifierFlags"), ev.SendFloat("timestamp"),
-		int(ev.SendUint("windowNumber")), darwin.ID(0), 0, 1, 1.0)
+		int(ev.SendUint("windowNumber")), darwin.ID(0), madeUpNumber, 1, 1.0)
 }
 
 // edgeDragEvent handles ev during a resize by the border and reports
@@ -108,7 +137,7 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 		// Only the latest place counts when the app is behind.
 		if b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:", uint64(1)<<evLeftDragged|uint64(1)<<evLeftUp,
 			darwin.Class("NSDate").Send("distantPast"), b.mode, false) == 0 {
-			b.dragEdge(ev)
+			b.dragEdge(eventOnScreen(ev), ev.SendUint("modifierFlags"))
 		}
 		return true
 	case evLeftUp:
@@ -118,7 +147,7 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 		if realLeftDown() {
 			return true
 		}
-		b.dragEdge(ev)
+		b.dragEdge(eventOnScreen(ev), ev.SendUint("modifierFlags"))
 		b.endEdgeDrag()
 		return true
 	case evLeftDown:
@@ -152,10 +181,10 @@ func realLeftDown() bool {
 	return f.Call(fn) == nil && f.R0&0xff != 0
 }
 
-// dragEdge moves the held edges to the place of ev.
-func (b *cocoaBackend) dragEdge(ev darwin.ID) {
+// dragEdge moves the held edges to p on the screen, y up, with the
+// modifier keys in flags.
+func (b *cocoaBackend) dragEdge(p darwin.Point, flags uint64) {
 	d, win := &b.sizing, b.sizing.win.win
-	p, flags := eventOnScreen(ev), ev.SendUint("modifierFlags")
 	// The limits are the content's, the frame is larger by the title bar.
 	content := win.SendRect("contentRectForFrameRect:", d.frame).Size
 	extra := darwin.Size{W: d.frame.Size.W - content.W, H: d.frame.Size.H - content.H}

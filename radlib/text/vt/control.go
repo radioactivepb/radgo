@@ -85,6 +85,9 @@ func (s *Screen) reverseIndex() {
 }
 
 func (s *Screen) scrollUp(top, bot, n int) {
+	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
+		s.repaintScrolls(min(n, bot-top+1))
+	}
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if top == 0 && s.buf == s.primary {
@@ -225,7 +228,10 @@ func (s *Screen) esc(inter []byte, final byte) {
 	}
 }
 
-func (s *Screen) saveCursor() { s.buf.saved = s.cur }
+func (s *Screen) saveCursor() {
+	s.repaintSettle()
+	s.buf.saved = s.cur
+}
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
@@ -340,6 +346,9 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	if s.rep.in {
+		s.repaintAtBottom()
+	}
 	if private == '?' {
 		switch final {
 		case 'h':
@@ -487,8 +496,17 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = clamp(p.get(0, 1)-1, 0, s.cols-1)
 		s.cur.wrapNext = false
 	case 'H', 'f': // CUP
-		if s.repaints && s.pend.set && p.get(0, 1) == 1 && p.get(1, 1) == 1 {
-			s.redrawResize() // the console's repaint starts here
+		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
+		} else if s.buf == s.primary {
+			s.above.again = true
+			if s.pend.set || s.rep.on {
+				if !home && s.pend.set && s.pend.home && s.cur.y == 0 && s.cur.x > 0 {
+					s.repaintFirstRow() // it was filled with blanks, not erased
+				}
+				s.repaintAddress(home)
+			}
+		} else if s.pend.set && home {
+			s.redrawResize()
 		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
 	case 'I': // CHT
@@ -751,7 +769,9 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
-	if p := s.pend; p.set {
+	s.repaintStop()
+	s.pend.armed = false
+	if p := s.pend; p.set && !s.repaints {
 		// No prompt is drawn: a full-screen program starts, or ends. It
 		// has read the size the pty was given, and draws for it.
 		s.pend = pendingSize{}
@@ -784,6 +804,14 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 }
 
 func (s *Screen) eraseDisplay(mode int) {
+	if s.rep.in && mode >= 2 {
+		s.repaintErase(mode)
+		if mode == 3 {
+			return
+		}
+	} else if mode >= 2 && s.buf == s.primary {
+		s.repaintSettle() // what it erases is not to come back
+	}
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
@@ -868,7 +896,10 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
-		if from == 0 && !s.inErase {
+		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
+			s.repaintFirstRow()
+			from, to = min(from, s.cols), s.cols
+		} else if from == 0 && !s.inErase {
 			s.redrawStarts(RedrawErases)
 		}
 	case 1:

@@ -23,6 +23,14 @@ package vt
 // into more rows than it counts.
 type pendingSize struct {
 	set, armed bool
+	hidden     bool // the cursor was hidden when the size was given
+	// line is the line the cursor was on when the size was given, for a
+	// pseudo console: the cursor may leave it before the repaint begins. It
+	// is the one the last repaint was looked up with when this size came
+	// so soon after it that the line may not be drawn again yet.
+	line       string
+	drawn      bool // line is the cursor's own, and all there
+	home       bool // the cursor was in the top-left corner then
 	cols, rows int
 	track      []*Pos
 	// bound is the first row the shell may have drawn last time, taken
@@ -57,17 +65,26 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 // is done or cancelled. TakeResized reports when it has been done. A
 // second call replaces the first.
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
-	s.pend = pendingSize{set: true, cols: max(cols, 1), rows: max(rows, 1), track: track}
+	line := s.rep.line
+	s.repaintDrop()
+	drawn := line == ""
+	if drawn && s.repaints {
+		line = s.cursorLine() // the program may leave it before it draws
+	}
+	s.pend = pendingSize{set: true, line: line, drawn: drawn, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track}
 	s.upOver = 0
 }
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
 // been taken yet.
-func (s *Screen) CancelResize() { s.pend = pendingSize{} }
+func (s *Screen) CancelResize() {
+	s.pend = pendingSize{}
+	s.repaintDrop()
+}
 
 // ResizePending reports whether a size given to ResizeAtRedraw has not
 // been taken yet.
-func (s *Screen) ResizePending() bool { return s.pend.set }
+func (s *Screen) ResizePending() bool { return s.pend.set || s.rep.live }
 
 // redrawMarked is the sign of an OSC 133 A, which counts for any shell.
 const redrawMarked RedrawSign = 255
@@ -163,8 +180,9 @@ func (s *Screen) redrawResize() {
 // SetRepaintsOnResize says that what feeds the screen keeps a screen of
 // its own and answers every new size by painting all of it again from
 // the top-left corner, as a Windows pseudo console does. Two things
-// follow. A size given to ResizeAtRedraw is taken when the cursor is
-// next sent to the top-left corner, where that repaint starts. And a
+// follow. A size given to ResizeAtRedraw is taken when that repaint has
+// come, and the history then ends where it starts. Call RepaintDone a
+// moment after TakeResized has reported the size. And a
 // taller screen is not filled from the history: the console has no
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
@@ -179,17 +197,27 @@ func (s *Screen) TakeResized() bool {
 }
 
 // dropHistoryFrom removes the history lines from line number from on.
+func (s *Screen) dropHistoryFrom(from int64, track []*Pos) { s.dropHistory(from, s.hist.total, track) }
+
+// dropHistory removes the history lines from line from to before line to.
 // The rows of the screen are numbered from there afterwards, and every
 // position kept moves with its text; one on a line removed goes to the
 // first row of the screen.
-func (s *Screen) dropHistoryFrom(from int64, track []*Pos) {
+func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	h := &s.hist
-	k := h.total - from
-	if k <= 0 || int64(h.n) < k {
+	k := to - from
+	if k <= 0 || to > h.total || int64(h.n) < h.total-from {
 		return
+	}
+	var after [][]Cell
+	for h.total > to {
+		after = append(after, h.pop())
 	}
 	for range k {
 		h.pop()
+	}
+	for i := len(after) - 1; i >= 0; i-- {
+		h.push(after[i])
 	}
 	move := func(n *int64) {
 		switch {

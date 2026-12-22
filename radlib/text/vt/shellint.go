@@ -89,6 +89,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	if len(data) == 0 || s.buf != s.primary {
 		return
 	}
+	s.repaintSettle()
 	here := Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}
 	last := func() *promptInfo {
 		if n := len(s.markInfo); n > 0 && n == len(s.marks) {
@@ -221,7 +222,7 @@ func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
 // redraws. track is as for Resize.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
-		s.reflow(s.cols, s.rows, track)
+		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
 	}

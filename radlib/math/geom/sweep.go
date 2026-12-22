@@ -31,6 +31,29 @@ func (b *budget) spend(n int) error {
 	return nil
 }
 
+// exactCost is what one math/big evaluation of an orientation counts
+// against MaxWork: about its time in ordinary steps.
+const exactCost = 64
+
+// moveBatch is how many entries of a sweep's sorted edge list are moved
+// in the time of one ordinary step.
+const moveBatch = 32
+
+// orient is [Orient] for finite points, with a math/big evaluation
+// charged to the budget. Once the budget has run out it returns
+// Collinear without evaluating, so a caller must spend (0 is enough)
+// before it uses the results of a run of calls.
+func (b *budget) orient(p, q, r Point) Orientation {
+	if d, ok := crossFast(r, p, r, q); ok {
+		return orientOf(d)
+	}
+	if b.left < 0 {
+		return Collinear
+	}
+	b.left -= exactCost
+	return orientOf(crossExact(r, p, r, q))
+}
+
 // lexLess orders points by x, then y: the order in which the sweep line
 // meets them. It is the order of a vertical sweep line turned a tiny bit
 // clockwise, so vertical segments need no special case.
@@ -57,7 +80,7 @@ func upperHalf(p, q Point) bool {
 // angleCmp compares the directions q1−p and q2−p (both non-zero) by
 // angle in [0, 2π), counter-clockwise from the positive x axis. It
 // returns 0 only when the directions are the same.
-func angleCmp(p, q1, q2 Point) int {
+func (w *budget) angleCmp(p, q1, q2 Point) int {
 	h1, h2 := upperHalf(p, q1), upperHalf(p, q2)
 	if h1 != h2 {
 		if h1 {
@@ -65,7 +88,7 @@ func angleCmp(p, q1, q2 Point) int {
 		}
 		return 1
 	}
-	switch Orient(p, q1, q2) {
+	switch w.orient(p, q1, q2) {
 	case CounterClockwise:
 		return -1
 	case Clockwise:
@@ -76,26 +99,26 @@ func angleCmp(p, q1, q2 Point) int {
 
 // sameDir reports whether q1−p and q2−p (both non-zero) point the same
 // way.
-func sameDir(p, q1, q2 Point) bool {
-	return upperHalf(p, q1) == upperHalf(p, q2) && Orient(p, q1, q2) == Collinear
+func (w *budget) sameDir(p, q1, q2 Point) bool {
+	return upperHalf(p, q1) == upperHalf(p, q2) && w.orient(p, q1, q2) == Collinear
 }
 
 // properCross reports whether segments ab and cd cross at a single point
 // inside both (not at an end point of either).
-func properCross(a, b, c, d Point) bool {
+func (w *budget) properCross(a, b, c, d Point) bool {
 	if a == c || a == d || b == c || b == d {
 		return false
 	}
-	o1, o2 := Orient(a, b, c), Orient(a, b, d)
+	o1, o2 := w.orient(a, b, c), w.orient(a, b, d)
 	if o1 == Collinear || o2 == Collinear || o1 == o2 {
 		return false
 	}
-	o3, o4 := Orient(c, d, a), Orient(c, d, b)
+	o3, o4 := w.orient(c, d, a), w.orient(c, d, b)
 	return o3 != Collinear && o4 != Collinear && o3 != o4
 }
 
 // sortByAngle sorts the targets of half-edges leaving p
 // counter-clockwise from the positive x axis.
-func sortByAngle[E any](p Point, es []E, target func(E) Point) {
-	slices.SortStableFunc(es, func(x, y E) int { return angleCmp(p, target(x), target(y)) })
+func sortByAngle[E any](w *budget, p Point, es []E, target func(E) Point) {
+	slices.SortStableFunc(es, func(x, y E) int { return w.angleCmp(p, target(x), target(y)) })
 }

@@ -66,10 +66,15 @@ type RingSet struct {
 // RingSet returns mp's rings with each Outer turned counter-clockwise
 // and each hole clockwise (by the exact sign of the ring's signed area,
 // so that a ring that crosses itself keeps the direction of most of its
-// area) under
-// the Positive rule. For a valid mp it encloses exactly mp's region. For
-// overlapping polygons it is their union, and a hole outside its Outer
-// is ignored rather than filled.
+// area) under the Positive rule. When every polygon is valid by itself it
+// encloses exactly the union of the polygons, whether or not they
+// overlap.
+//
+// An invalid polygon can take area away from the others, because the
+// winding numbers of all rings add up: a loop that turns against the
+// rest of its ring, or a hole outside its Outer, cancels what it
+// overlaps of another polygon. Clean such polygons one at a time first,
+// with [Clean](MultiPolygon{p}.RingSet(), nil).
 //
 // Experimental: new in 0.3.
 func (mp MultiPolygon) RingSet() RingSet {
@@ -172,11 +177,12 @@ func (o *BoolOptions) grid() float64 {
 //
 // The work is exact except for one rounding: every input vertex and
 // every crossing of two edges is snapped to the grid of [BoolOptions]
-// (snap rounding). Each point moves at most Grid·√2/2, no new crossings
-// appear, and the result is computed exactly from the snapped input. So
-// the output region differs from the exact answer only within
-// Grid·√2/2 of the input edges, and every output vertex is a multiple of
-// Grid. Pieces thinner than the grid may vanish and parts that come
+// (snap rounding). A vertex moves at most Grid·√2/2 when it is rounded,
+// and an edge at most that much again when it is led through the rounded
+// points near it. No new crossings appear, and the result is computed
+// exactly from the snapped input. So the output region differs from the
+// exact answer only within √2·Grid of the input edges, and every output
+// vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come
 // closer than that may join.
 //
 // Each polygon of the result is one connected piece of the region:
@@ -198,7 +204,10 @@ func Boolean(op BoolOp, subject, clip RingSet, opt *BoolOptions) (MultiPolygon, 
 }
 
 // Union returns the region in a or b. It is Boolean(OpUnion,
-// a.RingSet(), b.RingSet(), opt).
+// a.RingSet(), b.RingSet(), opt). The polygons of a may overlap each
+// other, and so may those of b, but each polygon must be valid by itself
+// (see [MultiPolygon.RingSet]). The same holds for [Intersection],
+// [Difference] and [Xor].
 //
 // Experimental: new in 0.3.
 func Union(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error) {
@@ -227,7 +236,9 @@ func Xor(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error) {
 }
 
 // UnionAll merges polygons that may overlap into one valid
-// MultiPolygon; see [Boolean].
+// MultiPolygon; see [Boolean]. Each polygon must be valid by itself: an
+// invalid one can take area away from the others (see
+// [MultiPolygon.RingSet], which also says how to repair it).
 //
 // Experimental: new in 0.3.
 func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error) {

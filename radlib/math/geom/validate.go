@@ -29,6 +29,9 @@ import (
 // edges one vertical line crosses (about √n for typical shapes, n/2 for
 // a comb). Each hole costs a point-in-ring test against the edges to the
 // right of one of its vertices. All of it counts against lim.MaxWork.
+// An orientation that float64 arithmetic cannot decide (nearly collinear
+// points that are not on a common grid, or coordinates beyond about
+// 1e±130) takes about a microsecond and counts as 64 steps.
 //
 // Experimental: new in 0.3.
 func (p Polygon) Validate(lim *Limits) error {
@@ -132,6 +135,9 @@ func validate(op string, mp MultiPolygon, lim *Limits) error {
 				r = p.Holes[k]
 			}
 			if err := v.addRing(r, pi, k >= 0, num); err != nil {
+				if v.w.left < 0 {
+					return v.w.spend(0)
+				}
 				return err
 			}
 			num++
@@ -140,6 +146,17 @@ func validate(op string, mp MultiPolygon, lim *Limits) error {
 	if len(v.rings) == 0 {
 		return nil
 	}
+	err := v.run()
+	if v.w.left < 0 {
+		// A predicate or search may have run out of budget and stopped, so what
+		// was found since then means nothing.
+		return v.w.spend(0)
+	}
+	return err
+}
+
+// run does the checks on the rings, cheapest question first.
+func (v *validator) run() error {
 	if err := v.sweep(); err != nil {
 		return err
 	}
@@ -192,7 +209,7 @@ func (v *validator) addRing(r Ring, poly int, hole bool, num int) error {
 	a, b := pts[0], pts[1]
 	flat := true
 	for _, q := range pts[2:] {
-		if Orient(a, b, q) != Collinear {
+		if v.w.orient(a, b, q) != Collinear {
 			flat = false
 			break
 		}
@@ -263,12 +280,12 @@ func (v *validator) sweep() error {
 		lo := sort.Search(len(status), func(k int) bool {
 			steps++
 			e := &v.edges[status[k]]
-			return e.b == p || Orient(e.a, e.b, p) != CounterClockwise
+			return e.b == p || v.w.orient(e.a, e.b, p) != CounterClockwise
 		})
 		hi := lo
 		for hi < len(status) {
 			e := &v.edges[status[hi]]
-			if e.b != p && Orient(e.a, e.b, p) != Collinear {
+			if e.b != p && v.w.orient(e.a, e.b, p) != Collinear {
 				break
 			}
 			hi++
@@ -311,7 +328,7 @@ func (v *validator) sweep() error {
 		}
 		if len(mid) > 1 {
 			slices.SortFunc(mid, func(x, y int32) int {
-				switch Orient(p, v.edges[x].b, v.edges[y].b) {
+				switch v.w.orient(p, v.edges[x].b, v.edges[y].b) {
 				case CounterClockwise:
 					return -1
 				case Clockwise:
@@ -321,7 +338,7 @@ func (v *validator) sweep() error {
 			})
 		}
 		v.mid = mid
-		if err := v.w.spend(len(status) - hi + len(mid) + len(mid)*bitLen(len(mid))); err != nil {
+		if err := v.w.spend((len(status)-hi)/moveBatch + len(mid) + len(mid)*bitLen(len(mid))); err != nil {
 			return err
 		}
 		status = slices.Replace(status, lo, hi, mid...)
@@ -332,7 +349,7 @@ func (v *validator) sweep() error {
 				return nil
 			}
 			e1, e2 := &v.edges[status[i]], &v.edges[status[j]]
-			if properCross(e1.a, e1.b, e2.a, e2.b) {
+			if v.w.properCross(e1.a, e1.b, e2.a, e2.b) {
 				at := Segment{e1.a, e1.b}.Intersect(Segment{e2.a, e2.b}).P
 				return v.crossErr(status[i], status[j], at, false)
 			}
@@ -363,15 +380,15 @@ func (v *validator) atPoint(p Point, hs []vhalf) error {
 	if len(hs) == 2 && hs[0].ring == hs[1].ring {
 		// A plain vertex: only a spike (the ring doubling back on
 		// itself) is wrong.
-		if sameDir(p, hs[0].q, hs[1].q) {
+		if v.w.sameDir(p, hs[0].q, hs[1].q) {
 			return v.crossErr(hs[0].e, hs[1].e, p, true)
 		}
 		return nil
 	}
-	sortByAngle(p, hs, func(h vhalf) Point { return h.q })
+	sortByAngle(v.w, p, hs, func(h vhalf) Point { return h.q })
 	for i := range hs {
 		j := (i + 1) % len(hs)
-		if i != j && sameDir(p, hs[i].q, hs[j].q) {
+		if i != j && v.w.sameDir(p, hs[i].q, hs[j].q) {
 			return v.crossErr(hs[i].e, hs[j].e, p, true)
 		}
 	}
@@ -396,12 +413,16 @@ func (v *validator) atPoint(p Point, hs []vhalf) error {
 	if len(st) > 0 {
 		// Two rings interleave; find one half-edge of each to report.
 		a := st[0]
+		clear(v.counts)
+		for _, r := range st {
+			v.counts[r] = 1
+		}
 		var e1, e2 int32 = -1, -1
 		for _, h := range hs {
 			if h.ring == a && e1 < 0 {
 				e1 = h.e
 			}
-			if h.ring != a && e2 < 0 && slices.Contains(st, h.ring) {
+			if h.ring != a && e2 < 0 && v.counts[h.ring] != 0 {
 				e2 = h.e
 			}
 		}
@@ -439,12 +460,13 @@ func (v *validator) atPoint(p Point, hs []vhalf) error {
 		}
 		v.counts[root] = 1
 	}
-	for i, r := range rs {
-		for _, g := range rs[:i] {
-			if v.rings[g].poly == v.rings[r].poly {
-				v.uf[v.find(r)] = v.find(g)
-				break
-			}
+	clear(v.counts) // the first ring here of each polygon, plus 1
+	for _, r := range rs {
+		poly := int32(v.rings[r].poly)
+		if g := v.counts[poly]; g != 0 {
+			v.uf[v.find(r)] = v.find(int32(g - 1))
+		} else {
+			v.counts[poly] = int(r) + 1
 		}
 	}
 	return nil
@@ -518,11 +540,8 @@ func (v *validator) checkHoles() error {
 	tree := NewRTree(holes)
 	for _, h := range holes {
 		r := &v.rings[h.Value]
-		for box, g := range tree.Search(r.bound) {
-			if err := v.w.spend(1); err != nil {
-				return err
-			}
-			if g == h.Value || v.rings[g].poly != r.poly || !box.ContainsRect(r.bound) {
+		for g := range tree.covering(r.bound, v.w) {
+			if g == h.Value || v.rings[g].poly != r.poly {
 				continue
 			}
 			in, vx, err := v.inside(int(h.Value), int(g))
@@ -559,11 +578,8 @@ func (v *validator) checkOverlap() error {
 	tree := NewRTree(outers)
 	for _, o := range outers {
 		r := &v.rings[o.Value]
-		for box, g := range tree.Search(r.bound) {
-			if err := v.w.spend(1); err != nil {
-				return err
-			}
-			if g == o.Value || !box.ContainsRect(r.bound) {
+		for g := range tree.covering(r.bound, v.w) {
+			if g == o.Value {
 				continue
 			}
 			// Is r inside polygon g's region?
@@ -575,11 +591,8 @@ func (v *validator) checkOverlap() error {
 				continue
 			}
 			covered := false
-			for hbox, h := range holeTree.Search(r.bound) {
-				if err := v.w.spend(1); err != nil {
-					return err
-				}
-				if v.rings[h].poly != v.rings[g].poly || !hbox.ContainsRect(r.bound) {
+			for h := range holeTree.covering(r.bound, v.w) {
+				if v.rings[h].poly != v.rings[g].poly {
 					continue
 				}
 				if covered, _, err = v.inside(int(o.Value), int(h)); err != nil {
@@ -620,7 +633,11 @@ func (v *validator) inside(r, s int) (in bool, vx int, err error) {
 	}
 	// Every vertex of r lies on s: look along r's edges from them.
 	for k, p := range R.pts {
-		switch ix.cone(p, R.pts[(k+1)%len(R.pts)], S.orient) {
+		loc, err := ix.cone(p, R.pts[(k+1)%len(R.pts)], S.orient, v.w)
+		if err != nil {
+			return false, 0, err
+		}
+		switch loc {
 		case Inside:
 			return true, k, nil
 		case Outside:
@@ -634,6 +651,7 @@ func (v *validator) index(s int) *ringIndex {
 	S := &v.rings[s]
 	if S.idx == nil {
 		S.idx = newRingIndex(S.pts)
+		S.idx.orient = v.w.orient
 	}
 	return S.idx
 }
@@ -695,11 +713,14 @@ func (ix *ringIndex) locate(p Point, w *budget) (Location, error) {
 // relative to the region the ring encloses, given that p lies on the
 // ring and the ring turns orient. Boundary means the segment runs along
 // the ring.
-func (ix *ringIndex) cone(p, q Point, orient Orientation) Location {
+func (ix *ringIndex) cone(p, q Point, orient Orientation, bud *budget) (Location, error) {
 	n := len(ix.pts)
 	var u, w Point
 	found := false
 	for _, i := range ix.tree.Search(Rect{Min: p, Max: p}) {
+		if err := bud.spend(1); err != nil {
+			return Outside, err
+		}
 		a, b := ix.pts[i], ix.pts[(int(i)+1)%n]
 		switch {
 		case a == p:
@@ -715,14 +736,14 @@ func (ix *ringIndex) cone(p, q Point, orient Orientation) Location {
 		break
 	}
 	if !found {
-		return Outside
+		return Outside, nil
 	}
 	if orient == Clockwise {
 		u, w = w, u
 	}
 	same := func(x Point) bool { return upperHalf(p, q) == upperHalf(p, x) && ix.orient(p, q, x) == Collinear }
 	if same(u) || same(w) {
-		return Boundary
+		return Boundary, nil
 	}
 	l1, l2 := ix.orient(u, p, q) == CounterClockwise, ix.orient(p, w, q) == CounterClockwise
 	var in bool
@@ -735,7 +756,7 @@ func (ix *ringIndex) cone(p, q Point, orient Orientation) Location {
 		in = l1
 	}
 	if in {
-		return Inside
+		return Inside, nil
 	}
-	return Outside
+	return Outside, nil
 }

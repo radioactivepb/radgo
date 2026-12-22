@@ -31,7 +31,7 @@ import (
 // a's largest |coordinate|. Both inputs are cleaned on the grid before
 // the sums are formed, so every sum is exact. Parts of an input thinner
 // than about Grid vanish in that cleaning, as in [Clean]; apart from
-// that, the result is within 3·Grid of the exact sum.
+// that, the result is within 4·Grid of the exact sum.
 //
 // Errors: [ErrNonFinite] (an [InputError] with Input 0 for a, 1 for b)
 // for a NaN or infinite coordinate; [ErrTooLarge] for too many vertices

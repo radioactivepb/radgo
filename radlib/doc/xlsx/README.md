@@ -828,7 +828,7 @@ Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error)
 ```
 
-Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call.
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. The image data read by one call is at most Options.MaxPartSize bytes in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge.
 
 Experimental: new in 0.3.
 
@@ -1009,7 +1009,7 @@ B1:B4 [pass fail]
 func (s *SheetWriter) AddImage(img Image) error
 ```
 
-AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. Name defaults to "Picture N".
+AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. Name defaults to "Picture N". The data is copied; pictures with the same data share one part of the file.
 
 Experimental: new in 0.3.
 

@@ -41,18 +41,14 @@ func (s *Sheet) Comments() ([]Comment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	var out []Comment
+	// A sheet has one comments part.
 	for _, rel := range rels {
 		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) {
 			continue
 		}
-		cs, err := readComments(pkg, rel.Target, maxImages-len(out))
-		out = append(out, cs...)
-		if err != nil {
-			return out, err
-		}
+		return readComments(pkg, rel.Target, maxImages)
 	}
-	return out, nil
+	return nil, nil
 }
 
 // readComments reads at most limit comments from a comments part.
@@ -205,8 +201,10 @@ func (s *SheetWriter) writeComments(p *opc.Writer, n int) (comments, vml string,
 		return "", "", err
 	}
 
+	// Block k holds shapes k*1024+1 to k*1024+1023, as Excel numbers
+	// them.
 	first := s.w.shapeBlocks + 1
-	blocks := (len(cs) + 1023) / 1024
+	blocks := (len(cs) + 1022) / 1023
 	s.w.shapeBlocks += blocks
 	b.Reset()
 	b.WriteString(`<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">`)
@@ -217,7 +215,7 @@ func (s *SheetWriter) writeComments(p *opc.Writer, n int) (comments, vml string,
 	fmt.Fprintf(&b, `<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="%s"/></o:shapelayout>`, strings.Join(ids, ","))
 	b.WriteString(`<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>`)
 	for i, c := range cs {
-		id := (first+i/1024)*1024 + i%1024 + 1
+		id := (first+i/1023)*1024 + i%1023 + 1
 		top := max(c.Row-1, 0)
 		fmt.Fprintf(&b, `<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:108pt;height:59.25pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">`, id, i+1)
 		b.WriteString(`<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>`)

@@ -173,16 +173,21 @@ func (st *state) sgr(params string) {
 				// The semicolon form takes the next 2 or 4 parameters.
 				k := 0
 				if i+1 < len(ps) {
-					switch ps[i+1] {
-					case "5":
+					switch atoi(ps[i+1]) { // terminals read "05" as 5
+					case 5:
 						k = 2
-					case "2":
+					case 2:
 						k = 4
 					}
 				}
 				if k == 0 || i+k >= len(ps) {
-					// Incomplete: the terminal ignores it, so do we.
-					i = len(ps)
+					// Not a colour. Terminals ignore it but differ in
+					// where they read on, so reset to be safe; a kind
+					// they do not know is skipped, as text/vt does.
+					st.more = true
+					if i++; k > 0 {
+						i = len(ps)
+					}
 					continue
 				}
 				v = strings.Join(ps[i:i+k+1], ";")

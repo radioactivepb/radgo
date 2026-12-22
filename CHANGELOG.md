@@ -17,6 +17,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - net/mailmsg: a long word or parameter after a short folded line goes to a new line too, instead of making that line longer than 78 characters (#133).
+- text/ansi: `Wrap` ends the styling of a line also after a malformed colour such as `CSI 38;1;31 m`. The codes after it were not seen, so their styling went on into what is printed next (#140).
 
 ### RadUI
 

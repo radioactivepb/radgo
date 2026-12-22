@@ -78,6 +78,14 @@ func openPipe(name string) (*duplex, syscall.Handle, error) {
 			}
 		}
 	}
+	var proc syscall.Handle
+	fail := func(err error) (*duplex, syscall.Handle, error) {
+		closeAll()
+		if proc != 0 {
+			syscall.CloseHandle(proc)
+		}
+		return nil, 0, err
+	}
 	var server uint32
 	for i, n := range []string{name, replyName(name)} {
 		access := uint32(syscall.GENERIC_READ)
@@ -86,35 +94,34 @@ func openPipe(name string) (*duplex, syscall.Handle, error) {
 		}
 		p, err := syscall.UTF16PtrFromString(n)
 		if err != nil {
-			closeAll()
-			return nil, 0, err
+			return fail(err)
 		}
 		h, err := syscall.CreateFile(p, access, 0, nil, syscall.OPEN_EXISTING,
 			win32.FILE_FLAG_OVERLAPPED|win32.SECURITY_SQOS_PRESENT|win32.SECURITY_IDENTIFICATION, 0)
 		if err != nil {
-			closeAll()
-			return nil, 0, fmt.Errorf("elevate: opening the channel: %w", err)
+			return fail(fmt.Errorf("elevate: opening the channel: %w", err))
 		}
 		hs[i] = h
 		if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
-			closeAll()
-			return nil, 0, errors.New("elevate: the channel is not a pipe")
+			return fail(errors.New("elevate: the channel is not a pipe"))
 		}
 		pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
 		if err != nil {
-			closeAll()
-			return nil, 0, fmt.Errorf("elevate: the channel's server: %w", err)
+			return fail(fmt.Errorf("elevate: the channel's server: %w", err))
 		}
-		if i == 1 && pid != server {
-			closeAll()
-			return nil, 0, fmt.Errorf("elevate: the channel's pipes have different servers (%d, %d)", server, pid)
+		if i == 0 {
+			// Hold the server's process from the first pipe on, so its
+			// pid cannot be reused by whoever serves the second.
+			server = pid
+			proc, err = syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
+			if err != nil {
+				return fail(fmt.Errorf("elevate: the channel's server process: %w", err))
+			}
+			continue
 		}
-		server = pid
-	}
-	proc, err := syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
-	if err != nil {
-		closeAll()
-		return nil, 0, fmt.Errorf("elevate: the channel's server process: %w", err)
+		if r, _ := syscall.WaitForSingleObject(proc, 0); pid != server || r == 0 {
+			return fail(fmt.Errorf("elevate: the channel's pipes have different servers (%d, %d)", server, pid))
+		}
 	}
 	return &duplex{r: os.NewFile(uintptr(hs[0]), name), w: os.NewFile(uintptr(hs[1]), replyName(name))}, proc, nil
 }

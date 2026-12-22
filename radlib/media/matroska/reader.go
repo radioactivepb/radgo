@@ -1076,11 +1076,12 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 
 // Seek moves to the last key frame at or before t on the given track
 // (0: the first video track, else the first track), found through the
-// Cues or, without them, by scanning cluster headers. For tracks with a
-// seek pre-roll (Opus), t is moved back by it first. The next packet is
-// that key frame (packets of other tracks stored after it follow);
-// callers that need an exact position decode from there and drop frames
-// before t.
+// Cues or, without them, by scanning cluster headers. Of several key
+// frames in a cluster with the same time it takes the first. For tracks
+// with a seek pre-roll (Opus), t is moved back by it first. The next
+// packet is that key frame (packets of other tracks stored after it
+// follow); callers that need an exact position decode from there and drop
+// frames before t.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if !rd.er.Seekable() {
 		return errors.New("matroska: Seek needs an io.ReadSeeker")
@@ -1140,6 +1141,7 @@ func (rd *Reader) alignKey(track int, target int64) error {
 	var buf []media.Packet
 	limit := max(rd.maxBlock, minAlign)
 	held := int64(0)
+	at := int64(math.MinInt64) // the time of the key frame held
 	for n := 0; n < 1<<14 && held <= limit; n++ {
 		rd.blockSize = 0
 		for len(rd.queue) == 0 && !rd.eof {
@@ -1159,9 +1161,11 @@ func (rd *Reader) alignKey(track int, target int64) error {
 		}
 		p := rd.queue[0]
 		rd.queue = rd.queue[1:]
-		if p.Track == track && p.Key && p.PTS <= target {
+		// Times are often rounded to milliseconds, so short audio frames
+		// can share one; the first of them is the one to begin at.
+		if p.Track == track && p.Key && p.PTS <= target && p.PTS > at {
 			clear(buf) // the packets before the key frame are not needed
-			buf, held = buf[:0], 0
+			buf, held, at = buf[:0], 0, p.PTS
 		}
 		buf = append(buf, p)
 		// A frame may share its block's bytes or have inflated from them.

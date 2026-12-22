@@ -2,9 +2,11 @@ package matroska
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -282,4 +284,50 @@ func FuzzReader(f *testing.F) {
 		r.Seek(0, time.Second)
 		r.ReadPacket()
 	})
+}
+
+// Audio frames shorter than the file's time unit share a time. Seek goes
+// to the first of them, so going back to 0 reads the whole track (#130).
+func TestSeekSameTime(t *testing.T) {
+	ws := &memWS{}
+	w := NewWriter(ws)
+	w.AddTrack(media.Track{Codec: media.CodecPCM, SampleRate: 48000, Channels: 1, Timescale: 48000, PCM: media.PCMFormat{BitsPerSample: 16}})
+	for i := range 1000 { // 16 samples each, a third of a millisecond
+		if err := w.WritePacket(media.Packet{Track: 1, PTS: int64(i) * 16, Duration: 16, Key: true, Data: binary.LittleEndian.AppendUint32(nil, uint32(i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(ws.b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pts []int64
+	for {
+		p, err := r.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		pts = append(pts, p.PTS)
+	}
+	if len(pts) != 1000 || pts[1] != pts[0] {
+		t.Fatalf("%d packets, times %v", len(pts), pts[:min(4, len(pts))])
+	}
+	for _, target := range []time.Duration{0, time.Millisecond, 200 * time.Millisecond, time.Hour} {
+		if err := r.Seek(1, target); err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.ReadPacket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := binary.LittleEndian.Uint32(p.Data); int(i) != slices.Index(pts, p.PTS) {
+			t.Errorf("seek %v: packet %d, but packet %d has the same time", target, i, slices.Index(pts, p.PTS))
+		}
+	}
 }

@@ -85,6 +85,9 @@ type renderer struct {
 	// filterWork bounds the work of all filters in one rendering;
 	// filterSpent counts it.
 	filterWork, filterSpent int64
+	// filterLive counts the pixels of filter buffers alive now, across
+	// nested feImage renderings.
+	filterLive int64
 	// feDepth counts the feImage renderings in progress.
 	feDepth int
 	// nodes counts the groups, paths and images rendered, including
@@ -668,8 +671,7 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 	layer.ResetState()
 	visUser := transformRect(vis, fsInv)
 	for _, f := range g.Filters {
-		left := r.filterWork - r.filterSpent
-		if left <= 0 || f.Graph == nil {
+		if r.filterSpent >= r.filterWork || f.Graph == nil {
 			return
 		}
 		gr := *f.Graph
@@ -683,8 +685,10 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 			}
 		}
 		px := int64(area.Dx()) * int64(area.Dy())
-		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: left, Work: &r.filterSpent,
-			MaxPixels: maxFilterPixels, MaxLive: max(fg.DefaultMaxLive, 8*px)})
+		// Work and live buffers are counted across nested feImage
+		// renderings too, so their limits bound them all together.
+		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: r.filterWork, Work: &r.filterSpent,
+			MaxPixels: maxFilterPixels, MaxLive: max(fg.DefaultMaxLive, 8*px), Live: &r.filterLive})
 		if err != nil {
 			return
 		}
@@ -746,8 +750,12 @@ func (r *renderer) drawFeImage(cv gfx.Canvas, n Node) {
 	if r.feDepth >= maxFeImageDepth {
 		return
 	}
+	// Clip paths in force on the outer canvas are not in force on this
+	// one.
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
 	r.feDepth++
-	defer func() { r.feDepth-- }()
+	defer func() { r.feDepth--; r.clipping = clipping }()
 	r.renderNode(cv, n)
 }
 

@@ -358,3 +358,31 @@ func TestReviewFixes2(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSharedCounters(t *testing.T) {
+	// A nested Apply, run from an Image op, shares the work and live
+	// counters and their limits with the outer one.
+	var work, live int64
+	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
+	var innerErr error
+	outer := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Image{Draw: func(cv gfx.Canvas) {
+		_, _, innerErr = inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live})
+	}}}}}
+	if _, _, err := outer.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live}); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(innerErr, ErrTooLarge) {
+		t.Fatalf("inner Apply did not see the outer's work: %v (work %d)", innerErr, work)
+	}
+	if live != 0 {
+		t.Fatalf("live pixels left counted: %d", live)
+	}
+}
+
+func TestSharedCountersAlone(t *testing.T) {
+	// The inner graph alone fits the limit used above.
+	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
+	if _, _, err := inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -216,3 +216,11 @@ func TestFilterReviewFixes(t *testing.T) {
 		t.Errorf("feImage chain: %v, work %d of %d", d, r.filterSpent, r.filterWork)
 	}
 }
+
+func TestFeImageKeepsItsClip(t *testing.T) {
+	body := `<defs><clipPath id="C"><rect width="10" height="20"/></clipPath>` +
+		`<rect id="e" width="20" height="20" fill="green" clip-path="url(#C)"/></defs>` +
+		`<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20"><feImage href="#e"/><feOffset dx="-10"/></filter>` +
+		`<g clip-path="url(#C)"><g filter="url(#f)"/></g>`
+	cvWant(t, "feImage content clipped on its own canvas", cvPixel(t, nil, body, 5, 10), cvClear)
+}

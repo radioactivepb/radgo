@@ -235,3 +235,54 @@ func TestScrimBlur(t *testing.T) {
 		frame("dialog closed")
 	}
 }
+
+// What a widget draws outside its rectangle goes with it when a parent
+// that is no larger moves, hides or loses it (#137): the focus ring of a
+// button, the shadow of a toast in the stack of toasts.
+func TestDamageOverflowOfChildren(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(r *Root, above *Label, box *Flex, b *Button)
+	}{
+		{"parent moves", func(_ *Root, above *Label, _ *Flex, _ *Button) { above.SetText("a\nb\nc") }},
+		{"child removed", func(_ *Root, _ *Label, box *Flex, _ *Button) { box.SetChildren() }},
+		{"parent removed", func(r *Root, _ *Label, box *Flex, _ *Button) { r.content.WidgetBase().Remove(box) }},
+		{"parent hidden", func(_ *Root, _ *Label, box *Flex, _ *Button) { box.SetHidden(true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := newAgedHost(300, 200, 1)
+			r := NewRoot(host, testTheme(t, Light))
+			above, b := NewLabel("a"), NewButton("Button", nil)
+			box := Column(b)
+			r.SetContent(Column(above, box).WithPadding(Pad(20)))
+			b.Focus()
+			checkFullRepaint(t, r, host, "before")
+			tc.do(r, above, box, b)
+			checkFullRepaint(t, r, host, "after")
+		})
+	}
+	t.Run("toast closed", func(t *testing.T) {
+		host := newAgedHost(400, 300, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		r.SetContent(NewLabel(""))
+		r.ShowToast(Toast{Text: "first"})
+		checkFullRepaint(t, r, host, "first")
+		done := r.ShowToast(Toast{Text: "second"})
+		checkFullRepaint(t, r, host, "second")
+		done()
+		checkFullRepaint(t, r, host, "second closed")
+	})
+}
+
+// checkFullRepaint shows a frame and compares it with a full repaint.
+func checkFullRepaint(t *testing.T, r *Root, host *agedHost, what string) {
+	t.Helper()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	full := gfx.NewSurface(host.w, host.h)
+	r.Paint(full)
+	if n, at := diffPixels(full, host.shown); n > 0 {
+		t.Errorf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+	}
+}

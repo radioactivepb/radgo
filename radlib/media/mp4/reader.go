@@ -28,13 +28,19 @@ const (
 // table lists one by one (a fixed sample size, or a trun with no
 // per-sample fields) are also capped, over all tracks together, at one
 // per byte of the file (2^22 for input of unknown size, per fragment),
-// whatever the options.
+// whatever the options. The samples that a table does list are also
+// capped over all tracks together, at MaxSamples or DefaultMaxSamples,
+// whichever is more.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
 	MaxPacket   int64 // bytes of one sample; zero means DefaultMaxPacket
 	MaxSamples  int   // samples in one track; zero means DefaultMaxSamples
 }
+
+// maxTableSamples is the least cap on the samples of all tracks together
+// (see Reader.samplesLeft); a variable so tests can lower it.
+var maxTableSamples = DefaultMaxSamples
 
 // limit resolves an option: zero is def, negative is no limit.
 func limit[T int | int64](v, def T) T {
@@ -60,14 +66,15 @@ type Reader struct {
 	byID    map[uint32]*trackState
 	movieTS uint32
 
-	bareSamples int // samples no table backs: fixed-size stsz of every track, and truns with no per-sample fields
-	fragmented  bool
-	samples     []sampleRef // file-order queue (progressive files and loaded fragments)
-	next        int
-	scanPos     int64 // next top-level box to scan (fragmented)
-	scanDone    bool
-	moofStart   int64
-	pending     []sampleRef // streaming: samples of the current fragment
+	tableSamples int // samples held that a table lists one by one, of every track
+	bareSamples  int // samples no table backs: fixed-size stsz of every track, and truns with no per-sample fields
+	fragmented   bool
+	samples      []sampleRef // file-order queue (progressive files and loaded fragments)
+	next         int
+	scanPos      int64 // next top-level box to scan (fragmented)
+	scanDone     bool
+	moofStart    int64
+	pending      []sampleRef // streaming: samples of the current fragment
 
 	maxMoov, maxMoof, maxSample int64 // resolved ReaderOptions
 	maxSamples                  int
@@ -134,10 +141,11 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			rs.Seek(0, io.SeekStart)
 		}
 	}
-	var mdat []box
+	haveMdat := false
+	moovLeft := rd.maxMoov // every moov box counts
 	off := int64(0)
 	haveMoov := false
-	for !haveMoov || (rd.rs != nil && !rd.fragmented && len(mdat) == 0) {
+	for !haveMoov || (rd.rs != nil && !rd.fragmented && !haveMdat) {
 		b, err := rd.header(off)
 		if err != nil {
 			if err == io.EOF && haveMoov {
@@ -156,15 +164,16 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			}
 			if len(p) >= 8 {
 				rd.Brand = string(p[:4])
-				for i := 8; i+4 <= len(p); i += 4 {
+				for i := 8; i+4 <= len(p) && len(rd.Brands) < 1024; i += 4 {
 					rd.Brands = append(rd.Brands, string(p[i:i+4]))
 				}
 			}
 		case "moov":
-			p, err := rd.payload(b, rd.maxMoov)
+			p, err := rd.payload(b, moovLeft)
 			if err != nil {
 				return nil, err
 			}
+			moovLeft -= int64(len(p))
 			if err := rd.parseMoov(p); err != nil {
 				return nil, err
 			}
@@ -184,7 +193,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 				return rd, nil
 			}
 		case "mdat":
-			mdat = append(mdat, b)
+			haveMdat = true
 			if rd.rs == nil && !haveMoov {
 				return nil, fmt.Errorf("mp4: moov after mdat needs an io.ReadSeeker: %w", media.ErrUnsupported)
 			}
@@ -344,6 +353,9 @@ func (rd *Reader) parseMoov(p []byte) error {
 		if t == nil || rd.byID[ts.id] != nil {
 			continue
 		}
+		if ts.bare == 0 {
+			rd.tableSamples += len(ts.samples)
+		}
 		if d, ok := trex[ts.id]; ok {
 			ts.defDesc, ts.defDur, ts.defSize, ts.defFlags = d[0], d[1], d[2], d[3]
 		}
@@ -455,7 +467,7 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 	ts.codec = t.Codec
 	// Fixed-size samples are backed by no table, so they share one
 	// budget across every track (and fragment) of the file.
-	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples); err != nil {
+	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples, rd.samplesLeft()); err != nil {
 		return nil, nil, err
 	}
 	rd.bareSamples += ts.bare
@@ -528,6 +540,14 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	}
 }
 
+// samplesLeft is how many more samples that a table lists all tracks
+// together may hold. A table can take half a byte per sample and a sample
+// some 60 bytes in memory, so a bound for each track alone is not enough
+// (#103).
+func (rd *Reader) samplesLeft() int {
+	return max(rd.maxSamples, maxTableSamples) - rd.tableSamples
+}
+
 // sampleCap is the most samples the track may hold.
 func (ts *trackState) sampleCap() int {
 	if ts.maxSamples == 0 {
@@ -538,7 +558,8 @@ func (ts *trackState) sampleCap() int {
 
 // parseStbl expands the sample tables. limit bounds the samples of a
 // fixed-size stsz (which no table backs); their number is left in ts.bare.
-func (ts *trackState) parseStbl(ss []child, limit int) error {
+// left bounds the samples of the other size tables.
+func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 	// Sample sizes.
 	var sizes []uint32
 	var fixed uint32
@@ -556,6 +577,9 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 			ts.bare = count
 		}
 		if fixed == 0 {
+			if count > left {
+				return ErrTooLarge
+			}
 			if r.left() < 4*count {
 				return ErrFormat
 			}
@@ -571,6 +595,9 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		count = int(r.u32())
 		if count < 0 || count > ts.sampleCap() || (field != 4 && field != 8 && field != 16) || int64(r.left())*8 < int64(count)*int64(field) {
 			return ErrFormat
+		}
+		if count > left {
+			return ErrTooLarge
 		}
 		sizes = make([]uint32, count)
 		for i := range sizes {
@@ -850,6 +877,11 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 				// Nothing in the file backs these samples, so count them
 				// across every trun, not one at a time.
 				rd.bareSamples += n
+			} else {
+				if n > rd.samplesLeft() {
+					return ErrTooLarge
+				}
+				rd.tableSamples += n
 			}
 			for i := 0; i < n; i++ {
 				s := sample{dur: dur, size: size}
@@ -1026,10 +1058,12 @@ func (rd *Reader) streamMoof(b box) error {
 		// bare-sample budget applies to one fragment at a time.
 		rd.bareSamples = 0
 	}
-	// Drop samples already returned so memory stays flat.
+	// Drop samples already returned so memory stays flat. The arrays go
+	// too: fragments that each fill another track would add up.
 	for _, ts := range rd.ti {
-		ts.samples = ts.samples[:0]
+		ts.samples = nil
 	}
+	rd.tableSamples = 0
 	if err := rd.parseMoof(p, b.start, &added); err != nil {
 		return err
 	}

@@ -16,16 +16,14 @@ type look struct {
 	base   *widget.Theme // fonts; scheme and tokens come from here
 	scheme widget.Scheme
 	tokens widget.Tokens
-	// onChange runs after apply, to update controls showing the look.
+	// onChange runs after the theme changed, by apply or with the
+	// desktop, to update controls showing the look.
 	onChange []func()
 }
 
 // apply sets the root's theme from the scheme and tokens.
 func (l *look) apply() {
 	l.root.SetTheme(l.base.WithScheme(l.scheme).WithTokens(l.tokens))
-	for _, f := range l.onChange {
-		f()
-	}
 }
 
 // themePage is a live editor for the theme's design tokens, with the

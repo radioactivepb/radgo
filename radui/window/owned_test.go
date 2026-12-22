@@ -393,3 +393,36 @@ func TestModalMenuAndDrop(t *testing.T) {
 		t.Errorf("got %#v, want nothing", got)
 	}
 }
+
+// inModal: a dialog, its owner, a tool window of either, but not a
+// window beside them, nor any once the dialog has closed.
+func TestInModal(t *testing.T) {
+	a, _ := newFakeApp()
+	open := func(o Options) *Window {
+		t.Helper()
+		w, err := a.NewWindow(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	owner, beside := open(Options{}), open(Options{})
+	tool := open(Options{Owner: owner, ToolWindow: true})
+	if owner.inModal() || tool.inModal() {
+		t.Error("in a modal window with none open")
+	}
+	dialog := open(Options{Owner: owner, Modal: true})
+	dialogTool := open(Options{Owner: dialog, ToolWindow: true})
+	for name, w := range map[string]*Window{"owner": owner, "tool": tool, "dialog": dialog, "dialog's tool": dialogTool} {
+		if !w.inModal() {
+			t.Errorf("%s: not in a modal window", name)
+		}
+	}
+	if beside.inModal() {
+		t.Error("a window beside is in a modal window")
+	}
+	dialog.Close()
+	if owner.inModal() || tool.inModal() {
+		t.Error("still in a modal window after it closed")
+	}
+}

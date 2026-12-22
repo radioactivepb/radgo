@@ -418,21 +418,23 @@ func TestAppKey(t *testing.T) {
 func TestQuitChord(t *testing.T) {
 	const capsLock = 1 << 16
 	for _, tc := range []struct {
+		key   Key
 		chars string
 		flags uint64
 		want  bool
 	}{
-		{"q", nsCommand, true},
-		{"Q", nsCommand | capsLock, true},
-		{"q", nsCommand | nsShift, false},
-		{"q", nsCommand | nsControl, false},
-		{"q", nsCommand | nsOption, false},
-		{"q", 0, false},
-		{"w", nsCommand, false},
-		{"", nsCommand, false},
+		{KeyQ, "q", nsCommand, true},
+		{KeyQ, "\u0439", nsCommand, true}, // a Russian layout
+		{KeyQ, "Q", nsCommand | capsLock, true},
+		{KeyQ, "q", nsCommand | nsShift, false},
+		{KeyQ, "q", nsCommand | nsControl, false},
+		{KeyQ, "q", nsCommand | nsOption, false},
+		{KeyQ, "q", 0, false},
+		{KeyW, "w", nsCommand, false},
+		{KeyUnknown, "", nsCommand, false},
 	} {
-		if got := quitChord(tc.chars, tc.flags); got != tc.want {
-			t.Errorf("quitChord(%q, %#x) = %v", tc.chars, tc.flags, got)
+		if got := quitChord(tc.key, tc.chars, tc.flags); got != tc.want {
+			t.Errorf("quitChord(%v, %q, %#x) = %v", tc.key, tc.chars, tc.flags, got)
 		}
 	}
 }

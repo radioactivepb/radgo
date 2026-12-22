@@ -478,7 +478,7 @@ func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T] {
 	if len(s) > 0 {
 		r, n := utf8g.DecodeRune(s)
 		u := lookup(r)
-		if b.dict != nil && saBase(u) {
+		if b.dict != nil && saStart(u, clSOT) {
 			startRun(b, 0)
 		}
 		b.consume(u)
@@ -527,7 +527,7 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 				res = allowBreak
 			}
 			if b.sa == nil || pos >= b.sa.end {
-				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saBase(cur) {
+				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saStart(cur, b.st.prev.cl) {
 					startRun(b, pos)
 				}
 			}

@@ -19,9 +19,9 @@
 // about 540 KB of compressed lists to a program. Nothing is decompressed
 // until text in a script is first broken or looked up; then that
 // script's list is built into an automaton and kept for the life of the
-// program. Building takes a few milliseconds for Thai and about ten to
-// twenty for Khmer on a desktop computer, and the four lists use about
-// 1.2 MB of memory when all are built.
+// program. Building takes about 5 to 10 ms for Thai and 15 to 30 ms for
+// Khmer on a desktop computer, and the four lists use about 1.2 MB of
+// memory when all are built.
 //
 // # Results
 //

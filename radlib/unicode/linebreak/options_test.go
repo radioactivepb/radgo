@@ -117,6 +117,12 @@ func TestDictionaryRunEdges(t *testing.T) {
 			t.Errorf("%q: %v, want a break before ข only", s, got)
 		}
 	}
+	// An SA mark with nothing to attach to (at the start, after a space)
+	// is a unit of its own (LB10) and starts the run.
+	runs = runs[:0]
+	if got := segs("\u0E31กข \u0E31ก", o); !slices.Equal(got, []string{"\u0E31", "ก", "ข ", "\u0E31", "ก"}) || !slices.Equal(runs, []int{3, 2}) {
+		t.Errorf("leading marks: %q, runs %v", got, runs)
+	}
 	// ZWJ: no break before or after it.
 	if got := segs("က\u200dခဂ", o); !slices.Equal(got, []string{"က\u200dခ", "ဂ"}) {
 		t.Errorf("ZWJ: %q", got)
@@ -148,16 +154,23 @@ func checkSuperset(t *testing.T, s string, o *Options) {
 			// rune after it and the base before it (past its marks)
 			// are SA, so no other rule (LB11 WJ, LB12 GL...) is undone.
 			if !slices.Contains(def, p) {
+				// The base: walk back over marks; a mark with nothing
+				// to attach to (start, space, hard break, ZW) is its
+				// own base (LB10).
 				b := s[:p]
+				var base rune = -1
 				for len(b) > 0 {
 					q, n := utf8.DecodeLastRuneInString(b)
-					if !markClass(lookup(q).cl) {
+					if c := lookup(q).cl; !markClass(c) {
+						if c != clSP && c != clZW && !hard(c) {
+							base = q
+						}
 						break
 					}
+					base = q
 					b = b[:len(b)-n]
 				}
-				q, _ := utf8.DecodeLastRuneInString(b)
-				if lookup(r).flags&flagSA == 0 || len(b) == 0 || lookup(q).flags&flagSA == 0 {
+				if lookup(r).flags&flagSA == 0 || base < 0 || lookup(base).flags&flagSA == 0 {
 					t.Fatalf("dictionary break %d not between SA units in %q", p, s)
 				}
 			}

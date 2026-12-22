@@ -19,7 +19,7 @@ for seg := range linebreak.SegmentsOptions("ภาษาไทยง่ายน
 
 ### Data and cost
 
-The word lists are ICU's (see SOURCES.md): 26,383 Thai, 30,550 Lao, 81,028 Khmer and 41,120 Myanmar words. Importing the package adds about 540 KB of compressed lists to a program. Nothing is decompressed until text in a script is first broken or looked up; then that script's list is built into an automaton and kept for the life of the program. Building takes a few milliseconds for Thai and about ten to twenty for Khmer on a desktop computer, and the four lists use about 1.2 MB of memory when all are built.
+The word lists are ICU's (see SOURCES.md): 26,383 Thai, 30,550 Lao, 81,028 Khmer and 41,120 Myanmar words. Importing the package adds about 540 KB of compressed lists to a program. Nothing is decompressed until text in a script is first broken or looked up; then that script's list is built into an automaton and kept for the life of the program. Building takes about 5 to 10 ms for Thai and 15 to 30 ms for Khmer on a desktop computer, and the four lists use about 1.2 MB of memory when all are built.
 
 ### Results
 

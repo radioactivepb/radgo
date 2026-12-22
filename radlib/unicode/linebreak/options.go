@@ -13,9 +13,11 @@ type Dictionary interface {
 	// where a new word starts, excluding 0 and len(run), in increasing
 	// order, and returns dst. run is one run of SA characters with the
 	// combining marks attached to them, at most 1024 runes long (longer
-	// runs are passed in overlapping pieces; a piece may start with
-	// marks when a run holds hundreds of them). WordBreaks must not keep
-	// run or modify it. A Dictionary that does not know the script
+	// runs are passed in overlapping pieces). A run starts with an SA
+	// mark only when the mark has nothing to attach to (at the start of
+	// the text or after a space), and a piece of a long run may start
+	// with marks when the run holds hundreds of them. WordBreaks must not
+	// keep run or modify it. A Dictionary that does not know the script
 	// appends nothing.
 	//
 	// The breaker does not trust the result: it ignores indexes out of
@@ -76,23 +78,35 @@ func queued(sa *saRun, pos int) bool {
 
 func markClass(c uint8) bool { return c == clCM || c == clZWJ }
 
-// saBase reports whether u can start an SA run: an SA character that is
-// not a mark. An SA mark after other text attaches to that text (LB9).
-func saBase(u unit) bool { return u.flags&flagSA != 0 && !markClass(u.cl) }
+// saStart reports whether u, coming after the unit prev, can start an SA
+// run: an SA character that is not a mark, or an SA mark that does not
+// attach to prev (at the start of the text, after a space or a hard
+// break: LB10 treats it as AL). An SA mark after other text attaches to
+// that text (LB9) and is not part of the run.
+func saStart(u unit, prev uint8) bool {
+	if u.flags&flagSA == 0 {
+		return false
+	}
+	return !markClass(u.cl) || prev == clSOT || hard(prev) || prev == clSP || prev == clZW
+}
 
 // startRun reads the SA run (or the rest of a cut one) starting at byte
 // offset start, at most maxWindow runes, asks b.dict for its word breaks
 // and queues those that pass the checks.
 func startRun[T Text](b *Breaker[T], start int) {
 	sa := b.sa
+	s := b.s
 	if sa == nil {
+		// Sized to the text, which bounds the run's rune count, so a
+		// short label does not pay for a whole window; append grows
+		// the slices up to maxWindow for a long run.
+		n := min(maxWindow, len(s)-start)
 		sa = &saRun{
-			runes: make([]rune, 0, maxWindow),
-			offs:  make([]int, 0, maxWindow+1),
+			runes: make([]rune, 0, n),
+			offs:  make([]int, 0, n+1),
 		}
 		b.sa = sa
 	}
-	s := b.s
 	// A continued run may restart at a mark (when a long stretch of
 	// marks has no base to restart at); it belongs to the run.
 	marksOK := sa.cont && start == sa.end

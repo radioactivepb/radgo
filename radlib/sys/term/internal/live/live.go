@@ -294,6 +294,7 @@ func (r *Region) fit(rows []string, cont []bool, crow int) int {
 // ansi.Cut); cont may be nil or short. When there are more rows than
 // the window has, only as many are drawn, the cursor's row among them.
 func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
+	reveal(r.w)
 	var b strings.Builder
 	r.clear(&b)
 	r.crow, r.ccol = r.fit(rows, cont, crow), max(ccol, 0)
@@ -306,6 +307,7 @@ func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
 // it. Line feeds in p are written as CR LF, so it works in raw mode, and
 // a missing final line feed is added.
 func (r *Region) WriteAbove(p []byte) error {
+	reveal(r.w)
 	var b strings.Builder
 	r.clear(&b)
 	s := strings.ReplaceAll(strings.ReplaceAll(string(p), "\r\n", "\n"), "\n", "\r\n")
@@ -328,6 +330,7 @@ func (r *Region) WriteAbove(p []byte) error {
 // Clear erases the region and leaves the cursor where it started. The
 // region is empty afterwards.
 func (r *Region) Clear() error {
+	reveal(r.w)
 	var b strings.Builder
 	r.clear(&b)
 	r.rows, r.first, r.crow, r.ccol, r.at = nil, 0, 0, 0, 0
@@ -340,6 +343,7 @@ func (r *Region) Clear() error {
 // cursor at the start of the line below them. The region is empty
 // afterwards.
 func (r *Region) Done() error {
+	reveal(r.w)
 	var b strings.Builder
 	if len(r.rows) > 0 {
 		down := len(r.rows) - 1 - r.at
@@ -409,6 +413,7 @@ func (r *Region) Park() error {
 	if !fresh || r.parked || len(r.rows) == 0 || !r.moved {
 		return nil
 	}
+	reveal(r.w)
 	up := r.at
 	if !r.noReflow {
 		_, up = r.wrapped(r.cols)

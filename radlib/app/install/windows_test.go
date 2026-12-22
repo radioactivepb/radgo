@@ -213,6 +213,15 @@ func TestWindowsShortcutRewritten(t *testing.T) {
 	}
 }
 
+func TestWindowsCodePage(t *testing.T) {
+	if got := decodeCodePage(1252, []byte("C:\\Users\\Jos\xe9")); got != `C:\Users\José` {
+		t.Errorf("1252: %q", got)
+	}
+	if got := fromANSI([]byte(`C:\Users\Pad`)); got != `C:\Users\Pad` {
+		t.Errorf("ASCII: %q", got)
+	}
+}
+
 // TestWindowsShortcutInTheWay: a shortcut of another program with the
 // same name is never replaced.
 func TestWindowsShortcutInTheWay(t *testing.T) {

@@ -116,15 +116,21 @@ var procSetThreadDpiAwarenessContext = win32.NewDLL("user32.dll").Proc("SetThrea
 // Explorer gives an icon's position in physical pixels; in a program
 // that declares no DPI awareness Windows would scale them once more, and
 // a menu opened there lands in the corner of the screen (radgo #113).
-// The thread belongs to its Window and ends with it, so the old value is
-// not put back. Before Windows 10 1607 it does nothing.
-func perMonitorDPI() {
+// restore puts the old value back: the thread goes to other goroutines
+// once the window is gone. Before Windows 10 1607 it does nothing.
+func perMonitorDPI() (restore func()) {
 	if procSetThreadDpiAwarenessContext.Find() != nil {
-		return
+		return func() {}
 	}
 	const perMonitorV2, perMonitor = ^uintptr(3), ^uintptr(2) // -4, -3
-	if old, _, _ := procSetThreadDpiAwarenessContext.Call(perMonitorV2); old == 0 { // before 1703
-		procSetThreadDpiAwarenessContext.Call(perMonitor)
+	old, _, _ := procSetThreadDpiAwarenessContext.Call(perMonitorV2)
+	if old == 0 { // before 1703
+		old, _, _ = procSetThreadDpiAwarenessContext.Call(perMonitor)
+	}
+	return func() {
+		if old != 0 {
+			procSetThreadDpiAwarenessContext.Call(old)
+		}
 	}
 }
 
@@ -132,7 +138,7 @@ func (w *Window) loop(callback uint32, started chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(w.done)
-	perMonitorDPI()
+	defer perMonitorDPI()()
 	hwnd, err := win32.CreateWindowEx(0, className, "", win32.WS_POPUP, 0, 0, 0, 0, 0, 0, win32.GetModuleHandle(), 0)
 	if err != nil {
 		started <- err

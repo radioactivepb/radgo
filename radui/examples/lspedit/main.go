@@ -1,8 +1,8 @@
 // Command lspedit is a small code editor with a language server: it
 // opens one Go, C or C++ file, starts gopls or clangd for it, and shows
-// diagnostics, completion, hover text, signature help, go to definition,
-// rename, formatting and quick fixes (widget/lspedit). The status line
-// shows the server's state.
+// diagnostics, colours by meaning, completion, hover text, signature help,
+// go to definition, rename, formatting and quick fixes (widget/lspedit).
+// The status line shows the server's state.
 //
 //	go run ./examples/lspedit path/to/file.go
 //

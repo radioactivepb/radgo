@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 )
@@ -33,6 +34,9 @@ type shift struct {
 	owner *Base
 	area  gfx.Rect  // window coordinates: the part that moves rigidly
 	d     gfx.Point // the offset grew by d, so the pixels moved by -d
+	// hidden is damage of content scrolled out of area, which another
+	// scroll in the same frame may bring back.
+	hidden region
 }
 
 // scrolled records that the content of w inside area (w's coordinates)
@@ -82,6 +86,12 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 	if !ok {
 		return false
 	}
+	// The image of a drag, with its shadow, is over everything.
+	if d := r.drag; d != nil && !d.imgRect.Empty() {
+		if in := d.imgRect.Inset(-overflowMargin).Intersect(a); !in.Empty() {
+			others = others.add(in)
+		}
+	}
 	for i := range r.shifts {
 		s := &r.shifts[i]
 		if s.owner == w && s.area == a {
@@ -90,7 +100,7 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 			for _, o := range others {
 				r.damage(o)
 			}
-			r.shiftDamage(a, d)
+			r.shiftDamage(s, d)
 			r.dirty = true
 			return true
 		}
@@ -102,7 +112,7 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 	for _, o := range others {
 		r.damage(o)
 	}
-	r.shiftDamage(a, d)
+	r.shiftDamage(&r.shifts[len(r.shifts)-1], d)
 	// The view's frame around the area shows moved content too.
 	r.damage(gfx.Rect{X: wr.X, Y: wr.Y, W: wr.W, H: a.Y - wr.Y})
 	r.damage(gfx.Rect{X: wr.X, Y: a.Y + a.H, W: wr.W, H: wr.Y + wr.H - a.Y - a.H})
@@ -185,21 +195,25 @@ func strangers(w *Base, a gfx.Rect) (parts region, ok bool) {
 	return parts, true
 }
 
-// shiftDamage moves damage already recorded inside a along with its
-// pixels, so it is repainted where its stale pixels end up.
-func (r *Root) shiftDamage(a gfx.Rect, d gfx.Point) {
-	var moved []gfx.Rect
-	for _, x := range r.damaged {
-		if in := x.Intersect(a); !in.Empty() {
-			in.X -= d.X
-			in.Y -= d.Y
-			if in = in.Intersect(a); !in.Empty() {
-				moved = append(moved, in)
-			}
+// shiftDamage moves damage already recorded for the content of s along
+// with its pixels, now that it scrolled by d, so it is repainted where
+// its stale pixels end up. Damage outside the area may be of a part of
+// the content that is scrolled or clipped away; it can't be told from a
+// neighbour's, so it is moved too, and kept aside until it comes into
+// the area.
+func (r *Root) shiftDamage(s *shift, d gfx.Point) {
+	old := append(slices.Clone(r.damaged), s.hidden...)
+	s.hidden = nil
+	for _, x := range old {
+		x.X -= d.X
+		x.Y -= d.Y
+		in := x.Intersect(s.area)
+		if !in.Empty() {
+			r.damaged = r.damaged.add(in)
 		}
-	}
-	for _, m := range moved {
-		r.damaged = r.damaged.add(m)
+		if in != x {
+			s.hidden = s.hidden.add(x)
+		}
 	}
 }
 

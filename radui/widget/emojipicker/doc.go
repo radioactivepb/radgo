@@ -47,8 +47,10 @@
 //
 // The recent list read back is checked: entries that are not an emoji
 // are dropped. Other locales come from the unicode/emoji/annotations
-// package: pass annotations.Load's result as Options.Annotations, and
-// translate the labels with Options.Strings.
+// package: pass annotations.Load's result as Options.Annotations. The
+// group names on the category bar then come from CLDR in the same
+// language. Translate the other texts with Options.Strings, where the app
+// can also give its own group names.
 //
 // The picker has no shortcut of its own, as it cannot know the app's
 // keys. Ctrl+. is a common choice on Linux and Windows. On macOS

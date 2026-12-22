@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"slices"
 )
 
 // TextDocumentSyncKind is how the server wants document changes sent.
@@ -47,6 +48,21 @@ type ServerCapabilities struct {
 	CodeActionResolve         bool
 	ExecuteCommands           []string
 	WorkspaceFoldersSupported bool
+
+	// SemanticTokens says the server answers Document.SemanticTokens,
+	// SemanticTokensDelta that it can answer with only what changed, and
+	// SemanticTokensRange that it answers Document.SemanticTokensRange.
+	// A server may have any of them without the others, but for delta,
+	// which needs the first.
+	//
+	// Experimental: new in 0.4.
+	SemanticTokens, SemanticTokensDelta, SemanticTokensRange bool
+	// SemanticTokenTypes and SemanticTokenModifiers are the names the
+	// server's tokens can have (its legend), at most 1000 types and 32
+	// modifiers. Names of more than 100 bytes are empty.
+	//
+	// Experimental: new in 0.4.
+	SemanticTokenTypes, SemanticTokenModifiers []string
 
 	Raw json.RawMessage
 }
@@ -162,6 +178,21 @@ func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
 	}](m, "executeCommandProvider"); ok {
 		c.ExecuteCommands = p.Commands
 	}
+	if p, ok := field[struct {
+		Legend json.RawMessage `json:"legend"`
+		Range  provider        `json:"range"`
+		Full   provider        `json:"full"`
+	}](m, "semanticTokensProvider"); ok {
+		var l map[string]json.RawMessage
+		json.Unmarshal(p.Legend, &l) // no legend: no token has a name
+		c.SemanticTokenTypes = legendNames(l, "tokenTypes", maxLegendTypes)
+		c.SemanticTokenModifiers = legendNames(l, "tokenModifiers", maxLegendModifiers)
+		var fo struct {
+			Delta bool `json:"delta"`
+		}
+		p.Full.decode(&fo)
+		c.SemanticTokens, c.SemanticTokensDelta, c.SemanticTokensRange = p.Full.on, fo.Delta, p.Range.on
+	}
 	if ws, ok := field[struct {
 		WorkspaceFolders struct {
 			Supported bool `json:"supported"`
@@ -170,6 +201,28 @@ func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
 		c.WorkspaceFoldersSupported = ws.WorkspaceFolders.Supported
 	}
 	return c
+}
+
+// Limits of a semantic tokens legend. Every token names its type and
+// modifiers, so a long legend would cost much more than its own size. A
+// token has 32 bits for its modifiers.
+const (
+	maxLegendTypes     = 1000
+	maxLegendModifiers = 32
+	maxLegendName      = 100
+)
+
+// legendNames returns a legend's names under key: the first most of them,
+// with "" for a name that is too long.
+func legendNames(legend map[string]json.RawMessage, key string, most int) []string {
+	names, _ := field[[]string](legend, key)
+	names = slices.Clone(names[:min(len(names), most)])
+	for i, n := range names {
+		if len(n) > maxLegendName {
+			names[i] = ""
+		}
+	}
+	return names
 }
 
 // clientCapabilities is what the client tells the server it supports
@@ -184,7 +237,8 @@ const clientCapabilities = `{
   "didChangeConfiguration": {},
   "executeCommand": {},
   "workspaceFolders": true,
-  "configuration": true
+  "configuration": true,
+  "semanticTokens": {"refreshSupport": true}
  },
  "textDocument": {
   "synchronization": {"didSave": true},
@@ -222,7 +276,16 @@ const clientCapabilities = `{
   "formatting": {},
   "rangeFormatting": {},
   "rename": {"prepareSupport": true},
-  "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}}
+  "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}},
+  "semanticTokens": {
+   "requests": {"range": true, "full": {"delta": true}},
+   "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label"],
+   "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+   "formats": ["relative"],
+   "overlappingTokenSupport": false,
+   "multilineTokenSupport": false,
+   "augmentsSyntaxTokens": true
+  }
  },
  "window": {"workDoneProgress": true, "showDocument": {"support": false}}
 }`

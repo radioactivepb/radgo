@@ -5,12 +5,14 @@ package window
 import (
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/internal/dragpic"
 )
 
 // OLE drag and drop, in pure Go: the IDropTarget and IDropSource objects
@@ -29,7 +31,8 @@ import (
 // (IDataObject::EnumFormatEtc, at most maxDropFormats), mapped through
 // the table in winformats.go: text/uri-list (CF_HDROP files, or a link),
 // text/plain;charset=utf-8, text/html, image/png, text/rtf and
-// registered formats named by a MIME type. A drag with none of them
+// registered formats named by a MIME type, and one picture that is a
+// virtual file (winpicture.go). A drag with none of them
 // never reaches the app and shows the no-drop cursor. Only the accepted
 // type is read, in Drop, from global memory or a stream, at most
 // maxDropMem bytes. An IDropTargetHelper shows the source's drag image
@@ -267,9 +270,10 @@ func (b *winBackend) oleDone() {
 type dropTarget struct {
 	ww       *winWindow
 	obj      uintptr
-	active   bool     // a drag the app was told about is over the window
-	mimes    []string // what it offers
-	accepted string   // what the app takes, "" for nothing
+	active   bool        // a drag the app was told about is over the window
+	mimes    []string    // what it offers
+	accepted string      // what the app takes, "" for nothing
+	picture  virtualFile // a picture offered as a virtual file; its name is "" for none
 	x, y     float64
 	helperIn bool // the drop helper was told of a drag over the window
 }
@@ -351,7 +355,8 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
-	t.mimes = dropTypes(offeredFormats(data))
+	t.picture = virtualPicture(data)
+	t.mimes = addPictureTypes(dropTypes(offeredFormats(data)), t.picture.mime())
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
 	if !t.active {
@@ -439,7 +444,7 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	t.helperDrop(data, x, y, *eff)
 	ww := t.ww
 	if *eff != dropEffectNone && data != 0 {
-		if b, ok := readDrop(data, t.accepted); ok {
+		if b, ok := readDrop(data, t.accepted, t.picture); ok {
 			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})
 			return hrOK
 		}
@@ -525,30 +530,69 @@ func probeFormats(data uintptr) []winFmt {
 	return out
 }
 
+// virtualPicture is the one picture a data object offers as a virtual
+// file (winpicture.go), or the zero virtualFile. Only the file's name and
+// size are read; the source is asked for its bytes in readDrop.
+//
+// A source that has the file on disk (CF_HDROP) is not one: Explorer
+// describes its files in both ways, and they are dropped as files.
+func virtualPicture(data uintptr) virtualFile {
+	group := registerFormat(fmtFileGroup)
+	if !dataHas(data, group) || dataHas(data, cfHDrop) {
+		return virtualFile{}
+	}
+	fe := contentsFormat()
+	if fe.cfFormat == 0 || comCall(data, dataObjQueryGetData, uintptr(unsafe.Pointer(&fe))) != hrOK {
+		return virtualFile{}
+	}
+	var f virtualFile
+	readMedium(data, hglobalFormat(group), func(mem []byte) ([]byte, bool) {
+		v, ok := parseVirtualFile(mem)
+		if ok && v.mime() != "" {
+			f = v
+		}
+		return nil, ok
+	})
+	return f
+}
+
+// contentsFormat is the FORMATETC of the first virtual file's bytes.
+func contentsFormat() formatEtc {
+	fe := hglobalFormat(registerFormat(fmtFileContents))
+	fe.lindex = 0
+	fe.tymed = tymedHGlobal | tymedIStream
+	return fe
+}
+
 // readDrop reads the accepted type from a dropped data object, from the
 // first of its formats (readFormats) that the source gives and that
-// decodes.
-func readDrop(data uintptr, mime string) ([]byte, bool) {
+// decodes, or else from the virtual picture it offered.
+func readDrop(data uintptr, mime string, picture virtualFile) ([]byte, bool) {
 	for _, f := range readFormats(mime) {
 		id := winFormatID(f)
 		if id == 0 {
 			continue
 		}
-		if b, ok := readMedium(data, uint16(id), func(mem []byte) ([]byte, bool) {
+		fe := hglobalFormat(uint16(id))
+		fe.tymed = tymedHGlobal | tymedIStream
+		if b, ok := readMedium(data, fe, func(mem []byte) ([]byte, bool) {
 			return decodeFormat(f, mem, ansiString)
 		}); ok {
 			return b, true
 		}
 	}
-	return nil, false
+	if !slices.Contains(addPictureTypes(nil, picture.mime()), mime) {
+		return nil, false
+	}
+	return readMedium(data, contentsFormat(), func(mem []byte) ([]byte, bool) {
+		return decodePicture(picture.mime(), mime, picture.contents(mem), dragpic.Decode)
+	})
 }
 
-// readMedium gets format cf from a data object, in global memory or a
+// readMedium gets format fe from a data object, in global memory or a
 // stream, and hands at most maxDropMem bytes of it to parse; a larger
 // block or stream is refused, not cut.
-func readMedium(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]byte, bool) {
-	fe := hglobalFormat(cf)
-	fe.tymed = tymedHGlobal | tymedIStream
+func readMedium(data uintptr, fe formatEtc, parse func([]byte) ([]byte, bool)) ([]byte, bool) {
 	m := new(stgMedium)
 	if hr := comCall(data, dataObjGetData, uintptr(unsafe.Pointer(&fe)), uintptr(unsafe.Pointer(m))); int32(hr) < 0 {
 		return nil, false

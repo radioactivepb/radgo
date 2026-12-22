@@ -9,9 +9,11 @@ import (
 // most 9, sorted by T. T is the parameter on c, U the parameter on d
 // (the point is d.Eval(U)), and P is the point at T on c. For each hit,
 // P and d.Eval(U) are within tol of each other. A touch is reported
-// where the curves come within tol of each other; hits closer than tol,
-// or joined by a stretch where the curves stay within about 2·tol,
-// count as one.
+// where the curves come within tol/2 of each other, and may be where
+// they come within tol. Hits whose points are within tol of each other
+// on both curves, or joined by a stretch where the curves stay within
+// 2·tol, count as one; a point where one curve crosses itself on the
+// other gives a hit for each of its parameters.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and
@@ -282,6 +284,13 @@ func (x *cubicX) flatHit(a, b bpiece) bool {
 	mid := pa.Lerp(pb, 0.5)
 	ta, _ := closestT(a.b, mid)
 	ub, _ := closestT(b.b, mid)
+	// Alternate between the curves to approach the closest pair of
+	// points: at a tangency Newton's system is singular, and the
+	// chords' meeting point can be up to tol/4 off either curve.
+	for range 6 {
+		ub, _ = closestT(b.b, a.b.Eval(ta))
+		ta, _ = closestT(a.b, b.b.Eval(ub))
+	}
 	t := a.t0 + ta*(a.t1-a.t0)
 	u := b.t0 + ub*(b.t1-b.t0)
 	t, u, gap := x.newton(t, u, a, b)
@@ -336,9 +345,8 @@ func (x *cubicX) newton(t, u float64, a, b bpiece) (float64, float64, float64) {
 	return t, u, gap
 }
 
-// merge sorts the hits by t and joins hits that are within tol of each
-// other or joined by a stretch of c that stays within 2·tol of d, keeping
-// the one with the smallest gap. At most 9 remain.
+// merge sorts the hits by t and joins neighbours that joined accepts,
+// keeping the one with the smallest gap. At most 9 remain.
 func (x *cubicX) merge() []CurveHit {
 	hs := x.hits
 	slices.SortFunc(hs, func(a, b cubicHit) int {
@@ -361,12 +369,12 @@ func (x *cubicX) merge() []CurveHit {
 		out = append(out, h)
 	}
 	// More than 9 means the curves nearly coincide somewhere: merge the
-	// two neighbours whose points are closest until 9 remain, so that
+	// two neighbours closest in parameters until 9 remain, so that
 	// dense runs collapse and isolated crossings stay.
 	for len(out) > 9 {
 		k, best := 0, math.Inf(1)
 		for i := 0; i+1 < len(out); i++ {
-			if d := x.c.Eval(out[i].t).Dist(x.c.Eval(out[i+1].t)); d < best {
+			if d := out[i+1].t - out[i].t + math.Abs(out[i+1].u-out[i].u); d < best {
 				k, best = i, d
 			}
 		}
@@ -382,34 +390,41 @@ func (x *cubicX) merge() []CurveHit {
 	return res
 }
 
-// joined reports whether hits a and b (a.t ≤ b.t) are one: their points
-// are within tol, or c stays within 2·tol of d at three points between.
-// The points of c are compared with the part of d around the hits' u
-// range.
+// joined reports whether hits a and b (a.t ≤ b.t) are one: c stays
+// within 2·tol of d at three points between a.t and b.t, and d within
+// 2·tol of c between a.u and b.u. Testing both sides keeps apart the
+// two hits where one curve crosses itself on the other (same point,
+// different parameters). Each side is compared with the part of the
+// other curve around the hits' range.
 func (x *cubicX) joined(a, b cubicHit) bool {
-	if x.c.Eval(a.t).Dist(x.c.Eval(b.t)) <= x.tol {
+	near := func(p, q CubicBez, p0, p1, q0, q1 float64) bool {
+		if p0 == p1 {
+			return true
+		}
+		lo, hi := min(q0, q1), max(q0, q1)
+		w := max((hi-lo)/2, 1.0/1024)
+		lo, hi = max(lo-w, 0), min(hi+w, 1)
+		piece := q.Sub(lo, hi)
+		for _, f := range [3]float64{0.25, 0.5, 0.75} {
+			if _, dist := closestT(piece, p.Eval(p0+f*(p1-p0))); dist > 2*x.tol {
+				return false
+			}
+		}
 		return true
 	}
-	lo, hi := min(a.u, b.u), max(a.u, b.u)
-	w := (hi - lo) / 2
-	lo, hi = max(lo-w, 0), min(hi+w, 1)
-	piece := x.d.Sub(lo, hi)
-	for _, f := range [3]float64{0.25, 0.5, 0.75} {
-		p := x.c.Eval(a.t + f*(b.t-a.t))
-		if _, dist := closestT(piece, p); dist > 2*x.tol {
-			return false
-		}
-	}
-	return true
+	return near(x.c, x.d, a.t, b.t, a.u, b.u) && near(x.d, x.c, a.u, b.u, a.t, b.t)
 }
 
-// overlaps finds the pieces the curves share. The ends of a shared
-// piece are end points of c or d, so it takes every end point that lies
-// within tol of the other curve and checks, for each pair of them in
-// order along c, that 16 points of c between them lie within tol of d
-// and that one of them is more than tol from both ends (so the piece
-// has length; a closed curve's two ends are one point). It returns nil
-// when the curves share nothing of positive length.
+// overlaps finds the pieces the curves share. A shared piece ends at
+// an end point of c or d or, for straight curves that double back, at a
+// point where one of them turns back. It takes every such point that
+// lies within tol of the other curve and checks, for each pair of them
+// in order along c, that 33 points of c between them lie within tol/2
+// of d (for a cubic offset from d, that bounds the offset between the
+// points by about tol), that the matching parameters on d run one way,
+// and that one point is more than tol from both ends (so the piece has
+// length; a closed curve's two ends are one point). It returns nil when
+// the curves share nothing of positive length.
 func (x *cubicX) overlaps() []CurveHit {
 	tol := x.tol
 	var cand []cubicHit
@@ -421,15 +436,27 @@ func (x *cubicX) overlaps() []CurveHit {
 		}
 		cand = append(cand, cubicHit{t: t, u: u})
 	}
-	for _, t := range [2]float64{0, 1} {
-		if u, dist := nearestT(x.d, x.c.Eval(t), tol); dist <= tol {
-			add(t, u)
+	// Each such point of one curve may lie on the other more than once
+	// (a straight curve that doubles back): take the nearest point, and
+	// every crossing of the other curve with the normal through it.
+	onOther := func(p, dir Point, other CubicBez, f func(s float64)) {
+		if s, dist := nearestT(other, p, tol); dist <= tol {
+			f(s)
+		}
+		if dir == (Point{}) {
+			return
+		}
+		for _, h := range other.IntersectLine(Line{p, p.Add(Point{-dir.Y, dir.X})}) {
+			if other.Eval(h.T).Dist(p) <= tol {
+				f(h.T)
+			}
 		}
 	}
-	for _, u := range [2]float64{0, 1} {
-		if t, dist := nearestT(x.c, x.d.Eval(u), tol); dist <= tol {
-			add(t, u)
-		}
+	for _, t := range append([]float64{0, 1}, turnBacks(x.c)...) {
+		onOther(x.c.Eval(t), x.c.Tangent(t), x.d, func(u float64) { add(t, u) })
+	}
+	for _, u := range append([]float64{0, 1}, turnBacks(x.d)...) {
+		onOther(x.d.Eval(u), x.d.Tangent(u), x.c, func(t float64) { add(t, u) })
 	}
 	if len(cand) < 2 {
 		return nil
@@ -448,24 +475,66 @@ func (x *cubicX) overlaps() []CurveHit {
 		a, b := cand[i], cand[i+1]
 		pa, pb := x.c.Eval(a.t), x.c.Eval(b.t)
 		shared, long := true, false
-		for k := 1; k <= 16 && shared; k++ {
-			p := x.c.Eval(a.t + (b.t-a.t)*float64(k)/17)
-			if _, dist := nearestT(x.d, p, tol); dist > tol {
+		prev, dir := math.NaN(), 0.0
+		const n = 33
+		for k := 1; k <= n && shared; k++ {
+			p := x.c.Eval(a.t + (b.t-a.t)*float64(k)/(n+1))
+			u, dist := nearestT(x.d, p, tol)
+			if dist > tol/2 {
 				shared = false
 			}
 			if p.Dist(pa) > tol && p.Dist(pb) > tol {
 				long = true
 			}
+			// The parameters on d must run one way. (The ends are left
+			// out: on a closed d an end matches both u = 0 and u = 1.)
+			if step := u - prev; math.Abs(step) > 1e-9 {
+				if dir != 0 && step*dir < 0 {
+					shared = false
+				}
+				dir = step
+			}
+			prev = u
 		}
 		if !shared || !long {
 			continue
 		}
-		if n := len(out); n == 0 || out[n-1].T != a.t {
-			out = append(out, CurveHit{T: a.t, U: a.u})
+		// Pieces that follow on from each other (split at a turning
+		// point) are one shared piece.
+		if n := len(out); n > 0 && out[n-1].T == a.t {
+			out[n-1] = CurveHit{T: b.t, U: b.u}
+			continue
 		}
-		out = append(out, CurveHit{T: b.t, U: b.u})
+		out = append(out, CurveHit{T: a.t, U: a.u}, CurveHit{T: b.t, U: b.u})
 	}
 	return out
+}
+
+// turnBacks returns the parameters in (0, 1) where b, projected on its
+// chord (or, for a closed curve, on the direction to its furthest
+// control point), turns back: the roots of the projection's derivative.
+// For a straight curve these are the points where it doubles back.
+func turnBacks(b CubicBez) []float64 {
+	dir := b.P3.Sub(b.P0)
+	if dir == (Point{}) {
+		for _, p := range [2]Point{b.P1, b.P2} {
+			if v := p.Sub(b.P0); v.Len() > dir.Len() {
+				dir = v
+			}
+		}
+	}
+	if dir == (Point{}) {
+		return nil
+	}
+	dq := b.Deriv()
+	q0, q1, q2 := dir.Dot(dq.P0), dir.Dot(dq.P1), dir.Dot(dq.P2)
+	var ts []float64
+	for _, t := range rootsIn01([]float64{q0, 2 * (q1 - q0), q0 - 2*q1 + q2}, false) {
+		if t > 0 && t < 1 {
+			ts = append(ts, t)
+		}
+	}
+	return ts
 }
 
 // closestT returns a parameter of b whose point is close to the point

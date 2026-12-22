@@ -976,7 +976,7 @@ Inflections returns the parameters in (0, 1) where the curvature of c changes si
 func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)
 ```
 
-IntersectCubic returns the points where c and d cross or touch, at most 9, sorted by T. T is the parameter on c, U the parameter on d (the point is d.Eval(U)), and P is the point at T on c. For each hit, P and d.Eval(U) are within tol of each other. A touch is reported where the curves come within tol of each other; hits closer than tol, or joined by a stretch where the curves stay within about 2·tol, count as one.
+IntersectCubic returns the points where c and d cross or touch, at most 9, sorted by T. T is the parameter on c, U the parameter on d (the point is d.Eval(U)), and P is the point at T on c. For each hit, P and d.Eval(U) are within tol of each other. A touch is reported where the curves come within tol/2 of each other, and may be where they come within tol. Hits whose points are within tol of each other on both curves, or joined by a stretch where the curves stay within 2·tol, count as one; a point where one curve crosses itself on the other gives a hit for each of its parameters.
 
 overlap is true when the curves share a piece of positive length (for example d is part of c, or c reversed, or both are straight and lie on one line). hits then holds only the end points of the shared pieces.
 

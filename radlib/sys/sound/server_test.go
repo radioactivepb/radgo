@@ -5,6 +5,7 @@ package sound
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"math"
 	"os"
@@ -26,7 +27,9 @@ import (
 //
 // They need pulseaudio or pipewire, pipewire-pulse, wireplumber and
 // dbus-run-session, and pactl and parec for both.
-func startServer(t *testing.T) (stop func()) {
+//
+// kill ends the server at once and launch starts it again.
+func startServer(t *testing.T) (kill, launch func()) {
 	kind := os.Getenv("RADLIB_SOUND_SERVER")
 	if kind == "" {
 		t.Skip("RADLIB_SOUND_SERVER is not set")
@@ -46,52 +49,56 @@ func startServer(t *testing.T) (stop func()) {
 		os.Unsetenv(k)
 	}
 	os.MkdirAll(dir+"/pulse", 0o700)
-	var cmd *exec.Cmd
-	if kind == "pipewire" {
-		cmd = exec.Command("dbus-run-session", "sh", "-c", "pipewire & sleep 0.5; wireplumber -c main.conf & wireplumber -c policy.conf & exec pipewire-pulse")
-	} else {
-		cmd = exec.Command("pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes",
-			"-L", "module-null-sink sink_name=t1 rate=48000 format=float32le sink_properties=device.description=First",
-			"-L", "module-null-sink sink_name=t2 rate=48000 format=float32le sink_properties=device.description=Second",
-			"-L", "module-native-protocol-unix socket="+dir+"/pulse/native")
-	}
 	log, _ := os.Create(filepath.Join(dir, "log"))
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	stopped := false
-	stop = func() {
-		if !stopped {
-			stopped = true
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			cmd.Wait()
-		}
-	}
-	t.Cleanup(stop)
+	t.Cleanup(func() { log.Close() })
 	t.Cleanup(func() {
 		if t.Failed() {
-			b, _ := os.ReadFile(filepath.Join(dir, "log"))
+			b, _ := os.ReadFile(log.Name())
 			t.Logf("server log:\n%s", b)
 		}
 	})
-	for i := 0; ; i++ {
-		out, err := exec.Command("pactl", "info").CombinedOutput()
-		if err == nil {
-			break
+	var cmd *exec.Cmd
+	kill = func() {
+		if cmd != nil {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			cmd.Wait()
+			cmd = nil
 		}
-		if i == 50 {
-			t.Fatalf("server did not start: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { kill() })
+	launch = func() {
+		if kind == "pipewire" {
+			cmd = exec.Command("dbus-run-session", "sh", "-c", "pipewire & sleep 0.5; wireplumber -c main.conf & wireplumber -c policy.conf & exec pipewire-pulse")
+		} else {
+			cmd = exec.Command("pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes",
+				"-L", "module-null-sink sink_name=t1 rate=48000 format=float32le sink_properties=device.description=First",
+				"-L", "module-null-sink sink_name=t2 rate=48000 format=float32le sink_properties=device.description=Second",
+				"-L", "module-native-protocol-unix socket="+dir+"/pulse/native")
 		}
-		time.Sleep(100 * time.Millisecond)
+		cmd.Stdout, cmd.Stderr = log, log
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			cmd = nil
+			t.Fatal(err)
+		}
+		for i := 0; ; i++ {
+			out, err := exec.Command("pactl", "info").CombinedOutput()
+			if err == nil {
+				break
+			}
+			if i == 50 {
+				t.Fatalf("server did not start: %v\n%s", err, out)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if kind == "pipewire" {
+			pactl(t, "load-module", "module-null-sink", "sink_name=t1", "rate=48000", "sink_properties=device.description=First")
+			pactl(t, "load-module", "module-null-sink", "sink_name=t2", "rate=48000", "sink_properties=device.description=Second")
+		}
+		pactl(t, "set-default-sink", "t1")
 	}
-	if kind == "pipewire" {
-		pactl(t, "load-module", "module-null-sink", "sink_name=t1", "rate=48000", "sink_properties=device.description=First")
-		pactl(t, "load-module", "module-null-sink", "sink_name=t2", "rate=48000", "sink_properties=device.description=Second")
-	}
-	pactl(t, "set-default-sink", "t1")
-	return stop
+	launch()
+	return kill, launch
 }
 
 func pactl(t *testing.T, args ...string) string {
@@ -434,6 +441,63 @@ func TestServerDevices(t *testing.T) {
 	}
 	cancel()
 	t.Log(<-res)
+}
+
+// The sound goes on elsewhere when its device is taken away, and on the
+// server that comes back after a crash.
+func TestServerLoss(t *testing.T) {
+	kill, launch := startServer(t)
+	p, err := Play(ctxT(t), &noise{f: stereo48, n: 1 << 40}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	named, err := Open(ctxT(t), stereo48, &Options{Device: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer named.Close()
+	named.Write(make([]float32, 2*4800))
+	time.Sleep(300 * time.Millisecond)
+
+	// One device goes.
+	for _, l := range strings.Split(pactl(t, "list", "short", "modules"), "\n") {
+		if f := strings.Fields(l); len(f) > 2 && strings.Contains(l, "sink_name=t1") {
+			pactl(t, "unload-module", f[0])
+		}
+	}
+	rec := record(t, "t2")
+	time.Sleep(700 * time.Millisecond)
+	at := p.Position()
+	got := rec()
+	if n := len(got); n < 48000 || arrived(got[n-48000:], noiseIndex(got[n-48000:], at), 9600) != 9600 {
+		t.Errorf("no sound on the other device at %d", at)
+	}
+
+	// The whole server goes.
+	kill()
+	launch()
+	rec = record(t, "t1")
+	time.Sleep(3 * time.Second) // the longest wait between two tries is 2 s
+	at = p.Position()
+	got = rec()
+	if n := len(got); n < 48000 || arrived(got[n-48000:], noiseIndex(got[n-48000:], at), 9600) != 9600 {
+		t.Errorf("no sound on the new server at %d", at)
+	}
+	if _, err := named.Write(make([]float32, 2*48000)); !errors.Is(err, ErrDeviceLost) {
+		t.Errorf("a stream on a device that is gone: %v", err)
+	}
+}
+
+// noiseIndex returns which frame of the noise got starts with, looking
+// for it within two seconds before and after near, or -1.
+func noiseIndex(got []float32, near int64) int64 {
+	for f := max(0, near-96000); f < near+96000; f++ {
+		if noiseAt(f, 0) == got[0] && noiseAt(f+1, 0) == got[2] {
+			return f
+		}
+	}
+	return -1
 }
 
 func TestServerFormats(t *testing.T) {

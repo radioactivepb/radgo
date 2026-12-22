@@ -8,7 +8,7 @@ import (
 	"fmt"
 )
 
-var errSystem = fmt.Errorf("sound: no output on this system: %w", errors.ErrUnsupported)
+var errSystem = fmt.Errorf("%w: %w on this system", ErrNoDevice, errors.ErrUnsupported)
 
 func openBackend(context.Context, config, *events) (backend, error) { return nil, errSystem }
 func listDevices(context.Context) ([]Device, error)                 { return nil, errSystem }

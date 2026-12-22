@@ -392,6 +392,39 @@ func (t *RTree[T]) Search(r Rect) iter.Seq2[Rect, T] {
 	}
 }
 
+// covering returns an iterator over the entries of t whose box contains
+// r, which can be far fewer than those Search finds. It spends
+// nodeCost per tree node and matchCost per entry, and stops early when w runs out, so the
+// caller must spend after the loop.
+func (t *RTree[T]) covering(r Rect, w *budget) iter.Seq[T] {
+	return func(yield func(T) bool) {
+		if t.root == nil || r.IsEmpty() {
+			return
+		}
+		stack := []*rnode[T]{t.root}
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if w.spend(nodeCost) != nil {
+				return
+			}
+			for i := range n.entries {
+				e := &n.entries[i]
+				if !e.box.ContainsRect(r) {
+					continue
+				}
+				if n.leaf {
+					if w.spend(matchCost) != nil || !yield(e.value) {
+						return
+					}
+				} else {
+					stack = append(stack, e.child)
+				}
+			}
+		}
+	}
+}
+
 // All returns an iterator over every entry, in no particular order.
 func (t *RTree[T]) All() iter.Seq2[Rect, T] {
 	return func(yield func(Rect, T) bool) {

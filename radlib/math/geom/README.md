@@ -73,7 +73,7 @@ Polygon boolean operations ([Boolean](<#Boolean>), [Clean](<#Clean>), [UnionAll]
 
 - every result passes [MultiPolygon.Validate](<#MultiPolygon.Validate>);
 - parts thinner than about Grid vanish and vertices closer than that merge (pass a coarser Grid to clean up more);
-- apart from that, a boolean result is within Grid·√2/2 of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 3·Grid (its inputs are cleaned first, so their thin parts vanish too);
+- apart from that, a boolean result is within √2·Grid of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 4·Grid (its inputs are cleaned first, so their thin parts vanish too);
 - results are the same bits on every platform: no step depends on how a platform rounds or fuses floating\-point operations.
 
 ### Untrusted input
@@ -351,7 +351,7 @@ inside boundary outside
 
 ## Constants
 
-<a name="DefaultMaxVertices"></a>Default limits. They are generous for real drawings (a detailed map region or a full PCB layer) and keep a hostile input from taking more than a few seconds.
+<a name="DefaultMaxVertices"></a>Default limits. They are generous for real drawings (a detailed map region or a full PCB layer) and keep a hostile input from taking more than a few seconds, or a few hundred megabytes of memory, on a current computer. Set lower ones to answer faster.
 
 ```go
 const (
@@ -359,7 +359,7 @@ const (
     DefaultMaxVertices = 1 << 20
 
     // DefaultMaxWork is the most elementary steps (distance evaluations,
-    // heap operations) an algorithm with a worse-than-n·log n worst case
+    // heap operations; slower operations count as several steps) an algorithm with a worse-than-n·log n worst case
     // may take.
     DefaultMaxWork = 1 << 28
 
@@ -374,7 +374,7 @@ const (
     // edge) it or a validity check may find.
     //
     // Experimental: new in 0.3.
-    DefaultMaxIntersections = 1 << 22
+    DefaultMaxIntersections = 1 << 20
 )
 ```
 
@@ -976,11 +976,11 @@ Inflections returns the parameters in (0, 1) where the curvature of c changes si
 func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)
 ```
 
-IntersectCubic returns the points where c and d cross or touch, sorted by T: at most 9 unless the curves overlap. T is the parameter on c, U the parameter on d (the point is d.Eval(U)), and P is the point at T on c. For each hit, P and d.Eval(U) are within tol of each other. A touch is reported where the curves come within tol/2 of each other, and may be where they come within tol. Hits joined by a stretch where each curve stays within 2·tol of the other count as one; a point where one curve crosses itself on the other gives a hit for each of its parameters.
+IntersectCubic returns the points where c and d cross or touch, sorted by T: at most 9 unless the curves overlap. T is the parameter on c, U the parameter on d (the point is d.Eval(U)), and P is the point at T on c. For each hit, P and d.Eval(U) are within tol of each other. A touch is reported where the curves come within tol/2 of each other, and may be where they come within tol, and an end point of one curve within tol of the other always is, unless it counts as one with another hit. Two hits do when a point on each curve can move from one hit to the other, neither ever turning back, with the two at most 2·tol apart (to about 1 percent); the hit where the curves are closest is kept. So a point where one curve crosses itself on the other gives a hit for each of its parameters. With a small tol, nearly equal curves around a near\-cusp or a narrow loop can need too much work to decide this; then both hits are returned.
 
 overlap is true when the curves share a piece of positive length (for example d is part of c, or c reversed, or both are straight and lie on one line). hits then holds only the end points of the shared pieces. For straight curves on one line (both within tol/2 of it) these are the two ends of each part of the line covered by a run of each curve; a straight cubic can turn back and run over a part twice, so these can be more than 9.
 
-The method is fat\-line Bézier clipping (Sederberg and Nishita), falling back to subdivision where a step clips less than 20 percent, and stopping when both pieces are straight within tol. Work is bounded independent of tol: a tol below 1e\-12 of the curves' size, or below 2^\-48 of their largest |coordinate| (16 units in the last place), or not finite, is raised to that. Two curves that nearly coincide over a long stretch without sharing it exactly can hit the work bound; the hits found by then are returned. When more than 9 remain, the closest neighbours are merged until 9 do. A non\-finite control point gives no hits.
+The method is fat\-line Bézier clipping (Sederberg and Nishita), falling back to subdivision where a step clips less than 20 percent, and stopping when both pieces are straight within tol. Work is bounded independent of tol: a tol below 1e\-12 of the curves' size, or below 2^\-48 of their largest |coordinate| (16 units in the last place), or not finite, is raised to that. For two curves that nearly coincide over a long stretch without sharing it exactly, the search looks for the places where one changes sides of the other, in 256 steps along each curve; it can miss two crossings that lie closer together than a step, or one next to a cusp. When more than 9 hits remain, the closest neighbours are merged until 9 do. A non\-finite control point gives no hits.
 
 Experimental: new in 0.3.
 
@@ -1401,7 +1401,7 @@ func Boolean(op BoolOp, subject, clip RingSet, opt *BoolOptions) (MultiPolygon, 
 
 Boolean returns op applied to the regions of subject and clip, as a valid MultiPolygon (see [Polygon.Validate](<#Polygon.Validate>)).
 
-The work is exact except for one rounding: every input vertex and every crossing of two edges is snapped to the grid of [BoolOptions](<#BoolOptions>) (snap rounding). Each point moves at most Grid·√2/2, no new crossings appear, and the result is computed exactly from the snapped input. So the output region differs from the exact answer only within Grid·√2/2 of the input edges, and every output vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come closer than that may join.
+The work is exact except for one rounding: every input vertex and every crossing of two edges is snapped to the grid of [BoolOptions](<#BoolOptions>) (snap rounding). A vertex moves at most Grid·√2/2 when it is rounded, and an edge at most that much again when it is led through the rounded points near it. No new crossings appear, and the result is computed exactly from the snapped input. So the output region differs from the exact answer only within √2·Grid of the input edges, and every output vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come closer than that may join.
 
 Each polygon of the result is one connected piece of the region: polygons touch each other only at isolated points, holes touch their outer ring or each other at isolated points. Rings start at their lowest, then leftmost vertex and polygons are sorted by that vertex, so equal inputs give equal outputs on every platform.
 
@@ -1531,7 +1531,7 @@ MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 c
 
 The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
 
-opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are cleaned on the grid before the sums are formed, so every sum is exact. Parts of an input thinner than about Grid vanish in that cleaning, as in [Clean](<#Clean>); apart from that, the result is within 3·Grid of the exact sum.
+opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are cleaned on the grid before the sums are formed, so every sum is exact. Parts of an input thinner than about Grid vanish in that cleaning, as in [Clean](<#Clean>); apart from that, the result is within 4·Grid of the exact sum.
 
 Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid.
 
@@ -1657,7 +1657,7 @@ func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPo
 
 OffsetPolygons grows mp by delta, or shrinks it for a negative delta, and returns a valid MultiPolygon. Every boundary moves outward by delta (holes shrink when the polygon grows). Corners on the outer side of the move get opt.Join; the others stay sharp. A shrink may return an empty result with a nil error. delta 0 is Clean(mp.RingSet(), opt.BoolOptions).
 
-mp should be valid; rings are read under the Positive rule as [MultiPolygon.RingSet](<#MultiPolygon.RingSet>) gives them, and rings with zero area are ignored. With JoinRound the result is, within Tolerance plus Grid·√2/2, the set of points within delta of mp (for a shrink, the points of mp at least |delta| from its boundary). The method is Clipper2's: offset each edge, join at the corners, route concave corners through the vertex, and union the raw rings under Positive.
+mp should be valid; rings are read under the Positive rule as [MultiPolygon.RingSet](<#MultiPolygon.RingSet>) gives them, and rings with zero area are ignored. With JoinRound the result is, within Tolerance plus √2·Grid, the set of points within delta of mp (for a shrink, the points of mp at least |delta| from its boundary). The method is Clipper2's: offset each edge, join at the corners, route concave corners through the vertex, and union the raw rings under Positive.
 
 Errors: as for [Boolean](<#Boolean>), plus [ErrNonFinite](<#ErrNonFinite>) for a NaN or infinite delta, MiterLimit or Tolerance, and [ErrInvalid](<#ErrNonFinite>) for an unknown join or a negative MiterLimit or Tolerance.
 
@@ -1713,7 +1713,7 @@ func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt *OffsetO
 
 OffsetPolylines returns the area within delta of the lines (delta is half the width), with ends shaped by end and corners by opt.Join, as a valid MultiPolygon. With EndJoined each line is read as closed and the band on both sides of it is returned. A delta of 0 gives an empty result. A single point gives a circle (EndRound, or EndJoined with JoinRound), an axis\-aligned square (EndSquare, or EndJoined with another join) or nothing (EndButt).
 
-With JoinRound and EndRound the result is, within Tolerance plus Grid·√2/2, the set of points within delta of the lines.
+With JoinRound and EndRound the result is, within Tolerance plus √2·Grid, the set of points within delta of the lines.
 
 Errors: as for [OffsetPolygons](<#OffsetPolygons>), plus [ErrInvalid](<#ErrNonFinite>) for a negative delta or an unknown end style.
 
@@ -1759,7 +1759,7 @@ area 23.14 (20 + π)
 func Union(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
 ```
 
-Union returns the region in a or b. It is Boolean(OpUnion, a.RingSet(), b.RingSet(), opt).
+Union returns the region in a or b. It is Boolean(OpUnion, a.RingSet(), b.RingSet(), opt). The polygons of a may overlap each other, and so may those of b, but each polygon must be valid by itself (see [MultiPolygon.RingSet](<#MultiPolygon.RingSet>)). The same holds for [Intersection](<#Intersection>), [Difference](<#Difference>) and [Xor](<#Xor>).
 
 Experimental: new in 0.3.
 
@@ -1770,7 +1770,7 @@ Experimental: new in 0.3.
 func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error)
 ```
 
-UnionAll merges polygons that may overlap into one valid MultiPolygon; see [Boolean](<#Boolean>).
+UnionAll merges polygons that may overlap into one valid MultiPolygon; see [Boolean](<#Boolean>). Each polygon must be valid by itself: an invalid one can take area away from the others (see [MultiPolygon.RingSet](<#MultiPolygon.RingSet>), which also says how to repair it).
 
 Experimental: new in 0.3.
 
@@ -1819,7 +1819,9 @@ Locate returns where q lies relative to the union of mp: Boundary if it is on th
 func (mp MultiPolygon) RingSet() RingSet
 ```
 
-RingSet returns mp's rings with each Outer turned counter\-clockwise and each hole clockwise (by the exact sign of the ring's signed area, so that a ring that crosses itself keeps the direction of most of its area) under the Positive rule. For a valid mp it encloses exactly mp's region. For overlapping polygons it is their union, and a hole outside its Outer is ignored rather than filled.
+RingSet returns mp's rings with each Outer turned counter\-clockwise and each hole clockwise (by the exact sign of the ring's signed area, so that a ring that crosses itself keeps the direction of most of its area) under the Positive rule. When every polygon is valid by itself it encloses exactly the union of the polygons, whether or not they overlap.
+
+An invalid polygon can take area away from the others, because the winding numbers of all rings add up: a loop that turns against the rest of its ring, or a hole outside its Outer, cancels what it overlaps of another polygon. Clean such polygons one at a time first, with [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet(), nil).
 
 Experimental: new in 0.3.
 
@@ -2330,7 +2332,7 @@ Validate reports whether p is valid as described on [Polygon](<#Polygon>): every
 
 The result is nil, or an [\\\*InputError](<#InputError>) wrapping [ErrInvalid](<#ErrNonFinite>) with Problem, Ring (0 for Outer, i\+1 for Holes[i]), Vertex and At set to the first problem found; or one wrapping [ErrNonFinite](<#ErrNonFinite>) that names the first NaN or infinite coordinate; or an error wrapping [ErrTooLarge](<#ErrNonFinite>) when p has more vertices, touch points or work than lim allows (nil lim means the defaults).
 
-Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points, plus O(n·a) moves in its sorted list of active edges, where a is the most edges one vertical line crosses (about √n for typical shapes, n/2 for a comb). Each hole costs a point\-in\-ring test against the edges to the right of one of its vertices. All of it counts against lim.MaxWork.
+Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points, plus O(n·a) moves in its sorted list of active edges, where a is the most edges one vertical line crosses (about √n for typical shapes, n/2 for a comb). Each hole costs a point\-in\-ring test against the edges to the right of one of its vertices. All of it counts against lim.MaxWork. An orientation that float64 arithmetic cannot decide (nearly collinear points that are not on a common grid, or coordinates beyond about 1e±130) takes about a microsecond and counts as 64 steps.
 
 Experimental: new in 0.3.
 

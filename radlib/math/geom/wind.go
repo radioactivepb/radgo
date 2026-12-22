@@ -56,7 +56,7 @@ func windFrags(fs []frag, w *budget) ([][2]int32, error) {
 		if len(mid) > 1 {
 			slices.SortFunc(mid, func(x, y int32) int { return -int(orientG(p, fs[x].b, fs[y].b)) })
 		}
-		steps += len(status) - hi + len(mid)*(1+bitLen(len(mid)))
+		steps += (len(status)-hi)/moveBatch + len(mid)*(1+bitLen(len(mid)))
 		if err := w.spend(steps); err != nil {
 			return nil, err
 		}

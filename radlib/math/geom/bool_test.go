@@ -497,3 +497,64 @@ func TestAreaSign(t *testing.T) {
 		}
 	}
 }
+
+// Every point of the output boundary lies within √2·Grid of an input
+// edge, and the older, tighter reading (Grid·√2/2) is really too small.
+func TestBooleanBound(t *testing.T) {
+	r := rand.New(rand.NewPCG(25, 3))
+	worst := 0.0
+	for range 400 {
+		ring := make(Ring, 3+r.IntN(20))
+		for i := range ring {
+			ring[i] = Pt(60*r.Float64(), 60*r.Float64())
+		}
+		mp, err := Clean(RingSet{Rings: []Ring{ring}}, &BoolOptions{Grid: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, out := range mp.Rings() {
+			for i, a := range out {
+				for k := range 8 {
+					p := a.Lerp(out[(i+1)%len(out)], float64(k)/8)
+					d := math.Inf(1)
+					for j := range ring {
+						d = min(d, Segment{ring[j], ring[(j+1)%len(ring)]}.Dist(p))
+					}
+					worst = max(worst, d)
+				}
+			}
+		}
+	}
+	if worst > math.Sqrt2 || worst <= math.Sqrt2/2 {
+		t.Errorf("largest distance %.4f, want over √2/2 and at most √2", worst)
+	}
+}
+
+// Polygons of one input may overlap when each is valid by itself. An
+// invalid one can cancel area of the others, so the docs say to clean it
+// first.
+func TestUnionInvalidPolygon(t *testing.T) {
+	square := Polygon{Outer: Ring{Pt(0, 0), Pt(10, 0), Pt(10, 10), Pt(0, 10)}}
+	bow := Polygon{Outer: Ring{Pt(1, 1), Pt(4, 4), Pt(4, 1), Pt(1, 4)}}
+	area := func(polys ...Polygon) float64 {
+		t.Helper()
+		mp, err := UnionAll(polys, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mp.Area()
+	}
+	if a := area(square, square.Transform(Translate(5, 0)), square); a != 150 {
+		t.Errorf("overlapping valid polygons: area %v, want 150", a)
+	}
+	if a := area(square, bow); a >= 100 {
+		t.Errorf("a bowtie no longer takes area away (%v): update the docs", a)
+	}
+	clean, err := Clean(MultiPolygon{bow}.RingSet(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := area(append(clean, square)...); a != 100 {
+		t.Errorf("cleaned bowtie: area %v, want 100", a)
+	}
+}

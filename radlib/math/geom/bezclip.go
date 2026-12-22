@@ -15,6 +15,8 @@ import (
 // other always is. Hits joined by a stretch where each curve stays
 // within 2·tol of the other count as one; a point where one curve
 // crosses itself on the other gives a hit for each of its parameters.
+// Around loops and hairpins less than about 100 tol wide, such as a loop
+// next to a cusp, rounding can decide whether there are one or two hits.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and
@@ -515,11 +517,12 @@ func (x *cubicX) merge() []CurveHit {
 }
 
 // joined reports whether hits a and b (a.t ≤ b.t) are one: c stays
-// within 2·tol of d at 15 points between a.t and b.t, and d within
+// within 2·tol of d at 27 points between a.t and b.t, closer together
+// toward the ends (a small loop there is easy to step over), and d within
 // 2·tol of c between a.u and b.u. Testing both sides keeps apart the
 // two hits where one curve crosses itself on the other (same point,
 // different parameters). Each side is compared only with the part of the
-// other curve between the hits, a little widened: otherwise a crossing at
+// other curve between the hits: otherwise a crossing at
 // the point where two nearly equal curves cross themselves would join a
 // hit on the stretch before it.
 func (x *cubicX) joined(a, b cubicHit) bool {
@@ -528,13 +531,18 @@ func (x *cubicX) joined(a, b cubicHit) bool {
 			return true
 		}
 		lo, hi := min(q0, q1), max(q0, q1)
-		w := max((hi-lo)/16, 1.0/1024)
-		lo, hi = max(lo-w, 0), min(hi+w, 1)
 		piece := q.Sub(lo, hi)
-		for k := 1; k < 16; k++ {
-			f := float64(k) / 16
+		far := func(f float64) bool {
 			pt := p.Eval(p0 + f*(p1-p0))
-			if pt.Dist(q.Eval(q0+f*(q1-q0))) > 2*x.tol && !within(piece, pt, 2*x.tol) {
+			return pt.Dist(q.Eval(q0+f*(q1-q0))) > 2*x.tol && !within(piece, pt, 2*x.tol)
+		}
+		for k := 1; k < 16; k++ {
+			if far(float64(k) / 16) {
+				return false
+			}
+		}
+		for f := 1.0 / 32; f > 1.0/2048; f /= 2 {
+			if far(f) || far(1-f) {
 				return false
 			}
 		}
@@ -565,8 +573,9 @@ func within(b CubicBez, p Point, d float64) bool {
 // It walks along both curves at once (the Fréchet distance of polylines),
 // so their speeds do not matter: the curves are one stretch when two
 // walkers who both go forward can stay within 2·tol of each other. They
-// are opposite when, at that distance or twice, four times and so on,
-// only walkers one of whom goes backward can.
+// are opposite when each curve returns to where it started and walkers
+// one of whom goes backward can stay together at well under the distance
+// that two who go forward need (two thirds of it).
 func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
 	const n = 48
 	var ps, qs [n + 1]Point
@@ -577,27 +586,45 @@ func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
 		pts    []Point
 	}{{x.c, a.t, b.t, ps[:]}, {x.d, a.u, b.u, qs[:]}} {
 		at := func(k float64) Point { return w.cb.Eval(w.t0 + k/n*(w.t1-w.t0)) }
-		m := 0.0
+		m, size := 0.0, 0.0
 		for k := range w.pts {
 			w.pts[k] = at(float64(k))
 			if k > 0 {
-				m = max(m, at(float64(k)-0.5).Dist(w.pts[k-1].Lerp(w.pts[k], 0.5)))
+				m = max(m, Segment{w.pts[k-1], w.pts[k]}.Dist(at(float64(k)-0.5)))
 			}
+			size = max(size, w.pts[k].Dist(w.pts[0]))
 		}
 		sag += m
+		if size <= 2*x.tol || w.pts[0].Dist(w.pts[n]) > size/8+2*x.tol {
+			return false
+		}
 	}
 	var back [n + 1]Point
 	for k := range back {
 		back[k] = qs[n-k]
 	}
-	for d := 2*x.tol + sag; ; d *= 2 {
+	d0 := 2*x.tol + sag
+	if walkWithin(ps[:], qs[:], d0) {
+		return false
+	}
+	d := d0
+	for !walkWithin(ps[:], back[:], d) {
 		if walkWithin(ps[:], qs[:], d) {
 			return false
 		}
-		if walkWithin(ps[:], back[:], d) {
-			return true
+		d *= 2
+	}
+	if d > d0 {
+		lo := d / 2
+		for range 5 {
+			if m := (lo + d) / 2; walkWithin(ps[:], back[:], m) {
+				d = m
+			} else {
+				lo = m
+			}
 		}
 	}
+	return !walkWithin(ps[:], qs[:], 1.5*d)
 }
 
 // walkWithin reports whether the Fréchet distance of the polylines ps

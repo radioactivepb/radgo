@@ -1,0 +1,518 @@
+package geom
+
+import (
+	"math"
+	"slices"
+)
+
+// IntersectCubic returns the points where c and d cross or touch, at
+// most 9, sorted by T. T is the parameter on c, U the parameter on d
+// (the point is d.Eval(U)), and P is the point at T on c. For each hit,
+// P and d.Eval(U) are within tol of each other. A touch is reported
+// where the curves come within tol of each other; hits closer than tol,
+// or joined by a stretch where the curves stay within about 2·tol,
+// count as one.
+//
+// overlap is true when the curves share a piece of positive length
+// (for example d is part of c, or c reversed, or both are straight and
+// lie on one line). hits then holds only the end points of the shared
+// pieces.
+//
+// The method is fat-line Bézier clipping (Sederberg and Nishita),
+// falling back to subdivision where a step clips less than 20 percent,
+// and stopping when both pieces are straight within tol. Work is bounded
+// independent of tol: a tol below 1e-12 of the curves' size, or below
+// 2^-48 of their largest |coordinate| (16 units in the last place), or
+// not finite, is raised to that. Two curves that nearly coincide over a long
+// stretch without sharing it exactly can hit the work bound; the hits
+// found by then are returned. When more than 9 remain, the closest
+// neighbours are merged until 9 do. A non-finite control point gives no
+// hits.
+//
+// Experimental: new in 0.3.
+func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool) {
+	pts := [8]Point{c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3}
+	m := 0.0
+	for _, p := range pts {
+		if !p.IsFinite() {
+			return nil, false
+		}
+		m = max(m, math.Abs(p.X), math.Abs(p.Y))
+	}
+	// Scale by a power of two (exact, the parameters do not change) so
+	// that differences neither overflow nor underflow.
+	k := 0
+	if m > 0 {
+		_, k = math.Frexp(m)
+	}
+	sc := func(b CubicBez) CubicBez {
+		f := func(p Point) Point { return Point{math.Ldexp(p.X, -k), math.Ldexp(p.Y, -k)} }
+		return CubicBez{f(b.P0), f(b.P1), f(b.P2), f(b.P3)}
+	}
+	cs, ds := sc(c), sc(d)
+	// P is computed on the scaled curve and scaled back, which is exact
+	// and cannot overflow where c.Eval might.
+	at := func(t float64) Point {
+		p := cs.Eval(t)
+		return Point{math.Ldexp(p.X, k), math.Ldexp(p.Y, k)}
+	}
+	box := BoundsOf(cs.P0, cs.P1, cs.P2, cs.P3).Union(BoundsOf(ds.P0, ds.P1, ds.P2, ds.P3))
+	size := max(box.Dx(), box.Dy())
+	stol := math.Ldexp(tol, -k)
+	// Below the floor, rounding of the coordinates themselves (m is
+	// about 1 after scaling) would decide.
+	if floor := max(1e-12*size, 0x1p-48); !(stol >= floor) || !finite(stol) {
+		stol = floor
+	}
+	if size == 0 {
+		// Both curves are one point.
+		if c.P0 == d.P0 {
+			return []CurveHit{{T: 0, U: 0, P: c.P0}}, false
+		}
+		return nil, false
+	}
+	x := &cubicX{c: cs, d: ds, tol: stol}
+	if ov := x.overlaps(); ov != nil {
+		for i := range ov {
+			ov[i].P = at(ov[i].T)
+		}
+		return ov, true
+	}
+	// A first pass at a coarse tolerance is cheap: a stretch where the
+	// curves nearly coincide is short at that tolerance. The fine pass
+	// may spend its work bound on such a stretch; then the coarse pass's
+	// hits that are within tol are kept too (merge joins duplicates).
+	coarse := &cubicX{c: cs, d: ds, tol: max(stol, 1e-6*size)}
+	coarseDone := coarse.clip()
+	if done := x.clip(); !done || !coarseDone {
+		for _, h := range coarse.hits {
+			if h.gap <= stol {
+				x.hits = append(x.hits, h)
+			}
+		}
+	}
+	hits = x.merge()
+	for i := range hits {
+		hits[i].P = at(hits[i].T)
+	}
+	return hits, false
+}
+
+// cubicX is one run of IntersectCubic on scaled curves.
+type cubicX struct {
+	c, d CubicBez
+	tol  float64
+	hits []cubicHit
+}
+
+type cubicHit struct {
+	t, u, gap float64
+}
+
+// bpiece is the part of a curve between parameters t0 and t1.
+type bpiece struct {
+	b      CubicBez
+	t0, t1 float64
+}
+
+func (p bpiece) box(pad float64) Rect {
+	return BoundsOf(p.b.P0, p.b.P1, p.b.P2, p.b.P3).Inset(-pad)
+}
+
+// flat returns the largest distance of the inner control points from
+// the chord (from P0 when the chord has no length).
+func (p bpiece) flat() float64 {
+	ch := Segment{p.b.P0, p.b.P3}
+	return max(ch.Dist(p.b.P1), ch.Dist(p.b.P2))
+}
+
+// size is the larger side of the control points' box.
+func (p bpiece) size() float64 {
+	r := p.box(0)
+	return max(r.Dx(), r.Dy())
+}
+
+// sub returns the piece for the local parameters [a, b].
+func (p bpiece) sub(a, b float64) bpiece {
+	w := p.t1 - p.t0
+	return bpiece{p.b.Sub(a, b), p.t0 + a*w, p.t0 + b*w}
+}
+
+// cubicWork bounds the piece pairs one call examines.
+const cubicWork = 1 << 14
+
+// cubicMaxRaw bounds the raw hits one search keeps. Curves that cross
+// make a few raw hits per crossing; more mean the curves nearly
+// coincide over a stretch.
+const cubicMaxRaw = 256
+
+// clip runs the clipping search and reports whether it finished within
+// the work bound.
+func (x *cubicX) clip() bool {
+	type pair struct{ a, b bpiece }
+	stack := []pair{{bpiece{x.c, 0, 1}, bpiece{x.d, 0, 1}}}
+	tol := x.tol
+	for steps := 0; len(stack) > 0 && steps < cubicWork && len(x.hits) < cubicMaxRaw; steps++ {
+		pr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		a, b := pr.a, pr.b
+		if !a.box(tol / 2).Overlaps(b.box(tol / 2)) {
+			continue
+		}
+		if a.flat() <= tol/4 && b.flat() <= tol/4 {
+			if x.flatHit(a, b) || a.size() <= 64*tol && b.size() <= 64*tol {
+				continue
+			}
+			// The pieces meet but the refined parameters are not yet
+			// within tol: go on with smaller pieces.
+			if a.size() >= b.size() {
+				stack = append(stack, pair{a.sub(0, 0.5), b}, pair{a.sub(0.5, 1), b})
+			} else {
+				stack = append(stack, pair{a, b.sub(0, 0.5)}, pair{a, b.sub(0.5, 1)})
+			}
+			continue
+		}
+		la, ha, ok := fatClip(a.b, b.b, tol)
+		if !ok {
+			continue
+		}
+		a2 := a.sub(la, ha)
+		lb, hb, ok := fatClip(b.b, a2.b, tol)
+		if !ok {
+			continue
+		}
+		b2 := b.sub(lb, hb)
+		if ha-la > 0.8 || hb-lb > 0.8 {
+			// Too little clipped: split the larger piece.
+			sa := a2.box(0)
+			sb := b2.box(0)
+			if max(sa.Dx(), sa.Dy()) >= max(sb.Dx(), sb.Dy()) {
+				stack = append(stack, pair{a2.sub(0, 0.5), b2}, pair{a2.sub(0.5, 1), b2})
+			} else {
+				stack = append(stack, pair{a2, b2.sub(0, 0.5)}, pair{a2, b2.sub(0.5, 1)})
+			}
+			continue
+		}
+		stack = append(stack, pair{a2, b2})
+	}
+	return len(stack) == 0
+}
+
+// fatClip returns the local parameter range [lo, hi] of a outside which
+// a lies further than tol from the fat line of b (the strip around b's
+// chord that holds b's control points), or ok false when all of a does.
+// The distances of a form a Bézier function over the points (i/3, e_i),
+// which lies in their convex hull; the range is where the hull meets the
+// strip, found from the segments between all pairs of the four points.
+func fatClip(a, b CubicBez, tol float64) (lo, hi float64, ok bool) {
+	dir := b.P3.Sub(b.P0)
+	if l := dir.Len(); l <= tol/16 {
+		// Short chord: use the control point furthest from P0.
+		dir = b.P1.Sub(b.P0)
+		if v := b.P2.Sub(b.P0); v.Len() > dir.Len() {
+			dir = v
+		}
+		if dir.Len() <= tol/16 {
+			return 0, 1, true // b is within tol of a point; no clipping
+		}
+	}
+	n := Point{-dir.Y, dir.X}.Mul(1 / dir.Len())
+	dist := func(p Point) float64 { return n.Dot(p.Sub(b.P0)) }
+	dmin, dmax := 0.0, 0.0
+	for _, p := range [3]Point{b.P1, b.P2, b.P3} {
+		v := dist(p)
+		dmin, dmax = min(dmin, v), max(dmax, v)
+	}
+	dmin, dmax = dmin-tol, dmax+tol
+	e := [4]float64{dist(a.P0), dist(a.P1), dist(a.P2), dist(a.P3)}
+	lo, hi = 2, -1
+	take := func(t float64) {
+		lo, hi = min(lo, t), max(hi, t)
+	}
+	for i, v := range e {
+		if v >= dmin && v <= dmax {
+			take(float64(i) / 3)
+		}
+	}
+	for i := range 4 {
+		for j := i + 1; j < 4; j++ {
+			ei, ej := e[i], e[j]
+			ti, tj := float64(i)/3, float64(j)/3
+			for _, lev := range [2]float64{dmin, dmax} {
+				if (ei-lev)*(ej-lev) < 0 {
+					take(ti + (tj-ti)*(lev-ei)/(ej-ei))
+				}
+			}
+		}
+	}
+	if lo > hi {
+		return 0, 0, false
+	}
+	return clamp01(lo), clamp01(hi), true
+}
+
+// flatHit records where two pieces that are straight within tol/4 come
+// within tol of each other, refining the parameters on the curves. It
+// returns false when the pieces come that close but the refined points
+// are not within tol of each other.
+func (x *cubicX) flatHit(a, b bpiece) bool {
+	sa, sb := Segment{a.b.P0, a.b.P3}, Segment{b.b.P0, b.b.P3}
+	var pa, pb Point
+	if in := sa.Intersect(sb); in.Kind != NoIntersection {
+		pa, pb = in.P, in.P
+	} else {
+		best := math.Inf(1)
+		try := func(p, q Point) {
+			if d := p.Dist(q); d < best {
+				best, pa, pb = d, p, q
+			}
+		}
+		q, _ := sb.Closest(sa.A)
+		try(sa.A, q)
+		q, _ = sb.Closest(sa.B)
+		try(sa.B, q)
+		q, _ = sa.Closest(sb.A)
+		try(q, sb.A)
+		q, _ = sa.Closest(sb.B)
+		try(q, sb.B)
+		if best > x.tol {
+			return true
+		}
+	}
+	mid := pa.Lerp(pb, 0.5)
+	ta, _ := closestT(a.b, mid)
+	ub, _ := closestT(b.b, mid)
+	t := a.t0 + ta*(a.t1-a.t0)
+	u := b.t0 + ub*(b.t1-b.t0)
+	t, u, gap := x.newton(t, u, a, b)
+	if gap > x.tol {
+		return false
+	}
+	h := cubicHit{t, u, gap}
+	// Where the curves nearly coincide, the search finds one hit per
+	// small piece, one after the other; join each to the one before.
+	if n := len(x.hits); n > 0 {
+		last := x.hits[n-1]
+		a, b := last, h
+		if b.t < a.t {
+			a, b = b, a
+		}
+		if x.joined(a, b) {
+			if h.gap < last.gap {
+				x.hits[n-1] = h
+			}
+			return true
+		}
+	}
+	x.hits = append(x.hits, h)
+	return true
+}
+
+// newton improves t and u (within the pieces' ranges) with up to four
+// Newton steps on c(t) − d(u) = 0, keeping a step only when it brings
+// the points closer. At a tangency the system is singular and t, u stay
+// as they are. It returns the gap |c(t) − d(u)|.
+func (x *cubicX) newton(t, u float64, a, b bpiece) (float64, float64, float64) {
+	dc, dd := x.c.Deriv(), x.d.Deriv()
+	gap := x.c.Eval(t).Dist(x.d.Eval(u))
+	for range 4 {
+		if gap == 0 {
+			break
+		}
+		f := x.c.Eval(t).Sub(x.d.Eval(u))
+		ct, du := dc.Eval(t), dd.Eval(u)
+		det := -ct.Cross(du)
+		if !(math.Abs(det) > 1e-12*ct.Len()*du.Len()) {
+			break
+		}
+		nt := min(max(t+f.Cross(du)/det, a.t0), a.t1)
+		nu := min(max(u-ct.Cross(f)/det, b.t0), b.t1)
+		ng := x.c.Eval(nt).Dist(x.d.Eval(nu))
+		if !(ng < gap) {
+			break
+		}
+		t, u, gap = nt, nu, ng
+	}
+	return t, u, gap
+}
+
+// merge sorts the hits by t and joins hits that are within tol of each
+// other or joined by a stretch of c that stays within 2·tol of d, keeping
+// the one with the smallest gap. At most 9 remain.
+func (x *cubicX) merge() []CurveHit {
+	hs := x.hits
+	slices.SortFunc(hs, func(a, b cubicHit) int {
+		switch {
+		case a.t < b.t:
+			return -1
+		case a.t > b.t:
+			return 1
+		}
+		return 0
+	})
+	var out []cubicHit
+	for _, h := range hs {
+		if n := len(out); n > 0 && x.joined(out[n-1], h) {
+			if h.gap < out[n-1].gap {
+				out[n-1] = h
+			}
+			continue
+		}
+		out = append(out, h)
+	}
+	// More than 9 means the curves nearly coincide somewhere: merge the
+	// two neighbours whose points are closest until 9 remain, so that
+	// dense runs collapse and isolated crossings stay.
+	for len(out) > 9 {
+		k, best := 0, math.Inf(1)
+		for i := 0; i+1 < len(out); i++ {
+			if d := x.c.Eval(out[i].t).Dist(x.c.Eval(out[i+1].t)); d < best {
+				k, best = i, d
+			}
+		}
+		if out[k+1].gap < out[k].gap {
+			out[k] = out[k+1]
+		}
+		out = slices.Delete(out, k+1, k+2)
+	}
+	res := make([]CurveHit, len(out))
+	for i, h := range out {
+		res[i] = CurveHit{T: h.t, U: h.u}
+	}
+	return res
+}
+
+// joined reports whether hits a and b (a.t ≤ b.t) are one: their points
+// are within tol, or c stays within 2·tol of d at three points between.
+// The points of c are compared with the part of d around the hits' u
+// range.
+func (x *cubicX) joined(a, b cubicHit) bool {
+	if x.c.Eval(a.t).Dist(x.c.Eval(b.t)) <= x.tol {
+		return true
+	}
+	lo, hi := min(a.u, b.u), max(a.u, b.u)
+	w := (hi - lo) / 2
+	lo, hi = max(lo-w, 0), min(hi+w, 1)
+	piece := x.d.Sub(lo, hi)
+	for _, f := range [3]float64{0.25, 0.5, 0.75} {
+		p := x.c.Eval(a.t + f*(b.t-a.t))
+		if _, dist := closestT(piece, p); dist > 2*x.tol {
+			return false
+		}
+	}
+	return true
+}
+
+// overlaps finds the pieces the curves share. The ends of a shared
+// piece are end points of c or d, so it takes every end point that lies
+// within tol of the other curve and checks, for each pair of them in
+// order along c, that 16 points of c between them lie within tol of d
+// and that one of them is more than tol from both ends (so the piece
+// has length; a closed curve's two ends are one point). It returns nil
+// when the curves share nothing of positive length.
+func (x *cubicX) overlaps() []CurveHit {
+	tol := x.tol
+	var cand []cubicHit
+	add := func(t, u float64) {
+		for _, h := range cand {
+			if h.t == t {
+				return
+			}
+		}
+		cand = append(cand, cubicHit{t: t, u: u})
+	}
+	for _, t := range [2]float64{0, 1} {
+		if u, dist := nearestT(x.d, x.c.Eval(t), tol); dist <= tol {
+			add(t, u)
+		}
+	}
+	for _, u := range [2]float64{0, 1} {
+		if t, dist := nearestT(x.c, x.d.Eval(u), tol); dist <= tol {
+			add(t, u)
+		}
+	}
+	if len(cand) < 2 {
+		return nil
+	}
+	slices.SortFunc(cand, func(a, b cubicHit) int {
+		switch {
+		case a.t < b.t:
+			return -1
+		case a.t > b.t:
+			return 1
+		}
+		return 0
+	})
+	var out []CurveHit
+	for i := 0; i+1 < len(cand); i++ {
+		a, b := cand[i], cand[i+1]
+		pa, pb := x.c.Eval(a.t), x.c.Eval(b.t)
+		shared, long := true, false
+		for k := 1; k <= 16 && shared; k++ {
+			p := x.c.Eval(a.t + (b.t-a.t)*float64(k)/17)
+			if _, dist := nearestT(x.d, p, tol); dist > tol {
+				shared = false
+			}
+			if p.Dist(pa) > tol && p.Dist(pb) > tol {
+				long = true
+			}
+		}
+		if !shared || !long {
+			continue
+		}
+		if n := len(out); n == 0 || out[n-1].T != a.t {
+			out = append(out, CurveHit{T: a.t, U: a.u})
+		}
+		out = append(out, CurveHit{T: b.t, U: b.u})
+	}
+	return out
+}
+
+// closestT returns a parameter of b whose point is close to the point
+// of b nearest p, and its distance, with bounded work: the best of 17
+// samples, refined by golden-section search between its neighbours.
+// It is meant for short, nearly straight pieces, where the distance has
+// one minimum; elsewhere it may return a local minimum.
+func closestT(b CubicBez, p Point) (t, dist float64) {
+	const n = 16
+	best, bd := 0.0, math.Inf(1)
+	for i := 0; i <= n; i++ {
+		u := float64(i) / n
+		if d := b.Eval(u).Dist(p); d < bd {
+			best, bd = u, d
+		}
+	}
+	lo, hi := max(best-1.0/n, 0), min(best+1.0/n, 1)
+	const g = 0.6180339887498949
+	m1, m2 := hi-g*(hi-lo), lo+g*(hi-lo)
+	d1, d2 := b.Eval(m1).Dist(p), b.Eval(m2).Dist(p)
+	for range 80 {
+		if d1 <= d2 {
+			hi, m2, d2 = m2, m1, d1
+			m1 = hi - g*(hi-lo)
+			d1 = b.Eval(m1).Dist(p)
+		} else {
+			lo, m1, d1 = m1, m2, d2
+			m2 = lo + g*(hi-lo)
+			d2 = b.Eval(m2).Dist(p)
+		}
+	}
+	for _, u := range [2]float64{m1, m2} {
+		if d := b.Eval(u).Dist(p); d < bd {
+			best, bd = u, d
+		}
+	}
+	return best, bd
+}
+
+// nearestT is [CubicBez.Nearest] refined around its answer with
+// closestT, since Nearest is accurate only to about 1e-12 of b's size,
+// which can be as large as tol.
+func nearestT(b CubicBez, p Point, tol float64) (t, dist float64) {
+	t, dist = b.Nearest(p, tol/16)
+	lo, hi := max(t-1.0/64, 0), min(t+1.0/64, 1)
+	if u, d := closestT(b.Sub(lo, hi), p); d < dist {
+		t, dist = lo+u*(hi-lo), d
+	}
+	return t, dist
+}

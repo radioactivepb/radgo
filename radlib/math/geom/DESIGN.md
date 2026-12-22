@@ -192,10 +192,36 @@ slice moves, a the edges across a vertical line.
 | BenchmarkUnion10k | union of spiky stars, 10 000 vertices | about 330–370 ms |
 | BenchmarkMinkowskiSum | 100-point star ⊕ 20-point star | about 47 ms |
 
+### Cubic–cubic intersection (bezclip.go)
+
+`CubicBez.IntersectCubic` uses fat-line Bézier clipping (Sederberg and
+Nishita) with the conservative strip (all control points, plus tol),
+splits the larger piece when a step clips less than 20 percent, and
+stops when both pieces are straight within tol/4. The meeting point of
+the two chords is refined on each curve, then by Newton steps on
+c(t) − d(u) = 0. Differences from the note:
+
+- Overlap: the shared piece's ends are end points of c or d, so the
+  end points within tol of the other curve are paired along c, and a
+  pair counts when 16 points between lie within tol of the other curve
+  and the piece has length (a closed curve's ends are one point).
+- Two passes: a coarse one (tol at least 1e-6 of the size), where a
+  near-coincident stretch is short and cheap, then the fine one. Where the curves
+  nearly coincide over a stretch (contact of high order, found by the
+  fuzzer), the fine pass can spend its work bound there; the coarse
+  pass's hits that meet tol are then kept, so a separate crossing is
+  not lost.
+- Hits merge when their points are within tol or c stays within 2·tol
+  of d between them, as they are found and again at the end; more
+  than 9 merge closest first.
+- The tol floor is 1e-12 of the size and also 2^-48 of the largest
+  coordinate: below that, rounding of the coordinates decides.
+- Work: at most 2^14 piece pairs and 256 raw hits per pass; the
+  nearest-point refinement inside the loop is a bounded golden-section
+  search, not `Nearest`, whose 2^16-step bound was too slow there.
+
 ## Not built yet (later stages)
 
-- Cubic–cubic intersection (`CubicBez.IntersectCubic`, Bézier clipping
-  with overlap detection).
 - Stage 3: triangulation (checked against earcut's fixtures).
 - Clipping open polylines by a region, curve booleans, a fast
   rectangle clip (see the stage 2 note's non-goals).

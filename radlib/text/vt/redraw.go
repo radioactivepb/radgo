@@ -1,5 +1,7 @@
 package vt
 
+import "strings"
+
 // Resizing in step with a shell's redraw.
 //
 // A shell told of a new size draws its prompt and the line being edited
@@ -36,8 +38,8 @@ type pendingSize struct {
 	// bound is the first row the shell may have drawn last time, taken
 	// when the sign of its redraw came: -1 when that is not known.
 	bound int64
-	// fresh: nothing but the shell has drawn from bound on.
-	fresh bool
+	// moved is promptDraw.moved then.
+	moved bool
 }
 
 // RedrawSign is how a shell's output shows that it starts to draw its
@@ -100,10 +102,11 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 	if !p.set || p.armed || s.repaints || s.buf != s.primary {
 		return
 	}
+	s.settleHeld(true) // before the shell erases what it drew
 	p.armed = true
-	p.bound, p.fresh = -1, false
+	p.bound, p.moved = -1, true
 	if d := &s.prompt; d.set && !d.partial {
-		p.fresh = !d.moved
+		p.moved = d.moved
 		p.bound = d.at.Line
 		if d.at.Col > 0 {
 			p.bound++ // the row is shared with the end of a command's output
@@ -116,38 +119,53 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 func (s *Screen) redrawResize() {
 	p := s.pend
 	s.pend = pendingSize{}
+	var held [][]Cell
 	// Rows of the shell's last drawing that are in the history are out
 	// of its reach: it went up as far as the top of the screen and
 	// draws all of it again from there. They are dropped, or a prompt
 	// taller than the window would leave a copy of its top in the
-	// history each time it is drawn. Which rows they are is known in
-	// two ways:
+	// history each time it is drawn. Dropping a row that is not the
+	// shell's loses output for good, where leaving one of its rows is
+	// only a copy, so a row goes only when two things say it is the
+	// shell's:
 	//
-	//   - The screen saw where the drawing started (see promptStarts)
-	//     and nothing but the shell has drawn since, as far as it can
-	//     tell (see promptDraw.moved). Then it is the rows from there.
-	//   - Otherwise the shell's own count: it went up by the rows it
-	//     drew, and the moves the top of the screen stopped are the
-	//     rows it could not reach (see countUp). The count is no help
-	//     where the shell drew more rows than it counts, in a window
-	//     of a column or a row, but it never takes for the shell's a
-	//     row of output that only shares a line with the prompt.
-	if !s.repaints && s.buf == s.primary && s.cur.y == 0 {
-		from, total := int64(-1), s.hist.total
-		switch over := int64(s.upOver); {
-		case p.fresh && p.bound >= 0:
-			from = p.bound
-		case over > 0:
-			// Not above where it last started, should it count a row
-			// too many: zsh does after drawing in a window of one or
-			// two rows.
-			from = max(total-over, p.bound)
+	//   - It is not above where the screen last saw the shell start to
+	//     draw (see promptStarts). When it saw no start, nothing goes.
+	//   - The shell counts it: it went up by the rows it drew, and the
+	//     moves the top of the screen stopped are rows it could not
+	//     reach (see countUp). Or it is wrapped into the top row of the
+	//     screen, one logical line with what the shell stands on: a
+	//     shell draws more rows than it counts in a window too narrow
+	//     for its prompt. When the shell did not count at all, that
+	//     alone is taken only while no line break has come since the
+	//     start, which output of another program would have brought.
+	if total := s.hist.total; !s.repaints && s.buf == s.primary && s.cur.y == 0 && p.bound >= 0 && p.bound < total {
+		over := int64(s.upOver)
+		from := total
+		if over > 0 || !p.moved {
+			for from > p.bound && from > s.FirstLine() && s.lineWrapped(from-1) {
+				from--
+			}
 		}
-		if from = max(from, s.FirstLine()); from < total && (p.fresh && p.bound >= 0 || s.upOver > 0) {
+		lo := max(p.bound, s.FirstLine())
+		from = max(min(from, total-over), lo)
+		if from < total {
 			s.dropHistoryFrom(from, p.track)
 			// The drawing filled the screen and more. In a taller
 			// screen it stays at the bottom, under lines back from
 			// the history.
+			s.pull = true
+		}
+		// The rows between, from the start the screen saw: most likely
+		// the shell's too, which draws more rows than it counts in a
+		// window shorter than its prompt. They are taken out and held
+		// until the new drawing shows their text again, and put back
+		// if it does not: see settleHeld.
+		for n := lo; n < from; n++ {
+			held = append(held, append([]Cell(nil), s.AbsLine(n)...))
+		}
+		if len(held) > 0 {
+			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
 		}
 	}
@@ -173,8 +191,153 @@ func (s *Screen) redrawResize() {
 		// This is where the shell's drawing starts now.
 		partial := s.prompt.set && s.prompt.partial
 		s.promptStarts(partial)
+		s.prompt.held, s.prompt.heldTrack = held, p.track
+		held = nil
+	}
+	if len(held) > 0 {
+		s.putBack(s.hist.total+int64(s.cur.y), held, p.track)
 	}
 	s.resized = true
+}
+
+// squeezed is the text of rows without its blanks.
+func squeezed(b []rune, rows ...[]Cell) []rune {
+	for _, l := range rows {
+		for _, c := range l {
+			if c.Width != 0 && c.Rune != 0 && c.Rune != ' ' {
+				b = append(b, c.Rune)
+			}
+		}
+	}
+	return b
+}
+
+// heldDrawn reports whether the shell's drawing, from where it started
+// to the cursor's row, shows the text of the rows held back.
+func (s *Screen) heldDrawn() bool {
+	d := &s.prompt
+	want := squeezed(nil, d.held...)
+	if len(want) == 0 {
+		return true
+	}
+	var got []rune
+	for n := max(d.at.Line, s.FirstLine()); n <= s.hist.total+int64(s.cur.y); n++ {
+		got = squeezed(got, s.AbsLine(n))
+	}
+	return strings.Contains(string(got), string(want))
+}
+
+// settleHeld decides about the rows redrawResize took out of the
+// history as most likely copies of the prompt. When the drawing shows
+// their text, copies they were, and they are gone. Otherwise, and at
+// last, they are something else and go back above the drawing: it is
+// better to keep a copy of a prompt than to lose a row of output. At
+// the end of a Write only a drawing that shows them decides, since the
+// rest of it may still come.
+func (s *Screen) settleHeld(last bool) {
+	d := &s.prompt
+	if len(d.held) == 0 {
+		return
+	}
+	switch {
+	case s.heldDrawn():
+	case !last:
+		return
+	default:
+		s.putBack(d.at.Line, d.held, d.heldTrack)
+	}
+	d.held, d.heldTrack = nil, nil
+}
+
+// SettleRedraw ends what a redraw after ResizeAtRedraw left undecided:
+// rows that are probably copies of the prompt are held back until the
+// new drawing shows their text, and go back into the history now if it
+// has not. Call it a moment after TakeResized has reported the size,
+// when the shell has had time to draw.
+func (s *Screen) SettleRedraw() { s.settleHeld(true) }
+
+// putBack inserts rows above line at, in the history. Rows of the
+// screen above that line go into the history before them. The rows are
+// cut to the width of the screen where they are wider.
+func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
+	h := &s.hist
+	at = min(max(at, s.FirstLine()), h.total+int64(s.cur.y))
+	var lines [][]Cell
+	for _, l := range rows {
+		n := len(l)
+		for n > 0 && l[n-1].Rune == 0 || n > 0 && l[n-1].Rune == ' ' && !l[n-1].Wrapped {
+			n--
+		}
+		wrapped := n == len(l) && n > 0 && l[n-1].Wrapped
+		l = l[:n]
+		for first := true; first || len(l) > 0; first = false {
+			k := min(len(l), s.cols)
+			row := blankLine(s.cols, Style{})
+			copy(row, l[:k])
+			l = l[k:]
+			for i := range row {
+				row[i].Wrapped = false
+			}
+			row[s.cols-1].Wrapped = len(l) > 0 || wrapped && k == s.cols
+			lines = append(lines, row)
+		}
+	}
+	k := int64(len(lines))
+	if at >= h.total {
+		// Above a row of the screen: the rows over it scroll away first.
+		r := int(at - h.total)
+		for y := range r {
+			h.push(s.primary.lines[y])
+		}
+		for _, l := range lines {
+			h.push(l)
+		}
+		b := s.primary
+		copy(b.lines, b.lines[r:])
+		for y := len(b.lines) - r; y < len(b.lines); y++ {
+			b.lines[y] = blankLine(s.cols, Style{})
+		}
+		if c := s.cursorOf(b); c != nil {
+			c.y = max(c.y-r, 0)
+		}
+		s.scrolled += r
+	} else {
+		var after [][]Cell
+		for h.total > at {
+			after = append(after, append([]Cell(nil), h.pop()...))
+		}
+		for _, l := range lines {
+			h.push(l)
+		}
+		for i := len(after) - 1; i >= 0; i-- {
+			h.push(after[i])
+		}
+	}
+	move := func(n *int64) {
+		if *n >= at {
+			*n += k
+		}
+	}
+	s.alignMarks()
+	for i := range s.marks {
+		move(&s.marks[i])
+	}
+	for i := range s.markInfo {
+		if o := &s.markInfo[i].out; o.Line >= 0 {
+			move(&o.Line)
+		}
+	}
+	for _, pl := range s.gfx.placements {
+		move(&pl.line)
+	}
+	move(&s.output[0].Line)
+	move(&s.output[1].Line)
+	move(&s.input.Line)
+	move(&s.prompt.at.Line)
+	for _, p := range track {
+		move(&p.Line)
+	}
+	s.markAllDirty()
 }
 
 // SetRepaintsOnResize says that what feeds the screen keeps a screen of
@@ -282,6 +445,11 @@ func (s *Screen) endLineAbove() {
 		}
 		return
 	}
+	s.endHistoryLine()
+}
+
+// endHistoryLine ends the logical line of the newest history row there.
+func (s *Screen) endHistoryLine() {
 	h := &s.hist
 	if h.n == 0 || h.line(h.n-1).flags&clineWrapped == 0 {
 		return

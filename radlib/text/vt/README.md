@@ -163,6 +163,7 @@ func main() {
   - [func (s \*Screen) PromptMarks(a, b int64) []PromptMark](<#Screen.PromptMarks>)
   - [func (s \*Screen) PtySized(cols int, track ...\*Pos)](<#Screen.PtySized>)
   - [func (s \*Screen) RectText(a, b Pos) string](<#Screen.RectText>)
+  - [func (s \*Screen) RepaintDone()](<#Screen.RepaintDone>)
   - [func (s \*Screen) ReportSize()](<#Screen.ReportSize>)
   - [func (s \*Screen) Resize(cols, rows int, track ...\*Pos)](<#Screen.Resize>)
   - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
@@ -180,6 +181,7 @@ func main() {
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
+  - [func (s \*Screen) SettleRedraw()](<#Screen.SettleRedraw>)
   - [func (s \*Screen) Shifted() int](<#Screen.Shifted>)
   - [func (s \*Screen) Size() (int, int)](<#Screen.Size>)
   - [func (s \*Screen) SyncHold(now time.Time) time.Duration](<#Screen.SyncHold>)
@@ -1211,6 +1213,15 @@ func (s *Screen) RectText(a, b Pos) string
 
 RectText returns the text of the block between columns a.Col and b.Col on lines a.Line to b.Line (either corner first), one line per row with trailing spaces cut: a rectangular selection.
 
+<a name="Screen.RepaintDone"></a>
+### func (\*Screen) RepaintDone
+
+```go
+func (s *Screen) RepaintDone()
+```
+
+RepaintDone says that nothing more of the repaint a pseudo console answered the last size with is on its way (see SetRepaintsOnResize). The front end calls it a moment after TakeResized has reported the size. A cursor address before that is taken for more of the repaint.
+
 <a name="Screen.ReportSize"></a>
 ### func (\*Screen) ReportSize
 
@@ -1337,7 +1348,7 @@ SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
 func (s *Screen) SetRepaintsOnResize(on bool)
 ```
 
-SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when the cursor is next sent to the top\-left corner, where that repaint starts. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
+SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when that repaint has come, and the history then ends where it starts. Call RepaintDone a moment after TakeResized has reported the size. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
 
 <a name="Screen.SetScrollback"></a>
 ### func (\*Screen) SetScrollback
@@ -1365,6 +1376,15 @@ func (s *Screen) SetWordSeparators(sep string)
 ```
 
 SetWordSeparators sets the characters, besides space, that end a word for WordAt and IsWordAt; "" restores DefaultWordSeparators.
+
+<a name="Screen.SettleRedraw"></a>
+### func (\*Screen) SettleRedraw
+
+```go
+func (s *Screen) SettleRedraw()
+```
+
+SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that are probably copies of the prompt are held back until the new drawing shows their text, and go back into the history now if it has not. Call it a moment after TakeResized has reported the size, when the shell has had time to draw.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted

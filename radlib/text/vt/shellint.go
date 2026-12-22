@@ -104,6 +104,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		}
 		return
 	case 'C':
+		s.settleHeld(true)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState = 1
@@ -187,18 +188,19 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
-	// moved: something may have been printed from at on that the shell
-	// did not draw, or the shell may have drawn its prompt again lower
-	// down, so the rows from at on are not known to be the prompt's. A
-	// line break says so for a shell that draws without one (bash) or
-	// does not say when its line is entered (no bracketed paste); for
-	// zsh, an erase below the prompt, which comes before a completion
-	// list and also when it draws the prompt again under the output of
-	// a background job.
+	// moved: a line break has come since. The shell's own drawing may
+	// have brought it (zsh ends the rows of its prompt with one), and
+	// so may the output of another program, so rows that wrapped into
+	// the history since are no longer known to be the shell's.
 	moved bool
+	// held are rows taken out of the history just above at, until the
+	// drawing shows whether they were copies of it: see settleHeld.
+	held      [][]Cell
+	heldTrack []*Pos
 }
 
 func (s *Screen) promptStarts(partial bool) {
+	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,
 		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
@@ -280,6 +282,7 @@ func (s *Screen) dropMarks(a, b int64) {
 		s.inputSet = false
 	}
 	if s.prompt.at.Line >= a && s.prompt.at.Line <= b {
+		s.settleHeld(true)
 		s.prompt = promptDraw{}
 	}
 }

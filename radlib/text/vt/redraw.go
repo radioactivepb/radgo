@@ -87,7 +87,12 @@ func (s *Screen) redrawResize() {
 	if !s.repaints && p.from >= 0 && s.cur.y == s.upperBound() && s.cur.y == 0 && p.from < s.hist.total {
 		s.dropHistoryFrom(p.from, p.track)
 	}
+	// Nothing of the prompt is left for Resize to keep count of: the
+	// shell has erased it and stands where it starts.
+	editing := s.shellEditing
+	s.shellEditing = false
 	s.Resize(p.cols, p.rows, p.track...)
+	s.shellEditing = editing
 	s.resized = true
 }
 

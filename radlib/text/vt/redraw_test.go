@@ -100,3 +100,61 @@ func TestRepaintingConsoleKeepsOutputOnce(t *testing.T) {
 		t.Fatalf("the typed line is there %d times:\n%s", strings.Count(all, "abcdefghix"), all)
 	}
 }
+
+// A shell that answers late: the screen keeps its size while the shell
+// still writes for the old one, goes up and erases, and takes the new
+// size as the first character for it is printed.
+func TestResizeAtRedrawWaitsForTheShell(t *testing.T) {
+	s := NewScreen(20, 6, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.Write([]byte("one\r\ntwo\r\n$ echo a long command that wraps"))
+	s.ResizeAtRedraw(10, 6)
+	// Still drawing for 20 columns: a character typed, then the redraw's
+	// way up and its erase.
+	s.Write([]byte("!"))
+	s.Write([]byte("\r\x1b[K\x1b[A\x1b[K\r"))
+	if c, _ := s.Size(); c != 20 || !s.ResizePending() || s.TakeResized() {
+		t.Fatalf("resized before the redraw: %d columns, pending %v", c, s.ResizePending())
+	}
+	s.Write([]byte("$ echo a long command that wraps!"))
+	if c, _ := s.Size(); c != 10 || s.ResizePending() || !s.TakeResized() {
+		t.Fatalf("not resized at the redraw: %d columns, pending %v", c, s.ResizePending())
+	}
+	want := []string{"one", "two", "$ echo a long command that wraps!"}
+	if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A command line taller than the screen: each redraw starts at the top
+// row and scrolls the line's first rows into the history again. The
+// rows the last redraw left there are dropped, so the line is there
+// once.
+func TestResizeAtRedrawDropsWhatTheShellCannotReach(t *testing.T) {
+	s := NewScreen(10, 3, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	line := "$ " + strings.Repeat("0123456789", 4) + "end" // five rows of ten
+	s.Write([]byte("one\r\ntwo\r\n" + line))
+	for _, cols := range []int{10, 9, 10} {
+		s.ResizeAtRedraw(cols, 2)
+		// bash: up to the top of what it drew, erasing each row.
+		s.Write([]byte("\r\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\r" + line))
+		want := []string{"one", "two", line}
+		if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("at %d columns: got %q, want %q", cols, got, want)
+		}
+	}
+}
+
+// CancelResize forgets the size, and a redraw then changes nothing.
+func TestResizeAtRedrawCancelled(t *testing.T) {
+	s := NewScreen(20, 4, nil)
+	s.SetShellEditing(true)
+	s.Write([]byte("$ ls"))
+	s.ResizeAtRedraw(10, 4)
+	s.CancelResize()
+	s.Write([]byte("\r\x1b[K$ ls"))
+	if c, _ := s.Size(); c != 20 || s.ResizePending() || s.TakeResized() {
+		t.Fatalf("%d columns, pending %v", c, s.ResizePending())
+	}
+}

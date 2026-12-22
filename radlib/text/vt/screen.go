@@ -511,9 +511,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
-	// A change of height alone moves no text between rows, except under
-	// a shell at its prompt, whose rows reflow keeps count of.
-	reflowed := cols != s.cols || s.shellEditing && s.buf == s.primary
+	reflowed := cols != s.cols
 	if reflowed {
 		s.reflow(cols, rows, track)
 	} else {

@@ -296,10 +296,15 @@ func (dw *docWriter) paragraph(b *bytes.Buffer, p *Paragraph) {
 }
 
 func (dw *docWriter) runs(b *bytes.Buffer, runs []Run) {
-	for i := 0; i < len(runs); i++ {
+	for i := 0; i < len(runs); {
 		r := runs[i]
+		j := i + 1
+		for j < len(runs) && runs[j].Link == r.Link {
+			j++
+		}
 		if r.Link == "" {
-			dw.run(b, r, false)
+			dw.seq(b, runs[i:j], false)
+			i = j
 			continue
 		}
 		// One hyperlink element for neighbouring runs with the same link.
@@ -309,13 +314,28 @@ func (dw *docWriter) runs(b *bytes.Buffer, runs []Run) {
 			id := dw.pkg.AddRel(dw.part, opc.RelHyperlink, r.Link, true)
 			b.WriteString(`<w:hyperlink r:id="` + id + `">`)
 		}
-		j := i
-		for j < len(runs) && runs[j].Link == r.Link {
-			dw.run(b, runs[j], true)
+		dw.seq(b, runs[i:j], true)
+		b.WriteString("</w:hyperlink>")
+		i = j
+	}
+}
+
+// seq writes runs; neighbouring runs with the same Field are one field
+// whose result they are.
+func (dw *docWriter) seq(b *bytes.Buffer, runs []Run, link bool) {
+	for i := 0; i < len(runs); {
+		r := runs[i]
+		if r.Field == "" {
+			dw.run(b, r, link)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(runs) && runs[j].Field == r.Field {
 			j++
 		}
-		b.WriteString("</w:hyperlink>")
-		i = j - 1
+		dw.field(b, runs[i:j], link)
+		i = j
 	}
 }
 
@@ -397,7 +417,7 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 		dw.image(b, r.Image, rpr)
 		return
 	case r.Field != "":
-		dw.field(b, r, rpr, link)
+		dw.field(b, []Run{r}, link)
 		return
 	}
 	if r.Text == "" {
@@ -429,15 +449,16 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 	b.WriteString("</w:r>")
 }
 
-// field writes a field run: its instruction, then Text as the cached
-// result. The result is written as text with tabs and breaks, like any
-// run.
-func (dw *docWriter) field(b *bytes.Buffer, r Run, rpr string, link bool) {
+// field writes a field: its instruction (the runs' Field), then the
+// runs' text as the cached result, each run with its own formatting.
+func (dw *docWriter) field(b *bytes.Buffer, runs []Run, link bool) {
+	rpr := dw.rPr(runs[0], link)
 	fmt.Fprintf(b, `<w:r>%s<w:fldChar w:fldCharType="begin"/></w:r><w:r>%s<w:instrText xml:space="preserve"> %s </w:instrText></w:r><w:r>%s<w:fldChar w:fldCharType="separate"/></w:r>`,
-		rpr, rpr, esc(r.Field), rpr)
-	res := r
-	res.Field = ""
-	dw.run(b, res, link)
+		rpr, rpr, esc(runs[0].Field), rpr)
+	for _, r := range runs {
+		r.Field = ""
+		dw.run(b, r, link)
+	}
 	fmt.Fprintf(b, `<w:r>%s<w:fldChar w:fldCharType="end"/></w:r>`, rpr)
 }
 

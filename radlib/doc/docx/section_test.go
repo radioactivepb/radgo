@@ -403,7 +403,7 @@ func TestReadFieldSplitResult(t *testing.T) {
 		`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>IF </w:instrText></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple><w:r><w:instrText> = 1 "a" "b"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>a</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
 	d := readBytes(t, wordFiles(t, body, "", "", nil))
 	runs := d.Blocks[0].(*Paragraph).Runs
-	want := []Run{{Text: "22 December 2026", Field: `DATE \@ "d MMMM yyyy"`}, {Text: "a"}}
+	want := []Run{{Text: "22 December", Field: `DATE \@ "d MMMM yyyy"`}, {Text: " 2026", Bold: true, Field: `DATE \@ "d MMMM yyyy"`}, {Text: "a"}}
 	if !reflect.DeepEqual(runs, want) {
 		t.Errorf("runs %+v", runs)
 	}
@@ -412,6 +412,30 @@ func TestReadFieldSplitResult(t *testing.T) {
 	}
 	if d.Text() != "22 December 2026a\n" {
 		t.Errorf("Text %q", d.Text())
+	}
+	if md := d.Markdown(nil); md != "22 December **2026**a\n" {
+		t.Errorf("Markdown %q", md)
+	}
+	// Written back, the two runs are one field.
+	back := readBytes(t, writeDoc(t, d))
+	if !reflect.DeepEqual(back.Blocks[0].(*Paragraph).Runs[:2], want[:2]) {
+		t.Errorf("round trip %+v", back.Blocks[0].(*Paragraph).Runs)
+	}
+}
+
+// The separator of a field past the nesting cap does not end the
+// instruction of the innermost kept field.
+func TestReadFieldNestingCapSeparate(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<w:p>`)
+	for i := 0; i < 16; i++ {
+		b.WriteString(`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>IF </w:instrText></w:r>`)
+	}
+	b.WriteString(`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>REF x</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>hidden</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`)
+	b.WriteString(`<w:r><w:instrText>more hidden</w:instrText></w:r><w:r><w:t>also hidden</w:t></w:r></w:p>`)
+	d := readBytes(t, wordFiles(t, b.String(), "", "", nil))
+	if txt := d.Text(); txt != "\n" {
+		t.Errorf("Text %q", txt)
 	}
 }
 

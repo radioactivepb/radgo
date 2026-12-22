@@ -31,6 +31,8 @@ const (
 
 // Named pipe values for CreateNamedPipe.
 const (
+	PIPE_ACCESS_INBOUND           = 0x00000001
+	PIPE_ACCESS_OUTBOUND          = 0x00000002
 	PIPE_ACCESS_DUPLEX            = 0x00000003
 	FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
 	FILE_FLAG_OVERLAPPED          = 0x40000000

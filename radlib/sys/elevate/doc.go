@@ -90,15 +90,17 @@
 //
 // # Windows
 //
-// Start creates a pipe named \\.\pipe\radlib-elevate-<32 random hex
-// digits>, open only to the user and Administrators, local clients only,
-// one instance. It then runs ShellExecuteEx with the "runas" verb on the
+// Start creates two one-way pipes, \\.\pipe\radlib-elevate-<32 random
+// hex digits> to the helper and the same name with "-r" back, each open
+// only to the user and Administrators, local clients only, one
+// instance. It then runs ShellExecuteEx with the "runas" verb on the
 // checked path, with HelperArg and the pipe name as arguments, and
-// checks that the started process runs that path (QueryFullProcessImageNameW),
-// that it is the pipe's client, and that its first frame names its own
-// process ID. The helper accepts only a pipe name of exactly that form,
-// opens it so the caller can identify it but not act as it
-// (SECURITY_IDENTIFICATION), and exits when the caller's process ends.
+// checks that the started process runs that path
+// (QueryFullProcessImageNameW), that it is the client of both pipes,
+// and that its first frame names its own process ID. The helper accepts
+// only a pipe name of exactly that form, opens both pipes so the caller
+// can identify it but not act as it (SECURITY_IDENTIFICATION), and
+// exits when the caller's process ends.
 // A 32-bit program on 64-bit Windows sees System32 redirected, so a
 // helper there is refused: use Program Files. The Windows backend needs
 // Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.

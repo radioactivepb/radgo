@@ -12,7 +12,6 @@ func (s *Screen) print(r rune) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	s.upOver = 0
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -83,7 +82,6 @@ func (s *Screen) printASCII(run []byte) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	s.upOver = 0
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0
 	for len(run) > 0 {
 		if s.gb != segment.GraphemePlain || s.insert || graphics || s.cur.wrapNext ||

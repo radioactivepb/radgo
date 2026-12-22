@@ -182,6 +182,7 @@ func main() {
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
   - [func (s \*Screen) SettleRedraw()](<#Screen.SettleRedraw>)
+  - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
   - [func (s \*Screen) Shifted() int](<#Screen.Shifted>)
   - [func (s \*Screen) Size() (int, int)](<#Screen.Size>)
   - [func (s \*Screen) SyncHold(now time.Time) time.Duration](<#Screen.SyncHold>)
@@ -1385,6 +1386,15 @@ func (s *Screen) SettleRedraw()
 ```
 
 SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that are probably copies of the prompt are held back until the new drawing shows their text, and go back into the history now if it has not. Call it a moment after TakeResized has reported the size, when the shell has had time to draw.
+
+<a name="Screen.ShellChanged"></a>
+### func (\*Screen) ShellChanged
+
+```go
+func (s *Screen) ShellChanged()
+```
+
+ShellChanged says that another shell edits at the terminal than the one before: whether the last one used bracketed paste says nothing about this one.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted

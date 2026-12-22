@@ -55,6 +55,7 @@ type ptySizer struct {
 	silent   bool        // the program let the last wait time out
 	editing  bool        // the shell was editing when last looked at
 	asked    time.Time   // when a new size was last wanted
+	shell    int         // the process group of the shell last seen at its prompt
 	draws    uint64      // numbers the shell's redraws, for their timers
 	repaints uint64      // numbers the repaints of a pseudo console, for their timers
 	settling bool        // more of the last one may be on its way: see sizeSettles
@@ -172,9 +173,10 @@ func interactive(args []string) bool {
 // not the one that was started: a shell can run another shell, or
 // replace itself with another program (exec).
 func (v *View) shellEditing() bool {
-	kind := notShell
+	kind, pg := notShell, 0
 	if v.ptyF != nil && !v.exitd {
-		if pg, err := pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
+		var err error
+		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
 			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
 				kind = kindOf(p.Name)
 			}
@@ -189,6 +191,12 @@ func (v *View) shellEditing() bool {
 		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
 			kind = notShell
 		}
+	}
+	if kind != notShell && pg != v.sz.shell {
+		if v.sz.shell != 0 {
+			v.c.scr.ShellChanged() // a shell started from the shell, or back
+		}
+		v.sz.shell = pg
 	}
 	on, s := kind != notShell, v.c.scr
 	if on && !v.sz.editing {

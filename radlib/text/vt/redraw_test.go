@@ -235,3 +235,26 @@ func TestResizeAtRedrawHeldRows(t *testing.T) {
 		})
 	}
 }
+
+// Output that comes in the same Write call as the shell's redraw is
+// still not the shell's: the line breaks it brings are more than the
+// drawing has. Its rows that scrolled into the history stay when the
+// shell draws again.
+func TestResizeAtRedrawKeepsOutputAfterTheRedraw(t *testing.T) {
+	s := NewScreen(10, 2, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	line := "$ " + strings.Repeat("0123456789", 4) + "end" // five rows of ten
+	redraw := "\r\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\r" + line
+	s.Write([]byte("one\r\n\x1b[?2004h" + line))
+	s.ResizeAtRedraw(10, 3)
+	s.Write([]byte(redraw + "\r\nout1\r\nout2\r\nout3\r\nout4\r\n"))
+	s.ResizeAtRedraw(10, 2)
+	s.Write([]byte(redraw))
+	s.SettleRedraw()
+	got := strings.Join(logicalLines(s), "\n")
+	for _, w := range []string{"one", "out1", "out2"} {
+		if !strings.Contains(got, w+"\n") {
+			t.Errorf("%q is gone:\n%s", w, got)
+		}
+	}
+}

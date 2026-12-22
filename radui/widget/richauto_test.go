@@ -379,6 +379,18 @@ func TestRichAutoformatTyping(t *testing.T) {
 		t.Errorf("in italics: %q", e.Markdown())
 	}
 	richReload(t, e)
+	// Marks that cross: the bold text ended before the closing "_".
+	for _, c := range []struct{ typed, want string }{
+		{"**_a**_ b", "**_a_** b\n"},
+		{"*~~a*~~ b", "~~*a*~~ b\n"},
+		{"**_a** b_ c", "*__a__ b* c\n"},
+	} {
+		e.SetMarkdown("")
+		typeKeys(t, r, e, c.typed)
+		if e.Markdown() != c.want {
+			t.Errorf("typed %q: %q, want %q", c.typed, e.Markdown(), c.want)
+		}
+	}
 	// Bold typed after a heading's mark stays.
 	e.SetMarkdown("")
 	press(r, window.KeyB, window.ModPrimary)

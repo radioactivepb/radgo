@@ -1156,15 +1156,22 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 		keep = append(keep, s)
 	}
 	cw.surfaces = keep
+	// Buffers of other sizes that the window server still shows don't
+	// count: while the window is resized, those can be all there are.
+	fits := func(s *darwin.Surface) bool { return s.W == fw && s.H == fh }
 	var pick *darwin.Surface
 	for tries := 0; pick == nil; tries++ {
+		n := 0
 		for _, s := range cw.surfaces {
-			if s.W == fw && s.H == fh && s != cw.shown && !s.InUse() {
+			if !fits(s) {
+				continue
+			}
+			if n++; s != cw.shown && !s.InUse() {
 				pick = s
 				break
 			}
 		}
-		if pick == nil && len(cw.surfaces) < 3 {
+		if pick == nil && n < 3 {
 			s, err := darwin.NewSurface(fw, fh)
 			if err != nil {
 				return nil, err
@@ -1177,13 +1184,10 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 				// The window server is holding every buffer; draw into
 				// the oldest rather than stall the app.
 				for _, s := range cw.surfaces {
-					if s != cw.shown {
+					if fits(s) && s != cw.shown {
 						pick = s
 						break
 					}
-				}
-				if pick == nil {
-					pick = cw.surfaces[0]
 				}
 				break
 			}

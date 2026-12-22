@@ -22,6 +22,16 @@ type Document struct {
 	// margins. Read fills them from the last section.
 	PageSize PageSize
 	Margins  float64 // points on every side
+
+	// Section is the last section's page setup, headers and footers (all
+	// of a one-section document); earlier sections end at paragraphs with
+	// a SectionEnd. Read always fills it, with PageSize and Margins (the
+	// left margin) equal to its page. When writing, nil writes PageSize
+	// and Margins as before, with no headers or footers; when PageSize or
+	// Margins is set and differs from Section's page, it wins over it.
+	//
+	// Experimental: new in 0.3.
+	Section *Section
 }
 
 // PageSize is a page size in points.
@@ -55,6 +65,14 @@ type Paragraph struct {
 	Align string
 	// Runs is the paragraph's content.
 	Runs []Run
+
+	// SectionEnd, when not nil, ends a section with this paragraph:
+	// the section's page setup, headers and footers (Word keeps them in
+	// the paragraph's properties). Only paragraphs directly in the body
+	// can end a section.
+	//
+	// Experimental: new in 0.3.
+	SectionEnd *Section
 }
 
 // List places a paragraph in a list.
@@ -102,6 +120,21 @@ type Run struct {
 	// Footnote and Endnote are the ID of the note this run refers to,
 	// 0 for none; such a run has no text.
 	Footnote, Endnote int
+
+	// Field is the instruction of a field whose result Text is: "PAGE"
+	// (the page number), "NUMPAGES", `DATE \@ "yyyy-MM-dd"` and so on;
+	// FieldKeyword gives its keyword. Read sets it, trimmed, for the
+	// fields whose keyword is in FieldNames, joining the runs of a result
+	// that share their formatting, so a footer's "Page 3 of 9" reads as
+	// text with two field runs; other fields (TOC, REF, ...) show their
+	// results as plain text, as before. Write writes Field as the
+	// instruction with Text as the cached result; neighbouring runs with
+	// the same Field are one field's result. A field run is never merged
+	// with runs outside its field; Text and Markdown show its Text as
+	// plain text.
+	//
+	// Experimental: new in 0.3.
+	Field string
 }
 
 // Image is a picture in the document.

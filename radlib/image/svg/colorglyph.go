@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -61,6 +62,9 @@ func emojiPresOf(rs []rune) emojiPres {
 	if (zwj || tone) && graphemes.IsExtendedPictographic(base) {
 		return presColor
 	}
+	if base >= 0x1F1E6 && base <= 0x1F1FF && len(rs) == 1 {
+		return presNone // half a flag
+	}
 	if width.EmojiPresentation(base) {
 		return presDefault
 	}
@@ -120,6 +124,18 @@ func clusterLen(rs []rune) int {
 	return len([]rune(s[:graphemes.FirstGrapheme(s)]))
 }
 
+// listed reports whether f's family is one of fams by name, or fams has
+// the generic family emoji.
+func listed(f *sfnt.Font, fams []string) bool {
+	for _, n := range fams {
+		n = strings.TrimSpace(n)
+		if strings.EqualFold(n, "emoji") || n != "" && (strings.EqualFold(n, f.Name(sfnt.NameTypographicFamily)) || strings.EqualFold(n, f.Name(sfnt.NameFamily))) {
+			return true
+		}
+	}
+	return false
+}
+
 // emojiFace picks the face of a sequence that starts with r and has
 // presentation p, or nil to pick it as for any other character.
 func (c *conv) emojiFace(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
@@ -147,14 +163,21 @@ func (c *conv) emojiFace(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 // as in Chrome, but not from the one a generic name stands for, which
 // the document did not choose.
 func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
+	tc := c.textCache()
+	good := func(f *sfnt.Font) bool {
+		return f != nil && f.GlyphIndex(r) != 0 && (p == presDefault || (p == presColor) == c.isColor(f, r))
+	}
+	var named []string
+	for _, f := range st.req.Families {
+		if !genericFamilies[strings.ToLower(strings.TrimSpace(f))] {
+			named = append(named, f)
+		}
+	}
 	var lists [][]string
 	switch p {
 	case presDefault:
-		var named []string
-		for _, f := range st.req.Families {
-			if !genericFamilies[strings.ToLower(strings.TrimSpace(f))] {
-				named = append(named, f)
-			}
+		if st.raw != nil && good(st.raw) && listed(st.raw, named) {
+			return st.raw
 		}
 		lists = [][]string{append(named, "emoji")}
 	case presColor:
@@ -162,11 +185,25 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	case presText:
 		lists = [][]string{st.req.Families, {"sans-serif", "serif", "monospace"}}
 	}
+	// With no family listed but the span's own, a colour font found for
+	// another emoji serves this one too, so that text of many emoji asks
+	// the FontSource once and not once for each.
+	uk := st.reqKey + "|emoji"
+	reuse := p != presText && len(named) <= 1
+	if reuse {
+		for _, f := range tc.used[uk] {
+			if f.GlyphIndex(r) != 0 && c.isColor(f, r) {
+				return f
+			}
+		}
+	}
 	for _, l := range lists {
 		req := st.req
 		req.Families = l
-		f := c.askFace(req, r)
-		if f != nil && f.GlyphIndex(r) != 0 && (p == presDefault || (p == presColor) == c.isColor(f, r)) {
+		if f := c.askFace(req, r); good(f) {
+			if reuse && c.isColor(f, r) {
+				tc.used[uk] = append(tc.used[uk], f)
+			}
 			return f
 		}
 	}
@@ -258,9 +295,43 @@ func (r *renderer) renderGlyph(cv gfx.Canvas, n *Glyph) {
 	defer cv.Restore()
 	cv.Concat(n.Transform)
 	cv.SetAlpha(n.Opacity)
-	var work int64
-	if !n.Font.Draw(cv, n.ID, n.Size, 0, 0, n.Foreground, &colorglyph.Options{MaxWork: left, Work: &work}) && n.Font.IsColorGlyph(n.ID) {
+	r.drawGlyph(cv, n, left)
+}
+
+// drawGlyph paints n at the canvas's resolution or, when that is over
+// the limits of one glyph (a detailed emoji thousands of pixels large),
+// at a lower one, scaled up, as filters do.
+func (r *renderer) drawGlyph(cv gfx.Canvas, n *Glyph, left int64) {
+	opts := &colorglyph.Options{MaxWork: left, Work: new(int64)}
+	defer func() { r.work += *opts.Work * workGlyph }()
+	if n.Font.Draw(cv, n.ID, n.Size, 0, 0, n.Foreground, opts) {
+		return
+	}
+	const maxSide = 4096
+	size := n.Size * scaleOf(cv.Transform())
+	tries := 6
+	if !(size >= 256) || math.IsInf(size, 0) {
+		tries = 0
+	}
+	for range tries {
+		size = min(size/2, maxSide)
+		im, err := n.Font.Rasterize(n.ID, size, 0, n.Foreground, maxSide, opts)
+		if err != nil {
+			continue
+		}
+		if s := im.Surface; s != nil {
+			// Charged on the canvas itself too, as all of a glyph's work is.
+			k := n.Size / size
+			at := gfx.Rect{X: float64(im.X) * k, Y: float64(im.Y) * k, W: float64(s.W) * k, H: float64(s.H) * k}
+			w, h := cv.Size()
+			seen := transformRect(at, cv.Transform()).Intersect(gfx.Rect{W: float64(w), H: float64(h)})
+			if r.spend(math.Max(0, seen.W) * math.Max(0, seen.H) * workImage) {
+				cv.DrawImage(s, at)
+			}
+		}
+		return
+	}
+	if n.Font.IsColorGlyph(n.ID) {
 		r.dropped++
 	}
-	r.work += work * workGlyph
 }

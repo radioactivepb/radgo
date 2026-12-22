@@ -2,6 +2,7 @@ package colorglyph
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"math"
 	"testing"
@@ -20,12 +21,12 @@ func TestRasterizeMatchesDraw(t *testing.T) {
 		for g := range f.Sfnt().NumGlyphs() {
 			id := sfnt.GlyphID(g)
 			if !f.IsColorGlyph(id) {
-				if _, err := f.Rasterize(id, 40, 0, fg, 512); !errors.Is(err, ErrNotColor) {
+				if _, err := f.Rasterize(id, 40, 0, fg, 512, nil); !errors.Is(err, ErrNotColor) {
 					t.Errorf("%s glyph %d: %v, want ErrNotColor", name, g, err)
 				}
 				continue
 			}
-			im, err := f.Rasterize(id, 40, 0.25, fg, 512)
+			im, err := f.Rasterize(id, 40, 0.25, fg, 512, nil)
 			if err != nil {
 				t.Errorf("%s glyph %d: %v", name, g, err)
 				continue
@@ -54,16 +55,29 @@ func TestRasterizeMatchesDraw(t *testing.T) {
 func TestRasterizeErrors(t *testing.T) {
 	fg := gfx.RGB(0, 0, 0)
 	f := hostileFont(t, colrtest.V1(map[uint16][]byte{1: colrtest.GlyphSolid(1)}, nil))
-	if _, err := f.Rasterize(1, 100, 0, fg, 32); !errors.Is(err, ErrTooLarge) {
+	if _, err := f.Rasterize(1, 100, 0, fg, 32, nil); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("a 100 px glyph in 32 px: %v", err)
 	}
 	for _, size := range []float64{math.NaN(), math.Inf(1), -20} {
-		if im, err := f.Rasterize(1, size, 0, fg, 512); err == nil {
+		if im, err := f.Rasterize(1, size, 0, fg, 512, nil); err == nil {
 			t.Errorf("size %g: %+v", size, im)
 		}
 	}
-	if _, err := hostileFont(t, colrtest.Nest(60)).Rasterize(1, 16, 0, fg, 512); !errors.Is(err, ErrTooComplex) {
+	if _, err := hostileFont(t, colrtest.Nest(60)).Rasterize(1, 16, 0, fg, 512, nil); !errors.Is(err, ErrTooComplex) {
 		t.Errorf("60 nested composites: %v", err)
+	}
+	// A glyph refused does not cost making its surface.
+	nest := hostileFont(t, colrtest.Nest(60))
+	if n := heapGrowth(func() { nest.Rasterize(1, 3000, 0, fg, 4096, nil) }); n > 1<<20 {
+		t.Errorf("refusing a large glyph allocates %d bytes", n)
+	}
+	// Large in area though not a side past maxSide, and opts' budget.
+	wide := hostileFont(t, colrtest.V1(map[uint16][]byte{1: colrtest.GlyphSolid(1)}, nil))
+	if im, err := wide.Rasterize(1, 7000, 0, fg, 1<<14, nil); !errors.Is(err, ErrTooComplex) {
+		t.Errorf("a glyph of over %d pixels: %+v, %v", colorMaxGroupPixels, im, err)
+	}
+	if _, err := f.Rasterize(1, 100, 0, fg, 512, &Options{MaxWork: 10}); !errors.Is(err, ErrTooComplex) {
+		t.Errorf("a glyph over MaxWork: %v", err)
 	}
 }
 
@@ -112,5 +126,42 @@ func TestOptions(t *testing.T) {
 	hostileFont(t, colrtest.V1(map[uint16][]byte{1: root}, layers)).Draw(s, 1, 32, 10, 50, fg, &Options{Work: &walk})
 	if walk < 16000*colorWalkWork {
 		t.Errorf("walking 16384 paints counts %d", walk)
+	}
+}
+
+// A CBLC table with many records is searched once a glyph to know
+// whether it is in colour, and its size counts as work.
+func TestStrikeRecords(t *testing.T) {
+	be := binary.BigEndian
+	const records = 1 << 16
+	b := make([]byte, 8+48+8*records)
+	be.PutUint32(b, 0x00030000)
+	be.PutUint32(b[4:], 1)
+	be.PutUint32(b[8:], 56)
+	be.PutUint32(b[16:], records)
+	b[52], b[53], b[54] = 20, 20, 32
+	be.PutUint16(b[50:], 0xFFFF)
+	raw := colrtest.Font(t, colrtest.V1(map[uint16][]byte{1: colrtest.GlyphSolid(1)}, nil))
+	withCBLC := func(b []byte) *Font {
+		// In the place of the name table, which nothing here reads.
+		return parseHostile(t, bytes.Replace(colrtest.SwapTable(t, raw, "name", b), []byte("name"), []byte("CBLC"), 1))
+	}
+	f := withCBLC(b)
+	if f.strikeRecords != records {
+		t.Fatalf("%d records, want %d", f.strikeRecords, records)
+	}
+	if len(f.isColor) != 1 {
+		t.Errorf("%d answers kept", len(f.isColor))
+	}
+	var work int64
+	f.Draw(gfx.NewSurface(32, 32), 1, 16, 0, 20, gfx.RGB(0, 0, 0), &Options{Work: &work})
+	if work < records*colorScanWork {
+		t.Errorf("work %d for %d records", work, records)
+	}
+	// A count past the end of the table is not believed.
+	be.PutUint32(b[16:], 1<<31)
+	f = withCBLC(b)
+	if f.strikeRecords > int64(len(b)) {
+		t.Errorf("%d records in %d bytes", f.strikeRecords, len(b))
 	}
 }

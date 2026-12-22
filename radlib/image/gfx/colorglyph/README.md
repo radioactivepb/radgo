@@ -90,7 +90,7 @@ true
   - [func (f \*Font) Draw(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color, opts \*Options) bool](<#Font.Draw>)
   - [func (f \*Font) HasColor() bool](<#Font.HasColor>)
   - [func (f \*Font) IsColorGlyph(id sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
-  - [func (f \*Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int) (Image, error)](<#Font.Rasterize>)
+  - [func (f \*Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int, opts \*Options) (Image, error)](<#Font.Rasterize>)
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
 - [type Image](<#Image>)
 - [type Options](<#Options>)
@@ -206,10 +206,10 @@ Experimental: new in 0.4.
 ### func (\*Font) Rasterize
 
 ```go
-func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int) (Image, error)
+func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int, opts *Options) (Image, error)
 ```
 
-Rasterize paints colour glyph id as an image, for a glyph cache, with an em of size pixels and the pen sub pixels (0 to 1) to the right of a whole pixel. fg is as in Draw. It returns ErrTooLarge when the image would be more than maxSide pixels a side, ErrTooComplex when the glyph is over the budget Draw describes, and ErrNotColor.
+Rasterize paints colour glyph id as an image, for a glyph cache, with an em of size pixels and the pen sub pixels (0 to 1) to the right of a whole pixel. fg is as in Draw. It returns ErrTooLarge when the image would be more than maxSide pixels a side, ErrTooComplex when the glyph is over the budget Draw describes or what opts allows, and ErrNotColor. opts may be nil.
 
 Experimental: new in 0.4.
 
@@ -254,10 +254,11 @@ type Options struct {
     // with what Work holds already. Draw paints no glyph that would go
     // past it.
     MaxWork int64
-    // Work, if not nil, has the work done added to it, for glyphs that
-    // turn out to be over a budget too. It counts what the budget of one
-    // glyph counts and also reading the glyph's paint and decoding its
-    // bitmap, so it can end up somewhat past MaxWork.
+    // Work, if not nil, has the work done added to it: what the budget
+    // of one glyph counts, reading the glyph's paint and finding and
+    // decoding its bitmap. For a glyph refused as over a budget it is
+    // what finding that out took. The last glyph can take it somewhat
+    // past MaxWork.
     Work *int64
 }
 ```

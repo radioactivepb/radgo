@@ -517,7 +517,7 @@ func FuzzPaint(f *testing.F) {
 			if s.Transform() != m || s.Clip() != clip {
 				t.Fatalf("glyph %d: canvas state changed", g)
 			}
-			fo.Rasterize(id, 13, 0.25, gfx.RGB(10, 20, 30), 512)
+			fo.Rasterize(id, 13, 0.25, gfx.RGB(10, 20, 30), 512, nil)
 			s.Rotate(0.2)
 			fo.Draw(s, id, 20, 4, 30, gfx.RGB(10, 20, 30), nil)
 		}

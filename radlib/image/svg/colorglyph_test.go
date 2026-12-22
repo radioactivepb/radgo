@@ -1,7 +1,10 @@
 package svg
 
 import (
+	"encoding/binary"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,13 +97,139 @@ func TestEmojiFace(t *testing.T) {
 	}
 }
 
+// cmapOf is a cmap table (format 12) of the glyph id for each of rs.
+func cmapOf(rs string, id sfnt.GlyphID) []byte {
+	m := map[rune]bool{}
+	for _, r := range rs {
+		m[r] = true
+	}
+	be := binary.BigEndian
+	b := []byte{0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12, 0, 12, 0, 0}
+	b = be.AppendUint32(b, uint32(16+12*len(m)))
+	b = be.AppendUint32(b, 0)
+	b = be.AppendUint32(b, uint32(len(m)))
+	for _, r := range slices.Sorted(maps.Keys(m)) {
+		b = be.AppendUint32(b, uint32(r))
+		b = be.AppendUint32(b, uint32(r))
+		b = be.AppendUint32(b, uint32(id))
+	}
+	return b
+}
+
+// A symbol that is not an emoji by default stays plain when a plain font
+// has it, also after an emoji, and whatever came before in the document.
+func TestSymbolFace(t *testing.T) {
+	colr := fontData(t, "NotoColorEmojiCOLR.subset.ttf")
+	id := parseFont(t, colr).GlyphIndex('🐶')
+	withCmap := func(rs string, color bool) *sfnt.Font {
+		b := colrtest.SwapTable(t, colr, "cmap", cmapOf(rs, id))
+		if !color {
+			b = colrtest.SwapTable(t, b, "COLR", nil)
+		}
+		return parseFont(t, b)
+	}
+	color := withCmap("😀☀❤♥", true)
+	// The font for any character is the colour one, as on a system where
+	// it comes first; ♥ is only in it.
+	fonts := families{"Latin": parseFont(t, fontData(t, "NotoSans-Regular.subset.ttf")),
+		"serif": withCmap("☀❤", false), "Noto Color Emoji COLR": color, "emoji": color, "": color}
+	for _, tc := range []struct {
+		family, text string
+		want         int // colour glyphs
+	}{
+		{"Latin", "☀", 0},
+		{"Latin", "😀", 1},
+		{"Latin", "😀☀", 1},
+		{"Latin", "😀 ❤☀", 1},
+		{"Latin", "☀😀❤", 1},
+		{"Latin", "☀\ufe0f❤", 1},
+		{"Latin", "♥", 1},
+		{"Latin", "♥☀", 1},
+		{"Latin", "☀♥", 1},
+		{"Latin", "♥</text><text>☀❤", 0}, // the second text's are plain
+		{"Latin, Noto Color Emoji COLR", "☀❤", 2},
+		{"Latin, emoji", "☀❤", 2},
+	} {
+		doc := buildText(t, `<g font-family="`+tc.family+`"><text y="50">`+tc.text+`</text></g>`, &Options{Fonts: fonts})
+		n := len(glyphs(doc))
+		if strings.Contains(tc.text, "<text>") {
+			n-- // ♥
+		}
+		if n != tc.want {
+			t.Errorf("%s %+q: %d colour glyphs, want %d", tc.family, tc.text, n, tc.want)
+		}
+	}
+}
+
+// An emoji too detailed to paint thousands of pixels large is painted
+// smaller and scaled up, not left out.
+func TestGlyphLarge(t *testing.T) {
+	fonts := emojiFonts(t)
+	const size = 4000
+	body := func(attrs string) string {
+		return `<text y="900" font-size="1000" font-family="Color"` + attrs + `>🥳</text>`
+	}
+	draw := func(b string, px int) (*renderer, *gfx.Surface) {
+		doc := buildText(t, `<svg width="200" height="200" viewBox="0 0 1250 1250">`+b+`</svg>`, &Options{Fonts: fonts})
+		s := gfx.NewSurface(px, px)
+		s.Scale(float64(px)/200, float64(px)/200)
+		return doc.render(s), s
+	}
+	for _, tc := range []struct{ name, body string }{
+		{"plain", body("")},
+		{"mask", `<mask id="m" style="mask-type:alpha">` + body("") + `</mask><rect width="1250" height="1250" fill="lime" mask="url(#m)"/>`},
+	} {
+		_, small := draw(tc.body, 250)
+		x0, y0, x1, y1, r0, g0, b0 := inkBox(small)
+		r, big := draw(tc.body, size)
+		X0, Y0, X1, Y1, r1, g1, b1 := inkBox(big)
+		if r.dropped != 0 {
+			t.Errorf("%s: %d left out", tc.name, r.dropped)
+		}
+		const k = size / 250
+		for _, d := range []int{X0 - x0*k, Y0 - y0*k, X1 - x1*k, Y1 - y1*k} {
+			if d < -2*k || d > 2*k {
+				t.Errorf("%s: drawn in (%d, %d)-(%d, %d), want %d times (%d, %d)-(%d, %d)", tc.name, X0, Y0, X1, Y1, k, x0, y0, x1, y1)
+				break
+			}
+		}
+		for _, d := range []float64{r1 - r0, g1 - g0, b1 - b0} {
+			if d < -6 || d > 6 {
+				t.Errorf("%s: mean colour %.0f %.0f %.0f, want %.0f %.0f %.0f", tc.name, r1, g1, b1, r0, g0, b0)
+				break
+			}
+		}
+	}
+}
+
+// A glyph refused as too complex takes little of the budget: a filter
+// after it is still drawn.
+func TestGlyphRefused(t *testing.T) {
+	colr := fontData(t, "NotoColorEmojiCOLR.subset.ttf")
+	id := uint16(parseFont(t, colr).GlyphIndex('🐶'))
+	f := parseFont(t, colrtest.SwapTable(t, colr, "COLR", colrtest.V1(map[uint16][]byte{id: colrtest.NestComposite(1, 60)}, nil)))
+	doc := buildText(t, `<text y="50" font-size="100" font-family="F">`+strings.Repeat("🐶", 200)+`</text>
+		<rect x="20" y="20" width="60" height="60" fill="lime" style="filter:blur(4px)"/>`, &Options{Fonts: families{"F": f}})
+	s := gfx.NewSurface(100, 100)
+	r := doc.render(s)
+	if r.dropped != 200 {
+		t.Errorf("%d left out, want 200", r.dropped)
+	}
+	if r.work > r.maxWork/4 {
+		t.Errorf("work %d of %d", r.work, r.maxWork)
+	}
+	if _, _, _, _, _, g, _ := inkBox(s); g < 100 {
+		t.Errorf("the blurred rectangle is missing: mean green %.0f", g)
+	}
+}
+
 func TestEmojiPresentation(t *testing.T) {
 	for _, tc := range []struct {
 		s    string
 		want emojiPres
 	}{
 		{"a", presNone}, {"❤", presNone}, {"1", presNone}, {"é", presNone},
-		{"😀", presDefault}, {"🇯🇵", presDefault},
+		{"😀", presDefault}, {"🇯🇵", presDefault}, {"🇯", presNone},
 		{"❤️", presColor}, {"1️⃣", presColor}, {"👍🏽", presColor}, {"👩‍🚀", presColor},
 		{"😀︎", presText}, {"क्‍ष", presNone},
 	} {

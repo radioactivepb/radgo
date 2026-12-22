@@ -57,13 +57,13 @@ const (
 )
 
 // workPerPixel is how much work the filters, the offscreen content and
-// the colour glyphs of one rendering may take in total, for each pixel of the canvas grown by
-// workMargin pixels on every side. A unit is filtergraph's, about a
-// nanosecond: the budget is about a microsecond per output pixel. The
-// margin gives small canvases, whose filters mostly work around the
-// canvas, enough for ordinary documents. The budget grows with the
-// canvas like the work does, so what a document may do does not depend
-// on the size it is drawn at.
+// the colour glyphs of one rendering may take in total, for each pixel
+// of the canvas grown by workMargin pixels on every side. A unit is
+// filtergraph's, about a nanosecond: the budget is about a microsecond
+// per output pixel. The margin gives small canvases, whose filters
+// mostly work around the canvas, enough for ordinary documents. The
+// budget grows with the canvas like the work does, so what a document
+// may do does not depend on the size it is drawn at.
 const (
 	workPerPixel = 1024
 	workMargin   = 256

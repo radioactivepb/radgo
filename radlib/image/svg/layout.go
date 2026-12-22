@@ -2,6 +2,7 @@ package svg
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -689,12 +690,13 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 //
 // prev is the previous character's face, or nil: a character common to
 // many scripts (punctuation, digits, spaces) that the span's face lacks
-// stays in it when it can, so that it matches the text around it.
+// stays in it when it can, so that it matches the text around it. It
+// does not where that would draw a symbol in colour: see fallbackFace.
 func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 	if st.face != nil && st.face.GlyphIndex(r) != 0 {
 		return st.face
 	}
-	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 {
+	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 && !c.isColor(prev, r) {
 		switch shape.ScriptOf(r) {
 		case "Zyyy", "Zinh":
 			return prev
@@ -735,6 +737,17 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 			}
 		}
 		return nil
+	}
+	if c.isColor(f, r) {
+		// As in Chrome, a symbol that is not an emoji by default is drawn
+		// in colour only from a family listed, or when no other font has
+		// it. The colour font is not kept for the characters after it.
+		if !listed(f, st.req.Families) {
+			if g := c.emojiFallback(st, r, presText); g != nil {
+				return g
+			}
+		}
+		return f
 	}
 	if f != st.raw {
 		tc.used[uk] = append(tc.used[uk], f)
@@ -1194,9 +1207,10 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 	}
 	faces := make([]*sfnt.Font, n)
 	c.emojiFaces(ch, rs, spanOf, faces)
+	emoji := slices.Clone(faces) // nil for the other characters
 	for i, r := range rs {
-		if faces[i] != nil {
-			continue // an emoji
+		if emoji[i] != nil {
+			continue
 		}
 		st := ch.spans[spanOf[i]].st
 		if i > 0 && spanOf[i-1] == spanOf[i] && faces[i-1] != nil && joinsPrevious(r) {
@@ -1204,7 +1218,7 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 			continue
 		}
 		var prev *sfnt.Font
-		if i > 0 && spanOf[i-1] == spanOf[i] {
+		if i > 0 && spanOf[i-1] == spanOf[i] && emoji[i-1] == nil {
 			prev = faces[i-1]
 		}
 		faces[i] = c.runeFace(st, r, prev)

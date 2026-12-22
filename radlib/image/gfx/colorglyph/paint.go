@@ -48,6 +48,9 @@ const (
 	colorBlendWork    = 16   // a pixel composited in a separable blend mode
 	colorDecodeWork   = 4    // a pixel of a bitmap decoded or reduced, on top (Options.Work)
 	colorWalkWork     = 16   // a paint table visited, on top (Options.Work)
+	colorCountWork    = 64   // a paint table visited, for a glyph refused after counting
+	colorReadWork     = 32   // a stop read and sorted, for the same
+	colorScanWork     = 8    // an index record of a CBLC table, which lookups go through
 	colorHSLWork      = 24   // a pixel composited in a hue, saturation, colour or luminosity mode
 )
 
@@ -91,6 +94,7 @@ type colorPainter struct {
 	work   int64 // units of work so far
 	segs   int64 // outline segments loaded
 	extra  int64 // work outside the budget: bitmaps decoded (Options.Work)
+	spent  int64 // work the counting pass itself did: outlines and stops read
 	over   bool  // the budget is spent
 	drew   bool  // something was filled inside the clip
 }
@@ -266,6 +270,7 @@ func (p *colorPainter) outline(g sfnt.GlyphID) *colorOutline {
 	}
 	p.segs += int64(len(p.out.Segments))
 	p.charge(colorEdgeWork * int64(len(p.out.Segments)))
+	p.spent += colorEdgeWork * int64(len(p.out.Segments))
 	if p.segs > colorMaxSegments {
 		p.over = true
 	}
@@ -417,6 +422,7 @@ func (p *colorPainter) stops(cl *fontcolor.ColorLine) (stops []gfx.Stop, lo, hi 
 	if p.dry && p.over {
 		return nil, 0, 0, 0
 	}
+	p.spent += colorReadWork * int64(cl.Len())
 	p.stop = cl.Stops(p.stop[:0])
 	// Sorts the stops and rescales them to 0..1.
 	l, h := fontcolor.NormalizeColorLine(p.stop)
@@ -730,7 +736,8 @@ func reduce(s *gfx.Surface, k int) *gfx.Surface {
 // is drawn onto c once. gfx's cost for a shape follows the shape's
 // extent on the surface it is drawn on, so this is what keeps the work
 // to the glyph's size on any canvas. With direct set, c is already
-// such a surface (Rasterize's) and is painted on directly.
+// such a surface (Rasterize's, made when the glyph is known to fit)
+// and is painted on directly.
 //
 // ext is the glyph's bounds in font units from colorExtents, if bounded.
 //
@@ -783,7 +790,14 @@ func colorPaint(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 		tol = s.Tolerance
 	}
 	p = &colorPainter{f: f, dry: true, root: root, tol: tol, max: limit}
-	defer func() { work = p.work + p.extra + colorWalkWork*walked }()
+	defer func() {
+		work = p.work + colorWalkWork*walked
+		if !ok {
+			// Refused: p.work is what painting would have taken.
+			work = p.spent + colorCountWork*walked
+		}
+		work += p.extra + colorScanWork*f.strikeRecords
+	}()
 	p.st = append(p.st, paintLevel{xf: xf, box: root, group: -1})
 	if bounded {
 		// The glyph box (y up in font units) in device pixels.
@@ -824,6 +838,11 @@ func colorPaint(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 	// Paint.
 	q := &colorPainter{max: limit, c: c, f: f, root: root, tol: tol, out: p.out, stop: p.stop, outs: p.outs}
 	if direct {
+		if l, ok := c.(*lazySurface); ok {
+			l.s = gfx.NewSurface(l.w, l.h)
+			c, q.c = l.s, l.s
+			p.extra += 2 * int64(l.w) * int64(l.h)
+		}
 		q.st = append(q.st, paintLevel{xf: xf, box: root, group: -1})
 		c.Save()
 		c.SetTransform(gfx.Identity)
@@ -832,7 +851,7 @@ func colorPaint(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem floa
 		ok = f.col.Paint(id, q, opts)
 		q.unwind()
 		c.Restore()
-		p.extra = q.extra
+		p.extra += q.extra
 		return ok, p, 0
 	}
 	s := gfx.NewSurface(root.Dx(), root.Dy())

@@ -711,3 +711,24 @@ func TestMediaSeveralParts(t *testing.T) {
 		t.Errorf("budget: %d comments, %v", len(cs), err)
 	}
 }
+
+// A drawing or comments part past MaxPartSize is ErrTooLarge.
+func TestMediaPartTooLarge(t *testing.T) {
+	big := strings.Repeat(" ", 5000)
+	data := excelFiles(t, "", "",
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/>`,
+		map[string]string{
+			"xl/drawings/drawing1.xml": `<xdr:wsDr xmlns:xdr="x">` + big + `</xdr:wsDr>`,
+			"xl/comments1.xml":         `<comments>` + big + `</comments>`,
+		})
+	wb, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wb.Sheets[0].Images(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Images: %v", err)
+	}
+	if _, err := wb.Sheets[0].Comments(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Comments: %v", err)
+	}
+}

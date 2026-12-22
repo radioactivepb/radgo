@@ -342,6 +342,28 @@ jobs:
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
           exit $rc
+      - name: macOS end-to-end (RADUI_E2E=1)
+        # Real Cocoa windows, popups, menus, file panels, text input and
+        # NSAccessibility in the runner's logged-in session (radgo #36). A
+        # test that cannot work there skips with a reason.
+        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADUI_E2E: "1"
+        # -p 1: one test binary at a time, so no other test's window takes
+        # the keyboard from the one under test.
+        run: |
+          rc=0
+          go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
+            ./radui/window ./radui/a11y > "$RUNNER_TEMP/e2e.json" || rc=$?
+          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/e2e.json" "${{ matrix.name }} e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
+          exit $rc
       - name: service end-to-end (RADLIB_SERVICE_E2E=1)
         # radlib/sys/service against the real service manager (radgo #14):
         # systemd system units and socket activation on Linux, launchd

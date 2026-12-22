@@ -1,0 +1,4 @@
+go test fuzz v1
+byte(')')
+int8(-87)
+[]byte("100\xff08\xdf\xff0\xff\xff")

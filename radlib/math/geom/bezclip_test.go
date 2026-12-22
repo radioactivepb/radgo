@@ -388,7 +388,13 @@ func FuzzIntersectCubic(f *testing.F) {
 					found = true
 				}
 			}
-			if !found {
+			if found {
+				continue
+			}
+			// A polyline of 100 segments can cross where the curve passes
+			// just beyond the other's end; ask a finer one.
+			fine, _ := polyCrossings(c, d, 2000)
+			if slices.ContainsFunc(fine, func(p Point) bool { return p.Dist(x) <= 1e-2*size }) {
 				t.Fatalf("missed the crossing near %v; hits %v", x, hits)
 			}
 		}
@@ -587,5 +593,49 @@ func TestIntersectCubicJoins(t *testing.T) {
 	}
 	if pairs < 500 {
 		t.Errorf("only %d pairs", pairs)
+	}
+}
+
+// Two curves that go around a loop in opposite directions cross twice at
+// the point where they cross themselves, also when one is moved a little
+// or goes around the loop at another speed; and a narrow hairpin that
+// both follow the same way is one stretch.
+func TestIntersectCubicOppositeLoops(t *testing.T) {
+	c := CubicBez{Pt(2, 7), Pt(7, 0), Pt(8, 7), Pt(3, 4)}
+	const tol = 1e-3
+	r := rand.New(rand.NewPCG(25, 8))
+	for i := range 300 {
+		move := func(p Point) Point {
+			return p.Add(Pt(4*tol*(r.Float64()-0.5), 4*tol*(r.Float64()-0.5)))
+		}
+		d := CubicBez{move(c.P3), move(c.P2), move(c.P1), move(c.P0)}
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		n := 0
+		for _, h := range hs {
+			if h.P.Dist(Pt(4.147771, 4.563576)) < 0.05 {
+				n++
+			}
+		}
+		if n < 2 {
+			t.Errorf("case %d: %d hits at the crossing point, want 2: %v\nd=%v", i, n, hs, d)
+		}
+	}
+
+	// Walkers on a narrow hairpin at different speeds.
+	hairpin := func(tip int) (ps []Point) {
+		for k := range 49 {
+			f := 1 - float64(k)/float64(tip)
+			if k > tip {
+				f = float64(k-tip) / float64(48-tip)
+			}
+			ps = append(ps, Pt(1-f, 0.01*f))
+		}
+		return ps
+	}
+	if d := walkDist(hairpin(14), hairpin(34)); d > 0.1 {
+		t.Errorf("walkDist on hairpins = %v, want at most a step", d)
 	}
 }

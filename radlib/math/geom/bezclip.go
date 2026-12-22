@@ -561,23 +561,58 @@ func within(b CubicBez, p Point, d float64) bool {
 // oppositeLoops reports that a and b are at one point and that both
 // curves go around the same loop between them, but in opposite
 // directions. Then they are two crossings at the point where the curves
-// cross themselves, not one stretch.
+// cross themselves, not one stretch. It walks along both curves at once
+// (the discrete Fréchet distance), so their speeds do not matter: the
+// curves are one stretch when a walk forward along both keeps within
+// 2·tol, and opposite when only a walk with one reversed does better.
 func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
 	pa := x.c.Eval(a.t)
 	if pa.Dist(x.c.Eval(b.t)) > 4*x.tol {
 		return false
 	}
-	// On one stretch, points at equal fractions f of both parameter
-	// ranges are close; on opposite loops those at f and 1−f are.
-	var same, opposite, size float64
-	for k := 1; k < 8; k++ {
-		f := float64(k) / 8
-		p := x.c.Eval(a.t + f*(b.t-a.t))
-		same = max(same, p.Dist(x.d.Eval(a.u+f*(b.u-a.u))))
-		opposite = max(opposite, p.Dist(x.d.Eval(b.u+f*(a.u-b.u))))
-		size = max(size, p.Dist(pa))
+	const n = 48
+	var ps, qs [n + 1]Point
+	size, step := 0.0, 0.0
+	for k := range n + 1 {
+		f := float64(k) / n
+		ps[k], qs[k] = x.c.Eval(a.t+f*(b.t-a.t)), x.d.Eval(a.u+f*(b.u-a.u))
+		size = max(size, ps[k].Dist(pa))
+		if k > 0 {
+			step = max(step, ps[k].Dist(ps[k-1]), qs[k].Dist(qs[k-1]))
+		}
 	}
-	return size > 4*x.tol && same > 4*x.tol && opposite <= 2*x.tol
+	if size <= 4*x.tol {
+		return false
+	}
+	forward := walkDist(ps[:], qs[:])
+	if forward <= 2*x.tol+step {
+		return false
+	}
+	slices.Reverse(qs[:])
+	return walkDist(ps[:], qs[:]) < forward
+}
+
+// walkDist returns the discrete Fréchet distance of the point lists: the
+// smallest possible largest distance between two walkers who go along ps
+// and qs from start to end and never step back.
+func walkDist(ps, qs []Point) float64 {
+	row := make([]float64, len(qs))
+	for i, p := range ps {
+		diag := 0.0 // the entry for (i−1, j−1)
+		for j, q := range qs {
+			best := 0.0
+			switch {
+			case i == 0 && j > 0:
+				best = row[j-1]
+			case i > 0 && j == 0:
+				best = row[0]
+			case i > 0:
+				best = min(diag, row[j], row[j-1])
+			}
+			diag, row[j] = row[j], max(best, p.Dist(q))
+		}
+	}
+	return row[len(row)-1]
 }
 
 // overlaps finds the pieces the curves share. Straight curves on one

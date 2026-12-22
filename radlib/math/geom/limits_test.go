@@ -118,3 +118,30 @@ func TestCleanTangledRing(t *testing.T) {
 		t.Errorf("small MaxWork: %v, want ErrTooLarge", err)
 	}
 }
+
+// A simple ring with as many vertices as the default limit allows stays
+// well within the default work limit, though tests take a quarter of it.
+func TestLargeSimpleInput(t *testing.T) {
+	const n = DefaultMaxVertices / 4
+	ring := make(Ring, n)
+	var squares []Ring
+	for i := range ring {
+		s, c := math.Sincos(2 * math.Pi * float64(i) / n)
+		k := 1 + 0.1*math.Sin(float64(i)*0.01)
+		ring[i] = Point{k * c, k * s}
+	}
+	for i := range n / 4 {
+		x, y := float64(2*(i%256)), float64(2*(i/256))
+		squares = append(squares, Ring{{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}})
+	}
+	// Steps grow a little faster than n: leave room for that.
+	opt := &BoolOptions{Limits: Limits{MaxWork: DefaultMaxWork / 4 * 8 / 10}}
+	for i, rings := range [][]Ring{{ring}, squares} {
+		mp, err := Clean(RingSet{Rings: rings}, opt)
+		if err != nil {
+			t.Errorf("input %d: %v", i, err)
+		} else if len(mp) != len(rings) {
+			t.Errorf("input %d: %d polygons, want %d", i, len(mp), len(rings))
+		}
+	}
+}

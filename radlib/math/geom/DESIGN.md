@@ -101,7 +101,7 @@ follows records the choices, and where the code differs from the note.
 - **Work and memory.** `searchAlong` skips parts of the R-trees that are
   far from the line of the segment, so a long diagonal segment does not
   look at every hot pixel in its bounding box. Steps are weighted by
-  time: a crossing counts 32, an orientation that needs `math/big` 64,
+  time: a crossing counts 32, an R-tree node 2, an orientation that needs `math/big` 64,
   and 32 entries moved in a sweep's status 1. `DefaultMaxIntersections`
   is 2^20 (the note said 2^22): 2^22 crossings took about 1 GB. The
   slowest hostile inputs tried (a random ring that crosses itself 2^20
@@ -255,15 +255,18 @@ c(t) − d(u) = 0. Differences from the note:
   point moved by 1e-6, found in review). The search then runs again on
   every pair of 1/16 of each curve with a bound per pair, so that other
   crossings are found, and a walk of 256 steps along each curve finds
-  the crossings inside the stretch by the change of side. On 5815
-  crossings of nearly equal random curves, compared with a walk of 3000
-  steps confirmed by Newton, this missed one, next to a cusp.
+  the crossings inside the stretch by the change of side. On 5435
+  crossings of nearly equal random curves, found by a walk of 3000 steps
+  and confirmed by Newton, this missed none; it can still miss two
+  crossings within one step, or one next to a cusp.
 - Hits merge when each curve stays within 2·tol of the other between
   them (tested on both curves, so a double point of one curve that lies
   on the other keeps both its parameters), as they are found and again
-  at the end, and when the stretch between them has the same length on
-  both curves (otherwise a crossing at the point where two nearly equal
-  curves cross themselves would join its neighbour); more than 9 merge
+  at the end; each is compared only with the part of the other curve
+  between the hits, so that a crossing at the point where two nearly
+  equal curves cross themselves does not join its neighbour, and two
+  hits around one loop that the curves follow in opposite directions
+  stay two (`oppositeLoops`). More than 9 merge
   closest in parameters first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.

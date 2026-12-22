@@ -55,6 +55,10 @@ type pyMessage struct {
 	Fields  []string `json:"fields"`
 	Defects []string `json:"defects"`
 	Parts   []pyPart `json:"parts"`
+
+	// SplitsWords is set when this Python adds a space between the
+	// encoded words of a display name (see splits_words in reademl.py).
+	SplitsWords bool `json:"splits_words"`
 }
 
 // TestPythonInterop writes messages and reads them back with Python's
@@ -144,6 +148,10 @@ func TestPythonInterop(t *testing.T) {
 		if got.Subject == nil || *got.Subject != m.Subject {
 			t.Errorf("message %d: subject %v, want %q", i, got.Subject, m.Subject)
 		}
+		splits := got.SplitsWords
+		if splits && i == 0 {
+			t.Log("this Python splits display names at encoded words; names compared without spaces")
+		}
 		check := func(field string, got []pyAddr, want []*mail.Address) {
 			if len(got) != len(want) {
 				t.Errorf("message %d: %s %v, want %d addresses", i, field, got, len(want))
@@ -154,7 +162,12 @@ func TestPythonInterop(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got[j].Name != w.Name || got[j].Addr != c.spec {
+				gotName, wantName := got[j].Name, w.Name
+				if splits {
+					// Only the spaces are in doubt: the rest must match.
+					gotName, wantName = strings.ReplaceAll(gotName, " ", ""), strings.ReplaceAll(wantName, " ", "")
+				}
+				if gotName != wantName || got[j].Addr != c.spec {
 					t.Errorf("message %d: %s[%d] = %+v, want %q <%s>", i, field, j, got[j], w.Name, c.spec)
 				}
 			}

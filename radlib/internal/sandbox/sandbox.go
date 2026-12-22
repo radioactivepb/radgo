@@ -9,6 +9,7 @@ package sandbox
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -44,7 +45,7 @@ func (s sys) flatpak() bool { return s.goos == "linux" && s.exists("/.flatpak-in
 
 func (s sys) snap() bool {
 	dir := s.getenv("SNAP")
-	if s.goos != "linux" || !filepath.IsAbs(dir) {
+	if s.goos != "linux" || !path.IsAbs(dir) {
 		return false
 	}
 	exe, err := s.exe()
@@ -60,7 +61,7 @@ func (s sys) real(p string) string {
 	if r, err := s.resolve(p); err == nil {
 		return r
 	}
-	return filepath.Clean(p)
+	return path.Clean(p)
 }
 
 // within reports whether p is inside dir. The root folder is no snap.

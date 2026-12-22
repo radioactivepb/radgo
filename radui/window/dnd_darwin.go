@@ -265,6 +265,10 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	b.dnd.srcWin = cw
+	// The drag takes the mouse, its mouse-up too: what the app thought
+	// was held is released, as on X11.
+	cw.pushReleases(cw.held)
+	cw.held = cw.held[:0]
 	return true
 }
 

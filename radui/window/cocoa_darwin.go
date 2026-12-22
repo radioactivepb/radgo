@@ -337,7 +337,11 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	}
 	cw := b.windowFor(ev.Send("window"))
 	if b.tabletAndGestures(cw, ev, typ) {
-		b.nsapp.Send("sendEvent:", ev)
+		if isPress(typ) {
+			b.sendPress(ev)
+		} else {
+			b.nsapp.Send("sendEvent:", ev)
+		}
 		return
 	}
 	switch typ {
@@ -401,12 +405,23 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDown {
 			b.setLastMouse(ev)
 		}
+		switch typ {
+		case evLeftDown:
+			b.releaseLost(1)
+		case evRightDown:
+			b.releaseLost(2)
+		case evOtherDown:
+			b.releaseLost(1 << (ev.SendUint("buttonNumber") & 63))
+		}
 		if cw != nil && cw.mouseButton(ev, typ) {
-			return // a custom title bar's press, done (titleBarPress)
+			return // AppKit had it, or must not (titleBarPress)
 		}
 	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
 		if typ == evLeftDragged {
 			b.setLastMouse(ev)
+		}
+		if typ == evMouseMoved { // not a drag: no button is down
+			b.releaseLost(0)
 		}
 		if b.lockMotion(ev, typ) {
 			// locked: relative motion only
@@ -425,6 +440,93 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 	}
 	b.nsapp.Send("sendEvent:", ev)
+}
+
+func isPress(typ uint64) bool {
+	return typ == evLeftDown || typ == evRightDown || typ == evOtherDown
+}
+
+// sendPress hands a press inside the content to AppKit and reports
+// whether AppKit took it for itself. The outer points of the content (3
+// at a side, 13 and more at a bottom corner) are also the window's
+// resize border, and a custom title bar's content holds the traffic
+// lights. For a press there -sendEvent: runs a loop of AppKit's own
+// that takes the drags and nearly always the mouse-up too, and returns
+// when it is over. The app must not see such a press: its release never
+// comes, so the button would count as held for good (radgo #104).
+//
+// The loop shows in -currentEvent: after an ordinary press it is still
+// the press, after a loop it is the last mouse event the loop took.
+func (b *cocoaBackend) sendPress(ev darwin.ID) (taken bool) {
+	b.nsapp.Send("sendEvent:", ev)
+	last := b.nsapp.Send("currentEvent")
+	if last == 0 || last == ev {
+		return false
+	}
+	switch last.SendUint("type") {
+	case evLeftUp, evLeftDragged, evRightUp, evRightDragged, evOtherUp, evOtherDragged:
+		if b.pen.down {
+			b.penLeave() // a pen's press: its PenDown is reported already
+		}
+		return true
+	}
+	return false
+}
+
+// releaseLost releases the buttons the app thinks are held and the
+// system says are not: something else got their mouse-ups. handle asks
+// when the pointer moves with no button down and, with the bit of the
+// button it is about, when a new press comes.
+func (b *cocoaBackend) releaseLost(pressing uint64) {
+	var down uint64
+	asked := false
+	for _, cw := range b.windows {
+		if len(cw.held) == 0 {
+			continue
+		}
+		if !asked {
+			down, asked = darwin.Class("NSEvent").SendUint("pressedMouseButtons")&^pressing, true
+		}
+		var lost []Button
+		cw.held, lost = splitHeld(cw.held, down)
+		cw.pushReleases(lost)
+	}
+}
+
+// pushReleases reports the release of buttons, newest first, where the
+// pointer is now.
+func (cw *cocoaWindow) pushReleases(buttons []Button) {
+	x, y, _ := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation"))
+	for i := len(buttons) - 1; i >= 0; i-- {
+		cw.b.app.push(ButtonEvent{cw.w, buttons[i], false, x, y, cw.b.mods})
+	}
+}
+
+// splitHeld divides held into the buttons still down and those not, by
+// the bits of -pressedMouseButtons. A right press may be a Control-click
+// of the left button.
+func splitHeld(held []Button, down uint64) (still, lost []Button) {
+	for _, h := range held {
+		bits := ^uint64(31) // ButtonOther: any of the rest
+		switch h {
+		case ButtonLeft:
+			bits = 1
+		case ButtonRight:
+			bits = 1 | 2
+		case ButtonMiddle:
+			bits = 4
+		case ButtonBack:
+			bits = 8
+		case ButtonForward:
+			bits = 16
+		}
+		if down&bits != 0 {
+			still = append(still, h)
+		} else {
+			lost = append(lost, h)
+		}
+	}
+	return still, lost
 }
 
 // setLastMouse keeps the event StartDrag will start a drag from.
@@ -732,12 +834,13 @@ func (cw *cocoaWindow) pos(ev darwin.ID) (x, y float64, inside bool) {
 	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
 }
 
-// mouseButton reports a button event, and whether it was a press that
-// a custom title bar took (titleBarPress), which AppKit must not see.
-func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
+// mouseButton reports a button event to the app, and returns whether
+// AppKit is done with it: a press it was given here (sendPress), or one
+// a custom title bar took (titleBarPress), which it must not see.
+func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	b := cw.b
 	x, y, inside := cw.pos(ev)
-	pressed := typ == evLeftDown || typ == evRightDown || typ == evOtherDown
+	pressed := isPress(typ)
 	var btn Button
 	switch typ {
 	case evLeftDown, evLeftUp:
@@ -766,9 +869,12 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
 		if cw.titleBarPress(ev, typ, x, y) {
 			return true
 		}
+		if b.sendPress(ev) {
+			return true
+		}
 		cw.held = append(cw.held, btn)
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
-		return false
+		return true
 	}
 	// A release goes to the app only if it saw the press. Control-click
 	// was reported as right, so a left release that matches no held left

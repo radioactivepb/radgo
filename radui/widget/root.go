@@ -301,7 +301,7 @@ type Root struct {
 	hover     []Widget // pointer chain, outermost first
 	hoverGen  int      // counts updateHover runs, so one can tell it was overtaken
 	capture   Widget
-	buttons   int
+	buttons   buttonSet // held, as far as the window's events say
 	pointer   gfx.Point
 	inWindow  bool
 	winFocus  bool
@@ -2626,6 +2626,17 @@ func (r *Root) popupClosed(w popupWindow) {
 		return
 	}
 	r.pressWin = nil
+	r.endPress()
+}
+
+// buttonSet is a set of mouse buttons, a bit for each.
+type buttonSet uint64
+
+func buttonBit(b window.Button) buttonSet { return 1 << (uint(b) & 63) }
+
+// endPress forgets the buttons held and cancels the press they made:
+// their releases will not come.
+func (r *Root) endPress() {
 	r.buttons = 0
 	if c := r.capture; c != nil {
 		r.capture = nil
@@ -2638,18 +2649,28 @@ func (r *Root) popupClosed(w popupWindow) {
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
+	bit := buttonBit(btn)
+	if pressed && r.buttons&bit != 0 {
+		// A button that goes down was up: the release of its last press
+		// got lost (the window system kept it, for a resize say). That
+		// press is over. Counted as held, it would leave the capture
+		// with one widget for good, and that widget would get every
+		// later click (radgo #104).
+		r.cancelDrag()
+		r.endPress()
+	}
 	if d := r.drag; d != nil && !d.out {
 		// Other buttons are ignored; the last release drops.
 		if pressed {
-			r.buttons++
-		} else if r.buttons--; r.buttons <= 0 {
-			r.buttons = 0
+			r.buttons |= bit
+		} else if r.buttons &^= bit; r.buttons == 0 {
 			r.dragRelease(p)
 		}
 		return
 	}
 	if pressed {
-		r.buttons++
+		first := r.buttons == 0
+		r.buttons |= bit
 		lc := &r.lastClick
 		now := r.now()
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
@@ -2660,7 +2681,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		}
 		lc.at, lc.pos, lc.button = now, p, btn
 		lc.presses++
-		if r.buttons == 1 {
+		if first {
 			r.pressLayers = len(r.layers)
 		}
 		if r.capture != nil {
@@ -2702,16 +2723,17 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		}
 		// A press that closed the popup it went down on (popupClosed)
 		// is over: its release will not come.
-		if got != nil && r.buttons > 0 {
+		if got != nil && r.buttons != 0 {
 			r.capture = got
 			got.WidgetBase().pressed = true
 			got.WidgetBase().Invalidate()
 		}
 		return
 	}
-	if r.buttons > 0 {
-		r.buttons--
+	if r.buttons != 0 && r.buttons&bit == 0 {
+		return // released already: the buttons still held are others
 	}
+	r.buttons &^= bit
 	if r.buttons == 0 && r.releaseInMenu(p, btn) {
 		return
 	}

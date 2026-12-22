@@ -111,7 +111,7 @@ type odtWriter struct {
 
 	// List state: the open top-level list and its depth.
 	listID     int
-	listDepth  int
+	items      []string // closing tags of the open list items, outermost first
 	listStyles map[int]*listStyle
 	listOrder  []int
 	listSeen   map[int]bool // list IDs that had a list element before
@@ -125,6 +125,9 @@ type listStyle struct {
 	name    string
 	ordered [10]bool
 	set     [10]bool
+	// headings is set for a list of headings (Word's outline
+	// numbering), whose numbers show the levels above: 1.2.3.
+	headings bool
 }
 
 func (tw *odtWriter) page() {
@@ -352,7 +355,7 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 	// A heading can be a list item too (Word's numbered headings);
 	// ReadText reads it as a heading without the list.
 	if p.List != nil {
-		tw.listItem(b, p.List)
+		tw.listItem(b, p.List, heading > 0)
 	} else {
 		tw.closeList(b)
 	}
@@ -587,12 +590,12 @@ func (tw *odtWriter) note(b *strings.Builder, r docx.Run, depth int) {
 	tw.noteRefs[key] = noteRef{"ftn" + strconv.Itoa(tw.notes), strconv.Itoa(*count)}
 	fmt.Fprintf(b, `<text:note text:id="ftn%d" text:note-class="%s"><text:note-citation>%d</text:note-citation><text:note-body>`, tw.notes, class, *count)
 	// Note bodies are their own blocks: list state is saved around them.
-	saveID, saveDepth := tw.listID, tw.listDepth
-	tw.listID, tw.listDepth = 0, 0
+	saveID, saveItems := tw.listID, tw.items
+	tw.listID, tw.items = 0, nil
 	var nb strings.Builder
 	tw.blocks(&nb, body, depth+1)
 	tw.closeList(&nb)
-	tw.listID, tw.listDepth = saveID, saveDepth
+	tw.listID, tw.items = saveID, saveItems
 	if nb.Len() == 0 {
 		nb.WriteString(`<text:p text:style-name="Standard"/>`)
 	}
@@ -662,9 +665,9 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 
 // listItem opens the list item for a paragraph, closing and opening
 // list elements as its list and level need.
-func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
+func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List, heading bool) {
 	level := min(max(l.Level, 0), 9)
-	if tw.listDepth > 0 && tw.listID != l.ID {
+	if len(tw.items) > 0 && tw.listID != l.ID {
 		tw.closeList(b)
 	}
 	ls := tw.listStyles[l.ID]
@@ -672,6 +675,9 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
 		ls = &listStyle{name: "L" + strconv.Itoa(len(tw.listStyles)+1)}
 		tw.listStyles[l.ID] = ls
 		tw.listOrder = append(tw.listOrder, l.ID)
+	}
+	if heading {
+		ls.headings = true
 	}
 	// The first item of a level decides its numbering; its start value
 	// goes on the item, which ReadText reads as that item's Start.
@@ -682,20 +688,24 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
 			item = fmt.Sprintf(`<text:list-item text:start-value="%d">`, l.Start)
 		}
 	}
-	for tw.listDepth > level+1 {
-		b.WriteString(`</text:list-item></text:list>`)
-		tw.listDepth--
+	for len(tw.items) > level+1 {
+		tw.closeItem(b)
 	}
-	if tw.listDepth == level+1 {
-		b.WriteString(`</text:list-item>` + item)
+	if len(tw.items) == level+1 {
+		b.WriteString(tw.items[level])
+		tw.items[level] = `</text:list-item>`
+		b.WriteString(item)
 		return
 	}
-	for tw.listDepth < level+1 {
-		open := `<text:list-item>`
-		if tw.listDepth == level {
-			open = item
+	for len(tw.items) < level+1 {
+		// Levels above the paragraph's that have no item open get a
+		// list header, which has no number: a list resumed at a deeper
+		// level does not count a parent item twice.
+		open, end := `<text:list-header>`, `</text:list-header>`
+		if len(tw.items) == level {
+			open, end = item, `</text:list-item>`
 		}
-		if tw.listDepth == 0 {
+		if len(tw.items) == 0 {
 			b.WriteString(`<text:list text:style-name="` + ls.name + `"`)
 			if tw.listSeen[l.ID] {
 				b.WriteString(` text:continue-numbering="true"`)
@@ -709,13 +719,20 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
 		} else {
 			b.WriteString(`<text:list>` + open)
 		}
-		tw.listDepth++
+		tw.items = append(tw.items, end)
 	}
 }
 
+// closeItem closes the innermost open list item and its list.
+func (tw *odtWriter) closeItem(b *strings.Builder) {
+	n := len(tw.items) - 1
+	b.WriteString(tw.items[n] + `</text:list>`)
+	tw.items = tw.items[:n]
+}
+
 func (tw *odtWriter) closeList(b *strings.Builder) {
-	for ; tw.listDepth > 0; tw.listDepth-- {
-		b.WriteString(`</text:list-item></text:list>`)
+	for len(tw.items) > 0 {
+		tw.closeItem(b)
 	}
 }
 
@@ -726,7 +743,11 @@ func (tw *odtWriter) listStyleXML(b *strings.Builder) {
 		for lv := 0; lv < 10; lv++ {
 			indent := fmt.Sprintf(`<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-18pt" fo:margin-left="%s"/></style:list-level-properties>`, pt(float64(lv+1)*18))
 			if ls.ordered[lv] {
-				fmt.Fprintf(b, `<text:list-level-style-number text:level="%d" style:num-suffix="." style:num-format="1">%s</text:list-level-style-number>`, lv+1, indent)
+				display := ""
+				if ls.headings && lv > 0 {
+					display = fmt.Sprintf(` text:display-levels="%d"`, lv+1)
+				}
+				fmt.Fprintf(b, `<text:list-level-style-number text:level="%d" style:num-suffix="." style:num-format="1"%s>%s</text:list-level-style-number>`, lv+1, display, indent)
 			} else {
 				bullet := []string{"•", "◦", "▪"}[lv%3]
 				fmt.Fprintf(b, `<text:list-level-style-bullet text:level="%d" text:bullet-char="%s">%s</text:list-level-style-bullet>`, lv+1, bullet, indent)
@@ -825,12 +846,12 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 				fmt.Fprintf(b, ` table:number-rows-spanned="%d"`, rows)
 			}
 			b.WriteString(">")
-			saveID, saveDepth := tw.listID, tw.listDepth
-			tw.listID, tw.listDepth = 0, 0
+			saveID, saveItems := tw.listID, tw.items
+			tw.listID, tw.items = 0, nil
 			var cb strings.Builder
 			tw.blocks(&cb, c.Blocks, depth)
 			tw.closeList(&cb)
-			tw.listID, tw.listDepth = saveID, saveDepth
+			tw.listID, tw.items = saveID, saveItems
 			b.WriteString(cb.String())
 			b.WriteString(`</table:table-cell>`)
 			for range span - 1 {

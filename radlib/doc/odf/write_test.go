@@ -417,19 +417,25 @@ func TestWriteTextRoundTrip(t *testing.T) {
 // content returns a package's content.xml.
 func content(t testing.TB, data []byte) string {
 	t.Helper()
+	return partOf(t, data, "content.xml")
+}
+
+// partOf returns a part of a package.
+func partOf(t testing.TB, data []byte, name string) string {
+	t.Helper()
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range z.File {
-		if f.Name == "content.xml" {
+		if f.Name == name {
 			rc, _ := f.Open()
 			b, _ := io.ReadAll(rc)
 			rc.Close()
 			return string(b)
 		}
 	}
-	t.Fatal("no content.xml")
+	t.Fatal("no " + name)
 	return ""
 }
 
@@ -750,6 +756,15 @@ func TestWriteTextManyStyles(t *testing.T) {
 	for i, want := range []string{"Heading 1", "Standard", "P7", "a b", "a_20_b", "a_20_b_2"} {
 		if s := got.Blocks[n-6+i].(*docx.Paragraph).Style; s != want {
 			t.Errorf("style %q, want %q", s, want)
+		}
+	}
+	if h := got.Blocks[n-6].(*docx.Paragraph).Heading; h != 1 {
+		t.Errorf("a Heading 1 paragraph reads as heading %d", h)
+	}
+	styles := partOf(t, writeODT(t, &docx.Document{Blocks: blocks[len(blocks)-6:]}), "styles.xml")
+	for _, dup := range []string{`style:display-name="Standard"`, `style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:class`} {
+		if strings.Contains(styles, dup) {
+			t.Errorf("a second style shows %s", dup)
 		}
 	}
 }

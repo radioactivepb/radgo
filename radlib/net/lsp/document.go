@@ -23,6 +23,15 @@ type DocumentOptions struct {
 	// zero, when that text is no longer kept (Options.MaxHistory); use
 	// Document.MapOffset to move Spans to the current text.
 	OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
+	// OnSemanticTokensRefresh runs on the client's dispatch goroutine
+	// when the server says that the semantic tokens it gave may be out
+	// of date (workspace/semanticTokens/refresh), such as after it has
+	// read the rest of the project. Ask again with
+	// Document.SemanticTokensDelta or SemanticTokensRange. A server may
+	// send it often, so join refreshes that come close together.
+	//
+	// Experimental: new in 0.4.
+	OnSemanticTokensRefresh func()
 }
 
 // Document is one open text document whose text is a buffer.Buffer. The

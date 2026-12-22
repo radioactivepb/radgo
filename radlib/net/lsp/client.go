@@ -21,6 +21,11 @@ const (
 	DefaultMaxStderrBytes  = 64 << 10
 	DefaultMaxItems        = 10000
 	DefaultMaxHistory      = 256
+	// DefaultMaxSemanticTokens is enough for a file of about 15,000
+	// lines of code.
+	//
+	// Experimental: new in 0.4.
+	DefaultMaxSemanticTokens = 100_000
 )
 
 // Options configures a Client. The zero value (or nil) is valid.
@@ -75,11 +80,16 @@ type Options struct {
 	// MaxMessageSize bounds an incoming message. Zero means
 	// jsonrpc.DefaultMaxMessageSize.
 	MaxMessageSize int
-	// MaxItems bounds the completion items, locations, diagnostics, edits
-	// and tokens of one answer; past it the answer fails with
-	// ErrTooLarge (diagnostics are cut instead). Zero means
-	// DefaultMaxItems.
+	// MaxItems bounds the completion items, locations, diagnostics and
+	// edits of one answer; past it the answer fails with ErrTooLarge
+	// (diagnostics are cut instead). Zero means DefaultMaxItems.
 	MaxItems int
+	// MaxSemanticTokens bounds the semantic tokens of one document or
+	// answer; past it the answer fails with ErrTooLarge. Zero means
+	// DefaultMaxSemanticTokens.
+	//
+	// Experimental: new in 0.4.
+	MaxSemanticTokens int
 	// MaxHistory is how many versions of each document are kept to move
 	// an older answer's offsets to the current text (Document.MapOffset).
 	// A request whose changes were folded into a newer whole text, more
@@ -154,6 +164,9 @@ func newClient(rwc io.ReadWriteCloser, opt *Options, p process, stderr *tail) *C
 	}
 	if o.MaxItems <= 0 {
 		o.MaxItems = DefaultMaxItems
+	}
+	if o.MaxSemanticTokens <= 0 {
+		o.MaxSemanticTokens = DefaultMaxSemanticTokens
 	}
 	if o.MaxHistory <= 0 {
 		o.MaxHistory = DefaultMaxHistory

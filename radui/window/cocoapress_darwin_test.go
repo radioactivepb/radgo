@@ -146,7 +146,7 @@ func TestCocoaLostReleaseE2E(t *testing.T) {
 			{"a move", []uint64{evLeftDown, evMouseMoved}, []string{"down 1", "up lost 1"}},
 			{"the same button", []uint64{evLeftDown, evLeftDown, evLeftUp}, []string{"down 1", "up lost 1", "down 1", "up 1"}},
 			{"another button", []uint64{evLeftDown, evRightDown, evRightUp}, []string{"down 1", "up lost 1", "down 2", "up 2"}},
-			{"a late release", []uint64{evLeftDown, evMouseMoved, evLeftUp}, []string{"down 1", "up lost 1"}},
+			{"a release to come", []uint64{evLeftDown, evMouseMoved, evLeftUp}, []string{"down 1", "up 1"}},
 			// The system says left is up when right goes down, but its
 			// mouse-up is still to come.
 			{"two buttons", []uint64{evLeftDown, evRightDown, evLeftUp, evRightUp}, []string{"down 1", "down 2", "up 1", "up 2"}},

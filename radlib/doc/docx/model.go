@@ -32,6 +32,14 @@ type Document struct {
 	//
 	// Experimental: new in 0.3.
 	Section *Section
+
+	// Comments are the reviewer comments by ID. Runs with CommentStart
+	// and CommentEnd mark the text each covers. Read numbers them from 1
+	// in the order the document first refers to them (comments it never
+	// refers to follow); Write writes them with the IDs given.
+	//
+	// Experimental: new in 0.3.
+	Comments map[int]*Comment
 }
 
 // PageSize is a page size in points.
@@ -135,6 +143,42 @@ type Run struct {
 	//
 	// Experimental: new in 0.3.
 	Field string
+
+	// CommentStart and CommentEnd are the ID of a comment (see
+	// Document.Comments) whose range starts or ends at this run, 0 for
+	// none; such a marker run has no text. A comment anchored at a point
+	// has a start and an end next to each other.
+	//
+	// Experimental: new in 0.3.
+	CommentStart, CommentEnd int
+
+	// TextBox is the content of a text box or shape anchored at this run
+	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
+	// the two Word writes for each box) and nests them at most 8 deep;
+	// Write writes the content as ordinary paragraphs after the run's
+	// paragraph. Text and Markdown leave text boxes out; TextWith and
+	// MarkdownWith include them.
+	//
+	// Experimental: new in 0.3.
+	TextBox *TextBox
+}
+
+// TextBox is the content of a text box or shape.
+//
+// Experimental: new in 0.3.
+type TextBox struct {
+	Blocks []Block
+}
+
+// Comment is a reviewer comment.
+//
+// Experimental: new in 0.3.
+type Comment struct {
+	Author, Initials string
+	// Date is when the comment was made; zero when not recorded.
+	Date time.Time
+	// Blocks is the comment's text.
+	Blocks []Block
 }
 
 // Image is a picture in the document.

@@ -71,6 +71,10 @@ func (d *Document) Write(w io.Writer) error {
 	if len(d.Endnotes) > 0 {
 		dw.notes(&end, "endnote", d.Endnotes, "word/endnotes.xml")
 	}
+	var comments bytes.Buffer
+	if len(d.Comments) > 0 {
+		dw.comments(&comments)
+	}
 	var body bytes.Buffer
 	body.WriteString(xmlHead + `<w:document ` + nsDecl + `><w:body>`)
 	dw.part = "word/document.xml"
@@ -94,6 +98,9 @@ func (d *Document) Write(w io.Writer) error {
 	if end.Len() > 0 {
 		p.AddRel("word/document.xml", relBase+"endnotes", "word/endnotes.xml", false)
 	}
+	if comments.Len() > 0 {
+		p.AddRel("word/document.xml", relBase+"comments", "word/comments.xml", false)
+	}
 	parts := []struct {
 		name, ct string
 		data     []byte
@@ -101,6 +108,12 @@ func (d *Document) Write(w io.Writer) error {
 		{"word/document.xml", ctMain, body.Bytes()},
 		{"word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml", []byte(stylesXML)},
 		{"word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml", dw.settings(foot.Len() > 0, end.Len() > 0, dw.evenOdd)},
+	}
+	if comments.Len() > 0 {
+		parts = append(parts, struct {
+			name, ct string
+			data     []byte
+		}{"word/comments.xml", ctComments, comments.Bytes()})
 	}
 	for _, hf := range dw.hfParts {
 		parts = append(parts, struct {
@@ -180,6 +193,8 @@ type docWriter struct {
 	// section written so far referred to (Word inherits them).
 	evenOdd   bool
 	hfWritten [2][3]bool
+	// tbDepth counts the text boxes being written around the content.
+	tbDepth int
 }
 
 type media struct {
@@ -196,8 +211,27 @@ func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {
 		switch x := bl.(type) {
 		case *Paragraph:
 			dw.paragraph(b, x)
+			dw.textBoxes(b, x)
 		case *Table:
 			dw.table(b, x)
+		}
+	}
+}
+
+// textBoxes writes the content of a paragraph's text boxes as ordinary
+// blocks after it (writing real text boxes is not supported), so their
+// text survives a read and write. Nesting past maxTextBoxDepth is not
+// written, which also stops a TextBox that contains itself.
+func (dw *docWriter) textBoxes(b *bytes.Buffer, p *Paragraph) {
+	for _, r := range p.Runs {
+		if r.TextBox == nil || len(r.TextBox.Blocks) == 0 || dw.tbDepth >= maxTextBoxDepth {
+			continue
+		}
+		dw.tbDepth++
+		dw.blocks(b, r.TextBox.Blocks)
+		dw.tbDepth--
+		if _, ok := r.TextBox.Blocks[len(r.TextBox.Blocks)-1].(*Table); ok {
+			b.WriteString("<w:p/>") // a cell must end with a paragraph
 		}
 	}
 }
@@ -402,6 +436,14 @@ func isHex(s string) bool {
 }
 
 func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
+	if r.CommentStart != 0 || r.CommentEnd != 0 {
+		commentMarks(b, Run{CommentStart: r.CommentStart})
+		end := r.CommentEnd
+		r.CommentStart, r.CommentEnd = 0, 0
+		dw.run(b, r, link)
+		commentMarks(b, Run{CommentEnd: end})
+		return
+	}
 	rpr := dw.rPr(r, link)
 	switch {
 	case r.PageBreak:

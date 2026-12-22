@@ -46,7 +46,12 @@ func Convert(t testing.TB, name string, data []byte, to string) []byte {
 	prof := "file://" + filepath.ToSlash(filepath.Join(dir, "profile"))
 	cmd := exec.Command(bin, "-env:UserInstallation="+prof, "--headless", "--norestore",
 		"--convert-to", to, "--outdir", out, src)
-	cmd.Env = append(os.Environ(), "HOME="+dir)
+	// LibreOffice's GLib side makes $XDG_RUNTIME_DIR/dconf and may write
+	// to the home, cache and config folders: keep all of it in dir
+	// (radlib-go #172).
+	cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_RUNTIME_DIR="+dir,
+		"XDG_CACHE_HOME="+filepath.Join(dir, "cache"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"),
+		"XDG_DATA_HOME="+filepath.Join(dir, "data"))
 	done := make(chan struct{})
 	var msg []byte
 	var err error

@@ -94,8 +94,8 @@ const maxRescans = 2
 // a scan is made again, at most maxRescans times, when an entry vanished
 // after it was listed (vanished) or when two names have become the same
 // file. The latter is also what a new hard link looks like, which costs
-// extra scans only when it is made. old is the previous scan, nil for the first one,
-// which nothing is compared with.
+// extra scans only when it is made. old is the previous scan, nil for the
+// first one, which nothing is compared with.
 func wholeScan(old map[string]entry, scan func() (m map[string]entry, vanished bool, err error)) (map[string]entry, error) {
 	for try := 0; ; try++ {
 		m, vanished, err := scan()

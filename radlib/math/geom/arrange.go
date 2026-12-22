@@ -72,7 +72,10 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	for i, s := range segs {
 		err := searchAlong(stree, es[i].Box, s.a, s.b, w, func(j int32) error {
 			if int(j) <= i {
-				return nil
+				return nil // the search for j tests this pair, and pays for both
+			}
+			if err := w.spend(matchCost); err != nil {
+				return err
 			}
 			t := segs[j]
 			if !properCrossG(s.a, s.b, t.a, t.b) {
@@ -124,12 +127,13 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			case farFromLine(s.a, s.b, c, 1):
 				// Neither on the path nor on any fragment of it: those
 				// lie within √2/2 of the line.
+				return w.spend(1)
 			case hitsPixel(s.a, s.b, c):
 				path = append(path, c)
 			default:
 				cand = append(cand, c)
 			}
-			return nil
+			return w.spend(matchCost)
 		})
 		if err != nil {
 			return nil, err

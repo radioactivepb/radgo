@@ -40,8 +40,8 @@ const exactCost = 64
 const nodeCost = 2
 
 // matchCost is what one exact test of a segment against a segment or a
-// hot pixel counts against MaxWork.
-const matchCost = 3
+// hot pixel, or one ring found by a search, counts against MaxWork.
+const matchCost = 2
 
 // moveBatch is how many entries of a sweep's sorted edge list are moved
 // in the time of one ordinary step.

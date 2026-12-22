@@ -145,3 +145,21 @@ func TestLargeSimpleInput(t *testing.T) {
 		}
 	}
 }
+
+// A hatch of long diagonal stripes, whose edges' boxes nearly all
+// overlap, fits the default limits.
+func TestDiagonalHatch(t *testing.T) {
+	const n = 5000
+	rings := make([]Ring, n)
+	for i := range rings {
+		x := float64(i)
+		rings[i] = Ring{{x, 0}, {x + 0.5, 0}, {x + 0.5 + 1e5, 1e5}, {x + 1e5, 1e5}}
+	}
+	mp, err := Clean(RingSet{Rings: rings}, nil)
+	if err != nil || len(mp) != n {
+		t.Fatalf("%d polygons, %v", len(mp), err)
+	}
+	if err := mp.Validate(nil); err != nil {
+		t.Error(err)
+	}
+}

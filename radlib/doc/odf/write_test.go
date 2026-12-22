@@ -761,6 +761,14 @@ func TestWriteTextManyStyles(t *testing.T) {
 	if h := got.Blocks[n-6].(*docx.Paragraph).Heading; h != 1 {
 		t.Errorf("a Heading 1 paragraph reads as heading %d", h)
 	}
+	mixed := readODT(t, writeODT(t, &docx.Document{Blocks: []docx.Block{
+		&docx.Paragraph{Style: "Heading 3", Heading: 2, Runs: []docx.Run{{Text: "h"}}},
+		&docx.Paragraph{Style: "Heading 1", List: &docx.List{}, Runs: []docx.Run{{Text: "l"}}},
+	}}))
+	p0, p1 := mixed.Blocks[0].(*docx.Paragraph), mixed.Blocks[1].(*docx.Paragraph)
+	if p0.Style != "Heading 3" || p0.Heading != 2 || p1.Style != "Heading 1" || p1.Heading != 1 || p1.List != nil {
+		t.Errorf("heading styles: %+v %+v", p0, p1)
+	}
 	styles := partOf(t, writeODT(t, &docx.Document{Blocks: blocks[len(blocks)-6:]}), "styles.xml")
 	for _, dup := range []string{`style:display-name="Standard"`, `style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:class`} {
 		if strings.Contains(styles, dup) {

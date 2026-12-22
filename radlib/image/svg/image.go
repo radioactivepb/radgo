@@ -48,7 +48,8 @@ func spend(left *int64, n int64) bool {
 type nesting struct {
 	budget *int
 	img    *imageBudget
-	depth  int // how many SVG images enclose this one
+	chars  *int // text characters left
+	depth  int  // how many SVG images enclose this one
 }
 
 // loaded is a resolved <image> reference.
@@ -243,7 +244,7 @@ func looksLikeSVG(data []byte) bool {
 func (c *conv) svgImage(u string, data []byte) *loaded {
 	n := c.opts.nest
 	if n == nil {
-		n = &nesting{budget: c.budget, img: c.img}
+		n = &nesting{budget: c.budget, img: c.img, chars: c.textChars}
 	}
 	if n.depth >= maxImageDepth {
 		return nil
@@ -251,7 +252,8 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	sub := &Options{
 		BaseURL:   u,
 		Languages: c.opts.Languages,
-		nest:      &nesting{budget: n.budget, img: n.img, depth: n.depth + 1},
+		Fonts:     c.opts.Fonts,
+		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, depth: n.depth + 1},
 	}
 	if strings.HasPrefix(strings.ToLower(u), "data:") {
 		sub.BaseURL = ""

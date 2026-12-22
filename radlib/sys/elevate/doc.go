@@ -118,8 +118,9 @@
 // only a pipe name of exactly that form, opens both pipes so the caller
 // can identify it but not act as it (SECURITY_IDENTIFICATION), and
 // exits when the caller's process ends. When an administrator approves
-// the prompt with their own account, the helper runs as that account and
-// may not open the user's process; the closed pipes then end it.
+// the prompt with their own account, the helper runs as that account; if
+// Windows does not let it open the user's process, the closed pipes end
+// it.
 // A 32-bit program on 64-bit Windows sees System32 redirected, so a
 // helper there is refused: use Program Files. The Windows backend needs
 // Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.

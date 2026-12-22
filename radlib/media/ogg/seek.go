@@ -25,8 +25,8 @@ func (rd *Reader) findDurations() {
 	found := map[uint32]int64{}
 	for chunk := int64(64 << 10); chunk <= 4<<20 && len(found) < len(want); chunk *= 4 {
 		start := rd.size - chunk
-		if start < 0 {
-			start = 0
+		if start < rd.base {
+			start = rd.base
 		}
 		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, start, rd.size-start))
 		for {
@@ -38,7 +38,7 @@ func (rd *Reader) findDurations() {
 				found[pg.Serial] = pg.Granule
 			}
 		}
-		if start == 0 {
+		if start == rd.base {
 			break
 		}
 	}
@@ -96,7 +96,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		return g
 	}
 	// Bisect for a region, then scan it for the last page at or before target.
-	lo, hi := int64(0), rd.size
+	lo, hi := rd.base, rd.size
 	for hi-lo > 256<<10 {
 		mid := lo + (hi-lo)/2
 		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, rd.size-mid))
@@ -147,16 +147,20 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if _, err := rd.rs.Seek(best, io.SeekStart); err != nil {
 		return err
 	}
-	rd.pr.Reset(rd.rs, best)
+	rd.pr.Reset(rd.rs, best-rd.base)
 	rd.queue = rd.queue[:0]
 	rd.eof = false
+	rd.failed = nil
 	// A stream is dropped from rd.st at its EOS page (so a chained file
 	// may reuse the serial): put back the sought stream's group, or the
 	// pages after best would be read as stray pages (#400).
 	clear(rd.st)
+	rd.enterGroup(s.group)
+	rd.cur = rd.cur[:0]
 	rd.sawData = false
 	for _, x := range rd.order {
 		if x.group == s.group {
+			rd.cur = append(rd.cur, x)
 			rd.st[x.serial] = x
 			x.ended = false
 			x.replay = 0
@@ -164,8 +168,10 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	}
 	rd.st[s.serial] = s
 	for _, x := range rd.order {
-		x.pending = x.pending[:0]
+		x.dropPending()
+		x.pending = nil
 		x.partial = nil
+		rd.setPast(x, x.group != s.group) // the next page checks the limit
 		x.skipCont = true
 		if x.vorbis != nil {
 			x.vorbis.Reset()
@@ -176,18 +182,26 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	return nil
 }
 
-// restart rewinds to the start of the file, skipping the header packets.
+// restart rewinds to where the Reader began. The BOS pages read again
+// find their streams (see seen), which drop the header packets they have,
+// so the tracks, MaxPacket and the rest of the Reader stay as they are.
 func (rd *Reader) restart() error {
-	if _, err := rd.rs.Seek(0, io.SeekStart); err != nil {
+	if _, err := rd.rs.Seek(rd.base, io.SeekStart); err != nil {
 		return err
 	}
-	nr, err := NewReader(rd.rs)
-	if err != nil {
-		return err
+	rd.pr.Reset(rd.rs, 0)
+	rd.queue = rd.queue[:0]
+	rd.eof = false
+	rd.failed = nil
+	clear(rd.st)
+	rd.enterGroup(-1) // the next BOS page says which
+	rd.sawData = false
+	for _, x := range rd.order {
+		x.dropPending()
+		x.pending = nil
+		x.partial = nil
+		rd.account(x)
 	}
-	// Keep the track list (and IDs) of the current reader.
-	nr.tracks = rd.tracks
-	*rd = *nr
 	return nil
 }
 

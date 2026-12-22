@@ -41,19 +41,19 @@ func TestSampleTableCountWrap(t *testing.T) {
 	for _, n := range wrapCounts {
 		for _, field := range []uint32{4, 8, 16} {
 			var ts trackState
-			if err := ts.parseStbl([]child{{typ: "stz2", data: full(field, n)}}, 1<<20); err == nil {
+			if err := ts.parseStbl([]child{{typ: "stz2", data: full(field, n)}}, 1<<20, 1<<26); err == nil {
 				t.Errorf("stz2 count %#x field %d: no error", n, field)
 			}
 		}
 		var ts trackState
 		ss := []child{{typ: "stsz", data: full(1, 1)}, {typ: "stco", data: full(1, 0)}, {typ: "stsc", data: full(n)}}
-		if err := ts.parseStbl(ss, 1<<20); err == nil {
+		if err := ts.parseStbl(ss, 1<<20, 1<<26); err == nil {
 			t.Errorf("stsc count %#x: no error", n)
 		}
 		for _, typ := range []string{"stco", "co64"} {
 			var ts trackState
 			ss := []child{{typ: "stsz", data: full(1, 1)}, {typ: typ, data: full(n)}}
-			if err := ts.parseStbl(ss, 1<<20); err == nil {
+			if err := ts.parseStbl(ss, 1<<20, 1<<26); err == nil {
 				t.Errorf("%s count %#x: no error", typ, n)
 			}
 		}
@@ -79,7 +79,7 @@ func TestStz2LargeBox(t *testing.T) {
 	}
 	ss := []child{{typ: "stz2", data: stz2}, {typ: "stco", data: u32s(1, 0)}, {typ: "stsc", data: u32s(1, 1, 1, 1)}}
 	var ts trackState
-	if err := ts.parseStbl(ss, 1<<20); err != nil {
+	if err := ts.parseStbl(ss, 1<<20, 1<<26); err != nil {
 		t.Fatal(err)
 	}
 	if len(ts.samples) != 1 {

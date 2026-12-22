@@ -35,8 +35,11 @@ const (
 var shellRC = map[string]string{
 	"bash":  "PS1='rad@go $ '\nunset PROMPT_COMMAND\n",
 	"bash2": "PS1='rad@go ~/a/long/working/directory\\n$ '\nunset PROMPT_COMMAND\n",
-	"zsh":   "PROMPT='rad@go %# '\nunsetopt zle_bracketed_paste\n",
-	"zsh2":  "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\nunsetopt zle_bracketed_paste\n",
+	"zsh":   "PROMPT='rad@go %# '\n",
+	"zsh2":  "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\n",
+	"fish":  "function fish_prompt; echo -n 'rad@go $ '; end\nfunction fish_right_prompt; end\nset -g fish_greeting\nset -g fish_autosuggestion_enabled 0\n",
+	// A shell with no line editor: it draws nothing again.
+	"dash": "PS1='rad@go $ '\n",
 }
 
 // newShellRig starts the shell kind ("bash", "zsh", or either with "2"
@@ -57,7 +60,12 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	if err := os.WriteFile(filepath.Join(home, "."+name+"rc"), []byte(shellRC[kind]), 0o644); err != nil {
+	rc := filepath.Join(home, "."+name+"rc")
+	if name == "fish" {
+		rc = filepath.Join(home, ".config", "fish", "config.fish")
+		os.MkdirAll(filepath.Dir(rc), 0o755)
+	}
+	if err := os.WriteFile(rc, []byte(shellRC[kind]), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	v := NewView(nil)
@@ -66,14 +74,14 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	h.Frame()
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
 	if err := v.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { v.Close() })
 	r := &shellRig{t: t, v: v, h: h}
 	r.waitFor("rad@go")
-	v.Send([]byte("for i in 1 2 3 4; do for j in 0 1 2 3 4 5 6 7 8 9; do echo line $i$j of the output; done; done\r"))
+	v.Send([]byte("seq 10 49 | sed 's/.*/line & of the output/'\r"))
 	r.waitFor("line 49 of the output\n")
 	r.settle()
 	if typed != "" {
@@ -176,8 +184,11 @@ func TestViewResizeShellPrompt(t *testing.T) {
 		"tall":  longLine(400), // taller than the window at any size
 	}
 	paces := map[string]time.Duration{"fast": 0, "frames": 4 * time.Millisecond, "slow": 16 * time.Millisecond}
-	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2"} {
+	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "fish", "dash"} {
 		for tn, line := range typed {
+			if kind == "dash" && tn == "tall" {
+				continue // the tty's own line buffer holds 4096 bytes
+			}
 			for pn, pace := range paces {
 				t.Run(kind+"/"+tn+"/"+pn, func(t *testing.T) {
 					t.Parallel()

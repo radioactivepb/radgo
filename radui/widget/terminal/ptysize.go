@@ -113,7 +113,12 @@ func (v *View) holdSize() bool {
 	}
 	z.awaiting = false
 	v.c.scr.CancelResize()
-	if !v.redraws() || z.silent {
+	if z.silent {
+		// It does not draw again, so its line is text like any other.
+		v.c.scr.SetShellEditing(false)
+		return false
+	}
+	if !v.redraws() {
 		return false
 	}
 	cols, rows := v.c.want[0], v.c.want[1]
@@ -126,9 +131,20 @@ func (v *View) holdSize() bool {
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
 	z.seen, _ = v.q.taken()
+	v.sizeTimer(sizeWait)
+	return true
+}
+
+// sizeTimer ends the wait after d if the program has not drawn again
+// by then: the grid takes the size anyway.
+func (v *View) sizeTimer(d time.Duration) {
+	z := &v.sz
 	z.gen++
 	gen, r := z.gen, v.Root()
-	time.AfterFunc(sizeWait, func() {
+	if r == nil {
+		return
+	}
+	time.AfterFunc(d, func() {
 		r.Post(func() {
 			if z.awaiting && z.gen == gen {
 				z.silent = true
@@ -136,7 +152,16 @@ func (v *View) holdSize() bool {
 			}
 		})
 	})
-	return true
+}
+
+// sizeAttached is called when the View is put in a window: a wait begun
+// in another window (a docked View made a floating one, or back) is
+// timed in this one, because the first window may no longer run what
+// was posted to it.
+func (v *View) sizeAttached() {
+	if z := &v.sz; z.awaiting {
+		v.sizeTimer(max(sizeWait-time.Since(z.since), 0))
+	}
 }
 
 // givePtySize gives the pty the grid's size, after the grid changed.

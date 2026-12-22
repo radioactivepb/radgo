@@ -471,6 +471,7 @@ func (v *View) input() {
 // window.
 func (v *View) Attached() {
 	v.c.attached()
+	v.sizeAttached()
 	v.q.attached(v.Root())
 }
 

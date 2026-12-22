@@ -23,19 +23,68 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,025 of the 1,815 resvg tests,
-// and most of the other non-filter, non-text cases match Chrome
-// instead. Structure, shapes, paths, gradients, patterns, clipping,
-// masks, markers and images are in; filters and text are not (see
-// Conformance), and the API may still change.
+// Experimental: the renderer passes 1,740 of the 1,845 resvg tests,
+// and most of the others match Chrome instead or need features listed
+// under Conformance as not supported. Structure, shapes, paths,
+// gradients, patterns, clipping, masks, markers, images, filters and
+// horizontal text are in, and the API may still change.
 //
 // # Conformance
 //
 // Behaviour follows SVG 2 and CSS where browsers agree, and is checked
 // against the resvg test suite (testdata/resvg-pass.txt lists the tests
 // that match its reference images), with Chrome deciding where the two
-// disagree. Unsupported for now: filters (filtered elements draw
-// unfiltered) and text. SMIL animation is not planned.
+// disagree. SMIL animation is not planned.
+//
+// Text: <text>, <tspan> and <a> inside text, with fonts from
+// [Options].Fonts ([SystemFonts] for the installed fonts, or a
+// [FontSet] over chosen files; without it no text is drawn, so a
+// program never reads the system's fonts unless it asks to). Text
+// becomes glyph outlines when the tree is built: a <text> element turns
+// into a [Group] with Text set holding a [Path] per span and per
+// decoration, so renderers need nothing special. Supported: xml:space,
+// x, y, dx, dy and rotate lists (one entry per code point, as resvg
+// counts; Chrome counts UTF-16 units, which differs for characters
+// outside the Basic Multilingual Plane; as in resvg, characters of
+// display: none spans take list entries but are skipped when the lists
+// are read), text chunks, bidi reordering
+// (unicode/bidi), per-character font fallback, shaping with font/shape
+// (kerning, ligatures, font-feature-settings, font-variant-caps and
+// font-variant-numeric), variable fonts (font-weight, font-stretch,
+// font-style and the optical size set their axes, and
+// font-variation-settings), synthetic oblique for italic text in a face
+// that has none, text-anchor, dominant-baseline, alignment-baseline,
+// baseline-shift, letter-spacing, word-spacing, text-decoration,
+// textLength and lengthAdjust (applied, as resvg does, to the
+// element's own character data and not its children's), and <textPath> (href to a shape, or the
+// SVG 2 path attribute; startOffset, with the shape's pathLength).
+// Characters past either end of a text path are hidden; side is
+// ignored, as in Chrome and resvg. A text element's objectBoundingBox
+// is its box from the font metrics, as in browsers.
+// Not supported: vertical text (writing-mode tb and the vertical modes;
+// such text is left out), colour glyphs (an emoji with an outline draws
+// it in the fill colour, a bitmap-only glyph is left out), @font-face,
+// synthetic bold, <tref>, <altGlyph> and SVG fonts. The font shorthand,
+// font-kerning and font-feature-settings work in style sheets and style
+// attributes but, as in SVG 2, not as attributes.
+//
+// Filters: every Filter Effects 1 primitive, run by
+// image/gfx/filtergraph, with filter and primitive units, regions and
+// subregions, named results, color-interpolation-filters, href
+// inheritance between <filter> elements, and the CSS filter functions
+// (blur(), drop-shadow(), brightness() and the rest), alone or chained
+// with url() references. Filters run at device resolution in an
+// axis-aligned space; under a rotation or skew the group is filtered in
+// its own space scaled to the device and then drawn rotated, as Chrome
+// does (resvg filters in device space, so its complex-transform cases
+// differ). Like resvg, a reference to a missing element draws the
+// element unfiltered, while a filter that cannot be used (no
+// primitives, an empty region, a negative subregion size,
+// objectBoundingBox units on content with an empty bounding box) leaves
+// the element out. BackgroundImage, BackgroundAlpha, FillPaint and
+// StrokePaint read as SourceGraphic, as in resvg; kernelUnitLength and
+// filterRes are ignored, as in Chrome. An feImage that draws an element
+// whose own filter leads back to it drops that filter, as resvg does.
 //
 // <image> decodes PNG, JPEG, GIF and WebP through image.Decode (and any
 // other format the program registers) and SVG, from data: URLs or
@@ -43,6 +92,12 @@
 // an image gets no outside style sheets and loads only data: URLs.
 //
 // # Limits
+//
+// [Options].MaxTextChars (default 2^17) bounds the characters of text
+// laid out in a document; text past it is left out. The glyph outlines
+// drawn are bounded too, at 32 segments per allowed character, and so
+// are font lookups and text path geometry. SVG images a document draws
+// share these limits with it.
 //
 // [Options].MaxNodes (default 100,000; negative for no limit, trusted
 // input only) bounds the resolved tree so that nested <use> references
@@ -57,7 +112,13 @@
 // cover only the area a clip, mask or filter lets through; nested
 // opacity-only groups share one layer, and past 16 open canvas-sized
 // layers or clip masks (at least 2^24 pixels) further groups that need
-// one are left out. A clip path already in force is not applied again.
+// one are left out. A <filter> may have 256 primitives. A filtered
+// group is worked on within 256 pixels around the canvas and on at most
+// 2^24 pixels, past which it is filtered at a lower resolution and
+// scaled up; filtergraph's limits apply to each filter, with one work
+// budget of 2^31 operations (a few seconds) for all the filters of a
+// rendering, and feImage content nests at most 4 deep. A filter past a
+// limit leaves its element out. A clip path already in force is not applied again.
 // Past a limit, content is left out rather than drawn unclipped or
 // unmasked. Reference cycles are broken; the <image> content of a
 // document, nested SVG images included, may take at most 2^26 decoded

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
@@ -50,8 +51,9 @@ func refURL(vs []css.Value) (string, bool) {
 // finish resolves a group's clip path, mask and filters. Like browsers,
 // it ignores references to missing elements, to elements of the wrong
 // kind and to clip paths or masks that are being resolved (cycles). It
-// reports false when the group must not render: a clip path or mask in
-// objectBoundingBox units on content with an empty bounding box.
+// reports false when the group must not render: a clip path, mask or
+// filter in objectBoundingBox units on content with an empty bounding
+// box, or a filter that cannot be used (see filters).
 func (c *conv) finish(g *Group) bool {
 	p, ok := c.pending[g]
 	if !ok {
@@ -85,7 +87,21 @@ func (c *conv) finish(g *Group) bool {
 			g.Mask = m
 		}
 	}
-	return true
+	return c.filters(p.e, g, p.s, func() (gfx.Rect, bool) {
+		b := c.groupBounds(g)
+		return b, b.W > 0 && b.H > 0
+	})
+}
+
+// hasFilter reports whether a group's pending effects include a filter,
+// which draws even when the group has no content (feFlood, feImage).
+func (c *conv) hasFilter(g *Group) bool {
+	p, ok := c.pending[g]
+	if !ok || c.inClip {
+		return false
+	}
+	vs := css.TrimWhitespace(p.s.Value("filter"))
+	return len(vs) > 0 && !(len(vs) == 1 && vs[0].Type == css.Ident && strings.EqualFold(vs[0].Value, "none"))
 }
 
 // clipPath resolves a clipPath element for content with the given
@@ -293,7 +309,7 @@ func (c *conv) groupBounds(g *Group) gfx.Rect {
 	for _, n := range g.Children {
 		switch n := n.(type) {
 		case *Path:
-			add(n.Data.Bounds())
+			add(tightBounds(n.Data))
 		case *Group:
 			b := c.groupBounds(n)
 			if b.W == 0 && b.H == 0 && b.X == 0 && b.Y == 0 && len(n.Children) == 0 {
@@ -324,4 +340,32 @@ func transformRect(r gfx.Rect, m gfx.Affine) gfx.Rect {
 		x1, y1 = math.Max(x1, q.X), math.Max(y1, q.Y)
 	}
 	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// tightBounds is the bounding box of a path's outline, with curves
+// measured at their extremes rather than their control points, as the
+// SVG object bounding box is defined.
+func tightBounds(p *gfx.Path) gfx.Rect {
+	r := geom.EmptyRect
+	var cur geom.Point
+	pt := func(q gfx.Point) geom.Point { return geom.Point{X: q.X, Y: q.Y} }
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo, gfx.PathLineTo:
+			cur = pt(pts[0])
+			r = r.Union(geom.BoundsOf(cur, cur))
+		case gfx.PathQuadTo:
+			b := geom.QuadBez{P0: cur, P1: pt(pts[0]), P2: pt(pts[1])}
+			r = r.Union(b.Bounds())
+			cur = pt(pts[1])
+		case gfx.PathCubicTo:
+			b := geom.CubicBez{P0: cur, P1: pt(pts[0]), P2: pt(pts[1]), P3: pt(pts[2])}
+			r = r.Union(b.Bounds())
+			cur = pt(pts[2])
+		}
+	})
+	if r.Min.X > r.Max.X {
+		return gfx.Rect{}
+	}
+	return gfx.Rect{X: r.Min.X, Y: r.Min.Y, W: r.Max.X - r.Min.X, H: r.Max.Y - r.Min.Y}
 }

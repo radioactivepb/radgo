@@ -11,12 +11,21 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
 
-// docStyle returns an element's style in its document position.
+// docStyle returns an element's style in its document position. It is
+// kept per element, so repeated calls do not walk the ancestors again.
 func (c *conv) docStyle(e *Element) *cascade.Style {
 	if e == nil {
 		return nil
 	}
-	return c.st.style(e, c.docStyle(e.parent))
+	if s, ok := c.docStyles[e]; ok {
+		return s
+	}
+	s := c.st.style(e, c.docStyle(e.parent))
+	if c.docStyles == nil {
+		c.docStyles = map[*Element]*cascade.Style{}
+	}
+	c.docStyles[e] = s
+	return s
 }
 
 // currentColor resolves the color property.
@@ -86,6 +95,12 @@ func withOpacity(col gfx.Color, o float64) gfx.Color {
 
 // paint resolves fill and stroke for a path.
 func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
+	c.paintBox(p, e, s, p.Data.Bounds())
+}
+
+// paintBox is paint with the bounding box for objectBoundingBox paint
+// servers given. e may be nil (text).
+func (c *conv) paintBox(p *Path, e *Element, s *cascade.Style, bbox gfx.Rect) {
 	if c.inClip {
 		rule := gfx.NonZero
 		if ident(s, "clip-rule") == "evenodd" {
@@ -94,7 +109,6 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 		p.Fill = &Fill{Paint: Color{gfx.RGB(0, 0, 0)}, Opacity: 1, Rule: rule}
 		return
 	}
-	bbox := p.Data.Bounds()
 	if paint, ok := c.paintValue(s.Value("fill"), s, bbox); ok && paint != nil {
 		rule := gfx.NonZero
 		if ident(s, "fill-rule") == "evenodd" {
@@ -104,7 +118,9 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 	}
 	if paint, ok := c.paintValue(s.Value("stroke"), s, bbox); ok && paint != nil {
 		st := c.strokeStyle(s)
-		scalePathLength(&st, e, p.Data)
+		if e != nil {
+			scalePathLength(&st, e, p.Data)
+		}
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
 		}

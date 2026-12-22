@@ -823,11 +823,16 @@ func TestWriteTextNumberingLibreOffice(t *testing.T) {
 	}
 	d.Blocks = append(d.Blocks, &docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true, ID: 2}, Runs: []docx.Run{{Text: "Plan"}}},
 		item(2, 1, "first step"), item(2, 1, "second step"),
-		&docx.Paragraph{Heading: 2, List: &docx.List{Ordered: true, ID: 3, Level: 1}, Runs: []docx.Run{{Text: "Deep start"}}})
+		&docx.Paragraph{Heading: 2, List: &docx.List{Ordered: true, ID: 3, Level: 1}, Runs: []docx.Run{{Text: "Deep start"}}},
+		para("gap"), item(3, 0, "Top after deep"),
+		// List 4 skips a heading level; list 5 skips an item level.
+		&docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true, ID: 4}, Runs: []docx.Run{{Text: "Part"}}},
+		&docx.Paragraph{Heading: 3, List: &docx.List{Ordered: true, ID: 4, Level: 2}, Runs: []docx.Run{{Text: "Skipped"}}},
+		item(5, 0, "A"), item(5, 2, "x"), item(5, 1, "y"))
 	txt := string(soffice.Convert(t, "numbered.odt", writeODT(t, d), "txt:Text (encoded):UTF8"))
 	// A list whose parent level never had a numbered item shows only
 	// its own number.
-	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method", "1. Plan", "1. first step", "2. second step", "1. Deep start"} {
+	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method", "1. Plan", "1. first step", "2. second step", "1.1. Deep start", "1. Top after deep", "1.1.1. Skipped", "1. y"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("LibreOffice text has no %q:\n%s", want, txt)
 		}

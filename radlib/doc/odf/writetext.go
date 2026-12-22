@@ -11,7 +11,6 @@ import (
 	_ "image/png"
 	"io"
 	"math"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,6 +128,12 @@ type listStyle struct {
 	// headings marks the levels that hold headings (Word's outline
 	// numbering), whose numbers show the levels above: 1.2.3.
 	headings [10]bool
+	// count is the number Word shows on the last item of each level;
+	// held marks levels where a list header (which LibreOffice counts)
+	// stands in for a missing parent item since that level's last
+	// item, so the next item there states its number.
+	count [10]int
+	held  [10]bool
 }
 
 func (tw *odtWriter) page() {
@@ -686,14 +691,22 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List, heading bool) {
 	if !ls.set[level] {
 		ls.set[level], ls.ordered[level] = true, l.Ordered
 		if l.Ordered && l.Start > 1 {
-			item = fmt.Sprintf(`<text:list-item text:start-value="%d">`, l.Start)
+			ls.count[level] = l.Start - 1
+			ls.held[level] = true
 		}
+	}
+	ls.count[level]++
+	if ls.held[level] && l.Ordered {
+		item = fmt.Sprintf(`<text:list-item text:start-value="%d">`, ls.count[level])
+	}
+	ls.held[level] = false
+	// Word restarts the levels below an item.
+	for i := level + 1; i < len(ls.count); i++ {
+		ls.count[i], ls.held[i] = 0, false
 	}
 	for len(tw.items) > level+1 {
 		tw.closeItem(b)
 	}
-	// A list closed by other paragraphs and opened again.
-	resumed := len(tw.items) == 0 && tw.listSeen[l.ID]
 	if len(tw.items) == level+1 {
 		b.WriteString(tw.items[level])
 		tw.items[level] = `</text:list-item>`
@@ -701,13 +714,12 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List, heading bool) {
 		return
 	}
 	for len(tw.items) < level+1 {
-		// Levels above the paragraph's that have no item open get an
-		// item that counts once: an item when the list first appears,
-		// a list header (no number) when a list is resumed at a deeper
-		// level, so its parent is not counted twice.
-		open, end := `<text:list-item>`, `</text:list-item>`
-		if resumed {
-			open, end = `<text:list-header>`, `</text:list-header>`
+		// Levels above the paragraph's that have no item open get a
+		// list header, which has no number, so the parent level does
+		// not count an item Word does not show.
+		open, end := `<text:list-header>`, `</text:list-header>`
+		if len(tw.items) < level {
+			ls.held[len(tw.items)] = true
 		}
 		if len(tw.items) == level {
 			open, end = item, `</text:list-item>`
@@ -743,15 +755,30 @@ func (tw *odtWriter) closeList(b *strings.Builder) {
 	}
 }
 
+// outline reports whether a heading at level lv shows its parents'
+// numbers too: the top level is numbered and no level above lv is
+// bulleted. A level between them with no item counts from its start.
+func (ls *listStyle) outline(lv int) bool {
+	if !ls.set[0] || !ls.ordered[0] {
+		return false
+	}
+	for i := 1; i < lv; i++ {
+		if ls.set[i] && !ls.ordered[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (tw *odtWriter) listStyleXML(b *strings.Builder) {
 	for _, id := range tw.listOrder {
 		ls := tw.listStyles[id]
 		fmt.Fprintf(b, `<text:list-style style:name="%s">`, ls.name)
 		for lv := 0; lv < 10; lv++ {
 			indent := fmt.Sprintf(`<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-18pt" fo:margin-left="%s"/></style:list-level-properties>`, pt(float64(lv+1)*18))
-			if ls.ordered[lv] {
+			if ls.ordered[lv] || !ls.set[lv] && ls.outline(lv) {
 				display := ""
-				if ls.headings[lv] && lv > 0 && !slices.Contains(ls.ordered[:lv], false) {
+				if ls.headings[lv] && lv > 0 && ls.outline(lv) {
 					display = fmt.Sprintf(` text:display-levels="%d"`, lv+1)
 				}
 				fmt.Fprintf(b, `<text:list-level-style-number text:level="%d" style:num-suffix="." style:num-format="1"%s>%s</text:list-level-style-number>`, lv+1, display, indent)

@@ -22,6 +22,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: `Seek` in a file without Cues goes back to an earlier cluster when the one before the time starts between two key frames, as in H.264 files that ffmpeg writes to a pipe. It stopped at a frame that cannot be decoded by itself (#146).
 
 ### RadUI
+- widget: the thumb of a scroll bar is never longer than its track. In a view lower than 26 pixels it was drawn outside the view, and a terminal left parts of it there (#138).
 
 ## Unreleased (0.3)
 

@@ -37,6 +37,8 @@ var shellRC = map[string]string{
 	"bash2": "PS1='rad@go ~/a/long/working/directory\\n$ '\nunset PROMPT_COMMAND\n",
 	"zsh":   "PROMPT='rad@go %# '\n",
 	"zsh2":  "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\n",
+	// A bash that does not use bracketed paste, as bash before 5.1.
+	"bash3": "bind 'set enable-bracketed-paste off'\nPS1='rad@go $ '\n",
 	// A prompt theme: two lines, a right-hand part, colours.
 	"zsh3": "PROMPT=$'%F{blue}rad@go%f ~/a/long/working/directory %F{green}main%f\\n%F{red}>%f '\nRPROMPT='%F{yellow}[right]%f'\n",
 	// A shell with no line editor: it draws nothing again, and gets
@@ -186,7 +188,7 @@ func TestViewResizeShellPrompt(t *testing.T) {
 		"tall":  longLine(400), // taller than the window at any size
 	}
 	paces := map[string]time.Duration{"fast": 0, "frames": 4 * time.Millisecond, "slow": 16 * time.Millisecond}
-	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "zsh3", "dash"} {
+	for _, kind := range []string{"bash", "bash2", "bash3", "zsh", "zsh2", "zsh3", "dash"} {
 		for tn, line := range typed {
 			if kind == "dash" && tn == "tall" {
 				continue // the tty's own line buffer holds 4096 bytes
@@ -228,7 +230,7 @@ func tail(s string, n int) string {
 // or a floating View that is docked: single steps, a few sizes on the
 // way, and sizes that come before the shell has answered the last.
 func TestViewResizeShellJumps(t *testing.T) {
-	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "zsh3", "dash"} {
+	for _, kind := range []string{"bash", "bash2", "bash3", "zsh", "zsh2", "zsh3", "dash"} {
 		for tn, line := range map[string]string{"empty": "", "short": "echo hello", "wraps": longLine(30)} {
 			for pn, steps := range map[string]int{"jump": 1, "few": 3} {
 				t.Run(kind+"/"+tn+"/"+pn, func(t *testing.T) {
@@ -332,5 +334,60 @@ func TestViewResizeShellStartedBeforeLayout(t *testing.T) {
 	r.settle()
 	if got := r.text(); got != want {
 		t.Errorf("after the drags:\n%s\n-- was:\n%s", tail(got, 10), tail(want, 10))
+	}
+}
+
+// A script that bash runs is not a shell at its prompt, whatever its
+// program is called: the line it has printed so far is text like any
+// other, wrapped again at each width, and none of it is lost.
+func TestViewResizeShellScript(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte(`bash -c 'for i in $(seq 100 199); do printf "q%s " $i; done; read x; echo done; read y'` + "\r"))
+			r.waitFor("q199")
+			r.settle()
+			r.drag(rigMinW, rigMinH, 12, 4*time.Millisecond)
+			r.settle()
+			r.v.Send([]byte("\r"))
+			r.frames(200 * time.Millisecond)
+			r.drag(rigW, rigH, 12, 4*time.Millisecond)
+			r.settle()
+			all := r.text()
+			for i := 100; i < 200; i++ {
+				if w := fmt.Sprintf("q%d", i); !strings.Contains(all, w) {
+					t.Fatalf("%q is gone:\n%s", w, tail(all, 8))
+				}
+			}
+			if !strings.Contains(all, "done") {
+				t.Errorf("the script's next line is gone:\n%s", tail(all, 8))
+			}
+		})
+	}
+}
+
+// Output of a background job that comes while the shell is at its
+// prompt in a window of one row is not the prompt's, and stays when
+// the prompt is drawn again in a taller window.
+func TestViewResizeKeepsBackgroundOutput(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh", "zsh2"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte("(sleep 1; seq -f 'bg%g' 100 199) &\r"))
+			r.frames(200 * time.Millisecond)
+			r.drag(rigW, 24, 6, 4*time.Millisecond) // one row
+			r.waitFor("bg199")
+			r.frames(500 * time.Millisecond)
+			r.drag(rigW, rigH, 6, 4*time.Millisecond)
+			r.settle()
+			all := r.text()
+			for i := 100; i < 200; i++ {
+				if w := fmt.Sprintf("bg%d\n", i); !strings.Contains(all, w) {
+					t.Fatalf("%q is gone:\n%s", w, tail(all, 12))
+				}
+			}
+		})
 	}
 }

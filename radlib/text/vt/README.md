@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and sixel images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -33,10 +33,10 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (the largest image payload in base64), is dropped whole. The parser lets go of a big string's buffer once the string ends.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most the smaller of DefaultMaxImageBytes and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn), and kitty frame commands (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte written, after a 256 MiB allowance; past it they get EBUSY.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most the smaller of DefaultMaxImageBytes and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn), and kitty frame commands (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte written, after a 256 MiB allowance; past it they get EBUSY.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
 
-Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
@@ -125,12 +125,14 @@ func main() {
 - [type ProgressState](<#ProgressState>)
 - [type PromptMark](<#PromptMark>)
 - [type Query](<#Query>)
+- [type RedrawSign](<#RedrawSign>)
 - [type Screen](<#Screen>)
   - [func NewScreen(cols, rows int, opt \*Options) \*Screen](<#NewScreen>)
   - [func (s \*Screen) AbsLine(n int64) []Cell](<#Screen.AbsLine>)
   - [func (s \*Screen) Animate(now time.Time) (next time.Time, changed bool)](<#Screen.Animate>)
   - [func (s \*Screen) Base(r rune) rune](<#Screen.Base>)
   - [func (s \*Screen) CachedHistory() int](<#Screen.CachedHistory>)
+  - [func (s \*Screen) CancelResize()](<#Screen.CancelResize>)
   - [func (s \*Screen) Cell(x, y int) Cell](<#Screen.Cell>)
   - [func (s \*Screen) CellText(c Cell) string](<#Screen.CellText>)
   - [func (s \*Screen) ClearDirty()](<#Screen.ClearDirty>)
@@ -141,6 +143,7 @@ func main() {
   - [func (s \*Screen) Dirty(y int) bool](<#Screen.Dirty>)
   - [func (s \*Screen) Find(m \*Matcher, from Pos, dir int) (Match, bool)](<#Screen.Find>)
   - [func (s \*Screen) FindIn(m \*Matcher, a, b int64, buf []Match) []Match](<#Screen.FindIn>)
+  - [func (s \*Screen) FinishResize() bool](<#Screen.FinishResize>)
   - [func (s \*Screen) FirstLine() int64](<#Screen.FirstLine>)
   - [func (s \*Screen) HistoryLen() int](<#Screen.HistoryLen>)
   - [func (s \*Screen) Images(offset int) []ImageView](<#Screen.Images>)
@@ -162,6 +165,8 @@ func main() {
   - [func (s \*Screen) RectText(a, b Pos) string](<#Screen.RectText>)
   - [func (s \*Screen) ReportSize()](<#Screen.ReportSize>)
   - [func (s \*Screen) Resize(cols, rows int, track ...\*Pos)](<#Screen.Resize>)
+  - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
+  - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -170,6 +175,8 @@ func main() {
   - [func (s \*Screen) SetEraseStartsPrompt(on bool)](<#Screen.SetEraseStartsPrompt>)
   - [func (s \*Screen) SetFileMedia(allow bool)](<#Screen.SetFileMedia>)
   - [func (s \*Screen) SetGraphemeDefault(on bool)](<#Screen.SetGraphemeDefault>)
+  - [func (s \*Screen) SetRedrawSign(k RedrawSign)](<#Screen.SetRedrawSign>)
+  - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
@@ -180,6 +187,7 @@ func main() {
   - [func (s \*Screen) TakeCommandEvents() []CommandEvent](<#Screen.TakeCommandEvents>)
   - [func (s \*Screen) TakeNotifications() []Notification](<#Screen.TakeNotifications>)
   - [func (s \*Screen) TakeProgressChanged() bool](<#Screen.TakeProgressChanged>)
+  - [func (s \*Screen) TakeResized() bool](<#Screen.TakeResized>)
   - [func (s \*Screen) TakeScrolled() int](<#Screen.TakeScrolled>)
   - [func (s \*Screen) Text(a, b Pos) string](<#Screen.Text>)
   - [func (s \*Screen) Title() string](<#Screen.Title>)
@@ -845,6 +853,29 @@ type Query struct {
 }
 ```
 
+<a name="RedrawSign"></a>
+## type RedrawSign
+
+RedrawSign is how a shell's output shows that it starts to draw its prompt and command line again.
+
+```go
+type RedrawSign uint8
+```
+
+<a name="RedrawErases"></a>
+
+```go
+const (
+    // RedrawErases: the shell first erases from column 0, to the end of
+    // the line or of the screen, as bash does. This is the default.
+    RedrawErases RedrawSign = iota
+    // RedrawErasesScreen: only an erase to the end of the screen from
+    // column 0 counts, for a shell that erases single lines in the
+    // middle of a redraw too, as zsh does.
+    RedrawErasesScreen
+)
+```
+
 <a name="Screen"></a>
 ## type Screen
 
@@ -900,6 +931,15 @@ func (s *Screen) CachedHistory() int
 ```
 
 CachedHistory reports how many decoded history lines the screen holds.
+
+<a name="Screen.CancelResize"></a>
+### func (\*Screen) CancelResize
+
+```go
+func (s *Screen) CancelResize()
+```
+
+CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
 
 <a name="Screen.Cell"></a>
 ### func (\*Screen) Cell
@@ -990,6 +1030,15 @@ func (s *Screen) FindIn(m *Matcher, a, b int64, buf []Match) []Match
 ```
 
 FindIn returns the matches that touch lines a..b, in order, appended to buf. A match on a logical line that starts above a is included.
+
+<a name="Screen.FinishResize"></a>
+### func (\*Screen) FinishResize
+
+```go
+func (s *Screen) FinishResize() bool
+```
+
+FinishResize takes the size given to ResizeAtRedraw now, if the sign of the redraw has come and only its first character has not: a shell with no room to draw its prompt in, one column wide for one, erases and prints nothing. It reports whether the size was taken.
 
 <a name="Screen.FirstLine"></a>
 ### func (\*Screen) FirstLine
@@ -1178,9 +1227,27 @@ ReportSize sends the size in\-band (mode 2048: CSI 48 ; rows ; cols ; height px 
 func (s *Screen) Resize(cols, rows int, track ...*Pos)
 ```
 
-Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible, and a taller screen gets blank rows at the bottom rather than lines back from the history.
+Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
 
 Reflowing renumbers lines, so a Pos from before means something else after. Pass pointers to the positions to keep (each once): they are changed to where their text is now. Lines that scroll into history during a reflow are not counted by TakeScrolled; pass the position of the top of a scrolled\-back view instead.
+
+<a name="Screen.ResizeAtRedraw"></a>
+### func (\*Screen) ResizeAtRedraw
+
+```go
+func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)
+```
+
+ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size: see pendingSize. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+
+<a name="Screen.ResizePending"></a>
+### func (\*Screen) ResizePending
+
+```go
+func (s *Screen) ResizePending() bool
+```
+
+ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
 
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels
@@ -1253,6 +1320,24 @@ func (s *Screen) SetGraphemeDefault(on bool)
 ```
 
 SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see Modes.GraphemeCluster) is on when the screen starts and after a reset; it is off unless set. Changing the default also sets the mode now, and what XTSAVE saved; setting the same default again leaves alone what a program chose.
+
+<a name="Screen.SetRedrawSign"></a>
+### func (\*Screen) SetRedrawSign
+
+```go
+func (s *Screen) SetRedrawSign(k RedrawSign)
+```
+
+SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
+
+<a name="Screen.SetRepaintsOnResize"></a>
+### func (\*Screen) SetRepaintsOnResize
+
+```go
+func (s *Screen) SetRepaintsOnResize(on bool)
+```
+
+SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when the cursor is next sent to the top\-left corner, where that repaint starts. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
 
 <a name="Screen.SetScrollback"></a>
 ### func (\*Screen) SetScrollback
@@ -1343,6 +1428,15 @@ func (s *Screen) TakeProgressChanged() bool
 ```
 
 TakeProgressChanged reports whether a program set its progress since the last call.
+
+<a name="Screen.TakeResized"></a>
+### func (\*Screen) TakeResized
+
+```go
+func (s *Screen) TakeResized() bool
+```
+
+TakeResized reports whether the screen has taken a size given to ResizeAtRedraw since the last call.
 
 <a name="Screen.TakeScrolled"></a>
 ### func (\*Screen) TakeScrolled

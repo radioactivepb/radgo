@@ -159,3 +159,45 @@ func TestResizeAtRedrawCancelled(t *testing.T) {
 		t.Fatalf("%d columns, pending %v", c, s.ResizePending())
 	}
 }
+
+// A full-screen program that starts while a size waits has read that
+// size from the pty: the screen takes it at the switch.
+func TestResizeAtRedrawTakenAtScreenSwitch(t *testing.T) {
+	s := NewScreen(20, 5, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.Write([]byte("one\r\n$ vi"))
+	s.ResizeAtRedraw(30, 8)
+	s.Write([]byte("\r\n\x1b[?1049h\x1b[H"))
+	if c, r := s.Size(); c != 30 || r != 8 || s.ResizePending() || !s.TakeResized() {
+		t.Fatalf("%d by %d, pending %v", c, r, s.ResizePending())
+	}
+	s.Write([]byte("\x1b[8;1Hlast row"))
+	var got []rune
+	for _, c := range s.AbsLine(s.LastLine())[:8] {
+		got = append(got, c.Rune)
+	}
+	if string(got) != "last row" {
+		t.Errorf("the last row is %q", string(got))
+	}
+}
+
+// Where the shell started to draw is not trusted once something else
+// may have printed below it: output of a background job that scrolled
+// into the history is not dropped with the prompt. Only the rows the
+// shell itself could not reach are.
+func TestResizeAtRedrawKeepsWhatIsNotThePrompts(t *testing.T) {
+	s := NewScreen(20, 2, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(true)
+	s.SetRedrawSign(RedrawErasesScreen)
+	s.Write([]byte("one\r\n\r\x1b[J% \x1b[?2004h"))
+	// A job prints under the prompt, and zsh draws its prompt again
+	// below that.
+	s.Write([]byte("\r\nbg1\r\nbg2\r\nbg3\r\n\r\x1b[J% "))
+	s.ResizeAtRedraw(20, 6)
+	s.Write([]byte("\r\r\x1b[J% "))
+	want := []string{"one", "%", "bg1", "bg2", "bg3", "%"}
+	if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -294,6 +294,9 @@ jobs:
           RADLIB_SCREENSHOT_LIVE: "1"
           # sys/nowplaying opens a real media session and reads it back.
           RADLIB_NOWPLAYING_LIVE: "1"
+          # sys/sound plays a quiet tone on the default device (radgo #7);
+          # it skips on a runner without one.
+          RADLIB_SOUND_LIVE: "1"
         run: |
           set -o pipefail
           args=(-json -timeout 20m)

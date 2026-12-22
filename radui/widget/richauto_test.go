@@ -379,6 +379,18 @@ func TestRichAutoformatTyping(t *testing.T) {
 		t.Errorf("in italics: %q", e.Markdown())
 	}
 	richReload(t, e)
+	// Marks that cross: the bold text ended before the closing "_".
+	for _, c := range []struct{ typed, want string }{
+		{"**_a**_ b", "**_a_** b\n"},
+		{"*~~a*~~ b", "~~*a*~~ b\n"},
+		{"**_a** b_ c", "*__a__ b* c\n"},
+	} {
+		e.SetMarkdown("")
+		typeKeys(t, r, e, c.typed)
+		if e.Markdown() != c.want {
+			t.Errorf("typed %q: %q, want %q", c.typed, e.Markdown(), c.want)
+		}
+	}
 	// Bold typed after a heading's mark stays.
 	e.SetMarkdown("")
 	press(r, window.KeyB, window.ModPrimary)
@@ -724,5 +736,24 @@ func TestRichEditorContextMenu(t *testing.T) {
 	e.ContextMenu = func() []*MenuItem { return []*MenuItem{{Label: "mine"}} }
 	if m := e.area.ContextMenu(); len(m) != 1 || m[0].Label != "mine" {
 		t.Errorf("menu %v", m)
+	}
+}
+
+// Offsets inside a character never leave a part of it. For characters of
+// one code point TextArea.Replace does the same.
+func TestRichEditorReplaceInsideRune(t *testing.T) {
+	const text = "é你👍b"
+	for a := 0; a <= len(text); a++ {
+		for b := a; b <= len(text); b++ {
+			e, _ := richEditorRoot(t, text+"\n")
+			ta := NewTextArea()
+			ta.SetText(text)
+			e.Replace(a, b, "x")
+			ta.Replace(a, b, "x")
+			if e.Text() != ta.Text() {
+				t.Errorf("Replace(%d, %d): %q, TextArea's %q", a, b, e.Text(), ta.Text())
+			}
+			richCheck(t, e)
+		}
 	}
 }

@@ -153,7 +153,13 @@ func (s Snapshot) PrevGrapheme(off int) int {
 // NextWord returns the offset at the end of the next word at or after off,
 // the way Ctrl+Right moves in most editors. At the end of a line it
 // returns the start of the next line. Words follow UAX #29.
-func (s Snapshot) NextWord(off int) int {
+func (s Snapshot) NextWord(off int) int { return s.NextWordOptions(off, nil) }
+
+// NextWordOptions is [Snapshot.NextWord] with options for finding words,
+// such as a dictionary for Thai. A nil o is the same as NextWord.
+//
+// Experimental: new in 0.4.
+func (s Snapshot) NextWordOptions(off int, o *segment.Options) int {
 	off = s.clamp(off)
 	line, st, end := s.lineBounds(off)
 	if off >= end {
@@ -161,7 +167,7 @@ func (s Snapshot) NextWord(off int) int {
 	}
 	return s.nav1(off, st, end, true, func(w []byte, off int) int {
 		pos := 0
-		for g := range segment.Words(w) {
+		for g := range segment.WordsOptions(w, o) {
 			pos += len(g)
 			if pos > off && segment.IsWordLike(g) {
 				return pos
@@ -174,7 +180,13 @@ func (s Snapshot) NextWord(off int) int {
 // PrevWord returns the offset of the start of the word before off, the
 // way Ctrl+Left moves in most editors. At the start of a line it returns
 // the end of the previous line's content.
-func (s Snapshot) PrevWord(off int) int {
+func (s Snapshot) PrevWord(off int) int { return s.PrevWordOptions(off, nil) }
+
+// PrevWordOptions is [Snapshot.PrevWord] with options for finding words. A
+// nil o is the same as PrevWord.
+//
+// Experimental: new in 0.4.
+func (s Snapshot) PrevWordOptions(off int, o *segment.Options) int {
 	off = s.clamp(off)
 	line, st, end := s.lineBounds(off)
 	if off == st {
@@ -185,7 +197,13 @@ func (s Snapshot) PrevWord(off int) int {
 	}
 	return s.nav1(min(off, end), st, end, true, func(w []byte, off int) int {
 		pos, found := 0, 0
-		for g := range segment.Words(w[:off]) {
+		if o == nil || o.Dictionary == nil {
+			w = w[:off] // a dictionary needs to see the whole word around off
+		}
+		for g := range segment.WordsOptions(w, o) {
+			if pos >= off {
+				break
+			}
 			if segment.IsWordLike(g) {
 				found = pos
 			}
@@ -197,7 +215,13 @@ func (s Snapshot) PrevWord(off int) int {
 
 // WordAt returns the bounds of the word that contains off, or that ends at
 // off, for double-click selection. If there is none it returns (off, off).
-func (s Snapshot) WordAt(off int) (start, end int) {
+func (s Snapshot) WordAt(off int) (start, end int) { return s.WordAtOptions(off, nil) }
+
+// WordAtOptions is [Snapshot.WordAt] with options for finding words. A nil
+// o is the same as WordAt.
+//
+// Experimental: new in 0.4.
+func (s Snapshot) WordAtOptions(off int, o *segment.Options) (start, end int) {
 	off = s.clamp(off)
 	_, st, e := s.lineBounds(off)
 	if off > e { // between "\r" and "\n"
@@ -206,7 +230,7 @@ func (s Snapshot) WordAt(off int) (start, end int) {
 	return s.nav(off, st, e, true, func(w []byte, off int) (int, int) {
 		pos := 0
 		start, end := off, off
-		for g := range segment.Words(w) {
+		for g := range segment.WordsOptions(w, o) {
 			a, b := pos, pos+len(g)
 			pos = b
 			if a > off {

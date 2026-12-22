@@ -1,4 +1,4 @@
-package text
+package colorglyph
 
 import (
 	"bytes"
@@ -7,21 +7,18 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 // Issue #78: a bitmap colour glyph's PNG was decoded on every draw that
-// missed the Renderer's cache. It is now decoded once per Font, and
+// missed the Renderer's cache in radui. It is now decoded once per Font, and
 // drawing it again, at the same or another size, decodes nothing.
 func TestBitmapDecodedOnce(t *testing.T) {
-	fo, err := Open("testdata/bitmap.ttf", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fo := open(t, "bitmap.ttf")
 	id := fo.Sfnt().GlyphIndex('A')
 	draw := func(size float64) *gfx.Surface {
 		s := gfx.NewSurface(220, 220)
-		if !fo.DrawColorGlyph(s, id, size, 0, size*0.9, gfx.RGB(0, 0, 0)) {
+		if !fo.Draw(s, id, size, 0, size*0.9, gfx.RGB(0, 0, 0), nil) {
 			t.Fatal("not drawn in colour")
 		}
 		return s
@@ -39,13 +36,11 @@ func TestBitmapDecodedOnce(t *testing.T) {
 	if !bytes.Equal(first.Pix, again.Pix) {
 		t.Error("second draw differs from the first")
 	}
-	// A renderer that draws the glyph rotated (uncached) decodes
-	// nothing; a small size (another strike, or a reduction) decodes
-	// once at most.
-	r := NewRenderer()
+	// Drawing the glyph rotated decodes nothing; a small size (another
+	// strike, or a reduction) decodes once at most.
 	s := gfx.NewSurface(220, 220)
 	s.SetTransform(gfx.Rotate(0.3))
-	r.DrawString(s, NewFace(100, fo), "A", 40, 90, gfx.RGB(0, 0, 0))
+	fo.Draw(s, id, 100, 40, 90, gfx.RGB(0, 0, 0), nil)
 	if n := pngDecodes.Load(); n != n1 {
 		t.Errorf("rotated draw decoded %d PNGs, want 0", n-n1)
 	}

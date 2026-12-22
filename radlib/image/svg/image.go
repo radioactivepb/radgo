@@ -82,6 +82,8 @@ func treeCost(g *Group) int {
 			if ch.Markers != nil {
 				n += treeCost(ch.Markers)
 			}
+		case *Glyph:
+			n++
 		case *Image:
 			n++
 			if ch.src != nil {

@@ -323,6 +323,13 @@ func (l *paraLayout) Index(x, y float64) int {
 	return p.start + p.lay.Index(x-p.x, y-p.y)
 }
 
+// ClusterAt is text.Layout.ClusterAt for the whole text.
+func (l *paraLayout) ClusterAt(x, y float64) (start, end int, ok bool) {
+	p := l.paras[l.paraAtY(y)]
+	start, end, ok = p.lay.ClusterAt(x-p.x, y-p.y)
+	return p.start + start, p.start + end, ok
+}
+
 // line returns paragraph p's line k in whole-text terms: offsets and
 // baseline shifted, and the paragraph's line break counted in its last
 // line, as one text.Layout would.

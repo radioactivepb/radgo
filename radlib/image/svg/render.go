@@ -56,14 +56,14 @@ const (
 	minLive = 2 * maxFilterPixels
 )
 
-// workPerPixel is how much work the filters and the offscreen content of
-// one rendering may take in total, for each pixel of the canvas grown by
-// workMargin pixels on every side. A unit is filtergraph's, about a
-// nanosecond: the budget is about a microsecond per output pixel. The
-// margin gives small canvases, whose filters mostly work around the
-// canvas, enough for ordinary documents. The budget grows with the
-// canvas like the work does, so what a document may do does not depend
-// on the size it is drawn at.
+// workPerPixel is how much work the filters, the offscreen content and
+// the colour glyphs of one rendering may take in total, for each pixel
+// of the canvas grown by workMargin pixels on every side. A unit is
+// filtergraph's, about a nanosecond: the budget is about a microsecond
+// per output pixel. The margin gives small canvases, whose filters
+// mostly work around the canvas, enough for ordinary documents. The
+// budget grows with the canvas like the work does, so what a document
+// may do does not depend on the size it is drawn at.
 const (
 	workPerPixel = 1024
 	workMargin   = 256
@@ -115,8 +115,8 @@ type renderer struct {
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
-	// work counts the work of all filters and offscreen content in one
-	// rendering; maxWork bounds it.
+	// work counts the work of all filters, offscreen content and colour
+	// glyphs in one rendering; maxWork bounds it.
 	work, maxWork int64
 	// dropped counts what was left out because of this or another limit
 	// of the rendering: a mask, clip path, tile or filter input that
@@ -365,6 +365,8 @@ func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 		r.renderPath(cv, n)
 	case *Image:
 		r.renderImage(cv, n)
+	case *Glyph:
+		r.renderGlyph(cv, n)
 	}
 }
 

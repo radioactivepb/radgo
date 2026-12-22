@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
 // A Document is a parsed and resolved SVG image: a tree of groups,
@@ -44,6 +45,11 @@ type Group struct {
 	Mask     *Mask
 	Filters  []*Filter
 	Children []Node
+	// Text holds, for a group made from a <text> element, its
+	// characters in logical order, after white space handling, for
+	// search and accessibility; "" for other groups. The group's
+	// children draw the text as outlines.
+	Text string
 }
 
 func (*Group) isNode() {}
@@ -205,6 +211,8 @@ type Image struct {
 	SVG    *Document
 	// Pixelated selects nearest-neighbour scaling (image-rendering).
 	Pixelated bool
+
+	src *loaded // the loaded file, shared by the images that show it
 }
 
 func (*Image) isNode() {}
@@ -235,41 +243,21 @@ type Mask struct {
 	Root *Group
 }
 
-// A Filter is an SVG filter: primitives applied in order to the
-// group's rendering within Rect.
+// A Filter is an SVG filter or a CSS filter function, applied to the
+// group's rendering.
 type Filter struct {
+	// ID is the <filter> element's id; "" for a filter function.
 	ID string
 	// Rect is the filter region in the filtered group's coordinates.
 	Rect gfx.Rect
-	// LinearRGB selects color-interpolation-filters: linearRGB for
-	// primitives that do not set their own.
-	Primitives []*Primitive
-}
+	// Graph holds the primitives, in the group's coordinates. Its
+	// feImage ops that draw an element do so with RenderNode when the
+	// graph is applied directly; Document.Render instead draws them
+	// within its own budgets and nesting limit, which untrusted input
+	// needs.
+	Graph *filtergraph.Graph
 
-// A Primitive is one filter primitive.
-type Primitive struct {
-	// Kind is the element name without the "fe" prefix ("GaussianBlur",
-	// "Offset", "Blend"...).
-	Kind string
-	// Rect is the primitive subregion, in the filtered group's
-	// coordinates.
-	Rect gfx.Rect
-	// In, In2 and Result name inputs and output ("SourceGraphic",
-	// "SourceAlpha" or a result name; "" means the previous result).
-	In, In2, Result string
-	// LinearRGB selects linearRGB color interpolation.
-	LinearRGB bool
-	// Params holds the primitive's attributes, already resolved:
-	// numbers (stdDeviation, dx, scale...) in user units scaled into
-	// the group's coordinates by the renderer.
-	Params map[string][]float64
-	// Mode, Operator, Type and the like, as written.
-	Strings map[string]string
-	// Color is the flood or lighting color, with opacity.
-	Color gfx.Color
-	// Children holds feMerge nodes, feComponentTransfer functions and
-	// light sources.
-	Children []*Primitive
-	// Image is feImage's content.
-	Image *Group
+	// images holds, by node index, the content of feImage nodes that
+	// draw an element, so a rendering can draw it with its own budgets.
+	images map[int]Node
 }

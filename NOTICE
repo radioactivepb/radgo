@@ -41,6 +41,12 @@ Package map
                engine  Unicode License V3 (section 5); Lao word list
                BSD-style (section 16); Myanmar word list BSD-3-Clause
                (section 17)
+  radlib/image/gfx/filtergraph  feTurbulence reference code in the SVG 1.1
+               and Filter Effects 1 specifications (turbulence.go)
+               W3C Software and Document License (section 18)
+  radlib/image/svg  resvg test files and a Noto Sans subset in
+               testdata/resvg (tests only)  MIT or Apache-2.0 (resvg);
+               SIL Open Font License 1.1 (Noto Sans) (section 19)
 
 
 1. HarfBuzz (radlib/font/shape, radlib/font/sfnt, radlib/font/internal/varstore, radlib/font/color)
@@ -659,6 +665,81 @@ Its notice:
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+18. W3C feTurbulence reference code (radlib/image/gfx/filtergraph)
+-------------------------------------------------------------------
+
+radlib/image/gfx/filtergraph/turbulence.go is a Go translation of the
+feTurbulence reference implementation published in Scalable Vector
+Graphics (SVG) 1.1 (Second Edition), section 15.25, and Filter Effects
+Module Level 1, section 9.20.
+https://www.w3.org/TR/SVG11/filters.html#feTurbulenceElement
+https://www.w3.org/TR/filter-effects-1/#feTurbulenceElement
+
+Copyright © 2011 World Wide Web Consortium. This software or document
+includes material copied from or derived from the specifications above.
+It is used under the W3C Software and Document License:
+https://www.w3.org/copyright/software-license-2023/
+
+    By obtaining and/or copying this work, you (the licensee) agree that
+    you have read, understood, and will comply with the following terms
+    and conditions.
+
+    Permission to copy, modify, and distribute this work, with or
+    without modification, for any purpose and without fee or royalty is
+    hereby granted, provided that you include the following on ALL
+    copies of the work or portions thereof, including modifications:
+
+    - The full text of this NOTICE in a location viewable to users of
+      the redistributed or derivative work.
+    - Any pre-existing intellectual property disclaimers, notices, or
+      terms and conditions. If none exist, the W3C software and document
+      short notice should be included.
+    - Notice of any changes or modifications, through a copyright
+      statement on the new code or document such as "This software or
+      document includes material copied from or derived from [title and
+      URI of the W3C document]. Copyright © [$year-of-document] World
+      Wide Web Consortium. https://www.w3.org/copyright/software-license-2023/"
+
+    THIS WORK IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO
+    REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+    LIMITED TO, WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY
+    PARTICULAR PURPOSE OR THAT THE USE OF THE SOFTWARE OR DOCUMENT WILL
+    NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+    OTHER RIGHTS.
+
+    COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT,
+    SPECIAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE
+    SOFTWARE OR DOCUMENT.
+
+    The name and trademarks of copyright holders may NOT be used in
+    advertising or publicity pertaining to the work without specific,
+    written prior permission. Title to copyright in this work will at
+    all times remain with copyright holders.
+
+The Go translation was changed from the C reference: it keeps the
+lattice per seed instead of in globals and takes the stitching tile as
+an argument.
+
+19. resvg tests and Noto Sans (radlib/image/svg; tests only)
+------------------------------------------------------------
+
+radlib/image/svg/testdata/resvg/tests holds a copy of some of the test
+files (SVG and reference PNG) of resvg, https://github.com/linebender/resvg,
+crates/resvg/tests/tests, at commit d08bae066591076d8a77abf5b834ad19b91ea9c2.
+They are not changed. resvg is licensed under either of the Apache
+License, Version 2.0, or the MIT license, at the user's option; both
+texts are in testdata/resvg (LICENSE-APACHE, LICENSE-MIT).
+
+    Copyright 2017 the Resvg Authors
+
+radlib/image/svg/testdata/resvg/fonts/NotoSans-Regular.subset.ttf is
+Noto Sans Regular from resvg's test fonts, cut down with fontTools'
+pyftsubset to the printable ASCII characters (its layout features
+kept). It is under the SIL Open Font License, Version 1.1, whose text
+is next to it in Noto-LICENSE-OFL.txt.
+
+    Copyright 2015 Google Inc. All Rights Reserved.
+    (Noto Sans version 2.000)
 
 Part 2: radui
 =============

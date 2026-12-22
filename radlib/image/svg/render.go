@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	fg "git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
 // Rasterize renders the document into a new w by h surface, scaling
@@ -52,6 +53,19 @@ const (
 	maxOffscreen = 1 << 24
 )
 
+// Filter limits: maxFilterWork bounds the work of all filters in one
+// rendering, in filtergraph's units (about one per pixel per pass), a
+// few seconds; a filtered group works on at most maxFilterPixels
+// pixels (past that it is filtered at a lower resolution), reaching
+// filterMargin pixels past the canvas; feImage content nests at most
+// maxFeImageDepth deep.
+const (
+	maxFilterWork   = 1 << 31
+	maxFilterPixels = 1 << 24
+	filterMargin    = 256
+	maxFeImageDepth = 4
+)
+
 // A renderer holds the state of one rendering: the offscreen budget and
 // the masks, clip paths, pattern tiles and images already rendered, so
 // that a shared reference is rendered once.
@@ -63,11 +77,19 @@ type renderer struct {
 	masks         map[effectKey]*gfx.Surface
 	clips         map[effectKey]*gfx.Surface
 	tiles         map[effectKey]tileEntry
-	images        map[*Image]*gfx.Surface
-	free          map[[2]int][][]byte // released pixel buffers by size
+	images        map[any]*gfx.Surface // by *loaded, else by *Image
+	free          map[[2]int][][]byte  // released pixel buffers by size
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
+	// filterWork bounds the work of all filters in one rendering;
+	// filterSpent counts it.
+	filterWork, filterSpent int64
+	// filterLive counts the pixels of filter buffers alive now, across
+	// nested feImage renderings.
+	filterLive int64
+	// feDepth counts the feImage renderings in progress.
+	feDepth int
 	// nodes counts the groups, paths and images rendered, including
 	// each time a reference is rendered again. Tests bound it so that
 	// nested references cannot multiply work unnoticed.
@@ -97,7 +119,7 @@ func newRenderer(w, h int) *renderer {
 	if live < 1<<24 {
 		live = 1 << 24
 	}
-	return &renderer{budget: b, liveMax: live, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+	return &renderer{budget: b, liveMax: live, filterWork: maxFilterWork, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -194,9 +216,12 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		r.live -= n
 		return
 	}
-	// Render offscreen, then filter, clip and mask the pixels. The layer
-	// covers only the device area the clip path, mask and filters let
-	// through.
+	if len(g.Filters) > 0 {
+		r.renderFiltered(cv, g)
+		return
+	}
+	// Render offscreen, then clip and mask the pixels. The layer covers
+	// only the device area the clip path and mask let through.
 	w, h := cv.Size()
 	if w <= 0 || h <= 0 {
 		return
@@ -206,9 +231,6 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	limit := func(rc gfx.Rect, t gfx.Affine) {
 		d := transformRect(rc, t.Then(m))
 		area = area.Intersect(image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H))))
-	}
-	for _, f := range g.Filters {
-		limit(f.Rect, gfx.Identity)
 	}
 	if g.Mask != nil {
 		limit(g.Mask.Rect, gfx.Identity)
@@ -227,9 +249,6 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	layer.SetTransform(lm)
 	for _, ch := range g.Children {
 		r.renderNode(layer, ch)
-	}
-	for _, f := range g.Filters {
-		r.applyFilter(layer, f, lm)
 	}
 	if g.ClipPath != nil {
 		r.applyClip(layer, g.ClipPath, lm)
@@ -582,10 +601,14 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 		}
 		r.renderGroup(cv, im.SVG.Root)
 	case im.Raster != nil:
-		src, ok := r.images[im]
+		var key any = im
+		if im.src != nil {
+			key = im.src
+		}
+		src, ok := r.images[key]
 		if !ok {
 			src = gfx.FromImage(im.Raster)
-			r.images[im] = src
+			r.images[key] = src
 		}
 		if !im.Pixelated {
 			cv.DrawImage(src, im.View)
@@ -596,8 +619,163 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	}
 }
 
-// applyFilter runs a filter over a layer (filters are resolved later).
-func (r *renderer) applyFilter(layer *gfx.Surface, f *Filter, m gfx.Affine) {}
+// renderFiltered renders a group that has filters. Its content is drawn
+// offscreen in filter space, which is the device space when the
+// transform only scales and translates, and otherwise the group's space
+// scaled by the transform's axis lengths, so filters always run
+// axis-aligned at device resolution (as Chrome does). Each filter runs
+// in turn, then the clip path and mask, and the result is drawn with
+// the rest of the transform. A filter that fails (over a limit) leaves
+// the group out.
+func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
+	w, h := cv.Size()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	m := cv.Transform()
+	fs, post := m, gfx.Identity
+	if m.B != 0 || m.C != 0 {
+		sx, sy := math.Hypot(m.A, m.B), math.Hypot(m.C, m.D)
+		if !(sx > 0 && sy > 0) || math.IsInf(sx, 0) || math.IsInf(sy, 0) {
+			return
+		}
+		fs = gfx.Scale(sx, sy)
+		post = gfx.Scale(1/sx, 1/sy).Then(m)
+	}
+	// Work only within reach of the canvas, on the union of the filter
+	// regions: content further than filterMargin pixels outside the
+	// canvas is not moved into view.
+	area, vis, ok := filterArea(g.Filters, fs, post, w, h)
+	if !ok {
+		return
+	}
+	if px := float64(area.Dx()) * float64(area.Dy()); px > maxFilterPixels {
+		// Too many pixels: filter at a lower resolution and scale the
+		// result up, as browsers do, rather than leave the group out.
+		k := math.Sqrt(maxFilterPixels/px) * 0.99
+		fs, post = fs.Then(gfx.Scale(k, k)), gfx.Scale(1/k, 1/k).Then(post)
+		if area, vis, ok = filterArea(g.Filters, fs, post, w, h); !ok || float64(area.Dx())*float64(area.Dy()) > maxFilterPixels {
+			return
+		}
+	}
+	fsInv, ok := fs.Invert()
+	if !ok {
+		return
+	}
+	lm := fs.Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
+	layer := r.alloc(area.Dx(), area.Dy())
+	if layer == nil {
+		return
+	}
+	defer r.release(layer)
+	layer.SetTransform(lm)
+	// Clip paths in force on the outer canvas are not in force on the
+	// layer.
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
+	for _, ch := range g.Children {
+		r.renderNode(layer, ch)
+	}
+	r.clipping = clipping
+	layer.ResetState()
+	visUser := transformRect(vis, fsInv)
+	for _, f := range g.Filters {
+		if r.filterSpent >= r.filterWork || f.Graph == nil {
+			return
+		}
+		gr := *f.Graph
+		gr.Region = gr.Region.Intersect(visUser)
+		if len(f.images) > 0 {
+			// feImage content renders with this renderer, sharing its
+			// budgets.
+			gr.Nodes = append([]fg.Node(nil), gr.Nodes...)
+			for i, content := range f.images {
+				gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content) }}
+			}
+		}
+		px := int64(area.Dx()) * int64(area.Dy())
+		// Work and live buffers are counted across nested feImage
+		// renderings too, so their limits bound them all together.
+		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: r.filterWork, Work: &r.filterSpent,
+			MaxPixels: maxFilterPixels, MaxLive: max(fg.DefaultMaxLive, 8*px), Live: &r.filterLive})
+		if err != nil {
+			return
+		}
+		clear(layer.Pix)
+		if out != nil {
+			pasteAt(layer, out, at)
+		}
+	}
+	if g.ClipPath != nil {
+		r.applyClip(layer, g.ClipPath, lm)
+	}
+	if g.Mask != nil {
+		r.applyMask(layer, g.Mask, lm)
+	}
+	cv.SetTransform(post)
+	cv.SaveLayer(g.Opacity, g.BlendMode)
+	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
+	cv.Restore()
+}
+
+// filterArea returns the pixels of filter space to work on: the union
+// of the filters' regions under fs, within filterMargin pixels of the
+// w by h canvas that post maps filter space onto, and that bound.
+func filterArea(fl []*Filter, fs, post gfx.Affine, w, h int) (image.Rectangle, gfx.Rect, bool) {
+	postInv, ok := post.Invert()
+	if !ok {
+		return image.Rectangle{}, gfx.Rect{}, false
+	}
+	const m = filterMargin
+	vis := transformRect(gfx.Rect{X: -m, Y: -m, W: float64(w) + 2*m, H: float64(h) + 2*m}, postInv)
+	var reg gfx.Rect
+	for i, f := range fl {
+		fr := transformRect(f.Rect, fs).Intersect(vis)
+		if i == 0 {
+			reg = fr
+			continue
+		}
+		if fr.Empty() {
+			continue
+		}
+		if reg.Empty() {
+			reg = fr
+			continue
+		}
+		x0, y0 := math.Min(reg.X, fr.X), math.Min(reg.Y, fr.Y)
+		x1, y1 := math.Max(reg.X+reg.W, fr.X+fr.W), math.Max(reg.Y+reg.H, fr.Y+fr.H)
+		reg = gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+	}
+	if reg.Empty() || !(math.Abs(reg.X)+reg.W < 1<<29 && math.Abs(reg.Y)+reg.H < 1<<29) {
+		return image.Rectangle{}, vis, false
+	}
+	area := image.Rect(int(math.Floor(reg.X)), int(math.Floor(reg.Y)), int(math.Ceil(reg.X+reg.W)), int(math.Ceil(reg.Y+reg.H)))
+	return area, vis, !area.Empty()
+}
+
+// drawFeImage renders feImage content for a filter, at most
+// maxFeImageDepth feImages deep.
+func (r *renderer) drawFeImage(cv gfx.Canvas, n Node) {
+	if r.feDepth >= maxFeImageDepth {
+		return
+	}
+	// Clip paths in force on the outer canvas are not in force on this
+	// one.
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
+	r.feDepth++
+	defer func() { r.feDepth--; r.clipping = clipping }()
+	r.renderNode(cv, n)
+}
+
+// pasteAt copies src into dst with src's top-left pixel at at,
+// clipped to dst.
+func pasteAt(dst, src *gfx.Surface, at image.Point) {
+	r := image.Rect(at.X, at.Y, at.X+src.W, at.Y+src.H).Intersect(image.Rect(0, 0, dst.W, dst.H))
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		copy(dst.Pix[y*dst.Stride+r.Min.X*4:y*dst.Stride+r.Max.X*4], src.Pix[(y-at.Y)*src.Stride+(r.Min.X-at.X)*4:])
+	}
+}
 
 // srgbToLinear converts an sRGB channel in [0, 1] to linear light.
 func srgbToLinear(v float64) float64 {

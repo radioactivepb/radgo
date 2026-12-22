@@ -21,17 +21,23 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Experimental: the renderer passes 1,025 of the 1,815 resvg tests, and most of the other non\-filter, non\-text cases match Chrome instead. Structure, shapes, paths, gradients, patterns, clipping, masks, markers and images are in; filters and text are not (see Conformance), and the API may still change.
+Experimental: the renderer passes 1,740 of the 1,845 resvg tests, and most of the others match Chrome instead or need features listed under Conformance as not supported. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and horizontal text are in, and the API may still change.
 
 ### Conformance
 
-Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. Unsupported for now: filters (filtered elements draw unfiltered) and text. SMIL animation is not planned.
+Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. SMIL animation is not planned.
+
+Text: \<text\>, \<tspan\> and \<a\> inside text, with fonts from [Options](<#Options>).Fonts ([SystemFonts](<#SystemFonts>) for the installed fonts, or a [FontSet](<#FontSet>) over chosen files; without it no text is drawn, so a program never reads the system's fonts unless it asks to). Text becomes glyph outlines when the tree is built: a \<text\> element turns into a [Group](<#Group>) with Text set holding a [Path](<#Path>) per span and per decoration, so renderers need nothing special. Supported: xml:space, x, y, dx, dy and rotate lists (one entry per code point, as resvg counts; Chrome counts UTF\-16 units, which differs for characters outside the Basic Multilingual Plane; as in resvg, characters of display: none spans take list entries but are skipped when the lists are read), text chunks, bidi reordering (unicode/bidi), per\-character font fallback, shaping with font/shape (kerning, ligatures, font\-feature\-settings, font\-variant\-caps and font\-variant\-numeric), variable fonts (font\-weight, font\-stretch, font\-style and the optical size set their axes, and font\-variation\-settings), synthetic oblique for italic text in a face that has none, text\-anchor, dominant\-baseline, alignment\-baseline, baseline\-shift, letter\-spacing, word\-spacing, text\-decoration, textLength and lengthAdjust (applied, as resvg does, to the element's own character data and not its children's), and \<textPath\> (href to a shape, or the SVG 2 path attribute; startOffset, with the shape's pathLength). Characters past either end of a text path are hidden; side is ignored, as in Chrome and resvg. A text element's objectBoundingBox is its box from the font metrics, as in browsers. Not supported: vertical text (writing\-mode tb and the vertical modes; such text is left out), colour glyphs (an emoji with an outline draws it in the fill colour, a bitmap\-only glyph is left out), @font\-face, synthetic bold, \<tref\>, \<altGlyph\> and SVG fonts. The font shorthand, font\-kerning and font\-feature\-settings work in style sheets and style attributes but, as in SVG 2, not as attributes.
+
+Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with filter and primitive units, regions and subregions, named results, color\-interpolation\-filters, href inheritance between \<filter\> elements, and the CSS filter functions (blur(), drop\-shadow(), brightness() and the rest), alone or chained with url() references. Filters run at device resolution in an axis\-aligned space; under a rotation or skew the group is filtered in its own space scaled to the device and then drawn rotated, as Chrome does (resvg filters in device space, so its complex\-transform cases differ). Like resvg, a reference to a missing element draws the element unfiltered, while a filter that cannot be used (no primitives, an empty region, a negative subregion size, objectBoundingBox units on content with an empty bounding box) leaves the element out. BackgroundImage, BackgroundAlpha, FillPaint and StrokePaint read as SourceGraphic, as in resvg; kernelUnitLength and filterRes are ignored, as in Chrome. An feImage that draws an element whose own filter leads back to it drops that filter, as resvg does.
 
 \<image\> decodes PNG, JPEG, GIF and WebP through image.Decode (and any other format the program registers) and SVG, from data: URLs or through [Options](<#Options>).Load. Like a browser's SVG\-in\-\<img\>, an SVG used as an image gets no outside style sheets and loads only data: URLs.
 
 ### Limits
 
-[Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
+[Options](<#Options>).MaxTextChars (default 2^17) bounds the characters of text laid out in a document; text past it is left out. The glyph outlines drawn are bounded too, at 32 segments per allowed character, and so are font lookups and text path geometry. SVG images a document draws share these limits with it.
+
+[Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A \<filter\> may have 256 primitives. A filtered group is worked on within 256 pixels around the canvas and on at most 2^24 pixels, past which it is filtered at a lower resolution and scaled up; filtergraph's limits apply to each filter, with one work budget of 2^31 operations (a few seconds) for all the filters of a rendering, and feImage content nests at most 4 deep. A filter past a limit leaves its element out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
 
 <details><summary>Example</summary>
 <p>
@@ -133,6 +139,58 @@ func main() {
 </p>
 </details>
 
+<details><summary>Example (Text)</summary>
+<p>
+
+Text needs fonts: Options.Fonts takes a FontSource. SystemFonts() uses the installed fonts; here a FontSet over chosen files gives the same result everywhere. Each \<text\> becomes a Group of glyph outlines with its characters in Text.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/image/svg"
+)
+
+func main() {
+	fonts := svg.NewFontSet(sysfont.Scan("testdata/resvg/fonts"), &svg.FontSetOptions{
+		Generic: map[string][]string{"sans-serif": {"Noto Sans"}},
+	})
+	doc, err := svg.ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60">
+  <text x="100" y="40" font-family="sans-serif" font-size="24" text-anchor="middle">
+    Hello, <tspan font-weight="bold" fill="green">SVG</tspan>
+  </text>
+</svg>`, &svg.Options{Fonts: fonts})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var walk func(g *svg.Group)
+	walk = func(g *svg.Group) {
+		if g.Text != "" {
+			fmt.Printf("%q in %d paths\n", g.Text, len(g.Children))
+		}
+		for _, n := range g.Children {
+			if c, ok := n.(*svg.Group); ok {
+				walk(c)
+			}
+		}
+	}
+	walk(doc.Root)
+}
+```
+
+#### Output
+
+```
+"Hello, SVG" in 2 paths
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
@@ -166,6 +224,13 @@ func main() {
   - [func (e \*Element) TextContent() string](<#Element.TextContent>)
 - [type Fill](<#Fill>)
 - [type Filter](<#Filter>)
+- [type FontRequest](<#FontRequest>)
+- [type FontSet](<#FontSet>)
+  - [func NewFontSet(fonts []sysfont.Font, opts \*FontSetOptions) \*FontSet](<#NewFontSet>)
+  - [func SystemFonts() \*FontSet](<#SystemFonts>)
+  - [func (s \*FontSet) Face(req FontRequest, r rune) \*sfnt.Font](<#FontSet.Face>)
+- [type FontSetOptions](<#FontSetOptions>)
+- [type FontSource](<#FontSource>)
 - [type Group](<#Group>)
 - [type Image](<#Image>)
 - [type LinearGradient](<#LinearGradient>)
@@ -178,7 +243,6 @@ func main() {
 - [type PaintPart](<#PaintPart>)
 - [type Path](<#Path>)
 - [type Pattern](<#Pattern>)
-- [type Primitive](<#Primitive>)
 - [type RadialGradient](<#RadialGradient>)
 - [type Stop](<#Stop>)
 - [type Stroke](<#Stroke>)
@@ -498,16 +562,132 @@ type Fill struct {
 <a name="Filter"></a>
 ## type Filter
 
-A Filter is an SVG filter: primitives applied in order to the group's rendering within Rect.
+A Filter is an SVG filter or a CSS filter function, applied to the group's rendering.
 
 ```go
 type Filter struct {
+    // ID is the <filter> element's id; "" for a filter function.
     ID  string
     // Rect is the filter region in the filtered group's coordinates.
     Rect gfx.Rect
-    // LinearRGB selects color-interpolation-filters: linearRGB for
-    // primitives that do not set their own.
-    Primitives []*Primitive
+    // Graph holds the primitives, in the group's coordinates. Its
+    // feImage ops that draw an element do so with RenderNode when the
+    // graph is applied directly; Document.Render instead draws them
+    // within its own budgets and nesting limit, which untrusted input
+    // needs.
+    Graph *filtergraph.Graph
+    // contains filtered or unexported fields
+}
+```
+
+<a name="FontRequest"></a>
+## type FontRequest
+
+A FontRequest is the computed font of a run of text.
+
+Experimental: new in 0.3.
+
+```go
+type FontRequest struct {
+    // Families lists the font-family names as written, generic names
+    // ("serif", "sans-serif", "monospace", "cursive", "fantasy",
+    // "system-ui") included.
+    Families []string
+    // Weight is 1 to 1000; 400 is normal and 700 bold.
+    Weight int
+    // Stretch is the font-stretch percentage; 100 is normal.
+    Stretch float64
+    // Italic is set for italic and oblique text.
+    Italic bool
+    // Lang is the BCP 47 language of the text, from xml:lang or lang,
+    // or "".
+    Lang string
+}
+```
+
+<a name="FontSet"></a>
+## type FontSet
+
+A FontSet is a FontSource over a list of font files, such as the installed fonts from font/sysfont.Scan.
+
+Faces match by family name, weight and italic; font\-stretch does not take part in matching. A character that the chosen face lacks comes from the first font in the list that has it, preferring the requested families. Fonts are read from disk on first use and a few are kept open (FontSetOptions.MaxOpen).
+
+A FontSet is safe for concurrent use.
+
+Experimental: new in 0.3.
+
+```go
+type FontSet struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewFontSet"></a>
+### func NewFontSet
+
+```go
+func NewFontSet(fonts []sysfont.Font, opts *FontSetOptions) *FontSet
+```
+
+NewFontSet returns a FontSet over fonts. The slice is not copied and must not change afterwards.
+
+Experimental: new in 0.3.
+
+<a name="SystemFonts"></a>
+### func SystemFonts
+
+```go
+func SystemFonts() *FontSet
+```
+
+SystemFonts returns a process\-wide FontSet over the installed fonts (font/sysfont.Scan), with generic families from the platform's and the user's settings. The first call scans the font directories, which can take seconds on a cold disk cache.
+
+Experimental: new in 0.3.
+
+<a name="FontSet.Face"></a>
+### func (\*FontSet) Face
+
+```go
+func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font
+```
+
+Face implements FontSource.
+
+<a name="FontSetOptions"></a>
+## type FontSetOptions
+
+FontSetOptions configures NewFontSet. A nil \*FontSetOptions or a zero field means the documented default.
+
+Experimental: new in 0.3.
+
+```go
+type FontSetOptions struct {
+    // Generic maps generic family names ("serif", "sans-serif",
+    // "monospace", "cursive", "fantasy", "system-ui") to the families
+    // to use for them, best first. Nil uses font/sysfont.Preferred,
+    // which follows the platform's and the user's settings. Names
+    // compare in lower case.
+    Generic map[string][]string
+    // MaxOpen is the number of faces kept open; 0 means 32.
+    MaxOpen int
+}
+```
+
+<a name="FontSource"></a>
+## type FontSource
+
+A FontSource picks font faces for text.
+
+Experimental: new in 0.3.
+
+```go
+type FontSource interface {
+    // Face returns the best face for req that has the character r, or
+    // nil. With r = 0 it returns the face of the first family in
+    // req.Families that exists, whatever characters it has, or nil.
+    // The renderer uses the r = 0 face for a span's metrics and asks
+    // again with r set for characters that face lacks.
+    Face(req FontRequest, r rune) *sfnt.Font
 }
 ```
 
@@ -533,6 +713,11 @@ type Group struct {
     Mask     *Mask
     Filters  []*Filter
     Children []Node
+    // Text holds, for a group made from a <text> element, its
+    // characters in logical order, after white space handling, for
+    // search and accessibility; "" for other groups. The group's
+    // children draw the text as outlines.
+    Text string
 }
 ```
 
@@ -556,6 +741,7 @@ type Image struct {
     SVG    *Document
     // Pixelated selects nearest-neighbour scaling (image-rendering).
     Pixelated bool
+    // contains filtered or unexported fields
 }
 ```
 
@@ -639,6 +825,17 @@ type Options struct {
     // can then nest <use> references into billions of nodes and exhaust
     // memory and time.
     MaxNodes int
+    // Fonts supplies the fonts for <text>. Nil means text is not drawn,
+    // so that a program never reads the system's fonts unless it asks
+    // to. Use SystemFonts() for the installed fonts.
+    Fonts FontSource
+    // MaxTextChars bounds the characters of text laid out per document,
+    // SVG images it references included; 0 means 1<<17 (131,072). Text
+    // past the limit is left out. The glyph outline segments drawn are
+    // bounded at 32 per allowed character, which covers Latin text;
+    // complex glyphs, such as CJK ones, can reach that bound first. A
+    // negative value means neither limit, for trusted input only.
+    MaxTextChars int
     // contains filtered or unexported fields
 }
 ```
@@ -740,40 +937,6 @@ type Pattern struct {
     Rect      gfx.Rect
     Transform gfx.Affine
     Root      *Group
-}
-```
-
-<a name="Primitive"></a>
-## type Primitive
-
-A Primitive is one filter primitive.
-
-```go
-type Primitive struct {
-    // Kind is the element name without the "fe" prefix ("GaussianBlur",
-    // "Offset", "Blend"...).
-    Kind string
-    // Rect is the primitive subregion, in the filtered group's
-    // coordinates.
-    Rect gfx.Rect
-    // In, In2 and Result name inputs and output ("SourceGraphic",
-    // "SourceAlpha" or a result name; "" means the previous result).
-    In, In2, Result string
-    // LinearRGB selects linearRGB color interpolation.
-    LinearRGB bool
-    // Params holds the primitive's attributes, already resolved:
-    // numbers (stdDeviation, dx, scale...) in user units scaled into
-    // the group's coordinates by the renderer.
-    Params map[string][]float64
-    // Mode, Operator, Type and the like, as written.
-    Strings map[string]string
-    // Color is the flood or lighting color, with opacity.
-    Color gfx.Color
-    // Children holds feMerge nodes, feComponentTransfer functions and
-    // light sources.
-    Children []*Primitive
-    // Image is feImage's content.
-    Image *Group
 }
 ```
 

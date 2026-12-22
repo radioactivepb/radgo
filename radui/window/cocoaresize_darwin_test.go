@@ -204,6 +204,11 @@ func TestCocoaLiveResizeBusyE2E(t *testing.T) {
 				}
 				for range a.PollTimeout(20 * time.Millisecond) {
 				}
+				// The app paints next, and must know the size it paints for.
+				f := cw.view.SendRect("frame").Size
+				if width, height := w.Size(); math.Abs(f.W-float64(width)) > 1 || math.Abs(f.H-float64(height)) > 1 {
+					t.Errorf("the window is %v and the app was told %dx%d", f, width, height)
+				}
 			}
 		}
 		busy(200 * time.Millisecond)

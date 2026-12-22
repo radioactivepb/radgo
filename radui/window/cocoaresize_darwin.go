@@ -100,7 +100,7 @@ func (b *cocoaBackend) startEdgeDrag(ev darwin.ID) (started, wait bool) {
 	b.dismissGrabs() // the app closes its menus on presses it sees
 	// AppKit's loop may have thrown away what came after ev: the pointer
 	// can be further on, and the button up.
-	if d.real {
+	if d.real && b.sizing.win != nil { // else the first dragEdge ended it
 		b.dragEdge(darwin.Class("NSEvent").SendPoint("mouseLocation"), ev.SendUint("modifierFlags"))
 		if up == 0 && !realLeftDown() && b.peekLeftUp() == 0 {
 			b.endEdgeDrag()

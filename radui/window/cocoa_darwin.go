@@ -226,6 +226,11 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			// all the time would wait for its next frame again before
 			// they had a turn.
 			b.drain(darwin.Class("NSDate").Send("distantPast"))
+			// The new size goes to the app with this frame, or it would
+			// paint the old one for a window that has the new.
+			for _, cw := range b.windows {
+				cw.sync()
+			}
 		}
 		b.finishOwnDrag()
 		darwin.PoolPop(pool)

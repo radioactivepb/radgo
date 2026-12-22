@@ -47,9 +47,9 @@ type spanStyle struct {
 	// deco holds the styles whose fill and stroke draw the underline,
 	// overline and line-through; nil when there is none.
 	deco [3]*cascade.Style
-	// lenEl is the element whose textLength applies (the nearest
-	// ancestor or the element itself that has one), -1 for none;
-	// glyphsToo is set for lengthAdjust="spacingAndGlyphs".
+	// lenEl is the element whose textLength applies (the element
+	// itself, as resvg does), -1 for none; glyphsToo is set for
+	// lengthAdjust="spacingAndGlyphs".
 	lenEl      int
 	textLength float64
 	glyphsToo  bool
@@ -77,7 +77,7 @@ type textCache struct {
 	byFile map[fontKey]*sfnt.Font // a FontSet's files opened so far
 	// Text path geometry by shape element and by path data, and the
 	// polyline segments made so far (bounded by maxFlowSegs).
-	flowByElem map[*Element]*flowGeom
+	flowByElem map[flowKey]*flowGeom
 	flowByData map[string]*flowGeom
 	flowSegs   int
 	faceList   []*sfnt.Font // the faces found, in order
@@ -160,7 +160,7 @@ func (c *conv) textCache() *textCache {
 			used:       map[string][]*sfnt.Font{},
 			faces:      map[*sfnt.Font]bool{},
 			byFile:     map[fontKey]*sfnt.Font{},
-			flowByElem: map[*Element]*flowGeom{},
+			flowByElem: map[flowKey]*flowGeom{},
 			flowByData: map[string]*flowGeom{},
 		}
 	}
@@ -255,7 +255,7 @@ type textInh struct {
 	lang    string
 	kernOff bool
 	flow    *flowPath // the enclosing textPath's path
-	lenEl   int       // the nearest element with textLength, -1 for none
+	lenEl   int       // the element's own index when it has textLength, else -1
 }
 
 var decoNames = [3]string{"underline", "overline", "line-through"}
@@ -320,9 +320,9 @@ func (c *conv) inherit(d *textDoc) {
 		if el.path {
 			in.flow = el.flow
 		}
-		if el.parent < 0 {
-			in.lenEl = -1
-		}
+		// As in resvg, an element's textLength applies to its own
+		// character data, not to its descendants'.
+		in.lenEl = -1
 		if v, ok := el.e.attr("textLength"); ok {
 			if l, ok := c.attrLength(v, el.s, axisOther); ok && l >= 0 && !math.IsInf(l, 0) {
 				d.els[i].textLength = l

@@ -243,7 +243,11 @@ type Filter struct {
 	ID string
 	// Rect is the filter region in the filtered group's coordinates.
 	Rect gfx.Rect
-	// Graph holds the primitives, in the group's coordinates.
+	// Graph holds the primitives, in the group's coordinates. Its
+	// feImage ops that draw an element do so with RenderNode when the
+	// graph is applied directly; Document.Render instead draws them
+	// within its own budgets and nesting limit, which untrusted input
+	// needs.
 	Graph *filtergraph.Graph
 
 	// images holds, by node index, the content of feImage nodes that

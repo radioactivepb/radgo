@@ -741,6 +741,12 @@ w := face.Advance("measure me") // width of one line
   space at a wrap hangs past the edge and never starts a line. A word wider
   than the line is split at grapheme boundaries. `Truncate` keeps one line
   and ends it with an ellipsis.
+- Thai, Lao, Khmer and Myanmar, which have no spaces between words, wrap
+  at word boundaries from radlib-go `unicode/linebreak/dict` (ICU's word
+  lists and algorithm; Experimental, so where they wrap may change in any
+  release). The word lists and their code add about 580 KB to every program that uses
+  `text`. Build with `-tags radui_nodict` to leave them out; these scripts
+  then wrap only at spaces and punctuation.
 - `Options.Dir` sets the base direction. The default takes it from each
   paragraph's first strong character. `AlignStart` and `AlignEnd` follow
   that direction; `AlignLeft` and `AlignRight` do not.

@@ -35,6 +35,10 @@ Colour fonts (emoji) draw through the Renderer like any text. An app that places
 
 The Renderer draws text in one colour with gamma\-correct coverage: each glyph mask is adjusted for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Below 18 device pixels per em it also darkens stems, emboldening each glyph by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more), as native text on Linux and Windows does; macOS text needs none, so it is off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without either. Both depend only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
 
+### Line breaking
+
+Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters.
+
 ### Units and concurrency
 
 Face sizes and every measurement (advances, metrics, layout positions) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.

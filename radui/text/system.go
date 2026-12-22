@@ -168,6 +168,9 @@ var fallbackFamilies = []string{
 	"Apple SD Gothic Neo", "Malgun Gothic",
 	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
 	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
+	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
+	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
+	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",
 	// Colour emoji. Clusters in emoji style pick these first.
 	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",

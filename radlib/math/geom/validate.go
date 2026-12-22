@@ -686,6 +686,9 @@ func (ix *ringIndex) locate(p Point, w *budget) (Location, error) {
 	if p.X > ix.maxX {
 		return Outside, nil
 	}
+	if err := w.spend(nodeCost * bitLen(len(ix.pts))); err != nil {
+		return Outside, err // the way down the tree
+	}
 	n := 0
 	for _, i := range ix.tree.Search(Rect{Min: p, Max: Point{ix.maxX, p.Y}}) {
 		if err := w.spend(1); err != nil {
@@ -717,6 +720,9 @@ func (ix *ringIndex) cone(p, q Point, orient Orientation, bud *budget) (Location
 	n := len(ix.pts)
 	var u, w Point
 	found := false
+	if err := bud.spend(nodeCost * bitLen(len(ix.pts))); err != nil {
+		return Outside, err
+	}
 	for _, i := range ix.tree.Search(Rect{Min: p, Max: p}) {
 		if err := bud.spend(1); err != nil {
 			return Outside, err

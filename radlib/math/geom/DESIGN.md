@@ -101,7 +101,7 @@ follows records the choices, and where the code differs from the note.
 - **Work and memory.** `searchAlong` skips parts of the R-trees that are
   far from the line of the segment, so a long diagonal segment does not
   look at every hot pixel in its bounding box. Steps are weighted by
-  time: a crossing counts 32, an R-tree node 2, an orientation that needs `math/big` 64,
+  time: a crossing counts 32, an R-tree node and an exact test 2, an orientation that needs `math/big` 64,
   and 32 entries moved in a sweep's status 1. `DefaultMaxIntersections`
   is 2^20 (the note said 2^22): 2^22 crossings took about 1 GB. The
   slowest hostile inputs tried (a random ring that crosses itself 2^20

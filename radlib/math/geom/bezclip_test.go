@@ -555,10 +555,14 @@ func TestIntersectCubicNoDuplicates(t *testing.T) {
 // other between them, as documented, also where one curve doubles back.
 func TestIntersectCubicJoins(t *testing.T) {
 	r := rand.New(rand.NewPCG(25, 7))
-	within := func(p, q CubicBez, p0, p1, q0, q1, d float64) bool {
-		piece := q.Sub(min(q0, q1), max(q0, q1))
+	// Independent of the search's own nearest-point code: 400 samples.
+	stays := func(p, q CubicBez, p0, p1, q0, q1, d float64) bool {
 		for k := range 101 {
-			if _, dist := closestT(piece, p.Eval(p0+(p1-p0)*float64(k)/100)); dist > d {
+			pt, best := p.Eval(p0+(p1-p0)*float64(k)/100), math.Inf(1)
+			for j := range 401 {
+				best = min(best, pt.Dist(q.Eval(q0+(q1-q0)*float64(j)/400)))
+			}
+			if best > d {
 				return false
 			}
 		}
@@ -576,7 +580,7 @@ func TestIntersectCubicJoins(t *testing.T) {
 		for k := 0; k+1 < len(hs); k++ {
 			a, b := hs[k], hs[k+1]
 			pairs++
-			if within(c, d, a.T, b.T, a.U, b.U, 1.98*tol) && within(d, c, a.U, b.U, a.T, b.T, 1.98*tol) {
+			if stays(c, d, a.T, b.T, a.U, b.U, 2*tol) && stays(d, c, a.U, b.U, a.T, b.T, 2*tol) {
 				t.Errorf("tol %g: %v and %v should be one\nc=%v\nd=%v", tol, a, b, c, d)
 			}
 		}

@@ -474,15 +474,20 @@ func (x *cubicX) merge() []CurveHit {
 		return cmp.Compare(a.u, b.u)
 	})
 	var out []cubicHit
-next:
 	for _, h := range hs {
+		// h may join several kept hits that did not join each other.
 		for k := len(out) - 1; k >= max(len(out)-4, 0); k-- {
-			if x.joined(out[k], h) {
-				if h.better(out[k]) {
-					out[k] = h
-				}
-				continue next
+			a, b := out[k], h
+			if b.t < a.t {
+				a, b = b, a
 			}
+			if !x.joined(a, b) {
+				continue
+			}
+			if !h.better(out[k]) {
+				h = out[k]
+			}
+			out = slices.Delete(out, k, k+1)
 		}
 		out = append(out, h)
 	}
@@ -527,13 +532,30 @@ func (x *cubicX) joined(a, b cubicHit) bool {
 		lo, hi = max(lo-w, 0), min(hi+w, 1)
 		piece := q.Sub(lo, hi)
 		for k := 1; k < 16; k++ {
-			if _, dist := closestT(piece, p.Eval(p0+float64(k)/16*(p1-p0))); dist > 2*x.tol {
+			f := float64(k) / 16
+			pt := p.Eval(p0 + f*(p1-p0))
+			if pt.Dist(q.Eval(q0+f*(q1-q0))) > 2*x.tol && !within(piece, pt, 2*x.tol) {
 				return false
 			}
 		}
 		return true
 	}
 	return near(x.c, x.d, a.t, b.t, a.u, b.u) && near(x.d, x.c, a.u, b.u, a.t, b.t) && !x.oppositeLoops(a, b)
+}
+
+// within reports whether p is within d of b. It looks for the nearest
+// point in b as a whole and then in eighths of b, because near a point
+// where b crosses itself one search can end on the wrong branch.
+func within(b CubicBez, p Point, d float64) bool {
+	if _, dist := closestT(b, p); dist <= d {
+		return true
+	}
+	for i := range 8 {
+		if _, dist := closestT(b.Sub(float64(i)/8, float64(i+1)/8), p); dist <= d {
+			return true
+		}
+	}
+	return false
 }
 
 // oppositeLoops reports that a and b are at one point and that both
@@ -555,7 +577,7 @@ func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
 		opposite = max(opposite, p.Dist(x.d.Eval(b.u+f*(a.u-b.u))))
 		size = max(size, p.Dist(pa))
 	}
-	return size > 4*x.tol && opposite < same
+	return size > 4*x.tol && same > 4*x.tol && opposite <= 2*x.tol
 }
 
 // overlaps finds the pieces the curves share. Straight curves on one

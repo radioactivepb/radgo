@@ -91,6 +91,11 @@ func (st *state) open() string {
 	s := ""
 	if len(p) > 0 {
 		s = "\x1b[" + strings.Join(p, ";") + "m"
+		if len(s) > MaxSequence {
+			// Together they are too long to be read as a sequence; each
+			// alone is no longer than the one it came from.
+			s = "\x1b[" + strings.Join(p, "m\x1b[") + "m"
+		}
 	}
 	return s + st.link
 }

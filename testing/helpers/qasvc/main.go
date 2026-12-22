@@ -8,6 +8,7 @@
 //	qasvc start [-system]
 //	qasvc stop [-system]
 //	qasvc query [-system]
+//	qasvc reload [-system]  ask the running service to reload: it logs "qasvc reload"
 //	qasvc crash [-system]   kill the running service, so the manager restarts it
 //	qasvc run               the service body: a log line every 10 s with a
 //	                        tick attribute; answers "hello from qasvc" on a
@@ -61,6 +62,7 @@ func main() {
 			Args:        []string{"run"},
 			Scope:       scope,
 			Notify:      true,
+			Reload:      true,
 		}
 		if *exe != "" {
 			c.Exec = []string{*exe}
@@ -88,6 +90,8 @@ func main() {
 		err = service.Start(ctx, scope, name)
 	case "stop":
 		err = service.Stop(ctx, scope, name)
+	case "reload":
+		err = service.Reload(ctx, scope, name)
 	case "query":
 		var info service.Info
 		info, err = service.Query(ctx, scope, name)
@@ -158,11 +162,13 @@ func run() error {
 			case <-t.C:
 			}
 		}
-	}, &service.RunOptions{OnReload: func() { slog.Info("qasvc reload") }})
+	}, &service.RunOptions{OnReload: func() {
+		slog.New(service.NewLogHandler(name, nil)).Info("qasvc reload")
+	}})
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: qasvc install|uninstall|start|stop|query|crash|run [-system] ...")
+	fmt.Fprintln(os.Stderr, "usage: qasvc install|uninstall|start|stop|reload|query|crash|run [-system] ...")
 	os.Exit(2)
 }
 

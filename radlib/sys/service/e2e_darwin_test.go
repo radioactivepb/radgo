@@ -38,7 +38,7 @@ func TestE2EDarwinSystem(t *testing.T) {
 	const name = "org.radgo.e2e"
 	logPath := "/Library/Logs/" + name + ".log"
 	t.Cleanup(func() { os.Remove(logPath) })
-	c := Config{Name: name, Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System}
+	c := Config{Name: name, Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System, Reload: true}
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +64,17 @@ func TestE2EDarwinSystem(t *testing.T) {
 	if !found {
 		t.Error("log file has no start line")
 	}
+	checkReload(t, System, name, "log file", func() string {
+		b, _ := os.ReadFile(logPath)
+		return string(b)
+	})
 	if err := Stop(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, System, name, Stopped)
+	if err := Reload(ctx, System, name); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Reload when stopped = %v, want ErrNotRunning", err)
+	}
 	if err := Uninstall(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
@@ -96,5 +103,11 @@ func TestDarwinForeignPlist(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "org.example.App.agent.plist"))
 	if !hasPlistMarker(b) {
 		t.Error("written plist has no marker")
+	}
+	if err := Reload(context.Background(), User, "org.example.App.agent"); !errors.Is(err, ErrNoReload) {
+		t.Errorf("Reload without Config.Reload = %v, want ErrNoReload", err)
+	}
+	if err := Reload(context.Background(), User, "org.example.None"); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("Reload of no service = %v, want ErrNotInstalled", err)
 	}
 }

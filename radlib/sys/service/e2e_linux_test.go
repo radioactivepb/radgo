@@ -46,6 +46,35 @@ func installProgram(t *testing.T) string {
 	return p
 }
 
+func journal(unit string) func() string {
+	return func() string {
+		out, _ := exec.Command("journalctl", "-u", unit, "-o", "cat", "--no-pager", "-n", "20").Output()
+		return string(out)
+	}
+}
+
+// checkUnitReload checks how systemd reloads a unit installed with
+// Config.Reload; typ is its Type before systemd 253.
+func checkUnitReload(t *testing.T, name, typ string) {
+	t.Helper()
+	out, err := exec.Command("systemctl", "show", "-p", "Type,CanReload", name).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ == "notify" {
+		ver, err := exec.Command("systemctl", "--version").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := strings.Fields(string(ver)); len(f) > 1 && systemdVersion(f[1]) >= notifyReloadVersion {
+			typ = "notify-reload"
+		}
+	}
+	if s := string(out); !strings.Contains(s, "Type="+typ+"\n") || !strings.Contains(s, "CanReload=yes\n") {
+		t.Errorf("unit has %q, want Type=%s and CanReload=yes", s, typ)
+	}
+}
+
 func TestE2ELinuxSystem(t *testing.T) {
 	e2eLinux(t)
 	if os.Getuid() != 0 {
@@ -55,7 +84,7 @@ func TestE2ELinuxSystem(t *testing.T) {
 	prog := installProgram(t)
 	const name = "org.radgo.e2e"
 	c := Config{Name: name, Description: "radgo sys/service end-to-end test", Exec: []string{prog, "-test.run=^$"},
-		Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System, Notify: true}
+		Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System, Notify: true, Reload: true}
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -84,10 +113,15 @@ func TestE2ELinuxSystem(t *testing.T) {
 	if !found {
 		t.Error("journal has no entry with TICK=1")
 	}
+	checkUnitReload(t, name, "notify")
+	checkReload(t, System, name, "journal", journal(name))
 	if err := Stop(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, System, name, Stopped)
+	if err := Reload(ctx, System, name); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Reload when stopped = %v, want ErrNotRunning", err)
+	}
 	if err := Uninstall(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +140,7 @@ func TestE2ELinuxSocket(t *testing.T) {
 	prog := installProgram(t)
 	const name = "org.radgo.e2e-sock"
 	c := Config{Name: name, Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"},
-		Scope: System, Start: StartManual, Listen: []Listen{{Network: "tcp", Address: "127.0.0.1:47812"}}}
+		Scope: System, Start: StartManual, Reload: true, Listen: []Listen{{Network: "tcp", Address: "127.0.0.1:47812"}}}
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +156,10 @@ func TestE2ELinuxSocket(t *testing.T) {
 	if line != "hello from e2e\n" {
 		t.Fatalf("socket answered %q, %v", line, err)
 	}
-	waitState(t, System, name, Running)
+	// The answer shows that Run has set up its signal handler, which a
+	// Type=exec service does not tell systemd.
+	checkUnitReload(t, name, "exec")
+	checkReload(t, System, name, "journal", journal(name))
 	if err := Uninstall(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +185,9 @@ func TestE2ELinuxUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, User, name, Running)
+	if err := Reload(ctx, User, name); !errors.Is(err, ErrNoReload) {
+		t.Errorf("Reload without Config.Reload = %v, want ErrNoReload", err)
+	}
 	if err := Uninstall(ctx, User, name); err != nil {
 		t.Fatal(err)
 	}

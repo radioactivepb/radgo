@@ -25,8 +25,14 @@ type textEl struct {
 	// end its characters, once known.
 	first, last int
 	start, end  int
-	hidden      bool // display: none or failed conditions: counted, not drawn
-	path        bool // a <textPath>
+	hidden      bool      // display: none, failed conditions or no path: counted, not drawn
+	path        bool      // a <textPath>
+	flow        *flowPath // a textPath's path
+	depth       int       // nesting inside the text element
+	// textLength, when the element has one, and whether lengthAdjust
+	// is spacingAndGlyphs.
+	textLength float64
+	glyphsToo  bool
 }
 
 // textPiece is one run of character data.
@@ -80,7 +86,14 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 			}
 			cs := c.st.style(ch, d.els[idx].s)
 			hidden := d.els[idx].hidden || ident(cs, "display") == "none" || !c.conditionsPass(ch)
-			d.els = append(d.els, textEl{e: ch, s: cs, parent: idx, first: len(d.pieces), hidden: hidden, path: ch.Name == "textPath"})
+			te := textEl{e: ch, s: cs, parent: idx, first: len(d.pieces), hidden: hidden, path: ch.Name == "textPath", depth: d.els[idx].depth + 1}
+			if te.path && !hidden {
+				// A textPath without a usable path is skipped with its
+				// content, as in resvg.
+				fp, ok := c.textPathFlow(te)
+				te.flow, te.hidden = fp, !ok
+			}
+			d.els = append(d.els, te)
 			ci := len(d.els) - 1
 			walk(ci, xmlSpace(ch, preserve))
 			d.els[ci].last = len(d.pieces)
@@ -121,35 +134,97 @@ func inheritedSpace(e *Element) bool {
 	return false
 }
 
-// whiteSpace applies the xml:space rules across the pieces, as Chrome
-// and resvg do: tabs and line breaks become spaces; with the default
-// value, runs of spaces collapse to one, across element boundaries too,
-// and a leading and a trailing space are removed. Preserved text keeps
-// its spaces.
+// whiteSpace applies the xml:space rules as resvg does (matching
+// Chrome): tabs and line breaks become spaces, and with the default
+// value runs of spaces collapse to one inside each run of character
+// data. Across runs, a space at the end of one and the start of the
+// next is kept once: the later one is dropped when the next run is
+// nested deeper, else the earlier one. The text's leading and trailing
+// spaces are dropped.
 func (d *textDoc) whiteSpace() {
-	prevSpace := true // at the start, a default space is dropped
-	lastP, lastI := -1, -1
-	for pi := range d.pieces {
-		p := &d.pieces[pi]
+	for i := range d.pieces {
+		p := &d.pieces[i]
 		out := p.runes[:0]
+		prev := rune(0)
 		for _, r := range p.runes {
 			switch r {
 			case '\r', '\n', '\t':
 				r = ' '
 			}
-			if r == ' ' && prevSpace && !p.preserve {
+			if !p.preserve && r == ' ' && prev == ' ' {
 				continue
 			}
+			prev = r
 			out = append(out, r)
-			prevSpace = r == ' '
-			lastP, lastI = pi, len(out)-1
 		}
 		p.runes = out
 	}
-	if lastP >= 0 {
-		p := &d.pieces[lastP]
-		if !p.preserve && p.runes[lastI] == ' ' {
-			p.runes = append(p.runes[:lastI], p.runes[lastI+1:]...)
+	ps := d.pieces
+	if len(ps) == 1 {
+		p := &ps[0]
+		if !p.preserve {
+			if len(p.runes) > 0 && p.runes[0] == ' ' {
+				p.runes = p.runes[1:]
+			}
+			if n := len(p.runes); n > 0 && p.runes[n-1] == ' ' {
+				p.runes = p.runes[:n-1]
+			}
+		}
+		return
+	}
+	depth := func(p *textPiece) int { return d.els[p.el].depth }
+	first := func(p *textPiece) rune {
+		if len(p.runes) == 0 {
+			return 0
+		}
+		return p.runes[0]
+	}
+	last := func(p *textPiece) rune {
+		if len(p.runes) == 0 {
+			return 0
+		}
+		return p.runes[len(p.runes)-1]
+	}
+	dropFirst := func(p *textPiece) { p.runes = p.runes[1:] }
+	dropLast := func(p *textPiece) { p.runes = p.runes[:len(p.runes)-1] }
+	lastNonEmpty := -1
+	for i := 0; i+1 < len(ps); i++ {
+		i1 := i
+		if len(ps[i1].runes) == 0 && lastNonEmpty >= 0 {
+			i1 = lastNonEmpty
+		}
+		p1, p2 := &ps[i1], &ps[i+1]
+		c1, c2, c3, c4 := first(p1), last(p1), first(p2), last(p2)
+		if depth(p1) < depth(p2) {
+			if c3 == ' ' && !p2.preserve {
+				dropFirst(p2)
+			}
+		} else if c2 == ' ' && c3 == ' ' {
+			if !p1.preserve && !p2.preserve {
+				dropLast(p1)
+			} else if p1.preserve && !p2.preserve {
+				dropFirst(p2)
+			}
+		}
+		isFirst, isLast := i == 0, i == len(ps)-2
+		if isFirst && c1 == ' ' && !p1.preserve && len(p1.runes) > 0 {
+			if first(p1) == ' ' {
+				dropFirst(p1)
+			}
+		}
+		// resvg makes this an else of the check above, which keeps the
+		// trailing space of two runs that start with one; Chrome drops
+		// it.
+		if isLast && c4 == ' ' && len(p2.runes) > 0 && !p2.preserve {
+			if last(p2) == ' ' {
+				dropLast(p2)
+			}
+		}
+		if isLast && c2 == ' ' && len(p1.runes) > 0 && len(p2.runes) == 0 && last(p1) == ' ' {
+			dropLast(p1)
+		}
+		if strings.TrimSpace(string(p1.runes)) != "" {
+			lastNonEmpty = i1
 		}
 	}
 }
@@ -236,27 +311,30 @@ type textChunk struct {
 	// assigned, but not when they are read.
 	pos   []int
 	spans []textSpan
+	// flow is the text path the chunk follows, nil for a straight line.
+	flow *flowPath
 }
 
 // chunks splits the visible characters into chunks and spans.
 func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 	var out []*textChunk
 	pos, drawn := 0, 0
+	var flow *flowPath // the previous drawn character's text path
 	for _, p := range d.pieces {
 		st := styles[p.el]
 		if st == nil {
 			pos += len(p.runes)
-			if !d.els[p.el].hidden && d.inh[p.el].inPath {
-				// textPath characters, laid out in the next slice, count.
-				drawn += len(p.runes)
-			}
 			continue
 		}
+		pf := d.inh[p.el].flow
 		newSpan := true
 		for _, r := range p.runes {
-			if !math.IsNaN(d.x[pos]) || !math.IsNaN(d.y[pos]) || len(out) == 0 {
-				out = append(out, &textChunk{x: d.x[pos], y: d.y[pos], anchor: st.anchor})
+			// A chunk starts at an absolute position and where a text
+			// path starts or ends.
+			if !math.IsNaN(d.x[pos]) || !math.IsNaN(d.y[pos]) || len(out) == 0 || pf != flow {
+				out = append(out, &textChunk{x: d.x[pos], y: d.y[pos], anchor: st.anchor, flow: pf})
 				newSpan = true
+				flow = pf
 			}
 			ch := out[len(out)-1]
 			if newSpan {
@@ -291,9 +369,7 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 	c.inherit(d)
 	styles := make([]*spanStyle, len(d.els))
 	for i, el := range d.els {
-		// Characters of a textPath and its content are counted but not
-		// drawn for now.
-		if !el.hidden && !d.inh[i].inPath {
+		if !el.hidden {
 			styles[i] = c.spanStyle(d, i)
 		}
 	}

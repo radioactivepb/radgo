@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 var (
@@ -299,6 +300,9 @@ func FuzzText(f *testing.F) {
 			b.WriteString(` xml:space="preserve"`)
 		}
 		b.WriteString(`>`)
+		if preserve {
+			b.WriteString(`<textPath path="M 0 20 C ` + escAttr(xs) + `" startOffset="` + escAttr(dxs) + `" textLength="` + escAttr(rot) + `">` + escText(text) + `</textPath>`)
+		}
 		for i := 0; i < depth; i++ {
 			b.WriteString(`<tspan dy="` + escAttr(dxs) + `" font-size="` + escAttr(xs) + `" text-decoration="underline" letter-spacing="` + escAttr(dxs) + `">` + escText(text))
 		}
@@ -394,5 +398,107 @@ func TestTextHiddenSpanLists(t *testing.T) {
 	c := textBounds(t, buildText(t, `<text x="10" y="50">abde</text>`, nil))
 	if math.Abs(a.W-c.W-50) > 0.5 || math.Abs(b.W-c.W) > 0.5 {
 		t.Errorf("widths %v %v %v", a.W, b.W, c.W)
+	}
+}
+
+func TestTextPath(t *testing.T) {
+	// Along a vertical line going down, glyphs stack downwards.
+	doc := buildText(t, `<path id="p" d="M 50 10 L 50 190"/>
+<text font-size="10"><textPath href="#p">llll</textPath></text>`, nil)
+	b := textBounds(t, doc)
+	if b.H < 8 || b.W > 10 || b.Y < 9 || b.X < 49 {
+		t.Errorf("text on a vertical path: %+v", b)
+	}
+	// startOffset moves the text along the path.
+	doc = buildText(t, `<path id="p" d="M 0 50 L 200 50"/>
+<text font-size="10"><textPath href="#p" startOffset="50%">l</textPath></text>`, nil)
+	if b := textBounds(t, doc); b.X < 98 || b.X > 104 {
+		t.Errorf("startOffset 50%%: %+v", b)
+	}
+	// The SVG 2 path attribute, and characters past the end are hidden.
+	doc = buildText(t, `<text font-size="10"><textPath path="M 0 50 L 20 50">llllllllllllllllllll</textPath></text>`, nil)
+	if b := textBounds(t, doc); b.X+b.W > 22 {
+		t.Errorf("characters past the path's end drawn: %+v", b)
+	}
+	// A textPath without a path draws nothing, and the text after it
+	// starts a new chunk.
+	doc = buildText(t, `<text x="10" y="50">a<textPath href="#none">bbbb</textPath>c</text>`, nil)
+	if gs := textGroups(doc); len(gs) != 1 || len(gs[0].Children) != 1 {
+		t.Fatalf("groups %d", len(gs))
+	}
+}
+
+func TestTextLength(t *testing.T) {
+	plain := textBounds(t, buildText(t, `<text x="10" y="50">abc</text>`, nil))
+	spaced := textBounds(t, buildText(t, `<text x="10" y="50" textLength="100">abc</text>`, nil))
+	scaled := textBounds(t, buildText(t, `<text x="10" y="50" textLength="100" lengthAdjust="spacingAndGlyphs">abc</text>`, nil))
+	if spaced.W < 90 || spaced.W > 105 || plain.W > 40 {
+		t.Errorf("spacing: plain %v spaced %v", plain.W, spaced.W)
+	}
+	if scaled.W < 90 || scaled.W > 105 {
+		t.Errorf("spacingAndGlyphs: %v", scaled.W)
+	}
+}
+
+func TestFontVariations(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{`'wght' 700`, "wght=700;"},
+		{`"wdth" 50, 'wght' 300`, "wdth=50;wght=300;"},
+		{`normal`, ""},
+		{`'wght'`, ""},
+		{`'wgh' 1`, ""},
+		{`'wght' 1 2`, ""},
+	}
+	for _, tc := range tests {
+		got := fontVariations(css.ParseComponentValues(tc.in))
+		if got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTextSyntheticOblique(t *testing.T) {
+	// DejaVu Sans in the test set has no italic face: italic slants it.
+	up := textBounds(t, buildText(t, `<text x="10" y="50" font-size="40">l</text>`, nil))
+	it := textBounds(t, buildText(t, `<text x="10" y="50" font-size="40" font-style="italic">l</text>`, nil))
+	if it.W < up.W+5 {
+		t.Errorf("upright %+v italic %+v", up, it)
+	}
+}
+
+func TestTextS5ReviewFixes(t *testing.T) {
+	// As in resvg, textLength applies to the element's own characters:
+	// the tspan keeps its width.
+	plain := textBounds(t, buildText(t, `<text x="10" y="50">ab<tspan>cd</tspan></text>`, nil))
+	b := textBounds(t, buildText(t, `<text x="10" y="50" textLength="150">ab<tspan>cd</tspan></text>`, nil))
+	if b.W < 150 || plain.W > 50 {
+		t.Errorf("textLength: width %v (plain %v)", b.W, plain.W)
+	}
+	// Two runs: the leading and the trailing space both go.
+	gs := textGroups(buildText(t, `<text> A<tspan>B </tspan></text>`, nil))
+	if len(gs) != 1 || gs[0].Text != "AB" {
+		t.Errorf("text %q", gs[0].Text)
+	}
+	// A second chunk on the same path continues after the first.
+	one := textBounds(t, buildText(t, `<path id="p" d="M 0 50 L 200 50"/><text font-size="10"><textPath href="#p">ab</textPath></text>`, nil))
+	two := textBounds(t, buildText(t, `<path id="p" d="M 0 50 L 200 50"/><text font-size="10"><textPath href="#p">ab<tspan y="0">cd</tspan></textPath></text>`, nil))
+	if two.W < one.W+8 {
+		t.Errorf("second chunk overlaps the first: %+v vs %+v", two, one)
+	}
+	// Many textPaths on one long path share its polyline.
+	var sb strings.Builder
+	sb.WriteString(`<path id="p" d="M 0 0`)
+	for i := 0; i < 4000; i++ {
+		sb.WriteString(" C 1 2 3 4 5 6")
+	}
+	sb.WriteString(`"/><text>`)
+	for i := 0; i < 5000; i++ {
+		sb.WriteString(`<textPath href="#p">x</textPath>`)
+	}
+	sb.WriteString(`</text>`)
+	start := time.Now()
+	buildText(t, sb.String(), nil)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("5,000 textPaths took %v", d)
 	}
 }

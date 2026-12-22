@@ -256,11 +256,15 @@ func (s *scanner) dropTree(dir string) []string {
 	return out
 }
 
-// hasRoot reports whether path is a watched root.
-func (s *scanner) hasRoot(path string) bool {
+// listed reports whether the directory dir is in the last listing of its
+// parent, so that the parent's next rescan sees it leave. A parent that is
+// watched but never listed dir (it came and went between two listings)
+// would not.
+func (s *scanner) listed(dir string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.roots[path] != nil
+	r := s.roots[filepath.Dir(dir)]
+	return r != nil && r.dir && r.snap[filepath.Base(dir)].dir
 }
 
 // paths lists the watched roots.
@@ -293,7 +297,7 @@ func (s *scanner) rescan(path string) {
 			s.w.fail(err)
 			return
 		}
-		if r.dir && s.moved != nil && s.hasRoot(filepath.Dir(r.path)) && s.moved(r.path) {
+		if r.dir && s.moved != nil && s.listed(r.path) && s.moved(r.path) {
 			return nil // its parent's next rescan reports it
 		}
 		gone = true

@@ -127,7 +127,7 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 			return nil, at, fmt.Errorf("%w: node %d has no op", ErrInvalid, i)
 		}
 	}
-	reg, ok := pixelRect(g.Region, t, math.Inf(1))
+	reg, ok := pixelRect(g.Region, t, false)
 	if !ok {
 		return nil, at, fmt.Errorf("%w: region", ErrInvalid)
 	}
@@ -162,10 +162,11 @@ func finiteAffine(m gfx.Affine) bool {
 }
 
 // pixelRect is the pixel rectangle covering r under t (scale and
-// translation), or false for a non-finite one or one with an edge past
-// ±2^29, so that its sides fit an int on 32-bit platforms. Edges
+// translation), or false for a NaN one. Edges past ±2^29 make it
+// invalid too, or with clamp are clamped to that range, so that its
+// sides fit an int on 32-bit platforms. Edges
 // within 1e-4 of a whole pixel snap to it.
-func pixelRect(r gfx.Rect, t gfx.Affine, limit float64) (image.Rectangle, bool) {
+func pixelRect(r gfx.Rect, t gfx.Affine, clamp bool) (image.Rectangle, bool) {
 	x0, x1 := t.A*r.X+t.E, t.A*(r.X+r.W)+t.E
 	y0, y1 := t.D*r.Y+t.F, t.D*(r.Y+r.H)+t.F
 	if x0 > x1 {
@@ -174,10 +175,12 @@ func pixelRect(r gfx.Rect, t gfx.Affine, limit float64) (image.Rectangle, bool) 
 	if y0 > y1 {
 		y0, y1 = y1, y0
 	}
-	for _, v := range [...]float64{x0, x1, y0, y1} {
-		if math.IsNaN(v) || math.Abs(v) > 1<<29 {
+	const lim = 1 << 29
+	for _, v := range [...]*float64{&x0, &x1, &y0, &y1} {
+		if math.IsNaN(*v) || (!clamp && math.Abs(*v) > lim) {
 			return image.Rectangle{}, false
 		}
+		*v = math.Max(-lim, math.Min(lim, *v))
 	}
 	if !(r.W > 0 && r.H > 0) {
 		return image.Rectangle{}, true
@@ -258,7 +261,7 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 			union = union.Union(subs[j])
 		}
 		sub := full
-		if _, tile := n.Op.(Tile); !std && !tile {
+		if !std && !isTile(n.Op) {
 			// feTile fills the whole region by default.
 			sub = union
 		}
@@ -338,7 +341,7 @@ func (c *evalCtx) subregion(sr gfx.Rect, def image.Rectangle) image.Rectangle {
 	if !math.IsNaN(sr.H) {
 		r.H = sr.H
 	}
-	p, ok := pixelRect(r, t, 0)
+	p, ok := pixelRect(r, t, true)
 	if !ok {
 		return image.Rectangle{}
 	}
@@ -414,4 +417,12 @@ func (n *nodeCtx) release(c *evalCtx, b *buffer) {
 		}
 	}
 	c.free(b)
+}
+
+func isTile(op Op) bool {
+	switch op.(type) {
+	case Tile, *Tile:
+		return true
+	}
+	return false
 }

@@ -57,11 +57,11 @@ func (op GaussianBlur) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	})
 }
 
-// blurCost charges a blur's work and counts its scratch memory, which
-// for EdgeDuplicate and EdgeWrap covers the subregion grown by the
-// blur's reach; the returned function releases the scratch.
+// blurCost charges a blur's work and, for EdgeDuplicate and EdgeWrap,
+// counts the scratch copy of the subregion grown by the blur's reach
+// as live; the returned function releases it.
 func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (func(), error) {
-	area := float64(c.pixels())
+	area, extra := float64(c.pixels()), 0.0
 	if edge != EdgeNone && !sub.Empty() {
 		px, _ := blur.New(sx)
 		py, _ := blur.New(sy)
@@ -69,12 +69,13 @@ func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (
 		if area*4 > math.MaxInt32 {
 			return nil, fmt.Errorf("%w: blur edge", ErrTooLarge)
 		}
+		extra = area
 	}
 	// Three box passes per direction over four channels, plus copies.
 	if err := c.chargeN(area, 30); err != nil {
 		return nil, err
 	}
-	return c.scratch(int64(area))
+	return c.scratch(int64(extra))
 }
 
 // blurBuffer blurs a w×h region buffer in place; for EdgeDuplicate and
@@ -421,7 +422,10 @@ func (op DropShadow) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	sx, sy := op.StdDevX*c.sx, op.StdDevY*c.sy
 	dx, dy := op.DX*c.xf.A, op.DY*c.xf.D
 	col := premulColor(colorIn(op.Color, n.node.LinearRGB))
-	done, err := c.blurCost(sx, sy, EdgeNone, n.in[0].sub)
+	if _, err := c.blurCost(sx, sy, EdgeNone, n.in[0].sub); err != nil {
+		return nil, err
+	}
+	done, err := c.scratch(c.pixels()) // the shadow buffer
 	if err != nil {
 		return nil, err
 	}

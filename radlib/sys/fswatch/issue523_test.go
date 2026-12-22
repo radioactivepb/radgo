@@ -1,8 +1,11 @@
 package fswatch
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -18,9 +21,18 @@ func watchedPaths(t *testing.T, w *Watcher) []string {
 	return be.paths()
 }
 
+// mustRename renames from to to. Windows refuses to rename a directory
+// while anything below it is open, and the watcher opens the directories
+// of a new tree for a moment to list them: there it tries for a second,
+// as programs that move directories on Windows do.
 func mustRename(t *testing.T, from, to string) {
 	t.Helper()
-	if err := os.Rename(from, to); err != nil {
+	err := os.Rename(from, to)
+	for i := 0; err != nil && runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) && i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }

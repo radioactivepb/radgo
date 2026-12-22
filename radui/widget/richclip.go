@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radlib/web/html"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -130,10 +131,15 @@ func (e *RichEditor) pasteText(s string) {
 	e.area.sync(true)
 }
 
-// pasteHTML pastes HTML through markdown.FromHTML, reporting false
-// when nothing is left to paste.
+// pasteHTML pastes HTML through cleanPaste and markdown.FromHTMLNode,
+// reporting false when nothing is left to paste.
 func (e *RichEditor) pasteHTML(data []byte) bool {
-	md, err := markdown.FromHTML(data, &markdown.FromHTMLOptions{Syntax: e.doc.opt})
+	if len(data) > markdown.DefaultFromHTMLMaxBytes {
+		return false
+	}
+	p := html.Parser{MaxDepth: markdown.DefaultFromHTMLMaxDepth}
+	n := cleanPaste(p.ParseString(string(data)))
+	md, err := markdown.FromHTMLNode(n, &markdown.FromHTMLOptions{Syntax: e.doc.opt})
 	if err != nil {
 		return false
 	}

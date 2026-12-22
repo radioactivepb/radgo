@@ -84,7 +84,7 @@ func (c *core) startSel(p gfx.Point, clicks int, mods window.Mods) {
 		c.sel.wa, c.sel.wb = at, at
 	}
 	c.sel.a, c.sel.b = c.sel.wa, c.sel.wb
-	c.base.Invalidate()
+	c.refresh()
 }
 
 // extendSel moves the selection's end to widget point p.
@@ -109,7 +109,7 @@ func (c *core) extendSel(p gfx.Point) {
 	} else {
 		c.sel.a, c.sel.b = c.sel.wa, b
 	}
-	c.base.Invalidate()
+	c.refresh()
 }
 
 // wordAround returns the boundaries of the word at cell p, or of the
@@ -176,7 +176,7 @@ func (c *core) selectedText() string {
 func (c *core) selectAll() {
 	c.sel = selection{on: true, a: vt.Pos{Line: c.scr.FirstLine()}, b: vt.Pos{Line: c.scr.LastLine(), Col: c.cols}}
 	c.sel.wa, c.sel.wb = c.sel.a, c.sel.b
-	c.base.Invalidate()
+	c.refresh()
 	c.selectionDone()
 }
 
@@ -184,6 +184,6 @@ func (c *core) selectAll() {
 func (c *core) clearSel() {
 	if c.sel.on {
 		c.sel = selection{}
-		c.base.Invalidate()
+		c.refresh()
 	}
 }

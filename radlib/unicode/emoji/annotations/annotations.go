@@ -36,6 +36,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji/internal/emojiloc"
 )
 
 //go:embed data/*.txt.gz
@@ -93,27 +94,11 @@ func Load(tag string) (*emoji.Annotations, error) {
 }
 
 func resolve(tag string) (string, error) {
-	t, err := locale.Parse(tag)
-	if err != nil {
+	if _, err := locale.Parse(tag); err != nil {
 		return "", err
 	}
-	t = t.Canonical()
-	start := t.BaseName()
-	if t.Script == "" {
-		m, err1 := t.Maximize()
-		lm, err2 := locale.Tag{Language: t.Language}.Maximize()
-		if err1 == nil && err2 == nil && m.Script != lm.Script {
-			t.Script = m.Script
-			if t.Region == "" {
-				t.Region = m.Region
-			}
-			start = t.BaseName()
-		}
-	}
-	for c := start; c != "" && c != "und"; c = locale.Parent(c) {
-		if has(c) {
-			return c, nil
-		}
+	if loc := emojiloc.Resolve(tag, has); loc != "" {
+		return loc, nil
 	}
 	return "", fmt.Errorf("%w: %s", ErrNoLocale, tag)
 }

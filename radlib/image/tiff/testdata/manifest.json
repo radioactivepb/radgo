@@ -1,4 +1,44 @@
 {
+ "fax-g3-1d.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g3-2d-align.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g3-2d-fill2-ph1.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g4-ph1.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g4-strips-fill2.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g4-tiles.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g4-wide.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-g4.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-rle-strips-fill2-ph1.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "fax-rle.tif": {
+  "pages": 1,
+  "tol": 0
+ },
  "im-bilevel-fill2.tif": {
   "pages": 1,
   "tol": 0

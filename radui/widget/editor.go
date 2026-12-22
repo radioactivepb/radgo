@@ -105,6 +105,10 @@ type richHook struct {
 	restore func(any)
 	// size is about how many bytes a state takes; nil means none.
 	size func(any) int
+	// typed, if set, is told that the user typed s, which went in before
+	// the caret: not a paste or a drop, and not while an input method is
+	// composing.
+	typed func(s string)
 }
 
 // The undo history is at most maxUndo steps, and fewer when they take
@@ -480,15 +484,16 @@ func (ed *editor) replaceKeep(a, b int, s string) bool {
 	return true
 }
 
-func (ed *editor) insert(s string, kind int) {
+func (ed *editor) insert(s string, kind int) bool {
 	a, b := ed.selection()
-	ed.replace(a, b, s, kind)
+	return ed.replace(a, b, s, kind)
 }
 
 // userInsert inserts text the user typed, pasted, dropped or composed,
 // after dropping the runes the filter rejects. Text the filter rejects
-// whole leaves the text and selection as they were.
-func (ed *editor) userInsert(s string, kind int) {
+// whole leaves the text and selection as they were. It reports whether
+// the text changed.
+func (ed *editor) userInsert(s string, kind int) bool {
 	if ed.filter != nil && *ed.filter != nil && s != "" {
 		f := *ed.filter
 		s = strings.Map(func(r rune) rune {
@@ -498,10 +503,10 @@ func (ed *editor) userInsert(s string, kind int) {
 			return -1
 		}, s)
 		if s == "" {
-			return
+			return false
 		}
 	}
-	ed.insert(s, kind)
+	return ed.insert(s, kind)
 }
 
 func (ed *editor) doUndo(redo bool) {
@@ -941,7 +946,9 @@ func (ed *editor) typed(s string) bool {
 		return false
 	}
 	ed.preedit, ed.held = "", ""
-	ed.userInsert(s, kindType)
+	if ed.userInsert(s, kindType) && ed.rich != nil && ed.rich.typed != nil {
+		ed.rich.typed(s)
+	}
 	return true
 }
 
@@ -1122,17 +1129,22 @@ func (ed *editor) ime(e window.IMEEvent) {
 		}
 		ed.replace(from, to, "", kindNone)
 	}
+	committed := false
 	if e.Commit != "" {
 		s := e.Commit
 		if !ed.multiline {
 			s = oneLine(s)
 		}
-		ed.userInsert(s, kindType)
+		committed = ed.userInsert(s, kindType)
 	}
 	ed.preedit = e.Preedit
 	ed.preeditCursor = len(e.Preedit)
 	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
 		ed.preeditCursor = e.CursorBegin
+	}
+	if committed && ed.preedit == "" && ed.rich != nil && ed.rich.typed != nil {
+		// Some input methods commit every key; the composition is over.
+		ed.rich.typed(e.Commit)
 	}
 	ed.layOK = false
 	ed.owner.Invalidate()

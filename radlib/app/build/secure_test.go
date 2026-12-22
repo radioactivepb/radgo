@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func TestSecureURL(t *testing.T) {
@@ -48,6 +49,7 @@ func TestAppImageRuntimePin(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
 	}
+	testutil.NeedSymlinks(t) // the AppDir has some
 	dir := module(t)
 	rtDir := filepath.Join(dir, "runtimes")
 	os.MkdirAll(rtDir, 0o755)

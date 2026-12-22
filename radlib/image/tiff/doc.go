@@ -15,9 +15,10 @@
 // first page of a TIFF file.
 //
 // Decoded: strips and tiles; no compression, PackBits, LZW (with the
-// horizontal predictor), Deflate (8 and the old 32946) and JPEG
+// horizontal predictor), Deflate (8 and the old 32946), JPEG
 // (compression 7, TIFF Technical Note 2, through the standard library's
-// image/jpeg); chunky and planar layouts; FillOrder 2; bilevel and grey
+// image/jpeg) and CCITT fax (compressions 2, 3 and 4: one-dimensional,
+// Group 3 with 1D or 2D rows, and Group 4) for bilevel pages; chunky and planar layouts; FillOrder 2; bilevel and grey
 // (WhiteIsZero or BlackIsZero; 1, 2, 4, 8, 16 bits), palette (1 to 8
 // bits), RGB and CMYK (8 or 16 bits), with associated or unassociated
 // alpha. The image type follows the page: *image.Gray (1 to 8 bits,
@@ -37,11 +38,16 @@
 // structure it reads, and IFD0's EXIF and GPS IFDs are found from there.
 // Colours are returned as stored; convert with image/icc and File.ICC.
 //
+// In CCITT data a damaged Group 3 row repeats the row above it (a row that
+// damage made too long is cut), and rows
+// that are missing at the end are white where 0 is white. Other damage is
+// ErrFormat.
+//
 // Not supported (ErrUnsupported): BigTIFF, old-style JPEG (compression
-// 6), CCITT fax compressions, old-style (pre-5.0) LZW, floating-point
-// and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar
+// 6), the uncompressed mode of CCITT data, old-style (pre-5.0) LZW,
+// floating-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar
 // JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
-// writing tiles, several pages, JPEG or PackBits.
+// writing tiles, several pages, JPEG, CCITT or PackBits.
 //
 // # Limits
 //
@@ -67,10 +73,14 @@
 //     Deflate or LZW strips or tiles for grey and more for colour.
 //   - Decompression stops at each strip or tile's expected size, so LZW,
 //     Deflate and PackBits bombs cannot expand past it; at most twice that
-//     size plus 4 KiB of stored data is read per strip or tile, and at
+//     size plus 4 KiB of stored data is read per strip or tile (for
+//     CCITT six times, plus 8 bytes a row), and at
 //     most twice the page's decoded bytes plus the file's size for the
 //     whole page, so strips that share their data cannot multiply the
 //     reading (ErrTooLarge).
+//   - CCITT rows are at most 2^17 pixels wide, and the strips or tiles of
+//     a CCITT page hold at most 4*MaxPixels + 2^20 pixels in all
+//     (ErrTooLarge).
 //   - [Decode] and [DecodeConfig] given a plain io.Reader (not an
 //     io.ReaderAt and io.Seeker) read it into memory, at most
 //     8*DefaultMaxPixels + 16 MiB bytes; past that, ErrTooLarge. They
@@ -92,7 +102,8 @@
 // # Status
 //
 // Experimental: new in 0.3.0 (#342). Checked against files written by
-// libtiff 4.5 through Pillow 13 and ImageMagick 6.9 (decoded by Pillow),
+// libtiff 4.5, directly and through Pillow 13 and ImageMagick 6.9
+// (decoded by Pillow),
 // and Pillow reads every layout Encode writes; not yet against libtiff's
 // pics-3.8.0 set (DESIGN.md); awaiting its review pass.
 package tiff

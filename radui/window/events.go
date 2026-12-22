@@ -116,7 +116,10 @@ const (
 // switch): the window then reports the release itself, at the last known
 // position, before the PointerLeave. On macOS a release that got lost
 // (another program's or the system's own loop took it) is reported at
-// the next move or press, at a position far outside the window.
+// the next move or press, at a position far outside the window. Also on
+// macOS, a left press on the outer few points of a resizable window's
+// content, which are its resize border too, is reported when the pointer
+// moves or the button goes up, and not at all when it resizes the window.
 type ButtonEvent struct {
 	// Window is the window the event concerns, Button the button and
 	// Pressed whether it went down; X and Y are where, in logical

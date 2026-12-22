@@ -184,3 +184,45 @@ func ExampleMinkowskiSweep() {
 	// Output:
 	// 44 [{-1 -1} {11 -1} {11 11} {9 11} {9 1} {-1 1}]
 }
+
+// MinkowskiSum grows a polygon. Eroding one (keeping the points p with
+// p + q inside for every q of the tool) takes the complement: erode the
+// box, then cut away the sum of the reflected tool with the parts of
+// the box outside the polygon.
+func ExampleMinkowskiSum() {
+	plate := geom.Polygon{
+		Outer: geom.Ring{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		Holes: []geom.Ring{{{4, 4}, {4, 6}, {6, 6}, {6, 4}}},
+	}
+	tool := geom.Polygon{Outer: geom.Ring{{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}}
+
+	grown, err := geom.MinkowskiSum(plate, tool, nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("grown:", grown.Area())
+
+	box, tb := plate.Bounds(), tool.Bounds()
+	outside, err := geom.Difference(geom.MultiPolygon{{Outer: box.Ring()}}, geom.MultiPolygon{plate}, nil)
+	if err != nil {
+		panic(err)
+	}
+	var cut []geom.Polygon
+	for _, p := range outside {
+		s, err := geom.MinkowskiSum(p, tool.Transform(geom.Scale(-1, -1)), nil)
+		if err != nil {
+			panic(err)
+		}
+		cut = append(cut, s...)
+	}
+	inner := geom.Rect{Min: box.Min.Sub(tb.Min), Max: box.Max.Sub(tb.Max)}
+	eroded, err := geom.Boolean(geom.OpDifference,
+		geom.RingSet{Rings: []geom.Ring{inner.Ring()}}, geom.MultiPolygon(cut).RingSet(), nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("eroded:", eroded.Area(), eroded[0].Holes)
+	// Output:
+	// grown: 120
+	// eroded: 72 [[{3.5 3.5} {3.5 6.5} {6.5 6.5} {6.5 3.5}]]
+}

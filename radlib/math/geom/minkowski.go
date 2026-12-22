@@ -13,10 +13,9 @@ import (
 //
 // MinkowskiSum(a, b.Transform(Scale(-1, -1))) gives {p − q}, what
 // Clipper2 calls the Minkowski difference. It grows a; it is not an
-// erosion. To erode a by b ({p : p + q in a for every q in b}), put a as
-// a hole in a rectangle larger than a by more than b's size on every
-// side, take the sum of that frame with b turned half a turn, and
-// subtract the sum from a.
+// erosion. The erosion of a by b, {p : p + q in a for every q in b},
+// is the box of a eroded by b's box, minus the sum of −b with the parts
+// of a's box outside a; the example shows how.
 //
 // The sum is the union of a parallelogram for every pair of edges of a
 // and b, with a translated to one vertex of each ring of b and b to one

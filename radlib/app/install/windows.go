@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"unicode/utf8"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
@@ -60,17 +61,42 @@ func init() {
 	}
 }
 
-var procGetDriveTypeW = win32.NewDLL("kernel32.dll").Proc("GetDriveTypeW")
+var procGetDriveTypeW = kernel32.Proc("GetDriveTypeW")
 
-var procMultiByteToWideChar = win32.NewDLL("kernel32.dll").Proc("MultiByteToWideChar")
+var (
+	kernel32                = win32.NewDLL("kernel32.dll")
+	procMultiByteToWideChar = kernel32.Proc("MultiByteToWideChar")
+	procGetACP              = kernel32.Proc("GetACP")
+	procGetLocaleInfoW      = kernel32.Proc("GetLocaleInfoW")
+)
 
-// fromANSI decodes text in the ANSI code page (CP_ACP).
+// fromANSI decodes text that the shell wrote in the ANSI code page. In a
+// program whose manifest makes that page UTF-8 (app/build's does), the
+// shell's own is still the system's, so text that is not UTF-8 is read
+// in that one.
 func fromANSI(b []byte) string {
+	acp, _, _ := procGetACP.Call()
+	if acp == cpUTF8 {
+		if utf8.Valid(b) {
+			return string(b)
+		}
+		const systemDefault, ansiCodePage, returnNumber = 0x800, 0x1004, 0x20000000
+		var cp uint32
+		if n, _, _ := procGetLocaleInfoW.Call(systemDefault, ansiCodePage|returnNumber, uintptr(unsafe.Pointer(&cp)), 2); n != 0 {
+			acp = uintptr(cp)
+		}
+	}
+	return decodeCodePage(acp, b)
+}
+
+const cpUTF8 = 65001
+
+func decodeCodePage(cp uintptr, b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
 	u := make([]uint16, len(b)) // never more units than bytes
-	n, _, _ := procMultiByteToWideChar.Call(0, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)))
+	n, _, _ := procMultiByteToWideChar.Call(cp, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)))
 	return syscall.UTF16ToString(u[:n])
 }
 

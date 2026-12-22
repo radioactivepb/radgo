@@ -263,7 +263,7 @@ Find returns the installation of the program with this ID, or nil and no error w
 func Install(ctx context.Context, opt *Options) (*Installation, error)
 ```
 
-Install installs the program for the current user and returns what it wrote. Installing again over an existing installation of the same ID replaces it (an upgrade or a repair). Install never deletes a file it did not write: a file or link in its way (a desktop file, icon, command link or file in Dir) that its record does not list with that content gives ErrExists.
+Install installs the program for the current user and returns what it wrote. Installing again over an existing installation of the same ID replaces it (an upgrade or a repair). Install never deletes a file it did not write: a file or link in its way (a desktop file, icon, command link or file in Dir) that its record does not list with that content gives ErrExists. A Windows shortcut Install wrote is replaced while it still starts the program, with any change made to it.
 
 ctx is checked between files; when it ends, Install stops and the record says what was written, so Uninstall removes it.
 

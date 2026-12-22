@@ -39,6 +39,9 @@ func TestWindowsUnregisterExtensionKeys(t *testing.T) {
 		for _, e := range []string{ours, value, subkey} {
 			win32.RegDeleteTree(hkcu, winClasses+e)
 		}
+		// The manifests' parents, only when empty: other apps use them.
+		win32.RegDeleteKeyNoLink(hkcu, `Software\radlib\assoc`, nil)
+		win32.RegDeleteKeyNoLink(hkcu, `Software\radlib`, nil)
 	})
 	// A key is there when a tree delete finds it.
 	exists := func(key string) bool { return !winNotFound(win32.RegDeleteTree(hkcu, key)) }

@@ -79,7 +79,9 @@ type Options struct {
 	// MaxMessage caps a frame either way, in bytes. Zero means
 	// DefaultMaxMessage. A call is also kept within the helper's own
 	// Server.MaxMessage (it says it in its first frame): a larger one
-	// returns ErrTooLarge and the session goes on.
+	// returns ErrTooLarge and the session goes on. Each call tells the
+	// helper this limit, so a larger result comes back as a RemoteError
+	// ("the result is too large") and the session goes on too.
 	MaxMessage int
 }
 

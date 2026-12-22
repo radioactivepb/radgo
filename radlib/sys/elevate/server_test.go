@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -333,7 +334,11 @@ func TestCheckOptions(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"--mode=x", "/srv/a/b~c.txt"}, Path: "/opt/Pad App/pad"}); err != nil {
+	spaced := "/opt/Pad App/pad"
+	if runtime.GOOS == "windows" {
+		spaced = `C:\Program Files\Pad App\pad.exe`
+	}
+	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"--mode=x", "/srv/a/b~c.txt"}, Path: spaced}); err != nil {
 		t.Errorf("ZWNJ, ZWJ and VS16 in Prompt, printable ASCII Args or a Path with a space refused: %v", err)
 	}
 	o, err := checkOptions(&Options{Prompt: "Pad needs to stop a process."})
@@ -428,4 +433,33 @@ func TestCheckArgsTotal(t *testing.T) {
 	if err := checkArgs(big); err == nil {
 		t.Error("6400 bytes of arguments accepted")
 	}
+}
+
+// TestCallerLimitedResult: a result over the caller's Options.MaxMessage
+// but under the helper's Server.MaxMessage comes back as an error, and
+// the session goes on (the call frame carries the caller's limit).
+func TestCallerLimitedResult(t *testing.T) {
+	toHelperR, toHelperW := io.Pipe()
+	fromHelperR, fromHelperW := io.Pipe()
+	s := &Server{Commands: testCommands(), MaxMessage: 1 << 20}
+	go func() {
+		s.serve(context.Background(), toHelperR, fromHelperW, Caller{UID: 1000}, func(int) {})
+		fromHelperW.Close()
+	}()
+	defer toHelperW.Close()
+	h, err := handshake(fromHelperR, toHelperW, 1024, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var out string
+	err = h.Call(ctx, "big", nil, &out, nil) // 2 KiB, helper allows 1 MiB
+	var re *RemoteError
+	if !errors.As(err, &re) || !strings.Contains(re.Msg, "too large") {
+		t.Errorf("result over the caller's limit: %v", err)
+	}
+	if err := h.Call(ctx, "echo", map[string]string{"S": "ok"}, &out, nil); err != nil || out != "ok" {
+		t.Errorf("session after it: %q %v", out, err)
+	}
+	h.Close()
 }

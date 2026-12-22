@@ -23,7 +23,7 @@ type frame struct {
 	Version int             `json:"version,omitempty"`
 	PID     int             `json:"pid,omitempty"`
 	EUID    *int            `json:"euid,omitempty"` // hello: -1 on Windows
-	Max     int             `json:"max,omitempty"`  // hello: Server.MaxMessage
+	Max     int             `json:"max,omitempty"`  // hello: Server.MaxMessage; call: Options.MaxMessage
 	ID      uint64          `json:"id,omitempty"`
 	Cmd     string          `json:"cmd,omitempty"`
 	Args    json.RawMessage `json:"args,omitempty"`
@@ -101,6 +101,9 @@ func (f *frame) check() error {
 	case kindCall:
 		if f.ID == 0 || f.Cmd == "" || len(f.Cmd) > 256 {
 			return bad("needs an id and a command")
+		}
+		if f.Max < 0 {
+			return bad("negative max")
 		}
 	case kindProgress:
 		if f.ID == 0 || f.Done < 0 || f.Total < 0 {

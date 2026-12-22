@@ -61,37 +61,77 @@ func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
 	return f, f, nil
 }
 
-// openPipe opens pipe name as the helper does and returns it with a
-// handle on the server's process (SYNCHRONIZE and query rights only).
-func openPipe(name string) (*os.File, syscall.Handle, error) {
+// openPipe opens the channel's two pipes as the helper does: name to
+// read, replyName(name) to write. It returns them with a handle on the
+// server's process (SYNCHRONIZE and query rights only), which must be
+// the same process for both.
+func openPipe(name string) (*duplex, syscall.Handle, error) {
 	if !validPipeName(name) {
 		return nil, 0, errors.New("elevate: not a radlib-elevate pipe name")
 	}
-	n, err := syscall.UTF16PtrFromString(name)
-	if err != nil {
+	const fileReadAttributes = 0x80
+	var hs [2]syscall.Handle
+	closeAll := func() {
+		for _, h := range hs {
+			if h != 0 {
+				syscall.CloseHandle(h)
+			}
+		}
+	}
+	var proc syscall.Handle
+	fail := func(err error) (*duplex, syscall.Handle, error) {
+		closeAll()
+		if proc != 0 {
+			syscall.CloseHandle(proc)
+		}
 		return nil, 0, err
 	}
-	h, err := syscall.CreateFile(n, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING,
-		win32.FILE_FLAG_OVERLAPPED|win32.SECURITY_SQOS_PRESENT|win32.SECURITY_IDENTIFICATION, 0)
-	if err != nil {
-		return nil, 0, fmt.Errorf("elevate: opening the channel: %w", err)
+	var server uint32
+	for i, n := range []string{name, replyName(name)} {
+		access := uint32(syscall.GENERIC_READ)
+		if i == 1 {
+			access = syscall.GENERIC_WRITE | fileReadAttributes
+		}
+		p, err := syscall.UTF16PtrFromString(n)
+		if err != nil {
+			return fail(err)
+		}
+		h, err := syscall.CreateFile(p, access, 0, nil, syscall.OPEN_EXISTING,
+			win32.FILE_FLAG_OVERLAPPED|win32.SECURITY_SQOS_PRESENT|win32.SECURITY_IDENTIFICATION, 0)
+		if err != nil {
+			return fail(fmt.Errorf("elevate: opening the channel: %w", err))
+		}
+		hs[i] = h
+		if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
+			return fail(errors.New("elevate: the channel is not a pipe"))
+		}
+		pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
+		if err != nil {
+			return fail(fmt.Errorf("elevate: the channel's server: %w", err))
+		}
+		if i == 0 {
+			// Hold the server's process from the first pipe on, so its
+			// pid cannot be reused by whoever serves the second.
+			server = pid
+			proc, err = syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
+			if err != nil {
+				return fail(fmt.Errorf("elevate: the channel's server process: %w", err))
+			}
+			continue
+		}
+		if r, _ := syscall.WaitForSingleObject(proc, 0); pid != server || r == 0 {
+			return fail(fmt.Errorf("elevate: the channel's pipes have different servers (%d, %d)", server, pid))
+		}
 	}
-	fail := func(err error) (*os.File, syscall.Handle, error) {
-		syscall.CloseHandle(h)
-		return nil, 0, err
+	// The first pipe is still served, so its server was alive when
+	// OpenProcess ran: proc is that process, not a reuse of its pid.
+	// Start writes nothing before the helper's hello, so data already
+	// waiting is refused too: a closed pipe with data left in it would
+	// still peek as open.
+	if n, err := win32.PeekNamedPipe(win32.Handle(hs[0])); err != nil || n != 0 {
+		return fail(fmt.Errorf("elevate: the channel's server went away or spoke first (%d bytes, %v)", n, err))
 	}
-	if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
-		return fail(errors.New("elevate: the channel is not a pipe"))
-	}
-	pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
-	if err != nil {
-		return fail(fmt.Errorf("elevate: the channel's server: %w", err))
-	}
-	p, err := syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return fail(fmt.Errorf("elevate: the channel's server process: %w", err))
-	}
-	return os.NewFile(uintptr(h), name), p, nil
+	return &duplex{r: os.NewFile(uintptr(hs[0]), name), w: os.NewFile(uintptr(hs[1]), replyName(name))}, proc, nil
 }
 
 // processUser is the SID of a process's token user, "" when it cannot

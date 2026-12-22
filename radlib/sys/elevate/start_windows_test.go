@@ -65,12 +65,13 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "pipeserver":
 		// Creates the pipe, lets a client connect, then exits.
-		h, err := createPipe(os.Getenv("ELEVATE_PIPE"))
+		ps, err := listenPipes(os.Getenv("ELEVATE_PIPE"))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		defer syscall.CloseHandle(h)
+		defer ps.close()
+		fmt.Println("ready") // both pipes exist
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
 	}
@@ -248,30 +249,41 @@ func TestSplitArgsWindows(t *testing.T) {
 // act as it (SR0 I3).
 func TestPipe(t *testing.T) {
 	name, _ := newPipeName()
-	srv, err := createPipe(name)
+	ps, err := listenPipes(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createPipe(name); err == nil {
+	if _, err := createPipe(name, win32.PIPE_ACCESS_OUTBOUND); err == nil {
 		t.Error("a second instance of the pipe was created")
+	}
+	if _, err := createPipe(replyName(name), win32.PIPE_ACCESS_INBOUND); err == nil {
+		t.Error("a second instance of the reply pipe was created")
 	}
 	cf, cproc, err := openPipe(name)
 	if err != nil {
-		syscall.CloseHandle(srv)
+		ps.close()
 		t.Fatal(err)
 	}
 	defer syscall.CloseHandle(cproc)
 	defer cf.Close()
-	if pid, err := win32.GetNamedPipeClientProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
-		t.Errorf("client pid %d %v, want %d", pid, err, os.Getpid())
+	for !ps.connected() {
+		if ps.err != nil {
+			t.Fatal(ps.err)
+		}
 	}
-	if pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
-		t.Errorf("server pid %d %v", pid, err)
+	for _, l := range ps.l {
+		if pid, err := win32.GetNamedPipeClientProcessId(win32.Handle(l.h)); err != nil || int(pid) != os.Getpid() {
+			t.Errorf("client pid %d %v, want %d", pid, err, os.Getpid())
+		}
+		if pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(l.h)); err != nil || int(pid) != os.Getpid() {
+			t.Errorf("server pid %d %v", pid, err)
+		}
 	}
 	if _, _, err := openPipe(name); err == nil {
 		t.Error("a second client connected")
 	}
-	sf := os.NewFile(uintptr(srv), name)
+	reply := ps.l[1].h
+	sf := ps.files(name)
 	defer sf.Close()
 	// The server may impersonate only after reading from the client.
 	if _, err := cf.Write([]byte{0}); err != nil {
@@ -280,7 +292,7 @@ func TestPipe(t *testing.T) {
 	if _, err := io.ReadFull(sf, make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if lvl, err := impersonationLevel(srv); err != nil {
+	if lvl, err := impersonationLevel(reply); err != nil {
 		t.Errorf("impersonation: %v", err)
 	} else if lvl != 1 { // SecurityIdentification
 		t.Errorf("impersonation level %d, want 1 (identification)", lvl)
@@ -539,6 +551,17 @@ func TestE2EWindowsRunas(t *testing.T) {
 	exe, _ := os.Executable()
 	helper := filepath.Join(dir, "elevate-e2e.exe")
 	copyFile(t, exe, helper)
+	// Files an administrator account makes are owned by that account
+	// (and CREATOR OWNER grants it full control) unless its token's
+	// default owner is Administrators. B1 trusts only the group, so give
+	// the folder to Administrators and rebuild its inherited entries, as
+	// an installer running elevated does.
+	icacls := systemPath(t, `System32\icacls.exe`)
+	for _, args := range [][]string{{dir, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"}, {dir, "/reset", "/T", "/C", "/Q"}} {
+		if out, err := exec.Command(icacls, args...).CombinedOutput(); err != nil {
+			t.Fatalf("icacls %q: %v\n%s", args, err, out)
+		}
+	}
 	defer func() {
 		for i := 0; i < 50; i++ { // the helper may still be exiting
 			if os.RemoveAll(dir) == nil {
@@ -612,21 +635,25 @@ func TestChannelCallerExit(t *testing.T) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "ELEVATE_FAKE_HELPER=pipeserver", "ELEVATE_PIPE="+name)
 	cmd.Stderr = os.Stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	var r io.Reader
+	// Open only once both pipes exist: a half-open attempt would leave
+	// the one instance of the first pipe used up.
+	line := make([]byte, 5)
+	if _, err := io.ReadFull(out, line); err != nil || string(line) != "ready" {
+		t.Fatalf("child: %q %v", line, err)
+	}
+	go io.Copy(io.Discard, out)
 	var c Caller
-	for i := 0; ; i++ {
-		var err error
-		if r, _, err = channel(name, &c); err == nil {
-			break
-		}
-		if i == 100 {
-			t.Fatalf("channel: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
+	r, _, err := channel(name, &c)
+	if err != nil {
+		t.Fatalf("channel: %v", err)
 	}
 	if me, _ := currentUser(); c.SID != me {
 		t.Errorf("Caller.SID = %q, want %q", c.SID, me)

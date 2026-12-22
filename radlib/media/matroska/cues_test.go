@@ -356,3 +356,47 @@ func TestSeekDamagedCluster(t *testing.T) {
 		}
 	}
 }
+
+// TestSeekClusterSizeZero: without Cues, a cluster whose size was never
+// filled in is still placed by its time (#129).
+func TestSeekClusterSizeZero(t *testing.T) {
+	const clusters = 6
+	for name, zero := range map[string]func(i int) bool{
+		"all":    func(int) bool { return true },
+		"middle": func(i int) bool { return i == 3 },
+		"last":   func(i int) bool { return i == clusters-1 },
+	} {
+		var w ElementWriter
+		w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+		w.Master(idSegment, func(w *ElementWriter) {
+			w.Master(idTracks, func(w *ElementWriter) {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, 1)
+					w.Uint(idTrackType, 0x11)
+					w.String(idCodecID, "S_TEXT/UTF8")
+				})
+			})
+			for i := range clusters {
+				var c ElementWriter
+				c.Uint(idTimestamp, uint64(i)*1000)
+				for _, ms := range []int{0, 500} {
+					c.Bytes(idSimpleBlock, []byte{0x81, byte(ms >> 8), byte(ms), 0x80, 'x'})
+				}
+				size := int64(len(c.Buf))
+				if zero(i) {
+					size = 0
+				}
+				w.Buf = append(appendSize(appendID(w.Buf, idCluster), size, 0), c.Buf...)
+			}
+		})
+		r := openMKV(t, w.Buf)
+		for ms := int64(0); ms < clusters*1000; ms += 500 {
+			if err := r.Seek(1, time.Duration(ms)*time.Millisecond); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if p, err := r.ReadPacket(); err != nil || p.PTS > ms {
+				t.Errorf("%s: Seek to %d ms gives %d, %v", name, ms, p.PTS, err)
+			}
+		}
+	}
+}

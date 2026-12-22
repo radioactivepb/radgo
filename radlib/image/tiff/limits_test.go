@@ -2,6 +2,7 @@ package tiff
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -394,6 +395,70 @@ func TestChunkBytesWrap(t *testing.T) {
 	for _, mp := range []int{-1, big} {
 		if err := decodeErr(t, &Decoder{MaxPixels: mp}, file); !errors.Is(err, ErrTooLarge) {
 			t.Errorf("MaxPixels %d: %v, want ErrTooLarge", mp, err)
+		}
+	}
+}
+
+// tinyChunks is a page of n tiny strips or tiles that share one stream:
+// 8x8 tiles of 8-bit grey, or 8x8 JPEG strips.
+func tinyChunks(t testing.TB, compression, n uint32) []byte {
+	var stream []byte
+	switch compression {
+	case 7:
+		s, tables := tinyJPEG(t)
+		return jpegStrips(s, tables, int(n), true)
+	case 8:
+		var b bytes.Buffer
+		z := zlib.NewWriter(&b)
+		z.Write(bytes.Repeat([]byte{100}, 64))
+		z.Close()
+		stream = b.Bytes()
+	default:
+		stream = lzwEncode(bytes.Repeat([]byte{100}, 64))
+	}
+	file := grayTiles(8, 8*n, 8, 8, stream, uint32(len(stream)))
+	i := bytes.Index(file, []byte{3, 1, 3, 0, 1, 0, 0, 0}) // Compression
+	file[i+8] = byte(compression)
+	return file
+}
+
+// TestChunkFixedCost checks that the cost each strip or tile has whatever
+// its size is bounded: a page of a million is refused before any is
+// decoded, and Deflate tiles share one decoder.
+func TestChunkFixedCost(t *testing.T) {
+	for _, c := range []uint32{5, 7, 8} {
+		file := tinyChunks(t, c, 1<<20)
+		f, err := new(Decoder).Open(bytes.NewReader(file), int64(len(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := allocated(func() { _, err = f.Decode(0) })
+		if !errors.Is(err, ErrTooLarge) || n > 1<<20 {
+			t.Errorf("compression %d, 2^20 tiles: %v, %d KiB allocated", c, err, n>>10)
+		}
+	}
+	const tiles = 1 << 14
+	file := tinyChunks(t, 8, tiles)
+	f, err := new(Decoder).Open(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m image.Image
+	n := allocated(func() { m, err = f.Decode(0) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n > 16<<20 { // 40 KiB a tile with a decoder for each: 640 MiB
+		t.Errorf("%d Deflate tiles allocated %d MiB", tiles, n>>20)
+	}
+	if g := m.(*image.Gray); g.Pix[0] != 100 || g.Pix[len(g.Pix)-1] != 100 {
+		t.Error("wrong pixels")
+	}
+	// A page of ordinary small tiles passes with a small MaxPixels too.
+	for _, c := range []uint32{5, 7, 8} {
+		file := tinyChunks(t, c, 1<<12)
+		if err := decodeErr(t, &Decoder{MaxPixels: 1 << 20}, file); err != nil {
+			t.Errorf("compression %d, 4096 tiles: %v", c, err)
 		}
 	}
 }

@@ -42,11 +42,12 @@ type world struct {
 	n     int
 	log   []string
 
-	saved map[string]bool // contents that the user saved
-	gone  map[string]bool // ... and later replaced or deleted
-	names []string
-	near  string
-	hook  func(side Side, op string, paths ...string) error
+	saved  map[string]bool // contents that the user saved
+	gone   map[string]bool // ... and later replaced or deleted
+	names  []string
+	near   string
+	noSwap bool // real folders without swap
+	hook   func(side Side, op string, paths ...string) error
 }
 
 func newWorld(t testing.TB, seed int64) *world {
@@ -95,6 +96,9 @@ func (w *world) syncer() *Syncer {
 		}
 		s.now = func() time.Time { return w.now }
 		s.wrap = func(side Side, t tree) tree {
+			if w.noSwap {
+				t = noSwapTree{t}
+			}
 			return hookTree{t, func(op string, paths ...string) error {
 				if w.hook != nil {
 					return w.hook(side, op, paths...)
@@ -218,21 +222,7 @@ func (w *world) pass() {
 }
 
 func (w *world) sync() (*Result, error) {
-	// As Sync, but the user agrees to every deletion.
-	var res *Result
-	var err error
-	for again := true; again; {
-		var p *Plan
-		if p, err = w.syncer().Plan(context.Background()); err != nil {
-			res = &Result{}
-			break
-		}
-		p.AllowDeletes = true
-		res, err = w.syncer().Apply(context.Background(), p)
-		if again = p.Recovery && err == nil; again {
-			w.logf("sync: %v", res.Done)
-		}
-	}
+	res, err := w.plainSync(context.Background())
 	for _, a := range res.Done {
 		w.logf("sync: %v", a)
 	}
@@ -240,6 +230,25 @@ func (w *world) sync() (*Result, error) {
 		w.logf("sync failed: %v", p)
 	}
 	w.logf("sync: %v", err)
+	return res, err
+}
+
+func (w *world) plainSync(ctx context.Context) (*Result, error) {
+	// As Sync, but the user agrees to every deletion.
+	var res *Result
+	var err error
+	for again := true; again; {
+		var p *Plan
+		if p, err = w.syncer().Plan(ctx); err != nil {
+			res = &Result{}
+			break
+		}
+		p.AllowDeletes = true
+		res, err = w.syncer().Apply(ctx, p)
+		if again = p.Recovery && err == nil; again {
+			w.logf("sync: %v", res.Done)
+		}
+	}
 	return res, err
 }
 

@@ -253,8 +253,18 @@ func (x *executor) commit() error {
 	x.steps, x.last = 0, time.Now()
 	for i, dirs := range x.dirs {
 		for d := range dirs {
-			if err := x.trees[i].syncDir(d); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("filesync: %w", err)
+			if err := x.trees[i].syncDir(d); err != nil {
+				if n, lerr := x.trees[i].lstat(d); lerr == nil && n.kind == kindDir {
+					return fmt.Errorf("filesync: %w", err)
+				}
+				// The folder is not there any more, by our doing or the
+				// user's. Then say nothing new about its files: the next
+				// run finds out how they are.
+				for p, r := range x.batch.files {
+					if r != nil && dirOf(p) == d {
+						delete(x.batch.files, p)
+					}
+				}
 			}
 			delete(dirs, d)
 		}

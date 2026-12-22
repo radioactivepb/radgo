@@ -1,6 +1,10 @@
 package filesync
 
-import "io/fs"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
 
 // hookTree calls hook before every operation. An error from it is returned
 // instead of doing the operation.
@@ -122,3 +126,5 @@ func (s hookSink) finish(mtime int64) (node, error) {
 	}
 	return s.sink.finish(mtime)
 }
+
+var errUnsupportedSwap = fmt.Errorf("no swap here: %w", errors.ErrUnsupported)

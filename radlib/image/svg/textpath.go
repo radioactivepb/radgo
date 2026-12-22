@@ -36,6 +36,12 @@ type flowSeg struct {
 	t0, t1 float64
 }
 
+// flowKey identifies a shape's text path geometry.
+type flowKey struct {
+	e  *Element
+	vp gfx.Rect
+}
+
 // maxFlowSegs bounds the polyline segments of a document's text paths.
 const maxFlowSegs = 1 << 20
 
@@ -181,7 +187,9 @@ func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
 		default:
 			return nil, false
 		}
-		g, ok := tc.flowByElem[ref]
+		// Percentages in the shape depend on the viewport.
+		fk := flowKey{ref, c.viewport()}
+		g, ok := tc.flowByElem[fk]
 		if !ok {
 			rs := c.docStyle(ref)
 			if p := c.shapePath(ref, rs); p != nil && !p.Empty() {
@@ -190,7 +198,7 @@ func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
 				}
 				g = c.flowGeom(p)
 			}
-			tc.flowByElem[ref] = g
+			tc.flowByElem[fk] = g
 		}
 		geom = g
 		if v, ok := ref.attr("pathLength"); ok {

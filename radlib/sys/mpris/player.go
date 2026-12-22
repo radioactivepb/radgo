@@ -27,18 +27,27 @@ type Player struct {
 	prefix string // object path prefix of track IDs
 	o      Options
 
+	// sendMu keeps PropertiesChanged signals in the order of the changes
+	// they report. It is taken before mu and held while sending.
+	sendMu sync.Mutex
+
 	mu        sync.Mutex
 	closed    bool
 	status    Status
 	meta      Metadata
 	trackPath string
-	position  time.Duration
+	position  time.Duration // at posAt; see positionLocked
+	posAt     time.Time
+	now       func() time.Time
 	volume    float64
 	shuffle   bool
 	loop      Loop
 	// What the program allows (SetCan…); a capability is on when this
 	// and its callback are.
 	canNext, canPrev, canPlay, canPause, canSeek bool
+	// unsent holds the properties whose last PropertiesChanged failed:
+	// setting the same value again sends them.
+	unsent map[string]bool
 }
 
 // New connects to the session bus (or uses o.Bus), exports the player and
@@ -54,6 +63,7 @@ func New(ctx context.Context, name string, o *Options) (*Player, error) {
 	}
 	p := &Player{
 		status: Stopped, loop: LoopNone, volume: 1, trackPath: NoTrack,
+		now: time.Now, unsent: map[string]bool{},
 		canNext: true, canPrev: true, canPlay: true, canPause: true, canSeek: true,
 	}
 	if o != nil {
@@ -135,9 +145,10 @@ func (p *Player) SetStatus(s Status) error {
 		return fmt.Errorf("%w: status %q", ErrInvalidValue, s)
 	}
 	return p.update(func() map[string]any {
-		if p.status == s {
+		if p.status == s && !p.unsent["PlaybackStatus"] {
 			return nil
 		}
+		p.setPositionLocked(p.positionLocked()) // it moves only while Playing
 		p.status = s
 		return map[string]any{"PlaybackStatus": string(s)}
 	})
@@ -154,17 +165,40 @@ func (p *Player) SetMetadata(m Metadata) error {
 	})
 }
 
-// SetPosition reports the playback position in the current track. As
-// the specification asks, it sends no signal: desktops read the position
-// when they need it. Use Seeked when the position jumps.
+// SetPosition reports the playback position in the current track. While
+// the Status is Playing the player moves it on by itself, up to the
+// track's Length when that is known, so reporting it every few seconds is
+// enough. As the specification asks, SetPosition sends no signal: desktops
+// read the position when they need it. Use Seeked when the position jumps.
 func (p *Player) SetPosition(pos time.Duration) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return ErrClosed
 	}
-	p.position = max(pos, 0)
+	p.setPositionLocked(pos)
 	return nil
+}
+
+func (p *Player) setPositionLocked(pos time.Duration) {
+	p.position, p.posAt = max(pos, 0), p.now()
+}
+
+// positionLocked returns the position now: the one reported last, moved on
+// by the time since then while Playing, but not past the track's Length.
+func (p *Player) positionLocked() time.Duration {
+	d := p.now().Sub(p.posAt)
+	if p.status != Playing || d <= 0 {
+		return p.position
+	}
+	pos := p.position + d
+	if pos < p.position { // overflow
+		pos = math.MaxInt64
+	}
+	if l := p.meta.Length; l > 0 && pos > l {
+		pos = max(l, p.position)
+	}
+	return pos
 }
 
 // Seeked reports that the position jumped to pos (after a seek, or a
@@ -175,7 +209,7 @@ func (p *Player) Seeked(pos time.Duration) error {
 		p.mu.Unlock()
 		return ErrClosed
 	}
-	p.position = max(pos, 0)
+	p.setPositionLocked(pos)
 	us := micros(p.position)
 	p.mu.Unlock()
 	return p.bus.Emit(ObjectPath, playerIface, "Seeked", "x", us)
@@ -189,7 +223,7 @@ func (p *Player) SetVolume(v float64) error {
 	}
 	v = max(v, 0)
 	return p.update(func() map[string]any {
-		if p.volume == v {
+		if p.volume == v && !p.unsent["Volume"] {
 			return nil
 		}
 		p.volume = v
@@ -200,7 +234,7 @@ func (p *Player) SetVolume(v float64) error {
 // SetShuffle reports whether shuffle is on.
 func (p *Player) SetShuffle(on bool) error {
 	return p.update(func() map[string]any {
-		if p.shuffle == on {
+		if p.shuffle == on && !p.unsent["Shuffle"] {
 			return nil
 		}
 		p.shuffle = on
@@ -215,7 +249,7 @@ func (p *Player) SetLoop(l Loop) error {
 		return fmt.Errorf("%w: loop %q", ErrInvalidValue, l)
 	}
 	return p.update(func() map[string]any {
-		if p.loop == l {
+		if p.loop == l && !p.unsent["LoopStatus"] {
 			return nil
 		}
 		p.loop = l
@@ -250,7 +284,7 @@ func (p *Player) setCan(f *bool, ok bool) error {
 		after := p.capsLocked()
 		changed := map[string]any{}
 		for k, v := range after {
-			if before[k] != v {
+			if before[k] != v || p.unsent[k] {
 				changed[k] = v
 			}
 		}
@@ -259,8 +293,12 @@ func (p *Player) setCan(f *bool, ok bool) error {
 }
 
 // update runs f under the lock and sends PropertiesChanged for the
-// Player interface properties it returns.
+// Player interface properties it returns. The new values are stored
+// first, so a desktop that reads them on the signal gets them; the ones a
+// failed send did not report are kept in unsent.
 func (p *Player) update(f func() map[string]any) error {
+	p.sendMu.Lock()
+	defer p.sendMu.Unlock()
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -271,7 +309,17 @@ func (p *Player) update(f func() map[string]any) error {
 	if len(changed) == 0 {
 		return nil
 	}
-	if err := p.bus.EmitPropertiesChanged(ObjectPath, playerIface, changed, nil); err != nil {
+	err := p.bus.EmitPropertiesChanged(ObjectPath, playerIface, changed, nil)
+	p.mu.Lock()
+	for k := range changed {
+		if err != nil {
+			p.unsent[k] = true
+		} else {
+			delete(p.unsent, k)
+		}
+	}
+	p.mu.Unlock()
+	if err != nil {
 		return fmt.Errorf("mpris: %w", err)
 	}
 	return nil
@@ -292,7 +340,8 @@ func (p *Player) canControl() bool {
 	o := &p.o
 	return o.OnPlay != nil || o.OnPause != nil || o.OnPlayPause != nil || o.OnStop != nil ||
 		o.OnNext != nil || o.OnPrevious != nil || o.OnSeek != nil || o.OnSetPosition != nil ||
-		o.OnVolume != nil || o.OnShuffle != nil || o.OnLoop != nil
+		o.OnVolume != nil || o.OnShuffle != nil || o.OnLoop != nil ||
+		o.OnSetVolume != nil || o.OnSetShuffle != nil || o.OnSetLoop != nil
 }
 
 func (p *Player) metadataLocked() map[string]any {
@@ -402,7 +451,7 @@ func (p *Player) playerInterface() *dbus.Interface {
 		"Shuffle":        {Sig: "b", Get: p.get(func() any { return p.shuffle })},
 		"Metadata":       {Sig: "a{sv}", Get: p.get(func() any { return p.metadataLocked() })},
 		"Volume":         {Sig: "d", Get: p.get(func() any { return p.volume })},
-		"Position":       {Sig: "x", Get: p.get(func() any { return micros(p.position) })},
+		"Position":       {Sig: "x", Get: p.get(func() any { return micros(p.positionLocked()) })},
 		"MinimumRate":    {Sig: "d", Get: constant(1.0)},
 		"MaximumRate":    {Sig: "d", Get: constant(1.0)},
 		"CanGoNext":      capProp("CanGoNext"),
@@ -412,7 +461,7 @@ func (p *Player) playerInterface() *dbus.Interface {
 		"CanSeek":        capProp("CanSeek"),
 		"CanControl":     {Sig: "b", Get: constant(p.canControl())},
 	}
-	if o.OnVolume != nil {
+	if set := setter(o.OnSetVolume, o.OnVolume); set != nil {
 		pr := props["Volume"]
 		pr.Set = func(v any) error {
 			f, ok := v.(float64)
@@ -420,31 +469,37 @@ func (p *Player) playerInterface() *dbus.Interface {
 				return invalidArgs("Volume must be a number")
 			}
 			f = max(f, 0)
-			o.OnVolume(f)
+			if err := set(f); err != nil {
+				return refused(err)
+			}
 			return p.SetVolume(f)
 		}
 		props["Volume"] = pr
 	}
-	if o.OnShuffle != nil {
+	if set := setter(o.OnSetShuffle, o.OnShuffle); set != nil {
 		pr := props["Shuffle"]
 		pr.Set = func(v any) error {
 			b, ok := v.(bool)
 			if !ok {
 				return invalidArgs("Shuffle must be a boolean")
 			}
-			o.OnShuffle(b)
+			if err := set(b); err != nil {
+				return refused(err)
+			}
 			return p.SetShuffle(b)
 		}
 		props["Shuffle"] = pr
 	}
-	if o.OnLoop != nil {
+	if set := setter(o.OnSetLoop, o.OnLoop); set != nil {
 		pr := props["LoopStatus"]
 		pr.Set = func(v any) error {
 			s, ok := v.(string)
 			if !ok || !Loop(s).valid() {
 				return invalidArgs("LoopStatus must be None, Track or Playlist")
 			}
-			o.OnLoop(Loop(s))
+			if err := set(Loop(s)); err != nil {
+				return refused(err)
+			}
 			return p.SetLoop(Loop(s))
 		}
 		props["LoopStatus"] = pr
@@ -516,7 +571,7 @@ func (p *Player) seek(offsetUs int64) {
 	o := &p.o
 	p.mu.Lock()
 	on := !p.closed && p.capsLocked()["CanSeek"]
-	pos, length, id := p.position, p.meta.Length, p.meta.TrackID
+	pos, length, id := p.positionLocked(), p.meta.Length, p.meta.TrackID
 	hasTrack := p.trackPath != NoTrack
 	next := p.capsLocked()["CanGoNext"]
 	p.mu.Unlock()
@@ -583,6 +638,28 @@ func (p *Player) openURI(uri string) error {
 		return &dbus.CallError{Name: dbus.ErrNameFailed, Message: err.Error()}
 	}
 	return nil
+}
+
+// setter returns the callback for a writable property: set, else plain,
+// which accepts every value, else nil.
+func setter[T any](set func(T) error, plain func(T)) func(T) error {
+	if set != nil || plain == nil {
+		return set
+	}
+	return func(v T) error {
+		plain(v)
+		return nil
+	}
+}
+
+// refused is the answer to a request that a callback refused: err itself
+// when it is a *dbus.CallError, else Failed with its text.
+func refused(err error) error {
+	var ce *dbus.CallError
+	if errors.As(err, &ce) {
+		return ce
+	}
+	return &dbus.CallError{Name: dbus.ErrNameFailed, Message: err.Error()}
 }
 
 func invalidArgs(msg string) error {

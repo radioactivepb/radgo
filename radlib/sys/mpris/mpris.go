@@ -216,4 +216,15 @@ type Options struct {
 	OnVolume  func(volume float64)
 	OnShuffle func(shuffle bool)
 	OnLoop    func(loop Loop)
+
+	// OnSetVolume, OnSetShuffle and OnSetLoop are OnVolume, OnShuffle and
+	// OnLoop for a program that may refuse the change: when the callback
+	// returns an error the property keeps its value, no signal is sent and
+	// the error goes back to the caller. When both of a pair are set only
+	// the OnSet… one is called.
+	//
+	// Experimental: new in 0.3; may change before they are declared stable.
+	OnSetVolume  func(volume float64) error
+	OnSetShuffle func(shuffle bool) error
+	OnSetLoop    func(loop Loop) error
 }

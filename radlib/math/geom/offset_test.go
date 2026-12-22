@@ -223,8 +223,30 @@ func TestOffsetErrors(t *testing.T) {
 	if _, err := OffsetPolygons(mp, 1, &OffsetOptions{Join: JoinRound, Tolerance: 1e-12, BoolOptions: BoolOptions{Limits: Limits{MaxVertices: 100}}}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("vertex limit: %v", err)
 	}
+	// Single points count against the vertex limit as they are made.
+	dots := make([]Polyline, 1000)
+	for i := range dots {
+		dots[i] = Polyline{{float64(i), 0}}
+	}
+	if _, err := OffsetPolylines(dots, 1, EndRound, &OffsetOptions{BoolOptions: BoolOptions{Limits: Limits{MaxVertices: 5000}}}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("vertex limit on points: %v", err)
+	}
+	// A line that turns straight back gets a square cut at the turn,
+	// whatever the miter limit.
+	for _, ml := range []float64{2, 1e9, 1e200} {
+		got, err := OffsetPolylines([]Polyline{{{0, 0}, {10, 0}, {0, 0}}}, 1, EndButt, &OffsetOptions{Join: JoinMiter, MiterLimit: ml})
+		if err != nil || got.Locate(Pt(10.5, 0)) != Inside || got.Locate(Pt(11.5, 0)) != Outside {
+			t.Errorf("reversal with miter limit %v: %v, %v", ml, got, err)
+		}
+	}
+	// A large miter limit does not coarsen round joins.
+	far := MultiPolygon{{Outer: sq(100, 100, 102, 102)}}
+	got, err := OffsetPolygons(far, 1, &OffsetOptions{Join: JoinRound, MiterLimit: 1e15})
+	if want := 4 + 8 + math.Pi; err != nil || math.Abs(got.Area()-want) > 0.01 {
+		t.Errorf("round join with miter limit 1e15: area %v, want %v, %v", got.Area(), want, err)
+	}
 	// Known answers.
-	got, err := OffsetPolygons(mp, 1, &OffsetOptions{Join: JoinMiter})
+	got, err = OffsetPolygons(mp, 1, &OffsetOptions{Join: JoinMiter})
 	if err != nil || got.Area() != 9 {
 		t.Errorf("unit square grown by 1 with miters: %v (area %v), %v", got, got.Area(), err)
 	}

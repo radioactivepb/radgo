@@ -457,3 +457,40 @@ func TestReadFieldNestingCap(t *testing.T) {
 		t.Errorf("runs %+v", runs)
 	}
 }
+
+// TestRepeatedPartRels checks that only the first relationship of a kind
+// with one part is followed, so repeating one does not parse its part
+// again.
+func TestRepeatedPartRels(t *testing.T) {
+	body := `<w:p><w:pPr><w:pStyle w:val="A"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>`
+	const ns = ` xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
+	extra := map[string]string{}
+	rels := ""
+	for i, n := range []string{"1", "2"} {
+		style := []string{`<w:b/>`, `<w:i/>`}[i]
+		format := []string{"decimal", "bullet"}[i]
+		extra["word/s"+n+".xml"] = `<w:styles` + ns + `<w:style w:type="paragraph" w:styleId="A"><w:rPr>` + style + `</w:rPr></w:style></w:styles>`
+		extra["word/n"+n+".xml"] = `<w:numbering` + ns + `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="` + format + `"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`
+		extra["word/f"+n+".xml"] = `<w:footnotes` + ns + `<w:footnote w:id="1"><w:p><w:r><w:t>foot` + n + `</w:t></w:r></w:p></w:footnote></w:footnotes>`
+		extra["word/e"+n+".xml"] = `<w:endnotes` + ns + `<w:endnote w:id="1"><w:p><w:r><w:t>end` + n + `</w:t></w:r></w:p></w:endnote></w:endnotes>`
+		rels += hdrRel("s"+n, "styles", "s"+n+".xml") + hdrRel("n"+n, "numbering", "n"+n+".xml") +
+			hdrRel("f"+n, "footnotes", "f"+n+".xml") + hdrRel("e"+n, "endnotes", "e"+n+".xml")
+	}
+	d := readBytes(t, wordFiles(t, body, rels, "", extra))
+	p := d.Blocks[0].(*Paragraph)
+	if r := p.Runs[len(p.Runs)-1]; !r.Bold || r.Italic {
+		t.Errorf("styles: run %+v, want bold only", r)
+	}
+	if p.List == nil || !p.List.Ordered {
+		t.Errorf("numbering: %+v, want an ordered list", p.List)
+	}
+	text := func(notes map[int][]Block) string {
+		if len(notes[1]) == 0 {
+			return ""
+		}
+		return notes[1][0].(*Paragraph).Runs[0].Text
+	}
+	if f, e := text(d.Footnotes), text(d.Endnotes); f != "foot1" || e != "end1" {
+		t.Errorf("notes %q %q, want foot1 end1", f, e)
+	}
+}

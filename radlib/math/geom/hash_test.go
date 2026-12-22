@@ -50,11 +50,23 @@ func hashCorpus(t *testing.T) uint64 {
 		}
 		put(OffsetPolylines(pl, math.Abs(d), EndStyle(i/4), &OffsetOptions{Join: j}))
 	}
+	mrng := rand.New(rand.NewPCG(2026, 1224))
+	for i := range 12 {
+		a, err := Clean(randomRingSet(mrng, 8+i, true), nil)
+		put(a, err)
+		b, err := Clean(randomRingSet(mrng, 3+i%4, true), nil)
+		put(b, err)
+		if len(a) == 0 || len(b) == 0 {
+			continue
+		}
+		put(MinkowskiSum(a[0], b[0], nil))
+		put(MinkowskiSweep(b[0], Polyline(a[0].Outer), nil))
+	}
 	return h.Sum64()
 }
 
 // outputHash is hashCorpus's value, recorded on linux/amd64.
-const outputHash = 0x1238ca7a1f1e737d
+const outputHash = 0x70e22b422a1ad78
 
 func TestOutputHash(t *testing.T) {
 	if got := hashCorpus(t); got != outputHash {

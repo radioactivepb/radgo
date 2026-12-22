@@ -116,8 +116,8 @@ func TestLoadRepeatedDirectoryInclude(t *testing.T) {
 	}
 	var c *Config
 	var err error
-	// Reading d again for each of the 20000 includes takes far longer; a
-	// slow runner needed 1.1 s to look them all up.
+	// Reading d for each of the 20000 includes runs into the entry budget,
+	// or takes over 10 s; a slow runner needs 1.1 s to look them all up.
 	timed(t, "Load", 5*time.Second, func() { c, err = Load(&Options{File: top, Getenv: env(nil)}) })
 	if err != nil {
 		t.Fatal(err)

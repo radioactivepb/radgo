@@ -192,7 +192,7 @@ func (v *View) Start(cmd *exec.Cmd) error {
 	}
 	v.ptyF, v.cmd = f, cmd
 	v.sz.given = v.winsize()
-	v.c.scr.SetEraseStartsPrompt(erasesBeforePrompt(cmd))
+	v.c.scr.SetEraseStartsPrompt(isZsh(cmd))
 	v.connect(f)
 	return nil
 }
@@ -369,14 +369,17 @@ func px(v float64) uint16 { return uint16(min(math.Round(v), math.MaxUint16)) }
 
 // winsize is the grid's size for the pty, its pixel sizes in device
 // pixels (the Root's UI scale included).
-func (v *View) winsize() pty.Winsize {
+func (v *View) winsize() pty.Winsize { return v.winsizeOf(v.c.cols, v.c.rows) }
+
+// winsizeOf is winsize for a grid of cols by rows.
+func (v *View) winsizeOf(cols, rows int) pty.Winsize {
 	s := v.c.mScale
 	if s <= 0 {
 		s = 1
 	}
 	return pty.Winsize{
-		Col: uint16(v.c.cols), Row: uint16(v.c.rows),
-		Xpixel: px(float64(v.c.cols) * v.c.cw * s), Ypixel: px(float64(v.c.rows) * v.c.ch * s),
+		Col: uint16(cols), Row: uint16(rows),
+		Xpixel: px(float64(cols) * v.c.cw * s), Ypixel: px(float64(rows) * v.c.ch * s),
 	}
 }
 

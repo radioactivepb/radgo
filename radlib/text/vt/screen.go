@@ -259,6 +259,9 @@ type Screen struct {
 	editStash         *editStash     // see keep
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
+	pend              pendingSize    // see ResizeAtRedraw
+	resized           bool           // see TakeResized
+	inErase           bool           // eraseLine is called by eraseDisplay
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)

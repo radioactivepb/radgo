@@ -211,6 +211,8 @@ type Image struct {
 	SVG    *Document
 	// Pixelated selects nearest-neighbour scaling (image-rendering).
 	Pixelated bool
+
+	src *loaded // the loaded file, shared by the images that show it
 }
 
 func (*Image) isNode() {}

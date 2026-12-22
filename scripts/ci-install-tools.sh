@@ -3,8 +3,11 @@
 # on the GitHub Linux, macOS and Windows runners
 # (.github/workflows/ci-desktop.yml). A test whose tool is missing skips, so a package that fails to install is a warning,
 # not an error: the job log and the skip count say what didn't run.
-# LibreOffice (soffice) is left out everywhere, and the Linux-only tools
-# (unsquashfs, secret-tool, appstreamcli, ...) are installed on Linux only.
+# LibreOffice (soffice) is installed only on Linux amd64, and only when
+# the workflow sets RADGO_LIBREOFFICE=1 (radgo #9: the office-format
+# interop tests in radlib/doc run in their own step there); the Linux-only
+# tools (unsquashfs, secret-tool, appstreamcli, ...) are installed on
+# Linux only.
 # Usage: scripts/ci-install-tools.sh            (Linux: apt; macOS: Homebrew)
 #        scripts/ci-install-tools.sh <msys2-dir> (Windows: MSYS2 + Chocolatey)
 set -uo pipefail
@@ -58,6 +61,12 @@ Linux)
 			[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_SMTP_AIOSMTPD=1" >>"$GITHUB_ENV" &&
 				echo "RADLIB_PYTHON=$venv/bin/python" >>"$GITHUB_ENV"
 		fi
+	fi
+	# LibreOffice for radlib/doc's interop tests (radgo #9). Writer and
+	# Calc without the GUI; the workflow's own step sets SOFFICE.
+	if [ "$(uname -m)" = x86_64 ] && [ "${RADGO_LIBREOFFICE:-}" = 1 ]; then
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+			libreoffice-writer-nogui libreoffice-calc-nogui >/dev/null 2>&1 || warn "LibreOffice install failed"
 	fi
 	if [ "$(uname -m)" = x86_64 ]; then
 		sudo dpkg --add-architecture i386 && sudo apt-get update -qq &&

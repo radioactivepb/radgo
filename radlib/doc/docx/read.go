@@ -97,6 +97,7 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	for _, rel := range rels {
 		if rel.HasType("/settings") && !rel.External {
 			evenOdd = rd.readEvenOdd(rel.Target)
+			break
 		}
 	}
 	rd.resolveSections(evenOdd)
@@ -154,8 +155,11 @@ type reader struct {
 	// order, with their own header and footer references.
 	sections []*Section
 	secRefs  []sectRefs
-	// hdrFtrCache holds each header or footer part's blocks, read once.
+	// hdrFtrCache holds each header or footer part's blocks, read once,
+	// by part name in lower case (parts are found without regard to
+	// case); hfNodes is the XML nodes all of them may still use.
 	hdrFtrCache map[string][]Block
+	hfNodes     int
 
 	// commentIDs maps the file's comment IDs to Document.Comments IDs,
 	// numbered in order of first reference; commentState records what
@@ -186,6 +190,38 @@ type numDef struct {
 	formats  [9]string
 	starts   [9]int
 	abstract string
+}
+
+// treeBudget is tree with a node budget shared between parts: the part
+// may use what is left of *budget, and what it uses is taken off.
+func (rd *reader) treeBudget(part string, budget *int) (*elem, error) {
+	if *budget <= 0 {
+		return nil, fmt.Errorf("%w: %s: node budget used up", ErrFormat, part)
+	}
+	rc, err := rd.pkg.Open(part)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	defer rc.Close()
+	t, err := parseTree(rc, *budget)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
+	}
+	*budget -= countNodes(t)
+	return t, nil
+}
+
+// countNodes counts the elements of a tree.
+func countNodes(e *elem) int {
+	n := 1
+	stack := []*elem{e}
+	for len(stack) > 0 {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		n += len(e.kids)
+		stack = append(stack, e.kids...)
+	}
+	return n
 }
 
 func (rd *reader) tree(part string) (*elem, error) {
@@ -686,7 +722,12 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 				}
 				if instr := fieldInstr(k.attr("instr")); instr != "" && len(ctx.fields) < 16 && !ctx.inInstr() {
 					ctx.lastOcc++
-					ctx.fields = append(ctx.fields, field{separated: true, instr: []byte(instr), keyword: instr, occ: ctx.lastOcc})
+					// Inside a hyperlink field's result the link goes on.
+					f := field{separated: true, instr: []byte(instr), keyword: instr, occ: ctx.lastOcc}
+					if n := len(ctx.fields); n > 0 {
+						f.link = ctx.fields[n-1].link
+					}
+					ctx.fields = append(ctx.fields, f)
 					rd.inline(k, ctx, l)
 					n := len(ctx.fields)
 					if f := ctx.fields[n-1]; !f.shown {

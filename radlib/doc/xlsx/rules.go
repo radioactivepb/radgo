@@ -206,6 +206,7 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 	var vals []Validation
 	rules := 0
 	budget := maxSheetRanges
+	items := maxListItems
 	dxf := func(id int) *Style {
 		c := s.wb.tails
 		c.dxfOnce.Do(func() { c.dxfs = s.wb.readDxfs() })
@@ -264,7 +265,7 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 				}
 				continue
 			}
-			v, err := readValidation(d, se, &budget)
+			v, err := readValidation(d, se, &budget, &items)
 			if err != nil {
 				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
 			}
@@ -357,6 +358,7 @@ func readCF(d *xml.Decoder, se xml.StartElement, rules *int, dxf func(int) *Styl
 func (x *xRule) rule(dxf func(int) *Style) Rule {
 	r := Rule{Type: RuleType(x.Type), Operator: x.Operator, StopIfTrue: xmlBool(x.StopIfTrue)}
 	r.Priority, _ = strconv.Atoi(x.Priority)
+	// Formulas are bounded by the sheet part's size (MaxPartSize).
 	for i, f := range x.Formulas {
 		if i >= 3 {
 			break
@@ -404,7 +406,7 @@ func parseRGB(s string) color.Color {
 
 // readValidation reads a dataValidation element, of the main namespace
 // or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref).
-func readValidation(d *xml.Decoder, se xml.StartElement, budget *int) (Validation, error) {
+func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (Validation, error) {
 	v := Validation{
 		Type: attr(se, "type"), Operator: attr(se, "operator"),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
@@ -457,7 +459,13 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget *int) (Validatio
 				if sqref != "" && len(v.Ranges) == 0 {
 					v.Ranges = parseSqref(sqref, budget)
 				}
-				v.List = inlineList(v.Type, v.Formula1)
+				// Lists are split within a sheet-wide item budget: a list
+				// of commas would otherwise make a string per input byte.
+				if n := strings.Count(v.Formula1, ",") + 1; n <= *items && len(v.Formula1) <= maxInlineList {
+					if v.List = inlineList(v.Type, v.Formula1); v.List != nil {
+						*items -= n
+					}
+				}
 				return v, nil
 			}
 			if depth == 1 && cur != nil {
@@ -470,6 +478,13 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget *int) (Validatio
 }
 
 // inlineList returns the items of a list validation's quoted Formula1.
+// maxInlineList is the longest inline list formula split into List
+// (Excel allows 255 characters); longer ones stay in Formula1 only.
+const maxInlineList = 8 << 10
+
+// maxListItems is the list items Validations makes for one sheet.
+const maxListItems = 1 << 20
+
 func inlineList(typ, f string) []string {
 	if typ != "list" || len(f) < 2 || f[0] != '"' || f[len(f)-1] != '"' {
 		return nil

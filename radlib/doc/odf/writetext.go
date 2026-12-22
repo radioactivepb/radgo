@@ -55,6 +55,7 @@ func WriteText(w io.Writer, d *docx.Document) error {
 		textStyles: map[string]string{},
 		paraStyles: map[string]string{},
 		named:      map[string]string{},
+		usedNames:  map[string]bool{},
 		fonts:      map[string]bool{},
 		media:      map[[32]byte]string{},
 		listStyles: map[int]*listStyle{},
@@ -95,6 +96,7 @@ type odtWriter struct {
 	textStyles map[string]string // text properties -> T name
 	paraStyles map[string]string // parent + properties -> P name
 	named      map[string]string // display name -> style name, for styles.xml
+	usedNames  map[string]bool   // the style names in named
 	namedOrder []string
 	headings   [10]bool // Heading_20_N styles used
 	fonts      map[string]bool
@@ -102,23 +104,36 @@ type odtWriter struct {
 	frames     int
 	media      map[[32]byte]string // image data hash -> part name
 	pictures   []part
-	notes      int // notes written, for their IDs
+	notes      int                // notes written, for their IDs
+	noteRefs   map[[2]int]noteRef // by class (0 footnote) and docx ID
 	footnotes  int
 	endnotes   int
 
 	// List state: the open top-level list and its depth.
 	listID     int
-	listDepth  int
+	items      []string // closing tags of the open list items, outermost first
 	listStyles map[int]*listStyle
 	listOrder  []int
 	listSeen   map[int]bool // list IDs that had a list element before
 }
+
+// noteRef is a note written: its ID and citation.
+type noteRef struct{ name, citation string }
 
 // listStyle is the list style written for one docx list ID.
 type listStyle struct {
 	name    string
 	ordered [10]bool
 	set     [10]bool
+	// headings marks the levels that hold headings (Word's outline
+	// numbering), whose numbers show the levels above: 1.2.3.
+	headings [10]bool
+	// count is the number Word shows on the last item of each level;
+	// held marks levels where a list header (which LibreOffice counts)
+	// stands in for a missing parent item since that level's last
+	// item, so the next item there states its number.
+	count [10]int
+	held  [10]bool
 }
 
 func (tw *odtWriter) page() {
@@ -133,17 +148,19 @@ func (tw *odtWriter) page() {
 	}
 	tw.pageW, tw.pageH = page.Width, page.Height
 	tw.marginT, tw.marginR, tw.marginB, tw.marginL = m, m, m, m
-	// The last section's page, unless PageSize or Margins say
-	// otherwise, as Document.Write does.
+	// The last section's page, unless PageSize or Margins are set and
+	// differ from it (Read makes them equal), as Document.Write does.
 	if s := d.Section; s != nil {
-		if d.PageSize.Width <= 0 || d.PageSize.Height <= 0 {
+		sizeWins := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
+		marginWins := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+		if !sizeWins {
 			if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
 				tw.pageW, tw.pageH = s.Page.Size.Width, s.Page.Size.Height
 			} else if s.Page.Landscape && tw.pageH > tw.pageW {
 				tw.pageW, tw.pageH = tw.pageH, tw.pageW
 			}
 		}
-		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && d.Margins <= 0 {
+		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && !marginWins {
 			// ODF margins are not negative. Word's top and bottom are
 			// negative for a margin of that size the header does not
 			// push down.
@@ -186,23 +203,19 @@ func (tw *odtWriter) namedStyle(display string) string {
 	if n, ok := tw.named[display]; ok {
 		return n
 	}
-	n := styleName(display)
-	// Names must stay unique after encoding.
-	for i := 2; ; i++ {
-		clash := false
-		for _, v := range tw.named {
-			if v == n {
-				clash = true
-				break
-			}
-		}
-		// Standard, the heading styles and the automatic paragraph
-		// styles (P1, P2, ...) are WriteText's own names.
-		if !clash && n != "Standard" && !strings.HasPrefix(n, "Heading_20_") && !autoName(n) {
-			break
-		}
-		n = styleName(display) + "_" + strconv.Itoa(i)
+	base := styleName(display)
+	// Standard, the heading styles and the automatic paragraph styles
+	// (P1, P2, ...) are WriteText's own names: a style named like one
+	// of them gets a prefix.
+	if base == "Standard" || strings.HasPrefix(base, "Heading_20_") || autoName(base) {
+		base = "S_" + base
 	}
+	// Names must stay unique after encoding.
+	n := base
+	for i := 2; tw.usedNames[n]; i++ {
+		n = base + "_" + strconv.Itoa(i)
+	}
+	tw.usedNames[n] = true
 	tw.named[display] = n
 	tw.namedOrder = append(tw.namedOrder, display)
 	return n
@@ -328,15 +341,27 @@ func (tw *odtWriter) paraStyle(parent, align string, breakBefore bool) string {
 func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int) {
 	parent := "Standard"
 	heading := min(max(p.Heading, 0), 9)
-	switch {
-	case p.Style != "" && !isHeadingStyle(p.Style, heading):
+	switch lv := headingStyleLevel(p.Style); {
+	case p.Style == "Standard":
+		// WriteText's own default style, as ReadText reports it.
+	case lv > 0:
+		// A heading style is WriteText's own. The paragraph is a
+		// heading: of its own Heading level when set, else the style's.
+		parent = "Heading_20_" + strconv.Itoa(lv)
+		tw.headings[lv] = true
+		if heading == 0 {
+			heading = lv
+		}
+	case p.Style != "":
 		parent = tw.namedStyle(p.Style)
 	case heading > 0:
 		parent = "Heading_20_" + strconv.Itoa(heading)
 		tw.headings[heading] = true
 	}
-	if p.List != nil && heading == 0 {
-		tw.listItem(b, p.List)
+	// A heading can be a list item too (Word's numbered headings);
+	// ReadText reads it as a heading without the list.
+	if p.List != nil {
+		tw.listItem(b, p.List, heading > 0)
 	} else {
 		tw.closeList(b)
 	}
@@ -370,7 +395,7 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 			break
 		}
 		runs, breakBefore = runs[cut+1:], true
-		if p.List != nil && heading == 0 {
+		if p.List != nil {
 			// The rest is a paragraph after the list.
 			tw.closeList(b)
 		}
@@ -382,14 +407,14 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 	}
 }
 
-// isHeadingStyle reports whether a style name is the heading style of
-// the level, which WriteText defines itself.
-func isHeadingStyle(style string, level int) bool {
-	if level == 0 {
-		return false
-	}
+// headingStyleLevel returns N for a heading style name ("Heading N",
+// "HeadingN", any case), else 0.
+func headingStyleLevel(style string) int {
 	s := strings.ToLower(strings.ReplaceAll(style, " ", ""))
-	return s == "heading"+strconv.Itoa(level)
+	if len(s) == 8 && strings.HasPrefix(s, "heading") && s[7] >= '1' && s[7] <= '9' {
+		return int(s[7] - '0')
+	}
+	return 0
 }
 
 // textStyle returns the automatic text style for a run's formatting
@@ -503,15 +528,17 @@ func (tw *odtWriter) runs(b *strings.Builder, runs []docx.Run, heading bool, dep
 		case r.Field != "":
 			// One field: the neighbouring runs with the same Field.
 			// It is shown in the first run's formatting.
-			text := r.Text
+			var tb strings.Builder
+			tb.WriteString(r.Text)
 			for i+1 < len(runs) && runs[i+1].Field == r.Field && runs[i+1].Link == r.Link && runs[i+1].Image == nil &&
 				runs[i+1].Footnote == 0 && runs[i+1].Endnote == 0 {
 				i++
-				text += runs[i].Text
+				tb.WriteString(runs[i].Text)
 				if runs[i].TextBox != nil {
 					boxes = append(boxes, runs[i].TextBox)
 				}
 			}
+			text := tb.String()
 			open()
 			// Page fields hold plain text only.
 			plainField := func(tag, attrs string) {
@@ -550,16 +577,31 @@ func (tw *odtWriter) note(b *strings.Builder, r docx.Run, depth int) {
 	if !ok || depth >= maxWriteDepth {
 		return
 	}
+	// A note is written once, at its first reference; later ones (and
+	// a note that refers to itself) refer to it, as a model read from
+	// a file can share a note between references.
+	key := [2]int{0, id}
+	if r.Footnote == 0 {
+		key[0] = 1
+	}
+	if ref, ok := tw.noteRefs[key]; ok {
+		fmt.Fprintf(b, `<text:note-ref text:note-class="%s" text:reference-format="text" text:ref-name="%s">%s</text:note-ref>`, class, ref.name, ref.citation)
+		return
+	}
 	tw.notes++
 	*count++
+	if tw.noteRefs == nil {
+		tw.noteRefs = map[[2]int]noteRef{}
+	}
+	tw.noteRefs[key] = noteRef{"ftn" + strconv.Itoa(tw.notes), strconv.Itoa(*count)}
 	fmt.Fprintf(b, `<text:note text:id="ftn%d" text:note-class="%s"><text:note-citation>%d</text:note-citation><text:note-body>`, tw.notes, class, *count)
 	// Note bodies are their own blocks: list state is saved around them.
-	saveID, saveDepth := tw.listID, tw.listDepth
-	tw.listID, tw.listDepth = 0, 0
+	saveID, saveItems := tw.listID, tw.items
+	tw.listID, tw.items = 0, nil
 	var nb strings.Builder
 	tw.blocks(&nb, body, depth+1)
 	tw.closeList(&nb)
-	tw.listID, tw.listDepth = saveID, saveDepth
+	tw.listID, tw.items = saveID, saveItems
 	if nb.Len() == 0 {
 		nb.WriteString(`<text:p text:style-name="Standard"/>`)
 	}
@@ -629,9 +671,9 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 
 // listItem opens the list item for a paragraph, closing and opening
 // list elements as its list and level need.
-func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
+func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List, heading bool) {
 	level := min(max(l.Level, 0), 9)
-	if tw.listDepth > 0 && tw.listID != l.ID {
+	if len(tw.items) > 0 && tw.listID != l.ID {
 		tw.closeList(b)
 	}
 	ls := tw.listStyles[l.ID]
@@ -640,29 +682,49 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
 		tw.listStyles[l.ID] = ls
 		tw.listOrder = append(tw.listOrder, l.ID)
 	}
+	if heading {
+		ls.headings[level] = true
+	}
 	// The first item of a level decides its numbering; its start value
 	// goes on the item, which ReadText reads as that item's Start.
 	item := `<text:list-item>`
 	if !ls.set[level] {
 		ls.set[level], ls.ordered[level] = true, l.Ordered
 		if l.Ordered && l.Start > 1 {
-			item = fmt.Sprintf(`<text:list-item text:start-value="%d">`, l.Start)
+			ls.count[level] = l.Start - 1
+			ls.held[level] = true
 		}
 	}
-	for tw.listDepth > level+1 {
-		b.WriteString(`</text:list-item></text:list>`)
-		tw.listDepth--
+	ls.count[level]++
+	if ls.held[level] && l.Ordered {
+		item = fmt.Sprintf(`<text:list-item text:start-value="%d">`, ls.count[level])
 	}
-	if tw.listDepth == level+1 {
-		b.WriteString(`</text:list-item>` + item)
+	ls.held[level] = false
+	// Word restarts the levels below an item.
+	for i := level + 1; i < len(ls.count); i++ {
+		ls.count[i], ls.held[i] = 0, false
+	}
+	for len(tw.items) > level+1 {
+		tw.closeItem(b)
+	}
+	if len(tw.items) == level+1 {
+		b.WriteString(tw.items[level])
+		tw.items[level] = `</text:list-item>`
+		b.WriteString(item)
 		return
 	}
-	for tw.listDepth < level+1 {
-		open := `<text:list-item>`
-		if tw.listDepth == level {
-			open = item
+	for len(tw.items) < level+1 {
+		// Levels above the paragraph's that have no item open get a
+		// list header, which has no number, so the parent level does
+		// not count an item Word does not show.
+		open, end := `<text:list-header>`, `</text:list-header>`
+		if len(tw.items) < level {
+			ls.held[len(tw.items)] = true
 		}
-		if tw.listDepth == 0 {
+		if len(tw.items) == level {
+			open, end = item, `</text:list-item>`
+		}
+		if len(tw.items) == 0 {
 			b.WriteString(`<text:list text:style-name="` + ls.name + `"`)
 			if tw.listSeen[l.ID] {
 				b.WriteString(` text:continue-numbering="true"`)
@@ -676,14 +738,36 @@ func (tw *odtWriter) listItem(b *strings.Builder, l *docx.List) {
 		} else {
 			b.WriteString(`<text:list>` + open)
 		}
-		tw.listDepth++
+		tw.items = append(tw.items, end)
 	}
 }
 
+// closeItem closes the innermost open list item and its list.
+func (tw *odtWriter) closeItem(b *strings.Builder) {
+	n := len(tw.items) - 1
+	b.WriteString(tw.items[n] + `</text:list>`)
+	tw.items = tw.items[:n]
+}
+
 func (tw *odtWriter) closeList(b *strings.Builder) {
-	for ; tw.listDepth > 0; tw.listDepth-- {
-		b.WriteString(`</text:list-item></text:list>`)
+	for len(tw.items) > 0 {
+		tw.closeItem(b)
 	}
+}
+
+// outline reports whether a heading at level lv shows its parents'
+// numbers too: the top level is numbered and no level above lv is
+// bulleted. A level between them with no item counts from its start.
+func (ls *listStyle) outline(lv int) bool {
+	if !ls.set[0] || !ls.ordered[0] {
+		return false
+	}
+	for i := 1; i < lv; i++ {
+		if ls.set[i] && !ls.ordered[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (tw *odtWriter) listStyleXML(b *strings.Builder) {
@@ -692,8 +776,12 @@ func (tw *odtWriter) listStyleXML(b *strings.Builder) {
 		fmt.Fprintf(b, `<text:list-style style:name="%s">`, ls.name)
 		for lv := 0; lv < 10; lv++ {
 			indent := fmt.Sprintf(`<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-18pt" fo:margin-left="%s"/></style:list-level-properties>`, pt(float64(lv+1)*18))
-			if ls.ordered[lv] {
-				fmt.Fprintf(b, `<text:list-level-style-number text:level="%d" style:num-suffix="." style:num-format="1">%s</text:list-level-style-number>`, lv+1, indent)
+			if ls.ordered[lv] || !ls.set[lv] && ls.outline(lv) {
+				display := ""
+				if ls.headings[lv] && lv > 0 && ls.outline(lv) {
+					display = fmt.Sprintf(` text:display-levels="%d"`, lv+1)
+				}
+				fmt.Fprintf(b, `<text:list-level-style-number text:level="%d" style:num-suffix="." style:num-format="1"%s>%s</text:list-level-style-number>`, lv+1, display, indent)
 			} else {
 				bullet := []string{"•", "◦", "▪"}[lv%3]
 				fmt.Fprintf(b, `<text:list-level-style-bullet text:level="%d" text:bullet-char="%s">%s</text:list-level-style-bullet>`, lv+1, bullet, indent)
@@ -725,13 +813,27 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 		cols = max(cols, col)
 	}
 	cols = min(cols, 1<<14)
-	at := func(i, col int) *docx.TableCell {
+	// below[i][col] is the number of rows under row i, column col,
+	// that continue a vertical merge; one pass from the bottom.
+	merged := make([]map[int]bool, len(t.Rows))
+	for i := range grid {
 		for _, g := range grid[i] {
-			if g.col == col {
-				return g.cell
+			if g.cell.Merged {
+				if merged[i] == nil {
+					merged[i] = map[int]bool{}
+				}
+				merged[i][g.col] = true
 			}
 		}
-		return nil
+	}
+	below := make([]map[int]int, len(t.Rows))
+	for i := len(t.Rows) - 2; i >= 0; i-- {
+		for col := range merged[i+1] {
+			if below[i] == nil {
+				below[i] = map[int]int{}
+			}
+			below[i][col] = 1 + below[i+1][col]
+		}
 	}
 	ts := "Tbl" + strconv.Itoa(tw.tables)
 	fmt.Fprintf(&tw.auto, `<style:style style:name="%s" style:family="table"><style:table-properties style:width="%s" table:align="margins"/></style:style>`, ts, pt(tw.textW))
@@ -769,14 +871,7 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 				}
 				continue
 			}
-			rows := 1
-			for k := i + 1; k < len(t.Rows); k++ {
-				if below := at(k, g.col); below != nil && below.Merged {
-					rows++
-					continue
-				}
-				break
-			}
+			rows := 1 + below[i][g.col]
 			b.WriteString(`<table:table-cell table:style-name="TblCell" office:value-type="string"`)
 			if span > 1 {
 				fmt.Fprintf(b, ` table:number-columns-spanned="%d"`, span)
@@ -785,12 +880,12 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 				fmt.Fprintf(b, ` table:number-rows-spanned="%d"`, rows)
 			}
 			b.WriteString(">")
-			saveID, saveDepth := tw.listID, tw.listDepth
-			tw.listID, tw.listDepth = 0, 0
+			saveID, saveItems := tw.listID, tw.items
+			tw.listID, tw.items = 0, nil
 			var cb strings.Builder
 			tw.blocks(&cb, c.Blocks, depth)
 			tw.closeList(&cb)
-			tw.listID, tw.listDepth = saveID, saveDepth
+			tw.listID, tw.items = saveID, saveItems
 			b.WriteString(cb.String())
 			b.WriteString(`</table:table-cell>`)
 			for range span - 1 {

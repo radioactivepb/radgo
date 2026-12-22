@@ -39,7 +39,10 @@ type resolver interface {
 // DNS answers are not authenticated and the credentials would go there
 // (RFC 6764 section 8); pass the server's URL directly for a provider
 // that hosts a custom domain. A well-known redirect to another site is
-// refused for the same reason.
+// refused for the same reason. With Options.LimitAuthToEndpoint any
+// redirect out of the start URL's path is refused, which most well-known
+// URLs need: pass the server's URL instead of an address or domain. Every
+// start URL tried, the SRV target included, gets the credentials.
 func DiscoverService(ctx context.Context, service, input string, opt *Options) (*Client, error) {
 	if service != "caldav" && service != "carddav" {
 		return nil, fmt.Errorf("webdav: DiscoverService: unknown service %q", service)
@@ -131,13 +134,16 @@ func discoverAt(ctx context.Context, start string, opt *Options) (*Client, error
 	if err != nil {
 		return nil, err
 	}
+	u.Host = c.endpoint.Host // in its ASCII form
 	ms, base, err := c.multi(ctx, "PROPFIND", u.String(), "0", propfindBody([]xml.Name{davxml.DAV("current-user-principal")}), nil)
+	_ = ms
+	if base != nil && !c.getsAuth(base) {
+		// Also after an error: the 401 of a server that got no password
+		// must not look like a wrong password.
+		return nil, fmt.Errorf("webdav: %s redirected to %s, which does not get the credentials", start, base.Redacted())
+	}
 	if err != nil {
 		return nil, err
-	}
-	_ = ms
-	if !c.trusted(base) {
-		return nil, fmt.Errorf("webdav: %s redirected to another site, %s", start, base.Redacted())
 	}
 	return New(base.String(), opt)
 }

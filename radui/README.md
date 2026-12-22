@@ -920,9 +920,12 @@ useful under a headless compositor.
 - **Right to left.** Text is bidirectional, and layouts mirror in a
   right-to-left subtree (`widget.DirRTL`; `Base.SetDirection` lists
   what flips). `DocView` list markers still sit left of the item text.
-- **gfx.** Filters are the CSS shorthand functions plus a colour
-  matrix; SVG's other filter primitives (lighting, turbulence,
-  displacement, convolution) are not there.
+- **gfx.** `gfx.Filter` covers the CSS shorthand functions plus a colour
+  matrix. SVG's other filter primitives (lighting, turbulence,
+  displacement, convolution and the rest) are in radlib-go's
+  Experimental `image/gfx/filtergraph`, which runs a filter graph on a
+  `gfx.Surface` and is what `image/svg` uses; they are not part of
+  `gfx.Filter` or `SaveFilterLayer`.
   Text gamma correction and stem darkening (text package, "Text
   rendering") cover text in one colour drawn upright under 1024 device
   pixels; gradient-filled, rotated and very large text is blended

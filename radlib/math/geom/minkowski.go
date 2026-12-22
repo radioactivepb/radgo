@@ -15,7 +15,9 @@ import (
 // Clipper2 calls the Minkowski difference. It grows a; it is not an
 // erosion. The erosion of a by b, {p : p + q in a for every q in b},
 // is the box of a eroded by b's box, minus the sum of −b with the parts
-// of a's box outside a; the example shows how.
+// of a's box outside a; the example shows how. This needs a tool with
+// area: the sum with a tool of no area is empty, so the cut would be
+// empty too.
 //
 // The sum is the union of a parallelogram for every pair of edges of a
 // and b, with a translated to one vertex of each ring of b and b to one

@@ -5,7 +5,6 @@ package nowplaying
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -380,8 +379,8 @@ func TestArtDir(t *testing.T) {
 }
 
 // TestMPRISDroppedShuffle checks that a shuffle request dropped because
-// the queue is full leaves the desktop showing the Session's value, even
-// though sys/mpris stores the desktop's value after the callback.
+// the queue is full is refused and leaves the desktop showing the
+// Session's value.
 func TestMPRISDroppedShuffle(t *testing.T) {
 	testutil.StartBus(t, testutil.SessionBusEnv)
 	release := make(chan struct{})
@@ -409,84 +408,52 @@ func TestMPRISDroppedShuffle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Several dropped requests start one revert at a time.
-	for i := 0; i < 20; i++ {
-		if err := c.SetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle", dbus.Variant{Sig: "b", Value: true}); err != nil {
-			t.Fatal(err)
-		}
+	err = c.SetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle", dbus.Variant{Sig: "b", Value: true})
+	var ce *dbus.CallError
+	if !errors.As(err, &ce) || ce.Name != dbus.ErrNameLimitsExceeded {
+		t.Fatalf("dropped request: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		v, err := c.GetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if v == false {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("Shuffle still on after a dropped request")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if v, err := c.GetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle"); err != nil || v != false {
+		t.Fatalf("Shuffle %v %v after a dropped request", v, err)
 	}
 }
 
-// TestMPRISResend checks that a part whose last send failed is sent
-// again when the same value is set, though sys/mpris finds it unchanged.
-func TestMPRISResend(t *testing.T) {
+// TestMPRISPosition checks that the desktop sees the position move while
+// playing, without a report from the program.
+func TestMPRISPosition(t *testing.T) {
 	testutil.StartBus(t, testutil.SessionBusEnv)
-	s, err := New(context.Background(), &Options{Name: "radlibtest", OnPlay: func() {}, OnPause: func() {}})
+	s, err := New(context.Background(), &Options{Name: "radlibtest"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.SetStatus(Playing); err != nil {
-		t.Fatal(err)
-	}
 	c := controller(t)
-	got := make(chan struct{}, 8)
-	cancel, err := c.Subscribe(context.Background(), dbus.Match{
-		Path: mpris.ObjectPath, Iface: "org.freedesktop.DBus.Properties", Member: "PropertiesChanged",
-	}, func(*dbus.Message) { got <- struct{}{} })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancel()
-	// As after a failed send of the status.
-	s.opMu.Lock()
-	s.mu.Lock()
-	s.dirty |= chStatus
-	s.mu.Unlock()
-	s.b.(*mprisBackend).failed |= chStatus
-	s.opMu.Unlock()
-	if err := s.SetStatus(Playing); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-got:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no PropertiesChanged for the retried status")
-	}
-	if f := s.b.(*mprisBackend).failed; f != 0 {
-		t.Fatalf("failed = %b after a good send", f)
-	}
-}
-
-func TestFromHandler(t *testing.T) {
-	for name, want := range map[string]bool{
-		dbus.ErrNameUnknownProperty:               true,
-		dbus.ErrNameUnknownObject:                 true,
-		dbus.ErrNameLimitsExceeded:                false,
-		"org.freedesktop.DBus.Error.AccessDenied": false,
-		"org.freedesktop.DBus.Error.NoReply":      false,
-		dbus.ErrNameFailed:                        false,
-	} {
-		if got := fromHandler(fmt.Errorf("x: %w", &dbus.CallError{Name: name})); got != want {
-			t.Errorf("fromHandler(%s) = %v", name, got)
+	position := func() time.Duration {
+		t.Helper()
+		v, err := c.GetProperty(context.Background(), testBusName, mpris.ObjectPath, playerIface, "Position")
+		if err != nil {
+			t.Fatal(err)
 		}
+		return time.Duration(v.(int64)) * time.Microsecond
 	}
-	if fromHandler(context.DeadlineExceeded) {
-		t.Error("fromHandler(timeout)")
+	s.SetMetadata(Metadata{Title: "A", Length: time.Minute})
+	s.SetStatus(Playing)
+	s.SetPosition(10 * time.Second)
+	time.Sleep(60 * time.Millisecond)
+	if p := position(); p < 10*time.Second+60*time.Millisecond || p > 30*time.Second {
+		t.Errorf("position %v 60 ms after 10s", p)
+	}
+	s.SetStatus(Paused)
+	p := position()
+	time.Sleep(20 * time.Millisecond)
+	if q := position(); q != p || p < 10*time.Second+60*time.Millisecond {
+		t.Errorf("paused: position %v, then %v", p, q)
+	}
+	s.SetStatus(Playing)
+	s.SetPosition(time.Minute - time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	if p := position(); p != time.Minute {
+		t.Errorf("position %v at the end of a track of 1m", p)
 	}
 }
 
@@ -506,23 +473,5 @@ func TestMPRISIdentityText(t *testing.T) {
 	}
 	if all["Identity"] != "Lecteur\uFFFD" || all["DesktopEntry"] != "app\uFFFD" {
 		t.Fatalf("Identity %q, DesktopEntry %q", all["Identity"], all["DesktopEntry"])
-	}
-}
-
-func TestReverter(t *testing.T) {
-	var r reverter
-	if !r.request(chShuffle) || r.request(chShuffle) || !r.request(chLoop) {
-		t.Fatal("request")
-	}
-	// The second shuffle request came while the first ran: once more.
-	if !r.finish(chShuffle, false) || r.finish(chShuffle, false) {
-		t.Fatal("finish")
-	}
-	if !r.request(chShuffle) {
-		t.Fatal("a finished part did not start again")
-	}
-	r.request(chShuffle)
-	if r.finish(chShuffle, true) || !r.request(chShuffle) {
-		t.Fatal("stop")
 	}
 }

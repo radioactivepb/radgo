@@ -273,7 +273,7 @@ type Options struct {
 
     // OnSeek moves playback by offset (negative moves back). When it is
     // nil and OnSetPosition is set, Seek is turned into a SetPosition
-    // call from the position the program last reported, clamped at 0,
+    // call from the current position (see SetPosition), clamped at 0,
     // and a seek past the end of the track calls OnNext.
     OnSeek func(offset time.Duration)
     // OnSetPosition moves playback of the track with the given TrackID to
@@ -294,6 +294,17 @@ type Options struct {
     OnVolume  func(volume float64)
     OnShuffle func(shuffle bool)
     OnLoop    func(loop Loop)
+
+    // OnSetVolume, OnSetShuffle and OnSetLoop are OnVolume, OnShuffle and
+    // OnLoop for a program that may refuse the change: when the callback
+    // returns an error the property keeps its value, no signal is sent and
+    // the error goes back to the caller. When both of a pair are set only
+    // the OnSet… one is called.
+    //
+    // Experimental: new in 0.3; may change before they are declared stable.
+    OnSetVolume  func(volume float64) error
+    OnSetShuffle func(shuffle bool) error
+    OnSetLoop    func(loop Loop) error
 }
 ```
 
@@ -439,7 +450,7 @@ SetLoop reports the repeat mode. It returns ErrInvalidValue for a Loop that is n
 func (p *Player) SetMetadata(m Metadata) error
 ```
 
-SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards.
+SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards. The position stays the one last reported: when the track changes, call SetPosition first with where the new one starts.
 
 <a name="Player.SetPosition"></a>
 ### func (\*Player) SetPosition
@@ -448,7 +459,7 @@ SetMetadata reports the current track, replacing all of the previous track's met
 func (p *Player) SetPosition(pos time.Duration) error
 ```
 
-SetPosition reports the playback position in the current track. As the specification asks, it sends no signal: desktops read the position when they need it. Use Seeked when the position jumps.
+SetPosition reports the playback position in the current track. While the Status is Playing the player moves it on by itself, up to the track's Length when that is known, so reporting it every few seconds is enough. As the specification asks, SetPosition sends no signal: desktops read the position when they need it. Use Seeked when the position jumps.
 
 <a name="Player.SetShuffle"></a>
 ### func (\*Player) SetShuffle

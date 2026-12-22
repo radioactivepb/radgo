@@ -247,6 +247,10 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		return
 	}
 	layer.SetTransform(lm)
+	// Clip paths in force on the outer canvas are not in force on the
+	// layer or on the clip and mask surfaces.
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
 	for _, ch := range g.Children {
 		r.renderNode(layer, ch)
 	}
@@ -256,6 +260,7 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	if g.Mask != nil {
 		r.applyMask(layer, g.Mask, lm)
 	}
+	r.clipping = clipping
 	cv.SetTransform(gfx.Identity)
 	cv.SaveLayer(g.Opacity, g.BlendMode)
 	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
@@ -579,7 +584,11 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 	tm := gfx.Scale(1/kx, 1/ky).Then(gfx.Translate(pt.Rect.X, pt.Rect.Y)).Then(pt.Transform)
 	if tile != nil {
 		tile.SetTransform(gfx.Translate(-pt.Rect.X, -pt.Rect.Y).Then(gfx.Scale(kx, ky)))
+		// Clip paths in force on the canvas are not in force on the tile.
+		clipping := r.clipping
+		r.clipping = map[effectKey]bool{}
 		r.renderGroup(tile, pt.Root)
+		r.clipping = clipping
 	}
 	r.tiles[key] = tileEntry{tile, tm}
 	return tile, tm, tile != nil

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -186,43 +187,91 @@ func journalKey(k string) string {
 
 const truncMark = " [truncated]"
 
-// encodeJournal writes MESSAGE=msg and fields in the native protocol,
-// keeping the entry within max bytes: values over max/4 are cut first,
-// then the message.
-func encodeJournal(msg string, fields []journalField, max int) []byte {
-	size := func(name, value string) int {
-		if strings.IndexByte(value, '\n') >= 0 {
-			return len(name) + 1 + 8 + len(value) + 1
-		}
-		return len(name) + 1 + len(value) + 1
+// minJournalValue is the shortest limit encodeJournal puts on a value;
+// when the fields do not fit even so, the last ones are left out.
+const minJournalValue = 64
+
+// journalFieldSize is the encoded size of a field without its value.
+func journalFieldSize(name, value string) int {
+	if strings.IndexByte(value, '\n') >= 0 {
+		return len(name) + 1 + 8 + 1
 	}
-	total := size("MESSAGE", msg)
+	return len(name) + 1 + 1
+}
+
+// encodeJournal writes MESSAGE=msg and fields in the native protocol,
+// keeping the entry within max bytes. Beyond that, values over max/4 are
+// cut, or shorter ones too when the fields together leave no room for
+// the message or a quarter of the entry for its start; then the message
+// is cut. When there are too many fields for that the last ones are left
+// out and TRUNCATED=1 says so. fields is changed.
+func encodeJournal(msg string, fields []journalField, max int) []byte {
+	msgSize := journalFieldSize("MESSAGE", msg) + len(msg)
+	total := msgSize
 	for _, f := range fields {
-		total += size(f.name, f.value)
+		total += journalFieldSize(f.name, f.value) + len(f.value)
 	}
 	if total > max {
-		limit := max / 4
-		other := 0
-		for i, f := range fields {
-			if len(f.value) > limit {
-				fields[i].value = cutUTF8(f.value, limit-len(truncMark)) + truncMark
-			}
-			other += size(fields[i].name, fields[i].value)
+		fields = fitFields(fields, max/4, max-min(msgSize, max/4))
+		total = msgSize
+		for _, f := range fields {
+			total += journalFieldSize(f.name, f.value) + len(f.value)
 		}
-		if other+size("MESSAGE", msg) > max {
-			room := max - other - (len("MESSAGE") + 1 + 8 + 1) - len(truncMark)
+		if total > max {
+			room := max - (total - msgSize) - (len("MESSAGE") + 1 + 8 + 1) - len(truncMark)
 			if room < 0 {
 				room = 0
 			}
 			msg = cutUTF8(msg, room) + truncMark
 		}
 	}
-	b := make([]byte, 0, total)
+	b := make([]byte, 0, min(total, max))
 	b = appendJournalField(b, "MESSAGE", msg)
 	for _, f := range fields {
 		b = appendJournalField(b, f.name, f.value)
 	}
 	return b
+}
+
+// fitFields cuts the values of fields to one limit, at most limit, so
+// that the fields take at most room bytes, and drops fields from the end
+// when that is not enough.
+func fitFields(fields []journalField, limit, room int) []journalField {
+	names := 0
+	for _, f := range fields {
+		names += journalFieldSize(f.name, f.value)
+	}
+	size := func(limit int) int {
+		n := names
+		for _, f := range fields {
+			n += min(len(f.value), limit)
+		}
+		return n
+	}
+	if size(limit) > room {
+		// The largest limit that fits, or the smallest one.
+		low := min(minJournalValue, limit)
+		limit = low + sort.Search(limit-low, func(i int) bool { return size(low+i+1) > room })
+	}
+	if size(limit) > room {
+		mark := journalField{"TRUNCATED", "1"}
+		used := journalFieldSize(mark.name, mark.value) + len(mark.value)
+		n := 0
+		for ; n < len(fields); n++ {
+			f := fields[n]
+			used += journalFieldSize(f.name, f.value) + min(len(f.value), limit)
+			if used > room {
+				break
+			}
+		}
+		fields = append(fields[:n], mark)
+	}
+	for i, f := range fields {
+		if len(f.value) > limit {
+			fields[i].value = cutUTF8(f.value, limit-len(truncMark)) + truncMark
+		}
+	}
+	return fields
 }
 
 // appendJournalField writes "NAME=value\n", or for a value with a line

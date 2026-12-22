@@ -6,7 +6,9 @@ import (
 )
 
 // DefaultMaxLogEntry bounds one journald or Event Log entry: 1 MiB. Beyond
-// it the message is cut and ends in "[truncated]". Event Log strings are
+// it long attribute values and the message are cut and end in
+// "[truncated]"; a journald entry whose attributes still do not fit loses
+// the last ones and gets the field TRUNCATED=1. Event Log strings are
 // further cut to 31,839 characters, the ReportEventW limit.
 const DefaultMaxLogEntry = 1 << 20
 

@@ -360,6 +360,22 @@ func (c *Conn) handshake(ctx context.Context, conn net.Conn) (*tls.Conn, error) 
 	return tc, nil
 }
 
+// afterCancel runs f, which must not block, when ctx ends. The returned
+// func ends the watch: after it returns, f is not running and will not
+// run, so what f did can be undone.
+func afterCancel(ctx context.Context, f func()) (stop func()) {
+	done := make(chan struct{})
+	cancel := context.AfterFunc(ctx, func() {
+		defer close(done)
+		f()
+	})
+	return sync.OnceFunc(func() {
+		if !cancel() {
+			<-done
+		}
+	})
+}
+
 // begin locks c for one call bounded by ctx. end must be called with a
 // pointer to the call's error: it unlocks, makes the connection unusable
 // after an error that left it in an unknown state, and reports a ctx that
@@ -377,7 +393,7 @@ func (c *Conn) begin(ctx context.Context) (end func(*error), err error) {
 	ctrl := c.ctrl
 	dl, _ := ctx.Deadline()
 	ctrl.SetDeadline(dl)
-	stop := context.AfterFunc(ctx, func() { ctrl.SetDeadline(time.Unix(1, 0)) })
+	stop := afterCancel(ctx, func() { ctrl.SetDeadline(time.Unix(1, 0)) })
 	return func(errp *error) {
 		// A call that finished without error left the connection in a
 		// known state even if ctx ended just then.

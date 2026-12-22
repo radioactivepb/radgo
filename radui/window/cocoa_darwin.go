@@ -316,7 +316,8 @@ func (b *cocoaBackend) modalEnded() {
 	b.keys.Reset()
 	b.flags = darwin.Class("NSEvent").SendUint("modifierFlags") // the keys down now
 	b.mods = modsFromFlags(b.flags)
-	b.edge, b.hold, b.sizing = edgePress{}, edgeDrag{}, edgeDrag{}
+	b.edge, b.hold = edgePress{}, edgeDrag{}
+	b.forgetEdgeDrag()
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {
@@ -1302,7 +1303,7 @@ func (cw *cocoaWindow) setTitle(t string) {
 
 func (cw *cocoaWindow) setCursor(c Cursor) {
 	cw.cursor = c
-	if cw.inContent {
+	if cw.inContent && cw.b.sizing.win == nil { // else endEdgeDrag does it
 		cw.applyCursor()
 	}
 }
@@ -1318,7 +1319,7 @@ func (cw *cocoaWindow) close() {
 		b.hold = edgeDrag{}
 	}
 	if b.sizing.win == cw {
-		b.endEdgeDrag()
+		b.forgetEdgeDrag()
 	}
 	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {

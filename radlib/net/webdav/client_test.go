@@ -95,6 +95,75 @@ func TestTrustedRule(t *testing.T) {
 	}
 }
 
+// TestLimitAuthToEndpoint: with the option only the endpoint and paths
+// below it get credentials.
+func TestLimitAuthToEndpoint(t *testing.T) {
+	var s seen
+	c := newTest(t, "https://dav.example.com/files/a%20b", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/files/a b/in":
+			http.Redirect(w, r, "/files/a%20b/x", http.StatusMovedPermanently)
+		case "/files/a b/out":
+			http.Redirect(w, r, "/files/other/", http.StatusMovedPermanently)
+		case "/files/a b/host":
+			http.Redirect(w, r, "https://p1.example.com/files/a%20b/", http.StatusMovedPermanently)
+		}
+	}, &s, &Options{Username: "me", Password: "pw", Header: http.Header{"Cookie": {"sid=1"}}, LimitAuthToEndpoint: true})
+	const base = "https://dav.example.com/files/"
+	for _, k := range []struct {
+		u    string
+		want bool // the last request carries credentials
+	}{
+		{base + "a%20b/", true},
+		{base + "a%20b", true},
+		{base + "a%20b/x/y", true},
+		{base + "a%20b/x..y;v=1", true},
+		{base + "a%20b/in", true},
+		{base + "a%20b/out", false},
+		{base + "a%20b/host", false},
+		{base, false},
+		{base + "a%20bc/", false},
+		{base + "other/", false},
+		{base + "A%20B/", false},
+		{"https://dav.example.com:8443/files/a%20b/", false},
+		{"https://p1.example.com/files/a%20b/", false},
+		{base + "a%20b/../other", false},
+		{base + "a%20b/%2e%2e/other", false},
+		{base + "a%20b/x%2F..%2F..%2Fother", false},
+		{base + "a%20b/..%5cother", false},
+		{base + "a%20b/..;/other", false},
+		{base + "a%20b/%252e%252e/other", false},
+		{base + "a%20b/%25zz%252f%252e%252e%252fother", false},
+		{base + "a%20b/100%25", true},
+		{"https://x:y@dav.example.com/files/other/", false},
+	} {
+		req, err := http.NewRequest("GET", k.u, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Do(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		r, _ := s.last()
+		_, _, basic := r.BasicAuth()
+		if cookie := r.Header.Get("Cookie") != ""; basic != k.want || cookie != k.want {
+			t.Errorf("%s -> %s: password %v, cookie %v, want %v", k.u, r.URL, basic, cookie, k.want)
+		}
+	}
+	// An opaque URL sends another path than URL.Path: Do refuses it.
+	n := len(s.reqs)
+	req, _ := http.NewRequest("GET", base+"a%20b/x", nil)
+	req.URL.Opaque = "//dav.example.com/files/other/"
+	if resp, err := c.Do(ctx, req); err == nil || len(s.reqs) != n {
+		if err == nil {
+			resp.Body.Close()
+		}
+		t.Error("opaque URL sent")
+	}
+}
+
 func TestCredentialsFollowRule(t *testing.T) {
 	var s seen
 	h := func(w http.ResponseWriter, r *http.Request) {

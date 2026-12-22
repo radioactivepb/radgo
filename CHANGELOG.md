@@ -55,6 +55,9 @@ Branch `v0.3` (the old v2.1 line).
 - sys/dbus: invalid UTF-8 in a string is sent as U+FFFD; the bus daemon disconnected the client. An object path that is not valid UTF-8 is an error from `Msg.Value` and the calls built on it (#79).
 - net/ftp: a context that ends just as its call finishes no longer makes a later call on the same connection fail, and a cancel at the start or end of a `Retrieve` with a deadline is no longer lost (#71).
 - net/webdav: `Quota` reads the values of a server that leaves out the status line, as the other calls do.
+- net/webdav: `Options.LimitAuthToEndpoint` (off by default) sends credentials only to the endpoint's own path and below it. The package doc says what a redirect carries to another host (#70).
+- net/webdav: `Client.Do` returns `ErrInsecureAuth` for a `user:password@` in the request's URL, or a credential field in its header, that would go over plain http to a host other than loopback without `Options.AllowInsecureAuth`; the credentials were sent. A `req.Host` naming a host that gets no credentials now stops them, URLs and redirects with a non-ASCII host get them as their Punycode form does, and error messages no longer show a password typed into a URL. After a redirect to a host that gets no credentials, a request with its own carries none any more. `Do` refuses a URL with `Opaque` set or a path without a leading `/` (#102).
+- net/mailmsg: the ";" after a parameter and the "," after an address count towards the 78 characters of a header line; such a line could have 79 (#102).
 - sys/service: a journald entry stays within `DefaultMaxLogEntry` however many large attributes a record has. Values are cut further so that the message keeps room; when there are too many attributes the last ones are left out and the entry has `TRUNCATED=1`.
 - doc/markdown: `RenderMarkdown` no longer writes `&#32;` at a line's end; white space there is left out, or kept as it is before a hard break (#73). A backslash before a line ending inside text is escaped.
 - doc/docx: the styles, numbering, footnotes and endnotes parts are each read once; a file that repeats a part's relationship many times had it parsed each time.
@@ -67,6 +70,70 @@ Branch `v0.3` (the old v2.1 line).
 - doc/docx: `FieldNames` is a function. Headers, footers and comments are written without comment markers and note references, which Word does not have there; negative right, left and gutter margins are written as 0; the properties of the `Quote` and `SourceCode` styles are in the order the file format's schema asks for.
 - sys/notify, sys/power, sys/trash, sys/service, sys/autostart (Linux): a `SNAP` variable inherited from a terminal that is itself a Snap no longer makes them act as in a sandbox (portals instead of the desktop's services; sys/service refused to work): the program's own executable must lie in the snap. sys/nowplaying uses `FLATPAK_ID` only inside a Flatpak.
 - sys/autostart (Linux, BSD): the temporary file for the autostart entry has a random name and is always made new, so a link planted under the old fixed name is no longer written through; `Disable` writes the same way.
+- app/cli (#16, new, Experimental): a tree of commands on standard `flag.FlagSet`s, with generated help, environment variable fallbacks and shell completion.
+- app/crash (radlib #498, new, Experimental): keeps what a desktop program printed when it crashed and returns it as a `Report` at the next start.
+- app/cron (radlib #488, new, Experimental): parses cron schedules and runs jobs on them.
+- app/logging (radlib #482, new, Experimental): a log file that rotates itself and a coloured terminal handler, for `log/slog`.
+- app/settings (radlib #469, new, Experimental): keeps an app's settings in a Go struct and a TOML file in the user's configuration folder, and follows changes made outside the program.
+- app/undo (radlib #472, new, Experimental): undo and redo history with merging, groups and a clean mark.
+- app/update: `Checker` decides when to check for updates, remembers Skip and Later, and goes back to the previous version when a new one does not start (radlib #509).
+- doc/docx, doc/xlsx, doc/odf: doc/docx reads and writes headers, footers, comments, text boxes and page fields; doc/xlsx reads and writes comments, images, conditional formats and validations; doc/odf writes .odt and .ods files (#9).
+- doc/markdown: `FromHTML` converts HTML to Markdown (radlib #514).
+- doc/pdf: `CCITTFaxDecode` (fax) streams are decoded.
+- crypto/age (radlib #494, new, Experimental): encrypts and decrypts files in the age v1 format.
+- crypto/argon2, crypto/bcrypt (radlib #341, new, Experimental): password hashes.
+- encoding/feed (radlib #504, new, Experimental): reads RSS, Atom and JSON Feed, and reads and writes OPML.
+- encoding/ics: recurring events are expanded (`Occurrences`, `Rule`) and VTIMEZONE rules are read (radlib #515).
+- encoding/jsonc, encoding/msgpack (radlib #344, new, Experimental): JSON with comments and trailing commas; MessagePack.
+- encoding/uuid (radlib #468, new, Experimental): UUID versions 4, 5 and 7.
+- font/fontconfig (radlib #347, new, Experimental): reads fontconfig's configuration and the GNOME and KDE font settings. font/sysfont uses it on Linux and the BSDs: `SansSerif` and `Monospace` list the user's chosen fonts first, so RadUI apps use the desktop's font.
+- image/bmp, image/ico, image/tiff (radlib #342, new, Experimental): read and write BMP, Windows icons and cursors, and TIFF.
+- image/imghash (radlib #521, new, Experimental): hashes for finding similar images, BlurHash and dominant colours.
+- intl/po (radlib #486, new, Experimental): reads and writes gettext PO and MO files and loads them into intl/message.
+- math/geom (radlib #485, new, Experimental): 2D points, segments, polygons, curves and an R-tree.
+- media/tags (radlib #477, #540, new, Experimental): reads and writes the tags and cover art of audio files.
+- net/download (radlib #478, new, Experimental): downloads to a file that resume and are checked.
+- net/jsonrpc (radlib #479, new, Experimental): JSON-RPC 2.0 over any byte stream.
+- net/mdns: DNS-SD, `RegisterService`, `Browse` and `ResolveService` (radlib #516). A `Responder` sends unicast replies only to sources on a local link (radlib #555).
+- net/retry (radlib #466, new, Experimental): retries with exponential backoff, and rate limits.
+- net/ssh: TCP and Unix socket forwarding (`Client.Dial`, `Client.Listen`), jump hosts, and reading `ssh_config` (radlib #517).
+- net/sysproxy (radlib #496, new, Experimental): picks a request's proxy from the desktop's settings.
+- net/webdav, net/webdav/caldav, net/webdav/carddav (#17, new, Experimental): WebDAV, calendar and address book clients.
+- storage/kv: `Backup`, `CompactTo`, `Stats` and `Bucket.NextSequence` (radlib #499).
+- storage/kv/table (radlib #503, new, Experimental): typed records with secondary indexes in a storage/kv bucket.
+- storage/lru (radlib #343, new, Experimental): bounded in-memory caches.
+- sys/assoc: registers URL schemes and file types on Windows too (radlib #497), and lists and starts other handlers and shows files in the file manager (`Handlers`, `OpenWith`, `Reveal`, radlib #502).
+- sys/atomicfile (radlib #464, new, Experimental): replaces a file so that a crash never leaves it half written.
+- sys/flock (radlib #465, new, Experimental): file locks shared between processes.
+- sys/fswatch: `Options.Debounce`, `Watcher.Ignore` and `Watcher.Suppress` (radlib #500).
+- sys/icontheme (radlib #473, new, Experimental): finds icons by name in the desktop's icon theme.
+- sys/keyring, sys/autostart, sys/idle, sys/power, sys/hotkey, sys/netmon, sys/fswatch: Windows backends (#12), run on GitHub runners only.
+- sys/launcher (radui #243, new, Experimental): a count, a progress bar and an urgent flag on the app's own icon.
+- sys/mimeinfo (radlib #470, new, Experimental): a file's type, description and icon names from the shared MIME database.
+- sys/notify, sys/tray: Windows backends (radlib #340); sys/notify shows toasts through WinRT when `Options.DesktopEntry` is set (#6). Not yet run on a Windows desktop.
+- sys/portal: `PreparePrint`, `Print` and `OpenDirectory` (radlib #543, Experimental).
+- sys/proc (radlib #484, new, Experimental): lists processes and ends a program with everything it started.
+- sys/pty: ConPTY on Windows (radlib #513).
+- sys/recent (radlib #476, new, Experimental): the desktop's list of recently used files.
+- sys/service (#14, new, Experimental): runs a program as a background service, and installs, starts, stops and queries services.
+- sys/shellenv (radlib #512, new, Experimental): the environment the user's login shell would give.
+- sys/sysinfo (radlib #507, new, Experimental): CPU, memory, disk and network numbers and the system's identity.
+- sys/term (radlib #467, new, Experimental): raw mode, terminal size, colours and password input.
+- sys/term/progress (#15, new, Experimental): progress bars and spinners for terminals.
+- sys/thumbnail (radlib #474, new, Experimental): the desktop's shared thumbnail cache.
+- sys/volume (radlib #475, new, Experimental): mounted volumes, free space, mount, unmount and eject.
+- text/ansi (#15, new, Experimental): measures, cuts and wraps text with terminal escape sequences.
+- text/diff (radlib #344, new, Experimental): finds differences, and writes, reads and applies unified diffs.
+- text/editorconfig (radlib #480, new, Experimental): the EditorConfig settings of a file.
+- text/glob (radlib #343, new, Experimental): file patterns with `**` and braces, and `.gitignore` rules.
+- text/highlight: a line that takes too many regular expression steps is left unstyled from there on (radlib #535).
+- text/linkify (radlib #510, new, Experimental): finds URLs, e-mail addresses and domain names in text.
+- text/semver (radlib #343, new, Experimental): semantic versions and npm-style ranges.
+- text/textenc: `Detect` guesses a text's encoding, and `CountLineEndings` (radlib #481).
+- text/vt/keys: `Decoder` turns the bytes a terminal sends into keys, pastes and replies (#15, Experimental).
+- unicode/emoji, unicode/emoji/annotations (radlib #483, new, Experimental): emoji data, and emoji names and keywords in about 160 locales.
+- web/html/sanitize (radlib #505, new, Experimental): reduces untrusted HTML to an allow-list.
+- web/pagemeta (radlib #511, new, Experimental): title, description, images, icons and feeds of a web page.
 
 ### RadUI
 - text (#10): Thai, Lao, Khmer and Myanmar wrap at word boundaries from radlib `unicode/linebreak/dict` (Experimental) instead of only at spaces, in every layout (labels, text areas, rich text). Programs grow by about 580 KB; build with `-tags radui_nodict` to leave the word lists out. Fallback fonts for Lao, Khmer and Myanmar (Noto Sans, the macOS Sangam MN fonts, Lao UI, Khmer UI, Myanmar Text). The widgets example has a "SEA text" page.
@@ -114,6 +181,46 @@ Branch `v0.3` (the old v2.1 line).
 - window: on Windows the clipboard maps "Rich Text Format" to and from `text/rtf`, and an app type with the name of one of the table's own formats ("HTML Format", "PNG", "Rich Text Format") no longer replaces the converted data under that name (#36).
 - a11y: on Windows a menu, dropdown list or tooltip that package widget shows in a native popup window is served to UI Automation from that window, as a fragment root of its own (#36, Experimental). Pointing at an open menu finds its items, a popup no longer shows as an extra empty window, and its bounds follow the popup's own monitor and scale. Up to 64 popup windows per window are served this way; more stay in the window's own tree.
 - widget: `Root.AccessTree` clips a native popup layer to its own window instead of the top-level window, so items of a menu or combo list that reach past the window edge are no longer marked `Offscreen`. This shows on every platform: AT-SPI, macOS and UI Automation (#36).
+- text, widget: text in one colour is drawn with gamma-correct coverage, and below 18 device pixels with slightly darker stems (not on macOS). `Theme.NoTextGamma` and `NoStemDarkening` give the 0.2 pixels (radui #192).
+- text: variable fonts with TrueType outlines are drawn at the weight asked for, not at their default one (radlib #162). `Font.Instance` picks other axes.
+- widget/print (radui #248, new, Experimental): prints widgets or a PDF through the system print dialog on Linux, and widgets on Windows (not yet run there).
+- widget/tray (radui #243, new, Experimental): a tray icon, its menu, notifications and the app icon's badge, with callbacks on the UI goroutine.
+- widget/updateprompt (radui #278, new, Experimental): dialogs or a banner for updates found by app/update.
+- widget/inspect (radui #280, new, Experimental): a debugging overlay for layout, focus, accessibility and repaints.
+- widget/widgettest (radui #223, new, Experimental): drives a widget tree in tests without a display.
+- widget: data binding (radui #251, Experimental): `Value`, `Bind` and the `Bind...` methods of the input widgets.
+- widget: `Action`, one command shown in menus, toolbars, buttons and the command palette; `Keymap` and `ShortcutEditor` let the user change shortcuts.
+- widget: form validation with `Validate`, `Check` and `SetError` on input fields.
+- widget: `Banner`, a message bar inside a pane; `EmptyState`, for a view with nothing to show.
+- widget: `Badge`, `Chip` and `Avatar`.
+- widget: `Breadcrumb`, a path bar that can be typed in.
+- widget: `ComboBox`, a text field with a list to choose from; `TextField.Suggest` offers completions.
+- widget: `DiffView`, two versions of a text in one column or side by side.
+- widget: `FindBar`, find and replace for editors and documents.
+- widget: `GridView`, a grid of tiles for millions of items.
+- widget: `TreeTable`, a table whose rows are a tree; `Table` gains cell editing and columns that can be moved and hidden, and `Tree` check boxes.
+- widget: `List` rows of different heights, section headers, inline rename, and drag and drop between lists, tables, trees and grids (`Drag`).
+- widget: `CodeEditor` completion list, decorations and gutter marks.
+- widget: `MenuButton`, `SplitButton` and `SegmentedControl`.
+- widget: `TimePicker`, a field for a time of day in the locale's order.
+- widget: `Panes`, any number of panes with movable dividers; `ScrollSync`, an editor and its Markdown preview scrolled together.
+- widget: `SeekBar`, `VolumeControl` and `TransportControls` for media players.
+- widget: `SettingsView`, a preferences page with categories and search.
+- widget: `Wizard`, a series of pages with a step list (radui #276).
+- widget: `ZoomView`, a picture or canvas to zoom and pan.
+- widget: `TitleBar`, a title bar the app draws itself (radui #282).
+- widget: `Root.Go`, `Task` and `TaskView`, background work with progress and Cancel.
+- widget: `AsyncImage` and `ImageCache` load pictures in the background; `Image` plays animated pictures and can zoom.
+- widget: `RunApp` serves several windows (`App.OpenWindow`) and can keep one running copy (`AppOptions.SingleInstance`); `StateKeeper` saves window and widget state.
+- widget: `Root.Tween` and `Root.Transitions` (off by default) animate; the desktop's reduce-motion setting is followed (radui #287).
+- widget: `Root.SetUIScale`, `ZoomIn`, `ZoomOut` and `FollowTextScale` zoom the whole interface.
+- widget: the Menu key and Shift+F10 open the focused widget's context menu.
+- widget, a11y: `Root.Announce` has screen readers say a message; `Invalid` and `Busy` states; `a11y.Check` finds controls without a name.
+- window: menus, dropdowns and tooltips are native popups on Windows (radui #49); `Root.NativePopups = false` draws them inside the window. Not yet run on a Windows desktop.
+- window: drag and drop and inline input method composition on Windows (radui #52, #50). Not yet run on a Windows desktop.
+- window: touch, pen and touchpad gestures (`TouchEvent`, `PenEvent`, `GestureEvent`), not on X11.
+- window: any data type on the clipboard (`SetClipboardData`, radui #186), `LockPointer` (radui #279) and cursors from pictures.
+- window: monitors, desktop position (radui #286), size limits, icon, keep above, hide and show, and `RequestAttention`.
 
 ## Unreleased (0.2.2)
 

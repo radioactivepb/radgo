@@ -50,8 +50,17 @@ type Options struct {
 	Username, Password string
 	// AllowInsecureAuth allows credentials over plain http to a host
 	// other than loopback. False means New returns ErrInsecureAuth for
-	// such an endpoint.
+	// such an endpoint, and Do for a request with its own credentials.
 	AllowInsecureAuth bool
+	// LimitAuthToEndpoint sends credentials only to the endpoint and to
+	// paths below it on the same origin, so another user's folder on the
+	// server, or another host of the same site, never gets them. False
+	// means the wider rule in the package doc, which iCloud needs. With
+	// true, requests elsewhere are still sent, without credentials, so
+	// the endpoint must hold everything the app uses: for CalDAV and
+	// CardDAV the principal and the home set too, such as
+	// "https://cloud.example.com/remote.php/dav/". New in 0.3.
+	LimitAuthToEndpoint bool
 	// Header holds extra fields for every request, such as User-Agent.
 	// Authorization, Cookie and Proxy-Authorization here are credentials:
 	// they follow the same rule as Username and Password. Nil means none.
@@ -99,6 +108,7 @@ type Client struct {
 	maxRedirects int
 	fsTimeout    time.Duration
 	insecureOK   bool
+	limitAuth    bool // Options.LimitAuthToEndpoint
 }
 
 // New returns a Client for the collection at endpoint, an http or https
@@ -109,33 +119,24 @@ type Client struct {
 // (Username, or a credential field in Header) would go over plain http
 // to a host other than loopback and AllowInsecureAuth is false.
 func New(endpoint string, opt *Options) (*Client, error) {
-	u, err := url.Parse(endpoint)
+	u, err := parseURL(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("webdav: endpoint: %w", err)
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("webdav: endpoint %q is not an http or https URL", endpoint)
+		return nil, fmt.Errorf("webdav: endpoint %q is not an http or https URL", redactRef(endpoint))
 	}
 	if u.User != nil {
 		return nil, errors.New("webdav: endpoint must not hold credentials; use Options.Username and Password")
 	}
 	if !rawSegmentsOK(endpoint) || !plainPath(u) {
-		return nil, fmt.Errorf("webdav: endpoint %q has an encoded \"/\" or a dot segment", endpoint)
+		return nil, fmt.Errorf("webdav: endpoint %q has an encoded \"/\" or a dot segment", redactRef(endpoint))
 	}
 	u.Fragment, u.RawFragment, u.RawQuery = "", "", ""
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
-	if h := u.Hostname(); !isASCII(h) {
-		// Servers write their own absolute hrefs in the ASCII (Punycode)
-		// form; compare origins in that form.
-		a, err := idna.Lookup.ToASCII(h)
-		if err != nil {
-			return nil, fmt.Errorf("webdav: endpoint %q: %w", endpoint, err)
-		}
-		if p := u.Port(); p != "" {
-			a = net.JoinHostPort(a, p)
-		}
-		u.Host = a
+	if u.Host, err = asciiHost(u.Host); err != nil {
+		return nil, fmt.Errorf("webdav: endpoint %q: %w", redactRef(endpoint), err)
 	}
 	if u.Path == "" {
 		u.Path = "/"
@@ -150,7 +151,7 @@ func New(endpoint string, opt *Options) (*Client, error) {
 	if opt != nil {
 		o = *opt
 	}
-	c := &Client{endpoint: u, user: o.Username, pass: o.Password, insecureOK: o.AllowInsecureAuth}
+	c := &Client{endpoint: u, user: o.Username, pass: o.Password, insecureOK: o.AllowInsecureAuth, limitAuth: o.LimitAuthToEndpoint}
 	if o.Client != nil {
 		c.hc = *o.Client
 	} else {
@@ -232,6 +233,94 @@ func isASCII(s string) bool {
 	return true
 }
 
+// asciiHost returns host, a name with an optional port, in the ASCII
+// (Punycode) form. Servers write their own absolute hrefs in it, so
+// origins are compared in that form.
+func asciiHost(host string) (string, error) {
+	u := url.URL{Host: host}
+	h := u.Hostname()
+	if isASCII(h) {
+		return host, nil
+	}
+	a, err := idna.Lookup.ToASCII(h)
+	if err != nil {
+		return "", err
+	}
+	if p := u.Port(); p != "" {
+		a = net.JoinHostPort(a, p)
+	}
+	return a, nil
+}
+
+// plainHost reports whether host holds only what a host name, an IP
+// address and a port are made of, so that whoever reads it (net/http,
+// a proxy, the server) finds the same host in it.
+func plainHost(host string) bool {
+	// "evil.example:80:.example.com": a colon belongs to a port or an IP
+	// address only.
+	if h := (&url.URL{Host: host}).Hostname(); strings.Contains(h, ":") && net.ParseIP(h) == nil {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(".-_:[]", c) >= 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// parseURL is url.Parse whose error does not show a password in s.
+func parseURL(s string) (*url.URL, error) {
+	u, err := url.Parse(s)
+	if err != nil {
+		if r := redactText(s); r != s {
+			// The reason may quote a part of the password too, such as
+			// an "invalid port" when it holds a "/".
+			err = &url.Error{Op: "parse", URL: r, Err: errors.New("malformed URL")}
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
+// redactRef returns s, a URL or reference, for an error message: a
+// password in it is replaced by "xxxxx", as url.URL.Redacted does.
+func redactRef(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return redactText(s)
+	}
+	if i := strings.IndexAny(s, "?#"); i >= 0 && u.Path == "" && strings.Contains(s[i:], "@") {
+		// "https://me:123#x@host/" is more likely a password than a port
+		// and a fragment. With a "/" for the "#" it cannot be told from a
+		// path that holds an email address.
+		if r := redactText(s); r != s {
+			return r
+		}
+		return s[:i+1] + "xxxxx" + s[strings.LastIndexByte(s, '@'):]
+	}
+	if _, ok := u.User.Password(); ok {
+		return u.Redacted()
+	}
+	return s
+}
+
+// redactText replaces what may be a password in a URL that net/url
+// cannot split: everything from the first ":" after the scheme to the
+// last "@".
+func redactText(s string) string {
+	from := 0
+	if i := strings.Index(s, "://"); i >= 0 && !strings.ContainsAny(s[:i], ":@") {
+		from = i + 3
+	}
+	i, at := strings.IndexByte(s[from:], ':'), strings.LastIndexByte(s, '@')
+	if i < 0 || at < from+i {
+		return s
+	}
+	return s[:from+i+1] + "xxxxx" + s[at:]
+}
+
 // Endpoint returns a copy of the endpoint URL, with its final "/".
 func (c *Client) Endpoint() *url.URL {
 	u := *c.endpoint
@@ -257,8 +346,9 @@ func sameOrigin(a, b *url.URL) bool {
 	return strings.EqualFold(a.Scheme, b.Scheme) && hostOf(a) == hostOf(b) && port(a) == port(b)
 }
 
-// trusted reports whether u may receive the Client's credentials: the
-// endpoint's origin, or an https URL on the same port whose host has the
+// trusted reports whether u is on an origin that may receive the
+// Client's credentials: the endpoint's, or, unless LimitAuthToEndpoint
+// is set, an https URL on the same port whose host has the
 // endpoint's registrable domain (net/psl, private suffixes included),
 // when the endpoint is https too. IP addresses match only their own
 // origin.
@@ -266,7 +356,7 @@ func (c *Client) trusted(u *url.URL) bool {
 	if sameOrigin(u, c.endpoint) {
 		return true
 	}
-	if !strings.EqualFold(u.Scheme, "https") || c.endpoint.Scheme != "https" || port(u) != port(c.endpoint) {
+	if c.limitAuth || !plainHost(u.Host) || !strings.EqualFold(u.Scheme, "https") || c.endpoint.Scheme != "https" || port(u) != port(c.endpoint) {
 		return false
 	}
 	h1, h2 := hostOf(u), hostOf(c.endpoint)
@@ -284,18 +374,70 @@ func (c *Client) trusted(u *url.URL) bool {
 	return r1 == r2
 }
 
+// getsAuth reports whether a request to u carries the credentials: u is
+// on a trusted origin and, with LimitAuthToEndpoint, is the endpoint or
+// below it.
+func (c *Client) getsAuth(u *url.URL) bool {
+	if !c.trusted(u) {
+		return false
+	}
+	if !c.limitAuth {
+		return true
+	}
+	// Do takes any absolute URL, so the path has not been checked yet.
+	if u.Opaque != "" || !plainPath(u) || !rawSegmentsOK(u.EscapedPath()) {
+		return false
+	}
+	// Some servers decode twice, or read "\" as "/" or "..;x" as "..".
+	p, _ := url.PathUnescape(escapeHref(u.Path))
+	for _, s := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if s, _, _ = strings.Cut(s, ";"); s == "." || s == ".." {
+			return false
+		}
+	}
+	return strings.HasPrefix(u.Path+"/", c.endpoint.Path)
+}
+
+// requestGetsAuth is getsAuth for r. The server picks the site by the
+// Host field, so one the caller set must get the credentials as well.
+func (c *Client) requestGetsAuth(r *http.Request) bool {
+	if !c.getsAuth(r.URL) {
+		return false
+	}
+	if r.Host == "" || strings.EqualFold(r.Host, r.URL.Host) {
+		return true
+	}
+	if !plainHost(r.Host) {
+		return false
+	}
+	u := *r.URL
+	u.Host = r.Host
+	if u.Port() == "" { // left out is the one connected to
+		u.Host = net.JoinHostPort(u.Hostname(), port(r.URL))
+	}
+	return c.getsAuth(&u)
+}
+
+// isFullURL reports whether ref starts like an http or https URL.
+func isFullURL(ref string) bool {
+	scheme, _, ok := strings.Cut(ref, "://")
+	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
+}
+
 // url resolves a reference: a full http(s) URL is used as it is; an
 // absolute path is on the endpoint's origin; anything else is relative to
 // the endpoint. Path segments are escaped with url.PathEscape.
 func (c *Client) url(ref string) (*url.URL, error) {
-	if strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://") ||
-		strings.HasPrefix(ref, "HTTP://") || strings.HasPrefix(ref, "HTTPS://") {
-		u, err := url.Parse(ref)
+	if isFullURL(ref) {
+		u, err := parseURL(ref)
 		if err != nil {
-			return nil, fmt.Errorf("webdav: %q: %w", ref, err)
+			return nil, fmt.Errorf("webdav: %w", err)
 		}
 		if u.Host == "" || u.User != nil || !rawSegmentsOK(ref) || !plainPath(u) {
-			return nil, fmt.Errorf("webdav: %q: not a usable URL (credentials, an encoded \"/\" or a dot segment)", ref)
+			return nil, fmt.Errorf("webdav: %q: not a usable URL (credentials, an encoded \"/\" or a dot segment)", redactRef(ref))
+		}
+		if u.Host, err = asciiHost(u.Host); err != nil {
+			return nil, fmt.Errorf("webdav: %q: %w", redactRef(ref), err)
 		}
 		u.Fragment, u.RawFragment = "", ""
 		return u, nil
@@ -379,6 +521,9 @@ func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
 	}
 	u := base.ResolveReference(h)
 	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, false
+	}
+	if u.Host, err = asciiHost(u.Host); err != nil {
 		return nil, false
 	}
 	if u.User != nil || !c.trusted(u) || !plainPath(u) {
@@ -499,34 +644,46 @@ func isHex(c byte) bool {
 // allows), Options.Header fields and redirect handling, and returns the
 // response whatever its status; the caller closes its body. A relative
 // req.URL is a path, resolved against the endpoint as for any other
-// method (a scheme-relative "//host/x" is refused). To build a request
-// for a Resource.Path, which is decoded, use the URL from Client.URL. A
-// redirect is followed when
-// its request can be sent again (no body, or req.GetBody set) and it does
-// not go from https to http; otherwise the 3xx response is returned. A
-// 303 is followed only for GET and HEAD, and a Location whose path has an
-// encoded "/" or dot segment is not followed. ctx
-// bounds the whole exchange, body included.
+// method (a scheme-relative "//host/x" is refused, and so is a
+// URL with Opaque set). To build a request for a Resource.Path, which is
+// decoded, use the URL from Client.URL. A redirect is followed when its
+// request can be sent again (no body, or req.GetBody set) and it does not
+// go from https to http; otherwise the 3xx response is returned. A 303 is
+// followed only for GET and HEAD, and a Location whose path has an encoded
+// "/" or dot segment is not followed. ctx bounds the whole exchange, body
+// included.
+//
+// Credentials that req brings itself, "user:password@" in its URL or a
+// credential field in its Header, follow the same rule as those of
+// Options, and win over them: they are removed where the rule gives none,
+// and over plain http to a host other than loopback Do returns
+// ErrInsecureAuth unless Options.AllowInsecureAuth is set. A req.Host that
+// names another host than the URL is sent, but then the credentials go
+// only if the rule allows that host and port too. A redirect to a URL that
+// gets no credentials ends the use of the request's own; later ones carry
+// none at all then. To reach a server by another address, set DialContext
+// in the Transport instead.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
 		raw := req.URL.RawPath // as parsed, even when EscapedPath would ignore it
 		if raw == "" {
 			raw = req.URL.EscapedPath()
 		}
-		if req.URL.Host != "" || req.URL.Opaque != "" || !rawSegmentsOK(raw) ||
+		if req.URL.Host != "" || req.URL.User != nil || req.URL.Opaque != "" || !rawSegmentsOK(raw) ||
 			strings.Count(raw, "/") != strings.Count(req.URL.Path, "/") {
 			// "//host/x" would leave the endpoint, and an encoded "/"
 			// would name another resource once the path is rebuilt.
-			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path without an encoded \"/\" or dot segment", req.URL.String())
+			closeBody(req)
+			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path without an encoded \"/\" or dot segment", redactRef(req.URL.String()))
 		}
 		u, err := c.url(req.URL.Path)
 		if err != nil {
+			closeBody(req)
 			return nil, err
 		}
 		u.RawQuery = req.URL.RawQuery
 		r2 := req.Clone(ctx)
 		r2.URL = u
-		r2.Host = ""
 		req = r2
 	}
 	return c.send(ctx, req)
@@ -540,26 +697,65 @@ func isRedirect(code int) bool {
 	return false
 }
 
+// closeBody closes the body of a request that is not sent, as
+// http.Client.Do does.
+func closeBody(r *http.Request) {
+	if r.Body != nil {
+		r.Body.Close()
+	}
+}
+
 // send runs one request and follows redirects.
 func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, error) {
+	// "*" is the target of an OPTIONS request about the whole server.
+	if p := req.URL.EscapedPath(); req.URL.Opaque != "" || p != "" && p[0] != '/' && (p != "*" || req.Method != http.MethodOptions) {
+		closeBody(req)
+		// net/http writes both into the request as they are, where a
+		// proxy or the server can read another host than the one checked
+		// here: "//evil.example/x", or ".evil.example" after the host.
+		return nil, fmt.Errorf("webdav: %s %q: the URL is opaque or its path does not start with \"/\"", req.Method, redactRef(req.URL.String()))
+	}
+	req, own := ownCredentials(ctx, req)
+	spent := false // the request's own credentials met a hop that gets none
 	for hops := 0; ; hops++ {
 		out := req.Clone(ctx)
-		if out.Header == nil {
-			out.Header = http.Header{}
+		var err error
+		if out.URL.Host, err = asciiHost(out.URL.Host); err == nil {
+			out.Host, err = asciiHost(out.Host)
+		}
+		if err != nil {
+			closeBody(out)
+			return nil, fmt.Errorf("webdav: %s %s: %w", req.Method, redactRef(req.URL.String()), err)
 		}
 		if hops > 0 && req.GetBody != nil {
 			b, err := req.GetBody()
 			if err != nil {
-				return nil, fmt.Errorf("webdav: %s %s: replaying body: %w", req.Method, req.URL.Redacted(), err)
+				return nil, fmt.Errorf("webdav: %s %s: replaying body: %w", req.Method, redactRef(req.URL.String()), err)
 			}
 			out.Body = b
 		}
-		if err := c.authorize(out); err != nil {
+		if ok, err := c.authorize(out, spent); err != nil {
+			closeBody(out)
 			return nil, err
+		} else if !ok && own {
+			// They may have been meant for this host, so they do not come
+			// back when it redirects to one that gets credentials. Those of
+			// Options do not take their place: the request is not theirs.
+			spent = true
 		}
 		resp, err := c.hc.Do(out)
 		if err != nil {
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				ue.URL = redactRef(ue.URL)
+				if strings.Contains(ue.Err.Error(), "Location header") {
+					ue.Err = errors.New("malformed Location header") // net/http quotes it
+				}
+			}
 			return nil, err
+		}
+		if resp.Request == nil {
+			resp.Request = out // a RoundTripper of the caller's may not set it
 		}
 		if !isRedirect(resp.StatusCode) || c.maxRedirects < 0 {
 			return resp, nil
@@ -577,6 +773,9 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 			return resp, nil
 		}
 		if next.Scheme != "http" && next.Scheme != "https" || next.Host == "" || next.User != nil {
+			return resp, nil
+		}
+		if next.Host, err = asciiHost(next.Host); err != nil {
 			return resp, nil
 		}
 		if req.URL.Scheme == "https" && next.Scheme == "http" {
@@ -597,7 +796,7 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 		}
 		if hops >= c.maxRedirects {
 			drain(resp)
-			return nil, fmt.Errorf("webdav: %s %s: more than %d redirects", req.Method, req.URL.Redacted(), c.maxRedirects)
+			return nil, fmt.Errorf("webdav: %s %s: more than %d redirects", req.Method, redactRef(req.URL.String()), c.maxRedirects)
 		}
 		drain(resp)
 		nr := req.Clone(ctx)
@@ -624,32 +823,18 @@ func drain(resp *http.Response) {
 }
 
 // authorize adds headers and credentials to a request about to be sent.
-// Credential fields the caller set on the request itself are removed
-// when the URL is not trusted.
-func (c *Client) authorize(r *http.Request) error {
-	// Put the caller's credential headers under their canonical keys, so
-	// the checks below see them whatever case they were set in.
-	for k, v := range r.Header {
-		if ck := http.CanonicalHeaderKey(k); ck != k && isCredentialHeader(k) {
-			delete(r.Header, k)
-			r.Header[ck] = append(r.Header[ck], v...)
-		}
-	}
+// Credentials the caller set on the request itself (see ownCredentials) are
+// removed when the request does not get credentials, which it reports; with
+// none set it never does.
+func (c *Client) authorize(r *http.Request, none bool) (bool, error) {
 	for k, v := range c.header {
 		if _, ok := r.Header[k]; !ok {
 			r.Header[k] = v
 		}
 	}
-	if !c.trusted(r.URL) {
-		for k := range r.Header {
-			if isCredentialHeader(k) {
-				delete(r.Header, k) // the key as set, canonical or not
-			}
-		}
-		return nil
-	}
-	if (c.user != "" || len(c.credHeader) > 0) && r.URL.Scheme == "http" && !isLoopback(r.URL.Hostname()) && !c.insecureOK {
-		return fmt.Errorf("%w: %s", ErrInsecureAuth, r.URL.Redacted())
+	if none || !c.requestGetsAuth(r) {
+		dropCredentials(r.Header)
+		return false, nil
 	}
 	for k, v := range c.credHeader {
 		if _, ok := r.Header[k]; !ok {
@@ -659,5 +844,55 @@ func (c *Client) authorize(r *http.Request) error {
 	if c.user != "" && r.Header.Get("Authorization") == "" {
 		r.SetBasicAuth(c.user, c.pass)
 	}
-	return nil
+	if !strings.EqualFold(r.URL.Scheme, "https") && !isLoopback(r.URL.Hostname()) && !c.insecureOK {
+		for k, v := range r.Header {
+			if isCredentialHeader(k) && strings.Join(v, "") != "" {
+				return true, fmt.Errorf("%w: %s", ErrInsecureAuth, redactRef(r.URL.String()))
+			}
+		}
+	}
+	return true, nil
+}
+
+// dropCredentials removes the credential fields of h, canonical or not.
+func dropCredentials(h http.Header) {
+	for k := range h {
+		if isCredentialHeader(k) {
+			delete(h, k)
+		}
+	}
+}
+
+// ownCredentials moves the credentials that req brings to where authorize
+// looks for them: credential fields to their canonical keys, whatever case
+// they were set in, and the user and password of the URL to an
+// Authorization field, as net/http does, unless there is one. net/http
+// would do it later than the checks, keep the password in the URL, where
+// errors show it, and drop it at a redirect to a full URL. It reports
+// whether there are any, and removes the URL's fragment, which is never
+// sent but shows in errors.
+func ownCredentials(ctx context.Context, req *http.Request) (*http.Request, bool) {
+	r := req.Clone(ctx)
+	r.URL.Fragment, r.URL.RawFragment = "", ""
+	if r.Header == nil {
+		r.Header = http.Header{}
+	}
+	for k, v := range r.Header {
+		if ck := http.CanonicalHeaderKey(k); ck != k && isCredentialHeader(k) {
+			delete(r.Header, k)
+			r.Header[ck] = append(r.Header[ck], v...)
+		}
+	}
+	if u := r.URL.User; u != nil {
+		if pass, _ := u.Password(); (u.Username() != "" || pass != "") && r.Header.Get("Authorization") == "" {
+			r.SetBasicAuth(u.Username(), pass)
+		}
+		r.URL.User = nil
+	}
+	for k, v := range r.Header {
+		if isCredentialHeader(k) && strings.Join(v, "") != "" {
+			return r, true
+		}
+	}
+	return r, false
 }

@@ -310,6 +310,37 @@ func TestDiscoverService(t *testing.T) {
 	if _, err := DiscoverService(ctx, "carddav", "https://example.com/.well-known/carddav", opt); err == nil {
 		t.Error("cross-site redirect accepted")
 	}
+	// With LimitAuthToEndpoint so is one out of the start URL's path, whether
+	// or not the server wants a password there. The error is not
+	// ErrUnauthorized: the password may be right.
+	for _, user := range []string{"me", ""} {
+		s.Lock()
+		s.User = user
+		s.Faults.Redirect = map[string]string{"/.well-known/carddav": "/principals/"}
+		s.Unlock()
+		for _, limit := range []bool{false, true} {
+			opt.LimitAuthToEndpoint = limit
+			c, err := DiscoverService(ctx, "carddav", "https://example.com/.well-known/carddav", opt)
+			if limit != (err != nil) || errors.Is(err, ErrUnauthorized) {
+				t.Errorf("user %q, limit %v: %v, %v", user, limit, c, err)
+			}
+		}
+	}
+	s.Lock()
+	s.User = "me"
+	s.Unlock()
+	for _, host := range []string{"example.com", "bücher.example"} {
+		if _, err := DiscoverService(ctx, "carddav", "https://"+host+"/principals/", opt); err != nil {
+			t.Error(err)
+		}
+	}
+	// A RoundTripper that leaves Response.Request nil.
+	opt.Client = &http.Client{Transport: rtFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 401, Header: http.Header{}, Body: http.NoBody}, nil
+	})}
+	if _, err := DiscoverService(ctx, "carddav", "https://example.com/", opt); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("no Response.Request: %v", err)
+	}
 }
 
 func TestFS(t *testing.T) {

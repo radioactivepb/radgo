@@ -1,0 +1,340 @@
+package filesync
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+
+	"crypto/sha256"
+
+	"git.radon.win/radon/radgo/radlib/storage/kv"
+)
+
+type digest = [sha256.Size]byte
+
+// record is what both sides had at a path after the last sync.
+type record struct {
+	kind kind // kindFile or kindDir
+	hash digest
+	side [2]stamp
+}
+
+// aside is a journal entry: a file or folder that is about to be moved
+// from path to held, in the same folder. It is written before the move and
+// removed when held is gone again.
+type aside struct {
+	side Side
+	held string
+	path string
+	kind kind
+	hash digest // the content of the last sync, for a file
+}
+
+// kept is an old version in the folder of old versions.
+type kept struct {
+	side        Side
+	path        string
+	size, mtime int64
+	when        int64 // Unix nanoseconds, our clock
+}
+
+const stateVersion = 1
+
+// stateOptions is nil except in tests that need no durable state file.
+var stateOptions *kv.Options
+
+var (
+	bucketMeta  = "meta"
+	bucketFiles = "files"
+	bucketAside = "aside"
+	bucketKept  = "kept"
+)
+
+// state is the state file.
+type state struct {
+	db   *kv.DB
+	pair string // 12 hex digits, in the names of our temporary files
+}
+
+func openState(path, a, b string) (*state, error) {
+	db, err := kv.Open(path, stateOptions)
+	if err != nil {
+		var c *kv.CorruptError
+		if errors.As(err, &c) {
+			return nil, fmt.Errorf("%w: %w", ErrState, err)
+		}
+		return nil, fmt.Errorf("filesync: state file: %w", err)
+	}
+	s := &state{db: db}
+	err = db.Update(func(tx *kv.Tx) error {
+		m, err := tx.CreateBucketIfNotExists(bucketMeta)
+		if err != nil {
+			return err
+		}
+		v, ok, err := m.Get([]byte("pair"))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			var id [6]byte
+			rand.Read(id[:])
+			s.pair = hex.EncodeToString(id[:])
+			var e enc
+			e.uint(stateVersion)
+			e.str(s.pair)
+			e.str(a)
+			e.str(b)
+			for _, n := range []string{bucketFiles, bucketAside, bucketKept} {
+				if _, err := tx.CreateBucketIfNotExists(n); err != nil {
+					return err
+				}
+			}
+			return m.Put([]byte("pair"), e.b)
+		}
+		d := dec{b: v}
+		ver := d.uint()
+		s.pair = d.str()
+		ida, idb := d.str(), d.str()
+		if ver > stateVersion {
+			return fmt.Errorf("filesync: the state file is from a newer version")
+		}
+		if d.bad || len(s.pair) != 12 {
+			return ErrState
+		}
+		if ida != a || idb != b {
+			return fmt.Errorf("%w: %s and %s", ErrOtherPair, ida, idb)
+		}
+		return nil
+	})
+	if err != nil {
+		db.Close()
+		return nil, stateErr(err)
+	}
+	return s, nil
+}
+
+func stateErr(err error) error {
+	var c *kv.CorruptError
+	if errors.As(err, &c) || errors.Is(err, kv.ErrBucketNotFound) {
+		return fmt.Errorf("%w: %w", ErrState, err)
+	}
+	return err
+}
+
+func (s *state) close() error { return s.db.Close() }
+
+func (s *state) scan(tx *kv.Tx, bucket string, fn func(k []byte, d *dec)) error {
+	b, err := tx.Bucket(bucket)
+	if err != nil {
+		return err
+	}
+	for e, err := range b.Scan(nil, nil) {
+		if err != nil {
+			return err
+		}
+		d := dec{b: e[1]}
+		fn(e[0], &d)
+		if d.bad {
+			return ErrState
+		}
+	}
+	return nil
+}
+
+// load reads the records and the journal.
+func (s *state) load() (files map[string]*record, journal []aside, err error) {
+	files = make(map[string]*record)
+	err = s.db.View(func(tx *kv.Tx) error {
+		err := s.scan(tx, bucketFiles, func(k []byte, d *dec) {
+			r := &record{}
+			p := d.str()
+			r.kind = kind(d.uint())
+			if r.kind != kindFile && r.kind != kindDir || p == "" {
+				d.bad = true
+			}
+			if r.kind == kindFile {
+				d.hash(&r.hash)
+				for i := range r.side {
+					st := &r.side[i]
+					st.size, st.mtime, st.ctime, st.seen = d.int(), d.int(), d.int(), d.int()
+				}
+			}
+			files[p] = r
+		})
+		if err != nil {
+			return err
+		}
+		err = s.scan(tx, bucketAside, func(k []byte, d *dec) {
+			a := aside{side: Side(d.uint() & 1), held: d.str(), path: d.str(), kind: kind(d.uint())}
+			d.hash(&a.hash)
+			journal = append(journal, a)
+		})
+		return err
+	})
+	return files, journal, stateErr(err)
+}
+
+// loadKept reads the list of old versions.
+func (s *state) loadKept() (old []kept, err error) {
+	err = s.db.View(func(tx *kv.Tx) error { return s.scanKept(tx, &old) })
+	return old, stateErr(err)
+}
+
+func (s *state) scanKept(tx *kv.Tx, old *[]kept) error {
+	return s.scan(tx, bucketKept, func(k []byte, d *dec) {
+		*old = append(*old, kept{side: Side(d.uint() & 1), path: d.str(), size: d.int(), mtime: d.int(), when: d.int()})
+	})
+}
+
+// batch is a set of changes to the state that are written together.
+type batch struct {
+	files   map[string]*record // nil: forget the path
+	addHeld []aside
+	delHeld []aside
+	addKept []kept
+	delKept []kept
+}
+
+func (b *batch) empty() bool {
+	return len(b.files) == 0 && len(b.addHeld) == 0 && len(b.delHeld) == 0 && len(b.addKept) == 0 && len(b.delKept) == 0
+}
+
+// pathKey is the key of a path: the path, or its hash when that is too long
+// for a key. The path is in the value too.
+func pathKey(prefix, p string) []byte {
+	if len(p) <= 400 {
+		return []byte(prefix + "p" + p)
+	}
+	h := sha256.Sum256([]byte(p))
+	return append([]byte(prefix+"h"), h[:]...)
+}
+
+func (s *state) write(b *batch) error {
+	if b.empty() {
+		return nil
+	}
+	return stateErr(s.db.Update(func(tx *kv.Tx) error {
+		files, err := tx.Bucket(bucketFiles)
+		if err != nil {
+			return err
+		}
+		held, err := tx.Bucket(bucketAside)
+		if err != nil {
+			return err
+		}
+		old, err := tx.Bucket(bucketKept)
+		if err != nil {
+			return err
+		}
+		for p, r := range b.files {
+			if r == nil {
+				if err := files.Delete(pathKey("", p)); err != nil {
+					return err
+				}
+				continue
+			}
+			var e enc
+			e.str(p)
+			e.uint(uint64(r.kind))
+			if r.kind == kindFile {
+				e.b = append(e.b, r.hash[:]...)
+				for _, st := range r.side {
+					e.int(st.size)
+					e.int(st.mtime)
+					e.int(st.ctime)
+					e.int(st.seen)
+				}
+			}
+			if err := files.Put(pathKey("", p), e.b); err != nil {
+				return err
+			}
+		}
+		for _, a := range b.addHeld {
+			var e enc
+			e.uint(uint64(a.side))
+			e.str(a.held)
+			e.str(a.path)
+			e.uint(uint64(a.kind))
+			e.b = append(e.b, a.hash[:]...)
+			if err := held.Put(pathKey(a.side.String(), a.held), e.b); err != nil {
+				return err
+			}
+		}
+		for _, a := range b.delHeld {
+			if err := held.Delete(pathKey(a.side.String(), a.held)); err != nil {
+				return err
+			}
+		}
+		for _, k := range b.addKept {
+			var e enc
+			e.uint(uint64(k.side))
+			e.str(k.path)
+			e.int(k.size)
+			e.int(k.mtime)
+			e.int(k.when)
+			if err := old.Put(pathKey(k.side.String(), k.path), e.b); err != nil {
+				return err
+			}
+		}
+		for _, k := range b.delKept {
+			if err := old.Delete(pathKey(k.side.String(), k.path)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+}
+
+// enc and dec write and read the values of the state file.
+type enc struct{ b []byte }
+
+func (e *enc) uint(v uint64) { e.b = binary.AppendUvarint(e.b, v) }
+func (e *enc) int(v int64)   { e.b = binary.AppendVarint(e.b, v) }
+func (e *enc) str(s string)  { e.uint(uint64(len(s))); e.b = append(e.b, s...) }
+
+type dec struct {
+	b   []byte
+	bad bool
+}
+
+func (d *dec) uint() uint64 {
+	v, n := binary.Uvarint(d.b)
+	if n <= 0 {
+		d.bad, d.b = true, nil
+		return 0
+	}
+	d.b = d.b[n:]
+	return v
+}
+
+func (d *dec) int() int64 {
+	v, n := binary.Varint(d.b)
+	if n <= 0 {
+		d.bad, d.b = true, nil
+		return 0
+	}
+	d.b = d.b[n:]
+	return v
+}
+
+func (d *dec) str() string {
+	n := d.uint()
+	if n > uint64(len(d.b)) {
+		d.bad, d.b = true, nil
+		return ""
+	}
+	s := string(d.b[:n])
+	d.b = d.b[n:]
+	return s
+}
+
+func (d *dec) hash(h *digest) {
+	if len(d.b) < len(h) {
+		d.bad, d.b = true, nil
+		return
+	}
+	copy(h[:], d.b)
+	d.b = d.b[len(h):]
+}

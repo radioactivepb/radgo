@@ -54,7 +54,7 @@ Serve refuses to start with GODEBUG set, clears the environment and sets a fixed
 
 ### Windows
 
-Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. When an administrator approves the prompt with their own account, the helper runs as that account and may not open the user's process; the closed pipes then end it. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
+Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. When an administrator approves the prompt with their own account, the helper runs as that account; if Windows does not let it open the user's process, the closed pipes end it. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 
 ### The channel
 
@@ -255,7 +255,7 @@ When the caller goes away while a handler runs, Serve cancels the handler's ctx 
 <a name="Caller"></a>
 ## type Caller
 
-Caller is who asked for the helper, as the platform reports it: PKEXEC\_UID on Linux, the real user ID before Serve's setuid on macOS, the pipe server's token user on Windows. It is informational only and never an authorization input: any program the user runs can start the helper once the user approves the prompt. It is not who the helper runs as; on Windows an administrator's account may differ from the user's, and then SID is empty: that account may not look into the user's process.
+Caller is who asked for the helper, as the platform reports it: PKEXEC\_UID on Linux, the real user ID before Serve's setuid on macOS, the pipe server's token user on Windows. It is informational only and never an authorization input: any program the user runs can start the helper once the user approves the prompt. It is not who the helper runs as; on Windows an administrator's account may differ from the user's, and then SID can be empty: that account is not always allowed to look into the user's process.
 
 ```go
 type Caller struct {

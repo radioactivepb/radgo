@@ -74,7 +74,7 @@ var openProcess = syscall.OpenProcess
 // server's process (SYNCHRONIZE and query rights only), which must be
 // the same process for both. The handle is 0 when this account may not
 // open that process: an administrator who approves a standard user's
-// prompt runs the helper as another user, and a process grants only its
+// prompt runs the helper as another user, and a process lets in only its
 // own user, SYSTEM and its logon session.
 func openPipe(name string) (*duplex, syscall.Handle, error) {
 	if !validPipeName(name) {

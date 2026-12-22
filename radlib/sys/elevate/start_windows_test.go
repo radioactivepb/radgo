@@ -644,10 +644,11 @@ func e2eCaller(name string) int {
 	return 0
 }
 
-// ownProcessOnly gives this process the access list that a program of a
-// signed-in standard user has: its user and SYSTEM. The one that
-// CreateProcessWithLogonW leaves lets the account that called it in too,
-// even without SeDebugPrivilege. It returns that one, for the log.
+// ownProcessOnly takes this process's logon session off its access list,
+// which leaves its user and SYSTEM, and returns the list it had for the
+// log. CreateProcessWithLogonW puts the new process in the session of the
+// account that called it, so that account could open it otherwise. An
+// administrator's helper that is not in the user's session cannot.
 func ownProcessOnly() (was string, err error) {
 	self, err := syscall.GetCurrentProcess()
 	if err != nil {

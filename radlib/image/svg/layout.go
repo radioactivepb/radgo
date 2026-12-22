@@ -105,11 +105,11 @@ func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 		}
 		return f
 	}
-	if len(tc.faces) >= maxFaces {
-		return nil
-	}
 	f := c.opts.Fonts.Face(req, r)
 	if f != nil && !tc.faces[f] {
+		if len(tc.faces) >= maxFaces {
+			return nil
+		}
 		tc.faces[f] = true
 		tc.faceList = append(tc.faceList, f)
 	}
@@ -995,7 +995,7 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 			continue
 		}
 		var prev *sfnt.Font
-		if i > 0 {
+		if i > 0 && spanOf[i-1] == spanOf[i] {
 			prev = faces[i-1]
 		}
 		faces[i] = c.runeFace(st, r, prev)

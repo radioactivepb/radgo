@@ -3,7 +3,9 @@
 package widget
 
 import (
+	"fmt"
 	"os"
+	"runtime/debug"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/internal/testutil"
@@ -39,6 +41,9 @@ func onMain(t *testing.T, f func(t testing.TB)) {
 			p := recover()
 			if _, ok := p.(endOfTest); ok {
 				ended, p = true, nil
+			}
+			if p != nil {
+				p = fmt.Sprintf("%v\n\non the main thread:\n%s", p, debug.Stack())
 			}
 			done <- p
 		}()
@@ -87,8 +92,8 @@ func (t mainTB) Skipf(format string, args ...any) {
 	t.SkipNow()
 }
 
-// TestOnMain: Fatal and Skip in a function on the main thread end the
-// function and leave the main thread running.
+// TestOnMain: Skip, which works as Fatal does, ends a function on the
+// main thread and its test, and leaves the main thread running.
 func TestOnMain(t *testing.T) {
 	after := false
 	t.Run("skip", func(t *testing.T) {

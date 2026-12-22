@@ -67,24 +67,26 @@ func TestCanDrawSystemFonts(t *testing.T) {
 	}
 	f := text.NewFace(26, fs...)
 	if !CanDraw(f, "\U0001F600") {
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			t.Fatal("the system's emoji font draws no emoji")
+		}
 		t.Skip("no colour emoji font installed")
 	}
-	// What the desktop's own emoji font lets the shaper draw as one
-	// glyph. Apple Color Emoji joins sequences with a morx table, which
-	// font/shape does not read. Segoe UI Emoji has no flags (only the two
-	// letters) and builds families from several glyphs. The picker hides
-	// what is false here, so an answer that turns true is news too.
-	mac, win := runtime.GOOS == "darwin", runtime.GOOS == "windows"
+	// What the desktop's own emoji font draws as one glyph. Segoe UI Emoji
+	// has no flags (only the two letters) and builds families from several
+	// glyphs. The picker hides what is false here, so an answer that turns
+	// true is news too.
+	win := runtime.GOOS == "windows"
 	for _, c := range []struct {
 		name, s string
 		want    bool
 	}{
 		{"grinning face", "\U0001F600", true},
 		{"smiling face with VS16", "\u263A\uFE0F", true},
-		{"skin tone", "\U0001F44D\U0001F3FD", !mac},
-		{"family", "\U0001F468\u200D\U0001F469\u200D\U0001F467", !mac && !win},
-		{"keycap", "#\uFE0F\u20E3", !mac},
-		{"flag", "\U0001F1FA\U0001F1F8", !mac && !win},
+		{"skin tone", "\U0001F44D\U0001F3FD", true},
+		{"family", "\U0001F468\u200D\U0001F469\u200D\U0001F467", !win},
+		{"keycap", "#\uFE0F\u20E3", true},
+		{"flag", "\U0001F1FA\U0001F1F8", !win},
 	} {
 		if got := CanDraw(f, c.s); got != c.want {
 			r := f.Shape(c.s, false)

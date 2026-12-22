@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -103,5 +104,53 @@ func FuzzObject(f *testing.F) {
 				Format(a)
 			}
 		}
+	})
+}
+
+// FuzzDecodeImage decodes an image from fuzzed dictionary entries and data.
+func FuzzDecodeImage(f *testing.F) {
+	f.Add([]byte("/Width 3 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask [0 9 0 9 0 9]"), []byte("abcdefghijklmnopqr"))
+	f.Add([]byte("/W 9 /H 2 /BPC 4 /CS [/I /RGB 3 <000102030405060708090a0b>] /SMask 5 0 R /D [3 0]"), []byte("abcdefghij"))
+	f.Add([]byte("/Width 9 /Height 2 /ImageMask true /Decode [1 0]"), []byte("abcd"))
+	f.Add([]byte("/Width 9 /Height 2 /BitsPerComponent 16 /ColorSpace [/CalRGB << /Gamma [2 2 2] /Matrix [1 0 0 0 1 0 0 0 1] >>] /SMask 6 0 R"), []byte("abcd"))
+	f.Add([]byte("/Width 9 /Height 2 /BitsPerComponent 2 /ColorSpace [/ICCBased 5 0 R] /Mask 6 0 R"), []byte("abcd"))
+	f.Add([]byte("/Width 4 /Height 4 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode /DecodeParms << /ColorTransform 0 >>"), jpegBytes(f, 4, 4))
+	f.Add([]byte("/Width 16 /Height 4 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 16 >>"), []byte{0x26, 0xa0, 0x10, 0x01})
+	f.Fuzz(func(t *testing.T, dict, data []byte) {
+		if len(dict) > 4<<10 || len(data) > 64<<10 {
+			return
+		}
+		doc := budgetPDF(
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+			dataStream(string(dict), data),
+			dataStream("/N 1 /Width 5 /Height 3 /BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [.5 .5 .5]", data),
+			dataStream("/Width 20 /Height 1 /ImageMask true", data),
+		)
+		r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxStreamSize: 4 << 20})
+		if err != nil {
+			return
+		}
+		s, _ := r.Object(Ref{Num: 4}).(*Stream)
+		if s == nil {
+			return
+		}
+		const limit = 1 << 16
+		for _, opt := range []*ImageOptions{{MaxPixels: limit}, {MaxPixels: limit, NoMask: true}} {
+			m, err := r.DecodeImage(s, opt)
+			if (m == nil) != (err != nil) {
+				t.Fatalf("image %v with error %v", m, err)
+			}
+			if err != nil {
+				continue
+			}
+			b := m.Bounds()
+			if b.Min != (image.Point{}) || b.Empty() || b.Dx()*b.Dy() > limit {
+				t.Fatalf("bounds %v", b)
+			}
+			m.At(b.Max.X-1, b.Max.Y-1)
+		}
+		r.ImageICC(s, nil)
 	})
 }

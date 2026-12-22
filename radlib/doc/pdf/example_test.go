@@ -111,8 +111,8 @@ func ExamplePage_Contents() {
 
 // Decode a stream object: here the ToUnicode CMap of a page's font.
 // ReadStream applies every filter; streams that hold encoded images
-// (JPEG and the like) give ErrImageFilter, and RawStream returns their
-// bytes for an image decoder.
+// (JPEG and the like) give ErrImageFilter: DecodeImage decodes them, and
+// RawStream returns their bytes.
 func ExampleReader_ReadStream() {
 	r, err := pdf.OpenFile("testdata/text/lo-writer.pdf", nil)
 	if err != nil {
@@ -138,4 +138,30 @@ func ExampleReader_ReadStream() {
 	}
 	fmt.Println(s.Dict["Filter"], strings.Contains(string(data), "beginbfchar"))
 	// Output: FlateDecode true
+}
+
+// Decode every image that a file holds.
+func ExampleReader_DecodeImage() {
+	r, err := pdf.OpenFile("testdata/images/images.pdf", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer r.Close()
+	types := map[string]int{}
+	for _, num := range r.Objects() {
+		s, ok := r.Object(pdf.Ref{Num: num}).(*pdf.Stream)
+		if !ok || r.Resolve(s.Dict["Subtype"]) != pdf.Name("Image") {
+			continue
+		}
+		m, err := r.DecodeImage(s, nil)
+		if errors.Is(err, errors.ErrUnsupported) {
+			continue // JPEG 2000 or JBIG2, for example
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		types[fmt.Sprintf("%T", m)]++ // or png.Encode(w, m)
+	}
+	fmt.Println(types["*image.Gray"] > 0, types["*image.RGBA"] > 0, types["*image.NRGBA"] > 0, types["*image.Alpha"] > 0)
+	// Output: true true true true
 }

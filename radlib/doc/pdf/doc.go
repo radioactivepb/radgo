@@ -11,9 +11,9 @@
 //   - get vector geometry (paths, colours) out of pages: there is no
 //     public interpreter. Decode the page with Page.Contents, split it
 //     with ParseContent and interpret the operators yourself.
-//   - decode embedded images: Reader.ReadStream stops at DCT, JPX and
-//     JBIG2 (ErrImageFilter); take Reader.RawStream and decode it with
-//     image/jpeg or another decoder.
+//   - decode JPEG 2000 or JBIG2 images: Reader.DecodeImage decodes the
+//     other embedded images, but for these take Reader.RawStream and
+//     another decoder.
 //   - edit or append to an existing file: Writer only writes new
 //     documents.
 //
@@ -88,6 +88,10 @@
 //     defines them; without a Rows parameter the stream's Height is used.
 //     DCT (JPEG), JPX and JBIG2 streams are
 //     images; ReadStream reports them with ErrImageFilter.
+//   - Images: DecodeImage turns an image into an image.Image: 1 to 16 bits
+//     per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB,
+//     ICCBased and Indexed colours, Decode arrays, stencil and soft masks
+//     and colour keys, from any filter above or DCT (JPEG).
 //   - Page trees with inherited attributes (Resources, MediaBox, CropBox
 //     and Rotate), page boxes, rotation and UserUnit; annotation
 //     appearances (for Page.Chars and Page.Text).
@@ -157,6 +161,8 @@
 // wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it). The text
 // of one character code is at most 32 characters (from a ToUnicode map or
 // a glyph name), and an embedded CMap keeps at most 256 codespace ranges.
+// An image has at most ImageOptions.MaxPixels pixels, and its unpacked
+// samples count as decoded data.
 //
 // # Third-party data
 //
@@ -169,5 +175,7 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what is marked Experimental:
+// Reader.DecodeImage, Reader.ImageICC, ImageOptions,
+// DefaultMaxImagePixels and ErrUnsupportedImage.
 package pdf

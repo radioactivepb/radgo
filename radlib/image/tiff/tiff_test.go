@@ -13,7 +13,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/ccitt"
 )
 
 type manifestEntry struct {
@@ -362,4 +365,117 @@ func FuzzDecode(f *testing.F) {
 			}
 		}
 	})
+}
+
+// fax builds a WhiteIsZero CCITT page of one strip.
+func fax(w, h, comp uint32, data []byte) []byte {
+	return tiny(data,
+		[4]uint32{256, 4, 1, w}, [4]uint32{257, 4, 1, h},
+		[4]uint32{259, 3, 1, comp}, [4]uint32{262, 3, 1, 0},
+		[4]uint32{273, 4, 1, 8}, [4]uint32{279, 4, 1, uint32(len(data))})
+}
+
+// bitBytes packs a string of 0 and 1 into bytes; spaces are skipped.
+func bitBytes(s string) []byte {
+	var b []byte
+	n := 0
+	for _, c := range s {
+		if c == ' ' {
+			continue
+		}
+		if n%8 == 0 {
+			b = append(b, 0)
+		}
+		b[n/8] |= byte(c-'0') << (7 - n%8)
+		n++
+	}
+	return b
+}
+
+func TestCCITT(t *testing.T) {
+	decode := func(file []byte) (*image.Gray, error) {
+		m, err := Decode(bytes.NewReader(file))
+		if err != nil {
+			return nil, err
+		}
+		return m.(*image.Gray), nil
+	}
+	// The longest code a row can have: horizontal mode for runs of one
+	// pixel, 6 bits a pixel.
+	const wide = 100000
+	m, err := decode(fax(wide, 1, 4, bitBytes(strings.Repeat("001 000111 010", wide/2))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, v := range m.Pix {
+		if want := uint8(255 * (1 - x%2)); v != want {
+			t.Fatalf("pixel %d is %d, want %d", x, v, want)
+		}
+	}
+	// Rows the data does not have are white: 8 black pixels, then the end.
+	m, err = decode(fax(8, 3, 4, bitBytes("001 00110101 000101")))
+	if err != nil || !bytes.Equal(m.Pix, append(make([]byte, 8), bytes.Repeat([]byte{255}, 16)...)) {
+		t.Errorf("short strip: %v %v", m, err)
+	}
+	// Group 3: a damaged row (an impossible code) repeats the one above.
+	eol := "000000000001"
+	m, err = decode(fax(8, 3, 3, bitBytes(eol+"00110101 000101"+eol+"000000001 1"+eol+"10011")))
+	if err != nil || !bytes.Equal(m.Pix, append(make([]byte, 16), bytes.Repeat([]byte{255}, 8)...)) {
+		t.Errorf("damaged row: %v %v", m, err)
+	}
+	for _, c := range []struct {
+		name string
+		file []byte
+		want error
+	}{
+		{"uncompressed mode", fax(8, 1, 4, bitBytes("0000001111 1")), ErrUnsupported},
+		{"bad code", fax(8, 1, 4, bitBytes("0000000011111111")), ErrFormat},
+		{"too wide", fax(ccitt.MaxColumns+1, 1, 4, []byte{0x80}), ErrTooLarge},
+		{"8-bit samples", tiny([]byte{0x80}, [4]uint32{256, 4, 1, 8}, [4]uint32{257, 4, 1, 1}, [4]uint32{258, 3, 1, 8},
+			[4]uint32{259, 3, 1, 4}, [4]uint32{273, 4, 1, 8}, [4]uint32{279, 4, 1, 1}), ErrUnsupported},
+	} {
+		if _, err := decode(c.file); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	// T4Options: uncompressed mode is an error only where bit 1 allows it,
+	// and the tag means nothing for another compression.
+	noise := bitBytes(eol + "10011" + eol + "000000001111" + eol + "10011")
+	t4 := func(comp, typ, val uint32) []byte {
+		return tiny(noise, [4]uint32{256, 4, 1, 8}, [4]uint32{257, 4, 1, 3},
+			[4]uint32{259, 3, 1, comp}, [4]uint32{262, 3, 1, 0}, [4]uint32{273, 4, 1, 8},
+			[4]uint32{279, 4, 1, uint32(len(noise))}, [4]uint32{292, typ, 1, val})
+	}
+	if _, err := decode(t4(3, 4, 0)); err != nil {
+		t.Errorf("noise: %v", err)
+	}
+	if _, err := decode(t4(3, 4, 2)); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("uncompressed mode allowed: %v", err)
+	}
+	if _, err := decode(t4(1, 2, 0)); err != nil {
+		t.Errorf("T4Options of the wrong type without CCITT: %v", err)
+	}
+	// Tiles that overhang the page are bounded by their pixels, not by
+	// their packed bytes.
+	tiles := func(n uint32) []byte {
+		arr := make([]byte, 4*n) // offsets and counts, all 8 and 8
+		for i := range n {
+			arr[4*i] = 8
+		}
+		return tiny(arr, [4]uint32{256, 4, 1, 1}, [4]uint32{257, 4, 1, 1024 * n}, [4]uint32{259, 3, 1, 3}, [4]uint32{262, 3, 1, 0},
+			[4]uint32{322, 4, 1, 65536}, [4]uint32{323, 4, 1, 1024}, [4]uint32{324, 4, n, 8}, [4]uint32{325, 4, n, 8})
+	}
+	if _, err := decode(tiles(4)); err != nil {
+		t.Errorf("4 tiles: %v", err)
+	}
+	if _, err := decode(tiles(5)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("5 overhanging tiles: %v, want ErrTooLarge", err)
+	}
+	// Bytes after the last row are not read as another row.
+	if m, err := decode(fax(8, 1, 2, bitBytes("10011 000 1111111111111111"))); err != nil || m.Pix[0] != 255 {
+		t.Errorf("bytes after the last row: %v %v", m, err)
+	}
+	if err := Encode(io.Discard, m, &Options{Compression: CompressionCCITTGroup4}); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Encode: %v", err)
+	}
 }

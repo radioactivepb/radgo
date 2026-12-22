@@ -82,7 +82,7 @@ func parseNotes(src string, opt *markdown.Options) (*markdown.Node, string, erro
 	tree, err := markdown.ParseErr([]byte(src), opt)
 	if refs != "" && tree.FirstChild != nil {
 		tree.FirstChild.Unlink()
-		numberNotes(tree)
+		numberNotes(tree, false)
 	}
 	return tree, src, err
 }
@@ -94,9 +94,10 @@ func noteKey(label string) string {
 
 // numberNotes numbers doc's footnotes and references as the parser does,
 // by first reference, and moves the definitions to the end in that
-// order, those nothing refers to last. References kept as raw inlines
-// become nodes.
-func numberNotes(doc *markdown.Node) {
+// order, those nothing refers to last. A reference without a definition
+// becomes text. References kept as raw inlines count too, and become
+// nodes with raw set.
+func numberNotes(doc *markdown.Node, raw bool) {
 	defs := map[string]*markdown.Node{}
 	var rest []*markdown.Node
 	for c := doc.FirstChild; c != nil; {
@@ -119,14 +120,17 @@ func numberNotes(doc *markdown.Node) {
 			if !entering {
 				return true
 			}
-			if m := noteRef.FindString(c.Literal); c.Kind == markdown.HTMLInline && m != "" && m == c.Literal && defs[noteKey(m[2:len(m)-1])] != nil {
-				c.Kind, c.Label, c.Literal = markdown.FootnoteReference, m[2:len(m)-1], ""
-			}
-			if c.Kind != markdown.FootnoteReference {
+			label := c.Label
+			if c.Kind == markdown.HTMLInline && noteInline.MatchString(c.Literal) {
+				label = c.Literal[len("[^") : len(c.Literal)-1]
+			} else if c.Kind != markdown.FootnoteReference {
 				return true
 			}
-			d := defs[noteKey(c.Label)]
+			d := defs[noteKey(label)]
 			if d == nil {
+				if raw || c.Kind == markdown.FootnoteReference {
+					c.Kind, c.Label, c.Literal = markdown.Text, "", "[^"+label+"]"
+				}
 				return true
 			}
 			first := d.Index == 0
@@ -135,8 +139,11 @@ func numberNotes(doc *markdown.Node) {
 				d.Index = n
 				order = append(order, d)
 			}
-			d.RefIndex++
-			c.Index, c.RefIndex = d.Index, d.RefIndex
+			if raw || c.Kind == markdown.FootnoteReference {
+				d.RefIndex++
+				c.Kind, c.Label, c.Literal = markdown.FootnoteReference, d.Label, ""
+				c.Index, c.RefIndex = d.Index, d.RefIndex
+			}
 			if first {
 				visit(d)
 			}
@@ -154,11 +161,12 @@ func numberNotes(doc *markdown.Node) {
 	}
 }
 
-// shown returns the tree of text and the model for showing it (HTML,
-// blocks): footnotes numbered, those nothing refers to left out.
-func (d *richDoc) shown(text string) *markdown.Node {
+// shown returns the tree of text and the model for showing it:
+// footnotes numbered, with raw as numberNotes takes it, and those
+// nothing refers to left out.
+func (d *richDoc) shown(text string, raw bool) *markdown.Node {
 	doc := d.tree(text)
-	numberNotes(doc)
+	numberNotes(doc, raw)
 	for c := doc.LastChild; c != nil && c.Kind == markdown.FootnoteDefinition && c.Index == 0; c = doc.LastChild {
 		c.Unlink()
 	}
@@ -938,7 +946,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 			} else if p.r.alt != "" {
 				leaf = &markdown.Node{Kind: markdown.Text, Literal: p.r.alt}
 			}
-		case p.r.raw:
+		case p.r.raw && s != "[^]": // that one is text until it has a label
 			leaf = &markdown.Node{Kind: markdown.HTMLInline, Literal: s}
 		case p.r.f&FormatCode != 0:
 			leaf = &markdown.Node{Kind: markdown.Code, Literal: s}
@@ -980,15 +988,25 @@ func (d *richDoc) markdown(text string) string {
 	return b.String()
 }
 
-// html writes the content as an HTML fragment, with raw HTML and unsafe
-// links dropped.
-func (d *richDoc) html(text string) string {
+// html writes the content as an HTML fragment, with raw HTML, unsafe
+// links and footnotes nothing refers to dropped.
+func (d *richDoc) html(text string) string { return d.renderHTML(d.shown(text, true)) }
+
+// fragmentHTML is html for a copied part of a document, which keeps
+// footnotes referred to elsewhere.
+func (d *richDoc) fragmentHTML(text string) string {
+	doc := d.tree(text)
+	numberNotes(doc, true)
+	return d.renderHTML(doc)
+}
+
+func (d *richDoc) renderHTML(doc *markdown.Node) string {
 	o := markdown.GFM
 	if d.opt != nil {
 		o = *d.opt
 	}
 	o.SafeHTML = true
 	var b bytes.Buffer
-	markdown.RenderHTML(&b, d.shown(text), &o)
+	markdown.RenderHTML(&b, doc, &o)
 	return b.String()
 }

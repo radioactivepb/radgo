@@ -183,18 +183,29 @@ func TestRichEditorRawFragment(t *testing.T) {
 	if got := e.Markdown(); got != "a\\<kbd</kbd>\n" {
 		t.Errorf("cut one of two tags: %q", got)
 	}
-	// An edit that leaves a tag or a reference keeps it, also with the
-	// name typed anew.
+	// A tag pasted over a tag is text.
+	e, r = richEditorRoot(t, "a<kbd>b")
+	e.Select(1, 6)
+	r.SetClipboardData(map[string][]byte{"text/html": []byte("<p>&lt;img src=\"x\"&gt;</p>")})
+	e.Paste()
+	if got := e.Markdown(); got != "a\\<img src=\"x\">b\n" {
+		t.Errorf("escaped tag pasted over a tag: %q", got)
+	}
+	// An edit of a footnote reference's label keeps it one; a renamed
+	// tag is text.
 	e, r = richEditorRoot(t, "<kbd>q</kbd> [^1]\n\n[^1]: a\n\n[^2]: b\n")
 	i := strings.Index(e.Text(), "1]")
 	e.Select(i+1, i+1)
 	press(r, window.KeyBackspace, 0)
 	richCheck(t, e)
+	if got := e.Markdown(); !strings.Contains(got, "\\[^\\]") {
+		t.Errorf("reference without a label: %q", got)
+	}
 	typeText(r, "2")
 	e.Select(1, 4)
 	typeText(r, "u")
 	richCheck(t, e)
-	if got := e.Markdown(); got != "<u>q</kbd> [^2]\n\n[^1]: a\n\n[^2]: b\n" {
+	if got := e.Markdown(); got != "\\<u>q</kbd> [^2]\n\n[^1]: a\n\n[^2]: b\n" {
 		t.Errorf("edited inside a tag and a reference: %q", got)
 	}
 	// Copying part of a tag copies text.
@@ -297,6 +308,9 @@ func TestRichEditorFootnotes(t *testing.T) {
 	if got := c.Markdown(); got != "| b[^Note] |\n| --- |\n\n[^note]: n\n" {
 		t.Errorf("label case: %q", got)
 	}
+	if got := c.HTML(); !strings.Contains(got, `href="#fn-note" id="fnref-note"`) {
+		t.Errorf("label case in HTML: %q", got)
+	}
 	c.Select(0, 0)
 	c.InsertText("    ")
 	if got := c.Markdown(); !strings.Contains(got, "| b[^Note] |") {
@@ -312,6 +326,27 @@ func TestRichEditorFootnotes(t *testing.T) {
 	markdown.RenderHTML(&html, markdown.Parse([]byte(src), &o), &o)
 	if got := c.HTML(); got != html.String() {
 		t.Errorf("HTML:\n%s, want\n%s", got, html.String())
+	}
+	// Blocks go back into an editor with the reference as text.
+	c, _ = richEditorRoot(t, "x[^1] y\n\n[^1]: one\n")
+	d, _ := richEditorRoot(t, "")
+	d.SetBlocks(c.Blocks())
+	if !strings.HasPrefix(d.Text(), "x[^1] y\n") {
+		t.Errorf("Blocks to SetBlocks: %q", d.Text())
+	}
+	// A copied definition is on the clipboard as HTML too.
+	c, r = richEditorRoot(t, "x[^1]\n\n[^1]: note\n\npara\n")
+	k := strings.Index(c.Text(), "[^1]: note")
+	c.Select(k, k+len("[^1]: note"))
+	c.Copy()
+	if b, _ := r.ClipboardData("text/html"); !strings.Contains(string(b), "note") {
+		t.Errorf("definition copied as HTML %q", b)
+	}
+	// A definition in a code block defines nothing.
+	c, _ = richEditorRoot(t, "| a[^1] |\n| --- |\n\n```\n[^1]: c\n```\n")
+	edit(c, "a[", "b[")
+	if got := c.HTML(); !strings.Contains(got, "b[^1]") || strings.Contains(got, "<sup") {
+		t.Errorf("reference without a definition: %q", got)
 	}
 	// Without the syntax they are plain text.
 	o = markdown.CommonMark

@@ -13,7 +13,13 @@ Package terminal shows a terminal screen (package text/vt) in a radui window. It
 
 Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
 
-Images (kitty graphics, sixel) are not drawn; their cells show as blanks. Box\-drawing characters come from the font.
+Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\+2800 to U\+28FF) and the Powerline separators (U\+E0B0 to U\+E0B3) are drawn by the widget to the exact cell, so lines join across cells and rows at any scale; Options.FontBoxDrawing uses the font's glyphs instead. Printing and PDF output always use the font's.
+
+Images (kitty graphics, sixel) are not drawn; their cells show as blanks.
+
+### Repainting
+
+After a change the widgets repaint only the rows that look different, and rows that scrolled are copied rather than drawn again. To keep rows apart, a glyph taller than its row is cut at the row's edge, and one much wider than its cell a cell's width past it.
 
 ### Security
 
@@ -146,6 +152,13 @@ type Options struct {
     // with Fonts, and the 8 basic colours turn bright, as xterm does by
     // default.
     BoldFonts []*text.Font
+    // FontBoxDrawing draws box drawing characters, block elements,
+    // Braille patterns and the Powerline separators with the font's
+    // glyphs. By default the widget draws them itself, to the exact
+    // cell, so that lines join across cells and rows.
+    //
+    // Experimental: new in 0.4.
+    FontBoxDrawing bool
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette
@@ -419,6 +432,8 @@ Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V co
 
 Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
 
+The cursor has the shape the program asks for (DECSCUSR), and blinks when it asks for that and the View has the focus.
+
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
 Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block.
@@ -601,7 +616,7 @@ Experimental: new in 0.3.
 func (v *View) Screen() *vt.Screen
 ```
 
-Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not Write to it or Resize it.
+Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not call its Write, Resize or ClearDirty: the View repaints the rows that Dirty reports.
 
 <a name="View.SelectedText"></a>
 ### func (\*View) SelectedText

@@ -15,8 +15,7 @@ import (
 // gridW is a bare widget over a core, for testing the shared part.
 type gridW struct {
 	widget.Base
-	c      *core
-	cursor bool
+	c *core
 }
 
 func newGridW(opt *Options) *gridW {
@@ -27,7 +26,7 @@ func newGridW(opt *Options) *gridW {
 
 func (g *gridW) Measure(c widget.Constraints) widget.Size { return g.c.measure(c) }
 func (g *gridW) Arrange()                                 { g.c.arrange() }
-func (g *gridW) Paint(p *widget.Painter)                  { g.c.paint(p, g.cursor, g.Focused()) }
+func (g *gridW) Paint(p *widget.Painter)                  { g.c.paint(p) }
 func (g *gridW) Event(e widget.Event) bool {
 	if pe, ok := e.(*widget.PointerEvent); ok {
 		return g.c.pointer(pe)
@@ -66,7 +65,7 @@ func TestGridGolden(t *testing.T) {
 	src += "\n\x1b[38;2;255;128;0mtruecolor\x1b[0m \x1b[48;2;0;64;128m bg \x1b[0m 日本語 e\u0301 \x1b[8mhidden\x1b[0m|\n$ "
 	for _, s := range []widget.Scheme{widget.Light, widget.Dark} {
 		g := newGridW(nil)
-		g.cursor = true
+		g.c.showCursor = true
 		h := harness(t, g, 640, 200, s)
 		g.Focus()
 		g.c.write([]byte(crlf(src)))

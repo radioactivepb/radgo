@@ -201,7 +201,7 @@ func (c *core) updateMarks() {
 			fm.later = true
 			r.After(markDelay, func() {
 				fm.later = false
-				c.base.Invalidate()
+				c.refresh()
 			})
 		}
 		return
@@ -280,12 +280,12 @@ func (f *finder) Show(s, e int) {
 	a, b := c.posAt(m, s), c.posAt(m, e)
 	c.sel = selection{on: true, a: a, b: b, wa: a, wb: b}
 	c.reveal(a.Line)
-	c.base.Invalidate()
+	c.refresh()
 }
 
 func (f *finder) Mark(re *regexp.Regexp, cur [2]int) {
 	f.c.findMark = findMarks{re: re, cur: cur, spans: f.c.findMark.spans[:0], later: f.c.findMark.later}
-	f.c.base.Invalidate()
+	f.c.refresh()
 }
 
 func (f *finder) Watch(fn func()) func() {

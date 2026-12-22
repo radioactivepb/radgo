@@ -136,6 +136,7 @@ func (o *Output) Following() bool { return o.c.follow }
 func (o *Output) SetFollowing(on bool) {
 	o.c.setFollow(on)
 	o.c.syncBar()
+	o.c.refresh()
 }
 
 // Text returns all the text, history first, as plain text: soft-wrapped
@@ -160,7 +161,7 @@ func (o *Output) Arrange() { o.c.arrange() }
 
 // Paint draws the text.
 func (o *Output) Paint(p *widget.Painter) {
-	o.c.paint(p, false, o.Focused())
+	o.c.paint(p)
 	if o.Focused() {
 		p.FocusRing(o.Bounds().Inset(1), 0)
 	}
@@ -213,6 +214,7 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 		c.setFollow(false)
 		c.top, c.frac = vt.Pos{Line: c.scr.FirstLine()}, 0
 		c.syncBar()
+		c.refresh()
 	case e.Shortcut(0, window.KeyEnd), e.Shortcut(window.ModPrimary, window.KeyEnd):
 		o.SetFollowing(true)
 	case e.Shortcut(0, window.KeyEscape) && !c.sel.empty():

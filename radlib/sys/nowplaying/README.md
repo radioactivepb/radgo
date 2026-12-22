@@ -53,7 +53,7 @@ On Windows and macOS the Session reads a file:// cover itself, at most DefaultMa
 
 ### Status
 
-Experimental. The Linux backend is tested against an MPRIS client on a private D\-Bus daemon, not yet against GNOME Shell or KDE Plasma themselves. The Windows and macOS backends have not run on a real machine.
+Experimental: the Linux backend is tested against an MPRIS client on a private D\-Bus daemon, not yet against GNOME Shell or KDE Plasma themselves. The Windows and macOS backends have not run on a real machine.
 
 <details><summary>Example</summary>
 <p>

@@ -20,6 +20,7 @@ type inbox struct {
 	buf     []byte
 	posted  bool
 	pending int
+	total   int64 // bytes ever queued
 	max     int
 	end     func() // runs once everything before it is on the screen
 }
@@ -47,6 +48,7 @@ func (q *inbox) put(p []byte, closed func() bool) (int, bool) {
 		k := min(len(p)-n, q.max-q.pending)
 		q.buf = append(q.buf, p[n:n+k]...)
 		q.pending += k
+		q.total += int64(k)
 		n += k
 		q.wake()
 	}
@@ -107,4 +109,12 @@ func (q *inbox) attached(r *widget.Root) {
 	q.posted = false
 	q.mu.Unlock()
 	q.take()
+}
+
+// taken reports how many bytes were ever queued, and whether all of
+// them are on the screen.
+func (q *inbox) taken() (total int64, all bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.total, q.pending == 0
 }

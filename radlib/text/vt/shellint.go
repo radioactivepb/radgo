@@ -223,6 +223,25 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 // size. The line is then not rewrapped by Resize: see reflower.
 func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 
+// promptBound is how far up the cursor may be moved by a count of rows:
+// the top of the screen or of the scrolling region, and while the shell
+// is editing a prompt whose first row is known, that row. A shell goes
+// up from the cursor to where it started drawing, by its own count of
+// rows. When the count is too high the rows above the prompt, which are
+// output and not the shell's, would be erased with the old prompt: zsh
+// counts one row too many after drawing in a window of one or two rows.
+// Stopping at the prompt's first row is where a right count would have
+// ended.
+func (s *Screen) promptBound() int {
+	top := s.upperBound()
+	if p := &s.prompt; s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	return top
+}
+
 // dropMarks forgets the prompt marks on lines a..b.
 func (s *Screen) dropMarks(a, b int64) {
 	s.alignMarks()

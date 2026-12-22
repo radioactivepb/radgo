@@ -78,6 +78,11 @@ type core struct {
 
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
+	// hold is asked before the grid changes to the size the widget now
+	// has room for (want). When it returns true the grid keeps its size
+	// for now, and whoever held it calls fit later.
+	hold func() bool
+	want [2]int
 	// onPixels is called after the cells change size in device pixels
 	// (a zoom) when the grid keeps its columns and rows. cellPx is the
 	// size given to the screen, and pxMoved marks it changed since the
@@ -270,12 +275,24 @@ func (c *core) arrange() {
 	sz := c.base.Size()
 	cols := max(1, int((sz.W-2*pad)/c.cw))
 	rows := max(1, int((sz.H-2*pad)/c.ch))
+	c.want = [2]int{cols, rows}
+	if (cols != c.cols || rows != c.rows) && c.hold != nil && c.hold() {
+		return
+	}
 	c.resize(cols, rows)
 	if c.pxMoved { // same grid, new pixel sizes
 		c.pxMoved = false
 		if c.onPixels != nil {
 			c.onPixels()
 		}
+	}
+}
+
+// fit gives the grid the size the widget has room for, after hold kept
+// it from changing.
+func (c *core) fit() {
+	if c.want[0] > 0 {
+		c.resize(c.want[0], c.want[1])
 	}
 }
 

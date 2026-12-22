@@ -169,6 +169,7 @@ func New(opt *Options) *Display {
 		}
 		d.region = live.New(d.out, cols, rows, ansi.Runes)
 		d.region.Hidden = d.hide
+		d.region.Patient = true // bars wait while the window is too short for them
 		d.region.Size = func() (int, int, bool) {
 			ws, err := term.Size(d.file)
 			return int(ws.Col), int(ws.Row), err == nil

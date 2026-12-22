@@ -1,7 +1,9 @@
 package live
 
 import (
+	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -528,6 +530,82 @@ func TestSafeCut(t *testing.T) {
 	} {
 		if got := SafeCut([]byte(tc.in)); got != tc.want {
 			t.Errorf("SafeCut(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+// A window made so short that the region's top scrolls off it: a draw
+// that changes nothing writes nothing, as it could only redraw the rows
+// left on the screen, and the rows above would be a second copy when a
+// taller window brings them back. A draw that changes something still
+// draws. A Patient caller's draws all wait (#105).
+func TestRegionOutOfReach(t *testing.T) {
+	for _, patient := range []bool{false, true} {
+		var out bytes.Buffer
+		tm := newSimTerm(20, 8, simOpt{reflow: true, pull: true})
+		r := New(&out, 20, 8, ansi.Runes)
+		r.noReflow, r.late = false, false
+		r.Patient = patient
+		r.Size = func() (int, int, bool) { return tm.w, tm.h, true }
+		flush := func() int {
+			n := out.Len()
+			tm.Write(out.Bytes())
+			out.Reset()
+			return n
+		}
+		tm.Write([]byte("out 1\r\nout 2\r\n"))
+		rows := []string{"status", "branch", "edit> text"}
+		draw := func(rows []string) int {
+			last := len(rows) - 1
+			r.Draw(rows, nil, last, len(rows[last]))
+			return flush()
+		}
+		draw(rows)
+		resize := func(w, h int) {
+			tm.Resize(w, h)
+			r.Resize(w, h)
+			if !r.Settle() {
+				t.Fatal("Settle")
+			}
+		}
+		resize(20, 1)
+		if n := draw(rows); n != 0 {
+			t.Errorf("patient %v: a draw of the same rows wrote %d bytes with the top out of reach", patient, n)
+		}
+		changed := []string{"status", "branch", "edit> text!"}
+		if n := draw(changed); (n == 0) != patient {
+			t.Errorf("patient %v: a draw of other rows wrote %d bytes with the top out of reach", patient, n)
+		}
+		if patient {
+			resize(20, 8)
+			draw(changed)
+			want := []string{"out 1", "out 2", "status", "branch", "edit> text!"}
+			if got := tm.text(); !slices.Equal(got[:len(want)], want) || strings.Join(got[len(want):], "") != "" {
+				t.Errorf("patient: after the window is tall again:\n%q\nwant\n%q", got, want)
+			}
+			continue
+		}
+		// The rows drawn at one row high are out of reach for good; the
+		// same rows again in a tall window replace what can be reached.
+		tm2 := newSimTerm(20, 8, simOpt{reflow: true, pull: true})
+		r2 := New(&out, 20, 8, ansi.Runes)
+		r2.noReflow, r2.late = false, false
+		r2.Size = func() (int, int, bool) { return tm2.w, tm2.h, true }
+		tm2.Write([]byte("out 1\r\nout 2\r\n"))
+		r2.Draw(rows, nil, 2, 10)
+		tm2.Write(out.Bytes())
+		out.Reset()
+		for _, h := range []int{1, 8} {
+			tm2.Resize(20, h)
+			r2.Resize(20, h)
+			r2.Settle()
+			r2.Draw(rows, nil, 2, 10)
+			tm2.Write(out.Bytes())
+			out.Reset()
+		}
+		want := []string{"out 1", "out 2", "status", "branch", "edit> text"}
+		if got := tm2.text(); !slices.Equal(got[:len(want)], want) || strings.Join(got[len(want):], "") != "" {
+			t.Errorf("after a rest at one row and a tall window again:\n%q\nwant\n%q", got, want)
 		}
 	}
 }

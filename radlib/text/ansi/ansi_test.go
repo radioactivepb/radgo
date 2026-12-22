@@ -2,6 +2,7 @@ package ansi
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -158,6 +159,22 @@ func TestWrap(t *testing.T) {
 	}
 }
 
+func TestWrapSeqStops(t *testing.T) {
+	s := red + "a b\n\nc d" + reset
+	all := Wrap(s, 1, Runes)
+	for n := 1; n <= len(all); n++ {
+		var got []string
+		for l := range WrapSeq(s, 1, Runes) {
+			if got = append(got, l); len(got) == n {
+				break // yield must not be called again: that would panic
+			}
+		}
+		if !reflect.DeepEqual(got, all[:n]) {
+			t.Errorf("first %d lines = %q, want %q", n, got, all[:n])
+		}
+	}
+}
+
 func TestSGRState(t *testing.T) {
 	tests := []struct{ seqs, open string }{
 		{"\x1b[1m\x1b[22m", ""},
@@ -261,6 +278,50 @@ func TestCut(t *testing.T) {
 	for _, tt := range tests {
 		if got := Cut(tt.s, tt.cells, Runes); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Cut(%q, %d) = %q, want %q", tt.s, tt.cells, got, tt.want)
+		}
+	}
+}
+
+func TestIsolate(t *testing.T) {
+	tests := []struct {
+		s    string
+		want []string
+	}{
+		{"", []string{""}},
+		{"a,b,", []string{"a", "b", ""}},
+		{red + "a,b" + reset + ",c", []string{red + "a" + reset, red + "b" + reset, "c"}},
+		{link + "a,b" + linkEnd, []string{link + "a" + linkEnd, link + "b" + linkEnd}},
+		{red + ",," + reset + "x", []string{red + reset, red + reset, red + reset + "x"}},
+		{"\x1b[3,1mx", []string{"[3", "1mx"}}, // the split cut the sequence
+	}
+	for _, tt := range tests {
+		if got := slices.Collect(Isolate(strings.SplitSeq(tt.s, ","))); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Isolate(%q) = %q, want %q", tt.s, got, tt.want)
+		}
+	}
+	for range Isolate(slices.Values([]string{"a", red, "b"})) {
+		break // stopping early must not panic
+	}
+	for p := range Isolate(slices.Values([]string{red, "b", "c"})) {
+		if strings.Contains(p, "b") {
+			break
+		}
+	}
+}
+
+// TestReopenLong: codes that came in sequences of their own must not be
+// reopened as one that is too long to be read as a sequence.
+func TestReopenLong(t *testing.T) {
+	fg := "\x1b[38:2:" + strings.Repeat("0", 3000) + "m"
+	bg := "\x1b[48:2:" + strings.Repeat("0", 3000) + "m"
+	for _, l := range Wrap(fg+bg+"ab cd", 2, Runes) {
+		if w := Width(l, Runes); w != 2 {
+			t.Errorf("line is %d cells, want 2", w)
+		}
+	}
+	for p := range Isolate(slices.Values([]string{fg + bg + "ab", "cd"})) {
+		if w := Width(p, Runes); w != 2 {
+			t.Errorf("piece is %d cells, want 2", w)
 		}
 	}
 }

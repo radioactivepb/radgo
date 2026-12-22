@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 	"time"
@@ -66,6 +67,11 @@ func (h *agedHost) PresentDamage(rs ...gfx.Rect) error {
 
 func diffPixels(a, b *gfx.Surface) (n int, first string) {
 	for y := 0; y < a.H; y++ {
+		// Rows are nearly always equal, and comparing pixels one by one is
+		// slow with -race.
+		if bytes.Equal(a.Pix[y*a.Stride:][:a.W*4], b.Pix[y*b.Stride:][:a.W*4]) {
+			continue
+		}
 		for x := 0; x < a.W; x++ {
 			i := y*a.Stride + x*4
 			j := y*b.Stride + x*4

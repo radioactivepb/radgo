@@ -25,9 +25,9 @@ var presentation = map[string]bool{
 	"color": true, "color-interpolation": true, "color-interpolation-filters": true,
 	"color-rendering": true, "cursor": true, "direction": true, "display": true,
 	"dominant-baseline": true, "fill": true, "fill-opacity": true, "fill-rule": true,
-	"filter": true, "flood-color": true, "flood-opacity": true, "font": true,
+	"filter": true, "flood-color": true, "flood-opacity": true,
 	"font-family": true, "font-size": true, "font-size-adjust": true, "font-stretch": true,
-	"font-style": true, "font-variant": true, "font-weight": true, "font-kerning": true,
+	"font-style": true, "font-variant": true, "font-weight": true,
 	"glyph-orientation-vertical": true, "image-rendering": true,
 	"letter-spacing": true, "lighting-color": true, "marker-end": true, "marker-mid": true,
 	"marker-start": true, "mask": true, "mask-type": true,
@@ -38,8 +38,7 @@ var presentation = map[string]bool{
 	"stroke-width": true, "text-anchor": true, "text-decoration": true,
 	"text-rendering": true, "transform-origin": true, "unicode-bidi": true,
 	"vector-effect": true, "visibility": true, "white-space": true, "word-spacing": true,
-	"writing-mode": true, "font-variant-caps": true, "font-feature-settings": true,
-	"text-orientation": true,
+	"writing-mode": true, "text-orientation": true,
 }
 
 // styler computes element styles with the CSS cascade.

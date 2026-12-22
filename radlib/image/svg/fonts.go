@@ -60,6 +60,11 @@ type FontSet struct {
 
 	mu      sync.Mutex
 	maxOpen int
+	// lastResort holds fonts whose head table marks them as last resort
+	// fonts (a box for every character); fallback skips them while
+	// another font has the character, through an index without them.
+	lastResort map[fontKey]bool
+	noLast     *sysfont.Index
 	open    map[fontKey]*list.Element // of *openFace
 	lru     list.List
 	failed  map[fontKey]bool
@@ -174,9 +179,7 @@ func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font {
 	if r == 0 {
 		f, ok = sysfont.Match(s.fonts, fams, weight, req.Italic)
 	} else {
-		s.mu.Lock() // the index loads character maps lazily
-		f, ok = s.index.Match(r, fams, weight, req.Italic)
-		s.mu.Unlock()
+		f, ok = s.fallback(r, fams, weight, req.Italic)
 	}
 	if !ok {
 		return nil
@@ -184,10 +187,57 @@ func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font {
 	return s.load(fontKey{f.Path, f.Index})
 }
 
+// fallback finds a font with r, avoiding last resort fonts.
+func (s *FontSet) fallback(r rune, fams []string, weight int, italic bool) (sysfont.Font, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.index
+	if s.noLast != nil {
+		idx = s.noLast
+	}
+	for {
+		f, ok := idx.Match(r, fams, weight, italic)
+		if !ok {
+			break
+		}
+		k := fontKey{f.Path, f.Index}
+		if !s.lastResort[k] {
+			face := s.loadLocked(k)
+			if face == nil || !isLastResort(face) {
+				return f, true
+			}
+			if s.lastResort == nil {
+				s.lastResort = map[fontKey]bool{}
+			}
+			s.lastResort[k] = true
+		}
+		var rest []sysfont.Font
+		for _, g := range s.fonts {
+			if !s.lastResort[fontKey{g.Path, g.Index}] {
+				rest = append(rest, g)
+			}
+		}
+		s.noLast = sysfont.NewIndex(rest, nil)
+		idx = s.noLast
+	}
+	// Only a last resort font has r: use it, as browsers do.
+	return s.index.Match(r, fams, weight, italic)
+}
+
+// isLastResort reports the head table's last resort font flag (bit 14).
+func isLastResort(f *sfnt.Font) bool {
+	h := f.Table("head")
+	return len(h) >= 18 && (uint16(h[16])<<8|uint16(h[17]))&(1<<14) != 0
+}
+
 // load opens a face, keeping the most recently used ones.
 func (s *FontSet) load(k fontKey) *sfnt.Font {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.loadLocked(k)
+}
+
+func (s *FontSet) loadLocked(k fontKey) *sfnt.Font {
 	if el, ok := s.open[k]; ok {
 		s.lru.MoveToFront(el)
 		return el.Value.(*openFace).face

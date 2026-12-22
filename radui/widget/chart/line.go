@@ -218,17 +218,18 @@ func (c *LineChart) Attached() {
 	}
 }
 
-// watch watches s for the chart. The watcher stops itself at the first
-// change after the chart has left its tree, so a series that outlives
-// the chart does not keep it.
+// Detached stops watching the series, so a series that outlives the
+// chart does not keep it, and ends the hover (widget.Detacher).
+//
+// Experimental: new in 0.3.
+func (c *LineChart) Detached() {
+	c.unwatch()
+	c.dropHover()
+}
+
+// watch watches s for the chart, until Detached.
 func (c *LineChart) watch(s *Series) func() {
 	return s.watch(func() {
-		r := c.Root()
-		if r == nil {
-			c.unwatch()
-			c.dropHover()
-			return
-		}
 		c.Invalidate()
 		switch {
 		case c.hover == nil:
@@ -236,7 +237,7 @@ func (c *LineChart) watch(s *Series) func() {
 			c.dirty = true // OnHover changed a series
 		case !c.refresh:
 			c.refresh = true
-			r.Post(func() { c.rehover(true) })
+			c.Root().Post(func() { c.rehover(true) })
 		}
 	})
 }

@@ -125,8 +125,11 @@ func openPipe(name string) (*duplex, syscall.Handle, error) {
 	}
 	// The first pipe is still served, so its server was alive when
 	// OpenProcess ran: proc is that process, not a reuse of its pid.
-	if _, err := win32.PeekNamedPipe(win32.Handle(hs[0])); err != nil {
-		return fail(fmt.Errorf("elevate: the channel's server went away: %w", err))
+	// Start writes nothing before the helper's hello, so data already
+	// waiting is refused too: a closed pipe with data left in it would
+	// still peek as open.
+	if n, err := win32.PeekNamedPipe(win32.Handle(hs[0])); err != nil || n != 0 {
+		return fail(fmt.Errorf("elevate: the channel's server went away or spoke first (%d bytes, %v)", n, err))
 	}
 	return &duplex{r: os.NewFile(uintptr(hs[0]), name), w: os.NewFile(uintptr(hs[1]), replyName(name))}, proc, nil
 }

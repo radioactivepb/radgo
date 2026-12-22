@@ -55,6 +55,7 @@ func WriteText(w io.Writer, d *docx.Document) error {
 		textStyles: map[string]string{},
 		paraStyles: map[string]string{},
 		named:      map[string]string{},
+		usedNames:  map[string]bool{},
 		fonts:      map[string]bool{},
 		media:      map[[32]byte]string{},
 		listStyles: map[int]*listStyle{},
@@ -95,6 +96,7 @@ type odtWriter struct {
 	textStyles map[string]string // text properties -> T name
 	paraStyles map[string]string // parent + properties -> P name
 	named      map[string]string // display name -> style name, for styles.xml
+	usedNames  map[string]bool   // the style names in named
 	namedOrder []string
 	headings   [10]bool // Heading_20_N styles used
 	fonts      map[string]bool
@@ -102,7 +104,8 @@ type odtWriter struct {
 	frames     int
 	media      map[[32]byte]string // image data hash -> part name
 	pictures   []part
-	notes      int // notes written, for their IDs
+	notes      int                // notes written, for their IDs
+	noteRefs   map[[2]int]noteRef // by class (0 footnote) and docx ID
 	footnotes  int
 	endnotes   int
 
@@ -113,6 +116,9 @@ type odtWriter struct {
 	listOrder  []int
 	listSeen   map[int]bool // list IDs that had a list element before
 }
+
+// noteRef is a note written: its ID and citation.
+type noteRef struct{ name, citation string }
 
 // listStyle is the list style written for one docx list ID.
 type listStyle struct {
@@ -133,17 +139,19 @@ func (tw *odtWriter) page() {
 	}
 	tw.pageW, tw.pageH = page.Width, page.Height
 	tw.marginT, tw.marginR, tw.marginB, tw.marginL = m, m, m, m
-	// The last section's page, unless PageSize or Margins say
-	// otherwise, as Document.Write does.
+	// The last section's page, unless PageSize or Margins are set and
+	// differ from it (Read makes them equal), as Document.Write does.
 	if s := d.Section; s != nil {
-		if d.PageSize.Width <= 0 || d.PageSize.Height <= 0 {
+		sizeWins := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
+		marginWins := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+		if !sizeWins {
 			if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
 				tw.pageW, tw.pageH = s.Page.Size.Width, s.Page.Size.Height
 			} else if s.Page.Landscape && tw.pageH > tw.pageW {
 				tw.pageW, tw.pageH = tw.pageH, tw.pageW
 			}
 		}
-		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && d.Margins <= 0 {
+		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && !marginWins {
 			// ODF margins are not negative. Word's top and bottom are
 			// negative for a margin of that size the header does not
 			// push down.
@@ -186,23 +194,15 @@ func (tw *odtWriter) namedStyle(display string) string {
 	if n, ok := tw.named[display]; ok {
 		return n
 	}
-	n := styleName(display)
-	// Names must stay unique after encoding.
-	for i := 2; ; i++ {
-		clash := false
-		for _, v := range tw.named {
-			if v == n {
-				clash = true
-				break
-			}
-		}
-		// Standard, the heading styles and the automatic paragraph
-		// styles (P1, P2, ...) are WriteText's own names.
-		if !clash && n != "Standard" && !strings.HasPrefix(n, "Heading_20_") && !autoName(n) {
-			break
-		}
-		n = styleName(display) + "_" + strconv.Itoa(i)
+	base := styleName(display)
+	n := base
+	// Names must stay unique after encoding. Standard, the heading
+	// styles and the automatic paragraph styles (P1, P2, ...) are
+	// WriteText's own names.
+	for i := 2; tw.usedNames[n] || n == "Standard" || strings.HasPrefix(n, "Heading_20_") || autoName(n); i++ {
+		n = base + "_" + strconv.Itoa(i)
 	}
+	tw.usedNames[n] = true
 	tw.named[display] = n
 	tw.namedOrder = append(tw.namedOrder, display)
 	return n
@@ -503,15 +503,17 @@ func (tw *odtWriter) runs(b *strings.Builder, runs []docx.Run, heading bool, dep
 		case r.Field != "":
 			// One field: the neighbouring runs with the same Field.
 			// It is shown in the first run's formatting.
-			text := r.Text
+			var tb strings.Builder
+			tb.WriteString(r.Text)
 			for i+1 < len(runs) && runs[i+1].Field == r.Field && runs[i+1].Link == r.Link && runs[i+1].Image == nil &&
 				runs[i+1].Footnote == 0 && runs[i+1].Endnote == 0 {
 				i++
-				text += runs[i].Text
+				tb.WriteString(runs[i].Text)
 				if runs[i].TextBox != nil {
 					boxes = append(boxes, runs[i].TextBox)
 				}
 			}
+			text := tb.String()
 			open()
 			// Page fields hold plain text only.
 			plainField := func(tag, attrs string) {
@@ -550,8 +552,23 @@ func (tw *odtWriter) note(b *strings.Builder, r docx.Run, depth int) {
 	if !ok || depth >= maxWriteDepth {
 		return
 	}
+	// A note is written once, at its first reference; later ones (and
+	// a note that refers to itself) refer to it, as a model read from
+	// a file can share a note between references.
+	key := [2]int{0, id}
+	if r.Footnote == 0 {
+		key[0] = 1
+	}
+	if ref, ok := tw.noteRefs[key]; ok {
+		fmt.Fprintf(b, `<text:note-ref text:note-class="%s" text:reference-format="text" text:ref-name="%s">%s</text:note-ref>`, class, ref.name, ref.citation)
+		return
+	}
 	tw.notes++
 	*count++
+	if tw.noteRefs == nil {
+		tw.noteRefs = map[[2]int]noteRef{}
+	}
+	tw.noteRefs[key] = noteRef{"ftn" + strconv.Itoa(tw.notes), strconv.Itoa(*count)}
 	fmt.Fprintf(b, `<text:note text:id="ftn%d" text:note-class="%s"><text:note-citation>%d</text:note-citation><text:note-body>`, tw.notes, class, *count)
 	// Note bodies are their own blocks: list state is saved around them.
 	saveID, saveDepth := tw.listID, tw.listDepth
@@ -725,13 +742,27 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 		cols = max(cols, col)
 	}
 	cols = min(cols, 1<<14)
-	at := func(i, col int) *docx.TableCell {
+	// below[i][col] is the number of rows under row i, column col,
+	// that continue a vertical merge; one pass from the bottom.
+	merged := make([]map[int]bool, len(t.Rows))
+	for i := range grid {
 		for _, g := range grid[i] {
-			if g.col == col {
-				return g.cell
+			if g.cell.Merged {
+				if merged[i] == nil {
+					merged[i] = map[int]bool{}
+				}
+				merged[i][g.col] = true
 			}
 		}
-		return nil
+	}
+	below := make([]map[int]int, len(t.Rows))
+	for i := len(t.Rows) - 2; i >= 0; i-- {
+		for col := range merged[i+1] {
+			if below[i] == nil {
+				below[i] = map[int]int{}
+			}
+			below[i][col] = 1 + below[i+1][col]
+		}
 	}
 	ts := "Tbl" + strconv.Itoa(tw.tables)
 	fmt.Fprintf(&tw.auto, `<style:style style:name="%s" style:family="table"><style:table-properties style:width="%s" table:align="margins"/></style:style>`, ts, pt(tw.textW))
@@ -769,14 +800,7 @@ func (tw *odtWriter) table(b *strings.Builder, t *docx.Table, depth int) {
 				}
 				continue
 			}
-			rows := 1
-			for k := i + 1; k < len(t.Rows); k++ {
-				if below := at(k, g.col); below != nil && below.Merged {
-					rows++
-					continue
-				}
-				break
-			}
+			rows := 1 + below[i][g.col]
 			b.WriteString(`<table:table-cell table:style-name="TblCell" office:value-type="string"`)
 			if span > 1 {
 				fmt.Fprintf(b, ` table:number-columns-spanned="%d"`, span)

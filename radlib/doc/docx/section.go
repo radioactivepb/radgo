@@ -18,6 +18,10 @@ type Section struct {
 	Page   PageSetup
 	Header HeaderFooter
 	Footer HeaderFooter
+	// Break is how the section starts: "" on a new page, or
+	// "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
+	// section break types). Write ignores other values.
+	Break string
 }
 
 // HeaderFooter holds the three kinds of header (or footer) a section can
@@ -120,6 +124,10 @@ var fieldNamesSet = append([]string(nil), FieldNames...)
 // section: three kinds each.
 const maxHdrFtrRefs = 6
 
+// maxHdrFtrNodes is the XML nodes all header and footer parts of a
+// document may hold together (as one part may).
+const maxHdrFtrNodes = 4 << 20
+
 // sectRefs are a section's own header and footer part references by kind
 // (0 default, 1 first, 2 even), and its title-page flag.
 type sectRefs struct {
@@ -140,6 +148,9 @@ func hfKind(typ string) int {
 // section reads a sectPr element of a part with the given relationships.
 func (rd *reader) section(sp *elem, rels map[string]opc.Rel) *Section {
 	s := &Section{}
+	if t := sp.child("type"); t != nil && sectionBreaks[t.attr("val")] {
+		s.Break = t.attr("val")
+	}
 	if sz := sp.child("pgSz"); sz != nil {
 		w := twipAttr(sz, "w")
 		h := twipAttr(sz, "h")
@@ -148,8 +159,8 @@ func (rd *reader) section(sp *elem, rels map[string]opc.Rel) *Section {
 	}
 	if m := sp.child("pgMar"); m != nil {
 		s.Page.Margins = PageMargins{
-			Top: twipAttr(m, "top"), Right: twipAttr(m, "right"),
-			Bottom: twipAttr(m, "bottom"), Left: twipAttr(m, "left"),
+			Top: signedTwipAttr(m, "top"), Right: twipAttr(m, "right"),
+			Bottom: signedTwipAttr(m, "bottom"), Left: twipAttr(m, "left"),
 			Gutter: twipAttr(m, "gutter"),
 		}
 		s.Page.Header = twipAttr(m, "header")
@@ -191,6 +202,19 @@ func twipAttr(e *elem, name string) float64 {
 	}
 	return v / 20
 }
+
+// signedTwipAttr is twipAttr keeping the sign: Word's top and bottom
+// margins are negative for a margin the header does not push down.
+func signedTwipAttr(e *elem, name string) float64 {
+	v, err := strconv.ParseFloat(e.attr(name), 64)
+	if err != nil || v < -1e7 || v > 1e7 {
+		return 0
+	}
+	return v / 20
+}
+
+// sectionBreaks are the section break types Section.Break takes.
+var sectionBreaks = map[string]bool{"continuous": true, "evenPage": true, "oddPage": true, "nextColumn": true}
 
 // resolveSections fills each section's headers and footers in document
 // order, applying Word's inheritance between sections.
@@ -235,14 +259,18 @@ func (rd *reader) hdrFtrPart(part string) []Block {
 	if part == "" {
 		return nil
 	}
-	if b, ok := rd.hdrFtrCache[part]; ok {
+	key := strings.ToLower(opc.Clean(part))
+	if b, ok := rd.hdrFtrCache[key]; ok {
 		return b
 	}
 	if rd.hdrFtrCache == nil {
 		rd.hdrFtrCache = map[string][]Block{}
+		rd.hfNodes = maxHdrFtrNodes
 	}
-	rd.hdrFtrCache[part] = nil
-	root, err := rd.tree(part)
+	rd.hdrFtrCache[key] = nil
+	// All header and footer parts share one node budget, so many
+	// large parts cannot multiply what one part may use.
+	root, err := rd.treeBudget(part, &rd.hfNodes)
 	if err != nil {
 		return nil
 	}
@@ -264,7 +292,7 @@ func (rd *reader) hdrFtrPart(part string) []Block {
 	if blocks == nil {
 		blocks = []Block{}
 	}
-	rd.hdrFtrCache[part] = blocks
+	rd.hdrFtrCache[key] = blocks
 	return blocks
 }
 
@@ -354,6 +382,10 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	}
 	if ft <= 0 {
 		ft = 708
+	}
+	// The break type follows the references, before pgSz.
+	if sectionBreaks[s.Break] {
+		b.WriteString(`<w:type w:val="` + s.Break + `"/>`)
 	}
 	fmt.Fprintf(b, `<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`,
 		twips(size.Width), twips(size.Height), orient,

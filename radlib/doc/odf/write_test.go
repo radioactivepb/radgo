@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -709,6 +710,68 @@ func TestWriteTextEdges(t *testing.T) {
 		}
 	}
 	if got.Margins != 50 {
+		t.Errorf("margins %v", got.Margins)
+	}
+}
+
+// Whole-feature review cases: notes referred to more than once or by
+// themselves, many style names, and section margins from Read.
+func TestWriteTextNotesOnce(t *testing.T) {
+	self := []docx.Block{&docx.Paragraph{Runs: []docx.Run{{Text: "loop"}, {Footnote: 1}, {Footnote: 1}}}}
+	d := &docx.Document{
+		Footnotes: map[int][]docx.Block{1: self},
+		Blocks:    []docx.Block{&docx.Paragraph{Runs: []docx.Run{{Text: "a"}, {Footnote: 1}, {Text: "b"}, {Footnote: 1}}}},
+	}
+	c := content(t, writeODT(t, d))
+	if strings.Count(c, "<text:note ") != 1 || strings.Count(c, "<text:note-ref ") != 3 {
+		t.Errorf("notes:\n%s", c)
+	}
+	got := readODT(t, writeODT(t, d))
+	if len(got.Footnotes) != 1 {
+		t.Errorf("%d footnotes", len(got.Footnotes))
+	}
+}
+
+func TestWriteTextManyStyles(t *testing.T) {
+	var blocks []docx.Block
+	for i := range 20000 {
+		blocks = append(blocks, &docx.Paragraph{Style: "s" + strconv.Itoa(i), Runs: []docx.Run{{Text: "x"}}})
+	}
+	// Names that collide after encoding.
+	blocks = append(blocks, &docx.Paragraph{Style: "a b"}, &docx.Paragraph{Style: "a_20_b"}, &docx.Paragraph{Style: "a_20_b_2"})
+	start := time.Now()
+	got := readODT(t, writeODT(t, &docx.Document{Blocks: blocks}))
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
+	}
+	n := len(got.Blocks)
+	for i, want := range []string{"a b", "a_20_b", "a_20_b_2"} {
+		if s := got.Blocks[n-3+i].(*docx.Paragraph).Style; s != want {
+			t.Errorf("style %q, want %q", s, want)
+		}
+	}
+}
+
+func TestWriteTextSectionMargins(t *testing.T) {
+	// As Read gives it: Margins is the section's left margin.
+	d := &docx.Document{PageSize: docx.PageSize{Width: 612, Height: 792}, Margins: 90,
+		Section: &docx.Section{Page: docx.PageSetup{Size: docx.PageSize{Width: 612, Height: 792}, Margins: docx.PageMargins{Top: 72, Right: 60, Bottom: 54, Left: 90}}}}
+	data := writeODT(t, d)
+	z, _ := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	for _, f := range z.File {
+		if f.Name != "styles.xml" {
+			continue
+		}
+		rc, _ := f.Open()
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		if !strings.Contains(string(b), `fo:margin-top="72pt" fo:margin-right="60pt" fo:margin-bottom="54pt" fo:margin-left="90pt"`) {
+			t.Errorf("page layout: %s", b)
+		}
+	}
+	// Margins set to something else wins, as in Document.Write.
+	d.Margins = 36
+	if got := readODT(t, writeODT(t, d)); got.Margins != 36 {
 		t.Errorf("margins %v", got.Margins)
 	}
 }

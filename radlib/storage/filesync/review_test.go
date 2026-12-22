@@ -655,6 +655,29 @@ func TestStuckOldVersionEdited(t *testing.T) {
 	p.want("x", "six")
 }
 
+// Where case matters, B may be another file than the b of the last sync, even
+// if it has the size and time of that one.
+func TestOtherSpellingOtherFile(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.a.plain, p.b.fold = true, true
+	p.save(p.a, "b", "one")
+	p.later()
+	p.later()
+	_, _, was, err := p.a.at("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.a.removeAll("b")
+	p.save(p.a, "B", "two")
+	_, _, n, err := p.a.at("B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.mtime = was.mtime
+	p.later()
+	p.want("B", "two")
+}
+
 // On a file system without change times, a file is saved with the size and
 // the time it had. When it is to be deleted, that comes out, and it is taken
 // for the edit that it is.

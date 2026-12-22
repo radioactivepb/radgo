@@ -59,6 +59,15 @@ func TestLostRelease(t *testing.T) {
 		t.Errorf("capture %T, buttons %b held", r.capture, r.buttons)
 	}
 
+	// A release the window found lost, and says so by its position,
+	// cancels the press: no click, no paste, no drop.
+	send(a, window.ButtonMiddle, true)
+	r.Handle(window.ButtonEvent{Button: window.ButtonMiddle, X: -1 << 20, Y: -1 << 20})
+	want("a release reported lost", a, PointerDown, PointerCancel)
+	if r.capture != nil || r.buttons != 0 {
+		t.Errorf("reported lost: capture %T, buttons %b held", r.capture, r.buttons)
+	}
+
 	// Two buttons at once are still one press, and a release that comes
 	// twice does not end the other button's.
 	send(a, window.ButtonLeft, true)

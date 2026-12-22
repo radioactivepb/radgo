@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
@@ -272,4 +273,67 @@ func TestOutputReviewCases(t *testing.T) {
 	if !o.Following() {
 		t.Fatal("Down at the end did not follow")
 	}
+}
+
+// damageHost is a window with one framebuffer that keeps its content, so
+// the Root repaints only what changed.
+type damageHost struct {
+	fb    *gfx.Surface
+	shown bool
+}
+
+func (h *damageHost) Size() (int, int)        { return h.fb.W, h.fb.H }
+func (h *damageHost) Scale() float64          { return 1 }
+func (h *damageHost) FramePending() bool      { return false }
+func (h *damageHost) SetCursor(window.Cursor) {}
+
+func (h *damageHost) Framebuffer() *gfx.Surface {
+	h.fb.ResetState()
+	return h.fb
+}
+
+func (h *damageHost) FramebufferAge() int {
+	if h.shown {
+		return 1
+	}
+	return 0
+}
+
+func (h *damageHost) Present() error                  { h.shown = true; return nil }
+func (h *damageHost) PresentDamage(...gfx.Rect) error { return h.Present() }
+
+// TestDamageOutputFocusRing checks that the focus ring of an Output comes
+// and goes whole (#139): what lies outside the widget is not repainted
+// with it.
+func TestDamageOutputFocusRing(t *testing.T) {
+	th, err := widgettest.Theme(widget.Dark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, b := NewOutput(nil), widget.NewButton("B", nil)
+	host := &damageHost{fb: gfx.NewSurface(300, 200)}
+	r := widget.NewRoot(host, th)
+	r.SetContent(widget.Column(b, o).WithPadding(widget.Pad(8)))
+	check := func(what string) {
+		t.Helper()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		full := gfx.NewSurface(host.fb.W, host.fb.H)
+		r.Paint(full)
+		n := 0
+		for i := 0; i < len(full.Pix); i += 4 {
+			if !bytes.Equal(full.Pix[i:i+4], host.fb.Pix[i:i+4]) {
+				n++
+			}
+		}
+		if n > 0 {
+			t.Errorf("%s: %d pixels differ from a full repaint", what, n)
+		}
+	}
+	check("start")
+	o.Focus()
+	check("focus")
+	b.Focus()
+	check("focus lost")
 }

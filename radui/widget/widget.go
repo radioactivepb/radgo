@@ -238,9 +238,9 @@ func (b *Base) Bounds() gfx.Rect { return gfx.Rect{W: b.rect.W, H: b.rect.H} }
 // SetRect places the widget. Containers call it from Arrange.
 func (b *Base) SetRect(r gfx.Rect) {
 	if r != b.rect {
-		b.Invalidate() // the old area
+		b.invalidateTree() // the old area
 		b.rect = r
-		b.Invalidate() // the new one
+		b.invalidateTree() // the new one
 	}
 }
 
@@ -384,6 +384,7 @@ func (b *Base) attachChild(c Widget) {
 func (b *Base) detachChild(c Widget) {
 	cb := c.WidgetBase()
 	if b.root != nil {
+		cb.invalidateTree() // it may have drawn outside b
 		detach(c, b.root)
 	}
 	cb.parent = nil
@@ -473,7 +474,7 @@ func (b *Base) Hidden() bool { return b.hidden }
 func (b *Base) SetHidden(h bool) {
 	if b.hidden != h {
 		b.hidden = h
-		b.Invalidate()
+		b.invalidateTree()
 		b.Relayout()
 		if h && b.root != nil {
 			b.root.hiddenChanged(b.self)
@@ -549,7 +550,34 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() {
+func (b *Base) Invalidate() { b.invalidate(overflows) }
+
+// invalidateTree is Invalidate for a widget that moves, comes or goes with
+// all in it: a focus ring or shadow of a widget in it may lie outside b's
+// rectangle, where Invalidate does not reach.
+func (b *Base) invalidateTree() { b.invalidate(treeOverflows) }
+
+// treeOverflows reports whether w or a widget shown in it may draw outside
+// w's rectangle.
+func treeOverflows(w Widget) bool {
+	if overflows(w) {
+		return true
+	}
+	b := w.WidgetBase()
+	if b.clip {
+		return false // it cuts its children off
+	}
+	for _, c := range b.children {
+		if !c.WidgetBase().hidden && treeOverflows(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// invalidate is Invalidate; over says whether the widget reaches outside its
+// rectangle.
+func (b *Base) invalidate(over func(Widget) bool) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -564,7 +592,7 @@ func (b *Base) Invalidate() {
 	}
 	r := b.WindowRect()
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	if overflows(b.self) {
+	if over(b.self) {
 		r = r.Inset(-overflowMargin)
 	}
 	b.root.damageFrom(top, r)

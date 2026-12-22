@@ -19,6 +19,7 @@ Branch `v0.4`.
 
 ### RadLib
 - net/mailmsg: a header line that holds encoded words is at most 76 characters long, the limit of RFC 2047, not 78 (#85).
+- net/webdav: `Options.LimitAuthToEndpoint` (off by default) sends credentials only to the endpoint's own path and below it. The package doc says what a redirect carries to another host (#70).
 
 ### RadUI
 

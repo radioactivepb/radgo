@@ -139,9 +139,12 @@ func csi(b *strings.Builder, n int, final byte) {
 // clearing the screen and keeps a copy of the screen in its history, a
 // copy of the prompt for every key when the prompt is on the first row.
 func (r *Region) clear(b *strings.Builder) {
+	fresh := false
 	if r.sync() {
 		// The terminal has a new size that the caller has not told
-		// of yet: this draw could not wait.
+		// of yet: this draw could not wait. After a quiet time that
+		// size is the terminal's also where sizes are told late.
+		fresh = !r.resizing
 		if !r.last {
 			r.resizing = true
 		}
@@ -155,7 +158,7 @@ func (r *Region) clear(b *strings.Builder) {
 		switch {
 		case r.noReflow:
 			// The rows are where they were.
-		case (r.resizing || r.last) && r.late:
+		case (r.resizing || r.last) && r.late && !fresh:
 			// A draw that could not wait for the size to settle,
 			// where the size is told late, and Park did not come
 			// first. The width may be another by now, so go up only

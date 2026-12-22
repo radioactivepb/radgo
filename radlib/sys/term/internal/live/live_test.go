@@ -497,6 +497,16 @@ func TestRegionParkLate(t *testing.T) {
 	r.Settle()
 	r.Draw([]string{"> a"}, nil, 0, 3)
 	check(t, s, []string{"keep", "log", "> a", ""}, 3, 2)
+
+	// A draw that finds the new size itself, before Resize is called,
+	// is at that moment too.
+	r.Size = func() (int, int, bool) { c, h := s.Size(); return c, h, true }
+	r.Draw(ansi.Cut(strings.Repeat("0123456789", 4), 16, ansi.Runes), []bool{true, true, false}, 2, 8)
+	s.Resize(10, 12)
+	r.WriteAbove([]byte("log 2"))
+	if got := screenText(s, 4); got[0] != "keep" || got[1] != "log" || got[2] != "log 2" {
+		t.Fatalf("after a draw that found the size:\n%q", got)
+	}
 }
 
 func TestSafeCut(t *testing.T) {

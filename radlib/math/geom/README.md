@@ -1683,7 +1683,7 @@ Validate reports whether p is valid as described on [Polygon](<#Polygon>): every
 
 The result is nil, or an [\\\*InputError](<#InputError>) wrapping [ErrInvalid](<#ErrNonFinite>) with Problem, Ring (0 for Outer, i\+1 for Holes[i]), Vertex and At set to the first problem found; or one wrapping [ErrNonFinite](<#ErrNonFinite>) that names the first NaN or infinite coordinate; or an error wrapping [ErrTooLarge](<#ErrNonFinite>) when p has more vertices, touch points or work than lim allows (nil lim means the defaults).
 
-Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It runs in O((n \+ k) log n) steps for n vertices and k touch points, with a sweep line.
+Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points, plus O(n·a) moves in its sorted list of active edges, where a is the most edges one vertical line crosses (about √n for typical shapes, n/2 for a comb). Each hole costs a point\-in\-ring test against the edges to the right of one of its vertices. All of it counts against lim.MaxWork.
 
 Experimental: new in 0.3.
 

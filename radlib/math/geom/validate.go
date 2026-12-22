@@ -23,8 +23,12 @@ import (
 // lim means the defaults).
 //
 // Validate is exact: it decides every question with [Orient] on the
-// given float64 coordinates and never rounds. It runs in O((n + k) log n)
-// steps for n vertices and k touch points, with a sweep line.
+// given float64 coordinates and never rounds. It uses a sweep line:
+// O((n + k) log n) comparisons for n vertices and k touch points, plus
+// O(n·a) moves in its sorted list of active edges, where a is the most
+// edges one vertical line crosses (about √n for typical shapes, n/2 for
+// a comb). Each hole costs a point-in-ring test against the edges to the
+// right of one of its vertices. All of it counts against lim.MaxWork.
 //
 // Experimental: new in 0.3.
 func (p Polygon) Validate(lim *Limits) error {
@@ -539,11 +543,11 @@ func (v *validator) checkHoles() error {
 // of the other's holes.
 func (v *validator) checkOverlap() error {
 	var outers []RTreeEntry[int32]
-	holesOf := map[int][]int{}
+	var holes []RTreeEntry[int32]
 	for i := range v.rings {
 		r := &v.rings[i]
 		if r.hole {
-			holesOf[r.poly] = append(holesOf[r.poly], i)
+			holes = append(holes, RTreeEntry[int32]{Box: r.bound, Value: int32(i)})
 		} else {
 			outers = append(outers, RTreeEntry[int32]{Box: r.bound, Value: int32(i)})
 		}
@@ -551,6 +555,7 @@ func (v *validator) checkOverlap() error {
 	if len(outers) < 2 {
 		return nil
 	}
+	holeTree := NewRTree(holes)
 	tree := NewRTree(outers)
 	for _, o := range outers {
 		r := &v.rings[o.Value]
@@ -570,11 +575,14 @@ func (v *validator) checkOverlap() error {
 				continue
 			}
 			covered := false
-			for _, h := range holesOf[v.rings[g].poly] {
-				if !v.rings[h].bound.ContainsRect(r.bound) {
+			for hbox, h := range holeTree.Search(r.bound) {
+				if err := v.w.spend(1); err != nil {
+					return err
+				}
+				if v.rings[h].poly != v.rings[g].poly || !hbox.ContainsRect(r.bound) {
 					continue
 				}
-				if covered, _, err = v.inside(int(o.Value), h); err != nil {
+				if covered, _, err = v.inside(int(o.Value), int(h)); err != nil {
 					return err
 				}
 				if covered {

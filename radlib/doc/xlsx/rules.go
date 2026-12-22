@@ -252,8 +252,11 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 			if len(cf.Rules) > 0 && len(cfs) < maxRules {
 				if cf.Ranges = parseSqref(attr(se, "sqref"), &budget); len(cf.Ranges) > 0 {
 					cfs = append(cfs, cf)
+					continue
 				}
 			}
+			// A dropped format gives its rules back to the cap.
+			rules -= len(cf.Rules)
 		case "dataValidation":
 			if len(vals) >= maxRules {
 				if err := d.Skip(); err != nil {
@@ -797,7 +800,7 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 			}
 		}
 		f1 = `"` + strings.Join(v.List, ",") + `"`
-		if len([]rune(f1))-2 > 255 {
+		if utf16Len(f1)-2 > 255 {
 			return errors.New("xlsx: inline list longer than 255 characters")
 		}
 	}

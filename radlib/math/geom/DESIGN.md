@@ -260,9 +260,80 @@ v0.3-25-geom2) and taken out before release: on nearly equal curves and
 near cusps it could miss a crossing or report one twice. It is planned
 for 0.4.
 
+## Stage 3: triangulation (0.4, issue #89)
+
+`Polygon.Triangulate` (triangulate.go) validates the polygon, then sweeps
+it once more and cuts off triangles on the way (Hertel and Mehlhorn 1983).
+It uses `Orient` and comparisons only and makes no points, so the result is
+exact and the same on every platform. There is no second structure, such
+as a graph of monotone pieces, to keep consistent.
+
+Points are ordered by x, then y (`lexLess`); "left" and "less" mean that
+order. A *space* is where the inside of the polygon lies between two edges
+that are neighbours on the sweep line. The part of a space that has no
+triangles yet is bounded on the left by a chain of vertices c₀ … cₖ, from
+the last vertex met on the lower edge to the last one on the upper edge.
+Three things hold for every space between two steps:
+
+1. No vertex lies between the chain and the sweep line.
+2. From c₀ to cₖ the chain turns left or goes straight at each inner
+   vertex.
+3. The vertices grow up to cₘ, the last one met, and get less after it.
+
+At a vertex p, each space that p ends or lies in gets the triangles
+between p and the chain edges it sees, going down and up from cₘ and
+stopping on each side at the first edge that p is not strictly right of.
+
+- *p sees cₘ.* Both edges of the space reach from cₘ to p, both points are
+  between them, and by 1 nothing else is there.
+- *The triangles are in the uncovered part and do not overlap.* The chain
+  is convex (2) with p outside, so the edges that p sees are next to each
+  other, and by 1 nothing lies between them and p.
+- *The new chains keep 1 to 3.* Where the walk stops, the edge is not
+  seen, which says that the chain turns left or goes straight there on its
+  way to p. If p joins two spaces, both neighbours of p on the new chain
+  are less than p and the uncovered part is on its right, so the chain
+  turns left at p.
+- *If p is the end of the upper edge, the walk up reaches cₖ* (and the
+  same for the lower edge and c₀). Say it stopped at cᵢ before cₖ. Then p,
+  and by 2 the rest of the chain, lie on or below the line from cᵢ₊₁
+  through cᵢ, so the upper edge, which holds cₖ and p, passes cᵢ on or
+  below it (by 3, cₖ < cᵢ < p). But cᵢ is inside the space, below that
+  edge, and not on it, since cₖ is the last vertex on it. So a space whose
+  two edges both end at p is filled completely.
+
+A chain is only walked from cₘ outwards, so it is two linked lists that
+start at one node, and a node never changes. Every step takes constant time
+and one or two orientations more than it makes triangles.
+
+- **Vertices on a side.** A vertex of one ring on an edge of another, and a
+  vertex in the middle of a straight side, are events like all others and
+  go into the chains. So the mesh is a proper one, without T-junctions.
+- **Result.** Indices into the vertices in ring order, so callers can look
+  up their own data and weld meshes. Coinciding vertices use the lowest
+  index. Only `Polygon` has the method; for a `MultiPolygon`, call it for
+  each polygon.
+- **No Delaunay option.** Flipping edges to get better shapes would need an
+  edge table and `InCircle`, about as much code again, and filling and
+  flat mesh faces do not need it.
+- **Cost.** A ring of 2^20 vertices takes about a fifth of the default
+  `MaxWork`, the validity check included. `BenchmarkTriangulate100k` (star
+  ring of 100 000 vertices) takes about 150 ms, of which Validate 90 ms.
+- **Tests.** `checkCover` proves each result right: all triangles turn
+  counter-clockwise, and when each edge is cancelled against its
+  reverse, the polygon's boundary is left, no more and no less. So each
+  point inside is in one triangle and each point outside in none.
+  `checkBrute` checks independently: exact areas with `big.Rat`, every pair
+  of triangles for overlap, and samples against `Polygon.Locate`. Input:
+  polygons from random grid cells and half cells with holes that touch
+  each other and the outer ring, extra points on the sides, booleans of
+  random shapes, and exact maps up to the ends of the float64 range. The
+  same runs in `FuzzTriangulate`. earcut's fixtures are not used: many of
+  them are not valid polygons, and a recorded deviation says less than an
+  exact check.
+
 ## Not built yet (later stages)
 
-- Stage 3: triangulation (checked against earcut's fixtures).
 - Clipping open polylines by a region, curve booleans, a fast
   rectangle clip (see the stage 2 note's non-goals).
 - Conformance against Shewchuk's predicates.c on recorded vectors.

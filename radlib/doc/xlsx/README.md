@@ -806,7 +806,7 @@ type Sheet struct {
 func (s *Sheet) Comments() ([]Comment, error)
 ```
 
-Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call.
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call; the text read is at most Options.MaxPartSize bytes in all, past which Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
 
 Experimental: new in 0.3.
 
@@ -828,7 +828,7 @@ Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error)
 ```
 
-Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. The image data read by one call is at most Options.MaxPartSize bytes in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge.
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. The image data read by one call is at most Options.MaxPartSize bytes in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
 
 Experimental: new in 0.3.
 

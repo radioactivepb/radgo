@@ -72,7 +72,8 @@ const (
 // read on each call. The image data read by one call is at most
 // Options.MaxPartSize bytes in all (512 MiB by default); past that,
 // Images returns the images read so far and an error wrapping
-// ErrTooLarge.
+// ErrTooLarge. On any error, the images read before it are returned
+// with it.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error) {
@@ -87,10 +88,10 @@ func (s *Sheet) Images() ([]Image, error) {
 	seen := map[string]bool{}
 	var out []Image
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[rel.Target] {
+		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] {
 			continue
 		}
-		seen[rel.Target] = true
+		seen[partKey(rel.Target)] = true
 		var err error
 		if out, err = s.readDrawing(rel.Target, rd, out); err != nil {
 			return out, err
@@ -195,6 +196,11 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			}
 			pic := a.pic()
 			img.Name, img.AltText = pic.NvPicPr.CNvPr.Name, pic.NvPicPr.CNvPr.Descr
+			// Names count to the budget too: several drawing parts
+			// could hold long ones.
+			if rd.budget -= int64(len(img.Name) + len(img.AltText)); rd.budget < 0 {
+				return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
+			}
 			var id string
 			for _, at := range pic.Blip.Attrs {
 				if at.Name.Local == "embed" {
@@ -207,7 +213,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			}
 			img.ContentType = pkg.ContentType(target)
 			if !s.wb.noImages {
-				b, ok := rd.data[target]
+				b, ok := rd.data[partKey(target)]
 				if !ok {
 					if b, err = rd.read(pkg, target); err != nil {
 						if errors.Is(err, ErrTooLarge) {
@@ -215,7 +221,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 						}
 						return out, err
 					}
-					rd.data[target] = b
+					rd.data[partKey(target)] = b
 				}
 				img.Data = b
 			}
@@ -227,6 +233,10 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 	return out, nil
 }
 
+// partKey names a part as the package finds it: parts are looked up
+// without regard to case.
+func partKey(name string) string { return strings.ToLower(opc.Clean(name)) }
+
 // read reads an image part, within the budget.
 func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
 	rc, err := pkg.Open(name)
@@ -234,7 +244,14 @@ func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	defer rc.Close()
-	b, err := io.ReadAll(io.LimitReader(rc, rd.budget+1))
+	n := rd.budget
+	if n < math.MaxInt64 {
+		n++
+	}
+	b, err := io.ReadAll(io.LimitReader(rc, n))
+	if errors.Is(err, opc.ErrTooLarge) {
+		return nil, ErrTooLarge
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}

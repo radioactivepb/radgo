@@ -653,9 +653,23 @@ func TestImagesBudget(t *testing.T) {
 	if !errors.Is(err, ErrTooLarge) || len(imgs) != 2 {
 		t.Errorf("%d images, %v", len(imgs), err)
 	}
-	wb = openBytes(t, data)
-	if imgs, err := wb.Sheets[0].Images(); err != nil || len(imgs) != 4 {
-		t.Errorf("default limit: %d images, %v", len(imgs), err)
+	for _, max := range []int64{0, -1} {
+		wb, err = Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: max})
+		if err != nil {
+			t.Fatal(err)
+		}
+		imgs, err := wb.Sheets[0].Images()
+		if err != nil || len(imgs) != 4 || len(imgs[3].Data) != 1000 {
+			t.Errorf("limit %d: %d images, %v", max, len(imgs), err)
+		}
+	}
+	// One part over the limit.
+	wb, err = Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imgs, err := wb.Sheets[0].Images(); !errors.Is(err, ErrTooLarge) || len(imgs) != 0 {
+		t.Errorf("part over limit: %d images, %v", len(imgs), err)
 	}
 }
 
@@ -670,8 +684,8 @@ func TestMediaSeveralParts(t *testing.T) {
 	}
 	const rel = `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="../%s"/>`
 	data := excelFiles(t, "", "",
-		fmt.Sprintf(rel, 1, "drawing", "drawings/drawing1.xml")+fmt.Sprintf(rel, 2, "drawing", "drawings/drawing2.xml")+fmt.Sprintf(rel, 3, "drawing", "drawings/drawing1.xml")+
-			fmt.Sprintf(rel, 4, "comments", "comments1.xml")+fmt.Sprintf(rel, 5, "comments", "comments2.xml")+fmt.Sprintf(rel, 6, "comments", "comments1.xml"),
+		fmt.Sprintf(rel, 1, "drawing", "drawings/drawing1.xml")+fmt.Sprintf(rel, 2, "drawing", "drawings/drawing2.xml")+fmt.Sprintf(rel, 3, "drawing", "drawings/DRAWING1.xml")+
+			fmt.Sprintf(rel, 4, "comments", "comments1.xml")+fmt.Sprintf(rel, 5, "comments", "comments2.xml")+fmt.Sprintf(rel, 6, "comments", "Comments1.XML"),
 		map[string]string{
 			"xl/drawings/drawing1.xml": pic(1), "xl/drawings/drawing2.xml": pic(2),
 			"xl/drawings/_rels/drawing1.xml.rels": imgRels, "xl/drawings/_rels/drawing2.xml.rels": imgRels,

@@ -119,7 +119,7 @@ func TestRegionEraseNotAtHome(t *testing.T) {
 // A region with more rows than the window draws as many as fit, with
 // the cursor's row among them, and nothing scrolls away.
 func TestRegionFitsWindow(t *testing.T) {
-	s := vt.NewScreen(10, 3, nil)
+	s := vt.NewScreen(10, 3, &vt.Options{Scrollback: 100})
 	r := New(s, 10, 3, ansi.Runes)
 	rows := []string{"r0", "r1", "r2", "r3", "r4", "r5"}
 	for range 3 {
@@ -323,30 +323,118 @@ func TestRegionNoReflow(t *testing.T) {
 	}
 }
 
-// While the terminal is being resized whole lines are held too.
-func TestPartialResizing(t *testing.T) {
-	s := vt.NewScreen(20, 8, nil)
-	r := New(s, 20, 8, ansi.Runes)
-	r.Draw([]string{"> "}, nil, 0, 2)
-	var h Partial
-	h.Write(r, []byte("one\ntw"))
-	check(t, s, []string{"one", ">", ""}, 2, 1)
-	s.Resize(15, 8)
-	r.Resize(15, 8)
-	h.Write(r, []byte("o\nthree\nfo"))
-	check(t, s, []string{"one", ">", ""}, 2, 1)
-	r.Settle()
-	h.Write(r, nil)
-	r.Draw([]string{"> "}, nil, 0, 2)
-	check(t, s, []string{"one", "two", "three", ">", ""}, 2, 3)
-	if got := string(h.Take()); got != "fo" {
-		t.Errorf("held %q, want %q", got, "fo")
+// The cursor is not left hidden when the region has no rows to park it
+// on, or when its user ends during a resize.
+func TestRegionCursorShown(t *testing.T) {
+	s := vt.NewScreen(20, 6, nil)
+	r := New(s, 20, 6, ansi.Runes)
+	r.Size = func() (int, int, bool) { c, h := s.Size(); return c, h, true }
+	// A bar that ends during a resize, as progress does it.
+	r.Draw([]string{"bar"}, nil, 0, 3)
+	s.Resize(15, 6)
+	r.Resize(15, 6)
+	r.Clear()
+	r.WriteAbove([]byte("bar done"))
+	if !s.Modes().CursorVisible {
+		t.Error("the cursor is hidden with no rows drawn")
 	}
-	// More than MaxResizing is written.
-	r.Resize(16, 8)
-	h.Write(r, []byte(strings.Repeat("x\n", MaxResizing/2+1)))
-	if got := screenText(s, 1); got[0] != "x" {
-		t.Errorf("after too much to hold:\n%q", screenText(s, 8))
+	check(t, s, []string{"bar done", ""}, 0, 1)
+
+	// A line entered when the terminal has a size the caller has not
+	// heard of: the cursor is at the end of the text for what the
+	// caller writes there.
+	r = New(s, 15, 6, ansi.Runes)
+	r.Size = func() (int, int, bool) { c, h := s.Size(); return c, h, true }
+	r.Draw([]string{"> hello"}, nil, 0, 7)
+	s.Resize(12, 6)
+	r.SettleNow()
+	s.Resize(11, 6) // and once more before the draw
+	r.Draw([]string{"> hello"}, nil, 0, 7)
+	s.Write([]byte("^C"))
+	r.Done()
+	check(t, s, []string{"bar done", "> hello^C", ""}, 0, 2)
+	if !s.Modes().CursorVisible {
+		t.Error("the cursor is hidden after Done")
+	}
+}
+
+// Done leaves the cursor below the rows also when the terminal has
+// wrapped them again since they were drawn.
+func TestRegionDoneAfterResize(t *testing.T) {
+	text := "> 0123456789abcdefghijklmnopqrstuvwxyz"
+	for _, cols := range []int{8, 13, 19, 30} {
+		for _, parked := range []bool{false, true} {
+			s := vt.NewScreen(20, 12, nil)
+			r := New(s, 20, 12, ansi.Runes)
+			rows := ansi.Cut(text, 20, ansi.Runes)
+			r.Draw(rows, []bool{true, false}, 0, 5)
+			s.Resize(cols, 12)
+			r.Resize(cols, 12)
+			if parked {
+				r.WriteAbove([]byte("log"))
+			}
+			r.Done()
+			s.Write([]byte("next"))
+			var want []string
+			if parked {
+				// The rows were drawn again, each on one screen row:
+				// what does not fit is written over the last cell.
+				want = []string{"log"}
+				for _, row := range rows {
+					if len(row) > cols {
+						row = row[:cols-1] + row[len(row)-1:]
+					}
+					want = append(want, row)
+				}
+			} else {
+				want = ansi.Cut(text, cols, ansi.Runes)
+			}
+			check(t, s, append(want, "next"), 4, len(want))
+		}
+	}
+}
+
+// A row with text whose width terminals do not agree on ends with a
+// line break, so that the count of rows holds on all of them.
+func TestRegionUnsureWidth(t *testing.T) {
+	for _, tc := range []struct {
+		row  string
+		join bool
+	}{
+		{"0123456789", true},
+		{"\x1b[1m01234\x1b[m56789", true},
+		{"héllo 日本", true},
+		{"01234567\U0001F44D", false}, // an emoji
+		{"012345678e\u0301", false},   // a combining mark
+	} {
+		var out strings.Builder
+		r := New(&out, ansi.Width(tc.row, ansi.Runes), 6, ansi.Runes)
+		r.Draw([]string{tc.row, "x"}, []bool{true, false}, 1, 1)
+		if got := !strings.Contains(out.String(), tc.row+"\r\n"); got != tc.join {
+			t.Errorf("%q: left to the terminal to wrap: %v, want %v\n%q", tc.row, got, tc.join, out.String())
+		}
+	}
+	if !sureWidth("héllo 日本 かな 한글") || sureWidth("a\u200db") || sureWidth("\U0001F1FA\U0001F1F8") {
+		t.Error("sureWidth")
+	}
+}
+
+// Output above a region that was drawn for a taller window draws only
+// the rows the window has now.
+func TestRegionWriteAboveShorter(t *testing.T) {
+	s := vt.NewScreen(10, 8, &vt.Options{Scrollback: 100})
+	r := New(s, 10, 8, ansi.Runes)
+	r.Size = func() (int, int, bool) { c, h := s.Size(); return c, h, true }
+	rows := []string{"r0", "r1", "r2", "r3", "r4", "r5"}
+	r.Draw(rows, nil, 5, 2)
+	s.Resize(10, 4)
+	before := s.HistoryLen()
+	r.WriteAbove([]byte("log"))
+	if n := s.HistoryLen() - before; n != 1 {
+		t.Errorf("%d rows scrolled away, want 1 (the line above)\n%q", n, screenText(s, 4))
+	}
+	if got := screenText(s, 4); got[0] != "r2" || got[3] != "r5" {
+		t.Errorf("screen:\n%q", got)
 	}
 }
 

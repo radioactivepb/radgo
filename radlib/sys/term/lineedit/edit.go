@@ -195,9 +195,14 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			queue = queue[1:]
 			e.mu.Lock()
 			line, done, err := e.key(in)
+			// The draw for this key may have found a new size.
+			resizing := e.region.Resizing()
 			e.mu.Unlock()
 			if done {
 				return line, err
+			}
+			if resizing {
+				break
 			}
 		}
 		if settled == nil {
@@ -262,7 +267,6 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			settled = nil
 			e.mu.Lock()
 			if e.region.Settle() {
-				e.partial.Write(e.region, nil) // output held meanwhile
 				e.render()
 			} else {
 				settled = time.After(settleWait)
@@ -475,7 +479,6 @@ func (e *Editor) accept(suffix string) {
 	// Not when the size has settled, if it is changing: the line is
 	// entered now.
 	e.region.SettleNow()
-	e.partial.Write(e.region, nil)
 	e.render()
 	if suffix != "" {
 		io.WriteString(e.out, suffix)
@@ -624,6 +627,7 @@ func (e *Editor) ctrlKey(r rune) (string, bool, error) {
 			e.edit.undo = e.edit.undo[:n-1]
 		}
 	case 'l':
+		e.region.Done() // shows the cursor again if a resize hid it
 		io.WriteString(e.out, "\x1b[H\x1b[2J")
 		e.region = e.newRegion(e.region.Cols(), e.region.Height())
 	case 'p':

@@ -18,27 +18,11 @@ const MaxPartial = 4096
 // not safe for concurrent use.
 type Partial struct{ held []byte }
 
-// MaxResizing is the most text a Partial holds while the terminal is
-// being resized.
-const MaxResizing = 64 << 10
-
 // Write writes the whole lines of what is held plus p above r, and holds
 // the rest. Held text longer than MaxPartial is written as a line up to
 // a cut that splits no rune or escape sequence (SafeCut). After an
 // error the text that failed is dropped, so the held text stays small.
-//
-// While the terminal is being resized (r.Resizing) whole lines are held
-// too, up to MaxResizing bytes, as drawing then may go wrong: the
-// caller writes them with Write(r, nil) when the size has settled.
 func (h *Partial) Write(r *Region, p []byte) error {
-	if r.Resizing() && len(h.held)+len(p) <= MaxResizing {
-		h.held = append(h.held, p...)
-		return nil
-	}
-	if len(p) == 0 {
-		// Lines held during a resize.
-		p, h.held = h.held, nil
-	}
 	var err error
 	if i := bytes.LastIndexByte(p, '\n'); i >= 0 {
 		line := append(h.held, p[:i+1]...)

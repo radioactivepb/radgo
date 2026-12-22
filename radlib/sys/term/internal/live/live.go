@@ -25,8 +25,8 @@
 // during a drag of the window's edge it mostly is. The first draw after
 // a Resize works out where the region's top went, from the rows as they
 // were drawn and the new width. If something must be drawn before the
-// size has settled (a bar that ends, a line that is entered), that draw
-// leaves the cursor, hidden, on the region's first cell. A reflow keeps
+// size has settled (output above, a bar that ends), that draw leaves
+// the cursor, hidden, on the region's first cell. A reflow keeps
 // the cursor on its text, and a line's first cell stays the line's
 // first cell, so for the draws that follow the count is zero whatever
 // the terminal did. The region never draws more rows than the window
@@ -38,7 +38,11 @@
 // that cannot wait while the size changes may count wrong. Under tmux,
 // which tells a program its size up to 250 ms late, such a draw goes up
 // only as far as is safe at any width, and may leave the top rows of
-// text that was wrapped as a copy.
+// text that was wrapped as a copy. And terminals differ in where they
+// put a cursor that stands after text which, at the new width, fills
+// its row to the last cell: the region takes it to stay on that row
+// (see wrapped), and on a terminal that moves it to the next row the
+// region's first row stays as a copy.
 package live
 
 import (
@@ -68,6 +72,7 @@ type Region struct {
 	rows   []string // as last drawn
 	cont   []bool   // cont[i]: the caller's text goes on from rows[i] to the next
 	joined []bool   // joined[i]: as drawn, the terminal wrapped rows[i] to the next
+	drawn  int      // the width rows were drawn for
 	first  int      // the caller's row that rows[0] is, when not all fit
 	crow   int      // where the caller wants the cursor, in rows
 	ccol   int
@@ -79,6 +84,7 @@ type Region struct {
 	moved    bool // the size changed since the cursor was put on its text
 	noReflow bool // the terminal cuts rows on a resize (xterm)
 	late     bool // the terminal tells its size late (tmux)
+	last     bool // SettleNow was called: no draw parks the cursor
 }
 
 // New returns an empty Region that writes to w, for a terminal cols
@@ -130,7 +136,7 @@ func (r *Region) clear(b *strings.Builder) {
 	if !r.resizing && r.sync() {
 		// The terminal has a new size that the caller has not told
 		// of yet: this draw could not wait.
-		r.resizing = true
+		r.resizing = !r.last
 		if !r.parked {
 			r.moved = true
 		}
@@ -141,7 +147,7 @@ func (r *Region) clear(b *strings.Builder) {
 		switch {
 		case r.noReflow:
 			// The rows are where they were.
-		case r.resizing && r.late:
+		case (r.resizing || r.last) && r.late:
 			// A draw that could not wait for the size to settle,
 			// where the size is told late. The width may be another
 			// by now, so go up only as far as the region reaches at
@@ -155,7 +161,7 @@ func (r *Region) clear(b *strings.Builder) {
 				}
 			}
 		default:
-			r.up = r.wrapped(r.cols)
+			_, r.up = r.wrapped(r.cols)
 		}
 	}
 	b.WriteByte('\r')
@@ -169,7 +175,8 @@ func (r *Region) clear(b *strings.Builder) {
 //
 // Where a row is full and its text goes on in the next, the terminal
 // wraps it (autowrap), so that a terminal that reflows keeps the two as
-// one line and wraps it well at any width without help. Every other
+// one line and wraps it well at any width without help; only if every
+// terminal agrees on the row's width (sureWidth). Every other
 // line is written with autowrap off and ends with a line break. While
 // the window is being resized every row is: the terminal may be
 // narrower by now than the region knows, and a row that wrapped by
@@ -186,9 +193,9 @@ func (r *Region) draw(b *strings.Builder) {
 			}
 		}
 	}
-	r.joined = r.joined[:0]
+	r.joined, r.drawn = r.joined[:0], r.cols
 	for i, row := range r.rows {
-		join := !r.resizing && i+1 < len(r.rows) && r.cont[i] &&
+		join := !r.resizing && i+1 < len(r.rows) && r.cont[i] && sureWidth(row) &&
 			ansi.Width(row, r.model) == r.cols && ansi.Width(r.rows[i+1], r.model) > 0
 		// Autowrap stays on for the last row of a wrapped line too:
 		// its first character is the one that wraps.
@@ -202,19 +209,42 @@ func (r *Region) draw(b *strings.Builder) {
 	wrap(true)
 	last := max(len(r.rows)-1, 0)
 	crow, ccol := r.crow, r.ccol
-	if r.resizing {
+	if r.resizing && len(r.rows) > 0 {
 		if !r.parked && !r.Hidden {
 			b.WriteString("\x1b[?25l")
 		}
 		r.parked = true
 		crow, ccol = 0, 0
 	} else {
+		// With no rows the cursor is on the region's first cell as
+		// it is, and there is nothing to hide it for.
 		r.unpark(b)
 	}
 	csi(b, last-crow, 'A')
 	b.WriteByte('\r')
 	csi(b, ccol, 'C')
 	r.at, r.up = crow, crow
+}
+
+// sureWidth reports whether every terminal gives the text of row the
+// width that ansi.Width does: it holds only characters below U+0300
+// (no combining marks, no emoji) and East Asian ideographs, kana and
+// hangul syllables. A row of other text is not left to the terminal to
+// wrap: where the terminal counts an emoji narrower than the region
+// does, the row would not be full, the next would not start a new
+// screen row, and the region would count a row too many.
+func sureWidth(row string) bool {
+	for _, c := range ansi.Strip(row) {
+		switch {
+		case c < 0x300,
+			c >= 0x3041 && c <= 0x30ff && c != 0x3099 && c != 0x309a, // kana
+			c >= 0x3400 && c <= 0x4dbf, c >= 0x4e00 && c <= 0x9fff,   // ideographs
+			c >= 0xac00 && c <= 0xd7a3: // hangul syllables
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Region) unpark(b *strings.Builder) {
@@ -270,6 +300,13 @@ func (r *Region) WriteAbove(p []byte) error {
 	if !strings.HasSuffix(s, "\n") {
 		b.WriteString("\r\n")
 	}
+	if r.height > 0 && len(r.rows) > r.height {
+		// The window is shorter than when the rows were drawn.
+		lo := min(max(r.crow-r.height+1, 0), len(r.rows)-r.height)
+		r.rows = append(r.rows[:0], r.rows[lo:lo+r.height]...)
+		r.cont = append(r.cont[:0], r.cont[lo:lo+r.height]...)
+		r.first, r.crow = r.first+lo, r.crow-lo
+	}
 	r.draw(&b)
 	_, err := io.WriteString(r.w, b.String())
 	return err
@@ -281,9 +318,7 @@ func (r *Region) Clear() error {
 	var b strings.Builder
 	r.clear(&b)
 	r.rows, r.first, r.crow, r.ccol, r.at = nil, 0, 0, 0, 0
-	if !r.resizing {
-		r.unpark(&b)
-	}
+	r.unpark(&b)
 	_, err := io.WriteString(r.w, b.String())
 	return err
 }
@@ -294,12 +329,25 @@ func (r *Region) Clear() error {
 func (r *Region) Done() error {
 	var b strings.Builder
 	if len(r.rows) > 0 {
-		csi(&b, len(r.rows)-1-r.at, 'B')
+		down := len(r.rows) - 1 - r.at
+		if r.sync() && !r.parked {
+			r.moved = true
+		}
+		if (r.moved || r.parked) && !r.noReflow {
+			// The terminal has wrapped the rows again since they
+			// were drawn.
+			total, up := r.wrapped(r.cols)
+			if r.parked {
+				up = 0
+			}
+			down = total - 1 - up
+		}
+		csi(&b, down, 'B')
 		b.WriteString("\r\n")
 	}
 	r.unpark(&b)
 	r.rows, r.first, r.crow, r.ccol, r.at, r.up = nil, 0, 0, 0, 0, 0
-	r.resizing, r.moved = false, false
+	r.resizing, r.moved, r.last = false, false, false
 	_, err := io.WriteString(r.w, b.String())
 	return err
 }
@@ -366,46 +414,58 @@ func (r *Region) Settle() bool {
 	return true
 }
 
-// SettleNow is Settle for a caller that cannot wait: it takes the size
-// the terminal has now.
+// SettleNow is Settle for a caller that cannot wait, as it is about to
+// end the region (Done, or Clear for the last time): it takes the size
+// the terminal has now, and the draws that follow put the cursor where
+// the caller wants it whatever the terminal's size does.
 func (r *Region) SettleNow() {
-	if r.resizing {
-		r.sync()
-		r.resizing = false
+	if r.sync() && !r.parked {
+		r.moved = true
 	}
+	r.resizing, r.last = false, true
 }
 
-// wrapped counts the screen rows from the region's top down to the
-// cursor's after a terminal cols wide has wrapped the rows as drawn.
-func (r *Region) wrapped(cols int) int {
-	up := 0
+// wrapped counts the screen rows the region takes after a terminal
+// cols wide has wrapped the rows as drawn, and how many of them are
+// above the cursor's.
+func (r *Region) wrapped(cols int) (total, up int) {
 	for i := 0; i < len(r.rows); {
 		// One line as the terminal sees it: rows i to j-1.
 		j := i + 1
 		for j < len(r.rows) && r.joined[j-1] {
 			j++
 		}
-		parts := ansi.Cut(strings.Join(r.rows[i:j], ""), cols, r.model)
-		if r.at >= j {
-			up += max(1, len(parts))
-			i = j
-			continue
+		line := strings.Join(r.rows[i:j], "")
+		if j == i+1 && ansi.Width(line, r.model) > r.drawn {
+			// Drawn with autowrap off for a narrower terminal than
+			// the caller cut it for: the terminal has only the part
+			// that fitted.
+			line = ansi.Truncate(line, r.drawn, "", r.model)
 		}
-		// The cursor's line: the part that holds the cursor's cell. A
-		// cursor after the text stays on the text's last row, also
-		// when that row is full.
-		cur := r.ccol
-		for _, row := range r.rows[i:r.at] {
-			cur += ansi.Width(row, r.model)
-		}
-		cells := 0
-		for k, part := range parts {
-			cells += ansi.Width(part, r.model)
-			if cur < cells {
-				return up + k
+		parts := ansi.Cut(line, cols, r.model)
+		n := max(1, len(parts))
+		if r.at >= i && r.at < j {
+			// The cursor's line: the part that holds the cursor's
+			// cell. A cursor after the text stays on the text's last
+			// row, also when that row is full: so tmux, kitty, foot
+			// and radlib's text/vt have it. A terminal that moves it
+			// to the start of the next row keeps a copy of the
+			// region's first row for it.
+			cur := r.ccol
+			for _, row := range r.rows[i:r.at] {
+				cur += ansi.Width(row, r.model)
 			}
+			k, cells := 0, 0
+			for k < len(parts)-1 {
+				if cells += ansi.Width(parts[k], r.model); cur < cells {
+					break
+				}
+				k++
+			}
+			up = total + k
 		}
-		return up + max(len(parts)-1, 0)
+		total += n
+		i = j
 	}
-	return up
+	return total, up
 }

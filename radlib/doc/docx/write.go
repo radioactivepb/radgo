@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,24 @@ func (d *Document) Write(w io.Writer) error {
 	if dw.margin <= 0 {
 		dw.margin = 72
 	}
+	dw.textW = dw.page.Width - 2*dw.margin
+	dw.evenOdd = d.usesEvenOdd()
+	last := d.lastSection()
+	if s := last; s != nil {
+		// The last section's page sets the text width for tables and
+		// images, as the page size did before sections.
+		page := dw.page
+		if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
+			page = s.Page.Size
+		} else if s.Page.Landscape && page.Height > page.Width {
+			page.Width, page.Height = page.Height, page.Width
+		}
+		if m := s.Page.Margins; m != (PageMargins{}) {
+			dw.textW = page.Width - m.Left - m.Right - m.Gutter
+		} else {
+			dw.textW = page.Width - 2*dw.margin
+		}
+	}
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
 	p.AddRel("", opc.RelExtendedProps, "docProps/app.xml", false)
@@ -53,12 +72,20 @@ func (d *Document) Write(w io.Writer) error {
 	if len(d.Endnotes) > 0 {
 		dw.notes(&end, "endnote", d.Endnotes, "word/endnotes.xml")
 	}
+	var comments bytes.Buffer
+	if len(d.Comments) > 0 {
+		dw.comments(&comments)
+	}
 	var body bytes.Buffer
 	body.WriteString(xmlHead + `<w:document ` + nsDecl + `><w:body>`)
 	dw.part = "word/document.xml"
 	dw.blocks(&body, d.Blocks)
-	fmt.Fprintf(&body, `<w:sectPr><w:pgSz w:w="%d" w:h="%d"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`,
-		twips(dw.page.Width), twips(dw.page.Height), twips(dw.margin), twips(dw.margin), twips(dw.margin), twips(dw.margin))
+	if last != nil {
+		dw.sectPr(&body, last)
+	} else {
+		fmt.Fprintf(&body, `<w:sectPr><w:pgSz w:w="%d" w:h="%d"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`,
+			twips(dw.page.Width), twips(dw.page.Height), twips(dw.margin), twips(dw.margin), twips(dw.margin), twips(dw.margin))
+	}
 	body.WriteString(`</w:body></w:document>`)
 
 	p.AddRel("word/document.xml", relBase+"styles", "word/styles.xml", false)
@@ -72,13 +99,28 @@ func (d *Document) Write(w io.Writer) error {
 	if end.Len() > 0 {
 		p.AddRel("word/document.xml", relBase+"endnotes", "word/endnotes.xml", false)
 	}
+	if comments.Len() > 0 {
+		p.AddRel("word/document.xml", relBase+"comments", "word/comments.xml", false)
+	}
 	parts := []struct {
 		name, ct string
 		data     []byte
 	}{
 		{"word/document.xml", ctMain, body.Bytes()},
 		{"word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml", []byte(stylesXML)},
-		{"word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml", dw.settings(foot.Len() > 0, end.Len() > 0)},
+		{"word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml", dw.settings(foot.Len() > 0, end.Len() > 0, dw.evenOdd)},
+	}
+	if comments.Len() > 0 {
+		parts = append(parts, struct {
+			name, ct string
+			data     []byte
+		}{"word/comments.xml", ctComments, comments.Bytes()})
+	}
+	for _, hf := range dw.hfParts {
+		parts = append(parts, struct {
+			name, ct string
+			data     []byte
+		}{hf.name, hf.ct, hf.data})
 	}
 	if len(dw.numList) > 0 {
 		parts = append(parts, struct {
@@ -142,6 +184,20 @@ type docWriter struct {
 	drawingID int
 	bookmarks map[string]bool
 	bmID      int
+	// textW is the text width of the page, for tables and images.
+	textW float64
+	// hfIDs and hfParts are the header and footer parts written so far.
+	hfIDs   map[hfKey]string
+	hfParts []hfPart
+	// evenOdd is set when the document has even-page headers or
+	// footers; hfWritten records, for headers and footers, the kinds a
+	// section written so far referred to (Word inherits them).
+	evenOdd   bool
+	hfWritten [2][3]bool
+	// tbDepth counts the text boxes being written around the content,
+	// tblDepth the tables.
+	tbDepth  int
+	tblDepth int
 }
 
 type media struct {
@@ -149,7 +205,7 @@ type media struct {
 	data     []byte
 }
 
-func twips(pt float64) int { return int(pt*20 + 0.5) }
+func twips(pt float64) int { return int(math.Round(pt * 20)) }
 
 func esc(s string) string { return opc.Escape(s) }
 
@@ -158,8 +214,27 @@ func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {
 		switch x := bl.(type) {
 		case *Paragraph:
 			dw.paragraph(b, x)
+			dw.textBoxes(b, x)
 		case *Table:
 			dw.table(b, x)
+		}
+	}
+}
+
+// textBoxes writes the content of a paragraph's text boxes as ordinary
+// blocks after it (writing real text boxes is not supported), so their
+// text survives a read and write. Nesting past maxTextBoxDepth is not
+// written, which also stops a TextBox that contains itself.
+func (dw *docWriter) textBoxes(b *bytes.Buffer, p *Paragraph) {
+	for _, r := range p.Runs {
+		if r.TextBox == nil || len(r.TextBox.Blocks) == 0 || dw.tbDepth >= maxTextBoxDepth {
+			continue
+		}
+		dw.tbDepth++
+		dw.blocks(b, r.TextBox.Blocks)
+		dw.tbDepth--
+		if _, ok := r.TextBox.Blocks[len(r.TextBox.Blocks)-1].(*Table); ok {
+			b.WriteString("<w:p/>") // a cell must end with a paragraph
 		}
 	}
 }
@@ -233,6 +308,14 @@ func (dw *docWriter) paragraph(b *bytes.Buffer, p *Paragraph) {
 	case "left", "center", "right", "both":
 		ppr.WriteString(`<w:jc w:val="` + p.Align + `"/>`)
 	}
+	// A section ends only at a paragraph directly in the body (as Read
+	// finds them); elsewhere SectionEnd is ignored, which also stops a
+	// header holding a paragraph that ends a section with that header.
+	if p.SectionEnd != nil && dw.part == "word/document.xml" && dw.tblDepth == 0 && dw.tbDepth == 0 {
+		var sb bytes.Buffer
+		dw.sectPr(&sb, p.SectionEnd)
+		ppr.Write(sb.Bytes())
+	}
 	if ppr.Len() > 0 {
 		b.WriteString("<w:pPr>" + ppr.String() + "</w:pPr>")
 	}
@@ -253,10 +336,15 @@ func (dw *docWriter) paragraph(b *bytes.Buffer, p *Paragraph) {
 }
 
 func (dw *docWriter) runs(b *bytes.Buffer, runs []Run) {
-	for i := 0; i < len(runs); i++ {
+	for i := 0; i < len(runs); {
 		r := runs[i]
+		j := i + 1
+		for j < len(runs) && runs[j].Link == r.Link {
+			j++
+		}
 		if r.Link == "" {
-			dw.run(b, r, false)
+			dw.seq(b, runs[i:j], false)
+			i = j
 			continue
 		}
 		// One hyperlink element for neighbouring runs with the same link.
@@ -266,13 +354,28 @@ func (dw *docWriter) runs(b *bytes.Buffer, runs []Run) {
 			id := dw.pkg.AddRel(dw.part, opc.RelHyperlink, r.Link, true)
 			b.WriteString(`<w:hyperlink r:id="` + id + `">`)
 		}
-		j := i
-		for j < len(runs) && runs[j].Link == r.Link {
-			dw.run(b, runs[j], true)
+		dw.seq(b, runs[i:j], true)
+		b.WriteString("</w:hyperlink>")
+		i = j
+	}
+}
+
+// seq writes runs; neighbouring runs with the same Field are one field
+// whose result they are.
+func (dw *docWriter) seq(b *bytes.Buffer, runs []Run, link bool) {
+	for i := 0; i < len(runs); {
+		r := runs[i]
+		if r.Field == "" {
+			dw.run(b, r, link)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(runs) && runs[j].Field == r.Field {
 			j++
 		}
-		b.WriteString("</w:hyperlink>")
-		i = j - 1
+		dw.field(b, runs[i:j], link)
+		i = j
 	}
 }
 
@@ -339,6 +442,14 @@ func isHex(s string) bool {
 }
 
 func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
+	if r.CommentStart != 0 || r.CommentEnd != 0 {
+		dw.commentMarks(b, Run{CommentStart: r.CommentStart})
+		end := r.CommentEnd
+		r.CommentStart, r.CommentEnd = 0, 0
+		dw.run(b, r, link)
+		dw.commentMarks(b, Run{CommentEnd: end})
+		return
+	}
 	rpr := dw.rPr(r, link)
 	switch {
 	case r.PageBreak:
@@ -352,6 +463,9 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 		return
 	case r.Image != nil:
 		dw.image(b, r.Image, rpr)
+		return
+	case r.Field != "":
+		dw.field(b, []Run{r}, link)
 		return
 	}
 	if r.Text == "" {
@@ -381,6 +495,19 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 	}
 	flush(len(r.Text))
 	b.WriteString("</w:r>")
+}
+
+// field writes a field: its instruction (the runs' Field), then the
+// runs' text as the cached result, each run with its own formatting.
+func (dw *docWriter) field(b *bytes.Buffer, runs []Run, link bool) {
+	rpr := dw.rPr(runs[0], link)
+	fmt.Fprintf(b, `<w:r>%s<w:fldChar w:fldCharType="begin"/></w:r><w:r>%s<w:instrText xml:space="preserve"> %s </w:instrText></w:r><w:r>%s<w:fldChar w:fldCharType="separate"/></w:r>`,
+		rpr, rpr, esc(runs[0].Field), rpr)
+	for _, r := range runs {
+		r.Field = ""
+		dw.run(b, r, link)
+	}
+	fmt.Fprintf(b, `<w:r>%s<w:fldChar w:fldCharType="end"/></w:r>`, rpr)
 }
 
 var imageExt = map[string]string{
@@ -415,7 +542,7 @@ func (dw *docWriter) image(b *bytes.Buffer, img *Image, rpr string) {
 			w, h = 144, 144
 		}
 	}
-	if maxW := dw.page.Width - 2*dw.margin; w > maxW && maxW > 0 {
+	if maxW := dw.textW; w > maxW && maxW > 0 {
 		h, w = h*maxW/w, maxW
 	}
 	cx, cy := int64(w*emuPerPoint), int64(h*emuPerPoint)
@@ -450,8 +577,7 @@ func (dw *docWriter) table(b *bytes.Buffer, t *Table) {
 	if style == "" {
 		style = "TableGrid"
 	}
-	textW := dw.page.Width - 2*dw.margin
-	colW := twips(textW / float64(cols))
+	colW := twips(dw.textW / float64(cols))
 	fmt.Fprintf(b, `<w:tbl><w:tblPr><w:tblStyle w:val="%s"/><w:tblW w:w="0" w:type="auto"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>`, esc(style))
 	for i := 0; i < cols; i++ {
 		fmt.Fprintf(b, `<w:gridCol w:w="%d"/>`, colW)
@@ -491,7 +617,9 @@ func (dw *docWriter) table(b *bytes.Buffer, t *Table) {
 			if c.Merged || len(c.Blocks) == 0 {
 				b.WriteString("<w:p/>")
 			} else {
+				dw.tblDepth++
 				dw.blocks(b, c.Blocks)
+				dw.tblDepth--
 				if _, ok := c.Blocks[len(c.Blocks)-1].(*Table); ok {
 					b.WriteString("<w:p/>") // a cell must end with a paragraph
 				}
@@ -550,9 +678,12 @@ func (dw *docWriter) notes(b *bytes.Buffer, kind string, notes map[int][]Block, 
 	fmt.Fprintf(b, `</w:%ss>`, kind)
 }
 
-func (dw *docWriter) settings(foot, end bool) []byte {
+func (dw *docWriter) settings(foot, end, evenOdd bool) []byte {
 	var b strings.Builder
 	b.WriteString(xmlHead + `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="720"/>`)
+	if evenOdd {
+		b.WriteString(`<w:evenAndOddHeaders/>`)
+	}
 	if foot {
 		b.WriteString(`<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>`)
 	}

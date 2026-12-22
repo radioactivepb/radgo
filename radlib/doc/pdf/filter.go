@@ -122,6 +122,21 @@ func (r *Reader) plan(s *Stream) streamPlan {
 			}
 			d = rd
 		}
+		if n == "CCITTFaxDecode" && d["Rows"] == nil {
+			// An image's Height is its row count: decoding stops there,
+			// so bytes after the last row (the separator before an
+			// inline image's EI, padding) are not read as rows.
+			h := s.Dict["Height"]
+			if h == nil && s.Ref.Num == 0 {
+				h = s.Dict["H"]
+			}
+			if v, ok := Int(r.resolve(h)); ok && v > 0 {
+				if d == nil {
+					d = Dict{}
+				}
+				d["Rows"] = v
+			}
+		}
 		p.steps = append(p.steps, filterStep{n, d})
 	}
 	if p.decrypt && p.method == cryptNone {

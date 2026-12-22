@@ -15,6 +15,10 @@ type noteKey struct {
 type notes struct {
 	num   map[noteKey]int
 	order []noteKey
+	// opt and tbDepth carry TextWith's options and the text boxes open
+	// around the blocks being written.
+	opt     TextOptions
+	tbDepth int
 }
 
 func (n *notes) number(r Run) (int, bool) {
@@ -45,9 +49,15 @@ func (d *Document) note(k noteKey) []Block {
 // endnotes at the end, numbered in order of reference ([1] in the text).
 // List items, headings and formatting are not marked; see Markdown for
 // that.
-func (d *Document) Text() string {
+func (d *Document) Text() string { return d.TextWith(TextOptions{}) }
+
+// TextWith is Text with options; TextWith(TextOptions{}) is Text().
+//
+// Experimental: new in 0.3.
+func (d *Document) TextWith(opt TextOptions) string {
 	var b strings.Builder
 	var n notes
+	n.opt = opt
 	writeText(&b, d.Blocks, &n)
 	for i := 0; i < len(n.order); i++ { // notes can refer to notes
 		b.WriteString("[" + strconv.Itoa(i+1) + "] ")
@@ -62,6 +72,15 @@ func writeText(b *strings.Builder, blocks []Block, n *notes) {
 		case *Paragraph:
 			b.WriteString(x.text(n))
 			b.WriteByte('\n')
+			if n != nil && n.opt.TextBoxes && n.tbDepth < maxTextBoxDepth {
+				for _, r := range x.Runs {
+					if r.TextBox != nil {
+						n.tbDepth++
+						writeText(b, r.TextBox.Blocks, n)
+						n.tbDepth--
+					}
+				}
+			}
 		case *Table:
 			for _, r := range x.Rows {
 				for i, c := range r.Cells {
@@ -84,6 +103,9 @@ func writeText(b *strings.Builder, blocks []Block, n *notes) {
 func (p *Paragraph) PlainText() string { return p.text(nil) }
 
 func (p *Paragraph) text(n *notes) string {
+	if q := outputPara(p); q != nil {
+		p = q
+	}
 	var b strings.Builder
 	for i, r := range p.Runs {
 		if pageBreakInside(p.Runs, i, b.Len() > 0) {

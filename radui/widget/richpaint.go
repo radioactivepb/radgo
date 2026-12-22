@@ -308,12 +308,17 @@ func (e *RichEditor) tab(outdent bool) bool {
 			}
 			lines[i] = "\t" + l
 		}
-		e.userEdit(pa, pb, strings.Join(lines, "\n"), &richRun{}, func(t string, at int, s string) {
-			if strings.Count(s, "\n") == len(saved)-1 {
-				copy(e.doc.paras[ka:], saved)
-			}
+		s := strings.Join(lines, "\n")
+		if !e.area.ed.fitsStrict(pa, pb, s) {
+			break // refused whole: a cut would delete the last lines' ends
+		}
+		want := t[:pa] + s + t[pb:]
+		e.userEdit(pa, pb, s, &richRun{}, func(string, int, string) {
+			copy(e.doc.paras[ka:], saved)
 		})
-		e.area.ed.anchor, e.area.ed.caret = pa, pa+len(strings.Join(lines, "\n"))
+		if e.Text() == want { // OnChange may have changed it
+			e.area.ed.anchor, e.area.ed.caret = pa, pa+len(s)
+		}
 	default:
 		return false
 	}

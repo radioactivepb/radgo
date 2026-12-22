@@ -193,6 +193,7 @@ func (v *View) Start(cmd *exec.Cmd) error {
 	v.ptyF, v.cmd = f, cmd
 	v.sz.given = v.winsize()
 	v.c.scr.SetEraseStartsPrompt(isZsh(cmd))
+	v.c.scr.SetRepaintsOnResize(conPTY)
 	v.connect(f)
 	return nil
 }

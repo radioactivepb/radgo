@@ -481,6 +481,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = clamp(p.get(0, 1)-1, 0, s.cols-1)
 		s.cur.wrapNext = false
 	case 'H', 'f': // CUP
+		if s.repaints && s.pend.set && p.get(0, 1) == 1 && p.get(1, 1) == 1 {
+			s.redrawResize() // the console's repaint starts here
+		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
 	case 'I': // CHT
 		s.tabForward(p.get(0, 1))

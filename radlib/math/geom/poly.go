@@ -368,8 +368,10 @@ func LocateRings(p Point, rings []Ring, rule FillRule) Location {
 // self-intersections; vertices may repeat consecutively); Outer turns
 // counter-clockwise and holes clockwise; every hole lies inside Outer;
 // holes do not overlap each other; rings touch each other at most at
-// isolated points. This version has no validity check; methods document
-// what they do with an invalid polygon.
+// isolated points, where they do not cross, and not in a cycle that
+// cuts the interior in two (so the interior is connected).
+// [Polygon.Validate] checks these rules exactly. Methods document what
+// they do with an invalid polygon.
 //
 // The zero value is the empty polygon.
 type Polygon struct {

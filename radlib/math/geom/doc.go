@@ -2,9 +2,10 @@
 // transforms, rectangles, segments and lines, polylines and polygons with
 // holes, quadratic and cubic Bézier curves, elliptical arcs, the
 // algorithms built on them (exact orientation and in-circle predicates,
-// segment and curve intersection, point-in-polygon, area and centroid,
-// convex hull, simplification, flattening) and an R-tree spatial index
-// for hit testing and culling over many shapes.
+// segment and curve intersection (curve with line, and cubic with cubic), point-in-polygon, area and centroid,
+// convex hull, simplification, flattening), polygon boolean operations,
+// offsets and Minkowski sums with a validity check, and an R-tree spatial
+// index for hit testing and culling over many shapes.
 //
 // # When to use it
 //
@@ -105,13 +106,33 @@
 // coordinate units (the maximum distance between the curve and its
 // approximation, or the error of a length).
 //
+// Polygon boolean operations ([Boolean], [Clean], [UnionAll]), offsets
+// ([OffsetPolygons], [OffsetPolylines]) and Minkowski sums
+// ([MinkowskiSum], [MinkowskiSweep]) add a third rule: they snap to a
+// grid. Every output vertex is a multiple of [BoolOptions].Grid, a power
+// of two that by default keeps about 15 significant digits of the
+// largest coordinate. On that grid the work is exact, so:
+//
+//   - every result passes [MultiPolygon.Validate];
+//   - parts thinner than about Grid vanish and vertices closer than
+//     that merge (pass a coarser Grid to clean up more);
+//   - apart from that, a boolean result is within √2·Grid of the
+//     exact one, an offset within that plus the offset's Tolerance, a
+//     Minkowski sum within 4·Grid (its inputs are cleaned first, so
+//     their thin parts vanish too);
+//   - results are the same bits on every platform: no step depends on
+//     how a platform rounds or fuses floating-point operations.
+//
 // # Untrusted input
 //
 // Functions whose work is more than linear in their input take an options
 // struct with [Limits] and return an error. Coordinates that are NaN or
 // infinite are rejected with an error wrapping [ErrNonFinite]; inputs
 // with more than [DefaultMaxVertices] vertices, or that would take more
-// than [DefaultMaxWork] steps, fail with an error wrapping [ErrTooLarge].
+// than [DefaultMaxWork] steps or find more than
+// [DefaultMaxIntersections] crossings, fail with an error wrapping
+// [ErrTooLarge]. Coordinates too large for the snap grid fail with
+// [ErrRange].
 // Curve flattening is capped at [DefaultMaxFlattenSegments] segments per
 // curve and curve searches have fixed work bounds. Other functions take
 // no limits; they return NaN, an empty result or a documented zero value
@@ -135,14 +156,19 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 and not yet reviewed; the API may change in
-// any release. The predicates are
-// tested against exact math/big evaluation on random and nearly
-// degenerate input, the curve and arc code against dense sampling and
-// independent formulas, and the R-tree against brute-force search under
-// random inserts and deletes. Not yet compared with a reference
-// implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel).
-// Polygon boolean operations, offsetting, triangulation, a polygon
-// validity check and cubic–cubic intersection are planned and not in the
-// API yet; see DESIGN.md.
+// Experimental: new in 0.3.0; the API may change in any release. The
+// predicates are tested against exact math/big evaluation on random and
+// nearly degenerate input, the curve and arc code against dense sampling
+// and independent formulas, and the R-tree against brute-force search
+// under random inserts and deletes. [Polygon.Validate] is checked
+// against a brute-force validator. Boolean operations are checked
+// against exact point-in-polygon tests, offsets against exact distances
+// and Minkowski sums against an exact overlap test, all on random and
+// fuzzed input, and all three against recorded outputs of Clipper2
+// 1.5.4 (by area and point samples, not vertex by vertex). A hash of a
+// fixed corpus of results is compared across platforms.
+// [CubicBez.IntersectCubic] is checked against crossings of dense
+// polylines and known cases (nine crossings, tangency, overlap). The
+// predicates are not yet compared with Shewchuk's predicates.c.
+// Triangulation is planned and not in the API yet; see DESIGN.md.
 package geom

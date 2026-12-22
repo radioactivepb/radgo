@@ -461,3 +461,20 @@ func BenchmarkUnion10k(b *testing.B) {
 		}
 	}
 }
+
+func TestAreaSign(t *testing.T) {
+	rng := rand.New(rand.NewPCG(21, 22))
+	for range 20000 {
+		n := 3 + rng.IntN(6)
+		r := make(Ring, n)
+		scale := math.Ldexp(1, rng.IntN(200)-100)
+		for i := range r {
+			// Points near one line, so that the area nearly cancels.
+			x := float64(rng.IntN(1000)) * scale
+			r[i] = Pt(x, 3*x+float64(rng.IntN(3)-1)*math.Nextafter(scale, 0)*1e-14*float64(rng.IntN(2)))
+		}
+		if got, want := areaSign(r), bruteArea(r).Sign(); got != want {
+			t.Fatalf("areaSign(%v) = %d, want %d", r, got, want)
+		}
+	}
+}

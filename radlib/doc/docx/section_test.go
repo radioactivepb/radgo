@@ -321,7 +321,7 @@ func smokeDocs(t testing.TB) map[string]*Document {
 	sections.Add(Para(Text("Landscape, Letter, margins 0.5 inch on every side.")))
 	h := headerDoc(t)
 	h.Title = "Headers"
-	return map[string]*Document{"headers.docx": h, "sections.docx": sections}
+	return map[string]*Document{"headers.docx": h, "sections.docx": sections, "comments.docx": commentsDoc()}
 }
 
 // Hostile input: many header references in one section are capped, and a

@@ -18,12 +18,33 @@ import (
 // Short table rows are padded to the widest row with at most 65,536
 // empty cells in all; past that they are written as they are.
 func (d *Document) Markdown(imageURL func(*Image) string) string {
+	return d.MarkdownWith(imageURL, TextOptions{})
+}
+
+// TextOptions choose what TextWith and MarkdownWith add to the output of
+// Text and Markdown.
+//
+// Experimental: new in 0.3.
+type TextOptions struct {
+	// TextBoxes adds the text of text boxes and shapes (Run.TextBox)
+	// after the paragraph that anchors them, as blocks of their own (in a
+	// table cell, as lines of the cell). A picture inside a text box is
+	// the image of the anchoring paragraph, as before text boxes were
+	// read, and is not repeated.
+	TextBoxes bool
+}
+
+// MarkdownWith is Markdown with options; MarkdownWith(imageURL,
+// TextOptions{}) is Markdown(imageURL).
+//
+// Experimental: new in 0.3.
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string {
 	pad := maxPaddedCells
-	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad}
+	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, opt: opt}
 	m.blocks(d.Blocks, "")
 	for i := 0; i < len(m.notes.order); i++ {
 		var nb strings.Builder
-		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad}
+		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad, opt: opt}
 		sub.blocks(d.note(m.notes.order[i]), "")
 		m.notes = sub.notes
 		body := strings.TrimSpace(sub.b.String())
@@ -44,6 +65,8 @@ type mdWriter struct {
 	lastList *List
 	inCode   bool
 	pad      *int // empty cells left for padding short table rows (#392)
+	opt      TextOptions
+	tbDepth  int // text boxes open around the blocks being written
 }
 
 // maxPaddedCells bounds the empty cells Markdown adds to pad short table
@@ -69,6 +92,15 @@ func (m *mdWriter) blocks(blocks []Block, prefix string) {
 		switch x := bl.(type) {
 		case *Paragraph:
 			m.paragraph(x, prefix)
+			if m.opt.TextBoxes && m.tbDepth < maxTextBoxDepth {
+				for _, r := range x.Runs {
+					if r.TextBox != nil {
+						m.tbDepth++
+						m.blocks(r.TextBox.Blocks, prefix)
+						m.tbDepth--
+					}
+				}
+			}
 		case *Table:
 			m.endCode()
 			m.lastList = nil
@@ -323,22 +355,8 @@ func (m *mdWriter) table(t *Table, prefix string) {
 		m.b.WriteString(prefix + "|")
 		n := 0
 		for _, c := range r.Cells {
-			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes, pad: m.pad}
-			for _, bl := range c.Blocks {
-				if p, ok := bl.(*Paragraph); ok {
-					if sub.b.Len() > 0 {
-						sub.b.WriteString("<br>")
-					}
-					runs := p.Runs
-					if q := outputPara(p); q != nil {
-						runs = q.Runs
-					}
-					if i == 0 && allBold(runs) {
-						runs = unbold(runs) // the header row is bold already
-					}
-					sub.b.WriteString(strings.TrimSpace(strings.ReplaceAll(sub.inlines(runs), "\\\n", "<br>")))
-				}
-			}
+			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes, pad: m.pad, opt: m.opt}
+			sub.cell(c.Blocks, i == 0, 0)
 			m.notes = sub.notes
 			m.b.WriteString(" " + strings.ReplaceAll(sub.b.String(), "\n", " ") + " |")
 			for k := 1; k < c.Span; k++ {
@@ -361,6 +379,35 @@ func (m *mdWriter) table(t *Table, prefix string) {
 		m.b.WriteString("\n")
 		if i == 0 {
 			m.b.WriteString(prefix + "|" + strings.Repeat(" --- |", cols) + "\n")
+		}
+	}
+}
+
+// cell writes the paragraphs of a table cell, separated by <br>, with
+// the paragraphs of their text boxes when TextBoxes is set.
+func (m *mdWriter) cell(blocks []Block, header bool, depth int) {
+	for _, bl := range blocks {
+		p, ok := bl.(*Paragraph)
+		if !ok {
+			continue
+		}
+		if m.b.Len() > 0 {
+			m.b.WriteString("<br>")
+		}
+		runs := p.Runs
+		if q := outputPara(p); q != nil {
+			runs = q.Runs
+		}
+		if header && allBold(runs) {
+			runs = unbold(runs) // the header row is bold already
+		}
+		m.b.WriteString(strings.TrimSpace(strings.ReplaceAll(m.inlines(runs), "\\\n", "<br>")))
+		if m.opt.TextBoxes && depth < maxTextBoxDepth {
+			for _, r := range p.Runs {
+				if r.TextBox != nil {
+					m.cell(r.TextBox.Blocks, false, depth+1)
+				}
+			}
 		}
 	}
 }
@@ -572,13 +619,13 @@ func plainText(n *markdown.Node) string {
 }
 
 // outputPara returns a copy of p with the runs Markdown and Text have
-// always seen, or nil when p's runs are already those: the markers that
-// 0.3 added to Read's runs (fields) are taken out and the text runs they
-// split are joined again, so output does not change.
+// always seen, or nil when p's runs are already those: what 0.3 added to
+// Read's runs (fields, comment markers, text boxes) is taken out and the
+// text runs it split are joined again, so output does not change.
 func outputPara(p *Paragraph) *Paragraph {
 	marked := false
 	for _, r := range p.Runs {
-		if r.Field != "" {
+		if r.Field != "" || r.CommentStart != 0 || r.CommentEnd != 0 || r.TextBox != nil {
 			marked = true
 			break
 		}
@@ -586,10 +633,11 @@ func outputPara(p *Paragraph) *Paragraph {
 	if !marked {
 		return nil
 	}
-	runs := make([]Run, len(p.Runs))
-	for i, r := range p.Runs {
+	runs := make([]Run, 0, len(p.Runs))
+	for _, r := range p.Runs {
 		r.Field = ""
-		runs[i] = r
+		r.CommentStart, r.CommentEnd, r.TextBox = 0, 0, nil
+		runs = append(runs, r)
 	}
 	q := *p
 	q.Runs = mergeRuns(runs)

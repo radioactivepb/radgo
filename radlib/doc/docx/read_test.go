@@ -86,6 +86,10 @@ func FuzzRead(f *testing.F) {
 	}
 	f.Add(writeDoc(f, sampleDoc(f)))
 	f.Add(writeDoc(f, FromMarkdown([]byte(mdSample), nil)))
+	f.Add(writeDoc(f, headerDoc(f)))
+	f.Add(writeDoc(f, commentsDoc()))
+	f.Add(wordCommentsDoc(f))
+	f.Add(wordTextBoxDoc(f, 3))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := Read(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 1 << 20})
 		if err != nil {

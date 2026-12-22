@@ -330,15 +330,43 @@ func TestRulesCapped(t *testing.T) {
 	tail.WriteString(`</dataValidations>`)
 	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
 	cfs, err := wb.Sheets[0].ConditionalFormats()
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("conditional formats: %v, want ErrTooLarge", err)
 	}
 	if len(cfs) != 1 || len(cfs[0].Rules) != maxRules || len(cfs[0].Ranges) != maxRules {
 		t.Errorf("%d cfs, %d rules, %d ranges", len(cfs), len(cfs[0].Rules), len(cfs[0].Ranges))
 	}
-	vals, _ := wb.Sheets[0].Validations()
-	if len(vals) != maxRules {
-		t.Errorf("%d validations", len(vals))
+	vals, err := wb.Sheets[0].Validations()
+	if len(vals) != maxRules || !errors.Is(err, ErrTooLarge) {
+		t.Errorf("%d validations, %v, want ErrTooLarge", len(vals), err)
+	}
+}
+
+// A sheet at the limits has no error, and going over one kind's limit
+// leaves the other kind whole.
+func TestRuleLimitsExact(t *testing.T) {
+	const rule = `<cfRule type="expression" priority="1"><formula>1</formula></cfRule>`
+	const val = `<dataValidation type="whole" sqref="A1"><formula1>1</formula1></dataValidation>`
+	for _, tt := range []struct {
+		name         string
+		rules, vals  int
+		cfBad, vlBad bool
+	}{
+		{"at the limits", maxRules, maxRules, false, false},
+		{"rules over", maxRules + 1, 2, true, false},
+		{"validations over", 2, maxRules + 1, false, true},
+	} {
+		tail := strings.Repeat(`<conditionalFormatting sqref="A1">`+rule+`</conditionalFormatting>`, tt.rules) +
+			`<dataValidations>` + strings.Repeat(val, tt.vals) + `</dataValidations>`
+		s := openBytes(t, excelFiles(t, tail, "", "", nil)).Sheets[0]
+		cfs, err := s.ConditionalFormats()
+		if errors.Is(err, ErrTooLarge) != tt.cfBad || err != nil != tt.cfBad || len(cfs) != min(tt.rules, maxRules) {
+			t.Errorf("%s: %d formats, %v", tt.name, len(cfs), err)
+		}
+		vals, err := s.Validations()
+		if errors.Is(err, ErrTooLarge) != tt.vlBad || err != nil != tt.vlBad || len(vals) != min(tt.vals, maxRules) {
+			t.Errorf("%s: %d validations, %v", tt.name, len(vals), err)
+		}
 	}
 }
 
@@ -386,7 +414,10 @@ func TestSqrefBudget(t *testing.T) {
 		tail.WriteString(`<conditionalFormatting sqref="` + cell + `"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`)
 	}
 	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
-	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	cfs, err := wb.Sheets[0].ConditionalFormats()
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err = %v, want ErrTooLarge", err)
+	}
 	n := 0
 	for _, cf := range cfs {
 		n += len(cf.Ranges)
@@ -416,8 +447,8 @@ func TestSqrefBudgetDroppedFormats(t *testing.T) {
 	}
 	tail.WriteString(`<conditionalFormatting sqref="C3"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`)
 	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
-	cfs, _ := wb.Sheets[0].ConditionalFormats()
-	if len(cfs) != 1 || len(cfs[0].Ranges) != 1 {
+	cfs, err := wb.Sheets[0].ConditionalFormats()
+	if err != nil || len(cfs) != 1 || len(cfs[0].Ranges) != 1 {
 		t.Errorf("%+v", cfs)
 	}
 }
@@ -438,8 +469,8 @@ func TestRuleCapDroppedFormats(t *testing.T) {
 	tail.WriteString(`<conditionalFormatting sqref="!!">` + strings.Repeat(rule, maxRules) + `</conditionalFormatting>`)
 	tail.WriteString(`<conditionalFormatting sqref="C3">` + rule + `</conditionalFormatting>`)
 	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
-	cfs, _ := wb.Sheets[0].ConditionalFormats()
-	if len(cfs) != 1 || len(cfs[0].Rules) != 1 {
+	cfs, err := wb.Sheets[0].ConditionalFormats()
+	if err != nil || len(cfs) != 1 || len(cfs[0].Rules) != 1 {
 		t.Errorf("got %d formats", len(cfs))
 	}
 }

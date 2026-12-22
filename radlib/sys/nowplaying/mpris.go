@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 	"git.radon.win/radon/radgo/radlib/sys/mpris"
 )
@@ -278,7 +279,7 @@ func writeArt(b []byte) (string, error) {
 // else a folder of mode 0700 in the user cache folder.
 func artDir() (string, error) {
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(rt) {
-		if id := os.Getenv("FLATPAK_ID"); id != "" {
+		if id := os.Getenv("FLATPAK_ID"); id != "" && inFlatpak() {
 			d := filepath.Join(rt, "app", id)
 			if !strings.ContainsAny(id, `/\`) && id != "." && id != ".." && isDir(d) {
 				return d, nil
@@ -298,6 +299,10 @@ func artDir() (string, error) {
 	}
 	return d, nil
 }
+
+// inFlatpak tells whether $FLATPAK_ID is this program's own and not
+// inherited from a terminal. Tests replace it.
+var inFlatpak = sandbox.Flatpak
 
 func isDir(p string) bool {
 	fi, err := os.Stat(p)

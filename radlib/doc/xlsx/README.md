@@ -806,7 +806,7 @@ type Sheet struct {
 func (s *Sheet) Comments() ([]Comment, error)
 ```
 
-Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call; the text read is at most Options.MaxPartSize bytes in all, past which Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
 
 Experimental: new in 0.3.
 
@@ -817,7 +817,7 @@ Experimental: new in 0.3.
 func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error)
 ```
 
-ConditionalFormats returns the sheet's conditional formatting, in file order. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both.
+ConditionalFormats returns the sheet's conditional formatting, in file order. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both; the slices are shared with later calls and must not be modified. A sheet with more than 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all its formats and validations gives an error wrapping ErrTooLarge. On any error, the formats read before it are returned with it.
 
 Experimental: new in 0.3.
 
@@ -828,7 +828,7 @@ Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error)
 ```
 
-Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. The image data read by one call is at most Options.MaxPartSize bytes in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. One call reads at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
 
 Experimental: new in 0.3.
 
@@ -910,7 +910,7 @@ D3 "44" formula="A3+A2"
 func (s *Sheet) Validations() ([]Validation, error)
 ```
 
-Validations returns the sheet's data validations, including those Excel keeps in its extension list (lists from other sheets).
+Validations returns the sheet's data validations, including those Excel keeps in its extension list (lists from other sheets). It has the limits of ConditionalFormats, with 65,536 validations; on any error, the validations read before it are returned with it.
 
 Experimental: new in 0.3.
 
@@ -1250,9 +1250,10 @@ type Validation struct {
     // for "custom" a formula that must be true.
     Formula1, Formula2 string
     // List is an inline list of choices. Read fills it when Formula1 is
-    // a quoted list; when writing, a non-empty List is used instead of
-    // Formula1 and must fit in 255 characters, without commas or quotes
-    // in its items, as Excel requires.
+    // a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
+    // items in a sheet, are in Formula1 only); when writing, a non-empty
+    // List is used instead of Formula1 and must fit in 255 characters,
+    // without commas or quotes in its items, as Excel requires.
     List []string
     // AllowBlank accepts empty cells; NoDropdown hides a list's
     // drop-down arrow.

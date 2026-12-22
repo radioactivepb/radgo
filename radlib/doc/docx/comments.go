@@ -17,7 +17,7 @@ const (
 	// maxPending bounds the comment markers kept between paragraphs.
 	maxPending = 1024
 	// maxComments bounds the comment IDs a document may use; markers and
-	// comments past it are ignored.
+	// comments past it are ignored (Document.Comments says so).
 	maxComments = 1 << 16
 	// maxTextBoxDepth is how deep text boxes nest before deeper ones
 	// are skipped (Word allows none inside another).
@@ -177,7 +177,7 @@ func (dw *docWriter) commentMarks(b *bytes.Buffer, r Run) {
 func (dw *docWriter) comments(b *bytes.Buffer) {
 	b.WriteString(xmlHead + `<w:comments ` + nsDecl + `>`)
 	saved := dw.part
-	dw.part = "word/comments.xml"
+	dw.part, dw.noMarks = "word/comments.xml", true
 	for _, id := range sortedCommentIDs(dw.doc.Comments) {
 		c := dw.doc.Comments[id]
 		if c == nil {
@@ -216,7 +216,7 @@ func (dw *docWriter) comments(b *bytes.Buffer) {
 		b.WriteString("</w:comment>")
 	}
 	b.WriteString("</w:comments>")
-	dw.part = saved
+	dw.part, dw.noMarks = saved, false
 }
 
 func sortedCommentIDs(m map[int]*Comment) []int {

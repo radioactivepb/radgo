@@ -422,3 +422,11 @@ func TestWindowsUNCRecord(t *testing.T) {
 		t.Error("Uninstall accepted a UNC folder")
 	}
 }
+
+func TestLocalPath(t *testing.T) {
+	for p, want := range map[string]bool{`C:\Users\a`: true, `c:/x`: true, `\\host\share\x`: false, `\\?\C:\x`: false, `\\.\pipe\x`: false, `C:`: false, `C:x`: false} {
+		if got := localPath(p); got != want {
+			t.Errorf("localPath(%q) = %v", p, got)
+		}
+	}
+}

@@ -140,15 +140,11 @@ func (r *record) check(id string) error {
 	if err := checkComponent("name", r.Name); err != nil {
 		return err
 	}
-	abs := func(p string) bool {
-		// On Windows a drive-letter path only: a UNC or device path would
-		// make Uninstall reach a network server.
-		if runtime.GOOS == "windows" && (strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, `//`) || len(p) < 3 || p[1] != ':') {
-			return false
-		}
-		return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p
-	}
-	if !abs(r.Dir) {
+	abs := func(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p }
+	// The install folder (which roots trusts) must be a drive-letter path
+	// on Windows; entries must lie under it or under the platform's own
+	// folders, which may be redirected to a network share.
+	if !abs(r.Dir) || !localPath(r.Dir) {
 		return fmt.Errorf("dir %q is not a clean absolute path", r.Dir)
 	}
 	// On macOS the target is the bundle, which is the install folder.
@@ -239,6 +235,32 @@ func (r *record) entry(path string) (entry, bool) {
 	return entry{}, false
 }
 
+// localPath reports whether p is a drive-letter path on Windows (not a
+// UNC or device path, which would make Uninstall reach a network
+// server); on other systems every path is.
+func localPath(p string) bool {
+	if runtime.GOOS != "windows" {
+		return true
+	}
+	return len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') && !strings.HasPrefix(p, `\\`)
+}
+
+// resolved returns dir with links resolved, also when its last parts do
+// not exist yet (the nearest existing folder is resolved and the rest
+// joined), so Install and a later Uninstall see the same path.
+func resolved(dir string) string {
+	tail := ""
+	for p := dir; ; p = filepath.Dir(p) {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, tail)
+		}
+		if filepath.Dir(p) == p {
+			return dir
+		}
+		tail = filepath.Join(filepath.Base(p), tail)
+	}
+}
+
 // samePathName reports whether two clean paths name the same place,
 // ignoring case on Windows as its file systems do.
 func samePathName(a, b string) bool {
@@ -323,8 +345,8 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 // changed record can point Uninstall at: never a root, a standard folder
 // of the user's, a folder that holds one, or the records folder.
 func checkCustomDir(d *dirs.Dirs, dir string) error {
-	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return fmt.Errorf("install: folder %q is not a clean absolute path", dir)
+	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !localPath(dir) {
+		return fmt.Errorf("install: folder %q is not a clean absolute path on a local drive", dir)
 	}
 	if filepath.Dir(dir) == dir {
 		return fmt.Errorf("install: folder %q is a root", dir)
@@ -343,7 +365,7 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 	// The path as written, and resolved: a link or junction higher up
 	// must not lead to a standard folder either.
 	paths := []string{dir}
-	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+	if real := resolved(dir); real != dir {
 		paths = append(paths, real)
 	}
 	dfi, derr := os.Stat(dir)

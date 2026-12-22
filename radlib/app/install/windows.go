@@ -271,6 +271,12 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 // to.
 func deleteUninstallKey(key string) error {
 	notFound := func(err error) bool { return errors.Is(err, syscall.Errno(win32.ERROR_FILE_NOT_FOUND)) }
+	// Value and key deletes follow a registry link too: leave a link alone.
+	if link, err := win32.RegIsLink(win32.HKEY_CURRENT_USER, key); err != nil {
+		return err
+	} else if link {
+		return errors.New("the key is a registry link; left in place")
+	}
 	for _, n := range uninstallValueNames {
 		if err := win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, n); err != nil && !notFound(err) {
 			return err

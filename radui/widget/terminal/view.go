@@ -76,6 +76,15 @@ type View struct {
 	// OnResize is called after the grid changes size. A pty from
 	// Start is resized by the View itself.
 	OnResize func(cols, rows int)
+	// OnPixels is called after the grid's size in device pixels
+	// (PixelSize) changes: after OnResize, and on its own when a zoom
+	// or a move to another monitor changes the cells but not the
+	// columns and rows. A caller of Attach that passes sizes on, as an
+	// SSH window-change request does, needs only OnPixels: it reads the
+	// columns and rows with Size.
+	//
+	// Experimental: new in 0.3.
+	OnPixels func(width, height int)
 	// OnExit is called once the stream has ended: the program closed
 	// it or exited (EOF, or EIO from a pty), or Close was called. err is
 	// the error that ended it, nil for a normal end; after Start it is
@@ -146,6 +155,19 @@ func (v *View) Screen() *vt.Screen { return v.c.scr }
 // Size returns the grid's columns and rows.
 func (v *View) Size() (cols, rows int) { return v.c.cols, v.c.rows }
 
+// PixelSize returns the grid's size in device pixels, the Root's UI
+// scale included: the pixel sizes a pty from Start is given. It is 0, 0
+// before the first layout.
+//
+// Experimental: new in 0.3.
+func (v *View) PixelSize() (width, height int) {
+	if v.c.cw <= 0 {
+		return 0, 0
+	}
+	s := v.winsize()
+	return int(s.Xpixel), int(s.Ypixel)
+}
+
 // Start runs cmd on a new pseudo-terminal (package sys/pty) of the
 // View's size and connects it; the View keeps the pty's size in step
 // with its own. If cmd.Env is nil it is the process's environment;
@@ -173,7 +195,7 @@ func (v *View) Start(cmd *exec.Cmd) error {
 
 // Attach connects any stream: the View reads rw on a goroutine of its
 // own and writes input and replies to it from another. The caller sends
-// size changes (OnResize) itself. Attach panics if the View is already
+// size changes (OnResize, or OnPixels for the pixel sizes too) itself. Attach panics if the View is already
 // connected.
 func (v *View) Attach(rw io.ReadWriteCloser) {
 	if v.rw != nil {
@@ -361,6 +383,9 @@ func (v *View) pixelsChanged() {
 		pty.SetSize(v.ptyF, v.winsize())
 	}
 	v.c.scr.ReportSize()
+	if v.OnPixels != nil {
+		v.OnPixels(v.PixelSize())
+	}
 }
 
 func (v *View) resized(cols, rows int) {
@@ -370,6 +395,9 @@ func (v *View) resized(cols, rows int) {
 	v.c.scr.ReportSize()
 	if v.OnResize != nil {
 		v.OnResize(cols, rows)
+	}
+	if v.OnPixels != nil {
+		v.OnPixels(v.PixelSize())
 	}
 }
 

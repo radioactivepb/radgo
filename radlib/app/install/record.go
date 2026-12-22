@@ -256,8 +256,9 @@ var remoteDrive = func(string) bool { return false }
 // resolved returns dir with links resolved, also when its last parts do
 // not exist yet (the nearest existing folder is resolved and the rest
 // joined), so Install and a later Uninstall see the same path.
-// It fails on anything but a part that is truly missing (a dangling or
-// looping link, no permission).
+// It fails on a link that leads nowhere (dangling or looping); other
+// failures (no permission, a volume mount Go cannot read, a missing
+// drive) give the path as written.
 func resolved(dir string) (string, error) {
 	tail := ""
 	for p := dir; ; p = filepath.Dir(p) {
@@ -265,8 +266,12 @@ func resolved(dir string) (string, error) {
 		if err == nil {
 			return filepath.Join(real, tail), nil
 		}
-		if _, lerr := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) || !errors.Is(lerr, fs.ErrNotExist) || filepath.Dir(p) == p {
+		fi, lerr := os.Lstat(p)
+		if lerr == nil && fi.Mode()&fs.ModeSymlink != 0 {
 			return "", fmt.Errorf("install: resolving %s: %w", dir, err)
+		}
+		if !errors.Is(lerr, fs.ErrNotExist) || filepath.Dir(p) == p {
+			return dir, nil
 		}
 		tail = filepath.Join(filepath.Base(p), tail)
 	}
@@ -381,6 +386,9 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 		return err
 	}
 	if real != dir {
+		if !localPath(real) {
+			return fmt.Errorf("install: folder %q leads to %q, not on a local drive", dir, real)
+		}
 		paths = append(paths, real)
 	}
 	dfi, derr := os.Stat(dir)

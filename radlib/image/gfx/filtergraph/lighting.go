@@ -37,6 +37,24 @@ func (op SpecularLighting) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 // light, and whether the result's alpha is the largest channel
 // (specular) rather than opaque (diffuse).
 func (c *evalCtx) light(n *nodeCtx, surfaceScale float64, col gfx.Color, lt Light, shade func(nx, ny, nz, lx, ly, lz float64) (float64, bool)) (*buffer, error) {
+	// Lights given as pointers work like values.
+	switch l := lt.(type) {
+	case *DistantLight:
+		lt = nil
+		if l != nil {
+			lt = *l
+		}
+	case *PointLight:
+		lt = nil
+		if l != nil {
+			lt = *l
+		}
+	case *SpotLight:
+		lt = nil
+		if l != nil {
+			lt = *l
+		}
+	}
 	return c.unary(n, 40, func(in, out *buffer) {
 		if lt == nil || math.IsNaN(surfaceScale) || math.IsInf(surfaceScale, 0) {
 			return

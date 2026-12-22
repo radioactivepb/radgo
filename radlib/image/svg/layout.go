@@ -1178,20 +1178,7 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 		}
 		faces[i] = c.runeFace(st, r, prev)
 	}
-	scripts := make([]string, n)
-	prev := ""
-	for i, r := range rs {
-		sc := shape.ScriptOf(r)
-		if sc == "Zyyy" || sc == "Zinh" || sc == "Zzzz" {
-			sc = prev
-		}
-		scripts[i], prev = sc, sc
-	}
-	for i := n - 1; i >= 0 && scripts[i] == ""; i-- {
-		if i+1 < n {
-			scripts[i] = scripts[i+1]
-		}
-	}
+	scripts := resolveScripts(rs)
 
 	// Bidi runs, in visual order.
 	str := string(rs)
@@ -1619,4 +1606,32 @@ func (b *textBox) empty() bool { return !(b.x1 > b.x0) || !(b.y1 > b.y0) }
 
 func (b *textBox) rect() gfx.Rect {
 	return gfx.Rect{X: b.x0, Y: b.y0, W: b.x1 - b.x0, H: b.y1 - b.y0}
+}
+
+// resolveScripts gives each character a script. Common and inherited
+// characters take the script before them; leading ones take the first
+// real script.
+func resolveScripts(rs []rune) []string {
+	n := len(rs)
+	scripts := make([]string, n)
+	prev := ""
+	for i, r := range rs {
+		sc := shape.ScriptOf(r)
+		if sc == "Zyyy" || sc == "Zinh" || sc == "Zzzz" {
+			sc = prev
+		}
+		scripts[i], prev = sc, sc
+	}
+	// Leading common characters take the first real script.
+	if k := 0; n > 0 && scripts[0] == "" {
+		for k < n && scripts[k] == "" {
+			k++
+		}
+		if k < n {
+			for i := 0; i < k; i++ {
+				scripts[i] = scripts[k]
+			}
+		}
+	}
+	return scripts
 }

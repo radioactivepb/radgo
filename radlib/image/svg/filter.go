@@ -429,6 +429,8 @@ func (pc *primConv) input(e *Element, name string) fg.Input {
 		return fg.Input{}
 	}
 	switch v = strings.TrimSpace(v); v {
+	case "":
+		return fg.Input{}
 	case "SourceGraphic":
 		return fg.Input{Kind: fg.SourceGraphic}
 	case "SourceAlpha":
@@ -650,6 +652,11 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		}
 	default:
 		return n, false
+	}
+	if n.Subregion == (gfx.Rect{}) {
+		// An explicit empty subregion at the origin would read as "no
+		// subregion" to filtergraph; a tiny shift keeps it empty.
+		n.Subregion.X = math.SmallestNonzeroFloat64
 	}
 	return n, true
 }

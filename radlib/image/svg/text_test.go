@@ -1,7 +1,10 @@
 package svg
 
 import (
+	"encoding/xml"
 	"math"
+	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -500,5 +503,92 @@ func TestTextS5ReviewFixes(t *testing.T) {
 	buildText(t, sb.String(), nil)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("5,000 textPaths took %v", d)
+	}
+}
+
+func TestTextWholeReviewFixes(t *testing.T) {
+	// Leading punctuation takes the script after it.
+	if got := resolveScripts([]rune("«(שלום")); got[0] != "Hebr" || got[1] != "Hebr" {
+		t.Errorf("leading scripts %v", got)
+	}
+	if got := resolveScripts([]rune("1+2")); got[0] != "" {
+		t.Errorf("all common %v", got)
+	}
+	// Nested rotate lists: the inner list wins, and each list's last
+	// value repeats to the end of its own element.
+	el := func(rot string, start, end int) textEl {
+		e := &Element{Name: "tspan"}
+		if rot != "" {
+			e.Attr = []xml.Attr{{Name: xml.Name{Local: "rotate"}, Value: rot}}
+		}
+		return textEl{e: e, start: start, end: end}
+	}
+	d := &textDoc{n: 8, els: []textEl{el("1 2", 0, 8), el("7", 3, 5), el("9 8 6", 6, 7)}}
+	d.rotate = make([]float64, d.n)
+	(&conv{}).rotations(d)
+	if want := []float64{1, 2, 2, 7, 7, 2, 9, 2}; !slices.Equal(d.rotate, want) {
+		t.Errorf("rotate %v, want %v", d.rotate, want)
+	}
+	// Against the direct rule on random nestings.
+	rng := rand.New(rand.NewPCG(1, 2))
+	for iter := 0; iter < 200; iter++ {
+		n := 1 + rng.IntN(30)
+		d := &textDoc{n: n, els: []textEl{el("0", 0, n)}}
+		var nest func(lo, hi, depth int)
+		nest = func(lo, hi, depth int) {
+			for lo < hi && depth < 4 {
+				a := lo + rng.IntN(hi-lo)
+				b := a + rng.IntN(hi-a+1)
+				var vs []string
+				for k := rng.IntN(4); k > 0; k-- {
+					vs = append(vs, strconv.Itoa(1+rng.IntN(99)))
+				}
+				d.els = append(d.els, el(strings.Join(vs, " "), a, b))
+				nest(a, b, depth+1)
+				lo = b + 1
+			}
+		}
+		nest(0, n, 0)
+		want := make([]float64, n)
+		for _, e := range d.els {
+			v, _ := e.e.attr("rotate")
+			rs, ok := parseNumbers(v)
+			if !ok || len(rs) == 0 || e.end == e.start {
+				continue
+			}
+			last := 0.0
+			for i := 0; i < e.end-e.start; i++ {
+				if i < len(rs) {
+					last = rs[i]
+				}
+				want[e.start+i] = last
+			}
+		}
+		d.rotate = make([]float64, n)
+		(&conv{}).rotations(d)
+		if !slices.Equal(d.rotate, want) {
+			t.Fatalf("rotate %v, want %v", d.rotate, want)
+		}
+	}
+	// Deep nesting and long runs of white space stay fast.
+	var sb strings.Builder
+	sb.WriteString(`<text rotate="1">`)
+	for i := 0; i < 2000; i++ {
+		sb.WriteString(`<tspan rotate="2">x`)
+	}
+	sb.WriteString(strings.Repeat("y", 50000))
+	for i := 0; i < 2000; i++ {
+		sb.WriteString(`</tspan>`)
+	}
+	sb.WriteString(`</text><text>a` + strings.Repeat(`<tspan>`+strings.Repeat(" ", 100)+`</tspan>`, 5000) + `b</text>`)
+	start := time.Now()
+	buildText(t, sb.String(), &Options{MaxNodes: -1})
+	if el := time.Since(start); el > 10*time.Second {
+		t.Errorf("deep rotate and white space took %v", el)
+	}
+	// Raw text far past the budget is dropped before it is copied.
+	big := `<text>` + strings.Repeat("abcdefgh", 1<<14) + `</text><text x="10" y="50">ok</text>`
+	if gs := textGroups(buildText(t, big, &Options{MaxTextChars: 100})); len(gs) != 0 {
+		t.Errorf("over budget: %d text groups", len(gs))
 	}
 }

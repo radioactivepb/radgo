@@ -241,3 +241,31 @@ func TestS2ReviewFixes2(t *testing.T) {
 		t.Fatalf("bias over an empty input: %v", px(out, 5, 5))
 	}
 }
+
+func TestReviewFixesLightPointerAndEmptyName(t *testing.T) {
+	flat := square(8, 8, gfx.Rect{W: 8, H: 8}, gfx.RGB(0, 0, 0))
+	g := &Graph{Region: gfx.Rect{W: 8, H: 8}, Nodes: []Node{{Op: DiffuseLighting{SurfaceScale: 1, Diffuse: 1, Color: gfx.RGB(255, 128, 0), Light: PointLight{X: 4, Y: 4, Z: 100}}, Subregion: unset}}}
+	want, _ := run(t, g, flat, nil)
+	for _, lt := range []Light{&PointLight{X: 4, Y: 4, Z: 100}, &DistantLight{Elevation: 90}, &SpotLight{X: 4, Y: 4, Z: 100, AtX: 4, AtY: 4, Cone: 90}} {
+		g.Nodes[0].Op = DiffuseLighting{SurfaceScale: 1, Diffuse: 1, Color: gfx.RGB(255, 128, 0), Light: lt}
+		out, _ := run(t, g, flat, nil)
+		if c := px(out, 4, 4); !near(c, px(want, 4, 4), 2) {
+			t.Errorf("%T: %v, want %v", lt, c, px(want, 4, 4))
+		}
+	}
+	// A nil pointer light lights nothing and does not panic.
+	g.Nodes[0].Op = SpecularLighting{SurfaceScale: 1, Specular: 1, Exponent: 1, Color: gfx.RGB(255, 255, 255), Light: (*PointLight)(nil)}
+	run(t, g, flat, nil)
+
+	// A Named input with an empty name reads the previous result, even
+	// when an earlier node has an empty Result.
+	g = &Graph{Region: gfx.Rect{W: 4, H: 4}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(255, 0, 0)}, Subregion: unset},
+		{Op: Flood{Color: gfx.RGB(0, 255, 0)}, Result: "x", Subregion: unset},
+		{Op: Offset{}, In: Input{Kind: Named}, Subregion: unset},
+	}}
+	out, _ := run(t, g, flat, nil)
+	if c := px(out, 1, 1); !near(c, gfx.RGB(0, 255, 0), 1) {
+		t.Errorf("empty name: %v", c)
+	}
+}

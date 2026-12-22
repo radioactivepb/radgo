@@ -449,8 +449,9 @@ func (ctx *paraCtx) inInstr() bool {
 // one keeps only its keyword.
 const maxFieldInstr = 1024
 
-// fieldRuns joins the runs of each field result into one run with the
-// first run's formatting, in one pass.
+// fieldRuns joins neighbouring runs of one field result that have the same
+// formatting, in one pass. Runs with other formatting stay apart; Write
+// takes neighbouring runs with the same Field as one field's result.
 func fieldRuns(runs []Run, occ []int) []Run {
 	out := runs[:0]
 	for i := 0; i < len(runs); {
@@ -458,7 +459,7 @@ func fieldRuns(runs []Run, occ []int) []Run {
 		j := i + 1
 		if occ[i] != 0 {
 			n := len(r.Text)
-			for j < len(runs) && occ[j] == occ[i] {
+			for j < len(runs) && occ[j] == occ[i] && sameFormat(r, runs[j]) {
 				n += len(runs[j].Text)
 				j++
 			}
@@ -836,7 +837,9 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 					ctx.dropped++
 				}
 			case "separate":
-				if n := len(ctx.fields); n > 0 {
+				if ctx.dropped > 0 {
+					// The separator of a field past the nesting cap.
+				} else if n := len(ctx.fields); n > 0 {
 					f := &ctx.fields[n-1]
 					f.separated = true
 					f.link = hyperlinkField(string(f.instr))

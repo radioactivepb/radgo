@@ -35,6 +35,10 @@ func newNative(w *Watcher) (backend, error) {
 	syscall.CloseOnExec(kq)
 	k := &kqueue{scanner: newScanner(w), kq: kq, files: map[string]*watched{}, byFD: map[uintptr]*watched{}}
 	k.scanner.left = k.dirsLeft
+	k.scanner.moved = func(d string) bool {
+		moved, followed := k.moved(d)
+		return moved && followed && k.w.belowRecursive(d)
+	}
 	if err := syscall.Pipe(k.wake[:]); err != nil {
 		syscall.Close(kq)
 		return nil, os.NewSyscallError("pipe", err)
@@ -198,24 +202,35 @@ func (k *kqueue) removeUnder(path string) { k.unroot(k.dropUnder(path)) }
 // reports it and what was in it removed, as before.
 func (k *kqueue) dirsLeft(dirs []string) {
 	for _, d := range dirs {
-		if k.w.belowRecursive(d) && !k.deleted(d) {
+		if !k.w.belowRecursive(d) {
+			continue
+		}
+		// One without a descriptor has no watch of its own to report it.
+		if moved, followed := k.moved(d); moved || !followed {
 			k.unroot(k.dropTree(d))
 		}
 	}
 }
 
-// deleted reports whether the directory watched as path has been
-// removed: its descriptor, which follows it through a rename, has no link
-// left.
-func (k *kqueue) deleted(path string) bool {
+// moved reports whether the directory that was watched as path still
+// exists, under another name, and whether it has a descriptor to tell by
+// (followed). The descriptor follows it through a rename;
+// one that was removed has no link left. On macOS the link count of a
+// directory just removed can still be above zero, so there the name the
+// system has for the descriptor must exist as well.
+func (k *kqueue) moved(path string) (moved, followed bool) {
 	k.mu.Lock() // held so that Remove cannot close the descriptor meanwhile
 	defer k.mu.Unlock()
 	wf := k.files[path]
 	if wf == nil {
-		return false
+		return false, false
 	}
+	fd := wf.f.Fd()
 	var st syscall.Stat_t
-	return syscall.Fstat(int(wf.f.Fd()), &st) == nil && st.Nlink == 0
+	if syscall.Fstat(int(fd), &st) != nil {
+		return true, true
+	}
+	return st.Nlink != 0 && nameExists(fd), true
 }
 
 // unroot drops the interest of the given roots in every watched path and

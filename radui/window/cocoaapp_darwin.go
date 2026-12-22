@@ -13,14 +13,17 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // which queues a ReopenEvent. The class implements no other delegate
 // method, so AppKit keeps its defaults for the rest (terminate: still
 // ends the process; the app does not quit when its last window closes).
+// The object also observes the notifications of an appearance change.
 
 const (
 	appDelegateClass = "RaduiAppDelegate"
 	selReopen        = "applicationShouldHandleReopen:hasVisibleWindows:"
+	selLook          = "raduiLookChanged:" // our own: the notifications of observeLook
 )
 
 var appDelegateMethods = []darwin.Method{
 	{Sel: selReopen, Types: "B@:@B"}, // BOOL (NSApplication *, BOOL), as dnd_darwin.go spells BOOL
+	{Sel: selLook, Types: "v@:@"},    // void (NSNotification *)
 }
 
 // appDelegate is NSApp's delegate while the backend runs. NSApp is one
@@ -31,6 +34,7 @@ var appDelegateMethods = []darwin.Method{
 type appDelegate struct {
 	obj    darwin.ID // retained: NSApp holds its delegate weakly
 	reopen darwin.SEL
+	look   darwin.SEL
 	remove func() // unregisters take
 }
 
@@ -52,6 +56,41 @@ func (b *cocoaBackend) setAppDelegate() {
 	d.reopen = darwin.Sel(selReopen)
 	d.remove = darwin.HandleRecorded(func(c darwin.Call) bool { return b.takeAppCall(c) })
 	b.nsapp.Send("setDelegate:", d.obj)
+	b.observeLook()
+}
+
+// observeLook has the delegate told when the user changes light and dark,
+// the accent colour, contrast or motion in System Settings. Recording the
+// call also ends the wait in nextEventMatchingMask (NotifyRecorded).
+func (b *cocoaBackend) observeLook() {
+	d := &b.delegate
+	if darwin.SetReply(selLook, darwin.Reply{Record: true}) != nil {
+		return
+	}
+	d.look = darwin.Sel(selLook)
+	// Light and dark: sent to every process. Without "deliver
+	// immediately" AppKit holds it back while another app is active, as
+	// System Settings is at that moment.
+	const deliverImmediately = 4
+	centers := lookCenters()
+	centers[0].Send("addObserver:selector:name:object:suspensionBehavior:", d.obj, d.look,
+		darwin.String("AppleInterfaceThemeChangedNotification"), darwin.ID(0), deliverImmediately)
+	// The accent colour, and again light and dark once AppKit has
+	// changed its own colours; and Increase contrast and Reduce motion.
+	for i, name := range []string{"NSSystemColorsDidChangeNotification", "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"} {
+		if n := darwin.Global(name); n != 0 {
+			centers[i+1].Send("addObserver:selector:name:object:", d.obj, d.look, n, darwin.ID(0))
+		}
+	}
+}
+
+// lookCenters are the notification centers observeLook uses.
+func lookCenters() [3]darwin.ID {
+	return [3]darwin.ID{
+		darwin.Class("NSDistributedNotificationCenter").Send("defaultCenter"),
+		darwin.Class("NSNotificationCenter").Send("defaultCenter"),
+		darwin.Class("NSWorkspace").Send("sharedWorkspace").Send("notificationCenter"),
+	}
 }
 
 // takeAppCall turns a recorded call to the delegate into an event. It
@@ -61,9 +100,12 @@ func (b *cocoaBackend) takeAppCall(c darwin.Call) bool {
 	if d.obj == 0 || c.Self != d.obj {
 		return false
 	}
-	if c.Sel == d.reopen {
+	switch {
+	case c.Sel == d.reopen:
 		// Ints: self, _cmd, the NSApplication, hasVisibleWindows.
 		b.app.push(reopenFromCall(c.Ints))
+	case c.Sel == d.look && b.desk != nil:
+		b.desk.refresh()
 	}
 	return true
 }
@@ -81,6 +123,9 @@ func (b *cocoaBackend) closeAppDelegate() {
 	}
 	if d.remove != nil {
 		d.remove()
+	}
+	for _, c := range lookCenters() {
+		c.Send("removeObserver:", d.obj)
 	}
 	b.nsapp.Send("setDelegate:", darwin.ID(0))
 	d.obj.Release()

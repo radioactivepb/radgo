@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"syscall"
@@ -33,6 +34,10 @@ type session struct {
 func newSession(t *testing.T, cols, rows int, opt *Options, dropDECRPM bool) *session {
 	t.Helper()
 	t.Setenv("TERM", "xterm-256color")
+	// The screen reflows and tells its size at once, whatever terminal
+	// the tests run in (see live.New).
+	t.Setenv("XTERM_VERSION", "")
+	t.Setenv("TMUX", "")
 	tm := termtest.New(t, cols, rows, nil)
 	if dropDECRPM {
 		tm.DropReplies(func(b []byte) bool { return strings.HasSuffix(string(b), "$y") })
@@ -255,7 +260,8 @@ func TestWrapAndResize(t *testing.T) {
 	ch := s.read(context.Background())
 	s.tm.WaitText(wait, ">")
 	text := strings.Repeat("0123456789", 4)
-	s.typeWait(text, "6789")
+	s.tm.Type(text)
+	s.tm.WaitFor(wait, "the text typed", func(l []string) bool { return l[2] == "89" })
 	l := s.tm.Lines()
 	if l[0] != "> 012345678901234567" || l[1] != "89012345678901234567" || l[2] != "89" {
 		t.Fatalf("wrapped:\n%s", strings.Join(l, "\n"))
@@ -539,5 +545,71 @@ func TestPlainCancel(t *testing.T) {
 	io.WriteString(w, "kept\n")
 	if l, err := e.ReadLine(context.Background()); l != "kept" || err != nil {
 		t.Errorf("after timeout: %q, %v", l, err)
+	}
+}
+
+// dragWindow changes the terminal's size in many small steps, as
+// dragging a window's corner does, and ends at cols by rows.
+func (s *session) dragWindow(seed uint64, w, h, cols, rows int) {
+	rng := rand.New(rand.NewPCG(seed, 105))
+	for range 6 {
+		dw, dh := rng.IntN(9)-4, rng.IntN(5)-2
+		for range 12 {
+			w = min(max(w+dw+rng.IntN(3)-1, 24), 90)
+			h = min(max(h+dh+rng.IntN(3)-1, 14), 30)
+			s.tm.Resize(w, h)
+			// The pty is not this process's controlling terminal, so
+			// send the resize signal by hand.
+			syscall.Kill(os.Getpid(), syscall.SIGWINCH)
+			time.Sleep(time.Millisecond) // lets the editor hear some of the sizes
+		}
+	}
+	s.tm.Resize(cols, rows)
+	syscall.Kill(os.Getpid(), syscall.SIGWINCH)
+}
+
+// A window dragged about while text is typed at the prompt keeps one
+// prompt, with the output above it and no blank rows (#105).
+func TestResizeDrag(t *testing.T) {
+	for seed := range uint64(4) {
+		s := newSession(t, 60, 24, &Options{Prompt: "db> "}, false)
+		ch := s.read(context.Background())
+		s.tm.WaitText(wait, "db>")
+		fmt.Fprintln(s.e.Writer(), "out 1\nout 2\nout 3")
+		s.tm.WaitText(wait, "out 3")
+		text := strings.Repeat("0123456789", 10)
+		s.tm.Type(text)
+		s.tm.WaitFor(wait, "the text typed", func(l []string) bool { return l[4] == text[56:] })
+		const cols = 44
+		want := []string{"out 1", "out 2", "out 3",
+			"db> " + text[:40], text[40:84], text[84:]}
+		check := func(what string, want []string) {
+			t.Helper()
+			s.tm.WaitFor(wait, what, func(l []string) bool {
+				for i, row := range l {
+					if i < len(want) && row != want[i] || i >= len(want) && row != "" {
+						return false
+					}
+				}
+				return true
+			})
+		}
+		s.dragWindow(seed, 60, 24, cols, 20)
+		check("one prompt after the drag", want)
+		// The cursor comes back to the end of the text when the size
+		// has settled.
+		s.waitCursor(16, 5)
+		// A key right after the next drag, before the size has settled.
+		s.dragWindow(seed+100, cols, 20, cols, 22)
+		s.tm.Type("!")
+		want[5] += "!"
+		check("one prompt after a drag and a key", want)
+		s.waitCursor(17, 5)
+		s.tm.Type("\r")
+		if r := s.result(ch); r.line != text+"!" {
+			t.Errorf("got %q", r.line)
+		}
+		check("the line after Enter", want)
+		s.e.Close()
 	}
 }

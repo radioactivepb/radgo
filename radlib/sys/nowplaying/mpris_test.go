@@ -363,6 +363,11 @@ func TestArtDir(t *testing.T) {
 	if err := os.MkdirAll(app, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if d, _ := artDir(); d != rt {
+		t.Fatal("the folder of an inherited FLATPAK_ID:", d)
+	}
+	defer func(f func() bool) { inFlatpak = f }(inFlatpak)
+	inFlatpak = func() bool { return true }
 	if d, _ := artDir(); d != app {
 		t.Fatal(d)
 	}

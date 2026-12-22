@@ -190,9 +190,9 @@ func (f *fakeSystemd) takeCalls() string {
 // manager.
 func systemdTest(t *testing.T, env string) *fakeSystemd {
 	t.Helper()
-	old := [3]string{systemdRunDir, systemUnitDir, flatpakInfo}
+	old, oldFlatpak := [2]string{systemdRunDir, systemUnitDir}, inFlatpak
 	t.Cleanup(func() {
-		systemdRunDir, systemUnitDir, flatpakInfo = old[0], old[1], old[2]
+		systemdRunDir, systemUnitDir, inFlatpak = old[0], old[1], oldFlatpak
 		allowRootUserScope = false
 	})
 	allowRootUserScope = true
@@ -203,7 +203,7 @@ func systemdTest(t *testing.T, env string) *fakeSystemd {
 	}
 	systemdRunDir = t.TempDir()
 	systemUnitDir = t.TempDir()
-	flatpakInfo = filepath.Join(t.TempDir(), "none")
+	inFlatpak = func() bool { return false }
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("SNAP", "")
 	return startFakeSystemd(t, env)
@@ -472,7 +472,15 @@ func TestSystemdUnsupported(t *testing.T) {
 		t.Errorf("Install without systemd = %v", err)
 	}
 	systemdRunDir = t.TempDir()
-	t.Setenv("SNAP", "/snap/x/1")
+	t.Setenv("SNAP", "/snap/x/1") // inherited from a Snap terminal
+	if err := supported(); err != nil {
+		t.Errorf("another program's $SNAP: %v", err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SNAP", filepath.Dir(exe))
 	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Query in a Snap = %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
@@ -32,12 +33,7 @@ const (
 // sandboxed reports whether the program runs inside Flatpak or Snap. The
 // sandbox's $XDG_DATA_HOME is private to the app, so its Trash is one no
 // file manager shows; the Trash portal is used instead.
-func sandboxed() bool {
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return true
-	}
-	return os.Getenv("SNAP") != ""
-}
+func sandboxed() bool { return sandbox.Any() }
 
 // movePortal trashes abs through the org.freedesktop.portal.Trash
 // portal on the session bus.

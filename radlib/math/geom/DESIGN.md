@@ -259,20 +259,20 @@ c(t) − d(u) = 0. Differences from the note:
   crossings of nearly equal random curves, found by a walk of 3000 steps
   and confirmed by Newton, this missed none; it can still miss two
   crossings within one step, or one next to a cusp.
-- Hits merge when each curve stays within 2·tol of the other between
-  them (tested on both curves, so a double point of one curve that lies
-  on the other keeps both its parameters), as they are found and again
-  at the end; each is compared only with the part of the other curve
-  between the hits, so that a crossing at the point where two nearly
-  equal curves cross themselves does not join its neighbour, and two
-  hits around one loop that the curves follow in opposite directions
-  stay two (`oppositeLoops`, by the Fréchet distance of the two
-  stretches forward and with one reversed). More than 9 merge
-  closest in parameters first.
+- Two hits are one when the Fréchet distance of the stretches between
+  them is at most 2·tol: two points can move along the curves from one to
+  the other, never back, within 2·tol of each other. `walkWithin` decides
+  it for polylines (Alt and Godau's free-space test), refined while the
+  curves' distance from them could matter. A test by nearest points runs
+  first: it separates nearly equal curves that lie closer together than
+  to their polylines, but alone it would join two crossings around a loop
+  that the curves follow in opposite directions. Each new hit is compared with a few before it,
+  since hits on different branches come mixed; when more than 9 remain,
+  those closest in parameters merge first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
 - Work: at most 2^12 piece pairs and 64 raw hits for the whole curves,
-  then 2^9 and 16 for each pair of 1/16, about 0.2 s in the worst case
+  then 2^9 and 16 for each pair of 1/16, about 0.15 s in the worst case
   seen. The nearest-point refinement inside the loop is a bounded
   golden-section search, not `Nearest`, whose 2^16-step bound was too
   slow there.

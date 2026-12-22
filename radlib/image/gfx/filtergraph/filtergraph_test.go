@@ -286,3 +286,48 @@ func TestLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewFixes(t *testing.T) {
+	src := gfx.NewSurface(10, 10)
+	// Unread results are freed: five floods fit in two live buffers.
+	g := &Graph{Region: gfx.Rect{W: 10, H: 10}}
+	for i := 0; i < 5; i++ {
+		g.Nodes = append(g.Nodes, Node{Op: Flood{Color: gfx.RGB(1, 2, 3)}, Result: "x"})
+	}
+	if _, _, err := g.Apply(src, &Options{MaxLive: 200}); err != nil {
+		t.Fatalf("unread results kept alive: %v", err)
+	}
+	// Many transparent inputs share one buffer, and a huge input list
+	// is refused before anything is allocated.
+	ins := make([]Input, 200)
+	for i := range ins {
+		ins[i] = Input{Kind: Transparent}
+	}
+	g = &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Merge{Inputs: ins}}}}
+	if _, _, err := g.Apply(src, &Options{MaxLive: 300}); err != nil {
+		t.Fatalf("transparent inputs: %v", err)
+	}
+	g.Nodes[0].Op = Merge{Inputs: make([]Input, 100000)}
+	if _, _, err := g.Apply(src, nil); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("100000 inputs: %v", err)
+	}
+	// A region too wide for a 32-bit int is invalid.
+	g = &Graph{Region: gfx.Rect{X: -1 << 30, W: 1 << 31, H: 1}, Nodes: []Node{{Op: Flood{}}}}
+	if _, _, err := g.Apply(src, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("2^31 wide region: %v", err)
+	}
+	// Tile fills the region by default.
+	g = &Graph{Region: gfx.Rect{W: 8, H: 8}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(0, 255, 0)}, Subregion: gfx.Rect{X: 0, Y: 0, W: 1, H: 1}},
+		{Op: Tile{}},
+	}}
+	out, _ := run(t, g, gfx.NewSurface(8, 8), nil)
+	if px(out, 7, 7) != gfx.RGB(0, 255, 0) {
+		t.Fatalf("tile default subregion: %v", px(out, 7, 7))
+	}
+	// Edge-mode blurs charge their grown area.
+	g = &Graph{Region: gfx.Rect{W: 1, H: 1}, Nodes: []Node{{Op: GaussianBlur{StdDevX: 256, StdDevY: 256, Edge: EdgeWrap}}}}
+	if _, _, err := g.Apply(gfx.NewSurface(1, 1), &Options{MaxWork: 1 << 20}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("wrap blur of a 1px region: %v", err)
+	}
+}

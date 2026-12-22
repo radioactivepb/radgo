@@ -47,6 +47,16 @@ type spanStyle struct {
 	// deco holds the styles whose fill and stroke draw the underline,
 	// overline and line-through; nil when there is none.
 	deco [3]*cascade.Style
+	// lenEl is the element whose textLength applies (the element
+	// itself, as resvg does), -1 for none; glyphsToo is set for
+	// lengthAdjust="spacingAndGlyphs".
+	lenEl      int
+	textLength float64
+	glyphsToo  bool
+	// slant is 1 for font-style italic, 2 for oblique; variations is
+	// font-variation-settings as "tag=value;...".
+	slant      int
+	variations string
 }
 
 // textCache holds what a document's text has loaded.
@@ -62,10 +72,15 @@ type textCache struct {
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document (maxFontCalls,
 	// maxFaces), since each call can read a font file.
-	asked    int
-	faces    map[*sfnt.Font]bool
-	byFile   map[fontKey]*sfnt.Font // a FontSet's files opened so far
-	faceList []*sfnt.Font           // the faces found, in order
+	asked  int
+	faces  map[*sfnt.Font]bool
+	byFile map[fontKey]*sfnt.Font // a FontSet's files opened so far
+	// Text path geometry by shape element and by path data, and the
+	// polyline segments made so far (bounded by maxFlowSegs).
+	flowByElem map[flowKey]*flowGeom
+	flowByData map[string]*flowGeom
+	flowSegs   int
+	faceList   []*sfnt.Font // the faces found, in order
 }
 
 // Per-document bounds on font lookups. Past them, characters use the
@@ -119,6 +134,8 @@ func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 type instKey struct {
 	f                     *sfnt.Font
 	weight, stretch, opsz float64
+	slant                 int    // 0 normal, 1 italic, 2 oblique
+	variations            string // font-variation-settings, as "tag=value;..."
 }
 
 type glyphKey struct {
@@ -134,15 +151,17 @@ type fallbackKey struct {
 func (c *conv) textCache() *textCache {
 	if c.tcache == nil {
 		c.tcache = &textCache{
-			instances: map[instKey]*sfnt.Font{},
-			shapers:   map[*sfnt.Font]*shape.Font{},
-			metrics:   map[*sfnt.Font]*faceMetrics{},
-			outlines:  map[glyphKey][]sfnt.Segment{},
-			fallback:  map[fallbackKey]*sfnt.Font{},
-			primary:   map[string]*sfnt.Font{},
-			used:      map[string][]*sfnt.Font{},
-			faces:     map[*sfnt.Font]bool{},
-			byFile:    map[fontKey]*sfnt.Font{},
+			instances:  map[instKey]*sfnt.Font{},
+			shapers:    map[*sfnt.Font]*shape.Font{},
+			metrics:    map[*sfnt.Font]*faceMetrics{},
+			outlines:   map[glyphKey][]sfnt.Segment{},
+			fallback:   map[fallbackKey]*sfnt.Font{},
+			primary:    map[string]*sfnt.Font{},
+			used:       map[string][]*sfnt.Font{},
+			faces:      map[*sfnt.Font]bool{},
+			byFile:     map[fontKey]*sfnt.Font{},
+			flowByElem: map[flowKey]*flowGeom{},
+			flowByData: map[string]*flowGeom{},
 		}
 	}
 	return c.tcache
@@ -164,9 +183,12 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		Lang:     d.inh[i].lang,
 	}
 	switch ident(s, "font-style") {
-	case "italic", "oblique":
-		st.req.Italic = true
+	case "italic":
+		st.req.Italic, st.slant = true, 1
+	case "oblique":
+		st.req.Italic, st.slant = true, 2
 	}
+	st.variations = fontVariations(s.Value("font-variation-settings"))
 	st.reqKey = strings.Join(st.req.Families, ",") + "|" + strconv.Itoa(st.req.Weight) + "|" +
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
 	// Like browsers and resvg, a family list that names nothing
@@ -208,6 +230,10 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		st.alignment = ident(s, "alignment-baseline")
 	}
 	st.deco = in.deco
+	st.lenEl = in.lenEl
+	if in.lenEl >= 0 {
+		st.textLength, st.glyphsToo = d.els[in.lenEl].textLength, d.els[in.lenEl].glyphsToo
+	}
 	return st
 }
 
@@ -228,7 +254,8 @@ type textInh struct {
 	deco    [3]*cascade.Style
 	lang    string
 	kernOff bool
-	inPath  bool // inside a textPath
+	flow    *flowPath // the enclosing textPath's path
+	lenEl   int       // the element's own index when it has textLength, else -1
 }
 
 var decoNames = [3]string{"underline", "overline", "line-through"}
@@ -290,7 +317,20 @@ func (c *conv) inherit(d *textDoc) {
 			f, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "px")), 64)
 			in.kernOff = err == nil && f == 0
 		}
-		in.inPath = in.inPath || el.path
+		if el.path {
+			in.flow = el.flow
+		}
+		// As in resvg, an element's textLength applies to its own
+		// character data, not to its descendants'.
+		in.lenEl = -1
+		if v, ok := el.e.attr("textLength"); ok {
+			if l, ok := c.attrLength(v, el.s, axisOther); ok && l >= 0 && !math.IsInf(l, 0) {
+				d.els[i].textLength = l
+				la, _ := el.e.attr("lengthAdjust")
+				d.els[i].glyphsToo = strings.TrimSpace(la) == "spacingAndGlyphs"
+				in.lenEl = i
+			}
+		}
 		for k, name := range decoNames {
 			if hasDecoration(el.s, name) {
 				in.deco[k] = el.s
@@ -504,6 +544,57 @@ func textFeatures(d *textDoc, i int) []shape.Feature {
 	return fs
 }
 
+// fontVariations reads font-variation-settings ("'wght' 700, ...") as
+// "tag=value;..." sorted by tag; an invalid value gives "".
+func fontVariations(vs []css.Value) string {
+	m := map[string]float64{}
+	var tag string
+	var num float64
+	n := 0 // tokens of the current item: tag, then number
+	end := func() bool {
+		if n != 2 || !validTag(tag) {
+			return false
+		}
+		m[tag] = num
+		n = 0
+		return true
+	}
+	for _, v := range vs {
+		switch v.Type {
+		case css.Whitespace:
+		case css.String:
+			if n != 0 {
+				return ""
+			}
+			tag, n = v.Value, 1
+		case css.Number:
+			if n != 1 || math.IsNaN(v.Num) || math.IsInf(v.Num, 0) {
+				return ""
+			}
+			num, n = v.Num, 2
+		case css.Comma:
+			if !end() {
+				return ""
+			}
+		default: // normal, or anything invalid
+			return ""
+		}
+	}
+	if !end() || len(m) > 64 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + strconv.FormatFloat(m[k], 'g', -1, 64) + ";")
+	}
+	return b.String()
+}
+
 // validTag reports a four-character OpenType tag of printable ASCII.
 func validTag(t string) bool {
 	if len(t) != 4 {
@@ -527,7 +618,7 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 	if ident(st.s, "font-optical-sizing") != "none" {
 		opsz = math.Round(st.size*4) / 4
 	}
-	k := instKey{f, float64(st.req.Weight), st.req.Stretch, opsz}
+	k := instKey{f, float64(st.req.Weight), st.req.Stretch, opsz, st.slant, st.variations}
 	if in, ok := tc.instances[k]; ok {
 		return in
 	}
@@ -564,6 +655,22 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 			// font-optical-sizing: auto follows the font size.
 			if k.opsz > 0 {
 				loc["opsz"] = k.opsz
+			}
+		case "ital":
+			if k.slant == 1 {
+				loc["ital"] = 1
+			}
+		case "slnt":
+			if k.slant == 2 {
+				loc["slnt"] = -12 // as resvg; CSS's default oblique angle is 14deg
+			}
+		}
+	}
+	// font-variation-settings wins over the axes set from properties.
+	for _, kv := range strings.Split(k.variations, ";") {
+		if t, v, ok := strings.Cut(kv, "="); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				loc[t] = f
 			}
 		}
 	}
@@ -640,6 +747,7 @@ type faceMetrics struct {
 	underPos, underThick     float64
 	strikePos                float64
 	subOff, superOff         float64
+	italic                   bool // the face is italic or oblique
 }
 
 // faceMetrics reads the metrics resvg uses, with its defaults.
@@ -653,7 +761,7 @@ func (c *conv) faceMetrics(f *sfnt.Font) *faceMetrics {
 	if upem <= 0 {
 		upem = 1000
 	}
-	m := &faceMetrics{upem: upem, ascent: float64(fm.Ascent), descent: float64(fm.Descent)}
+	m := &faceMetrics{upem: upem, ascent: float64(fm.Ascent), descent: float64(fm.Descent), italic: f.Style().Italic}
 	m.xHeight = float64(fm.XHeight)
 	if m.xHeight <= 0 {
 		m.xHeight = math.Round((m.ascent - m.descent) * 0.45)
@@ -703,6 +811,9 @@ type placedGlyph struct {
 	id    sfnt.GlyphID
 	x, y  float64
 	scale float64 // px per font unit
+	// oblique slants the glyph: italic was asked for and the face is
+	// not italic (synthetic oblique, as browsers do).
+	oblique bool
 }
 
 // cluster is a group of glyphs that cannot be split, with the
@@ -718,6 +829,22 @@ type cluster struct {
 	descent float64
 	xf      gfx.Affine
 	shifted bool // moved apart from the previous cluster (dx, dy, rotate)
+	hidden  bool // off the end of a text path
+	// lenSpacing is the spacing textLength added to advance; lenScale
+	// the horizontal scale it applies (lengthAdjust spacingAndGlyphs),
+	// 1 when none.
+	lenSpacing float64
+	lenScale   float64
+	advScaled  bool // advance already includes lenScale (on a path)
+}
+
+// drawAdvance is the advance in the cluster's own transform, which
+// applies lenScale.
+func (k *cluster) drawAdvance() float64 {
+	if k.advScaled {
+		return k.advance / k.lenScale
+	}
+	return k.advance
 }
 
 // layoutText lays out the chunks into g's children and returns the
@@ -733,6 +860,8 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 	var outs []spanOut
 	box := emptyBox()
 	lastX, lastY := 0.0, 0.0
+	var prevFlow *flowPath // the path the previous chunk followed
+	prevAlong := 0.0       // and where along it it ended
 	for _, ch := range chunks {
 		x, y := ch.x, ch.y
 		if math.IsNaN(x) {
@@ -741,29 +870,36 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 		if math.IsNaN(y) {
 			y = lastY
 		}
+		if ch.flow != nil {
+			// On a path, x and y are offsets along it (x) and do not
+			// move the origin.
+			x, y = 0, 0
+		}
 		cl := c.shapeChunk(d, ch)
 		if len(cl) == 0 {
 			continue
 		}
 		applySpacing(ch, cl)
-		endX, endY := placeClusters(d, ch, cl)
-		lastX, lastY = x+endX, y+endY
+		applyLengthAdjust(ch, cl)
 
-		// Each span's clusters, in visual order.
+		// Each span's clusters, in visual order, its metrics and its
+		// baseline offset.
 		bySpan := make([][]int, len(ch.spans))
 		for i, k := range cl {
 			bySpan[k.span] = append(bySpan[k.span], i)
 		}
+		metrics := make([]*faceMetrics, len(ch.spans))
+		baselines := make([]float64, len(ch.spans))
 		for si := range ch.spans {
 			st := ch.spans[si].st
-			idx := bySpan[si]
-			if len(idx) == 0 {
+			if len(bySpan[si]) == 0 {
 				continue
 			}
-			m := c.spanMetrics(st, cl, idx)
+			m := c.spanMetrics(st, cl, bySpan[si])
 			if m == nil {
 				continue
 			}
+			metrics[si] = m
 			k0 := st.size / m.upem
 			shift := st.shiftLen - float64(st.sub)*m.subOff*k0 + float64(st.super)*m.superOff*k0
 			bl := -shift
@@ -772,11 +908,42 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			} else {
 				bl += m.baselineOffset(st.alignment, st.size)
 			}
-			spanXf := gfx.Translate(x, y+bl)
+			baselines[si] = bl
+		}
+		if ch.flow != nil {
+			along := math.NaN()
+			if prevFlow == ch.flow {
+				along = prevAlong
+			}
+			endX, endY, endAlong, ok := placeOnPath(d, ch, cl, baselines, along)
+			prevFlow, prevAlong = ch.flow, endAlong
+			if ok {
+				lastX, lastY = endX, endY
+			}
+		} else {
+			endX, endY := placeClusters(d, ch, cl)
+			lastX, lastY = x+endX, y+endY
+			prevFlow = nil
+		}
+
+		for si := range ch.spans {
+			st := ch.spans[si].st
+			idx := bySpan[si]
+			m := metrics[si]
+			if len(idx) == 0 || m == nil {
+				continue
+			}
+			spanXf := gfx.Translate(x, y+baselines[si])
+			if ch.flow != nil {
+				spanXf = gfx.Identity // the clusters hold the baseline
+			}
 			o := spanOut{st: st, visible: st.visible, glyphs: gfx.NewPath()}
 			for _, i := range idx {
 				k := &cl[i]
-				adv := k.advance
+				if k.hidden {
+					continue
+				}
+				adv := k.drawAdvance()
 				if adv <= 0 {
 					adv = 1
 				}
@@ -885,13 +1052,16 @@ func decorationPath(cl []cluster, idx []int, dy, thick float64, spanXf gfx.Affin
 	}
 	for n, i := range idx {
 		k := &cl[i]
+		if k.hidden {
+			continue
+		}
 		if n == 0 || i != idx[n-1]+1 || k.shifted {
 			if n > 0 {
 				flush()
 			}
-			width, xf = k.advance, k.xf
+			width, xf = k.drawAdvance(), k.xf
 		} else {
-			width += k.advance
+			width += k.drawAdvance()
 		}
 	}
 	flush()
@@ -919,13 +1089,21 @@ func appendPath(p, q *gfx.Path) {
 	})
 }
 
+// syntheticSlant is the horizontal shift per unit of height of a
+// synthetic oblique, about 14 degrees, as Chrome (Skia) draws it.
+const syntheticSlant = 0.25
+
 // appendGlyph adds a glyph's outline to p.
 func (c *conv) appendGlyph(p *gfx.Path, gl placedGlyph, xf gfx.Affine) {
 	segs := c.glyphOutline(gl.face, gl.id)
 	if len(segs) == 0 {
 		return
 	}
-	m := gfx.Affine{A: gl.scale, D: -gl.scale, E: gl.x, F: gl.y}.Then(xf)
+	m := gfx.Affine{A: gl.scale, D: -gl.scale, E: gl.x, F: gl.y}
+	if gl.oblique {
+		m.C = gl.scale * syntheticSlant
+	}
+	m = m.Then(xf)
 	pt := func(q sfnt.Point) gfx.Point { return m.Apply(gfx.Point{X: float64(q.X), Y: float64(q.Y)}) }
 	open := false
 	for _, s := range segs {
@@ -1182,11 +1360,12 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 		sp := ch.spans[spanOf[char]].st
 		scale := sp.size / m.upem
 		k := cluster{char: char, span: spanOf[char], r: rs[char],
-			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity}
+			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity, lenScale: 1}
 		x := 0.0
 		for _, g := range gs[i:j] {
 			k.glyphs = append(k.glyphs, placedGlyph{face: it.face, id: g.ID,
-				x: (x + float64(g.XOffset)) * scale, y: -float64(g.YOffset) * scale, scale: scale})
+				x: (x + float64(g.XOffset)) * scale, y: -float64(g.YOffset) * scale, scale: scale,
+				oblique: sp.req.Italic && !m.italic})
 			x += float64(g.XAdvance)
 			adv := float64(g.XAdvance) * scale
 			k.advance += adv
@@ -1237,24 +1416,7 @@ func isWordSeparator(r rune) bool {
 // placeClusters sets each cluster's transform within the chunk and
 // returns where the next chunk continues, relative to the chunk origin.
 func placeClusters(d *textDoc, ch *textChunk, cl []cluster) (float64, float64) {
-	order := make([]int, len(cl))
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(a, b int) bool { return cl[order[a]].char < cl[order[b]].char })
-	shiftX := make([]float64, len(cl))
-	shiftY := make([]float64, len(cl))
-	sx, sy := 0.0, 0.0
-	for _, i := range order {
-		cp := ch.pos[cl[i].char]
-		if v := d.dx[cp]; !math.IsNaN(v) {
-			sx += v
-		}
-		if v := d.dy[cp]; !math.IsNaN(v) {
-			sy += v
-		}
-		shiftX[i], shiftY[i] = sx, sy
-	}
+	shiftX, shiftY, order := relativeShifts(d, ch, cl)
 	for i := 1; i < len(cl); i++ {
 		if shiftX[i] != shiftX[i-1] || shiftY[i] != shiftY[i-1] {
 			cl[i].shifted = true
@@ -1264,7 +1426,7 @@ func placeClusters(d *textDoc, ch *textChunk, cl []cluster) (float64, float64) {
 	adv := 0.0
 	for i, k := range cl {
 		start := adv + shiftX[i]
-		end := start + k.advance
+		end := start + k.advance - k.lenSpacing
 		left = math.Min(left, math.Min(start, end))
 		right = math.Max(right, math.Max(start, end))
 		adv += k.advance
@@ -1284,9 +1446,146 @@ func placeClusters(d *textDoc, ch *textChunk, cl []cluster) (float64, float64) {
 			k.xf = gfx.Rotate(a * math.Pi / 180).Then(k.xf)
 			k.shifted = true
 		}
+		if k.lenScale != 1 {
+			// As resvg does, the scale applies to the position too.
+			k.xf = k.xf.Then(gfx.Scale(k.lenScale, 1))
+		}
 		x += k.advance
 	}
 	return x + shiftX[last], shiftY[last]
+}
+
+// relativeShifts adds up dx and dy in logical order: each shifts its
+// character and every one after it. It returns each cluster's shift and
+// the clusters in logical order.
+func relativeShifts(d *textDoc, ch *textChunk, cl []cluster) (sx, sy []float64, order []int) {
+	order = make([]int, len(cl))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return cl[order[a]].char < cl[order[b]].char })
+	sx = make([]float64, len(cl))
+	sy = make([]float64, len(cl))
+	x, y := 0.0, 0.0
+	for _, i := range order {
+		cp := ch.pos[cl[i].char]
+		if v := d.dx[cp]; !math.IsNaN(v) {
+			x += v
+		}
+		if v := d.dy[cp]; !math.IsNaN(v) {
+			y += v
+		}
+		sx[i], sy[i] = x, y
+	}
+	return sx, sy, order
+}
+
+// placeOnPath places a chunk's clusters along its text path, as resvg
+// does: each cluster's middle sits on the path at its distance along
+// it, turned to the path's direction, and clusters past either end are
+// hidden. It returns where the next chunk continues.
+//
+// along is where the previous chunk on the same path ended, or NaN: a
+// chunk without an x continues from there, as in Chrome. It returns
+// ok = false when no cluster is on the path, and the distance along the
+// path where the chunk ends.
+func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64, along float64) (endX, endY, endAlong float64, ok bool) {
+	shiftX, shiftY, _ := relativeShifts(d, ch, cl)
+	fp := ch.flow
+	total := 0.0
+	for _, k := range cl {
+		total += k.advance
+	}
+	start := fp.start
+	switch {
+	case !math.IsNaN(ch.x):
+		start += ch.x
+	case !math.IsNaN(along):
+		start = along
+	}
+	switch ch.anchor {
+	case "middle":
+		start -= total / 2
+	case "end":
+		start -= total
+	}
+	adv := start
+	for i := range cl {
+		k := &cl[i]
+		hw := k.width / 2
+		off := adv + shiftX[i] + hw
+		adv += k.advance
+		px, py, angle, on := fp.at(off)
+		if !on {
+			k.hidden = true
+			continue
+		}
+		// Decorations break at every cluster on a path.
+		k.shifted = true
+		m := gfx.Translate(0, shiftY[i]+baselines[k.span])
+		if a := d.rotate[ch.pos[k.char]]; a != 0 && !math.IsNaN(a) && !math.IsInf(a, 0) {
+			m = gfx.Rotate(a * math.Pi / 180).Then(m)
+		}
+		if k.lenScale != 1 {
+			m = gfx.Scale(k.lenScale, 1).Then(m)
+		}
+		// Turn around the cluster's middle on the baseline.
+		turn := gfx.Translate(-hw, 0).Then(gfx.Rotate(angle * math.Pi / 180)).Then(gfx.Translate(hw, 0))
+		k.xf = m.Then(turn).Then(gfx.Translate(px-hw, py))
+		endX, endY, ok = px+k.advance, py, true
+	}
+	return endX, endY, adv, ok
+}
+
+// applyLengthAdjust stretches each span with textLength to that length,
+// by spacing (lengthAdjust="spacing") or by scaling the glyphs too
+// (spacingAndGlyphs), as resvg does.
+func applyLengthAdjust(ch *textChunk, cl []cluster) {
+	// The clusters of each element with textLength.
+	groups := map[int][]int{}
+	var order []int
+	for i, k := range cl {
+		st := ch.spans[k.span].st
+		if st.lenEl < 0 {
+			continue
+		}
+		if _, ok := groups[st.lenEl]; !ok {
+			order = append(order, st.lenEl)
+		}
+		groups[st.lenEl] = append(groups[st.lenEl], i)
+	}
+	for _, el := range order {
+		ks := groups[el]
+		st := ch.spans[cl[ks[0]].span].st
+		width := 0.0
+		for _, i := range ks {
+			width += cl[i].width
+		}
+		target := st.textLength
+		if st.glyphsToo {
+			f := target / width
+			if !(f >= 0.001) || math.IsInf(f, 0) {
+				continue
+			}
+			for _, i := range ks {
+				cl[i].lenScale = f
+				if ch.flow != nil {
+					cl[i].advance *= f
+					cl[i].width *= f
+					cl[i].advScaled = true
+				}
+			}
+			continue
+		}
+		f := 0.0
+		if len(ks) > 1 {
+			f = (target - width) / float64(len(ks)-1)
+		}
+		for _, i := range ks {
+			cl[i].advance = cl[i].width + f
+			cl[i].lenSpacing = f
+		}
+	}
 }
 
 // textBox accumulates a bounding box.

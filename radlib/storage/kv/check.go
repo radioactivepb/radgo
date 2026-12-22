@@ -143,6 +143,13 @@ func (db *DB) Check() error {
 			}
 		}
 	}
+	for t, ps := range db.flOld {
+		for _, p := range ps {
+			if err := claim(p, fmt.Sprintf("the free list pages of snapshot %d", t)); err != nil {
+				return err
+			}
+		}
+	}
 	for id := pgid(2); id < m.high; id++ {
 		if _, ok := used[id]; !ok {
 			return fmt.Errorf("kv: page %d is not used by anything", id)

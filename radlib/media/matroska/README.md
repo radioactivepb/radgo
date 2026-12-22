@@ -410,7 +410,7 @@ Frames of tracks with ContentEncodings are returned decoded: header stripping (C
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. For tracks with a seek pre\-roll (Opus), t is moved back by it first. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
+Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. Of several key frames in a cluster with the same time it takes the first. For tracks with a seek pre\-roll (Opus), t is moved back by it first. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
 
 <details><summary>Example</summary>
 <p>

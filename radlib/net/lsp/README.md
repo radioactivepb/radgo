@@ -200,7 +200,8 @@ var (
     // ContentModified (-32801): the text changed while it worked.
     ErrContentModified = errors.New("lsp: content modified")
     // ErrCancelled is returned when a request was cancelled, by its ctx
-    // or by the server (RequestCancelled, -32800).
+    // or by the server (RequestCancelled, -32800, or ServerCancelled,
+    // -32802).
     ErrCancelled = errors.New("lsp: request cancelled")
     // ErrTooLarge is returned when a message or an answer is over a
     // limit (Options.MaxMessageSize, Options.MaxItems). It wraps

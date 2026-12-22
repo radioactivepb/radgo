@@ -18,7 +18,7 @@ const (
 	semDelay       = 250 * time.Millisecond // from the last edit to the ask
 	semScrollDelay = 100 * time.Millisecond // from a scroll to the ask
 	semRetryDelay  = time.Second            // from a failed answer to the next ask
-	semRetries     = 3                      // asks after failures in a row
+	semRetries     = 3                      // asks after failures in a row, before giving up
 	semBigFile     = 1000                   // lines from which the lines in view are asked for first
 	semMinLines    = 200                    // the fewest lines a range ask covers
 	semMaxKinds    = 4096                   // kinds kept; tokens of others get no look
@@ -29,9 +29,11 @@ const (
 	// semMaxTokens is how many tokens a CodeEditor keeps.
 	semMaxTokens = 100_000
 	// semPatience is how long a request may take once the text has
-	// changed since; then it is cancelled and made again, so that one
-	// lost answer does not stop the colours for good.
-	semPatience = 30 * time.Second
+	// changed since; then it is cancelled, so that one lost answer does
+	// not stop the colours for good. It doubles with each one lost in a
+	// row, up to semPatience << semPatienceMax.
+	semPatience    = 30 * time.Second
+	semPatienceMax = 4
 )
 
 // semMode is what a Binding asks for.
@@ -61,16 +63,20 @@ type semantic struct {
 	cancel   func() // cancels the request that waits
 	patience func() // stops the timer for it (semPatience)
 	slow     bool   // that timer has run out
+	gaveUp   bool   // it was cancelled for that
+	lost     int    // requests given up in a row
 	// The request for the lines in view of a large file that goes with
 	// the first one for the whole; early cancels it, nil for none.
 	early   func()
 	earlyOn bool // it was made
 
-	// The text's length when the whole failed, whether because of the
-	// number of tokens, and whether to try it all the same.
-	failLen  int
-	failSize bool
-	retry    bool
+	// When the whole failed for good: the text's length then (askLen is
+	// that of the last ask), 0 for never. A refresh is worth another try
+	// (retry) unless the whole was too much.
+	askLen  int
+	failLen int
+	tooMuch bool
+	retry   bool
 
 	// For semView: the last range that was asked for, in the text of
 	// coverVer, and whether the text changed since.
@@ -166,7 +172,7 @@ func (b *Binding) semRefreshed() {
 	b.r.Post(func() {
 		b.refresh.Store(false)
 		b.sem.stale = true
-		b.sem.retry = !b.sem.failSize // the server may know more now
+		b.sem.retry = !b.sem.tooMuch // the server may know more now
 		b.semLater(semDelay, false)
 	})
 }
@@ -190,13 +196,21 @@ func (b *Binding) semAsk() {
 	if s.busy {
 		s.again = true
 		if s.slow {
-			s.cancel() // semDone asks
+			b.semGiveUp()
 		}
 		return
 	}
 	caps := b.c.Capabilities()
-	if s.mode != semWhole && caps.SemanticTokens && (s.retry || b.ed.Buffer().Len() < s.failLen) {
-		s.mode, s.prev = semWhole, nil
+	if s.mode != semWhole && caps.SemanticTokens {
+		// Asking for the lines in view works too, so there only a text
+		// that is clearly smaller is worth the time.
+		least := s.failLen
+		if s.mode == semView {
+			least -= least / 10
+		}
+		if s.retry || b.ed.Buffer().Len() < least {
+			s.mode, s.prev = semWhole, nil
+		}
 	}
 	s.retry = false
 	switch s.mode {
@@ -219,16 +233,13 @@ func (b *Binding) semAsk() {
 		// the lines in view first.
 		s.early = b.semAskRange(b.viewSpan(1), nil)
 	}
-	s.earlyOn = true
+	s.earlyOn, s.askLen = true, b.ed.Buffer().Len()
 	p, changes := b.doc.SemanticTokensDelta(s.prev), s.changes
 	b.semWait(p.Cancel)
 	wait(b, p, func(r *lsp.SemanticTokens, err error) {
-		if s.early != nil {
-			s.early()
-			s.early = nil
-		}
 		if err == nil {
-			s.prev = r
+			b.semDropEarly()
+			s.prev, s.failLen = r, 0
 			if toks, ok := b.semTokens(r, p.Version(), s.changes-changes); ok {
 				b.ed.SetTokens(toks, b.semLook)
 			}
@@ -237,14 +248,28 @@ func (b *Binding) semAsk() {
 	})
 }
 
+// semDropEarly cancels the early request for the lines in view.
+func (b *Binding) semDropEarly() {
+	if b.sem.early != nil {
+		b.sem.early()
+		b.sem.early = nil
+	}
+}
+
+// semGiveUp cancels the request that waits; semDone goes on from there.
+func (b *Binding) semGiveUp() {
+	b.sem.gaveUp = true
+	b.sem.cancel()
+}
+
 // semWait notes that a request, which cancel cancels, waits for its answer.
 func (b *Binding) semWait(cancel func()) {
 	s := &b.sem
-	s.busy, s.slow, s.cancel = true, false, cancel
-	s.patience = b.r.After(semPatience, func() {
+	s.busy, s.slow, s.gaveUp, s.cancel = true, false, false, cancel
+	s.patience = b.r.After(semPatience<<min(s.lost, semPatienceMax), func() {
 		s.patience, s.slow = nil, true
 		if s.again {
-			s.cancel()
+			b.semGiveUp()
 		}
 	})
 }
@@ -286,15 +311,25 @@ func (b *Binding) semDone(err error) {
 	tooMany := errors.Is(err, lsp.ErrTooLarge)
 	passes := errors.Is(err, lsp.ErrContentModified) || errors.Is(err, lsp.ErrCancelled)
 	ranges := b.c.Capabilities().SemanticTokensRange
+	lost := s.gaveUp && err != nil
+	if lost {
+		s.lost++
+	} else {
+		s.lost = 0
+	}
+	// The server refuses the whole, as gopls does for files over 100,000
+	// bytes. It is asked a few times before that is taken as its last
+	// word, as it may only be starting.
+	refused := err != nil && !passes && s.prev == nil && (s.failLen > 0 || s.retries >= semRetries)
 	switch {
 	case err == nil:
 		s.retries = 0
 	case errors.Is(err, lsp.ErrClosed):
 		return
-	case s.mode == semWhole && (tooMany || ranges && !passes && s.prev == nil):
-		// Too much for us, or for the server: gopls gives the whole of
-		// files up to 100,000 bytes only. The lines in view may do.
-		s.failLen, s.failSize = b.ed.Buffer().Len(), tooMany
+	case s.mode == semWhole && (tooMany || ranges && (lost || refused)):
+		// The lines in view may do.
+		b.semDropEarly()
+		s.failLen, s.tooMuch = s.askLen, tooMany || lost
 		s.prev, s.stale, s.retries = nil, true, 0
 		if ranges {
 			s.mode, again = semView, true
@@ -309,9 +344,11 @@ func (b *Binding) semDone(err error) {
 			s.prev = nil // ask for the whole next
 		}
 		s.stale = true
-		if !again && s.timer == nil && s.retries < semRetries {
+		if s.retries < semRetries {
 			s.retries++
-			b.semLater(semRetryDelay, false)
+			if !again {
+				b.semLater(semRetryDelay, false)
+			}
 		}
 	}
 	if again {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -49,7 +48,7 @@ func DiscoverService(ctx context.Context, service, input string, opt *Options) (
 	}
 	var starts []string
 	input = strings.TrimSpace(input)
-	if strings.HasPrefix(input, "https://") || strings.HasPrefix(input, "http://") {
+	if isFullURL(input) {
 		starts = []string{input}
 	} else {
 		domain := input
@@ -58,7 +57,11 @@ func DiscoverService(ctx context.Context, service, input string, opt *Options) (
 		}
 		domain = strings.TrimSuffix(strings.ToLower(domain), ".")
 		if domain == "" || strings.ContainsAny(domain, "/:?#[]@ ") {
-			return nil, fmt.Errorf("webdav: DiscoverService: %q is not a URL, email address or domain", input)
+			return nil, fmt.Errorf("webdav: DiscoverService: %q is not a URL, email address or domain", redactRef(input))
+		}
+		domain, err := asciiHost(domain)
+		if err != nil {
+			return nil, fmt.Errorf("webdav: DiscoverService: %q: %w", redactRef(input), err)
 		}
 		var r resolver = net.DefaultResolver
 		if opt != nil && opt.resolver != nil {
@@ -80,7 +83,7 @@ func DiscoverService(ctx context.Context, service, input string, opt *Options) (
 			break
 		}
 	}
-	return nil, fmt.Errorf("webdav: no %s service found for %q: %w", service, input, errors.Join(errs...))
+	return nil, fmt.Errorf("webdav: no %s service found for %q: %w", service, redactRef(input), errors.Join(errs...))
 }
 
 // srvStart returns the start URL from SRV and TXT records, if there is a
@@ -130,7 +133,7 @@ func discoverAt(ctx context.Context, start string, opt *Options) (*Client, error
 	}
 	// The well-known URL has no final "/"; New added one, so probe the
 	// URL as given.
-	u, err := url.Parse(start)
+	u, err := parseURL(start)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +143,7 @@ func discoverAt(ctx context.Context, start string, opt *Options) (*Client, error
 	if base != nil && !c.getsAuth(base) {
 		// Also after an error: the 401 of a server that got no password
 		// must not look like a wrong password.
-		return nil, fmt.Errorf("webdav: %s redirected to %s, which does not get the credentials", start, base.Redacted())
+		return nil, fmt.Errorf("webdav: %s redirected to %s, which does not get the credentials", redactRef(start), redactRef(base.String()))
 	}
 	if err != nil {
 		return nil, err

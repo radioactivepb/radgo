@@ -18,7 +18,8 @@ import (
 // DefaultMaxCues are the other two.
 const (
 	// DefaultMaxHeader bounds one Info, Tracks, SeekHead or Cues
-	// element, and the CodecPrivate of all tracks together, in bytes.
+	// element, the CodecPrivate of all tracks together, and their
+	// names, languages and codec IDs together, in bytes.
 	DefaultMaxHeader = 64 << 20
 	// DefaultMaxPacket bounds one SimpleBlock or BlockGroup as stored,
 	// in bytes.
@@ -111,11 +112,13 @@ type Reader struct {
 	clusterEnd int64 // -1 for unknown size
 	clusterTS  int64
 	queue      []media.Packet
+	blockSize  int64 // bytes of the last block element read
 	eof        bool
 
 	entries      int      // TrackEntry elements seen, across all Tracks
 	inf          inflater // zlib reader reused across frames
 	cpBudget     int64    // CodecPrivate bytes still allowed
+	textBudget   int64    // name, language and codec ID bytes still allowed
 	cueSorts     int      // times the cues were sorted (tests)
 	hasCuesCalls int      // times hasCues ran (tests)
 
@@ -163,6 +166,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		maxCues:    limit(o.MaxCues, maxCues),
 	}
 	rd.cpBudget = rd.maxPrivate
+	rd.textBudget = rd.maxHeader
 	er := rd.er
 	e, err := er.Next()
 	if err != nil {
@@ -455,6 +459,11 @@ func (rd *Reader) parseTracks(p []byte) error {
 		}
 		if _, dup := rd.tinfo[num]; dup {
 			return nil
+		}
+		// Each Tracks element is bounded, but there may be many.
+		rd.textBudget -= int64(len(t.Name) + len(t.Language) + len(codecID))
+		if rd.textBudget < 0 {
+			return wrapf(ErrTooLarge, "names of all tracks together over %d bytes", rd.maxHeader)
 		}
 		ti.idx = len(rd.tracks)
 		rd.tinfo[num] = ti
@@ -840,12 +849,14 @@ func (rd *Reader) step() error {
 		if err != nil {
 			return eofOK(err)
 		}
+		rd.blockSize = e.Size
 		return rd.block(p, e.Offset, true, -1, 0, false)
 	case idBlockGroup:
 		p, err := er.Payload(e, rd.maxBlock)
 		if err != nil {
 			return eofOK(err)
 		}
+		rd.blockSize = e.Size
 		var blk []byte
 		dur := int64(-1)
 		var pad int64
@@ -1115,11 +1126,22 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	return rd.alignKey(tr.ID, target*rd.mult)
 }
 
+// minAlign is the least bound of alignKey, in bytes: with a small
+// MaxPacket a Seek still reads ahead to the key frame. A variable so
+// tests can lower it.
+var minAlign int64 = 64 << 20
+
 // alignKey reads ahead from a cluster start to the last key frame of the
 // track at or before target (in ticks) and drops the packets before it.
+// It stops early, at the last key frame so far, after 1<<14 packets or
+// when the ones it holds came from more than a bound of bytes, so that
+// many large blocks (or small ones that inflate) cannot fill memory.
 func (rd *Reader) alignKey(track int, target int64) error {
 	var buf []media.Packet
-	for len(buf) < 1<<14 {
+	limit := max(rd.maxBlock, minAlign)
+	held := int64(0)
+	for n := 0; n < 1<<14 && held <= limit; n++ {
+		rd.blockSize = 0
 		for len(rd.queue) == 0 && !rd.eof {
 			if err := rd.step(); err != nil {
 				var te *TrackError
@@ -1137,18 +1159,18 @@ func (rd *Reader) alignKey(track int, target int64) error {
 		}
 		p := rd.queue[0]
 		rd.queue = rd.queue[1:]
+		if p.Track == track && p.Key && p.PTS <= target {
+			clear(buf) // the packets before the key frame are not needed
+			buf, held = buf[:0], 0
+		}
 		buf = append(buf, p)
+		// A frame may share its block's bytes or have inflated from them.
+		held += rd.blockSize + int64(len(p.Data))
 		if p.Track == track && p.PTS > target {
 			break
 		}
 	}
-	k := 0
-	for i, p := range buf {
-		if p.Track == track && p.Key && p.PTS <= target {
-			k = i
-		}
-	}
-	rd.queue = append(buf[k:], rd.queue...)
+	rd.queue = append(buf, rd.queue...)
 	return nil
 }
 

@@ -309,6 +309,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 | `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
 | `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
 | `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/linebreak/dict` | **Experimental.** Word boundaries in Thai, Lao, Khmer and Myanmar for line breaking: ICU's word lists (about 540 KB) and dictionary break engines, as a `linebreak.Dictionary`. |
 | `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
 | `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
 
@@ -1137,7 +1138,9 @@ package stops and returns an error instead.
   CBDT formats and `sbix` JPEG or TIFF are found but not painted, as in
   HarfBuzz.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
-  punctuation; there is no dictionary breaker.
+  punctuation unless a `Dictionary` is given (`unicode/linebreak/dict`, which
+  follows ICU 78 and is Experimental). Other complex-context scripts (Tai Tham,
+  Tai Le, New Tai Lue and the rest) have no dictionary, as in ICU.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only (it forwards ports but cannot serve SSH).
 - `compress/deflate64` is a decoder only.

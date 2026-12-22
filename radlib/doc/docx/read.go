@@ -84,8 +84,23 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	}
 	doc := &Document{}
 	rd.doc = doc
+	rd.inBody = true
 	doc.Blocks = rd.blocks(body, rd.rels)
-	if sp := body.child("sectPr"); sp != nil {
+	rd.inBody = false
+	sp := body.child("sectPr")
+	if sp != nil {
+		doc.Section = rd.section(sp, rd.rels)
+	} else {
+		doc.Section = rd.section(&elem{name: "sectPr"}, rd.rels)
+	}
+	evenOdd := false
+	for _, rel := range rels {
+		if rel.HasType("/settings") && !rel.External {
+			evenOdd = rd.readEvenOdd(rel.Target)
+		}
+	}
+	rd.resolveSections(evenOdd)
+	if sp != nil {
 		if sz := sp.child("pgSz"); sz != nil {
 			w, _ := strconv.ParseFloat(sz.attr("w"), 64)
 			h, _ := strconv.ParseFloat(sz.attr("h"), 64)
@@ -123,6 +138,18 @@ type reader struct {
 	// imageData caches the bytes of each image part, so a part referenced
 	// many times is read and retained once.
 	imageData map[string][]byte
+
+	// inBody is set while the main body is read, tableDepth counts the
+	// tables open around the paragraph being read: only body paragraphs
+	// outside tables can end a section.
+	inBody     bool
+	tableDepth int
+	// sections and secRefs are the sections read so far, in document
+	// order, with their own header and footer references.
+	sections []*Section
+	secRefs  []sectRefs
+	// hdrFtrCache holds each header or footer part's blocks, read once.
+	hdrFtrCache map[string][]Block
 }
 
 // style is a paragraph, character or table style.
@@ -355,6 +382,8 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 }
 
 func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
+	rd.tableDepth++
+	defer func() { rd.tableDepth-- }()
 	t := &Table{Style: e.path("tblPr", "tblStyle").attr("val")}
 	for _, tr := range e.kids {
 		if tr.name != "tr" {
@@ -404,6 +433,11 @@ type field struct {
 	instr     []byte // capped at maxInstr
 	separated bool
 	link      string
+	// keyword is the instruction's keyword when it is one of FieldNames:
+	// the field's result runs carry it in Run.Field. shown records
+	// that one did, so a field without a result still gives a run.
+	keyword string
+	shown   bool
 }
 
 func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
@@ -476,6 +510,9 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 	ctx := &paraCtx{rels: rels, pStyle: styleID}
 	rd.inline(e, ctx, "")
 	p.Runs = mergeRuns(ctx.runs)
+	if sp := ppr.child("sectPr"); sp != nil && rd.inBody && rd.tableDepth == 0 {
+		p.SectionEnd = rd.section(sp, rd.rels)
+	}
 	return p
 }
 
@@ -504,6 +541,16 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 			if k.name == "fldSimple" {
 				if u := hyperlinkField(k.attr("instr")); u != "" {
 					l = u
+				}
+				if kw := fieldKeyword(k.attr("instr")); kw != "" && len(ctx.fields) < 16 {
+					ctx.fields = append(ctx.fields, field{separated: true, keyword: kw})
+					rd.inline(k, ctx, l)
+					n := len(ctx.fields)
+					if f := ctx.fields[n-1]; !f.shown {
+						rd.emptyField(ctx, f.keyword, l)
+					}
+					ctx.fields = ctx.fields[:n-1]
+					continue
 				}
 			}
 			rd.inline(k, ctx, l)
@@ -672,6 +719,10 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 		if inInstr() {
 			return // field instructions are not shown
 		}
+		if n := len(ctx.fields); n > 0 && ctx.fields[n-1].keyword != "" && r.Text != "" {
+			r.Field = ctx.fields[n-1].keyword
+			ctx.fields[n-1].shown = true
+		}
 		ctx.runs = append(ctx.runs, r)
 	}
 	symbol := strings.EqualFold(rp.font, "Symbol")
@@ -735,10 +786,18 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 					if f.link != "" {
 						base.Link = f.link
 					}
+					f.keyword = fieldKeyword(string(f.instr))
 				}
 			case "end":
 				if n := len(ctx.fields); n > 0 {
+					f := ctx.fields[n-1]
 					ctx.fields = ctx.fields[:n-1]
+					if !f.separated {
+						f.keyword = fieldKeyword(string(f.instr))
+					}
+					if f.keyword != "" && !f.shown && !inInstr() {
+						rd.emptyField(ctx, f.keyword, base.Link)
+					}
 				}
 			}
 		case "drawing":
@@ -780,6 +839,12 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			}
 		}
 	}
+}
+
+// emptyField adds the run of a field that showed no result, so a PAGE
+// field without a cached number is still there.
+func (rd *reader) emptyField(ctx *paraCtx, keyword, link string) {
+	ctx.runs = append(ctx.runs, Run{Field: keyword, Link: link})
 }
 
 // image loads the image of a relationship ID.
@@ -909,7 +974,9 @@ func mergeRuns(in []Run) []Run {
 }
 
 // plainRun reports a text run (no image, break or note reference).
-func plainRun(r Run) bool { return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 }
+func plainRun(r Run) bool {
+	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 && r.Field == ""
+}
 
 func sameFormat(a, b Run) bool {
 	a.Text, b.Text = "", ""

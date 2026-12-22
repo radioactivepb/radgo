@@ -159,14 +159,18 @@ func TestRemixMatrix(t *testing.T) {
 		{audio.Mono, [][]float64{{1, 0, 0}}},
 		{audio.Mono, [][]float64{{1, math.NaN()}}},
 		{audio.Mono, [][]float64{{math.Inf(1), 0}}},
+		{audio.Mono, [][]float64{{0, math.Inf(-1)}}},
+		{audio.Mono, [][]float64{{1e300, -1e300}}}, // would be NaN
+		{audio.Mono, [][]float64{{1, -1.001e6}}},
 	} {
 		if _, err := NewRemix(newClip(8000, 2, nil), c.to, &RemixOptions{Matrix: c.m}); !errors.Is(err, ErrFormat) {
 			t.Errorf("%#x, %v: %v", c.to, c.m, err)
 		}
 	}
-	// Huge factors give no infinity.
-	big := must(NewRemix(newClip(8000, 1, []float32{1, -1, 0}), 0, &RemixOptions{Matrix: [][]float64{{1e308}}}))
-	if got := all(t, big); !slices.Equal(got, []float32{maxSample, -maxSample, 0}) {
+	// The largest factors give no infinity and no NaN.
+	inf := float32(math.Inf(1))
+	big := must(NewRemix(newClip(8000, 2, []float32{1e5, 0, inf, inf, -inf, inf, 0, 0}), 0, &RemixOptions{Matrix: [][]float64{{1e6, -1e6}}}))
+	if got := all(t, big); !slices.Equal(got, []float32{maxSample, 0, -maxSample, 0}) {
 		t.Errorf("got %v", got)
 	}
 }

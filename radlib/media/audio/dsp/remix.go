@@ -13,9 +13,10 @@ import (
 type RemixOptions struct {
 	// Matrix gives the factors instead of the standard ones: output
 	// channel i is the sum of Matrix[i][j] times input channel j. It has
-	// a row for every output channel and a column for every input channel,
-	// all of them finite. It is used as it is, without the reduction that
-	// KeepLevel turns off. It is copied. Nil means the standard factors.
+	// a row for every output channel and a column for every input channel.
+	// The factors are from -1e6 to 1e6 (120 dB); others are refused with
+	// ErrFormat. It is used as it is, without the reduction that KeepLevel
+	// turns off. It is copied. Nil means the standard factors.
 	Matrix [][]float64
 
 	// KeepLevel leaves the front channels at the level they have in the
@@ -53,8 +54,8 @@ type RemixOptions struct {
 // audio.DefaultLayout. For more channels without a layout there are no
 // standard factors; use RemixOptions.Matrix.
 //
-// When nothing changes, samples pass as they are. Use a Remix from one
-// goroutine at a time.
+// When nothing changes, samples pass as they are. Make a Remix with
+// NewRemix, and use it from one goroutine at a time.
 type Remix struct {
 	in   input
 	out  audio.Format
@@ -129,6 +130,10 @@ func NewRemix(src audio.Source, to audio.Layout, opt *RemixOptions) (*Remix, err
 	return r, nil
 }
 
+// maxFactor is the largest factor of a Matrix. Sums of samples times such
+// factors are always finite.
+const maxFactor = 1e6
+
 func checkMatrix(m [][]float64, out, in int) error {
 	if len(m) == 0 || len(m) != out {
 		return fmt.Errorf("%w: a matrix of %d rows for %d channels", ErrFormat, len(m), out)
@@ -138,7 +143,7 @@ func checkMatrix(m [][]float64, out, in int) error {
 			return fmt.Errorf("%w: a matrix row of %d factors for %d channels", ErrFormat, len(row), in)
 		}
 		for _, v := range row {
-			if math.IsNaN(v) || math.IsInf(v, 0) {
+			if !(math.Abs(v) <= maxFactor) { // NaN too
 				return fmt.Errorf("%w: a matrix factor of %v", ErrFormat, v)
 			}
 		}
@@ -260,8 +265,9 @@ func matrix(from, to audio.Layout, reduce bool) [][]float64 {
 // Format returns the format of the source with the new channels.
 func (r *Remix) Format() audio.Format { return r.out }
 
-// Reset forgets an error, so that reads go on after the source was moved.
-// A Remix keeps no samples.
+// Reset forgets an error, so that reads go on after the source was moved,
+// and calls Reset of the source if it has that method. A Remix keeps no
+// samples.
 func (r *Remix) Reset() { r.in.reset() }
 
 // ReadFloat32 implements audio.Source.
@@ -305,8 +311,8 @@ func mix(dst []float32, dstStep int, src []float32, srcStep int, row []term, n i
 	}
 }
 
-// finite limits v as clean does. It is not NaN, but a Matrix may have
-// large factors.
+// finite limits v as clean does. It is not NaN (see maxFactor), but a
+// Matrix may have large factors.
 func finite(v float64) float32 {
 	return float32(max(-maxSample, min(maxSample, v)))
 }

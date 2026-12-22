@@ -16,16 +16,17 @@ const (
 	// Nyquist frequencies (20 kHz at 44.1 kHz) and suppresses what cannot
 	// be kept, and all artifacts, by more than 120 dB. It is the default.
 	QualityBest Quality = iota
-	// QualityFast needs about a third of the time. It keeps everything up
-	// to 84% (18.5 kHz at 44.1 kHz) and suppresses the rest by more than
-	// 78 dB.
+	// QualityFast needs about a third of the time, which makes it the one
+	// for small ARM boards. It keeps everything up to 84% (18.5 kHz at
+	// 44.1 kHz) and suppresses the rest by more than 78 dB.
 	QualityFast
 )
 
 // ResamplerOptions are the options of NewResampler. A nil
 // *ResamplerOptions means the zero value.
 type ResamplerOptions struct {
-	// Quality is the filter to use. Zero means QualityBest.
+	// Quality is the filter to use. Zero means QualityBest. NewResampler
+	// returns an error for a value that is not one of the constants.
 	Quality Quality
 }
 
@@ -60,7 +61,8 @@ const blendRows = 2048
 // peaks of a wave lie between its samples; a Gain behind it takes care of
 // that. When the two rates are equal, samples pass unchanged.
 //
-// Use a Resampler from one goroutine at a time.
+// Make a Resampler with NewResampler, and use it from one goroutine at a
+// time.
 type Resampler struct {
 	in  input
 	out audio.Format
@@ -88,10 +90,14 @@ type Resampler struct {
 // It fails with ErrFormat if one of the rates is out of range, and with
 // ErrTooLarge if the output rate is so much lower than that of the source
 // (more than about 14,000 times for stereo) that the filter gets too
-// long.
+// long. An unknown Quality is a mistake in the program; its error matches
+// neither of the two.
 //
-// Making the filter table takes some milliseconds, or some tens of them
-// for unrelated rates, so keep a Resampler for a whole stream.
+// Every call computes the filter table. On a desktop computer that takes
+// about 2 ms between 44.1 and 48 kHz, 25 ms between unrelated rates such
+// as 48000 and 48001, and a quarter of that with QualityFast. Keep a
+// Resampler for a whole stream, and convert a short sound that is played
+// often, such as an effect in a game, once and keep its samples.
 func NewResampler(src audio.Source, rate int, opt *ResamplerOptions) (*Resampler, error) {
 	f := src.Format()
 	if err := checkFormat(f); err != nil {
@@ -137,7 +143,7 @@ func NewResampler(src audio.Source, rate int, opt *ResamplerOptions) (*Resampler
 		r.hist[c] = flat[c*size : (c+1)*size : (c+1)*size]
 	}
 	r.tmp = make([]float32, max(block/2, 1)*f.Channels)
-	r.Reset()
+	r.begin()
 	return r, nil
 }
 
@@ -188,11 +194,17 @@ func bessel0(x float64) float64 {
 // Format returns the format of the source with the new sample rate.
 func (r *Resampler) Format() audio.Format { return r.out }
 
-// Reset forgets all samples and errors. The next frame of the source is
-// then taken as the first of a stream, and the next frame that comes out
-// lies exactly at its time.
+// Reset forgets all samples and errors, and calls Reset of the source if
+// it has that method. The next frame of the source is then taken as the
+// first of a stream, and the next frame that comes out lies exactly at its
+// time.
 func (r *Resampler) Reset() {
 	r.in.reset()
+	r.begin()
+}
+
+// begin sets the start of a stream.
+func (r *Resampler) begin() {
 	r.pos, r.phase = 0, 0
 	if r.hist == nil {
 		return

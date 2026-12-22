@@ -26,7 +26,7 @@ func convert(dec audio.Source) (audio.Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	fast, err := dsp.NewTempo(stereo, 1.5)
+	fast, err := dsp.NewTempo(stereo, &dsp.TempoOptions{Speed: 1.5})
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +38,9 @@ func convert(dec audio.Source) (audio.Source, error) {
 }
 ```
 
-Put a Remix that reduces the channels first, since everything after it then has less to do, and a Gain last: a resampler or a mixer can go above full scale even when its input does not, and the Gain brings that back.
+Put a Remix that reduces the channels first, since everything after it then has less to do, and a Gain last: a Tempo (up to 1.42 times), a Resampler (slightly) and a Mixer (by the number of its inputs) can go above full scale even when their sources do not, and the Gain brings that back.
+
+Make the filters with their constructors; their zero values are not usable.
 
 ### Reading, errors and seeking
 
@@ -49,7 +51,9 @@ The filters follow the rules of audio.Source. In particular:
 - At any other error of the source the filter first gives everything from before it, and then returns that error on every call.
 - A source that returns 0 samples without an error 100 times in a row counts as failed with io.ErrNoProgress.
 
-Filters keep samples between calls. After the source was moved, such as with audio.Decoder.SeekFrame, or to go on after an error, call Reset on each filter behind it; otherwise old samples come out before the new ones.
+Filters keep samples between calls. After the source was moved, such as with audio.Decoder.SeekFrame, or to go on after an error, call Reset; otherwise old samples come out before the new ones. One call to the last filter of a chain is enough: every Reset here first calls Reset of its source, if that has such a method without parameters, so it goes back through the chain, also through filters of your own. Only a Mixer does not pass it on to its inputs, since it cannot know which of them were moved.
+
+To seek while the end of a chain plays, use sound.Player.Do of sys/sound, which keeps the player from reading meanwhile and drops what it has queued: in the function given to Do call SeekFrame of the decoder, then Reset of the last filter. SeekFrame of the player itself works only for a decoder without filters behind it.
 
 Reads and Reset belong to one goroutine at a time, as with every Source. The methods whose doc says so, among them everything that changes a gain or the speed, may be called from any goroutine while another one reads. Such a change is ramped or blended in, so it does not click.
 
@@ -59,7 +63,7 @@ The Format of a filter has the BitsPerSample and Float of its source, although i
 
 ### Broken samples
 
-Floating\-point files can hold anything. Every filter replaces NaN by 0 and limits samples to 2^32 times full scale (193 dB above it) as they come in, infinities included. So all output is finite, and what is not a sound disturbs the output only for as long as the filter's memory: some milliseconds, and up to a second for the limiter to come back.
+Floating\-point files can hold anything. Every filter replaces NaN by 0 and limits samples to 2^32 times full scale (193 dB above it) as they come in, infinities included. So all output is finite, and what is not a sound disturbs the output only for as long as the filter's memory: some milliseconds, and up to 1.7 seconds until the limiter has let go completely.
 
 ### Limits
 
@@ -67,7 +71,7 @@ The memory of a filter depends on its format, not on the length of the stream. A
 
 ### Status
 
-Experimental: new in 0.4, and the interfaces in media/audio may still change. The resampler and the channel factors are checked against ffmpeg, the rest by measurement. Not there yet: dither for files of 16 bits, a limiter for the wave between the samples (true peak), and a filter that changes the pitch.
+Experimental: new in 0.4, and the interfaces in media/audio may still change. The resampler and the channel factors are checked against ffmpeg, the rest by measurement. Not there yet: joining sources without a gap, looping, a source over samples in memory, pausing an input of a Mixer, pan, dither for files of 16 bits, a limiter for the wave between the samples (true peak), and a filter that changes the pitch.
 
 <details><summary>Example</summary>
 <p>
@@ -225,9 +229,11 @@ func main() {
   - [func (p \*Input) Gain() float64](<#Input.Gain>)
   - [func (p \*Input) Remove()](<#Input.Remove>)
   - [func (p \*Input) SetGain(db float64)](<#Input.SetGain>)
+- [type InputOptions](<#InputOptions>)
 - [type Mixer](<#Mixer>)
   - [func NewMixer(f audio.Format) (\*Mixer, error)](<#NewMixer>)
-  - [func (m \*Mixer) Add(src audio.Source, gain float64) (\*Input, error)](<#Mixer.Add>)
+  - [func (m \*Mixer) Add(src audio.Source, opt \*InputOptions) (\*Input, error)](<#Mixer.Add>)
+  - [func (m \*Mixer) Close() error](<#Mixer.Close>)
   - [func (m \*Mixer) Finish()](<#Mixer.Finish>)
   - [func (m \*Mixer) Format() audio.Format](<#Mixer.Format>)
   - [func (m \*Mixer) ReadFloat32(dst []float32) (int, error)](<#Mixer.ReadFloat32>)
@@ -246,13 +252,14 @@ func main() {
   - [func (r \*Resampler) Reset()](<#Resampler.Reset>)
 - [type ResamplerOptions](<#ResamplerOptions>)
 - [type Tempo](<#Tempo>)
-  - [func NewTempo(src audio.Source, speed float64) (\*Tempo, error)](<#NewTempo>)
+  - [func NewTempo(src audio.Source, opt \*TempoOptions) (\*Tempo, error)](<#NewTempo>)
   - [func (t \*Tempo) Format() audio.Format](<#Tempo.Format>)
   - [func (t \*Tempo) ReadFloat32(dst []float32) (int, error)](<#Tempo.ReadFloat32>)
   - [func (t \*Tempo) Reset()](<#Tempo.Reset>)
   - [func (t \*Tempo) SetSpeed(speed float64)](<#Tempo.SetSpeed>)
   - [func (t \*Tempo) SourceFrames() int64](<#Tempo.SourceFrames>)
   - [func (t \*Tempo) Speed() float64](<#Tempo.Speed>)
+- [type TempoOptions](<#TempoOptions>)
 
 
 ## Constants
@@ -303,6 +310,9 @@ var (
     ErrFinished = errors.New("dsp: mixer is finished")
     // ErrRemoved is what Input.Err returns after Input.Remove.
     ErrRemoved = errors.New("dsp: input was removed")
+    // ErrClosed is returned by Mixer.ReadFloat32 and Mixer.Add after
+    // Mixer.Close, and by Input.Err for the inputs that Close took out.
+    ErrClosed = errors.New("dsp: mixer is closed")
 )
 ```
 
@@ -311,13 +321,13 @@ var (
 
 Gain is an audio.Source that changes the volume of another and keeps the result within full scale.
 
-Its limiter turns the volume down just before a peak would go over full scale, without the distortion of cutting the peak off, and back up in the next few tenths of a second. All channels are turned down together, so the sound stays where it is between the speakers. No sample is ever outside \-1 to 1. The limiter knows samples, not the wave between them: a converter that computes that wave can still go slightly over.
+Its limiter turns the volume down just before a peak would go over full scale, without the distortion of cutting the peak off, and back up in the next few tenths of a second; what is left after that cannot be heard and is gone after at most 1.7 seconds. All channels are turned down together, so the sound stays where it is between the speakers. No sample is ever outside \-1 to 1. The limiter knows samples, not the wave between them: a converter that computes that wave can still go slightly over.
 
 Parts that need no limiting are not touched: at 0 dB their samples come out bit for bit, and otherwise they are only multiplied by the gain. So a Gain at 0 dB is a plain limiter for sources that may be too loud, such as a Mixer or a Resampler.
 
 For its look ahead the limiter reads 5 ms further than it gives, but the output has no delay. Without a limiter nothing is read ahead.
 
-Use a Gain from one goroutine at a time, except for SetGain and Gain, which are safe to call from any.
+Make a Gain with NewGain. Use it from one goroutine at a time, except for SetGain and Gain, which are safe to call from any.
 
 ```go
 type Gain struct {
@@ -457,7 +467,7 @@ ReadFloat32 implements audio.Source.
 func (g *Gain) Reset()
 ```
 
-Reset forgets all samples, errors and earlier peaks. A gain that was set applies at once, without a ramp.
+Reset forgets all samples, errors and earlier peaks, and calls Reset of the source if it has that method. A gain that was set applies at once, without a ramp.
 
 <a name="Gain.SetGain"></a>
 ### func (\*Gain) SetGain
@@ -489,7 +499,7 @@ type GainOptions struct {
 <a name="Input"></a>
 ## type Input
 
-Input is a source in a Mixer.
+Input is a source in a Mixer. Mixer.Add makes it. All its methods are safe to call from any goroutine.
 
 ```go
 type Input struct {
@@ -504,7 +514,9 @@ type Input struct {
 func (p *Input) Done() <-chan struct{}
 ```
 
-Done returns a channel that is closed when the input has left the mix and the mixer will not read its source again. That happens during a read of the mixer, never without one.
+Done returns a channel that is closed when the input has left the mix and the mixer will not read its source again.
+
+An input that is heard leaves only in a read of the mixer. While nothing reads it, as when a sound.Player is paused, waiting for Done after Remove takes until the reads go on, and forever when the player is closed. Wait for something else besides Done, or call Mixer.Close when the mixer is not needed any more.
 
 <a name="Input.Err"></a>
 ### func (\*Input) Err
@@ -513,7 +525,7 @@ Done returns a channel that is closed when the input has left the mix and the mi
 func (p *Input) Err() error
 ```
 
-Err returns nil while the input plays. After that it returns io.EOF if the source ended, ErrRemoved after Remove, or the error of the source.
+Err returns nil while the input plays. After that it returns io.EOF if the source ended, ErrRemoved after Remove, ErrClosed after Mixer.Close, or the error of the source.
 
 <a name="Input.Gain"></a>
 ### func (\*Input) Gain
@@ -531,7 +543,7 @@ Gain returns the gain in dB that was set last.
 func (p *Input) Remove()
 ```
 
-Remove takes the input out of the mix, with a fade of 20 ms. The mixer may still read the source until Done is closed.
+Remove takes the input out of the mix. If it is heard, that is with a fade of 20 ms in the next reads of the mixer, and the mixer still reads the source until Done is closed. If it is not, because it has not started or its gain is math.Inf(\-1), it leaves at once, or at the end of a read that is under way. Remove itself does not wait.
 
 <a name="Input.SetGain"></a>
 ### func (\*Input) SetGain
@@ -541,6 +553,19 @@ func (p *Input) SetGain(db float64)
 ```
 
 SetGain sets the gain of the input in dB, as Gain.SetGain does.
+
+<a name="InputOptions"></a>
+## type InputOptions
+
+InputOptions are the options of Mixer.Add. A nil \*InputOptions means the zero value.
+
+```go
+type InputOptions struct {
+    // Gain is the gain at the start in dB, as for Gain.SetGain. Zero
+    // leaves the volume as it is.
+    Gain float64
+}
+```
 
 <a name="Mixer"></a>
 ## type Mixer
@@ -555,7 +580,11 @@ An input that fails is removed like one that ends, and the others play on; Input
 
 A read waits for every input, so an input that blocks holds up all.
 
-Read a Mixer from one goroutine at a time. Add and Finish, and all methods of Input, are safe to call from any goroutine meanwhile. They do not wait for a read.
+An input begins at the start of a read and the reads are as long as the caller makes them. So adding the next track when Input.Done of the last one closes leaves a gap between them: it is good for effects and for a crossfade, not for an album that plays through.
+
+Inputs come and go while the mixer is read. When nothing reads it, such as behind a sound.Player that is paused or closed, an input that is heard cannot fade out, so it stays until the reads go on; see Input.Remove. Close releases all inputs in any case.
+
+Make a Mixer with NewMixer; a zero Mixer only returns errors. Read it from one goroutine at a time. Add, Finish and Close, and all methods of Input, are safe to call from any goroutine meanwhile. Of these only Close waits for a read.
 
 ```go
 type Mixer struct {
@@ -638,12 +667,12 @@ func main() {
 		fmt.Println(err)
 		return
 	}
-	voice, err := m.Add(newBeep(48000, 1, 300), 0)
+	voice, err := m.Add(newBeep(48000, 1, 300), nil)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	music, err := m.Add(newBeep(48000, 1, 440), -10)
+	music, err := m.Add(newBeep(48000, 1, 440), &dsp.InputOptions{Gain: -10})
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -685,12 +714,21 @@ NewMixer returns a Mixer without inputs that gives, and wants from its inputs, s
 ### func (\*Mixer) Add
 
 ```go
-func (m *Mixer) Add(src audio.Source, gain float64) (*Input, error)
+func (m *Mixer) Add(src audio.Source, opt *InputOptions) (*Input, error)
 ```
 
-Add adds src to the mix with a gain in dB, which works as for Gain.SetGain: 0 leaves it as it is. The mixer reads src from the goroutine that reads the mixer; do not use it for anything else until Input.Done is closed.
+Add adds src to the mix. Nil options mean 0 dB. The mixer reads src from the goroutine that reads the mixer; do not use it for anything else until Input.Done is closed.
 
-The error is ErrFormat if src does not have the sample rate, channels and layout of the mixer (a layout of 0 fits all; see Resampler and Remix), or ErrFinished.
+The error is ErrFormat if src does not have the sample rate, channels and layout of the mixer (a layout of 0 fits all; see Resampler and Remix), ErrFinished after Finish, or ErrClosed after Close.
+
+<a name="Mixer.Close"></a>
+### func (\*Mixer) Close
+
+```go
+func (m *Mixer) Close() error
+```
+
+Close takes all inputs out of the mix at once, without a fade, so every Input.Done is closed when it returns and no source is used any more. It first waits for a read that is under way, so do not call it from the ReadFloat32 of an input. The sources are not closed. Reads after it return ErrClosed. Further calls do nothing. The error is always nil.
 
 <a name="Mixer.Finish"></a>
 ### func (\*Mixer) Finish
@@ -717,7 +755,7 @@ Format returns the format given to NewMixer.
 func (m *Mixer) ReadFloat32(dst []float32) (int, error)
 ```
 
-ReadFloat32 implements audio.Source.
+ReadFloat32 implements audio.Source. After Close the error is ErrClosed.
 
 <a name="Mixer.Reset"></a>
 ### func (\*Mixer) Reset
@@ -726,7 +764,9 @@ ReadFloat32 implements audio.Source.
 func (m *Mixer) Reset()
 ```
 
-Reset drops the few samples that the mixer may hold of its inputs. Call it after sources of inputs were moved. Inputs that ended stay out, and a finished mixer stays finished. Like a read it belongs to the goroutine that reads.
+Reset drops the few samples that the mixer may hold of its inputs. Call it after sources of inputs were moved. Unlike the Reset of a filter with one source it does not call Reset of the inputs, because it cannot know which of them were moved: call that of their last filters yourself.
+
+Inputs that ended stay out, those that are fading out after Remove leave, and a finished mixer stays finished. Like a read, Reset belongs to the goroutine that reads.
 
 <a name="Quality"></a>
 ## type Quality
@@ -745,9 +785,9 @@ const (
     // Nyquist frequencies (20 kHz at 44.1 kHz) and suppresses what cannot
     // be kept, and all artifacts, by more than 120 dB. It is the default.
     QualityBest Quality = iota
-    // QualityFast needs about a third of the time. It keeps everything up
-    // to 84% (18.5 kHz at 44.1 kHz) and suppresses the rest by more than
-    // 78 dB.
+    // QualityFast needs about a third of the time, which makes it the one
+    // for small ARM boards. It keeps everything up to 84% (18.5 kHz at
+    // 44.1 kHz) and suppresses the rest by more than 78 dB.
     QualityFast
 )
 ```
@@ -765,7 +805,7 @@ Mono to anything with a front pair but no centre is a copy to both at full level
 
 A source with 1 to 8 channels and Layout 0 is taken to have audio.DefaultLayout. For more channels without a layout there are no standard factors; use RemixOptions.Matrix.
 
-When nothing changes, samples pass as they are. Use a Remix from one goroutine at a time.
+When nothing changes, samples pass as they are. Make a Remix with NewRemix, and use it from one goroutine at a time.
 
 ```go
 type Remix struct {
@@ -809,7 +849,7 @@ ReadFloat32 implements audio.Source.
 func (r *Remix) Reset()
 ```
 
-Reset forgets an error, so that reads go on after the source was moved. A Remix keeps no samples.
+Reset forgets an error, so that reads go on after the source was moved, and calls Reset of the source if it has that method. A Remix keeps no samples.
 
 <a name="RemixOptions"></a>
 ## type RemixOptions
@@ -820,9 +860,10 @@ RemixOptions are the options of NewRemix. A nil \*RemixOptions means the zero va
 type RemixOptions struct {
     // Matrix gives the factors instead of the standard ones: output
     // channel i is the sum of Matrix[i][j] times input channel j. It has
-    // a row for every output channel and a column for every input channel,
-    // all of them finite. It is used as it is, without the reduction that
-    // KeepLevel turns off. It is copied. Nil means the standard factors.
+    // a row for every output channel and a column for every input channel.
+    // The factors are from -1e6 to 1e6 (120 dB); others are refused with
+    // ErrFormat. It is used as it is, without the reduction that KeepLevel
+    // turns off. It is copied. Nil means the standard factors.
     Matrix [][]float64
 
     // KeepLevel leaves the front channels at the level they have in the
@@ -885,7 +926,7 @@ The output has no delay: frame k is the sound at the time k/output rate, and the
 
 A signal near full scale can come out slightly above it, because the peaks of a wave lie between its samples; a Gain behind it takes care of that. When the two rates are equal, samples pass unchanged.
 
-Use a Resampler from one goroutine at a time.
+Make a Resampler with NewResampler, and use it from one goroutine at a time.
 
 ```go
 type Resampler struct {
@@ -991,9 +1032,9 @@ func NewResampler(src audio.Source, rate int, opt *ResamplerOptions) (*Resampler
 
 NewResampler returns a Resampler that reads src and gives rate frames per second, which may be 1 to MaxSampleRate. Nil options mean QualityBest.
 
-It fails with ErrFormat if one of the rates is out of range, and with ErrTooLarge if the output rate is so much lower than that of the source (more than about 14,000 times for stereo) that the filter gets too long.
+It fails with ErrFormat if one of the rates is out of range, and with ErrTooLarge if the output rate is so much lower than that of the source (more than about 14,000 times for stereo) that the filter gets too long. An unknown Quality is a mistake in the program; its error matches neither of the two.
 
-Making the filter table takes some milliseconds, or some tens of them for unrelated rates, so keep a Resampler for a whole stream.
+Every call computes the filter table. On a desktop computer that takes about 2 ms between 44.1 and 48 kHz, 25 ms between unrelated rates such as 48000 and 48001, and a quarter of that with QualityFast. Keep a Resampler for a whole stream, and convert a short sound that is played often, such as an effect in a game, once and keep its samples.
 
 <a name="Resampler.Format"></a>
 ### func (\*Resampler) Format
@@ -1020,7 +1061,7 @@ ReadFloat32 implements audio.Source.
 func (r *Resampler) Reset()
 ```
 
-Reset forgets all samples and errors. The next frame of the source is then taken as the first of a stream, and the next frame that comes out lies exactly at its time.
+Reset forgets all samples and errors, and calls Reset of the source if it has that method. The next frame of the source is then taken as the first of a stream, and the next frame that comes out lies exactly at its time.
 
 <a name="ResamplerOptions"></a>
 ## type ResamplerOptions
@@ -1029,7 +1070,8 @@ ResamplerOptions are the options of NewResampler. A nil \*ResamplerOptions means
 
 ```go
 type ResamplerOptions struct {
-    // Quality is the filter to use. Zero means QualityBest.
+    // Quality is the filter to use. Zero means QualityBest. NewResampler
+    // returns an error for a value that is not one of the constants.
     Quality Quality
 }
 ```
@@ -1041,11 +1083,11 @@ Tempo is an audio.Source that plays another faster or slower without a change of
 
 It cuts the source into pieces of 9 to 43 ms, leaves some out or repeats some, and joins them where the waves fit best (WSOLA). That is made for speech and works for most music between about 0.75x and 1.5x; further away sharp attacks, such as drums, may double or vanish. The joins are the same in all channels, so the stereo image stays. Tones from 40 Hz up keep their level and their pitch.
 
-At a speed of 1 every sample passes unchanged.
+At a speed of 1 every sample passes unchanged. At any other speed the output can go over full scale, up to 1.42 times (3 dB), because pieces that are not alike, as in noise or dense music, are joined at constant power. Put a Gain behind it, whose limiter takes care of that.
 
 The output begins with the first frame of the source and ends with its last. At a constant speed n frames become n/speed, within 15 ms, and frame k is the sound at speed\*k in the source, within 50 ms. Nothing adds up, however long the stream is. At sample rates below 1 kHz, where pieces have their smallest size, the two bounds are 15 and 50 frames instead.
 
-Use a Tempo from one goroutine at a time, except for SetSpeed, Speed and SourceFrames, which are safe to call from any.
+Make a Tempo with NewTempo. Use it from one goroutine at a time, except for SetSpeed, Speed and SourceFrames, which are safe to call from any.
 
 ```go
 type Tempo struct {
@@ -1123,7 +1165,7 @@ func readAll(src audio.Source) (frames int, peak float32, err error) {
 }
 
 func main() {
-	t, err := dsp.NewTempo(newBeep(48000, 1, 440), 2)
+	t, err := dsp.NewTempo(newBeep(48000, 1, 440), &dsp.TempoOptions{Speed: 2})
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -1146,10 +1188,10 @@ func main() {
 ### func NewTempo
 
 ```go
-func NewTempo(src audio.Source, speed float64) (*Tempo, error)
+func NewTempo(src audio.Source, opt *TempoOptions) (*Tempo, error)
 ```
 
-NewTempo returns a Tempo that reads src at a speed, as for SetSpeed. The errors are ErrFormat and ErrTooLarge.
+NewTempo returns a Tempo that reads src. Nil options mean a speed of 1; SetSpeed changes it. The errors are ErrFormat and ErrTooLarge.
 
 <a name="Tempo.Format"></a>
 ### func (\*Tempo) Format
@@ -1176,7 +1218,7 @@ ReadFloat32 implements audio.Source.
 func (t *Tempo) Reset()
 ```
 
-Reset forgets all samples and errors, and SourceFrames begins at 0 again.
+Reset forgets all samples and errors, and calls Reset of the source if it has that method. SourceFrames begins at 0 again.
 
 <a name="Tempo.SetSpeed"></a>
 ### func (\*Tempo) SetSpeed
@@ -1196,6 +1238,14 @@ func (t *Tempo) SourceFrames() int64
 
 SourceFrames returns the position in the source of the next frame that ReadFloat32 will return, in frames from where the source was at the start or at the last Reset. At the end it is the length of the source. The position in the output does not tell this once the speed has changed. It never goes back except by Reset, and is right within 50 ms. It is safe to call from any goroutine.
 
+What is heard is a little behind that, by the sound that the player has queued: subtract its length times Speed. With a sound.Stream of sys/sound at the sample rate of the Tempo that is
+
+```
+heard := tempo.SourceFrames() - int64(float64(stream.Queued())*tempo.Speed())
+```
+
+and when a Resampler lies between, Queued has to be converted to the rate of the Tempo first. A sound.Player queues about as much as its Latency option says, 100 ms if that is not set. After a seek add the frame that the decoder was moved to.
+
 <a name="Tempo.Speed"></a>
 ### func (\*Tempo) Speed
 
@@ -1204,5 +1254,18 @@ func (t *Tempo) Speed() float64
 ```
 
 Speed returns the speed in use, which is the one that was set last. It is safe to call from any goroutine.
+
+<a name="TempoOptions"></a>
+## type TempoOptions
+
+TempoOptions are the options of NewTempo. A nil \*TempoOptions means the zero value.
+
+```go
+type TempoOptions struct {
+    // Speed is the speed at the start, as for SetSpeed, except that zero
+    // means 1, the speed of the source.
+    Speed float64
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

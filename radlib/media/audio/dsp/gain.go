@@ -36,10 +36,11 @@ type GainOptions struct {
 //
 // Its limiter turns the volume down just before a peak would go over full
 // scale, without the distortion of cutting the peak off, and back up in
-// the next few tenths of a second. All channels are turned down together,
-// so the sound stays where it is between the speakers. No sample is ever
-// outside -1 to 1. The limiter knows samples, not the wave between them:
-// a converter that computes that wave can still go slightly over.
+// the next few tenths of a second; what is left after that cannot be heard
+// and is gone after at most 1.7 seconds. All channels are turned down
+// together, so the sound stays where it is between the speakers. No sample
+// is ever outside -1 to 1. The limiter knows samples, not the wave between
+// them: a converter that computes that wave can still go slightly over.
 //
 // Parts that need no limiting are not touched: at 0 dB their samples come
 // out bit for bit, and otherwise they are only multiplied by the gain. So
@@ -49,8 +50,8 @@ type GainOptions struct {
 // For its look ahead the limiter reads 5 ms further than it gives, but
 // the output has no delay. Without a limiter nothing is read ahead.
 //
-// Use a Gain from one goroutine at a time, except for SetGain and Gain,
-// which are safe to call from any.
+// Make a Gain with NewGain. Use it from one goroutine at a time, except
+// for SetGain and Gain, which are safe to call from any.
 type Gain struct {
 	in    input
 	f     audio.Format
@@ -100,8 +101,9 @@ func (g *Gain) Gain() float64 { return g.level.get() }
 // Format returns the format of the source.
 func (g *Gain) Format() audio.Format { return g.f }
 
-// Reset forgets all samples, errors and earlier peaks. A gain that was
-// set applies at once, without a ramp.
+// Reset forgets all samples, errors and earlier peaks, and calls Reset of
+// the source if it has that method. A gain that was set applies at once,
+// without a ramp.
 func (g *Gain) Reset() {
 	g.in.reset()
 	g.level.reset()
@@ -221,6 +223,10 @@ func over(s []float32) bool {
 // it comes back to a gain of exactly 1, and does so the same everywhere.
 const unity = 1 << 40
 
+// least is the smallest reduction the limiter keeps up. Below it a sample
+// changes by its last bit at most, so the release ends there.
+const least = unity >> 24
+
 // need returns the highest gain that keeps the frame within full scale.
 func need(frame []float32) int64 {
 	var top float32
@@ -306,6 +312,9 @@ func (l *limiter) feed(need int64) float64 {
 	}
 	hi, _ := bits.Mul64(uint64(l.down), l.keep)
 	l.down = int64(hi)
+	if l.down < least {
+		l.down = 0
+	}
 	if l.n > 0 {
 		l.down = max(l.down, unity-l.low[l.head].gain)
 	}

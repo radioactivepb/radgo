@@ -43,9 +43,9 @@
 //
 // # Status
 //
-// Experimental: new in 0.4. Only the WAV and FLAC decoders use these
-// interfaces so far; they may change when the MP3 decoder, the filters
-// and playback are built.
+// Experimental: new in 0.4. The WAV and FLAC decoders, the filters in
+// media/audio/dsp and playback in sys/sound use these interfaces. They may
+// still change with the MP3 decoder, which is still to come.
 package audio
 
 import (

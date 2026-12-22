@@ -1475,6 +1475,19 @@ func (r *codeRow) fromDisp(d int) int {
 	return d - shift
 }
 
+// holder maps an offset of the displayed line to the source character that
+// it is part of: any place in a tab is the tab.
+func (r *codeRow) holder(d int) int {
+	shift := 0
+	for _, t := range r.tabs {
+		if d <= t.src+shift+t.extra {
+			return min(d-shift, t.src)
+		}
+		shift += t.extra
+	}
+	return d - shift
+}
+
 // mapStyles moves styles of a source line onto its displayed line.
 func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
 	if len(tabs) == 0 {
@@ -1521,11 +1534,28 @@ func (c *CodeEditor) offsetAt(p gfx.Point) int {
 	r := c.row(ln)
 	ox, _ := c.origin()
 	d := r.indexAt(p.X-ox, c.lineH()/2)
-	i := r.fromDisp(d)
+	return c.rowOffset(r, ln, r.fromDisp(d))
+}
+
+// rowOffset returns the text offset of byte i of line ln as it is shown,
+// with the text being composed in it.
+func (c *CodeEditor) rowOffset(r *codeRow, ln, i int) int {
 	if r.shift > 0 && i > r.at {
 		i = max(r.at, i-r.shift)
 	}
 	return c.snapOff(c.buf.LineStart(ln) + i)
+}
+
+// wordUnder returns the word at the point p of the editor's coordinates:
+// that of the character drawn there, or else of the nearest caret position.
+func (c *CodeEditor) wordUnder(p gfx.Point) (int, int) {
+	ln := c.lineAtY(p.Y)
+	r := c.row(ln)
+	ox, _ := c.origin()
+	if d, ok := r.clusterAt(p.X-ox, c.lineH()/2); ok {
+		return c.wordAt(c.rowOffset(r, ln, r.holder(d)))
+	}
+	return c.wordAt(c.offsetAt(p))
 }
 
 // --- painting ---
@@ -1974,7 +2004,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := c.wordAt(i)
+			a, b := c.wordUnder(e.Pos)
 			c.dragWord, c.dragUnit = [2]int{a, b}, 2
 			c.anchor.Set(a)
 			c.caret.Set(b)
@@ -1999,11 +2029,11 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch c.dragUnit {
 		case 2, 3:
-			a, b := c.wordAt(i)
+			a, b := c.wordUnder(e.Pos)
 			if c.dragUnit == 3 {
 				a, b = c.lineBounds(i)
 			}
-			if i < c.dragWord[0] {
+			if a < c.dragWord[0] {
 				c.anchor.Set(c.dragWord[1])
 				c.caret.Set(a)
 			} else {

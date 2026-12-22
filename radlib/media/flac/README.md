@@ -207,6 +207,8 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 
 NewTrackReader returns a Reader for a FLAC track of a container opened with media/ogg, media/matroska or media/mp4. track is the Track.ID, or 0 for the first FLAC track. SeekFrame works when d is a media.Seeker that can seek. The Reader ends where the next stream of a chained Ogg file begins, such as the next song of a radio station.
 
+Samples that the container hides at the start (Track.CodecDelay, such as the edit list of an MP4 file that was cut without encoding it again) are left out: position 0 is the first one after them, and Length does not count them. The MD5 of such a track is not checked after a SeekFrame.
+
 The Reader calls d.ReadPacket and drops the packets of other tracks. To decode several tracks of one file, give each decoder a Demuxer of your own that hands out the packets of its track.
 
 It returns an error that matches ErrFormat when there is no such track or its setup data is broken.
@@ -279,7 +281,7 @@ Format describes the samples. The layout is the default for the number of channe
 func (d *Reader) Length() int64
 ```
 
-Length returns the number of samples per channel that the header states, or \-1 when it states none and the container does not know either.
+Length returns the number of samples per channel that the header states, or \-1 when it states none and the container does not know either. Samples the container hides (see NewTrackReader) do not count.
 
 <a name="Reader.ReadFloat32"></a>
 ### func (\*Reader) ReadFloat32

@@ -217,7 +217,7 @@ func TestResizeAtRedrawHeldRows(t *testing.T) {
 		// Output came in between, and zsh drew its prompt again under
 		// it: the output stays, and with it the first prompt, which
 		// cannot be told from it. The two rows zsh counts go.
-		{"output", "\r\x1b[Kjob says hello\r\n" + prompt, []string{"one", "", "top of the", " prompt", "job says h", "ello", "", "", "top of the prompt", ">"}},
+		{"output", "\r\x1b[Kjob says hello\r\n" + prompt, []string{"one", "", "top of the prompt", "job says hello", "", "top of the prompt", "", "top of the prompt", ">"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := NewScreen(10, 1, &Options{Scrollback: 100})

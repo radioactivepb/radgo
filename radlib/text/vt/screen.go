@@ -260,6 +260,7 @@ type Screen struct {
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
 	pend              pendingSize    // see ResizeAtRedraw
+	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
 	upOver            int            // rows a move up was stopped short by the top: see countUp
 	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
@@ -395,7 +396,7 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.outputState, s.cmdEvents = 0, nil
-	s.prompt.held = nil
+	s.settleHeld(true)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true

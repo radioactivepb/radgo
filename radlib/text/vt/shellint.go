@@ -188,10 +188,12 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
-	// moved: a line break has come since. The shell's own drawing may
-	// have brought it (zsh ends the rows of its prompt with one), and
-	// so may the output of another program, so rows that wrapped into
-	// the history since are no longer known to be the shell's.
+	// moved: a line break has come since that was not in the Write
+	// call the drawing started in (write is its number). A shell draws
+	// its prompt in one piece; a line break later is the output of
+	// something else, or may be, and the rows from at on are then no
+	// longer known to be the shell's.
+	write uint64
 	moved bool
 	// held are rows taken out of the history just above at, until the
 	// drawing shows whether they were copies of it: see settleHeld.
@@ -203,8 +205,9 @@ func (s *Screen) promptStarts(partial bool) {
 	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
-		cols: s.cols, forCols: s.cols,
+		at:    Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
+		write: s.writes,
+		cols:  s.cols, forCols: s.cols,
 	}
 	if s.ptyCols > 0 {
 		s.prompt.forCols = s.ptyCols

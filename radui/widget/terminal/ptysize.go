@@ -34,7 +34,7 @@ import (
 //     while the shell is editing, one size is in flight at a time: the
 //     grid and the pty are given a size together, and the next one
 //     waits until the shell has answered with its redraw and all of it
-//     is on the screen. That takes about a millisecond, so the grid
+//     is on the screen. That takes a few milliseconds, so the grid
 //     follows a drag as it goes; the newest size is always the next one
 //     given, and sizes in between are skipped. Nothing waits for the
 //     drag to end.
@@ -46,17 +46,24 @@ import (
 // that let it pass (busy in a builtin, say) is not waited for again
 // until it writes something.
 type ptySizer struct {
-	given   pty.Winsize // what the pty was last given
-	waiting bool        // the shell has not answered given yet
-	mark    int64       // output queued when given was given
-	gen     uint64      // numbers the waits, for their timers
-	silent  bool        // the shell let the last wait time out
-	editing bool        // the shell was editing when last looked at
+	given    pty.Winsize // what the pty was last given
+	waiting  bool        // the shell has not answered given yet
+	mark     int64       // output queued when given was given
+	gen      uint64      // numbers the waits, for their timers
+	silent   bool        // the shell let the last wait time out
+	seen     int64       // output queued when last looked at
+	wrote    time.Time   // when the shell last wrote during the wait
+	checking bool        // a sizeCheck is on its way
+	editing  bool        // the shell was editing when last looked at
 }
 
 // sizeWait is how long the grid waits for a shell to answer a size
 // before the next size goes ahead anyway.
 const sizeWait = 150 * time.Millisecond
+
+// sizeQuiet is how long a shell must have written nothing for its
+// redraw to count as finished.
+const sizeQuiet = 4 * time.Millisecond
 
 // erasesBeforePrompt reports whether cmd is a shell that erases to the
 // end of the screen from where it draws its prompt (zsh): see
@@ -121,6 +128,7 @@ func (v *View) givePtySize() {
 	}
 	z.waiting = true
 	z.mark, _ = v.q.taken()
+	z.seen = z.mark
 	z.gen++
 	gen := z.gen
 	time.AfterFunc(sizeWait, func() {
@@ -133,20 +141,60 @@ func (v *View) givePtySize() {
 	})
 }
 
-// sizeAnswered is called after output reached the screen: it ends the
-// wait once the shell has written since it was told and nothing it
-// wrote is still on its way.
+// sizeAnswered is called after output reached the screen: once the
+// shell has written since it was told, the wait ends when its redraw is
+// whole. Nothing marks the end of a redraw, and a long one comes in
+// several pieces, so it is taken to be whole when everything read is on
+// the screen, the pty holds no more, and nothing has come for sizeQuiet.
 func (v *View) sizeAnswered() {
 	z := &v.sz
 	if !z.waiting && !z.silent {
 		return
 	}
-	total, all := v.q.taken()
+	total, _ := v.q.taken()
+	if total == z.seen {
+		return
+	}
+	z.seen = total
 	if total == z.mark {
 		return
 	}
 	z.silent = false
-	if z.waiting && all && !ptyReadable(v.ptyF) {
+	if z.waiting {
+		z.wrote = time.Now()
+		v.sizeCheckLater(sizeQuiet)
+	}
+}
+
+// sizeCheckLater runs sizeCheck after d, on the UI goroutine.
+func (v *View) sizeCheckLater(d time.Duration) {
+	z := &v.sz
+	r := v.Root()
+	if z.checking || r == nil {
+		return
+	}
+	z.checking = true
+	time.AfterFunc(d, func() {
+		r.Post(func() {
+			z.checking = false
+			v.sizeCheck()
+		})
+	})
+}
+
+// sizeCheck ends the wait if the shell's answer is whole, and looks
+// again later if it is still coming.
+func (v *View) sizeCheck() {
+	z := &v.sz
+	if !z.waiting || v.Root() == nil {
+		return
+	}
+	_, all := v.q.taken()
+	if quiet := time.Since(z.wrote); quiet < sizeQuiet {
+		v.sizeCheckLater(sizeQuiet - quiet)
+	} else if !all || ptyReadable(v.ptyF) {
+		v.sizeCheckLater(sizeQuiet)
+	} else {
 		v.sizeFree()
 	}
 }

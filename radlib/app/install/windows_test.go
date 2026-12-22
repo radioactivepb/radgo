@@ -164,6 +164,64 @@ func TestWindowsInstallUninstall(t *testing.T) {
 	}
 }
 
+// TestWindowsShortcutRewritten: shortcuts the shell wrote again since
+// Install, with the same target, do not stop a reinstall or stay behind
+// after Uninstall, also when a program has one open for a moment (radgo
+// #112).
+func TestWindowsShortcutRewritten(t *testing.T) {
+	f := winSetup(t)
+	ctx := context.Background()
+	inst, err := Install(ctx, &Options{App: testApp(), DesktopShortcut: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := []string{filepath.Join(f.startMenu, "Pad.lnk"), filepath.Join(f.desktop, "Pad.lnk")}
+	rewrite := func() {
+		t.Helper()
+		b, err := shellLink(shortcut{Target: inst.Target, Dir: f.home, Description: "changed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range links {
+			if old, _ := os.ReadFile(p); slices.Equal(old, b) {
+				t.Fatal("the shortcut did not change")
+			}
+			if err := os.WriteFile(p, b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rewrite()
+	if _, err := Install(ctx, &Options{App: testApp(), DesktopShortcut: true}); err != nil {
+		t.Fatalf("reinstall: %v", err)
+	}
+	rewrite()
+	// Open without FILE_SHARE_DELETE, as many programs do.
+	p, _ := syscall.UTF16PtrFromString(links[1])
+	h, err := syscall.CreateFile(p, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { syscall.CloseHandle(h) })
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Errorf("Uninstall: %v", err)
+	}
+	for _, p := range links {
+		if exists(p) {
+			t.Errorf("%s left", p)
+		}
+	}
+}
+
+func TestWindowsCodePage(t *testing.T) {
+	if got := decodeCodePage(1252, []byte("C:\\Users\\Jos\xe9")); got != `C:\Users\José` {
+		t.Errorf("1252: %q", got)
+	}
+	if got := fromANSI([]byte(`C:\Users\Pad`)); got != `C:\Users\Pad` {
+		t.Errorf("ASCII: %q", got)
+	}
+}
+
 // TestWindowsShortcutInTheWay: a shortcut of another program with the
 // same name is never replaced.
 func TestWindowsShortcutInTheWay(t *testing.T) {

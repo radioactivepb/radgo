@@ -120,6 +120,10 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	cmd.Stdin, cmd.Stdout = inR, outW
 	stderr := &firstLine{max: maxText}
 	cmd.Stderr = stderr
+	// A program a handler started may keep the helper's stderr open
+	// after the helper exits; Wait then stops copying after this long
+	// instead of waiting for it.
+	cmd.WaitDelay = time.Second
 	if err := ctx.Err(); err != nil {
 		inR.Close()
 		inW.Close()
@@ -290,6 +294,9 @@ func pkexecError(waitErr error, stderr string, readErr error) error {
 }
 
 func exitStatus(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil // exited with 0; something it started still holds stderr
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return fmt.Errorf("elevate: the helper exited with status %d", ee.ExitCode())

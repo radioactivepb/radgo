@@ -64,6 +64,12 @@ func TestMain(m *testing.M) {
 		}
 		cmds := testCommands()
 		cmds["argv"] = func(ctx context.Context, r *Request) (any, error) { return os.Args[1:], nil }
+		cmds["linger"] = func(ctx context.Context, r *Request) (any, error) {
+			// A program that outlives the helper with its stderr.
+			c := exec.Command("sleep", "4")
+			c.Stderr = os.Stderr
+			return nil, c.Start()
+		}
 		s := &Server{Commands: cmds}
 		err := s.serve(context.Background(), os.Stdin, os.Stdout, Caller{UID: os.Getuid()}, os.Exit)
 		if err != nil {
@@ -346,5 +352,28 @@ func TestStartCanceledFirst(t *testing.T) {
 	cancel()
 	if _, err := Start(ctx, &Options{Path: exe}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Start: %v", err)
+	}
+}
+
+// TestCloseWithLingeringChild: a program the helper started that keeps
+// its stderr open does not hold up Close.
+func TestCloseWithLingeringChild(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("no sleep")
+	}
+	exe := fakePkexec(t, "serve")
+	h, err := Start(context.Background(), &Options{Path: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Call(context.Background(), "linger", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := h.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("Close took %v", d)
 	}
 }

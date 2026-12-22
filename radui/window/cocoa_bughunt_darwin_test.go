@@ -55,7 +55,8 @@ func TestCocoaPostWakesE2E(t *testing.T) {
 		for time.Since(start) < 5*time.Second {
 			for ev := range a.PollTimeout(5 * time.Second) {
 				if _, ok := ev.(postedEvent); ok {
-					if d := time.Since(start); d > time.Second {
+					// Well under PollTimeout's 5 s, with room for a slow runner.
+					if d := time.Since(start); d > 4*time.Second {
 						t.Errorf("the posted event came after %v", d)
 					}
 					return

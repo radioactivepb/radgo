@@ -32,6 +32,16 @@ Install writes a record of every file, link and folder it creates to the user's 
 
 These rules limit what a changed record can do, but a program that can change the record can also delete the user's files itself. The boundary that matters is the one above: elevated code never reads the record. On Windows the install folder and shortcuts are named for App.Name, which the record also holds, so there a changed record can name another program's folder in %LOCALAPPDATA%\\Programs; the same boundary applies.
 
+### A record that is refused
+
+Find, Install and Uninstall return an error that names the record's file when it is damaged, or when it names a folder that these rules do not allow, such as the default folder of a home that has since moved. They change nothing then, and will not until that file is gone:
+
+1. Delete the record the error names, radlib\-install/\<ID\>.json in \~/.local/share (Linux), %LOCALAPPDATA% (Windows) or \~/Library/Application Support (macOS).
+2. Start the installed program itself, from its install folder, and install again: it takes over the copy that is there. A program that fills Options.Files from the folder it runs in is started from its unpacked download instead. Do not delete the install folder. It may hold the only copy of the program (a downloaded AppImage is moved there), and on Linux \~/.local/share/\<ID\> is also where sys/dirs puts the app's data.
+3. Without the record Install takes the other files of the old install for the user's own and stops at each with ErrExists: move the file it names to another folder and install again. These are the icons \~/.local/share/icons/hicolor/\*/apps/\<ID\>.png and the command link in \~/.local/bin on Linux, the Start Menu and Desktop shortcuts on Windows, and in the install folder what Options.Files put there and the program, when the download was started.
+
+The program should show the user that error rather than delete the record itself: the record is all that says which files are the program's.
+
 ### Status
 
 Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key, not yet on a real machine. macOS is tested on CI runners in temporary folders, without translocation, and not yet on a real Mac.

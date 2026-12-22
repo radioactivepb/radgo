@@ -331,6 +331,21 @@ type folders struct {
 	alt []string
 }
 
+// usable is roots for a record that was read from disk: a refusal names
+// the record's file, which is what has to go before the program can be
+// installed again (see "A record that is refused" in the package doc).
+func (r *record) usable(d *dirs.Dirs) error {
+	_, err := r.roots(d)
+	if err == nil {
+		return nil
+	}
+	p, perr := recordPath(d, r.ID)
+	if perr != nil {
+		return err
+	}
+	return fmt.Errorf("install: record %s is refused: %w", p, err)
+}
+
 // roots checks the record's Dir against the rules of SR0 I9 and returns
 // the folders Uninstall may work in.
 func (r *record) roots(d *dirs.Dirs) (*roots, error) {

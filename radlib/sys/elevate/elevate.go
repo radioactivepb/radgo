@@ -130,10 +130,11 @@ func (e *RemoteError) Error() string { return fmt.Sprintf("elevate: %s: %s", e.C
 // never an authorization input: any program the user runs can start the
 // helper once the user approves the prompt. It is not who the helper
 // runs as; on Windows an administrator's account may differ from the
-// user's.
+// user's, and then SID can be empty: that account is not always allowed
+// to look into the user's process.
 type Caller struct {
 	UID int    // -1 on Windows, or when unknown
-	SID string // "" on Linux and macOS
+	SID string // "" on Linux and macOS, or when unknown
 }
 
 // checkOptions validates opt (SR0 M7 and the argument rules).

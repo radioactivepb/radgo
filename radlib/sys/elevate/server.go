@@ -56,8 +56,10 @@ type Request struct {
 // Cmd returns the command's name.
 func (r *Request) Cmd() string { return r.cmd }
 
-// Decode decodes the call's arguments into v strictly: unknown fields
-// and trailing data are refused. A call without arguments decodes as
+// Decode decodes the call's arguments into v: unknown fields and
+// trailing data are refused. As encoding/json does, it matches names
+// without regard to case and takes the last of two equal ones, so check
+// the values in v, never the raw text. A call without arguments decodes as
 // JSON null.
 func (r *Request) Decode(v any) error {
 	b := []byte(r.args)

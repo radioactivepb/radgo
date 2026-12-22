@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"bytes"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -50,10 +51,10 @@ func (s sys) path() (string, bool) {
 		return "", false
 	}
 	img, dir := s.getenv("APPIMAGE"), s.getenv("APPDIR")
-	if img == "" || dir == "" || !filepath.IsAbs(img) || !filepath.IsAbs(dir) {
+	if img == "" || dir == "" || !path.IsAbs(img) || !path.IsAbs(dir) {
 		return "", false
 	}
-	img, dir = filepath.Clean(img), filepath.Clean(dir)
+	img, dir = path.Clean(img), path.Clean(dir)
 	if dir == "/" {
 		return "", false
 	}
@@ -65,7 +66,7 @@ func (s sys) path() (string, bool) {
 		}
 	}
 	exe, err := s.exe()
-	if err != nil || !within(filepath.Clean(exe), dir) {
+	if err != nil || !within(path.Clean(exe), dir) {
 		return "", false
 	}
 	if !s.extracted(dir) {
@@ -90,10 +91,10 @@ func (s sys) extracted(dir string) bool {
 	if tmp == "" {
 		tmp = "/tmp"
 	}
-	if !filepath.IsAbs(tmp) || filepath.Dir(dir) != filepath.Clean(tmp) {
+	if !path.IsAbs(tmp) || path.Dir(dir) != path.Clean(tmp) {
 		return false
 	}
-	hex, ok := strings.CutPrefix(filepath.Base(dir), "appimage_extracted_")
+	hex, ok := strings.CutPrefix(path.Base(dir), "appimage_extracted_")
 	if !ok || hex == "" || len(hex) > 64 || strings.Trim(hex, "0123456789abcdef") != "" {
 		return false
 	}

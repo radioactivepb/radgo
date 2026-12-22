@@ -34,11 +34,16 @@
 //
 // What stays: a window made shorter than the region, or narrower so
 // that the region wraps to more rows than the window has, scrolls the
-// region's top away, and a copy of it stays in the scrollback. A draw
+// region's top away, and a copy of it stays in the scrollback. tmux
+// does that sooner: it keeps the cursor on its screen row, so rows that
+// wrap above the cursor push the rows above them off the top, also when
+// there are free rows below (a region near the top of a pane). A draw
 // that cannot wait while the size changes may count wrong. Under tmux,
-// which tells a program its size up to 250 ms late, such a draw goes up
-// only as far as is safe at any width, and may leave the top rows of
-// text that was wrapped as a copy. And terminals differ in where they
+// which tells a program its size up to 250 ms late, the region parks
+// the cursor at the first size of a drag (Park); a draw that cannot
+// wait and still finds it on its text goes up only as far as is safe
+// at any width, and may leave the top rows of text that was wrapped as
+// a copy. And terminals differ in where they
 // put a cursor that stands after text which, at the new width, fills
 // its row to the last cell: the region takes it to stay on that row
 // (see wrapped), and on a terminal that moves it to the next row the
@@ -85,6 +90,7 @@ type Region struct {
 	noReflow bool // the terminal cuts rows on a resize (xterm)
 	late     bool // the terminal tells its size late (tmux)
 	last     bool // SettleNow was called: no draw parks the cursor
+	fresh    bool // late, but the size just told is the terminal's: Park may
 }
 
 // New returns an empty Region that writes to w, for a terminal cols
@@ -133,27 +139,29 @@ func csi(b *strings.Builder, n int, final byte) {
 // clearing the screen and keeps a copy of the screen in its history, a
 // copy of the prompt for every key when the prompt is on the first row.
 func (r *Region) clear(b *strings.Builder) {
-	if !r.resizing && r.sync() {
+	if r.sync() {
 		// The terminal has a new size that the caller has not told
 		// of yet: this draw could not wait.
-		r.resizing = !r.last
+		if !r.last {
+			r.resizing = true
+		}
 		if !r.parked {
 			r.moved = true
 		}
 	}
+	r.fresh = false
 	if r.moved {
 		r.moved = false
-		r.sync()
 		switch {
 		case r.noReflow:
 			// The rows are where they were.
 		case (r.resizing || r.last) && r.late:
 			// A draw that could not wait for the size to settle,
-			// where the size is told late. The width may be another
-			// by now, so go up only as far as the region reaches at
-			// any width: a row for each line above the cursor's.
-			// Rows of the region above that stay as a copy, but no
-			// output is erased.
+			// where the size is told late, and Park did not come
+			// first. The width may be another by now, so go up only
+			// as far as the region reaches at any width: a row for
+			// each line above the cursor's. Rows of the region above
+			// that stay as a copy, but no output is erased.
 			r.up = 0
 			for _, joined := range r.joined[:r.at] {
 				if !joined {
@@ -195,7 +203,9 @@ func (r *Region) draw(b *strings.Builder) {
 	}
 	r.joined, r.drawn = r.joined[:0], r.cols
 	for i, row := range r.rows {
-		join := !r.resizing && i+1 < len(r.rows) && r.cont[i] && sureWidth(row) &&
+		// The next row is written with autowrap on too, so both must
+		// be of sure width.
+		join := !r.resizing && i+1 < len(r.rows) && r.cont[i] && sureWidth(row) && sureWidth(r.rows[i+1]) &&
 			ansi.Width(row, r.model) == r.cols && ansi.Width(r.rows[i+1], r.model) > 0
 		// Autowrap stays on for the last row of a wrapped line too:
 		// its first character is the one that wraps.
@@ -370,11 +380,45 @@ func (r *Region) Resize(cols, height int) bool {
 		return false
 	}
 	r.cols, r.height = cols, height
+	// The first size after a quiet time is one that tmux tells at once.
+	r.fresh = r.late && !r.resizing
 	r.resizing = true
 	// A parked cursor is on the region's first cell, wherever that is
 	// now. Otherwise it is on its text, which may have moved.
 	r.moved = !r.parked
 	return true
+}
+
+// Park moves the cursor to the region's first cell and hides it, if the
+// terminal tells its size late (tmux) and the size Resize was just
+// given is the first after a quiet time. Callers call it after a
+// Resize that reported a new size.
+//
+// tmux gives a program the first new size at once and holds back those
+// that follow for up to 250 ms. So this is the one moment of a drag at
+// which the region knows the terminal's width, and can work out where
+// its top is; a draw that has to come later in the drag (output above,
+// a bar that ends) finds the cursor parked and needs no width. Nothing
+// is drawn: the rows stay as the terminal has wrapped them.
+func (r *Region) Park() error {
+	fresh := r.fresh
+	r.fresh = false
+	if !fresh || r.parked || len(r.rows) == 0 || !r.moved {
+		return nil
+	}
+	up := r.at
+	if !r.noReflow {
+		_, up = r.wrapped(r.cols)
+	}
+	var b strings.Builder
+	b.WriteByte('\r')
+	csi(&b, up, 'A')
+	if !r.Hidden {
+		b.WriteString("\x1b[?25l")
+	}
+	r.parked, r.moved, r.at, r.up = true, false, 0, 0
+	_, err := io.WriteString(r.w, b.String())
+	return err
 }
 
 // sync asks the terminal for its size and reports whether it is not

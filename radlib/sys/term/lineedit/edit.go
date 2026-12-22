@@ -259,6 +259,9 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			}
 			e.mu.Lock()
 			changed := e.region.Resize(int(ws.Col), int(ws.Row))
+			if changed {
+				e.region.Park()
+			}
 			e.mu.Unlock()
 			if changed {
 				settled = time.After(settleWait)

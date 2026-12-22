@@ -45,6 +45,7 @@ type Request struct {
 	args   json.RawMessage
 	caller Caller
 	s      *session
+	peer   int // the caller's frame limit for this call
 	cancel context.CancelFunc
 
 	mu   sync.Mutex
@@ -107,7 +108,11 @@ type session struct {
 	err error // first write error
 }
 
-func (s *session) send(f *frame) error {
+func (s *session) send(f *frame) error { return s.sendMax(f, s.max) }
+
+// sendMax sends f if it is at most max bytes (and s.max).
+func (s *session) sendMax(f *frame, max int) error {
+	max = min(max, s.max)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -118,7 +123,7 @@ func (s *session) send(f *frame) error {
 	if dw, ok := s.w.(interface{ SetWriteDeadline(time.Time) error }); ok {
 		dw.SetWriteDeadline(time.Now().Add(writeTimeout))
 	}
-	if err := writeFrame(s.w, f, s.max); err != nil {
+	if err := writeFrame(s.w, f, max); err != nil {
 		if err != ErrTooLarge {
 			s.err = err
 		}
@@ -230,7 +235,12 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 				return nil
 			}
 			idleT.Stop()
-			req := &Request{cmd: f.Cmd, id: f.ID, args: f.Args, caller: caller, s: ss}
+			req := &Request{cmd: f.Cmd, id: f.ID, args: f.Args, caller: caller, s: ss, peer: max}
+			if f.Max > 0 {
+				// The caller's own limit: a larger result would end its
+				// session, so it gets an error result instead.
+				req.peer = min(f.Max, max)
+			}
 			var hctx context.Context
 			hctx, req.cancel = context.WithCancel(ctx)
 			running = req
@@ -264,7 +274,7 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 					res.Value = b
 				}
 			}
-			if err := ss.send(res); err == ErrTooLarge {
+			if err := ss.sendMax(res, req.peer); err == ErrTooLarge {
 				err = ss.send(&frame{Kind: kindResult, ID: req.id, Error: "elevate: the result is too large"})
 				if err != nil {
 					return err

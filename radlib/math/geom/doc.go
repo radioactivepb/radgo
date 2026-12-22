@@ -142,7 +142,8 @@
 // independent formulas, and the R-tree against brute-force search under
 // random inserts and deletes. Not yet compared with a reference
 // implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel).
-// Polygon boolean operations, offsetting, triangulation, a polygon
-// validity check and cubic–cubic intersection are planned and not in the
+// [Polygon.Validate] is checked against a brute-force validator on
+// random and fuzzed polygons. Polygon boolean operations, offsetting,
+// triangulation and cubic–cubic intersection are planned and not in the
 // API yet; see DESIGN.md.
 package geom

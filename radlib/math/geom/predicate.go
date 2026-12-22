@@ -80,8 +80,16 @@ func Orient2D(a, b, c Point) float64 {
 // crossDiff returns (b−a)×(d−c) with an exact sign, as [Orient2D] does
 // (Orient2D(a, b, c) is crossDiff(c, a, c, b)). The inputs must be finite.
 func crossDiff(a, b, c, d Point) float64 {
-	l := (b.X - a.X) * (d.Y - c.Y)
-	r := (b.Y - a.Y) * (d.X - c.X)
+	dx1, dy1, dx2, dy2 := b.X-a.X, b.Y-a.Y, d.X-c.X, d.Y-c.Y
+	if (dx1 == 0 || dy2 == 0) && (dy1 == 0 || dx2 == 0) {
+		// Both products have an exactly zero factor (a rounded
+		// difference is zero only when the operands are equal), so the
+		// determinant is exactly zero. This is common on axis-aligned
+		// input and saves the exact path.
+		return 0
+	}
+	l := dx1 * dy2
+	r := dy1 * dx2
 	det := l - r
 	sum := math.Abs(l) + math.Abs(r)
 	if sum > filterMin && sum <= math.MaxFloat64 && math.Abs(det) >= ccwErrBound*sum {

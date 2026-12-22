@@ -95,7 +95,8 @@ type Term struct {
 }
 
 // Start prints Markers numbered lines to a StartW by StartH terminal
-// and starts c in it. The program is killed when the test ends.
+// and starts c in it, with c.Env as its environment. The program is
+// killed when the test ends.
 func Start(t *testing.T, c *exec.Cmd) *Term {
 	t.Helper()
 	p := &Term{t: t}
@@ -105,6 +106,13 @@ func Start(t *testing.T, c *exec.Cmd) *Term {
 	for i := range Markers {
 		fmt.Fprintf(p.s, "marker %d\r\n", 10+i)
 	}
+	// The program must take the terminal for what text/vt is, whatever
+	// terminal the test itself runs in: one that wraps its rows again
+	// on a resize and tells sizes at once (not xterm, not tmux).
+	c.Env = slices.DeleteFunc(slices.Clone(c.Env), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains([]string{"TERM", "TMUX", "STY", "ZELLIJ", "XTERM_VERSION"}, name)
+	})
 	c.Env = append(c.Env, "TERM=xterm-256color")
 	f, err := pty.Start(c, &pty.Options{Size: pty.Winsize{Col: StartW, Row: StartH}})
 	if err != nil {

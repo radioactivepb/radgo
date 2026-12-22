@@ -43,9 +43,10 @@
 //
 // What stays: a draw that must be made while the top is out of reach
 // (a key, output above) leaves the rows that scrolled away as a copy.
-// tmux scrolls the top away sooner: it keeps the cursor on its screen row, so rows that
-// wrap above the cursor push the rows above them off the top, also when
-// there are free rows below (a region near the top of a pane). A draw
+// tmux scrolls the top away sooner: it keeps the cursor on its screen
+// row, so rows that wrap above the cursor push the rows above them off
+// the top, also when there are free rows below (a region near the top
+// of a pane). A draw
 // that cannot wait while the size changes may count wrong. Under tmux,
 // which tells a program its size up to 250 ms late, the region parks
 // the cursor at the first size of a drag (Park); a draw that cannot
@@ -80,8 +81,9 @@ type Region struct {
 	Size func() (cols, height int, ok bool)
 	// Patient says that a draw may be left out while the region's top is
 	// above the window (see Draw): what the rows show can wait until
-	// the window is tall enough again. Progress bars set it. A line
-	// editor does not, as typed text must show.
+	// the window is tall enough again. Progress bars set it, for a few
+	// seconds at a time. A line editor does not, as typed text must
+	// show.
 	Patient bool
 
 	w      io.Writer
@@ -98,6 +100,10 @@ type Region struct {
 	at     int // the row of rows the cursor is on
 	up     int // screen rows from the cursor up to the region's top
 
+	asked request  // the caller's rows that are on the terminal, as given to Draw
+	want  *request // a draw that was left out (see Draw), for WriteAbove
+	sized bool     // the size changed since reveal was last called
+
 	resizing bool // between Resize and Settle
 	parked   bool // the cursor is on the first cell of rows, hidden
 	moved    bool // the size changed since the cursor was put on its text
@@ -107,13 +113,20 @@ type Region struct {
 	fresh    bool // late, but the size just told is the terminal's: Park may
 }
 
+// request is what a caller gave to Draw.
+type request struct {
+	rows       []string
+	cont       []bool
+	crow, ccol int
+}
+
 // New returns an empty Region that writes to w, for a terminal cols
 // cells wide and height rows high (0 if not known) that counts width
 // with model m.
 func New(w io.Writer, cols, height int, m ansi.Model) *Region {
 	return &Region{
 		w: w, cols: max(cols, 1), height: max(height, 0), model: m,
-		noReflow: cutsRows(),
+		noReflow: cutsRows(), sized: true,
 		// tmux gives a program a new size at once, and then no other
 		// for 250 ms.
 		late: os.Getenv("TMUX") != "",
@@ -178,10 +191,12 @@ func (r *Region) locate() (lost int) {
 	r.fresh = false
 	if r.moved {
 		r.moved = false
+		sure := true
 		switch {
 		case r.noReflow:
 			// The rows are where they were.
 		case (r.resizing || r.last) && r.late && !fresh:
+			sure = false
 			// A draw that could not wait for the size to settle,
 			// where the size is told late, and Park did not come
 			// first. The width may be another by now, so go up only
@@ -196,16 +211,28 @@ func (r *Region) locate() (lost int) {
 			}
 		default:
 			_, r.up = r.wrapped(r.cols)
-			if r.height > 0 {
-				lost = max(r.up-(r.height-1), 0)
-			}
+		}
+		if sure && r.height > 0 {
+			lost = max(r.up-(r.height-1), 0)
 		}
 	}
 	return lost
 }
 
+// look brings the console's window to the cursor (reveal) before the
+// first output after a change of size. Not before every output: a user
+// who has scrolled the classic console up to read is not pulled back by
+// each tick of a progress bar.
+func (r *Region) look() {
+	if r.sized {
+		r.sized = false
+		reveal(r.w)
+	}
+}
+
 // erase moves up to the region's top (locate) and erases from there.
 func (r *Region) erase(b *strings.Builder) {
+	r.look()
 	b.WriteByte('\r')
 	csi(b, r.up, 'A')
 	b.WriteString("\x1b[C\x1b[J\x1b[1K\r")
@@ -336,13 +363,16 @@ func (r *Region) fit(rows []string, cont []bool, crow int) int {
 // its text, and the first draw that reaches the top again replaces all
 // of them.
 func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
-	reveal(r.w)
+	req := request{slices.Clone(rows), slices.Clone(cont), crow, ccol}
 	var b strings.Builder
-	if lost := r.locate(); lost > 0 && (r.Patient && !r.last || r.same(rows, cont, crow, ccol)) {
+	if lost := r.locate(); lost > 0 && (r.Patient && !r.last || r.same(req)) {
 		// As after Resize: the next draw works out where the top is.
-		r.moved = true
+		// WriteAbove, which cannot wait, draws these rows and not the
+		// ones cut for the old width.
+		r.moved, r.want = true, &req
 		return nil
 	}
+	r.asked, r.want = req, nil
 	r.erase(&b)
 	r.crow, r.ccol = r.fit(rows, cont, crow), max(ccol, 0)
 	r.draw(&b)
@@ -350,29 +380,34 @@ func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
 	return err
 }
 
-// same reports whether rows, cont and the cursor at (crow, ccol) show
-// what the rows on the terminal show, cut for another width or not: the
-// same lines of text with the cursor on the same cell of them. Not when
-// the cursor is parked or only some of the region's rows were drawn.
-func (r *Region) same(rows []string, cont []bool, crow, ccol int) bool {
-	if r.parked || r.first != 0 || len(r.rows) == 0 || r.at != r.crow {
+// same reports whether req shows what the rows on the terminal show
+// (the last request drawn), cut for another width or not: the same
+// lines of text with the cursor on the same cell of them. Not while the
+// cursor is parked.
+func (r *Region) same(req request) bool {
+	if r.parked || len(r.rows) == 0 || len(r.asked.rows) == 0 {
 		return false
 	}
-	crow = min(max(crow, 0), max(len(rows)-1, 0))
-	have, hl, ho := logical(r.rows, r.cont, r.crow, r.ccol, r.model)
-	want, wl, wo := logical(rows, cont, crow, max(ccol, 0), r.model)
+	have, hl, ho := logical(r.asked, r.model)
+	want, wl, wo := logical(req, r.model)
 	return hl == wl && ho == wo && slices.Equal(have, want)
 }
 
-// logical joins rows that cont says are one line cut in two, and
-// returns the lines without their escape sequences, and the line and
-// the cell of it that the cursor at (crow, ccol) is on.
-func logical(rows []string, cont []bool, crow, ccol int, m ansi.Model) (lines []string, line, cell int) {
+// Waiting reports whether the last Draw was left out because the
+// region's top is above the window (see Draw).
+func (r *Region) Waiting() bool { return r.want != nil }
+
+// logical joins the rows of req that its cont says are one line cut in
+// two, and returns the lines without their escape sequences, and the
+// line and the cell of it that the cursor is on.
+func logical(req request, m ansi.Model) (lines []string, line, cell int) {
+	rows, cont := req.rows, req.cont
+	crow := min(max(req.crow, 0), max(len(rows)-1, 0))
 	var b strings.Builder
 	cells := 0
 	for i, row := range rows {
 		if i == crow {
-			line, cell = len(lines), cells+ccol
+			line, cell = len(lines), cells+max(req.ccol, 0)
 		}
 		row = ansi.Strip(row)
 		b.WriteString(row)
@@ -390,7 +425,6 @@ func logical(rows []string, cont []bool, crow, ccol int, m ansi.Model) (lines []
 // it. Line feeds in p are written as CR LF, so it works in raw mode, and
 // a missing final line feed is added.
 func (r *Region) WriteAbove(p []byte) error {
-	reveal(r.w)
 	var b strings.Builder
 	r.clear(&b)
 	s := strings.ReplaceAll(strings.ReplaceAll(string(p), "\r\n", "\n"), "\n", "\r\n")
@@ -398,7 +432,12 @@ func (r *Region) WriteAbove(p []byte) error {
 	if !strings.HasSuffix(s, "\n") {
 		b.WriteString("\r\n")
 	}
-	if r.height > 0 && len(r.rows) > r.height {
+	if w := r.want; w != nil {
+		// The rows of a draw that was left out: those on the terminal
+		// may be cut for another width.
+		r.asked, r.want = *w, nil
+		r.crow, r.ccol = r.fit(w.rows, w.cont, w.crow), max(w.ccol, 0)
+	} else if r.height > 0 && len(r.rows) > r.height {
 		// The window is shorter than when the rows were drawn.
 		lo := min(max(r.crow-r.height+1, 0), len(r.rows)-r.height)
 		r.rows = append(r.rows[:0], r.rows[lo:lo+r.height]...)
@@ -413,10 +452,10 @@ func (r *Region) WriteAbove(p []byte) error {
 // Clear erases the region and leaves the cursor where it started. The
 // region is empty afterwards.
 func (r *Region) Clear() error {
-	reveal(r.w)
 	var b strings.Builder
 	r.clear(&b)
 	r.rows, r.first, r.crow, r.ccol, r.at = nil, 0, 0, 0, 0
+	r.asked, r.want = request{}, nil
 	r.unpark(&b)
 	_, err := io.WriteString(r.w, b.String())
 	return err
@@ -426,13 +465,13 @@ func (r *Region) Clear() error {
 // cursor at the start of the line below them. The region is empty
 // afterwards.
 func (r *Region) Done() error {
-	reveal(r.w)
 	var b strings.Builder
 	if len(r.rows) > 0 {
 		down := len(r.rows) - 1 - r.at
 		if r.sync() && !r.parked {
 			r.moved = true
 		}
+		r.look()
 		if (r.moved || r.parked) && !r.noReflow {
 			// The terminal has wrapped the rows again since they
 			// were drawn.
@@ -447,6 +486,7 @@ func (r *Region) Done() error {
 	}
 	r.unpark(&b)
 	r.rows, r.first, r.crow, r.ccol, r.at, r.up = nil, 0, 0, 0, 0, 0
+	r.asked, r.want = request{}, nil
 	r.resizing, r.moved, r.last = false, false, false
 	_, err := io.WriteString(r.w, b.String())
 	return err
@@ -469,7 +509,7 @@ func (r *Region) Resize(cols, height int) bool {
 	if cols == r.cols && height == r.height {
 		return false
 	}
-	r.cols, r.height = cols, height
+	r.cols, r.height, r.sized = cols, height, true
 	// The first size after a quiet time is one that tmux tells at once.
 	r.fresh = r.late && !r.resizing
 	r.resizing = true
@@ -496,11 +536,17 @@ func (r *Region) Park() error {
 	if !fresh || r.parked || len(r.rows) == 0 || !r.moved {
 		return nil
 	}
-	reveal(r.w)
 	up := r.at
 	if !r.noReflow {
 		_, up = r.wrapped(r.cols)
 	}
+	if r.height > 0 && up > r.height-1 {
+		// The region's top is above the window: the cursor would stop
+		// at the window's first row, and the draws that follow would
+		// take that row for the top (see Draw).
+		return nil
+	}
+	r.look()
 	var b strings.Builder
 	b.WriteByte('\r')
 	csi(&b, up, 'A')
@@ -526,7 +572,7 @@ func (r *Region) sync() bool {
 	if cols == r.cols && height == r.height {
 		return false
 	}
-	r.cols, r.height = cols, height
+	r.cols, r.height, r.sized = cols, height, true
 	return true
 }
 

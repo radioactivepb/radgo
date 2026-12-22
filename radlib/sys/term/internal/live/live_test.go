@@ -2,6 +2,7 @@ package live
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -585,8 +586,8 @@ func TestRegionOutOfReach(t *testing.T) {
 			}
 			continue
 		}
-		// The rows drawn at one row high are out of reach for good; the
-		// same rows again in a tall window replace what can be reached.
+		// With nothing drawn at one row high, the same rows in a tall
+		// window again replace the old ones, and there is one prompt.
 		tm2 := newSimTerm(20, 8, simOpt{reflow: true, pull: true})
 		r2 := New(&out, 20, 8, ansi.Runes)
 		r2.noReflow, r2.late = false, false
@@ -608,4 +609,154 @@ func TestRegionOutOfReach(t *testing.T) {
 			t.Errorf("after a rest at one row and a tall window again:\n%q\nwant\n%q", got, want)
 		}
 	}
+}
+
+// outOfReach is a terminal with two lines of output and a region drawn
+// below them, for the tests of draws that are left out.
+type outOfReach struct {
+	t   *testing.T
+	tm  *simTerm
+	r   *Region
+	out bytes.Buffer
+}
+
+func newOutOfReach(t *testing.T, w, h int, opt simOpt) *outOfReach {
+	o := &outOfReach{t: t, tm: newSimTerm(w, h, opt)}
+	o.r = New(&o.out, w, h, ansi.Runes)
+	o.r.noReflow, o.r.late = !opt.reflow, false
+	o.r.Size = func() (int, int, bool) { return o.tm.w, o.tm.h, true }
+	o.tm.Write([]byte("out 1\r\nout 2\r\n"))
+	return o
+}
+
+// flush hands the region's output to the terminal and returns its size.
+func (o *outOfReach) flush() int {
+	n := o.out.Len()
+	o.tm.Write(o.out.Bytes())
+	o.out.Reset()
+	return n
+}
+
+// draw draws text, cut for the region's width, with the cursor at its
+// end, as a line editor does.
+func (o *outOfReach) draw(text string) int {
+	rows := ansi.Cut(text, o.r.Cols(), ansi.Runes)
+	cont := make([]bool, len(rows))
+	for i := range len(rows) - 1 {
+		cont[i] = true
+	}
+	last := len(rows) - 1
+	o.r.Draw(rows, cont, last, ansi.Width(rows[last], ansi.Runes))
+	return o.flush()
+}
+
+// resize changes the window's size and lets it settle.
+func (o *outOfReach) resize(w, h int) {
+	o.tm.Resize(w, h)
+	o.r.Resize(w, h)
+	if !o.r.Settle() {
+		o.t.Fatal("Settle")
+	}
+}
+
+// want checks the scrollback and the screen, joined without regard to
+// how the rows are wrapped.
+func (o *outOfReach) want(text string) {
+	o.t.Helper()
+	if got := strings.Join(o.tm.text(), ""); got != text {
+		o.t.Errorf("the terminal holds\n%q\nwant\n%q", strings.Join(o.tm.text(), "|"), text)
+	}
+}
+
+// Output above the region after a draw that was left out draws the rows
+// of that draw, cut for the window as it is, not the rows on the
+// terminal, which were cut for the old width (#105).
+func TestRegionWriteAboveAfterLeftOut(t *testing.T) {
+	text := "edit> " + strings.Repeat("abcdefghi ", 9)
+	o := newOutOfReach(t, 60, 8, simOpt{reflow: true, pull: true})
+	o.draw(text)
+	o.resize(20, 3)
+	if n := o.draw(text); n != 0 || !o.r.Waiting() {
+		t.Fatalf("the draw wrote %d bytes, Waiting %v", n, o.r.Waiting())
+	}
+	o.r.WriteAbove([]byte("msg"))
+	o.flush()
+	if o.r.Waiting() {
+		t.Error("Waiting after WriteAbove drew the rows")
+	}
+	rows := o.tm.text()
+	screen := strings.Join(rows[len(rows)-3:], "")
+	if cut := ansi.Cut(text, 20, ansi.Runes); screen != strings.TrimRight(strings.Join(cut[len(cut)-3:], ""), " ") {
+		t.Errorf("the window shows %q, want the last three rows of the text at 20 columns", rows[len(rows)-3:])
+	}
+}
+
+// Text that was already scrolled inside a window too short for it is
+// not drawn again either while only the size changes.
+func TestRegionOutOfReachFitted(t *testing.T) {
+	var lines []string
+	for i := range 9 {
+		lines = append(lines, fmt.Sprint("line ", i))
+	}
+	o := newOutOfReach(t, 20, 6, simOpt{reflow: true, pull: true})
+	draw := func() int {
+		o.r.Draw(lines, nil, 8, 6)
+		return o.flush()
+	}
+	draw() // lines 3 to 8 fit
+	o.resize(20, 3)
+	if n := draw(); n != 0 {
+		t.Errorf("the draw at 3 rows wrote %d bytes", n)
+	}
+	o.resize(20, 6)
+	draw()
+	o.want("out 1out 2line 3line 4line 5line 6line 7line 8")
+}
+
+// The same on a terminal that cuts rows and does not wrap them again
+// (xterm).
+func TestRegionOutOfReachNoReflow(t *testing.T) {
+	o := newOutOfReach(t, 20, 8, simOpt{pull: true})
+	rows := []string{"status", "branch", "edit> text"}
+	draw := func() int {
+		o.r.Draw(rows, nil, 2, 10)
+		return o.flush()
+	}
+	draw()
+	o.resize(20, 1)
+	if n := draw(); n != 0 {
+		t.Errorf("the draw at 1 row wrote %d bytes", n)
+	}
+	o.resize(20, 8)
+	draw()
+	o.want("out 1out 2statusbranchedit> text")
+}
+
+// Where sizes are told late (tmux), the cursor is not parked when the
+// region's top is above the window: it would stop on the window's first
+// row, and that row would be taken for the top.
+func TestRegionParkOutOfReach(t *testing.T) {
+	o := newOutOfReach(t, 20, 8, simOpt{reflow: true, pull: true})
+	o.r.late = true
+	rows := []string{"status", "branch", "edit> text"}
+	draw := func() int {
+		o.r.Draw(rows, nil, 2, 10)
+		return o.flush()
+	}
+	draw()
+	for _, h := range []int{1, 8} {
+		o.tm.Resize(20, h)
+		if o.r.Resize(20, h) {
+			o.r.Park()
+		}
+		parked := o.r.parked
+		o.flush()
+		if !o.r.Settle() {
+			t.Fatal("Settle")
+		}
+		if n := draw(); h == 1 && (n != 0 || parked) {
+			t.Errorf("at 1 row: parked %v, the draw wrote %d bytes", parked, n)
+		}
+	}
+	o.want("out 1out 2statusbranchedit> text")
 }

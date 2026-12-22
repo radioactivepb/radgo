@@ -30,10 +30,14 @@
 // cut, and when there are more bars than rows, the rest are counted on
 // one line. It follows resizes: the bars are drawn again once the size
 // has stopped changing for 0.3 seconds, and until then they stand
-// still (Writer output and bars that end do not wait). They also stand
-// still while a window is too short for the bars it showed before, as
-// the rows that scrolled off its top cannot be drawn again; they move
-// again when the window is tall enough. The cursor is not hidden unless
+// still (Writer output and bars that end do not wait). A window made too
+// short, or so narrow that the bars wrap to more rows than it has,
+// scrolls the top bars off, where they cannot be drawn again. The bars
+// then stand still for up to three seconds, and are drawn again, all of
+// them once, if the window has room again by then. If it has not, or
+// Writer output or a bar that ends cannot wait, the bars are drawn in
+// the rows there are, and the rows that scrolled off stay in the
+// scrollback as a copy. The cursor is not hidden unless
 // [Options].HideCursor is set.
 //
 // Bars and spinners use block and braille characters, or ASCII when

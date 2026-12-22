@@ -53,6 +53,14 @@ const (
 // than the 250 ms between two looks at the size on Windows.
 const settleWait = 300 * time.Millisecond
 
+// patience is how long the bars stand still when the window has become
+// too short for the rows they were drawn on, so that their top is above
+// it (see live.Region.Draw). A window that is only passing through a
+// small size gets no copy of the top bars in its scrollback that way. A
+// window that stays so small gets the bars again after this long, drawn
+// in the rows it has.
+const patience = 3 * time.Second
+
 // Options configure a [Display]. A nil *Options means the zero value.
 type Options struct {
 	// Out is where the display draws; nil means os.Stderr. Live needs an
@@ -93,6 +101,7 @@ type Display struct {
 	interval      time.Duration
 	plainInterval time.Duration
 	now           func() time.Time
+	waiting       time.Time // since when draws are left out (patience), or zero
 
 	mu      sync.Mutex
 	bars    []*Bar
@@ -169,7 +178,6 @@ func New(opt *Options) *Display {
 		}
 		d.region = live.New(d.out, cols, rows, ansi.Runes)
 		d.region.Hidden = d.hide
-		d.region.Patient = true // bars wait while the window is too short for them
 		d.region.Size = func() (int, int, bool) {
 			ws, err := term.Size(d.file)
 			return int(ws.Col), int(ws.Row), err == nil
@@ -483,7 +491,15 @@ func (d *Display) draw() {
 	}
 	d.drawn = true
 	last := rows[len(rows)-1]
+	now := d.now()
+	d.region.Patient = d.waiting.IsZero() || now.Sub(d.waiting) < patience
 	d.region.Draw(rows, nil, len(rows)-1, ansi.Width(last, ansi.Runes))
+	switch {
+	case !d.region.Waiting():
+		d.waiting = time.Time{}
+	case d.waiting.IsZero():
+		d.waiting = now
+	}
 }
 
 // lines are the rows of the live bars, fitted to the terminal's width,

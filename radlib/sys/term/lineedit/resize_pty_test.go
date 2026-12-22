@@ -49,9 +49,10 @@ func TestResizeScrollback(t *testing.T) {
 		for _, d := range resizetest.Drags {
 			t.Run(pr.name+"/"+d.Name, func(t *testing.T) {
 				if tall := len(pr.prompt+pr.typed) > resizetest.StartW || strings.Contains(pr.prompt, "\n"); tall && d.OneRowRest {
-					// needsPull: see resizetest.Drag.OneRowRest. The
+					// See resizetest.Drag.OneRowRest. To be taken out
+					// when text/vt brings rows back. Until then the
 					// editor's part is tested with a terminal that
-					// brings rows back in live's TestRegionOutOfReach.
+					// does, in live's TestRegionOutOfReach.
 					t.Skip("text/vt does not bring rows back from its scrollback when only the height grows")
 				}
 				t.Parallel()

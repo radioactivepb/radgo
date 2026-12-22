@@ -66,8 +66,9 @@ type cocoaBackend struct {
 	desk         *cocoaDesktop
 	dnd          dndState
 	edge         edgePress   // a press on the resize border, not reported yet
-	hold         edgeDrag    // a press on the resize border, for the first drag
+	hold         edgeDrag    // a press on the resize border, for the drags after it
 	sizing       edgeDrag    // a resize by the border
+	sizeTx       bool        // a CATransaction is open since a step of it
 	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
@@ -126,6 +127,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 }
 
 func (b *cocoaBackend) close() {
+	b.commitSize()
 	b.secure.set(false)
 	b.closePointerLock()
 	b.closeAppDelegate()
@@ -168,6 +170,7 @@ const (
 )
 
 func (b *cocoaBackend) wait(timeout time.Duration) error {
+	b.commitSize() // the app has painted, if it was going to
 	if b.finishOwnDrag() {
 		timeout = 0 // its events are queued
 	}
@@ -467,11 +470,11 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			b.releaseLost(0)
 		}
 		sent := false
-		if typ == evLeftDragged && (b.hold.win != nil || b.edge.win != nil) {
-			if b.hold.win != nil && b.startEdgeDrag(ev) || b.hold.win == nil && b.sendTracked(ev) {
-				b.edge = edgePress{} // a resize; edgeDragEvent goes on with it
-				return
+		if typ == evLeftDragged && b.hold.win != nil {
+			if started, wait := b.startEdgeDrag(ev); started || wait {
+				return // a resize, which edgeDragEvent goes on with, or not yet
 			}
+			b.hold = edgeDrag{}
 			b.reportEdge()
 			sent = true
 		}
@@ -944,10 +947,14 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 		}
 	}
 	if pressed {
-		if !inside {
-			return false // the title bar or a resize edge: AppKit's
+		if !inside { // the title bar or a resize edge: AppKit's
+			if typ != evLeftDown || b.hold.win != cw || ev.SendUint("clickCount") != 1 {
+				return false
+			}
+			b.startEdgeDrag(ev)
+			return true
 		}
-		if typ == evLeftDown && cw.onSystemButton(ev) {
+		if typ == evLeftDown && cw.w.customTitle && cw.onSystemButton(ev) {
 			// On macOS 27 -sendEvent: returns before the button is
 			// done with the mouse, so sendTracked would not tell.
 			b.sendTracked(ev)
@@ -955,9 +962,14 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 			return true
 		}
 		if cw.titleBarPress(ev, typ, x, y) {
+			b.hold = edgeDrag{}
 			return true
 		}
-		if b.sendTracked(ev) {
+		if typ == evLeftDown && b.hold.win == cw && ev.SendUint("clickCount") == 1 {
+			if started, _ := b.startEdgeDrag(ev); started {
+				return true
+			}
+		} else if b.sendTracked(ev) {
 			b.hold = edgeDrag{}
 			return true
 		}

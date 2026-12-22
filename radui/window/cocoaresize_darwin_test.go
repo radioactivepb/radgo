@@ -120,3 +120,57 @@ func TestCocoaLiveResizeE2E(t *testing.T) {
 		pump(a, 50*time.Millisecond)
 	})
 }
+
+// TestHeldEdges: a side press holds one edge, a press near a corner two.
+func TestHeldEdges(t *testing.T) {
+	for _, c := range []struct {
+		x, y   float64
+		dx, dy int
+	}{
+		{1, 150, -1, 0}, {399, 150, 1, 0}, {401, 150, 1, 0}, {200, 1, 0, -1}, {200, 299, 0, 1},
+		{2, 2, -1, -1}, {390, 8, 1, -1}, {399, 299, 1, 1}, {8, 292, -1, 1}, {399, 20, 1, 0},
+	} {
+		if dx, dy := heldEdges(c.x, c.y, 400, 300); dx != c.dx || dy != c.dy {
+			t.Errorf("heldEdges(%v, %v) = %d, %d, want %d, %d", c.x, c.y, dx, dy, c.dx, c.dy)
+		}
+	}
+}
+
+// TestFrameAt is the arithmetic of a resize by the border: the held edges
+// follow the pointer, the others stay, within the limits.
+func TestFrameAt(t *testing.T) {
+	rect := func(x, y, w, h float64) darwin.Rect {
+		return darwin.Rect{Origin: darwin.Point{X: x, Y: y}, Size: darwin.Size{W: w, H: h}}
+	}
+	for _, c := range []struct {
+		name          string
+		dx, dy        int
+		x, y          float64 // how far the pointer went, y up
+		center, ratio bool
+		want          darwin.Rect
+	}{
+		{"right", 1, 0, 30, 99, false, false, rect(100, 200, 430, 300)},
+		{"left", -1, 0, 30, 99, false, false, rect(130, 200, 370, 300)},
+		{"bottom", 0, -1, 99, 30, false, false, rect(100, 230, 400, 270)},
+		{"top", 0, 1, 99, 30, false, false, rect(100, 200, 400, 330)},
+		{"bottom right", 1, -1, 30, -20, false, false, rect(100, 180, 430, 320)},
+		{"top left", -1, 1, -30, 20, false, false, rect(70, 200, 430, 320)},
+		{"left at the smallest size", -1, 0, 900, 0, false, false, rect(300, 200, 200, 300)},
+		{"top at the smallest size", 0, 1, 0, -900, false, false, rect(100, 200, 400, 150)},
+		{"right at the largest size", 1, 0, 900, 0, false, false, rect(100, 200, 800, 300)},
+		{"top at the menu bar", 0, 1, 0, 90, false, false, rect(100, 200, 400, 350)},
+		{"right with Option", 1, 0, 30, 0, true, false, rect(70, 200, 460, 300)},
+		{"bottom with Option at the menu bar", 0, -1, 0, -90, true, false, rect(100, 150, 400, 400)},
+		{"left with Option at the smallest size", -1, 0, 900, 0, true, false, rect(200, 200, 200, 300)},
+		{"right with Shift", 1, 0, 40, 0, false, true, rect(100, 170, 440, 330)},
+		{"bottom right with Shift", 1, -1, 40, 0, false, true, rect(100, 170, 440, 330)},
+		{"right with Shift at the smallest size", 1, 0, -900, 0, false, true, rect(100, 350, 200, 150)},
+	} {
+		d := edgeDrag{at: darwin.Point{X: 7, Y: 9}, frame: rect(100, 200, 400, 300), dx: c.dx, dy: c.dy}
+		got := d.frameAt(darwin.Point{X: 7 + c.x, Y: 9 + c.y}, c.center, c.ratio,
+			darwin.Size{W: 200, H: 150}, darwin.Size{W: 800, H: 600}, 550)
+		if got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

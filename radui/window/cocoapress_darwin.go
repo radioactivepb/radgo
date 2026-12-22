@@ -86,10 +86,10 @@ func (b *cocoaBackend) edgeUp(ev darwin.ID) (taken bool) {
 	return false
 }
 
-// onSystemButton reports whether ev is over one of the traffic lights,
-// which lie in the content with a custom title bar.
+// onSystemButton reports whether ev is over one of the traffic lights.
+// They lie in the content with a custom title bar.
 func (cw *cocoaWindow) onSystemButton(ev darwin.ID) bool {
-	if !cw.w.customTitle || cw.parent != nil {
+	if cw.parent != nil {
 		return false
 	}
 	frame := cw.win.Send("contentView").Send("superview")

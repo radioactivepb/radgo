@@ -39,6 +39,13 @@ func (db *DB) Stats() Stats {
 			s.PendingPages += uint64(len(pages))
 		}
 	}
+	for t, pages := range db.flOld {
+		if db.readers[t] == 0 {
+			s.FreePages += uint64(len(pages))
+		} else {
+			s.PendingPages += uint64(len(pages))
+		}
+	}
 	for _, n := range db.readers {
 		s.ReadTxs += n
 	}

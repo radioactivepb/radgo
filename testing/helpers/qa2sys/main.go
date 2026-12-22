@@ -29,6 +29,10 @@
 //	qa2sys hotkey [-wait D] KEYS
 //	qa2sys netmon [-wait D]
 //	qa2sys screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request]
+//	qa2sys install [-desktop] [-command NAME] [-keep]
+//	qa2sys install status | make-bundle DIR   (make-bundle: macOS)
+//	qa2sys uninstall
+//	qa2sys FILE.qa2          (what a double-click on a .qa2 file runs)
 package main
 
 import (
@@ -58,14 +62,20 @@ const (
 	krSecret  = "pa55 wörd ✓"
 )
 
-// extra holds commands added by files for one system (see folder_windows.go).
+// extra holds commands added by other files (folder_windows.go,
+// sys03.go, install03.go): a new command is one entry, set in init.
 var extra = map[string]func(args []string){}
+
+// fallback, when set, gets a first argument that is no command (a file
+// the system asked qa2sys to open); it reports whether it handled it.
+var fallback func(cmd string, args []string) bool
 
 func usage() {
 	fmt.Println("usage: qa2sys trash PATH... | notify [flags] | notify-loop | tray [-wait D] | keyring [-keep] | keyring-leftovers | folder |")
 	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon |")
 	fmt.Println("       screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request] |")
-	fmt.Println("       nowplaying [-art FILE] [-window] [-no-runloop] [-wait D]")
+	fmt.Println("       nowplaying [-art FILE] [-window] [-no-runloop] [-wait D] |")
+	fmt.Println("       install [-desktop] [-command NAME] [-keep] | install status | install make-bundle DIR | uninstall")
 	os.Exit(2)
 }
 
@@ -94,6 +104,9 @@ func main() {
 	default:
 		if f := extra[cmd]; f != nil {
 			f(args)
+			return
+		}
+		if fallback != nil && fallback(cmd, args) {
 			return
 		}
 		fmt.Println("unknown command", cmd)

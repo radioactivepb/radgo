@@ -29,7 +29,7 @@ type dndApp struct {
 	// the next pointer event (a slow handler); it is used once.
 	stall time.Duration
 	// onMove: start the drag on the next pointer motion instead of on
-	// a button press; used once.
+	// a button press; used once, with drag.
 	onMove bool
 
 	stop, done chan struct{}
@@ -67,7 +67,7 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 				case PointerEvent:
 					if e.Kind == PointerMove && drag != nil && onMove {
 						d.mu.Lock()
-						d.onMove = false
+						d.onMove, d.drag = false, nil // not again at a later press
 						d.mu.Unlock()
 						d.started <- e.Window.StartDrag(drag)
 					}
@@ -536,8 +536,9 @@ func TestX11DragE2E(t *testing.T) {
 // TestX11DragLateE2E: the app is busy while the pointer leaves its window
 // and the button goes up, so StartDrag comes when the button is up
 // already. The drag is dropped where it went up: on the app's other
-// window, on another client's, or on nothing (#172). A StartDrag after
-// the app was given the release is refused.
+// window, on another client's, or on nothing (#172), also when a click or
+// a press waits behind it (#187). A StartDrag after the app was given the
+// release is refused.
 func TestX11DragLateE2E(t *testing.T) {
 	a, w, ctl, poll := x11E2EWindow(t)
 	w2, err := a.NewWindow(Options{Title: "x11 e2e target", Width: 200, Height: 200})
@@ -563,7 +564,7 @@ func TestX11DragLateE2E(t *testing.T) {
 	})
 	app := startDndApp(t, a, w)
 	data := map[string][]byte{x11MimeUTF8: []byte("late")}
-	drag := func(x, y int16) {
+	drag := func(x, y int16, after ...func()) {
 		t.Helper()
 		app.set(x11MimeUTF8, nil)
 		ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
@@ -580,6 +581,9 @@ func TestX11DragLateE2E(t *testing.T) {
 		ctl.FakeInput(x11.EvMotionNotify, 0, x, y)
 		ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
 		// Where the pointer goes after the release does not matter.
+		for _, f := range after {
+			f()
+		}
 		ctl.FakeInput(x11.EvMotionNotify, 0, 1000, 700)
 		ctl.Sync()
 		if !<-app.started {
@@ -596,6 +600,40 @@ func TestX11DragLateE2E(t *testing.T) {
 	}
 	if e := app.dragEnd(t); e.Window != w || e.Action != DragCopy || e.Kind != DragEndDropped || e.ScreenX != 650 || e.ScreenY != 160 {
 		t.Errorf("end %+v, want a copy dropped at 650,160", e)
+	}
+
+	// All of this waits with the drag; its release is still the first.
+	press := func(button uint8) func() {
+		return func() {
+			ctl.FakeInput(x11.EvMotionNotify, 0, 200, 180)
+			ctl.FakeInput(x11.EvButtonPress, button, 0, 0)
+		}
+	}
+	up := func(button uint8) func() {
+		return func() { ctl.FakeInput(x11.EvButtonRelease, button, 0, 0) }
+	}
+	for _, c := range []struct {
+		name  string
+		after []func()
+		held  uint8 // still down when the drag starts
+	}{
+		{name: "a click", after: []func(){press(1), up(1)}},
+		{name: "a right click", after: []func(){press(3), up(3)}},
+		{name: "two clicks", after: []func(){press(1), up(1), press(1), up(1)}},
+		{name: "a press", after: []func(){press(1)}, held: 1},
+	} {
+		drag(650, 160, c.after...)
+		if e := app.drop(t, DropDrop); e.Window != w2 || e.X != 50 || e.Y != 60 || string(e.Data) != "late" {
+			t.Errorf("%s behind it: DropDrop %q at %v,%v of %q", c.name, e.Data, e.X, e.Y, e.Window.Title())
+		}
+		if e := app.dragEnd(t); e.Action != DragCopy || e.ScreenX != 650 || e.ScreenY != 160 {
+			t.Errorf("%s behind it: end %+v, want a copy dropped at 650,160", c.name, e)
+		}
+		if c.held != 0 {
+			up(c.held)()
+			ctl.Sync()
+		}
+		app.drain()
 	}
 
 	drag(650, 460)

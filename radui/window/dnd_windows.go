@@ -780,21 +780,25 @@ type winDrag struct {
 	effect uint32
 }
 
-// winRelease is a release that left no button held: the number of its
-// ButtonEvent (App.unseen), 0 for none, and where on the screen it was.
+// winRelease is what a late StartDrag needs to know of a release
+// (dnd_late.go): where on the screen it was, and the App's window there,
+// or nil. The window is looked up at the release: a click that waits
+// behind it can raise another one over that point.
 type winRelease struct {
-	seq uint64
-	pt  win32.Point
+	pt   win32.Point
+	over *winWindow
 }
 
-// released records the release of btn, whose ButtonEvent was just queued,
-// at the client position lp.
+// released records the release of btn, the last button held, whose
+// ButtonEvent was just queued, at the client position lp.
 func (ww *winWindow) released(btn Button, lp uintptr) {
-	ww.up = winRelease{}
-	if dragButtons([]Button{btn}) != 0 {
-		ww.up = winRelease{seq: ww.b.app.pushed,
-			pt: win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})}
+	drag := dragButtons([]Button{btn}) != 0
+	var at winRelease
+	if drag {
+		at.pt = win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
+		at.over = ww.b.windowAt(at.pt)
 	}
+	ww.ups.add(ww.b.app, drag, at)
 }
 
 var (
@@ -900,8 +904,10 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	buttons := dragButtons(ww.held)
-	late := len(ww.held) == 0 && ww.up.seq != 0 && b.app.unseen(ww.up.seq)
-	if buttons == 0 && !late {
+	// up: the button went up before the app was given the move it starts
+	// the drag from (dnd_late.go), and may be down again.
+	up := ww.ups.next(b.app)
+	if up != nil && !up.drag || up == nil && buttons == 0 {
 		return false // DoDragDrop would drop at once
 	}
 	offer := dragSourceData(data)
@@ -957,9 +963,9 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	}
 	drag.allowed = allowed
 	b.drag = drag
-	if late {
-		b.drag.late, b.drag.pt, b.drag.over = true, ww.up.pt, b.windowAt(ww.up.pt)
-		ww.up = winRelease{} // one drag for one press
+	if up != nil {
+		b.drag.late, b.drag.pt, b.drag.over = true, up.at.pt, up.at.over
+		up.drag = false
 	}
 	return true
 }

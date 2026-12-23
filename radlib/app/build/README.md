@@ -81,6 +81,20 @@ A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) 
 
 [ExeOptions](<#ExeOptions>).Windows embeds an icon, version information (shown on the Details tab of the file's Properties and by Task Manager) and an application manifest in the programs built for Windows, written as a .syso object next to the main package; [Builder.App](<#Builder.App>) fills them in from its pack.App and icon. The default manifest declares per\-monitor (v2) DPI awareness, the UTF\-8 code page, long path awareness and common controls version 6, and asks for no elevation. Add zz\_appbuild\_windows\_\*.syso to .gitignore, or set [AppSpec](<#AppSpec>).NoWindowsResources to keep App from writing it. [WinResources.Syso](<#WinResources.Syso>) writes the same object without a build step.
 
+### Windows setup programs
+
+[Builder.WindowsInstaller](<#Builder.WindowsInstaller>), or [AppSpec](<#AppSpec>).WindowsInstaller with [Builder.App](<#Builder.App>), makes Name\-VERSION\-windows\-ARCH\-setup.exe: one file the user downloads and opens, which installs the program for that user without administrator rights and lists it in "Installed apps". It holds the program, the files named in WindowsInstallerOptions.Files and, unless the program uninstalls itself, an uninstall.exe.
+
+```
+b.App(&build.AppSpec{
+	App:              app,
+	Icon:             brand.Icon,
+	WindowsInstaller: &build.WindowsInstallerOptions{},
+})
+```
+
+The setup program is a small Go program on app/install that the step builds, so the step needs a module that requires radgo. It is not signed, and Windows SmartScreen warns about unsigned downloads; WindowsInstallerOptions.Sign is the hook for Authenticode signing. The checksum inside the setup program finds a damaged download, not a changed one. Experimental: new in 0.4; not yet run on Windows.
+
 ### Caching
 
 The go tool caches compiling and testing itself, so the go steps always run and are fast when nothing changed. Other steps are skipped when nothing they read has changed: a step that declares [Step.Inputs](<#Step.Inputs>) (file patterns) or [Step.Key](<#Step.Key>) (strings) is cacheable. Its key hashes the step's name, its key strings, the contents of its input files and of the outputs of the steps it depends on. When the key matches the one stored after its last successful run, and every [Step.Outputs](<#Step.Outputs>) path exists, the step is skipped and reported as "• name (up to date)". \-f runs everything. Keys live in the cache directory (default .build\-cache), which belongs in .gitignore along with the output directory (default dist).
@@ -202,6 +216,7 @@ radlib
   - [func (b \*Builder) Verbose() bool](<#Builder.Verbose>)
   - [func (b \*Builder) Version() string](<#Builder.Version>)
   - [func (b \*Builder) Vet(name string, opt \*VetOptions) \*Step](<#Builder.Vet>)
+  - [func (b \*Builder) WindowsInstaller(name string, exe \*Step, app \*pack.App, opt \*WindowsInstallerOptions) \*Step](<#Builder.WindowsInstaller>)
 - [type ExeOptions](<#ExeOptions>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 - [type FmtOptions](<#FmtOptions>)
@@ -243,6 +258,7 @@ radlib
 - [type VetOptions](<#VetOptions>)
 - [type WinResources](<#WinResources>)
   - [func (r \*WinResources) Syso(goarch string) ([]byte, error)](<#WinResources.Syso>)
+- [type WindowsInstallerOptions](<#WindowsInstallerOptions>)
 
 
 ## Constants
@@ -356,6 +372,15 @@ type AppSpec struct {
     // Files are added to the archives next to the program, relative to
     // the project root (README, LICENSE).
     Files []string
+    // WindowsInstaller, when not nil, adds the "setup" step, which makes a
+    // setup program for each Windows target (see
+    // [Builder.WindowsInstaller]); they join the packages, the checksums
+    // and the release. With Icon and no Icons of its own, the setup
+    // program has the drawn icon. It has no effect without a Windows
+    // target.
+    //
+    // Experimental: new in 0.4.
+    WindowsInstaller *WindowsInstallerOptions
     // Release, when not nil, adds the sign and release steps that
     // publish the AppImages, archives and checksums to a Forgejo or
     // Gitea release. An empty Tag means Options.TagPrefix ("v") +
@@ -385,10 +410,15 @@ type AppSteps struct {
     AppImage       *Step // "appimage": one AppImage per Linux architecture
     Flatpak        *Step // "flatpak": manifest for linux/amd64 (else linux/arm64)
     Archives       *Step // "archives": tar.gz per target, zip for Windows
-    Checksums      *Step // "checksums": SHA256SUMS of the AppImages and archives
-    Package        *Step // "package": every package, archive and the checksums
-    Sign           *Step // "sign": minisign signatures, only with Release and -Dsign-key
-    Release        *Step // "release": the upload, only with Release; depends on Check
+    // WindowsInstaller is "setup": a setup program per Windows target; nil
+    // without AppSpec.WindowsInstaller.
+    //
+    // Experimental: new in 0.4.
+    WindowsInstaller *Step
+    Checksums        *Step // "checksums": SHA256SUMS of the AppImages, archives and setup programs
+    Package          *Step // "package": every package, archive and the checksums
+    Sign             *Step // "sign": minisign signatures, only with Release and -Dsign-key
+    Release          *Step // "release": the upload, only with Release; depends on Check
 }
 ```
 
@@ -444,7 +474,7 @@ New returns a Builder for opt (nil means all defaults) and parses its command li
 func (b *Builder) App(spec *AppSpec) *AppSteps
 ```
 
-App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform (a .app for macOS, AppImages and a Flatpak manifest for Linux, archives for all, SHA256SUMS) and, with spec.Release, signing and publishing. A whole build.go can be:
+App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform (a .app for macOS, AppImages and a Flatpak manifest for Linux, archives for all, with spec.WindowsInstaller setup programs for Windows, and SHA256SUMS) and, with spec.Release, signing and publishing. A whole build.go can be:
 
 ```
 b := build.New(nil)
@@ -455,7 +485,7 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows), OutDir/Name\-VERSION\-windows\-ARCH\-setup.exe and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
@@ -842,6 +872,21 @@ func (b *Builder) Vet(name string, opt *VetOptions) *Step
 ```
 
 Vet adds a step that runs go vet for each target, all at once. It panics like [Builder.Step](<#Builder.Step>).
+
+<a name="Builder.WindowsInstaller"></a>
+### func (\*Builder) WindowsInstaller
+
+```go
+func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step
+```
+
+WindowsInstaller adds a step that writes a setup program for each Windows target exe is built for, as OutDir/Name\-Version\-windows\-ARCH\-setup.exe: one file that installs the program for the user who runs it, without administrator rights (see app/install/setup). app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; its ID, Name, Developer (as publisher), Summary, Homepage and Types describe the installation.
+
+The setup program is a small Go program that the step writes into CacheDir/setup and builds with the go command, so the module of the project root must require radgo. When CacheDir is outside the project or its path has no element starting with "." or "\_", which "./..." would then take for a package of the project, it is written into .appbuild\-setup in the project root instead (add it to .gitignore).
+
+The step depends on exe and is cacheable like [Builder.Archive](<#Builder.Archive>): it reruns when the program, the icons, the Files, go.mod, go.sum, the app description or the options change, but not when only Sign does something else. It panics if exe is not an Exe step or has no Windows target, and like [Builder.Step](<#Builder.Step>). An App.ID, App.Name or version that app/install would refuse makes [Builder.Run](<#Builder.Run>) fail when the step is to run.
+
+Experimental: new in 0.4.
 
 <a name="ExeOptions"></a>
 ## type ExeOptions
@@ -1548,5 +1593,47 @@ func (r *WinResources) Syso(goarch string) ([]byte, error)
 ```
 
 Syso returns the resources as a COFF object for goarch ("386", "amd64" or "arm64"). Saved as NAME\_windows\_GOARCH.syso next to a main package's Go files, go build links it into the program for that target. A package must have at most one such file per target: the Go linker refuses two resource sections. The output depends only on r and the icon files, so builds stay reproducible.
+
+<a name="WindowsInstallerOptions"></a>
+## type WindowsInstallerOptions
+
+WindowsInstallerOptions configure [Builder.WindowsInstaller](<#Builder.WindowsInstaller>). The zero value installs the program alone, with the app's icons, and is not signed.
+
+Experimental: new in 0.4.
+
+```go
+type WindowsInstallerOptions struct {
+    // Icons are the setup program's icon, as PNG or ICO files (see
+    // WinResources.Icons), relative to the project root. Nil means
+    // App.Icons; .icns files there are left out.
+    Icons []string
+    // Files are installed beside the program. The key is the slash path
+    // in the install folder, the value a file or a folder on disk,
+    // relative to the project root; a folder brings every file in it
+    // (not .git or the build's output and cache folders). Names that
+    // Windows would not keep as written fail the step, as do two that
+    // differ only in case, <Name>.exe, and uninstall.exe unless
+    // AppUninstalls is set. They are inputs of the step. At most 10,000
+    // files. Do not list files that the user is meant to edit: an update
+    // stops at one that was changed. Programs and libraries in them are
+    // packed as they are, so sign those first if the rest is signed.
+    Files map[string]string
+    // AppUninstalls says that the program uninstalls itself: it checks
+    // install.IsUninstall early in main and calls install.Uninstall.
+    // Without it an uninstall.exe is installed beside the program, which
+    // "Installed apps" runs.
+    AppUninstalls bool
+    // Sign, when not nil, signs file in place, for example by running
+    // signtool with [Run.Command]. It is called for a copy of the program,
+    // for uninstall.exe (unless AppUninstalls) and then for the finished
+    // setup program, in that order for each target; with several Windows
+    // targets, it is called for them at the same time. The program in
+    // OutDir/bin is not changed. The step's cache cannot see what Sign
+    // does: after changing it (another certificate), run with -f. The same
+    // holds after a change to a radgo that a replace line or go.work
+    // points to.
+    Sign func(ctx context.Context, r *Run, file string) error
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

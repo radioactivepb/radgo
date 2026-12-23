@@ -458,8 +458,8 @@ func (s *Screen) Write(p []byte) (int, error) {
 	if len(s.prompt.held) > 0 {
 		s.settleHeld(false)
 	}
-	if s.prompt.copyTo > 0 {
-		s.dropCopy()
+	if s.prompt.copyBurst {
+		s.dropCopy(len(p))
 	}
 	return len(p), nil
 }
@@ -537,7 +537,7 @@ func (s *Screen) markAllDirty() {
 // during a reflow are not counted by TakeScrolled; pass the position of the
 // top of a scrolled-back view instead.
 func (s *Screen) Resize(cols, rows int, track ...*Pos) {
-	s.prompt.copyFrom, s.prompt.copyTo, s.prompt.copyLen = 0, 0, 0 // the lines are numbered anew
+	s.prompt.copyFrom, s.prompt.copyTo, s.prompt.copyLen, s.prompt.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	if cols < 1 {
 		cols = 1
 	}

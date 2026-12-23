@@ -70,9 +70,10 @@ func TestDraggingItemsImage(t *testing.T) {
 		if got := item.Send("stringForType:", darwin.String(utiFileURL)).GoString(); got != "file:///a/b.png" || !picture || len(files()) != 0 {
 			t.Errorf("URL %q, picture %v, files %q", got, picture, files())
 		}
-		// Bytes that are no image, and no image at all.
-		if _, _, picture = frame(map[string][]byte{"image/png": []byte("not a PNG")}); picture {
-			t.Error("a picture of bytes that are no image")
+		// Bytes that are no image get the icon of their type, 32 by 32;
+		// and no image at all.
+		if _, f, picture = frame(map[string][]byte{"image/png": []byte("not a PNG")}); !picture || f.Size != (darwin.Size{W: 32, H: 32}) {
+			t.Errorf("bytes that are no image: picture %v at %v, want the type's icon", picture, f)
 		}
 		d.removeImage()
 		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); !picture || len(files()) != 0 {

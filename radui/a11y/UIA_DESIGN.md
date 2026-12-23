@@ -438,7 +438,8 @@ from Scroll to TableItem were checked against mingw-w64's
   when nothing is selected.
 - `GetVisibleRanges`: the document range (the model does not say which
   lines are clipped).
-- `RangeFromChild`: `E_INVALIDARG` (text nodes have no embedded children).
+- `RangeFromChild`: the range of a link of the text (`TextRun.Link`);
+  `E_INVALIDARG` for any other element.
 - `RangeFromPoint`: degenerate range at the offset nearest the point
   (`offsetAt` from `atspi_linux.go`), or the document start when `Lines`
   is empty.
@@ -460,7 +461,9 @@ valid.
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-textunit:
   Character 0, Format 1, Word 2, Line 3, Paragraph 4, Page 5, Document 6):
   Character (grapheme cluster), Word, Line (from `Text.Lines`; hard line
-  breaks when `Lines` is empty), Document. Format falls to Word, Paragraph
+  breaks when `Lines` is empty), Document. Format is the stretch between
+  places where a run of `Text.Runs` starts or ends (a line break stays
+  with the text it ends), and falls to Word without runs, Paragraph
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
@@ -470,17 +473,24 @@ valid.
   `ExpandToEnclosingUnit`, `Move`, `MoveEndpointByUnit`,
   `MoveEndpointByRange`: implemented.
 - `Select`: `Request{Kind: SetSelection}` with byte offsets.
-- `FindAttribute`, `FindText`: NULL range with `S_OK` (not found).
-- `GetAttributeValue`: the not-supported value from
-  `UiaGetReservedNotSupportedValue`
+- `FindText`: NULL range with `S_OK` when not found.
+- `GetAttributeValue`, for a text with `Runs`: FontWeight,
+  IsItalic, StrikethroughStyle, FontName (only `monospace`, for code),
+  StyleId (headings, lists, quotes) and AnnotationTypes (spelling
+  error). A range with more than one value answers
+  `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
+  of nothing else. `FindAttribute` searches the same attributes.
+- Every other attribute, and any text without runs: the not-supported
+  value from `UiaGetReservedNotSupportedValue`
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiagetreservednotsupportedvalue).
-  The function returns the object through an out-parameter, so we
+  Both functions return the object through an out-parameter, so we
   receive one reference. That reference is moved into the out VARIANT
   (`VT_UNKNOWN`) with no further `AddRef`; the caller's `VariantClear`
-  releases it. If writing the VARIANT fails after the call, we release
-  it ourselves.
+  releases it.
 - `AddToSelection`, `RemoveFromSelection`: `UIA_E_INVALIDOPERATION`.
-  `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: empty array.
+  `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: the elements of
+  the links the range touches. `GetEnclosingElement`: the link that holds
+  the whole range, else the text's element.
 
 Offsets: the model counts bytes of UTF-8; UIA counts UTF-16 units. One
 conversion pair, tested with surrogate pairs and offsets inside a

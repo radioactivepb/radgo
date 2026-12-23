@@ -74,14 +74,6 @@ func ownOffer(data map[string][]byte) map[string][]byte {
 	return offer
 }
 
-// leftRelease is a release of the left button: the number of its
-// ButtonEvent (App.unseen) and where it was, in AppKit's screen
-// coordinates.
-type leftRelease struct {
-	seq uint64
-	at  darwin.Point
-}
-
 // eventPoint is where mouse event ev was, in screen coordinates.
 func eventPoint(ev darwin.ID) darwin.Point {
 	sp := ev.SendPoint("locationInWindow")
@@ -131,23 +123,19 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 	return true
 }
 
-// startLateDrag starts and drops a drag from cw whose release the app has
-// not been given yet, and reports whether there is one. It is the first
-// such release that counts: a click after the drag, which can wait
-// behind it, has its own.
-func (b *cocoaBackend) startLateDrag(cw *cocoaWindow, data map[string][]byte) bool {
-	i := slices.IndexFunc(cw.ups, func(up leftRelease) bool { return b.app.unseen(up.seq) })
-	if i < 0 || b.dnd.out != nil {
-		return false
+// startLateDrag starts a drag from cw and drops it where up is, a release
+// the app has not been given yet (dnd_late.go).
+func (b *cocoaBackend) startLateDrag(cw *cocoaWindow, data map[string][]byte, up *release[darwin.Point]) bool {
+	if b.dnd.out != nil {
+		return false // AppKit has one of ours
 	}
-	at := cw.ups[i].at
-	cw.ups = slices.Delete(cw.ups, 0, i+1) // one drag for one press
+	up.drag = false
 	b.dropOwnDrag()
 	if cocoaDebug {
 		println("radui dnd: drag started after its release")
 	}
 	b.dnd.own = &ownDrag{src: cw, data: data, offer: ownOffer(data)}
-	b.moveOwnDrag(at)
+	b.moveOwnDrag(up.at)
 	b.endOwnDrag(DragEndDropped)
 	return true
 }

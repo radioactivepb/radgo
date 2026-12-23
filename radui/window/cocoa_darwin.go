@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"runtime"
-	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -364,6 +363,7 @@ func (b *cocoaBackend) modalEnded() {
 			b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
 		}
 		cw.held = cw.held[:0]
+		cw.ups.add(b.app, false, sp)
 		if !inside && cw.inContent {
 			cw.leave()
 		}
@@ -809,8 +809,8 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
-	ownCloseKey bool          // Options.HandleCloseKey
-	ups         []leftRelease // for a late StartDrag, oldest first (owndrag_darwin.go)
+	ownCloseKey bool                   // Options.HandleCloseKey
+	ups         releases[darwin.Point] // for a late StartDrag (dnd_late.go), in screen coordinates
 
 	surfaces []*darwin.Surface
 	frames   map[*darwin.Surface]uint64 // present count when each was last shown
@@ -1034,8 +1034,6 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 			return true
 		}
 		cw.held = append(cw.held, btn)
-		// Releases the app knows of start no drag any more.
-		cw.ups = slices.DeleteFunc(cw.ups, func(up leftRelease) bool { return !b.app.unseen(up.seq) })
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
 		return true
 	}
@@ -1051,8 +1049,8 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
 	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
-	if typ == evLeftUp {
-		cw.ups = append(cw.ups, leftRelease{seq: b.app.pushed, at: eventPoint(ev)})
+	if typ == evLeftUp || len(cw.held) == 0 {
+		cw.ups.add(b.app, typ == evLeftUp, eventPoint(ev)) // only the left button drags
 	}
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()

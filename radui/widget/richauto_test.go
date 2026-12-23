@@ -553,7 +553,7 @@ func TestRichAutoformatRandom(t *testing.T) {
 	rng := rand.New(rand.NewSource(66))
 	keys := []string{"*", "*", "_", "~", "`", "`", " ", " ", "#", "-", ">", "1", ".", "[", "]", "x", "a", "é", "語", "\\", "|", "\n", "\v"}
 	n := 40
-	if testing.Short() {
+	if smallRuns() {
 		n = 10
 	}
 	letters := func(s string) int {

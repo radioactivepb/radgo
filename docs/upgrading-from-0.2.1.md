@@ -57,6 +57,8 @@ This includes the 0.3.1 and 0.3.2 fixes. [CHANGELOG.md](../CHANGELOG.md) has eve
 - A renderer of your own for `image/svg` trees has to draw the new `Glyph` nodes (colour emoji).
 - `storage/kv` can reopen a database that a crash left half created.
 - **Text on Linux and the BSDs looks different.** It follows the desktop's settings for hinting and subpixel order, so tests that compare pixels of a window need new images, or `Theme.NoTextHinting` and `Theme.NoSubpixelText` for the 0.3 look. Layouts, printing and export do not change; a picture made with `Root.Paint` is hinted but has no subpixel colours.
+- **Text on Windows looks different too:** whole pixel rows and ClearType, as Windows draws its own. The same two switches turn it off.
+- **Colours on Macs** are exact now; on their wide-colour displays they were a little too strong.
 - **One running copy on Windows.** `app/instance` and `AppOptions.SingleInstance` work on Windows now; they returned `ErrUnsupported` there, so such an app ran as many copies as were started.
 - `app/instance`: when a copy holds the lock but cannot be reached, `Start` no longer returns an error that matches `ErrRunning` and may take over instead. `Call` and `Send` can return a wrapped `ErrNotRunning`; test with `errors.Is`.
 - `widget/print` and `sys/elevate` work on macOS, where they returned an error.

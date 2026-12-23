@@ -294,26 +294,12 @@ func TestWriteFileMode(t *testing.T) {
 	}
 }
 
-// The internal switches used by the calibration files keep the file
-// readable, and noHatch cuts HATCH.
-func TestLayoutSwitches(t *testing.T) {
-	lay := defaultLayout
-	lay.secondHeader = true
-	lay.layerUnknownHandle = true
-	lay.layerOnBits = 0
-	lay.imageSize = -1
-	b, err := build(sample(), lay)
+// The second file header is framed as AutoCAD frames it and gives its own
+// place in the file.
+func TestSecondHeaderFraming(t *testing.T) {
+	b, err := build(sample())
 	if err != nil {
 		t.Fatal(err)
-	}
-	f, err := readDWG(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.toDrawing(); err == nil {
-		// layerUnknownHandle adds a handle the reader does not
-		// expect; the strict reader must notice.
-		t.Fatal("reader accepted an extra layer handle")
 	}
 	i := bytes.Index(b, sentSecondStart[:])
 	if i < 0 {
@@ -327,11 +313,5 @@ func TestLayoutSwitches(t *testing.T) {
 	r := &bitReader{b: b[i+20 : end-10]}
 	if at := int(r.bl()); at != i {
 		t.Fatalf("second header location %d, want %d", at, i)
-	}
-
-	lay = defaultLayout
-	lay.noHatch = true
-	if _, err := build(sample(), lay); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("noHatch: %v", err)
 	}
 }

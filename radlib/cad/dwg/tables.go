@@ -63,25 +63,16 @@ type layerRec struct {
 func (b *builder) writeLayer(l *layerRec) {
 	o := newPlainObject(typeLayer, l.handle, nil)
 	tableEntry(&o.main, l.name)
-	// Values (R2000+): frozen 1, on 2, frozen in new viewports 4,
-	// locked 8, plotting 16, lineweight 0x03E0. The layer is thawed,
-	// unlocked and plotted; see PROVENANCE for the on bit and the
-	// lineweight code.
-	lw := lwCodeDefault
-	if b.lay.layerLw != nil {
-		if code, ok := b.lay.layerLw(string(l.name)); ok {
-			lw = code
-		}
-	}
-	o.main.bs(int16(b.lay.layerOnBits | 16 | (lw<<5)&0x3E0))
+	// Values (R2000+): frozen 1, off 2, frozen in new viewports 4,
+	// locked 8, plotting 16, lineweight 0x03E0. The spec calls bit 2
+	// "on", but AutoCAD sets it for a layer that is off (PROVENANCE.md,
+	// "Observed").
+	o.main.bs(16 | lwCodeDefault<<5)
 	o.main.cmc(l.aci)
 	o.ownerAndXdict(b.h.layerCtl)
 	o.hs.handle(hardPointer, 0)               // external reference block
 	o.hs.handle(hardPointer, b.h.placeholder) // plot style
 	o.hs.handle(hardPointer, b.h.ltContinuous)
-	if b.lay.layerUnknownHandle {
-		o.hs.handle(hardPointer, 0)
-	}
 	b.add(o)
 }
 
@@ -385,7 +376,7 @@ func (b *builder) writeMlinestyle() {
 	for _, off := range []float64{0.5, -0.5} {
 		m.bd(off)
 		m.cmc(256)
-		m.bs(int16(b.lay.mlineLtIndex)) // linetype index (see PROVENANCE)
+		m.bs(32767) // linetype index: BYLAYER (PROVENANCE.md, "Observed")
 	}
 	o.ownerAndXdict(b.h.dictMline)
 	b.add(o)

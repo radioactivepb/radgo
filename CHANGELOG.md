@@ -15,6 +15,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased (0.3.3)
 
+### RadLib
+- cad/dwg (#1, #2): AutoCAD 2004 opens the files Write makes. Every file from 0.3.2 and before crashed it, because the code page in a TrueType text style's extended data had its bytes swapped; write those drawings again. Layers are no longer marked as off, which hid everything, and the multiline style, the DIMSTYLE control object, the type of HATCH and the second file header are as AutoCAD writes them. The lineweights stored are the ones AutoCAD uses and are no longer provisional.
+
 ### RadUI
 - window (macOS): after an Open or Save dialog the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
 

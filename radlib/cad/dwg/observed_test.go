@@ -40,11 +40,12 @@ func TestStyleEEDObserved(t *testing.T) {
 	}
 }
 
-// Values in whole files that AutoCAD writes and the specification does
+// Values in whole files where the spec is silent or differs from what
+// AutoCAD writes.
 func TestObjectsObserved(t *testing.T) {
 	d := &drawing.Drawing{Units: drawing.Millimeters, Max: drawing.Point{X: 100, Y: 50}}
 	d.Entities = []drawing.Entity{&drawing.Hatch{Loops: [][]drawing.Vertex{{{}, {P: drawing.Point{X: 1}}, {P: drawing.Point{X: 1, Y: 1}}}}}}
-	b, err := build(d, defaultLayout)
+	b, err := build(d)
 	if err != nil {
 		t.Fatal(err)
 	}

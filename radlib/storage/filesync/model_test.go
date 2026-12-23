@@ -237,6 +237,11 @@ func (w *world) act(side Side, near string) {
 		d.removeAll(file)
 	case k == 8 && file != "":
 		q := w.newPath(side)
+		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) {
+			// Over another file.
+			w.lose(side, q)
+			d.removeAll(q)
+		}
 		err := d.rename(file, q)
 		w.logf("user %v: rename %s to %s: %v", side, file, q, err)
 	case k == 9:

@@ -744,3 +744,14 @@ func BenchmarkRichMarkdownDefinitions(b *testing.B) {
 		e.doc.markdown(e.Text())
 	}
 }
+
+// Editing a footnote that has a second definition keeps it working.
+func TestRichEditorEditNoteDefinedTwice(t *testing.T) {
+	e, _ := richEditorRoot(t, "p[^a]\n\n[^a]: ay\n\n[^a]: two\n")
+	i := strings.Index(e.Text(), "ay")
+	e.Select(i+2, i+2)
+	e.InsertText(" more")
+	if md := e.Markdown(); md != "p[^a]\n\n[^a]: ay more\n" {
+		t.Errorf("Markdown %q", md)
+	}
+}

@@ -536,7 +536,7 @@ func (b *queueStream) check() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	late := firstOverdue
-	if b.taken {
+	if b.taken && !b.starting { // a slow start can take pieces before it is done
 		late = overdue
 	}
 	if !b.playing || len(b.order) == 0 ||
@@ -734,7 +734,7 @@ func (b *queueStream) run(on bool) error {
 }
 
 // start starts the queue, and stops or pauses it again if that was asked
-// for while it did.
+// for while it did. Until then a device that is quick to play can be heard.
 func (b *queueStream) start() {
 	defer b.starts.Done()
 	b.mu.Lock()
@@ -750,7 +750,13 @@ func (b *queueStream) start() {
 		}
 		if !b.playing {
 			if b.started {
-				if err := call("pausing", frameworks.queuePause, frame().Int(b.queue)); err != nil {
+				// What was written meanwhile goes in first: from here on
+				// new pieces go straight to the queue, behind it.
+				err := b.handAll()
+				if err == nil {
+					err = call("pausing", frameworks.queuePause, frame().Int(b.queue))
+				}
+				if err != nil {
 					b.ev.lost(err)
 				}
 			}
@@ -764,9 +770,7 @@ func (b *queueStream) start() {
 			b.mu.Lock()
 		}
 		if err == nil && b.playing && !b.stale && !b.closed {
-			if !b.taken {
-				b.since = time.Now()
-			}
+			b.since = time.Now()
 			err = b.handAll() // what was written meanwhile
 			if err == nil {
 				return

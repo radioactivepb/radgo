@@ -25,6 +25,9 @@ func at2(num uintptr, d *folder, a string, e *folder, b string, flags uintptr) e
 		}
 		defer ef.Close()
 	}
+	if flags != 0 && !renameFlagsWork(df.Fd()) {
+		return syscall.ENOTSUP
+	}
 	pa, err := syscall.BytePtrFromString(a)
 	if err != nil {
 		return err

@@ -87,12 +87,17 @@
 // A file that is replaced keeps its permissions, but not its owner, access
 // list and attributes: it is a new file. Symbolic
 // links, devices, named pipes and Windows junctions are left alone on both
-// sides and reported in Result.Skipped, as are names that the other side
-// cannot hold, such as "a:b" on Windows. Two names that differ only in case,
+// sides and reported in Result.Skipped, as are names that a side cannot hold
+// or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case,
 // or in how an accent is written, cannot both exist on some systems; the
 // second one is then reported too. Hard links become separate files.
 //
-// Names that start with ".filesync-" belong to this package.
+// Names that start with ".filesync-" belong to this package. On drives that
+// cannot store extended attributes, such as USB sticks with FAT or exFAT,
+// macOS keeps them in a file "._x" beside each x. On a Mac those are left out
+// without a word, and a file of the user with such a name is reported in
+// Result.Skipped. Other systems take what a Mac left there for ordinary
+// files; Options.Ignore can leave them out.
 //
 // # Limits
 //
@@ -113,8 +118,9 @@
 // sync finds it at rest. On Windows and on file systems that cannot exchange
 // two files, a file that is replaced is missing for a moment. On the few
 // file systems that can neither rename without replacing nor make hard links
-// (FAT on some systems), a file that somebody else makes in the very moment
-// between the last check and the rename is lost.
+// (FAT on some systems, some FUSE drivers on Linux), a file that somebody
+// else makes in the very moment between the last check and the rename is
+// lost.
 //
 // The checks are against accidents, not attacks: do not sync a folder in
 // which somebody you do not trust can make changes while the sync runs.

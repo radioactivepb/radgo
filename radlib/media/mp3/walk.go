@@ -425,8 +425,8 @@ func isForeign(b []byte) bool {
 // start finds the first frame and sets h and free from it. Nothing has
 // been read yet. maxJunk is Options.MaxJunk.
 //
-// At the very start, or behind a tag, little is needed to believe that the
-// input is MP3. Behind other bytes it takes more, since those can be
+// At the very start, or behind a tag or zeros, little is needed to believe
+// that the input is MP3. Behind other bytes it takes more, since those can be
 // anything. Recordings and bitmaps have repeating bytes in them that look
 // like frames of the free format, so that does not count there.
 func (w *walker) start(maxJunk int) error {
@@ -445,7 +445,7 @@ func (w *walker) start(maxJunk int) error {
 	}
 	other := false // Layer I or II has been seen
 	zeros := maxLead
-	for first := true; ; first = false {
+	for first := true; ; {
 		h, ok := parseHeader(w.in.ahead(0, headerSize))
 		switch {
 		case !ok || h.free && (!first || h.layer != 3):
@@ -471,9 +471,11 @@ func (w *walker) start(maxJunk int) error {
 				return nil
 			}
 		}
+		before := maxJunk
 		if !w.toSync(&maxJunk, &zeros) {
 			break
 		}
+		first = first && maxJunk == before
 	}
 	if w.in.err != nil && w.in.err != io.EOF {
 		return w.in.err

@@ -305,9 +305,9 @@ type Track struct {
     SampleRate int
     Channels   int
     PCM        PCMFormat
-    // CodecDelay is the number of decoder output samples (at SampleRate)
-    // to drop at the start (Opus pre-skip, MP4 edit list, Matroska
-    // CodecDelay). SeekPreroll is how far before a seek target decoding
+    // CodecDelay is the number of decoder output samples (at SampleRate,
+    // for Opus always at 48 kHz) to drop at the start (Opus pre-skip, MP4
+    // edit list, Matroska CodecDelay). SeekPreroll is how far before a seek target decoding
     // must start, in nanoseconds.
     CodecDelay  int64
     SeekPreroll int64

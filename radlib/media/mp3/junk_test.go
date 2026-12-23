@@ -202,6 +202,16 @@ func TestWrongID3(t *testing.T) {
 			}
 		}
 	}
+	// Behind zeros a short file counts as it does without them.
+	short := newSynth(1020, 1, 0, 3).encode()
+	want, _ = decodeAll(t, open(t, bytes.NewReader(short)))
+	for _, n := range []int{1, 7, 4096} {
+		for _, tag := range [][]byte{nil, id3(100, false)} {
+			file := bytes.Join([][]byte{tag, make([]byte, n), short}, nil)
+			got, _ := decodeAll(t, open(t, bytes.NewReader(file)))
+			same(t, fmt.Sprintf("%d zeros, tag of %d", n, len(tag)), got, want)
+		}
+	}
 	// Both have an end.
 	for _, fill := range []byte{0, 1} {
 		in := io.MultiReader(bytes.NewReader(id3(100, false)), io.LimitReader(same8(fill), 1<<40))

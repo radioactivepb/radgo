@@ -62,7 +62,7 @@ When a frame is damaged, or something that is no audio lies between two, a read 
 
 Memory does not depend on what the file claims: a Reader keeps some frames (of at most 6 KiB) and, when the input can seek, an index of at most about 2 MB. A file that has no frames is refused after Options.MaxJunk bytes, and a stream ends when none comes for 256 MiB. One byte of a file gives at most about 40 samples per channel. In a track it is the times of the packets that count: a jump of up to 2^20 samples, about 24 seconds, is filled with silence, for each packet however small. So a program that stores what it decodes needs its own limit.
 
-Files of another kind are refused: a WAVE file unless it says that it holds MPEG audio, and data in which something looks like a few frames by chance. The frames have to begin at the start, or behind a tag, or six have to follow each other. The free format is found only at the start.
+Files of another kind are refused: a WAVE file unless it says that it holds MPEG audio, and data in which something looks like a few frames by chance. The frames have to begin at the start, behind tags and zeros at most, or six have to follow each other. The free format is found only at the start.
 
 ### Status
 

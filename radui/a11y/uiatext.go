@@ -13,8 +13,9 @@ package a11y
 // (the runs of Text.Runs, else Word), Line (the visual lines when
 // Text.Lines is set, else "\n" lines), Paragraph ("\n" lines), Document
 // (Page too). Attributes and link elements come from Text.Runs
-// (uiaattr.go); without runs GetAttributeValue answers UIA's reserved
-// "not supported" value and FindAttribute finds nothing.
+// (uiaattr.go); without runs only IsReadOnly is served, and for the rest
+// GetAttributeValue answers UIA's reserved "not supported" value and
+// FindAttribute finds nothing.
 
 import (
 	"math"

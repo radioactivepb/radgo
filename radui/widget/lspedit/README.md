@@ -20,6 +20,20 @@ if err != nil { ... }
 root.AddActions(b.Actions()...)
 ```
 
+A program that supports several languages gives Servers a table of lsp.ServerConfig instead. It picks the server by file name, finds the program and the project root, and runs one Workspace for each:
+
+```
+servers := lspedit.NewServers(root, []lsp.ServerConfig{
+	{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.work", "go.mod", ".git"}},
+	{Command: "clangd", Languages: map[string]string{".c": "c", ".h": "c", ".cpp": "cpp"}, RootMarkers: []string{"compile_commands.json", ".git"}},
+}, &lspedit.ServersOptions{OnStatus: showStatus})
+b, err := servers.Open(editor, path, nil)
+if errors.Is(err, lspedit.ErrNoServer) { ... } // the editor works without
+defer servers.Close(ctx)
+```
+
+Syntax colours come from the editor's styler (widget/syntax), so they are there with no server.
+
 Attach binds one editor to a Client the program runs itself.
 
 Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
@@ -37,6 +51,7 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
 ## Index
 
 - [Constants](<#constants>)
+- [Variables](<#variables>)
 - [func ThemeStyle(th \*highlight.Theme) func(typ string, mods []string) widget.TextStyle](<#ThemeStyle>)
 - [type Binding](<#Binding>)
   - [func Attach(r \*widget.Root, ed \*widget.CodeEditor, c \*lsp.Client, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Attach>)
@@ -44,7 +59,13 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
   - [func (b \*Binding) Detach()](<#Binding.Detach>)
   - [func (b \*Binding) Document() \*lsp.Document](<#Binding.Document>)
   - [func (b \*Binding) Editor() \*widget.CodeEditor](<#Binding.Editor>)
+  - [func (b \*Binding) Workspace() \*Workspace](<#Binding.Workspace>)
 - [type Options](<#Options>)
+- [type Servers](<#Servers>)
+  - [func NewServers(r \*widget.Root, table []lsp.ServerConfig, opt \*ServersOptions) \*Servers](<#NewServers>)
+  - [func (s \*Servers) Close(ctx context.Context) error](<#Servers.Close>)
+  - [func (s \*Servers) Open(ed \*widget.CodeEditor, path string, opt \*Options) (\*Binding, error)](<#Servers.Open>)
+- [type ServersOptions](<#ServersOptions>)
 - [type Status](<#Status>)
   - [func (s Status) String() string](<#Status.String>)
 - [type Workspace](<#Workspace>)
@@ -52,6 +73,8 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
   - [func (w \*Workspace) Attach(ed \*widget.CodeEditor, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Workspace.Attach>)
   - [func (w \*Workspace) Client() \*lsp.Client](<#Workspace.Client>)
   - [func (w \*Workspace) Close(ctx context.Context) error](<#Workspace.Close>)
+  - [func (w \*Workspace) Restart()](<#Workspace.Restart>)
+  - [func (w \*Workspace) Status() (Status, string)](<#Workspace.Status>)
 - [type WorkspaceOptions](<#WorkspaceOptions>)
 
 
@@ -68,8 +91,22 @@ const (
 )
 ```
 
+## Variables
+
+<a name="ErrNoServer"></a>
+
+```go
+var (
+    // ErrNoServer is Servers.Open's error for a file that no config takes.
+    ErrNoServer = errors.New("lspedit: no language server for this file")
+    // ErrNotAllowed is Servers.Open's error when ServersOptions.Allow
+    // said no.
+    ErrNotAllowed = errors.New("lspedit: the language server was not allowed to start")
+)
+```
+
 <a name="ThemeStyle"></a>
-## func ThemeStyle
+## func [ThemeStyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/semantic.go#L581>)
 
 ```go
 func ThemeStyle(th *highlight.Theme) func(typ string, mods []string) widget.TextStyle
@@ -82,7 +119,7 @@ A Binding without a SemanticStyle uses it with the theme of the editor's styler.
 Experimental: new in 0.4.
 
 <a name="Binding"></a>
-## type Binding
+## type [Binding](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L67-L97>)
 
 Binding ties a CodeEditor to an lsp.Document. Its methods must be called on the UI goroutine.
 
@@ -93,7 +130,7 @@ type Binding struct {
 ```
 
 <a name="Attach"></a>
-### func Attach
+### func [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L121>)
 
 ```go
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
@@ -104,7 +141,7 @@ Attach opens uri, whose text is ed's buffer, with the server c, and binds them: 
 Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
 
 <a name="Binding.Actions"></a>
-### func (\*Binding) Actions
+### func (\*Binding) [Actions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/actions.go#L21>)
 
 ```go
 func (b *Binding) Actions() []*widget.Action
@@ -113,7 +150,7 @@ func (b *Binding) Actions() []*widget.Action
 Actions returns the binding's commands, made once: Go to Definition (F12), Find References (Shift\+F12), Rename Symbol (F2), Format Document (Shift\+Alt\+F) and Quick Fix (Primary\+.). Add them to a menu or the Root's actions; they act at the editor's caret.
 
 <a name="Binding.Detach"></a>
-### func (\*Binding) Detach
+### func (\*Binding) [Detach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L188>)
 
 ```go
 func (b *Binding) Detach()
@@ -122,7 +159,7 @@ func (b *Binding) Detach()
 Detach closes the document, clears the marks and infos, and puts back the editor's hooks as they were before Attach.
 
 <a name="Binding.Document"></a>
-### func (\*Binding) Document
+### func (\*Binding) [Document](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L181>)
 
 ```go
 func (b *Binding) Document() *lsp.Document
@@ -131,7 +168,7 @@ func (b *Binding) Document() *lsp.Document
 Document returns the bound document, or nil while its server is not running (in a Workspace).
 
 <a name="Binding.Editor"></a>
-### func (\*Binding) Editor
+### func (\*Binding) [Editor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L184>)
 
 ```go
 func (b *Binding) Editor() *widget.CodeEditor
@@ -139,8 +176,19 @@ func (b *Binding) Editor() *widget.CodeEditor
 
 Editor returns the bound editor.
 
+<a name="Binding.Workspace"></a>
+### func (\*Binding) [Workspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L177>)
+
+```go
+func (b *Binding) Workspace() *Workspace
+```
+
+Workspace returns the workspace the binding is in, or nil for one that Attach made.
+
+Experimental: new in 0.4.
+
 <a name="Options"></a>
-## type Options
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L29-L63>)
 
 Options configures a Binding. The zero value (or nil) is valid.
 
@@ -182,8 +230,89 @@ type Options struct {
 }
 ```
 
+<a name="Servers"></a>
+## type [Servers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L55-L61>)
+
+Servers runs the language servers of a program from a table: one Workspace for each server and project root, started when the first file needs it. Its methods must be called on the UI goroutine.
+
+Workspaces run until Close, also after their last editor detaches, as servers are slow to start.
+
+Experimental: new in 0.4.
+
+```go
+type Servers struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewServers"></a>
+### func [NewServers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L72>)
+
+```go
+func NewServers(r *widget.Root, table []lsp.ServerConfig, opt *ServersOptions) *Servers
+```
+
+NewServers returns Servers for table. Where two configs take a file, the first one in the table gets it. No server starts yet.
+
+Experimental: new in 0.4.
+
+<a name="Servers.Close"></a>
+### func (\*Servers) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L204>)
+
+```go
+func (s *Servers) Close(ctx context.Context) error
+```
+
+Close stops every server, all at the same time, as Workspace.Close does. It blocks until they have stopped or ctx ends.
+
+<a name="Servers.Open"></a>
+### func (\*Servers) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L115>)
+
+```go
+func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Binding, error)
+```
+
+Open binds ed, whose buffer holds the file at path, to the language server for that file, starting it if needed. The file need not exist yet. A binding of ed to one of these servers, from Open or Workspace.Attach, is detached first, whatever Open then returns. A file can be in one editor at a time: a second one gets an error. Use the binding's Workspace for the server's state.
+
+On an error the Binding is nil: ErrNoServer when no config takes the file, ErrNotAllowed when ServersOptions.Allow refused. A server that is not installed is not an error here: its workspace reports StatusNotInstalled, and the next Open looks for it again.
+
+The project root is found with lsp.FindRoot from the config's RootMarkers. Files outside any project share one server per config. The server's edits (rename, quick fixes) may change files under the root that no editor holds; with no project, or a root that is or holds the home folder, or is a file system root, only open files change.
+
+To follow Go to Definition into another file, attach that editor to this binding's Workspace (Workspace.Attach) rather than calling Open: a dependency has a project root of its own and would get a second server.
+
+Each binding has its own Actions; a program with tabs adds those of the shown editor (Root.AddActions) and removes the others (Root.RemoveActions).
+
+Open reads the file system on the UI goroutine, which can take a while on a network drive.
+
+<a name="ServersOptions"></a>
+## type [ServersOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L27-L45>)
+
+ServersOptions configures Servers. The zero value (or nil) is valid.
+
+```go
+type ServersOptions struct {
+    // OnStatus, if set, is told on the UI goroutine when a server's state
+    // changes, as WorkspaceOptions.OnStatus is. command and root say which
+    // server; root is "" for files outside a project. It is also called
+    // from inside Open, before Open returns.
+    OnStatus func(command, root string, s Status, detail string)
+    // Allow, if set, is asked on the UI goroutine before a server is
+    // started for a project. A server runs code that the project chooses
+    // (build scripts, plugins), so a program that opens files from
+    // strangers should not allow every one. It cannot wait for a dialog:
+    // to ask the user, return false, and when they agree (Root.Confirm)
+    // call Open again with Allow saying true. Nil allows every project.
+    Allow func(command, root string) bool
+    // Configure, if set, changes a server's options before each start:
+    // InitializationOptions, Settings, ClientName, OnMessage and so on.
+    // Leave OnApplyEdit alone. It runs off the UI goroutine, and for
+    // several servers at once.
+    Configure func(command, root string, opt *lsp.Options)
+}
+```
+
 <a name="Status"></a>
-## type Status
+## type [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L19>)
 
 Status is the state of a Workspace's server.
 
@@ -200,11 +329,16 @@ const (
     StatusCrashed                  // the server stopped or failed to start; detail has why
     StatusRestarting               // the server starts again after a pause
     StatusStopped                  // the server stopped for good: Close, or too many crashes
+    // StatusNotInstalled is a start that failed with exec.ErrNotFound.
+    // It is not tried again until Restart.
+    //
+    // Experimental: new in 0.4.
+    StatusNotInstalled
 )
 ```
 
 <a name="Status.String"></a>
-### func (Status) String
+### func (Status) [String](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L36>)
 
 ```go
 func (s Status) String() string
@@ -213,7 +347,7 @@ func (s Status) String() string
 String returns the status in words, such as "ready".
 
 <a name="Workspace"></a>
-## type Workspace
+## type [Workspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L83-L110>)
 
 Workspace owns one language server for a set of editors. It starts the server, opens each attached editor's document with it, applies the server's own edits (workspace/applyEdit), and starts the server again after a crash, at most 3 times in 3 minutes, 1, 2 and 4 seconds later, opening every document again. Its methods must be called on the UI goroutine.
 
@@ -224,7 +358,7 @@ type Workspace struct {
 ```
 
 <a name="NewWorkspace"></a>
-### func NewWorkspace
+### func [NewWorkspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L116>)
 
 ```go
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace
@@ -233,7 +367,7 @@ func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Optio
 NewWorkspace starts a server with start, off the UI goroutine. start gets the Options the workspace needs (OnApplyEdit), fills in its own fields, such as RootURI and ClientName, and returns lsp.Start (or lsp.NewClient) with them. It is called again for each restart.
 
 <a name="Workspace.Attach"></a>
-### func (\*Workspace) Attach
+### func (\*Workspace) [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L303>)
 
 ```go
 func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
@@ -242,7 +376,7 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 Attach binds ed, whose buffer holds the document uri, to the workspace's server, as the function Attach does. While the server is not running the binding waits, and it opens the document when the server starts.
 
 <a name="Workspace.Client"></a>
-### func (\*Workspace) Client
+### func (\*Workspace) [Client](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L127>)
 
 ```go
 func (w *Workspace) Client() *lsp.Client
@@ -251,16 +385,38 @@ func (w *Workspace) Client() *lsp.Client
 Client returns the running server's client, or nil.
 
 <a name="Workspace.Close"></a>
-### func (\*Workspace) Close
+### func (\*Workspace) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L379>)
 
 ```go
 func (w *Workspace) Close(ctx context.Context) error
 ```
 
-Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped.
+Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped, also one that is still starting.
+
+<a name="Workspace.Restart"></a>
+### func (\*Workspace) [Restart](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L141>)
+
+```go
+func (w *Workspace) Restart()
+```
+
+Restart starts the server again: after it was not installed or stopped for good, or to apply new settings to a running one. It forgets earlier crashes. It does nothing after Close.
+
+Experimental: new in 0.4.
+
+<a name="Workspace.Status"></a>
+### func (\*Workspace) [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L134>)
+
+```go
+func (w *Workspace) Status() (Status, string)
+```
+
+Status returns the server's state, and the reason of the last failure: it is kept while the server is restarting or stopped, and cleared when a start begins.
+
+Experimental: new in 0.4.
 
 <a name="WorkspaceOptions"></a>
-## type WorkspaceOptions
+## type [WorkspaceOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L64-L75>)
 
 WorkspaceOptions configures a Workspace. The zero value (or nil) is valid.
 
@@ -268,7 +424,8 @@ WorkspaceOptions configures a Workspace. The zero value (or nil) is valid.
 type WorkspaceOptions struct {
     // OnStatus, if set, is told on the UI goroutine when the server's
     // state changes. detail is the reason for StatusCrashed (an error,
-    // and the end of the server's standard error) and StatusStopped.
+    // and the end of the server's standard error), StatusStopped and
+    // StatusNotInstalled.
     OnStatus func(s Status, detail string)
     // EditFolders are the folders in which rename, code actions and the
     // server's own edits (workspace/applyEdit) may change files that no

@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +25,11 @@ const (
 	StatusCrashed                  // the server stopped or failed to start; detail has why
 	StatusRestarting               // the server starts again after a pause
 	StatusStopped                  // the server stopped for good: Close, or too many crashes
+	// StatusNotInstalled is a start that failed with exec.ErrNotFound.
+	// It is not tried again until Restart.
+	//
+	// Experimental: new in 0.4.
+	StatusNotInstalled
 )
 
 // String returns the status in words, such as "ready".
@@ -38,6 +45,8 @@ func (s Status) String() string {
 		return "restarting"
 	case StatusStopped:
 		return "stopped"
+	case StatusNotInstalled:
+		return "not installed"
 	}
 	return fmt.Sprintf("Status(%d)", int(s))
 }
@@ -55,7 +64,8 @@ const (
 type WorkspaceOptions struct {
 	// OnStatus, if set, is told on the UI goroutine when the server's
 	// state changes. detail is the reason for StatusCrashed (an error,
-	// and the end of the server's standard error) and StatusStopped.
+	// and the end of the server's standard error), StatusStopped and
+	// StatusNotInstalled.
 	OnStatus func(s Status, detail string)
 	// EditFolders are the folders in which rename, code actions and the
 	// server's own edits (workspace/applyEdit) may change files that no
@@ -85,6 +95,18 @@ type Workspace struct {
 	closed   bool
 	closing  chan struct{} // closed by Close, before it waits for the server
 	timer    func()
+
+	state  Status
+	detail string
+	// The latest start: startCancel ends its context, and startedC holds
+	// its client once start has returned. wg counts the starts and the
+	// closes that Close waits for.
+	startCancel context.CancelFunc
+	startedC    *atomic.Pointer[lsp.Client]
+	wg          sync.WaitGroup
+	// rescan makes the next start of Servers read the shell's
+	// environment again.
+	rescan atomic.Bool
 }
 
 // NewWorkspace starts a server with start, off the UI goroutine. start
@@ -104,7 +126,64 @@ func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Optio
 // Client returns the running server's client, or nil.
 func (w *Workspace) Client() *lsp.Client { return w.c }
 
+// Status returns the server's state, and the reason of the last failure:
+// it is kept while the server is restarting or stopped, and cleared when
+// a start begins.
+//
+// Experimental: new in 0.4.
+func (w *Workspace) Status() (Status, string) { return w.state, w.detail }
+
+// Restart starts the server again: after it was not installed or stopped
+// for good, or to apply new settings to a running one. It forgets earlier
+// crashes. It does nothing after Close.
+//
+// Experimental: new in 0.4.
+func (w *Workspace) Restart() {
+	if w.closed {
+		return
+	}
+	if w.timer != nil {
+		w.timer()
+	}
+	w.crashes = nil
+	w.launch()
+}
+
+// drop ends the latest start and stops its server, without waiting.
+func (w *Workspace) drop() {
+	if w.startCancel != nil {
+		w.startCancel()
+	}
+	var started *lsp.Client
+	if w.startedC != nil {
+		started, w.startedC = w.startedC.Load(), nil
+	}
+	c := w.c
+	if c != nil {
+		w.c = nil
+		for _, b := range w.bindings {
+			b.lost()
+		}
+		w.closeAsync(c)
+	}
+	if started != nil && started != c {
+		w.closeAsync(started)
+	}
+}
+
+func (w *Workspace) closeAsync(c *lsp.Client) {
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+		c.Close()
+	}()
+}
+
 func (w *Workspace) status(s Status, detail string) {
+	w.state = s
+	if detail != "" || s == StatusStarting || s == StatusReady {
+		w.detail = detail
+	}
 	if w.opt.OnStatus != nil {
 		w.opt.OnStatus(s, detail)
 	}
@@ -116,26 +195,38 @@ func (w *Workspace) launch() {
 	if w.closed {
 		return
 	}
+	w.drop()
 	w.gen++
 	gen := w.gen
 	w.status(StatusStarting, "")
+	if w.closed || gen != w.gen {
+		return // OnStatus closed or restarted
+	}
 	cur := new(atomic.Pointer[lsp.Client]) // this start's client, once start returns
 	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
 		return w.applyEdit(ctx, gen, cur.Load(), e)
 	}}
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.startCancel, w.startedC = cancel, cur
+	w.wg.Add(1)
 	go func() {
-		c, err := w.start(w.ctx, opt)
-		cur.Store(c)
+		c, err := w.start(ctx, opt)
 		if c != nil {
+			cur.Store(c)
 			// A client that is never handed over (the workspace closed
 			// first, even after the UI loop ended) still stops.
-			context.AfterFunc(w.ctx, func() { c.Close() })
+			context.AfterFunc(ctx, func() { c.Close() })
+			if ctx.Err() != nil {
+				c.Close() // overtaken: Close waits for this too
+			}
 		}
+		w.wg.Done()
 		w.r.Post(func() {
 			if w.closed || gen != w.gen {
-				if c != nil {
-					go c.Close()
-				}
+				return // drop or Close stops the client
+			}
+			if errors.Is(err, exec.ErrNotFound) {
+				w.status(StatusNotInstalled, err.Error())
 				return
 			}
 			if err != nil {
@@ -180,7 +271,11 @@ func (w *Workspace) died(c *lsp.Client) {
 // crashed reports a crash and restarts the server, unless it crashed too
 // often.
 func (w *Workspace) crashed(detail string) {
+	gen := w.gen
 	w.status(StatusCrashed, detail)
+	if w.closed || gen != w.gen {
+		return // OnStatus closed or restarted
+	}
 	now := time.Now()
 	kept := w.crashes[:0]
 	for _, t := range w.crashes {
@@ -195,6 +290,9 @@ func (w *Workspace) crashed(detail string) {
 		return
 	}
 	w.status(StatusRestarting, "")
+	if w.closed || gen != w.gen {
+		return
+	}
 	w.timer = w.r.After(restartDelay<<(n-1), w.launch)
 }
 
@@ -276,8 +374,22 @@ func (w *Workspace) applyEdit(ctx context.Context, gen int, c *lsp.Client, e *ls
 
 // Close stops the server (shutdown and exit, then by force after
 // lsp.Options.ShutdownTimeout or when ctx ends) and detaches every
-// binding. It blocks until the server has stopped.
+// binding. It blocks until the server has stopped, also one that is
+// still starting.
 func (w *Workspace) Close(ctx context.Context) error {
+	stop := w.shut()
+	if stop == nil {
+		return nil
+	}
+	err := stop(ctx)
+	w.status(StatusStopped, "")
+	return err
+}
+
+// shut is the part of Close for the UI goroutine. It returns the part
+// that waits for the server, which any goroutine may run, or nil when
+// the workspace was closed before.
+func (w *Workspace) shut() func(context.Context) error {
 	if w.closed {
 		return nil
 	}
@@ -289,15 +401,34 @@ func (w *Workspace) Close(ctx context.Context) error {
 	for _, b := range append([]*Binding(nil), w.bindings...) {
 		b.Detach()
 	}
+	// A running server is shut down in order, so its context ends only
+	// after that. A start that is under way is ended now.
 	c := w.c
 	w.c = nil
-	var err error
-	if c != nil {
-		err = c.Shutdown(ctx)
+	if c == nil {
+		w.drop()
+		w.cancel()
 	}
-	w.cancel()
-	w.status(StatusStopped, "")
-	return err
+	return func(ctx context.Context) error {
+		var err error
+		if c != nil {
+			err = c.Shutdown(ctx)
+			w.cancel()
+		}
+		done := make(chan struct{})
+		go func() {
+			w.wg.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			if err == nil {
+				err = ctx.Err()
+			}
+		}
+		return err
+	}
 }
 
 // tail returns about the last n bytes of b, from a line start, trimmed.

@@ -202,6 +202,12 @@ func (r *Root) zoomAccess(t *a11y.Tree) {
 		}
 		done[n] = true
 		n.Bounds = r.toHost(n.Bounds)
+		if s := n.Scroll; s != nil {
+			// Made anew by every build, so scaled in place.
+			s.X, s.Y, s.Step = s.X*z, s.Y*z, s.Step*z
+			s.ViewW, s.ViewH = s.ViewW*z, s.ViewH*z
+			s.ContentW, s.ContentH = s.ContentW*z, s.ContentH*z
+		}
 		if n.Text != nil && len(n.Text.Lines) > 0 {
 			tx := *n.Text
 			tx.Lines = make([]a11y.TextLine, len(n.Text.Lines))

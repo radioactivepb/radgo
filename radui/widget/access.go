@@ -41,7 +41,12 @@ type AccessContext struct {
 	// label and Tooltip (a SpinBox's field), so the widget gets no node
 	// of its own for them and the name is not read twice.
 	labelsChild bool
+	nested      []nestedNode // virtual nodes under other virtual nodes
 }
+
+// nestedNode is a virtual node under another one: a table's cell, under
+// its row.
+type nestedNode struct{ parent, n *a11y.Node }
 
 // Virtual adds a child node for a part of the widget that is not a
 // widget itself (a menu item, a tab, a list row). key identifies it in
@@ -107,6 +112,7 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		r.accEpoch++
 		t.Nodes = make(map[uint64]*a11y.Node, len(r.accessWidgets)+8)
 		r.accessWidgets = map[uint32]Widget{}
+		r.accCellTables = nil
 	} else {
 		t.Nodes = maps.Clone(prev.Nodes)
 		t.Prev = prev
@@ -185,6 +191,9 @@ func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 	}
 	if r.accessWidgets[b.aid] == w {
 		delete(r.accessWidgets, b.aid)
+	}
+	if tw, ok := w.(interface{ accTable() *Table }); ok {
+		delete(r.accCellTables, tw.accTable().cellIDs.aid)
 	}
 	b.acc = nil
 	for _, k := range c.kids {
@@ -304,6 +313,14 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		r.accessPut(t, v, nc)
 		into.Children = append(into.Children, v.ID)
 	}
+	for _, x := range c.nested {
+		x.n.States |= states
+		if x.n.Bounds.Intersect(clip).Empty() {
+			x.n.States |= a11y.Offscreen
+		}
+		r.accessPut(t, x.n, nc)
+		x.parent.Children = append(x.parent.Children, x.n.ID)
+	}
 	if b.clip {
 		clip = clip.Intersect(wr)
 	}
@@ -324,8 +341,16 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		nc.top = slices.Clone(parent.Children[start:])
 	}
 	if old != nil {
+		has := func(id uint64) bool { return slices.Contains(nc.ids, id) }
+		if len(nc.ids) > 64 { // a table with its cells
+			set := make(map[uint64]bool, len(nc.ids))
+			for _, id := range nc.ids {
+				set[id] = true
+			}
+			has = func(id uint64) bool { return set[id] }
+		}
 		for _, id := range old.ids {
-			if !slices.Contains(nc.ids, id) {
+			if !has(id) {
 				delete(t.Nodes, id)
 				r.accRemoved = append(r.accRemoved, id)
 			}
@@ -375,22 +400,42 @@ func formName(n *a11y.Node, label string) {
 // AccessTree last returned. Requests for a node that is gone, or for a
 // widget that is disabled or hidden, or inside one, or covered by a
 // modal layer or a dialog window (ShowDialogWindow), are ignored, as
-// clicks and keys would be; nothing reports that. Call it on the UI
-// goroutine (widget.Run posts requests there).
+// clicks and keys would be; nothing reports that. A request for a table's
+// cell acts on its row. a11y.ScrollTo scrolls the widget at once, and
+// a11y.ScrollIntoView shows the node without moving the focus or the
+// selection. Call it on the UI goroutine (widget.Run posts requests
+// there).
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
+	key := int(uint32(req.Node)) - 1
+	if tb := r.accCellTables[uint32(req.Node>>32)]; tb != nil {
+		w, key = tb.cellRow(uint32(req.Node))
+	}
 	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) || len(r.dialogRoots) > 0 {
 		return
 	}
 	if r.tool != nil && r.toolBlocked() {
 		return // its owner shows a modal dialog
 	}
-	key := int(uint32(req.Node)) - 1
+	if req.Kind == a11y.ScrollTo {
+		if !zfinite(req.X) || !zfinite(req.Y) {
+			return
+		}
+		z := r.zoom() // the request is in the host's logical pixels
+		req.X, req.Y = req.X/z, req.Y/z
+	}
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		return
 	}
-	if req.Kind == a11y.DoAction && req.Action == a11y.Focus && w.WidgetBase().Focusable() {
+	switch {
+	case req.Kind == a11y.DoAction && req.Action == a11y.Focus && w.WidgetBase().Focusable():
 		w.WidgetBase().Focus()
+	case req.Kind == a11y.ScrollTo && key == -1:
+		if s, ok := w.(accScroller); ok {
+			s.accScrollTo(req.X, req.Y)
+		}
+	case req.Kind == a11y.ScrollIntoView:
+		r.accessReveal(w, key)
 	}
 }
 
@@ -560,7 +605,10 @@ func (s *Separator) Access(c *AccessContext) {
 }
 
 // Access describes the ScrollView to assistive technology (Accessible).
-func (s *ScrollView) Access(c *AccessContext) { c.Node.Role = a11y.RoleScrollView }
+func (s *ScrollView) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleScrollView
+	c.Node.Scroll = s.s.access(0)
+}
 
 // Access describes the Image to assistive technology (Accessible).
 func (i *Image) Access(c *AccessContext) { c.Node.Role = a11y.RoleImage }
@@ -626,6 +674,9 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if ed.password && r.Kind != a11y.SetText {
 		return false, false
+	}
+	if r.Kind == a11y.ScrollTo || r.Kind == a11y.ScrollIntoView {
+		return false, false // the Root's to do, also when read-only
 	}
 	clampB := func(i int) int {
 		i = max(0, min(i, len(ed.text)))
@@ -768,8 +819,9 @@ func (a *TextArea) Access(c *AccessContext) {
 	ok := a.Theme() != nil && !a.rect.Empty()
 	var x, y float64
 	if ok {
-		a.ed.layout(a.textWidth())
+		l := a.ed.layout(a.textWidth())
 		x, y = a.textOrigin()
+		c.Node.Scroll = a.s.access(l.Height / float64(max(1, len(l.Lines()))))
 	}
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 }
@@ -803,6 +855,7 @@ func (l *List) Access(c *AccessContext) {
 	if l.Multi {
 		c.Node.States |= a11y.MultiSelect
 	}
+	c.Node.Scroll = l.s.access(l.accStep())
 	if l.Row != nil {
 		return
 	}
@@ -817,6 +870,11 @@ func (l *List) Access(c *AccessContext) {
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
 	sticky, sr := l.stickyRow()
+	var cells func(int, *a11y.Node, gfx.Rect)
+	// Rows made of widgets already have their content in the tree.
+	if t := l.table; t != nil && l.Row == nil && c.root.accCells {
+		cells = t.accessCells(c)
+	}
 	for i := first; i < last; i++ {
 		y, h := l.rowSpan(i)
 		b := gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h}
@@ -838,6 +896,9 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n.Actions = []a11y.Action{a11y.Click}
 		if more != nil {
 			more(i, n)
+		}
+		if cells != nil {
+			cells(i, n, b)
 		}
 	}
 	if sticky >= 0 && (sticky < first || sticky >= last) {
@@ -864,6 +925,9 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Tree to assistive technology (Accessible).
 func (t *Tree[N]) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTree
+	if t.table == nil {
+		c.Node.Scroll = t.s.access(t.accStep())
+	}
 	role, name := a11y.RoleTreeItem, func(i int) string {
 		if i < len(t.flat) {
 			return t.rowLabel(t.flat[i].node)
@@ -1058,8 +1122,23 @@ func (t *Table) Access(c *AccessContext) {
 		// A TreeTable's rows node has no role; the table carries it.
 		c.Node.States |= a11y.MultiSelect
 	}
+	if l := t.list; l != nil {
+		// The rows' node has no role, so the table says how they
+		// scroll and counts them.
+		c.Node.Scroll = l.s.access(l.accStep())
+		c.Node.Grid = &a11y.Grid{Rows: l.count, Cols: t.shownCount()}
+		if c.root.accCells {
+			// The cells follow the columns, which the rows' widget
+			// does not hear of: build it again with the table.
+			l.accDirty = true
+		}
+	}
 	h := t.headerH()
+	pos := -1 // the column's place among the shown ones
 	for _, i := range t.ord() {
+		if !t.Columns[i].Hidden {
+			pos++
+		}
 		if !t.shown(i) {
 			continue
 		}
@@ -1067,6 +1146,7 @@ func (t *Table) Access(c *AccessContext) {
 		n := c.Virtual(i, t.colRect(i, h))
 		n.Role = a11y.RoleColumnHeader
 		n.Name = col.Title
+		n.Cell = &a11y.Cell{Row: -1, Col: pos}
 		if t.OnSort != nil {
 			n.Actions = []a11y.Action{a11y.Click}
 		}

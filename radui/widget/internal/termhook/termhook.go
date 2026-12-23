@@ -63,6 +63,8 @@ type ScrollBar interface {
 	SetSizes(content, view float64)
 	// Offset is how far the content is scrolled up, from 0 to Max.
 	Offset() float64
+	// View is the view's height, as given to SetSizes.
+	View() float64
 	// Max is the largest offset.
 	Max() float64
 	// SetOffset moves to y (clamped, on a whole device pixel) and

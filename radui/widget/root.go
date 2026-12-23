@@ -365,14 +365,19 @@ type Root struct {
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
-	accPopups   []a11ypopup.Popup // the native popups of the last tree
-	accPopSent  []a11ypopup.Popup // the popups last given to a11ypopup.Set
-	paints      uint64            // frames painted, so Run knows when to refresh the accessibility tree
-	acc         *Access           // the Access the root was added to, or nil
-	accessWin   uint32            // this root's window number in acc
-	accSent     uint64            // accessStamp of the tree last sent to acc, 0 for none
-	lastRegion  gfx.Rect          // box around what the last frame repainted, for tests
-	lastRects   region            // what the last frame repainted
+
+	// Tables' cells (accessscroll.go).
+	accCells      bool              // make nodes for them (Windows)
+	accCellTables map[uint32]*Table // the high half of a cell's ID to its table
+
+	accPopups  []a11ypopup.Popup // the native popups of the last tree
+	accPopSent []a11ypopup.Popup // the popups last given to a11ypopup.Set
+	paints     uint64            // frames painted, so Run knows when to refresh the accessibility tree
+	acc        *Access           // the Access the root was added to, or nil
+	accessWin  uint32            // this root's window number in acc
+	accSent    uint64            // accessStamp of the tree last sent to acc, 0 for none
+	lastRegion gfx.Rect          // box around what the last frame repainted, for tests
+	lastRects  region            // what the last frame repainted
 
 	// announced holds the Announce calls that the next Step(nil) passes
 	// to acc.

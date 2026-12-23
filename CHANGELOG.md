@@ -89,12 +89,13 @@ Branch `v0.4`.
 - widget/spellcheck: `MenuFor` and `AddWordTo` work with any `Target`: a `TextArea`, `RichEditor` or `CodeEditor` (#66, Experimental). In a read-only editor the menu's suggestions are disabled; they changed the text before.
 - widget: text pasted into `RichEditor` from Word, Word Online and Google Docs keeps bold, italic, struck and typewriter text, nested and numbered lists and checklists (#66). Bold text from Google Docs came in plain, and Word's lists as paragraphs with a bullet character.
 - window: on Windows a picture dragged from Edge or Chrome is offered as a picture, not only as its link and HTML (#65, Experimental). The browsers carry it as a virtual file (FileGroupDescriptorW and FileContents). A single virtual file with the name of a picture, from any source, is offered under the type its name stands for, such as `image/jpeg`, and a JPEG, GIF or WebP as `image/png` too, converted when the app takes that (up to 2^24 pixels). Other virtual files are still not offered, and files on disk are dropped as files, as before.
+### RadLib
 - widget/chart: a chart in a small box keeps its plot: a legend that would squeeze out a bar or line chart's plot is left out, `Donut` moves its legend or leaves it out to keep a ring of 64 pixels, and no legend or label runs past the edge. `Donut` also leaves out centre text that does not fit its ring, at default sizes too. The charts example wraps its row, so the bar chart no longer disappears and the donut is no longer cut off in a narrow window (#174).
 - window (#119, #120): on macOS an image dragged out of a window (`Window.StartDrag` with an `image/` type) follows the pointer as a small picture. If the drag has no `text/uri-list`, the image is also offered to other apps as a file, for copying only, so Finder and web pages take the drop. The file is in the temporary folder; it is deleted unless another app took the drag, and then macOS clears it.
-### RadLib
 - widget: a moving drag image no longer leaves faint pixels of its shadow behind (#124).
 - widget: links in `RichEditor`, `RichText` and Markdown views can be read with any accent colour: an accent too dark or light for its background keeps its hue and is made lighter or darker until it reaches a contrast of 4.5 to 1 on the page, in table cells and, in `RichEditor`, over find highlights (#175).
 - text: `Catalog.Monospace`, which the code editor and terminal use, passes over a proportional monospace default (Vazirmatn in an Arabic locale on Fedora) for a fixed-width font, keeping it as a fallback; a font chosen in the desktop's settings stays (#155).
+- widget: `RichEditor` writes the list numbers it shows. A list that starts again at another number, such as `7)` after `1.`, is written as a list of its own instead of joining the one before and being renumbered (#142).
 
 ## 0.3.1 (2026-12-22)
 

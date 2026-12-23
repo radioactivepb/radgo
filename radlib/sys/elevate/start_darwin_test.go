@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +15,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // TestMain lets the test binary be the helper. Started by the system's
@@ -61,7 +65,8 @@ func serveTest() {
 		var core, file syscall.Rlimit
 		syscall.Getrlimit(syscall.RLIMIT_CORE, &core)
 		syscall.Getrlimit(syscall.RLIMIT_FSIZE, &file)
-		return state{Env: os.Environ(), Dir: wd, Umask: um, Stdin: n, Caller: r.Caller().UID,
+		sid, _ := syscall.Getsid(0)
+		return state{SID: sid, PID: os.Getpid(), HangupIgnored: signal.Ignored(syscall.SIGHUP), Env: os.Environ(), Dir: wd, Umask: um, Stdin: n, Caller: r.Caller().UID,
 			UID: os.Getuid(), EUID: os.Geteuid(), GID: os.Getgid(), Groups: groups, Files: len(fds),
 			Core: core.Cur, FileSize: file.Cur, Args: os.Args[1:]}, nil
 	}
@@ -84,6 +89,8 @@ type state struct {
 	Dir                  string
 	Umask, Stdin, Caller int
 	UID, EUID, GID       int
+	SID, PID             int
+	HangupIgnored        bool
 	Groups               []int
 	Files                int
 	Core, FileSize       uint64
@@ -309,6 +316,42 @@ func TestDarwinAuthFunctions(t *testing.T) {
 	}
 }
 
+// The helper must not get this program's environment, which C keeps
+// apart from Go's.
+func TestDarwinCleanEnviron(t *testing.T) {
+	api, err := loadAuth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, _ := libSystem()
+	getenv := lib.MustSym("getenv")
+	get := func(name string) string {
+		b := append([]byte(name), 0)
+		f := new(ffi.Frame).Ptr(unsafe.Pointer(&b[0]))
+		if err := f.Call(getenv); err != nil {
+			t.Fatal(err)
+		}
+		if f.R0 == 0 {
+			return ""
+		}
+		return ffi.GoString(f.R0)
+	}
+	home := get("HOME")
+	if home == "" || home == "/var/root" {
+		t.Skipf("HOME is %q", home)
+	}
+	stop := errors.New("stop")
+	err = api.cleanEnviron(func() error {
+		if h, u := get("HOME"), get("TMPDIR"); h != "/var/root" || u != "" {
+			t.Errorf("inside: HOME %q, TMPDIR %q", h, u)
+		}
+		return stop
+	})
+	if err != stop || get("HOME") != home {
+		t.Errorf("after: %v, HOME %q, want %q", err, get("HOME"), home)
+	}
+}
+
 // The E2E tests go through the system for real. The test binary must
 // itself be somewhere only root can write, and either somebody answers
 // the dialogs (RADLIB_ELEVATE_E2E=ask) or the machine is one, such as a CI
@@ -334,6 +377,9 @@ func TestDarwinElevateE2E(t *testing.T) {
 	syscall.Setrlimit(syscall.RLIMIT_FSIZE, &low)
 	defer syscall.Setrlimit(syscall.RLIMIT_FSIZE, &small)
 
+	signal.Ignore(syscall.SIGHUP)
+	defer signal.Reset(syscall.SIGHUP)
+
 	began := time.Now()
 	h, err := Start(context.Background(), &Options{Args: []string{"--test-arg"}, Prompt: "This is the radgo test, please approve."})
 	if err != nil {
@@ -354,6 +400,9 @@ func TestDarwinElevateE2E(t *testing.T) {
 	}
 	if st.Caller != os.Getuid() || st.Dir != "/" || st.Umask != 0o022 || st.Stdin != 0 || st.Core != 0 || st.FileSize != 1<<63-1 {
 		t.Errorf("state %+v", st)
+	}
+	if st.SID != st.PID || st.HangupIgnored {
+		t.Errorf("the caller's session or signals: %+v", st)
 	}
 	// 0 to 2, the channel twice, the runtime's kqueue and its pipe, and
 	// the folder being read.

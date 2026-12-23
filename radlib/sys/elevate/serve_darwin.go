@@ -7,8 +7,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // callerEnv carries the caller's user ID across the helper's restart. It
@@ -99,14 +103,25 @@ func restart(uid int) error {
 	if err := serveHooks.become(); err != nil {
 		return err
 	}
+	// A session of its own: the caller's terminal could otherwise stop
+	// the helper (Ctrl-Z), and with it all its timeouts, or kill it in
+	// the middle of a handler. This fails only for the leader of a
+	// process group, which macOS's tool never is; sudo may make it one.
+	if _, err := syscall.Setsid(); err != nil && uid != 0 {
+		return fmt.Errorf("elevate: setsid: %w", err)
+	}
 	if err := os.Chdir("/"); err != nil {
 		return err
 	}
 	syscall.Umask(0o022)
+	syscall.Setpriority(syscall.PRIO_PROCESS, 0, 0)
 	if err := resetLimits(); err != nil {
 		return err
 	}
 	if err := closeOnExec(); err != nil {
+		return err
+	}
+	if err := resetSignals(); err != nil {
 		return err
 	}
 	env := append(baseEnv(), callerEnv+"="+strconv.Itoa(uid))
@@ -115,6 +130,32 @@ func restart(uid int) error {
 		err = errors.New("exec returned")
 	}
 	return fmt.Errorf("elevate: restarting the helper: %w", err)
+}
+
+// resetSignals makes the program that this thread execs start with every
+// signal at its default action and none blocked: exec keeps ignored and
+// blocked signals, and the programs a handler starts would inherit them.
+func resetSignals() error {
+	// exec resets a signal that has a handler.
+	signal.Notify(make(chan os.Signal, 1))
+	runtime.LockOSThread() // until exec
+	lib, err := libSystem()
+	if err != nil {
+		return err
+	}
+	mask, err := lib.Sym("pthread_sigmask")
+	if err != nil {
+		return err
+	}
+	const setMask = 3 // SIG_SETMASK
+	f := new(ffi.Frame).Int(setMask).Ptr(unsafe.Pointer(new(uint32))).Int(0)
+	if err := f.Call(mask); err != nil {
+		return err
+	}
+	if int32(f.R0) != 0 {
+		return errors.New("elevate: pthread_sigmask failed")
+	}
+	return nil
 }
 
 // becomeRoot makes root the real, effective and saved user, and wheel

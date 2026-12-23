@@ -456,7 +456,12 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	composing := ed.preedit != "" && a <= ed.caret && ed.caret <= b
 	if !composing { // the preedit moves the offsets the marks are in
 		if marks := e.marksOf(i, t[a:b]); len(marks) > 0 {
-			spans, rp.marks = markSpans(spans, marks)
+			spans, rp.marks = markSpans(spans, marks, func(st *text.Style) {
+				// A link over a find highlight is read against that.
+				if st.Data != nil {
+					st.Color = th.linkColor(over(st.Background, th.Field))
+				}
+			})
 			key.WriteString(styleKey("", marks))
 		}
 	}
@@ -564,7 +569,7 @@ func (e *RichEditor) marksOf(i int, para string) []TextStyle {
 // markSpans lays marks, in order and not overlapping, over a paragraph's
 // spans: their colours, lines and backgrounds, and, apart, their wavy
 // underlines. The spans keep their faces, and pictures stay as they are.
-func markSpans(spans []text.Span, marks []TextStyle) ([]text.Span, []wavyMark) {
+func markSpans(spans []text.Span, marks []TextStyle, onFill func(*text.Style)) ([]text.Span, []wavyMark) {
 	var out []text.Span
 	var wavy []wavyMark
 	k, pos := 0, 0
@@ -586,6 +591,9 @@ func markSpans(spans []text.Span, marks []TextStyle) ([]text.Span, []wavyMark) {
 						}
 						if m.Background.A != 0 {
 							st.Background = m.Background
+							if m.Color.A == 0 {
+								onFill(&st)
+							}
 						}
 						st.Underline = st.Underline || m.Underline
 						st.Strikethrough = st.Strikethrough || m.Strikethrough
@@ -665,7 +673,11 @@ func (e *RichEditor) spanStyle(th *Theme, r richRun, size float64, style FontSty
 	}
 	st.Strikethrough = r.f&FormatStrikethrough != 0
 	if r.link != nil {
-		st.Color, st.Underline, st.Data = th.Accent, true, r.link
+		bg := th.Field
+		if st.Background.A != 0 {
+			bg = over(st.Background, bg)
+		}
+		st.Color, st.Underline, st.Data = th.linkColor(bg), true, r.link
 	}
 	if r.img != nil {
 		e.loadImage(r.img)

@@ -4,14 +4,17 @@ package ocr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"math"
 	"runtime"
 	"sort"
-	"syscall"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/internal/wincom"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // Windows is the Windows.Media.Ocr engine, built into Windows 10 and
@@ -24,34 +27,16 @@ type Windows struct {
 }
 
 var (
-	combase                    = syscall.NewLazyDLL("combase.dll")
-	procRoInitialize           = combase.NewProc("RoInitialize")
-	procRoGetActivationFactory = combase.NewProc("RoGetActivationFactory")
-	procWindowsCreateString    = combase.NewProc("WindowsCreateString")
-	procWindowsDeleteString    = combase.NewProc("WindowsDeleteString")
-	procWindowsGetStringRaw    = combase.NewProc("WindowsGetStringRawBuffer")
-)
-
-type guid struct {
-	d1     uint32
-	d2, d3 uint16
-	d4     [8]byte
-}
-
-var (
-	iidOcrEngineStatics      = guid{0x5bffa85a, 0x3384, 0x3540, [8]byte{0x99, 0x40, 0x69, 0x91, 0x20, 0xd4, 0x28, 0xa8}}
-	iidSoftwareBitmapStatics = guid{0xdf0385db, 0x672f, 0x4a9d, [8]byte{0x80, 0x6e, 0xc2, 0x44, 0x2f, 0x34, 0x3e, 0x86}}
-	iidCryptoBufferStatics   = guid{0x320b7e22, 0x3cb0, 0x4cdf, [8]byte{0x86, 0x63, 0x1d, 0x28, 0x91, 0x00, 0x65, 0xeb}}
-	iidAsyncInfo             = guid{0x00000036, 0x0000, 0x0000, [8]byte{0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
-	iidClosable              = guid{0x30d5a829, 0x7fa4, 0x4026, [8]byte{0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}}
+	iidOcrEngineStatics      = wincom.MustGUID("{5bffa85a-3384-3540-9940-699120d428a8}")
+	iidSoftwareBitmapStatics = wincom.MustGUID("{df0385db-672f-4a9d-806e-c2442f343e86}")
+	iidCryptoBufferStatics   = wincom.MustGUID("{320b7e22-3cb0-4cdf-8663-1d28910065eb}")
+	iidAsyncInfo             = wincom.MustGUID("{00000036-0000-0000-c000-000000000046}")
+	iidClosable              = wincom.MustGUID("{30d5a829-7fa4-4026-83bb-d75bae4ea99e}")
 )
 
 // Vtable slots. Every WinRT interface starts with IUnknown (0-2) and
 // IInspectable (3-5).
 const (
-	slotQueryInterface = 0
-	slotRelease        = 2
-
 	slotOcrStaticsMaxImageDimension = 6
 	slotOcrStaticsTryCreateFromLang = 9
 	slotOcrStaticsTryCreateFromUser = 10
@@ -75,90 +60,32 @@ const (
 	asyncStarted, asyncDone = 0, 1
 )
 
-// call calls method slot of the COM or WinRT object obj. Out-parameters
-// are passed as uintptr(unsafe.Pointer(&x)) in the argument list itself.
-// Like syscall.LazyProc.Call, call is marked uintptrescapes, so every
-// such x is put on the heap (which the garbage collector does not move)
-// and kept alive until call returns. Without it x stays on the
-// goroutine stack, which can move between the conversion and the
-// system call, and Windows would write the result into the old stack
-// (#74). Converting a pointer earlier and passing the uintptr variable
-// is not safe. TestWinRTOutParamsOnHeap checks this for every call.
-//
-//go:uintptrescapes
-func call(obj unsafe.Pointer, slot int, args ...uintptr) error {
-	vt := *(*unsafe.Pointer)(obj)
-	fn := *(*uintptr)(unsafe.Add(vt, slot*int(unsafe.Sizeof(uintptr(0)))))
-	hr, _, _ := syscall.SyscallN(fn, append([]uintptr{uintptr(obj)}, args...)...)
-	if int32(hr) < 0 {
+// winErr turns the HRESULT of wincom.Call into an error. Out-parameters
+// go to wincom.Call as uintptr(unsafe.Pointer(&x)) in its argument list
+// itself, never through a variable: see wincom.Call, and
+// TestWinRTOutParamsOnHeap, which checks this (#74).
+func winErr(hr win32.HRESULT) error {
+	if hr < 0 {
 		return fmt.Errorf("ocr: winrt call failed: HRESULT 0x%08x", uint32(hr))
 	}
 	return nil
 }
 
-// release calls IUnknown::Release on obj. It takes no Go pointers, so
-// it needs no uintptrescapes.
-func release(obj unsafe.Pointer) {
-	if obj != nil {
-		vt := *(*unsafe.Pointer)(obj)
-		fn := *(*uintptr)(unsafe.Add(vt, slotRelease*int(unsafe.Sizeof(uintptr(0)))))
-		syscall.SyscallN(fn, uintptr(obj))
-	}
-}
-
-func hstring(s string) (uintptr, error) {
-	u, err := syscall.UTF16FromString(s)
+func factory(class string, iid *wincom.GUID) (uintptr, error) {
+	f, err := wincom.ActivationFactory(class, iid)
 	if err != nil {
-		return 0, err
-	}
-	var h uintptr
-	hr, _, _ := procWindowsCreateString.Call(uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&h)))
-	if int32(hr) < 0 {
-		return 0, fmt.Errorf("ocr: WindowsCreateString: 0x%08x", uint32(hr))
-	}
-	return h, nil
-}
-
-func freeHstring(h uintptr) {
-	if h != 0 {
-		procWindowsDeleteString.Call(h)
-	}
-}
-
-func goString(h uintptr) string {
-	if h == 0 {
-		return ""
-	}
-	var n uint32
-	p, _, _ := procWindowsGetStringRaw.Call(h, uintptr(unsafe.Pointer(&n)))
-	if p == 0 || n == 0 {
-		return ""
-	}
-	// The buffer belongs to the HSTRING, outside the Go heap; convert
-	// through a variable's address so vet's uintptr check does not apply.
-	buf := *(*unsafe.Pointer)(unsafe.Pointer(&p))
-	return syscall.UTF16ToString(unsafe.Slice((*uint16)(buf), n))
-}
-
-func factory(class string, iid *guid) (unsafe.Pointer, error) {
-	h, err := hstring(class)
-	if err != nil {
-		return nil, err
-	}
-	defer freeHstring(h)
-	var f unsafe.Pointer
-	hr, _, _ := procRoGetActivationFactory.Call(h, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&f)))
-	if int32(hr) < 0 || f == nil {
-		return nil, fmt.Errorf("%w: %s: 0x%08x", ErrUnsupported, class, uint32(hr))
+		var hr win32.HRESULT // stays 0 when no factory came back
+		errors.As(err, &hr)
+		return 0, fmt.Errorf("%w: %s: 0x%08x", ErrUnsupported, class, uint32(hr))
 	}
 	return f, nil
 }
 
 func initThread() error {
-	if err := procRoInitialize.Find(); err != nil {
+	hr, err := wincom.RoInitialize()
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnsupported, err)
 	}
-	hr, _, _ := procRoInitialize.Call(1) // RO_INIT_MULTITHREADED
 	// S_OK, S_FALSE (already initialized) and RPC_E_CHANGED_MODE (the
 	// thread is STA; WinRT still works) are all fine.
 	if int32(hr) < 0 && uint32(hr) != 0x80010106 {
@@ -187,58 +114,58 @@ func NewWindows(opt *Options) (*Windows, error) {
 		return nil, err
 	}
 	var dim uint32
-	if call(statics, slotOcrStaticsMaxImageDimension, uintptr(unsafe.Pointer(&dim))) == nil && dim > 0 {
+	if winErr(wincom.Call(statics, slotOcrStaticsMaxImageDimension, uintptr(unsafe.Pointer(&dim)))) == nil && dim > 0 {
 		e.maxDim = int(dim)
 	} else {
 		e.maxDim = 2600
 	}
-	release(eng)
-	release(statics)
+	wincom.Release(eng)
+	wincom.Release(statics)
 	return e, nil
 }
 
-func (e *Windows) engine() (eng, statics unsafe.Pointer, err error) {
+func (e *Windows) engine() (eng, statics uintptr, err error) {
 	statics, err = factory("Windows.Media.Ocr.OcrEngine", &iidOcrEngineStatics)
 	if err != nil {
-		return nil, nil, err
+		return 0, 0, err
 	}
 	if e.lang == "" {
-		err = call(statics, slotOcrStaticsTryCreateFromUser, uintptr(unsafe.Pointer(&eng)))
+		err = winErr(wincom.Call(statics, slotOcrStaticsTryCreateFromUser, uintptr(unsafe.Pointer(&eng))))
 	} else {
-		var lang unsafe.Pointer
+		var lang uintptr
 		lang, err = newLanguage(e.lang)
 		if err == nil {
-			err = call(statics, slotOcrStaticsTryCreateFromLang, uintptr(lang), uintptr(unsafe.Pointer(&eng)))
-			release(lang)
+			err = winErr(wincom.Call(statics, slotOcrStaticsTryCreateFromLang, lang, uintptr(unsafe.Pointer(&eng))))
+			wincom.Release(lang)
 		}
 	}
-	if err == nil && eng == nil {
+	if err == nil && eng == 0 {
 		err = fmt.Errorf("%w: no OCR language installed", ErrUnsupported)
 	}
 	if err != nil {
-		release(statics)
-		return nil, nil, err
+		wincom.Release(statics)
+		return 0, 0, err
 	}
 	return eng, statics, nil
 }
 
-var iidLanguageFactory = guid{0x9b0252ac, 0x0c27, 0x44f8, [8]byte{0xb7, 0x92, 0x97, 0x93, 0xfb, 0x66, 0xc6, 0x3e}}
+var iidLanguageFactory = wincom.MustGUID("{9b0252ac-0c27-44f8-b792-9793fb66c63e}")
 
 // newLanguage makes a Windows.Globalization.Language.
-func newLanguage(tag string) (unsafe.Pointer, error) {
+func newLanguage(tag string) (uintptr, error) {
 	f, err := factory("Windows.Globalization.Language", &iidLanguageFactory)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer release(f)
-	h, err := hstring(tag)
+	defer wincom.Release(f)
+	h, err := wincom.NewHString(tag)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer freeHstring(h)
-	var lang unsafe.Pointer
-	if err := call(f, 6, h, uintptr(unsafe.Pointer(&lang))); err != nil { // CreateLanguage
-		return nil, err
+	defer h.Free()
+	var lang uintptr
+	if err := winErr(wincom.Call(f, 6, uintptr(h), uintptr(unsafe.Pointer(&lang)))); err != nil { // CreateLanguage
+		return 0, err
 	}
 	return lang, nil
 }
@@ -268,8 +195,8 @@ func (e *Windows) Recognize(ctx context.Context, img image.Image) ([]Line, error
 	if err != nil {
 		return nil, err
 	}
-	defer release(statics)
-	defer release(eng)
+	defer wincom.Release(statics)
+	defer wincom.Release(eng)
 
 	gray := toGray(img)
 	tile := e.maxDim
@@ -340,7 +267,7 @@ func toGray(img image.Image) *image.Gray {
 
 type rect struct{ X, Y, W, H float32 }
 
-func (e *Windows) recognizeTile(ctx context.Context, eng unsafe.Pointer, g *image.Gray, r image.Rectangle) ([]Line, error) {
+func (e *Windows) recognizeTile(ctx context.Context, eng uintptr, g *image.Gray, r image.Rectangle) ([]Line, error) {
 	w, h := r.Dx(), r.Dy()
 	pix := make([]byte, w*h)
 	for y := 0; y < h; y++ {
@@ -350,43 +277,44 @@ func (e *Windows) recognizeTile(ctx context.Context, eng unsafe.Pointer, g *imag
 	if err != nil {
 		return nil, err
 	}
-	defer release(crypto)
-	var buf unsafe.Pointer
-	if err := call(crypto, slotCryptoCreateFromByteArray, uintptr(len(pix)), uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&buf))); err != nil {
+	defer wincom.Release(crypto)
+	var buf uintptr
+	if err := winErr(wincom.Call(crypto, slotCryptoCreateFromByteArray, uintptr(len(pix)), uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&buf)))); err != nil {
 		return nil, err
 	}
 	runtime.KeepAlive(pix)
-	defer release(buf)
+	defer wincom.Release(buf)
 	bs, err := factory("Windows.Graphics.Imaging.SoftwareBitmap", &iidSoftwareBitmapStatics)
 	if err != nil {
 		return nil, err
 	}
-	defer release(bs)
-	var bmp unsafe.Pointer
-	if err := call(bs, slotBitmapStaticsCreateCopyFromBuffer, uintptr(buf), pixelFormatGray8, uintptr(w), uintptr(h), uintptr(unsafe.Pointer(&bmp))); err != nil {
+	defer wincom.Release(bs)
+	var bmp uintptr
+	if err := winErr(wincom.Call(bs, slotBitmapStaticsCreateCopyFromBuffer, buf, pixelFormatGray8, uintptr(w), uintptr(h), uintptr(unsafe.Pointer(&bmp)))); err != nil {
 		return nil, err
 	}
 	defer func() {
-		var cl unsafe.Pointer
-		if call(bmp, slotQueryInterface, uintptr(unsafe.Pointer(&iidClosable)), uintptr(unsafe.Pointer(&cl))) == nil {
-			call(cl, slotClosableClose)
-			release(cl)
+		if cl, err := wincom.QueryInterface(bmp, &iidClosable); err == nil {
+			wincom.Call(cl, slotClosableClose)
+			wincom.Release(cl)
 		}
-		release(bmp)
+		wincom.Release(bmp)
 	}()
-	var op unsafe.Pointer
-	if err := call(eng, slotOcrEngineRecognizeAsync, uintptr(bmp), uintptr(unsafe.Pointer(&op))); err != nil {
+	var op uintptr
+	if err := winErr(wincom.Call(eng, slotOcrEngineRecognizeAsync, bmp, uintptr(unsafe.Pointer(&op)))); err != nil {
 		return nil, err
 	}
-	defer release(op)
-	var info unsafe.Pointer
-	if err := call(op, slotQueryInterface, uintptr(unsafe.Pointer(&iidAsyncInfo)), uintptr(unsafe.Pointer(&info))); err != nil {
-		return nil, err
+	defer wincom.Release(op)
+	info, err := wincom.QueryInterface(op, &iidAsyncInfo)
+	if err != nil {
+		var hr win32.HRESULT
+		errors.As(err, &hr)
+		return nil, winErr(hr)
 	}
-	defer release(info)
+	defer wincom.Release(info)
 	for wait := time.Millisecond; ; wait = min(wait*2, 20*time.Millisecond) {
 		var st int32
-		if err := call(info, slotAsyncInfoStatus, uintptr(unsafe.Pointer(&st))); err != nil {
+		if err := winErr(wincom.Call(info, slotAsyncInfoStatus, uintptr(unsafe.Pointer(&st)))); err != nil {
 			return nil, err
 		}
 		if st == asyncDone {
@@ -394,37 +322,37 @@ func (e *Windows) recognizeTile(ctx context.Context, eng unsafe.Pointer, g *imag
 		}
 		if st != asyncStarted {
 			var code int32
-			call(info, slotAsyncInfoErrorCode, uintptr(unsafe.Pointer(&code)))
+			wincom.Call(info, slotAsyncInfoErrorCode, uintptr(unsafe.Pointer(&code)))
 			return nil, fmt.Errorf("ocr: recognition failed: status %d, HRESULT 0x%08x", st, uint32(code))
 		}
 		if ctx.Err() != nil {
-			call(info, slotAsyncInfoCancel)
+			wincom.Call(info, slotAsyncInfoCancel)
 			return nil, fmt.Errorf("ocr: %w", ctx.Err())
 		}
 		time.Sleep(wait)
 	}
-	var res unsafe.Pointer
-	if err := call(op, slotAsyncOpGetResults, uintptr(unsafe.Pointer(&res))); err != nil {
+	var res uintptr
+	if err := winErr(wincom.Call(op, slotAsyncOpGetResults, uintptr(unsafe.Pointer(&res)))); err != nil {
 		return nil, err
 	}
-	defer release(res)
-	var lines unsafe.Pointer
-	if err := call(res, slotOcrResultLines, uintptr(unsafe.Pointer(&lines))); err != nil {
+	defer wincom.Release(res)
+	var lines uintptr
+	if err := winErr(wincom.Call(res, slotOcrResultLines, uintptr(unsafe.Pointer(&lines)))); err != nil {
 		return nil, err
 	}
-	defer release(lines)
+	defer wincom.Release(lines)
 	var n uint32
-	if err := call(lines, slotVectorViewSize, uintptr(unsafe.Pointer(&n))); err != nil {
+	if err := winErr(wincom.Call(lines, slotVectorViewSize, uintptr(unsafe.Pointer(&n)))); err != nil {
 		return nil, err
 	}
 	var out []Line
 	for i := uint32(0); i < n; i++ {
-		var ln unsafe.Pointer
-		if err := call(lines, slotVectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&ln))); err != nil {
+		var ln uintptr
+		if err := winErr(wincom.Call(lines, slotVectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&ln)))); err != nil {
 			return nil, err
 		}
 		l, err := readLine(ln, r.Min)
-		release(ln)
+		wincom.Release(ln)
 		if err != nil {
 			return nil, err
 		}
@@ -435,35 +363,36 @@ func (e *Windows) recognizeTile(ctx context.Context, eng unsafe.Pointer, g *imag
 	return out, nil
 }
 
-func readLine(ln unsafe.Pointer, off image.Point) (Line, error) {
+func readLine(ln uintptr, off image.Point) (Line, error) {
 	var l Line
-	var words unsafe.Pointer
-	if err := call(ln, slotOcrLineWords, uintptr(unsafe.Pointer(&words))); err != nil {
+	var words uintptr
+	if err := winErr(wincom.Call(ln, slotOcrLineWords, uintptr(unsafe.Pointer(&words)))); err != nil {
 		return l, err
 	}
-	defer release(words)
+	defer wincom.Release(words)
 	var n uint32
-	if err := call(words, slotVectorViewSize, uintptr(unsafe.Pointer(&n))); err != nil {
+	if err := winErr(wincom.Call(words, slotVectorViewSize, uintptr(unsafe.Pointer(&n)))); err != nil {
 		return l, err
 	}
 	for i := uint32(0); i < n; i++ {
-		var wd unsafe.Pointer
-		if err := call(words, slotVectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&wd))); err != nil {
+		var wd uintptr
+		if err := winErr(wincom.Call(words, slotVectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&wd)))); err != nil {
 			return l, err
 		}
 		var rc rect
 		var hs uintptr
-		err1 := call(wd, slotOcrWordBoundingRect, uintptr(unsafe.Pointer(&rc)))
-		err2 := call(wd, slotOcrWordText, uintptr(unsafe.Pointer(&hs)))
-		release(wd)
+		err1 := winErr(wincom.Call(wd, slotOcrWordBoundingRect, uintptr(unsafe.Pointer(&rc))))
+		err2 := winErr(wincom.Call(wd, slotOcrWordText, uintptr(unsafe.Pointer(&hs))))
+		wincom.Release(wd)
 		if err1 != nil {
 			return l, err1
 		}
 		if err2 != nil {
 			return l, err2
 		}
-		text := goString(hs)
-		freeHstring(hs)
+		str := wincom.HString(hs)
+		text := str.String()
+		str.Free()
 		box := image.Rect(int(math.Floor(float64(rc.X))), int(math.Floor(float64(rc.Y))),
 			int(math.Ceil(float64(rc.X+rc.W))), int(math.Ceil(float64(rc.Y+rc.H)))).Add(off)
 		l.Words = append(l.Words, Word{Text: text, Bounds: box, Confidence: -1})

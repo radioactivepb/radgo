@@ -4,6 +4,7 @@ package filesync
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 	"testing"
 	"time"
@@ -52,5 +53,31 @@ func TestPipeSwappedIn(t *testing.T) {
 	}
 	if _, err := l.open("x", n); !errors.Is(err, ErrChanged) {
 		t.Errorf("open: %v", err)
+	}
+}
+
+// TestFewFilesAllowed: a low limit of open files makes a sync slower, not
+// impossible.
+func TestFewFilesAllowed(t *testing.T) {
+	p := newPair(t, nil)
+	for i := range 300 {
+		p.write(p.a, fmt.Sprintf("d%d/e/%d=%d", i%100, i, i))
+	}
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &old); err != nil {
+		t.Skip(err)
+	}
+	low := old
+	low.Cur = 40
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &low); err != nil {
+		t.Skip(err)
+	}
+	defer syscall.Setrlimit(syscall.RLIMIT_NOFILE, &old)
+	r, err := p.s.Sync(ctx)
+	if err != nil || len(r.Failed) != 0 {
+		t.Fatalf("Sync: %v, %v", r.Failed, err)
+	}
+	if r, err = p.s.Sync(ctx); err != nil || len(r.Done) != 0 {
+		t.Errorf("second Sync: %v, %v", r.Done, err)
 	}
 }

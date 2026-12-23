@@ -42,6 +42,7 @@ Branch `v0.4`.
 - sys/sound (#7, new, Experimental): plays sound on Linux and the BSDs (PulseAudio and PipeWire), Windows and macOS, without cgo. `Play` runs any `audio.Source` with `Pause`, `SetVolume`, `SeekFrame`, `Position` and `Wait`; `Open` gives a `Stream` to write samples to. `Devices` and `WatchDevices` list the outputs, `SetDevice` moves a playing sound, and it follows the default device.
 - media/matroska: fixed the rounding of `Track.CodecDelay`, which the reader and the writer rounded down, so a delay of 1,105 samples became 1,104 and MP3 tracks from FFmpeg began one sample early; very long delays no longer overflow. The delay of an Opus track always counts at 48 kHz, also when its source had another rate; it shrank with every copy before (#7).
 - media/matroska: `Track.Duration` no longer counts the samples hidden at the start (`Track.CodecDelay`), as media.go says and as in the other containers; `Reader.Duration` is still the end of the last block (#148).
+- media/matroska: fixed `Reader.Seek` reading far more than the file holds on many tiny clusters (gigabytes for a 400 KB file): a short step back now uses the read buffer instead of seeking the source (#184).
 - media: the `Seek` of the ogg, matroska and mp4 readers takes a time less than 0, for the packets that a cut file has from before its start; it was taken as 0. media/flac and media/mp3 use it, so `SeekFrame` finds the start of such files (#141).
 - media/ogg: in a cut file, the packets from before the start have times less than 0, as Opus packets had; Vorbis, FLAC and Theora packets were all given 0. The writer stores such times, too. The times of an Opus file of one page whose last packet is cut short begin at 0 (#141).
 - media/ogg: after a `Seek`, Theora frames and Vorbis packets have the same times as before it, the headers of other tracks are no longer given as packets, and in a chained file whose groups have the same serial number a `Seek` stays in its group, once the next one was read (#141).
@@ -70,6 +71,7 @@ Branch `v0.4`.
 - image/gfx/filtergraph, image/svg: `feDiffuseLighting` and `feSpecularLighting` no longer get weaker the larger the picture is drawn: the surface slope, `surfaceScale` and the light positions are all taken in user units, and lit points are pixel centres, as in Chrome (#173). At scale 1 point and spot lights change by half a pixel.
 - sys/assoc (Linux): registering and removing changes only the program's own entries in mimeapps.list (at the target if it is a symbolic link, which stays), so comments, line ends, missing semicolons and blank lines stay byte for byte; an earlier default stays in the list behind the program and is the default again after removal (#177). If the list cannot be written (a link into the read-only Nix store), `RegisterContext` does the rest and returns an error that matches the new `ErrDefaults`; app/install completes and reports it in the new `Installation.DefaultsErr`.
 - app/install (Linux): after Uninstall, or a reinstall without file types, the desktop database (mimeinfo.cache) no longer lists the program: it was rebuilt before the menu entry was removed or rewritten (#178).
+- net/lsp (#121): the clangd interop test passes with clangd 21 and later. Those give no definition from inside a statement that holds an undeclared name; the client was not at fault.
 
 ### RadUI
 - a11y, widget (#68, Experimental): screen readers can tell bold, italic, strikethrough, code, spelling errors and links in a RichEditor, on Linux, Windows and macOS, and headings and lists on Windows. New `Text.Runs`, `TextRun`, `TextAttr` and `TextBlock`; each link is a child node that can be followed.
@@ -111,7 +113,15 @@ Branch `v0.4`.
 - widget: `RichEditor` keeps the text of unused link reference and footnote definitions in edited source, also next to used ones, however many there are: one used definition no longer keeps the others from becoming text, a label in a code span or title no longer counts as a use, and a second footnote definition of a label is kept as text and does not take over from the one that is read (#150).
 - widget: two cases where a tooltip could still come up over an open menu are closed: the mark tips of `CodeEditor` keep to the same rule as other tooltips, and a tooltip does not come back while a popup of its widget is open (#169).
 
-## 0.3.1 (2026-12-22)
+## Unreleased (0.3.2)
+
+### RadLib
+- text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time). Rows whose text is one piece repeated exactly (dots, one line printed again and again) are never taken for such a copy, as they could be a job's output: a typed line like that keeps its copies.
+
+### RadUI
+- window (Windows): changing light or dark mode, the accent colour, text size, contrast or animations in the system's settings reaches a running app. The message was awaited in a window that never gets it (#186).
+
+## 0.3.1 (2026-12-23)
 
 Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).
 

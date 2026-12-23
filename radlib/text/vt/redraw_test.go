@@ -300,7 +300,11 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if s.FirstLine() != 0 || s.hist.total != 2 {
 		t.Errorf("history has %d lines, want the 2 of the output", s.hist.total)
 	}
-	line := "$ echo " + strings.Repeat("word ", 30)
+	line := "$ echo"
+	for i := range 30 {
+		line += fmt.Sprintf(" w%03d", i)
+	}
+	line += " "
 	for range 3 {
 		s.Write([]byte("\r\x1b[H\x1b[2J" + line))
 	}
@@ -328,19 +332,117 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 150+150-4*20 {
 		t.Errorf("%d zeros are left of 300, less the cleared screen of 80", got)
 	}
+	// Not even when as many of them come in the clear's own Write: rows
+	// that read the same over and over are never taken for a copy.
+	s.Write([]byte("\r\x1b[H\x1b[2J$ " + zeros))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ " + zeros))
+	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 300 {
+		t.Errorf("%d zeros are left after two more rounds", got)
+	}
 	// bash clears twice for Ctrl+L, and may draw more than once in one
 	// Write: one copy of a tall line's top at most, not one each time.
 	s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line))
-	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word")
+	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo w000")
 	for range 5 {
 		s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line + "\x1b[H\x1b[2J" + line))
 	}
-	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word"); got > before {
+	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo w000"); got > before {
 		t.Errorf("%d drawings of the line are in the text, were %d", got, before)
 	}
 	// A program that is not at a prompt clears as it says.
 	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))
 	if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "run") {
 		t.Errorf("a program's clear kept its screen: %q", got)
+	}
+}
+
+// bash 5.3 typing: at each key a clear and all of a line taller than
+// the window again, in pieces of the shell's output buffer when a fast
+// reader takes them one by one. No copy of the line's top stays.
+func TestPromptClearSplitDrawing(t *testing.T) {
+	for _, cut := range []int{0, 1024, 2048, 4096} {
+		s := NewScreen(111, 14, &Options{Scrollback: 1000})
+		s.Write([]byte("out1\r\nout2\r\n\x1b[?2004h"))
+		var line strings.Builder
+		line.WriteString("rad$ echo")
+		for i := range 215 {
+			fmt.Fprintf(&line, " word%02d", i)
+		}
+		s.Write([]byte(line.String())) // typed: it scrolls its top away
+		for i := range 40 {
+			fmt.Fprintf(&line, "%c", 'a'+i%26)
+			b := []byte("\x1b[H\x1b[2J" + line.String())
+			for cut > 0 && len(b) > cut {
+				s.Write(b[:cut])
+				b = b[cut:]
+			}
+			s.Write(b)
+		}
+		got := strings.Join(logicalLines(s), "\n")
+		if n := strings.Count(got, "word00 "); n != 1 {
+			t.Errorf("pieces of %d: the line's top is there %d times", cut, n)
+		}
+		if !strings.HasPrefix(got, "out1\nout2\n") {
+			t.Errorf("pieces of %d: the output is gone: %.40q", cut, got)
+		}
+	}
+}
+
+// A burst left open is over when more rows have scrolled away than the
+// old drawing had in the history: blank output without a line break
+// after it is not looked through again at every Write.
+func TestPromptClearBurstEnds(t *testing.T) {
+	s := NewScreen(80, 24, &Options{Scrollback: 100000})
+	line := "$ echo " + strings.Repeat("word ", 500)
+	s.Write([]byte("\x1b[?2004h" + line))
+	b := []byte("\x1b[H\x1b[2J" + line)
+	s.Write(b[:1024])
+	if !s.prompt.copyBurst {
+		t.Fatal("the burst is not open after a full piece")
+	}
+	blank := []byte(strings.Repeat(" ", 4096))
+	for range 40 {
+		s.Write(blank)
+	}
+	if s.prompt.copyBurst || s.prompt.copyTo != 0 {
+		t.Error("the burst is still open after 2000 blank rows")
+	}
+}
+
+func TestRepeats(t *testing.T) {
+	typed := "$ echo"
+	for i := range 120 {
+		typed += fmt.Sprintf(" word%02d", i)
+	}
+	for _, c := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"numbered words", typed, false},
+		{"a short line", "$ echo hi", false},
+		{"dots", "$ " + strings.Repeat(".", 400), true},
+		{"dots after a long prompt", strings.Repeat("p", 50) + "$ " + strings.Repeat(".", 400), true},
+		{"a short pattern", "$ " + strings.Repeat("ab", 10), true},
+		{"a repeated line", "$ " + strings.Repeat("Downloading package 12 of 40 ", 30), true},
+		{"a repeated line with a counter", "$ " + strings.Repeat("progress: 100% of the file  ", 9) + strings.Repeat("progress: 101% of the file  ", 9), true},
+		{"the same word typed again and again", "$ echo " + strings.Repeat("word ", 60), true},
+		{"numbered paths", "$ ls " + func() (l string) {
+			for i := range 60 {
+				l += fmt.Sprintf("/home/user/projects/photos/2026/december/img_%04d.jpeg ", i)
+			}
+			return l
+		}(), false},
+		{"long numbered paths", "$ ls " + func() (l string) {
+			for i := range 30 {
+				l += fmt.Sprintf("/srv/data/archive/backups/weekly/%s/snapshot-%05d.tar.zst ", strings.Repeat("x", 90), i)
+			}
+			return l
+		}(), false},
+		{"prose", "$ git commit -m 'the quick brown fox jumps over the lazy dog and then " +
+			"runs back home before the rain starts falling on the old tin roof again'", false},
+	} {
+		if got := repeats([]rune(c.text)); got != c.want {
+			t.Errorf("%s: repeats = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

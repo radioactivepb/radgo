@@ -1,0 +1,264 @@
+package build
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/app/install"
+	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
+
+// careless loads a DLL by its bare name, as many programs do.
+const careless = `package main
+
+import "syscall"
+
+func main() { syscall.MustLoadDLL("version.dll") }
+`
+
+// TestWindowsSetupIgnoresPlantedDLLs runs the setup program and
+// uninstall.exe from a folder that holds a DLL for every system DLL they
+// load, as a web page could have put into the Downloads folder, and fails
+// if Windows takes one from there. An elevated test run (GitHub's runners)
+// checks the setup program's refusal only.
+func TestWindowsSetupIgnoresPlantedDLLs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	dir := radgoModule(t)
+	writeFile(t, filepath.Join(dir, "cmd/hello/main.go"), setupProgram)
+	writeFile(t, filepath.Join(dir, "cmd/careless/main.go"), careless)
+	name := fmt.Sprintf("radlib dll test %d", os.Getpid())
+	id := fmt.Sprintf("radlib.test.dll%d", os.Getpid())
+	b, _ := newTest(t, dir, "setup", "careless")
+	exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: []Target{Host()}})
+	bad := b.Exe("careless", "./cmd/careless", &ExeOptions{Targets: []Target{Host()}})
+	s := b.WindowsInstaller("setup", exe, &pack.App{ID: id, Name: name, Developer: "radgo tests", Summary: "a test"}, nil)
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	downloads := t.TempDir()
+	put := func(from string) string {
+		t.Helper()
+		data, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to := filepath.Join(downloads, filepath.Base(from))
+		if err := os.WriteFile(to, data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return to
+	}
+	setup, control := put(s.OutputPaths()[0]), put(bad.OutputPaths()[0])
+
+	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	// Real copies, so that a program that takes one goes on working and
+	// shows all it would load.
+	plant := func(folder string, loaded []string) {
+		t.Helper()
+		names := []string{
+			"version.dll", "uxtheme.dll", "comctl32.dll", "dwmapi.dll", "cryptbase.dll", "bcryptprimitives.dll",
+			"cryptsp.dll", "profapi.dll", "propsys.dll", "sspicli.dll", "userenv.dll", "windows.storage.dll",
+			"wldp.dll", "winmm.dll", "ws2_32.dll", "mswsock.dll", "powrprof.dll", "textshaping.dll",
+			"textinputframework.dll", "coremessaging.dll", "coreuicomponents.dll", "ntmarta.dll", "apphelp.dll",
+			"linkinfo.dll", "ntshrui.dll", "srvcli.dll", "cscapi.dll", "netutils.dll", "edputil.dll",
+			"urlmon.dll", "iertutil.dll", "secur32.dll", "winsta.dll", "dbghelp.dll", "oleacc.dll", "gdiplus.dll",
+		}
+		for _, p := range loaded {
+			names = append(names, strings.ToLower(filepath.Base(p)))
+		}
+		slices.Sort(names)
+		n := 0
+		for _, name := range slices.Compact(names) {
+			data, err := os.ReadFile(filepath.Join(system, name))
+			if err != nil {
+				continue // not on this Windows, or loaded from elsewhere
+			}
+			if err := os.WriteFile(filepath.Join(folder, name), data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+		t.Logf("%d DLLs planted", n)
+	}
+	inside := func(paths []string, folder string) (in []string) {
+		for _, p := range paths {
+			if d, err := os.Stat(filepath.Dir(p)); err == nil {
+				if f, err := os.Stat(folder); err == nil && os.SameFile(d, f) {
+					in = append(in, filepath.Base(p))
+				}
+			}
+		}
+		return in
+	}
+	// check runs exe twice: to see what it loads, and with that planted.
+	check := func(want int, exe, title string, args ...string) {
+		t.Helper()
+		for range 2 {
+			code, loaded := loadedDLLs(t, exe, title, args...)
+			if code != want {
+				t.Errorf("%s %q: exit code %d, want %d", filepath.Base(exe), args, code, want)
+			}
+			if in := inside(loaded, filepath.Dir(exe)); len(in) > 0 {
+				t.Errorf("%s %q loaded %q from its own folder", filepath.Base(exe), args, in)
+			}
+			t.Logf("%s %q loaded %q", filepath.Base(exe), args, loaded)
+			plant(filepath.Dir(exe), loaded)
+		}
+	}
+
+	plant(downloads, nil)
+	if _, loaded := loadedDLLs(t, control, ""); !slices.Contains(inside(loaded, downloads), "version.dll") {
+		t.Fatalf("the careless program did not load the planted version.dll, so this test shows nothing: %q", loaded)
+	}
+
+	if privilege.Elevated() {
+		check(5, setup, "Setup")
+		check(5, setup, "", "--silent")
+		return
+	}
+	t.Cleanup(func() {
+		if inst, err := install.Find(id); err == nil && inst != nil {
+			t.Log("cleaning up:", install.Uninstall(context.Background(), id, nil))
+		}
+		for p := range tempUninstallers(t) {
+			os.Remove(p)
+		}
+	})
+	check(1602, setup, name+" Setup")
+	check(0, setup, "", "--silent", "--desktop")
+	inst, err := install.Find(id)
+	if err != nil || inst == nil {
+		t.Fatalf("Find: %+v, %v", inst, err)
+	}
+	un := filepath.Join(inst.Dir, "uninstall.exe")
+	t.Cleanup(func() { os.RemoveAll(inst.Dir) }) // what was planted there
+	key := `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + id
+	quiet, err := win32.RegString(win32.HKEY_CURRENT_USER, key, "QuietUninstallString")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Fields(strings.TrimPrefix(quiet, `"`+un+`"`))
+	plant(inst.Dir, nil)
+	code, loaded := loadedDLLs(t, un, "", args...)
+	if in := inside(loaded, inst.Dir); code != 0 || len(in) > 0 {
+		t.Errorf("uninstall.exe: exit code %d, loaded %q from its own folder", code, in)
+	}
+	t.Logf("uninstall.exe loaded %q", loaded)
+}
+
+var (
+	dbgKernel32                   = win32.NewDLL("kernel32.dll")
+	procWaitForDebugEvent         = dbgKernel32.Proc("WaitForDebugEvent")
+	procContinueDebugEvent        = dbgKernel32.Proc("ContinueDebugEvent")
+	procGetFinalPathNameByHandleW = dbgKernel32.Proc("GetFinalPathNameByHandleW")
+)
+
+// loadedDLLs runs exe in its own folder as a debugger does, which hears of
+// each DLL that the program and the programs it starts load, also of those
+// they drop again. It presses Cancel in the window called title, if one is
+// named. It returns the exit code and the DLLs' paths.
+func loadedDLLs(t *testing.T, exe, title string, args ...string) (int, []string) {
+	t.Helper()
+	const (
+		debugProcess = 1 // DEBUG_PROCESS
+
+		exceptionEvent     = 1
+		createProcessEvent = 3
+		exitProcessEvent   = 5
+		loadDLLEvent       = 6
+
+		breakpoint    = 0x80000003
+		wowBreakpoint = 0x4000001F
+		dbgContinue   = 0x00010002
+		dbgNotHandled = 0x80010001
+	)
+	runtime.LockOSThread() // the thread that starts a program is its debugger
+	defer runtime.UnlockOSThread()
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: debugProcess}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		limit := time.After(2 * time.Minute)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-limit:
+				cmd.Process.Kill()
+				return
+			case <-time.After(300 * time.Millisecond):
+				if title == "" {
+					continue
+				}
+				h, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win32.UTF16Ptr("#32770"))), uintptr(unsafe.Pointer(win32.UTF16Ptr(title))))
+				if h != 0 {
+					win32.PostMessage(win32.HWND(h), tdmClickButton, 2, 0)
+				}
+			}
+		}
+	}()
+
+	var loaded []string
+	path := func(file syscall.Handle) string {
+		if file == 0 {
+			return "?"
+		}
+		defer syscall.CloseHandle(file)
+		buf := make([]uint16, 4096)
+		procGetFinalPathNameByHandleW.Call(uintptr(file), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
+		return strings.TrimPrefix(syscall.UTF16ToString(buf), `\\?\`)
+	}
+	for running := 0; ; {
+		var ev struct { // DEBUG_EVENT
+			code, pid, tid uint32
+			info           struct {
+				first uintptr // EXCEPTION_RECORD.ExceptionCode, or a file handle
+				rest  [22]uintptr
+			}
+		}
+		if r, _, err := procWaitForDebugEvent.Call(uintptr(unsafe.Pointer(&ev)), 150_000); r == 0 {
+			cmd.Process.Kill()
+			t.Fatalf("WaitForDebugEvent: %v", err)
+		}
+		status := uintptr(dbgContinue)
+		switch ev.code {
+		case exceptionEvent:
+			if c := uint32(ev.info.first); c != breakpoint && c != wowBreakpoint {
+				status = dbgNotHandled
+			}
+		case createProcessEvent:
+			running++
+			path(syscall.Handle(ev.info.first))
+		case exitProcessEvent:
+			running--
+		case loadDLLEvent:
+			loaded = append(loaded, path(syscall.Handle(ev.info.first)))
+		}
+		procContinueDebugEvent.Call(uintptr(ev.pid), uintptr(ev.tid), status)
+		if running == 0 {
+			break
+		}
+	}
+	cmd.Wait()
+	return cmd.ProcessState.ExitCode(), loaded
+}

@@ -9,11 +9,12 @@ package a11y
 // and role and two offsets in UTF-16 units, under its own mutex (UIA may
 // call one range from several threads). It reads the node's current
 // Text on every call and clamps its offsets, so a range that outlives an
-// edit stays valid. Units: Character (grapheme cluster), Word (Format
-// too), Line (the visual lines when Text.Lines is set, else "\n"
-// lines), Paragraph ("\n" lines), Document (Page too). Attributes are
-// not served: GetAttributeValue answers UIA's reserved "not supported"
-// value and FindAttribute finds nothing.
+// edit stays valid. Units: Character (grapheme cluster), Word, Format
+// (the runs of Text.Runs, else Word), Line (the visual lines when
+// Text.Lines is set, else "\n" lines), Paragraph ("\n" lines), Document
+// (Page too). Attributes and link elements come from Text.Runs
+// (uiaattr.go); without runs GetAttributeValue answers UIA's reserved
+// "not supported" value and FindAttribute finds nothing.
 
 import (
 	"math"
@@ -45,7 +46,7 @@ const maxMoves = 1 << 20
 func bindTextMethods(set func(ifaceIndex, string, func(*comObject, *callArgs) uintptr)) {
 	set(uiText, "GetSelection", textGetSelection)
 	set(uiText, "GetVisibleRanges", textVisibleRanges)
-	set(uiText, "RangeFromChild", func(o *comObject, a *callArgs) uintptr { return uintptr(eInvalidArg) })
+	set(uiText, "RangeFromChild", textRangeFromChild)
 	set(uiText, "RangeFromPoint", textRangeFromPoint)
 	set(uiText, "get_DocumentRange", textDocumentRange)
 	set(uiText, "get_SupportedTextSelection", func(o *comObject, a *callArgs) uintptr {
@@ -60,7 +61,7 @@ func bindTextMethods(set func(ifaceIndex, string, func(*comObject, *callArgs) ui
 	set(uiTextRange, "Compare", rangeCompare)
 	set(uiTextRange, "CompareEndpoints", rangeCompareEndpoints)
 	set(uiTextRange, "ExpandToEnclosingUnit", rangeExpand)
-	set(uiTextRange, "FindAttribute", func(o *comObject, a *callArgs) uintptr { return rangeCheck(o) })
+	set(uiTextRange, "FindAttribute", rangeFindAttribute)
 	set(uiTextRange, "FindText", rangeFindText)
 	set(uiTextRange, "GetAttributeValue", rangeAttribute)
 	set(uiTextRange, "GetBoundingRectangles", rangeBounds)
@@ -152,6 +153,9 @@ func enclosing(tx *Text, unit int32, b int) (int, int) {
 	}
 	for b > 0 && !utf8.RuneStart(s[b]) {
 		b--
+	}
+	if unit == textUnitFormat && len(tx.Runs) > 0 {
+		return formatSpan(tx, b)
 	}
 	switch unitOf(unit) {
 	case textUnitCharacter, textUnitWord:
@@ -672,16 +676,6 @@ func indexFold(hay, needle string, backward bool) int {
 	return at
 }
 
-func rangeAttribute(o *comObject, a *callArgs) uintptr {
-	if hr := rangeCheck(o); hresult(hr) != sOK {
-		return hr
-	}
-	if p := callOut("UiaGetReservedNotSupportedValue", func(s uiaOS) uintptr { return s.notSupportedValue() }); p != 0 {
-		(*variant)(ptrAt(a.out(1))).setPtr(vtUnknown, p)
-	}
-	return uintptr(sOK)
-}
-
 // lineRects are the boxes of [bs, be) on each line it touches, in window
 // coordinates; a degenerate range gets a zero-width box at its caret.
 func lineRects(tx *Text, bs, be int) []gfx.Rect {
@@ -726,21 +720,6 @@ func rangeBounds(o *comObject, a *callArgs) uintptr {
 		return uintptr(eOutOfMemory)
 	}
 	writeWord(a.out(0), sa)
-	return uintptr(sOK)
-}
-
-func rangeEnclosing(o *comObject, a *callArgs) uintptr {
-	r, hr := rangeOf(o)
-	if hr != sOK {
-		return uintptr(hr)
-	}
-	r.mu.Lock()
-	rc, hr := r.resolve()
-	r.mu.Unlock()
-	if hr != sOK {
-		return uintptr(hr)
-	}
-	give(a, 0, r.w.objFor(rc.c.s, r.id), uiSimple)
 	return uintptr(sOK)
 }
 
@@ -893,11 +872,4 @@ func rangeSelect(o *comObject, a *callArgs) uintptr {
 		return uintptr(uiaEElementNotEnabled)
 	}
 	return rc.c.request(Request{Kind: SetSelection, Start: rc.bs, End: rc.be})
-}
-
-func rangeChildren(o *comObject, a *callArgs) uintptr {
-	if hr := rangeCheck(o); hresult(hr) != sOK {
-		return hr
-	}
-	return giveRanges(a, 0)
 }

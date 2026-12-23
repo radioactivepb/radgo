@@ -507,6 +507,7 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 		line = line[:0]
 	}
 	k := int64(len(lines))
+	s.histEdits++
 	if at >= h.total {
 		// Above a row of the screen: the rows over it scroll away first.
 		r := int(at - h.total)
@@ -599,6 +600,7 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	if k <= 0 || to > h.total || int64(h.n) < h.total-from {
 		return
 	}
+	s.histEdits++
 	var after [][]Cell
 	for h.total > to {
 		after = append(after, h.pop())

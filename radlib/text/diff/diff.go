@@ -3,6 +3,7 @@ package diff
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -45,7 +46,7 @@ var (
 // ErrTooLarge with errors.Is.
 type LimitError struct {
 	// Limit is the name of the option field that was exceeded, such as
-	// "Options.MaxElements" or "ParseOptions.MaxSize".
+	// "MaxElements" or "MaxSize", without the name of its options type.
 	Limit string
 
 	// Max is the limit's value in effect (after defaults were applied),
@@ -53,8 +54,8 @@ type LimitError struct {
 	Max int64
 }
 
-// Error returns a message such as "diff: input exceeds
-// Options.MaxElements (2097152)".
+// Error returns a message such as "diff: input exceeds MaxElements
+// (2097152)".
 func (e *LimitError) Error() string {
 	return "diff: input exceeds " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
 }
@@ -306,6 +307,9 @@ const (
 // comparison. The functions copy what they need; changing the Options
 // afterwards has no effect, and one Options may be shared by goroutines
 // that do not change it.
+//
+// A limit (MaxElements, MaxCost, MaxWork) of zero means its default, a
+// negative one no limit, for trusted input only.
 type Options struct {
 	// Algorithm chooses the diff algorithm. Zero means Myers. A value
 	// that is not one of the Algorithm constants gives ErrInvalid.
@@ -378,7 +382,7 @@ func Slices[T comparable](a, b []T, opt *Options) (Script, error) {
 		return Script{}, err
 	}
 	if len(a) > o.MaxElements || len(b) > o.MaxElements {
-		return Script{}, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+		return Script{}, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	ia, ib, work := intern(a, b, o.MaxWork)
 	return compare(ia, ib, o, work), nil
@@ -397,16 +401,22 @@ func (o *Options) resolve() (Options, error) {
 	if r.Space > SpaceAll {
 		return r, fmt.Errorf("%w: unknown Options.Space %d", ErrInvalid, r.Space)
 	}
-	if r.MaxElements <= 0 {
-		r.MaxElements = DefaultMaxElements
-	}
-	if r.MaxCost <= 0 {
-		r.MaxCost = DefaultMaxCost
-	}
-	if r.MaxWork <= 0 {
-		r.MaxWork = DefaultMaxWork
-	}
+	r.MaxElements = limit(r.MaxElements, DefaultMaxElements, math.MaxInt)
+	r.MaxCost = limit(r.MaxCost, DefaultMaxCost, math.MaxInt)
+	r.MaxWork = limit(r.MaxWork, DefaultMaxWork, math.MaxInt64)
 	return r, nil
+}
+
+// limit resolves a limit option: zero means def, a negative value no
+// limit (none, the largest value of the field's type).
+func limit[T int | int64](v, def, none T) T {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return none
+	}
+	return v
 }
 
 // intern maps the elements of a and b to small integers, equal elements

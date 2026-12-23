@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/widget/spellcheck"
 ```
 
-Package spellcheck marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib\-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them).
+Package spellcheck marks misspelled words in a radui TextArea or RichEditor with a wavy underline and offers corrections, using radlib\-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them).
 
 ### Quick start
 
@@ -21,9 +21,24 @@ editor.ContextMenu = func() []*widget.MenuItem {
 }
 ```
 
+A RichEditor takes the same Checker with its SetStyler; its menu comes from MenuFor:
+
+```
+rich.SetStyler(c)
+rich.ContextMenu = func() []*widget.MenuItem {
+	return append(c.MenuFor(rich, nil), rich.EditMenu()...)
+}
+```
+
+Code in it is not checked.
+
 Lines are checked as they are laid out and the results kept by line text, so typing re\-checks only the line being edited. URLs and email addresses are skipped; Ignore skips anything else that is not prose, such as code (syntax.Highlighter.HasScope tells where that is).
 
 It needs a Hunspell dictionary on disk (spell.OpenLang finds the installed ones); without one there is nothing to check against. It checks words, not grammar.
+
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -78,15 +93,18 @@ underlined: wrold
 - [type Checker](<#Checker>)
   - [func New(d \*spell.Dictionary) \*Checker](<#New>)
   - [func (c \*Checker) AddWord(area \*widget.TextArea, word string)](<#Checker.AddWord>)
+  - [func (c \*Checker) AddWordTo(t Target, word string)](<#Checker.AddWordTo>)
   - [func (c \*Checker) Dictionary() \*spell.Dictionary](<#Checker.Dictionary>)
   - [func (c \*Checker) Enabled() bool](<#Checker.Enabled>)
   - [func (c \*Checker) Forget()](<#Checker.Forget>)
   - [func (c \*Checker) Menu(area \*widget.TextArea, onAdd func(word string)) []\*widget.MenuItem](<#Checker.Menu>)
+  - [func (c \*Checker) MenuFor(t Target, onAdd func(word string)) []\*widget.MenuItem](<#Checker.MenuFor>)
   - [func (c \*Checker) SetDictionary(d \*spell.Dictionary)](<#Checker.SetDictionary>)
   - [func (c \*Checker) SetEnabled(on bool)](<#Checker.SetEnabled>)
   - [func (c \*Checker) StyleLine(i int, line string) []widget.TextStyle](<#Checker.StyleLine>)
   - [func (c \*Checker) TextChanged(start, end int, text string)](<#Checker.TextChanged>)
   - [func (c \*Checker) WordAt(text string, i int) (start, end int, word string, ok bool)](<#Checker.WordAt>)
+- [type Target](<#Target>)
 
 
 <a name="Checker"></a>
@@ -128,6 +146,17 @@ func (c *Checker) AddWord(area *widget.TextArea, word string)
 
 AddWord adds word to the dictionary for this run, forgets cached results and restyles area. Keep a personal word list yourself to add the words again at the next start. area may be nil. The checker must have a dictionary.
 
+<a name="Checker.AddWordTo"></a>
+### func (\*Checker) AddWordTo
+
+```go
+func (c *Checker) AddWordTo(t Target, word string)
+```
+
+AddWordTo is AddWord for any Target, or none when t is nil.
+
+Experimental: new in 0.4.
+
 <a name="Checker.Dictionary"></a>
 ### func (\*Checker) Dictionary
 
@@ -162,7 +191,18 @@ Forget drops the cached results, after the word list changed (Add, Remove); call
 func (c *Checker) Menu(area *widget.TextArea, onAdd func(word string)) []*widget.MenuItem
 ```
 
-Menu returns context menu items for the misspelled word at area's caret: up to five suggestions that replace it, and "Add to Dictionary", which calls onAdd (to save the word) after AddWord. It returns nil, so the menu shows only what else it holds, when the caret is not on a misspelled word.
+Menu returns context menu items for the misspelled word at area's caret: up to five suggestions that replace it, and "Add to Dictionary", which calls onAdd (to save the word) after AddWord. It returns nil, so the menu shows only what else it holds, when the caret is not on a misspelled word. In a read\-only area the suggestions are disabled.
+
+<a name="Checker.MenuFor"></a>
+### func (\*Checker) MenuFor
+
+```go
+func (c *Checker) MenuFor(t Target, onAdd func(word string)) []*widget.MenuItem
+```
+
+MenuFor is Menu for any Target.
+
+Experimental: new in 0.4.
 
 <a name="Checker.SetDictionary"></a>
 ### func (\*Checker) SetDictionary
@@ -248,5 +288,30 @@ func main() {
 
 </p>
 </details>
+
+<a name="Target"></a>
+## type Target
+
+Target is an editor whose text a Checker checks: a \*widget.TextArea, a \*widget.RichEditor or a \*widget.CodeEditor. Offsets are bytes into Text. When it also has the method IsCode(start, end int) bool, as RichEditor does, MenuFor offers nothing for words that are code.
+
+Experimental: new in 0.4; it may get more methods.
+
+```go
+type Target interface {
+    // Text returns the text.
+    Text() string
+    // Selection returns the selected range, start = end = the caret when
+    // nothing is selected.
+    Selection() (start, end int)
+    // Select selects from anchor to caret.
+    Select(anchor, caret int)
+    // Replace replaces [start, end) with s as one undo step.
+    Replace(start, end int, s string)
+    // ReadOnly reports whether the user may not edit the text.
+    ReadOnly() bool
+    // Restyle has the text marked again.
+    Restyle()
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -66,10 +66,13 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		}
 		data, err := b.receive(func(fd int) error { return o.Receive(mime, fd) })
 		if err != nil {
+			// No finish: it says that the drop worked, and the source of a
+			// move then deletes its data. Destroy alone cancels the drag.
 			b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: d.x, Y: d.y})
-		} else {
-			b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
+			o.Destroy()
+			return
 		}
+		b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
 		o.Finish()
 		o.Destroy()
 	}
@@ -112,15 +115,21 @@ func (ww *wlWindow) acceptDrop(mime string) {
 }
 
 // startDrag offers data from a drag that began with the last button
-// press in this window.
+// press in this window. The button must be held still: the compositor
+// ignores start_drag for a press that is over, without cancelling the
+// source, and the DragEndEvent would never come (#172). Unlike on X11 and
+// Windows the drop cannot be made up for: only the compositor knows
+// which surface is under the pointer.
 func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	b := ww.b
-	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 {
+	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 || ww.grab == 0 {
 		return false
 	}
 	d := &b.clip.dnd
 	if d.src != nil {
-		d.src.Destroy()
+		// The old drag ends with DragNone, as on X11: its target never
+		// answered the drop, or the compositor never began it.
+		d.src.OnCancelled()
 	}
 	src, err := b.dataMgr.CreateDataSource()
 	if err != nil {

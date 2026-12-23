@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,21 +39,11 @@ type ignoreLimits struct {
 func (ig *Ignore) limit() ignoreLimits {
 	o := &ig.opt
 	l := ignoreLimits{o.MaxFileSize, o.MaxRules, o.MaxTotalRuleBytes, o.MaxFiles, o.MaxPatternLength}
-	if l.maxFileSize <= 0 {
-		l.maxFileSize = DefaultMaxIgnoreFileSize
-	}
-	if l.maxRules <= 0 {
-		l.maxRules = DefaultMaxRules
-	}
-	if l.maxTotalBytes <= 0 {
-		l.maxTotalBytes = DefaultMaxTotalRuleBytes
-	}
-	if l.maxFiles <= 0 {
-		l.maxFiles = DefaultMaxIgnoreFiles
-	}
-	if l.maxPatternLen <= 0 {
-		l.maxPatternLen = DefaultMaxPatternLength
-	}
+	l.maxFileSize = limit(l.maxFileSize, DefaultMaxIgnoreFileSize, math.MaxInt64)
+	l.maxRules = limit(l.maxRules, DefaultMaxRules, math.MaxInt)
+	l.maxTotalBytes = limit(l.maxTotalBytes, DefaultMaxTotalRuleBytes, math.MaxInt)
+	l.maxFiles = limit(l.maxFiles, DefaultMaxIgnoreFiles, math.MaxInt)
+	l.maxPatternLen = limit(l.maxPatternLen, DefaultMaxPatternLength, math.MaxInt)
 	return l
 }
 
@@ -338,7 +329,7 @@ func (ig *Ignore) readIgnore(fsys fs.FS, dir string, entries []fs.DirEntry, file
 	} else if !fi.Mode().IsRegular() {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, lim.maxFileSize+1))
+	data, err := io.ReadAll(io.LimitReader(f, min(lim.maxFileSize, math.MaxInt64-1)+1))
 	if err != nil {
 		return fmt.Errorf("glob: %s: %w", path, err)
 	}

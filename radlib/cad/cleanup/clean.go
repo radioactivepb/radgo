@@ -306,16 +306,17 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 // a spiral growing 30% per step can become one arc), so do not pass NaN.
 type ArcOptions struct {
 	// MaxTurn is the most the direction may change at one vertex of an
-	// arc, in radians. Zero means 30° (π/6).
+	// arc, in radians. Zero or negative means 30° (π/6).
 	MaxTurn float64
 	// MaxDeviationPct is the most a vertex may lie off the fitted circle,
-	// in percent of the radius. Zero means 1.
+	// in percent of the radius. Zero or negative means 1.
 	MaxDeviationPct float64
-	// MinSegments is the fewest segments that make an arc. Zero means 4.
+	// MinSegments is the fewest segments that make an arc. Zero or negative
+	// means 4.
 	MinSegments int
 	// Tolerance is the distance at which two points are the same, in
 	// drawing units; a run that closes within it becomes a full circle.
-	// Zero means 0.01.
+	// Zero or negative means 0.01.
 	Tolerance float64
 	// AbsDeviation, when positive, is a deviation in drawing units that
 	// is always allowed (the coordinate quantisation of the source, such

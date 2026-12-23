@@ -473,34 +473,7 @@ func FuzzValidate(f *testing.F) {
 	f.Add([]byte{0, 0, 2, 2, 2, 0, 0, 2})
 	f.Add([]byte{0, 0, 8, 0, 8, 8, 0, 8, 0xff, 0, 4, 4, 3, 8, 4, 4, 5})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		// 0xff bytes split the input into rings; rings after the first
-		// are holes, and a second 0xff 0xff starts a new polygon.
-		var mp MultiPolygon
-		cur := Polygon{}
-		var ring []byte
-		flush := func() {
-			r := Ring(geomFuzzPoints(ring))
-			ring = nil
-			if cur.Outer == nil {
-				cur.Outer = r
-			} else {
-				cur.Holes = append(cur.Holes, r)
-			}
-		}
-		for i := 0; i < len(data); i++ {
-			if data[i] == 0xff {
-				flush()
-				if i+1 < len(data) && data[i+1] == 0xff {
-					mp = append(mp, cur)
-					cur = Polygon{}
-					i++
-				}
-				continue
-			}
-			ring = append(ring, data[i])
-		}
-		flush()
-		mp = append(mp, cur)
+		mp := fuzzMulti(data)
 		if len(mp) > 4 || len(mp.Rings()) > 8 {
 			return
 		}
@@ -515,6 +488,38 @@ func FuzzValidate(f *testing.F) {
 			t.Fatalf("%v: Validate says %v, brute force says valid=%v", mp, err, want)
 		}
 	})
+}
+
+// fuzzMulti decodes data as polygons: 0xff bytes split the input into
+// rings, rings after the first are holes, and 0xff 0xff starts a new
+// polygon.
+func fuzzMulti(data []byte) MultiPolygon {
+	var mp MultiPolygon
+	cur := Polygon{}
+	var ring []byte
+	flush := func() {
+		r := Ring(geomFuzzPoints(ring))
+		ring = nil
+		if cur.Outer == nil {
+			cur.Outer = r
+		} else {
+			cur.Holes = append(cur.Holes, r)
+		}
+	}
+	for i := 0; i < len(data); i++ {
+		if data[i] == 0xff {
+			flush()
+			if i+1 < len(data) && data[i+1] == 0xff {
+				mp = append(mp, cur)
+				cur = Polygon{}
+				i++
+			}
+			continue
+		}
+		ring = append(ring, data[i])
+	}
+	flush()
+	return append(mp, cur)
 }
 
 // geomStress multiplies the iteration counts of the random tests; set

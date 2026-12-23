@@ -46,7 +46,7 @@ A line holds at most [Options.MaxLine] bytes ([DefaultMaxLine](<#DefaultMaxLine>
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path builds but has not yet been run.
+Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path has no such test; it was tried by hand on Windows 11 (0.3), where resizing the window, before the resize fix (\#105), could leave blank space and copies of the prompt.
 
 <details><summary>Example (Repl)</summary>
 <p>
@@ -178,7 +178,7 @@ const DefaultMaxHistory = 1000
 const DefaultMaxHistoryLine = 64 << 10
 ```
 
-<a name="DefaultMaxLine"></a>DefaultMaxLine is the longest line, in bytes, when Options.MaxLine is 0.
+<a name="DefaultMaxLine"></a>DefaultMaxLine is the longest line, in bytes, when Options.MaxLine is 0 or less.
 
 ```go
 const DefaultMaxLine = 1 << 20
@@ -338,9 +338,10 @@ HistoryOptions configure a [History](<#History>). A nil \*HistoryOptions means t
 
 ```go
 type HistoryOptions struct {
-    // Max is the number of entries kept; 0 means DefaultMaxHistory.
+    // Max is the number of entries kept; 0 or negative means
+    // DefaultMaxHistory.
     Max int
-    // MaxLine is the longest entry in bytes; 0 means
+    // MaxLine is the longest entry in bytes; 0 or negative means
     // DefaultMaxHistoryLine. Longer lines are not added, and longer
     // entries in a file are skipped.
     MaxLine int
@@ -378,9 +379,9 @@ type Options struct {
     // a second Tab lists them above the prompt. It runs on ReadLine's
     // goroutine and may use Writer.
     Complete func(text string, cursor int) (start int, c []Completion)
-    // MaxLine is the longest line in bytes; 0 means DefaultMaxLine.
-    // Typing or pasting past it is refused with a bell; in plain mode a
-    // longer line is an ErrTooLarge.
+    // MaxLine is the longest line in bytes; 0 or negative means
+    // DefaultMaxLine. Typing or pasting past it is refused with a bell; in
+    // plain mode a longer line is an ErrTooLarge.
     MaxLine int
     // Plain reads plain lines and never edits.
     Plain bool

@@ -312,8 +312,9 @@ type Reader struct {
     Title                 string
     MuxingApp, WritingApp string
     // Duration is the segment's length from its Info element, or 0 when
-    // the file does not say (live streams, some muxers). It is the same
-    // length every Track.Duration holds, as a time.Duration.
+    // the file does not say (live streams, some muxers). It is the end of
+    // the last block. Every Track.Duration holds it less the delay of the
+    // track, which is too long for a track that ends before the others.
     Duration time.Duration
     // contains filtered or unexported fields
 }
@@ -410,9 +411,11 @@ Frames of tracks with ContentEncodings are returned decoded: header stripping (C
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. Of several key frames in a cluster with the same time it takes the first. For tracks with a seek pre\-roll (Opus), t is moved back by it first. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
+Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. Of several key frames in a cluster with the same time it takes the first. For tracks with a seek pre\-roll (Opus), t is moved back by it first. A t less than 0 reaches packets from before the start, which a cut file can have; a t before the first packet means that one. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
 
-Without Cues, when the last cluster at or before t starts between two key frames, Seek goes back over a limited number of clusters for a video track. If it finds none, the next packet is no key frame.
+Without Cues, when the last cluster at or before t starts between two key frames, Seek goes back over a limited number of clusters for a video track. If it finds none, the next packet is no key frame. The scan takes one cluster timed after t, between earlier ones, for a damaged time.
+
+Damage met after the key frame is not an error of Seek: ReadPacket returns it after the packets before it. Going back, Seek takes no key frame from before damage, as reading from there would not reach t.
 
 <details><summary>Example</summary>
 <p>
@@ -466,7 +469,7 @@ TrackErr returns the \*TrackError that ReadPacket returns in place of every bloc
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the file's tracks. Timestamps are in units of Track.Timescale (1000 per second for the usual TimestampScale). CodecDelay is converted to samples at the track's sample rate and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded (ContentEncodings with scope 2 undone); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
+Tracks returns the file's tracks. Timestamps are in units of Track.Timescale (1000 per second for the usual TimestampScale). CodecDelay is converted to samples at the track's sample rate, to the nearest one, and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded (ContentEncodings with scope 2 undone); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
@@ -526,8 +529,8 @@ Packet timestamps are in each track's Timescale (Track.Timescale; 0 means 1000, 
 type Writer struct {
 
     // ClusterDuration is the target length of a cluster in milliseconds:
-    // 0 means 2000 with video and 5000 for audio-only files. Set it
-    // before the first packet.
+    // 0 or negative means 2000 with video and 5000 for audio-only files.
+    // Set it before the first packet.
     ClusterDuration int64
     // WritingApp is stored in the segment info.
     WritingApp string

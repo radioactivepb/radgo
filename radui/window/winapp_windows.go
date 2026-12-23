@@ -124,6 +124,7 @@ func (h winWin) monitor() (m Monitor, ok bool) {
 	h.call(func() { m, ok = h.ww.monitor() })
 	return m, ok
 }
+
 func (h winWin) minimize() { h.call(h.ww.minimize) }
 func (h winWin) reposition(o PopupOptions) (ok bool) {
 	h.call(func() { ok = h.ww.reposition(o) })

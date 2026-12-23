@@ -25,7 +25,7 @@ Systems:
 
 - Linux: /dev/ptmx and /dev/pts (TIOCGPTN, TIOCSPTLCK). Tested.
 - macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as posix\_openpt, grantpt, unlockpt and ptsname do. The tests passed on a Mac (macOS 27.3, Apple silicon) on Dec 18, 2026, after two fixes to test assumptions.
-- Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, and runs on the GitHub Windows runners, not yet on a Windows desktop.
+- Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, and runs on the GitHub Windows runners; on a Windows desktop it has been tried by hand through widget/terminal (0.3).
 - Older Windows, Windows built with Go 1.24, and every other system: every function returns ErrUnsupported.
 
 The functions are safe for concurrent use.
@@ -38,7 +38,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. macOS has run the tests once on a real Mac; Close unblocking a pending Read there is not verified. The Windows ConPTY backend has run only on the GitHub Windows runners, not on a Windows desktop.
+Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. The tests, Close unblocking a pending Read among them, run on GitHub's Macs and have passed on a real Mac. The Windows ConPTY backend is tested on the GitHub Windows runners and was tried by hand on Windows 11 through widget/terminal (0.3).
 
 <details><summary>Example</summary>
 <p>

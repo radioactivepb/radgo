@@ -170,6 +170,7 @@ type x11Window struct {
 	cursor    Cursor
 	inside    bool
 	held      []Button
+	ups       releases[x11Release] // for a late StartDrag (dnd_late.go)
 	maximized bool
 	fullscr   bool
 	hidden    bool
@@ -1229,6 +1230,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				for j := len(ww.held) - 1; j >= 0; j-- {
 					b.app.push(ButtonEvent{ww.w, ww.held[j], false, x, y, mods})
 				}
+				if len(ww.held) > 0 {
+					ww.ups.add(b.app, false, x11Release{})
+				}
 				ww.held = ww.held[:0]
 			}
 			if len(ww.held) == 0 {
@@ -1515,6 +1519,9 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 		}
 	}
 	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, mods})
+	if !pressed && len(ww.held) == 0 {
+		b.dndUp(ww, ie)
+	}
 	if !pressed && len(ww.held) == 0 && !ww.inside {
 		// The drag ended outside the window.
 		b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})

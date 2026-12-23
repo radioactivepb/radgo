@@ -46,7 +46,7 @@
 //
 // # Status
 //
-// Experimental: written to the Win32 documentation, with structure
-// sizes checked against the Windows SDK for 386 and amd64, and run
-// under Wine 9; not yet run on Windows itself.
+// Experimental: written to the Win32 documentation, with structure sizes
+// checked against the Windows SDK for 386 and amd64, run under Wine 9,
+// and tested on GitHub's Windows machines.
 package win32

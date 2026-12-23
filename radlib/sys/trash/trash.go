@@ -67,13 +67,15 @@
 //
 // # Status
 //
-// Experimental: run on Linux only. The freedesktop.org implementation is
-// tested on Linux (home trash, $topdir trash rules, collisions,
-// encoding); the sandbox route is tested against a fake portal only, not
-// in a real Flatpak or Snap. The Windows and macOS implementations are
-// written to their documentation and compile-checked, but have not yet
-// been run on a real Windows or macOS machine. On other systems Move
-// returns an error matching ErrUnsupported.
+// Experimental: the freedesktop.org implementation is tested on Linux
+// (home trash, $topdir trash rules, collisions, encoding); the sandbox
+// route is tested against a fake portal only, not in a real Flatpak or
+// Snap. No test of this package runs the Windows or macOS implementation.
+// Both were run on real machines with this version: a file and a folder
+// went to the Recycle Bin and came back from there to where they were, and
+// they went to the Finder's Trash (Put Back was last tried with 0.2). On GitHub's
+// Macs, app/install's end-to-end test moves an app bundle to the Trash.
+// On other systems Move returns an error matching ErrUnsupported.
 package trash
 
 import (

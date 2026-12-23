@@ -53,3 +53,15 @@ func ExampleEmoji_WithTone() {
 	fmt.Println(e.WithTone(emoji.Light), e.WithTone(emoji.Light, emoji.Dark), e.WithTone(emoji.Light, emoji.Dark).Name())
 	// Output: 🤝🏻 🫱🏻‍🫲🏿 handshake: light skin tone, dark skin tone
 }
+
+// Tab names in the user's language.
+func ExampleGroup_NameIn() {
+	for _, g := range emoji.Groups()[3:6] {
+		name, _ := g.NameIn("fr-CA")
+		fmt.Printf("%s: %s\n", g.Name(), name)
+	}
+	// Output:
+	// Animals & Nature: Animaux et nature
+	// Food & Drink: Nourriture et boisson
+	// Travel & Places: Voyage et lieux
+}

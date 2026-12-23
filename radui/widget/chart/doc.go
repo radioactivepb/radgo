@@ -53,6 +53,7 @@
 // # Status
 //
 // Experimental: new in 0.3. Visual output is checked by golden tests
-// only; screen-reader output has not been heard on macOS or Windows.
+// only; on macOS a line chart's values were heard with VoiceOver (0.3);
+// screen-reader output has not been heard on Windows.
 // The API may change.
 package chart

@@ -34,6 +34,7 @@ func main() {
 	flag.Parse()
 
 	app := window.NewApp()
+	defer app.Close()
 	if err := app.Err(); err != nil {
 		log.Fatalf("desktop-smoke: no window system: %v", err)
 	}

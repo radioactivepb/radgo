@@ -12,7 +12,7 @@ import (
 const DefaultScrollback = 10000
 
 // DefaultMaxPending is how many bytes Output.Writer queues before it
-// blocks, when Options.MaxPending is zero.
+// blocks, when Options.MaxPending is zero or negative.
 const DefaultMaxPending = 4 << 20
 
 // ErrClosed is returned by writes to a closed Output.Writer.
@@ -35,6 +35,13 @@ type Options struct {
 	// with Fonts, and the 8 basic colours turn bright, as xterm does by
 	// default.
 	BoldFonts []*text.Font
+	// FontBoxDrawing draws box drawing characters, block elements,
+	// Braille patterns and the Powerline separators with the font's
+	// glyphs. By default the widget draws them itself, to the exact
+	// cell, so that lines join across cells and rows.
+	//
+	// Experimental: new in 0.4.
+	FontBoxDrawing bool
 	// Palette is the colours to draw with. Nil means DarkPalette or
 	// LightPalette, following the theme's Scheme.
 	Palette *Palette
@@ -42,7 +49,7 @@ type Options struct {
 	// for double-click selection; "" means vt.DefaultWordSeparators.
 	WordSeparators string
 	// MaxPending bounds the bytes Output.Writer queues, as for
-	// DefaultMaxPending; 0 means DefaultMaxPending.
+	// DefaultMaxPending; 0 or negative means DefaultMaxPending.
 	MaxPending int
 	// OnLink is called with an OSC 8 link's URI when the user clicks it
 	// with Primary held. The URI comes from the program's output: treat

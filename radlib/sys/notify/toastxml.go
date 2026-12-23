@@ -234,18 +234,5 @@ func toastPicture(img image.Image) image.Image {
 }
 
 // validAppID reports whether id can be an AppUserModelID and a registry
-// key name: 1 to 128 ASCII letters, digits, '.', '-' and '_' (the
-// characters of a desktop file ID), not "." or "..".
-func validAppID(id string) bool {
-	if id == "" || len(id) > 128 || id == "." || id == ".." {
-		return false
-	}
-	for _, c := range []byte(id) {
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '-', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
-}
+// key name.
+func validAppID(id string) bool { return winshell.ValidAppID(id) }

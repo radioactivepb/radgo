@@ -189,8 +189,9 @@ func crossingWidth(segs []sfnt.Segment, y float64) (float64, bool) {
 // each point (control points too) outwards along the bisector of its two
 // edges' normals so that each edge moves out by s/2. Sharp corners move
 // at most 2s, and a point between edges that turn back on themselves is
-// left in place.
-func embolden(segs []sfnt.Segment, s float64, pts *[]sfnt.Point, idx *[][2]int) {
+// left in place. With xOnly, heights do not change: each point moves by
+// the horizontal part only.
+func embolden(segs []sfnt.Segment, s float64, xOnly bool, pts *[]sfnt.Point, idx *[][2]int) {
 	if s <= 0 || len(segs) == 0 {
 		return
 	}
@@ -240,6 +241,9 @@ func embolden(segs []sfnt.Segment, s float64, pts *[]sfnt.Point, idx *[][2]int) 
 			sx, sy := h*bx/d, h*by/d
 			if l := math.Hypot(sx, sy); l > 2*s {
 				sx, sy = sx*2*s/l, sy*2*s/l
+			}
+			if xOnly {
+				sy = 0
 			}
 			shift[i] = [2]float64{sx, sy}
 		}

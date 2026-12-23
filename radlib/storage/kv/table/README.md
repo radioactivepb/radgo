@@ -58,7 +58,7 @@ Indexes are identified by name. When New finds a declared index that the file la
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; the API may change. The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records; it is documented here for tools, not as a promise.
+Experimental: new in 0.3.0; the API may change. The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records; it is documented here for tools, not as a promise.
 
 <details><summary>Example</summary>
 <p>

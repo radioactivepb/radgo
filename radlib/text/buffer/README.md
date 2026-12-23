@@ -154,6 +154,7 @@ func main() {
   - [func (s Snapshot) NewReader(off int) \*Reader](<#Snapshot.NewReader>)
   - [func (s Snapshot) NextGrapheme(off int) int](<#Snapshot.NextGrapheme>)
   - [func (s Snapshot) NextWord(off int) int](<#Snapshot.NextWord>)
+  - [func (s Snapshot) NextWordOptions(off int, o \*segment.Options) int](<#Snapshot.NextWordOptions>)
   - [func (s Snapshot) Offset(p Pos) int](<#Snapshot.Offset>)
   - [func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int](<#Snapshot.OffsetAtColumn>)
   - [func (s Snapshot) OffsetUnits(p Pos, u Unit) int](<#Snapshot.OffsetUnits>)
@@ -161,6 +162,7 @@ func main() {
   - [func (s Snapshot) PosUnits(off int, u Unit) Pos](<#Snapshot.PosUnits>)
   - [func (s Snapshot) PrevGrapheme(off int) int](<#Snapshot.PrevGrapheme>)
   - [func (s Snapshot) PrevWord(off int) int](<#Snapshot.PrevWord>)
+  - [func (s Snapshot) PrevWordOptions(off int, o \*segment.Options) int](<#Snapshot.PrevWordOptions>)
   - [func (s Snapshot) ReadAt(p []byte, off int64) (int, error)](<#Snapshot.ReadAt>)
   - [func (s Snapshot) RuneAt(off int) (rune, int)](<#Snapshot.RuneAt>)
   - [func (s Snapshot) RuneBefore(off int) (rune, int)](<#Snapshot.RuneBefore>)
@@ -168,6 +170,7 @@ func main() {
   - [func (s Snapshot) String() string](<#Snapshot.String>)
   - [func (s Snapshot) Version() uint64](<#Snapshot.Version>)
   - [func (s Snapshot) WordAt(off int) (start, end int)](<#Snapshot.WordAt>)
+  - [func (s Snapshot) WordAtOptions(off int, o \*segment.Options) (start, end int)](<#Snapshot.WordAtOptions>)
   - [func (s Snapshot) WriteTo(w io.Writer) (int64, error)](<#Snapshot.WriteTo>)
 - [type Unit](<#Unit>)
 
@@ -769,8 +772,6 @@ func (b *Buffer) WatchEdits(f func(cs []Change)) (cancel func())
 
 WatchEdits registers f to be called once per edit call (Insert, Delete, Replace, SetText, Apply, Undo, Redo, or the end of the outermost group), with all of that call's changes in the order made, each relative to the text after the ones before it, after all of them are made: Snapshot then holds the text after the last. A language server client uses it to send one batch of changes per edit. f must not edit the buffer, and must not keep cs. The returned function unregisters f.
 
-Experimental: new in 0.3.
-
 <a name="Buffer.WriteTo"></a>
 ### func (\*Buffer) WriteTo
 
@@ -1208,6 +1209,17 @@ func main() {
 </p>
 </details>
 
+<a name="Snapshot.NextWordOptions"></a>
+### func (Snapshot) NextWordOptions
+
+```go
+func (s Snapshot) NextWordOptions(off int, o *segment.Options) int
+```
+
+NextWordOptions is [Snapshot.NextWord](<#Snapshot.NextWord>) with options for finding words, such as a dictionary for Thai. A nil o is the same as NextWord.
+
+Experimental: new in 0.4.
+
 <a name="Snapshot.Offset"></a>
 ### func (Snapshot) Offset
 
@@ -1302,6 +1314,17 @@ func (s Snapshot) PrevWord(off int) int
 
 PrevWord returns the offset of the start of the word before off, the way Ctrl\+Left moves in most editors. At the start of a line it returns the end of the previous line's content.
 
+<a name="Snapshot.PrevWordOptions"></a>
+### func (Snapshot) PrevWordOptions
+
+```go
+func (s Snapshot) PrevWordOptions(off int, o *segment.Options) int
+```
+
+PrevWordOptions is [Snapshot.PrevWord](<#Snapshot.PrevWord>) with options for finding words. A nil o is the same as PrevWord.
+
+Experimental: new in 0.4.
+
 <a name="Snapshot.ReadAt"></a>
 ### func (Snapshot) ReadAt
 
@@ -1364,6 +1387,17 @@ func (s Snapshot) WordAt(off int) (start, end int)
 ```
 
 WordAt returns the bounds of the word that contains off, or that ends at off, for double\-click selection. If there is none it returns (off, off).
+
+<a name="Snapshot.WordAtOptions"></a>
+### func (Snapshot) WordAtOptions
+
+```go
+func (s Snapshot) WordAtOptions(off int, o *segment.Options) (start, end int)
+```
+
+WordAtOptions is [Snapshot.WordAt](<#Snapshot.WordAt>) with options for finding words. A nil o is the same as WordAt.
+
+Experimental: new in 0.4.
 
 <a name="Snapshot.WriteTo"></a>
 ### func (Snapshot) WriteTo

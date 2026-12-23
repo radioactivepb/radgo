@@ -82,7 +82,7 @@ Experimental: checked against fc\-pattern on one Linux configuration (fontconfig
 
 ## Constants
 
-<a name="DefaultMaxFiles"></a>Default limits, used when the Options field is zero.
+<a name="DefaultMaxFiles"></a>Default limits, used when the Options field is zero or negative.
 
 ```go
 const (
@@ -140,7 +140,7 @@ type Config struct {
 func Load(opt *Options) (*Config, error)
 ```
 
-Load reads the configuration named by opt (nil for defaults), following \<include\> elements, including directories (conf.d: the files whose names start with an ASCII digit and end in ".conf", in byte order) and ignore\_missing, as fontconfig does. A relative include is looked up in the \$FONTCONFIG\_PATH directories and then in the top\-level file's directory; prefix="xdg" means \$XDG\_CONFIG\_HOME (default \~/.config), so the user's \~/.config/fontconfig/fonts.conf is read where the system configuration includes it. A file already read is not read again.
+Load reads the configuration named by opt (nil for defaults), following \<include\> elements, including directories (conf.d: the files whose names start with an ASCII digit and end in ".conf", in byte order) and ignore\_missing, as fontconfig does. A relative include is looked up in the $FONTCONFIG\_PATH directories, then in the system's configuration directory (such as /etc/fonts), and last in the top\-level file's directory, where fontconfig does not look; prefix="xdg" means $XDG\_CONFIG\_HOME (default \~/.config), so the user's \~/.config/fontconfig/fonts.conf is read where the system configuration includes it. A file already read is not read again.
 
 A missing included file is listed in Skipped (and is not an error); so is a malformed included file, which contributes nothing. A malformed top\-level file is an error wrapping ErrSyntax. A missing default top\-level file gives an empty Config and no error; a missing Options.File is an error wrapping fs.ErrNotExist. Files that are not regular files (FIFOs, devices) are skipped without being opened for blocking reads. Past a limit Load returns the Config read so far with an error wrapping ErrTooLarge. The returned Config is never nil.
 
@@ -318,7 +318,7 @@ type Desktop struct {
 func ReadDesktop(ctx context.Context, opt *DesktopOptions) (*Desktop, error)
 ```
 
-ReadDesktop reads the desktop's font settings. On KDE Plasma (XDG\_CURRENT\_DESKTOP names KDE) it reads the [General] group of kdeglobals (\$XDG\_CONFIG\_HOME, then the \$XDG\_CONFIG\_DIRS directories, as KDE cascades them; each file at most 1 MiB), and asks the settings portal only when those name no font. Elsewhere it asks the settings portal (org.freedesktop.portal.Settings) for the org.gnome.desktop.interface keys. It never runs a program and reads no dconf database. ctx bounds the whole read, which can take up to seven D\-Bus calls one after another; when ctx has no deadline the whole read is bounded by 25 seconds (not 25 seconds per call). Pass a short deadline at program start.
+ReadDesktop reads the desktop's font settings. On KDE Plasma (XDG\_CURRENT\_DESKTOP names KDE) it reads the [General] group of kdeglobals ($XDG\_CONFIG\_HOME, then the $XDG\_CONFIG\_DIRS directories, as KDE cascades them; each file at most 1 MiB), and asks the settings portal only when those name no font. Elsewhere it asks the settings portal (org.freedesktop.portal.Settings) for the org.gnome.desktop.interface keys. It never runs a program and reads no dconf database. ctx bounds the whole read, which can take up to seven D\-Bus calls one after another; when ctx has no deadline the whole read is bounded by 25 seconds (not 25 seconds per call). Pass a short deadline at program start.
 
 The org.freedesktop.appearance namespace has no font keys (it holds color\-scheme, accent\-color and contrast), so it is not read.
 
@@ -471,9 +471,9 @@ type Options struct {
     Getenv func(string) string
 
     // MaxFiles caps the number of files read, includes counted
-    // (DefaultMaxFiles when zero). MaxBytes caps their total size, so
-    // also the size of any one file (DefaultMaxBytes). MaxDepth caps
-    // <include> nesting (DefaultMaxDepth). Past a limit Load returns
+    // (DefaultMaxFiles when zero or negative). MaxBytes caps their total
+    // size, so also the size of any one file (DefaultMaxBytes). MaxDepth
+    // caps <include> nesting (DefaultMaxDepth). Past a limit Load returns
     // what it has read with an error wrapping ErrTooLarge.
     MaxFiles int
     MaxBytes int64 // bytes, summed over all files

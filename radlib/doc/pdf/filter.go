@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
 // ErrTooLarge is wrapped by the error returned when a decoded stream
@@ -22,8 +23,8 @@ var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLar
 
 // ErrImageFilter is returned by ReadStream for streams whose last filter
 // produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather
-// than samples. Reader.RawStream returns their data as stored, for an
-// image decoder such as image/jpeg.
+// than samples. Reader.DecodeImage decodes the DCTDecode ones to pixels;
+// Reader.RawStream returns the data as stored, for another image decoder.
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 
 // UnsupportedFilterError is returned, as a *UnsupportedFilterError, for
@@ -257,20 +258,25 @@ func (r *Reader) passFor(s *Stream, ps *pass) *pass {
 // MaxStreamSize, or less once little of MaxDecodeTotal is left. ok is
 // false when the total is spent.
 func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
-	limit = r.opt.MaxStreamSize
+	left := r.budgetLeft(ps)
+	if left <= 0 {
+		return 0, false
+	}
+	return min(r.opt.MaxStreamSize, left), true
+}
+
+// budgetLeft returns how many bytes of MaxDecodeTotal are left for ps.
+func (r *Reader) budgetLeft(ps *pass) int64 {
 	if r.opt.MaxDecodeTotal < 0 {
-		return limit, true
+		return math.MaxInt64
 	}
 	r.budgetMu.Lock()
+	defer r.budgetMu.Unlock()
 	left := r.opt.MaxDecodeTotal - r.decoded
 	if !ps.every {
 		left += r.charged[ps.key] - ps.used
 	}
-	r.budgetMu.Unlock()
-	if left <= 0 {
-		return 0, false
-	}
-	return min(limit, left), true
+	return left
 }
 
 // spend charges n decoded bytes to ps.
@@ -614,7 +620,7 @@ func predict(data []byte, d Dict) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("pdf: bad predictor BitsPerComponent %d", bpc)
 	}
-	bpp := max(1, colors*bpc/8)
+	bpp := (colors*bpc + 7) / 8 // of the pixel to the left, rounded up as in PNG
 	// The row length is computed in 64 bits (colors*bpc*cols reaches 2^33,
 	// which wraps on 32-bit targets) and cut to the data: a row longer
 	// than all the data it has to decode is never complete, and the

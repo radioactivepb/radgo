@@ -53,14 +53,16 @@ How sure each statement is:
    **References:** only out-parameters carry a new reference; every
    pointer we pass in to a `Uia...` or OLE Automation function is
    borrowed (section 8.3).
-5. **Calling convention:** three methods take `double` or small-struct
-   arguments that Go callbacks cannot receive on amd64 and arm64. Two
+5. **Calling convention:** four methods take `double` or small-struct
+   arguments that Go callbacks cannot receive on amd64 and arm64. Three
    small Go assembly trampolines per 64-bit architecture fix that
    (section 10). Go assembly is not cgo; radlib's `sys/ffi` already ships
    `.s` files.
-6. **Scope cut:** the Scroll pattern is not served in 1.0, because
-   `a11y.Node` carries no scroll position (section 6.3; decided by the
-   lead, section 14). Everything else in the task is in scope.
+6. **Scrolling and tables (radgo #65, 0.4):** 1.0 had no Scroll pattern
+   because `a11y.Node` carried no scroll position. 0.4 adds `Node.Scroll`,
+   `Node.Grid`, `Node.Cell` and two request kinds, and the adapter serves
+   Scroll, ScrollItem, Grid, GridItem, Table and TableItem (sections 4.4
+   and 6.3).
 7. **Marking:** the Windows adapter is Experimental in the package doc and
    release notes until the hand tests in section 13 pass.
 
@@ -365,7 +367,12 @@ Two different questions are kept apart:
 | SelectionItem (10010) | `ISelectionItemProvider` `2acad808-b2d4-452d-a407-91ff1ad167b2` | `Select()`, `AddToSelection()`, `RemoveFromSelection()`, `get_IsSelected(BOOL*)`, `get_SelectionContainer(IRawElementProviderSimple**)` | `Selectable`, or role RadioButton, Tab | `Select`: `DoAction Click` when not selected. `AddToSelection`/`RemoveFromSelection`: `Click` when the state differs and the container is `MultiSelect`, else `UIA_E_INVALIDOPERATION`. Radio: selected is `Checked`. Container: nearest ancestor that serves Selection. |
 | Selection (10001) | `ISelectionProvider` `fb8b03af-3bdf-48d4-bd36-1a65793be168` | `GetSelection(SAFEARRAY**)`, `get_CanSelectMultiple(BOOL*)`, `get_IsSelectionRequired(BOOL*)` | role List, Tree, TabList, Table | selected descendants that name this node as container; `MultiSelect`; required is true for TabList only |
 | Text (10014) | `ITextProvider` `3589c92c-63f3-4367-99bb-ada653b77cf2` | `GetSelection(SAFEARRAY**)`, `GetVisibleRanges(SAFEARRAY**)`, `RangeFromChild(IRawElementProviderSimple*, ITextRangeProvider**)`, `RangeFromPoint(UiaPoint, ITextRangeProvider**)`, `get_DocumentRange(ITextRangeProvider**)`, `get_SupportedTextSelection(SupportedTextSelection*)` | `Text != nil`, never for `RolePassword` (a deliberate gap, see below) | section 4.3 |
-| Scroll (10004) | `IScrollProvider` | | **not served**, section 6.3 | |
+| Scroll (10004) | `IScrollProvider` `b38b8077-1fc3-42a5-8cae-d40c2215055a` | `Scroll(ScrollAmount, ScrollAmount)`, `SetScrollPercent(double, double)`, `get_HorizontalScrollPercent`, `get_VerticalScrollPercent`, `get_HorizontalViewSize`, `get_VerticalViewSize`, `get_HorizontallyScrollable`, `get_VerticallyScrollable` | `Scroll != nil` | `ScrollBy`, `ScrollTo`, section 4.4 |
+| ScrollItem (10017) | `IScrollItemProvider` `2360c714-4bf1-4b26-ba65-9b21316127eb` | `ScrollIntoView()` | some exposed ancestor has `Scroll` | `ScrollIntoView` |
+| Grid (10006) | `IGridProvider` `b17d6187-0907-464b-a168-0ef17a1572b1` | `GetItem(int, int, IRawElementProviderSimple**)`, `get_RowCount`, `get_ColumnCount` | `Grid != nil` | section 4.4 |
+| GridItem (10007) | `IGridItemProvider` `d02541f1-fb81-4d64-ae32-f520f8a6dbd1` | `get_Row`, `get_Column`, `get_RowSpan`, `get_ColumnSpan`, `get_ContainingGrid` | `Cell != nil` on a cell with a grid above it | section 4.4 |
+| Table (10012) | `ITableProvider` `9c860395-97b3-490a-b52a-858cc22af166` | `GetRowHeaders(SAFEARRAY**)`, `GetColumnHeaders(SAFEARRAY**)`, `get_RowOrColumnMajor` | `Grid != nil` | section 4.4 |
+| TableItem (10013) | `ITableItemProvider` `b9734fa6-771f-4d78-9c90-2517999349cd` | `GetRowHeaderItems(SAFEARRAY**)`, `GetColumnHeaderItems(SAFEARRAY**)` | as GridItem | section 4.4 |
 
 Interface pages:
 [IInvokeProvider](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-iinvokeprovider),
@@ -418,10 +425,9 @@ for the adapter goroutine and return `S_OK` without waiting for the app.
 The resulting state change reaches UIA as an event after the app's next
 `Update`.
 
-Tables (`IGridProvider`, `ITableProvider`, `IGridItemProvider`,
-`ITableItemProvider`) are a separate, later slice (section 13, slice 9).
-Until then a table reads as nested items, which is navigable but does not
-announce row and column positions.
+The IDs, vtable orders, property IDs and enum values of the six rows
+from Scroll to TableItem were checked against mingw-w64's
+`uiautomationcore.idl` and `uiautomationclient.h` (radgo #65).
 
 ### 4.3 Text, minimal
 
@@ -432,7 +438,8 @@ announce row and column positions.
   when nothing is selected.
 - `GetVisibleRanges`: the document range (the model does not say which
   lines are clipped).
-- `RangeFromChild`: `E_INVALIDARG` (text nodes have no embedded children).
+- `RangeFromChild`: the range of a link of the text (`TextRun.Link`);
+  `E_INVALIDARG` for any other element.
 - `RangeFromPoint`: degenerate range at the offset nearest the point
   (`offsetAt` from `atspi_linux.go`), or the document start when `Lines`
   is empty.
@@ -454,7 +461,9 @@ valid.
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-textunit:
   Character 0, Format 1, Word 2, Line 3, Paragraph 4, Page 5, Document 6):
   Character (grapheme cluster), Word, Line (from `Text.Lines`; hard line
-  breaks when `Lines` is empty), Document. Format falls to Word, Paragraph
+  breaks when `Lines` is empty), Document. Format is the stretch between
+  places where a run of `Text.Runs` starts or ends (a line break stays
+  with the text it ends), and falls to Word without runs, Paragraph
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
@@ -464,17 +473,27 @@ valid.
   `ExpandToEnclosingUnit`, `Move`, `MoveEndpointByUnit`,
   `MoveEndpointByRange`: implemented.
 - `Select`: `Request{Kind: SetSelection}` with byte offsets.
-- `FindAttribute`, `FindText`: NULL range with `S_OK` (not found).
-- `GetAttributeValue`: the not-supported value from
-  `UiaGetReservedNotSupportedValue`
+- `FindText`: NULL range with `S_OK` when not found.
+- `GetAttributeValue`, for a text with `Runs`: FontWeight,
+  IsItalic, StrikethroughStyle, FontName (only `monospace`, for code),
+  StyleId (headings, lists, quotes) and AnnotationTypes (spelling
+  error). A range with more than one value answers
+  `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
+  of nothing else. `FindAttribute` searches the same attributes.
+- `IsReadOnly` is served for every text, with or without runs, and says
+  what `IValueProvider::get_IsReadOnly` says. Narrator called a field
+  without it "read-only" (Windows 11, Dec 23, 2026).
+- Every other attribute, and all but IsReadOnly without runs: the not-supported
+  value from `UiaGetReservedNotSupportedValue`
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiagetreservednotsupportedvalue).
-  The function returns the object through an out-parameter, so we
+  Both functions return the object through an out-parameter, so we
   receive one reference. That reference is moved into the out VARIANT
   (`VT_UNKNOWN`) with no further `AddRef`; the caller's `VariantClear`
-  releases it. If writing the VARIANT fails after the call, we release
-  it ourselves.
+  releases it.
 - `AddToSelection`, `RemoveFromSelection`: `UIA_E_INVALIDOPERATION`.
-  `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: empty array.
+  `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: the elements of
+  the links the range touches. `GetEnclosingElement`: the link that holds
+  the whole range, else the text's element.
 
 Offsets: the model counts bytes of UTF-8; UIA counts UTF-16 units. One
 conversion pair, tested with surrogate pairs and offsets inside a
@@ -484,6 +503,43 @@ that moves to an untagged file.
 `ITextProvider2::GetCaretRange` would let Narrator find the caret without
 `GetSelection`. Left out of the minimal set; add it if the hand test shows
 Narrator's caret tracking needs it.
+
+### 4.4 Scroll, grid and table
+
+**Model.** `Node.Scroll` holds offsets, view and content sizes and a line
+step in logical pixels. `Node.Grid` holds the row and column counts,
+counting rows that have no node. `Node.Cell` places a cell or column
+header; row -1 is the header. Package widget builds cell nodes only for
+rows in view, and only while the Windows adapter is attached.
+
+**Scroll.** An axis scrolls when its content is larger than its view. Else
+its percent is -1 (`UIA_ScrollPatternNoScroll`) and its view size 100.
+`Scroll` takes a `ScrollAmount` per axis: small is one step (40 pixels when
+the model names none), large is the view less a step. An amount on an axis
+that cannot scroll is `UIA_E_INVALIDOPERATION`. `SetScrollPercent` leaves
+an axis given as -1; a number outside 0..100, or NaN, is `E_INVALIDARG`.
+`Scroll` sends `ScrollBy` with distances, so that several calls before the
+app's next `Update` add up. `SetScrollPercent` sends `ScrollTo`, with NaN
+for an axis to leave alone: the offset of the latest tree could undo a
+call just made for that axis. Offsets in the model count from the left in
+either direction. Percents count from where the content starts, so with
+`Scroll.RightToLeft` 100 is the left edge and an increment goes left
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingscroll).
+
+**Grid and Table.** `GetItem` outside the counts is `E_INVALIDARG`. A cell
+whose row is out of view has no node: `S_OK` and NULL. Microsoft asks for
+a provider even for empty cells; a client scrolls the table until the row
+shows and asks again. `RowOrColumnMajor` is rows. There are no row headers, so both
+row header methods give an empty array. `ContainingGrid` is the nearest
+ancestor with `Grid`.
+
+**Control types.** The Table control type requires Grid and Table, and its
+items GridItem and TableItem
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supporttablecontroltype).
+A HeaderItem is not content, so column headers answer
+`IsContentElement` false
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportheaderitemcontroltype).
+They have no Transform pattern: a client cannot resize columns.
 
 ## 5. Properties
 
@@ -527,14 +583,14 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleDialog` | Window (50032) | `IsDialog` true. No Window or Transform pattern: a recorded deviation, see below |
 | `RoleAlert` | Group (50026) | `LiveSetting` Assertive; announced by event (section 7) |
 | `RoleComboBox` | ComboBox (50003) | ExpandCollapse; Value when it has `Text` |
-| `RoleScrollView` | Pane (50033) | no Scroll pattern (section 6.3) |
+| `RoleScrollView` | Pane (50033) | Scroll |
 | `RoleImage` | Image (50006) | |
 | `RoleTooltip` | ToolTip (50022) | |
 | `RoleStatusBar` | StatusBar (50017) | |
 | `RoleLink` | Hyperlink (50005) | Invoke |
-| `RoleTable` | Table (50036) | Selection; Grid and Table in slice 9 |
+| `RoleTable` | Table (50036) | Selection, Scroll, Grid, Table |
 | `RoleTableRow` | DataItem (50029) | SelectionItem when `Selectable` |
-| `RoleTableCell` | DataItem (50029) | GridItem and TableItem in slice 9 |
+| `RoleTableCell` | DataItem (50029) | GridItem, TableItem; Invoke when it offers `Click` |
 | `RoleColumnHeader` | HeaderItem (50035) | Invoke when it offers `Click` (sort) |
 | `RoleSpinButton` | Spinner (50016) | RangeValue |
 | `RoleSplitPane` | Separator (50038) | RangeValue when it has `Value`; `LocalizedControlType` "splitter" |
@@ -584,7 +640,7 @@ https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-elemen
 | `UIA_IsOffscreenPropertyId` (30022) | `VT_BOOL` | `Offscreen` |
 | `UIA_IsPasswordPropertyId` (30019) | `VT_BOOL` | `RolePassword` |
 | `UIA_OrientationPropertyId` (30023) | `VT_I4` | `Horizontal` 1, `Vertical` 2, else `VT_EMPTY` |
-| `UIA_IsControlElementPropertyId` (30016), `UIA_IsContentElementPropertyId` (30017) | `VT_BOOL` | true, except false for a `RoleGroup` with no name |
+| `UIA_IsControlElementPropertyId` (30016), `UIA_IsContentElementPropertyId` (30017) | `VT_BOOL` | true, except false for a `RoleGroup` with no name, and `IsContentElement` false for `RoleColumnHeader` |
 | `UIA_AutomationIdPropertyId` (30011) | `VT_BSTR` | the node ID in decimal, stable across trees; what automated tests look elements up by |
 | `UIA_FrameworkIdPropertyId` (30024) | `VT_BSTR` | `Options.Toolkit` ("radui") |
 | `UIA_LocalizedControlTypePropertyId` (30004) | `VT_BSTR` | only where the table gives one |
@@ -676,18 +732,15 @@ removed flag lives on the record, not on the `win` number, and is never
 cleared: a later `Update` for the same `win` makes a new record (section
 8.4). Section 8.4 gives the order.
 
-### 6.3 Scroll: not served, and why
+### 6.3 Scroll requests
 
-`IScrollProvider` reports scroll percent and view size on both axes and
-scrolls by amount or to a percent. `a11y.Node` has no scroll position, no
-extent and no scroll action, and neither existing adapter serves
-scrolling. Serving it would need new exported fields on `Node` and a new
-`RequestKind`, which is an exported API change (additive). The lead
-decided (section 14, decision 3): Scroll is out of 1.0, and the fields
-can be added in a minor release because they are additive. Until then a
-screen-reader user still scrolls by moving focus, which widget already
-scrolls into view. `IScrollItemProvider` is left out for the same
-reason.
+`ScrollTo` carries the new offsets in `Request.X` and `Y` (NaN leaves an
+axis alone), `ScrollBy` the distances to move from where the node is when
+the request arrives; the receiver clamps both. `ScrollIntoView` names a node and asks whatever holds it to
+scroll until it shows. Neither moves focus or the selection. 1.0 left
+scrolling out, because the model had no scroll position; the fields are
+additive, so they came in 0.4 (radgo #65). The Linux and macOS adapters
+ignore them.
 
 ## 7. Events
 
@@ -741,6 +794,8 @@ any UIA code uses the shared part.
 | `Checked`, `Mixed`, `Pressed` | property changed, `UIA_ToggleToggleStatePropertyId` (30086) |
 | `Expanded` | property changed, `UIA_ExpandCollapseExpandCollapseStatePropertyId` (30070) |
 | `Selected` (or `Checked` on a radio button) | single-select container: `UIA_SelectionItem_ElementSelectedEventId` (20012) on the newly selected item. Multi-select: `ElementAddedToSelection` (20010) / `ElementRemovedFromSelection` (20011). More than 20 items changing under one container: one `UIA_Selection_InvalidatedEventId` (20013) on the container |
+| `Scroll`: percent or scrollable flag of an axis | property changed, `UIA_ScrollHorizontalScrollPercentPropertyId` (30053), `UIA_ScrollVerticalScrollPercentPropertyId` (30055), `UIA_ScrollHorizontallyScrollablePropertyId` (30057), `UIA_ScrollVerticallyScrollablePropertyId` (30058) |
+| `Grid.Rows`, `Grid.Cols` | property changed, `UIA_GridRowCountPropertyId` (30062), `UIA_GridColumnCountPropertyId` (30063) |
 | `Value.Now` | property changed, `UIA_RangeValueValuePropertyId` (30047), `VT_R8` |
 | `Text.Value` | property changed, `UIA_ValueValuePropertyId` (30045), and `UIA_Text_TextChangedEventId` (20015) |
 | `Text.Caret`, `SelStart`, `SelEnd` | `UIA_Text_TextSelectionChangedEventId` (20014) |
@@ -1298,7 +1353,7 @@ wrong number of words corrupts the caller's stack.
 | `IRangeValueProvider::SetValue(double)` | 3 words | this RCX, **value XMM1**: trampoline | this X0, **value D0**: trampoline |
 | `ITextProvider::RangeFromPoint(UiaPoint, out)` (`UiaPoint` is two doubles: https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ns-uiautomationcore-uiapoint) | 6 words: this, 4 words of struct, out | struct larger than 8 bytes is passed as a pointer to a copy: this, pointer, out; no trampoline | a struct of two doubles is passed in **D0, D1**; out X1: same trampoline as `ElementProviderFromPoint` |
 | `ITextRangeProvider::FindAttribute(id, VARIANT val, BOOL back, out)` | 8 words: this, id, 4 words of VARIANT, back, out | VARIANT (24 bytes) passed as a pointer: 5 words | larger than 16 bytes, passed as a pointer: 5 words |
-| `IScrollProvider::SetScrollPercent(double, double)` | not implemented | | |
+| `IScrollProvider::SetScrollPercent(double, double)` | 5 words: this, h low, h high, v low, v high | this RCX, **h XMM1, v XMM2**: trampoline | this X0, **h D0, v D1**: trampoline |
 
 Everything else is words: pointers, `int`, `BOOL`, enums, `PROPERTYID`.
 Results that are doubles or structs are written through out pointers, so
@@ -1312,6 +1367,8 @@ amd64, one double:   MOVQ X1, DX;  MOVQ ·thunk(SB), AX;  JMP AX
 arm64, two doubles:  MOVD R1, R3;  FMOVD F0, R1;  FMOVD F1, R2;  MOVD ·thunk(SB), R16;  JMP (R16)
 arm64, one double:   FMOVD F0, R1;  MOVD ·thunk(SB), R16;  JMP (R16)
 ```
+
+`SetScrollPercent` is the two-double form without the out argument.
 
 (A sketch, not assembled. AX and R16 are scratch registers in the two
 conventions, so the jump clobbers nothing the callee needs.)
@@ -1337,8 +1394,8 @@ and has tests that compile on every architecture (section 14, decision
 
 | File | Contents |
 |---|---|
-| `uiatramp_windows_amd64.s`, `uiatramp_windows_arm64.s` | the two trampolines and the data words that publish their addresses. Nothing else. |
-| `uiatramp_windows_amd64.go`, `uiatramp_windows_arm64.go` | the Go side of exactly those symbols: body-less `func` declarations for the two trampolines, `var` declarations for the entry words and for the `thunk` words the assembly jumps through, and `trampEntry(slot) uintptr` |
+| `uiatramp_windows_amd64.s`, `uiatramp_windows_arm64.s` | the three trampolines and what publishes their addresses. Nothing else. |
+| `uiatramp_windows_amd64.go`, `uiatramp_windows_arm64.go` | the Go side of exactly those symbols: body-less `func` declarations for the trampolines, `var` declarations for the entry words and for the `thunk` words the assembly jumps through, and `trampEntry(slot) uintptr` |
 | `uiatramp_windows_386.go` | the stub: the same `trampEntry` name, returning the plain `NewCallback` address, because 386 needs no trampoline |
 | `uiatramp_windows_test.go` (no architecture tag) | refers to `trampEntry` for every slot the method table marks as a trampoline on the current `GOARCH`, and fails if the table and the files disagree (a slot marked with no entry, or an entry no slot uses) |
 | `uiacom_test.go` (no tag at all, runs on Linux) | for each of 386, amd64, arm64: the method table's word counts and trampoline marks equal the golden table. This one needs no Windows and no assembler |
@@ -1819,7 +1876,8 @@ reopen one without new evidence. The matching lines are in DECISIONS.md.
    PR.
 3. **Scroll pattern: out of 1.0.** `IScrollProvider` needs new fields on
    `a11y.Node` and a request kind. Those are additive, so they can come
-   in a minor release after 1.0 without breaking anything (section 6.3).
+   in a minor release after 1.0 without breaking anything. Done in 0.4
+   (radgo #65, sections 4.4 and 6.3).
 4. **Go assembly is allowed.** The trampolines are pure Go toolchain
    input with no cgo, and radlib's `sys/ffi` already ships `.s` files.
    Conditions: keep them minimal, and have tests that compile on every

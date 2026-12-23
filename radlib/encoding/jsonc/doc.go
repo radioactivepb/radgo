@@ -102,7 +102,10 @@
 // Input size and nesting depth are bounded by [Options.MaxSize] and
 // [Options.MaxDepth], whose zero values mean [DefaultMaxSize] (32 MiB) and
 // [DefaultMaxDepth] (1000 levels); a zero or negative field means the
-// default, and there is no unlimited setting. Exceeding a limit returns a
+// default. This package reads untrusted input, so no setting removes a
+// limit, unlike packages such as encoding/cbor where a negative value
+// lifts it. A program that needs more sets a large number (MaxDepth stops
+// at 10000, encoding/json's own limit). Exceeding a limit returns a
 // *SyntaxError at the position where the limit was crossed, whose Err is a
 // *LimitError naming the field; it matches [ErrTooLarge]. Time and memory
 // are linear in the input size.
@@ -114,8 +117,8 @@
 //
 // # Status
 //
-// Experimental: new in v0.3, outside the compatibility promise until it
-// graduates. Pure Go and platform independent.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pure Go and platform independent.
 //
 // Checked against JSONTestSuite's test_parsing files (Strict accepts every
 // y_ file and rejects every n_ file; JSONC also accepts exactly six n_

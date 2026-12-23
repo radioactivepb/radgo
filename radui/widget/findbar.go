@@ -38,7 +38,7 @@ const FindCountLimit = 10000
 const findRefreshDelay = 150 * time.Millisecond
 
 // FindBar is a find and replace bar over a CodeEditor, TextArea,
-// DocView or MarkdownView: a query field with match case, whole word
+// RichEditor, DocView or MarkdownView: a query field with match case, whole word
 // and regular expression toggles, a "3 of 12" count, previous and next
 // buttons and, for an editable target, a replacement field with Replace
 // and Replace All. While it is open every match in the target is
@@ -68,7 +68,15 @@ const findRefreshDelay = 150 * time.Millisecond
 //
 // Replace and Replace All are each one undo step in the target, as a
 // program's edit. A read-only target (TextArea.SetReadOnly,
-// CodeEditor.SetReadOnly, any DocView) gets no replacement field.
+// CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no
+// replacement field.
+//
+// In a RichEditor the bar searches the editing text (RichEditor.Text),
+// Markdown kept as source included. A match does not span a hard line
+// break or a picture. A replacement takes the formats and link of the
+// text it replaces (the first character's, where a match has several);
+// with Regexp, what a group keeps ($1) keeps its own. A link that shows
+// its own address follows a change to it. Paragraphs keep their formats.
 //
 // The count is taken again shortly after the target's text changes, and
 // at each step; it stops at FindCountLimit. Counting and Find read a
@@ -121,14 +129,14 @@ type FindBar struct {
 // content; nil content means target itself. content's Grow is raised to
 // at least 1, so it fills the FindBar. target must be a
 // *CodeEditor, *TextArea, *DocView or *MarkdownView, or an
-// Experimental *terminal.Output or *terminal.View (package
+// Experimental *RichEditor, *terminal.Output or *terminal.View (package
 // widget/terminal), else NewFindBar panics. Over a terminal.View the
 // bar also opens on Primary+Shift+F, since the view sends Primary+F to
 // its program.
 func NewFindBar(target, content Widget) *FindBar {
 	f := &FindBar{target: newFindTarget(target)}
 	if f.target == nil {
-		panic("widget: NewFindBar: target must be a *CodeEditor, *TextArea, *DocView or *MarkdownView")
+		panic("widget: NewFindBar: target must be a *CodeEditor, *TextArea, *RichEditor, *DocView or *MarkdownView")
 	}
 	if content == nil {
 		content = target
@@ -441,19 +449,25 @@ func (f *FindBar) findWrap(from int, back bool) (int, int, bool) {
 // Replace replaces the selected match with the replacement and selects
 // the next match; when the selection is not a match it only selects the
 // next one. It does nothing on a read-only target, nor when the
-// replacement would pass a TextArea's SetMaxLength (the match stays
-// selected).
+// replacement would pass the SetMaxLength of a TextArea or RichEditor
+// (the match stays selected).
 func (f *FindBar) Replace() {
 	if f.re == nil || !f.target.editable() {
 		return
 	}
 	a, b := f.target.selection()
 	if s, e, ok := f.target.find(f.re, a, false); ok && s == a && e == b {
-		with := f.expandMatch(s, e)
-		if !f.target.replace(s, e, with) {
-			return // refused (a TextArea's MaxLength): the match stays selected
+		var end int
+		if t, isRich := f.target.(*richFind); isRich {
+			end, ok = t.replaceMatch(f.re, f.template(), s, e)
+		} else {
+			with := f.expandMatch(s, e)
+			end, ok = s+len(with), f.target.replace(s, e, with)
 		}
-		if s2, e2, ok := f.findWrap(s+len(with), false); ok {
+		if !ok {
+			return // refused (MaxLength): the match stays selected
+		}
+		if s2, e2, ok := f.findWrap(end, false); ok {
 			f.target.show(s2, e2)
 			f.origin = s2
 		}
@@ -465,8 +479,8 @@ func (f *FindBar) Replace() {
 
 // ReplaceAll replaces every match with the replacement, as one undo
 // step, and returns how many it replaced. It does nothing on a
-// read-only target, nor on a TextArea whose SetMaxLength the result
-// would pass (it then replaces none and returns 0).
+// read-only target, nor on a TextArea or RichEditor whose SetMaxLength
+// the result would pass (it then replaces none and returns 0).
 func (f *FindBar) ReplaceAll() int {
 	if f.re == nil || !f.target.editable() {
 		return 0
@@ -777,11 +791,12 @@ func (t *findToggle) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Click}
 }
 
-// findStyler marks the matches of re in a CodeEditor or TextArea, in
-// the theme of owner as it is when the line is styled.
+// findStyler marks the matches of re in a CodeEditor, TextArea or
+// RichEditor, in the theme of owner as it is when the line is styled.
 type findStyler struct {
 	re    *regexp.Regexp
 	owner Widget
+	rich  bool // a RichEditor: search richPieces of the line
 	// The current match is bytes [curA, curB) of line curLine.
 	curLine, curA, curB int
 }
@@ -799,12 +814,20 @@ func (s *findStyler) StyleLine(i int, line string) []TextStyle {
 		bg, cbg = matchBackground(th), currentMatchBackground(th)
 	}
 	var out []TextStyle
-	for _, m := range lineMatches(s.re, []byte(line)) {
-		c := bg
-		if i == s.curLine && m[0] == s.curA && m[1] == s.curB {
-			c = cbg
+	mark := func(ls int, line []byte) bool {
+		for _, m := range lineMatches(s.re, line) {
+			c := bg
+			if i == s.curLine && ls+m[0] == s.curA && ls+m[1] == s.curB {
+				c = cbg
+			}
+			out = append(out, TextStyle{Start: ls + m[0], End: ls + m[1], Background: c})
 		}
-		out = append(out, TextStyle{Start: m[0], End: m[1], Background: c})
+		return true
+	}
+	if s.rich {
+		richPieces(line, 0, mark)
+	} else {
+		mark(0, []byte(line))
 	}
 	return out
 }
@@ -854,6 +877,8 @@ func newFindTarget(w Widget) findTarget {
 		return codeFind{t}
 	case *TextArea:
 		return &areaFind{a: t}
+	case *RichEditor:
+		return &richFind{areaFind{a: t.area}, t}
 	case *DocView:
 		return &docFind{d: t}
 	case *MarkdownView:
@@ -961,7 +986,14 @@ func (t codeFind) watch(f func()) func() {
 }
 
 // areaFind is a TextArea's findTarget.
-type areaFind struct{ a *TextArea }
+type areaFind struct {
+	a *TextArea
+	// shown is the match show last selected in shownIn, the text, and sel
+	// what it selected, which is more when a match ends inside a
+	// grapheme cluster.
+	shown, sel [2]int
+	shownIn    string
+}
 
 func (t *areaFind) lines(from int, f func(int, []byte) bool) { stringLines(t.a.ed.text, from, f) }
 func (t *areaFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
@@ -973,11 +1005,23 @@ func (t *areaFind) text(a, b int) string {
 	return t.a.ed.text[max(0, min(a, n)):max(0, min(b, n))]
 }
 func (t *areaFind) selection() (int, int) {
-	return t.a.Selection()
+	a, b := t.a.Selection()
+	if a < b && t.sel == [2]int{a, b} && t.shownIn == t.a.ed.text {
+		return t.shown[0], t.shown[1]
+	}
+	return a, b
 }
-func (t *areaFind) show(s, e int)  { t.a.Select(s, e) }
+
+// show selects whole grapheme clusters: a selection cut back to the
+// start of the one a match ends in would be empty and hold Next there.
+func (t *areaFind) show(s, e int) {
+	t.a.Select(s, t.a.ed.snapUp(max(0, e)))
+	a, b := t.a.Selection()
+	t.shown, t.sel, t.shownIn = [2]int{s, e}, [2]int{a, b}, t.a.ed.text
+}
 func (t *areaFind) editable() bool { return !t.a.ed.readOnly }
 func (t *areaFind) replace(s, e int, r string) bool {
+	s, e, r = t.a.ed.widened(s, e, r)
 	if !t.a.cmdFits(s, e, r) {
 		return false // MaxLength refuses it
 	}
@@ -993,6 +1037,7 @@ func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
 		return 0
 	}
 	var out []byte
+	var edits []richEdit // for the caret
 	first, last, n := -1, 0, 0
 	tmpl := []byte(repl)
 	src := t.a.ed.text
@@ -1005,27 +1050,41 @@ func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
 				first, last = ls+m[0], ls+m[0]
 			}
 			out = append(out, src[last:ls+m[0]]...)
+			from := len(out)
 			out = re.Expand(out, tmpl, line, m)
 			last = ls + m[1]
+			edits = append(edits, richEdit{a: ls + m[0], b: last, s: string(out[from:])})
 			n++
 		}
 		return true
 	})
-	if n == 0 || !t.a.cmdFits(first, last, string(out)) {
-		return 0 // nothing matched, or MaxLength refuses the whole edit
+	if n == 0 {
+		return 0
 	}
-	t.a.Replace(first, last, string(out))
+	first, last, with := t.a.ed.widened(first, last, string(out))
+	if !t.a.cmdFits(first, last, with) {
+		return 0 // MaxLength refuses the whole edit
+	}
+	want := src[:first] + with + src[last:]
+	caret, anchor := movedBy(edits, t.a.ed.caret), movedBy(edits, t.a.ed.anchor)
+	t.a.Replace(first, last, with)
+	if t.a.ed.text == want { // OnChange may have changed it
+		t.a.ed.setCaret(caret, anchor)
+		t.a.sync(false)
+	}
 	return n
 }
 
-func (t *areaFind) mark(re *regexp.Regexp, cur [2]int) {
+func (t *areaFind) mark(re *regexp.Regexp, cur [2]int) { t.markAs(re, cur, false) }
+
+func (t *areaFind) markAs(re *regexp.Regexp, cur [2]int, rich bool) {
 	if re == nil {
 		if t.a.ed.findMarks == nil {
 			return
 		}
 		t.a.ed.findMarks = nil
 	} else {
-		st := &findStyler{re: re, owner: t.a, curLine: -1}
+		st := &findStyler{re: re, owner: t.a, rich: rich, curLine: -1}
 		if s := t.a.ed.text; cur[0] >= 0 && cur[1] <= len(s) {
 			st.curLine = strings.Count(s[:cur[0]], "\n")
 			ls := strings.LastIndexByte(s[:cur[0]], '\n') + 1
@@ -1041,6 +1100,67 @@ func (t *areaFind) mark(re *regexp.Regexp, cur [2]int) {
 func (t *areaFind) watch(f func()) func() {
 	t.a.ed.findHook = f
 	return func() { t.a.ed.findHook = nil }
+}
+
+// richFind is a RichEditor's findTarget: its TextArea's, with lines that
+// end at hard line breaks and pictures too, and edits that keep formats.
+type richFind struct {
+	areaFind
+	e *RichEditor
+}
+
+func (t *richFind) lines(from int, f func(int, []byte) bool) { richPieces(t.e.Text(), from, f) }
+func (t *richFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+	return findInLines(t, re, from, back)
+}
+
+// text gives pictures and hard line breaks as line breaks, so Open does
+// not take a selection holding one, which nothing matches, as the query.
+func (t *richFind) text(a, b int) string {
+	return strings.NewReplacer("\u2028", "\n", "\uFFFC", "\n").Replace(t.areaFind.text(a, b))
+}
+
+func (t *richFind) mark(re *regexp.Regexp, cur [2]int) { t.markAs(re, cur, true) }
+
+// replaceMatch replaces the match [s, e) with the expansion of repl, and
+// returns where the new text ends, or false when it does not fit.
+func (t *richFind) replaceMatch(re *regexp.Regexp, repl string, s, e int) (end int, ok bool) {
+	var edits []richEdit
+	t.lines(s, func(ls int, line []byte) bool {
+		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+			if ls+m[0] == s && ls+m[1] == e {
+				edits = t.e.doc.matchEdits(t.e.Text(), ls, m, templateParts(re, repl))
+				break
+			}
+		}
+		return false
+	})
+	if !t.e.replaceMany(edits, nil) {
+		return 0, false
+	}
+	return movedBy(edits, e), true
+}
+
+func (t *richFind) replaceAll(re *regexp.Regexp, repl string) int {
+	if re == nil {
+		return 0
+	}
+	var edits []richEdit
+	n := 0
+	parts := templateParts(re, repl)
+	t.lines(0, func(ls int, line []byte) bool {
+		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+			if m[0] < m[1] {
+				edits = append(edits, t.e.doc.matchEdits(t.e.Text(), ls, m, parts)...)
+				n++
+			}
+		}
+		return true
+	})
+	if !t.e.replaceMany(edits, nil) {
+		return 0
+	}
+	return n
 }
 
 // docFind is a DocView's findTarget. Its text is the text of every

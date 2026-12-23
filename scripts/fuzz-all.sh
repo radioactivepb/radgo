@@ -15,7 +15,8 @@
 # the bug is fixed. Coverage-guided corpus growth lives only in GOCACHE and
 # is not kept between CI runs.
 #
-# Environment: FUZZTIME (same as -t), FUZZ_MINIMIZETIME (default 10s).
+# Environment: FUZZTIME (same as -t), FUZZ_MINIMIZETIME (default 5x:
+# more leaves large inputs, such as media files, hardly any time to fuzz).
 set -u
 fuzztime="${FUZZTIME:-3m}"
 out=fuzz-crashers
@@ -52,7 +53,7 @@ for pkg in $pkgs; do
 		find "$dir/testdata/fuzz" -type f 2>/dev/null | sort >"$before"
 		ran=$((ran + 1))
 		if ! go test -run '^$' -fuzz "^${target}\$" -fuzztime "$fuzztime" \
-			-fuzzminimizetime "${FUZZ_MINIMIZETIME:-10s}" "$pkg"; then
+			-fuzzminimizetime "${FUZZ_MINIMIZETIME:-5x}" "$pkg"; then
 			fail=1
 			echo "FAIL fuzz $pkg $target"
 			# New files under testdata/fuzz are the crashers.

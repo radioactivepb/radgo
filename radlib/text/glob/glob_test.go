@@ -74,7 +74,7 @@ func TestSyntaxErrors(t *testing.T) {
 			t.Errorf("Compile(%q) = %v, want *SyntaxError matching ErrBadPattern", s, err)
 			continue
 		}
-		if se.Pattern != s || se.Pos < 0 || se.Pos > len(s) || !strings.HasPrefix(err.Error(), "glob: ") {
+		if se.Pattern != s || se.Offset < 0 || se.Offset > len(s) || !strings.HasPrefix(err.Error(), "glob: ") {
 			t.Errorf("Compile(%q): %#v %q", s, se, err)
 		}
 		if _, err2 := Expand(s, nil); err2 == nil {

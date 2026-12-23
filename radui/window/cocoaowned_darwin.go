@@ -21,7 +21,7 @@ import (
 // owner into a full-screen Space reliably); the View menu's full-screen
 // command still works, a known gap. Modality is the
 // shared input filter only: runModalForWindow: would block the loop,
-// and AppKit cannot call back into Go. A sheet (beginSheet:) is not
+// and AppKit does not call back into Go. A sheet (beginSheet:) is not
 // used: it is fixed to the owner's title bar.
 //
 // A tool window (Options.ToolWindow) is not a child window, so it does

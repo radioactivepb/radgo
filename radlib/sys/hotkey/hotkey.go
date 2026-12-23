@@ -37,7 +37,8 @@
 // Experimental: the GlobalShortcuts portal path has been tested against a
 // fake portal on a private bus, not against xdg-desktop-portal or a real
 // compositor. The macOS Carbon path compiles but has never run on a Mac.
-// The Windows backend is new in 0.3 and untested on real machines.
+// The Windows backend is new in 0.3; one hotkey was tried by hand on
+// Windows 11 (press and release).
 package hotkey
 
 import (

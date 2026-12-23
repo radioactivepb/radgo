@@ -345,6 +345,10 @@ func FuzzWrite(f *testing.F) {
 				&drawing.Hatch{Style: st, Loops: [][]drawing.Vertex{{{P: pt}, {P: drawing.Point{X: c}}, {P: drawing.Point{Y: c}}}}},
 			},
 		}
+		if k&2 == 0 {
+			l := drawing.Layout{Name: name, Width: math.Abs(a), Height: math.Abs(b), Min: pt, Max: drawing.Point{X: c, Y: c}}
+			d.Layouts = []drawing.Layout{l, l, {Name: val, Width: 17, Height: 11, Max: drawing.Point{X: 17, Y: 11}}}
+		}
 		for _, v := range []Version{R2000, R2018} {
 			var buf bytes.Buffer
 			err := Write(&buf, d, &WriteOptions{Version: v})

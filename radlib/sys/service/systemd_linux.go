@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -165,7 +166,13 @@ func install(ctx context.Context, c *Config) error {
 			return fileErr(err)
 		}
 	}
-	if err := writeDefinition(svcPath, []byte(serviceUnit(c)), c.Scope); err != nil {
+	version := 0
+	if c.Notify && c.Reload {
+		if version, err = m.version(ctx); err != nil {
+			return err
+		}
+	}
+	if err := writeDefinition(svcPath, []byte(serviceUnit(c, version)), c.Scope); err != nil {
 		return err
 	}
 	svc, sock := c.Name+".service", c.Name+".socket"
@@ -174,7 +181,7 @@ func install(ctx context.Context, c *Config) error {
 			return err
 		}
 	}
-	if err := m.reload(ctx); err != nil {
+	if err := m.daemonReload(ctx); err != nil {
 		return err
 	}
 	if len(c.Listen) == 0 && oldSocket {
@@ -190,7 +197,7 @@ func install(ctx context.Context, c *Config) error {
 		if err := os.Remove(sockPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fileErr(err)
 		}
-		if err := m.reload(ctx); err != nil {
+		if err := m.daemonReload(ctx); err != nil {
 			return err
 		}
 	}
@@ -326,7 +333,7 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 			return fileErr(err)
 		}
 	}
-	if err := m.reload(ctx); err != nil {
+	if err := m.daemonReload(ctx); err != nil {
 		return err
 	}
 	for _, u := range units {
@@ -373,7 +380,7 @@ func notOurs(ctx context.Context, scope Scope, name, dir string) error {
 		return fmt.Errorf("%w: unit %s", ErrExists, u)
 	}
 	if leftover {
-		if err := m.reload(ctx); err != nil {
+		if err := m.daemonReload(ctx); err != nil {
 			return err
 		}
 	}
@@ -440,6 +447,52 @@ func startStop(ctx context.Context, scope Scope, name string, up bool) error {
 		}
 	}
 	return m.runJob(ctx, "StopUnit", name+".service")
+}
+
+func reload(ctx context.Context, scope Scope, name string) error {
+	if err := supported(); err != nil {
+		return err
+	}
+	m, err := connectSystemd(ctx, scope, name)
+	if err != nil {
+		return err
+	}
+	defer m.close()
+	for {
+		props, err := m.unitProps(ctx, name+".service", sdUnit)
+		if err != nil {
+			return err
+		}
+		if !unitLoaded(props) && isInactive(props) {
+			return ErrNotInstalled
+		}
+		active, _ := props["ActiveState"].(string)
+		sub, _ := props["SubState"].(string)
+		switch {
+		case active == "active", active == "reloading", active == "refreshing":
+			if can, _ := props["CanReload"].(bool); !can {
+				return ErrNoReload
+			}
+			return m.runJob(ctx, "ReloadUnit", name+".service")
+		case active == "activating" && !strings.HasPrefix(sub, "auto-restart"):
+			svc, err := m.unitProps(ctx, name+".service", sdService)
+			if err != nil {
+				return err
+			}
+			if typ, _ := svc["Type"].(string); typ == "exec" || typ == "simple" {
+				// The program has not been run yet, and once it has,
+				// nothing says when it is ready for a signal.
+				return ErrNotRunning
+			}
+			// It may have read its settings already: wait until it is
+			// ready.
+			if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
+				return err
+			}
+		default:
+			return ErrNotRunning // systemd would only say "job invalid"
+		}
+	}
 }
 
 func query(ctx context.Context, scope Scope, name string) (Info, error) {
@@ -629,9 +682,20 @@ func callErr(method string, err error) error {
 	return fmt.Errorf("service: systemd %s: %w", method, err)
 }
 
-func (m *systemd) reload(ctx context.Context) error {
+// daemonReload makes the manager read its unit files again.
+func (m *systemd) daemonReload(ctx context.Context) error {
 	_, err := m.call(ctx, "Reload", "")
 	return err
+}
+
+// version returns the manager's version number.
+func (m *systemd) version(ctx context.Context) (int, error) {
+	v, err := m.c.GetProperty(ctx, m.dest, sdPath, sdManager, "Version")
+	if err != nil {
+		return 0, callErr("Version", err)
+	}
+	s, _ := v.(string)
+	return systemdVersion(s), nil
 }
 
 func (m *systemd) enable(ctx context.Context, units ...string) error {
@@ -644,7 +708,7 @@ func (m *systemd) disable(ctx context.Context, units ...string) error {
 	return err
 }
 
-// runJob calls StartUnit, StopUnit or RestartUnit with mode "replace" and
+// runJob calls StartUnit, StopUnit, RestartUnit or ReloadUnit with mode "replace" and
 // waits for the job to finish.
 func (m *systemd) runJob(ctx context.Context, method, unit string) error {
 	vs, err := m.call(ctx, method, "ss", unit, "replace")

@@ -8,8 +8,8 @@ import (
 )
 
 // TestIssue225KeyAfterDialogE2E checks that the window that had the
-// keyboard has it again after a Save or Open panel, without a click, and
-// that keyBack takes it from no other window.
+// keyboard has it again after a Save or Open panel and after a sheet,
+// without a click, and that keyBack takes it from no other window.
 func TestIssue225KeyAfterDialogE2E(t *testing.T) {
 	needE2E(t)
 	onMain(func() {
@@ -64,6 +64,24 @@ func TestIssue225KeyAfterDialogE2E(t *testing.T) {
 		}
 		pump(a, 300*time.Millisecond)
 		check("save panel from a dialog", d, SaveFile)
+
+		// A sheet on the dialog, such as the print panel.
+		dn := d.be.(*cocoaWindow).win
+		rect := darwin.Rect{Size: darwin.Size{W: 150, H: 80}}
+		sheet := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:", rect, uint64(1), uint64(2), false)
+		sheet.Send("setReleasedWhenClosed:", false)
+		defer sheet.Release()
+		dn.Send("beginSheet:completionHandler:", sheet, uintptr(0))
+		pump(a, 700*time.Millisecond)
+		if dn.Send("attachedSheet") != sheet {
+			t.Error("the dialog has no sheet")
+		}
+		dn.Send("endSheet:", sheet)
+		sheet.Send("orderOut:", darwin.ID(0))
+		pump(a, 700*time.Millisecond)
+		if nsapp.SendBool("isActive") && (nsapp.Send("keyWindow") != dn || !d.Focused()) {
+			t.Errorf("after a sheet: the key window is %#x, want %#x; focused %v", nsapp.Send("keyWindow"), dn, d.Focused())
+		}
 
 		// The dialog has the keyboard: its owner does not take it.
 		a.be.(*cocoaBackend).keyBack(w.be.(*cocoaWindow).win)

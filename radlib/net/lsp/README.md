@@ -31,13 +31,17 @@ Client methods are safe for concurrent use. Every message to the server goes thr
 
 Answers that change text (Rename, Format, FormatRange, code actions and the server's own workspace/applyEdit) give ranges in the text of one document version. Document.Apply moves them to the current text and makes them one undo step; it refuses, with ErrContentModified, when the text they replace changed in the meantime. ApplyFile edits a file that no Document holds.
 
+### Semantic tokens
+
+Document.SemanticTokens asks what each name in the text is (a type, a parameter, a constant), for colours over those of a syntax highlighter. After the first answer, SemanticTokensDelta gets only what changed from servers that can (Capabilities().SemanticTokensDelta). SemanticTokensRange asks for a part of the text, for the lines in view of a large file. Answers hold byte offsets in the text of the Pending's Version; Document.MapOffset moves them to the current text. Some servers want a setting before they give tokens: older versions of gopls need Options.InitializationOptions with "semanticTokens": true.
+
 ### Limits
 
-The server is untrusted. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
+The server is untrusted, but what it runs is not held back: a language server may run code that the project chooses (build scripts, plugins), so ask the user before ServerConfig.Start for a folder from a stranger. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, resource operations in workspace edits (create, rename and delete files), and semantic tokens. Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -48,6 +52,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ApplyFile(path string, edits []TextEdit) error](<#ApplyFile>)
+- [func FindRoot(dir string, markers ...string) (root string, ok bool)](<#FindRoot>)
 - [type Client](<#Client>)
   - [func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt \*Options) (\*Client, error)](<#NewClient>)
   - [func Start(ctx context.Context, cmd \*exec.Cmd, opt \*Options) (\*Client, error)](<#Start>)
@@ -97,6 +102,9 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (d \*Document) ResolveCodeAction(a \*CodeAction) \*Pending[\*CodeAction]](<#Document.ResolveCodeAction>)
   - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
   - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
+  - [func (d \*Document) SemanticTokens() \*Pending[\*SemanticTokens]](<#Document.SemanticTokens>)
+  - [func (d \*Document) SemanticTokensDelta(prev \*SemanticTokens) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensDelta>)
+  - [func (d \*Document) SemanticTokensRange(start, end int) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensRange>)
   - [func (d \*Document) ServerVersion() int32](<#Document.ServerVersion>)
   - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
   - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
@@ -129,7 +137,13 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (p \*PrepareRename) UnmarshalJSON(b []byte) error](<#PrepareRename.UnmarshalJSON>)
 - [type Progress](<#Progress>)
 - [type Range](<#Range>)
+- [type SemanticToken](<#SemanticToken>)
+- [type SemanticTokens](<#SemanticTokens>)
 - [type ServerCapabilities](<#ServerCapabilities>)
+- [type ServerConfig](<#ServerConfig>)
+  - [func (s \*ServerConfig) Find(ctx context.Context) (string, error)](<#ServerConfig.Find>)
+  - [func (s \*ServerConfig) LanguageID(path string) (string, bool)](<#ServerConfig.LanguageID>)
+  - [func (s \*ServerConfig) Start(ctx context.Context, root string, opt \*Options) (\*Client, error)](<#ServerConfig.Start>)
 - [type ServerInfo](<#ServerInfo>)
 - [type SignatureHelp](<#SignatureHelp>)
 - [type SignatureHelpContext](<#SignatureHelpContext>)
@@ -160,6 +174,11 @@ const (
     DefaultMaxStderrBytes  = 64 << 10
     DefaultMaxItems        = 10000
     DefaultMaxHistory      = 256
+    // DefaultMaxSemanticTokens is enough for a file of about 15,000
+    // lines of code.
+    //
+    // Experimental: new in 0.4.
+    DefaultMaxSemanticTokens = 100_000
 )
 ```
 
@@ -187,7 +206,8 @@ var (
     // ContentModified (-32801): the text changed while it worked.
     ErrContentModified = errors.New("lsp: content modified")
     // ErrCancelled is returned when a request was cancelled, by its ctx
-    // or by the server (RequestCancelled, -32800).
+    // or by the server (RequestCancelled, -32800, or ServerCancelled,
+    // -32802).
     ErrCancelled = errors.New("lsp: request cancelled")
     // ErrTooLarge is returned when a message or an answer is over a
     // limit (Options.MaxMessageSize, Options.MaxItems). It wraps
@@ -206,6 +226,17 @@ func ApplyFile(path string, edits []TextEdit) error
 ApplyFile applies edits to the file at path, which no Document holds, and writes it back atomically (sys/atomicfile). It refuses what is not a regular file, and files over DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no version, so the caller decides whether to trust that it has not changed since the server read it.
 
 The path in a workspace edit comes from the server, which is not trusted: check that it is inside the workspace (after following symbolic links) before calling ApplyFile.
+
+<a name="FindRoot"></a>
+## func FindRoot
+
+```go
+func FindRoot(dir string, markers ...string) (root string, ok bool)
+```
+
+FindRoot returns the project root of the folder dir: the nearest folder at or above dir that holds markers[0] (a file or a folder), else the nearest one that holds markers[1], and so on. So the order of markers is their priority: with \{"go.work", "go.mod"\} a go.work further up wins over a nearer go.mod. When no folder holds any marker, it returns dir and false.
+
+Experimental: new in 0.4.
 
 <a name="Client"></a>
 ## type Client
@@ -802,6 +833,39 @@ func (d *Document) Saved(includeText bool)
 
 Saved sends didSave, if the server wants it, after the document was saved. The text goes with it when the server asked for it or includeText is true.
 
+<a name="Document.SemanticTokens"></a>
+### func (\*Document) SemanticTokens
+
+```go
+func (d *Document) SemanticTokens() *Pending[*SemanticTokens]
+```
+
+SemanticTokens asks for the semantic tokens of the whole document (textDocument/semanticTokens/full). A nil answer with a nil error means the server has none. More than Options.MaxSemanticTokens fail with ErrTooLarge; SemanticTokensRange may still work then.
+
+Experimental: new in 0.4.
+
+<a name="Document.SemanticTokensDelta"></a>
+### func (\*Document) SemanticTokensDelta
+
+```go
+func (d *Document) SemanticTokensDelta(prev *SemanticTokens) *Pending[*SemanticTokens]
+```
+
+SemanticTokensDelta asks as SemanticTokens does, but gets only what changed since prev, the last answer for the whole document (textDocument/semanticTokens/full/delta). The answer holds all the tokens all the same. It asks for the whole when prev is nil, is not from this Document or cannot be built on, or when the server gives no deltas, so it can be used for every request but the first. When it fails with an error other than ErrCancelled or ErrContentModified, ask with SemanticTokens next: the server and the client may no longer agree on what prev was. prev is not modified.
+
+Experimental: new in 0.4.
+
+<a name="Document.SemanticTokensRange"></a>
+### func (\*Document) SemanticTokensRange
+
+```go
+func (d *Document) SemanticTokensRange(start, end int) *Pending[*SemanticTokens]
+```
+
+SemanticTokensRange asks for the semantic tokens from byte offset start to end (textDocument/semanticTokens/range), such as the lines in view. The server may also give tokens near the range. The answer cannot be used for SemanticTokensDelta.
+
+Experimental: new in 0.4.
+
 <a name="Document.ServerVersion"></a>
 ### func (\*Document) ServerVersion
 
@@ -861,6 +925,15 @@ type DocumentOptions struct {
     // zero, when that text is no longer kept (Options.MaxHistory); use
     // Document.MapOffset to move Spans to the current text.
     OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
+    // OnSemanticTokensRefresh runs on the client's dispatch goroutine
+    // when the server says that the semantic tokens it gave may be out
+    // of date (workspace/semanticTokens/refresh), such as after it has
+    // read the rest of the project. Ask again with
+    // Document.SemanticTokensDelta or SemanticTokensRange. A server may
+    // send it often, so join refreshes that come close together.
+    //
+    // Experimental: new in 0.4.
+    OnSemanticTokensRefresh func()
 }
 ```
 
@@ -1065,28 +1138,36 @@ type Options struct {
     // every request.
     OnApplyEdit func(ctx context.Context, label string, e *WorkspaceEdit) error
 
-    // InitTimeout bounds initialize. Zero means DefaultInitTimeout.
+    // InitTimeout bounds initialize. Zero or negative means
+    // DefaultInitTimeout.
     InitTimeout time.Duration
     // ShutdownTimeout bounds Shutdown's shutdown request and the wait for
     // the server to exit after it, before the server is stopped by
-    // force. Zero means DefaultShutdownTimeout.
+    // force. Zero or negative means DefaultShutdownTimeout.
     ShutdownTimeout time.Duration
     // MaxStderrBytes is how much of the end of the server's standard
-    // error Start keeps. Zero means DefaultMaxStderrBytes.
+    // error Start keeps. Zero or negative means DefaultMaxStderrBytes.
     MaxStderrBytes int
-    // MaxMessageSize bounds an incoming message. Zero means
-    // jsonrpc.DefaultMaxMessageSize.
+    // MaxMessageSize bounds an incoming message. Zero or negative means
+    // jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
+    // be turned off.
     MaxMessageSize int
-    // MaxItems bounds the completion items, locations, diagnostics, edits
-    // and tokens of one answer; past it the answer fails with
-    // ErrTooLarge (diagnostics are cut instead). Zero means
+    // MaxItems bounds the completion items, locations, diagnostics and
+    // edits of one answer; past it the answer fails with ErrTooLarge
+    // (diagnostics are cut instead). Zero or negative means
     // DefaultMaxItems.
     MaxItems int
+    // MaxSemanticTokens bounds the semantic tokens of one document or
+    // answer; past it the answer fails with ErrTooLarge. Zero or negative
+    // means DefaultMaxSemanticTokens.
+    //
+    // Experimental: new in 0.4.
+    MaxSemanticTokens int
     // MaxHistory is how many versions of each document are kept to move
     // an older answer's offsets to the current text (Document.MapOffset).
     // A request whose changes were folded into a newer whole text, more
     // than MaxHistory versions later, fails with ErrContentModified.
-    // Zero means DefaultMaxHistory.
+    // Zero or negative means DefaultMaxHistory.
     MaxHistory int
 }
 ```
@@ -1243,6 +1324,42 @@ type Range struct {
 }
 ```
 
+<a name="SemanticToken"></a>
+## type SemanticToken
+
+SemanticToken is one piece of a document that the server gave a meaning: a name, usually. It never holds a line break.
+
+Experimental: new in 0.4.
+
+```go
+type SemanticToken struct {
+    // Span is where it is, in the text of the Pending's Version.
+    Span Span
+    // Type is what it is, such as "function", "parameter" or "type". The
+    // server names its types (ServerCapabilities.SemanticTokenTypes);
+    // most use the names of the LSP specification.
+    Type string
+    // Modifiers say more about it, such as "declaration", "readonly" or
+    // "defaultLibrary". Tokens share these slices: do not modify them.
+    Modifiers []string
+}
+```
+
+<a name="SemanticTokens"></a>
+## type SemanticTokens
+
+SemanticTokens is an answer to Document.SemanticTokens, SemanticTokensDelta or SemanticTokensRange. Keep it to ask for the next one with SemanticTokensDelta.
+
+Experimental: new in 0.4.
+
+```go
+type SemanticTokens struct {
+    // Tokens are in text order and do not overlap.
+    Tokens []SemanticToken
+    // contains filtered or unexported fields
+}
+```
+
 <a name="ServerCapabilities"></a>
 ## type ServerCapabilities
 
@@ -1281,9 +1398,84 @@ type ServerCapabilities struct {
     ExecuteCommands           []string
     WorkspaceFoldersSupported bool
 
+    // SemanticTokens says the server answers Document.SemanticTokens,
+    // SemanticTokensDelta that it can answer with only what changed, and
+    // SemanticTokensRange that it answers Document.SemanticTokensRange.
+    // A server may have any of them without the others, but for delta,
+    // which needs the first.
+    //
+    // Experimental: new in 0.4.
+    SemanticTokens, SemanticTokensDelta, SemanticTokensRange bool
+    // SemanticTokenTypes and SemanticTokenModifiers are the names the
+    // server's tokens can have (its legend), at most 1000 types and 32
+    // modifiers. Names of more than 100 bytes are empty.
+    //
+    // Experimental: new in 0.4.
+    SemanticTokenTypes, SemanticTokenModifiers []string
+
     Raw json.RawMessage
 }
 ```
+
+<a name="ServerConfig"></a>
+## type ServerConfig
+
+ServerConfig says how to run a language server and for which files. The package ships no list of servers: which one a program offers for a language is the program's choice. A program that supports several keeps a []ServerConfig (radui's lspedit.Servers runs one from such a table).
+
+Experimental: new in 0.4.
+
+```go
+type ServerConfig struct {
+    // Command is the server's program: a bare name such as "gopls", looked
+    // up as the user's shell would, or an absolute path. A relative path
+    // is refused, as it could name a program inside the project.
+    Command string
+    // Args are the program's arguments, such as "--stdio".
+    Args []string
+    // Languages maps the files the server takes to their LSP language IDs.
+    // A key is a file extension with its dot (".go"), in lower case, or a
+    // whole file name ("CMakeLists.txt").
+    Languages map[string]string
+    // RootMarkers are the names that mark a project's root folder, the
+    // most telling first: {"go.work", "go.mod", ".git"}. See FindRoot.
+    RootMarkers []string
+    // Dirs, if set, lists more folders to look in when Command is not on
+    // the PATH, such as GOPATH/bin. Relative folders are skipped. It may
+    // run on several goroutines at once.
+    Dirs func(ctx context.Context) []string
+}
+```
+
+<a name="ServerConfig.Find"></a>
+### func (\*ServerConfig) Find
+
+```go
+func (s *ServerConfig) Find(ctx context.Context) (string, error)
+```
+
+Find returns the path of the server's program. It looks on the PATH of the user's login shell (sys/shellenv), so that a program started from the macOS Dock finds it too, and then in Dirs. When the server is not installed the error is exec.ErrNotFound under errors.Is.
+
+It may start the user's shell, which takes a while: do not call it on a UI goroutine.
+
+<a name="ServerConfig.LanguageID"></a>
+### func (\*ServerConfig) LanguageID
+
+```go
+func (s *ServerConfig) LanguageID(path string) (string, bool)
+```
+
+LanguageID returns the language ID of the file at path, and whether the server takes it: the whole file name is looked up first, then the extension in lower case.
+
+<a name="ServerConfig.Start"></a>
+### func (\*ServerConfig) Start
+
+```go
+func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
+```
+
+Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
+
+A language server runs code that the project chooses (build scripts, plugins, a project's own compiler), so start one only for folders the user trusts.
 
 <a name="ServerInfo"></a>
 ## type ServerInfo

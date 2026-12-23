@@ -267,6 +267,18 @@ func readMC(p []byte) (v int64, n int, err error) {
 	return 0, 0, errShort
 }
 
+// readUMC reads a modular char without the sign rule: seven bits of every
+// byte count. The handle offsets of the object map are stored so.
+func readUMC(p []byte) (v uint64, n int, err error) {
+	for i := 0; i < len(p) && i < 9; i++ {
+		v |= uint64(p[i]&0x7f) << (7 * i)
+		if p[i]&0x80 == 0 {
+			return v, i + 1, nil
+		}
+	}
+	return 0, 0, errShort
+}
+
 // readMS reads a modular short (§2.7) from p.
 func readMS(p []byte) (v uint32, n int, err error) {
 	shift := uint(0)

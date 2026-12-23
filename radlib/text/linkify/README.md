@@ -42,7 +42,7 @@ Schemes written without "//" (tel:, magnet:?, sms:), URLs inside quotes that con
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; it graduates to Stable after a review pass (API.md, "Stability and experimental packages"). GFM mode is checked by the GFM spec tests of doc/markdown; the default mode is checked only by this package's tests.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). GFM mode is checked by the GFM spec tests of doc/markdown; the default mode is checked only by this package's tests.
 
 <details><summary>Example</summary>
 <p>
@@ -78,7 +78,7 @@ email ann@example.org -> mailto:ann@example.org
 
 ## Index
 
-- [Variables](<#variables>)
+- [func DefaultSchemes() []string](<#DefaultSchemes>)
 - [type Kind](<#Kind>)
   - [func (k Kind) String() string](<#Kind.String>)
 - [type Link](<#Link>)
@@ -86,13 +86,14 @@ email ann@example.org -> mailto:ann@example.org
 - [type Options](<#Options>)
 
 
-## Variables
-
-<a name="DefaultSchemes"></a>DefaultSchemes are the schemes linked when Options.Schemes is empty.
+<a name="DefaultSchemes"></a>
+## func DefaultSchemes
 
 ```go
-var DefaultSchemes = []string{"http", "https", "ftp"}
+func DefaultSchemes() []string
 ```
+
+DefaultSchemes returns the schemes linked when Options.Schemes is empty: http, https and ftp. The slice is a new one at each call.
 
 <a name="Kind"></a>
 ## type Kind
@@ -235,7 +236,7 @@ type Options struct {
     GFM bool
 
     // Schemes lists the URL schemes linked when written "scheme://",
-    // compared without case. Empty means DefaultSchemes.
+    // compared without case. Empty means DefaultSchemes().
     Schemes []string
 
     // BareDomains also links domain names without "www." whose top-level

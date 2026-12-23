@@ -67,9 +67,9 @@ func (b *codeInfoBox) Event(e Event) bool {
 }
 
 // OffsetAt returns the text offset nearest p, a point in the editor's
-// coordinates (as PointerEvent.Pos gives them).
-//
-// Experimental: new in 0.3.
+// coordinates (as PointerEvent.Pos gives them). OffsetRect answers in
+// window coordinates: subtract WindowRect's X and Y from a point of its
+// rectangle before passing it here.
 func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 	if c.Theme() == nil {
 		return 0
@@ -79,10 +79,9 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 }
 
 // OffsetRect returns the rectangle of the character at off, in window
-// coordinates, one line high; at the end of a line it is one cell wide.
+// coordinates (not the editor's, which OffsetAt takes), one line high; at
+// the end of a line it is one cell wide.
 // It is empty while the editor has no theme (is not in a Root).
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	if c.Theme() == nil {
 		return gfx.Rect{}
@@ -163,26 +162,41 @@ func (c *CodeEditor) restStop() {
 	}
 }
 
-// ShowInfo shows w in a small layer above the text at offset (below it
-// when above is false, or where there is no room above), replacing the
-// info of the same name; the layer follows the text as it is edited.
+// InfoOptions are the options of CodeEditor.ShowInfo. A nil
+// *InfoOptions, and the zero value, show the info below its text, where
+// it takes no input.
+type InfoOptions struct {
+	// Above puts the info above the text, where there is room for it,
+	// and below it otherwise. False puts it below, where there is room.
+	Above bool
+	// Hover marks a hover info, shown for the text under a resting
+	// pointer (CodeEditor.OnRest). It also closes when the pointer moves
+	// away from where it rested and does not go onto the info, and it
+	// takes pointer input (to scroll or select its text). One that comes
+	// after the pointer moved on (an answer from a slow server) is not
+	// shown; a caller that asks a server drops answers to an earlier
+	// OnRest itself. False means an info such as a signature shown while
+	// typing, which never takes input.
+	Hover bool
+}
+
+// ShowInfo shows w in a small layer at the text at offset (InfoOptions
+// say on which side; nil means the defaults), replacing the info of the
+// same name; the layer follows the text as it is edited.
 // The keyboard stays in the editor. The editor closes every info on
 // Escape, when it scrolls, when it loses the keyboard and on a click in
-// it; CloseInfo closes one. A hover info (hover true), shown for the
-// text under a resting pointer (OnRest), also closes when the pointer
-// moves away from where it rested and does not go onto the info, and
-// it takes pointer input (to scroll or select its text); other infos,
-// such as a signature shown while typing, never take input. A hover info
-// that comes after the pointer moved on (an answer from a slow server)
-// is not shown; a caller that asks a server drops answers to an earlier
-// OnRest itself.
-//
-// Experimental: new in 0.3.
-func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool) {
+// it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in
+// more cases.
+func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOptions) {
 	r := c.root
 	if r == nil || w == nil {
 		return
 	}
+	var o InfoOptions
+	if opt != nil {
+		o = *opt
+	}
+	hover := o.Hover
 	c.CloseInfo(name)
 	if hover && !c.resting {
 		return
@@ -190,7 +204,7 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 	in := &codeInfo{root: r, name: name, mark: c.buf.NewMark(c.runeOff(c.clampOff(offset)), buffer.Before), hover: hover}
 	in.box = newCodeInfoBox(w)
 	side := window.PopupBelow
-	if above {
+	if o.Above {
 		side = window.PopupAbove
 	}
 	in.layer = &Layer{Widget: in.box, Side: side, Owner: c, passive: !hover, Overlay: hover}
@@ -211,8 +225,6 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 }
 
 // CloseInfo closes the info of the given name, if it shows.
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) CloseInfo(name string) {
 	for i, in := range c.infos {
 		if in.name == name {
@@ -226,8 +238,6 @@ func (c *CodeEditor) CloseInfo(name string) {
 // InfoShown reports whether the info of the given name shows: the
 // editor closes infos on its own (Escape, scrolling, a click), so a
 // caller that refreshes one asks here first.
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) InfoShown(name string) bool {
 	return slices.ContainsFunc(c.infos, func(in *codeInfo) bool { return in.name == name })
 }

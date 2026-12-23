@@ -48,9 +48,17 @@
 // without spaces). Results are base emoji ranked by how well they match
 // (a word of the name ranks above a keyword, a whole word above a prefix,
 // the whole name above all), then by the length of the name in words,
-// then in CLDR order. Group and subgroup names are English identifiers
-// from emoji-test.txt; CLDR does not translate them, so a picker labels
-// its tabs with its own strings.
+// then in CLDR order.
+//
+// # Group names
+//
+// [Group.Name] is the English name from emoji-test.txt. [Group.NameIn] looks
+// up a name for a picker's tab by locale ("Essen & Trinken" in "de"), in
+// about 130 languages. These names are CLDR's character labels, which are
+// not a translation of the emoji-test.txt names: some languages have a
+// singular ("Aktivite"), and "Smileys & Emotion" and "People & Body" are
+// only "Smiley" and "Person". A program that wants better wording uses its
+// own strings. Subgroup names are identifiers and are not translated.
 //
 // # Limits
 //
@@ -60,12 +68,14 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. The data is checked against emoji-test.txt and
-// CLDR's JSON at generation and in the tests; the search ranking is this
-// package's own and may change. Shortcodes cover the emoji gemoji 4.1.0
-// knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none.
-// Names for emoji newer than the CLDR data fall back to the English name
-// from emoji-test.txt.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what is marked
+// Experimental. The data is checked against emoji-test.txt and CLDR's JSON
+// at generation and in the tests; the search ranking is this package's own
+// and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji
+// 15.0 and earlier, base emoji only); newer emoji have none. Names for
+// emoji newer than the CLDR data fall back to the English name from
+// emoji-test.txt.
 package emoji
 
 import (
@@ -216,7 +226,8 @@ type Group struct {
 	subs []*Subgroup
 }
 
-// Name returns the group's English name from emoji-test.txt.
+// Name returns the group's English name from emoji-test.txt. For localized
+// names see [Group.NameIn].
 func (g *Group) Name() string { return g.name }
 
 // Subgroups returns the group's subgroups in order. The slice must not be

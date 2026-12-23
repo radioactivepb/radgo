@@ -78,4 +78,9 @@
 // DispatchTimeout return, and Proxy.Send may be called from other
 // goroutines. Objects belong to the Conn that made them; closing the Conn
 // invalidates all of them.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package wayland

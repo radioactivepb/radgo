@@ -10,8 +10,8 @@ import (
 
 // Default limits for ignore files, which are untrusted input (a cloned
 // repository, an unpacked archive). Each can be changed with the
-// IgnoreOptions field of the same name, where zero means the default;
-// there is no way to turn a limit off.
+// IgnoreOptions field of the same name, where zero means the default and
+// a negative value no limit.
 const (
 	// DefaultMaxIgnoreFileSize is the largest ignore file accepted, in
 	// bytes (1 MiB).
@@ -35,6 +35,9 @@ const (
 // *IgnoreOptions) gives case-sensitive matching, ignore files named
 // ".gitignore", directories named ".git" skipped by the walkers, and
 // the Default limits.
+//
+// A limit (a Max field) of zero means its default, a negative one no
+// limit, for trusted ignore files only.
 type IgnoreOptions struct {
 	// IgnoreCase matches rules without regard to the case of ASCII
 	// letters (A-Z and a-z); other letters must match exactly, because

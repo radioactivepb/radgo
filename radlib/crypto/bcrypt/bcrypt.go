@@ -62,6 +62,7 @@ var (
 // not 2. The value is the version byte found.
 type HashVersionTooNewError byte
 
+// Error names the version found.
 func (e HashVersionTooNewError) Error() string {
 	return fmt.Sprintf("bcrypt: bcrypt algorithm version '%c' requested is newer than current version '2'", byte(e))
 }
@@ -70,6 +71,7 @@ func (e HashVersionTooNewError) Error() string {
 // '$'. The value is the first byte found.
 type InvalidHashPrefixError byte
 
+// Error names the first byte found.
 func (e InvalidHashPrefixError) Error() string {
 	return fmt.Sprintf("bcrypt: bcrypt hashes must start with '$', but hashedSecret started with '%c'", byte(e))
 }
@@ -78,6 +80,7 @@ func (e InvalidHashPrefixError) Error() string {
 // both by GenerateFromPassword and for a stored hash.
 type InvalidCostError int
 
+// Error names the cost and the allowed range.
 func (e InvalidCostError) Error() string {
 	return fmt.Sprintf("bcrypt: cost %d is outside allowed inclusive range %d..%d", int(e), MinCost, MaxCost)
 }
@@ -87,8 +90,9 @@ func (e InvalidCostError) Error() string {
 type CompareOptions struct {
 	// MaxCost is the highest cost that is computed; a hash with a higher
 	// cost fails with an error wrapping ErrTooLarge before any work is
-	// done. Zero means DefaultMaxCost (16). Values above MaxCost (31)
-	// mean MaxCost.
+	// done. Zero means DefaultMaxCost (16). A negative value means no
+	// limit but the format's own: it and values above MaxCost (31) mean
+	// MaxCost.
 	MaxCost int
 }
 
@@ -255,7 +259,10 @@ func CompareHashAndPasswordWith(hashedPassword, password []byte, opt *CompareOpt
 	}
 	maxCost := DefaultMaxCost
 	if opt != nil && opt.MaxCost != 0 {
-		maxCost = min(opt.MaxCost, MaxCost)
+		maxCost = opt.MaxCost
+		if maxCost < 0 || maxCost > MaxCost {
+			maxCost = MaxCost
+		}
 	}
 	if p.cost > maxCost {
 		return fmt.Errorf("%w: cost %d, limit %d", ErrTooLarge, p.cost, maxCost)

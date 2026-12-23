@@ -38,15 +38,15 @@ A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
-- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Builds; the libproc and kqueue paths are not yet run on a Mac.
-- Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Builds; not yet run on Windows.
+- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs.
+- Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Tested on GitHub's Windows machines.
 - Every other system: every function returns an error matching errors.ErrUnsupported.
 
 The functions are safe for concurrent use, and so are Group's methods.
 
 ### Status
 
-Experimental: the Linux code is tested; the macOS and Windows code builds and vets but has not run on a real machine, and the structure offsets it reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers, not checked against a running system.
+Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
 
 ## Index
 
@@ -143,7 +143,7 @@ func Start(cmd *exec.Cmd) (*Group, error)
 
 Start starts cmd as the head of a new Group. On Linux and macOS it sets cmd.SysProcAttr.Setpgid, unless SysProcAttr.Setsid is set (the new session then serves as the group); it returns an error if SysProcAttr asks to join an existing process group. On Windows it adds CREATE\_NEW\_PROCESS\_GROUP and CREATE\_SUSPENDED to the creation flags, puts the process in a new job object, then resumes it, so that nothing it starts escapes the job. cmd must not have been started.
 
-Start collects cmd's exit status itself: call Group.Wait, not cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's output copying to finish too; set cmd.WaitDelay when the group's processes may hold cmd's pipes open after the head exits. Call Close when done with the group.
+Start collects cmd's exit status itself: call Group.Wait, not cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's output copying to finish too; set cmd.WaitDelay when the group's processes may hold cmd's pipes open after the head exits. The wait begins at once, and it closes the pipes of cmd.StdoutPipe and cmd.StderrPipe when the head exits, read to the end or not: to read all of the output, set cmd.Stdout and cmd.Stderr to a writer or to the write end of an os.Pipe instead. Call Close when done with the group.
 
 <details><summary>Example</summary>
 <p>

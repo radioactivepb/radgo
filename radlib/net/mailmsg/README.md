@@ -25,7 +25,7 @@ m.Attachments = append(m.Attachments, report)
 _, err = m.WriteTo(f)
 ```
 
-The structure is multipart/mixed (the body, then the attachments) around multipart/alternative (the text, then the HTML) around multipart/related (the HTML and its inline parts); a level with one child is left out. Text and HTML are written as 7bit when they are ASCII with lines of at most 998 characters, else as quoted\-printable with charset=utf\-8, and line ends become CRLF. Parts are written in base64. So the message needs no 8BITMIME. Header lines are folded at 78 characters where the content allows.
+The structure is multipart/mixed (the body, then the attachments) around multipart/alternative (the text, then the HTML) around multipart/related (the HTML and its inline parts); a level with one child is left out. Text and HTML are written as 7bit when they are ASCII with lines of at most 998 characters, else as quoted\-printable with charset=utf\-8, and line ends become CRLF. Parts are written in base64. So the message needs no 8BITMIME. Header lines are folded at 78 characters, or 76 when they hold encoded words (RFC 2047), where the content allows.
 
 An attachment's non\-ASCII name goes in the Content\-Disposition filename parameter as RFC 2231 (split into numbered sections when long), and also in the Content\-Type name parameter as RFC 2047 encoded words, which RFC 2047 does not allow there but which Outlook reads and Gmail and Thunderbird write.
 
@@ -41,7 +41,7 @@ A non\-ASCII local part ("josé@example.com") cannot be encoded and is written i
 
 ### Status
 
-Experimental: new in 0.3. Checked by reading the output back with net/mail, mime/multipart and mime.WordDecoder, and with Python's email package (see radlib/internal/interop), which decodes every value and reports no defect other than the RFC 2047 name parameter and RFC 6532 addresses. How mail programs show the result (the RFC 2047 name parameter, inline images in Outlook) is on the 0.3 smoke list and not yet checked.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked by reading the output back with net/mail, mime/multipart and mime.WordDecoder, and with Python's email package (see radlib/internal/interop), which decodes every value and reports no defect other than the RFC 2047 name parameter and RFC 6532 addresses. How mail programs show the result (the RFC 2047 name parameter, inline images in Outlook) is not yet checked.
 
 ## Index
 
@@ -84,8 +84,9 @@ var (
     // ContentID, or inline parts in a message without HTML.
     ErrMissingContentID = errors.New("mailmsg: inline part without content ID, or without HTML")
     // ErrUnsupportedType is returned for a part whose content type is
-    // multipart/* or message/*, which this package does not build.
-    ErrUnsupportedType = errors.New("mailmsg: unsupported part content type")
+    // multipart/* or message/*, which this package does not build. It
+    // matches errors.ErrUnsupported.
+    ErrUnsupportedType = errs.Unsupported("mailmsg: unsupported part content type")
 )
 ```
 
@@ -274,7 +275,7 @@ NeedsSMTPUTF8 reports whether an address of m keeps a non\-ASCII local part, whi
 func (m *Message) WriteTo(w io.Writer) (n int64, err error)
 ```
 
-WriteTo writes the message to w with CRLF line ends. Header lines are at most 78 characters where the content allows and never over 998; bodies are 7\-bit (quoted\-printable text, base64 parts), so the message needs no 8BITMIME. Only a non\-ASCII local part in an address leaves 8\-bit text in the header (see NeedsSMTPUTF8).
+WriteTo writes the message to w with CRLF line ends. Header lines are at most 78 characters, or 76 with encoded words, where the content allows and never over 998; bodies are 7\-bit (quoted\-printable text, base64 parts), so the message needs no 8BITMIME. Only a non\-ASCII local part in an address leaves 8\-bit text in the header (see NeedsSMTPUTF8).
 
 Everything but the parts' content is checked before the first byte is written. Errors wrap ErrInvalidAddress, ErrInvalidHeader, ErrNoRecipients, ErrMissingContentID or ErrUnsupportedType, or are an error from a Part's Open, Read or Close (wrapped, with the part's name) or from w. WriteTo implements io.WriterTo.
 
@@ -335,7 +336,7 @@ The export button does nothing.
 <a name="Part"></a>
 ## type Part
 
-Part is an attachment or an inline part. Exactly one of Data and Open should be set; with neither, the part is empty.
+Part is an attachment or an inline part. Set one of Data and Open: with both, Open is used and Data is ignored; with neither, the part is empty.
 
 ```go
 type Part struct {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak/dict"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
@@ -406,5 +407,40 @@ func BenchmarkColumnLongCluster(b *testing.B) {
 	s := NewString(line).Snapshot()
 	for i := 0; i < b.N; i++ {
 		s.Column(len(line), 4)
+	}
+}
+
+// With a dictionary the word movements stop at Thai words, from inside a
+// word too, and in a long line as in a short one.
+func TestNavWordsDictionary(t *testing.T) {
+	o := &segment.Options{Dictionary: dict.Default()}
+	const line = "(a) ภาษาไทย (b)\nไทย"
+	w1 := strings.Index(line, "ภาษา")
+	w2 := w1 + len("ภาษา")
+	end := w2 + len("ไทย")
+	for _, long := range []bool{false, true} {
+		pad := ""
+		if long {
+			pad = strings.Repeat("(x) ", 1000)
+		}
+		p := len(pad)
+		s := NewString(pad + strings.Replace(line, "\n", " "+pad+"\n", 1)).Snapshot()
+		for _, c := range []struct{ off, next, prev, a, b int }{
+			{w1, w2, 1, w1, w2},
+			{w1 + 3, w2, w1, w1, w2},
+			{w2, end, w1, w2, end},
+			{w2 + 3, end, w2, w2, end},
+			{end, end + 3, w2, w2, end},
+		} {
+			if got := s.NextWordOptions(p+c.off, o); got != p+c.next {
+				t.Errorf("long %v: NextWordOptions(%d) = %d, want %d", long, c.off, got-p, c.next)
+			}
+			if got := s.PrevWordOptions(p+c.off, o); got != p+c.prev {
+				t.Errorf("long %v: PrevWordOptions(%d) = %d, want %d", long, c.off, got-p, c.prev)
+			}
+			if a, b := s.WordAtOptions(p+c.off, o); a != p+c.a || b != p+c.b {
+				t.Errorf("long %v: WordAtOptions(%d) = %d, %d, want %d, %d", long, c.off, a-p, b-p, c.a, c.b)
+			}
+		}
 	}
 }

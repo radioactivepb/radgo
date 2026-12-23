@@ -102,7 +102,7 @@ Parse agrees with the specification's suggested regular expression on a list wri
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; it graduates to Stable after a review pass (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -513,7 +513,7 @@ String returns the operator as written in a range: "=", "\<", "\<=", "\>" or "\>
 
 Options controls parsing. A nil \*Options, and the zero Options, mean the Strict dialect with the default limits. Functions copy what they need; changing an Options afterwards changes nothing already parsed.
 
-Negative limits are treated as zero, that is, as the default. An unknown Dialect makes every parse fail with an error wrapping ErrUnsupported.
+A limit (MaxLength, MaxRangeLength, MaxComparators) of zero means its default, a negative one no limit, for trusted input only. An unknown Dialect makes every parse fail with an error wrapping ErrUnsupported.
 
 ```go
 type Options struct {

@@ -42,7 +42,7 @@ Not done: thumbnailer programs (.thumbnailer files), the D\-Bus thumbnailer serv
 
 ### Status
 
-Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is compile\-checked only.
+Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is tested on GitHub's machines only.
 
 ## Index
 
@@ -401,12 +401,12 @@ MakeOptions bound Make. A nil \*MakeOptions means all defaults.
 
 ```go
 type MakeOptions struct {
-    // MaxFileBytes bounds the bytes read from the file. Zero means
-    // DefaultMaxFileBytes.
+    // MaxFileBytes bounds the bytes read from the file. Zero or negative
+    // means DefaultMaxFileBytes.
     MaxFileBytes int64
 
     // MaxPixels bounds width×height of the image, checked from its
-    // header before it is decoded. Zero means DefaultMaxPixels.
+    // header before it is decoded. Zero or negative means DefaultMaxPixels.
     MaxPixels int
 }
 ```

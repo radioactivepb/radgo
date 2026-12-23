@@ -65,10 +65,12 @@ func main() {
 
 - [Constants](<#constants>)
 - [func Cut(s string, cells int, m Model) []string](<#Cut>)
+- [func Isolate(pieces iter.Seq[string]) iter.Seq[string]](<#Isolate>)
 - [func Strip(s string) string](<#Strip>)
 - [func Truncate(s string, cells int, tail string, m Model) string](<#Truncate>)
 - [func Width(s string, m Model) int](<#Width>)
 - [func Wrap(s string, cells int, m Model) []string](<#Wrap>)
+- [func WrapSeq(s string, cells int, m Model) iter.Seq[string]](<#WrapSeq>)
 - [type Model](<#Model>)
 
 
@@ -88,6 +90,23 @@ func Cut(s string, cells int, m Model) []string
 ```
 
 Cut splits s into pieces of at most cells cells in model m, between grapheme clusters, the way a terminal wraps a long line (not at word boundaries). Escape sequences stay in the piece where they appear and styling is not closed or repeated: the pieces are meant to be written one after another, as rows. Newlines are not treated specially. A cluster wider than cells takes a piece of its own; cells \< 1 means no limit. Empty s gives one empty piece.
+
+<a name="Isolate"></a>
+## func Isolate
+
+```go
+func Isolate(pieces iter.Seq[string]) iter.Seq[string]
+```
+
+Isolate makes each of pieces safe to print on its own: SGR styling and an OSC 8 link open at the end of a piece are closed there and opened again at the start of the next, as [Wrap](<#Wrap>) does between lines. Use it after splitting styled text, at line breaks for example:
+
+```
+for line := range ansi.Isolate(strings.SplitSeq(s, "\n")) { ... }
+```
+
+The result yields one string for each piece, before it asks for the next piece. Escape sequences are read within one piece, so a sequence that a split cut in two is dropped as an incomplete one is (see the package comment). Many pieces inside one long sequence of styling repeat it in each: a caller with a limit on its output counts the bytes it receives and stops, as with [WrapSeq](<#WrapSeq>).
+
+Experimental: new in 0.4.
 
 <a name="Strip"></a>
 ## func Strip
@@ -155,6 +174,17 @@ func main() {
 
 </p>
 </details>
+
+<a name="WrapSeq"></a>
+## func WrapSeq
+
+```go
+func WrapSeq(s string, cells int, m Model) iter.Seq[string]
+```
+
+WrapSeq yields the lines of [Wrap](<#Wrap>) one at a time. A line can repeat all the styling open at its start, so a short s with a long link can give far more text than s holds: a caller with a limit on its output counts the bytes it receives and stops.
+
+Experimental: new in 0.4.
 
 <a name="Model"></a>
 ## type Model

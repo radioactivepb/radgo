@@ -132,10 +132,12 @@ func main() {
 - [type Comment](<#Comment>)
 - [type ConditionalFormat](<#ConditionalFormat>)
 - [type DataBar](<#DataBar>)
+- [type ErrorStyle](<#ErrorStyle>)
 - [type Formula](<#Formula>)
 - [type Image](<#Image>)
 - [type Link](<#Link>)
 - [type Marker](<#Marker>)
+- [type Operator](<#Operator>)
 - [type Options](<#Options>)
 - [type Range](<#Range>)
   - [func ParseRange(s string) (Range, error)](<#ParseRange>)
@@ -177,7 +179,9 @@ func main() {
 - [type Style](<#Style>)
 - [type Styled](<#Styled>)
 - [type Threshold](<#Threshold>)
+- [type ThresholdType](<#ThresholdType>)
 - [type Validation](<#Validation>)
+- [type ValidationType](<#ValidationType>)
 - [type Workbook](<#Workbook>)
   - [func Open(r io.ReaderAt, size int64, opt \*Options) (\*Workbook, error)](<#Open>)
   - [func OpenFile(name string, opt \*Options) (\*Workbook, error)](<#OpenFile>)
@@ -227,12 +231,12 @@ var ErrFormat = errors.New("xlsx: not a valid workbook")
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 ```
 
-<a name="ErrTooManyRules"></a>ErrTooManyRules is returned when a sheet would have more than 65,536 conditional formatting rules, validations or ranges in one of them.
+<a name="ErrTooManyRules"></a>ErrTooManyRules is returned when a sheet would have more than 65,536 conditional formatting rules, validations or ranges in one of them. It wraps ErrTooLarge.
 
 Experimental: new in 0.3.
 
 ```go
-var ErrTooManyRules = errors.New("xlsx: too many rules")
+var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
 ```
 
 <a name="CellName"></a>
@@ -524,6 +528,17 @@ type DataBar struct {
 }
 ```
 
+<a name="ErrorStyle"></a>
+## type ErrorStyle
+
+ErrorStyle says what happens when a validated value is refused: "" or "stop" (the value is refused), "warning" or "information" (the user may keep the value).
+
+Experimental: new in 0.4.
+
+```go
+type ErrorStyle string
+```
+
 <a name="Formula"></a>
 ## type Formula
 
@@ -578,6 +593,17 @@ type Marker struct {
     Col, Row int
     DX, DY   float64
 }
+```
+
+<a name="Operator"></a>
+## type Operator
+
+Operator is a comparison in a Rule or a Validation: "between", "notBetween", "equal", "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual" or "lessThanOrEqual". Other rule types may use values of their own ("containsText", ...).
+
+Experimental: new in 0.4.
+
+```go
+type Operator string
 ```
 
 <a name="Options"></a>
@@ -736,11 +762,8 @@ Experimental: new in 0.3.
 ```go
 type Rule struct {
     Type RuleType
-    // Operator compares for RuleCellIs: "between", "notBetween",
-    // "equal", "notEqual", "greaterThan", "lessThan",
-    // "greaterThanOrEqual", "lessThanOrEqual". Other rule types may use
-    // it too ("containsText", ...).
-    Operator string
+    // Operator compares for RuleCellIs. Other rule types may use it too.
+    Operator Operator
     // Formulas are the rule's formulas, without "=", as Excel stores
     // them: references are relative to the top-left cell of the first
     // range.
@@ -1216,14 +1239,26 @@ type Styled struct {
 <a name="Threshold"></a>
 ## type Threshold
 
-Threshold is a point of a colour scale or data bar: Type "min", "max", "num", "percent", "percentile" or "formula", with Value the number or formula for the last four.
+Threshold is a point of a colour scale or data bar, with Value the number or formula for every Type but "min" and "max".
 
 Experimental: new in 0.3.
 
 ```go
 type Threshold struct {
-    Type, Value string
+    Type  ThresholdType
+    Value string
 }
+```
+
+<a name="ThresholdType"></a>
+## type ThresholdType
+
+ThresholdType says what a Threshold's Value is: "min", "max", "num", "percent", "percentile" or "formula".
+
+Experimental: new in 0.4.
+
+```go
+type ThresholdType string
 ```
 
 <a name="Validation"></a>
@@ -1237,14 +1272,10 @@ Experimental: new in 0.3.
 type Validation struct {
     // Ranges are the cells validated.
     Ranges []Range
-    // Type is "list", "whole", "decimal", "date", "time",
-    // "textLength" or "custom" ("" when reading means any value, used
-    // for an input prompt alone).
-    Type string
-    // Operator is "between" (or "" for it), "notBetween", "equal",
-    // "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual" or
-    // "lessThanOrEqual".
-    Operator string
+    // Type is what is allowed.
+    Type ValidationType
+    // Operator compares with Formula1 and Formula2; "" means "between".
+    Operator Operator
     // Formula1 and Formula2 are the limits, without "=": numbers, dates
     // as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
     // for "custom" a formula that must be true.
@@ -1261,10 +1292,20 @@ type Validation struct {
     // PromptTitle and Prompt are shown when a cell is selected;
     // ErrorTitle and Error when a value is refused.
     PromptTitle, Prompt, ErrorTitle, Error string
-    // ErrorStyle is "" (stop: the value is refused), "warning" or
-    // "information" (the user may keep the value).
-    ErrorStyle string
+    // ErrorStyle is how a refused value is treated; "" means "stop".
+    ErrorStyle ErrorStyle
 }
+```
+
+<a name="ValidationType"></a>
+## type ValidationType
+
+ValidationType is what a Validation allows: "list", "whole", "decimal", "date", "time", "textLength" or "custom" ("" when reading means any value, used for an input prompt alone).
+
+Experimental: new in 0.4.
+
+```go
+type ValidationType string
 ```
 
 <a name="Workbook"></a>

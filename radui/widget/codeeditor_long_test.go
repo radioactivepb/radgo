@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -255,6 +256,10 @@ func TestCodeEditorLongLinePaint(t *testing.T) {
 // selection and columns in long lines against the buffer's own
 // methods, which read the whole line.
 func TestCodeEditorLongLineNav(t *testing.T) {
+	steps := 3000
+	if smallRuns() {
+		steps = 600
+	}
 	for seed := int64(1); seed <= 3; seed++ {
 		src := mixedLine(3*codeNavReach, seed, true) + "\n" + mixedLine(100, seed, true) + "\n" +
 			strings.Repeat("abc", 3000) + "\n" + strings.Repeat("語", 3000)
@@ -262,7 +267,7 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 		c.SetText(src)
 		snap := c.buf.Snapshot()
 		rnd := rand.New(rand.NewSource(seed))
-		for k := 0; k < 3000; k++ {
+		for k := 0; k < steps; k++ {
 			p := rnd.Intn(len(src) + 1)
 			if k < 200 { // around the window's edges too
 				p = codeNavReach + k - 100
@@ -278,14 +283,14 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 			if got, want := c.prevGrapheme(p), snap.PrevGrapheme(p); got != want {
 				t.Fatalf("seed %d: prevGrapheme(%d) = %d, want %d", seed, p, got, want)
 			}
-			if got, want := c.nextWord(p), snap.NextWord(p); got != want {
+			if got, want := c.nextWord(p), snap.NextWordOptions(p, &words.Options); got != want {
 				t.Fatalf("seed %d: nextWord(%d) = %d, want %d", seed, p, got, want)
 			}
-			if got, want := c.prevWord(p), snap.PrevWord(p); got != want {
+			if got, want := c.prevWord(p), snap.PrevWordOptions(p, &words.Options); got != want {
 				t.Fatalf("seed %d: prevWord(%d) = %d, want %d", seed, p, got, want)
 			}
 			a, b := c.wordAt(p)
-			if wa, wb := snap.WordAt(p); a != wa || b != wb {
+			if wa, wb := snap.WordAtOptions(p, &words.Options); a != wa || b != wb {
 				t.Fatalf("seed %d: wordAt(%d) = %d,%d, want %d,%d", seed, p, a, b, wa, wb)
 			}
 			tw := 1 + k%4
@@ -324,14 +329,14 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 	snap := c.buf.Snapshot()
 	for _, p := range near {
 		p := c.snapOff(min(p, len(src)))
-		if got, want := c.nextWord(p), snap.NextWord(p); got != want {
+		if got, want := c.nextWord(p), snap.NextWordOptions(p, &words.Options); got != want {
 			t.Fatalf("long words: nextWord(%d) = %d, want %d", p, got, want)
 		}
-		if got, want := c.prevWord(p), snap.PrevWord(p); got != want {
+		if got, want := c.prevWord(p), snap.PrevWordOptions(p, &words.Options); got != want {
 			t.Fatalf("long words: prevWord(%d) = %d, want %d", p, got, want)
 		}
 		a, b := c.wordAt(p)
-		if wa, wb := snap.WordAt(p); a != wa || b != wb {
+		if wa, wb := snap.WordAtOptions(p, &words.Options); a != wa || b != wb {
 			t.Fatalf("long words: wordAt(%d) = %d,%d, want %d,%d", p, a, b, wa, wb)
 		}
 	}

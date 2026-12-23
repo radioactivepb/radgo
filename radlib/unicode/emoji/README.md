@@ -34,7 +34,11 @@ An [Emoji](<#Emoji>) is one fully\-qualified RGI emoji or emoji component (ED\-2
 
 ### Search
 
-[Annotations.Search](<#Annotations.Search>) matches every word of a query against an emoji's localized name, its CLDR keywords and its shortcodes, case\-insensitively and by prefix (and by substring, ranked lower, for scripts written without spaces). Results are base emoji ranked by how well they match (a word of the name ranks above a keyword, a whole word above a prefix, the whole name above all), then by the length of the name in words, then in CLDR order. Group and subgroup names are English identifiers from emoji\-test.txt; CLDR does not translate them, so a picker labels its tabs with its own strings.
+[Annotations.Search](<#Annotations.Search>) matches every word of a query against an emoji's localized name, its CLDR keywords and its shortcodes, case\-insensitively and by prefix (and by substring, ranked lower, for scripts written without spaces). Results are base emoji ranked by how well they match (a word of the name ranks above a keyword, a whole word above a prefix, the whole name above all), then by the length of the name in words, then in CLDR order.
+
+### Group names
+
+[Group.Name](<#Group.Name>) is the English name from emoji\-test.txt. [Group.NameIn](<#Group.NameIn>) looks up a name for a picker's tab by locale ("Essen & Trinken" in "de"), in about 130 languages. These names are CLDR's character labels, which are not a translation of the emoji\-test.txt names: some languages have a singular ("Aktivite"), and "Smileys & Emotion" and "People & Body" are only "Smiley" and "Person". A program that wants better wording uses its own strings. Subgroup names are identifiers and are not translated.
 
 ### Limits
 
@@ -42,7 +46,7 @@ An [Emoji](<#Emoji>) is one fully\-qualified RGI emoji or emoji component (ED\-2
 
 ### Status
 
-Experimental: new in 0.3. The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental. The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
 
 ## Index
 
@@ -84,6 +88,7 @@ Experimental: new in 0.3. The data is checked against emoji\-test.txt and CLDR's
   - [func Groups() []\*Group](<#Groups>)
   - [func (g \*Group) Emoji() []\*Emoji](<#Group.Emoji>)
   - [func (g \*Group) Name() string](<#Group.Name>)
+  - [func (g \*Group) NameIn(tag string) (name string, ok bool)](<#Group.NameIn>)
   - [func (g \*Group) Subgroups() []\*Subgroup](<#Group.Subgroups>)
 - [type ReadOptions](<#ReadOptions>)
 - [type Subgroup](<#Subgroup>)
@@ -117,7 +122,7 @@ const (
 )
 ```
 
-<a name="CLDRVersion"></a>CLDRVersion is the CLDR version of the names and keywords.
+<a name="CLDRVersion"></a>CLDRVersion is the CLDR version of the names, keywords and group names.
 
 ```go
 const CLDRVersion = "48.2"
@@ -644,7 +649,53 @@ Emoji returns the base emoji of every subgroup of g, in order.
 func (g *Group) Name() string
 ```
 
-Name returns the group's English name from emoji\-test.txt.
+Name returns the group's English name from emoji\-test.txt. For localized names see [Group.NameIn](<#Group.NameIn>).
+
+<a name="Group.NameIn"></a>
+### func (\*Group) NameIn
+
+```go
+func (g *Group) NameIn(tag string) (name string, ok bool)
+```
+
+NameIn returns g's name in the language of a BCP 47 locale tag, with the first letter in upper case as for a heading, such as "Essen & Trinken" for "Food & Drink" in "de". ok is false, and the name is the English [Group.Name](<#Group.Name>), when CLDR has no name for g there, and when tag is not a valid locale tag. See "Group names" in the package doc.
+
+The locale is found as the annotations package's Load finds it: de\-AT uses de, zh\-TW uses zh\-Hant, nb uses no. English locales give g.Name() and true. The "Component" group has no other names. NameIn is safe for concurrent use.
+
+Experimental: new in 0.4.
+
+<details><summary>Example</summary>
+<p>
+
+Tab names in the user's language.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
+)
+
+func main() {
+	for _, g := range emoji.Groups()[3:6] {
+		name, _ := g.NameIn("fr-CA")
+		fmt.Printf("%s: %s\n", g.Name(), name)
+	}
+}
+```
+
+#### Output
+
+```
+Animals & Nature: Animaux et nature
+Food & Drink: Nourriture et boisson
+Travel & Places: Voyage et lieux
+```
+
+</p>
+</details>
 
 <a name="Group.Subgroups"></a>
 ### func (\*Group) Subgroups

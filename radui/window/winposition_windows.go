@@ -16,8 +16,9 @@ import (
 // whose Bounds do (else the window's own scale); with monitors of
 // different scales the logical rectangles can overlap or leave gaps, so
 // StateKeeper names the monitor instead (setScreenPositionOn). A value
-// read back is put back at the same device pixel. Untested on a real
-// machine.
+// read back is put back at the same device pixel. Tests read positions on
+// GitHub's runners and a real Windows 11 PC; SetScreenPosition runs only
+// as a step of a drag test on the runners.
 
 func (ww *winWindow) screenPosition() (x, y int, ok bool) {
 	if ww.destroyed || ww.popup != nil {

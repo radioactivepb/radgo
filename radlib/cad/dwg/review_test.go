@@ -294,43 +294,24 @@ func TestWriteFileMode(t *testing.T) {
 	}
 }
 
-// The internal switches used by the calibration files keep the file
-// readable, and noHatch cuts HATCH.
-func TestLayoutSwitches(t *testing.T) {
-	lay := defaultLayout
-	lay.secondHeader = true
-	lay.layerUnknownHandle = true
-	lay.layerOnBits = 0
-	lay.imageSize = -1
-	b, err := build(sample(), lay)
+// The second file header is framed as AutoCAD frames it and gives its own
+// place in the file.
+func TestSecondHeaderFraming(t *testing.T) {
+	b, err := build(sample())
 	if err != nil {
 		t.Fatal(err)
-	}
-	f, err := readDWG(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.toDrawing(); err == nil {
-		// layerUnknownHandle adds a handle the reader does not
-		// expect; the strict reader must notice.
-		t.Fatal("reader accepted an extra layer handle")
 	}
 	i := bytes.Index(b, sentSecondStart[:])
 	if i < 0 {
 		t.Fatal("no second header")
 	}
 	size := int(binary.LittleEndian.Uint32(b[i+16:]))
-	body := b[i+16 : i+20+size-2]
-	if crc8(0xC0C1, body) != binary.LittleEndian.Uint16(b[i+20+size-2:]) || !bytes.Equal(b[i+20+size:i+36+size], sentSecondEnd[:]) {
+	end := i + 16 + size // the size counts itself, the CRC and eight bytes more
+	if crc8(0xC0C1, b[i+16:end-10]) != binary.LittleEndian.Uint16(b[end-10:]) || !bytes.Equal(b[end:end+16], sentSecondEnd[:]) {
 		t.Fatal("second header framing")
 	}
-	if int(binary.LittleEndian.Uint32(b[i+20:])) != i {
-		t.Fatal("second header location")
-	}
-
-	lay = defaultLayout
-	lay.noHatch = true
-	if _, err := build(sample(), lay); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("noHatch: %v", err)
+	r := &bitReader{b: b[i+20 : end-10]}
+	if at := int(r.bl()); at != i {
+		t.Fatalf("second header location %d, want %d", at, i)
 	}
 }

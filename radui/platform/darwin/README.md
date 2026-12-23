@@ -34,7 +34,7 @@ Where AppKit insists on calling an object (input methods, drag and drop), Define
 
 ### Status
 
-Experimental: this is the macOS side of package window. The live tests passed on macOS 27 (arm64, and amd64 under Rosetta) on 2026\-12\-08, but changes since then have only been compiled for macOS, not run. Package a11y's NSAccessibility adapter uses this package and has been tested in\-process only, never with VoiceOver.
+Experimental: this is the macOS side of package window. The tests, and package window's end\-to\-end tests built on it, run on GitHub's Macs (arm64 and amd64); window's also passed on a real Mac (0.3), and the live tests passed on macOS 27 on 2026\-12\-08. Package a11y's NSAccessibility adapter uses this package; it is tested in\-process and tried twice by hand with VoiceOver: a short check passed (1.0), and a longer one (0.3) found faults, which are fixed since but not heard again.
 
 <details><summary>Example</summary>
 <p>
@@ -80,6 +80,7 @@ func main() {
 - [func SelName(s SEL) string](<#SelName>)
 - [func SetReply(sel string, r Reply) error](<#SetReply>)
 - [func Symbol(name string) uintptr](<#Symbol>)
+- [func TriggerRecorded(sel string, target ID, msg string, arg ID)](<#TriggerRecorded>)
 - [type Call](<#Call>)
   - [func Dispatch(calls []Call) []Call](<#Dispatch>)
   - [func Recorded() ([]Call, int)](<#Recorded>)
@@ -248,6 +249,17 @@ func Symbol(name string) uintptr
 ```
 
 Symbol returns the address of an exported C symbol (a function or a global's storage) in one of the loaded frameworks, or 0.
+
+<a name="TriggerRecorded"></a>
+## func TriggerRecorded
+
+```go
+func TriggerRecorded(sel string, target ID, msg string, arg ID)
+```
+
+TriggerRecorded makes the next recorded call of the stub\-implemented method sel also send \[target msg:arg\], once, before the message of NotifyRecorded: for an answer that cannot wait until the app's loop runs again. The message is sent on the thread that called the method. A zero target takes it away.
+
+Experimental: this function may change in a later release.
 
 <a name="Call"></a>
 ## type Call

@@ -55,6 +55,7 @@ func writeMap(out []byte, omap map[uint64]int, n, at int) []byte {
 		out = append(out, sec...)
 		out = append(out, byte(c>>8), byte(c))
 		sec = []byte{0, 0}
+		lastH, lastLoc = 0, 0
 	}
 	add := func(h uint64, loc int64) {
 		if len(sec) > 2000 {
@@ -249,7 +250,7 @@ func hatchHandle(t *testing.T, b []byte) uint64 {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o.typ >= 500 && f.classes[o.typ].dxf == "HATCH" {
+		if o.typ == typeHatch {
 			return h
 		}
 		h = o.next
@@ -649,5 +650,23 @@ func TestReadLyingLen(t *testing.T) {
 				t.Errorf("%s allocated %d bytes, want about the %d of a plain reader (at most %d)", name, got, plain, lim)
 			}
 		}
+	}
+}
+
+// An object map whose second section goes on from the first, as Write made
+// it until radgo 0.3.2, lists handles twice when read from 0 again.
+func TestReadObjectMapTwice(t *testing.T) {
+	b := mustWrite(t, sample())
+	r := []byte{0, 6, 1, 0, 1, 0} // handle 1 at offset 0, then handle 2
+	r = append(r, 0, 0, 0, 6, 1, 0, 1, 0, 0, 0, 0, 2, 0, 0)
+	f, err := parseFile(b, readLimits(nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.objectMap(r, nil); n != 4 || err != nil {
+		t.Fatalf("counting pass: %d, %v", n, err)
+	}
+	if _, err := f.objectMap(r, map[uint64]int{}); !errors.Is(err, ErrFormat) {
+		t.Fatalf("handle listed twice: %v, want ErrFormat", err)
 	}
 }

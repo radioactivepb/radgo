@@ -24,14 +24,17 @@ type menuState struct {
 	owner   *Window // whose menus the bar shows, nil for none
 	byWin   map[*Window][]MenuItem
 	dirty   bool        // byWin changed since the bar was planned
+	sheet   bool        // a native sheet has the keyboard (setSheet)
+	native  bool        // a window that is not the app's has the keyboard (setNative)
 	modal   bool        // a native modal panel runs (setModal)
 	edit    []darwin.ID // the items of setEditKeys, while they are in the bar
 }
 
 // menuRef is what a chosen item routed to the actions array means.
 type menuRef struct {
-	act menuAction
-	id  int
+	act  menuAction
+	id   int
+	quit bool // the app's Quit item
 }
 
 func (m *menuState) init(b *cocoaBackend) {
@@ -112,7 +115,11 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 	b := m.b
 	switch r.act {
 	case actApp:
-		if m.owner != nil && !m.owner.closed {
+		if r.quit && (m.sheet || m.owner != nil && m.owner.sheet) {
+			// The window it would go to is behind the sheet and gets
+			// no events.
+			m.quit()
+		} else if m.owner != nil && !m.owner.closed {
 			b.app.push(MenuEvent{Window: m.owner, ID: r.id})
 		}
 	case actQuit:
@@ -159,9 +166,34 @@ func (m *menuState) setModal(on bool) {
 	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
 		switch it.act {
 		case actApp, actQuit, actClose:
-			ni.Send("setEnabled:", !on && !it.disabled)
+			ni.Send("setEnabled:", !on && m.enabled(it))
 		}
 	})
+}
+
+// setSheet disables the app's own items and Close while a native sheet
+// is the key window: they would act on the window behind it. Quit stays,
+// as with the app's own dialogs (#111); the app's own Quit item then does
+// what the standard one does.
+func (m *menuState) setSheet(on bool) {
+	if m.sheet == on {
+		return
+	}
+	m.sheet = on
+	i := 0
+	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
+		switch it.act {
+		case actApp, actClose:
+			ni.Send("setEnabled:", m.enabled(it))
+		}
+	})
+}
+
+// setNative says whether a native window, such as a sheet or the About
+// window, is the key window.
+func (m *menuState) setNative(on bool) {
+	m.native = on
+	m.setEditKeys()
 }
 
 // editKeys are the standard Edit menu's items.
@@ -178,10 +210,11 @@ var editKeys = []struct {
 }
 
 // setEditKeys puts the standard editing items into the bar while a native
-// panel runs, and takes them out after it. Cocoa's text fields have no
-// Command-C of their own: they rely on a menu item with the action copy:.
-// That holds for the panels macOS runs in another process (Save) too,
-// which ask the main menu for it.
+// window has the keyboard (a sheet, a panel, the About window), and takes
+// them out after it. Cocoa's text fields have no Command-C of their own:
+// they rely on a menu item with the action copy:. That holds for the
+// panels macOS runs in another process (Save) too, which ask the main menu
+// for it.
 // The app's own Edit items are no help: they go to the app, and AppKit
 // prefers one with the same key to ours even when it is disabled. So
 // those have no keys meanwhile. Ours are hidden, in the application menu.
@@ -189,7 +222,7 @@ var editKeys = []struct {
 // They can't stay: a Command key goes to the bar before it goes to the
 // app's window, which has no use for these actions.
 func (m *menuState) setEditKeys() {
-	on := m.bar != 0 && m.modal
+	on := m.bar != 0 && (m.native || m.modal)
 	if on == (len(m.edit) > 0) {
 		return
 	}
@@ -236,6 +269,11 @@ func (m *menuState) dropEditKeys() {
 		ni.Release()
 	}
 	m.edit = nil
+}
+
+// enabled reports whether it is to be enabled in the bar now.
+func (m *menuState) enabled(it *nativeItem) bool {
+	return !it.disabled && !(m.sheet && (it.act == actApp && !it.quit || it.act == actClose))
 }
 
 // walk calls f for each item of plan and its NSMenuItem, depth first,
@@ -333,7 +371,7 @@ func (m *menuState) fill(menu darwin.ID, items []nativeItem) {
 		if target != 0 {
 			ni.Send("setTarget:", target)
 		}
-		if it.disabled {
+		if !m.enabled(&it) {
 			ni.Send("setEnabled:", false)
 		}
 		if it.checked {
@@ -341,7 +379,7 @@ func (m *menuState) fill(menu darwin.ID, items []nativeItem) {
 		}
 		switch it.act {
 		case actApp, actQuit, actClose:
-			m.acts[ni] = menuRef{it.act, it.id}
+			m.acts[ni] = menuRef{it.act, it.id, it.quit}
 		}
 		m.items = append(m.items, ni)
 		if it.hasSub {
@@ -378,7 +416,7 @@ func (m *menuState) patch(old, plan []nativeItem, i *int) {
 				}
 			}
 			if it.disabled != was.disabled {
-				ni.Send("setEnabled:", !it.disabled)
+				ni.Send("setEnabled:", m.enabled(&it))
 			}
 			if it.checked != was.checked {
 				state := 0

@@ -11,10 +11,7 @@ import (
 
 // TestLineweightContract pins what callers see of lineweights, in
 // drawing.Style terms only (1/100 mm, ByLayer, ByBlock, the default
-// and Hairline), independent of the codes stored in the file. The
-// codes are unverified placeholders (issue #15); when the calibration
-// run settles them only lineweight.go changes, and this test must pass
-// unchanged. It checks Write then Read against the values written out
+// and Hairline), independent of the codes stored in the file. It checks Write then Read against the values written out
 // here and against cad/dxf's Write then Read of the same styles.
 func TestLineweightContract(t *testing.T) {
 	type want struct {

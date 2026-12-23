@@ -733,6 +733,7 @@ func TestCocoaDropE2E(t *testing.T) {
 		info, err := darwin.DefineClass("RaduiTestDragInfo", "NSObject", nil, []darwin.Method{
 			{Sel: "draggingPasteboard", Types: "@@:"},
 			{Sel: "draggingLocation", Types: "{CGPoint=dd}@:"},
+			{Sel: "draggingSequenceNumber", Types: "q@:"},
 		})
 		if err != nil {
 			t.Error(err)
@@ -968,4 +969,69 @@ func TestCocoaMenuE2E(t *testing.T) {
 		w.Close()
 		pump(a, 100*time.Millisecond)
 	})
+}
+
+// Command-A reaches a text field in a native window, whether or not the app
+// has an item with that key, and the app's own window again after it.
+func TestCocoaEditKeysE2E(t *testing.T) {
+	needE2E(t)
+	for _, own := range []bool{false, true} {
+		onMain(func() {
+			a := NewApp()
+			if a.Err() != nil {
+				t.Error(a.Err())
+				return
+			}
+			defer a.Close()
+			w, err := a.NewWindow(Options{Title: "radui edit keys e2e", Width: 320, Height: 240})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if own {
+				w.SetMenu([]MenuItem{{Label: "Edit", Submenu: []MenuItem{
+					{Label: "Select All", ID: 1, Shortcut: Shortcut{Mods: ModSuper, Key: KeyA}}}}})
+			}
+			cw := w.be.(*cocoaWindow)
+			pump(a, 300*time.Millisecond)
+
+			const codeA = 0
+			rect := darwin.Rect{Size: darwin.Size{W: 200, H: 100}}
+			native := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+				rect, uint64(1), uint64(2), false)
+			native.Send("setReleasedWhenClosed:", false)
+			defer native.Release()
+			text := darwin.Alloc("NSTextView")
+			defer text.Release()
+			text.Send("setString:", darwin.String("some text"))
+			native.Send("setContentView:", text)
+			native.Send("makeKeyAndOrderFront:", darwin.ID(0))
+			native.Send("makeFirstResponder:", text)
+			pump(a, 300*time.Millisecond)
+			if !native.SendBool("isKeyWindow") {
+				t.Error("the native window did not become key")
+				return
+			}
+			n := int(native.SendUint("windowNumber"))
+			postKey(n, true, codeA, darwin.FlagCommand, "a")
+			postKey(n, false, codeA, darwin.FlagCommand, "a")
+			if e, ok := find[KeyEvent](pump(a, 200*time.Millisecond)); ok {
+				t.Errorf("own item %v: the app got %+v, meant for the native window", own, e)
+			}
+			text.Send("delete:", darwin.ID(0)) // what is selected
+			if got := text.Send("string").GoString(); got != "" {
+				t.Errorf("own item %v: Command-A did not select all: %q is left", own, got)
+			}
+
+			native.Send("orderOut:", darwin.ID(0))
+			cw.win.Send("makeKeyAndOrderFront:", darwin.ID(0))
+			pump(a, 300*time.Millisecond)
+			n = int(cw.win.SendUint("windowNumber"))
+			postKey(n, true, codeA, darwin.FlagCommand, "a")
+			postKey(n, false, codeA, darwin.FlagCommand, "a")
+			if e, ok := find[KeyEvent](pump(a, 200*time.Millisecond)); !ok || e.Key != KeyA {
+				t.Errorf("own item %v: Command-A in the app's window: %+v, %v", own, e, ok)
+			}
+		})
+	}
 }

@@ -99,6 +99,10 @@ func main() {
 	// unless it saves the user's files, bounded (#326).
 	guard := newQuitGuard(quitLimit, os.Exit, log.Printf, os.Getenv(quitDebugEnv) != "")
 	defer guard.finish() // runs last: the deferred closes below are steps
+	defer func() {
+		guard.enter("closing the app", true)
+		app.Close()
+	}()
 	a.closing = func() { guard.enter("in the event loop after the window closed", true) }
 	if d, err := openDictionary(set.SpellLanguage, dictionaryDirs()); err == nil {
 		a.setDictionary(d, wordsPath())
@@ -195,20 +199,31 @@ func main() {
 			for msg := range inst.Messages() {
 				m := msg
 				root.Post(func() {
+					if !app.Running() {
+						return // the loop's last turn: no reply, as below
+					}
 					for _, p := range m.Args {
 						if !filepath.IsAbs(p) {
 							p = filepath.Join(m.Dir, p)
 						}
 						a.openPath(p)
 					}
+					// Only now: a launch whose files were not
+					// opened gets no answer and takes over.
+					m.Reply(nil)
 				})
-				m.Reply(nil)
 			}
 		}()
 	}
 
 	if err := widget.Run(app, root); err != nil {
 		log.Print(err)
+	}
+	if inst != nil {
+		// Before saving: a later launch must not hand its files to a
+		// copy that will not open them. The lock stays until Close.
+		guard.enter("no longer taking later launches", false)
+		inst.StopListening()
 	}
 	guard.enter("saving the open note", false)
 	a.leave()

@@ -598,6 +598,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	}
 	b.lines = lines
 	s.hist = nh
+	s.histEdits++
 	total := nh.total
 	newLast := total + int64(rows) - 1
 

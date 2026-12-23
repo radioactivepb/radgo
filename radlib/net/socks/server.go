@@ -30,7 +30,7 @@ type Server struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	// HandshakeTimeout bounds the client's greeting and request and the
-	// Dial. Zero means 30 seconds.
+	// Dial. Zero or negative means 30 seconds.
 	HandshakeTimeout time.Duration
 }
 

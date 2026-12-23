@@ -79,11 +79,6 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	st := e.EntityStyle()
 	c := b.common(st)
 	c.prev, c.next = prev, next
-	if b.lay.entityLw != nil {
-		if code, ok := b.lay.entityLw(i); ok {
-			c.lweight = code
-		}
-	}
 	switch e := e.(type) {
 	case *drawing.Line:
 		// LINE, §20.4.21 p. 120 (R2000+ form).
@@ -165,9 +160,6 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	case *drawing.Polyline:
 		return b.polyline(i, e, c, handle)
 	case *drawing.Hatch:
-		if b.lay.noHatch {
-			return fmt.Errorf("%w: entity %d: HATCH is disabled", ErrUnsupported, i)
-		}
 		return b.hatch(i, e, c, handle)
 	default:
 		return fmt.Errorf("%w: entity %d of type %T", ErrUnsupported, i, e)
@@ -333,7 +325,7 @@ func (b *builder) hatch(i int, e *drawing.Hatch, c *entityCommon, handle uint64)
 			return fmt.Errorf("%w: entity %d: hatch loop with %d vertices", ErrInvalid, i, len(l))
 		}
 	}
-	o := newEntity(b.classType(classHatch), handle, c)
+	o := newEntity(typeHatch, handle, c)
 	m := &o.main
 	m.bd(0)        // Z
 	m.bd3(0, 0, 1) // extrusion

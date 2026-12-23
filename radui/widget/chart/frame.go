@@ -8,7 +8,10 @@ import (
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
-// Legend says where a chart's legend goes.
+// Legend says where a chart's legend goes. A bar or line chart too short
+// to keep its plot 40 pixels high with the legend, as when many entries
+// wrap into rows in a narrow chart, leaves the legend out, also with
+// LegendTop and LegendBottom.
 type Legend uint8
 
 // Legend values.
@@ -27,6 +30,7 @@ const (
 	labelSpaceY = 40 // aim: one y label per this much height
 	legendSw    = 10 // legend swatch size
 	legendGap   = 12 // between legend entries
+	minPlotH    = 40 // a legend that leaves the plot less is dropped
 	maxLayouts  = 512
 )
 
@@ -150,7 +154,21 @@ func (f *frame) place(sz widget.Size, bottom, side axisSpec, items []legendItem,
 	}
 	if pos == LegendTop || pos == LegendBottom {
 		h := f.placeLegend(items, left, right, lh)
-		if pos == LegendTop {
+		// The height the plot would have under the legend: many
+		// entries in a narrow chart must not squeeze it away.
+		room := bot - top - h - framePad - lh/2
+		if a := side.axis; a != nil && a.Title != "" && !a.Hidden {
+			room -= lh + labelGap/2
+		}
+		if a := bottom.axis; a != nil && a.Title != "" && !a.Hidden {
+			room -= lh + labelGap/2
+		}
+		if a := bottom.axis; a == nil || !a.Hidden {
+			room -= lh + labelGap
+		}
+		if room < minPlotH {
+			f.legend, f.swatches, f.swColors = f.legend[:0], f.swatches[:0], f.swColors[:0]
+		} else if pos == LegendTop {
 			f.shiftLegend(top)
 			top += h + framePad
 		} else {
@@ -189,11 +207,20 @@ func (f *frame) place(sz widget.Size, bottom, side axisSpec, items []legendItem,
 		for i := range f.side.labels {
 			l := f.side.labels[i].l
 			if l.Width > maxW {
+				// Too narrow to read anything of a label: the
+				// plot takes the room of all of them.
+				if maxW < 1.5*lh {
+					f.side.labels = f.side.labels[:0]
+					sideW = 0
+					break
+				}
 				f.side.labels[i].l = f.face.Layout(l.Text, text.Options{MaxWidth: maxW, Truncate: true})
 			}
 			sideW = max(sideW, f.side.labels[i].l.Width)
 		}
-		sideW += labelGap
+		if len(f.side.labels) > 0 {
+			sideW += labelGap
+		}
 	}
 	if f.rtl {
 		right -= sideW
@@ -359,7 +386,7 @@ func (f *frame) finish() {
 	for i, pl := range f.bottom.labels {
 		cx := p.X + f.bottom.pos[i]
 		x := max(0, min(cx-pl.l.Width/2, f.size.W-pl.l.Width))
-		if x < lastR+labelGap {
+		if x < lastR+labelGap || pl.l.Width > f.size.W {
 			continue
 		}
 		pl.x, pl.y = x, p.Y+p.H+labelGap

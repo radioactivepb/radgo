@@ -92,8 +92,15 @@ var (
 	stubMu      sync.Mutex
 	stubEntries [maxStubReplies]stubEntry
 	stubN       uintptr // entries in use
-	stubCalls   [maxStubCalls]StubCall
-	stubCount   uintptr // calls recorded since the last StubCalls; may pass maxStubCalls
+
+	// Recorded calls go to one of two buffers, which StubCalls swaps: the
+	// one it reads gets no new calls, whatever thread they come from.
+	stubCalls [2][maxStubCalls]StubCall
+	stubReady [2][maxStubCalls]uintptr // 1 once the call is written
+	// stubCount is the buffer in use (the upper 32 bits) and the calls
+	// recorded since the last StubCalls, which may pass maxStubCalls.
+	stubCount uintptr
+
 	stubRetain  uintptr // objc_retain, looked up on first use
 	stubMsgSend uintptr // objc_msgSend
 	stubCopySel uintptr // @selector(copy)
@@ -101,6 +108,9 @@ var (
 	stubNotifyFn   uintptr    // C function called once a call is recorded, or 0
 	stubNotifyArgs [4]uintptr // its arguments
 	stubNotified   uintptr    // 1 once it was called, until StubCalls
+
+	stubTriggerSel  uintptr    // the selector that calls stubTriggerCall, or 0
+	stubTriggerCall [5]uintptr // a C function and its arguments
 
 	stubABI0 uintptr // set in assembly
 )
@@ -187,18 +197,47 @@ func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
 	atomic.StoreUintptr(&stubNotifyFn, fn)
 }
 
+// SetStubTrigger makes the stub call the C function fn(a0, a1, a2, a3)
+// the next time it records a call with selector sel, once, whatever other
+// calls it records before that. It is for answering a call that comes
+// while the C code that makes it holds up the thread, such as ending a
+// drag session of AppKit's that has come back to the app's window. The
+// function runs before that of SetStubNotify, under the same rules. A zero
+// sel or fn takes the trigger away. sel needs a reply with Record set. Set
+// it on the thread whose C calls produce the callbacks.
+//
+// Experimental: this function may change in a later release.
+func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {
+	stubMu.Lock()
+	defer stubMu.Unlock()
+	atomic.StoreUintptr(&stubTriggerSel, 0)
+	if fn == 0 {
+		return
+	}
+	stubTriggerCall = [5]uintptr{fn, a0, a1, a2, a3}
+	atomic.StoreUintptr(&stubTriggerSel, sel)
+}
+
 // StubCalls returns the calls recorded since the last call to StubCalls,
 // oldest first, and how many were lost because more than 1024 arrived in
-// between. Call it from the thread whose C calls produce the callbacks,
-// between those calls.
+// between. Call it from one thread, such as the one whose C calls produce
+// the callbacks, between those calls. The callbacks may come on others.
 func StubCalls() (calls []StubCall, lost int) {
 	atomic.StoreUintptr(&stubNotified, 0)
-	n := atomic.SwapUintptr(&stubCount, 0)
+	buf := atomic.LoadUintptr(&stubCount) >> 32 // only changed here
+	n := atomic.SwapUintptr(&stubCount, (buf^1)<<32) & (1<<32 - 1)
 	if n > maxStubCalls {
 		lost = int(n - maxStubCalls)
 		n = maxStubCalls
 	}
 	calls = make([]StubCall, n)
-	copy(calls, stubCalls[:n])
+	for i := range calls {
+		// Another thread may be writing it still.
+		for atomic.LoadUintptr(&stubReady[buf][i]) == 0 {
+			runtime.Gosched()
+		}
+		calls[i] = stubCalls[buf][i]
+		atomic.StoreUintptr(&stubReady[buf][i], 0)
+	}
 	return calls, lost
 }

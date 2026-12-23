@@ -199,7 +199,7 @@ ReadPacket returns the next sample in file order.
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last sync sample at or before t on the given track (0: the first video track, else the first track). For audio t is presentation time, so the edit list offset is added. The next packet is that sample; packets of other tracks stored after it follow.
+Seek moves to the last sync sample at or before t on the given track (0: the first video track, else the first track). For audio t is presentation time, so the edit list offset is added, and a t less than 0 reaches the samples that the edit list hides. The next packet is that sample; packets of other tracks stored after it follow.
 
 <a name="Reader.Tracks"></a>
 ### func (\*Reader) Tracks
@@ -240,7 +240,7 @@ type Writer struct {
     Fragmented bool
     // FragmentDuration is the length a fragment reaches before it is
     // cut at the next video key frame (any packet for audio-only files).
-    // 0 means one second.
+    // 0 or negative means one second.
     FragmentDuration time.Duration
     // contains filtered or unexported fields
 }

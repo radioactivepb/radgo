@@ -54,6 +54,7 @@ type nativeItem struct {
 	act       menuAction
 	id        int // MenuEvent ID, for actApp
 	disabled  bool
+	forModal  bool // disabled only while a dialog is open (MenuItem.ForModal)
 	checked   bool
 	separator bool
 	special   menuSpecial // of the submenu
@@ -61,6 +62,7 @@ type nativeItem struct {
 	hasSub    bool     // the item opens a submenu (sub may be empty: Services)
 	app       bool     // the app's item or menu (its enabled state is the app's)
 	sc        Shortcut // the app's Shortcut, for actApp (see appKey)
+	quit      bool     // the app's item with MenuRoleQuit
 }
 
 // sameShape reports whether a and b differ at most in titles and in
@@ -73,7 +75,7 @@ func sameShape(a, b []nativeItem) bool {
 	for i := range a {
 		x, y := a[i], b[i]
 		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id || x.sc != y.sc ||
-			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app ||
+			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app || x.quit != y.quit ||
 			!sameShape(x.sub, y.sub) {
 			return false
 		}
@@ -192,7 +194,7 @@ func planMenuBar(appName string, menus []MenuItem) []nativeItem {
 		sep)
 	if quit != nil {
 		it := appItem(*quit)
-		it.title = "Quit " + appName
+		it.title, it.quit = "Quit "+appName, true
 		if quit.Shortcut == (Shortcut{}) {
 			q := std("", actNone, "q", nsCommand)
 			it.key, it.mask = q.key, q.mask
@@ -277,7 +279,8 @@ func appItem(it MenuItem) nativeItem {
 	if it.Separator {
 		return nativeItem{separator: true}
 	}
-	n := nativeItem{title: it.Label, disabled: it.Disabled, checked: it.Checked, app: true}
+	n := nativeItem{title: it.Label, disabled: it.Disabled, forModal: it.Disabled && it.ForModal,
+		checked: it.Checked, app: true}
 	if len(it.Submenu) > 0 {
 		n.hasSub = true
 		n.sub = appItems(it.Submenu)
@@ -330,6 +333,62 @@ func quitChord(chars, plain string, flags uint64) bool {
 		chars = plain
 	}
 	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+}
+
+// quitAnswer is what Command-Q does while a modal window is open.
+type quitAnswer uint8
+
+const (
+	quitNow     quitAnswer = iota // as the standard Quit item
+	quitNothing                   // the app disabled its Quit item
+	quitToApp                     // an app item's key: a KeyEvent
+)
+
+// modalQuit returns what Command-Q does while a modal window is open,
+// by the first item of plan that holds it, as NSMenu would look. An
+// ordinary app item's key stays the app's, also while the item is
+// disabled (see appKey). With no such item it quits, so that a dialog
+// never takes the way out away by accident. An item without
+// MenuRoleQuit that is called Quit or Exit is the app's Quit item too.
+func modalQuit(plan []nativeItem) quitAnswer {
+	switch it := itemWithKey(plan, "q", nsCommand); {
+	case it == nil:
+		return quitNow
+	case it.act == actApp && !it.quit && !quitTitle(it.title):
+		return quitToApp
+	case it.disabled && !it.forModal:
+		return quitNothing
+	}
+	return quitNow
+}
+
+// quitForModal reports whether the item of plan that holds Command-Q is
+// disabled only for a dialog. That can be one drawn inside the window,
+// which the window itself knows nothing of.
+func quitForModal(plan []nativeItem) bool {
+	it := itemWithKey(plan, "q", nsCommand)
+	return it != nil && it.forModal
+}
+
+// quitTitle reports whether title is the English name of a Quit item, as
+// menus without roles go by their English titles.
+func quitTitle(title string) bool {
+	word, _, _ := strings.Cut(strings.TrimSpace(title), " ") // "Quit Notes"
+	return strings.EqualFold(word, "Quit") || strings.EqualFold(word, "Exit")
+}
+
+// itemWithKey returns the first item of plan, depth first, with the key
+// equivalent key and mask, or nil.
+func itemWithKey(plan []nativeItem, key string, mask uint64) *nativeItem {
+	for i := range plan {
+		if it := &plan[i]; it.key == key && it.mask == mask {
+			return it
+		}
+		if it := itemWithKey(plan[i].sub, key, mask); it != nil {
+			return it
+		}
+	}
+	return nil
 }
 
 // tidySeparators drops separators at the start and end of items and

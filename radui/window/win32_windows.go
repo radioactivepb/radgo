@@ -167,7 +167,9 @@ type winBackend struct {
 	ole      bool     // OLE is initialised on the UI thread
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	drops    dropFolder
 	dragging bool     // DoDragDrop is running
+	running  *winDrag // the drag it runs
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it
@@ -228,6 +230,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
 	b.ole = oleInit() // drag and drop; off if the thread has another apartment
+	b.drops.alive = processAlive
 	return b, nil
 }
 
@@ -252,6 +255,7 @@ func (b *winBackend) close() {
 	}
 	b.freeCustomCursors()
 	b.cancelDrag()
+	b.drops.remove() // the files of drops and drags out
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
@@ -365,6 +369,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
 
@@ -382,8 +387,9 @@ type winWindow struct {
 	popup *popupState // nil for a top-level window (popup_windows.go)
 	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
-	hmon  win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
-	icons [2]win32.HICON // small and big icons from SetIcon, or 0
+	hmon   win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
+	subpix atomic.Uint32  // the Subpixel last seen (winsubpixel_windows.go)
+	icons  [2]win32.HICON // small and big icons from SetIcon, or 0
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -566,8 +572,10 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if b.desk != nil {
 			b.desk.refresh()
 		}
+		ww.updateSubpixel() // ClearType switched on or off
 	case wmDisplayChange:
 		b.checkMonitors()
+		ww.updateSubpixel() // the screen may be turned
 	case win32.WM_MOVE:
 		ww.checkMonitor()
 	case win32.WM_SETFOCUS:
@@ -646,6 +654,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 				btn := ww.held[len(ww.held)-1]
 				ww.held = ww.held[:len(ww.held)-1]
 				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
+				if len(ww.held) == 0 {
+					ww.ups.add(b.app, false, winRelease{})
+				}
 			}
 			if !ww.inContent {
 				b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
@@ -739,6 +750,9 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 		if ww.held[i] == btn {
 			ww.held = append(ww.held[:i], ww.held[i+1:]...)
 			b.app.push(ButtonEvent{w, btn, false, x, y, b.mods()})
+			if len(ww.held) == 0 {
+				ww.released(btn, lp)
+			}
 			break
 		}
 	}

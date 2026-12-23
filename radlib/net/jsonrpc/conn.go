@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -96,18 +97,10 @@ func New(rwc io.ReadWriteCloser, opt *Options) *Conn {
 	if opt != nil {
 		c.opt = *opt
 	}
-	if c.opt.MaxMessageSize <= 0 {
-		c.opt.MaxMessageSize = DefaultMaxMessageSize
-	}
-	if c.opt.MaxBatch <= 0 {
-		c.opt.MaxBatch = DefaultMaxBatch
-	}
-	if c.opt.MaxConcurrent <= 0 {
-		c.opt.MaxConcurrent = DefaultMaxConcurrent
-	}
-	if c.opt.MaxQueuedBytes <= 0 {
-		c.opt.MaxQueuedBytes = DefaultMaxQueuedBytes
-	}
+	c.opt.MaxMessageSize = limit(c.opt.MaxMessageSize, DefaultMaxMessageSize)
+	c.opt.MaxBatch = limit(c.opt.MaxBatch, DefaultMaxBatch)
+	c.opt.MaxConcurrent = limit(c.opt.MaxConcurrent, DefaultMaxConcurrent)
+	c.opt.MaxQueuedBytes = limit(c.opt.MaxQueuedBytes, DefaultMaxQueuedBytes)
 	c.cond = sync.NewCond(&c.mu)
 	c.baseCtx, c.baseCancel = context.WithCancel(context.Background())
 	c.reader = newFrameReader(rwc, c.opt.Framing, c.opt.MaxMessageSize)
@@ -591,7 +584,7 @@ func (c *Conn) cancelInflight(params json.RawMessage) {
 func (c *Conn) enqueue(w *work) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for !c.closed && c.queuedBytes > 0 && c.queuedBytes+w.size > c.opt.MaxQueuedBytes {
+	for !c.closed && c.queuedBytes > 0 && w.size > c.opt.MaxQueuedBytes-c.queuedBytes {
 		c.cond.Wait()
 	}
 	if c.closed {
@@ -694,4 +687,16 @@ func (c *Conn) call(ctx context.Context, r *Request) (resp outResponse, ok bool)
 	}
 	resp.Result = b
 	return resp, true
+}
+
+// limit resolves a limit option: zero means def, a negative value no
+// limit.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
 }

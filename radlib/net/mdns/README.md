@@ -34,7 +34,7 @@ Not supported yet: service subtypes, conflict detection after a service or host 
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. DNS\-SD is new in 0.3 and tested only against itself on an in\-memory link, not yet against another mDNS implementation (Avahi, Bonjour) or on a real network. Multicast sockets work on Linux and the BSDs (macOS untested); on Windows, joining the group is not implemented, so only Options.PacketConn works there.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. DNS\-SD is new in 0.3 and tested only against itself on an in\-memory link, not yet against another mDNS implementation (Avahi, Bonjour) or on a real network. Multicast sockets work on Linux, the BSDs and macOS (on macOS a round trip has passed on a real Mac; GitHub's Macs block multicast); on Windows, joining the group is not implemented, so only Options.PacketConn works there.
 
 <details><summary>Example</summary>
 <p>

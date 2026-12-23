@@ -27,6 +27,7 @@ func (loaded) Target() *window.Window { return nil }
 // app's own type.
 func ExampleApp_Post() {
 	app := window.NewApp()
+	defer app.Close()
 	go func() {
 		time.Sleep(time.Second) // slow work off the UI goroutine
 		app.Post(loaded{"data.txt"})

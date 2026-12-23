@@ -152,6 +152,60 @@ func (t *Text) Offset(p Position) int {
 	return st + i
 }
 
+// Walker converts positions that come in text order to byte offsets. It
+// reads each line once, so a long list of positions costs no more than
+// the text, also when they are all on one long line (where Text.Offset
+// would read the line from its start for each).
+type Walker struct {
+	t    *Text
+	line int64 // the line in text, or -1
+	at   int   // the line's start
+	text []byte
+	i    int    // bytes of text passed
+	col  uint64 // the UTF-16 units they are
+}
+
+// Walk returns a Walker at the start of t.
+func (t *Text) Walk() *Walker { return &Walker{t: t, line: -1} }
+
+// Line moves to line l, which must not be before the line it is at, and
+// reports whether the text has that line.
+func (w *Walker) Line(l int64) bool {
+	if l >= int64(w.t.lineCount()) {
+		return false
+	}
+	if l != w.line {
+		st, end := w.t.lineBounds(int(l))
+		w.line, w.at, w.text, w.i, w.col = l, st, w.t.s.Slice(st, end), 0, 0
+	}
+	return true
+}
+
+// Offset returns the byte offset of UTF-16 offset c in the line, which
+// must not be less than the one asked before on the same line. As in
+// Text.Offset, past the line's content means its end, and inside a
+// surrogate pair the start of the character.
+func (w *Walker) Offset(c uint64) int {
+	for w.i < len(w.text) && w.col < c {
+		if w.text[w.i] < utf8.RuneSelf {
+			w.i++
+			w.col++
+			continue
+		}
+		r, n := utf8.DecodeRune(w.text[w.i:])
+		u := uint64(1)
+		if utf16.RuneLen(r) == 2 {
+			u = 2
+		}
+		if w.col+u > c {
+			break
+		}
+		w.i += n
+		w.col += u
+	}
+	return w.at + w.i
+}
+
 // Range returns the positions of [start, end).
 func (t *Text) Range(start, end int) Range { return Range{t.Pos(start), t.Pos(end)} }
 

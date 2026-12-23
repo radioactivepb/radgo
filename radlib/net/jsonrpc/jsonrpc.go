@@ -54,10 +54,11 @@
 //
 // # Status
 //
-// Experimental: tested against itself over in-memory pipes (with -race),
-// against hand-written messages from the JSON-RPC 2.0 specification's
-// examples, and by fuzzing the reader; not yet against a real language
-// server or another JSON-RPC implementation.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tested over in-memory pipes (with
+// -race), against hand-written messages from the JSON-RPC 2.0
+// specification's examples and by fuzzing the reader. CI's net/lsp tests
+// run it against gopls and clangd.
 package jsonrpc
 
 import (
@@ -180,6 +181,9 @@ func (f HandlerFunc) Handle(ctx context.Context, req *Request) (any, error) { re
 
 // Options configures a Conn. The zero value (or nil) gives header framing,
 // no handler and the default limits.
+//
+// A limit (a Max field) of zero means its default, a negative one no
+// limit, for a trusted peer only.
 type Options struct {
 	// Framing selects how messages are delimited. Zero means
 	// HeaderFraming.

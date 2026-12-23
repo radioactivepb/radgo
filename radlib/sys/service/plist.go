@@ -17,6 +17,18 @@ import (
 // wrote. Install and Uninstall change only files that carry it.
 const plistMarker = "<!-- Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file. -->"
 
+// plistReloadMarker is the XML comment that notes Config.Reload in a
+// plist: launchd has no key for it, and Reload must not send SIGHUP to a
+// program that would end.
+const plistReloadMarker = "<!-- Reload sends SIGHUP to this service. -->"
+
+// hasPlistReload reports whether a plist this package wrote carries
+// plistReloadMarker.
+func hasPlistReload(b []byte) bool {
+	i := bytes.Index(b, []byte("<plist"))
+	return i >= 0 && hasPlistMarker(b) && bytes.Contains(b[:i], []byte(plistReloadMarker))
+}
+
 // hasPlistMarker reports whether a plist carries plistMarker before its
 // <plist> element.
 func hasPlistMarker(b []byte) bool {
@@ -102,9 +114,12 @@ func marshalJob(c *Config, home string) ([]byte, error) {
 	if i < 0 {
 		return nil, errors.New("service: launchd job: no <plist> element")
 	}
-	out := make([]byte, 0, len(b)+len(plistMarker)+1)
+	out := make([]byte, 0, len(b)+len(plistMarker)+len(plistReloadMarker)+2)
 	out = append(out, b[:i]...)
 	out = append(out, plistMarker+"\n"...)
+	if c.Reload {
+		out = append(out, plistReloadMarker+"\n"...)
+	}
 	return append(out, b[i:]...), nil
 }
 

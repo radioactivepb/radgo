@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
@@ -24,6 +25,18 @@ type writer struct {
 	// approved are existing files Install may replace though the record
 	// does not list them (a desktop file radlib wrote, see checkDesktopFree).
 	approved map[string]bool
+	// adopt lets a file in the install folder that the record does not
+	// list be replaced by the same content, and recorded. Only for a setup
+	// program's files in the default folder. A program that installs
+	// Files from the folder it runs in could otherwise take the user's
+	// data there for its own.
+	adopt bool
+	// batch, while many files are written, lets saveSoon skip a save when
+	// the last one is recent: the record is rewritten whole each time.
+	batch bool
+	saved time.Time
+	// defaultsErr is for Installation.DefaultsErr.
+	defaultsErr error
 }
 
 // check reports whether Install may write path (SR0 M3: never replace
@@ -45,7 +58,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 		return err
 	}
 	if fi.IsDir() {
-		return fmt.Errorf("install: %s is in the way (a folder)", path)
+		return fmt.Errorf("%w: %s (a folder)", ErrExists, path)
 	}
 	if w.approved[path] && fi.Mode().IsRegular() {
 		return nil
@@ -53,21 +66,26 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	e, listed := w.rec.entry(path)
 	if listed && fi.Mode().IsRegular() && e.Link == "" {
 		inDir := within(path, w.roots.dir)
-		if inDir && path == w.rec.Target || e.SHA256 == "" && w.roots.plannedOurs(path) {
+		if inDir && path == w.rec.Target || e.SHA256 == "" && e.Next == "" && w.roots.plannedOurs(path) {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {
-			if e.SHA256 != "" && cur == e.SHA256 {
+			if e.has(cur) {
 				return nil
 			}
-			if newSum != nil {
-				if want, err := newSum(); err == nil && want == cur {
-					return nil // the same bytes: nothing of the user's is lost
-				}
-			}
 		}
-		if w.ourShortcut(path) {
-			return nil
+	}
+	if fi.Mode().IsRegular() && w.ourShortcut(path) {
+		return nil
+	}
+	// The same bytes: nothing of the user's is lost. With adopt that holds
+	// for a file the record does not list too: an uninstall left it
+	// there, or the record was lost.
+	if newSum != nil && fi.Mode().IsRegular() && (listed && e.Link == "" || w.adopt && within(path, w.roots.dir)) {
+		if cur, err := hashFile(path); err == nil {
+			if want, err := newSum(); err == nil && want == cur {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("%w: %s", ErrExists, path)
@@ -102,7 +120,70 @@ func (w *writer) checkLink(path string) error {
 	return fmt.Errorf("%w: %s", ErrExists, path)
 }
 
-func (w *writer) save() error { return w.rec.save(w.d) }
+func (w *writer) save() error {
+	err := w.rec.save(w.d)
+	w.saved = time.Now()
+	return err
+}
+
+// saveSoon is save for a change the record can do without for a moment.
+func (w *writer) saveSoon() error {
+	if w.batch && time.Since(w.saved) < 500*time.Millisecond {
+		return nil
+	}
+	return w.save()
+}
+
+// planAll is plan for many files at once, with one save: the folders
+// they need and the files with the content to come, which sum returns. A
+// stopped install then leaves nothing that the record does not know, and
+// a file that somebody else makes at a planned place is not taken for
+// Install's.
+func (w *writer) planAll(paths []string, sum func(path string) (string, error)) error {
+	dirs := map[string]bool{}
+	for _, p := range w.rec.Dirs {
+		dirs[pathKey(p)] = true
+	}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		var add []string
+		for d := filepath.Dir(p); !seen[d] && within(d, w.roots.parent); d = filepath.Dir(d) {
+			seen[d] = true
+			if _, err := os.Lstat(d); errors.Is(err, fs.ErrNotExist) && !dirs[pathKey(d)] {
+				dirs[pathKey(d)] = true
+				add = append(add, d)
+			}
+		}
+		slices.Reverse(add) // parents first, as mkdirAll makes them
+		w.rec.Dirs = append(w.rec.Dirs, add...)
+		e, listed := w.rec.entry(p)
+		if !listed {
+			e = entry{}
+		}
+		e.Path = p
+		// Planned by an earlier radgo, which kept no hash: whatever is
+		// there counts as Install's until it is written.
+		open := listed && e.SHA256 == "" && e.Next == ""
+		if e.Next != "" {
+			// From an install that was stopped: which of the two is there?
+			if cur, err := hashFile(p); err == nil && cur == e.Next {
+				e.SHA256 = cur
+			}
+			e.Next = ""
+		}
+		if e.Link == "" && !open {
+			next, err := sum(p)
+			if err != nil {
+				return err
+			}
+			if next != e.SHA256 {
+				e.Next = next
+			}
+		}
+		w.rec.setEntry(e)
+	}
+	return w.save()
+}
 
 // replaceFile moves the finished temporary file tmp to path. Windows
 // replaces it with one that first moves a running program aside.
@@ -149,7 +230,7 @@ func (w *writer) mkdirAll(dir string) error {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		if !slices.Contains(w.rec.Dirs, p) {
+		if !slices.ContainsFunc(w.rec.Dirs, func(d string) bool { return samePathName(d, p) }) {
 			w.rec.Dirs = append(w.rec.Dirs, p)
 			if err := w.save(); err != nil {
 				return err
@@ -226,7 +307,7 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		return err
 	}
 	w.rec.setEntry(entry{Path: path, SHA256: sum})
-	return w.save()
+	return w.saveSoon()
 }
 
 // rehash records the current content of a file Install wrote and then

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
@@ -45,8 +46,9 @@ var (
 	// ContentID, or inline parts in a message without HTML.
 	ErrMissingContentID = errors.New("mailmsg: inline part without content ID, or without HTML")
 	// ErrUnsupportedType is returned for a part whose content type is
-	// multipart/* or message/*, which this package does not build.
-	ErrUnsupportedType = errors.New("mailmsg: unsupported part content type")
+	// multipart/* or message/*, which this package does not build. It
+	// matches errors.ErrUnsupported.
+	ErrUnsupportedType = errs.Unsupported("mailmsg: unsupported part content type")
 )
 
 // Message is one message to write. The zero value with From and one
@@ -108,8 +110,9 @@ type Message struct {
 	Attachments []*Part
 }
 
-// Part is an attachment or an inline part. Exactly one of Data and Open
-// should be set; with neither, the part is empty.
+// Part is an attachment or an inline part. Set one of Data and Open:
+// with both, Open is used and Data is ignored; with neither, the part is
+// empty.
 type Part struct {
 	// Filename is the name shown and saved; it may be non-ASCII. Empty
 	// means none.
@@ -655,10 +658,11 @@ func (c *countWriter) Write(p []byte) (int, error) {
 }
 
 // WriteTo writes the message to w with CRLF line ends. Header lines are
-// at most 78 characters where the content allows and never over 998;
-// bodies are 7-bit (quoted-printable text, base64 parts), so the message
-// needs no 8BITMIME. Only a non-ASCII local part in an address leaves
-// 8-bit text in the header (see NeedsSMTPUTF8).
+// at most 78 characters, or 76 with encoded words, where the content
+// allows and never over 998; bodies are 7-bit (quoted-printable text,
+// base64 parts), so the message needs no 8BITMIME. Only a non-ASCII
+// local part in an address leaves 8-bit text in the header (see
+// NeedsSMTPUTF8).
 //
 // Everything but the parts' content is checked before the first byte is
 // written. Errors wrap ErrInvalidAddress, ErrInvalidHeader,

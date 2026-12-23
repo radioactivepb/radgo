@@ -29,8 +29,9 @@ type menuState struct {
 
 // menuRef is what a chosen item routed to the actions array means.
 type menuRef struct {
-	act menuAction
-	id  int
+	act  menuAction
+	id   int
+	quit bool // the app's Quit item
 }
 
 func (m *menuState) init(b *cocoaBackend) {
@@ -111,7 +112,11 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 	b := m.b
 	switch r.act {
 	case actApp:
-		if m.owner != nil && !m.owner.closed {
+		if r.quit && (m.sheet || m.owner != nil && m.owner.sheet) {
+			// The window it would go to is behind the sheet and gets
+			// no events.
+			m.quit()
+		} else if m.owner != nil && !m.owner.closed {
 			b.app.push(MenuEvent{Window: m.owner, ID: r.id})
 		}
 	case actQuit:
@@ -163,7 +168,8 @@ func (m *menuState) setModal(on bool) {
 
 // setSheet disables the app's own items and Close while a native sheet
 // is the key window: they would act on the window behind it. Quit stays,
-// as with the app's own dialogs (#111).
+// as with the app's own dialogs (#111); the app's own Quit item then does
+// what the standard one does.
 func (m *menuState) setSheet(on bool) {
 	if m.sheet == on {
 		return
@@ -180,7 +186,7 @@ func (m *menuState) setSheet(on bool) {
 
 // enabled reports whether it is to be enabled in the bar now.
 func (m *menuState) enabled(it *nativeItem) bool {
-	return !it.disabled && !(m.sheet && (it.act == actApp || it.act == actClose))
+	return !it.disabled && !(m.sheet && (it.act == actApp && !it.quit || it.act == actClose))
 }
 
 // walk calls f for each item of plan and its NSMenuItem, depth first,
@@ -283,7 +289,7 @@ func (m *menuState) fill(menu darwin.ID, items []nativeItem) {
 		}
 		switch it.act {
 		case actApp, actQuit, actClose:
-			m.acts[ni] = menuRef{it.act, it.id}
+			m.acts[ni] = menuRef{it.act, it.id, it.quit}
 		}
 		m.items = append(m.items, ni)
 		if it.hasSub {

@@ -6,13 +6,13 @@
 import "git.radon.win/radon/radgo/radui/widget/print"
 ```
 
-Package print prints through the desktop's own print dialog: a radui widget tree \(laid out on pages by widget/pdfexport\) or a PDF the app already has. The user picks the printer, copies, pages and paper in the system dialog; the document goes to the printer as a PDF.
+Package print prints through the desktop's own print dialog: a radui widget tree (laid out on pages by widget/pdfexport) or a PDF the app already has. The user picks the printer, copies, pages and paper in the system dialog; the document goes to the printer as a PDF.
 
-On Linux it uses the XDG desktop portal's Print interface \(radlib's sys/portal\), so it works the same inside and outside Flatpak: the portal shows the dialog \(PreparePrint\), then the document is handed over as an open file \(Print\). The PDF is written to a temporary file that is deleted before it is printed, so nothing is left behind.
+On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal), so it works the same inside and outside Flatpak: the portal shows the dialog (PreparePrint), then the document is handed over as an open file (Print). The PDF is written to a temporary file that is deleted before it is printed, so nothing is left behind.
 
-On Windows Widget shows the common print dialog \(PrintDlgEx\) and draws the pages through GDI: each page is painted as an image at the printer's resolution \(up to 600 dpi\), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
+On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
 
-On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. The panel has no preview, since the document is only made once the user has chosen. "Save as PDF" in it works, and is not kept in Setup.
+On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile, but stands still when there is no window to hang a sheet on: Parent is not set, or names a window that is minimized, hidden or closed. Closing the window while the document is on its way to the printer waits for that. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. The panel has no preview, since the document is only made once the user has chosen. "Save as PDF" in it works, and is not kept in Setup.
 
 ### Quick start
 
@@ -43,21 +43,21 @@ The paper size the user picks in the dialog is the page size Widget lays the con
 
 ### Threading
 
-Widget and PDF block until the job has been handed to the desktop, the user cancels, or ctx ends \(which closes the dialog\). Call them from a goroutine of their own, not the UI goroutine, and post the result back \(App.Post or Root.Post\). Widget lays content out and paints it on the calling goroutine, so, as for pdfexport.Write, content and Options.PDF.Theme must not be used by another goroutine meanwhile: give it a fresh widget tree and a theme of its own.
+Widget and PDF block until the job has been handed to the desktop, the user cancels, or ctx ends. That closes the dialog; a document already on its way to the printer is still printed. Call them from a goroutine of their own, not the UI goroutine, and post the result back (App.Post or Root.Post). Widget lays content out and paints it on the calling goroutine, so, as for pdfexport.Write, content and Options.PDF.Theme must not be used by another goroutine meanwhile: give it a fresh widget tree and a theme of its own.
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Linux \(and other Unix systems with the XDG portal\), macOS \(new in 0.4\) and Windows \(Widget only\) are implemented. On macOS the panel and printing to a file are tested with real windows; no page has come out of a printer yet. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy \(the dialog disables Copies\).
+Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
 
 ## Index
 
 - [Variables](<#variables>)
-- [func ParentOf\(w \*window.Window\) string](<#ParentOf>)
+- [func ParentOf(w \*window.Window) string](<#ParentOf>)
 - [type Options](<#Options>)
 - [type Setup](<#Setup>)
-  - [func PDF\(ctx context.Context, doc io.Reader, opt \*Options\) \(\*Setup, error\)](<#PDF>)
-  - [func Widget\(ctx context.Context, content widget.Widget, opt \*Options\) \(\*Setup, error\)](<#Widget>)
-  - [func \(s \*Setup\) PageSize\(\) \(size pdf.Size, ok bool\)](<#Setup.PageSize>)
+  - [func PDF(ctx context.Context, doc io.Reader, opt \*Options) (\*Setup, error)](<#PDF>)
+  - [func Widget(ctx context.Context, content widget.Widget, opt \*Options) (\*Setup, error)](<#Widget>)
+  - [func (s \*Setup) PageSize() (size pdf.Size, ok bool)](<#Setup.PageSize>)
 - [type Strings](<#Strings>)
 
 
@@ -84,7 +84,7 @@ var (
 func ParentOf(w *window.Window) string
 ```
 
-ParentOf returns w's name for Options.Parent: its portal handle \(window.Window.PortalHandle\) on Linux and other Unix systems, its HWND on Windows, its window number on macOS, and "" for a nil or closed window. For a popup it names the popup's top\-level window. Call it on the UI goroutine, like other Window methods, before starting the goroutine that prints.
+ParentOf returns w's name for Options.Parent: its portal handle (window.Window.PortalHandle) on Linux and other Unix systems, its HWND on Windows, its window number on macOS, and "" for a nil or closed window. For a popup it names the popup's top\-level window. Call it on the UI goroutine, like other Window methods, before starting the goroutine that prints.
 
 <details><summary>Example</summary>
 <p>
@@ -226,7 +226,7 @@ func main() {
 func Widget(ctx context.Context, content widget.Widget, opt *Options) (*Setup, error)
 ```
 
-Widget shows the print dialog, lays content out on pages of the chosen paper with pdfexport \(as images, with the same page breaks, on Windows\), and prints them. It returns the user's choices for the next dialog, ErrCancelled when the user closes the dialog, ErrUnavailable when there is no print service, ctx's error when ctx ends, or an error from laying out the pages. content must be a fresh widget, not one shown in a window \(see the Threading section\).
+Widget shows the print dialog, lays content out on pages of the chosen paper with pdfexport (as images, with the same page breaks, on Windows), and prints them. It returns the user's choices for the next dialog, ErrCancelled when the user closes the dialog, ErrUnavailable when there is no print service, ctx's error when ctx ends, or an error from laying out the pages. content must be a fresh widget, not one shown in a window (see the Threading section).
 
 <details><summary>Example</summary>
 <p>
@@ -275,13 +275,13 @@ func main() {
 </details>
 
 <a name="Setup.PageSize"></a>
-### func \(\*Setup\) PageSize
+### func (\*Setup) PageSize
 
 ```go
 func (s *Setup) PageSize() (size pdf.Size, ok bool)
 ```
 
-PageSize is the size of the paper in s.PageSetup, in points, turned for a landscape orientation. ok is false when the setup holds no usable paper size \(missing, not a number, or outside 10 mm to 10 m\).
+PageSize is the size of the paper in s.PageSetup, in points, turned for a landscape orientation. ok is false when the setup holds no usable paper size (missing, not a number, or outside 10 mm to 10 m).
 
 <details><summary>Example</summary>
 <p>

@@ -29,6 +29,8 @@ type Loop struct {
 	mu     sync.Mutex
 	queue  []*call
 	closed bool
+
+	held map[uintptr]int // only on the loop's thread
 }
 
 type call struct {
@@ -107,6 +109,31 @@ func (l *Loop) drop(c *call) bool {
 	l.queue = slices.Delete(l.queue, i, i+1)
 	return true
 }
+
+// Pending reports whether functions are queued for Run.
+func (l *Loop) Pending() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.queue) > 0
+}
+
+// Hold says that the sheet on native window win must not be taken away,
+// as it belongs to work that goes on, until release is called. Both are
+// for the loop's thread, like Held.
+func (l *Loop) Hold(win uintptr) (release func()) {
+	if l.held == nil {
+		l.held = map[uintptr]int{}
+	}
+	l.held[win]++
+	return func() {
+		if l.held[win]--; l.held[win] <= 0 {
+			delete(l.held, win)
+		}
+	}
+}
+
+// Held reports whether the sheet on native window win is held.
+func (l *Loop) Held(win uintptr) bool { return l.held[win] > 0 }
 
 // Run runs the queued functions, oldest first. The event loop calls it
 // on its thread. A function queued meanwhile waits for the next Run,

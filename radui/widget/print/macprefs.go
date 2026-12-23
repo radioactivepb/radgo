@@ -19,7 +19,7 @@ type macPrefs struct {
 	duplex         int     // PMDuplexMode: 0 unknown, 1 none, 2 no tumble (long edge), 3 tumble (short edge)
 	first, last    int     // page range, 1-based and inclusive; 0, 0 is all pages
 	paperW, paperH float64 // points, portrait; 0 unknown
-	paper          string  // AppKit's paper name, such as "iso-a4" or "na-letter"
+	paper          string  // AppKit's paper name, such as "iso-a4"; setPrefs goes by the size
 }
 
 // paperPrefixes are the PWG classes of paper names. Only names in them

@@ -45,8 +45,19 @@ func (h *hookScroll) SetOffset(y float64) bool {
 	return h.s.setOffset(gfx.Point{Y: y})
 }
 
-// Move is termhook.ScrollBar.Move: setOffset without retargeting a glide.
-func (h *hookScroll) Move(y float64) bool { return h.s.setOffset(gfx.Point{Y: y}) }
+// Move is termhook.ScrollBar.Move: the content moved under the view, and
+// the offset goes with it. A glide that is under way aims at a place in
+// the content, so its target moves by as much: left where it was, the
+// glide would pull the view back, and with lines dropped off the top of
+// a full history at every frame it would never arrive.
+func (h *hookScroll) Move(y float64) bool {
+	before := h.s.off.Y
+	moved := h.s.setOffset(gfx.Point{Y: y})
+	if h.s.stopAnim != nil {
+		h.s.target = h.s.snap(gfx.Point{X: h.s.target.X, Y: h.s.target.Y + h.s.off.Y - before})
+	}
+	return moved
+}
 
 // ScrollBy is termhook.ScrollBar.ScrollBy.
 func (h *hookScroll) ScrollBy(dy float64, smooth bool) bool {

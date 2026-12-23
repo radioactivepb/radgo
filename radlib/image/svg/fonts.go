@@ -80,7 +80,8 @@ type FontSetOptions struct {
 	// Generic maps generic family names ("serif", "sans-serif",
 	// "monospace", "cursive", "fantasy", "system-ui") to the families
 	// to use for them, best first. Nil uses font/sysfont.Preferred,
-	// which follows the platform's and the user's settings. Names
+	// which follows the platform's and the user's settings and ranks
+	// families by the installed fonts. Names
 	// compare in lower case.
 	Generic map[string][]string
 	// MaxOpen is the number of faces kept open; 0 means 32.

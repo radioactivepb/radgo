@@ -74,6 +74,7 @@ Branch `v0.4`.
 - window: on Windows a picture dragged from Edge or Chrome is offered as a picture, not only as its link and HTML (#65, Experimental). The browsers carry it as a virtual file (FileGroupDescriptorW and FileContents). A single virtual file with the name of a picture, from any source, is offered under the type its name stands for, such as `image/jpeg`, and a JPEG, GIF or WebP as `image/png` too, converted when the app takes that (up to 2^24 pixels). Other virtual files are still not offered, and files on disk are dropped as files, as before.
 - window (#119, #120): on macOS an image dragged out of a window (`Window.StartDrag` with an `image/` type) follows the pointer as a small picture. If the drag has no `text/uri-list`, the image is also offered to other apps as a file, for copying only, so Finder and web pages take the drop. The file is in the temporary folder; it is deleted unless another app took the drag, and then macOS clears it.
 - widget: a moving drag image no longer leaves faint pixels of its shadow behind (#124).
+- widget: links in `RichEditor`, `RichText` and Markdown views can be read with any accent colour: an accent too dark or light for its background keeps its hue and is made lighter or darker until it reaches a contrast of 4.5 to 1 on the page, in table cells and, in `RichEditor`, over find highlights (#175).
 
 ## Unreleased (0.3.1)
 

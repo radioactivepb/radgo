@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,5 +199,151 @@ func TestTouchStops(t *testing.T) {
 	}
 	if tc.work < 2*touchStep {
 		t.Errorf("work %d for %d empty rings", tc.work, 2*touchStep)
+	}
+}
+
+// odd is a filled shape of a letter's size that is in no font.
+func odd(x, y, em float64) Poly {
+	var r []drawing.Point
+	for _, p := range [][2]float64{{0, 0}, {0.6, 0}, {0.6, 0.45}, {0.3, 0.7}, {0, 0.45}} {
+		r = append(r, drawing.Point{X: x + p[0]*em, Y: y + p[1]*em})
+	}
+	return Poly{Rings: [][]drawing.Point{r}, Key: "k"}
+}
+
+// Words of which a good part does not read, such as a logo, give no text.
+func TestPartWordsStay(t *testing.T) {
+	rz := newPlot(t)
+	f := rz.faces[0]
+	const em = 10
+	word := func(s string, wide float64) []Poly { // "*" is an odd shape
+		var polys []Poly
+		x := 100.0
+		for _, r := range s {
+			if r == '*' {
+				polys = append(polys, odd(x+0.05*em, 50, em))
+				x += 0.7 * em
+				continue
+			}
+			g := layout(f, string(r), em, 0, drawing.Point{}, "k")
+			for _, p := range g {
+				for _, ring := range p.Rings {
+					for k := range ring {
+						ring[k].X *= wide
+					}
+				}
+			}
+			polys = append(polys, moved(g, drawing.Point{X: x, Y: 50})...)
+			x += f.byRune[string(r)].adv * wide * em
+		}
+		return polys
+	}
+	wantText(t, rz, "a whole word", "BARK", word("BARK", 1))
+	wantText(t, rz, "a word with one odd letter", "BA|RK", word("BA*RK", 1))
+	wantText(t, rz, "a word with two odd letters", "", word("BA**RK", 1))
+	wantText(t, rz, "a wide word with one odd letter", "", word("BA*RK", 1.16))
+}
+
+// Letters whose boxes overlap but not their outlines are two shapes.
+func TestLeaningLetters(t *testing.T) {
+	rz := newPlot(t)
+	f := rz.faces[0]
+	for _, c := range []struct {
+		l, r string
+		kern float64
+	}{{"P", ".", 0.13}, {"7", ".", 0.12}, {"T", "o", 0.12}, {"F", ",", 0.15}, {"A", "V", 0.09}} {
+		x := (f.byRune["N"].adv + f.byRune[c.l].adv - c.kern) * 10
+		polys := layout(f, "N"+c.l, 10, 0, drawing.Point{}, "k")
+		polys = append(polys, layout(f, c.r+"2", 10, 0, drawing.Point{X: x}, "k")...)
+		s := "N" + c.l + c.r + "2"
+		wantText(t, rz, s, s, polys)
+	}
+}
+
+// stretched returns s laid out with each letter's shape sx times as wide
+// and sy times as high as the template font's.
+func stretched(f *face, s string, sx, sy float64) []Poly {
+	polys := layout(f, s, 10, 0, drawing.Point{}, "k")
+	for _, p := range polys {
+		for _, r := range p.Rings {
+			for k := range r {
+				r[k].X, r[k].Y = r[k].X*sx, r[k].Y*sy
+			}
+		}
+	}
+	return polys
+}
+
+// Letters with the same shape as capitals and small letters are read as
+// capitals, although in a font a little wider than the template font they
+// fit the small ones a bit better.
+func TestSameCase(t *testing.T) {
+	rz := newPlot(t)
+	for _, s := range []string{"SOV", "VSO", "XZ"} {
+		wantText(t, rz, s, s, stretched(rz.faces[1], s, 1.1, 1))
+	}
+}
+
+// A dot half way up a line is no hyphen.
+func TestDotIsNoHyphen(t *testing.T) {
+	rz := newPlot(t)
+	for _, f := range rz.faces[:2] {
+		for _, d := range []float64{0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.22} {
+			polys := layout(f, "AB", 10, 0, drawing.Point{}, "k")
+			polys = append(polys, layout(f, "CD", 10, 0, drawing.Point{X: 17.5}, "k")...)
+			polys = append(polys, Poly{Rings: [][]drawing.Point{circle(15.4, 2.8, 5*d, false)}, Key: "k"})
+			for i := range polys {
+				polys[i].Tag = i
+			}
+			if got, _ := readAll(t, rz, polys); strings.Contains(got, "-") {
+				t.Errorf("%s, dot of %v em: read %q", f.name, d, got)
+			}
+		}
+	}
+}
+
+// A line of a few letters that fit no face well is read with each of them:
+// the one that fits a single shape best at its own size can be the wrong
+// one for the line.
+func TestShortLinesEveryFace(t *testing.T) {
+	rz := newPlot(t)
+	f := rz.faces[1]
+	wantText(t, rz, "10", "10", stretched(f, "10", 0.8, 1.045))
+	wantText(t, rz, "1A", "1A", stretched(f, "1A", 0.8, 1))
+}
+
+// A "Q" as Arial has it, with a tail that hardly leaves the baseline.
+func TestShortTailQ(t *testing.T) {
+	rz := newPlot(t)
+	for _, f := range rz.faces[:2] {
+		for _, s := range []string{"Q1", "QTY"} {
+			polys := layout(f, "O"+s[1:], 10, 0, drawing.Point{}, "k")
+			polys = append(polys, Poly{Rings: [][]drawing.Point{band(4.4, 1.6, 6.6, -0.2, 0.8)}, Key: "k"})
+			wantText(t, rz, f.name+" "+s, s, polys)
+		}
+	}
+}
+
+// Fonts set ":", "+" and "°" at different heights.
+func TestMarksOffBaseline(t *testing.T) {
+	rz := newPlot(t)
+	f := rz.faces[0]
+	for _, c := range []struct{ l, m, r string }{{"12", ":", "30"}, {"5", "+", "5"}, {"25", "°", "C"}} {
+		for _, dy := range []float64{-0.09, -0.07, 0.07, 0.09} {
+			x := 0.0
+			var polys []Poly
+			for i, s := range []string{c.l, c.m, c.r} {
+				at := drawing.Point{X: x}
+				if i == 1 {
+					at.Y = dy * 10
+				}
+				polys = append(polys, layout(f, s, 10, 0, at, "k")...)
+				for _, r := range s {
+					x += 10 * f.byRune[string(r)].adv
+				}
+			}
+			s := c.l + c.m + c.r
+			wantText(t, rz, s, s, polys)
+		}
 	}
 }

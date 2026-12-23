@@ -279,8 +279,8 @@ func TestCutLettersKeepCounters(t *testing.T) {
 	}
 }
 
-// Every character reads back when the driver has cut it into pieces, both
-// inside a label and, for letters and digits, alone.
+// Every character reads back inside a label when the driver has cut it into
+// pieces.
 func TestCutLetters(t *testing.T) {
 	rz, err := New(&plotOpts)
 	if err != nil {

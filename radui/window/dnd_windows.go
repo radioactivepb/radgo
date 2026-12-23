@@ -5,6 +5,8 @@ package window
 import (
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"syscall"
@@ -50,7 +52,9 @@ import (
 // Drag source: StartDrag builds a shell data object (SHCreateDataObject,
 // which takes any format through SetData) with CF_UNICODETEXT and
 // CF_HDROP from the app's text and text/uri-list, and every other type
-// in the formats the clipboard writes it as (writeFormats). DoDragDrop runs a modal
+// in the formats the clipboard writes it as (writeFormats). An image
+// with no text/uri-list is written to a file too, and offered as
+// CF_HDROP, since Explorer and web pages take no bare bitmap. DoDragDrop runs a modal
 // loop until the drop, so it does not run inside StartDrag: it starts
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
@@ -253,6 +257,8 @@ func (b *winBackend) oleDone() {
 	if !b.closed || b.oleDepth > 0 {
 		return
 	}
+	// Again: close could not remove what an OLE call then had open.
+	b.drops.remove()
 	if b.ole {
 		b.ole = false
 		b.releaseDropHelper()
@@ -682,6 +688,14 @@ type winDrag struct {
 	data    uintptr // IDataObject, one reference
 	allowed uint32
 	buttons uint32
+	dir     string // holds the image written for the drag, "" for none
+}
+
+// discard removes the image file of a drag that nothing took.
+func (d *winDrag) discard() {
+	if d.dir != "" {
+		os.RemoveAll(d.dir)
+	}
 }
 
 // dropSource is IDropSource's state.
@@ -726,6 +740,20 @@ func (s *dropSource) endEvent(a DragAction) DragEndEvent {
 	return e
 }
 
+// writeImage writes the image of a drag to a file in a folder of its own.
+func (b *winBackend) writeImage(name string, data []byte) (dir, path string, ok bool) {
+	dir, err := b.drops.next()
+	if err != nil {
+		return "", "", false
+	}
+	path = filepath.Join(dir, name)
+	if os.WriteFile(path, data, 0o600) != nil {
+		os.RemoveAll(dir)
+		return "", "", false
+	}
+	return dir, path, true
+}
+
 // startDrag prepares a drag of data from a press in this window; pump
 // runs it. UI thread.
 func (ww *winWindow) startDrag(data map[string][]byte) bool {
@@ -749,6 +777,15 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	if hr, _, _ := procSHCreateDataObject.Call(0, 0, 0, 0,
 		uintptr(unsafe.Pointer(&iidIDataObject)), uintptr(unsafe.Pointer(&obj))); int32(hr) < 0 || obj == 0 {
 		return false
+	}
+	drag := &winDrag{ww: ww, data: obj, buttons: buttons}
+	if mime, ext := dragImageFile(data); mime != "" {
+		// Without the file, the drag goes on with the image alone.
+		if dir, path, ok := b.writeImage("image."+ext, data[mime]); ok {
+			drag.dir = dir
+			// Copy only, as for any files (dragSourceData).
+			offer.paths, offer.allowed = []string{path}, dropEffectCopy
+		}
 	}
 	ok := true
 	if offer.hasText {
@@ -776,9 +813,11 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	}
 	if !ok || allowed == 0 {
 		comCall(obj, dataObjRelease)
+		drag.discard()
 		return false
 	}
-	b.drag = &winDrag{ww: ww, data: obj, allowed: allowed, buttons: buttons}
+	drag.allowed = allowed
+	b.drag = drag
 	return true
 }
 
@@ -813,12 +852,14 @@ func (b *winBackend) runDrag() {
 	b.drag = nil
 	if d.ww.destroyed {
 		comCall(d.data, dataObjRelease)
+		d.discard()
 		return
 	}
 	ds := &dropSource{b: b, ww: d.ww, buttons: d.buttons}
 	src, err := newCOMObject(&dropSourceVtbl[0], &comObject{source: ds})
 	if err != nil {
 		comCall(d.data, dataObjRelease)
+		d.discard()
 		b.app.push(DragEndEvent{Window: d.ww.w, Action: DragNone})
 		return
 	}
@@ -836,9 +877,15 @@ func (b *winBackend) runDrag() {
 	comRelease(src)
 	comCall(d.data, dataObjRelease)
 	b.oleExit()
+	// Some targets report effects that were not offered.
+	action := dragAction(uint32(hr), effect&d.allowed)
+	if action == DragNone {
+		d.discard()
+	}
+	// Else the file stays until the App closes: the target may read it
+	// after DoDragDrop returned.
 	if !b.closed && !d.ww.destroyed {
-		// Some targets report effects that were not offered.
-		b.app.push(ds.endEvent(dragAction(uint32(hr), effect&d.allowed)))
+		b.app.push(ds.endEvent(action))
 	}
 }
 
@@ -847,6 +894,7 @@ func (b *winBackend) cancelDrag() {
 	if d := b.drag; d != nil {
 		b.drag = nil
 		comCall(d.data, dataObjRelease)
+		d.discard()
 	}
 }
 

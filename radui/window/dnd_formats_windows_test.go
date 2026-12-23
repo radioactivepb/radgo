@@ -8,6 +8,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -421,5 +423,55 @@ func TestWindowsDragOutFormats(t *testing.T) {
 	})
 	if !started {
 		t.Error("startDrag refused an HTML-only drag")
+	}
+}
+
+// TestWindowsDragOutImage drags an image with nothing else out: it is a
+// file too, copy only, and gone when nothing took it (#119).
+func TestWindowsDragOutImage(t *testing.T) {
+	e := newDnDEnv(t)
+	pngData := testPNG(t)
+	var list []byte
+	var allowed uint32
+	var started, listed bool
+	start := func(data map[string][]byte) {
+		e.ww.held = []Button{ButtonLeft}
+		started = e.ww.startDrag(data)
+		e.ww.held = nil
+		if started {
+			obj := e.ww.b.drag.data
+			allowed = e.ww.b.drag.allowed
+			list, listed = readDrop(obj, mimeURIList, virtualFile{})
+		}
+	}
+	e.ui(func() {
+		start(map[string][]byte{MimePNG: pngData, MimeText: []byte("caption")})
+		if !started {
+			return
+		}
+		if got, ok := readDrop(e.ww.b.drag.data, MimeText, virtualFile{}); !ok || string(got) != "caption" {
+			t.Errorf("text %q %v", got, ok)
+		}
+	})
+	if !started || !listed || allowed != dropEffectCopy {
+		t.Fatalf("started %v, a file %v, allowed %d", started, listed, allowed)
+	}
+	paths := uriListPaths(string(list))
+	if len(paths) != 1 || filepath.Base(paths[0]) != "image.png" {
+		t.Fatalf("files %q", paths)
+	}
+	if got, err := os.ReadFile(paths[0]); err != nil || !bytes.Equal(got, pngData) {
+		t.Errorf("the file differs from the image: %v", err)
+	}
+	e.ui(func() { e.ww.b.cancelDrag() })
+	if _, err := os.Stat(paths[0]); !os.IsNotExist(err) {
+		t.Errorf("the file is left after a cancelled drag: %v", err)
+	}
+	e.ui(func() {
+		start(map[string][]byte{MimePNG: pngData, mimeURIList: []byte("https://example.com/a.png")})
+		e.ww.b.cancelDrag()
+	})
+	if !started || string(list) != "https://example.com/a.png\r\n" {
+		t.Errorf("a link with an image: %v %q", started, list)
 	}
 }

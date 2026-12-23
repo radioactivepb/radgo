@@ -107,11 +107,12 @@ func (o *ImageOptions) maxPixels() int64 {
 // JPXDecode and JBIG2Decode are not supported (*UnsupportedFilterError).
 // Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and
 // arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). Nor,
-// because image/jpeg fails on them, are progressive JPEGs with restart
-// markers and subsampled chroma, such as colour JPEGs of 4:2:0 or 4:2:2
-// (ErrUnsupportedImage, also when such a file is damaged as well). The
-// other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come
-// from the file's reader.
+// because image/jpeg can fail on them, are JPEGs with restart markers in a
+// scan of one component that is sampled more than once per MCU, such as
+// progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that
+// with a scan for each component (ErrUnsupportedImage, also when such a
+// file is damaged as well). The other errors wrap ErrMalformed, ErrTooLarge
+// or ErrDecodeBudget, or come from the file's reader.
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
 // and Options.MaxDecodeTotal, whether the data has them all or not, and a
@@ -643,7 +644,7 @@ func jpegComps(cfg image.Config) int {
 	return 3
 }
 
-// jpegRestartUnsupported reports whether data is a progressive JPEG that
+// jpegRestartUnsupported reports whether data is a JPEG that
 // image/jpeg cannot decode because of its restart markers (#144). A scan
 // of one component restarts every so many blocks of that component, but
 // image/jpeg counts the MCUs of the image, which hold several blocks of a
@@ -660,7 +661,7 @@ func jpegRestartUnsupported(data []byte) bool {
 		n := int(data[i+2])<<8 | int(data[i+3])
 		seg := data[i+4 : min(len(data), max(i+4, i+2+n))]
 		switch {
-		case marker == 0xc2 && len(seg) >= 6 && len(seg) >= 6+3*int(seg[5]):
+		case marker >= 0xc0 && marker <= 0xc2 && len(seg) >= 6 && len(seg) >= 6+3*int(seg[5]):
 			h, w = int(seg[1])<<8|int(seg[2]), int(seg[3])<<8|int(seg[4])
 			// image/jpeg ignores the factors of a single component.
 			for c := 0; c < int(seg[5]) && seg[5] > 1; c++ {
@@ -744,7 +745,7 @@ func (d *imageDecoder) jpeg(m *rawImage, parms Dict) (int, error) {
 	if err != nil {
 		var f jpeg.FormatError
 		if errors.As(err, &f) && f == "missing 0xff00 sequence" && jpegRestartUnsupported(data) {
-			return 0, fmt.Errorf("%w: progressive JPEG with restart markers and subsampled components: %w", ErrUnsupportedImage, err)
+			return 0, fmt.Errorf("%w: JPEG with restart markers in a scan of one subsampled component: %w", ErrUnsupportedImage, err)
 		}
 		return 0, jpegError(err)
 	}

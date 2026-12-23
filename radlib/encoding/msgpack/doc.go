@@ -153,12 +153,17 @@
 //
 // Unmarshal and Decoder are bounded by [DecOptions.MaxDepth],
 // [DecOptions.MaxArrayElements], [DecOptions.MaxMapPairs] and
-// [DecOptions.MaxAlloc]; zero means [DefaultMaxDepth],
-// [DefaultMaxArrayElements], [DefaultMaxMapPairs] and [DefaultMaxAlloc],
-// and there is no unlimited setting. A header that declares more elements
+// [DecOptions.MaxAlloc]; zero or a negative value means [DefaultMaxDepth],
+// [DefaultMaxArrayElements], [DefaultMaxMapPairs] and [DefaultMaxAlloc].
+// This package decodes untrusted data, so no setting removes a limit,
+// unlike packages such as encoding/cbor where a negative value lifts it. A
+// program that needs more sets a large number; for MaxDepth keep it modest,
+// because decoding is recursive and a few hundred thousand levels or more
+// can overflow the stack, which crashes the program. A header that declares more elements
 // than the input holds fails before anything is allocated. Exceeding a
 // limit returns an error matching [ErrTooLarge]. A [Decoder] also bounds
-// the bytes it buffers for one item ([Decoder.MaxItemSize]). Encoding
+// the bytes it buffers for one item ([Decoder.MaxItemSize], with the same
+// rule: zero or negative means [DefaultMaxItemSize]). Encoding
 // stops at 1000 levels of nesting, which catches cyclic values.
 //
 // # Concurrency

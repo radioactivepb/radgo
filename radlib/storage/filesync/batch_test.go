@@ -1,10 +1,13 @@
 package filesync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -434,5 +437,47 @@ func TestLocalFlush(t *testing.T) {
 	n, err := files[0].(sink).done()
 	if err != nil || n.size != 4 || n.mtime != 1e18 {
 		t.Errorf("done: %+v, %v", n, err)
+	}
+}
+
+// BenchmarkFirstSync copies 1000 small files, flushed one by one and in
+// batches.
+func BenchmarkFirstSync(b *testing.B) {
+	const files = 1000
+	for _, batch := range []int{1, 0} {
+		b.Run(fmt.Sprintf("batch=%d", cmp.Or(batch, batchFiles)), func(b *testing.B) {
+			from := tempDir(b)
+			for i := range files {
+				p := filepath.Join(from, fmt.Sprint("d", i/50), fmt.Sprint(i))
+				if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+					b.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(p), 0o600); err != nil {
+					b.Fatal(err)
+				}
+			}
+			var folders [2]Folder
+			for b.Loop() {
+				b.StopTimer()
+				for i, d := range []string{from, tempDir(b)} {
+					f, err := Dir(d, nil)
+					if err != nil {
+						b.Fatal(err)
+					}
+					folders[i] = f
+				}
+				s, err := New(folders[A], folders[B], filepath.Join(tempDir(b), "state"), nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				s.maxBatch = batch
+				b.StartTimer()
+				if _, err := s.Sync(ctx); err != nil {
+					b.Fatal(err)
+				}
+				s.Close()
+			}
+			b.ReportMetric(float64(b.Elapsed().Milliseconds())/float64(b.N*files), "ms/file")
+		})
 	}
 }

@@ -57,7 +57,7 @@
 name: ci-desktop
 on:
   push:
-    branches: ["**", "!v0.4-50-print-ci"]
+    branches: ["**"]
     paths-ignore:
       - "*.md"
       - LICENSE

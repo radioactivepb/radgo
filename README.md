@@ -59,6 +59,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.
+- [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.4.
 - [API.md](API.md): API conventions and the stability policy.
 - [CHANGELOG.md](CHANGELOG.md): changes by version.
 - [HANDOFF.md](HANDOFF.md), [PLAN.md](PLAN.md), [DECISIONS.md](DECISIONS.md): for people working on radgo: the current state, open work and decisions.

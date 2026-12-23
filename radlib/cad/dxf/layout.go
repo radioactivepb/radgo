@@ -1,6 +1,7 @@
 package dxf
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -21,7 +22,8 @@ type sheet struct {
 // prepareSheets names the sheets. A name that is empty, taken or "Model"
 // gets a number.
 func (w *writer) prepareSheets() {
-	for i, n := range isheet.Names(w.d.Layouts, w.name) {
+	store := func(s string, max int) string { return strings.TrimSpace(w.enc(s, max, max)) }
+	for i, n := range isheet.Names(w.d.Layouts, store) {
 		w.sheets = append(w.sheets, sheet{name: n, l: &w.d.Layouts[i]})
 	}
 	if len(w.sheets) == 0 {
@@ -181,12 +183,15 @@ type rdLayout struct {
 
 func handleKey(s string) string { return strings.TrimLeft(strings.ToUpper(strings.TrimSpace(s)), "0") }
 
+// maxSheets limits the layouts, and the sheets with viewports, kept.
+const maxSheets = 1 << 16
+
 // viewport reads a VIEWPORT and keeps it when it is the largest of its
-// sheet that shows the model from above.
+// sheet that shows the model from above. The first of a sheet is the
+// sheet's own. AutoCAD numbers only the viewports of the active sheet, so
+// the numbers do not tell. One with a bad number is left out, so that a
+// damaged sheet does not stop Read.
 func (p *parser) viewport(rec []pair) error {
-	if err := p.take(1); err != nil {
-		return err
-	}
 	owner, braces := "", 0
 	for _, g := range rec {
 		if g.code == 102 { // {ACAD_REACTORS ... }: their 330 is not the owner
@@ -201,30 +206,34 @@ func (p *parser) viewport(rec []pair) error {
 			break
 		}
 	}
-	f, err := p.fields(rec, 10, 20, 40, 41, 12, 22, 16, 26, 36, 17, 27, 45, 51, 68, 69, 90)
-	if err != nil {
-		return err
-	}
+	f, err := p.fields(rec, 10, 20, 40, 41, 12, 22, 16, 26, 36, 17, 27, 45, 51, 69, 90)
 	v := isheet.Viewport{Center: drawing.Point{X: f[10], Y: f[20]}, View: drawing.Point{X: f[12] + f[17], Y: f[22] + f[27]},
 		Width: f[40], Height: f[41], ViewHeight: f[45], Flags: int(int32(f[90]))}
-	if owner == "" || f[69] == 1 || f[68] == 0 || !v.Shows([3]float64{f[16], f[26], f[36]}, f[51]) {
+	if owner == "" {
 		return nil
 	}
-	if o, ok := p.viewports[owner]; ok && o.Width*o.Height >= v.Width*v.Height {
+	o, seen := p.viewports[owner]
+	if !seen {
+		if len(p.viewports) >= maxSheets {
+			return fmt.Errorf("%w: viewports of more than %d sheets", ErrTooLarge, maxSheets)
+		}
+		if p.viewports == nil {
+			p.viewports = map[string]isheet.Viewport{}
+		}
+		p.viewports[owner] = isheet.Viewport{} // the sheet's own
 		return nil
 	}
-	if p.viewports == nil {
-		p.viewports = map[string]isheet.Viewport{}
+	if err == nil && f[69] != 1 && v.Shows([3]float64{f[16], f[26], f[36]}, f[51]) && v.Width*v.Height > o.Width*o.Height {
+		p.viewports[owner] = v
 	}
-	p.viewports[owner] = v
 	return nil
 }
 
 // layout reads a LAYOUT object. The plot settings come first and share
 // group codes with the layout's own fields.
 func (p *parser) layout(rec []pair) error {
-	if err := p.take(1); err != nil {
-		return err
+	if len(p.layouts) >= maxSheets {
+		return fmt.Errorf("%w: more than %d layouts", ErrTooLarge, maxSheets)
 	}
 	at := len(rec)
 	for i, g := range rec {
@@ -233,17 +242,17 @@ func (p *parser) layout(rec []pair) error {
 			break
 		}
 	}
-	plot, err := p.fields(rec[:at], 40, 41, 44, 45, 72, 73, 142, 143)
+	plot, err := p.fields(rec[:at], 44, 45, 72, 73, 142, 143)
 	if err != nil {
-		return err
+		return nil // a damaged sheet does not stop Read
 	}
-	own, err := p.fields(rec[at:], 71)
+	own, err := p.fields(rec[at:], 71, 10, 20)
 	if err != nil {
-		return err
+		return nil // a damaged sheet does not stop Read
 	}
 	l := rdLayout{tab: int(own[71])}
 	l.Paper = isheet.Paper{Width: plot[44], Height: plot[45], Units: int(plot[72]), Num: plot[142], Den: plot[143]}
-	l.Rotation, l.Left, l.Bottom = int(plot[73]), plot[40], plot[41]
+	l.Rotation, l.Corner = int(plot[73]), drawing.Point{X: own[10], Y: own[20]}
 	for _, g := range rec[at:] {
 		switch g.code {
 		case 1:
@@ -263,7 +272,7 @@ func (p *parser) finishLayouts() {
 	sort.SliceStable(p.layouts, func(i, j int) bool { return p.layouts[i].tab < p.layouts[j].tab })
 	for _, l := range p.layouts {
 		v, ok := p.viewports[l.br]
-		if !ok {
+		if !ok || v.Width == 0 {
 			continue
 		}
 		if r, ok := l.Layout(v); ok {

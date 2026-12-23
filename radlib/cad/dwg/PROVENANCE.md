@@ -249,9 +249,18 @@ sheets are stored:
 | VP ENT HDR | Three in the control object: one that is off and has no viewport, then one for each viewport of the first sheet, linked by their next handle. The header's current viewport header is the second. The other sheets' viewports have none | layout.go `writeSheets`; `TestSheetsObserved` |
 | LAYOUT of a sheet | Last viewport: the one that shows the model. (The first sheet's was its own viewport, and its limits and extents came from the header, which the DXF did not give) | tables.go `writeLayout` |
 | Layer Defpoints | Flags 992: not plotted | tables.go `writeLayer`; `TestSheetsObserved` |
-| Order of the layout dictionary | By name: Page 1, Page 10, Page 2 | layout.go `tabEntries` |
+| Order of the layout dictionary | By name: Page 1, Page 10, Page 2 | layout.go `tabEntries`; `TestSheetsObserved` |
 
-AUDIT of that DXF reported a sheet's own viewport on another layer than
+`Write` differs from that file in these, without an effect seen: AutoCAD
+gives every VIEWPORT and LAYOUT an extension dictionary, the layouts of
+the sheets after the first the orthographic view type 1 (here 0), and
+the first sheet the layout flags 0 (here 1).
+
+A file of 12 sheets that `Write` made after this opens in AutoCAD 2004
+with each page on its own tab, and AUDIT finds 0 errors in it and in
+cad/dxf's file of the same drawing (Josh, 2026-12-23).
+
+AUDIT of that DXF had reported a sheet's own viewport on another layer than
 0 ("Paperspace vport layer"), so `Write` puts it on 0.
 
 AutoCAD also writes these, which `Write` does not: a sixth locator with
@@ -262,7 +271,7 @@ zeros.
 
 ## Not settled
 
-Only AutoCAD 2004 has opened the files, and none with sheets yet. Checks during development that
+Only AutoCAD 2004 has opened the files. Checks during development that
 are not unit tests: the header section CRC of the R14 dump (§9
 pp. 80-83; seed 0xC0C1 over the size field and data gives the stored
 0x275B) and the full R14 header decode.

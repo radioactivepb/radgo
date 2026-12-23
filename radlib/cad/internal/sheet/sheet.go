@@ -29,6 +29,9 @@ const (
 	FlagOff    = 0x20000
 )
 
+// The paper sizes that a file keeps, in drawing units.
+const minPaper, maxPaper = 1e-4, 1e9
+
 // Check reports a layout without a usable paper or window size.
 func Check(ls []drawing.Layout) error {
 	for i, l := range ls {
@@ -36,8 +39,11 @@ func Check(ls []drawing.Layout) error {
 			return fmt.Errorf("layout %d has a non-finite number", i)
 		}
 		w, h := math.Abs(l.Max.X-l.Min.X), math.Abs(l.Max.Y-l.Min.Y)
-		if !(l.Width > 0 && l.Height > 0 && w > 0 && h > 0) || bad(w, h, w*l.Height/l.Width, l.Width*25.4, l.Height*25.4) {
-			return fmt.Errorf("layout %d has no paper or window size", i)
+		if !(min(l.Width, l.Height) >= minPaper && max(l.Width, l.Height) <= maxPaper) {
+			return fmt.Errorf("layout %d: paper of %v by %v, want %v to %v", i, l.Width, l.Height, minPaper, maxPaper)
+		}
+		if !(w > 0 && h > 0) || bad(w, h, w*l.Height/l.Width, h*l.Width/l.Height) {
+			return fmt.Errorf("layout %d has no window size", i)
 		}
 	}
 	return nil
@@ -56,24 +62,31 @@ func CleanName(s string) string {
 	}, s))
 }
 
-// Names returns the tab names, as clean stores them. A name that is
-// empty, taken or "Model" gets a number.
-func Names(ls []drawing.Layout, clean func(string) string) []string {
+// MaxName is the longest tab name, in the bytes a file stores.
+const MaxName = 255
+
+// Names returns the tab names as the file stores them. store gives the
+// stored form of a clean name, cut to at most max bytes. A name that is
+// empty, taken or "Model" gets a number; names compare without regard to
+// case, and as they are stored too, since two may be cut to one.
+func Names(ls []drawing.Layout, store func(name string, max int) string) []string {
 	used := map[string]bool{"MODEL": true}
 	names := make([]string, len(ls))
 	next := map[string]int{} // where the search for a free number goes on
 	for i, l := range ls {
-		base := clean(l.Name)
+		base := CleanName(l.Name)
 		if base == "" {
 			base = "Layout" + strconv.Itoa(i+1)
 		}
-		n, up := base, strings.ToUpper(base)
-		for k := max(2, next[up]); used[strings.ToUpper(n)]; k++ {
-			n = base + " (" + strconv.Itoa(k) + ")"
+		full, name := base, store(base, MaxName)
+		up := strings.ToUpper(name)
+		for k := max(2, next[up]); used[strings.ToUpper(full)] || used[strings.ToUpper(name)]; k++ {
+			n := " (" + strconv.Itoa(k) + ")"
+			full, name = base+n, store(base, MaxName-len(n))+n
 			next[up] = k + 1
 		}
-		used[strings.ToUpper(n)] = true
-		names[i] = n
+		used[strings.ToUpper(full)], used[strings.ToUpper(name)] = true, true
+		names[i] = name
 	}
 	return names
 }
@@ -155,10 +168,10 @@ func paperName(w, h float64) string {
 
 // Read is a sheet as a file stores it.
 type Read struct {
-	Name         string
-	Paper        Paper   // Name is not used
-	Rotation     int     // quarter turns of the paper
-	Left, Bottom float64 // margins in mm: the sheet's origin is inside them
+	Name     string
+	Paper    Paper         // Name is not used
+	Rotation int           // quarter turns of the paper
+	Corner   drawing.Point // the paper's lower left corner on the sheet: the layout's lower limits
 }
 
 // Usable reports whether r has a paper.
@@ -181,14 +194,13 @@ func (r *Read) Layout(v Viewport) (drawing.Layout, bool) {
 		unit *= r.Paper.Den / r.Paper.Num
 	}
 	size := func(mm float64) float64 { return math.Round(mm*unit*1e9) / 1e9 }
-	w, h, left, bottom := size(r.Paper.Width), size(r.Paper.Height), size(r.Left), size(r.Bottom)
+	w, h := size(r.Paper.Width), size(r.Paper.Height)
 	if r.Rotation == 1 || r.Rotation == 3 {
 		w, h = h, w
 	}
-	// The paper's lower left corner on the sheet, then in the model.
 	scale := v.ViewHeight / v.Height
 	l := drawing.Layout{Name: r.Name, Width: w, Height: h}
-	l.Min = drawing.Point{X: v.View.X + (-left-v.Center.X)*scale, Y: v.View.Y + (-bottom-v.Center.Y)*scale}
+	l.Min = drawing.Point{X: v.View.X + (r.Corner.X-v.Center.X)*scale, Y: v.View.Y + (r.Corner.Y-v.Center.Y)*scale}
 	l.Max = drawing.Point{X: l.Min.X + w*scale, Y: l.Min.Y + h*scale}
 	return l, l.Max.X > l.Min.X && l.Max.Y > l.Min.Y && Check([]drawing.Layout{l}) == nil
 }

@@ -55,8 +55,13 @@ const (
 var dragTypes = []string{
 	"public.file-url", "public.url", "public.utf8-plain-text", "public.utf16-external-plain-text",
 	"public.html", "public.rtf", "public.png", "public.jpeg", "public.tiff", "public.svg-image",
-	"com.adobe.pdf", "public.json", "public.xml", "public.vcard",
+	"com.adobe.pdf", "public.json", "public.xml", "public.vcard", utiOurDrag,
 }
+
+// utiOurDrag is on every drag this package gives to AppKit, so that the
+// app's windows see it come back whatever else it carries. It has no MIME
+// type and is offered to no one.
+const utiOurDrag = "win.radon.radgo.drag"
 
 func setDnDDefaults() {
 	darwin.SetReply("draggingEntered:", darwin.Reply{R0: dragOpNone, Record: true, Retain: 1 << 2})
@@ -86,7 +91,9 @@ type dndState struct {
 	srcWin   *cocoaWindow // window a drag of ours that AppKit runs started from
 	out      *ownDrag     // that drag
 	session  darwin.ID    // retained: AppKit's session for it
-	posts    darwin.ID    // retained: what notifyEscape has the stub do
+	escape   darwin.ID    // retained: the press that ends the session (armEscape)
+	sessions int          // how many have started, for tests
+	inEvent  bool         // ownDragEvent looks for a drag that is back
 	back     bool         // it came back over a window of ours
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
@@ -112,6 +119,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		switch c.Sel {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
+			if d.out != nil && !b.isOurSession(sender) {
+				b.abandonSession()
+			}
 			if d.out != nil {
 				d.back = d.back || cw != nil
 			} else if cw != nil {
@@ -206,6 +216,25 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 	}
 	if d.back {
 		b.takeBack()
+	}
+}
+
+// isOurSession reports whether sender, an NSDraggingInfo, is of the
+// session that runs a drag of ours.
+func (b *cocoaBackend) isOurSession(sender darwin.ID) bool {
+	ours, its := b.dnd.session.Send("draggingSequenceNumber"), sender.Send("draggingSequenceNumber")
+	if cocoaDebug {
+		println("radui dnd: session", int(ours), "sees", int(its))
+	}
+	return ours == its
+}
+
+// abandonSession ends a drag of ours whose session is over without
+// AppKit having said so.
+func (b *cocoaBackend) abandonSession() {
+	b.dnd.removeImage()
+	if _, src := b.endSession(); src != nil {
+		b.app.push(DragEndEvent{Window: src.w})
 	}
 }
 
@@ -398,11 +427,14 @@ func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwi
 		if it.url != "" && item.SendBool("setString:forType:", darwin.String(it.url), darwin.String(urlPasteboardType(it.url))) {
 			n++
 		}
-		for mime, bs := range it.data {
+		written := map[string]bool{}
+		for _, mime := range byCanonicalName(it.data) {
+			bs := it.data[mime]
 			t := mimePasteboardType(mime)
-			if t == "" {
-				continue
+			if t == "" || written[t] {
+				continue // or the same type under another name
 			}
+			written[t] = true
 			var nsdata darwin.ID
 			if len(bs) == 0 {
 				nsdata = darwin.Class("NSData").Send("data")
@@ -418,6 +450,7 @@ func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwi
 		if n == 0 {
 			continue
 		}
+		item.SendBool("setString:forType:", darwin.String(""), darwin.String(utiOurDrag))
 		if i < pictures {
 			if img, w, h := itemPicture(it); img != 0 {
 				picture, frame = img, frameOf(w, h)
@@ -458,6 +491,9 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	if ev == 0 || b.windowFor(ev.Send("window")) != o.src || b.buttonsDown(0)&1 == 0 {
 		return false
 	}
+	if d.out != nil {
+		b.abandonSession()
+	}
 	view := o.src.view
 	loc := view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
 	d.removeImage() // of a drag whose end never came
@@ -481,11 +517,12 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	o.leave()
 	b.clearOwnDrag()
 	d.srcWin, d.out, d.session, d.back = o.src, o, session.Retain(), false
-	// The session holds up the app until the button is released. The
-	// first thing it tells the app is that the drag is over one of its
-	// windows: the stub then presses Escape for it, which ends the
-	// session with the button still held, and takeBack goes on.
-	b.notifyEscape()
+	d.sessions++
+	// The session holds up the app until the button is released, also
+	// when the drag comes back over a window of ours. The stub then
+	// presses Escape for it, which ends the session with the button still
+	// held, and takeBack goes on.
+	b.armEscape()
 	// If the button is released before that, the drop is taken and
 	// droppedBack asks the app afterwards whether it accepts it.
 	setDragReply(dragOpCopy)
@@ -500,7 +537,7 @@ func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	d.session.Release()
 	d.srcWin, d.out, d.session, d.back = nil, nil, 0, false
 	setDragReply(dragOpNone)
-	b.notifyWake()
+	b.disarmEscape()
 	return o, src
 }
 
@@ -518,9 +555,14 @@ func (b *cocoaBackend) takeBack() {
 	}
 	d.own = o
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for _, cw := range b.windows {
+		if cw.inContent {
+			cw.leave() // the drag has the pointer
+		}
+	}
 	o.picture.open(o.data, sp)
 	b.moveOwnDrag(sp)
-	if b.buttonsDown(0)&1 == 0 {
+	if !d.inEvent && b.buttonsDown(0)&1 == 0 {
 		b.endOwnDrag(DragEndDropped) // the session took the release
 	}
 }
@@ -539,20 +581,21 @@ func (b *cocoaBackend) droppedBack(cw *cocoaWindow, sender darwin.ID) {
 	b.endOwnDrag(DragEndDropped)
 }
 
-// escapeTime is the timestamp of the Escape press notifyEscape has
-// posted, in seconds after the system started: no key is that early.
+// escapeTime is the timestamp of the Escape press armEscape makes, in
+// seconds after the system started: no key is that early.
 const escapeTime = 0.001
 
-// isOurEscape reports whether ev is the press that notifyEscape has
-// posted. The app must not see it if the session was over before it came.
+// isOurEscape reports whether ev is the press that armEscape made. The app
+// must not see it if the session was over before it came.
 func isOurEscape(ev darwin.ID) bool {
 	t := ev.SendFloat("timestamp")
 	return t > 0 && t < 2*escapeTime
 }
 
-// notifyEscape makes the next recorded call of the stub post an Escape
-// press and then the wake event, instead of the wake event alone.
-func (b *cocoaBackend) notifyEscape() {
+// armEscape has the stub post an Escape press when it is next told that a
+// drag entered a window of ours.
+func (b *cocoaBackend) armEscape() {
+	b.disarmEscape()
 	f := new(ffi.Frame)
 	esc := uintptr(darwin.String("\x1b"))
 	f.Int(uintptr(darwin.Class("NSEvent"))).
@@ -567,32 +610,15 @@ func (b *cocoaBackend) notifyEscape() {
 	if f.Call(darwin.Func("objc_msgSend")) != nil || f.R0 == 0 {
 		return
 	}
-	// The stub sends one message: -makeObjectsPerformSelector: to an array
-	// of invocations of -postEvent:atStart:.
-	posts := darwin.Class("NSMutableArray").Send("array")
-	sel := darwin.Sel("postEvent:atStart:")
-	sig := b.nsapp.Send("methodSignatureForSelector:", sel)
-	for _, ev := range []darwin.ID{darwin.ID(f.R0), b.wakeEv} {
-		inv := darwin.Class("NSInvocation").Send("invocationWithMethodSignature:", sig)
-		if inv == 0 {
-			return
-		}
-		inv.Send("setTarget:", b.nsapp)
-		inv.Send("setSelector:", sel)
-		inv.Send("setArgument:atIndex:", unsafe.Pointer(&ev), 2)
-		inv.Send("retainArguments")
-		posts.Send("addObject:", inv) // atStart: stays NO
-	}
-	b.dnd.posts = posts.Retain()
-	darwin.NotifyRecorded(posts, "makeObjectsPerformSelector:", darwin.ID(darwin.Sel("invoke")))
+	b.dnd.escape = darwin.ID(f.R0).Retain()
+	darwin.TriggerRecorded("draggingEntered:", b.nsapp, "postEvent:atStart:", b.dnd.escape)
 }
 
-// notifyWake makes the stub's recorded calls end the app's wait.
-func (b *cocoaBackend) notifyWake() {
-	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
-	if p := b.dnd.posts; p != 0 {
-		p.Release()
-		b.dnd.posts = 0
+func (b *cocoaBackend) disarmEscape() {
+	darwin.TriggerRecorded("", 0, "", 0)
+	if ev := b.dnd.escape; ev != 0 {
+		ev.Release()
+		b.dnd.escape = 0
 	}
 }
 

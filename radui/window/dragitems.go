@@ -86,13 +86,31 @@ func dragImage(data map[string][]byte) string {
 	return best
 }
 
+// byCanonicalName returns the types of data in a fixed order, the usual
+// name of plain text first: of several names for one type, the first that
+// is there counts.
+func byCanonicalName(data map[string][]byte) []string {
+	return slices.SortedFunc(maps.Keys(data), func(a, b string) int {
+		const text = "text/plain;charset=utf-8"
+		switch {
+		case a == b:
+			return 0
+		case a == text:
+			return -1
+		case b == text:
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+}
+
 // dragLine is the text shown under the pointer for an item with no
 // picture of its own: the first line of its plain text that is not blank,
 // or its link, cut short. "" when it has neither.
 func dragLine(it dragItem) string {
 	const most = 40 // characters
 	text := it.url
-	for _, mime := range slices.Sorted(maps.Keys(it.data)) {
+	for _, mime := range byCanonicalName(it.data) {
 		base, _, _ := strings.Cut(strings.ToLower(mime), ";")
 		if strings.TrimSpace(base) == "text/plain" && utf8.Valid(it.data[mime]) {
 			text = string(it.data[mime])

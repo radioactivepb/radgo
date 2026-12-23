@@ -3,10 +3,13 @@ package service
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func validLinux() Config {
@@ -186,18 +189,14 @@ func TestPrepareCopiesAndFills(t *testing.T) {
 }
 
 func TestSelfExecutableAppImage(t *testing.T) {
-	t.Setenv("APPIMAGE", "/home/u/Apps/Sync.AppImage")
-	t.Setenv("APPDIR", "/tmp/.mount_x")
-	if p, _ := selfExecutable(User); p != "/home/u/Apps/Sync.AppImage" {
-		t.Errorf("selfExecutable = %q", p)
-	}
-	if p, _ := selfExecutable(System); p == "/home/u/Apps/Sync.AppImage" {
-		t.Error("APPIMAGE used for System scope")
-	}
-	t.Setenv("APPDIR", "")
-	if p, _ := selfExecutable(User); p == "/home/u/Apps/Sync.AppImage" {
-		t.Error("APPIMAGE used without APPDIR")
-	}
+	testutil.CheckAppImageSelf(t, func() (string, error) {
+		// A System service never uses the AppImage.
+		exe, _ := os.Executable()
+		if p, err := selfExecutable(System); err != nil || p != exe {
+			t.Errorf("System scope: %q, %v; want %q", p, err, exe)
+		}
+		return selfExecutable(User)
+	})
 }
 
 func TestCheckArgs(t *testing.T) {

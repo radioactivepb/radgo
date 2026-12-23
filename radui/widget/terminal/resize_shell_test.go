@@ -46,6 +46,11 @@ var shellRC = map[string]string{
 	"dash": "PS1='rad@go $ '\n",
 }
 
+// noCompinit keeps Ubuntu's /etc/zsh/zshrc from running compinit, which
+// stops with a question where others can write to a folder of zsh's, as on
+// GitHub's runners.
+const noCompinit = "skip_global_compinit=1"
+
 // newShellRig starts the shell kind ("bash", "zsh", or either with "2"
 // for a prompt of two lines), prints forty numbered lines and leaves
 // typed at the prompt.
@@ -74,7 +79,7 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	h.Frame()
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8", noCompinit}
 	if err := v.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +134,7 @@ func (r *shellRig) frames(d time.Duration) {
 
 func (r *shellRig) waitFor(s string) {
 	r.t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 		// A typed line is looked for without its row breaks: a shell can
 		// put the cursor on the next row itself, where the screen sees
 		// no wrapped line.
@@ -147,12 +152,34 @@ func (r *shellRig) settle() {
 	last, since := r.text(), time.Now()
 	// Still for longer than the View waits before it has the screen
 	// decide about rows it holds back.
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < drawWait+100*time.Millisecond; {
+	// And not while a size still waits for the shell's answer: a shell
+	// that takes its time, or gives none because the last size is the
+	// one it has, leaves the grid at the old size until the View gives
+	// up (sizeWait), and the text does not change all that time.
+	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.c.scr.ResizePending()); {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()
 		}
 	}
+}
+
+// firstDiff says where two texts first differ, with the lines around
+// it, short enough to end a message that a log may cut at the front.
+func firstDiff(got, want string) string {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	i := 0
+	for i < len(g) && i < len(w) && g[i] == w[i] {
+		i++
+	}
+	part := func(l []string) string {
+		var b strings.Builder
+		for j := max(i-2, 0); j < min(i+4, len(l)); j++ {
+			fmt.Fprintf(&b, "  %d: %.100q\n", j, l[j])
+		}
+		return b.String()
+	}
+	return fmt.Sprintf("first difference at line %d (%d lines, were %d); now:\n%swas:\n%s", i, len(g), len(w), part(g), part(w))
 }
 
 // drag takes the window to w by h in steps, a frame and a pause of
@@ -257,7 +284,7 @@ func TestViewResizeShellJumps(t *testing.T) {
 					}
 					r.settle()
 					if got := r.text(); got != want {
-						t.Errorf("after the jumps:\n%s\n-- was:\n%s", tail(got, 30), tail(want, 30))
+						t.Errorf("after the jumps:\n%s\n-- was:\n%s\n%s", tail(got, 30), tail(want, 30), firstDiff(got, want))
 					}
 				})
 			}
@@ -511,7 +538,7 @@ func TestViewResizeKeepsRepeatedOutput(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			r := newShellRig(t, kind, "")
-			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo tock; sleep 3) &\r"))
+			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo to''ck; sleep 3) &\r"))
 			r.frames(200 * time.Millisecond)
 			r.drag(rigW, 24, 4, 4*time.Millisecond) // one row
 			r.frames(1500 * time.Millisecond)

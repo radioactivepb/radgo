@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
 )
 
 const (
@@ -420,12 +422,12 @@ func prepare(c Config, goos string) (Config, error) {
 }
 
 // selfExecutable returns this program's path: for User scope the
-// AppImage inside an AppImage, else os.Executable. A System install does
-// not trust APPIMAGE, which whoever started the elevated installer may
+// AppImage it runs from, if any, else os.Executable. A System install
+// never uses APPIMAGE, which whoever started the elevated installer may
 // have set.
 func selfExecutable(scope Scope) (string, error) {
-	if ai := os.Getenv("APPIMAGE"); scope == User && ai != "" && os.Getenv("APPDIR") != "" && strings.HasPrefix(ai, "/") {
-		return ai, nil
+	if scope == User {
+		return appimage.Executable()
 	}
 	return os.Executable()
 }

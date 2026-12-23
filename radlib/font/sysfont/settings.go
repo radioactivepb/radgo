@@ -1,14 +1,17 @@
 package sysfont
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/internal/fchook"
 )
 
 // desktopTimeout bounds the one-time read of the desktop's settings.
@@ -50,12 +53,16 @@ var (
 	}
 	localeLang = func() string {
 		for _, k := range []string{"FC_LANG", "LC_ALL", "LC_CTYPE", "LANG"} {
-			if v := os.Getenv(k); v != "" {
+			// macOS sets LC_CTYPE=UTF-8, also on the machines ssh goes to.
+			if v := os.Getenv(k); v != "" && !strings.EqualFold(v, "UTF-8") {
 				v, _, _ = strings.Cut(v, ":")
-				return fontconfig.NormalizeLang(v)
+				if l := fontconfig.NormalizeLang(v); configLang(l) != "" {
+					return l
+				}
+				break // C, POSIX or no language
 			}
 		}
-		return ""
+		return "en" // as fontconfig has it
 	}
 )
 
@@ -121,11 +128,12 @@ func builtin(goos, gen string) []string {
 // (a generic family such as "sans-serif", "serif", "monospace",
 // "system-ui" or "emoji", or any family name) and text in lang (a BCP 47
 // tag such as "ja" or "zh-TW"; empty means the user's locale, from
-// FC_LANG, LC_ALL, LC_CTYPE or LANG). Pass it to Match for a default
+// FC_LANG, LC_ALL, LC_CTYPE or LANG, or English where that is C or not
+// set). Pass it to Match for a default
 // font, or to Index.Match for fallback per character. Generic names are
 // not in the result, a family name given is (first, unless the
-// configuration replaces it), and every list ends with the platform's
-// built-in names for a generic family.
+// configuration replaces it), and the platform's built-in names for a
+// generic family follow the user's.
 //
 // On Linux and the BSDs it follows the user's settings, read once per
 // process on first use (font/fontconfig, no cgo and no programs run):
@@ -133,13 +141,20 @@ func builtin(goos, gen string) []string {
 // desktop's settings (GNOME through the settings portal, KDE from
 // kdeglobals) comes first; then the families fontconfig's configuration
 // (/etc/fonts/fonts.conf, its conf.d and the user's
-// ~/.config/fontconfig) substitutes for the name and language, in its
-// order. fontconfig's own matcher also ranks families the configuration
-// binds weakly below language support, so for a CJK lang `fc-match` may
-// name a font that comes later here; Index.Match, which skips fonts
-// lacking a character, picks those per character. The first call may
-// wait up to 2 seconds for an unresponsive session bus. On macOS and
-// Windows it returns the built-in lists.
+// ~/.config/fontconfig) substitutes for the name and language, in the
+// order fontconfig's own matcher (`fc-match`) ranks them: strongly bound
+// families, then weakly bound ones (most of them) and the built-in names,
+// and last those of these whose installed fonts lack the letters of
+// lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the
+// default for English text, and for "ja" a Japanese font comes before a
+// Latin one. Whether a font has the letters is judged by the common
+// letters of the language's script, not by every letter of the language.
+//
+// For that it looks into the fonts the last Scan without arguments
+// found, and scans once itself if there was none; calling Scan first
+// saves that. The first call may also wait up to 2 seconds for an
+// unresponsive session bus. On macOS and Windows it returns the built-in
+// lists.
 //
 // The result is a fresh slice.
 func Preferred(family, lang string) []string {
@@ -158,12 +173,35 @@ func preferred(goos, family, lang string) []string {
 			}
 		}
 	}
+	letters := "" // of lang, to rank fonts by; none where it is empty
+	var latin, last []string
+	// addRanked adds names, but those installed without the language's
+	// letters at the end of the list: first those that have at least the
+	// Latin ones, which interfaces use in every language. So a font for
+	// one other script is not the default where no font has the language.
+	addRanked := func(names []string) {
+		for _, n := range names {
+			switch {
+			case letters == "" || generic(n) != "" || seen[foldKey(n)] || !installedFonts().lacks(n, letters):
+				add(n)
+			case !installedFonts().lacks(n, scriptLetters["Latn"]):
+				latin = append(latin, n)
+			default:
+				last = append(last, n)
+			}
+		}
+	}
 	if usesFontconfig(goos) {
-		if lang == "" {
+		if lang = fontconfig.NormalizeLang(lang); lang == "" {
 			lang = localeLang()
 		}
 		c := userConfig()
 		hasConfig := c != nil && len(c.Files()) > 0
+		if hasConfig && gen != "emoji" { // emoji fonts have no letters
+			// The second for a tag that is malformed after its language.
+			letters = cmp.Or(langLetters(lang), langLetters(configLang(lang)))
+		}
+		lang = cmp.Or(configLang(lang), lang)
 		if d := userDesktop(); d != nil {
 			chosen := ""
 			switch gen {
@@ -177,28 +215,30 @@ func preferred(goos, family, lang string) []string {
 				// (metric aliases such as Helvetica's), without the
 				// fallback chain every unknown family gets: the generic's
 				// own list follows below.
-				pat := fontconfig.Pattern{Families: []string{chosen}, Lang: lang}
 				base := map[string]bool{}
 				for _, n := range c.Substitute(fontconfig.Pattern{Families: []string{"\x00"}, Lang: lang}) {
 					base[foldKey(n)] = true
 				}
-				for _, n := range c.Substitute(pat) {
-					if strings.EqualFold(n, chosen) || !base[foldKey(n)] {
-						add(n)
-					}
-				}
+				strong, weak := fchook.Substitute(c, []string{chosen}, lang)
+				other := func(n string) bool { return !strings.EqualFold(n, chosen) && base[foldKey(n)] }
+				add(slices.DeleteFunc(strong, other)...)
+				addRanked(slices.DeleteFunc(weak, other))
 			} else {
 				add(chosen)
 			}
 		}
 		if hasConfig {
-			add(c.Substitute(fontconfig.Pattern{Families: []string{family}, Lang: lang})...)
+			strong, weak := fchook.Substitute(c, []string{family}, lang)
+			add(strong...)
+			addRanked(weak)
 		} else {
 			add(family)
 		}
 	} else {
 		add(family)
 	}
-	add(builtin(goos, gen)...)
+	addRanked(builtin(goos, gen))
+	add(latin...)
+	add(last...)
 	return out
 }

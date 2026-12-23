@@ -56,17 +56,17 @@ type ImageView struct {
 // DefaultMaxImageBytes is how many bytes of decoded pixels (frames
 // included) a screen keeps for all its images together, when
 // Options.MaxImageBytes is zero. Past it the oldest images are dropped.
-// One image, as RGBA at 4 bytes a pixel, may take at most the smaller of
-// this and Options.MaxImageBytes; a larger one is refused before it is
-// decoded.
+// One image, as RGBA at 4 bytes a pixel, may take at most all of that
+// budget, this or Options.MaxImageBytes; a larger one is refused before
+// it is decoded.
 const DefaultMaxImageBytes = 64 << 20
 
 const (
 	// maxImageSide bounds either side of one image, in pixels. The real
 	// bound is the byte limit (see imageLimit): 10000 x 10000 x 4 is past
-	// it, so this only stops very thin images.
+	// the default one, so there this only stops very thin images.
 	maxImageSide  = 10000
-	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image
+	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image, at least: see payloadLimit
 	maxImages     = 4096     // images kept; past it the oldest are dropped
 	maxPlacements = 4096     // placements, and virtual ones, each
 	maxPlaceCells = 1000     // columns or rows asked for one placement
@@ -184,10 +184,18 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 }
 
 // imageLimit is the most bytes of RGBA pixels one image may take: the
-// screen's whole budget, and never more than DefaultMaxImageBytes.
+// screen's whole budget, as far as maxImageSide lets an image have it.
 func (s *Screen) imageLimit() int64 {
-	return int64(min(s.maxImageBytes, DefaultMaxImageBytes, maxPayload))
+	return min(int64(s.maxImageBytes), maxImageSide*maxImageSide*4)
 }
+
+// payloadLimit is the most bytes one image may take as it is sent, once
+// decoded from base64: room for the largest image without compression,
+// and with a small image budget still maxPayload.
+func (s *Screen) payloadLimit() int64 { return max(s.imageLimit(), maxPayload) }
+
+// base64Limit is payloadLimit in base64.
+func (s *Screen) base64Limit() int64 { return s.payloadLimit() * 4 / 3 }
 
 // fitsLimit reports whether a w by h image, at bpp bytes a pixel, is
 // within limit bytes.
@@ -421,7 +429,7 @@ func (s *Screen) apc(data []byte) {
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
 		g.pendingBuf = append(g.pendingBuf, payload...)
-		if len(g.pendingBuf) > maxPayload*4/3 {
+		if int64(len(g.pendingBuf)) > s.base64Limit() {
 			first := g.pending
 			g.pending, g.pendingBuf = nil, nil
 			s.kittyReply(first, "EFBIG:image too large")
@@ -548,7 +556,8 @@ func (s *Screen) kittyReply(c *kittyCmd, msg string) {
 
 // kittyLoad decodes the payload of a transmit command into an image.
 func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
-	// Decode in place of a copy: a payload can be 85 MiB.
+	// Decode in place of a copy: a payload can be 85 MiB, or more
+	// with a larger image budget.
 	payload = bytes.TrimRight(payload, "=")
 	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
 	n, err := base64.RawStdEncoding.Decode(raw, payload)
@@ -563,7 +572,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		if s.noFileMedia {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")
 		}
-		raw, consume, err = readMedium(c, string(raw))
+		raw, consume, err = readMedium(c, string(raw), s.payloadLimit())
 		if err != nil {
 			return nil, err
 		}
@@ -614,6 +623,10 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		if err != nil {
 			return nil, fmt.Errorf("EBADPNG:%v", err)
 		}
+		if p, ok := im.(*image.RGBA); ok && p.Rect.Min == (image.Point{}) {
+			pix = p // an opaque PNG in colour: no second copy
+			break
+		}
 		pix = image.NewRGBA(im.Bounds().Sub(im.Bounds().Min))
 		draw.Draw(pix, pix.Bounds(), im, im.Bounds().Min, draw.Src)
 	case 24, 32:
@@ -658,8 +671,9 @@ var shmDir = "/dev/shm"
 // runs on the UI goroutine, so it must never block and never touch
 // anything but a regular file. consume removes a temp file or shm object;
 // the caller runs it once the data has decoded as an image, so output
-// can't be used to delete other programs' files.
-func readMedium(c *kittyCmd, name string) (data []byte, consume func(), err error) {
+// can't be used to delete other programs' files. No more than limit bytes
+// are read.
+func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func(), err error) {
 	path := name
 	if c.medium == 's' {
 		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
@@ -703,7 +717,6 @@ func readMedium(c *kittyCmd, name string) (data []byte, consume func(), err erro
 			return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
 		}
 	}
-	limit := int64(maxPayload)
 	if c.size > 0 {
 		limit = min(limit, int64(c.size))
 	}

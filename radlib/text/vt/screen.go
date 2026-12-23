@@ -374,6 +374,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	s.buf = s.primary
 	s.reset()
 	s.parser = newParser(s)
+	s.parser.maxStr = int(s.base64Limit()) + 64<<10
 	s.SetScrollback(o.Scrollback)
 	return s
 }

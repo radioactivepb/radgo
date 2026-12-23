@@ -100,10 +100,14 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // DXF of the same drawing, and reads back what Write stores: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
 // entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
-// LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header
-// variables. Paper space and the other objects of the file (block
-// records, layouts, dictionaries, the dimension and multiline styles)
-// are skipped.
+// LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
+// variables, and the sheets (Drawing.Layouts). A sheet is a layout with a
+// paper size and, besides the sheet's own, a viewport that looks straight
+// down on the model without a turn; of several the largest counts, and
+// its scale gives the window for the whole paper. Entities drawn on the
+// sheet itself are skipped, a sheet that holds something Write does not
+// store is left out, and so are the other objects of the file (the
+// dimension and multiline styles, for example).
 //
 // The result follows what cad/dxf's Read returns for the same drawing
 // written as DXF, so the two can be compared: Style.Layer is empty for
@@ -669,8 +673,10 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 			return nil, err
 		}
 	}
-	if r.err != nil || o.hs.err != nil {
-		return nil, formatErr("object %X: %v", o.handle, errors.Join(r.err, o.hs.err))
+	if err := errors.Join(r.err, o.hs.err); errors.Is(err, ErrUnsupported) {
+		return nil, fmt.Errorf("object %X: %w", o.handle, err)
+	} else if err != nil {
+		return nil, formatErr("object %X: %v", o.handle, err)
 	}
 	if f.strict {
 		if err := o.strictCommon(); err != nil {
@@ -1218,6 +1224,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	if f.strict && (first == 0 && last != 0 || first != 0 && len(d.Entities) == 0) {
 		return nil, formatErr("first/last %X/%X", first, last)
 	}
+	if d.Layouts, err = f.layouts(); err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -1261,23 +1270,43 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 }
 
 // modelSpace returns the first and last entity of the model space
-// block record (§20.4.52 pp. 158-160).
+// block record.
 func (f *rdFile) modelSpace() (first, last uint64, err error) {
 	ms := f.hv("BR_MODEL")
-	bc := f.hv("BLOCK_CONTROL")
-	ents, hard, err := f.control(bc, typeBlockControl, 2)
+	_, hard, err := f.control(f.hv("BLOCK_CONTROL"), typeBlockControl, 2)
 	if err != nil {
 		return 0, 0, err
 	}
-	if f.strict && (len(ents) != 0 || hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
-		return 0, 0, formatErr("block control entries %X %X", ents, hard)
+	if f.strict && (hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
+		return 0, 0, formatErr("block control entries %X", hard)
 	}
-	br, err := f.obj(ms, typeBlockHeader)
+	br, err := f.blockRecord(ms)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf("model space record: %w", err)
+	}
+	if f.chk != nil {
+		if err := f.chk.modelSpace(f, br.name, br.blk, br.endblk, br.layout); err != nil {
+			return 0, 0, err
+		}
+	}
+	return br.first, br.last, nil
+}
+
+// rdBlock is a block record: its name and handles.
+type rdBlock struct {
+	name                             string
+	blk, first, last, endblk, layout uint64
+}
+
+// blockRecord reads the BLOCK HEADER h of model or paper space (§20.4.52
+// pp. 158-160).
+func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
+	br, err := f.obj(h, typeBlockHeader)
+	if err != nil {
+		return b, err
 	}
 	m := br.main
-	name := br.tableEntry(bc)
+	b.name = br.tableEntry(f.hv("BLOCK_CONTROL"))
 	for i := 0; i < 5; i++ {
 		m.bit()
 	}
@@ -1290,23 +1319,15 @@ func (f *rdFile) modelSpace() (first, last uint64, err error) {
 	m.text() // description
 	m.raw(int(m.bl()))
 	if inserts != 0 && m.err == nil {
-		return 0, 0, unsupported("model space record with insert count")
+		return b, unsupported("block record %X with insert count", h)
 	}
 	br.ref(5) // NULL
-	blk := br.ref(3).h
-	first = br.ref(4).h
-	last = br.ref(4).h
-	endblk := br.ref(3).h
-	layout := br.ref(5).h
-	if err := br.done(); err != nil {
-		return 0, 0, fmt.Errorf("model space record: %w", err)
-	}
-	if f.chk != nil {
-		if err := f.chk.modelSpace(f, name, blk, endblk, layout); err != nil {
-			return 0, 0, err
-		}
-	}
-	return first, last, nil
+	b.blk = br.ref(3).h
+	b.first = br.ref(4).h
+	b.last = br.ref(4).h
+	b.endblk = br.ref(3).h
+	b.layout = br.ref(5).h
+	return b, br.done()
 }
 
 // style fills a drawing.Style from the common entity data, as cad/dxf

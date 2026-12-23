@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -263,6 +264,9 @@ func check(d *drawing.Drawing) error {
 		if !finiteEntity(e) {
 			return inv("entity %d (%T): non-finite number", i, e)
 		}
+	}
+	if err := isheet.Check(d.Layouts); err != nil {
+		return inv("%v", err)
 	}
 	return nil
 }

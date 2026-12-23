@@ -63,6 +63,7 @@ type builder struct {
 	styles  map[string]uint64
 	styleL  []*styleRec
 	stdText uint64
+	sheets  []sheet
 }
 
 type objRec struct {
@@ -254,6 +255,8 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		b.ltypeL = append(b.ltypeL, ltypeRec{hl, lt.Name, lt.Description, lt.Pattern})
 	}
 
+	b.prepareSheets()
+
 	// Entities: model space list in drawing order. Handles are given
 	// out first so each entity can refer to the next one.
 	starts := make([]uint64, len(d.Entities))
@@ -308,7 +311,11 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	// hard owners after the counted entries (order of the R14 example,
 	// §20.4.57.1 p. 165, whose handles match the header's BYBLOCK and
 	// BYLAYER).
-	b.control(typeBlockControl, h.blockCtl, nil, h.msRecord, h.psRecord)
+	var more []uint64 // the sheets after the first
+	for _, s := range b.sheets[1:] {
+		more = append(more, s.record)
+	}
+	b.control(typeBlockControl, h.blockCtl, more, h.msRecord, h.psRecord)
 	b.control(typeLayerControl, h.layerCtl, layerHs)
 	b.control(typeStyleControl, h.styleCtl, styleHs)
 	b.control(typeLtypeControl, h.ltypeCtl, ltypeHs, h.ltByBlock, h.ltByLayer)
@@ -317,13 +324,13 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	b.control(typeVportControl, h.vportCtl, []uint64{h.vport})
 	b.control(typeAppidControl, h.appidCtl, []uint64{h.appidACAD})
 	b.control(typeDimstyleCtl, h.dimstyleCtl, []uint64{h.dimstyle})
-	b.control(typeVpEntCtl, h.vpentCtl, nil)
 
 	b.writeVport()
 	b.writeAppid()
 	b.writeDimstyle()
-	b.writeBlockRecord(h.msRecord, h.msBlock, h.msEndblk, h.layoutModel, "*Model_Space", entMspace, first, last)
-	b.writeBlockRecord(h.psRecord, h.psBlock, h.psEndblk, h.layoutPaper, "*Paper_Space", entPspace, 0, 0)
+	b.writeBlockRecord(h.msRecord, h.msBlock, h.msEndblk, h.layoutModel, "*Model_Space", "*Model_Space",
+		entityCommon{mode: entMspace, color: 256, layer: h.layer0, lweight: lwCodeByLayer}, first, last)
+	b.writeSheets()
 
 	// Dictionaries, as cad/dxf writes them, plus an empty
 	// ACAD_PLOTSETTINGS for the header's PLOTSETTINGS handle.
@@ -336,13 +343,12 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	}, 0)
 	b.writeDict(typeDictionary, h.dictGroup, h.dictNamed, nil, 0)
 	b.writeDict(typeDictionary, h.dictMline, h.dictNamed, []dictEntry{{"Standard", h.mlineStd}}, 0)
-	b.writeDict(typeDictionary, h.dictLayouts, h.dictNamed, []dictEntry{{"Layout1", h.layoutPaper}, {"Model", h.layoutModel}}, 0)
+	b.writeDict(typeDictionary, h.dictLayouts, h.dictNamed, b.tabEntries(), 0)
 	b.writeDict(typeDictionary, h.dictPlotSettings, h.dictNamed, nil, 0)
 	b.writeDict(b.classType(classDictWdflt), h.dictPlotStyles, h.dictNamed, []dictEntry{{"Normal", h.placeholder}}, h.placeholder)
 	b.writePlaceholder()
 	b.writeMlinestyle()
-	b.writeLayout(h.layoutModel, h.msRecord, "Model", 1024, 0)
-	b.writeLayout(h.layoutPaper, h.psRecord, "Layout1", 0, 1)
+	b.writeLayout(h.layoutModel, h.msRecord, []byte("Model"), 1024, 0, nil)
 
 	if b.err != nil {
 		return nil, b.err
@@ -387,6 +393,7 @@ func (b *builder) assemble() ([]byte, error) {
 		textStd:  b.stdText,
 		ext:      [2]drawing.Point{d.Min, d.Max},
 		insunits: insunits,
+		sheet:    &b.sheets[0],
 		lwCode:   lwCodeByLayer,
 		guidFP:   guid(sum[:16]),
 		guidVer:  guid(sum[16:]),

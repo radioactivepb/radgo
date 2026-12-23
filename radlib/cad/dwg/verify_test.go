@@ -96,6 +96,15 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 				return fmt.Errorf("BLOCK/ENDBLK %X", h)
 			}
 		}
+	case typeViewport:
+		_, _, err := f.viewport(o)
+		return err
+	case typeVpEntHdr:
+		entry()
+		m.bit()
+		o.ref(5)
+		o.ref(4)
+		o.ref(5)
 	case typeBlock:
 		m.text()
 	case typeEndblk, typeSeqend, typeVertex2D:

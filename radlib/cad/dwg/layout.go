@@ -1,0 +1,340 @@
+package dwg
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
+)
+
+// sheet is a paper space layout to write.
+type sheet struct {
+	name                       []byte // the tab, as stored
+	block                      string // the BLOCK: *Paper_Space, *Paper_Space0, ...
+	record, blk, endblk        uint64
+	layout                     uint64
+	own, model                 uint64          // its viewports, see isheet.Viewports
+	l                          *drawing.Layout // nil for the empty Layout1
+	vpentOff, vpentOwn, vpentM uint64          // the viewport headers, of the first sheet only
+}
+
+// prepareSheets names the sheets and gives out their handles. The first
+// one uses the fixed handles.
+func (b *builder) prepareSheets() {
+	h := &b.h
+	ls := b.d.Layouts
+	b.sheets = []sheet{{name: []byte("Layout1"), block: "*Paper_Space", record: h.psRecord, blk: h.psBlock, endblk: h.psEndblk, layout: h.layoutPaper}}
+	for i, n := range isheet.Names(ls, func(s string) string { return string(escape(isheet.CleanName(s))) }) {
+		if i > 0 {
+			b.sheets = append(b.sheets, sheet{block: "*Paper_Space" + strconv.Itoa(i-1), record: b.alloc(), blk: b.alloc(), endblk: b.alloc(), layout: b.alloc()})
+		}
+		s := &b.sheets[i]
+		s.name, s.l = []byte(n), &ls[i]
+		s.own, s.model = b.alloc(), b.alloc()
+		if len(n) > maxString && b.err == nil {
+			b.err = fmt.Errorf("%w: layout %d: name of %d bytes, more than %d", ErrInvalid, i, len(n), maxString)
+		}
+	}
+	if len(ls) > 0 {
+		b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
+		b.layerFor(isheet.ViewportLayer)
+	}
+}
+
+// writeSheets writes the block records of the sheets with their
+// viewports, the viewport headers and the layouts.
+func (b *builder) writeSheets() {
+	var vpents []uint64
+	for i := range b.sheets {
+		s := &b.sheets[i]
+		c := entityCommon{mode: entPspace, color: 256, layer: b.h.layer0, lweight: lwCodeByLayer}
+		name := s.block
+		if i > 0 {
+			// AutoCAD gives the entities of these sheets an owner, and
+			// all the records one name (PROVENANCE.md, "Observed").
+			c.mode, c.owner = entOwned, s.record
+			name = "*Paper_Space"
+		}
+		b.writeBlockRecord(s.record, s.blk, s.endblk, s.layout, name, s.block, c, s.own, s.model)
+		b.writeLayout(s.layout, s.record, s.name, 0, int32(i+1), s)
+		if s.l == nil {
+			continue
+		}
+		own, model := isheet.Viewports(s.l)
+		co, cm := c, c
+		co.next = s.model
+		cm.prev, cm.layer = s.own, b.layerFor(isheet.ViewportLayer)
+		b.writeViewport(s.own, &co, own, s.vpentOwn)
+		b.writeViewport(s.model, &cm, model, s.vpentM)
+		if i == 0 {
+			vpents = []uint64{s.vpentOff, s.vpentOwn, s.vpentM}
+			b.writeVpent(s.vpentOff, 0, 0)
+			b.writeVpent(s.vpentOwn, s.own, s.vpentM)
+			b.writeVpent(s.vpentM, s.model, 0)
+		}
+	}
+	b.control(typeVpEntCtl, b.h.vpentCtl, vpents)
+}
+
+// tabEntries are the entries of the layout dictionary, sorted by name as
+// AutoCAD sorts them.
+func (b *builder) tabEntries() []dictEntry {
+	es := []dictEntry{{"Model", b.h.layoutModel}}
+	for _, s := range b.sheets {
+		es = append(es, dictEntry{string(s.name), s.layout})
+	}
+	slices.SortFunc(es, func(x, y dictEntry) int { return cmp.Compare(strings.ToUpper(x.name), strings.ToUpper(y.name)) })
+	return es
+}
+
+// writeViewport writes a VIEWPORT (§20.4.38) seen from above. vpent is
+// its VP ENT HDR, or 0.
+func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewport, vpent uint64) {
+	o := newEntity(typeViewport, handle, c)
+	m := &o.main
+	m.bd3(v.Center.X, v.Center.Y, 0)
+	m.bd(v.Width)
+	m.bd(v.Height)
+	m.bd3(0, 0, 0) // target
+	m.bd3(0, 0, 1) // direction
+	m.bd(0)        // twist
+	m.bd(v.ViewHeight)
+	m.bd(50) // lens length
+	m.bd(0)  // front clip
+	m.bd(0)  // back clip
+	m.bd(0)  // snap angle
+	m.rd2(v.View.X, v.View.Y)
+	m.rd2(0, 0)   // snap base
+	m.rd2(10, 10) // snap spacing
+	m.rd2(10, 10) // grid spacing
+	m.bs(1000)    // circle zoom
+	m.bl(0)       // frozen layers
+	m.bl(int32(v.Flags))
+	m.text(nil)    // style sheet
+	m.rc(0)        // render mode
+	m.bit(false)   // UCS at origin
+	m.bit(true)    // UCS per viewport
+	m.bd3(0, 0, 0) // UCS origin
+	m.bd3(1, 0, 0)
+	m.bd3(0, 1, 0)
+	m.bd(0)                         // UCS elevation
+	m.bs(0)                         // UCS orthographic type
+	o.hs.handle(hardPointer, 0)     // clip boundary
+	o.hs.handle(hardPointer, vpent) // VP ENT HDR (R13-R2000)
+	o.hs.handle(hardPointer, 0)     // named UCS
+	o.hs.handle(hardPointer, 0)     // base UCS
+	b.add(o)
+}
+
+// writeVpent writes a VP ENT HDR (§20.4.70) for a viewport, with the
+// next one of the list. Without a viewport it is off.
+func (b *builder) writeVpent(handle, viewport, next uint64) {
+	o := newPlainObject(typeVpEntHdr, handle, nil)
+	tableEntry(&o.main, nil)
+	o.main.bit(viewport != 0)
+	o.ownerAndXdict(b.h.vpentCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
+	o.hs.handle(softPointer, viewport)
+	o.hs.handle(hardPointer, next)
+	b.add(o)
+}
+
+// layouts reads the sheets: the entries of the layout dictionary that
+// show the model through a viewport. A sheet that holds something this
+// package does not read is left out, as other paper space is.
+func (f *rdFile) layouts() ([]drawing.Layout, error) {
+	dict := f.hv("DICT_LAYOUTS")
+	if dict == 0 {
+		return nil, nil
+	}
+	skip := func(err error) bool { return !f.strict && errors.Is(err, ErrUnsupported) }
+	o, err := f.obj(dict, typeDictionary)
+	if err != nil {
+		if skip(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	n := int(o.main.bl())
+	if n < 0 || n > o.hs.left()/8 || n > len(f.omap) {
+		return nil, formatErr("layout dictionary: %d entries", n)
+	}
+	type tab struct {
+		at int32
+		l  drawing.Layout
+	}
+	var tabs []tab
+	var seen = map[uint64]bool{}
+	for i := 0; i < n && o.hs.err == nil; i++ {
+		h := o.ref(2).h
+		if h == 0 || seen[h] {
+			continue
+		}
+		seen[h] = true
+		l, at, ok, err := f.layout(h)
+		if err != nil && !skip(err) {
+			return nil, fmt.Errorf("layout %X: %w", h, err)
+		}
+		if err == nil && ok {
+			tabs = append(tabs, tab{at, l})
+		}
+	}
+	if err := o.hs.err; err != nil && !skip(err) {
+		return nil, formatErr("layout dictionary: %v", err)
+	}
+	sort.SliceStable(tabs, func(i, j int) bool { return tabs[i].at < tabs[j].at })
+	var ls []drawing.Layout
+	for _, t := range tabs {
+		ls = append(ls, t.l)
+	}
+	return ls, nil
+}
+
+// layout reads the LAYOUT h (§20.4.84) and its viewports. It reports
+// false for the model and for a sheet that does not show the model.
+func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err error) {
+	o, err := f.obj(h, -1)
+	if err != nil {
+		return l, 0, false, err
+	}
+	if f.classes[o.typ].dxf != "LAYOUT" {
+		return l, 0, false, nil
+	}
+	m := o.main
+	var r isheet.Read
+	m.text() // page setup name
+	m.text() // printer
+	m.bs()   // plot flags
+	r.Left, r.Bottom = m.bd(), m.bd()
+	m.bd()
+	m.bd()
+	r.Paper.Width, r.Paper.Height = m.bd(), m.bd()
+	m.text()
+	m.bd() // plot origin
+	m.bd()
+	r.Paper.Units, r.Rotation = int(m.bs()), int(m.bs())
+	m.bs()
+	for i := 0; i < 4; i++ {
+		m.bd() // window
+	}
+	m.text()
+	r.Paper.Num, r.Paper.Den = m.bd(), m.bd()
+	m.text()
+	m.bs()
+	for i := 0; i < 3; i++ {
+		m.bd()
+	}
+	r.Name = decodeString(m.text())
+	tab = m.bl()
+	m.bs()
+	m.bd3r()
+	for i := 0; i < 4; i++ {
+		m.rd() // limits
+	}
+	for i := 0; i < 3; i++ {
+		m.bd3r()
+	}
+	m.bd()
+	m.bs()
+	m.bd3r()
+	m.bd3r()
+	rec := o.ref(4).h
+	o.ref(4)
+	o.ref(5)
+	o.ref(5)
+	if err := o.done(); err != nil {
+		return l, 0, false, err
+	}
+	if tab <= 0 || rec == 0 || !r.Usable() {
+		return l, 0, false, nil
+	}
+	br, err := f.blockRecord(rec)
+	if err != nil {
+		return l, 0, false, err
+	}
+	// The first viewport is the sheet's own. The largest other one that
+	// shows the model from above counts.
+	var best isheet.Viewport
+	own := true
+	var loop loopCheck
+	for e, n := br.first, 0; e != 0; n++ {
+		if loop.seen(e) {
+			return l, 0, false, formatErr("entity list loops")
+		}
+		if n >= f.lim.MaxEntities {
+			return l, 0, false, fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
+		}
+		eo, err := f.obj(e, -1)
+		if err != nil {
+			return l, 0, false, err
+		}
+		if !eo.entity {
+			return l, 0, false, formatErr("object %X of type %#x in a sheet", e, eo.typ)
+		}
+		if eo.typ == typeViewport {
+			v, shows, err := f.viewport(eo)
+			if err != nil {
+				return l, 0, false, err
+			}
+			if !own && shows && v.Width*v.Height > best.Width*best.Height {
+				best = v
+			}
+			own = false
+		}
+		if e == br.last {
+			break
+		}
+		e = eo.next
+	}
+	if best.Width == 0 {
+		return l, 0, false, nil
+	}
+	l, ok = r.Layout(best)
+	return l, tab, ok, nil
+}
+
+// viewport reads a VIEWPORT and reports whether it shows the model from
+// above.
+func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
+	m := o.main
+	c := m.bd3r()
+	v.Center = drawing.Point{X: c[0], Y: c[1]}
+	v.Width, v.Height = m.bd(), m.bd()
+	target, dir := m.bd3r(), m.bd3r()
+	twist := m.bd()
+	v.ViewHeight = m.bd()
+	for i := 0; i < 4; i++ {
+		m.bd() // lens, front and back clip, snap angle
+	}
+	v.View = drawing.Point{X: m.rd(), Y: m.rd()}
+	for i := 0; i < 6; i++ {
+		m.rd() // snap base, snap and grid spacing
+	}
+	m.bs()
+	frozen := int(m.bl())
+	v.Flags = int(m.bl())
+	m.text()
+	m.rc()
+	m.bit()
+	m.bit()
+	for i := 0; i < 3; i++ {
+		m.bd3r()
+	}
+	m.bd()
+	m.bs()
+	if frozen < 0 || frozen > o.hs.left()/8 {
+		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)
+	}
+	for i := 0; i < frozen+4; i++ {
+		o.ref(5) // frozen layers, clip boundary, VP ENT HDR, two UCSs
+	}
+	v.View.X += target[0]
+	v.View.Y += target[1]
+	return v, v.Shows(dir, twist), o.done()
+}

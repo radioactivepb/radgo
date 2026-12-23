@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/cad/dwg"
 
 Package dwg writes AutoCAD DWG files from the model in cad/drawing, and reads them back.
 
-[Write](<#Write>) produces R2000 files (version AC1015) holding LINE, CIRCLE, ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use. Its interface mirrors cad/dxf, so an application can choose the format with a flag:
+[Write](<#Write>) produces R2000 files (version AC1015) holding LINE, CIRCLE, ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use, and a layout tab for each [drawing.Layout] that shows its window of the model. Its interface mirrors cad/dxf, so an application can choose the format with a flag:
 
 ```
 var d drawing.Drawing
@@ -35,7 +35,7 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
+Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. Files with sheets follow a drawing of 12 sheets that AutoCAD 2004 saved, and have not been opened in it yet. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
 
 ### Lineweights
 
@@ -164,7 +164,7 @@ var (
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
 ```
 
-Read reads an R2000 (AC1015) DWG file into a drawing. It is meant for checking files that [Write](<#Write>) produced, for example against the DXF of the same drawing, and reads back what Write stores: the model space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER, LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header variables. Paper space and the other objects of the file (block records, layouts, dictionaries, the dimension and multiline styles) are skipped.
+Read reads an R2000 (AC1015) DWG file into a drawing. It is meant for checking files that [Write](<#Write>) produced, for example against the DXF of the same drawing, and reads back what Write stores: the model space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER, LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header variables, and the sheets (Drawing.Layouts). A sheet is a layout with a paper size and, besides the sheet's own, a viewport that looks straight down on the model without a turn; of several the largest counts, and its scale gives the window for the whole paper. Entities drawn on the sheet itself are skipped, a sheet that holds something Write does not store is left out, and so are the other objects of the file (the dimension and multiline styles, for example).
 
 The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches (INSUNITS 1) and unitless (0) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees (so they can differ from the DXF values in the last bits), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII, which Write never stores, are read as Windows\-1252. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
 

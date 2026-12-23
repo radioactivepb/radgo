@@ -27,7 +27,7 @@ The repository is private. Tell the Go tool not to use the public proxy for it, 
 
 ```
 go env -w GOPRIVATE=git.radon.win
-go get git.radon.win/radon/radgo@v0.3.1
+go get git.radon.win/radon/radgo@v0.3.2
 ```
 
 Then import the packages you need:

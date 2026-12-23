@@ -127,7 +127,9 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	}
 	d := &b.clip.dnd
 	if d.src != nil {
-		d.src.Destroy()
+		// The old drag ends with DragNone, as on X11: its target never
+		// answered the drop, or the compositor never began it.
+		d.src.OnCancelled()
 	}
 	src, err := b.dataMgr.CreateDataSource()
 	if err != nil {

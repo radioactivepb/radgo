@@ -132,3 +132,54 @@ func TestTooltipStaysAwayAfterPopupOpens(t *testing.T) {
 		t.Errorf("tooltip after the menu closed: %q", got)
 	}
 }
+
+// A tooltip stays away while a menu of its widget is open, also after the
+// pointer went into the menu and came back (#169).
+func TestTooltipStaysAwayOverOwnMenu(t *testing.T) {
+	b := NewButton("Go", nil)
+	b.Tooltip = "go"
+	r, _ := newTestRoot(t, 300, 300, Column(b, newHoverBox(10, 100)))
+	at := middle(b)
+	move(r, at.X, at.Y)
+	closeMenu := b.ShowPopover(NewLabel("Item"), window.PopupBelow, nil)
+	r.Frame()
+	move(r, at.X+60, at.Y+55) // into the menu
+	move(r, at.X, at.Y)
+	if got := shownTip(r); got != "" {
+		t.Errorf("tooltip with its menu open: %q", got)
+	}
+	closeMenu()
+	r.Frame()
+	move(r, 250, 250)
+	move(r, at.X, at.Y)
+	if got := shownTip(r); got != "go" {
+		t.Errorf("tooltip after the menu closed: %q", got)
+	}
+}
+
+// A CodeEditor's mark tips keep to the rule of the other tooltips (#169).
+func TestCodeTipStaysAwayAfterPress(t *testing.T) {
+	c, r, _ := newTestCode(t, "alpha beta gamma\nsecond line\nthird")
+	c.SetDecorations("diag", []CodeDecoration{{Start: 0, End: 5, Style: TextStyle{Underline: true}, Tip: "tip"}})
+	r.Frame()
+	wr := c.WindowRect()
+	at := gfx.Point{}
+	for y := wr.Y + 2; y < wr.Y+30 && at == (gfx.Point{}); y += 4 {
+		for x := wr.X + 2; x < wr.X+200; x += 4 {
+			if move(r, x, y); shownTip(r) == "tip" {
+				at = gfx.Point{X: x, Y: y}
+				break
+			}
+		}
+	}
+	if at == (gfx.Point{}) {
+		t.Fatal("no tip over the decoration")
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: at.X, Y: at.Y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, X: at.X, Y: at.Y})
+	r.Frame()
+	move(r, at.X+1, at.Y)
+	if got := shownTip(r); got != "" {
+		t.Errorf("tip after a right click: %q", got)
+	}
+}

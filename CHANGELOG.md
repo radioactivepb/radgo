@@ -95,6 +95,7 @@ Branch `v0.4`.
 - text: `Catalog.Monospace`, which the code editor and terminal use, passes over a proportional monospace default (Vazirmatn in an Arabic locale on Fedora) for a fixed-width font, keeping it as a fallback; a font chosen in the desktop's settings stays (#155).
 - widget: `RichEditor` writes the list numbers it shows. A list that starts again at another number, such as `7)` after `1.`, is written as a list of its own instead of joining the one before and being renumbered (#142).
 - widget: in `RichEditor`, redo of Tab over several code lines selects those lines again instead of leaving a bare caret (#143).
+- widget: two cases where a tooltip could still come up over an open menu are closed: the mark tips of `CodeEditor` keep to the same rule as other tooltips, and a tooltip does not come back while a popup of its widget is open (#169).
 
 ## 0.3.1 (2026-12-22)
 

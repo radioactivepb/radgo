@@ -131,13 +131,12 @@
 // Any program the user runs can make such a call, so treat Event.ID and
 // Event.Action as input: look the ID up, never run or open what it says.
 //
-// A program that keeps to one copy must take the click before it looks
-// for a running copy. If it exits first because a copy
+// A program that keeps to one copy with app/instance must take the click
+// before it looks for a running copy. If it exits first because a copy
 // runs, which has not called New yet, the click is lost. The example
 // "startOnClick" shows the order: a start by a click opens a Notifier,
 // reads the click, closes it, and goes on with the click as its
-// arguments, which it hands to a running copy. (app/instance does that
-// on other systems, but does not support Windows yet.)
+// arguments, which app/instance hands to a running copy.
 //
 // For this New writes, under HKEY_CURRENT_USER only, the class
 // Software\Classes\CLSID\{...}\LocalServer32 with this program's path, and

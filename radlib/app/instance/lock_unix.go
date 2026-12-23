@@ -17,3 +17,7 @@ func tryLock(f *os.File) error {
 	}
 	return err
 }
+
+// allowRaise does nothing: Wayland and X11 pass a token instead
+// (Message.ActivationToken), and macOS lets a program raise itself.
+func allowRaise(string) {}

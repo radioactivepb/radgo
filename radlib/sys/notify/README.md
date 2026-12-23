@@ -61,7 +61,7 @@ With Options.StartOnClick, Close leaves the toasts in Notification Center (but f
 
 Any program the user runs can make such a call, so treat Event.ID and Event.Action as input: look the ID up, never run or open what it says.
 
-A program that keeps to one copy must take the click before it looks for a running copy. If it exits first because a copy runs, which has not called New yet, the click is lost. The example "startOnClick" shows the order: a start by a click opens a Notifier, reads the click, closes it, and goes on with the click as its arguments, which it hands to a running copy. (app/instance does that on other systems, but does not support Windows yet.)
+A program that keeps to one copy with app/instance must take the click before it looks for a running copy. If it exits first because a copy runs, which has not called New yet, the click is lost. The example "startOnClick" shows the order: a start by a click opens a Notifier, reads the click, closes it, and goes on with the click as its arguments, which app/instance hands to a running copy.
 
 For this New writes, under HKEY\_CURRENT\_USER only, the class Software\\Classes\\CLSID\\\{...\}\\LocalServer32 with this program's path, and its ID as CustomActivator beside DisplayName. When several copies of a program use one ID, a click starts the copy that called New last. New without the option removes what the same program registered; Unregister removes it too. Pictures of toasts are kept in %LOCALAPPDATA%\\radlib\-notify\\\<DesktopEntry\> for 4 days, longer than Windows keeps the toasts. Withdraw also removes a notification of an earlier run, and returns nil for an ID it does not know.
 
@@ -174,19 +174,14 @@ func main() {
 	}
 
 	// A copy that runs already gets the arguments, click included.
-	// app/instance does not support Windows yet: there, use a lock and a
-	// channel of your own in this place, or let several copies run.
-	var messages <-chan *instance.Message
 	inst, err := instance.Start(appID, args)
-	switch {
-	case errors.Is(err, instance.ErrRunning):
+	if errors.Is(err, instance.ErrRunning) {
 		return
-	case err == nil:
-		defer inst.Close()
-		messages = inst.Messages()
-	case !errors.Is(err, errors.ErrUnsupported):
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
+	defer inst.Close()
 
 	n, err := notify.New(ctx, opts)
 	if err != nil {
@@ -197,7 +192,7 @@ func main() {
 	show(args)
 	for {
 		select {
-		case m := <-messages:
+		case m := <-inst.Messages():
 			show(m.Args)
 			m.Reply(nil)
 		case ev := <-n.Events():

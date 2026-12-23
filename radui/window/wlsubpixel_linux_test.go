@@ -75,6 +75,14 @@ func TestWlSubpixelOutputs(t *testing.T) {
 		t.Errorf("popup on its own output: %d", got)
 	}
 
+	// Outputs whose scales differ: the compositor resamples on one.
+	b.outputs[2].Info.Scale = 2
+	ww.entered = map[uint32]bool{1: true, 2: true}
+	if got := ww.subpixel(); got != SubpixelNone {
+		t.Errorf("outputs of different scale: %d", got)
+	}
+	ww.entered = map[uint32]bool{1: true}
+
 	// Without fractional scale, only a buffer at scale 1 is shown 1:1.
 	for _, tc := range []struct {
 		name     string
@@ -156,6 +164,19 @@ func TestWaylandFakeSubpixel(t *testing.T) {
 		s.send(id, 0, int32(0), int32(0), int32(600), int32(340), int32(wlSubpixelNone), "Fake", "m", int32(0))
 		s.send(id, 2)
 	}, SubpixelNone)
+
+	step("back to RGB", func() {
+		id := s.boundOutput(21)
+		s.send(id, 0, int32(0), int32(0), int32(600), int32(340), int32(wlSubpixelHorizontalRGB), "Fake", "m", int32(0))
+		s.send(id, 2)
+	}, SubpixelRGB)
+	// A window that leaves all outputs (minimized) keeps the answer, so
+	// it is not drawn again in grey, and not again when it is back.
+	s.send(ww.surface.ID(), 1, s.boundOutput(21))
+	wlPump(t, a, "leaving all outputs", func() bool { return len(ww.entered) == 0 })
+	if got := w.Subpixel(); got != SubpixelRGB {
+		t.Errorf("on no output any more: %d", got)
+	}
 
 	w.Close()
 	if got := w.Subpixel(); got != SubpixelUnknown {

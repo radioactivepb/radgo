@@ -572,7 +572,7 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 		return
 	}
 	scale := r.scale()
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, r.textLook), Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))

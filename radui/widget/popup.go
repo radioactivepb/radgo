@@ -227,7 +227,9 @@ func (r *Root) framePopups() error {
 		if fb == nil {
 			continue
 		}
+		r.screen = fb
 		r.paintPopup(l, fb)
+		r.screen = nil
 		l.pdirty = false
 		r.paints++
 		if err := l.win.Present(); err != nil {
@@ -261,7 +263,7 @@ func (r *Root) paintPopup(l *Layer, c gfx.Canvas) {
 	z := r.zoom()
 	s := l.win.Scale() * z
 	view := r.popupView(l)
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: s, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, l.textLook), Theme: r.theme, Scale: s, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Identity)

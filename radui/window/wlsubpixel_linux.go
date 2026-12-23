@@ -55,16 +55,20 @@ func (ww *wlWindow) subpixel() Subpixel {
 		on = on.parent
 	}
 	res, found := SubpixelUnknown, false
+	outScale := int32(0)
 	for id := range on.entered {
 		o := ww.b.outputs[id]
 		if o == nil {
 			continue
 		}
 		s := wlOutputSubpixel(o.Info)
-		if found && s != res {
+		if found && (s != res || o.Info.Scale != outScale) {
 			return SubpixelNone
 		}
-		res, found = s, true
+		res, outScale, found = s, o.Info.Scale, true
+	}
+	if !found {
+		return on.subpix // on none, such as minimized: as before
 	}
 	return res
 }
@@ -75,5 +79,10 @@ func (ww *wlWindow) updateSubpixel() {
 	if s := ww.subpixel(); s != ww.subpix {
 		ww.subpix = s
 		ww.w.frameReady = true
+	}
+	for _, p := range ww.b.windows {
+		if p.parent == ww && len(p.entered) == 0 {
+			p.updateSubpixel() // it takes ours
+		}
 	}
 }

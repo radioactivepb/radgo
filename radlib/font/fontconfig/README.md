@@ -239,7 +239,7 @@ Substitute runs the configuration's pattern rules (\<alias\> and \<match target=
 
 Edits supported: every mode (assign, assign\_replace, prepend, prepend\_first, append, append\_last, delete, delete\_all) with \<string\>, \<int\>, \<double\>, \<bool\> and \<const\> values. Tests supported: family, lang, weight, slant and the rendering properties, with every compare and qual. A rule with any other test (size, pixelsize, prgname, spacing, ...) is skipped and listed in Skipped.
 
-fontconfig's matcher also ranks weakly bound families (most alias targets) below language support, so \`fc\-match sans\-serif:lang=ja\` can pick a font that comes later in this list because it covers Japanese. Substitute returns the configuration's order; pick per character with font/sysfont.Index.Match to get the same effect.
+fontconfig's matcher also ranks weakly bound families (most alias targets) below language support, so \`fc\-match sans\-serif:lang=ja\` can pick a font that comes later in this list because it covers Japanese. Substitute returns the configuration's order; font/sysfont.Preferred returns the matcher's.
 
 <details><summary>Example</summary>
 <p>

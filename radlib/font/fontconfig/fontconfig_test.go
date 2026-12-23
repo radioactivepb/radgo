@@ -482,3 +482,40 @@ func TestWorkBudget(t *testing.T) {
 	}
 	t.Logf("%d rules in %v", len(c.rules), time.Since(start))
 }
+
+// bindingConf has rules with every binding, matched and not.
+const bindingConf = `<fontconfig>
+<match><test name="family"><string>One</string></test>
+  <edit name="family" mode="prepend"><string>Weak Before</string></edit>
+  <edit name="family" mode="prepend" binding="same"><string>Same Before</string></edit>
+  <edit name="family" mode="append" binding="strong"><string>Strong After</string></edit></match>
+<match><edit name="family" mode="append_last" binding="same"><string>Same Last</string></edit></match>
+<match><edit name="family" mode="prepend_first" binding="same"><string>Same First</string></edit></match>
+<alias binding="same"><family>Strong After</family><prefer><family>Of Strong</family></prefer></alias>
+<alias binding="same"><family>Weak Before</family><accept><family>Of Weak</family></accept><default><family>Default Of Weak</family></default></alias>
+<alias binding="strong"><family>Two</family><accept><family>Two Strong</family></accept></alias>
+<alias><family>Two Strong</family><accept><family>Two</family><family>Two Weak</family></accept></alias>
+<match><test name="family"><string>Three</string></test>
+  <edit name="family" mode="assign" binding="same"><string>Three Same</string></edit></match>
+</fontconfig>`
+
+func TestSubstituteBound(t *testing.T) {
+	c, err := Parse("/etc/fonts/fonts.conf", []byte(bindingConf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		family       string
+		strong, weak []string
+	}{
+		{"One", []string{"Same Before", "One", "Of Strong", "Strong After"},
+			[]string{"Same First", "Weak Before", "Of Weak", "Same Last", "Default Of Weak"}},
+		{"Two", []string{"Two", "Two Strong"}, []string{"Same First", "Two Weak", "Same Last"}},
+		{"Three", []string{"Three Same"}, []string{"Same First", "Same Last"}},
+	} {
+		strong, weak := c.substituteBound(Pattern{Families: []string{tc.family}})
+		if !slices.Equal(strong, tc.strong) || !slices.Equal(weak, tc.weak) {
+			t.Errorf("%s:\n got %q, %q\nwant %q, %q", tc.family, strong, weak, tc.strong, tc.weak)
+		}
+	}
+}

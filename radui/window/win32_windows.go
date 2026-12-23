@@ -62,7 +62,7 @@ func newBackend(a *App) (backend, error) {
 const (
 	className   = "RaduiWindow"
 	msgWake     = win32.WM_APP + 1
-	msgLateDrop = win32.WM_APP + 2 // a drop's files are to be fetched, or have come, to msgWin
+	msgLateDrop = win32.WM_APP + 2 // a drop's files have come, to msgWin
 	modalTimer  = 1                // drives the app during a live resize or move
 )
 
@@ -169,7 +169,6 @@ type winBackend struct {
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
 	drops    dropFolder
-	fetches  []func() // drops whose files are to be fetched (dnd_async_windows.go)
 	dragging bool     // DoDragDrop is running
 	running  *winDrag // the drag it runs
 
@@ -242,7 +241,6 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 		m.b.modalTick() // App.Post during a live resize
 		return 0, true
 	case msgLateDrop:
-		m.b.startFetches()
 		m.b.lateDropsDone()
 		m.b.modalTick()
 		return 0, true
@@ -263,7 +261,6 @@ func (b *winBackend) close() {
 	b.freeCustomCursors()
 	b.cancelDrag()
 	b.drops.remove() // the files of drops and drags out
-	b.startFetches()
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns

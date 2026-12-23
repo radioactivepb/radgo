@@ -353,6 +353,8 @@ String returns "myers", or "Algorithm(n)" for other values.
 
 ApplyOptions control Apply. A nil \*ApplyOptions or the zero ApplyOptions means patch's defaults: a hunk may apply some lines away from where its header says (offset) and may ignore up to DefaultFuzz unchanged lines at each end (fuzz). Apply copies what it needs.
 
+A limit (MaxElements, MaxWork) of zero means its default, a negative one no limit, for trusted input only; a negative Fuzz, which is not a limit, means DefaultFuzz, as zero does.
+
 ```go
 type ApplyOptions struct {
     // Fuzz is the most context lines a hunk may ignore at each end when
@@ -825,7 +827,7 @@ A LimitError reports that an input went over a limit. It matches ErrTooLarge wit
 ```go
 type LimitError struct {
     // Limit is the name of the option field that was exceeded, such as
-    // "Options.MaxElements" or "ParseOptions.MaxSize".
+    // "MaxElements" or "MaxSize", without the name of its options type.
     Limit string
 
     // Max is the limit's value in effect (after defaults were applied),
@@ -841,7 +843,7 @@ type LimitError struct {
 func (e *LimitError) Error() string
 ```
 
-Error returns a message such as "diff: input exceeds Options.MaxElements (2097152)".
+Error returns a message such as "diff: input exceeds MaxElements (2097152)".
 
 <a name="LimitError.Is"></a>
 ### func (\*LimitError) Is
@@ -921,6 +923,8 @@ String returns "equal", "delete" or "insert", or "Op(n)" for other values.
 
 Options control Slices, Text and Unified. A nil \*Options or the zero Options means all defaults: Myers, the default limits, exact comparison. The functions copy what they need; changing the Options afterwards has no effect, and one Options may be shared by goroutines that do not change it.
 
+A limit (MaxElements, MaxCost, MaxWork) of zero means its default, a negative one no limit, for trusted input only.
+
 ```go
 type Options struct {
     // Algorithm chooses the diff algorithm. Zero means Myers. A value
@@ -974,6 +978,8 @@ type Options struct {
 ## type ParseOptions
 
 ParseOptions control Parse. A nil \*ParseOptions or the zero ParseOptions means the defaults.
+
+A MaxSize of zero means DefaultMaxPatchSize, a negative one no limit, for trusted input only.
 
 ```go
 type ParseOptions struct {
@@ -1418,6 +1424,8 @@ Error returns "diff: line N: msg".
 ## type UnifiedOptions
 
 UnifiedOptions control Unified. A nil \*UnifiedOptions or the zero UnifiedOptions means the defaults: Myers, three lines of context, a plain (non\-git) header without timestamps. Unified copies what it needs; changing the options afterwards has no effect.
+
+The limits are those of Options, where a negative value means no limit; a negative Context or Abbrev, which are not limits, means the default, as zero does.
 
 ```go
 type UnifiedOptions struct {

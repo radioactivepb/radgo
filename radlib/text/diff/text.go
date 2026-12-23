@@ -279,11 +279,11 @@ func Text(a, b []byte, unit Unit, opt *Options) (Script, error) {
 		return Script{}, fmt.Errorf("%w: unknown Unit %d", ErrInvalid, unit)
 	}
 	if count(a, unit) > o.MaxElements || count(b, unit) > o.MaxElements {
-		return Script{}, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+		return Script{}, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	ta, tb := split(string(a), unit), split(string(b), unit)
 	if len(ta) > o.MaxElements || len(tb) > o.MaxElements {
-		return Script{}, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+		return Script{}, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	s := tokenScript(ta, tb, o)
 	pa, pb := offsets(ta), offsets(tb)

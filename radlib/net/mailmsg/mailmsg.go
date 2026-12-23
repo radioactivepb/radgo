@@ -110,8 +110,9 @@ type Message struct {
 	Attachments []*Part
 }
 
-// Part is an attachment or an inline part. Exactly one of Data and Open
-// should be set; with neither, the part is empty.
+// Part is an attachment or an inline part. Set one of Data and Open:
+// with both, Open is used and Data is ignored; with neither, the part is
+// empty.
 type Part struct {
 	// Filename is the name shown and saved; it may be non-ASCII. Empty
 	// means none.

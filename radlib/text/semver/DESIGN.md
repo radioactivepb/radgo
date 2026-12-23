@@ -301,8 +301,8 @@ have none (finding 6), since their inputs are the program's own.
 | desugared bounds (`^MaxUint64.0.0`, IncludePrerelease hyphen upper end) | `math.MaxUint64` | `ErrOverflow` |
 | Inc past MaxUint64 | | `ErrOverflow` |
 
-Zero or negative option fields mean the default; an unknown `Dialect`
-fails every parse with `ErrUnsupported` (fail closed). Parsing is one
+A zero option field means the default and a negative one no limit; an
+unknown `Dialect` fails every parse with `ErrUnsupported` (fail closed). Parsing is one
 pass, O(n), no recursion. `Contains` is O(comparators).
 
 ## 6. Error model

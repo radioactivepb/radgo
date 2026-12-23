@@ -483,7 +483,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)](<#CodeEditor.SetTokens>)
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
-  - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)](<#CodeEditor.ShowInfo>)
+  - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, opt \*InfoOptions)](<#CodeEditor.ShowInfo>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
@@ -826,6 +826,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*ImageCache) Purge()](<#ImageCache.Purge>)
   - [func (c \*ImageCache) Remove(src any)](<#ImageCache.Remove>)
 - [type ImageCacheOptions](<#ImageCacheOptions>)
+- [type InfoOptions](<#InfoOptions>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -6947,10 +6948,10 @@ ShowGoToLine opens a small field at the top of the editor that asks for a line n
 ### func (\*CodeEditor) ShowInfo
 
 ```go
-func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)
+func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOptions)
 ```
 
-ShowInfo shows w in a small layer above the text at offset (below it when above is false, or where there is no room above), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (hover true), shown for the text under a resting pointer (OnRest), also closes when the pointer moves away from where it rested and does not go onto the info, and it takes pointer input (to scroll or select its text); other infos, such as a signature shown while typing, never take input. A hover info that comes after the pointer moved on (an answer from a slow server) is not shown; a caller that asks a server drops answers to an earlier OnRest itself.
+ShowInfo shows w in a small layer at the text at offset (InfoOptions say on which side; nil means the defaults), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in more cases.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -11977,6 +11978,28 @@ type ImageCacheOptions struct {
     // go first. A picture larger than the whole bound is returned but
     // not kept.
     MaxCacheBytes int64
+}
+```
+
+<a name="InfoOptions"></a>
+## type InfoOptions
+
+InfoOptions are the options of CodeEditor.ShowInfo. A nil \*InfoOptions, and the zero value, show the info below its text, where it takes no input.
+
+```go
+type InfoOptions struct {
+    // Above puts the info above the text, where there is room for it,
+    // and below it otherwise. False puts it below, where there is room.
+    Above bool
+    // Hover marks a hover info, shown for the text under a resting
+    // pointer (CodeEditor.OnRest). It also closes when the pointer moves
+    // away from where it rested and does not go onto the info, and it
+    // takes pointer input (to scroll or select its text). One that comes
+    // after the pointer moved on (an answer from a slow server) is not
+    // shown; a caller that asks a server drops answers to an earlier
+    // OnRest itself. False means an info such as a signature shown while
+    // typing, which never takes input.
+    Hover bool
 }
 ```
 

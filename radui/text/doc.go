@@ -52,7 +52,8 @@
 // thin. Stem darkening emboldens glyphs below 18 device pixels per em by
 // FreeType's default stem darkening curve (up to 0.4 px for stems of half
 // a pixel, nothing for stems of 2.333 px or more). By default text gets
-// what comes closest to the system's own:
+// what comes closest to the system's own, on macOS with a third effect,
+// wider strokes, in place of those two:
 //
 //   - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35%
 //     for white text, at most 0.69 device pixels, as AppKit does, and
@@ -67,9 +68,10 @@
 // the effects off. Set both for plain text: with only one of them set,
 // the other applies to every colour (stem darkening never on macOS).
 // Text in a gradient or pattern, rotated or skewed text and text over
-// 1024 device pixels is drawn without either. Both depend only on the
-// glyph and colour, never on where the glyph lands, so a partial repaint
-// still matches a full one pixel for pixel.
+// 1024 device pixels is drawn without any of this, the wider strokes on
+// macOS included. All of it depends only on the glyph and colour, never on
+// where the glyph lands, so a partial repaint still matches a full one
+// pixel for pixel.
 //
 // # Line breaking
 //

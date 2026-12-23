@@ -671,3 +671,25 @@ func TestWindowsMoveWithoutTemp(t *testing.T) {
 		t.Error("not swept")
 	}
 }
+
+// TestWindowsCaseRename: a file or folder whose name changes only in
+// case between versions stays.
+func TestWindowsCaseRename(t *testing.T) {
+	winSetup(t)
+	ctx := context.Background()
+	for i, c := range []struct{ file, lib, text string }{{"Readme.txt", "Lib/a.dll", "1"}, {"README.txt", "lib/a.dll", "1"}, {"readme.TXT", "LIB/A.dll", "2"}} {
+		files := fstest.MapFS{"app.exe": {Data: []byte("MZ")}, c.file: {Data: []byte(c.text)}, c.lib: {Data: []byte(c.text)}}
+		inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Files: files, Program: "app.exe"})
+		if err != nil {
+			t.Fatalf("version %d: %v", i, err)
+		}
+		for _, n := range []string{c.file, c.lib} {
+			if b, err := os.ReadFile(filepath.Join(inst.Dir, filepath.FromSlash(n))); err != nil || string(b) != c.text {
+				t.Errorf("version %d: %s: %q, %v", i, n, b, err)
+			}
+		}
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Error(err)
+	}
+}

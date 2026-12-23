@@ -40,26 +40,27 @@ func TestParseArgs(t *testing.T) {
 
 // fake is a host and a window that write down what happens.
 type fake struct {
-	t        *testing.T
-	log      []string
-	answers  []string // "yes", "no", "yes+" and "yes-" with the box set or not
-	old      *install.Installation
-	findErr  error
-	packErr  error
-	instErr  error
-	uninsErr error
-	elevated bool
-	always   bool
-	changed  int    // how often another setup program comes first
-	fileVer  string // what the installed program file says
-	gone     bool   // the record is gone though uninstall failed
-	others   bool   // another setup program finished an install
-	removed  bool
-	running  int // how many times the program is found running
-	opt      *install.Options
-	manifest setuppack.Manifest
-	stderr   bytes.Buffer
-	pages    []page
+	t         *testing.T
+	log       []string
+	answers   []string // "yes", "no", "yes+" and "yes-" with the box set or not
+	old       *install.Installation
+	findErr   error
+	packErr   error
+	instErr   error
+	uninsErr  error
+	elevated  bool
+	always    bool
+	changed   int // how often another setup program comes first
+	noFileVer bool
+	fileVer   string // what the installed program file says
+	gone      bool   // the record is gone though uninstall failed
+	others    bool   // another setup program finished an install
+	removed   bool
+	running   int // how many times the program is found running
+	opt       *install.Options
+	manifest  setuppack.Manifest
+	stderr    bytes.Buffer
+	pages     []page
 }
 
 func (f *fake) add(format string, a ...any) { f.log = append(f.log, fmt.Sprintf(format, a...)) }
@@ -84,7 +85,7 @@ func (f *fake) busy(p page) { f.add("busy %s", p.heading) }
 func (f *fake) close()      { f.add("close") }
 
 func (f *fake) run(args ...string) int {
-	f.manifest = setuppack.Manifest{ID: "org.example.Pad", Name: "Pad", Version: "1.2", Publisher: "Example", Program: "Pad.exe", Uninstaller: "uninstall.exe"}
+	f.manifest = setuppack.Manifest{ID: "org.example.Pad", Name: "Pad", Version: "1.2", Publisher: "Example", Program: "Pad.exe", Uninstaller: "uninstall.exe", FileVersion: !f.noFileVer}
 	return host{
 		elevated: func() bool { return f.elevated },
 		payload: func() (*setuppack.Payload, error) {
@@ -169,6 +170,7 @@ func TestRun(t *testing.T) {
 		{"again", fake{old: installed("1.2.0"), answers: []string{"no"}}, "", 1602, "ask Install Pad 1.2 again?|close"},
 		{"partial and newer", fake{old: partial}, "--silent", 1638, "close"},
 		{"updated itself", fake{old: installed("1.0"), fileVer: "2.0"}, "--silent", 1638, "close"},
+		{"a version of its own", fake{old: installed("1.0"), fileVer: "10.0", noFileVer: true}, "--silent", 0, "install desktop=false|close"},
 		{"older file than record", fake{old: installed("1.0"), fileVer: "0.9"}, "--silent", 0, "install desktop=false|close"},
 		{"another setup came first", fake{changed: 1, answers: []string{"yes", "no"}}, "", 1602,
 			"ask Install Pad 1.2?|busy Installing Pad|changed|ask Update Pad to 1.2?|close"},

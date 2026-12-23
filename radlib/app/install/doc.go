@@ -142,9 +142,10 @@
 //     A program that a setup program installed (app/install/setup) is
 //     installed again with that setup program.
 //  3. Without the record Install takes the other files of the old install
-//     for the user's own, unless it would write the same content in the
-//     install folder, and stops at each with ErrExists: move the file it
-//     names to another folder and install again. These are the icons
+//     for the user's own and stops at each with ErrExists: move the file
+//     it names to another folder and install again. (A setup program takes
+//     over files with the content it would write, so the version that was
+//     installed goes in at once.) These are the icons
 //     ~/.local/share/icons/hicolor/*/apps/<ID>.png and the command link in
 //     ~/.local/bin on Linux, and in the install folder what another
 //     version of Options.Files put there and the program, when the

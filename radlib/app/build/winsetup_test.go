@@ -102,7 +102,7 @@ func TestWindowsInstaller(t *testing.T) {
 	m := payload.Manifest
 	if m.ID != "com.example.Hello" || m.Name != "Hello World" || m.Version != "1.0" || m.Publisher != "Example" ||
 		m.Summary != "says hello" || m.Homepage != "https://example.com" ||
-		m.Program != "Hello World.exe" || m.Uninstaller != "uninstall.exe" {
+		!m.FileVersion || m.Program != "Hello World.exe" || m.Uninstaller != "uninstall.exe" {
 		t.Errorf("manifest %+v", m)
 	}
 	var names []string

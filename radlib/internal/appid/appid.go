@@ -60,7 +60,7 @@ func Name(s string) error {
 		return errors.New("starts with a space or ends with a dot or space")
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || reorders(r) {
+		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
 			return errors.New("contains a control character")
 		}
 	}
@@ -70,15 +70,19 @@ func Name(s string) error {
 	return nil
 }
 
-// reorders reports a character that changes the order in which the text
-// around it is shown, so that it can read as something else.
-func reorders(r rune) bool {
-	return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
+// Reorders reports whether s has a character that changes the order in
+// which the text around it is shown, so that it can read as something
+// else. Setup programs refuse it in a name; a record of an installed
+// program may have it.
+func Reorders(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool {
+		return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
+	}) >= 0
 }
 
 // Text checks a version, publisher, summary or homepage.
 func Text(s string) error {
-	if len(s) > 1024 || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 || strings.IndexFunc(s, reorders) >= 0 {
+	if len(s) > 1024 || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
 		return errors.New("must be valid UTF-8 of at most 1024 bytes without control characters")
 	}
 	return nil

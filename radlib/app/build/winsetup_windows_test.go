@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/app/install"
 	"git.radon.win/radon/radgo/radlib/app/pack"
@@ -79,6 +80,7 @@ func TestWindowsSetupRuns(t *testing.T) {
 	}
 	if privilege.Elevated() {
 		run(5, setups["1.0"], "--silent")
+		window(t, 5, setups["1.0"], "Setup", nil)
 		t.Skip("the rest needs a test run without administrator rights")
 	}
 
@@ -146,6 +148,22 @@ func TestWindowsSetupRuns(t *testing.T) {
 	run(0, setups["1.0"], "--silent", "--allow-downgrade")
 	version("1.0")
 
+	// The same through the window: update, with the Desktop box cleared
+	// and then set, and the warning about an older version.
+	installed := func(v string, desk bool) func() bool {
+		return func() bool {
+			inst, err := install.Find(id)
+			return err == nil && inst != nil && !inst.Partial && inst.Version == v && inst.DesktopShortcut == desk
+		}
+	}
+	window(t, 0, setups["1.1"], name+" Setup", []step{{tdmClickVerification, 0, nil}, {tdmClickButton, 100, installed("1.1", false)}})
+	there(false, deskLnk)
+	window(t, 1602, setups["1.0"], name+" Setup", nil)
+	version("1.1")
+	window(t, 0, setups["1.0"], name+" Setup", []step{{tdmClickVerification, 1, nil}, {tdmClickButton, 100, installed("1.0", true)}})
+	there(true, deskLnk)
+	version("1.0")
+
 	quiet, err := win32.RegString(win32.HKEY_CURRENT_USER, key, "QuietUninstallString")
 	if err != nil {
 		t.Fatal(err)
@@ -208,4 +226,70 @@ func tempUninstallers(t *testing.T) map[string]bool {
 		}
 	}
 	return m
+}
+
+const (
+	tdmClickButton       = 0x400 + 102
+	tdmClickVerification = 0x400 + 113
+)
+
+// step is a message to the setup window, and what is true once the setup
+// program has done what it asks for.
+type step struct {
+	msg   uint32
+	wp    uintptr
+	until func() bool
+}
+
+var procFindWindowW = win32.NewDLL("user32.dll").Proc("FindWindowW")
+
+// window runs the setup program exe with its window, sends the steps to
+// it as a user's clicks would, and then presses Cancel or Close until it
+// ends with the exit code want. A page that does not come, or a message
+// box in the way, runs into the time limit.
+func window(t *testing.T, want int, exe, title string, steps []step) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Dir = t.TempDir()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for !ok() {
+			select {
+			case <-done:
+				t.Fatalf("setup ended with code %d while waiting for %s", cmd.ProcessState.ExitCode(), what)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	var h win32.HWND
+	wait("its window", func() bool {
+		r, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win32.UTF16Ptr("#32770"))), uintptr(unsafe.Pointer(win32.UTF16Ptr(title))))
+		h = win32.HWND(r)
+		return h != 0
+	})
+	time.Sleep(300 * time.Millisecond) // until it takes clicks
+	for i, s := range steps {
+		win32.PostMessage(h, s.msg, s.wp, 0)
+		if s.until != nil {
+			wait(fmt.Sprintf("step %d", i), s.until)
+		}
+	}
+	for {
+		win32.PostMessage(h, tdmClickButton, 2, 0)
+		select {
+		case <-done:
+			if got := cmd.ProcessState.ExitCode(); got != want {
+				t.Fatalf("setup's window: exit code %d, want %d (-1 or 1: the time limit)", got, want)
+			}
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

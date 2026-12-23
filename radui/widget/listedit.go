@@ -135,7 +135,7 @@ func (le *listEdit) beginCell(h editHost, i, col int) bool {
 	b.accessChanged()
 	le.place(h)
 	if r := b.root; r != nil && canFocus(f, r) {
-		r.SetFocus(f)
+		r.pressFocus(f) // a double click on a cell must not scroll
 	}
 	if r := b.root; r == nil || r.Focus() != Widget(f) {
 		// An editor without the focus could not be typed in or left

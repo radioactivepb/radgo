@@ -1515,6 +1515,9 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 		}
 	}
 	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, mods})
+	if !pressed && len(ww.held) == 0 {
+		b.dndUp(ww, ie)
+	}
 	if !pressed && len(ww.held) == 0 && !ww.inside {
 		// The drag ended outside the window.
 		b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})

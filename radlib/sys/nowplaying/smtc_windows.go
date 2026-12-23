@@ -124,6 +124,8 @@ type smtcBackend struct {
 	s   *Session
 	th  *wincom.Thread
 	win *winshell.Window // the package's hidden window, or nil
+	// appID is true once win carries Options.DesktopEntry. Used on th.
+	appID bool
 
 	// Used on th only.
 	smtc, smtc2, updater, timeline uintptr
@@ -172,6 +174,12 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 
 // open gets the window's SMTC and registers the event handlers. On th.
 func (b *smtcBackend) open(hwnd uintptr) error {
+	// The system names the session by the window's AppUserModelID, so
+	// it is set first. Without it only the name is lost, so a failure
+	// does not fail New.
+	if id := windowAppID(&b.s.o); id != "" {
+		b.appID = winshell.SetWindowAppID(win32.HWND(hwnd), id) == nil
+	}
 	interop, err := wincom.ActivationFactory("Windows.Media.SystemMediaTransportControls", &iidSMTCInterop)
 	if err != nil {
 		var hr win32.HRESULT
@@ -495,6 +503,13 @@ func (b *smtcBackend) close() error {
 			}
 		}
 		b.setThumb(nil, 0)
+		if b.appID {
+			// Before the window is destroyed, to free the property.
+			if err := winshell.SetWindowAppID(b.win.HWND(), ""); err != nil {
+				errs = append(errs, err)
+			}
+			b.appID = false
+		}
 		for _, p := range []*uintptr{&b.timeline, &b.updater, &b.smtc2, &b.smtc, &b.refStatics, &b.uriFactory} {
 			if *p != 0 {
 				wincom.Release(*p)

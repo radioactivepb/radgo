@@ -17,6 +17,7 @@ It is made for people's documents and photos, so losing nothing comes before eve
 - A sync that would delete many files, or whose one folder has become empty, stops before it changes anything (DeleteError).
 - Clocks never decide which version wins. They may be wrong.
 - A sync that was interrupted, by a crash or a power cut too, is made good by the next one.
+- A copy gets its name only once it is on disk as a whole. A file that the disk has no room for is reported (ErrDiskFull), and the others are synced.
 
 ### Quick start
 
@@ -71,7 +72,7 @@ Names that start with ".filesync\-" belong to this package.
 
 A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
 
-A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file.
+A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
 
 A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links (FAT on some systems), a file that somebody else makes in the very moment between the last check and the rename is lost.
 
@@ -268,6 +269,9 @@ var (
     // ErrNotEmpty: a folder deleted on one side still holds something on
     // the other that is not synced, such as ignored files.
     ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
+    // ErrDiskFull: there was no room for the file. Smaller ones may have
+    // been synced all the same.
+    ErrDiskFull = errors.New("filesync: disk is full")
     // ErrLeftover: a temporary file of another pair of folders, which may
     // be syncing now or was interrupted. If that pair, or its state file,
     // is gone, a file with "-h" in its name may be the only copy of a
@@ -746,7 +750,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error)
 
 Apply does what a plan of this Syncer says. A path that has changed since the plan was made is left alone and reported in Result.Failed; Apply never does more than the plan shows.
 
-Errors: \*DeleteError when the plan has a Stop and AllowDeletes is not set, and ErrStalePlan for a plan that was used, is older than the last Apply, or came from another Syncer; both before anything was changed. ErrIncomplete when some paths could not be synced. When ctx ends or the disk is full, Apply stops with that error; the Result has what was done, and the next sync goes on from there.
+Errors: \*DeleteError when the plan has a Stop and AllowDeletes is not set, and ErrStalePlan for a plan that was used, is older than the last Apply, or came from another Syncer; both before anything was changed. ErrIncomplete when some paths could not be synced; it matches ErrDiskFull too if that was a reason. When ctx ends, Apply stops with its error; the Result has what was done, and the next sync goes on from there.
 
 <a name="Syncer.Close"></a>
 ### func (\*Syncer) Close

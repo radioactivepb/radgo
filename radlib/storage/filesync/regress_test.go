@@ -3,6 +3,7 @@ package filesync
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -192,6 +193,66 @@ func TestInterruptedCaseRename(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%s: the file is not there:\n%s", d.name, show(d.files(true)))
+		}
+	}
+}
+
+// A deletion was cut off with the file moved aside, and the user gives its
+// name to another file with the same content. That is not the one to delete.
+func TestNameOfStuckFileTaken(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		p := newMemPair(t, 1)
+		p.s.opt.KeepOld = -1
+		p.save(p.a, "other", "o")
+		p.save(p.a, "x", "one")
+		p.later()
+		// The user moves x to y on A. B gets y, but its x is stuck aside.
+		if err := p.a.rename("x", "y"); err != nil {
+			t.Fatal(err)
+		}
+		cut := false
+		p.hook = func(side Side, op string, paths ...string) error {
+			if cut = cut || side == B && op == "move" && paths[0] == "x"; cut && op == "remove" {
+				return errCrash
+			}
+			return nil
+		}
+		if _, err := p.later(); !cut || !errors.Is(err, ErrIncomplete) {
+			t.Fatalf("Sync: %v", err)
+		}
+		p.hook = nil
+		// And back again on B.
+		if err := p.b.rename("y", "x"); err != nil {
+			t.Fatal(err)
+		}
+		if crash {
+			// What is aside goes, and the power with it.
+			gone := false
+			p.hook = func(side Side, op string, paths ...string) error {
+				if gone {
+					return errCrash
+				}
+				gone = side == B && op == "remove" && strings.Contains(paths[0], "-h")
+				return nil
+			}
+			p.s.beforeCommit = func() error {
+				if gone {
+					return errCrash
+				}
+				return nil
+			}
+			p.later()
+			if !gone {
+				t.Error("nothing was removed")
+			}
+			p.hook, p.s.beforeCommit = nil, nil
+		}
+		for range 3 {
+			p.later()
+		}
+		p.want("x", "one")
+		if got := p.a.files(false); len(got) != 2 {
+			t.Errorf("A:\n%s", show(got))
 		}
 	}
 }

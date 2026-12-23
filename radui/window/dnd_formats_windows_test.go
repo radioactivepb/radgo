@@ -8,6 +8,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -421,5 +423,97 @@ func TestWindowsDragOutFormats(t *testing.T) {
 	})
 	if !started {
 		t.Error("startDrag refused an HTML-only drag")
+	}
+}
+
+// TestWindowsDropAsksAtThePoint drops at a point no DragOver named, as
+// OLE does when the pointer moved and the button went up at once: the
+// app is told of the move before the drop (radgo #172).
+func TestWindowsDropAsksAtThePoint(t *testing.T) {
+	e := newDnDEnv(t)
+	var data uintptr
+	var from, to win32.Point
+	e.ui(func() {
+		data = newDataObject(t)
+		if !setHGlobal(data, cfUnicodeText, utf16Bytes("hello")) {
+			t.Error("SetData failed")
+		}
+		from = win32.ClientToScreen(e.ww.hwnd, win32.Point{X: 10, Y: 10})
+		to = win32.ClientToScreen(e.ww.hwnd, win32.Point{X: 60, Y: 40})
+	})
+	defer e.ui(func() { comCall(data, dataObjRelease) })
+	eff := new(uint32) // on the heap: it goes to the target as a uintptr
+	e.ui(func() {
+		*eff = dropEffectCopy
+		targetEnter(e.ww.drop.obj, data, 0, from.X, from.Y, uintptr(unsafe.Pointer(eff)))
+	})
+	enter := e.events()
+	if len(enter) != 1 || enter[0].Kind != DropEnter {
+		t.Fatalf("events %+v, want a DropEnter", enter)
+	}
+	e.w.AcceptDrop(MimeText)
+	e.ui(func() {
+		*eff = dropEffectCopy
+		targetDrop(e.ww.drop.obj, data, 0, to.X, to.Y, uintptr(unsafe.Pointer(eff)))
+	})
+	got := e.events()
+	if len(got) != 2 || got[0].Kind != DropMove || got[1].Kind != DropDrop {
+		t.Fatalf("events %+v, want a DropMove and the DropDrop", got)
+	}
+	if got[0].X != got[1].X || got[0].Y != got[1].Y || got[0].X == enter[0].X {
+		t.Errorf("move at %v,%v and drop at %v,%v, want both at the drop point", got[0].X, got[0].Y, got[1].X, got[1].Y)
+	}
+	if string(got[1].Data) != "hello" || *eff != dropEffectCopy {
+		t.Errorf("data %q, effect %d", got[1].Data, *eff)
+	}
+}
+
+// TestWindowsDragOutImage drags an image with nothing else out: it is a
+// file too, copy only, and gone when nothing took it (#119).
+func TestWindowsDragOutImage(t *testing.T) {
+	e := newDnDEnv(t)
+	pngData := testPNG(t)
+	var list []byte
+	var allowed uint32
+	var started, listed bool
+	start := func(data map[string][]byte) {
+		e.ww.held = []Button{ButtonLeft}
+		started = e.ww.startDrag(data)
+		e.ww.held = nil
+		if started {
+			obj := e.ww.b.drag.data
+			allowed = e.ww.b.drag.allowed
+			list, listed = readDrop(obj, mimeURIList, virtualFile{})
+		}
+	}
+	e.ui(func() {
+		start(map[string][]byte{MimePNG: pngData, MimeText: []byte("caption")})
+		if !started {
+			return
+		}
+		if got, ok := readDrop(e.ww.b.drag.data, MimeText, virtualFile{}); !ok || string(got) != "caption" {
+			t.Errorf("text %q %v", got, ok)
+		}
+	})
+	if !started || !listed || allowed != dropEffectCopy {
+		t.Fatalf("started %v, a file %v, allowed %d", started, listed, allowed)
+	}
+	paths := uriListPaths(string(list))
+	if len(paths) != 1 || filepath.Base(paths[0]) != "image.png" {
+		t.Fatalf("files %q", paths)
+	}
+	if got, err := os.ReadFile(paths[0]); err != nil || !bytes.Equal(got, pngData) {
+		t.Errorf("the file differs from the image: %v", err)
+	}
+	e.ui(func() { e.ww.b.cancelDrag() })
+	if _, err := os.Stat(paths[0]); !os.IsNotExist(err) {
+		t.Errorf("the file is left after a cancelled drag: %v", err)
+	}
+	e.ui(func() {
+		start(map[string][]byte{MimePNG: pngData, mimeURIList: []byte("https://example.com/a.png")})
+		e.ww.b.cancelDrag()
+	})
+	if !started || string(list) != "https://example.com/a.png\r\n" {
+		t.Errorf("a link with an image: %v %q", started, list)
 	}
 }

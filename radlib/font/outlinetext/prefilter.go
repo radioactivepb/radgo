@@ -54,7 +54,11 @@ func templateFill(t *template) float64 {
 // clusterFill returns c's fill, computing it once.
 func (c *framed) clusterFill() float64 {
 	if !c.fillDone {
-		c.fill = fillOf(c.rings, c.x0, c.y0, c.x1, c.y1, true)
+		if c.pieces() > 1 {
+			c.fill = c.assembled().fill
+		} else {
+			c.fill = fillOf(c.rings, c.x0, c.y0, c.x1, c.y1, true)
+		}
 		c.fillDone = true
 	}
 	return c.fill

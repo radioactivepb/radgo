@@ -377,7 +377,8 @@ func (x *executor) flush(list []*pending) {
 				defer f.Close()
 			}
 			if p.f != nil {
-				p.f.src.unsure = err != nil // also when it changed by now
+				// When it is gone, the user deleted it, and that counts.
+				p.f.src.unsure = err != nil && !errors.Is(err, fs.ErrNotExist)
 			} else if err != nil {
 				p.err = errLater
 			}

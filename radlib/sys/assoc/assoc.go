@@ -125,6 +125,12 @@ type Types struct {
 var (
 	ErrUnsupported = errs.Unsupported("assoc: not supported on this system")
 	ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
+	// ErrDefaults (Linux, BSD) means that everything was done except the
+	// change to the user's mimeapps.list, which could not be written: it
+	// may be a link into a read-only place, as on NixOS. After
+	// RegisterContext the program is in the "Open with" lists but is not
+	// the default of every type; the user has to choose it.
+	ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
 
 // Targets sorts command-line arguments into URLs (with a scheme other

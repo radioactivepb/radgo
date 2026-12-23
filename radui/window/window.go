@@ -400,6 +400,10 @@ type Window struct {
 	modal         bool
 	owned         []*Window
 	hiddenByOwner bool
+	// sheet is set while a native sheet, such as macOS's print panel,
+	// hangs on the window: it holds back the window's input as a modal
+	// window does (App.admitted).
+	sheet bool
 	// tool is Options.ToolWindow with an Owner (toolwindow.go).
 	tool        bool
 	held        heldInput
@@ -816,6 +820,7 @@ type windowBackend interface {
 	setSizeLimits(minW, minH, maxW, maxH int) error
 	setIcon(icons []*image.NRGBA) error
 	monitor() (Monitor, bool)
+	subpixel() Subpixel // Window.Subpixel
 	reposition(o PopupOptions) bool
 	pending() bool
 	acceptDrop(mime string)

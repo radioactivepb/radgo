@@ -600,8 +600,14 @@ func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
 		r = gfx.Rect{X: r.X + part.X, Y: r.Y + part.Y, W: part.W, H: part.H}
 	}
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	if over != nil && over(b.self) {
+	switch {
+	case over == nil: // part says exactly what changed
+	case over(b.self):
 		r = r.Inset(-overflowMargin)
+	default:
+		// Letters can reach a little past their advance, and so past a label
+		// measured by it, more so where strokes are widened (macOS).
+		r = r.Inset(-1)
 	}
 	b.root.damageFrom(top, r)
 }

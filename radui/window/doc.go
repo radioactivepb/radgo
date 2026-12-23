@@ -103,7 +103,9 @@
 // macOS makes it a child window of the owner (addChildWindow:ordered:),
 // with no miniaturize button and centered over the owner, and holds
 // the owner's input back with the shared filter only (no
-// runModalForWindow:, which would block the loop, and no sheet).
+// runModalForWindow:, which would block the loop, and no sheet). The
+// same filter holds back a window that has a sheet of macOS's own, such
+// as widget/print's.
 // Experimental: checked on Wayland against a fake compositor, on X11
 // against a fake server and Xvfb without a window manager, and on
 // Windows and macOS by tests built for the GitHub runners; real
@@ -208,8 +210,11 @@
 // Input methods, the Character Viewer (Edit > Emoji & Symbols,
 // Ctrl-Cmd-Space) and drag and drop work there as on Wayland. While the
 // user resizes a window by its border, the app gets each new size and
-// keeps running. PLAN.md phase 4 lists what the macOS backend does and
-// doesn't do yet.
+// keeps running. An image given to StartDrag follows the pointer there and,
+// in a drag without a text/uri-list, is offered to other apps as a temporary
+// file as well, which Finder and web pages take. The file stays after such a
+// drop until macOS clears the temporary folder. PLAN.md phase 4 lists what
+// the macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
 // Windows. Each App's windows live on an OS thread of their own, which

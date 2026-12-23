@@ -49,6 +49,10 @@
 // JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
 // writing tiles, several pages, JPEG, CCITT or PackBits.
 //
+// A page whose JPEG strips or tiles have restart markers in a scan of one
+// subsampled component, such as progressive ones with 4:2:0 chroma, is
+// valid but can fail with ErrFormat, because image/jpeg cannot decode them.
+//
 // # Limits
 //
 //   - [DefaultMaxPixels]: each page at most 2^26 pixels, checked before

@@ -1341,17 +1341,23 @@ func joinsPrevious(r rune) bool {
 		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }
 
+// shaper returns f prepared for shaping, once per document.
+func (c *conv) shaper(f *sfnt.Font) *shape.Font {
+	tc := c.textCache()
+	sf, ok := tc.shapers[f]
+	if !ok {
+		sf = shape.NewFont(f)
+		tc.shapers[f] = sf
+	}
+	return sf
+}
+
 // shapeRange shapes characters [lo, hi) with an item's settings.
 func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []shape.Glyph {
 	if it.face == nil {
 		return nil
 	}
-	tc := c.textCache()
-	sf, ok := tc.shapers[it.face]
-	if !ok {
-		sf = shape.NewFont(it.face)
-		tc.shapers[it.face] = sf
-	}
+	sf := c.shaper(it.face)
 	st := ch.spans[it.span].st
 	opt := &shape.Options{
 		Direction: shape.LTR,

@@ -16,8 +16,9 @@ import (
 // <include> elements, including directories (conf.d: the files whose
 // names start with an ASCII digit and end in ".conf", in byte order) and
 // ignore_missing, as fontconfig does. A relative include is looked up in
-// the $FONTCONFIG_PATH directories and then in the top-level file's
-// directory; prefix="xdg" means $XDG_CONFIG_HOME (default ~/.config), so
+// the $FONTCONFIG_PATH directories, then in the system's configuration
+// directory (such as /etc/fonts), and last in the top-level file's
+// directory, where fontconfig does not look; prefix="xdg" means $XDG_CONFIG_HOME (default ~/.config), so
 // the user's ~/.config/fontconfig/fonts.conf is read where the system
 // configuration includes it. A file already read is not read again.
 //
@@ -35,6 +36,10 @@ func Load(opt *Options) (*Config, error) {
 	if top == "" {
 		return l.cfg, nil
 	}
+	// The order of relative includes: $FONTCONFIG_PATH (already there)
+	// and the built-in directory, as fontconfig has them, then the
+	// top-level file's directory for what neither has.
+	l.configDirs = append(l.configDirs, systemConfigDirs(runtime.GOOS)...)
 	l.configDirs = append(l.configDirs, filepath.Dir(top))
 	err := l.loadFile(top, 0, true)
 	if errors.Is(err, fs.ErrNotExist) && !explicit {

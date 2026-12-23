@@ -51,10 +51,12 @@
 // on a light one, where plain blending in sRGB values makes it look thin.
 // Below 18 device pixels per em it also darkens stems, emboldening each
 // glyph by FreeType's default stem darkening curve (up to 0.4 px for
-// stems of half a pixel, nothing for stems of 2.333 px or more), as
-// native text on Linux and Windows does; macOS text needs none, so it is
-// off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's
-// NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or
+// stems of half a pixel, nothing for stems of 2.333 px or more); macOS
+// darkens its own text, so it is off there. On Linux and the BSDs light
+// text (luminance over a half) gets neither, as in native apps there.
+// Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and
+// NoStemDarkening) switch them off; with only one of them set, the other
+// effect applies to light text on Linux too. Text in a gradient or
 // pattern, rotated or skewed text and text over 1024 device pixels is
 // drawn without either. Both depend only on the glyph and colour, never
 // on where the glyph lands, so a partial repaint still matches a full one

@@ -22,7 +22,8 @@ import (
 // curve, darkening is full up to 14 device pixels per em and fades out
 // by 18, so it only touches small text. It is off by default on macOS,
 // whose own text rendering already darkens, so radui text matches the
-// native apps there.
+// native apps there, and for light text on Linux and the BSDs
+// (plainLightText).
 
 // stemDarkenDefault is whether stem darkening is on when
 // Renderer.NoStemDarkening is false.

@@ -2,6 +2,7 @@ package text
 
 import (
 	"math"
+	"runtime"
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -78,6 +79,18 @@ func gammaLevel(fg gfx.Color, ok bool) uint8 {
 	y := 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
 	return 1 + uint8(math.Round(math.Pow(y, 1/textGamma)*gammaLevels))
 }
+
+// plainLightText is whether light text is drawn without gamma correction
+// and stem darkening when neither is switched off. It is on for Linux and
+// the BSDs, where native apps blend grey masks in sRGB values and FreeType
+// has its darkening off: with both effects white 14 px text on black had
+// about 60% more ink than theirs and a grey row under each baseline, and
+// looked bold and blurred on a screen at scale 1. Dark text keeps both.
+var plainLightText = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
+
+// lightLevel reports whether lv (from gammaLevel) is of a text colour the
+// tables assume a black background for.
+func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
 
 // applyGamma adjusts m's coverage in place for luminance level lv (from
 // gammaLevel).

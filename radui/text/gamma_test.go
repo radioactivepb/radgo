@@ -443,16 +443,26 @@ func TestSystemLook(t *testing.T) {
 		}
 	}
 	// Windows' text has the coverages measured there, without darkening.
+	grey := func(v uint8) gfx.Color { return gfx.RGB(v, v, v) }
 	for _, tc := range []struct {
 		fg   gfx.Color
 		want [5]int // of 1/6, 1/3, 1/2, 2/3 and 5/6
-	}{{black, [5]int{37, 69, 106, 149, 199}}, {white, [5]int{98, 155, 191, 216, 237}}} {
+		near int    // more for greys between two levels
+	}{
+		{black, [5]int{37, 69, 106, 149, 199}, 2},
+		{grey(64), [5]int{52, 91, 127, 166, 208}, 2},
+		{grey(102), [5]int{62, 103, 140, 177, 213}, 5},
+		{grey(128), [5]int{68, 112, 149, 183, 219}, 2},
+		{grey(160), [5]int{75, 123, 158, 191, 223}, 3},
+		{grey(204), [5]int{85, 140, 175, 205, 230}, 6},
+		{white, [5]int{98, 155, 191, 216, 237}, 2},
+	} {
 		setLook(t, lookWindows)
 		m := &gfx.Mask{W: 5, H: 1, Stride: 5, Pix: []uint8{43, 85, 128, 170, 213}}
 		adj := NewRenderer().adjustment(tc.fg, true, true)
 		applyGamma(m, adj)
 		for i, w := range tc.want {
-			if d := int(m.Pix[i]) - w; d < -5 || d > 5 {
+			if d := int(m.Pix[i]) - w; d < -tc.near || d > tc.near {
 				t.Errorf("Windows %v: coverage %d/6 is %d, want about %d", tc.fg, i+1, m.Pix[i], w)
 			}
 		}

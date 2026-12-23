@@ -94,9 +94,46 @@ func TestHintAccents(t *testing.T) {
 	}
 }
 
+// Windows draws no horizontal stroke thinner than a pixel, so fullStems
+// makes those of small letters whole black rows.
+func TestHintFullStems(t *testing.T) {
+	dv, in := testFonts(t)
+	for _, f := range []*Font{dv, in} {
+		thin := 0
+		for _, size := range []float64{9, 10, 11, 12, 13, 14, 16.5, 20} {
+			for _, r := range "THELFZzeasonc" {
+				plain, full := hinter{}, hinter{fullStems: true}
+				hinted(t, &plain, f, r, size)
+				hinted(t, &full, f, r, size)
+				for i, e := range full.edges {
+					if e.link <= i {
+						continue
+					}
+					l := full.edges[e.link].pos - e.pos
+					was := plain.edges[e.link].opos - plain.edges[i].opos
+					if was > 128 {
+						continue // the uprights of an H
+					}
+					if was < 60 {
+						thin++
+					}
+					if l != max(64, was) {
+						t.Errorf("%s %c at %v px: stem of %d/64 px becomes %d", f.Family(), r, size, was, l)
+					}
+					if was <= 64 && (e.pos&63 != 0) {
+						t.Errorf("%s %c at %v px: stem at %v is not on a pixel row", f.Family(), r, size, float64(e.pos)/64)
+					}
+				}
+			}
+		}
+		if thin == 0 {
+			t.Errorf("%s: no thin stems tried", f.Family())
+		}
+	}
+}
+
 // Over every glyph of the test fonts: the map from outline to pixels
-// never turns back, moves nothing far, and keeps stems as thick as they
-// were.
+// never turns back and moves nothing far.
 func TestHintBounds(t *testing.T) {
 	dv, in := testFonts(t)
 	vf, err := Open("testdata/notosansmono-vf-subset.ttf", 0)
@@ -114,6 +151,10 @@ func TestHintBounds(t *testing.T) {
 				}
 				n++
 				checkHint(t, &h, o.Segments)
+				full := hinter{fullStems: true}
+				if full.hint(f, sfnt.GlyphID(id), o.Segments, size) {
+					checkHint(t, &full, o.Segments)
+				}
 			}
 		}
 		if n < 50 {

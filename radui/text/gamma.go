@@ -154,26 +154,41 @@ func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 	return adj
 }
 
-// Windows draws coverage a as a(k+1)/(ak+1), DirectWrite's contrast curve,
-// where k depends on the text's lightness. Measured on pictures of WPF text,
-// Segoe UI with ClearType and with grey smoothing alike, on stems that cover
-// 1/6 to 5/6 of a pixel (ours in brackets), of 255:
+// windowsTables are DirectWrite's correction of coverage a for text of
+// encoded lightness f: a contrast boost,
 //
-//	covered    42  85  127  170  212
-//	black      37  69  106  149  199  (32, 67, 106, 150, 199)
-//	white      98 155  191  216  237  (96, 153, 191, 219, 239)
+//	b = a(k+1)/(ak+1)
 //
-// Colours in between were not measured; k goes evenly from one to the
-// other, as DirectWrite's correction does.
-const windowsBlack, windowsWhite = -0.29, 2.0
-
+// then its approximation of blending in linear light,
+//
+//	b + b(1-b)((g0·f + g1)b + g2·f + g3)
+//
+// The five numbers are fitted to pictures of WPF text, Segoe UI with
+// ClearType, on stems that cover 1/6 to 5/6 of a pixel, and give all 35
+// measured values within 2 of 255. The background makes no difference there:
+//
+//	covered  1/6  1/3  1/2  2/3  5/6
+//	black     37   69  106  149  199
+//	grey 64   52   91  127  166  208
+//	grey 102  62  103  140  177  213
+//	grey 128  68  112  149  183  219
+//	grey 160  75  123  158  191  223
+//	grey 204  85  140  175  205  230
+//	white     98  155  191  216  237
+//
+// DirectWrite does this for red, green and blue apart; here one level
+// serves all three.
 var windowsTables = sync.OnceValue(func() *[gammaLevels + 1][256]uint8 {
+	const k, g0, g1, g2, g3 = 0.534, 0.1839, -0.8011, 1.2896, -0.3123
 	t := new([gammaLevels + 1][256]uint8)
 	for lv := range t {
-		k := windowsBlack + (windowsWhite-windowsBlack)*float64(lv)/gammaLevels
+		f := float64(lv) / gammaLevels
+		slope, base := float64(g0*f)+g1, float64(g2*f)+g3
 		for i := range t[lv] {
 			a := float64(i) / 255
-			t[lv][i] = uint8(math.Round(255 * float64(a*(k+1)) / (float64(a*k) + 1)))
+			b := float64(a*(k+1)) / (float64(a*k) + 1)
+			b += float64(float64(b*(1-b)) * (float64(slope*b) + base))
+			t[lv][i] = uint8(math.Round(float64(255 * b)))
 		}
 	}
 	return t

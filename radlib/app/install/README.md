@@ -18,7 +18,7 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 
 On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path.
 
-On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
+On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned or a later Install or Uninstall, of any program that uses this package, removes it. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
 
 A setup program installs the program it carries instead of itself: Options.Files holds the files, Options.Program names the program among them, and Options.Uninstaller the program that "Installed apps" runs to uninstall, which calls Uninstall. Both are for Windows only, and experimental: new in 0.4. An uninstaller that runs Uninstall is moved to %TEMP% as a running program is.
 
@@ -248,6 +248,13 @@ type Installation struct {
     Partial bool
     // Running means the running program is this installed copy.
     Running bool
+    // DesktopShortcut means the Desktop shortcut Install made is still
+    // there (Windows). An update that should keep it passes it on as
+    // Options.DesktopShortcut, since Install removes one it is not asked
+    // for.
+    //
+    // Experimental: new in 0.4.
+    DesktopShortcut bool
 }
 ```
 

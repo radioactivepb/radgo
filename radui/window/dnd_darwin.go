@@ -71,7 +71,8 @@ func setDnDDefaults() {
 	darwin.SetReply("performDragOperation:", darwin.Reply{R0: 1, Record: true, Retain: 1 << 2})
 	darwin.SetReply("wantsPeriodicDraggingUpdates", darwin.Reply{R0: 1})
 	setSourceMask(false)
-	darwin.SetReply("draggingSession:endedAtPoint:operation:", darwin.Reply{Record: true})
+	// Retained, so that no later session gets this one's address meanwhile.
+	darwin.SetReply("draggingSession:endedAtPoint:operation:", darwin.Reply{Record: true, Retain: 1 << 2})
 }
 
 func registerDragTypes(view darwin.ID) {
@@ -94,6 +95,7 @@ type dndState struct {
 	escape   darwin.ID    // retained: the press that ends the session (armEscape)
 	sessions int          // how many have started, for tests
 	inEvent  bool         // ownDragEvent looks for a drag that is back
+	lastSeq  darwin.ID    // the draggingSequenceNumber of the session before
 	back     bool         // it came back over a window of ours
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
@@ -119,6 +121,10 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		switch c.Sel {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
+			if n := sender.Send("draggingSequenceNumber"); n != 0 && n == d.lastSeq {
+				sender.Release() // of a session that is over: the app has that drag
+				break
+			}
 			if d.out != nil && !b.isOurSession(sender) {
 				b.abandonSession()
 			}
@@ -182,6 +188,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if cocoaDebug {
 				println("radui dnd: ended, operation", c.Ints[3])
 			}
+			c.Arg(2).Release() // only compared from here on
 			if d.out == nil || c.Arg(2) != d.session || d.back && c.Ints[3] == dragOpNone {
 				break // the app has that drag back, or dealt with its drop
 			}
@@ -232,7 +239,7 @@ func (b *cocoaBackend) isOurSession(sender darwin.ID) bool {
 // abandonSession ends a drag of ours whose session is over without
 // AppKit having said so.
 func (b *cocoaBackend) abandonSession() {
-	b.dnd.removeImage()
+	b.dnd.imageDir = "" // a target may have taken the file
 	if _, src := b.endSession(); src != nil {
 		b.app.push(DragEndEvent{Window: src.w})
 	}
@@ -541,6 +548,7 @@ func (b *cocoaBackend) giveToAppKit() bool {
 func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	d := &b.dnd
 	o, src := d.out, d.srcWin
+	d.lastSeq = d.session.Send("draggingSequenceNumber")
 	d.session.Release()
 	d.srcWin, d.out, d.session, d.back = nil, nil, 0, false
 	setDragReply(dragOpNone)

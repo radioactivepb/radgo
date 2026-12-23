@@ -170,6 +170,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		// Out to the menu bar, which takes nothing, and released at once:
 		// the session must not wait for another release.
 		evs, started, longest, accept = nil, false, 0, utf8
+		sessions := cw.b.dnd.sessions
 		bar := [2]float64{from[0] + 200, 3}
 		done := make(chan struct{})
 		go func() {
@@ -193,6 +194,9 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			}
 		}
 		t.Logf("flick: the app's loop stood still for at most %v", longest)
+		if n := cw.b.dnd.sessions - sessions; n != 1 {
+			t.Errorf("flick: given to AppKit %d times, want 1", n)
+		}
 		if ends := findAll[DragEndEvent](evs); longest > time.Second || len(ends) != 1 || ends[0].Action != DragNone {
 			t.Errorf("flick: ends %+v, loop still for %v; want one end that nothing took", ends, longest)
 		}

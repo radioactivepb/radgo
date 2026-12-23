@@ -1,6 +1,7 @@
 package window
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,13 @@ func TestDragLine(t *testing.T) {
 		if got := dragLine(c.it); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.it, got, c.want)
 		}
+	}
+}
+
+func TestByCanonicalName(t *testing.T) {
+	data := map[string][]byte{"STRING": nil, "UTF8_STRING": nil, "text/plain": nil, "image/png": nil, "text/plain;charset=utf-8": nil}
+	want := []string{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "image/png"}
+	if got := byCanonicalName(data); !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
 	}
 }

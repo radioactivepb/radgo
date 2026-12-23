@@ -196,7 +196,8 @@ func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
 // while the C code that makes it holds up the thread, such as ending a
 // drag session of AppKit's that has come back to the app's window. The
 // function runs before that of SetStubNotify, under the same rules. A zero
-// sel or fn takes the trigger away. sel needs a reply with Record set.
+// sel or fn takes the trigger away. sel needs a reply with Record set. Set
+// it on the thread whose C calls produce the callbacks.
 //
 // Experimental: this function may change in a later release.
 func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {

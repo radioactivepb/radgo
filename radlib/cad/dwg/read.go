@@ -62,10 +62,12 @@ var (
 // reads the whole stream into memory, however long it is; with no
 // MaxObjects, MaxEntities or MaxVertices, a small file can still
 // decode into far more memory than its size. Read's cap on decoding
-// work for overlapping objects, which grows with the file size, applies
-// whatever the limits.
+// work for overlapping objects, and on what the pages of an R2004 file
+// decompress to (64 times the file, plus 4 MiB), which grow with the file
+// size, apply whatever the limits.
 type ReadOptions struct {
-	// MaxFileSize limits the file size, in bytes. Zero means
+	// MaxFileSize limits the file size, in bytes, and for R2004, whose
+	// pages are compressed, their decompressed size too. Zero means
 	// DefaultMaxFileSize; a negative value means no limit, which is
 	// math.MaxInt-1, as is any value above it. Read holds the file in
 	// memory, so a limit beyond what the machine can allocate can
@@ -96,7 +98,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 	return Read(f, opt)
 }
 
-// Read reads an R2000 (AC1015) DWG file into a drawing. It is meant
+// Read reads an R2000 (AC1015) or R2004 (AC1018) DWG file into a drawing;
+// the file says which it is. It is meant
 // for checking files that [Write] produced, for example against the
 // DXF of the same drawing, and reads back what Write stores: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
@@ -133,6 +136,11 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in
 // any case) reads as NoPlot, whatever the file says.
 //
+// The true colours of an R2004 file set TrueColor and Color, as those of a
+// DXF file do. No R2004 file of AutoCAD has been read yet, and how it marks
+// layer colours is a guess (see PROVENANCE.md, "Open in R2004"), so do not
+// rely on the layer colours of one.
+//
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a
 // lineweight code that is not one of the standard lineweights or
@@ -144,7 +152,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // not produce and the drawing model cannot hold, such as an INSERT,
 // MTEXT or a 3D entity, a pattern-filled or associative hatch, a
 // rational spline, a curve-fit polyline, an entity with thickness or
-// a non-default extrusion, or relative handle references. Files from
+// a non-default extrusion, a hatch with a gradient, an encrypted file, or
+// relative handle references in an R2000 file. Files from
 // other programs commonly hold some of these. It returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
@@ -160,10 +169,14 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // small objects can cost more (up to about 23 times in total). A
 // crafted object map adds no more than an honest file of the same
 // size costs (about 9 times the file size; see
-// TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc).
+// TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are
+// figures for R2000. R2004 files are compressed: 20,000 circles cost about
+// 17 times the file size, and a crafted file can make Read allocate a few
+// times what its pages may decompress to (see [ReadOptions]).
 //
 // The header, entity and object CRCs are checked (the spec gives their
-// seeds); the object map and class section CRCs are not, because the
+// seeds), and every checksum of an R2004 file's pages; the object map CRCs,
+// and the class section CRC of R2000, are not, because the
 // spec does not give theirs (see PROVENANCE.md).
 //
 // Read reads all of r into memory first. It is safe for concurrent
@@ -291,10 +304,10 @@ func limit(v, def int) int {
 // checkVersion checks the version ID (§3.2.1 p. 19).
 func checkVersion(b []byte) error {
 	switch v := string(b[:6]); {
-	case v == string(R2000):
+	case v == string(R2000), v == string(R2004):
 		return nil
 	case strings.HasPrefix(v, "AC1") && len(strings.Trim(v[3:], "0123456789")) == 0:
-		return fmt.Errorf("%w: version %s (only %s is read)", ErrUnsupported, v, R2000)
+		return fmt.Errorf("%w: version %s (only %s and %s are read)", ErrUnsupported, v, R2000, R2004)
 	}
 	return fmt.Errorf("%w: not a DWG file", ErrFormat)
 }
@@ -307,6 +320,7 @@ type rdObj struct {
 	at     int
 	main   *bitReader // positioned after the common data
 	hs     *bitReader // handle stream, positioned after the common handles
+	noXdic bool       // no extension dictionary handle is stored
 	end    int        // bit position where the handle stream starts
 	size   int        // bytes after the MS size, before the CRC
 	// Values Read does not use, kept for the strict test reader.
@@ -322,7 +336,7 @@ type rdObj struct {
 	prev    uint64
 	next    uint64
 	nolinks bool
-	color   int
+	color   color
 	ltflags int
 	ltype   uint64
 	layer   uint64
@@ -353,17 +367,20 @@ type objInfo struct {
 }
 
 type rdFile struct {
-	b       []byte
-	lim     ReadOptions
-	strict  bool // the test reader: check every value Write fixes
-	chk     *strictChecks
-	hdr     map[string]any
-	classes map[int]rdClass
-	omap    map[uint64]int
-	recs    map[int][2]int // section locators: number -> offset, size
-	imageAt int
-	work    int64 // bytes left in the decode budget
-	verts   int   // vertices left
+	ver      Version
+	b        []byte           // what object offsets count in: the file, or the objects section of R2004
+	con      *containerReader // R2004 only
+	lim      ReadOptions
+	strict   bool // the test reader: check every value Write fixes
+	chk      *strictChecks
+	hdr      map[string]any
+	classes  map[int]rdClass
+	omap     map[uint64]int
+	recs     map[int][2]int // section locators: number -> offset, size
+	imageAt  int
+	template []byte // for the strict test reader
+	work     int64  // bytes left in the decode budget
+	verts    int    // vertices left
 	// Filled by the strict test reader only.
 	objs map[uint64]objInfo
 	refs []href // every handle reference seen
@@ -387,16 +404,11 @@ func tooLarge(format string, a ...any) error {
 func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
 
 // parseFile reads the file header, the header variables, the classes
-// and the object map of an R2000 file. Objects are decoded when they
-// are looked up.
+// and the object map. Objects are decoded when they are looked up.
 func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	f := &rdFile{
 		b: b, lim: lim, strict: strict,
 		classes: map[int]rdClass{}, recs: map[int][2]int{},
-		// Each object is decoded about twice (looked up from its
-		// table or list, and from its parent); overlapping objects
-		// could make that quadratic, so the work is capped.
-		work:  4*int64(len(b)) + 1<<20,
 		verts: lim.MaxVertices,
 	}
 	if len(b) < 0x19 {
@@ -405,24 +417,89 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	if err := checkVersion(b); err != nil {
 		return nil, err
 	}
+	f.ver = Version(b[:6])
+	var header, classes, omap []byte
+	var err error
+	if f.ver >= R2004 {
+		header, classes, omap, err = f.sectionsR2004()
+	} else {
+		header, classes, omap, err = f.sectionsR2000()
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Each object is decoded about twice (looked up from its table or
+	// list, and from its parent); overlapping objects could make that
+	// quadratic, so the work is capped.
+	f.work = 4*int64(len(f.b)) + 1<<20
+
+	// §9: the header variables section.
+	hd, err := f.sentinelSection(header, sentHeaderStart, sentHeaderEnd, true)
+	if err != nil {
+		return nil, fmt.Errorf("header: %w", err)
+	}
+	if f.hdr, err = f.readHeaderVars(hd); err != nil {
+		return nil, err
+	}
+	if err := f.readClasses(classes); err != nil {
+		return nil, err
+	}
+
+	// §23: object map. The first pass checks it and counts its
+	// entries, so the map is allocated once at its final size.
+	n, err := f.objectMap(omap, nil)
+	if err != nil {
+		return nil, err
+	}
+	f.omap = make(map[uint64]int, n)
+	if _, err := f.objectMap(omap, f.omap); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// sectionsR2004 opens the container of an R2004 file and returns three of
+// its sections. From then on f.b is the section of the objects.
+func (f *rdFile) sectionsR2004() (header, classes, omap []byte, err error) {
+	if f.con, err = openContainer(f.b, f.lim.MaxFileSize, f.strict); err != nil {
+		return nil, nil, nil, err
+	}
+	for _, s := range []struct {
+		name string
+		to   *[]byte
+	}{{secHeader, &header}, {secClasses, &classes}, {secHandles, &omap}, {secObjects, &f.b}} {
+		if *s.to, err = f.con.section(s.name); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return header, classes, omap, nil
+}
+
+// sectionsR2000 reads the file header of an R2000 file and returns the
+// sections its locators name.
+func (f *rdFile) sectionsR2000() (header, classes, omap []byte, err error) {
+	b, strict := f.b, f.strict
+	bad := func(format string, a ...any) ([]byte, []byte, []byte, error) {
+		return nil, nil, nil, formatErr(format, a...)
+	}
 	// §3.2.1: six zeros and a one after the version ID.
 	if strict && !bytes.Equal(b[6:13], []byte{0, 0, 0, 0, 0, 0, 1}) {
-		return nil, formatErr("bytes 6-12 % x", b[6:13])
+		return bad("bytes 6-12 % x", b[6:13])
 	}
 	f.imageAt = int(le32(b[0x0D:]))
 	// §3.2.6: section locator records of RC number, RL seeker, RL size.
 	n := int(le32(b[0x15:]))
 	if n < 3 || n > 6 || strict && n != 5 {
-		return nil, formatErr("%d section locators", n)
+		return bad("%d section locators", n)
 	}
 	p := 0x19
 	if p+9*n+18 > len(b) {
-		return nil, formatErr("file too short")
+		return bad("file too short")
 	}
 	for i := 0; i < n; i++ {
 		at, size := int64(le32(b[p+1:])), int64(le32(b[p+5:]))
 		if at+size > int64(len(b)) {
-			return nil, formatErr("section %d outside the file", b[p])
+			return bad("section %d outside the file", b[p])
 		}
 		f.recs[int(b[p])] = [2]int{int(at), int(size)}
 		p += 9
@@ -435,63 +512,65 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	}
 	if strict || n == 5 {
 		if crc != binary.LittleEndian.Uint16(b[p:]) {
-			return nil, formatErr("file header CRC")
+			return bad("file header CRC")
 		}
 	}
 	if !bytes.Equal(b[p+2:p+18], sentFileHeader[:]) {
-		return nil, formatErr("file header sentinel")
+		return bad("file header sentinel")
 	}
 	for i := 0; i < 3; i++ {
 		if _, ok := f.recs[i]; !ok {
-			return nil, formatErr("no section locator %d", i)
+			return bad("no section locator %d", i)
 		}
 	}
+	part := func(i int) []byte { return b[f.recs[i][0] : f.recs[i][0]+f.recs[i][1]] }
+	return part(0), part(1), part(2), nil
+}
 
-	// §9: the header variables section.
-	hd, err := f.sentinelSection(0, sentHeaderStart, sentHeaderEnd, true)
+// readClasses reads the classes section (§10.1 p. 84, §10.2 pp. 84-85).
+func (f *rdFile) readClasses(s []byte) error {
+	// Of R2000's classes section only AutoCAD's files say what the CRC is.
+	cd, err := f.sentinelSection(s, sentClassesStart, sentClassesEnd, f.strict || f.ver >= R2004)
 	if err != nil {
-		return nil, fmt.Errorf("header: %w", err)
-	}
-	if f.hdr, err = f.readHeaderVars(hd); err != nil {
-		return nil, err
-	}
-
-	// §10.1: classes.
-	cd, err := f.sentinelSection(1, sentClassesStart, sentClassesEnd, strict)
-	if err != nil {
-		return nil, fmt.Errorf("classes: %w", err)
+		return fmt.Errorf("classes: %w", err)
 	}
 	cr := &bitReader{b: cd}
+	highest := 0
+	if f.ver >= R2004 {
+		highest = int(cr.bs())
+		cr.rc()
+		cr.rc()
+		cr.bit()
+	}
+	last := 0
 	for cr.left() >= 8*8 && cr.err == nil {
 		num := int(cr.bs())
-		cr.bs() // version
+		cr.bs() // version, proxy flags
 		cr.text()
 		cr.text()
 		dxf := cr.text()
 		cr.bit()
 		id := cr.bs()
+		if f.ver >= R2004 {
+			cr.bl() // count of objects
+			cr.bs() // DWG version, maintenance version
+			cr.bs()
+			cr.bl() // unknown
+			cr.bl()
+		}
 		if cr.err == nil && id != 0x1F2 && id != 0x1F3 {
-			return nil, formatErr("class %d item class id %#x", num, id)
+			return formatErr("class %d item class id %#x", num, id)
 		}
 		f.classes[num] = rdClass{dxf: dxf, entity: id == 0x1F2}
+		last = num
 	}
 	if cr.err != nil {
-		return nil, formatErr("classes: %v", cr.err)
+		return formatErr("classes: %v", cr.err)
 	}
-
-	// §23.1: object map. The first pass checks it and counts its
-	// entries, so the map is allocated once at its final size.
-	r := f.recs[2]
-	om := b[r[0] : r[0]+r[1]]
-	n, err = f.objectMap(om, nil)
-	if err != nil {
-		return nil, err
+	if f.strict && f.ver >= R2004 && (last != highest || cr.left() > 7) {
+		return formatErr("classes: the last is %d, not %d, %d bits left", last, highest, cr.left())
 	}
-	f.omap = make(map[uint64]int, n)
-	if _, err := f.objectMap(om, f.omap); err != nil {
-		return nil, err
-	}
-	return f, nil
+	return nil
 }
 
 // minObjectBytes is the fewest bytes of a file an object of a
@@ -575,18 +654,19 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 	return n, nil
 }
 
-// sentinelSection checks a section framed by sentinels with an RL size
+// sentinelSection checks the section s framed by sentinels with an RL size
 // and a CRC seeded 0xC0C1 over size and data (§9 pp. 70, 80; §10.1
 // p. 84), and returns the data. The CRC is checked when checkCRC is set.
-func (f *rdFile) sentinelSection(rec int, start, end [16]byte, checkCRC bool) ([]byte, error) {
-	r := f.recs[rec]
-	s := f.b[r[0] : r[0]+r[1]]
+func (f *rdFile) sentinelSection(s []byte, start, end [16]byte, checkCRC bool) ([]byte, error) {
+	if f.ver >= R2004 && start == sentClassesStart && len(s) > 8 {
+		s = s[:len(s)-8] // eight unknown bytes (§10.1 p. 84)
+	}
 	if len(s) < 38 || !bytes.Equal(s[:16], start[:]) {
 		return nil, formatErr("start sentinel")
 	}
 	n := int64(le32(s[16:]))
 	if 16+4+n+2+16 > int64(len(s)) || f.strict && 16+4+n+2+16 != int64(len(s)) {
-		return nil, formatErr("size %d does not fit locator size %d", n, len(s))
+		return nil, formatErr("size %d does not fit section size %d", n, len(s))
 	}
 	if checkCRC && crc8(crcSeedSection, s[16:20+n]) != binary.LittleEndian.Uint16(s[20+n:]) {
 		return nil, formatErr("CRC")
@@ -656,8 +736,14 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		o.mode = r.bb()
 		o.reactors = int(r.bl())
+		o.noXdic = f.ver >= R2004 && r.bit()
 		o.nolinks = r.bit()
-		o.color = int(r.bs())
+		colorRef := false
+		if f.ver >= R2004 {
+			o.color, colorRef = r.enc()
+		} else {
+			o.color = r.cmc(f.ver)
+		}
 		o.ltscale = r.bd()
 		o.ltflags = r.bb()
 		if ps := r.bb(); ps == 3 {
@@ -665,7 +751,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		o.invis = int(r.bs())
 		o.lweight = int(r.rc())
-		if o.nolinks && o.mode != 0 {
+		if o.nolinks && o.mode != 0 && f.ver < R2004 {
 			return nil, unsupported("entity %X has implicit links", o.handle)
 		}
 		if err := o.common(); err != nil {
@@ -675,12 +761,16 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 			o.prev = o.ref(4).h
 			o.next = o.ref(4).h
 		}
+		if colorRef {
+			o.ref(5)
+		}
 		o.layer = o.ref(5).h
 		if o.ltflags == 3 {
 			o.ltype = o.ref(5).h
 		}
 	} else {
 		o.reactors = int(r.bl())
+		o.noXdic = f.ver >= R2004 && r.bit()
 		if err := o.common(); err != nil {
 			return nil, err
 		}
@@ -710,7 +800,9 @@ func (o *rdObj) common() error {
 	for i := 0; i < o.reactors; i++ {
 		o.reactor = o.ref(4).h
 	}
-	o.xdic = o.ref(3).h
+	if !o.noXdic {
+		o.xdic = o.ref(3).h
+	}
 	return nil
 }
 
@@ -726,6 +818,8 @@ func (o *rdObj) strictCommon() error {
 		return fmt.Errorf("%d reactors, want %d", o.reactors, want)
 	case want == 1 && o.reactor != o.owner:
 		return fmt.Errorf("reactor %X, want the owner %X", o.reactor, o.owner)
+	case o.f.ver >= R2004 && (!o.noXdic || o.entity && !o.nolinks):
+		return fmt.Errorf("flags: no xdictionary %v, no links %v", o.noXdic, o.nolinks)
 	case o.xdic != 0:
 		return fmt.Errorf("xdictionary %X", o.xdic)
 	case o.entity && o.ltscale != 1:
@@ -763,10 +857,14 @@ func (f *rdFile) note(h href) {
 // ref reads a handle reference with the expected code. Read takes the
 // absolute codes 0 and 2-5, whatever the code (they only say how the
 // handle owns or points); the strict test reader wants the code Write
-// uses. Relative codes (above 5) fail as unsupported.
+// uses. Relative codes (above 5, §2.13 pp. 14-15) count from the object's
+// own handle; in R2000 files they fail as unsupported.
 func (o *rdObj) ref(code int) href {
 	r := o.hs
 	h := r.handle()
+	if o.f.ver >= R2004 && !o.f.strict {
+		h = h.absolute(o.handle)
+	}
 	switch {
 	case r.err != nil:
 	case h.code > 5:
@@ -846,21 +944,33 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	r.bl()
 	r.bl()
-	v["VPENT_CURRENT"] = r.handle().h
-	for i := 0; i < 20; i++ {
+	r2004 := f.ver >= R2004
+	bits, longs := 20, 0
+	if r2004 {
+		bits, longs = 21, 3
+	} else {
+		v["VPENT_CURRENT"] = r.handle().h
+	}
+	for i := 0; i < bits; i++ {
 		r.bit() // DIMASO .. PELLIPSE
 	}
-	for i := 0; i < 27; i++ {
-		r.bs() // PROXYGRAPHICS .. TEXTQLTY
+	for i := 0; i < 8; i++ {
+		r.bs() // PROXYGRAPHICS .. PDMODE
+	}
+	for i := 0; i < longs; i++ {
+		r.bl()
+	}
+	for i := 0; i < 19; i++ {
+		r.bs() // USERI1 .. TEXTQLTY
 	}
 	for i := 0; i < 21; i++ {
 		r.bd() // LTSCALE .. CELTSCALE
 	}
 	r.text() // MENUNAME
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 8+longs; i++ {
 		r.bl() // dates
 	}
-	v["CECOLOR"] = int(r.bs())
+	v["CECOLOR"] = r.cmc(f.ver).index
 	v["HANDSEED"] = r.handle().h
 	for _, n := range []string{"CLAYER", "TEXTSTYLE", "CELTYPE", "DIMSTYLE", "CMLSTYLE"} {
 		v[n] = r.handle().h
@@ -906,7 +1016,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		r.bit()
 	}
 	for i := 0; i < 3; i++ {
-		r.bs() // DIMCLRD/E/T
+		r.cmc(f.ver) // DIMCLRD/E/T
 	}
 	for i := 0; i < 11; i++ {
 		r.bs() // DIMADEC .. DIMJUST
@@ -925,6 +1035,9 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	r.bs()
 	r.bs() // DIMLWD, DIMLWE
 	for _, n := range []string{"BLOCK_CONTROL", "LAYER_CONTROL", "STYLE_CONTROL", "LTYPE_CONTROL", "VIEW_CONTROL", "UCS_CONTROL", "VPORT_CONTROL", "APPID_CONTROL", "DIMSTYLE_CONTROL", "VPENT_CONTROL", "DICT_GROUP", "DICT_MLINESTYLE", "DICT_NAMED"} {
+		if r2004 && n == "VPENT_CONTROL" {
+			continue
+		}
 		v[n] = r.handle().h
 	}
 	r.bs()
@@ -934,6 +1047,10 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	for _, n := range []string{"DICT_LAYOUTS", "DICT_PLOTSETTINGS", "DICT_PLOTSTYLES"} {
 		v[n] = r.handle().h
 	}
+	if r2004 {
+		r.handle() // materials
+		r.handle() // colours
+	}
 	v["FLAGS"] = int(r.bl())
 	v["INSUNITS"] = int(r.bs())
 	if r.bs() == 3 {
@@ -941,6 +1058,16 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	v["FINGERPRINTGUID"] = r.text()
 	v["VERSIONGUID"] = r.text()
+	if r2004 {
+		for i := 0; i < 6; i++ {
+			r.rc() // SORTENTS .. HALOGAP
+		}
+		r.bs() // OBSCUREDCOLOR
+		r.bs() // INTERSECTIONCOLOR
+		r.rc() // OBSCUREDLTYPE
+		r.rc() // INTERSECTIONDISPLAY
+		r.text()
+	}
 	for _, n := range []string{"BR_PAPER", "BR_MODEL", "LT_BYLAYER", "LT_BYBLOCK", "LT_CONTINUOUS"} {
 		v[n] = r.handle().h
 	}
@@ -1058,7 +1185,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		name := o.tableEntry(lc)
 		flags := int(o.main.bs())
-		aci := int(o.main.bs())
+		col := o.main.cmc(f.ver)
 		o.ref(5) // xref block
 		ps := o.ref(5)
 		lt := o.ref(5)
@@ -1070,7 +1197,13 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 				return nil, err
 			}
 		}
-		l := readLayer(name, flags, aci)
+		if col.index == -1 {
+			col.index = drawing.NearestACI(col.rgb)
+		}
+		l := readLayer(name, flags, col.index)
+		if col.isTrue {
+			l.Color, l.TrueColor = col.rgb, true
+		}
 		t.layers[h] = name
 		if name == "" {
 			continue
@@ -1197,51 +1330,34 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 	}
 
-	first, last, err := f.modelSpace()
+	ms, err := f.modelSpace()
 	if err != nil {
 		return nil, err
 	}
-
-	// Model space entities, linked by their previous and next handles
-	// (§20.4.2 p. 108).
-	var prev uint64
-	var loop loopCheck
-	for h := first; h != 0; {
-		if loop.seen(h) {
-			return nil, formatErr("entity list loops")
-		}
-		o, err := f.obj(h, -1)
-		if err != nil {
-			return nil, err
-		}
+	err = f.walk(ms, func(o *rdObj) error {
+		h := o.handle
 		if !o.entity || o.mode != 2 {
-			return nil, formatErr("model space object %X: type %#x, mode %d", h, o.typ, o.mode)
-		}
-		if f.strict && o.prev != prev {
-			return nil, formatErr("entity %X: prev %X, want %X", h, o.prev, prev)
+			return formatErr("model space object %X: type %#x, mode %d", h, o.typ, o.mode)
 		}
 		if len(d.Entities) >= f.lim.MaxEntities {
-			return nil, fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
+			return fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
 		}
 		e, err := f.entity(o, t)
 		if err != nil {
-			return nil, fmt.Errorf("entity %X: %w", h, err)
+			return fmt.Errorf("entity %X: %w", h, err)
 		}
 		if !finiteEntity(e) {
 			// cad/dxf's Read refuses these too.
-			return nil, formatErr("entity %X: non-finite number", h)
+			return formatErr("entity %X: non-finite number", h)
 		}
 		d.Entities = append(d.Entities, e)
-		if h == last {
-			if f.strict && o.next != 0 {
-				return nil, formatErr("last entity has next %X", o.next)
-			}
-			break
-		}
-		prev, h = h, o.next
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if f.strict && (first == 0 && last != 0 || first != 0 && len(d.Entities) == 0) {
-		return nil, formatErr("first/last %X/%X", first, last)
+	if f.strict && f.ver < R2004 && (ms.first == 0 && ms.last != 0 || ms.first != 0 && len(d.Entities) == 0) {
+		return nil, formatErr("first/last %X/%X", ms.first, ms.last)
 	}
 	if d.Layouts, err = f.layouts(); err != nil {
 		return nil, err
@@ -1316,33 +1432,90 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 	return nil
 }
 
-// modelSpace returns the first and last entity of the model space
-// block record.
-func (f *rdFile) modelSpace() (first, last uint64, err error) {
+// modelSpace returns the model space block record.
+func (f *rdFile) modelSpace() (br rdBlock, err error) {
 	ms := f.hv("BR_MODEL")
 	_, hard, err := f.control(f.hv("BLOCK_CONTROL"), typeBlockControl, 2)
 	if err != nil {
-		return 0, 0, err
+		return br, err
 	}
 	if f.strict && (hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
-		return 0, 0, formatErr("block control entries %X", hard)
+		return br, formatErr("block control entries %X", hard)
 	}
-	br, err := f.blockRecord(ms)
+	br, err = f.blockRecord(ms)
 	if err != nil {
-		return 0, 0, fmt.Errorf("model space record: %w", err)
+		return br, fmt.Errorf("model space record: %w", err)
 	}
 	if f.chk != nil {
 		if err := f.chk.modelSpace(f, br.name, br.blk, br.endblk, br.layout); err != nil {
-			return 0, 0, err
+			return br, err
 		}
 	}
-	return br.first, br.last, nil
+	return br, nil
 }
 
 // rdBlock is a block record: its name and handles.
 type rdBlock struct {
 	name                             string
 	blk, first, last, endblk, layout uint64
+	owned                            []uint64 // R2004: all its entities, in place of first and last
+}
+
+// walk calls fn for the objects of the block b in their order: those that
+// follow each other by their next handles (§20.4.2 p. 107), or for R2004
+// those the record lists.
+func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
+	if f.ver >= R2004 {
+		for _, h := range b.owned {
+			o, err := f.obj(h, -1)
+			if err != nil {
+				return err
+			}
+			if err := fn(o); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var prev uint64
+	var loop loopCheck
+	for h := b.first; h != 0; {
+		if loop.seen(h) {
+			return formatErr("entity list loops")
+		}
+		o, err := f.obj(h, -1)
+		if err != nil {
+			return err
+		}
+		if f.strict && o.prev != prev {
+			return formatErr("entity %X: prev %X, want %X", h, o.prev, prev)
+		}
+		if err := fn(o); err != nil {
+			return err
+		}
+		if h == b.last {
+			if f.strict && o.next != 0 {
+				return formatErr("last entity has next %X", o.next)
+			}
+			break
+		}
+		prev, h = h, o.next
+	}
+	return nil
+}
+
+// owned reads n handles of the objects o holds (R2004). There cannot be
+// more than the file has objects.
+func (o *rdObj) owned(n int) []uint64 {
+	if n < 0 || n > o.hs.left()/8 || n > len(o.f.omap) {
+		o.hs.fail(fmt.Errorf("%d owned objects", n))
+		return nil
+	}
+	hs := make([]uint64, 0, n)
+	for i := 0; i < n && o.hs.err == nil; i++ {
+		hs = append(hs, o.ref(3).h)
+	}
+	return hs
 }
 
 // blockRecord reads the BLOCK HEADER h of model or paper space (§20.4.52
@@ -1357,6 +1530,10 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	for i := 0; i < 5; i++ {
 		m.bit()
 	}
+	owned := 0
+	if f.ver >= R2004 {
+		owned = int(m.bl())
+	}
 	m.bd3r() // base point
 	m.text() // xref path
 	inserts := 0
@@ -1370,8 +1547,12 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	}
 	br.ref(5) // NULL
 	b.blk = br.ref(3).h
-	b.first = br.ref(4).h
-	b.last = br.ref(4).h
+	if f.ver >= R2004 {
+		b.owned = br.owned(owned)
+	} else {
+		b.first = br.ref(4).h
+		b.last = br.ref(4).h
+	}
 	b.endblk = br.ref(3).h
 	b.layout = br.ref(5).h
 	return b, br.done()
@@ -1388,7 +1569,9 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 	if name != "0" {
 		st.Layer = name
 	}
-	switch n := o.color; {
+	switch n := o.color.index; {
+	case n == -1:
+		st.ACI = drawing.NearestACI(o.color.rgb)
 	case n == 0:
 		st.ACI = drawing.ACIByBlock
 	case n > 0 && n <= 256:
@@ -1396,6 +1579,9 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 		if n < 256 {
 			st.Color = drawing.ACIColor(n)
 		}
+	}
+	if o.color.isTrue {
+		st.Color, st.TrueColor = o.color.rgb, true
 	}
 	switch o.ltflags {
 	case 1:
@@ -1637,15 +1823,32 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	}
 	p.Closed = fl&1 != 0
 	p.LineWidth = w1
-	firstV, lastV := o.ref(4).h, o.ref(4).h
+	r2004 := f.ver >= R2004
+	var firstV, lastV uint64
+	var owned []uint64
+	if r2004 {
+		n := int(m.bl())
+		if m.err != nil {
+			return p, nil
+		}
+		owned = o.owned(n)
+	} else {
+		firstV, lastV = o.ref(4).h, o.ref(4).h
+	}
 	seq := o.ref(3).h
 	if o.hs.err != nil {
 		return p, nil
 	}
+	if r2004 {
+		if len(owned) == 0 {
+			return nil, unsupported("POLYLINE without vertices")
+		}
+		firstV, lastV = owned[0], owned[len(owned)-1]
+	}
 	var prev uint64
 	var loop loopCheck
-	for h := firstV; ; {
-		if loop.seen(h) {
+	for i, h := 0, firstV; ; i++ {
+		if !r2004 && loop.seen(h) {
 			return nil, formatErr("vertex list loops")
 		}
 		if err := f.take(1); err != nil {
@@ -1655,7 +1858,7 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 		if err != nil {
 			return nil, err
 		}
-		if v.mode != 0 || v.owner != o.handle || f.strict && (v.prev != prev || v.layer != o.layer || v.color != o.color) {
+		if v.mode != 0 || v.owner != o.handle || f.strict && (!r2004 && v.prev != prev || v.layer != o.layer || v.color != o.color) {
 			return nil, formatErr("vertex %X links", h)
 		}
 		vm := v.main
@@ -1681,6 +1884,13 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 			return nil, unsupported("VERTEX widths %v %v in a polyline of width %v", sw, ew, w1)
 		}
 		p.Vertices = append(p.Vertices, drawing.Vertex{P: drawing.Point{X: pt[0], Y: pt[1]}, Bulge: bulge})
+		if r2004 {
+			if i+1 == len(owned) {
+				break
+			}
+			h = owned[i+1]
+			continue
+		}
 		if h == lastV {
 			if f.strict && v.next != 0 {
 				return nil, formatErr("last vertex next %X", v.next)
@@ -1707,6 +1917,18 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 	m := o.main
 	h := &drawing.Hatch{Style: st}
+	if f.ver >= R2004 { // §20.4.75 p. 188
+		gradient := m.bl()
+		m.bl() // reserved
+		m.bd() // angle
+		m.bd() // shift
+		m.bl() // single colour
+		m.bd() // tint
+		if n := m.bl(); (gradient != 0 || n != 0) && m.err == nil {
+			return nil, unsupported("HATCH with a gradient")
+		}
+		m.skipText() // name
+	}
 	m.bd() // Z
 	ext := m.bd3r()
 	name := m.text()

@@ -69,11 +69,20 @@ func layerDrawing() *drawing.Drawing {
 }
 
 // storedLayer is l as Read gives it back. "DASHED" is the only linetype.
-func storedLayer(l drawing.Layer) drawing.Layer {
-	if l.ACI < 1 || l.ACI > 255 {
+func storedLayer(l drawing.Layer) drawing.Layer { return storedLayerAs(l, R2000) }
+
+// storedLayerAs is storedLayer for a version. R2004 stores the true colour
+// of a layer in place of its index.
+func storedLayerAs(l drawing.Layer, v Version) drawing.Layer {
+	trueColor := l.TrueColor && v >= R2004
+	if trueColor {
+		l.ACI = drawing.NearestACI(l.Color)
+	} else if l.ACI < 1 || l.ACI > 255 {
 		l.ACI = drawing.NearestACI(l.Color)
 	}
-	l.Color, l.TrueColor = drawing.ACIColor(l.ACI), false
+	if l.TrueColor = trueColor; !trueColor {
+		l.Color = drawing.ACIColor(l.ACI)
+	}
 	switch {
 	case l.Lineweight > 0:
 		l.Lineweight, l.Hairline = drawing.NearestLineweight(float64(l.Lineweight)/100), false
@@ -109,6 +118,9 @@ func layerNamed(t testing.TB, d *drawing.Drawing, name string) drawing.Layer {
 func TestLayerSettings(t *testing.T) {
 	d := layerDrawing()
 	fromDWG, _ := roundTrip(t, d)
+	if as2004, _ := roundTripAs(t, d, R2004); !reflect.DeepEqual(as2004, fromDWG) {
+		t.Errorf("R2004 reads as %+v\nR2000 %+v", as2004, fromDWG)
+	}
 	seen := map[string]bool{}
 	for _, l := range d.Layers {
 		if u := strings.ToUpper(l.Name); !seen[u] {
@@ -293,6 +305,10 @@ func FuzzLayers(f *testing.F) {
 		want := storedLayer(in)
 		if got, _ := roundTrip(t, d); layerNamed(t, got, name) != want {
 			t.Errorf("DWG: got %+v\nwant %+v", layerNamed(t, got, name), want)
+		}
+		got, _ := roundTripAs(t, d, R2004)
+		if l, want := layerNamed(t, got, name), storedLayerAs(in, R2004); l != want {
+			t.Errorf("DWG R2004: got %+v\nwant %+v", l, want)
 		}
 		if name == "0" && !in.TrueColor && (aci < 1 || aci > 255) {
 			want.ACI, want.Color = 7, drawing.ACIColor(7) // Color alone does not count

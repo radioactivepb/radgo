@@ -37,6 +37,7 @@ func (f *rdFile) verifyAll() error {
 
 func (f *rdFile) verifyObject(o *rdObj) error {
 	m := o.main
+	r2004 := f.ver >= R2004
 	ctrl := func(extra int) {
 		n := int(m.bl())
 		if n < 0 || n > m.left()+o.hs.left() {
@@ -79,6 +80,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		for i := 0; i < 5; i++ {
 			m.bit()
 		}
+		owned := 0
+		if r2004 {
+			owned = int(m.bl())
+		}
 		m.bd3r()
 		m.text()
 		for m.rc() != 0 && m.err == nil {
@@ -87,8 +92,16 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bl()
 		o.ref(5)
 		blk := o.ref(3).h
-		o.ref(4)
-		o.ref(4)
+		if r2004 {
+			for i := 0; i < owned; i++ {
+				if h := o.ref(3).h; !f.objs[h].entity {
+					return fmt.Errorf("owned object %X is no entity", h)
+				}
+			}
+		} else {
+			o.ref(4)
+			o.ref(4)
+		}
 		end := o.ref(3).h
 		o.ref(5)
 		for _, h := range []uint64{blk, end} {
@@ -177,8 +190,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		for i := 0; i < 4; i++ {
 			m.bit()
 		}
-		for i := 0; i < 14; i++ {
-			m.bs() // DIMCLRD .. DIMJUST
+		for i := 0; i < 3; i++ {
+			m.cmc(f.ver) // DIMCLRD, DIMCLRE, DIMCLRT
+		}
+		for i := 0; i < 11; i++ {
+			m.bs() // DIMADEC .. DIMJUST
 		}
 		m.bit()
 		m.bit()
@@ -220,13 +236,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.text()
 		m.text()
 		m.bs()
-		m.bs()
+		m.cmc(f.ver) // fill
 		m.bd()
 		m.bd()
 		n := int(m.rc())
 		for i := 0; i < n; i++ {
 			m.bd()
-			m.bs()
+			m.cmc(f.ver)
 			m.bs()
 		}
 	case 500 + classLayout:
@@ -248,7 +264,9 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		for i := 0; i < 4; i++ {
 			m.bd()
 		}
-		m.text()
+		if !r2004 {
+			m.text()
+		}
 		m.bd()
 		m.bd()
 		m.text()
@@ -256,6 +274,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd()
 		m.bd()
 		m.bd()
+		if r2004 {
+			m.bs()
+			m.bs()
+			m.bs()
+		}
 		m.text()
 		m.bl()
 		m.bs()
@@ -270,6 +293,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bs()
 		m.bd3r()
 		m.bd3r()
+		viewports := 0
+		if r2004 {
+			viewports = int(m.rl())
+			o.ref(5) // plot view
+		}
 		br := o.ref(4)
 		if b, ok := f.objs[br.h]; !ok || b.typ != typeBlockHeader {
 			return fmt.Errorf("layout block record %X", br.h)
@@ -277,6 +305,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		o.ref(4)
 		o.ref(5)
 		o.ref(5)
+		for i := 0; i < viewports; i++ {
+			if h := o.ref(4).h; f.objs[h].typ != typeViewport {
+				return fmt.Errorf("layout viewport %X", h)
+			}
+		}
 	default:
 		if o.entity {
 			return nil // model space entities are decoded by toDrawing

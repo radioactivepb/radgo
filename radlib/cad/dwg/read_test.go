@@ -41,6 +41,7 @@ func writerDrawings() map[string]*drawing.Drawing {
 		}},
 	}
 	m["layers"] = layerDrawing()
+	m["true colours"] = trueColors()
 	m["sheets"] = sheetDrawing(drawing.Inches)
 	big := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
 	for i := 0; i < 5000; i++ {
@@ -51,10 +52,39 @@ func writerDrawings() map[string]*drawing.Drawing {
 	return m
 }
 
+// trueColors has true colours on layers and entities, with every kind of
+// index beside them. R2000 stores the indexes only.
+func trueColors() *drawing.Drawing {
+	teal := drawing.Color{R: 1, G: 128, B: 129}
+	d := &drawing.Drawing{Max: drawing.Point{X: 10, Y: 10}, Layers: []drawing.Layer{
+		{Name: "0", Color: drawing.Color{R: 200, G: 90, B: 3}, TrueColor: true},
+		{Name: "teal", Color: teal, TrueColor: true, Off: true, Lineweight: 50},
+		{Name: "teal 30", Color: teal, TrueColor: true, ACI: 30},
+		{Name: "teal 7", Color: teal, TrueColor: true, ACI: 7},
+		{Name: "black", TrueColor: true},
+		{Name: "index", ACI: 30},
+	}}
+	for i, aci := range []int{0, 1, 7, 30, 255, drawing.ACIByLayer, drawing.ACIByBlock} {
+		for _, c := range []drawing.Color{teal, {}, {R: 255, G: 255, B: 255}} {
+			st := drawing.Style{Layer: "teal", ACI: aci, Color: c, TrueColor: true}
+			y := float64(i)
+			d.Entities = append(d.Entities, &drawing.Line{Style: st, P1: drawing.Point{Y: y}, P2: drawing.Point{X: 9, Y: y}},
+				&drawing.Polyline{Style: st, Vertices: []drawing.Vertex{{P: drawing.Point{Y: y}}, {P: drawing.Point{X: 9, Y: y}}, {P: drawing.Point{X: 9}}}},
+				&drawing.Text{Style: st, Height: 1, Value: "t"})
+		}
+	}
+	return d
+}
+
 func mustWrite(t testing.TB, d *drawing.Drawing) []byte {
 	t.Helper()
+	return mustWriteAs(t, d, "")
+}
+
+func mustWriteAs(t testing.TB, d *drawing.Drawing, v Version) []byte {
+	t.Helper()
 	var buf bytes.Buffer
-	if err := Write(&buf, d, nil); err != nil {
+	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -63,15 +93,21 @@ func mustWrite(t testing.TB, d *drawing.Drawing) []byte {
 // The exported reader gives back what Write stored: every entity, the
 // layer, linetype and text style tables, units and extents.
 func TestReadRoundTrip(t *testing.T) {
+	for _, v := range []Version{R2000, R2004} {
+		t.Run(string(v), func(t *testing.T) { testReadRoundTrip(t, v) })
+	}
+}
+
+func testReadRoundTrip(t *testing.T, v Version) {
 	for name, d := range writerDrawings() {
 		t.Run(name, func(t *testing.T) {
-			b := mustWrite(t, d)
+			b := mustWriteAs(t, d, v)
 			got, err := Read(bytes.NewReader(b), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := writerDrawings()[name]
-			normalize(want)
+			normalizeAs(want, v)
 			for i, s := range want.TextStyles {
 				// A TrueType style's family defaults to the font file's
 				// name.
@@ -171,17 +207,23 @@ func TestReadFile(t *testing.T) {
 // angles), which cad/dxf leaves out. DXF strings are shorter, so the
 // long text is left out too.
 func TestReadMatchesDXF(t *testing.T) {
+	for _, v := range []Version{R2000, R2004} {
+		t.Run(string(v), func(t *testing.T) { testReadMatchesDXF(t, v) })
+	}
+}
+
+func testReadMatchesDXF(t *testing.T, v Version) {
 	for name, d := range writerDrawings() {
 		if name == "many lines" || name == "implicit" || name == "long text" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			fromDWG, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+			fromDWG, err := Read(bytes.NewReader(mustWriteAs(t, d, v)), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var buf bytes.Buffer
-			if err := dxf.Write(&buf, writerDrawings()[name], nil); err != nil {
+			if err := dxf.Write(&buf, writerDrawings()[name], &dxf.WriteOptions{Version: dxf.Version(v)}); err != nil {
 				t.Fatal(err)
 			}
 			fromDXF, err := dxf.Read(&buf, nil)
@@ -201,7 +243,15 @@ func TestReadMatchesDXF(t *testing.T) {
 				kept = append(kept, e)
 			}
 			fromDWG.Entities = kept
+			for i := range fromDXF.Layers {
+				if l := &fromDXF.Layers[i]; l.TrueColor {
+					l.ACI = drawing.NearestACI(l.Color) // DWG has no place for the index
+				}
+			}
 			for _, e := range fromDXF.Entities {
+				if st := e.EntityStyle(); st.TrueColor && st.ACI == drawing.ACIByBlock {
+					st.ACI = drawing.NearestACI(st.Color)
+				}
 				if t, ok := e.(*drawing.Text); ok && t.WidthScale == 0 {
 					t.WidthScale = 1
 				}
@@ -265,7 +315,8 @@ func TestReadErrors(t *testing.T) {
 		"short":     {[]byte("AC10"), ErrFormat},
 		"not dwg":   {[]byte("PK\x03\x04 not a drawing at all"), ErrFormat},
 		"dxf":       {[]byte("  0\nSECTION\n"), ErrFormat},
-		"R2004":     {append([]byte("AC1018"), good[6:]...), ErrUnsupported},
+		"R2004":     {append([]byte("AC1018"), good[6:]...), ErrFormat}, // not its container
+		"R2007":     {append([]byte("AC1021"), good[6:]...), ErrUnsupported},
 		"R14":       {append([]byte("AC1014"), good[6:]...), ErrUnsupported},
 		"header 6":  {good[:6], ErrFormat},
 		"truncated": {good[:len(good)/2], ErrFormat},
@@ -360,11 +411,11 @@ func firstEntity(t *testing.T, b []byte) uint64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, _, err := f.modelSpace()
+	ms, err := f.modelSpace()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return first
+	return ms.first
 }
 
 // Entities that Write does not produce return ErrUnsupported.

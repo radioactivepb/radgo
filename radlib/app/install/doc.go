@@ -32,7 +32,8 @@
 // Uninstall. The icon shown is the program's own icon resource (app/build);
 // App.Icon is not used. A running program cannot be deleted, so Uninstall
 // renames the running copy to %TEMP%\radlib-uninstall-<hex>.exe, where
-// it stays until Temp is cleaned. Reinstalling over a running copy moves
+// it stays until Temp is cleaned or a later Install or Uninstall, of any
+// program that uses this package, removes it. Reinstalling over a running copy moves
 // it aside as app/update does. Programs under Program Files or
 // WindowsApps are left alone (ErrManaged).
 //

@@ -119,6 +119,13 @@ type Installation struct {
 	Partial bool
 	// Running means the running program is this installed copy.
 	Running bool
+	// DesktopShortcut means the Desktop shortcut Install made is still
+	// there (Windows). An update that should keep it passes it on as
+	// Options.DesktopShortcut, since Install removes one it is not asked
+	// for.
+	//
+	// Experimental: new in 0.4.
+	DesktopShortcut bool
 }
 
 // UninstallOptions configures Uninstall.
@@ -219,6 +226,7 @@ func Find(id string) (*Installation, error) {
 		}
 		inst.Running = samePath(src, r.Target)
 	}
+	inst.DesktopShortcut = desktopShortcut(d, r)
 	return inst, nil
 }
 

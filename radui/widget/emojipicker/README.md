@@ -116,7 +116,7 @@ Shaping is not cheap: call it once for each emoji and keep the answer. Checking 
 func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggestion
 ```
 
-Suggest returns a function for TextField.Suggest that completes the ":shortcode" before the caret, once two or more of its letters are typed: ":thu" offers 👍 for ":thumbsup:". Each row shows the emoji and its shortcode, with the emoji's name in a's locale as detail; picking it replaces the colon and the letters with the emoji. It offers at most 8 rows. A nil a means English.
+Suggest returns a function for TextField.Suggest that completes the ":shortcode" before the caret, once two or more of its letters are typed: ":thu" offers 👍 for ":thumbsup:". Each row shows the emoji and its shortcode, with the emoji's name in a's locale as detail; picking it replaces the colon and the letters with the emoji. The shortest shortcodes come first, so one typed in full is on top, and those of one length are in the picker's order. It offers at most 8 rows. A nil a means English.
 
 The colon must not follow a letter or number, a colon or a slash, so "12:30", "NOTE:sm" and "http://" offer nothing. Chinese and Japanese characters are the exception, as those scripts put no spaces between words: "日本語:sm" offers completions.
 

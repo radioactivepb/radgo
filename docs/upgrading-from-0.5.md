@@ -113,6 +113,7 @@ t.Cleanup(func() { c.Close() })    // after
 ### 4. Check the things outside your Go code
 
 - **Licence notices.** There is one module now. A script that copies the licences of linked modules gets one directory, `git.radon.win-radon-radgo/` (or however you name it), with `LICENSE`, `NOTICE` and `LICENSES/`. Update any check that looks for the two old names, and any hand-written third-party notice that names radlib-go and radui-go or their versions.
+- **WHATWG.** `radui/widget` contains `radlib/text/textenc`, whose tables come from the WHATWG Encoding Standard (CC BY 4.0). Its notice in `radlib/text/textenc/NOTICE` has to be kept too.
 - **Credit FreeType.** `radui/text` hints text by rules and constants taken from FreeType, under the FreeType License. A program built with RadUI has to mention the FreeType Project in its documentation or its About window, for example: "This software is based in part on the work of the FreeType Team (https://freetype.org)." The full text is in [NOTICE](../NOTICE), section U6.
 - **Offline builds** (Flatpak, vendoring): regenerate the vendored modules.
 - **Scripts and CI** that clone or name the old repos.
@@ -134,6 +135,7 @@ These are the ones an app is most likely to notice. The full lists are at the en
 - On Linux the default UI font is the one set in the desktop's settings.
 - Built-in text (dialog buttons, context menus, accessible names) follows the system language. Call `Root.SetStrings(widget.StringsFor(tag))` with an English tag to keep English, and do that in tests that compare this text.
 - Line wrapping can differ near the limit, mainly next to right-to-left text. Right-to-left layouts now mirror many more widgets.
+- **0.4:** text in windows follows the desktop's hinting and subpixel settings on Linux, and ClearType on Windows. `Theme.NoTextHinting` and `Theme.NoSubpixelText` turn that off.
 
 **Input and windows**
 
@@ -148,12 +150,14 @@ These are the ones an app is most likely to notice. The full lists are at the en
 
 - **Windows:** `sys/keyring`, `sys/autostart`, `sys/idle`, `sys/power`, `sys/hotkey`, `sys/notify`, `sys/tray`, `sys/pty` and `sys/assoc` now work. Before, most returned `ErrUnsupported` or `ErrUnavailable` (`power.Read` returned an empty status with no error, `assoc` could open files but not register types, and `sys/pty` is new). Code that calls them there now shows icons, stores secrets and writes to the user's registry.
 - **Windows secrets:** if your app fell back to its own file when the keyring was unsupported, it now asks an empty Credential Manager and saved logins look lost. Read the old file once, store it in the keyring, check it reads back, then remove the file.
-- `sys/keyring` and `sys/notify` give up after 25 s when `CallTimeout` is zero.
+- `sys/keyring` and `sys/notify` give up after 25 s when `CallTimeout` is zero. A deadline on the context given to `notify.New` is shared by the portal and the fallback; without one, each gets 5 s.
+- `radui/platform/wayland`: if you bind a protocol yourself, send its destructor requests with `Proxy.SendDestructor`. Otherwise object ids are never used again.
 - `sys/dbus` drops a message over 1 MiB and keeps the connection (`Conn.MaxMessage`), and sends invalid UTF-8 as U+FFFD.
 - Wayland: the values of `ContentHintHidden` and `ContentHintSensitive` were swapped to match the protocol.
 
 **Data and errors**
 
+- `doc/pdf` decodes `CCITTFaxDecode` (fax) streams. An app that skipped them as unsupported now gets the pixels, or an error after real work, so count them in a budget of your own.
 - Many readers of untrusted input now have limits, and several errors are now sentinel errors. Compare with `errors.Is`, not `==`, and do not match on error text.
 - `encoding/yaml`, `toml` and `cbor` `Marshal` now fail on invalid UTF-8, and `plist` and `ini` on strings they used to change silently. Check the error before you replace a settings file.
 - `yaml`, `toml` and `plist` `Unmarshal` reject an integer that a float target cannot hold exactly.
@@ -215,7 +219,7 @@ All paths are under `git.radon.win/radon/radgo/radlib/`.
 Their functions panicked or returned "unsupported", so a working app is unlikely to use them.
 
 - Not importable now: `container/btree`, `encoding/jsonpatch`, `encoding/jsonpointer`, `font/fontset`, `image/gfx/displaylist`, `image/incremental`, `net/httpencoding`, `script/js`, `script/js/parser`, `web/csp`, `web/dom`, `web/eventloop`, `web/layout`, `web/wpt`, `web/wpt/server`, `web/wpt/cmd/wptimport`.
-- Implemented since, with a different API: `encoding/msgpack` (the low-level `Append...`, `Reader` and `Writer` are gone), `text/diff` (the merge API is gone), `math/geom` (`CubicBez.IntersectCubic` and `ErrUnsupported` removed, `DefaultMaxIntersections` lowered), `font/fontconfig` (`ErrLimit` removed), `image/bmp` and `image/ico` (`Decoder.MaxPixels` is an `int`), `encoding/jsonc`, `text/fuzzy` and `text/glob` (some types are no longer comparable with `==`).
+- Implemented since, with a different API: `encoding/msgpack` (the low-level `Append...`, `Reader` and `Writer` are gone), `text/diff` (the merge API is gone), `math/geom` (`CubicBez.IntersectCubic` and `ErrUnsupported` removed, `DefaultMaxIntersections` lowered), `font/fontconfig` (`ErrLimit` removed), `image/bmp` and `image/ico` (`Decoder.MaxPixels` is an `int`), `encoding/jsonc`, `text/fuzzy` and `text/glob` (some types are no longer comparable with `==`; in 0.4 `glob.SyntaxError.Pos` became `Offset`).
 
 ## Also new in 0.4
 

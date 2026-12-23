@@ -369,12 +369,19 @@ func (h *hinter) measure(f *Font, script uint8, o *sfnt.Outline) hintMetrics {
 // hinter hints one glyph at a time; it holds the scratch buffers and the
 // last glyph's result.
 type hinter struct {
+	// fullStems makes horizontal strokes at least a pixel thick, as the
+	// instructions in Windows' fonts do; FreeType leaves them thinner.
+	// Glyphs too small for that keep their thickness.
+	fullStems bool
+
 	upem  int32
 	pts   []hintPoint
 	ends  []int // end of each contour in pts
 	segs  []hintSegment
 	edges []hintEdge
 	order []int
+	saved []hintEdge // edges before placing
+	widen bool       // fullStems, while placing a glyph that has room
 
 	scale int64 // 16.16, from font units to 1/64 px
 	knots []hintKnot
@@ -965,6 +972,9 @@ func (h *hinter) rideStem(i, j int) (int32, bool) {
 		if b < 0 || es[a].top || !es[a].done || !es[b].done {
 			continue
 		}
+		if l := es[j].opos - es[i].opos; h.widen && l < 64 && es[b].opos-es[a].opos > 3*l {
+			continue // the uprights of an H, not a stroke like its bar
+		}
 		if min(es[j].opos, es[b].opos) > max(es[i].opos, es[a].opos) {
 			return es[i].opos + es[a].pos - es[a].opos, true
 		}
@@ -979,7 +989,7 @@ func (h *hinter) openGap(i, j int) int32 {
 	es := h.edges
 	below, above := int32(1<<20), int32(1<<20)
 	below0, above0 := below, above
-	pos, top := es[i].pos, es[i].pos+es[j].opos-es[i].opos
+	pos, top := es[i].pos, es[i].pos+h.stem(es[j].opos-es[i].opos)
 	if i > 0 && es[i-1].top && es[i-1].done {
 		below, below0 = pos-es[i-1].pos, es[i].opos-es[i-1].opos
 	}
@@ -1000,6 +1010,18 @@ func (h *hinter) openGap(i, j int) int32 {
 	return move
 }
 
+// stem returns the hinted distance from one edge of a stem to the other,
+// d scaled: the same, or at least a pixel with widen.
+func (h *hinter) stem(d int32) int32 {
+	if h.widen && hintAbs(d) < 64 {
+		if d < 0 {
+			return -64
+		}
+		return 64
+	}
+	return d
+}
+
 // placeEdges sets every edge's pos.
 func (h *hinter) placeEdges() {
 	es := h.edges
@@ -1018,7 +1040,7 @@ func (h *hinter) placeEdges() {
 		}
 		es[a].pos, es[a].done = es[a].fit, true
 		if b >= 0 && !es[b].blue {
-			es[b].pos = es[a].pos + es[b].opos - es[a].opos
+			es[b].pos = es[a].pos + h.stem(es[b].opos-es[a].opos)
 			es[b].done = true
 		}
 		placed = true
@@ -1040,16 +1062,17 @@ func (h *hinter) placeEdges() {
 		}
 		p := &es[e.link]
 		if p.blue {
-			e.pos, e.done = p.pos+e.opos-p.opos, true
+			e.pos, e.done = p.pos+h.stem(e.opos-p.opos), true
 			continue
 		}
-		l := p.opos - e.opos
+		l := h.stem(p.opos - e.opos)
 		if p.done {
 			e.pos = p.pos - l
 		} else {
 			var ok bool
 			if e.pos, ok = h.rideStem(i, e.link); !ok {
-				e.pos = placeStem(e.opos+h.shiftAt(i, e.link), l)
+				thicker := l - (p.opos - e.opos)
+				e.pos = placeStem(e.opos-thicker/2+h.shiftAt(i, e.link), l)
 				e.pos += h.openGap(i, e.link)
 			}
 			p.pos = e.pos + l
@@ -1135,8 +1158,34 @@ func (h *hinter) hint(f *Font, id sfnt.GlyphID, segs []sfnt.Segment, size uint32
 		h.matchZones(m.zones)
 	}
 	h.freeAccents()
+	if h.fullStems {
+		h.saved = append(h.saved[:0], h.edges...)
+		h.widen = true
+		h.placeEdges()
+		h.widen = false
+		if h.open() && h.makeKnots() {
+			return true
+		}
+		copy(h.edges, h.saved)
+	}
 	h.placeEdges()
 	return h.makeKnots()
+}
+
+// open reports whether the placed edges leave white between all strokes
+// that had half a pixel of it; those closer, as the halves of a tilde
+// are, make one shape.
+func (h *hinter) open() bool {
+	for i := 1; i < len(h.edges); i++ {
+		a, b := &h.edges[i-1], &h.edges[i]
+		if !a.top || b.top || a.link < 0 || b.link < 0 {
+			continue
+		}
+		if gap, was := b.pos-a.pos, b.opos-a.opos; was >= 32 && gap < min(was, hintLeastGap) {
+			return false
+		}
+	}
+	return true
 }
 
 // makeKnots turns the placed edges into the map from font units to

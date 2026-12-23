@@ -99,6 +99,34 @@ ITextRangeProvider 5347ad7b-c355-46f8-aff5-909033582f63
 	RemoveFromSelection 1 1 1
 	ScrollIntoView 2 2 2
 	GetChildren 2 2 2
+IScrollProvider b38b8077-1fc3-42a5-8cae-d40c2215055a
+	Scroll 3 3 3
+	SetScrollPercent 5 3* 3*
+	get_HorizontalScrollPercent 2 2 2
+	get_VerticalScrollPercent 2 2 2
+	get_HorizontalViewSize 2 2 2
+	get_VerticalViewSize 2 2 2
+	get_HorizontallyScrollable 2 2 2
+	get_VerticallyScrollable 2 2 2
+IScrollItemProvider 2360c714-4bf1-4b26-ba65-9b21316127eb
+	ScrollIntoView 1 1 1
+IGridProvider b17d6187-0907-464b-a168-0ef17a1572b1
+	GetItem 4 4 4
+	get_RowCount 2 2 2
+	get_ColumnCount 2 2 2
+IGridItemProvider d02541f1-fb81-4d64-ae32-f520f8a6dbd1
+	get_Row 2 2 2
+	get_Column 2 2 2
+	get_RowSpan 2 2 2
+	get_ColumnSpan 2 2 2
+	get_ContainingGrid 2 2 2
+ITableProvider 9c860395-97b3-490a-b52a-858cc22af166
+	GetRowHeaders 2 2 2
+	GetColumnHeaders 2 2 2
+	get_RowOrColumnMajor 2 2 2
+ITableItemProvider b9734fa6-771f-4d78-9c90-2517999349cd
+	GetRowHeaderItems 2 2 2
+	GetColumnHeaderItems 2 2 2
 `
 
 type goldenMethod struct {
@@ -189,8 +217,8 @@ func TestUIAVtableGolden(t *testing.T) {
 			}
 		}
 	}
-	if n != 3 {
-		t.Errorf("%d slots need a trampoline somewhere, want 3", n)
+	if n != 4 {
+		t.Errorf("%d slots need a trampoline somewhere, want 4", n)
 	}
 }
 
@@ -224,6 +252,24 @@ UIA_ValuePatternId 10002
 UIA_RangeValuePatternId 10003
 UIA_ScrollPatternId 10004
 UIA_ExpandCollapsePatternId 10005
+UIA_GridPatternId 10006
+UIA_GridItemPatternId 10007
+UIA_TablePatternId 10012
+UIA_TableItemPatternId 10013
+UIA_ScrollItemPatternId 10017
+UIA_ScrollHorizontalScrollPercentPropertyId 30053
+UIA_ScrollVerticalScrollPercentPropertyId 30055
+UIA_ScrollHorizontallyScrollablePropertyId 30057
+UIA_ScrollVerticallyScrollablePropertyId 30058
+UIA_GridRowCountPropertyId 30062
+UIA_GridColumnCountPropertyId 30063
+ScrollAmount_LargeDecrement 0
+ScrollAmount_SmallDecrement 1
+ScrollAmount_NoAmount 2
+ScrollAmount_LargeIncrement 3
+ScrollAmount_SmallIncrement 4
+RowOrColumnMajor_RowMajor 0
+UIA_ScrollPatternNoScroll -1
 UIA_SelectionItemPatternId 10010
 UIA_TextPatternId 10014
 UIA_TogglePatternId 10015
@@ -361,6 +407,22 @@ var ourIDs = map[string]int64{
 	"UIA_ScrollPatternId": uiaScrollPatternID, "UIA_ExpandCollapsePatternId": uiaExpandCollapsePatternID,
 	"UIA_SelectionItemPatternId": uiaSelectionItemPatternID, "UIA_TextPatternId": uiaTextPatternID,
 	"UIA_TogglePatternId": uiaTogglePatternID,
+	"UIA_GridPatternId":   uiaGridPatternID, "UIA_GridItemPatternId": uiaGridItemPatternID,
+	"UIA_TablePatternId": uiaTablePatternID, "UIA_TableItemPatternId": uiaTableItemPatternID,
+	"UIA_ScrollItemPatternId":                     uiaScrollItemPatternID,
+	"UIA_ScrollHorizontalScrollPercentPropertyId": uiaScrollHorizontalScrollPercentPropertyID,
+	"UIA_ScrollVerticalScrollPercentPropertyId":   uiaScrollVerticalScrollPercentPropertyID,
+	"UIA_ScrollHorizontallyScrollablePropertyId":  uiaScrollHorizontallyScrollablePropertyID,
+	"UIA_ScrollVerticallyScrollablePropertyId":    uiaScrollVerticallyScrollablePropertyID,
+	"UIA_GridRowCountPropertyId":                  uiaGridRowCountPropertyID,
+	"UIA_GridColumnCountPropertyId":               uiaGridColumnCountPropertyID,
+	"ScrollAmount_LargeDecrement":                 scrollAmountLargeDecrement,
+	"ScrollAmount_SmallDecrement":                 scrollAmountSmallDecrement,
+	"ScrollAmount_NoAmount":                       scrollAmountNoAmount,
+	"ScrollAmount_LargeIncrement":                 scrollAmountLargeIncrement,
+	"ScrollAmount_SmallIncrement":                 scrollAmountSmallIncrement,
+	"RowOrColumnMajor_RowMajor":                   rowOrColumnMajorRow,
+	"UIA_ScrollPatternNoScroll":                   uiaScrollPatternNoScroll,
 
 	"UIA_ToolTipOpenedEventId": uiaToolTipOpenedEventID, "UIA_MenuOpenedEventId": uiaMenuOpenedEventID,
 	"UIA_AutomationFocusChangedEventId":                    uiaAutomationFocusChangedEventID,

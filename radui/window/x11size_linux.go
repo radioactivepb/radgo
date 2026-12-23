@@ -182,6 +182,9 @@ func x11WorkArea(v []uint32, desk int) (gfx.Rect, bool) {
 	return gfx.Rect{X: float64(int32(r[0])), Y: float64(int32(r[1])), W: float64(r[2]), H: float64(r[3])}, true
 }
 
+// subpixel is unknown: the desktop's setting is all X11 has.
+func (ww *x11Window) subpixel() Subpixel { return SubpixelUnknown }
+
 func (ww *x11Window) monitor() (Monitor, bool) {
 	if ww.pop != nil {
 		return ww.pop.top.monitor()

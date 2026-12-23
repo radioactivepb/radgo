@@ -384,6 +384,9 @@ func TestPromptClearErases(t *testing.T) {
 		"full piece": {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "l", "s"},
 		"enter":      {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "\x1b[?2004l\r\n" + strings.Repeat("out\r\n", 20)},
 		"clear all":  {clear + "\x1b[3J$ "},
+		"command":    {clear + "$ ls\x1b]133;C\a\r\n" + strings.Repeat("out\r\n", 20)},
+		"job":        {clear + "$ \r\n" + strings.Repeat("out\r\n", 20)},
+		"typing":     {clear + "$ abcdefghijkl", "m", "n", "o", strings.Repeat("long ", 100)},
 		"twice":      {clear + clear + "$ "},
 	} {
 		s := NewScreen(40, 6, &Options{Scrollback: 100})
@@ -426,6 +429,80 @@ func TestPromptClearErases(t *testing.T) {
 		if a, z, ok := s.LastOutput(); !ok || s.Text(a, z) != "out 1\nout 2" {
 			t.Errorf("pieces of %d: last output %q", cut, s.Text(a, z))
 		}
+	}
+}
+
+// What a clear at the prompt took off the screen comes back as it was,
+// however the drawing that shows it was not the user's clear arrives.
+func TestPromptClearPutsBack(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	var paste strings.Builder
+	for i := range 700 {
+		fmt.Fprintf(&paste, "w%03d ", i)
+	}
+	tall := clear + "$ x" + paste.String()
+
+	// Any size of read, also with something in front of the clear.
+	for _, cut := range []int{40, 700, 1000, 1500, 4095} {
+		s := NewScreen(60, 30, &Options{Scrollback: 1000})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h$ "))
+		b := []byte("x" + tall)
+		for len(b) > cut {
+			s.Write(b[:cut])
+			b = b[cut:]
+		}
+		s.Write(b)
+		if got := logicalLines(s); len(got) != 3 || got[0] != "out 1" || got[1] != "out 2" {
+			t.Errorf("reads of %d: %.80q", cut, got)
+		}
+	}
+
+	// The grid is taller than the window the shell knows and fills.
+	s := NewScreen(60, 8, &Options{Scrollback: 1000})
+	s.PtySized(60)
+	s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h$ "))
+	s.Resize(60, 30)
+	s.Write([]byte(tall[:600]))
+	if got := logicalLines(s); len(got) != 3 || got[0] != "out 1" {
+		t.Errorf("a grid taller than the pty: %.80q", got)
+	}
+
+	// The rows, the marks, images and positions on them, and a line that
+	// goes on from the history in them.
+	setup := func() *Screen {
+		s, _ := newGfxScreen(20, 6)
+		s.SetScrollback(1000)
+		s.Write([]byte("\x1b]133;A\a$ \x1b]133;B\aone\r\n\x1b]133;C\a" + strings.Repeat("0123456789", 5) +
+			"\r\n\x1b[41mred\x1b[K\x1b[m\r\n\x1b_Ga=T,f=24,s=1,v=1,c=2,r=1,C=1;AAAA\x1b\\pic\r\n12345678901234567890x\r\x1b[K\r\n" +
+			"\x1b]133;D;1\a\x1b]133;A\a\x1b[?2004h$ "))
+		return s
+	}
+	s, want := setup(), setup()
+	if s.hist.total == 0 || !s.lineWrapped(s.hist.total-1) {
+		t.Fatal("no line goes on from the history")
+	}
+	n := s.primary.lines
+	var rows [][]Cell
+	for i := range s.hist.n {
+		rows = append(rows, s.hist.at(i))
+	}
+	rows = append(rows, copyLines(n[:s.cur.y])...)
+	s.Write([]byte(strings.Replace(tall, "$ x", "\x1b]133;A\a$ x", 1)))
+	for i, l := range rows {
+		if !slices.Equal(s.AbsLine(int64(i)), l) {
+			t.Errorf("row %d is %v, was %v", i, s.AbsLine(int64(i)), l)
+		}
+	}
+	if got, want := fmt.Sprint(s.PromptMarks(0, 1000)), fmt.Sprint(want.PromptMarks(0, 1000)); got != want {
+		t.Errorf("prompts %s, were %s", got, want)
+	}
+	a, z, ok := s.OutputAt(0)
+	a2, z2, ok2 := want.OutputAt(0)
+	if ok != ok2 || a != a2 || z != z2 {
+		t.Errorf("output of the first prompt %v to %v, %v; was %v to %v, %v", a, z, ok, a2, z2, ok2)
+	}
+	if g, w := s.gfx.placements, want.gfx.placements; len(g) != 1 || g[0].line != w[0].line || s.gfx.bytes != want.gfx.bytes {
+		t.Errorf("%d images, %d bytes, want 1 and %d", len(g), s.gfx.bytes, want.gfx.bytes)
 	}
 }
 

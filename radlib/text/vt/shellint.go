@@ -105,6 +105,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		return
 	case 'C':
 		s.settleHeld(true)
+		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState = 1
@@ -262,7 +263,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
-	s.ptyCols = cols
+	s.ptyCols, s.ptyRows = cols, s.rows
 }
 
 // SetShellEditing says whether the shell is in the foreground, editing

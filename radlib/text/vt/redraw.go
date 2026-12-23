@@ -210,9 +210,10 @@ func (s *Screen) promptClears() bool {
 		// All of the old drawing, for dropCopy to compare with.
 		from, to, length = lo, total, s.drawn(lo, math.MaxInt)
 	}
-	s.endHistoryLine()
 	if y := int(min(bound-total, int64(s.rows))); y > 0 {
-		s.holdCleared(y)
+		s.holdCleared(y, s.drawn(bound, math.MaxInt))
+	} else {
+		s.endHistoryLine()
 	}
 	own, guessed := d.own, d.guessed
 	s.promptStarts(false)
@@ -223,29 +224,47 @@ func (s *Screen) promptClears() bool {
 }
 
 // clearedRows are the rows a clear at the prompt took off the screen, the
-// top y of them, with what was known of them, until settleCleared.
+// top ones of it, with what was known of them, until settleCleared.
 type clearedRows struct {
-	rows  [][]Cell
-	at    int64 // the line of the screen's first row at the clear
-	size  int   // bytes written since, with those of the Write of the clear
-	marks []int64
-	info  []promptInfo
+	rows [][]Cell
+	at   int64 // the line of the screen's first row at the clear
+	old  int   // the characters of the shell's drawing before the clear
+	// small is how many Writes in a row were shorter than keyEcho.
+	small int
+	// marks are the prompts on the rows, outs where the output of older
+	// ones starts on them.
+	marks  []int64
+	info   []promptInfo
+	outs   map[int64]Pos
+	images []*Placement
 	// The last command's output: see Screen.output.
 	output      [2]Pos
 	outputState uint8
 }
 
-// holdCleared takes a copy of the first y rows of the screen, which are
-// about to be erased.
-func (s *Screen) holdCleared(y int) {
+// holdCleared takes the first y rows of the screen, which are about to be
+// erased. old is how many characters the shell's drawing below them has.
+func (s *Screen) holdCleared(y, old int) {
 	c := clearedRows{
-		rows: copyLines(s.primary.lines[:y]), at: s.hist.total,
+		rows: copyLines(s.primary.lines[:y]), at: s.hist.total, old: old,
 		output: s.output, outputState: s.outputState,
 	}
+	end := c.at + int64(y)
+	c.rows[y-1][s.cols-1].Wrapped = false // the prompt does not go on from it
 	s.alignMarks()
 	for i, m := range s.marks {
-		if m >= c.at && m < c.at+int64(y) {
+		if out := s.markInfo[i].out; m >= c.at && m < end {
 			c.marks, c.info = append(c.marks, m), append(c.info, s.markInfo[i])
+		} else if m < c.at && out.Line >= c.at {
+			if c.outs == nil {
+				c.outs = map[int64]Pos{}
+			}
+			c.outs[m] = out
+		}
+	}
+	for _, p := range s.gfx.placements {
+		if !p.alt && p.line < end && p.line+int64(p.Rows) > c.at {
+			c.images = append(c.images, p)
 		}
 	}
 	s.cleared = c
@@ -265,39 +284,104 @@ func (s *Screen) holdCleared(y int) {
 // them to be found in the history, and are forgotten. (SetClearKeeps
 // keeps them, and all else that is cleared.)
 //
-// The drawing can come in several Writes: see dropCopy. A Linux terminal
-// also gives a reader at most 4095 bytes at once, so one byte less than a
-// full buffer can have more behind it too, and so can what makes the
-// bytes since the clear a multiple of the buffer.
+// The drawing can come in any number of Writes. While it is shorter than
+// the old one, or longer without filling the window, the rest of it is
+// waited for. When it is as long it is the old one again, unless the
+// Write was a full piece (see dropCopy; a Linux terminal also gives a
+// reader at most 4095 bytes at once) and more may follow.
 func (s *Screen) settleCleared(size int) {
 	c := &s.cleared
 	if len(c.rows) == 0 {
 		return
 	}
-	if s.buf == s.primary && (s.hist.total > c.at || !blankRow(s.primary.lines[s.rows-1])) {
+	if s.clearFilled() {
 		s.putBackCleared()
-	} else if c.size += size; size > 0 && (size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1 || c.size%stdioBuf == 0) {
-		return // the rest of the drawing may still come
+	} else if size > 0 {
+		if c.small++; size >= keyEcho {
+			c.small = 0
+		}
+		n := s.drawn(c.at, c.old+heldSlack+1)
+		switch {
+		case n < c.old-heldSlack:
+			return
+		case n > c.old+heldSlack && c.small < keyEchoes:
+			return
+		case size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1:
+			return
+		}
+	}
+	if s.hist.total == c.at {
+		s.endHistoryLine() // it does not go on in the drawing
 	}
 	s.cleared = clearedRows{}
 }
 
-// putBackCleared puts the rows held into the history, above the drawing
-// that came after them.
+// keyEcho is more bytes than a shell answers a typed character with. One
+// or two Writes shorter than that can be a piece of a tall line's drawing,
+// cut by the size of a buffer; keyEchoes in a row are somebody typing.
+const (
+	keyEcho   = 32
+	keyEchoes = 3
+)
+
+// clearFilled reports whether the drawing that came after a clear at the
+// prompt has filled the window the shell knows. That can be lower than
+// the grid, while the pty has yet to be given the grid's size.
+func (s *Screen) clearFilled() bool {
+	if s.buf != s.primary {
+		return false
+	}
+	if s.hist.total > s.cleared.at {
+		return true
+	}
+	rows := s.rows
+	if s.ptyRows > 0 {
+		rows = min(rows, s.ptyRows)
+	}
+	if s.pend.set {
+		rows = min(rows, s.pend.rows)
+	}
+	for _, l := range s.primary.lines[rows-1:] {
+		if !blankRow(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// putBackCleared puts the rows held into the history as they were, above
+// the drawing that came after them.
 func (s *Screen) putBackCleared() {
 	c := s.cleared
 	if c.at < s.FirstLine() {
 		return // the history is full of what came after them
 	}
-	k := int64(len(c.rows))
-	s.putBack(c.at, c.rows, nil)
+	s.insertRows(c.at, c.rows, nil)
 	s.scrolled += len(c.rows)
-	// The marks of the rows, before those of the drawing.
-	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= c.at+k })
+	// What was on the rows has its old line numbers again.
+	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= c.at })
+	for j := range i {
+		if out, ok := c.outs[s.marks[j]]; ok {
+			s.markInfo[j].out = out
+		}
+	}
 	s.marks = slices.Insert(s.marks, i, c.marks...)
 	s.markInfo = slices.Insert(s.markInfo, i, c.info...)
 	if s.outputState != 1 {
 		s.output, s.outputState = c.output, c.outputState
+	}
+	for _, p := range c.images {
+		if len(s.gfx.placements) >= maxPlacements {
+			break
+		}
+		if s.gfx.images[p.Image.ID] != p.Image {
+			// One without an id of the program's went with its last
+			// placement at the clear.
+			if p.Image.ID&(1<<31) == 0 || !s.addImage(p.Image) {
+				continue
+			}
+		}
+		s.gfx.placements = append(s.gfx.placements, p)
 	}
 }
 
@@ -593,6 +677,13 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 		}
 		line = line[:0]
 	}
+	s.insertRows(at, lines, track)
+}
+
+// insertRows is putBack for rows as wide as the screen, which stay as they
+// are.
+func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
+	h := &s.hist
 	k := int64(len(lines))
 	s.histEdits++
 	if at >= h.total {

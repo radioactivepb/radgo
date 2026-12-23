@@ -60,10 +60,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
@@ -71,8 +73,8 @@ import (
 
 // Errors.
 var (
-	// ErrRunning is returned by Lock and Start when another instance
-	// holds the lock.
+	// ErrRunning is returned by Lock when another instance holds the
+	// lock, and by Start when that instance has the arguments.
 	ErrRunning = errors.New("instance: another instance is running")
 	// ErrNotRunning is returned by Send and Call when no instance runs.
 	ErrNotRunning = errors.New("instance: no instance is running")
@@ -103,6 +105,47 @@ func (m *Message) Reply(data []byte) {
 		return
 	}
 	m.once.Do(func() { m.reply <- data })
+}
+
+// wireMessage is a Message as it is sent. JSON holds only valid UTF-8, and
+// file names on Unix are any bytes, so arguments and a directory that are
+// not valid UTF-8 are sent as bytes too. A receiver from before 0.4 ignores
+// those and sees U+FFFD in place of the invalid bytes.
+type wireMessage struct {
+	Message
+	RawArgs [][]byte `json:"raw_args,omitempty"` // all of Args, or none
+	RawDir  []byte   `json:"raw_dir,omitempty"`
+}
+
+func encodeMessage(m Message) ([]byte, error) {
+	w := wireMessage{Message: m}
+	if slices.ContainsFunc(m.Args, func(a string) bool { return !utf8.ValidString(a) }) {
+		for _, a := range m.Args {
+			w.RawArgs = append(w.RawArgs, []byte(a))
+		}
+	}
+	if !utf8.ValidString(m.Dir) {
+		w.RawDir = []byte(m.Dir)
+	}
+	return json.Marshal(w)
+}
+
+func decodeMessage(b []byte) (*Message, error) {
+	var w wireMessage
+	if err := json.Unmarshal(b, &w); err != nil {
+		return nil, err
+	}
+	m := &w.Message
+	if len(w.RawArgs) > 0 {
+		m.Args = make([]string, len(w.RawArgs))
+		for i, a := range w.RawArgs {
+			m.Args[i] = string(a)
+		}
+	}
+	if len(w.RawDir) > 0 {
+		m.Dir = string(w.RawDir)
+	}
+	return m, nil
 }
 
 // Options configure Lock.
@@ -263,11 +306,22 @@ func (in *Instance) accept() {
 		conns.Wait()
 		close(in.messages)
 	}()
+	var delay time.Duration
 	for {
 		c, err := in.ln.Accept()
 		if err != nil {
-			return
+			// Only Close ends this: the lock is held until then, so nobody
+			// else can take the messages. Anything else, such as running
+			// out of file descriptors, may pass.
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			select {
+			case <-in.done:
+				return
+			case <-time.After(delay):
+			}
+			continue
 		}
+		delay = 0
 		conns.Add(1)
 		go func() {
 			defer conns.Done()
@@ -297,14 +351,14 @@ func (in *Instance) serve(c net.Conn) {
 	if err != nil {
 		return
 	}
-	var m Message
-	if json.Unmarshal(b, &m) != nil {
+	m, err := decodeMessage(b)
+	if err != nil {
 		return
 	}
 	reply := make(chan []byte, 1)
 	m.reply, m.once = reply, new(sync.Once)
 	select {
-	case in.messages <- &m:
+	case in.messages <- m:
 	case <-in.done:
 		return
 	}
@@ -408,7 +462,7 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 	}
 	stop := context.AfterFunc(ctx, func() { c.SetDeadline(time.Now()) })
 	defer stop()
-	b, err := json.Marshal(m)
+	b, err := encodeMessage(m)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +485,12 @@ func Send(ctx context.Context, id string, o *Options, m Message) error {
 // Start takes the lock for id or, if another instance has it, sends it
 // args (with NewMessage) and returns ErrRunning once it has answered,
 // so the caller can exit.
+//
+// When the other instance ends before it answers, Start takes its place
+// and returns the new Instance. When it holds the lock but can't be
+// reached or doesn't answer within 30 seconds, the error says why and does
+// not match ErrRunning, since nobody may have the arguments (before 0.4 it
+// did).
 func Start(id string, args []string) (*Instance, error) {
 	inst, err := Lock(id, nil)
 	if !errors.Is(err, ErrRunning) {
@@ -438,8 +498,16 @@ func Start(id string, args []string) (*Instance, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := Send(ctx, id, nil, NewMessage(args)); err != nil {
-		return nil, fmt.Errorf("%w (and sending to it failed: %v)", ErrRunning, err)
+	sendErr := Send(ctx, id, nil, NewMessage(args))
+	if sendErr == nil {
+		return nil, ErrRunning
 	}
-	return nil, ErrRunning
+	// An instance that is ending closes its socket just before the lock.
+	for range 20 {
+		if inst, err := Lock(id, nil); !errors.Is(err, ErrRunning) {
+			return inst, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("instance: another instance is running, but sending to it failed: %w", sendErr)
 }

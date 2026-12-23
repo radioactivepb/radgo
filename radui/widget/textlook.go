@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"runtime"
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
@@ -17,8 +18,9 @@ import (
 // what Frame paints into the host's own framebuffer.
 //
 // A *window.Window needs no such method: for one the Root follows the
-// desktop's text settings on Linux and the BSDs (sysfont.Rendering) and
-// the screen the window is on (window.Window.Subpixel). Without either,
+// desktop's text settings on Linux and the BSDs (sysfont.Rendering), hints
+// always on Windows and never on macOS, and asks which subpixels the
+// screen has (window.Window.Subpixel). Without either,
 // as in tests with an offscreen host, text is drawn unhinted in grey.
 //
 // Experimental: new in 0.4.
@@ -45,7 +47,11 @@ func (r *Root) hostTextLook(h any) textLook {
 	case TextRenderingHost:
 		l.hinting, l.subpixel, l.filter = h.TextRendering()
 	case *window.Window:
-		l = desktopTextLook(desktopRendering(), h.Subpixel())
+		if runtime.GOOS == "windows" {
+			l = windowsTextLook(h.Subpixel())
+		} else {
+			l = desktopTextLook(desktopRendering(), h.Subpixel())
+		}
 	}
 	if r.theme.NoTextHinting {
 		l.hinting = text.HintingNone
@@ -99,6 +105,20 @@ func (r *Root) popupTextLook(l *Layer) textLook {
 		return r.hostTextLook(w)
 	}
 	return r.hostTextLook(r.host)
+}
+
+// windowsTextLook is Windows' own way: letters are fitted to pixel rows
+// always, and ClearType's filter is the light one (a third of the coverage
+// to each side) where the user has it on.
+func windowsTextLook(screen window.Subpixel) textLook {
+	l := textLook{hinting: text.HintingSlight, filter: text.LCDFilterLight}
+	switch screen {
+	case window.SubpixelRGB:
+		l.subpixel = text.SubpixelRGB
+	case window.SubpixelBGR:
+		l.subpixel = text.SubpixelBGR
+	}
+	return l
 }
 
 // syncTextLook repaints everything when the look of text has changed: the

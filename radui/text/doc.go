@@ -58,8 +58,9 @@
 //   - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35%
 //     for white text, at most 0.69 device pixels, as AppKit does, and
 //     no gamma correction.
-//   - Windows: 60% of the gamma correction for light text; dark text is
-//     drawn plain.
+//   - Windows: a gamma correction measured from Windows' own text, which
+//     makes light text heavier and dark text slightly lighter.
+//     Hinted letters have no horizontal stroke thinner than a pixel.
 //   - Linux and the BSDs: both for dark text, neither for light text.
 //
 // Light text is text in a colour as bright as grey 144 or brighter; the

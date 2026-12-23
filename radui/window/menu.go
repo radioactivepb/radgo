@@ -50,7 +50,8 @@ type MenuItem struct {
 // as the standard Quit item does; but it does nothing when the Quit item
 // that has the key is disabled, and when another of the app's items has
 // it, it arrives as a KeyEvent in the modal window like that item's keys
-// anywhere. SetShortcutCapture keeps every key from the menu bar.
+// anywhere. An item called Quit or Exit counts as the Quit item there
+// without the role; one with a name in another language needs it. SetShortcutCapture keeps every key from the menu bar.
 //
 // MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top-level items
 // (the menus themselves) and mark the app's Edit, Window and Help menus

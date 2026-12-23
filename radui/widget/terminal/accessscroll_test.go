@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -30,5 +31,13 @@ func TestAccessScrollback(t *testing.T) {
 	h.Frame()
 	if got := node().Scroll.Y; got != 0 {
 		t.Fatalf("Y = %v", got)
+	}
+	for range 2 {
+		h.Root().HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollBy, Y: 2 * s.Step})
+	}
+	h.Root().HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollTo, X: 5, Y: math.NaN()})
+	h.Frame()
+	if got := node().Scroll.Y; math.Abs(got-4*s.Step) > 1 {
+		t.Fatalf("Y = %v after four lines of %v", got, s.Step)
 	}
 }

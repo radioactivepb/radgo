@@ -8,6 +8,7 @@ package a11y
 // nothing here indexes with one or lets one overflow.
 
 import (
+	"cmp"
 	"math"
 	"slices"
 )
@@ -85,8 +86,13 @@ func (s *uiaSnap) gridOf(id uint64) uint64 {
 
 // --- Scroll ---
 
-// scrollAxis is one direction of a Scroll.
-type scrollAxis struct{ pos, view, content, step float64 }
+// scrollAxis is one direction of a Scroll. mirrored is a horizontal axis
+// that starts at the right: its percent counts from there, as the
+// Scroll pattern's guidelines ask of right-to-left languages.
+type scrollAxis struct {
+	pos, view, content, step float64
+	mirrored                 bool
+}
 
 // defaultScrollStep is a line where the model names none.
 const defaultScrollStep = 40
@@ -99,7 +105,7 @@ func axes(s *Scroll) (h, v scrollAxis) {
 	if !(step > 0 && step < math.MaxFloat64) {
 		step = defaultScrollStep
 	}
-	return scrollAxis{s.X, s.ViewW, s.ContentW, step}, scrollAxis{s.Y, s.ViewH, s.ContentH, step}
+	return scrollAxis{s.X, s.ViewW, s.ContentW, step, s.RightToLeft}, scrollAxis{s.Y, s.ViewH, s.ContentH, step, false}
 }
 
 // room is how far the axis scrolls, 0 when it cannot, also for sizes
@@ -118,14 +124,22 @@ func (a scrollAxis) at() float64 {
 	if !(a.pos > 0) {
 		return 0
 	}
-	return min(a.pos, a.room())
+	r := a.room()
+	if a.pos > r-1e-6 { // the end, but for rounding: exactly 100 percent
+		return r
+	}
+	return a.pos
 }
 
 func (a scrollAxis) percent() float64 {
 	if !a.can() {
 		return uiaScrollPatternNoScroll
 	}
-	return min(100, a.at()/a.room()*100)
+	p := min(1, a.at()/a.room())
+	if a.mirrored {
+		p = 1 - p
+	}
+	return p * 100
 }
 
 func (a scrollAxis) viewSize() float64 {
@@ -135,9 +149,19 @@ func (a scrollAxis) viewSize() float64 {
 	return a.view / a.content * 100
 }
 
-// moved is the offset after a ScrollAmount: a small step is a line, a
-// large one a view less a line, and at least a line.
-func (a scrollAxis) moved(amount int32) float64 {
+// offset is the offset at percent p, from the left or top.
+func (a scrollAxis) offset(p float64) float64 {
+	p /= 100
+	if a.mirrored {
+		p = 1 - p
+	}
+	return a.room() * p
+}
+
+// by is how far a ScrollAmount moves: a small step is a line, a large
+// one a view less a line, and at least a line. An increment goes toward
+// 100 percent.
+func (a scrollAxis) by(amount int32) float64 {
 	if !a.can() {
 		return 0
 	}
@@ -152,7 +176,10 @@ func (a scrollAxis) moved(amount int32) float64 {
 	case scrollAmountSmallIncrement:
 		d = a.step
 	}
-	return max(0, min(a.at()+d, a.room()))
+	if a.mirrored {
+		d = -d
+	}
+	return d
 }
 
 func readScroll(f func(h, v scrollAxis) float64) func(*comObject, *callArgs) uintptr {
@@ -184,7 +211,7 @@ func scrollBy(o *comObject, a *callArgs) uintptr {
 	if ha == scrollAmountNoAmount && va == scrollAmountNoAmount {
 		return uintptr(sOK)
 	}
-	return c.request(Request{Kind: ScrollTo, X: h.moved(ha), Y: v.moved(va)})
+	return c.request(Request{Kind: ScrollBy, X: h.by(ha), Y: v.by(va)})
 }
 
 func setScrollPercent(o *comObject, a *callArgs) uintptr {
@@ -193,7 +220,7 @@ func setScrollPercent(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	h, v := axes(c.n.Scroll)
-	to := [2]float64{h.at(), v.at()}
+	to := [2]float64{math.NaN(), math.NaN()} // leave the axis alone
 	change := false
 	for k, ax := range []scrollAxis{h, v} {
 		p := a.f64(k)
@@ -204,7 +231,7 @@ func setScrollPercent(o *comObject, a *callArgs) uintptr {
 		case !ax.can():
 			return uintptr(uiaEInvalidOperation)
 		default:
-			to[k], change = ax.room()*(p/100), true
+			to[k], change = ax.offset(p), true
 		}
 	}
 	if !change {
@@ -280,7 +307,7 @@ func (s *uiaSnap) headers(grid uint64) []uint64 {
 		}
 		return 0
 	}
-	slices.SortStableFunc(ids, func(a, b uint64) int { return max(-1, min(1, col(a)-col(b))) })
+	slices.SortStableFunc(ids, func(a, b uint64) int { return cmp.Compare(col(a), col(b)) })
 	return ids
 }
 

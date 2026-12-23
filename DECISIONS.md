@@ -68,7 +68,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ### 2026-12-23
 
-- [radui] 2026-12-23, engineer-senior (Sonnet 5.6) on #65: table cell nodes are built only while the Windows adapter is attached (a flag in radui/internal/a11ycells), so Linux and macOS trees stay as small as before and their adapters need no change. A cell of a row out of view has no node and GetItem answers S_OK with no element, although Microsoft asks for a provider for every cell: a virtual list of a million rows cannot have them. Horizontal scroll percent counts from the left also in right-to-left views.
+- [radui] 2026-12-23, engineer-senior (Sonnet 5.6) on #65: table cell nodes are built only while the Windows adapter is attached (a flag in radui/internal/a11ycells), so Linux and macOS trees stay as small as before and their adapters need no change. A cell of a row out of view has no node and GetItem answers S_OK with no element, although Microsoft asks for a provider for every cell: a virtual list of a million rows cannot have them. In a right-to-left view the horizontal percent counts from the right, as Microsoft's Scroll page asks (`Scroll.RightToLeft`); offsets in the model always count from the left. `ScrollBy` is a request of its own, so that several before the next tree add up (review, Opus 5.6).
 
 ### 2026-12-22
 

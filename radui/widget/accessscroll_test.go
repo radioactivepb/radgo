@@ -87,9 +87,24 @@ func TestAccessScrollWidgets(t *testing.T) {
 			if got.Y != got.ContentH-got.ViewH || got.X != got.ContentW-got.ViewW {
 				t.Fatalf("at the end: %+v", got)
 			}
-			if again := to(math.NaN(), 0); again != got {
+			if again := to(math.NaN(), math.NaN()); again != got {
 				t.Fatalf("NaN moved it: %+v", again)
 			}
+			if again := to(0, math.NaN()); again.X != 0 || again.Y != got.Y {
+				t.Fatalf("only X to 0: %+v", again)
+			}
+			to(math.NaN(), 0)
+			// Two requests before the next tree count from each other.
+			for range 2 {
+				r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollBy, X: 10, Y: 30})
+			}
+			for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+				r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollBy, X: bad, Y: 5})
+			}
+			if s := *scrollNode(t, r.AccessTree("w"), tc.role).Scroll; s.Y != 60 || s.X != 20 && tc.sideways || s.X != 0 && !tc.sideways {
+				t.Fatalf("after two ScrollBy(10, 30): %+v", s)
+			}
+			got = to(1e300, 1e300)
 			if again := to(0, math.Inf(1)); again != got {
 				t.Fatalf("Inf moved it: %+v", again)
 			}
@@ -108,13 +123,17 @@ func TestAccessScrollRTL(t *testing.T) {
 	sv.SetDirection(DirRTL)
 	r, _ := newTestRoot(t, 300, 200, sv)
 	n := scrollNode(t, r.AccessTree("w"), a11y.RoleScrollView)
-	if s := n.Scroll; s.X != s.ContentW-s.ViewW {
+	if s := n.Scroll; s.X != s.ContentW-s.ViewW || !s.RightToLeft {
 		t.Fatalf("at the start, X = %v: %+v", s.X, s)
 	}
 	r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollTo, X: 100})
 	s := scrollNode(t, r.AccessTree("w"), a11y.RoleScrollView).Scroll
 	if s.X != 100 || sv.Offset().X != s.ContentW-s.ViewW-100 {
 		t.Fatalf("X = %v, offset %v: %+v", s.X, sv.Offset().X, s)
+	}
+	r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollBy, X: -30})
+	if s := scrollNode(t, r.AccessTree("w"), a11y.RoleScrollView).Scroll; s.X != 70 {
+		t.Fatalf("after ScrollBy(-30, 0): %+v", s)
 	}
 }
 
@@ -354,6 +373,19 @@ func TestAccessCellsIncremental(t *testing.T) {
 	r, _ := newTestRoot(t, 400, 400, both)
 	r.winFocus, r.accCells = true, true
 	prev := r.AccessTree("w")
+	// A cell's name says its row and column: an ID never names another.
+	named := map[uint64]string{}
+	oneName := func(step int, tr *a11y.Tree) {
+		for id, n := range tr.Nodes {
+			if n.Role != a11y.RoleTableCell || strings.Contains(n.Name, "/") { // the tree table's rows change places
+				continue
+			}
+			if was, ok := named[id]; ok && was != n.Name {
+				t.Fatalf("step %d: the ID of %s now names %s", step, was, n.Name)
+			}
+			named[id] = n.Name
+		}
+	}
 	steps := []func(){
 		func() { tb.List().ScrollToRow(rng.IntN(60)) },
 		func() { tb.SetCount(rng.IntN(70)) },
@@ -367,11 +399,12 @@ func TestAccessCellsIncremental(t *testing.T) {
 		func() { both.Remove(tt); both.Add(tt) },
 	}
 	cells := 0
-	for step := range 300 {
+	for step := range 1000 {
 		k := rng.IntN(len(steps))
 		steps[k]()
 		r.Layout()
 		inc := r.AccessTree("w")
+		oneName(step, inc)
 		for id, n := range inc.Nodes {
 			if inc.Prev != nil && prev.Nodes[id] != n && !slices.Contains(inc.Changed, id) {
 				t.Fatalf("step %d (%d): node %x changed but is not listed", step, k, id)

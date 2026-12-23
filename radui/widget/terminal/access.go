@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"math"
+
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 )
@@ -57,13 +59,19 @@ func (c *core) access(ac *widget.AccessContext, editable bool) {
 	}
 }
 
-// accessRequest carries out a11y.ScrollTo, through the scroll bar as a
-// drag of its thumb does.
+// accessRequest carries out a11y.ScrollTo and a11y.ScrollBy, through the
+// scroll bar as a drag of its thumb does.
 func (c *core) accessRequest(key int, r a11y.Request) bool {
-	if key != -1 || r.Kind != a11y.ScrollTo {
+	switch {
+	case key != -1:
 		return false
+	case r.Kind == a11y.ScrollBy:
+		c.bar.SetOffset(c.bar.Offset() + r.Y)
+	case r.Kind != a11y.ScrollTo:
+		return false
+	case !math.IsNaN(r.Y): // NaN leaves it where it is
+		c.bar.SetOffset(r.Y)
 	}
-	c.bar.SetOffset(r.Y)
 	return true
 }
 

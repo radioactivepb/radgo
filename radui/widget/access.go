@@ -431,10 +431,10 @@ func formName(n *a11y.Node, label string) {
 // widget that is disabled or hidden, or inside one, or covered by a
 // modal layer or a dialog window (ShowDialogWindow), are ignored, as
 // clicks and keys would be; nothing reports that. A request for a table's
-// cell acts on its row. a11y.ScrollTo scrolls the widget at once, and
-// a11y.ScrollIntoView shows the node without moving the focus or the
-// selection. Call it on the UI goroutine (widget.Run posts requests
-// there).
+// cell acts on its row. a11y.ScrollTo and a11y.ScrollBy scroll the widget
+// at once, and a11y.ScrollIntoView shows the node without moving the
+// focus or the selection. Call it on the UI goroutine (widget.Run posts
+// requests there).
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
 	key := int(uint32(req.Node)) - 1
@@ -447,9 +447,11 @@ func (r *Root) HandleAccess(req a11y.Request) {
 	if r.tool != nil && r.toolBlocked() {
 		return // its owner shows a modal dialog
 	}
-	if req.Kind == a11y.ScrollTo {
-		if !zfinite(req.X) || !zfinite(req.Y) {
-			return
+	if req.Kind == a11y.ScrollTo || req.Kind == a11y.ScrollBy {
+		for _, v := range []float64{req.X, req.Y} {
+			if !zfinite(v) && !(req.Kind == a11y.ScrollTo && math.IsNaN(v)) {
+				return
+			}
 		}
 		z := r.zoom() // the request is in the host's logical pixels
 		req.X, req.Y = req.X/z, req.Y/z
@@ -462,7 +464,12 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		w.WidgetBase().Focus()
 	case req.Kind == a11y.ScrollTo && key == -1:
 		if s, ok := w.(accScroller); ok {
-			s.accScrollTo(req.X, req.Y)
+			s.accScroll().accessTo(req.X, req.Y)
+		}
+	case req.Kind == a11y.ScrollBy && key == -1:
+		if s, ok := w.(accScroller); ok {
+			st := s.accScroll()
+			st.accessTo(st.physX()+req.X, st.off.Y+req.Y)
 		}
 	case req.Kind == a11y.ScrollIntoView:
 		r.accessReveal(w, key)
@@ -705,7 +712,7 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if ed.password && r.Kind != a11y.SetText {
 		return false, false
 	}
-	if r.Kind == a11y.ScrollTo || r.Kind == a11y.ScrollIntoView {
+	if isScroll(r.Kind) {
 		return false, false // the Root's to do, also when read-only
 	}
 	clampB := func(i int) int {

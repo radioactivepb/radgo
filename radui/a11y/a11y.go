@@ -71,8 +71,8 @@
 //
 // Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
 // far a node is scrolled and where a cell is in its table, and the
-// ScrollTo and ScrollIntoView requests ask for a scroll. The Windows
-// adapter serves them. The Linux and macOS adapters ignore them: they
+// ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The
+// Windows adapter serves them. The Linux and macOS adapters ignore them: they
 // send no scroll or table positions and never make those requests.
 // Package widget adds table cell nodes only while the Windows adapter is
 // attached, so Linux and macOS trees have rows without cells, as before.
@@ -392,13 +392,16 @@ type TextLine struct {
 // Experimental: new in 0.4.
 type Scroll struct {
 	// X and Y are how far the content is scrolled, from its left and top
-	// edge.
+	// edge, also when RightToLeft is set.
 	X, Y float64
 	// ViewW and ViewH are what shows, ContentW and ContentH all there is
 	// to scroll through.
 	ViewW, ViewH, ContentW, ContentH float64
 	// Step is one line; 0 for a default.
 	Step float64
+	// RightToLeft says that the content starts at its right edge, so a
+	// client is told 0 percent there and 100 percent at the left edge.
+	RightToLeft bool
 }
 
 // Grid makes a node with rows and columns known by number. Rows counts
@@ -474,9 +477,14 @@ const (
 	DeleteText                          // delete Start to End
 	SetSelection                        // select Start to End (a caret when equal)
 	// ScrollTo scrolls a node that has Scroll to the offsets X and Y,
-	// which the receiver clamps. Experimental: new in 0.4; only the
-	// Windows adapter sends it.
+	// which the receiver clamps. NaN leaves that axis where it is.
+	// Experimental: new in 0.4; only the Windows adapter sends it.
 	ScrollTo
+	// ScrollBy scrolls a node that has Scroll by X to the right and Y
+	// down (negative: to the left and up) from where it is when the
+	// request arrives; the receiver clamps. Experimental: new in 0.4;
+	// only the Windows adapter sends it.
+	ScrollBy
 	// ScrollIntoView scrolls whatever holds the node until it shows,
 	// without moving focus or selection. Experimental: new in 0.4; only
 	// the Windows adapter sends it.
@@ -496,8 +504,8 @@ type Request struct {
 	Number     float64
 	Str        string
 	Start, End int
-	// X and Y are the new scroll offsets for ScrollTo, in logical
-	// pixels. Experimental: new in 0.4.
+	// X and Y are the new scroll offsets for ScrollTo and the distances
+	// for ScrollBy, in logical pixels. Experimental: new in 0.4.
 	X, Y float64
 }
 

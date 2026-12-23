@@ -80,17 +80,78 @@ func gammaLevel(fg gfx.Color, ok bool) uint8 {
 	return 1 + uint8(math.Round(math.Pow(y, 1/textGamma)*gammaLevels))
 }
 
-// plainLightText is whether light text is drawn without gamma correction
-// and stem darkening when neither is switched off. It is on for Linux and
-// the BSDs, where native apps blend grey masks in sRGB values and FreeType
-// has its darkening off: with both effects white 14 px text on black had
-// about 60% more ink than theirs and a grey row under each baseline, and
-// looked bold and blurred on a screen at scale 1. Dark text keeps both.
-var plainLightText = runtime.GOOS != "windows" && runtime.GOOS != "darwin"
+// textLook is which of gamma correction and stem darkening one-coloured
+// text gets while neither Renderer.NoGamma nor NoStemDarkening is set.
+// With one of them set, the other effect applies as in lookBoth, so that
+// apps which chose keep their pixels on every system.
+type textLook uint8
+
+const (
+	// lookBoth applies both effects to every colour (stem darkening not
+	// on macOS, see stemDarkenDefault). On macOS that is closest to
+	// AppKit, for dark and light text alike.
+	lookBoth textLook = iota
+	// lookLinux draws light text plain. GTK and Qt blend grey masks in
+	// sRGB values and FreeType has its darkening off: with both effects
+	// white 14 px text on black had about 60% more ink than FreeType's
+	// and a grey row under each baseline, and looked bold and blurred on
+	// a screen at scale 1.
+	lookLinux
+	// lookWindows draws text plain, except light text of darkenNone
+	// device pixels per em or more, which gets gamma correction. Ink of a
+	// test word in Segoe UI against WPF's grey text, at 14 px: light text
+	// 112 in WPF, 101 plain, 140 with gamma, 171 with both; dark text 114
+	// in WPF, 101 plain, 88 with gamma, 115 with both, but blurred by a
+	// grey row under the baseline. At 21 px dark text was closest plain
+	// too (256 native, 242 plain, 220 with gamma) and light text with
+	// gamma.
+	lookWindows
+)
+
+var systemLook = lookFor(runtime.GOOS)
+
+func lookFor(goos string) textLook {
+	switch goos {
+	case "darwin":
+		return lookBoth
+	case "windows":
+		return lookWindows
+	}
+	return lookLinux
+}
 
 // lightLevel reports whether lv (from gammaLevel) is of a text colour the
-// tables assume a black background for.
+// tables assume a black background for: greys from 144 up.
 func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
+
+// adjustment returns the coverage adjustments (glyphKey.adj) for text in
+// fg at size 1/64 device pixels per em. solid is false for a paint that
+// is not one colour, which gets none.
+func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
+	if !solid {
+		return 0
+	}
+	lv := gammaLevel(fg, true)
+	if !r.NoGamma && !r.NoStemDarkening {
+		switch {
+		case systemLook == lookLinux && lightLevel(lv):
+			return 0
+		case systemLook == lookWindows:
+			if lightLevel(lv) && size >= darkenNone*64 {
+				return lv
+			}
+			return 0
+		}
+	}
+	var adj uint8
+	if !r.NoGamma {
+		adj = lv
+	}
+	if !r.NoStemDarkening && stemDarkenDefault {
+		adj |= adjDarken
+	}
+	return adj
+}
 
 // applyGamma adjusts m's coverage in place for luminance level lv (from
 // gammaLevel).

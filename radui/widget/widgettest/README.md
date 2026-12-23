@@ -213,7 +213,7 @@ Golden compares got with the PNG file at path and fails the test if they do not 
 func Theme(s widget.Scheme) (*widget.Theme, error)
 ```
 
-Theme returns widget.NewTheme's theme for scheme s with the fonts bundled with this package instead of the machine's, and with NoStemDarkening set: the text renderer darkens stems by default on every system but macOS, so golden images drawn with it would differ between a Mac and other machines. Gamma\-correct text stays on.
+Theme returns widget.NewTheme's theme for scheme s with the fonts bundled with this package instead of the machine's, and with NoStemDarkening set: the text renderer darkens stems by default on every system but macOS, so golden images drawn with it would differ between a Mac and other machines. Gamma\-correct text stays on, for every colour and size, on every system: an app's own light text can look lighter on Linux and Windows (see package text).
 
 <a name="Element"></a>
 ## type Element

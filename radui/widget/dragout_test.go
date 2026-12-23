@@ -98,6 +98,80 @@ func TestTabBarOnDragOut(t *testing.T) {
 	}
 }
 
+// A drag past an end of the bar and out of the window leaves the bar as
+// one above or below does (#159). Inside the window it stays a reorder,
+// also after it has scrolled a bar with more tabs to its end.
+func TestTabBarDragOutSideways(t *testing.T) {
+	const left, width = 100.0, 300.0 // the bar in a window 500 wide
+	for _, dir := range []Direction{DirLTR, DirRTL} {
+		for _, tc := range []struct {
+			name   string
+			tabs   int
+			press  int     // tab pressed
+			x      float64 // where to, from the bar's start edge
+			out    bool
+			moved  int // index the tab has after a release there, if not out
+			scroll bool
+		}{
+			{"just past the end", 3, 0, width + 20, false, 2, false},
+			{"just before the start", 3, 2, -20, false, 0, false},
+			{"in the empty part", 3, 0, width - 5, false, 2, false},
+			{"far past the end", 3, 0, width + 90, false, 2, false},
+			{"far past the start", 3, 2, -90, false, 0, false},
+			{"far past the end, more tabs there", 12, 0, width + 90, false, 11, true},
+			{"out of the window at the end", 3, 0, width + 120, true, 0, false},
+			{"out of the window at the start", 3, 2, -120, true, 0, false},
+			{"out of the window, more tabs there", 12, 0, width + 120, true, 0, false},
+		} {
+			tb := NewTabBar()
+			tb.Reorderable = true
+			for i := range tc.tabs {
+				tb.Add(string(rune('a' + i)))
+			}
+			movedTo := tc.press
+			tb.OnReorder = func(_, to int) { movedTo = to }
+			var d *Drag
+			tb.OnDragOut = func(int) *Drag { d = &Drag{Label: "x"}; return d }
+			r := NewRoot(&dragHost{testHost: newTestHost(500, 200)}, testTheme(t, Light))
+			r.SetDirection(dir)
+			r.SetContent(Column(tb, NewSpacer()).WithPadding(Insets{Top: 60, Left: left, Right: 500 - left - width}))
+			r.Layout()
+			tb.Select(tc.press)
+			tb.Arrange()
+
+			tr, x := tb.TabRect(tc.press), tc.x
+			if dir == DirRTL {
+				x = width - x
+			}
+			tabDragOut(r, tb, tc.press, x-(tr.X+tr.W/2), 0)
+			if out := d != nil && r.drag == d; out != tc.out {
+				t.Errorf("%v %s: drag started %v, want %v", dir, tc.name, out, tc.out)
+			}
+			if on := tb.stopAuto != nil; tc.scroll && !on || tc.out && on {
+				t.Errorf("%v %s: scrolling %v, want %v", dir, tc.name, tb.stopAuto != nil, tc.scroll)
+			}
+			wr := tb.WindowRect()
+			if tc.scroll { // to the end, where the next move must not drag it out
+				tb.scroll = tb.tabX[len(tb.tabX)-1] - tb.Bounds().W
+				r.Handle(window.PointerEvent{Kind: window.PointerMove, X: wr.X + x, Y: wr.Y + tb.Bounds().H/2})
+				if d != nil {
+					t.Errorf("%v %s: dragged out once scrolled to the end", dir, tc.name)
+				}
+			}
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: wr.X + x, Y: wr.Y + tb.Bounds().H/2})
+			if tc.out {
+				tc.moved = tc.press
+			}
+			if movedTo != tc.moved {
+				t.Errorf("%v %s: tab moved to %d, want %d", dir, tc.name, movedTo, tc.moved)
+			}
+			if r.drag != nil {
+				r.cancelDrag()
+			}
+		}
+	}
+}
+
 func TestDragDroppedOutside(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -340,6 +340,8 @@ type Root struct {
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
+	// tipMute gets no tooltip until the pointer has left it (muteTip).
+	tipMute Widget
 
 	clipboard string // used when the host has no clipboard
 	// clipData is SetClipboardData's data when the host has no
@@ -718,6 +720,7 @@ func (r *Root) Push(l *Layer) {
 		// tooltip alone: it does not take the keyboard, and a pointer
 		// it now covers is handled by updateHover like any move.
 		if !l.Overlay {
+			r.muteTip(r.hover)
 			r.hideTooltip()
 		}
 		r.updateHover()
@@ -1151,6 +1154,9 @@ func (r *Root) forget(w Widget) {
 	}
 	if r.unshown == w {
 		r.unshown = nil
+	}
+	if r.tipMute == w {
+		r.tipMute = nil
 	}
 	if r.dropTarget == w {
 		r.dropTarget = nil // gone: nothing to tell it
@@ -2662,8 +2668,16 @@ func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 		r.dragMove(p)
 		return
 	}
+	if w := r.tipMute; w != nil && kind != window.PointerLeave && !w.WidgetBase().WindowRect().Contains(p) {
+		r.tipMute = nil
+	}
 	switch kind {
 	case window.PointerLeave:
+		// With a popup window open, the pointer may only have moved
+		// onto its surface and still be over the muted widget (#166).
+		if !slices.ContainsFunc(r.layers, func(l *Layer) bool { return l.win != nil && !l.passive }) {
+			r.tipMute = nil
+		}
 		r.inWindow = false
 		r.hideTooltip()
 		r.updateHover()
@@ -2753,6 +2767,9 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		return
 	}
 	r.pointer = p
+	if pressed {
+		r.muteTip(chain(r.hitTest(p)))
+	}
 	r.hideTooltip()
 	bit := buttonBit(btn)
 	if d := r.drag; d != nil && !d.out {
@@ -3080,19 +3097,34 @@ func (r *Root) textInput(s string) {
 
 // --- tooltips ---
 
-func (r *Root) tooltipHover() {
-	var owner Widget
-	for i := len(r.hover) - 1; i >= 0; i-- {
-		if r.hover[i].WidgetBase().Tooltip != "" {
-			owner = r.hover[i]
-			break
+// tipOwner returns the widget of the chain ch whose Tooltip shows: the
+// innermost that has one, or nil.
+func tipOwner(ch []Widget) Widget {
+	for i := len(ch) - 1; i >= 0; i-- {
+		if ch[i].WidgetBase().Tooltip != "" {
+			return ch[i]
 		}
 	}
+	return nil
+}
+
+// muteTip keeps the tooltip of the widget under the pointer, the end of
+// the chain ch, away until the pointer has left it: after a press or
+// with a popup open the user is done reading it, and it would cover
+// what they opened.
+func (r *Root) muteTip(ch []Widget) {
+	if w := tipOwner(ch); w != nil {
+		r.tipMute = w
+	}
+}
+
+func (r *Root) tooltipHover() {
+	owner := tipOwner(r.hover)
 	if owner == r.tipFor {
 		return
 	}
 	r.hideTooltip()
-	if owner == nil {
+	if owner == nil || owner == r.tipMute {
 		return
 	}
 	r.tipFor = owner

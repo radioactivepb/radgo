@@ -5,7 +5,7 @@ package a11y
 // trampThunks[k] holds the syscall.NewCallback thunk that trampoline k
 // jumps to, set by fillVtables before the vtable that names the
 // trampoline is published. The assembly reads it.
-var trampThunks [2]uintptr
+var trampThunks [3]uintptr
 
 // trampAddrs stores the code addresses of the trampolines, in the order
 // of trampSlots[abiAMD64]. It is assembly, because the address of an
@@ -13,11 +13,11 @@ var trampThunks [2]uintptr
 // points at an ABI wrapper, not at the code).
 //
 //go:noescape
-func trampAddrs(t *[2]uintptr)
+func trampAddrs(t *[3]uintptr)
 
 // trampEntry is the code address of trampoline k, for the vtable.
 func trampEntry(k int) uintptr {
-	var t [2]uintptr
+	var t [3]uintptr
 	trampAddrs(&t)
 	return t[k]
 }

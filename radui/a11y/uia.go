@@ -59,6 +59,11 @@ const (
 	uiaRangeValuePatternID     = 10003
 	uiaScrollPatternID         = 10004
 	uiaExpandCollapsePatternID = 10005
+	uiaGridPatternID           = 10006
+	uiaGridItemPatternID       = 10007
+	uiaTablePatternID          = 10012
+	uiaTableItemPatternID      = 10013
+	uiaScrollItemPatternID     = 10017
 	uiaSelectionItemPatternID  = 10010
 	uiaTextPatternID           = 10014
 	uiaTogglePatternID         = 10015
@@ -96,6 +101,12 @@ const (
 	uiaOrientationPropertyID                       = 30023
 	uiaFrameworkIDPropertyID                       = 30024
 	uiaValueValuePropertyID                        = 30045
+	uiaScrollHorizontalScrollPercentPropertyID     = 30053
+	uiaScrollVerticalScrollPercentPropertyID       = 30055
+	uiaScrollHorizontallyScrollablePropertyID      = 30057
+	uiaScrollVerticallyScrollablePropertyID        = 30058
+	uiaGridRowCountPropertyID                      = 30062
+	uiaGridColumnCountPropertyID                   = 30063
 	uiaRangeValueValuePropertyID                   = 30047
 	uiaExpandCollapseExpandCollapseStatePropertyID = 30070
 	uiaToggleToggleStatePropertyID                 = 30086
@@ -193,6 +204,20 @@ const (
 	notificationProcessingMostRecent          = 3
 )
 
+// ScrollAmount and RowOrColumnMajor, and the percent of an axis that
+// does not scroll.
+const (
+	scrollAmountLargeDecrement = 0
+	scrollAmountSmallDecrement = 1
+	scrollAmountNoAmount       = 2
+	scrollAmountLargeIncrement = 3
+	scrollAmountSmallIncrement = 4
+
+	rowOrColumnMajorRow = 0
+
+	uiaScrollPatternNoScroll = -1
+)
+
 // VARIANT types (wtypes.h).
 const (
 	vtEmpty   = 0
@@ -229,8 +254,18 @@ var (
 	iidITextRangeProvider              = guid{0x5347ad7b, 0xc355, 0x46f8, [8]byte{0xaf, 0xf5, 0x90, 0x90, 0x33, 0x58, 0x2f, 0x63}}
 )
 
+// Interface IDs of the scroll, grid and table patterns.
+var (
+	iidIScrollProvider     = guid{0xb38b8077, 0x1fc3, 0x42a5, [8]byte{0x8c, 0xae, 0xd4, 0x0c, 0x22, 0x15, 0x05, 0x5a}}
+	iidIScrollItemProvider = guid{0x2360c714, 0x4bf1, 0x4b26, [8]byte{0xba, 0x65, 0x9b, 0x21, 0x31, 0x61, 0x27, 0xeb}}
+	iidIGridProvider       = guid{0xb17d6187, 0x0907, 0x464b, [8]byte{0xa1, 0x68, 0x0e, 0xf1, 0x7a, 0x15, 0x72, 0xb1}}
+	iidIGridItemProvider   = guid{0xd02541f1, 0xfb81, 0x4d64, [8]byte{0xae, 0x32, 0xf5, 0x20, 0xf8, 0xa6, 0xdb, 0xd1}}
+	iidITableProvider      = guid{0x9c860395, 0x97b3, 0x490a, [8]byte{0xb5, 0x2a, 0x85, 0x8c, 0xc2, 0x2a, 0xf1, 0x66}}
+	iidITableItemProvider  = guid{0xb9734fa6, 0x771f, 0x4d78, [8]byte{0x9c, 0x90, 0x25, 0x17, 0x99, 0x93, 0x49, 0xcd}}
+)
+
 // ifaceSet is a set of interfaces, one bit per ifaceIndex.
-type ifaceSet uint16
+type ifaceSet uint32
 
 func (s ifaceSet) has(i ifaceIndex) bool { return s&(1<<i) != 0 }
 
@@ -252,7 +287,7 @@ func setOf(is ...ifaceIndex) ifaceSet {
 var rolePatterns = [...]ifaceSet{
 	RoleNone:          0, // not exposed
 	RoleWindow:        0, // the host provider adds the Window pattern
-	RoleGroup:         0,
+	RoleGroup:         setOf(uiScroll),
 	RoleLabel:         0,
 	RoleHeading:       0,
 	RoleButton:        setOf(uiInvoke, uiExpandCollapse),
@@ -260,38 +295,38 @@ var rolePatterns = [...]ifaceSet{
 	RoleCheckBox:      setOf(uiToggle),
 	RoleRadioButton:   setOf(uiSelectionItem),
 	RoleTextField:     setOf(uiValue, uiText),
-	RoleTextArea:      setOf(uiValue, uiText),
+	RoleTextArea:      setOf(uiValue, uiText, uiScroll),
 	RolePassword:      setOf(uiValue), // never Text (section 4.2)
 	RoleSlider:        setOf(uiRangeValue),
 	RoleProgressBar:   setOf(uiRangeValue),
-	RoleList:          setOf(uiSelection),
+	RoleList:          setOf(uiSelection, uiScroll),
 	RoleListItem:      setOf(uiSelectionItem, uiInvoke),
-	RoleTree:          setOf(uiSelection),
+	RoleTree:          setOf(uiSelection, uiScroll),
 	RoleTreeItem:      setOf(uiExpandCollapse, uiSelectionItem),
 	RoleTabList:       setOf(uiSelection),
 	RoleTab:           setOf(uiSelectionItem),
-	RoleTabPanel:      0,
+	RoleTabPanel:      setOf(uiScroll),
 	RoleMenuBar:       0,
-	RoleMenu:          0,
+	RoleMenu:          setOf(uiScroll),
 	RoleMenuItem:      setOf(uiInvoke, uiExpandCollapse),
 	RoleCheckMenuItem: setOf(uiToggle),
 	RoleSeparator:     0,
-	RoleDialog:        0, // no Window or Transform pattern (section 5.1)
+	RoleDialog:        setOf(uiScroll), // no Window or Transform pattern (section 5.1)
 	RoleAlert:         0,
 	RoleComboBox:      setOf(uiExpandCollapse, uiValue),
-	RoleScrollView:    0, // no Scroll pattern (section 6.3)
+	RoleScrollView:    setOf(uiScroll),
 	RoleImage:         0,
 	RoleTooltip:       0,
 	RoleStatusBar:     0,
 	RoleLink:          setOf(uiInvoke),
-	RoleTable:         setOf(uiSelection), // Grid and Table come in slice 9
+	RoleTable:         setOf(uiSelection, uiScroll, uiGrid, uiTable),
 	RoleTableRow:      setOf(uiSelectionItem),
-	RoleTableCell:     0,
+	RoleTableCell:     setOf(uiInvoke, uiGridItem, uiTableItem),
 	RoleColumnHeader:  setOf(uiInvoke),
 	RoleSpinButton:    setOf(uiRangeValue),
 	RoleSplitPane:     setOf(uiRangeValue),
 	RoleToolBar:       0,
-	RoleTerminal:      setOf(uiValue, uiText), // Edit, Value read-only, like RoleTextArea
+	RoleTerminal:      setOf(uiValue, uiText, uiScroll), // Edit, Value read-only, like RoleTextArea
 }
 
 // ifacesOf is the fixed interface set of an element of role r: Simple and
@@ -304,6 +339,9 @@ func ifacesOf(r Role, root bool) ifaceSet {
 	}
 	if int(r) < len(rolePatterns) {
 		s |= rolePatterns[r]
+		if !root && r != RoleNone && r != RoleWindow {
+			s |= setOf(uiScrollItem) // under a node that scrolls
+		}
 	}
 	return s
 }

@@ -3,6 +3,7 @@ package dxf
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,7 @@ type sheet struct {
 // the layer of this name.
 const viewportLayer = "Defpoints"
 
-func checkLayouts(d *drawing.Drawing, bad func(...float64) bool) error {
+func checkLayouts(d *drawing.Drawing) error {
 	for i, l := range d.Layouts {
 		if bad(l.Width, l.Height, l.Min.X, l.Min.Y, l.Max.X, l.Max.Y) {
 			return fmt.Errorf("%w: layout %d has a non-finite number", ErrInvalid, i)
@@ -250,4 +251,140 @@ func (w *writer) layoutObject(h, name, br string, flag, tab int, s *sheet) {
 	if l != nil {
 		w.pair(331, s.viewport)
 	}
+}
+
+// rdLayout is a LAYOUT read, its paper in drawing units.
+type rdLayout struct {
+	name, br     string
+	tab          int
+	w, h         float64
+	left, bottom float64 // margins: the sheet's origin is inside them
+}
+
+// rdViewport is the viewport of a sheet that shows the model: the centre
+// on the sheet, the size, and the centre and scale of the view.
+type rdViewport struct {
+	at, view drawing.Point
+	w, h     float64
+	scale    float64 // drawing units per sheet unit
+}
+
+// viewportOff is the status flag of a viewport that is switched off.
+const viewportOff = 0x20000
+
+func handleKey(s string) string { return strings.TrimLeft(strings.ToUpper(strings.TrimSpace(s)), "0") }
+
+// viewport reads a VIEWPORT and keeps it when it is the largest of its
+// sheet that shows the model from above.
+func (p *parser) viewport(rec []pair) error {
+	if err := p.take(1); err != nil {
+		return err
+	}
+	owner, braces := "", 0
+	for _, g := range rec {
+		if g.code == 102 { // {ACAD_REACTORS ... }: their 330 is not the owner
+			if strings.HasPrefix(strings.TrimSpace(g.val), "{") {
+				braces++
+			} else {
+				braces--
+			}
+		}
+		if g.code == 330 && braces == 0 {
+			owner = handleKey(g.val)
+			break
+		}
+	}
+	f, err := p.fields(rec, 10, 20, 40, 41, 12, 22, 16, 26, 36, 45, 51, 68, 69, 90)
+	if err != nil {
+		return err
+	}
+	if owner == "" || f[69] == 1 || f[68] == 0 || int64(f[90])&viewportOff != 0 ||
+		!(f[40] > 0 && f[41] > 0 && f[45] > 0) || f[51] != 0 || f[16] != 0 || f[26] != 0 || !(f[36] > 0) {
+		return nil
+	}
+	v := rdViewport{at: drawing.Point{X: f[10], Y: f[20]}, view: drawing.Point{X: f[12], Y: f[22]}, w: f[40], h: f[41], scale: f[45] / f[41]}
+	if o, ok := p.viewports[owner]; ok && o.w*o.h >= v.w*v.h {
+		return nil
+	}
+	if p.viewports == nil {
+		p.viewports = map[string]rdViewport{}
+	}
+	p.viewports[owner] = v
+	return nil
+}
+
+// layout reads a LAYOUT object. The plot settings come first and share
+// group codes with the layout's own fields.
+func (p *parser) layout(rec []pair) error {
+	if err := p.take(1); err != nil {
+		return err
+	}
+	at := len(rec)
+	for i, g := range rec {
+		if g.code == 100 && strings.TrimSpace(g.val) == "AcDbLayout" {
+			at = i
+			break
+		}
+	}
+	plot, err := p.fields(rec[:at], 40, 41, 44, 45, 72, 73, 142, 143)
+	if err != nil {
+		return err
+	}
+	own, err := p.fields(rec[at:], 71)
+	if err != nil {
+		return err
+	}
+	l := rdLayout{tab: int(own[71])}
+	for _, g := range rec[at:] {
+		switch g.code {
+		case 1:
+			l.name = p.text(g.val)
+		case 330:
+			l.br = handleKey(g.val)
+		}
+	}
+	unit := 1.0 // mm to drawing units
+	if plot[72] == 0 {
+		unit = 1 / 25.4
+	}
+	if plot[142] > 0 && plot[143] > 0 {
+		unit *= plot[143] / plot[142]
+	}
+	size := func(mm float64) float64 { return math.Round(mm*unit*1e9) / 1e9 }
+	l.w, l.h, l.left, l.bottom = size(plot[44]), size(plot[45]), size(plot[40]), size(plot[41])
+	if r := plot[73]; r == 1 || r == 3 { // the paper is turned
+		l.w, l.h = l.h, l.w
+	}
+	if l.br != "" && l.w > 0 && l.h > 0 && l.tab > 0 {
+		p.layouts = append(p.layouts, l)
+	}
+	return nil
+}
+
+// finishLayouts joins the layouts with their viewports, in tab order.
+func (p *parser) finishLayouts() {
+	sort.SliceStable(p.layouts, func(i, j int) bool { return p.layouts[i].tab < p.layouts[j].tab })
+	for _, l := range p.layouts {
+		v, ok := p.viewports[l.br]
+		if !ok {
+			continue
+		}
+		// The paper's lower left corner on the sheet, then in the model.
+		r := drawing.Layout{Name: l.name, Width: l.w, Height: l.h}
+		r.Min = drawing.Point{X: v.view.X + (-l.left-v.at.X)*v.scale, Y: v.view.Y + (-l.bottom-v.at.Y)*v.scale}
+		r.Max = drawing.Point{X: r.Min.X + l.w*v.scale, Y: r.Min.Y + l.h*v.scale}
+		if bad(r.Width, r.Height, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y) || !(r.Max.X > r.Min.X && r.Max.Y > r.Min.Y) {
+			continue
+		}
+		p.d.Layouts = append(p.d.Layouts, r)
+	}
+}
+
+func bad(f ...float64) bool {
+	for _, x := range f {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return true
+		}
+	}
+	return false
 }

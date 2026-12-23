@@ -745,6 +745,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				// A shell turns it off when the line is entered: the
 				// prompt is done with (see reflow).
 				s.settleHeld(true)
+				s.settleCleared(0)
 				s.prompt = promptDraw{}
 			}
 		case 1000, 1002, 1003:
@@ -788,6 +789,7 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
+	s.settleCleared(0)
 	s.repaintStop()
 	s.pend.armed = false
 	if p := s.pend; p.set && !s.repaints {
@@ -871,6 +873,9 @@ func (s *Screen) eraseDisplay(mode int) {
 	case 2:
 		// (With SetClearKeeps all of the screen is kept, whoever clears.)
 		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
+		if !shell && s.buf == s.primary {
+			s.settleCleared(0)
+		}
 		if !shell && s.clearKeeps && s.buf == s.primary {
 			s.keepCleared()
 		}
@@ -882,11 +887,13 @@ func (s *Screen) eraseDisplay(mode int) {
 		if s.buf == s.primary {
 			d := s.prompt
 			s.dropMarks(s.hist.total, s.LastLine())
+			s.clearOutput()
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
 			}
 		}
 	case 3:
+		s.cleared = clearedRows{}
 		s.dropMarks(0, s.hist.total-1)
 		s.hist.clear()
 		base := s.hist.total
@@ -897,7 +904,10 @@ func (s *Screen) eraseDisplay(mode int) {
 
 // SetClearKeeps makes ED 2 (clear, Ctrl+L in some shells) push the main
 // screen's text into the history instead of erasing it, so a clear
-// loses nothing. It is off by default.
+// loses nothing. It is off by default: what is cleared is erased and does
+// not go into the history. (The one exception is a clear bash 5.3 sends
+// on its own when the typed line has become taller than the window: the
+// output above the prompt goes into the history then.)
 func (s *Screen) SetClearKeeps(on bool) { s.clearKeeps = on }
 
 // keepCleared scrolls the screen's rows up to the last one with text into

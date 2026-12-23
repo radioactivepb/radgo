@@ -17,6 +17,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - text/vt (#252): bash's prompt of several rows is whole again after `Resize` to a narrower window and back; its first rows were cut off, because bash draws only the last one again. `ResizeAtRedraw`, which RadUI's terminal uses, was not affected.
+- text/vt (#254): Ctrl+L at a prompt erases the output above it, as it did before 0.3.2, instead of moving it into the history, where private output could still be found. The clear that bash 5.3 sends on its own, when the typed line has become taller than the window, still keeps the output. `SetClearKeeps(true)` keeps it in both cases. This changes what Ctrl+L does in RadUI's terminal in bash too.
 
 ### RadUI
 - window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. Limits of the new Outlook: the first drag of a mail that was not selected before gives nothing, in Explorer neither (select it first, or drag it again), and an attachment that was tried was not offered to other programs.

@@ -2,6 +2,8 @@ package vt
 
 import (
 	"math"
+	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -113,6 +115,8 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 		p.top = min(p.top, here)
 		return
 	}
+	s.settleCleared(0) // it may move the lines taken note of here
+	here = s.hist.total + int64(s.cur.y)
 	p.armed, p.top = true, here
 	p.bound, p.moved = -1, true
 	// A shell that uses bracketed paste has it on at its prompt. With it
@@ -159,8 +163,10 @@ func (s *Screen) redrawClears() bool {
 // corner by a shell at its prompt, with no size waiting: Ctrl+L, or
 // bash from 5.3 on before each drawing of a line taller than the
 // window. The shell draws its prompt and line again from the top after
-// it. Rows of the screen above where its drawing started are output
-// and are kept: they go into the history. Rows of the drawing that are
+// it. Rows of the screen above where its drawing started are output.
+// Ctrl+L asks for them to be erased, bash's own clear does not, and the
+// drawing that follows tells which it was: see settleCleared. Until then
+// they are held in Screen.cleared. Rows of the drawing that are
 // in the history already, the top of a line taller than the window,
 // would stay there as a copy each time. They are probably the
 // drawing's, but output with no line break looks the same, so they
@@ -180,6 +186,7 @@ func (s *Screen) promptClears() bool {
 		return false
 	}
 	s.settleHeld(true)
+	s.settleCleared(0)
 	total := s.hist.total
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
 	switch {
@@ -203,16 +210,95 @@ func (s *Screen) promptClears() bool {
 		// All of the old drawing, for dropCopy to compare with.
 		from, to, length = lo, total, s.drawn(lo, math.MaxInt)
 	}
-	if y := bound - total; y > 0 {
-		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
-	}
 	s.endHistoryLine()
+	if y := int(min(bound-total, int64(s.rows))); y > 0 {
+		s.holdCleared(y)
+	}
 	own, guessed := d.own, d.guessed
 	s.promptStarts(false)
 	d = &s.prompt
 	d.own, d.first, d.guessed = own, s.eraseStartsPrompt, guessed
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
+}
+
+// clearedRows are the rows a clear at the prompt took off the screen, the
+// top y of them, with what was known of them, until settleCleared.
+type clearedRows struct {
+	rows  [][]Cell
+	at    int64 // the line of the screen's first row at the clear
+	size  int   // bytes written since, with those of the Write of the clear
+	marks []int64
+	info  []promptInfo
+	// The last command's output: see Screen.output.
+	output      [2]Pos
+	outputState uint8
+}
+
+// holdCleared takes a copy of the first y rows of the screen, which are
+// about to be erased.
+func (s *Screen) holdCleared(y int) {
+	c := clearedRows{
+		rows: copyLines(s.primary.lines[:y]), at: s.hist.total,
+		output: s.output, outputState: s.outputState,
+	}
+	s.alignMarks()
+	for i, m := range s.marks {
+		if m >= c.at && m < c.at+int64(y) {
+			c.marks, c.info = append(c.marks, m), append(c.info, s.markInfo[i])
+		}
+	}
+	s.cleared = c
+}
+
+// settleCleared decides about the rows that a clear at the prompt took
+// off the screen. It is called at the end of a Write of size bytes that
+// had the clear in it or came after it, and with 0 when no more of the
+// shell's drawing is to be waited for.
+//
+// bash from 5.3 on clears the screen on its own when the line has become
+// taller than the window, as by a paste, and then draws as much of it as
+// the window holds, to the last row. Nobody asked for the output above
+// to be erased, so it goes into the history. After Ctrl+L a shell draws
+// what was there before, and as there was output above that, it does not
+// fill the window: the rows were cleared by the user, who may not want
+// them to be found in the history, and are forgotten. (SetClearKeeps
+// keeps them, and all else that is cleared.)
+//
+// The drawing can come in several Writes: see dropCopy. A Linux terminal
+// also gives a reader at most 4095 bytes at once, so one byte less than a
+// full buffer can have more behind it too, and so can what makes the
+// bytes since the clear a multiple of the buffer.
+func (s *Screen) settleCleared(size int) {
+	c := &s.cleared
+	if len(c.rows) == 0 {
+		return
+	}
+	if s.buf == s.primary && (s.hist.total > c.at || !blankRow(s.primary.lines[s.rows-1])) {
+		s.putBackCleared()
+	} else if c.size += size; size > 0 && (size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1 || c.size%stdioBuf == 0) {
+		return // the rest of the drawing may still come
+	}
+	s.cleared = clearedRows{}
+}
+
+// putBackCleared puts the rows held into the history, above the drawing
+// that came after them.
+func (s *Screen) putBackCleared() {
+	c := s.cleared
+	if c.at < s.FirstLine() {
+		return // the history is full of what came after them
+	}
+	k := int64(len(c.rows))
+	s.putBack(c.at, c.rows, nil)
+	s.scrolled += len(c.rows)
+	// The marks of the rows, before those of the drawing.
+	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= c.at+k })
+	s.marks = slices.Insert(s.marks, i, c.marks...)
+	s.markInfo = slices.Insert(s.markInfo, i, c.info...)
+	if s.outputState != 1 {
+		s.output, s.outputState = c.output, c.outputState
+	}
 }
 
 // drawn is how many characters there are from line n on. It stops

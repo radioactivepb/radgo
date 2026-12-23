@@ -55,8 +55,8 @@
 //
 // Experimental. AutoCAD 2004 opens the files Write makes: one line,
 // a drawing with every entity and lineweight, and one of 3,060 entities.
-// Files with sheets follow a drawing of 12 sheets that AutoCAD 2004
-// saved, and have not been opened in it yet.
+// It opens a file of 12 sheets too, each on its tab, and its AUDIT finds
+// no errors.
 // No other AutoCAD version and no other program has been tried. What the spec leaves open or gets
 // wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2

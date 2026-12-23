@@ -2,10 +2,8 @@ package dwg
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -30,16 +28,17 @@ func (b *builder) prepareSheets() {
 	h := &b.h
 	ls := b.d.Layouts
 	b.sheets = []sheet{{name: []byte("Layout1"), block: "*Paper_Space", record: h.psRecord, blk: h.psBlock, endblk: h.psEndblk, layout: h.layoutPaper}}
-	for i, n := range isheet.Names(ls, func(s string) string { return string(escape(isheet.CleanName(s))) }) {
+	store := func(s string, max int) string {
+		e := escape(s)
+		return strings.TrimSpace(string(e[:eedCut(e, max)]))
+	}
+	for i, n := range isheet.Names(ls, store) {
 		if i > 0 {
 			b.sheets = append(b.sheets, sheet{block: "*Paper_Space" + strconv.Itoa(i-1), record: b.alloc(), blk: b.alloc(), endblk: b.alloc(), layout: b.alloc()})
 		}
 		s := &b.sheets[i]
 		s.name, s.l = []byte(n), &ls[i]
 		s.own, s.model = b.alloc(), b.alloc()
-		if len(n) > maxString && b.err == nil {
-			b.err = fmt.Errorf("%w: layout %d: name of %d bytes, more than %d", ErrInvalid, i, len(n), maxString)
-		}
 	}
 	if len(ls) > 0 {
 		b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
@@ -146,54 +145,62 @@ func (b *builder) writeVpent(handle, viewport, next uint64) {
 }
 
 // layouts reads the sheets: the entries of the layout dictionary that
-// show the model through a viewport. A sheet that holds something this
-// package does not read is left out, as other paper space is.
+// show the model through a viewport. A sheet that is damaged, or holds
+// something this package does not read, is left out, so that paper space
+// does not stop Read. The strict test reader wants all of them.
 func (f *rdFile) layouts() ([]drawing.Layout, error) {
 	dict := f.hv("DICT_LAYOUTS")
 	if dict == 0 {
 		return nil, nil
 	}
-	skip := func(err error) bool { return !f.strict && errors.Is(err, ErrUnsupported) }
-	o, err := f.obj(dict, typeDictionary)
-	if err != nil {
-		if skip(err) {
-			return nil, nil
-		}
+	hs, err := f.layoutEntries(dict)
+	if err != nil && f.strict {
 		return nil, err
-	}
-	n := int(o.main.bl())
-	if n < 0 || n > o.hs.left()/8 || n > len(f.omap) {
-		return nil, formatErr("layout dictionary: %d entries", n)
 	}
 	type tab struct {
 		at int32
 		l  drawing.Layout
 	}
 	var tabs []tab
-	var seen = map[uint64]bool{}
-	for i := 0; i < n && o.hs.err == nil; i++ {
-		h := o.ref(2).h
-		if h == 0 || seen[h] {
+	seen := map[uint64]bool{0: true}
+	for _, h := range hs {
+		if seen[h] {
 			continue
 		}
 		seen[h] = true
 		l, at, ok, err := f.layout(h)
-		if err != nil && !skip(err) {
+		if err != nil && f.strict {
 			return nil, fmt.Errorf("layout %X: %w", h, err)
 		}
 		if err == nil && ok {
 			tabs = append(tabs, tab{at, l})
 		}
 	}
-	if err := o.hs.err; err != nil && !skip(err) {
-		return nil, formatErr("layout dictionary: %v", err)
-	}
-	sort.SliceStable(tabs, func(i, j int) bool { return tabs[i].at < tabs[j].at })
+	slices.SortStableFunc(tabs, func(a, b tab) int { return cmp.Compare(a.at, b.at) })
 	var ls []drawing.Layout
 	for _, t := range tabs {
 		ls = append(ls, t.l)
 	}
 	return ls, nil
+}
+
+// layoutEntries returns the entries of the layout dictionary h.
+func (f *rdFile) layoutEntries(h uint64) (hs []uint64, err error) {
+	o, err := f.obj(h, typeDictionary)
+	if err != nil {
+		return nil, err
+	}
+	n := int(o.main.bl())
+	if n < 0 || n > o.hs.left()/8 || n > len(f.omap) {
+		return nil, formatErr("layout dictionary: %d entries", n)
+	}
+	for i := 0; i < n && o.hs.err == nil; i++ {
+		hs = append(hs, o.ref(2).h)
+	}
+	if o.hs.err != nil {
+		return nil, formatErr("layout dictionary: %v", o.hs.err)
+	}
+	return hs, nil
 }
 
 // layout reads the LAYOUT h (§20.4.84) and its viewports. It reports
@@ -211,9 +218,9 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	m.text() // page setup name
 	m.text() // printer
 	m.bs()   // plot flags
-	r.Left, r.Bottom = m.bd(), m.bd()
-	m.bd()
-	m.bd()
+	for i := 0; i < 4; i++ {
+		m.bd() // margins
+	}
 	r.Paper.Width, r.Paper.Height = m.bd(), m.bd()
 	m.text()
 	m.bd() // plot origin
@@ -234,9 +241,9 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	tab = m.bl()
 	m.bs()
 	m.bd3r()
-	for i := 0; i < 4; i++ {
-		m.rd() // limits
-	}
+	r.Corner = drawing.Point{X: m.rd(), Y: m.rd()} // limits
+	m.rd()
+	m.rd()
 	for i := 0; i < 3; i++ {
 		m.bd3r()
 	}
@@ -263,12 +270,9 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	var best isheet.Viewport
 	own := true
 	var loop loopCheck
-	for e, n := br.first, 0; e != 0; n++ {
+	for e := br.first; e != 0; {
 		if loop.seen(e) {
 			return l, 0, false, formatErr("entity list loops")
-		}
-		if n >= f.lim.MaxEntities {
-			return l, 0, false, fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
 		}
 		eo, err := f.obj(e, -1)
 		if err != nil {

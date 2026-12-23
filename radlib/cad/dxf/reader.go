@@ -118,7 +118,8 @@ func recordLimit(maxVertices int) int {
 // skipped. A sheet is a layout with a paper size and a viewport that looks
 // straight down on the model without a turn; of several the largest
 // counts, and its scale gives the window for the whole paper. Entities
-// drawn on the sheet itself are skipped.
+// drawn on the sheet itself are skipped, and a sheet with a bad number is
+// left out without an error. More than 65,536 sheets are ErrTooLarge.
 // Strings in files before R2007 are decoded from the $DWGCODEPAGE code
 // page, \U+XXXX escapes are expanded, and the TEXT control codes %%d,
 // %%p, %%c and %%% become °, ±, Ø and %. A TEXT height of 0, which

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func sheetDrawing(u drawing.Units) *drawing.Drawing {
 		Max:      drawing.Point{X: 100, Y: 50},
 		Entities: []drawing.Entity{&drawing.Line{P2: drawing.Point{X: 5, Y: 5}}},
 		Layouts: []drawing.Layout{
-			{Name: "Page 1", Width: 17, Height: 11, Max: drawing.Point{X: 17, Y: 11}},
+			{Name: "Page 3", Width: 17, Height: 11, Max: drawing.Point{X: 17, Y: 11}},
 			{Name: "Page 10", Width: 8.5, Height: 11, Min: drawing.Point{X: 20, Y: -11}, Max: drawing.Point{X: 28.5}},
 			{Name: "Page 2 Ω/😀", Width: 11, Height: 17, Min: drawing.Point{X: 40}, Max: drawing.Point{X: 62, Y: 34}},
 		},
@@ -76,7 +77,7 @@ func TestLayoutsRoundTrip(t *testing.T) {
 func TestLayoutInvalid(t *testing.T) {
 	one := drawing.Point{X: 1, Y: 1}
 	for _, l := range []drawing.Layout{{}, {Width: -1, Height: 1, Max: one}, {Width: math.NaN(), Height: 1, Max: one}, {Width: 1, Height: 1},
-		{Name: strings.Repeat("a", maxString+1), Width: 1, Height: 1, Max: one}} {
+		{Width: 1e-10, Height: 1, Max: one}} {
 		if err := Write(&bytes.Buffer{}, &drawing.Drawing{Layouts: []drawing.Layout{l}}, nil); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%.40v: %v", l, err)
 		}
@@ -185,9 +186,77 @@ func TestSheetsObserved(t *testing.T) {
 			t.Errorf("sheet %d: viewports on %q and %q", i, layers[own.layer], layers[model.layer])
 		}
 	}
+	// The LAYOUT of the first sheet and what the header repeats of it.
+	br, err := f.blockRecord(hard[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	lo := get(br.layout, -1)
+	m := lo.main
+	m.text()
+	if s := m.text(); s != isheet.Device {
+		t.Errorf("plotter %q", s)
+	}
+	m.bs()
+	for i := 0; i < 6; i++ {
+		m.bd()
+	}
+	if s := m.text(); s != "ANSI_B_(17.00_x_11.00_Inches)" {
+		t.Errorf("paper %q", s)
+	}
+	m.bd()
+	m.bd()
+	m.bs()
+	m.bs()
+	m.bs()
+	for i := 0; i < 4; i++ {
+		m.bd()
+	}
+	m.text()
+	num, den := m.bd(), m.bd()
+	m.text()
+	m.bs()
+	if s := m.bd(); num != 1 || den != 1 || s != 1 {
+		t.Errorf("scale %v to %v, %v", num, den, s)
+	}
+	m.bd()
+	m.bd()
+	m.text()
+	m.bl()
+	m.bs()
+	m.bd3r()
+	if lim := [4]float64{m.rd(), m.rd(), m.rd(), m.rd()}; lim != [4]float64{0, 0, 17, 11} {
+		t.Errorf("limits %v", lim)
+	}
+	lo.ref(4)
+	if h := lo.ref(4).h; h != br.last {
+		t.Errorf("last viewport %X, want %X", h, br.last)
+	}
+	paper := map[string]any{"PEXTMIN": [3]float64{}, "PEXTMAX": [3]float64{17, 11}, "PLIMITS": [4]float64{0, 0, 17, 11}}
+	for n, want := range paper {
+		if f.hdr[n] != want {
+			t.Errorf("%s = %v, want %v", n, f.hdr[n], want)
+		}
+	}
+	// The layout dictionary is in the order of the names.
+	dict := get(f.hv("DICT_LAYOUTS"), typeDictionary)
+	n := int(dict.main.bl())
+	dict.main.bs()
+	dict.main.rc()
+	var names []string
+	for i := 0; i < n; i++ {
+		names = append(names, dict.main.text())
+	}
+	if !slices.IsSorted(names) || len(names) != 4 || names[1] != "Page 10" {
+		t.Errorf("layout dictionary %q", names)
+	}
+
 	vs, _, err := f.control(f.hv("VPENT_CONTROL"), typeVpEntCtl, 0)
 	if err != nil || len(vs) != 3 {
 		t.Fatalf("viewport headers %X %v", vs, err)
+	}
+	if h := f.hv("VPENT_CURRENT"); h != vs[1] {
+		t.Errorf("current viewport header %X, want %X", h, vs[1])
 	}
 	for i, h := range vs {
 		o := get(h, typeVpEntHdr)
@@ -238,7 +307,7 @@ func TestReadSkipsSheet(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if len(d.Layouts) != 2 || d.Layouts[0].Name != "Page 1" || len(d.Entities) != 1 {
+		if len(d.Layouts) != 2 || d.Layouts[0].Name != "Page 3" || len(d.Entities) != 1 {
 			t.Errorf("%s: layouts %+v", name, d.Layouts)
 		}
 	}
@@ -262,7 +331,94 @@ func TestReadSkipsSheet(t *testing.T) {
 		w.handle(hardPointer, br.layout)
 	})
 	p := relocate(t, relocate(t, b, br.last, loop), more[0], rec)
-	if _, err := Read(bytes.NewReader(p), nil); !errors.Is(err, ErrFormat) {
-		t.Errorf("looped sheet: %v", err)
+	damaged := append([]byte{}, b...)
+	damaged[f.omap[br.last]+9] ^= 1 // the CRC no longer fits
+	for name, p := range map[string][]byte{"loop": p, "CRC": damaged} {
+		if d, err := Read(bytes.NewReader(p), nil); err != nil || len(d.Layouts) != 2 || len(d.Entities) != 1 {
+			t.Errorf("%s: %+v %v", name, d, err)
+		}
+	}
+	damaged = append([]byte{}, b...)
+	damaged[f.omap[f.hv("DICT_LAYOUTS")]+9] ^= 1
+	if d, err := Read(bytes.NewReader(damaged), nil); err != nil || len(d.Layouts) != 0 || len(d.Entities) != 1 {
+		t.Errorf("layout dictionary: %+v %v", d, err)
+	}
+}
+
+// Of several viewports the largest counts, wherever it is in the list.
+func TestReadLargestViewport(t *testing.T) {
+	d := sheetDrawing(drawing.Millimeters)
+	b := mustWrite(t, d)
+	f, err := readDWG(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	more, hard, _ := f.control(f.hv("BLOCK_CONTROL"), typeBlockControl, 2)
+	big, err := f.blockRecord(hard[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, err := f.blockRecord(more[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Join a small sheet's viewports to the first sheet's list.
+	p := relocate(t, b, big.last, rebuild(t, b, big.last, nil, nil, func(w *bitWriter, o *rdObj) {
+		w.handle(hardOwner, 0)
+		w.handle(softPointer, o.prev)
+		w.handle(softPointer, small.first)
+		w.handle(hardPointer, o.layer)
+		for i := 0; i < 4; i++ {
+			w.handle(hardPointer, 0)
+		}
+	}))
+	p = relocate(t, p, hard[1], rebuild(t, b, hard[1], nil, nil, func(w *bitWriter, o *rdObj) {
+		w.handle(softPointer, o.owner)
+		w.handle(hardOwner, 0)
+		w.handle(hardPointer, 0)
+		w.handle(hardOwner, big.blk)
+		w.handle(softPointer, big.first)
+		w.handle(softPointer, small.last)
+		w.handle(hardOwner, big.endblk)
+		w.handle(hardPointer, big.layout)
+	}))
+	g, err := Read(bytes.NewReader(p), nil)
+	if err != nil || len(g.Layouts) != 3 {
+		t.Fatalf("%+v %v", g, err)
+	}
+	if w := d.Layouts[0]; g.Layouts[0].Max != w.Max || g.Layouts[0].Min != w.Min {
+		t.Errorf("%+v, want the window of %+v", g.Layouts[0], w)
+	}
+}
+
+// Names are cut to 255 bytes and stay different, as they are in DXF.
+func TestLayoutNames(t *testing.T) {
+	one := drawing.Point{X: 1, Y: 1}
+	d := &drawing.Drawing{}
+	for _, n := range []string{strings.Repeat("a", 300), strings.Repeat("a", 301), strings.Repeat("é", 60), strings.Repeat("é", 61), "Ä", "ä", "Model"} {
+		d.Layouts = append(d.Layouts, drawing.Layout{Name: n, Width: 1, Height: 1, Max: one})
+	}
+	g, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var x bytes.Buffer
+	if err := dxf.Write(&x, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+		t.Fatal(err)
+	}
+	fromDXF, err := dxf.Read(&x, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{"MODEL": true}
+	for _, l := range g.Layouts {
+		u := strings.ToUpper(l.Name)
+		if n := len(escape(l.Name)); n > 255 || seen[u] || strings.Contains(l.Name, "\\") {
+			t.Errorf("name of %d bytes, or taken, or cut in an escape: %q", n, l.Name)
+		}
+		seen[u] = true
+	}
+	if len(g.Layouts) != len(d.Layouts) || !reflect.DeepEqual(g.Layouts, fromDXF.Layouts) {
+		t.Errorf("dwg %+v\ndxf %+v", g.Layouts, fromDXF.Layouts)
 	}
 }

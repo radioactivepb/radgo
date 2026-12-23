@@ -16,7 +16,7 @@ func sheetDrawing(u drawing.Units) *drawing.Drawing {
 		Max:      drawing.Point{X: 100, Y: 50},
 		Entities: []drawing.Entity{&drawing.Line{P2: drawing.Point{X: 5, Y: 5}}},
 		Layouts: []drawing.Layout{
-			{Name: "Page 1", Width: 17, Height: 11, Max: drawing.Point{X: 17, Y: 11}},
+			{Name: "Page 3", Width: 17, Height: 11, Max: drawing.Point{X: 17, Y: 11}},
 			{Name: "Page 2", Width: 8.5, Height: 11, Min: drawing.Point{X: 20, Y: -11}, Max: drawing.Point{X: 28.5}},
 			{Name: "Half", Width: 11, Height: 17, Min: drawing.Point{X: 40}, Max: drawing.Point{X: 62, Y: 34}},
 		},
@@ -192,5 +192,131 @@ func TestAuditClean(t *testing.T) {
 				t.Errorf("entry %s: reactor %q, want %s", e, reactor[e], d)
 			}
 		}
+	}
+}
+
+// What AutoCAD reads of a sheet, in the text of the file.
+func TestSheetText(t *testing.T) {
+	var b bytes.Buffer
+	if err := Write(&b, sheetDrawing(drawing.Inches), nil); err != nil {
+		t.Fatal(err)
+	}
+	s := b.String()
+	for _, want := range []string{"$PEXTMAX\n 10\n17", "$PEXTMIN\n 10\n0", "$PLIMMIN\n 10\n0", "$PLIMMAX\n 10\n17"} {
+		if strings.Count(s, want) != 1 {
+			t.Errorf("no %q", want)
+		}
+	}
+	get := func(rec [][2]string, code string) (v []string) {
+		for _, p := range rec {
+			if p[0] == code {
+				v = append(v, p[1])
+			}
+		}
+		return v
+	}
+	one := func(rec [][2]string, code string) string { return strings.Join(get(rec, code), ",") }
+	model := map[string]string{} // block record to its model viewport
+	for _, sec := range []string{"ENTITIES", "BLOCKS"} {
+		for _, rec := range records(t, s, sec) {
+			if rec[0][1] != "VIEWPORT" {
+				continue
+			}
+			want := "32992"
+			if one(rec, "69") == "2" {
+				model[one(rec, "330")] = one(rec, "5")
+				want = "49376" // the scale is locked
+			}
+			if got := one(rec, "90"); got != want {
+				t.Errorf("viewport flags %s, want %s", got, want)
+			}
+		}
+	}
+	var blocks []string
+	for _, rec := range records(t, s, "BLOCKS") {
+		if rec[0][1] == "BLOCK" {
+			blocks = append(blocks, one(rec, "2"))
+		}
+	}
+	if got := strings.Join(blocks, " "); got != "*Model_Space *Paper_Space *Paper_Space0 *Paper_Space1" {
+		t.Errorf("blocks %s", got)
+	}
+	n := 0
+	for _, rec := range records(t, s, "OBJECTS") {
+		if rec[0][1] != "LAYOUT" || one(rec, "331") == "" {
+			continue
+		}
+		n++
+		owners := get(rec, "330") // the reactor, the dictionary, the block record
+		if len(owners) != 3 || one(rec, "331") != model[owners[2]] || one(rec, "2") != "none_device" {
+			t.Errorf("layout: owners %v, last viewport %s, plotter %q", owners, one(rec, "331"), one(rec, "2"))
+		}
+	}
+	if n != 3 || len(model) != 3 {
+		t.Errorf("%d sheets with a last viewport, %d viewports", n, len(model))
+	}
+}
+
+// Sheets in forms other programs may write, and damaged ones, which do
+// not stop Read.
+func TestReadOddSheets(t *testing.T) {
+	d := sheetDrawing(drawing.Millimeters)
+	var b bytes.Buffer
+	if err := Write(&b, d, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := b.String()
+	i := strings.LastIndex(s, "\nVIEWPORT\n") // the first sheet's model viewport
+	i = strings.LastIndex(s[:i+1], "\n  0\n")
+	end := i + 1 + strings.Index(s[i+5:], "\n  0\n") + 5
+	vp := s[i+1 : end]
+	sub := func(s, old, new string) string {
+		t.Helper()
+		if !strings.Contains(s, old) {
+			t.Fatalf("no %q", old)
+		}
+		return strings.Replace(s, old, new, 1)
+	}
+	small := sub(sub(vp, " 40\n17", " 40\n3"), "\n 12\n8.5", "\n 12\n99")
+	owner := vp[strings.Index(vp, "330\n"):]
+	reactors := "102\n{ACAD_REACTORS\n330\nFFFF\n102\n}\n"
+	for name, c := range map[string]struct {
+		s string
+		n int
+	}{
+		"as written":         {s, 3},
+		"a smaller viewport": {s[:end] + small + s[end:], 3},
+		"inactive tabs":      {strings.ReplaceAll(strings.ReplaceAll(s, " 68\n2\n", " 68\n0\n"), " 69\n2\n", " 69\n0\n"), 3},
+		"with reactors":      {s[:i+1] + sub(vp, owner, reactors+owner) + s[end:], 3},
+		"bad view height":    {s[:i+1] + sub(vp, "\n 45\n", "\n 45\n1.#INF") + s[end:], 2},
+		"bad paper":          {sub(s, "\n 44\n17", "\n 44\nx17"), 2},
+	} {
+		g, err := Read(strings.NewReader(c.s), &ReadOptions{MaxVertices: 3})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if len(g.Layouts) != c.n || len(g.Entities) != 1 {
+			t.Errorf("%s: %d layouts, want %d", name, len(g.Layouts), c.n)
+		} else if c.n == 3 && g.Layouts[0] != d.Layouts[0] {
+			t.Errorf("%s: %+v, want %+v", name, g.Layouts[0], d.Layouts[0])
+		}
+	}
+}
+
+// Sheets come in the order of their tabs, not of the objects.
+func TestLayoutTabOrder(t *testing.T) {
+	var b bytes.Buffer
+	if err := Write(&b, sheetDrawing(drawing.Inches), nil); err != nil {
+		t.Fatal(err)
+	}
+	old := "AcDbLayout\n  1\nPage 3\n 70\n1\n 71\n1\n"
+	s := strings.Replace(b.String(), old, strings.TrimSuffix(old, "1\n")+"9\n", 1)
+	g, err := Read(strings.NewReader(s), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.Layouts); s == b.String() || n != 3 || g.Layouts[2].Name != "Page 3" {
+		t.Errorf("%+v", g.Layouts)
 	}
 }

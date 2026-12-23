@@ -3,10 +3,14 @@ package sheet
 import (
 	"math"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
+
+func plain(s string, max int) string { return s[:min(len(s), max)] }
 
 func TestNames(t *testing.T) {
 	var ls []drawing.Layout
@@ -14,7 +18,7 @@ func TestNames(t *testing.T) {
 		ls = append(ls, drawing.Layout{Name: n})
 	}
 	want := []string{"model (2)", "A", "a (2)", "Layout4", "B_C", "A (2) (2)", "A (3)", "Layout8"}
-	if got := Names(ls, CleanName); !reflect.DeepEqual(got, want) {
+	if got := Names(ls, plain); !reflect.DeepEqual(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
@@ -39,9 +43,40 @@ func TestPaper(t *testing.T) {
 	}
 }
 
+// Long names are cut before the number, and names that differ in the case
+// of a letter outside ASCII are taken, also once they are escaped.
+func TestNamesStored(t *testing.T) {
+	a := strings.Repeat("a", 300)
+	ls := []drawing.Layout{{Name: a}, {Name: a + "b"}, {Name: a}, {Name: "\u00c4"}, {Name: "\u00e4"}}
+	got := Names(ls, func(s string, max int) string { return plain(strings.Trim(strconv.QuoteToASCII(s), `"`), max) })
+	want := []string{a[:255], a[:251] + " (2)", a[:251] + " (3)", `\u00c4`, `\u00e4 (2)`}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	one := drawing.Point{X: 1, Y: 1}
+	for _, c := range []struct {
+		l  drawing.Layout
+		ok bool
+	}{
+		{drawing.Layout{Width: 1e-4, Height: 1e9, Max: one}, true},
+		{drawing.Layout{Width: 1, Height: 1, Min: one}, true}, // swapped corners
+		{drawing.Layout{Width: 1e-10, Height: 1e-10, Max: one}, false},
+		{drawing.Layout{Width: 1e300, Height: 1e300, Max: one}, false},
+		{drawing.Layout{Width: 1, Height: 1e-320, Max: one}, false},
+		{drawing.Layout{Width: 1, Height: 1, Max: drawing.Point{X: 1}}, false},
+	} {
+		if err := Check([]drawing.Layout{c.l}); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c.l, err)
+		}
+	}
+}
+
 // A sheet whose origin is inside its margins, on turned paper, at a scale.
 func TestReadLayout(t *testing.T) {
-	r := Read{Name: "S", Paper: Paper{Width: 200, Height: 300, Units: 1, Num: 1, Den: 1}, Rotation: 1, Left: 10, Bottom: 20}
+	r := Read{Name: "S", Paper: Paper{Width: 200, Height: 300, Units: 1, Num: 1, Den: 1}, Rotation: 1, Corner: drawing.Point{X: -10, Y: -20}}
 	v := Viewport{Center: drawing.Point{X: 140, Y: 80}, Width: 100, Height: 50, View: drawing.Point{X: 1000, Y: 500}, ViewHeight: 100, Flags: FlagsModel}
 	l, ok := r.Layout(v)
 	want := drawing.Layout{Name: "S", Width: 300, Height: 200, Min: drawing.Point{X: 700, Y: 300}, Max: drawing.Point{X: 1300, Y: 700}}

@@ -105,8 +105,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // paper size and, besides the sheet's own, a viewport that looks straight
 // down on the model without a turn; of several the largest counts, and
 // its scale gives the window for the whole paper. Entities drawn on the
-// sheet itself are skipped, a sheet that holds something Write does not
-// store is left out, and so are the other objects of the file (the
+// sheet itself are skipped, a sheet that is damaged or holds something
+// Write does not store is left out without an error, and so are the other objects of the file (the
 // dimension and multiline styles, for example).
 //
 // The result follows what cad/dxf's Read returns for the same drawing
@@ -834,7 +834,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	r.bl()
 	r.bl()
-	r.handle() // current viewport entity header
+	v["VPENT_CURRENT"] = r.handle().h
 	for i := 0; i < 20; i++ {
 		r.bit() // DIMASO .. PELLIPSE
 	}
@@ -858,9 +858,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		r.bd3r() // INSBASE
 		v[prefix+"EXTMIN"] = r.bd3r()
 		v[prefix+"EXTMAX"] = r.bd3r()
-		for i := 0; i < 4; i++ {
-			r.rd() // LIMMIN, LIMMAX
-		}
+		v[prefix+"LIMITS"] = [4]float64{r.rd(), r.rd(), r.rd(), r.rd()} // LIMMIN, LIMMAX
 		r.bd()
 		r.bd3r()
 		r.bd3r()

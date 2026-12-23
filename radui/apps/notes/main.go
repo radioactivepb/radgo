@@ -83,7 +83,6 @@ func main() {
 	}
 
 	app := window.NewApp()
-	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320, HandleCloseKey: true})
 	if err != nil {
 		log.Fatal(err)
@@ -100,6 +99,10 @@ func main() {
 	// unless it saves the user's files, bounded (#326).
 	guard := newQuitGuard(quitLimit, os.Exit, log.Printf, os.Getenv(quitDebugEnv) != "")
 	defer guard.finish() // runs last: the deferred closes below are steps
+	defer func() {
+		guard.enter("closing the app", true)
+		app.Close()
+	}()
 	a.closing = func() { guard.enter("in the event loop after the window closed", true) }
 	if d, err := openDictionary(set.SpellLanguage, dictionaryDirs()); err == nil {
 		a.setDictionary(d, wordsPath())

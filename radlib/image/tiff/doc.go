@@ -107,7 +107,6 @@
 //
 // Experimental: new in 0.3.0 (#342). Checked against files written by
 // libtiff 4.5, directly and through Pillow 13 and ImageMagick 6.9
-// (decoded by Pillow),
-// and Pillow reads every layout Encode writes; not yet against libtiff's
-// pics-3.8.0 set (DESIGN.md); awaiting its review pass.
+// (decoded by Pillow), and Pillow reads every layout Encode writes; not yet against libtiff's
+// pics-3.8.0 set (DESIGN.md).
 package tiff

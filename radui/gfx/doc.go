@@ -51,6 +51,11 @@
 //
 // A Surface, like the other types here, is for one goroutine at a time;
 // separate surfaces may be drawn on concurrently.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package gfx
 
 //go:generate go run ./internal/genalias -o alias.go

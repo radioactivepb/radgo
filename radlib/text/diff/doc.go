@@ -135,9 +135,9 @@
 //
 // # Status
 //
-// Experimental: new in v0.3, outside the compatibility promise until it
-// graduates. Pure Go; it does no I/O, so it behaves the same on every
-// platform.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pure Go; it does no I/O, so it behaves the
+// same on every platform.
 //
 // Conformance, checked with the tools as black boxes (their source was
 // not read): Myers scripts are minimal (the same edit distance as

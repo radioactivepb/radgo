@@ -40,3 +40,10 @@ radui/widget: Grid.Grow: renamed ColGrow (same []float64 column weights); grid.G
 radui/widget: NewDialog: takes (title string, body Widget) instead of (title string, body Widget, buttons ...*Button); buttons come only from Dialog.AddButton and AddCancelButton, which close the dialog — v2.0.0 — buttons passed to NewDialog did not close it, so NewDialog("T", body, NewButton("OK", nil)) was a modal nothing could close (radfeed #95, #121)
 radui/platform/wayland: ContentHintHidden: value changed from 0x80 to 0x40 (now the protocol's hidden_text) — v2.0.0 — the two constants had each other's values, so a password field asked the compositor for the wrong hint (#208)
 radui/platform/wayland: ContentHintSensitive: value changed from 0x40 to 0x80 (now the protocol's sensitive_data) — v2.0.0 — same swap as ContentHintHidden (#208)
+
+# radgo 0.4: symbols marked Experimental in packages that are Stable.
+radlib/doc/xlsx: Rule.Operator: field type changed: string -> Operator — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
+radlib/doc/xlsx: Threshold.Type: field type changed: string -> ThresholdType — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
+radlib/doc/xlsx: Validation.Type: field type changed: string -> ValidationType — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
+radlib/doc/xlsx: Validation.Operator: field type changed: string -> Operator — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
+radlib/doc/xlsx: Validation.ErrorStyle: field type changed: string -> ErrorStyle — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)

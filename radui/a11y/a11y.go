@@ -160,6 +160,12 @@
 // Bounds and other geometry are logical pixels in the window's content
 // area. Window numbers (win) are the app's own: any uint32 that names
 // one window for the adapter's lifetime.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package a11y
 
 import (

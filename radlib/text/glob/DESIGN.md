@@ -1,6 +1,6 @@
 # text/glob: design sketch
 
-Status: implemented in `text/glob` (Experimental, radlib #343). This
+Status: implemented in `text/glob` (Stable since radgo 0.4, radlib #343). This
 file is the design record; where the code and this file differ, the
 package doc (`doc.go`) is right. The design was approved by the lead
 (2026-12-17) with the two rules below changed to match git.

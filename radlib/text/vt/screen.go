@@ -381,6 +381,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 }
 
 func (s *Screen) reset() {
+	s.cleared = clearedRows{}
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
@@ -401,7 +402,6 @@ func (s *Screen) reset() {
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.outputState, s.cmdEvents = 0, nil
 	s.settleHeld(true)
-	s.settleCleared(0)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true

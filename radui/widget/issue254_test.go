@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/testutil"
 )
 
 // issue254Run scrolls a view in a window whose host keeps the last
@@ -152,7 +151,7 @@ func TestIssue254ScrollCopyStrangers(t *testing.T) {
 	}
 	for i, c := range cases {
 		scales := []float64{1, 1.5}
-		if testing.Short() || testutil.RaceEnabled {
+		if smallRuns() {
 			scales = scales[i%2 : i%2+1] // one scale a case
 		}
 		for _, scale := range scales {
@@ -188,7 +187,7 @@ func (o *issue254Over) PaintOver(p *Painter) {
 // scrolled and changed at random: every frame matches a full repaint.
 func TestIssue254ScrollCopyRandom(t *testing.T) {
 	seeds, steps := uint64(12), 40
-	if testing.Short() || testutil.RaceEnabled {
+	if smallRuns() {
 		seeds, steps = 5, 24
 	}
 	for seed := uint64(0); seed < seeds; seed++ {

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/audio"
 ```
 
-Package audio holds what the audio decoders (media/wav, media/flac) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. It has no codec code; open a file with the package of its format.
+Package audio holds what the audio decoders (media/wav, media/flac, media/mp3) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. It has no codec code; open a file with the package of its format.
 
 ### Samples and frames
 
@@ -41,7 +41,7 @@ Frame counts turn into times with media.ToDuration(frames, rate) and back with m
 
 ### Status
 
-Experimental: new in 0.4. The WAV and FLAC decoders, the filters in media/audio/dsp and playback in sys/sound use these interfaces. They may still change with the MP3 decoder, which is still to come.
+Experimental: new in 0.4. The WAV, FLAC and MP3 decoders, the filters in media/audio/dsp and playback in sys/sound use these interfaces. They may still change.
 
 ## Index
 

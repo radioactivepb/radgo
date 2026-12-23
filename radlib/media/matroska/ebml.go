@@ -65,6 +65,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/bits"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
@@ -375,6 +376,19 @@ func readUint(p []byte) uint64 {
 		v = v<<8 | uint64(b)
 	}
 	return v
+}
+
+// rescale returns v*num/den, rounded to the nearest integer and at most
+// math.MaxInt64. None may be negative, and den not 0.
+func rescale(v, num, den int64) int64 {
+	hi, lo := bits.Mul64(uint64(v), uint64(num))
+	lo, carry := bits.Add64(lo, uint64(den)/2, 0)
+	hi += carry
+	if hi >= uint64(den) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(den))
+	return int64(min(q, math.MaxInt64))
 }
 
 func readInt(p []byte) int64 {

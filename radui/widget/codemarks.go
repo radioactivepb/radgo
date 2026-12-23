@@ -574,7 +574,7 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 		return
 	}
 	s := ""
-	if len(c.markSets) > 0 || len(c.decoSets) > 0 {
+	if !r.tipHeld(c) && (len(c.markSets) > 0 || len(c.decoSets) > 0) {
 		s = c.tipAt(p)
 	}
 	mine := r.tipFor == Widget(c)
@@ -596,7 +596,7 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 	r.tipFor = c
 	r.tipTimer = r.After(600*time.Millisecond, func() {
 		r.tipTimer = nil
-		if r.tipFor != Widget(c) || c.root != r || c.tipText != s {
+		if r.tipFor != Widget(c) || c.root != r || c.tipText != s || r.tipHeld(c) {
 			return
 		}
 		r.tipLayer = &Layer{Widget: newTooltip(s), Anchor: anchor, passive: true, Owner: c}

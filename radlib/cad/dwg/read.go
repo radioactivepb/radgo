@@ -300,6 +300,7 @@ type rdObj struct {
 	size   int        // bytes after the MS size, before the CRC
 	// Values Read does not use, kept for the strict test reader.
 	reactors int
+	reactor  uint64 // the last one
 	xdic     uint64
 	ltscale  float64
 	invis    int
@@ -496,9 +497,10 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 	b := f.b
 	maxN := len(b) / minObjectBytes
 	n := 0
-	var lastH uint64
-	lastLoc := int64(0)
 	for {
+		// The offsets start again from 0 in each section.
+		var lastH uint64
+		lastLoc := int64(0)
 		if len(om) < 4 {
 			return 0, formatErr("object map truncated")
 		}
@@ -537,6 +539,9 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 			}
 			n++
 			if omap != nil {
+				if _, dup := omap[lastH]; dup {
+					return 0, formatErr("object map lists object %X twice", lastH)
+				}
 				omap[lastH] = int(lastLoc)
 			}
 		}
@@ -682,7 +687,7 @@ func (o *rdObj) common() error {
 		o.owner = o.ref(4).h
 	}
 	for i := 0; i < o.reactors; i++ {
-		o.ref(4)
+		o.reactor = o.ref(4).h
 	}
 	o.xdic = o.ref(3).h
 	return nil
@@ -690,9 +695,16 @@ func (o *rdObj) common() error {
 
 // strictCommon checks the common values Write fixes.
 func (o *rdObj) strictCommon() error {
+	// The dictionary an object is in is its one reactor.
+	want := 0
+	if o.owner != 0 && (o.typ == typeDictionary || o.typ == typeMlinestyle || o.typ >= 500) {
+		want = 1
+	}
 	switch {
-	case o.reactors != 0:
-		return fmt.Errorf("%d reactors", o.reactors)
+	case o.reactors != want:
+		return fmt.Errorf("%d reactors, want %d", o.reactors, want)
+	case want == 1 && o.reactor != o.owner:
+		return fmt.Errorf("reactor %X, want the owner %X", o.reactor, o.owner)
 	case o.xdic != 0:
 		return fmt.Errorf("xdictionary %X", o.xdic)
 	case o.entity && o.ltscale != 1:

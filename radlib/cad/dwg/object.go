@@ -69,12 +69,37 @@ func newObject(typ int, handle uint64, eed []eedApp) *object {
 }
 
 // newPlainObject starts a non-entity object (§20.1): after the common
-// header comes BL numreactors (0 here: this package attaches no
-// reactors).
+// header comes BL numreactors, 0 here. Objects in a dictionary start with
+// newDictObject instead.
 func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
 	o := newObject(typ, handle, eed)
 	o.main.bl(0) // numreactors
 	return o
+}
+
+// newDictObject starts a non-entity object that is an entry of the
+// dictionary dict, or the root dictionary when dict is 0. The dictionary
+// is a reactor of its entries: AutoCAD writes it so, and its AUDIT reports
+// "Dictionary Reactor Missing" otherwise (PROVENANCE.md, "Observed").
+// Write the handles with dictHandles.
+func newDictObject(typ int, handle, dict uint64) *object {
+	o := newObject(typ, handle, nil)
+	if dict != 0 {
+		o.main.bl(1) // numreactors
+	} else {
+		o.main.bl(0)
+	}
+	return o
+}
+
+// dictHandles writes the common handles of an object started with
+// newDictObject: the parent, the reactor, and a null xdictionary.
+func (o *object) dictHandles(dict uint64) {
+	o.hs.handle(softPointer, dict)
+	if dict != 0 {
+		o.hs.handle(softPointer, dict)
+	}
+	o.hs.handle(hardOwner, 0)
 }
 
 // ownerAndXdict writes the common handles of a non-entity object: the

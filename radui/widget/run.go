@@ -21,7 +21,9 @@ import (
 // window is closed, the app's error (window.App.Err) when it failed, or
 // the first error a Root's Frame returned. Before it returns, it
 // cancels every running task of the roots (Root.Go); their OnDone is
-// not called unless the roots' loop runs again.
+// not called unless the roots' loop runs again. It does not close the
+// app: call App.Close after it, which also removes the temporary files of
+// drops.
 //
 // Run is RunWith(context.Background(), app, nil, roots...). An app that
 // needs its own loop can do the same with Root.Step, Root.Deadline and

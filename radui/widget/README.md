@@ -16,6 +16,7 @@ A Root binds a widget tree to a window. Feed it the window's events and call Fra
 
 ```
 app := window.NewApp()
+defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "hello"})
 th, _ := widget.NewTheme(widget.Light)
 root := widget.NewRoot(w, th)

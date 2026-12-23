@@ -186,6 +186,46 @@ func TestPollAndRunning(t *testing.T) {
 	}
 }
 
+// Which events the app was given: a backend asks at StartDrag whether the
+// release is still to come (#172).
+func TestUnseen(t *testing.T) {
+	a, _ := newFakeApp()
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range a.PollTimeout(0) {
+	}
+	a.push(PointerEvent{Window: w, Kind: PointerMove})
+	a.push(ButtonEvent{Window: w, Button: ButtonLeft})
+	up := a.pushed
+	n := 0
+	for range a.Poll() {
+		n++
+		a.push(FocusEvent{w, true}) // what the app does queues more
+		if want := n == 1; a.unseen(up) != want {
+			t.Errorf("at event %d: unseen %v, want %v", n, !want, want)
+		}
+	}
+	for range a.Poll() {
+	}
+	// Left early, the rest is still unseen.
+	a.push(PointerEvent{Window: w, Kind: PointerMove})
+	a.push(ButtonEvent{Window: w, Button: ButtonLeft})
+	up = a.pushed
+	for range a.Poll() {
+		break
+	}
+	if !a.unseen(up) {
+		t.Error("the release counts as seen after an early break")
+	}
+	for range a.Poll() {
+	}
+	if a.unseen(up) {
+		t.Error("the release is unseen after it was given")
+	}
+}
+
 func TestKeyString(t *testing.T) {
 	for k, want := range map[Key]string{KeyA: "A", Key7: "7", KeyF12: "F12", KeyKP3: "KP3", KeyEnter: "Enter", KeyRightSuper: "RightSuper"} {
 		if got := k.String(); got != want {

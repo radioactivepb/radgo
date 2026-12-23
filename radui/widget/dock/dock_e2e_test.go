@@ -26,7 +26,11 @@ import (
 // skips, naming the window, when another process's window was under the
 // pointer at the release: the drop went there. -count=N works; each run
 // takes about 4 s, so raise -timeout with it.
-func TestWinDockFloatTabDragE2E(t *testing.T) {
+func TestWinDockFloatTabDragE2E(t *testing.T) { floatTabDragE2E(t, 0) }
+
+// floatTabDragE2E is the test, with the app's loop asleep for busy once
+// the drag has begun.
+func floatTabDragE2E(t *testing.T, busy time.Duration) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows and move the pointer")
 	}
@@ -69,6 +73,11 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 				for ev := range app.PollTimeout(10 * time.Millisecond) {
 					r.Step(ev)
 					trace.add(ev)
+					if p, ok := ev.(window.PointerEvent); ok && busy > 0 && trace.float != nil && p.Window == trace.float && p.Y > 60 {
+						trace.note("the app is busy for %v", busy)
+						time.Sleep(busy)
+						busy = 0
+					}
 				}
 				if err := r.Step(nil); err != nil {
 					t.Error(err)

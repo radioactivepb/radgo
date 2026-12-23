@@ -112,10 +112,14 @@ func (ww *wlWindow) acceptDrop(mime string) {
 }
 
 // startDrag offers data from a drag that began with the last button
-// press in this window.
+// press in this window. The button must be held still: the compositor
+// ignores start_drag for a press that is over, without cancelling the
+// source, and the DragEndEvent would never come (#172). Unlike on X11 and
+// Windows the drop cannot be made up for: only the compositor knows
+// which surface is under the pointer.
 func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	b := ww.b
-	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 {
+	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 || ww.grab == 0 {
 		return false
 	}
 	d := &b.clip.dnd

@@ -27,9 +27,8 @@ func DragMouse(pump func(d time.Duration), points ...[2]float64) {
 
 // DragMouseWatched is DragMouse with release, if not nil, called just
 // before the button goes up, to see what is under the pointer then. It
-// runs on the pointer's goroutine while pump runs, so it may ask the
-// app's windows about themselves, which the app's own goroutine must
-// not on Windows.
+// runs on the pointer's goroutine while pump runs, so it must not wait for
+// the app: that would hold up the release.
 func DragMouseWatched(pump func(d time.Duration), release func(), points ...[2]float64) {
 	const step = 20 * time.Millisecond
 	done := make(chan struct{})

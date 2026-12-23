@@ -7,7 +7,19 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 )
+
+// windowAppID returns the AppUserModelID to put on the Session's hidden
+// window, or "" for none. The program's own window (Options.Window) is
+// left alone: an ID would change its taskbar group and pinning.
+func windowAppID(o *Options) string {
+	if o.Window != 0 || !winshell.ValidAppID(o.DesktopEntry) {
+		return ""
+	}
+	return o.DesktopEntry
+}
 
 // WinRT signatures of the SMTC event handler delegates
 // (wincom.ParameterizedIID turns them into IIDs).

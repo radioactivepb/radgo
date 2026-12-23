@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -431,22 +432,17 @@ func readShortcut(path string) (shortcut, error) {
 			return err
 		}
 		s.Args = syscall.UTF16ToString(buf)
-		ps, err := wincom.QueryInterface(link, &iidIPropertyStore)
+		ps, err := wincom.QueryInterface(link, &winshell.IIDPropertyStore)
 		if err != nil {
 			return err
 		}
 		defer wincom.Release(ps)
-		var pv propVariant
-		if err := hr("GetValue", wincom.Call(ps, psGetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&pv)))); err != nil {
+		var pv winshell.PropVariant
+		if err := hr("GetValue", wincom.Call(ps, winshell.SlotPropertyGetValue, uintptr(unsafe.Pointer(&winshell.PKEYAppUserModelID)), uintptr(unsafe.Pointer(&pv)))); err != nil {
 			return err
 		}
-		if pv.vt == vtLPWSTR && pv.ptr != 0 {
-			p := win32.FromLParam[uint16](pv.ptr)
-			n := 0
-			for *(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*n)) != 0 {
-				n++
-			}
-			s.AUMID = syscall.UTF16ToString(unsafe.Slice(p, n))
+		if pv.VT == winshell.VTLPWSTR {
+			s.AUMID = win32.UTF16PtrToString(pv.Str)
 		}
 		propVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
 		return nil

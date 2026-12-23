@@ -307,7 +307,7 @@ const (
 	// room for the largest image payload, base64 encoded, and its control
 	// data; more could never be used. A Screen with a larger image budget
 	// has more: see parser.maxStr.
-	maxStr = maxPayload*4/3 + 64<<10
+	maxStr = (maxPayload+2)/3*4 + 64<<10
 
 	// Buffers bigger than these are let go once their string ends, so a
 	// screen doesn't hold on to its biggest image or clipboard forever.

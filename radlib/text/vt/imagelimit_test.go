@@ -173,8 +173,12 @@ func TestPayloadLimit(t *testing.T) {
 		if got := s.payloadLimit(); got != tc.want {
 			t.Errorf("budget %d: payload limit %d, want %d", tc.budget, got, tc.want)
 		}
-		if got := s.parser.maxStr; int64(got) < tc.want*4/3 {
-			t.Errorf("budget %d: %d bytes of string, too few for %d in base64", tc.budget, got, tc.want)
+		enc := int64(base64.StdEncoding.EncodedLen(int(tc.want)))
+		if got := int64(s.parser.maxStr); got < enc || s.base64Limit() < enc {
+			t.Errorf("budget %d: %d bytes of string, %d in chunks, too few for %d in base64", tc.budget, got, s.base64Limit(), enc)
+		}
+		if !s.chargeFrameWork(maxPayload) {
+			t.Errorf("budget %d: no frame work allowed", tc.budget)
 		}
 	}
 	if s := NewScreen(10, 5, nil); s.parser.maxStr != maxStr {

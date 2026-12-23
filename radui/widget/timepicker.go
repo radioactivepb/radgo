@@ -783,7 +783,7 @@ func (p *TimePicker) Access(c *AccessContext) {
 // technology (AccessActor).
 func (p *TimePicker) AccessRequest(key int, r a11y.Request) bool {
 	fm := p.format()
-	if p.Disabled() || key < 0 || key >= len(fm.segs) || fm.segs[key].kind == segLiteral {
+	if r.Kind == a11y.ScrollTo || r.Kind == a11y.ScrollIntoView || p.Disabled() || key < 0 || key >= len(fm.segs) || fm.segs[key].kind == segLiteral {
 		return false
 	}
 	p.cur, p.ntyp = key, 0

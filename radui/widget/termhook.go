@@ -44,6 +44,9 @@ func (h *hookScroll) SetSizes(content, view float64) {
 // Offset is termhook.ScrollBar.Offset.
 func (h *hookScroll) Offset() float64 { return h.s.off.Y }
 
+// View is termhook.ScrollBar.View.
+func (h *hookScroll) View() float64 { return h.s.view.H }
+
 // Max is termhook.ScrollBar.Max.
 func (h *hookScroll) Max() float64 { return h.s.max().Y }
 

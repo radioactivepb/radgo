@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/internal/a11ycells"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 	"git.radon.win/radon/radgo/radui/internal/winhook"
 )
@@ -93,6 +94,11 @@ func (a *Adapter) Remove(win uint32) { a.u.Remove(win) }
 func (a *Adapter) Close() { a.u.Close() }
 
 func init() {
+	// Package widget makes table cells for this adapter only (radgo #65).
+	a11ycells.Want = func(ad any) bool {
+		a, ok := ad.(*Adapter)
+		return ok && a != nil
+	}
 	// Package widget names a window's native popups through
 	// internal/a11ypopup before each Update (radgo #36).
 	a11ypopup.Set = func(ad any, win uint32, ps []a11ypopup.Popup) {

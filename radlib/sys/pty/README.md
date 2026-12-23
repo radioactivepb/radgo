@@ -25,7 +25,7 @@ Systems:
 
 - Linux: /dev/ptmx and /dev/pts (TIOCGPTN, TIOCSPTLCK). Tested.
 - macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as posix\_openpt, grantpt, unlockpt and ptsname do. The tests passed on a Mac (macOS 27.3, Apple silicon) on Dec 18, 2026, after two fixes to test assumptions.
-- Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, and runs on the GitHub Windows runners, not yet on a Windows desktop.
+- Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, and runs on the GitHub Windows runners, not yet on a Windows desktop.
 - Older Windows, Windows built with Go 1.24, and every other system: every function returns ErrUnsupported.
 
 The functions are safe for concurrent use.
@@ -34,7 +34,7 @@ The functions are safe for concurrent use.
 
 A pseudo console has no terminal side a program can open, and os/exec cannot attach one to a child, so on Windows Start creates the process itself (CreateProcess with PROC\_THREAD\_ATTRIBUTE\_PSEUDOCONSOLE) and sets c.Process, after which c.Wait and c.Process.Kill work as usual. It honours c.Path, c.Args, c.Env, c.Dir and SysProcAttr's CmdLine, CreationFlags, HideWindow, ProcessAttributes and ThreadAttributes. It returns an error matching ErrUnsupported if c.Stdin, c.Stdout, c.Stderr, c.ExtraFiles or c.Cancel (set by exec.CommandContext) is set, or SysProcAttr's Token, ParentProcess or AdditionalInheritedHandles, or if SysProcAttr.CreationFlags includes CREATE\_NEW\_CONSOLE, DETACHED\_PROCESS or CREATE\_NO\_WINDOW: the program's standard streams and console are always the pseudo console, and no Context is watched. Options.NoCtty is ignored.
 
-The controller is one end of a private named pipe, which refuses remote clients and whose DACL lets only the current user and SYSTEM open it; goroutines copy between it and the console's input and output pipes. Output is ConPTY's rendering of the console: UTF\-8 text and VT sequences, not the program's bytes as written. When the started program exits, the pseudo console is closed, which ends any other program still attached to it, and reads return what is left and then io.EOF. Closing the controller closes the pseudo console too, which sends the programs attached to it CTRL\_CLOSE\_EVENT. Some programs ignore it \(cmd.exe /k does\), so if the started program is still running 5 seconds after the controller was closed, it is ended with TerminateProcess \(exit code 1\): closing the controller always ends it, as a hangup does on Unix. Close itself does not wait for that. Other programs the started one ran in the same console get only CTRL\_CLOSE\_EVENT. Size returns the size last set, since ConPTY cannot be asked; zero fields of a size mean 80 columns or 24 rows, and fields above 32767 are clamped. SetSize and Size return an error matching os.ErrInvalid for a file that is not a controller from Start, or once its pseudo console has ended.
+The controller is one end of a private named pipe, which refuses remote clients and whose DACL lets only the current user and SYSTEM open it; goroutines copy between it and the console's input and output pipes. Output is ConPTY's rendering of the console: UTF\-8 text and VT sequences, not the program's bytes as written. When the started program exits, the pseudo console is closed, which ends any other program still attached to it, and reads return what is left and then io.EOF. Closing the controller closes the pseudo console too, which sends the programs attached to it CTRL\_CLOSE\_EVENT. Some programs ignore it (cmd.exe /k does), so if the started program is still running 5 seconds after the controller was closed, it is ended with TerminateProcess (exit code 1): closing the controller always ends it, as a hangup does on Unix. Close itself does not wait for that. Other programs the started one ran in the same console get only CTRL\_CLOSE\_EVENT. Size returns the size last set, since ConPTY cannot be asked; zero fields of a size mean 80 columns or 24 rows, and fields above 32767 are clamped. SetSize and Size return an error matching os.ErrInvalid for a file that is not a controller from Start, or once its pseudo console has ended.
 
 ### Status
 
@@ -78,6 +78,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func Canonical(f \*os.File) (bool, error)](<#Canonical>)
 - [func ForegroundPgrp(f \*os.File) (int, error)](<#ForegroundPgrp>)
 - [func Open() (ptm, tty \*os.File, err error)](<#Open>)
 - [func SetSize(f \*os.File, ws Winsize) error](<#SetSize>)
@@ -104,6 +105,15 @@ var (
     ErrStdin = errors.New("pty: Stdin must be nil to make the pty the controlling terminal")
 )
 ```
+
+<a name="Canonical"></a>
+## func Canonical
+
+```go
+func Canonical(f *os.File) (bool, error)
+```
+
+Canonical reports whether the terminal of a pty hands its input over a line at a time (the ICANON flag of its termios). f may be either side. A program that reads keys itself, as a shell's line editor does while it shows its prompt, has turned this off; a program that reads lines, or does not read at all, has left it on. On Windows it returns ErrUnsupported.
 
 <a name="ForegroundPgrp"></a>
 ## func ForegroundPgrp

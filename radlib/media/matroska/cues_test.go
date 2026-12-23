@@ -262,3 +262,141 @@ func TestCuePointMalformedChild(t *testing.T) {
 		}
 	}
 }
+
+// TestSeekClusterCRC: without Cues, Seek finds the cluster also when its
+// Timestamp is not its first child. ffmpeg puts a CRC-32 there (#129).
+func TestSeekClusterCRC(t *testing.T) {
+	const clusters, blocks = 10, 5
+	for _, unknown := range []bool{false, true} {
+		for name, before := range map[string]func(w *ElementWriter){
+			"nothing":      func(w *ElementWriter) {},
+			"CRC-32":       func(w *ElementWriter) { w.Bytes(idCRC32, []byte{1, 2, 3, 4}) },
+			"CRC-32, Void": func(w *ElementWriter) { w.Bytes(idCRC32, []byte{1, 2, 3, 4}); w.Void(40) },
+		} {
+			var w ElementWriter
+			w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+			w.Master(idSegment, func(w *ElementWriter) {
+				w.Master(idTracks, func(w *ElementWriter) {
+					w.Master(idTrackEntry, func(w *ElementWriter) {
+						w.Uint(idTrackNumber, 1)
+						w.Uint(idTrackType, 0x11)
+						w.String(idCodecID, "S_TEXT/UTF8")
+					})
+				})
+				for i := range clusters {
+					var c ElementWriter
+					before(&c)
+					c.Uint(idTimestamp, uint64(i)*1000)
+					for k := range blocks {
+						ms := k * 200
+						c.Bytes(idSimpleBlock, []byte{0x81, byte(ms >> 8), byte(ms), 0x80, 'x'})
+					}
+					if unknown {
+						w.Buf = append(appendSize(appendID(w.Buf, idCluster), -1, 0), c.Buf...)
+					} else {
+						w.Bytes(idCluster, c.Buf)
+					}
+				}
+			})
+			r := openMKV(t, w.Buf)
+			for ms := int64(0); ms < clusters*1000; ms += 100 {
+				if err := r.Seek(1, time.Duration(ms)*time.Millisecond); err != nil {
+					t.Fatal(err)
+				}
+				if p, err := r.ReadPacket(); err != nil || p.PTS != ms/200*200 {
+					t.Fatalf("%s first, unknown sizes %v: Seek to %d ms gives %d, %v", name, unknown, ms, p.PTS, err)
+				}
+			}
+		}
+	}
+}
+
+// TestSeekDamagedCluster: without Cues, a cluster whose first child is
+// damaged does not hide the clusters after it, nor is it taken for one
+// before the target (#129).
+func TestSeekDamagedCluster(t *testing.T) {
+	const clusters, bad = 10, 4
+	for name, first := range map[string][]byte{
+		"child larger than the cluster": appendSize(appendID(nil, idCRC32), 1<<20, 0),
+		"no element ID":                 {0, 0, 0, 0},
+		"Timestamp of 9 bytes":          append(appendSize(appendID(nil, idTimestamp), 9, 0), make([]byte, 9)...),
+	} {
+		readable := first[0] == 0xBF // Seek reads on into the cluster
+		var w ElementWriter
+		w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+		w.Master(idSegment, func(w *ElementWriter) {
+			w.Master(idTracks, func(w *ElementWriter) {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, 1)
+					w.Uint(idTrackType, 0x11)
+					w.String(idCodecID, "S_TEXT/UTF8")
+				})
+			})
+			for i := range clusters {
+				w.Master(idCluster, func(w *ElementWriter) {
+					if i == bad {
+						w.Buf = append(w.Buf, first...)
+					}
+					w.Uint(idTimestamp, uint64(i)*1000)
+					w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0x80, 'x'})
+				})
+			}
+		})
+		r := openMKV(t, w.Buf)
+		for i := range int64(clusters) {
+			if i == bad || i == bad-1 && !readable {
+				continue
+			}
+			if err := r.Seek(1, time.Duration(i)*time.Second); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if p, err := r.ReadPacket(); err != nil || p.PTS != i*1000 {
+				t.Errorf("%s: Seek to %d s gives %d ms, %v", name, i, p.PTS, err)
+			}
+		}
+	}
+}
+
+// TestSeekClusterSizeZero: without Cues, a cluster whose size was never
+// filled in is still placed by its time (#129).
+func TestSeekClusterSizeZero(t *testing.T) {
+	const clusters = 6
+	for name, zero := range map[string]func(i int) bool{
+		"all":    func(int) bool { return true },
+		"middle": func(i int) bool { return i == 3 },
+		"last":   func(i int) bool { return i == clusters-1 },
+	} {
+		var w ElementWriter
+		w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+		w.Master(idSegment, func(w *ElementWriter) {
+			w.Master(idTracks, func(w *ElementWriter) {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, 1)
+					w.Uint(idTrackType, 0x11)
+					w.String(idCodecID, "S_TEXT/UTF8")
+				})
+			})
+			for i := range clusters {
+				var c ElementWriter
+				c.Uint(idTimestamp, uint64(i)*1000)
+				for _, ms := range []int{0, 500} {
+					c.Bytes(idSimpleBlock, []byte{0x81, byte(ms >> 8), byte(ms), 0x80, 'x'})
+				}
+				size := int64(len(c.Buf))
+				if zero(i) {
+					size = 0
+				}
+				w.Buf = append(appendSize(appendID(w.Buf, idCluster), size, 0), c.Buf...)
+			}
+		})
+		r := openMKV(t, w.Buf)
+		for ms := int64(0); ms < clusters*1000; ms += 500 {
+			if err := r.Seek(1, time.Duration(ms)*time.Millisecond); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if p, err := r.ReadPacket(); err != nil || p.PTS > ms {
+				t.Errorf("%s: Seek to %d ms gives %d, %v", name, ms, p.PTS, err)
+			}
+		}
+	}
+}

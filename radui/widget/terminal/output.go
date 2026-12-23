@@ -163,7 +163,7 @@ func (o *Output) Arrange() { o.c.arrange() }
 func (o *Output) Paint(p *widget.Painter) {
 	o.c.paint(p)
 	if o.Focused() {
-		p.FocusRing(o.Bounds().Inset(1), 0)
+		p.FocusRing(o.Bounds().Inset(p.Theme.FocusWidth), 0)
 	}
 }
 

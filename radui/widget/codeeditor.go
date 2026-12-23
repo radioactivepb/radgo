@@ -2234,6 +2234,7 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	wr := c.WindowRect()
 	ox, oy := c.origin()
 	lh := c.lineH()
+	n.Scroll = c.s.access(lh)
 	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
@@ -2272,8 +2273,8 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 // AccessRequest carries out an assistive technology request on part key
 // of the CodeEditor (AccessActor).
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
-	if key != -1 || c.Disabled() {
-		return false
+	if key != -1 || c.Disabled() || isScroll(r.Kind) {
+		return false // the Root scrolls
 	}
 	c.flush()
 	clampB := func(i int) int {

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/internal/a11ycells"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -253,6 +254,9 @@ func (a *Access) remove(r *Root) {
 	}
 	delete(a.byWin, r.accessWin)
 	r.acc, r.accessWin, r.accSent, r.accPopSent = nil, 0, 0, nil
+	if r.accCells {
+		r.accCells, r.accTree = false, nil
+	}
 }
 
 // sync sends r's tree when it changed and someone listens, and takes r
@@ -268,6 +272,10 @@ func (a *Access) sync(r *Root) {
 	ad := a.adapter()
 	if ad == nil || !ad.Active() {
 		return // nobody listens: announcements are dropped
+	}
+	if cells := a11ycells.Want != nil && a11ycells.Want(ad); cells != r.accCells {
+		// Build everything again, with or without them.
+		r.accCells, r.accTree, r.accSent = cells, nil, 0
 	}
 	if s := r.accessStamp(); s != r.accSent {
 		title := ""

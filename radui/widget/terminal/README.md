@@ -41,6 +41,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 - [type Output](<#Output>)
   - [func NewOutput(opt \*Options) \*Output](<#NewOutput>)
   - [func (o \*Output) Access(ac \*widget.AccessContext)](<#Output.Access>)
+  - [func (o \*Output) AccessRequest(key int, r a11y.Request) bool](<#Output.AccessRequest>)
   - [func (o \*Output) Arrange()](<#Output.Arrange>)
   - [func (o \*Output) Attached()](<#Output.Attached>)
   - [func (o \*Output) Clear()](<#Output.Clear>)
@@ -62,6 +63,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 - [type View](<#View>)
   - [func NewView(opt \*Options) \*View](<#NewView>)
   - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
+  - [func (v \*View) AccessRequest(key int, r a11y.Request) bool](<#View.AccessRequest>)
   - [func (v \*View) Arrange()](<#View.Arrange>)
   - [func (v \*View) Attach(rw io.ReadWriteCloser)](<#View.Attach>)
   - [func (v \*View) Attached()](<#View.Attached>)
@@ -250,6 +252,15 @@ func (o *Output) Access(ac *widget.AccessContext)
 ```
 
 Access describes the Output as a read\-only terminal: its visible rows, one line per row.
+
+<a name="Output.AccessRequest"></a>
+### func (\*Output) AccessRequest
+
+```go
+func (o *Output) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request (widget.AccessActor): it scrolls through the scrollback.
 
 <a name="Output.Arrange"></a>
 ### func (\*Output) Arrange
@@ -498,6 +509,15 @@ func (v *View) Access(ac *widget.AccessContext)
 ```
 
 Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor.
+
+<a name="View.AccessRequest"></a>
+### func (\*View) AccessRequest
+
+```go
+func (v *View) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request (widget.AccessActor): it scrolls through the scrollback.
 
 <a name="View.Arrange"></a>
 ### func (\*View) Arrange

@@ -436,6 +436,7 @@ func detach(w Widget, r *Root) {
 		detach(c, r)
 	}
 	r.forget(w)
+	r.accessDetach(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
 	if h, ok := w.(detachHooker); ok {

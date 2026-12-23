@@ -172,6 +172,7 @@ type Table struct {
 	moveX  float64 // the pointer's x during the move
 	// tree draws the hierarchy in one column of a TreeTable, or is nil.
 	tree    tableTree
+	cellIDs tableCellIDs // the cells' accessibility IDs
 	cells   map[[2]int]*text.Layout
 	cellRTL bool // the direction cells was laid out for
 	// cellFace is the face cells was laid out with (#219).

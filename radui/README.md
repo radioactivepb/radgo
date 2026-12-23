@@ -931,7 +931,13 @@ useful under a headless compositor.
   shown should call `Invalidate`. On macOS, Expand and Collapse reach
   tree rows only, through VoiceOver's disclosure command (VO-\, which
   sets the row's AXDisclosing); an expander's header is pressed. Not
-  yet tried with VoiceOver on a Mac (issue #9).
+  yet tried with VoiceOver on a Mac (issue #9). Scroll positions and
+  table row and column numbers are served on Windows only (Experimental,
+  new in 0.4, untried with Narrator and NVDA): AT-SPI and
+  NSAccessibility ignore them. On Windows a table cell scrolled out of
+  view is not offered until it is scrolled into view, rows drawn with
+  their own widgets (`List.Row`) get no cells, and there are no row
+  headers.
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as

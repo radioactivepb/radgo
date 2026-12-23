@@ -68,6 +68,7 @@ func bindMethods() {
 	set(uiSelection, "get_IsSelectionRequired", readBool(uiSelection, func(n *Node) bool { return n.Role == RoleTabList }))
 
 	bindTextMethods(set)
+	bindGridMethods(set)
 }
 
 // uiaCall is what a method knows about its object: the window record,
@@ -172,7 +173,7 @@ func pattern(o *comObject, i ifaceIndex, action bool) (uiaCall, hresult) {
 	if c.n == nil {
 		return c, uiaEElementNotAvailable
 	}
-	if !patternsOf(c.n).has(i) {
+	if !c.s.patternsAt(c.id, c.n).has(i) {
 		return c, uiaEInvalidOperation
 	}
 	return c, sOK
@@ -239,7 +240,7 @@ func getPatternProvider(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	i, ok := patternIface(a.i32(0))
-	if !ok || c.n == nil || !o.ifaces.has(i) || !patternsOf(c.n).has(i) || !o.addRef() {
+	if !ok || c.n == nil || !o.ifaces.has(i) || !c.s.patternsAt(c.id, c.n).has(i) || !o.addRef() {
 		return uintptr(sOK) // NULL: not supported now
 	}
 	give(a, 1, o, i)

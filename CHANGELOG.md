@@ -13,7 +13,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
-## Unreleased (0.3.1)
+## 0.3.1 (2026-12-22)
+
+Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).
 
 ### RadLib
 - sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157). A program whose own AppImage was moved or deleted while it runs now gets an error instead of registering a path that does not exist. A wrong entry that sys/assoc already wrote stays until the program calls `Unregister` and `Register` again.
@@ -28,8 +30,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text: light text on Linux and the BSDs, and all text on Windows, no longer looks bold and blurred at small sizes on screens at scale 1. Of the two effects new in 0.3.0, gamma correction and stem darkening, light text on Linux and the BSDs now gets neither; on Windows no text gets stem darkening, light text gets 60% of the gamma correction and dark text none. Light means the text's own colour, whatever is behind it. Dark text on Linux and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged; set both for plain text.
 - text: on macOS, text has the weight AppKit gives it. Strokes are drawn wider by up to 0.69 device pixels, depending on the size and on the lightness of the text, in place of gamma correction; black text was about 20% too light at usual sizes, white text less so.
 - widget: changing or recolouring a label could leave a faint trace of a letter's edge just outside it.
-
-### RadUI
 - widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.
 
 ## 0.3.0 (2026-12-22)

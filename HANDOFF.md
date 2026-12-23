@@ -1,6 +1,6 @@
 # Hand-off: radgo (RadLib and RadUI)
 
-Written Dec 20, 2026 (US Central) at the radgo cutover; sections 3 and 4 updated Dec 22 for the 0.3.0 release. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
+Written Dec 20, 2026 (US Central) at the radgo cutover; sections 3 and 4 updated Dec 22 for the 0.3.0 and 0.3.1 releases. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
 
 Read in this order:
 1. This file.
@@ -40,7 +40,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 |---|---|---|---|
 | 2.0.0 | 0.2.0 | none (old tags `legacy/radlib-go/v2.0.0`, `legacy/radui-go/v2.0.0`) | `main` |
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
-| 2.1.x | 0.3.x | `v0.3.0` | `main` |
+| 2.1.x | 0.3.x | `v0.3.1` | `main` |
 | 2.2.x | 0.4.x | later | `v0.4`, cut from `v0.3` on Dec 22 |
 
 - **`main` = the 0.3.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`, then `main` is merged forward into `v0.4` (`git merge --no-ff origin/main`).
@@ -65,7 +65,8 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
-- 0.3.1: `main` holds #157, #159, #160, #162 and the clangd test for Apple's clangd. Josh said yes to the release (Dec 22, 9:17 PM CT). It waits for `v0.3.1-fuzzy-text` (sharper small text, seen by Josh on Linux), the storage/kv creation fix, #158 and #161, and a green GitHub run. #153 and #154 (both low) can move on.
+- **v0.3.1 released Dec 22, 2026** with Josh's yes (9:17 PM and 9:46 PM CT). Notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md). Josh approved the text on all three systems beside native text; the final code was checked on the same machines by script.
+- 0.3.2: #158 (branch `v0.3.1-105-bash53-tall`, in review when 0.3.1 closed) and #168 (branch `v0.3.1-click-scroll`). Both go into `main` first and reach 0.4 with the forward merge. A 0.3.2 release needs Josh's yes.
 
 ### 0.4 (`v0.4`)
 

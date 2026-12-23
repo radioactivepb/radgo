@@ -634,9 +634,9 @@ func (w *Window) AcceptDrop(mime string) {
 // StartDrag starts dragging data (by mime type) out of the window. Call
 // it while a pointer button that went down in the window is held, such as
 // from a PointerEvent after a press. It reports whether a drag started;
-// a DragEndEvent follows. On Windows and X11 a button that went up while
-// the app was busy, so that its ButtonEvent is still to come, counts as
-// held: the drag is dropped where it went up.
+// a DragEndEvent follows. On Windows, macOS and X11 a button that went up
+// while the app was busy, so that its ButtonEvent is still to come, counts
+// as held: the drag is dropped where it went up.
 //
 // On Windows, an image/ type in a drag without a text/uri-list is also
 // written to a temporary file and offered as that file, for copying only.

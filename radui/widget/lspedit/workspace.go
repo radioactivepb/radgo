@@ -241,7 +241,7 @@ func (w *Workspace) launch() {
 			}
 			w.c = c
 			for _, b := range w.bindings {
-				if err := b.open(c); err != nil {
+				if err := b.open(c); err != nil && !errors.Is(err, lsp.ErrClosed) {
 					b.toast("The language server cannot open the file: " + errText(err))
 				}
 			}
@@ -319,7 +319,9 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 	b := newBinding(w.r, ed, uri, languageID, opt)
 	b.ws = w
 	if w.c != nil {
-		if err := b.open(w.c); err != nil {
+		// A server that has just stopped, with died still to run, is one
+		// that is not running: the binding waits for the next start.
+		if err := b.open(w.c); err != nil && !errors.Is(err, lsp.ErrClosed) {
 			b.cancel()
 			return nil, err
 		}

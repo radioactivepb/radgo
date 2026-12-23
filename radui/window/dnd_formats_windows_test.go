@@ -423,3 +423,45 @@ func TestWindowsDragOutFormats(t *testing.T) {
 		t.Error("startDrag refused an HTML-only drag")
 	}
 }
+
+// TestWindowsDropAsksAtThePoint drops at a point no DragOver named, as
+// OLE does when the pointer moved and the button went up at once: the
+// app is told of the move before the drop (radgo #172).
+func TestWindowsDropAsksAtThePoint(t *testing.T) {
+	e := newDnDEnv(t)
+	var data uintptr
+	var from, to win32.Point
+	e.ui(func() {
+		data = newDataObject(t)
+		if !setHGlobal(data, cfUnicodeText, utf16Bytes("hello")) {
+			t.Error("SetData failed")
+		}
+		from = win32.ClientToScreen(e.ww.hwnd, win32.Point{X: 10, Y: 10})
+		to = win32.ClientToScreen(e.ww.hwnd, win32.Point{X: 60, Y: 40})
+	})
+	defer e.ui(func() { comCall(data, dataObjRelease) })
+	eff := new(uint32) // on the heap: it goes to the target as a uintptr
+	e.ui(func() {
+		*eff = dropEffectCopy
+		targetEnter(e.ww.drop.obj, data, 0, from.X, from.Y, uintptr(unsafe.Pointer(eff)))
+	})
+	enter := e.events()
+	if len(enter) != 1 || enter[0].Kind != DropEnter {
+		t.Fatalf("events %+v, want a DropEnter", enter)
+	}
+	e.w.AcceptDrop(MimeText)
+	e.ui(func() {
+		*eff = dropEffectCopy
+		targetDrop(e.ww.drop.obj, data, 0, to.X, to.Y, uintptr(unsafe.Pointer(eff)))
+	})
+	got := e.events()
+	if len(got) != 2 || got[0].Kind != DropMove || got[1].Kind != DropDrop {
+		t.Fatalf("events %+v, want a DropMove and the DropDrop", got)
+	}
+	if got[0].X != got[1].X || got[0].Y != got[1].Y || got[0].X == enter[0].X {
+		t.Errorf("move at %v,%v and drop at %v,%v, want both at the drop point", got[0].X, got[0].Y, got[1].X, got[1].Y)
+	}
+	if string(got[1].Data) != "hello" || *eff != dropEffectCopy {
+		t.Errorf("data %q, effect %d", got[1].Data, *eff)
+	}
+}

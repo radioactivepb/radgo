@@ -1,6 +1,9 @@
 package a11y
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A tree item that offers Expand or Collapse takes VoiceOver's
 // disclosure command (setAccessibilityDisclosed:) on macOS; the bit is
@@ -20,6 +23,62 @@ func TestActionMaskDisclose(t *testing.T) {
 	} {
 		if got := actionMask(c.n); got != c.want {
 			t.Errorf("actionMask(%v %v) = %#b, want %#b", c.n.Role, c.n.Actions, got, c.want)
+		}
+	}
+}
+
+// The keyboard focus can be set on an element that takes it now, as on
+// Windows and Linux; taking it away asks for nothing (#244).
+func TestFocusRequest(t *testing.T) {
+	area := &Node{Role: RoleTextArea, States: Focusable | Editable, Text: &Text{}}
+	for _, c := range []struct {
+		n    *Node
+		arg  uintptr
+		want bool
+	}{
+		{area, 1, true},
+		{area, 0xff01, true}, // only the low byte counts
+		{area, 0, false},
+		{area, 0xff00, false},
+		{&Node{Role: RoleButton, States: Focusable}, 1, true},
+		{&Node{Role: RoleButton, States: Focusable | Disabled}, 1, false},
+		{&Node{Role: RoleLabel}, 1, false},
+		{nil, 1, false},
+	} {
+		if got := focusRequest(c.n, c.arg); got != c.want {
+			t.Errorf("focusRequest(%+v, %#x) = %v, want %v", c.n, c.arg, got, c.want)
+		}
+	}
+	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true}); got != want {
+		t.Errorf("text area: %+v, want %+v", got, want)
+	}
+	if got, want := settableOf(&Node{Role: RoleButton, States: Focusable}), (settable{focus: true}); got != want {
+		t.Errorf("button: %+v, want %+v", got, want)
+	}
+}
+
+func TestBareCells(t *testing.T) {
+	tr := &Tree{Nodes: map[uint64]*Node{
+		1: {Role: RoleTable, Children: []uint64{3, 4}}, // a calendar
+		2: {Role: RoleTable, Children: []uint64{3, 5, 9}},
+		3: {Role: RoleButton},
+		4: {Role: RoleTableCell},
+		5: {Role: RoleTableRow, Children: []uint64{4}},
+	}}
+	if !bareCells(tr, tr.Nodes[1]) || bareCells(tr, tr.Nodes[2]) {
+		t.Error("want the table with a cell of its own only")
+	}
+}
+
+func TestRowParents(t *testing.T) {
+	for _, c := range []struct{ levels, want []int }{
+		{nil, []int{}},
+		{[]int{0, 0}, []int{-1, -1}}, // a table
+		{[]int{1, 2, 3, 2, 1, 2}, []int{-1, 0, 1, 0, -1, 4}},
+		{[]int{3, 3, 2, 3, 1, 2}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+	} {
+		if got := rowParents(c.levels); !slices.Equal(got, c.want) {
+			t.Errorf("rowParents(%v) = %v, want %v", c.levels, got, c.want)
 		}
 	}
 }

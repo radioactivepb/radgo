@@ -17,11 +17,11 @@ func TestButtonWarning(t *testing.T) {
 		r.Paint(surf)
 		br := btn.WindowRect()
 		got := surf.Pixel(int(br.X+4), int(br.Y+br.H/2))
-		want := r.Theme().Warning
+		want, label := btn.fill(r.Theme())
 		if d := max(absDiff(got.R, want.R), absDiff(got.G, want.G), absDiff(got.B, want.B)); d > 6 {
-			t.Errorf("scheme %v: face %v, want Warning %v", s, got, want)
+			t.Errorf("scheme %v: face %v, want %v", s, got, want)
 		}
-		if c := contrast(textOn(want), want); c < 4 {
+		if c := contrast(label, want); c < labelContrast {
 			t.Errorf("scheme %v: label contrast %.2f on %v", s, c, want)
 		}
 	}

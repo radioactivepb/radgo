@@ -152,7 +152,7 @@ func Initials(name string) string {
 const maxInitialBytes = 32
 
 // avatarPalette holds the colours behind initials: mid tones that read
-// on light and dark themes, each with white or black text by textOn.
+// on light and dark themes, each deepened for its white text by statusLabel.
 var avatarPalette = [...]gfx.Color{
 	gfx.RGB(0xd3, 0x4b, 0x4b), // red
 	gfx.RGB(0xd9, 0x7a, 0x2b), // orange
@@ -251,6 +251,10 @@ func (a *Avatar) Paint(p *Painter) {
 		if a.name == "" {
 			bg = Mix(t.Text, t.Window, 0.8)
 		}
+		fg := t.Text
+		if a.name != "" {
+			bg, fg = statusLabel(bg)
+		}
 		p.FillRound(c, c.W/2, bg)
 		if a.initials != "" {
 			size := math.Round(c.W * 0.4)
@@ -259,7 +263,7 @@ func (a *Avatar) Paint(p *Painter) {
 				a.laySize = size
 			}
 			l := a.lay
-			p.DrawLayout(l, c.X+(c.W-l.Width)/2, c.Y+(c.H-l.Height)/2, textOn(bg))
+			p.DrawLayout(l, c.X+(c.W-l.Width)/2, c.Y+(c.H-l.Height)/2, fg)
 		}
 	}
 	if col, ok := a.statusColor(t); ok {

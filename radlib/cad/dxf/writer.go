@@ -749,6 +749,9 @@ func (w *writer) tables() {
 		w.pair(70, 0)
 		w.pair(62, drawing.NearestACI(l.Color))
 		w.pair(6, "Continuous")
+		if strings.EqualFold(l.Name, viewportLayer) {
+			w.pair(290, 0) // AutoCAD refuses the file if this layer plots
+		}
 		w.pair(370, -3)
 		w.pair(390, w.plotStyleNorm)
 	}

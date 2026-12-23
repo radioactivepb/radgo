@@ -22,6 +22,7 @@ func TestWindowsLateDrag(t *testing.T) {
 		accept  string
 		nowhere bool             // let go beside every window
 		after   []uint32         // mouse messages at another place that wait behind the release
+		raise   bool             // the source comes over the target after the release
 		enter   func(e *lateEnv) // what the app does at the DropEnter
 		drop    bool             // want a DropDrop on the target
 		end     bool             // want a DragEndEvent
@@ -32,6 +33,7 @@ func TestWindowsLateDrag(t *testing.T) {
 		{name: "then a right click", accept: MimeText, after: []uint32{win32.WM_RBUTTONDOWN, win32.WM_RBUTTONUP}, drop: true, end: true, action: DragCopy},
 		{name: "then a side button", accept: MimeText, after: []uint32{win32.WM_XBUTTONDOWN, win32.WM_XBUTTONUP}, drop: true, end: true, action: DragCopy},
 		{name: "then a press", accept: MimeText, after: []uint32{win32.WM_LBUTTONDOWN}, drop: true, end: true, action: DragCopy},
+		{name: "then the source in front", accept: MimeText, raise: true, drop: true, end: true, action: DragCopy},
 		{name: "refused", end: true},
 		{name: "nowhere", accept: MimeText, nowhere: true, end: true},
 		{name: "target closes", accept: MimeText, enter: func(e *lateEnv) { e.to.Close() }, end: true},
@@ -78,6 +80,14 @@ func TestWindowsLateDrag(t *testing.T) {
 				case PointerEvent:
 					if !asked && (ev.Kind == PointerMove || ev.Kind == PointerEnter) && ev.X == float64(from.X)/e.w.Scale() {
 						asked = true
+						if c.raise { // as a click on it does
+							e.ui(func() {
+								win32.SetWindowPos(e.ww.hwnd, win32.HWND_TOP, at.X-100, at.Y-60, 0, 0, win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
+								if over := e.ww.b.windowAt(at); over != e.ww {
+									t.Error("the source did not come over the target")
+								}
+							})
+						}
 						started = e.w.StartDrag(map[string][]byte{MimeText: []byte("late"), MimePNG: testPNG(t)})
 					}
 				case DropEvent:

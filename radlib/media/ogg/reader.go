@@ -37,6 +37,8 @@ type Reader struct {
 	sawData bool
 	// bos finds a ready stream by its BOS page, for seen.
 	bos map[bosKey]*stream
+	// chained holds what nextGroup found for a group, -1 for nothing.
+	chained map[int]int64
 	// MaxPacket bounds the size of one packet, in bytes; a larger one
 	// fails ReadPacket. Zero means DefaultMaxPacket. A negative value
 	// means no limit, for trusted input only: a packet may continue

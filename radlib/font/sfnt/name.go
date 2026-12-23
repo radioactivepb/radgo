@@ -1,6 +1,8 @@
 package sfnt
 
 import (
+	"slices"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -126,6 +128,58 @@ func (f *Font) namesCapped(want map[NameID]string, maxRunes int) {
 		}
 		want[id] = utf16BE(u)
 	}
+}
+
+// Limits of otherFamilies, far above what fonts have (CJK fonts name
+// their family in a handful of languages), so that a hostile name table
+// costs little time and leaves little to keep.
+const (
+	maxFamilyRecords = 256  // family name records decoded
+	maxFamilyRecord  = 256  // bytes of one record; a longer one is skipped
+	maxFamilyBytes   = 1024 // bytes of all the names returned
+)
+
+// otherFamilies returns the family names in the name table, of IDs 1 and
+// 16 in every language Name can decode, but for primary, blank ones and
+// repeats, in the table's order.
+func (f *Font) otherFamilies(primary string) []string {
+	n := f.tables[tag("name")]
+	count := int(n.u16(2))
+	strs := n.from(int(n.u16(4)))
+	var out []string
+	decoded, size := 0, 0
+	for i := 0; i < count && decoded < maxFamilyRecords; i++ {
+		r := 6 + 12*i
+		if r+12 > len(n) {
+			break
+		}
+		if nid := NameID(n.u16(r + 6)); nid != NameFamily && nid != NameTypographicFamily {
+			continue
+		}
+		score, mac := nameScore(n.u16(r), n.u16(r+2), n.u16(r+4))
+		length := int(n.u16(r + 8))
+		if score == 0 || length > maxFamilyRecord {
+			continue
+		}
+		raw := strs.slice(int(n.u16(r+10)), length)
+		if raw == nil {
+			continue
+		}
+		decoded++
+		var s string
+		if mac {
+			s = macRoman(raw)
+		} else {
+			s = utf16BE(raw)
+		}
+		if strings.TrimSpace(s) == "" || strings.ContainsRune(s, 0) || strings.EqualFold(s, primary) ||
+			size+len(s) > maxFamilyBytes || slices.Contains(out, s) {
+			continue
+		}
+		size += len(s)
+		out = append(out, s)
+	}
+	return out
 }
 
 func utf16BE(b data) string {

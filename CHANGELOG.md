@@ -13,9 +13,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
-## Unreleased (0.3)
+## 0.3.0 (2026-12-22)
 
-Branch `v0.3` (the old v2.1 line).
+The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.
 
 ### RadLib
 - sys/tray (Windows): the menu opens at the icon also in a program that declares no DPI awareness; with display scaling it opened in the corner of the screen (#113). The threads behind sys/tray, sys/notify, sys/hotkey, sys/idle, sys/power and sys/nowplaying are now per-monitor DPI aware, whatever the process declares.
@@ -247,7 +247,9 @@ Branch `v0.3` (the old v2.1 line).
 - widget: the focus ring or shadow of a widget no longer stays on the screen when a parent moves or drops it, such as the shadow of a closed toast above one that still shows (#137).
 - widget/terminal: the focus ring of an `Output` lies inside the widget. Its outer half was drawn outside, where it was missing or stayed behind when the focus came or went (#139).
 
-## Unreleased (0.2.2)
+## Fixes after 0.2.1 (2026-12-22)
+
+Made on `main` for a 0.2.2 that was not released on its own. They are in 0.3.0.
 
 ### RadLib
 

@@ -25,7 +25,9 @@ func (b *cocoaBackend) pollSheets() {
 	}
 	// A sheet can have one of its own (Save as PDF), so ask the key
 	// window what it is.
-	b.menus.setSheet(any && b.nsapp.Send("keyWindow").Send("sheetParent") != 0)
+	key := b.nsapp.Send("keyWindow")
+	b.menus.setSheet(any && key.Send("sheetParent") != 0)
+	b.menus.setNative(key != 0 && b.windowFor(key) == nil)
 }
 
 // nativeKeys gives a key event for a window that is not the app's, such

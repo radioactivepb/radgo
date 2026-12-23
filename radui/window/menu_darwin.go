@@ -25,6 +25,7 @@ type menuState struct {
 	byWin   map[*Window][]MenuItem
 	dirty   bool        // byWin changed since the bar was planned
 	sheet   bool        // a native sheet has the keyboard (setSheet)
+	native  bool        // a window that is not the app's has the keyboard (setNative)
 	modal   bool        // a native modal panel runs (setModal)
 	edit    []darwin.ID // the items of setEditKeys, while they are in the bar
 }
@@ -179,7 +180,6 @@ func (m *menuState) setSheet(on bool) {
 		return
 	}
 	m.sheet = on
-	m.setEditKeys()
 	i := 0
 	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
 		switch it.act {
@@ -187,6 +187,13 @@ func (m *menuState) setSheet(on bool) {
 			ni.Send("setEnabled:", m.enabled(it))
 		}
 	})
+}
+
+// setNative says whether a native window, such as a sheet or the About
+// window, is the key window.
+func (m *menuState) setNative(on bool) {
+	m.native = on
+	m.setEditKeys()
 }
 
 // editKeys are the standard Edit menu's items.
@@ -203,18 +210,18 @@ var editKeys = []struct {
 }
 
 // setEditKeys puts the standard editing items into the bar while a native
-// sheet or panel has the keyboard, and takes them out after it. Cocoa's
-// text fields have no Command-C of their own: they rely on a menu item
-// with the action copy:. That holds for the panels macOS runs in another
-// process (Save) too, whose keys the backend never sees: they ask the
-// main menu directly. The app's own Edit items are no help, as they go to
-// the app and are disabled now. The items are hidden, and come first, in
-// the application menu, so that they win over the app's.
+// window has the keyboard (a sheet, a panel, the About window), and takes
+// them out after it. Cocoa's text fields have no Command-C of their own:
+// they rely on a menu item with the action copy:. That holds for the
+// panels macOS runs in another process (Save) too, which ask the main menu
+// for it. The app's own Edit items are no help, as they go to the app and
+// may be disabled. The items are hidden, and come first, in the
+// application menu, so that they win over the app's.
 //
 // They can't stay: a Command key goes to the bar before it goes to the
 // app's window, which has no use for these actions.
 func (m *menuState) setEditKeys() {
-	on := m.bar != 0 && (m.sheet || m.modal)
+	on := m.bar != 0 && (m.native || m.modal)
 	if on == (len(m.edit) > 0) {
 		return
 	}

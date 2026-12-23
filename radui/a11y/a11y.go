@@ -602,7 +602,7 @@ type Options struct {
 	// on the adapter's goroutine on Linux and Windows and on the main
 	// thread on macOS; forward to the UI goroutine (window.App.Post).
 	// Nil drops requests; on Linux, clients are then told that a request
-	// to move the caret, edit, focus or act failed.
+	// to move the caret, select, edit, focus or act failed.
 	//
 	// On every platform, OnRequest and OnActive must not call the
 	// adapter's Close or Remove, and must not block waiting for the

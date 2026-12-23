@@ -115,7 +115,7 @@ func TestTerminalScrollEvents(t *testing.T) {
 				}
 				switch m.Member {
 				case "TextChanged":
-					out = append(out, fmt.Sprintf("%v %v %v %q", vs[0], vs[1], vs[2], vs[3].(dbus.Variant).Value))
+					out = append(out, fmt.Sprintf("%v %v %v %q", vs[0], vs[1], vs[2], vs[3]))
 				case "TextCaretMoved":
 					return out
 				}

@@ -317,6 +317,27 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if got := strings.Join(logicalLines(s), "\n"); !strings.Contains(got, "job0123456789 job") || !strings.HasPrefix(got, "1\n2\n") {
 		t.Errorf("output without a line break is gone: %q", got)
 	}
+	// The same job printing the same characters again after a clear
+	// does not make its first output a copy: the shell's drawing came
+	// with the clear, and was not that.
+	zeros := strings.Repeat("0", 150)
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	s.Write([]byte(zeros))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	s.Write([]byte(zeros))
+	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 150+150-4*20 {
+		t.Errorf("%d zeros are left of 300, less the cleared screen of 80", got)
+	}
+	// bash clears twice for Ctrl+L, and may draw more than once in one
+	// Write: one copy of a tall line's top at most, not one each time.
+	s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line))
+	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word")
+	for range 5 {
+		s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line + "\x1b[H\x1b[2J" + line))
+	}
+	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word"); got > before {
+		t.Errorf("%d drawings of the line are in the text, were %d", got, before)
+	}
 	// A program that is not at a prompt clears as it says.
 	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))
 	if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "run") {

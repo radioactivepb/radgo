@@ -157,14 +157,14 @@ func (s *Screen) redrawClears() bool {
 // promptClears is an erase of the whole screen from its top-left
 // corner by a shell at its prompt, with no size waiting: Ctrl+L, or
 // bash from 5.3 on before each drawing of a line taller than the
-// window, at every key. The shell draws its prompt and line again from
-// the top after it. Rows of the screen above where its drawing started
-// are output and are kept: they go into the history. Rows of the
-// drawing that are in the history already, the top of a line taller
-// than the window, would stay there as a copy each time. They are
-// probably the drawing's, but output with no line break looks the
-// same, so they stay where they are until the new drawing shows their
-// text: see dropCopy. It reports whether it has seen to what is kept.
+// window. The shell draws its prompt and line again from the top after
+// it. Rows of the screen above where its drawing started are output
+// and are kept: they go into the history. Rows of the drawing that are
+// in the history already, the top of a line taller than the window,
+// would stay there as a copy each time. They are probably the
+// drawing's, but output with no line break looks the same, so they
+// stay where they are and dropCopy decides. It reports whether it has
+// seen to what is kept.
 //
 // After a line break that is not the drawing's the rows are not known
 // apart, and it is the clear it says. A shell that has bracketed paste
@@ -179,53 +179,77 @@ func (s *Screen) promptClears() bool {
 		return false
 	}
 	s.settleHeld(true)
-	bound, total := d.at.Line, s.hist.total
+	total := s.hist.total
+	from, to, length := d.copyFrom, d.copyTo, d.copyLen
+	if to > from && (to != d.at.Line || to != total || s.drawn(to) > 0) {
+		// The drawing since the last clear decides about the rows
+		// that one left. With nothing drawn, as between the two
+		// clears bash sends for Ctrl+L, they are still to decide.
+		s.dropCopy()
+		d, total = &s.prompt, s.hist.total
+		from, to, length = 0, 0, 0
+	}
+	bound := d.at.Line
 	if d.at.Col > 0 {
 		bound++ // the row is shared with the end of a command's output
 	}
 	lo := max(bound, s.FirstLine())
+	if to == 0 && lo < total && total-lo <= heldMax {
+		// All of the old drawing, for dropCopy to compare with.
+		from, to = lo, total
+		for n := lo; n < total+int64(s.rows); n++ {
+			length += len(squeezed(nil, s.AbsLine(n)))
+		}
+	}
 	if y := bound - total; y > 0 {
 		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
-		lo = s.hist.total
 	}
 	s.endHistoryLine()
 	own := d.own
 	s.promptStarts(false)
 	d = &s.prompt
 	d.own, d.first = own, s.eraseStartsPrompt
-	if n := s.hist.total - lo; n > 0 && n <= heldMax {
-		d.copyFrom, d.copyTo = lo, s.hist.total
-	}
+	d.copyFrom, d.copyTo, d.copyLen = from, to, length
 	return true
 }
 
-// dropCopy removes the rows of the history that promptClears took for
-// the shell's last drawing, once the new drawing shows their text at
-// its start. Until then, and if it never does, they stay: a job's
-// output that came without a line break is not a copy of the prompt.
+// drawn is how many characters there are from line n on.
+func (s *Screen) drawn(n int64) (k int) {
+	for ; n < s.hist.total+int64(s.rows); n++ {
+		k += len(squeezed(nil, s.AbsLine(n)))
+	}
+	return k
+}
+
+// dropCopy decides about the rows of the history that promptClears took
+// for the top of the shell's last drawing. It is called at the end of
+// the Write that brought the clear, when the shell has drawn again, as
+// it does at once: if the new drawing starts with the text of those
+// rows and is as long as the old one was, but for a few characters
+// typed or deleted, it is the old drawing again and they were its
+// copy. In every other case they stay: a job's output that came
+// without a line break is not a copy of the prompt, also when the job
+// goes on printing the same characters. A drawing that takes more than
+// one Write leaves its copy, too; it is not waited for, as what comes
+// later may be anyone's.
 func (s *Screen) dropCopy() {
 	d := &s.prompt
-	from, to := d.copyFrom, d.copyTo
-	if to <= from {
-		return
-	}
-	if d.moved || to != d.at.Line || to > s.hist.total+int64(s.cur.y) || from < s.FirstLine() {
-		d.copyFrom, d.copyTo = 0, 0 // no longer just above the drawing
+	from, to, length := d.copyFrom, d.copyTo, d.copyLen
+	d.copyFrom, d.copyTo, d.copyLen = 0, 0, 0
+	if to <= from || d.moved || to != d.at.Line || to > s.hist.total || from < s.FirstLine() {
 		return
 	}
 	var want, got []rune
 	for n := from; n < to; n++ {
 		want = squeezed(want, s.AbsLine(n))
 	}
-	for n := to; n <= s.hist.total+int64(s.cur.y); n++ {
+	// To the end of the screen: at a second clear the cursor is in the
+	// corner again.
+	for n := to; n < s.hist.total+int64(s.rows); n++ {
 		got = squeezed(got, s.AbsLine(n))
 	}
-	if len(want) > 0 && !strings.HasPrefix(string(got), string(want)) {
-		return // not yet, or never
-	}
-	d.copyFrom, d.copyTo = 0, 0
-	if to > s.hist.total {
-		return // some of it is on the screen again: leave it
+	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || len(got) < length-heldSlack || len(got) > length+heldSlack {
+		return
 	}
 	s.dropHistory(from, to, nil)
 }

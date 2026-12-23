@@ -209,6 +209,7 @@ type promptDraw struct {
 	// copyFrom to copyTo are lines of the history just above at that
 	// are probably the last drawing's: see dropCopy.
 	copyFrom, copyTo int64
+	copyLen          int // the characters of all of that drawing
 }
 
 // drawingBegins sees the first character of zsh's drawing. A window

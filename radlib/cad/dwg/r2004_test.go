@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -31,29 +32,55 @@ func TestPinnedR2004(t *testing.T) {
 // replace gives the object with handle h of an R2004 file other data.
 func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
 	t.Helper()
+	return craft(t, b, map[uint64][]byte{h: data}, 0, 0)
+}
+
+// craft gives objects of an R2004 file other data, or adds them. It adds
+// n more entries to the object map, all at the start of the section, and
+// makes the section size bytes long if it is shorter, with zeros that take
+// no pages in the file.
+func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
+	t.Helper()
 	f, err := parseFile(b, readLimits(nil), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	secs := r2004Sections(t, b)
+	var hs []uint64
+	for h := range objs {
+		hs = append(hs, h)
+	}
+	slices.Sort(hs)
 	for _, s := range secs {
 		switch s.name {
 		case secObjects:
-			f.omap[h] = len(s.data)
-			o := appendMS(nil, uint32(len(data)))
-			o = append(o, data...)
-			crc := crc8(crcSeedSection, o)
-			s.data = append(s.data, append(o, byte(crc), byte(crc>>8))...)
+			for _, h := range hs {
+				f.omap[h] = len(s.data)
+				o := appendMS(nil, uint32(len(objs[h])))
+				o = append(o, objs[h]...)
+				crc := crc8(crcSeedSection, o)
+				s.data = append(s.data, append(o, byte(crc), byte(crc>>8))...)
+			}
 		case secHandles:
 			var locs []objectLoc
 			for h, at := range f.omap {
 				locs = append(locs, objectLoc{h, at})
 			}
-			slices.SortFunc(locs, func(a, b objectLoc) int { return int(a.handle) - int(b.handle) })
+			slices.SortFunc(locs, func(a, b objectLoc) int { return cmp.Compare(a.handle, b.handle) })
+			for i := 0; i < n; i++ {
+				locs = append(locs, objectLoc{locs[len(locs)-1].handle + 1, 0})
+			}
 			s.data = encodeObjectMap(locs)
 		}
 	}
-	return mustContainer(t, secs)
+	b = mustContainer(t, secs)
+	r := takeApart(t, b)
+	at := r.section(secObjects)
+	if size <= int(le32(r.secMap[at:])) {
+		return b
+	}
+	putLE32(r.secMap[at:], uint32(size))
+	return r.file()
 }
 
 // lineHead writes the common data of a LINE of R2004 up to its colour,
@@ -175,6 +202,58 @@ func TestReadRelativeHandles(t *testing.T) {
 	}
 }
 
+// ownList returns the block record h of b with a list of owned objects of
+// this count and these handles.
+func ownList(t *testing.T, b []byte, h uint64, count int32, hs []uint64, blk, endblk, layout uint64) []byte {
+	return rebuild(t, b, h, nil, func(w *bitWriter, o *rdObj) {
+		o.main = &bitReader{b: o.main.b, p: o.main.p}
+		from := o.main.p
+		o.main.text()
+		o.main.bit()
+		o.main.bs()
+		for i := 0; i < 6; i++ { // the last flag of an entry, five of a block
+			o.main.bit()
+		}
+		copyBits(w, o.main.b, from, o.main.p)
+		o.main.bl()
+		w.bl(count)
+		copyBits(w, o.main.b, o.main.p, o.end)
+	}, func(w *bitWriter, o *rdObj) {
+		w.handle(softPointer, o.owner)
+		w.handle(hardPointer, 0)
+		w.handle(hardOwner, blk)
+		for _, h := range hs {
+			w.handle(hardOwner, h)
+		}
+		w.handle(hardOwner, endblk)
+		w.handle(hardPointer, layout)
+	})
+}
+
+// ownVertices returns the polyline h of b with a list of vertices of this
+// count and these handles.
+func ownVertices(t *testing.T, b []byte, h uint64, count int32, hs []uint64, seqend uint64) []byte {
+	return rebuild(t, b, h, nil, func(w *bitWriter, o *rdObj) {
+		from := o.main.p
+		r := &bitReader{b: o.main.b, p: from}
+		r.bs()
+		r.bs()
+		r.bd()
+		r.bd()
+		r.bt()
+		r.bd()
+		r.be()
+		copyBits(w, r.b, from, r.p)
+		w.bl(count)
+	}, func(w *bitWriter, o *rdObj) {
+		w.handle(hardPointer, o.layer)
+		for _, h := range hs {
+			w.handle(hardOwner, h)
+		}
+		w.handle(hardOwner, seqend)
+	})
+}
+
 // Lists of owned objects that lie are refused.
 func TestReadHostileOwned(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{
@@ -193,58 +272,12 @@ func TestReadHostileOwned(t *testing.T) {
 		t.Fatal(err)
 	}
 	space := hard[0]
-	po, err := f.obj(ms.owned[0], typePolyline2D)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pl := ms.owned[0]
 	vertex := pl + 1
 	block := func(count int32, hs ...uint64) []byte {
-		return rebuild(t, b, space, nil, func(w *bitWriter, o *rdObj) {
-			o.main = &bitReader{b: o.main.b, p: o.main.p}
-			from := o.main.p
-			o.main.text()
-			o.main.bit()
-			o.main.bs()
-			for i := 0; i < 6; i++ { // the last flag of an entry, five of a block
-				o.main.bit()
-			}
-			copyBits(w, o.main.b, from, o.main.p)
-			o.main.bl()
-			w.bl(count)
-			copyBits(w, o.main.b, o.main.p, o.end)
-		}, func(w *bitWriter, o *rdObj) {
-			w.handle(softPointer, o.owner)
-			w.handle(hardPointer, 0)
-			w.handle(hardOwner, ms.blk)
-			for _, h := range hs {
-				w.handle(hardOwner, h)
-			}
-			w.handle(hardOwner, ms.endblk)
-			w.handle(hardPointer, ms.layout)
-		})
+		return ownList(t, b, space, count, hs, ms.blk, ms.endblk, ms.layout)
 	}
-	poly := func(count int32, hs ...uint64) []byte {
-		return rebuild(t, b, pl, nil, func(w *bitWriter, o *rdObj) {
-			from := o.main.p
-			r := &bitReader{b: o.main.b, p: from}
-			r.bs()
-			r.bs()
-			r.bd()
-			r.bd()
-			r.bt()
-			r.bd()
-			r.be()
-			copyBits(w, r.b, from, r.p)
-			w.bl(count)
-		}, func(w *bitWriter, o *rdObj) {
-			w.handle(hardPointer, po.layer)
-			for _, h := range hs {
-				w.handle(hardOwner, h)
-			}
-			w.handle(hardOwner, vertex+3)
-		})
-	}
+	poly := func(count int32, hs ...uint64) []byte { return ownVertices(t, b, pl, count, hs, vertex+3) }
 	v := vertex
 	for name, c := range map[string]struct {
 		h    uint64

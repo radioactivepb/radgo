@@ -323,6 +323,7 @@ type readSection struct {
 	id         uint32
 	encrypted  uint32
 	list       []byte // the page entries, 16 bytes each
+	backed     int64  // what section read from pages, without the zeros that have none
 }
 
 // maxExpansion limits what the pages of a file decompress to: this many
@@ -515,7 +516,12 @@ func (c *containerReader) section(name string) ([]byte, error) {
 		return nil, formatErr("section %q: page size 0", name)
 	}
 	size, ps := int64(s.size), int64(s.pageSize)
+	// Room for the whole section at once, and its last page. No more can
+	// come: every byte counts against c.left.
 	var out []byte
+	if size > 0 {
+		out = make([]byte, 0, min(c.left, (size+ps-1)/ps*ps))
+	}
 	zero := func(to int64) error { // pages of zeros are not stored
 		if err := c.take(to - int64(len(out))); err != nil {
 			return err
@@ -553,6 +559,7 @@ func (c *containerReader) section(name string) ([]byte, error) {
 			return nil, formatErr("section %q, page %d: %d bytes, not %d", name, num, got, want)
 		}
 		out = out[:int64(start)+want]
+		s.backed += want
 	}
 	if int64(len(out)) < size {
 		if c.strict {

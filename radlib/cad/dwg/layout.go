@@ -297,6 +297,11 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	if tab <= 0 || rec == 0 || !r.Usable() {
 		return l, 0, false, nil
 	}
+	if r2004 {
+		if err := f.claim(rec); err != nil {
+			return l, 0, false, err
+		}
+	}
 	br, err := f.blockRecord(rec)
 	if err != nil {
 		return l, 0, false, err

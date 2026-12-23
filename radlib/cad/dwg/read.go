@@ -378,9 +378,12 @@ type rdFile struct {
 	omap     map[uint64]int
 	recs     map[int][2]int // section locators: number -> offset, size
 	imageAt  int
-	template []byte // for the strict test reader
-	work     int64  // bytes left in the decode budget
-	verts    int    // vertices left
+	template []byte          // for the strict test reader
+	backed   int64           // bytes of b that pages of the file hold: all but R2004's pages of zeros
+	work     int64           // bytes left in the decode budget
+	verts    int             // vertices left
+	vertsMax int             // the limit they started from
+	claimed  map[uint64]bool // R2004: the objects found in a list of owned ones
 	// Filled by the strict test reader only.
 	objs map[uint64]objInfo
 	refs []href // every handle reference seen
@@ -409,7 +412,7 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	f := &rdFile{
 		b: b, lim: lim, strict: strict,
 		classes: map[int]rdClass{}, recs: map[int][2]int{},
-		verts: lim.MaxVertices,
+		vertsMax: lim.MaxVertices, backed: int64(len(b)),
 	}
 	if len(b) < 0x19 {
 		return nil, formatErr("file too short")
@@ -431,7 +434,13 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	// Each object is decoded about twice (looked up from its table or
 	// list, and from its parent); overlapping objects could make that
 	// quadratic, so the work is capped.
-	f.work = 4*int64(len(f.b)) + 1<<20
+	f.work = 4*f.backed + 1<<20
+	if f.ver >= R2004 {
+		// A page of equal points or knots takes almost nothing in the
+		// file, and two to four bits each in the objects.
+		f.vertsMax = int(min(int64(f.vertsMax), f.backed/minVertexBytes+1<<16))
+	}
+	f.verts = f.vertsMax
 
 	// §9: the header variables section.
 	hd, err := f.sentinelSection(header, sentHeaderStart, sentHeaderEnd, true)
@@ -472,6 +481,7 @@ func (f *rdFile) sectionsR2004() (header, classes, omap []byte, err error) {
 			return nil, nil, nil, err
 		}
 	}
+	f.backed = f.con.secs[secObjects].backed
 	return header, classes, omap, nil
 }
 
@@ -586,11 +596,17 @@ func (f *rdFile) readClasses(s []byte) error {
 // (about 40 bytes an entry) within about 9 times the file size.
 const minObjectBytes = 2 + 1 + 7 + 2
 
+// minVertexBytes is the fewest bytes of an R2004 file's objects that Read
+// expects a vertex, control point, knot or dash to take, on average over
+// the file and beyond the first 65,536. Points that differ in one
+// coordinate take 4.5 bytes or more (§2.9 p. 12).
+const minVertexBytes = 2
+
 // objectMap reads the object map sections in om (§23.1) and returns the
 // count of entries. When omap is not nil, the entries are stored in it.
 func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 	b := f.b
-	maxN := len(b) / minObjectBytes
+	maxN := int(f.backed / minObjectBytes)
 	n := 0
 	for {
 		// The offsets start again from 0 in each section.
@@ -633,7 +649,7 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 				return 0, fmt.Errorf("%w: more than %d objects", ErrTooLarge, f.lim.MaxObjects)
 			}
 			if n >= maxN {
-				return 0, formatErr("object map has more entries than a %d-byte file can hold", len(b))
+				return 0, formatErr("object map has more entries than %d bytes can hold", f.backed)
 			}
 			n++
 			if omap != nil {
@@ -928,8 +944,23 @@ func (f *rdFile) obj(h uint64, typ int) (*rdObj, error) {
 func (f *rdFile) take(n int) error {
 	f.verts -= n
 	if n < 0 || f.verts < 0 {
-		return fmt.Errorf("%w: more than %d vertices", ErrTooLarge, f.lim.MaxVertices)
+		return tooLarge("more than %d vertices", f.vertsMax)
 	}
+	return nil
+}
+
+// claim takes the object h as one that a block or a polyline of an R2004
+// file lists as its own, or a sheet as its block. An object has one owner,
+// which lists it once; without the check, lists that name the same objects
+// again and again make Read decode far more than the file holds.
+func (f *rdFile) claim(h uint64) error {
+	if f.claimed[h] {
+		return formatErr("object %X has two owners, or one that lists it twice", h)
+	}
+	if f.claimed == nil {
+		f.claimed = map[uint64]bool{}
+	}
+	f.claimed[h] = true
 	return nil
 }
 
@@ -1147,6 +1178,7 @@ type tables struct {
 // entities.
 func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	d := &drawing.Drawing{}
+	f.claimed = nil
 	switch f.hdr["INSUNITS"].(int) {
 	case 1:
 		d.Units = drawing.Inches
@@ -1185,6 +1217,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
+		if _, ok := t.layers[h]; ok {
+			continue // listed twice
+		}
 		o, err := f.obj(h, typeLayer)
 		if err != nil {
 			return nil, err
@@ -1229,6 +1264,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
+		if _, ok := t.styles[h]; ok {
+			continue
+		}
 		o, err := f.obj(h, typeStyle)
 		if err != nil {
 			return nil, err
@@ -1276,6 +1314,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, formatErr("ltype control hard entries %X", hard)
 	}
 	for _, h := range append(ents, hard...) {
+		if _, ok := t.ltypes[h]; ok {
+			continue
+		}
 		o, err := f.obj(h, typeLtype)
 		if err != nil {
 			return nil, err
@@ -1473,6 +1514,9 @@ type rdBlock struct {
 func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
 	if f.ver >= R2004 {
 		for _, h := range b.owned {
+			if err := f.claim(h); err != nil {
+				return err
+			}
 			o, err := f.obj(h, -1)
 			if err != nil {
 				return err
@@ -1856,6 +1900,11 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	for i, h := 0, firstV; ; i++ {
 		if !r2004 && loop.seen(h) {
 			return nil, formatErr("vertex list loops")
+		}
+		if r2004 {
+			if err := f.claim(h); err != nil {
+				return nil, err
+			}
 		}
 		if err := f.take(1); err != nil {
 			return nil, err

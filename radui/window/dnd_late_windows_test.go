@@ -158,12 +158,14 @@ func TestWindowsDropCloses(t *testing.T) {
 		e := newLateEnv(t)
 		w, ww, b := e.to, e.toWW, e.ww.b
 		eff := &struct{ v uint32 }{}
+		done := make(chan struct{}) // Drop returned; eff is the UI thread's until then
 		// The calls come from a window procedure under pump, as OLE's do.
 		var caller win32.HWND
 		e.ui(func() {
 			data := newDataObject(t)
 			setHGlobal(data, cfUnicodeText, utf16Bytes("hello"))
 			run := uiCall(func() {
+				defer close(done)
 				defer comCall(data, dataObjRelease)
 				b.oleEnter()
 				defer b.oleExit()
@@ -214,6 +216,11 @@ func TestWindowsDropCloses(t *testing.T) {
 			e.poll(10*time.Millisecond, handle)
 		}
 		e.poll(100*time.Millisecond, handle)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("whole app %v: closed %v, Drop did not return", whole, closed)
+		}
 		if !closed || dropped || eff.v != dropEffectNone {
 			t.Errorf("whole app %v: closed %v, dropped %v, effect %d; want no drop", whole, closed, dropped, eff.v)
 		}

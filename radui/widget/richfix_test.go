@@ -545,7 +545,7 @@ func TestRichEditorRandomEdits(t *testing.T) {
 		})
 	}
 }
-<<<<<<< HEAD
+
 func TestRichListNumbers(t *testing.T) {
 	numbers := func(e *RichEditor) (ns []int) {
 		for k, f := range e.doc.paras {
@@ -576,7 +576,8 @@ func TestRichListNumbers(t *testing.T) {
 		if got := numbers(f); !slices.Equal(got, want) || f.Markdown() != out {
 			t.Errorf("%q: shows %v, wrote %q, which shows %v (%q)", src, want, out, got, f.Markdown())
 		}
-=======
+	}
+}
 
 // Redo of Tab over several code lines selects them again (#143).
 func TestRichEditorRedoTabSelection(t *testing.T) {
@@ -592,6 +593,5 @@ func TestRichEditorRedoTabSelection(t *testing.T) {
 	e.Redo()
 	if x, y := e.Selection(); e.Text() != want || x != a || y != b {
 		t.Errorf("redo gives %q with %d,%d; want %q with %d,%d", e.Text(), x, y, want, a, b)
->>>>>>> origin/v0.4-143-redo-selection
 	}
 }

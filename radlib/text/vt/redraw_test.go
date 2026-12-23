@@ -300,7 +300,11 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if s.FirstLine() != 0 || s.hist.total != 2 {
 		t.Errorf("history has %d lines, want the 2 of the output", s.hist.total)
 	}
-	line := "$ echo " + strings.Repeat("word ", 30)
+	line := "$ echo"
+	for i := range 30 {
+		line += fmt.Sprintf(" w%03d", i)
+	}
+	line += " "
 	for range 3 {
 		s.Write([]byte("\r\x1b[H\x1b[2J" + line))
 	}
@@ -328,14 +332,21 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 150+150-4*20 {
 		t.Errorf("%d zeros are left of 300, less the cleared screen of 80", got)
 	}
+	// Not even when as many of them come in the clear's own Write: rows
+	// that read the same over and over are never taken for a copy.
+	s.Write([]byte("\r\x1b[H\x1b[2J$ " + zeros))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ " + zeros))
+	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 300 {
+		t.Errorf("%d zeros are left after two more rounds", got)
+	}
 	// bash clears twice for Ctrl+L, and may draw more than once in one
 	// Write: one copy of a tall line's top at most, not one each time.
 	s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line))
-	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word")
+	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo w000")
 	for range 5 {
 		s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line + "\x1b[H\x1b[2J" + line))
 	}
-	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word"); got > before {
+	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo w000"); got > before {
 		t.Errorf("%d drawings of the line are in the text, were %d", got, before)
 	}
 	// A program that is not at a prompt clears as it says.
@@ -395,5 +406,31 @@ func TestPromptClearBurstEnds(t *testing.T) {
 	}
 	if s.prompt.copyBurst || s.prompt.copyTo != 0 {
 		t.Error("the burst is still open after 2000 blank rows")
+	}
+}
+
+func TestRepeats(t *testing.T) {
+	typed := "$ echo"
+	for i := range 120 {
+		typed += fmt.Sprintf(" word%02d", i)
+	}
+	for _, c := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"numbered words", typed, false},
+		{"a short line", "$ echo hi", false},
+		{"dots", "$ " + strings.Repeat(".", 400), true},
+		{"dots after a long prompt", strings.Repeat("p", 50) + "$ " + strings.Repeat(".", 400), true},
+		{"a short pattern", "$ " + strings.Repeat("ab", 10), true},
+		{"a repeated line", "$ " + strings.Repeat("Downloading package 12 of 40 ", 30), true},
+		{"a repeated line with a counter", "$ " + strings.Repeat("progress: 100% of the file  ", 9) + strings.Repeat("progress: 101% of the file  ", 9), true},
+		{"the same word typed again and again", "$ echo " + strings.Repeat("word ", 60), true},
+		{"prose", "$ git commit -m 'the quick brown fox jumps over the lazy dog and then " +
+			"runs back home before the rain starts falling on the old tin roof again'", false},
+	} {
+		if got := repeats([]rune(c.text)); got != c.want {
+			t.Errorf("%s: repeats = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

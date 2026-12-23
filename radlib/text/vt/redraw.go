@@ -278,10 +278,45 @@ func (s *Screen) dropCopy(size int) {
 	for n := to; n < s.hist.total+int64(s.rows); n++ {
 		got = squeezed(got, s.AbsLine(n))
 	}
-	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) {
+	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || repeats(want) {
 		return
 	}
 	s.dropHistory(from, to, nil)
+}
+
+// repeats reports whether text is the same few characters over and
+// over, as the dots of a progress display or a line a job prints again
+// and again without a line break. Such rows could be that job's output
+// as well as the shell's drawing, which the same output after the
+// clear would then look like: they are not taken for a copy. A typed
+// line that reads so leaves its copy.
+//
+// The start is left out, where a prompt would be. The rest counts as
+// repeating when, moved by some period of up to repeatMax characters,
+// nearly all of it falls on itself.
+func repeats(text []rune) bool {
+	const lead, window, repeatMax = 64, 2048, 256
+	t := text
+	if len(t) > 2*lead {
+		t = t[lead:]
+	} else {
+		t = t[len(t)/2:]
+	}
+	if len(t) > window {
+		t = t[:window]
+	}
+	for p := 1; p <= repeatMax && 2*p <= len(t); p++ {
+		same := 0
+		for i := p; i < len(t); i++ {
+			if t[i] == t[i-p] {
+				same++
+			}
+		}
+		if n := len(t) - p; same*100 >= n*97 {
+			return true
+		}
+	}
+	return false
 }
 
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to

@@ -326,7 +326,11 @@ func (e *RichEditor) tab(outdent bool) bool {
 			copy(e.doc.paras[ka:], saved)
 		})
 		if e.Text() == want { // OnChange may have changed it
-			e.area.ed.anchor, e.area.ed.caret = pa, pa+len(s)
+			ed := &e.area.ed
+			ed.anchor, ed.caret = pa, pa+len(s)
+			if n := len(ed.undo); n > 0 { // and redo selects them again
+				ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+			}
 		}
 	default:
 		return false

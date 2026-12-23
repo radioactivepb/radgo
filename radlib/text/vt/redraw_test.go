@@ -307,11 +307,15 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	if got, want := logicalLines(s), []string{"1", "2", strings.TrimRight(line, " ")}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	// After a command's output the rows are not known to be the
-	// prompt's: all of the screen is kept.
-	s.Write([]byte("\r\njob\r\n\x1b[H\x1b[2J$ "))
-	if got := strings.Join(logicalLines(s), "\n"); !strings.Contains(got, "job") || !strings.Contains(got, "word word") {
-		t.Errorf("after other output: %q", got)
+	// A job's output that came without a line break and wrapped into
+	// the history looks like the top of a tall line. It is not what the
+	// shell draws again, and stays.
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	job := strings.Repeat("job0123456789 ", 12)
+	s.Write([]byte(job))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ echo"))
+	if got := strings.Join(logicalLines(s), "\n"); !strings.Contains(got, "job0123456789 job") || !strings.HasPrefix(got, "1\n2\n") {
+		t.Errorf("output without a line break is gone: %q", got)
 	}
 	// A program that is not at a prompt clears as it says.
 	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))

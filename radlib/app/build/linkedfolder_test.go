@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
@@ -73,13 +74,14 @@ func TestInputsLinkedFolder(t *testing.T) {
 	}
 }
 
-// The output and cache folders are left out below a link too, and a pattern
-// below a file matches nothing.
+// The output and cache folders are left out below a link too, also
+// when the pattern goes on below it. A pattern for names below a file is
+// not an error.
 func TestExpandThroughLink(t *testing.T) {
 	testutil.NeedSymlinks(t)
 	dir := t.TempDir()
-	b := New(&Options{Dir: dir, Stdout: io.Discard, Stderr: io.Discard})
-	for _, f := range []string{filepath.Join(dir, "docs"), filepath.Join(b.outDir, "out.bin"), filepath.Join(b.cacheDir, "c")} {
+	b := New(&Options{Dir: dir, OutDir: "sub/dist", Stdout: io.Discard, Stderr: io.Discard})
+	for _, f := range []string{filepath.Join(dir, "docs"), filepath.Join(dir, "sub", "a"), filepath.Join(b.outDir, "out.bin"), filepath.Join(b.cacheDir, "c")} {
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -91,10 +93,11 @@ func TestExpandThroughLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for in, want := range map[string][]string{
-		"self":      {filepath.Join(dir, "self", "docs")},
-		"docs/*.md": nil,
+		"self":        {filepath.Join(dir, "self", "docs"), filepath.Join(dir, "self", "sub", "a")},
+		"self/sub/**": {filepath.Join(dir, "self", "sub", "a")},
+		"docs/*.md":   nil,
 	} {
-		if got, err := b.expand([]string{in}); err != nil || len(got) != len(want) || len(want) > 0 && got[0] != want[0] {
+		if got, err := b.expand([]string{in}); err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s: %q, %v, want %q", in, got, err, want)
 		}
 	}

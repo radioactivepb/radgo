@@ -63,6 +63,34 @@ func folderPair(t *testing.T) *memPair {
 	return p
 }
 
+// cutAt runs a sync that stops at its n-th step. It reports whether there was
+// one.
+func (p *memPair) cutAt(n int, how string) (cut bool) {
+	c, cancel := context.WithCancel(ctx)
+	defer cancel()
+	left := n
+	step := func() error {
+		if left--; left < 0 {
+			cut = true
+			if how != "canceled" {
+				return errCrash
+			}
+			cancel()
+		}
+		return nil
+	}
+	p.hook = func(Side, string, ...string) error { return step() }
+	p.s.beforeCommit = step
+	p.s.Sync(c)
+	p.hook, p.s.beforeCommit = nil, nil
+	if cut && how == "power cut" {
+		r := rand.New(rand.NewSource(int64(n)))
+		p.a.powerCut(r)
+		p.b.powerCut(r)
+	}
+	return cut
+}
+
 // A folder is moved, and the sync of that is stopped at each of its steps, in
 // each way. The next one does not take the rest for deletions.
 func TestInterruptedMove(t *testing.T) {
@@ -73,30 +101,8 @@ func TestInterruptedMove(t *testing.T) {
 				p.s.opt.KeepOld = keep
 				p.s.maxBatch = 1 + n%3
 				p.rename(p.a, "d", "e")
-				c, cancel := context.WithCancel(ctx)
-				left, cut := n, false
-				step := func() error {
-					if left--; left < 0 {
-						cut = true
-						if how != "canceled" {
-							return errCrash
-						}
-						cancel()
-					}
-					return nil
-				}
-				p.hook = func(Side, string, ...string) error { return step() }
-				p.s.beforeCommit = step
-				p.s.Sync(c)
-				cancel()
-				p.hook, p.s.beforeCommit = nil, nil
-				if !cut {
+				if !p.cutAt(n, how) {
 					break
-				}
-				if how == "power cut" {
-					r := rand.New(rand.NewSource(int64(n)))
-					p.a.powerCut(r)
-					p.b.powerCut(r)
 				}
 				if _, err := p.later(); err != nil {
 					t.Fatalf("%s at %d, KeepOld %v: %v", how, n, keep, err)
@@ -541,6 +547,84 @@ func (u unknownTree) list(dir string) ([]node, error) {
 	return list, err
 }
 
+// A move was cut off, so B has the files twice. Its user deletes one of the
+// two, and the next sync is stopped at one of its steps too. Both sides end up
+// with one. With -filesync.rounds it is every step.
+func TestOneOfTwoDeleted(t *testing.T) {
+	move := func(p *memPair, from, to string) {
+		p.rename(p.a, from, to)
+		p.stopAfter(6)
+	}
+	stride := 5
+	if *rounds > 0 {
+		stride = 1
+	}
+	for at, tc := range []struct {
+		name string
+		do   func(p *memPair)
+	}{
+		{"new deleted", func(p *memPair) {
+			move(p, "d", "e")
+			p.b.removeAll("e")
+		}},
+		{"old deleted", func(p *memPair) {
+			move(p, "d", "e")
+			p.b.removeAll("d")
+		}},
+		{"new moved on", func(p *memPair) {
+			move(p, "d", "e")
+			p.rename(p.b, "e", "f")
+		}},
+		{"two moves, new deleted", func(p *memPair) {
+			move(p, "d", "e")
+			move(p, "e", "f")
+			p.b.removeAll("f")
+		}},
+		{"new deleted, a folder changes case", func(p *memPair) {
+			p.mkdir(p.a, "Top")
+			p.rename(p.a, "d", "Top/d")
+			p.later()
+			p.later()
+			move(p, "Top/d", "Top/e")
+			p.b.removeAll("Top/e")
+			p.rename(p.a, "Top", "top")
+		}},
+	} {
+		for _, how := range []string{"canceled", "killed", "power cut"} {
+			for _, keep := range []time.Duration{0, -1} {
+				for n := at % stride; ; n += stride {
+					p := folderPair(t)
+					p.a.fold, p.b.fold = true, true
+					p.s.opt.KeepOld, p.s.opt.MaxDeletes = keep, -1
+					tc.do(p)
+					// What a killed run respelled looks new to the next one.
+					mayDouble := strings.Contains(tc.name, "case")
+					p.save(p.a, "more", "one more file")
+					cut := p.cutAt(n, how)
+					for range 4 {
+						if _, err := p.later(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					for i, d := range []*memDisk{p.a, p.b} {
+						for f := range 6 {
+							if got := contents(d)[fmt.Sprint("content ", f)]; got == 0 || got > 1 && !mayDouble {
+								t.Fatalf("%s, %s at %d, KeepOld %v: %d on %v\n%s", tc.name, how, n, keep, got, Side(i), show(d.files(false)))
+							}
+						}
+					}
+					if m := p.moves(); len(m) != 0 {
+						t.Fatalf("still remembered: %v", m)
+					}
+					if !cut {
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
 // contents returns how often a side has each content.
 func contents(d *memDisk) map[string]int {
 	m := map[string]int{}
@@ -838,4 +922,97 @@ func TestMovesNeverStop(t *testing.T) {
 		w.settle()
 		w.check()
 	})
+}
+
+// TestDuplicatesKeepContent moves files and folders on A and interrupts the
+// syncs. Wherever B then has files twice, its user may delete or move one of
+// the two. No content is lost.
+func TestDuplicatesKeepContent(t *testing.T) {
+	deleted := 0
+	eachWorld(t, 200, func(t *testing.T, seed int64) {
+		w := newWorld(t, seed)
+		w.syncer().opt.MaxDeletes = -1
+		if w.r.Intn(2) == 0 {
+			w.s.opt.KeepOld = -1
+		}
+		for _, d := range []string{"x", "y"} {
+			w.mem[A].mkdir(d)
+			for i := range 5 {
+				w.save(A, fmt.Sprint(d, "/", i))
+			}
+		}
+		w.settle()
+		all := contents(w.mem[A])
+		names := 0
+		move := func(side Side) {
+			w.pass()
+			p, d := w.pick(side, w.r.Intn(3) > 0), w.pick(side, true)
+			if p == "" || (d + "/")[:min(len(p)+1, len(d)+1)] == p+"/" {
+				return
+			}
+			names++
+			q := join(d, fmt.Sprint("new", names))
+			w.logf("user %v: rename %s to %s: %v", side, p, q, w.mem[side].rename(p, q))
+		}
+		for range 8 {
+			for range w.r.Intn(3) {
+				move(A)
+			}
+			if w.r.Intn(4) == 0 {
+				move(B)
+			}
+			if p := w.pick(B, w.r.Intn(2) == 0); p != "" && w.r.Intn(2) == 0 {
+				rest, twice := w.mem[B].files(false), true
+				for q := range rest {
+					if q == p || strings.HasPrefix(q, p+"/") {
+						delete(rest, q)
+					}
+				}
+				left := map[string]bool{}
+				for _, c := range rest {
+					left[c] = true
+				}
+				for q, c := range w.mem[B].files(false) {
+					twice = twice && (rest[q] == c || left[c] || strings.HasSuffix(q, "/"))
+				}
+				if twice {
+					w.pass()
+					deleted++
+					w.logf("user B: delete %s", p)
+					w.mem[B].removeAll(p)
+				}
+			}
+			w.pass()
+			c, cancel := context.WithCancel(ctx)
+			n, how := w.r.Intn(120), w.r.Intn(3)
+			w.hook = func(side Side, op string, paths ...string) error {
+				if n--; n == 0 && how == 0 {
+					w.logf("canceled")
+					cancel()
+				} else if n < 0 && how == 1 {
+					return errCrash
+				}
+				return nil
+			}
+			r, err := w.s.Sync(c)
+			if r != nil {
+				w.logf("sync: %v, failed %v", r.Done, r.Failed)
+			}
+			w.logf("sync: %v", err)
+			w.hook = nil
+			cancel()
+		}
+		w.settle()
+		for i, d := range w.mem {
+			got := contents(d)
+			for c := range all {
+				if got[c] == 0 {
+					w.fatalf("%s is gone from %v", c, Side(i))
+				}
+			}
+		}
+	})
+	if *seedFlag == 0 && deleted == 0 {
+		t.Error("nothing was deleted")
+	}
 }

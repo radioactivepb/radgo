@@ -72,14 +72,14 @@ func TestHeldFile(t *testing.T) {
 // it would look like two files that differ.
 func TestHeldDeviceName(t *testing.T) {
 	p := newPair(t, nil)
-	full := func(d realDisk) string { return `\?\` + d.dir + `\nul.txt` }
+	full := func(d realDisk) string { return `\\?\` + d.dir + `\nul.txt` }
 	t.Cleanup(func() {
 		os.Remove(full(p.a))
 		os.Remove(full(p.b))
 	})
 	for _, d := range []realDisk{p.a, p.b} {
 		if err := os.WriteFile(full(d), []byte("1"), 0o644); err != nil {
-			t.Skip(err)
+			t.Fatal(err)
 		}
 	}
 	if _, err := os.Lstat(filepath.Join(p.a.dir, "nul.txt")); err != nil {

@@ -94,10 +94,12 @@
 //
 // Names that start with ".filesync-" belong to this package. On drives that
 // cannot store extended attributes, such as USB sticks with FAT or exFAT,
-// macOS keeps them in a file "._x" beside each x. On a Mac those are left out
-// without a word, and a file of the user with such a name is reported in
-// Result.Skipped. Other systems take what a Mac left there for ordinary
-// files; Options.Ignore can leave them out.
+// macOS keeps them in a file "._x" beside each x. On a Mac those are left
+// out. A "._x" with no x beside it is reported in Result.Skipped, and so is
+// one on the other side. Do not use such names for files of your own there:
+// macOS replaces or removes "._x" whenever a program, or a sync, puts an x
+// beside it. Other systems take what a Mac left there for ordinary files;
+// Options.Ignore can leave them out.
 //
 // # Limits
 //
@@ -118,9 +120,8 @@
 // sync finds it at rest. On Windows and on file systems that cannot exchange
 // two files, a file that is replaced is missing for a moment. On the few
 // file systems that can neither rename without replacing nor make hard links
-// (FAT on some systems, some FUSE drivers on Linux), a file that somebody
-// else makes in the very moment between the last check and the rename is
-// lost.
+// (FAT on some systems), a file that somebody else makes in the very moment
+// between the last check and the rename is lost.
 //
 // The checks are against accidents, not attacks: do not sync a folder in
 // which somebody you do not trust can make changes while the sync runs.

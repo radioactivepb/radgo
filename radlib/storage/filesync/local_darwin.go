@@ -21,7 +21,7 @@ const (
 
 func renameFlagsNum() uintptr { return 488 } // renameatx_np
 
-func renameFlagsWork(uintptr) bool { return true }
+func exchangeWorks(*folder) bool { return true }
 
 func changeTime(fi fs.FileInfo) int64 {
 	st, ok := fi.Sys().(*syscall.Stat_t)

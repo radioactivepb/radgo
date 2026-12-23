@@ -268,6 +268,7 @@ func TestSidecars(t *testing.T) {
 		p.mkdir(p.a, "d")
 		p.save(p.a, "d/y", "two")
 		p.save(p.b, "z", "three")
+		p.save(p.b, "._Z", "attributes") // macOS may write it so
 		p.sync()
 		r, err := p.later()
 		if err != nil || len(r.Done) != 0 || len(r.Skipped) != 0 {
@@ -279,7 +280,9 @@ func TestSidecars(t *testing.T) {
 			t.Errorf("both %v: Sync: %+v, %v", both, r, err)
 		}
 		for _, d := range []*memDisk{p.a, p.b} {
-			if got := d.files(false); len(got) != 2 || got["x"] != "one, edited" || got["z"] != "three" {
+			got := d.files(false)
+			delete(got, "._Z")
+			if len(got) != 2 || got["x"] != "one, edited" || got["z"] != "three" {
 				t.Errorf("both %v: got\n%s", both, show(got))
 			}
 		}

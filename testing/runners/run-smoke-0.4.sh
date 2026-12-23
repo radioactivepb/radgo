@@ -326,7 +326,7 @@ setup() {
   OUT=$(mktemp "$TMP/out.XXXXXX"); : > "$STAMP"
 
   if [ -d "$REPO/.git" ]; then
-    git -C "$REPO" fetch -q --tags origin || { echo "ERROR: git fetch failed"; exit 1; }
+    git -C "$REPO" fetch -q --prune --tags origin || { echo "ERROR: git fetch failed"; exit 1; }
   else
     git clone -q "$URL" "$REPO" || { echo "ERROR: git clone failed"; exit 1; }
   fi
@@ -351,7 +351,7 @@ prebuild() { # what the wanted items need, so that you do not wait between items
   local id list="" pictures=0 office=0
   for id in $RUN; do
     case "$id" in
-      macdrag|gallery|emoji|dialogs|monitor2) list="$list widgets" ;;
+      macdrag|dragdrop|gallery|emoji|dialogs|monitor2) list="$list widgets" ;;
       smalltext) list="$list widgets" ;;
       fixes) list="$list widgets charts" ;;
       screenreader) list="$list widgets composer" ;;
@@ -411,8 +411,19 @@ remove_root_copy() {
   [ "$SUDO_COPY" = 1 ] || return
   sudo rm -f /usr/local/bin/qa2sys && SUDO_COPY=0
 }
+# disk_leftovers: folders of testing/runners/filesync-disks-mac.sh made in this run
+disk_leftovers() { [ "$OS" = mac ] && [ -n "$STAMP" ] && find /tmp/ -maxdepth 1 -name 'fsdisks.*' -newer "$STAMP" 2>/dev/null; }
+remove_disks() {
+  local d m
+  for d in $(disk_leftovers); do
+    for m in "$d"/*/; do [ -d "$m" ] && hdiutil detach -force "${m%/}" >/dev/null 2>&1; done
+    case "$d" in /tmp/fsdisks.*) rm -rf "${d:?}" ;; esac
+  done
+  rm -f "${REPO:?}"/fs-*.log
+}
 cleanup() {
   stop_apps
+  remove_disks
   scale_back
   [ "$SVC_ON" = 1 ] && remove_service
   undo_install
@@ -480,6 +491,7 @@ long_line() { # 260 numbered words on the clipboard
   printf '%s' "$t" | to_clip || note "could not fill the clipboard"
 }
 do_terminal() {
+  printf '┌─┬─┐\n│ │ │\n└─┴─┘\n' > "$WORK/frame.txt"
   long_line
   app terminal HISTFILE=/dev/null && ask
 }
@@ -763,6 +775,15 @@ do_macdrag() {
 do_charts() {
   if [ "$OS" = fedora ]; then app charts LC_ALL=de_DE.UTF-8; else app charts; fi && ask
 }
+do_dragdrop() {
+  local d="$WORK/drag"
+  mkdir -p "$d"; echo "drop me" > "$d/drop-me.txt"
+  app widgets || return
+  open_file "$d"
+  ask
+  [ "$res" = SKIP ] && return
+  if [ -f "$d/radui-drag.txt" ]; then note "radui-drag.txt arrived"; else bad "radui-drag.txt is not in the folder"; fi
+}
 do_fixes() { app widgets && app charts && ask; }
 do_typing() { app composer && ask; }
 do_paste() { app composer && ask; }
@@ -788,7 +809,9 @@ do_printpanel() {
   app macprint || return
   ask
   cat "$APP_LOG" >> "$LOG"
-  if grep -q '^print: ' "$APP_LOG"; then note "$(grep '^print: ' "$APP_LOG" | tail -n 1)"
+  if grep -q '^print: ' "$APP_LOG"; then
+    note "$(grep '^print: ' "$APP_LOG" | tail -n 1)"
+    [ "$res" = SKIP ] || awk '/^print: /{k=0} /^window.KeyEvent/{k=1} END{exit !k}' "$APP_LOG" || bad "no key reached the window after the panel closed"
   elif [ "$res" != SKIP ]; then note "the print panel never closed"; fi
 }
 do_listen() {
@@ -836,10 +859,10 @@ do_usbstick() {
   mkdir "$d" || { skip "cannot write there"; return; }
   run "$REPO" env CGO_ENABLED=0 go test -c -o "$BIN/fstest" ./radlib/storage/filesync
   [ "$RC" = 0 ] || { bad "building the tests failed"; rmdir "$d"; return; }
+  echo "Testing on $ANSWER, a few minutes ..."
   gotest "$d" env TMPDIR="$d" "$BIN/fstest" -test.v -test.short -test.count=1 -test.timeout=15m -test.run 'TestReal|TestSync|TestSpelling|TestOldVersions|TestKill'
   count_tests
   rm -rf "${d:?}"
-  ask
 }
 svc_log_count() {
   if [ "$OS" = mac ]; then grep -c 'qasvc reload' "$HOME/Library/Logs/$SVC.log" 2>/dev/null
@@ -870,8 +893,8 @@ do_reload() {
 do_zshresize() {
   command -v zsh >/dev/null 2>&1 || { skip "no zsh"; return; }
   gotest "$UI" go test -count=20 -timeout 15m -v -run '^TestViewResizeShellPrompt$/^zsh2$/^tall$' ./widget/terminal
-  grep -q -- '--- PASS: TestViewResizeShellPrompt/zsh2/tall' "$OUT" || bad "the zsh2/tall test did not run"
-  note "$(grep -c -- '--- PASS: TestViewResizeShellPrompt/zsh2/tall ' "$OUT") of 20 runs passed"
+  grep -q -- '--- PASS: TestViewResizeShellPrompt/zsh2/tall/' "$OUT" || bad "the zsh2/tall test did not run"
+  note "$(grep -c -- '--- PASS: TestViewResizeShellPrompt/zsh2/tall/' "$OUT") of 60 runs passed"
 }
 do_termtests() {
   gotest "$UI" go test -count=3 -timeout 15m -v -run '^Test(ViewTallLine.*|ViewResizeLineTallerThanBoth|ViewResizeShellPrompt)$' ./widget/terminal
@@ -937,7 +960,7 @@ do_clean() {
     [ -e "$f" ] && bad "$f is still there"
   done
   pgrep -x 'qa2sys|qasvc' >/dev/null 2>&1 && bad "a helper is still running"
-  [ -e "$BASE/fstest-disks" ] && bad "the test disks folder is still there"
+  [ -n "$(disk_leftovers)" ] && bad "a test disk folder is still in /tmp"
   for f in "$HOME/.local/bin/qa2sys" "$HOME/.local/share/$APPID" /Applications/qa2sys.app "$HOME/Applications/qa2sys.app" /usr/local/bin/qa2sys; do
     [ -e "$f" ] && bad "$f is still there"
   done
@@ -971,7 +994,11 @@ do_msoffice() {
   ask
 }
 do_monitor2() { app widgets && ask; }
-do_ime() { app composer && app terminal && ask; }
+do_ime() {
+  app composer || return
+  if [ "$OS" = mac ]; then app terminal || return; fi
+  ask
+}
 
 # ---------- main ----------
 show_item() { # id
@@ -979,8 +1006,22 @@ show_item() { # id
   echo "$1: $(item_field "$1" 3)"; echo
   item_body "$1" | while IFS= read -r l; do printf '%s%s%s\n' "$C_ASK" "$l" "$C_OFF"; done
 }
+# unmerged BRANCH: its fix is not in the commit under test (a deleted branch is merged)
+unmerged() {
+  git -C "$REPO" rev-parse -q --verify "origin/$1^{commit}" >/dev/null &&
+    ! git -C "$REPO" merge-base --is-ancestor "origin/$1" HEAD
+}
+waits_for() { # id: the branch an item needs
+  case "$1" in macdrag) echo v0.4-123-mac-drag-self ;; printpanel) echo v0.4-50-print-ci ;; esac
+}
 run_item() { # id
+  local need
   CUR="$1"; LOG="$LOGS/$1.log"; : > "$LOG"; res=PASS; notes=""; RC=0
+  need=$(waits_for "$1")
+  if [ -n "$need" ] && unmerged "$need"; then
+    echo; echo "$1: left out, its fix ($need) is not in this build yet."
+    record "$1" SKIP "$need is not merged yet" "$LOG"; CUR=""; return
+  fi
   [ "$(item_field "$1" 2)" = auto ] || HANDS_STARTED=1
   show_item "$1"
   "do_$1"

@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.3)
+
+### RadUI
+- window (macOS): after an Open or Save dialog the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
+
 ## 0.3.2 (2026-12-23)
 
 Fixes for 0.3.1. Release notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md).

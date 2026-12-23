@@ -63,3 +63,6 @@ func (h winWin) setKeepAbove(on bool) (ok bool) {
 	h.call(func() { ok = h.ww.setKeepAbove(on) })
 	return ok
 }
+
+// setShortcutCapture reports false: no menu bar takes keys first.
+func (h winWin) setShortcutCapture(bool) bool { return false }

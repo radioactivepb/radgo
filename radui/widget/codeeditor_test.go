@@ -10,7 +10,6 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -370,7 +369,7 @@ func bigCode(lines int) string {
 // work rather than timing it.
 func TestCodeEditorLargeFile(t *testing.T) {
 	n := 100000
-	if testing.Short() || testutil.RaceEnabled {
+	if smallRuns() {
 		n = 10000
 	}
 	start := time.Now()

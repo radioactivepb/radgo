@@ -78,3 +78,28 @@ func TestShowHideFake(t *testing.T) {
 		t.Errorf("backend called after close or for a popup: %v %q", fw.shown, fw.activated)
 	}
 }
+
+// TestSetShortcutCapture: it reaches the backend of the window, or of a
+// popup's window, and nothing after Close (#116).
+func TestSetShortcutCapture(t *testing.T) {
+	a, _ := newFakeApp()
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw := w.be.(*fakeWindow)
+	p, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 1, Y: 1}, Width: 10, Height: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.SetShortcutCapture(true) || !fw.capture {
+		t.Error("a popup's SetShortcutCapture(true) did not reach its window")
+	}
+	if !w.SetShortcutCapture(false) || fw.capture {
+		t.Error("SetShortcutCapture(false) not passed on")
+	}
+	w.Close()
+	if w.SetShortcutCapture(true) || p.SetShortcutCapture(true) || fw.capture {
+		t.Error("a closed window took SetShortcutCapture")
+	}
+}

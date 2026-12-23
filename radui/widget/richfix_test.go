@@ -735,7 +735,7 @@ func TestRichEditorDefinitionsMixed(t *testing.T) {
 // Random definitions and references lose no text (#150).
 func TestRichEditorRandomDefinitions(t *testing.T) {
 	n := 600
-	if testing.Short() {
+	if smallRuns() {
 		n = 100
 	}
 	for _, c := range []struct{ src, br string }{

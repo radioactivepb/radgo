@@ -209,7 +209,8 @@ type promptDraw struct {
 	// copyFrom to copyTo are lines of the history just above at that
 	// are probably the last drawing's: see dropCopy.
 	copyFrom, copyTo int64
-	copyLen          int // the characters of all of that drawing
+	copyLen          int  // the characters of all of that drawing
+	copyBurst        bool // the drawing after the clear may still be coming
 }
 
 // drawingBegins sees the first character of zsh's drawing. A window
@@ -252,6 +253,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
+		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
 	s.ptyCols = cols
 }

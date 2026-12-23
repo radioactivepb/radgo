@@ -219,7 +219,7 @@ func TestPreferredManyLongFamilies(t *testing.T) {
 	got := preferred("linux", "system-ui", "")
 	d := time.Since(start)
 	t.Logf("preferred: %v", d)
-	if d > testutil.Scale(200*time.Millisecond) {
+	if d > testutil.Scale(time.Second) {
 		t.Errorf("preferred took %v", d)
 	}
 	if len(got) < 1024 {

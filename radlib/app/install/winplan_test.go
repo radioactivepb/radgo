@@ -189,3 +189,17 @@ func TestCheckWindowsFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyValues(t *testing.T) {
+	a := &App{ID: "org.example.Pad", Name: "Pad", Version: "1", Publisher: "Example", Homepage: "https://example.org"}
+	for _, want := range [][]string{nil, {"DisplayVersion", "Publisher", "URLInfoAbout"}} {
+		vals, err := uninstallValues(a, &Options{}, `C:\P\Pad`, `C:\P\Pad\Pad.exe`, 0, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := emptyValues(vals); !slices.Equal(got, want) {
+			t.Errorf("emptyValues = %q, want %q", got, want)
+		}
+		a.Version, a.Publisher, a.Homepage = "", "", ""
+	}
+}

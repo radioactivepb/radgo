@@ -137,6 +137,9 @@ func (b *cocoaBackend) close() {
 	b.secure.set(false)
 	b.closePointerLock()
 	b.closeAppDelegate()
+	if b.dnd.out != nil {
+		b.endSession()
+	}
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -348,6 +351,9 @@ func (b *cocoaBackend) modalEnded() {
 	b.mods = modsFromFlags(b.flags)
 	b.edge, b.hold = edgePress{}, edgeDrag{}
 	b.forgetEdgeDrag()
+	if o := b.dnd.own; o != nil && o.end == DragEndUnknown && b.buttonsDown(0)&1 == 0 {
+		b.endOwnDrag(DragEndCancelled) // that loop took its mouse-up
+	}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {
@@ -358,6 +364,7 @@ func (b *cocoaBackend) modalEnded() {
 			b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
 		}
 		cw.held = cw.held[:0]
+		cw.ups.add(b.app, false, sp)
 		if !inside && cw.inContent {
 			cw.leave()
 		}
@@ -815,8 +822,9 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
-	ownCloseKey     bool // Options.HandleCloseKey
-	shortcutCapture bool // Window.SetShortcutCapture
+	ownCloseKey     bool                   // Options.HandleCloseKey
+	shortcutCapture bool                   // Window.SetShortcutCapture
+	ups             releases[darwin.Point] // for a late StartDrag (dnd_late.go), in screen coordinates
 
 	surfaces []*darwin.Surface
 	frames   map[*darwin.Surface]uint64 // present count when each was last shown
@@ -1055,6 +1063,9 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
 	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
+	if typ == evLeftUp || len(cw.held) == 0 {
+		cw.ups.add(b.app, typ == evLeftUp, eventPoint(ev)) // only the left button drags
+	}
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()
 	}
@@ -1419,6 +1430,9 @@ func (cw *cocoaWindow) close() {
 	}
 	if b.dnd.srcWin == cw {
 		b.dnd.srcWin = nil
+	}
+	if b.dnd.backOver == cw {
+		b.dnd.backOver = nil
 	}
 	b.ownDragClosed(cw)
 	cw.layer.Send("setContents:", darwin.ID(0))

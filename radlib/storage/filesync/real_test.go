@@ -54,6 +54,12 @@ func coarseTimes(t testing.TB, dir string) bool {
 	return true
 }
 
+// realChangeTimes reports whether this system tells a file's change time.
+func realChangeTimes(d any) bool {
+	fi, err := os.Stat(d.(realDisk).dir)
+	return err == nil && changeTime(fi) != 0
+}
+
 func (d realDisk) p(p string) string { return filepath.Join(d.dir, filepath.FromSlash(p)) }
 
 func (d realDisk) write(p, data string, inPlace bool) error {
@@ -236,11 +242,10 @@ func TestRealEdits(t *testing.T) {
 	})
 }
 
-// unsureTree notes when an original could not be flushed, as on Windows while
-// its owner deletes it, and makes that happen.
+// unsureTree makes it happen that an original cannot be flushed, as on
+// Windows while its owner deletes it.
 type unsureTree struct {
 	tree
-	seen  *atomic.Bool
 	every int64 // fail each time after so many, 0 for never
 	n     *atomic.Int64
 }
@@ -253,9 +258,6 @@ func (t unsureTree) flush(files []io.Closer) []error {
 		}
 		if t.every > 0 && t.n.Add(1)%t.every == 0 {
 			errs[i] = errors.New("not flushed")
-		}
-		if errs[i] != nil {
-			t.seen.Store(true)
 		}
 	}
 	return errs
@@ -271,8 +273,9 @@ func TestRealParallel(t *testing.T) {
 		if seed%3 == 0 {
 			every = 7
 		}
+		s.onUnsure = func() { unsure.Store(true) }
 		s.wrap = func(side Side, t tree) tree {
-			return unsureTree{wrap(side, t), unsure, every, n}
+			return unsureTree{wrap(side, t), every, n}
 		}
 		// Each user has files of their own, so that it is known who saved
 		// what last.

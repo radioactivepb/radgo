@@ -66,10 +66,13 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		}
 		data, err := b.receive(func(fd int) error { return o.Receive(mime, fd) })
 		if err != nil {
+			// No finish: it says that the drop worked, and the source of a
+			// move then deletes its data. Destroy alone cancels the drag.
 			b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: d.x, Y: d.y})
-		} else {
-			b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
+			o.Destroy()
+			return
 		}
+		b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
 		o.Finish()
 		o.Destroy()
 	}
@@ -124,7 +127,9 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	}
 	d := &b.clip.dnd
 	if d.src != nil {
-		d.src.Destroy()
+		// The old drag ends with DragNone, as on X11: its target never
+		// answered the drop, or the compositor never began it.
+		d.src.OnCancelled()
 	}
 	src, err := b.dataMgr.CreateDataSource()
 	if err != nil {

@@ -78,12 +78,21 @@ type accRowHolder interface{ accRevealChild(child Widget) }
 
 // accessReveal scrolls until the node key of w shows (-1 for w itself),
 // without moving the focus or the selection: first inside w, then in
-// every scrolling ancestor, innermost first, as a focus move does.
+// every scrolling ancestor, innermost first, as a focus move does. A
+// ScrollView then shows the node, not w as a whole, which may be taller
+// than the view.
 func (r *Root) accessReveal(w Widget, key int) {
 	if v, ok := w.(accRevealer); ok && key >= 0 {
 		v.accReveal(key)
 	}
 	for child, p := w, w.WidgetBase().parent; p != nil; child, p = p, p.WidgetBase().parent {
+		if sv, ok := p.(*ScrollView); ok && key >= 0 {
+			// Asked for again each time: the ScrollView before moved it.
+			if b := r.accessPart(w, key).Intersect(w.WidgetBase().WindowRect()); !b.Empty() {
+				sv.showRect(b)
+				continue
+			}
+		}
 		switch s := p.(type) {
 		case scroller:
 			s.ScrollIntoView(w)
@@ -91,6 +100,20 @@ func (r *Root) accessReveal(w Widget, key int) {
 			s.accRevealChild(child)
 		}
 	}
+}
+
+// accessPart returns where w's virtual node key is now, in window
+// coordinates, as w itself describes it; empty if it has none or is not
+// laid out.
+func (r *Root) accessPart(w Widget, key int) gfx.Rect {
+	id := r.accessIDOf(w)
+	_, c := r.describeAccess(w, w.WidgetBase().WindowRect(), id)
+	for _, v := range c.virtual {
+		if v.ID == id|uint64(uint32(key+1)) {
+			return v.Bounds
+		}
+	}
+	return gfx.Rect{}
 }
 
 func (sv *ScrollView) accScroll() *scrollState { return &sv.s }
@@ -145,6 +168,18 @@ func (g *GridView) accRevealChild(child Widget) {
 func (a *TextArea) accScroll() *scrollState {
 	a.sync(false)
 	return &a.s
+}
+
+// accReveal scrolls the text to the link key of a RichEditor.
+func (a *TextArea) accReveal(key int) {
+	if a.root == nil {
+		return
+	}
+	a.sync(false)
+	if b := a.root.accessPart(a.self, key); !b.Empty() {
+		y := b.Y - a.WindowRect().Y + a.s.off.Y
+		a.s.reveal(gfx.Rect{X: a.s.physX(), Y: y - a.pad(), W: 1, H: b.H + 2*a.pad()})
+	}
 }
 
 func (c *CodeEditor) accScroll() *scrollState {

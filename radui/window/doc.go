@@ -210,11 +210,14 @@
 // Input methods, the Character Viewer (Edit > Emoji & Symbols,
 // Ctrl-Cmd-Space) and drag and drop work there as on Wayland. While the
 // user resizes a window by its border, the app gets each new size and
-// keeps running. An image given to StartDrag follows the pointer there and,
-// in a drag without a text/uri-list, is offered to other apps as a temporary
-// file as well, which Finder and web pages take. The file stays after such a
-// drop until macOS clears the temporary folder. PLAN.md phase 4 lists what
-// the macOS backend does and doesn't do yet.
+// keeps running. A drag started with StartDrag runs in the app while the
+// pointer is over its windows; outside them macOS runs it, and the app
+// stands still until the pointer comes back or the button is released. An
+// image, a file's icon or the text follows the pointer. In a drag without
+// a text/uri-list an image is offered to other apps as a temporary file
+// as well, which Finder and web pages take. The file stays after such a
+// drop until macOS clears the temporary folder. PLAN.md phase 4 lists
+// what the macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
 // Windows. Each App's windows live on an OS thread of their own, which

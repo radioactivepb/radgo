@@ -126,14 +126,30 @@ func globRoot(base string, lead []string) string {
 
 // walk calls fn for every regular file (or symlink to one) under root,
 // skipping .git, the output directory and the cache directory below
-// root.
+// root. A root that is itself a link to a directory is followed: the
+// caller named it. Links to directories below it are not.
 func (b *Builder) walk(root string, fn func(string)) error {
+	if li, err := os.Lstat(root); err == nil && !li.IsDir() {
+		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
+			root += string(filepath.Separator) // WalkDir's Lstat then follows the link
+		}
+	}
+	out, _ := os.Stat(b.outDir)
+	cache, _ := os.Stat(b.cacheDir)
+	skip := func(p string, d fs.DirEntry) bool {
+		if p == b.outDir || p == b.cacheDir {
+			return true
+		}
+		// Reached through a link, they have other paths.
+		fi, err := d.Info()
+		return err == nil && (os.SameFile(fi, out) || os.SameFile(fi, cache))
+	}
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && (d.Name() == ".git" || p == b.outDir || p == b.cacheDir) {
+			if p != root && (d.Name() == ".git" || skip(p, d)) {
 				return filepath.SkipDir
 			}
 			return nil

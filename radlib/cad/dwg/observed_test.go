@@ -53,6 +53,13 @@ func TestObjectsObserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Between the classes and the first object, and in the empty preview.
+	if c := f.recs[1]; le32(b[c[0]+c[1]:]) != 0x0DCA {
+		t.Errorf("long after the classes % x", b[c[0]+c[1]:][:4])
+	}
+	if i := bytes.Index(b, sentImageStart[:]); i < 0 || le32(b[i+16:]) != 1 {
+		t.Errorf("no preview area of size 1 (at %d)", i)
+	}
 	n := map[int]int{}
 	for _, at := range f.omap {
 		o, err := f.readObject(at)
@@ -66,6 +73,23 @@ func TestObjectsObserved(t *testing.T) {
 			if c, x := r.bl(), r.rc(); c != 1 || x != 0 || r.err != nil {
 				t.Errorf("DIMSTYLE control: %d entries, then %d, %v", c, x, r.err)
 			}
+		case typeMlinestyle: // both elements BYLAYER
+			r.text()
+			r.text()
+			r.bs()
+			r.bs()
+			r.bd()
+			r.bd()
+			if c := r.rc(); c != 2 {
+				t.Fatalf("%d multiline elements", c)
+			}
+			for i := 0; i < 2; i++ {
+				r.bd()
+				r.bs()
+				if v := r.bs(); v != 32767 || r.err != nil {
+					t.Errorf("multiline linetype index %d, %v", v, r.err)
+				}
+			}
 		case typeLayer: // on, plotted, default weight: AutoCAD writes 1008
 			r.text()
 			r.bit()
@@ -78,5 +102,87 @@ func TestObjectsObserved(t *testing.T) {
 	}
 	if n[typeHatch] != 1 {
 		t.Errorf("%d objects of type 0x4E (HATCH)", n[typeHatch])
+	}
+}
+
+// The lineweight codes of a drawing with every weight.
+func TestLineweightCodesObserved(t *testing.T) {
+	for i, w := range drawing.Lineweights() {
+		if got := lineweightCode(&drawing.Style{Lineweight: w, Hairline: w == 0}); int(got) != i {
+			t.Errorf("weight %d: code %d, want %d", w, got, i)
+		}
+	}
+	for w, want := range map[int]byte{drawing.LineweightByLayer: 29, drawing.LineweightByBlock: 30, 0: 31} {
+		if got := lineweightCode(&drawing.Style{Lineweight: w}); got != want {
+			t.Errorf("weight %d: code %d, want %d", w, got, want)
+		}
+	}
+}
+
+// Handle offsets of the object map have no sign: AutoCAD writes 107 as 6B.
+func TestReadUMC(t *testing.T) {
+	for want, in := range map[uint64][]byte{107: {0x6B}, 1: {1}, 128: {0x80, 1}, 0x3FFF: {0xFF, 0x7F}} {
+		if v, n, err := readUMC(in); v != want || n != len(in) || err != nil {
+			t.Errorf("% x: %d, %d, %v, want %d", in, v, n, err, want)
+		}
+	}
+	if _, _, err := readUMC([]byte{0x80}); err == nil {
+		t.Error("cut short: no error")
+	}
+}
+
+// The second header's 14 handles name the objects AutoCAD names there, in
+// its order.
+func TestSecondHeaderHandles(t *testing.T) {
+	b, err := build(sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := readDWG(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &bitReader{b: b[bytes.Index(b, sentSecondStart[:])+20:]}
+	r.bl()
+	for i := 0; i < 13; i++ {
+		r.rc()
+	}
+	r.bs()
+	r.rc()
+	r.rc()
+	for n := r.bl(); n > 0; n-- {
+		r.rc()
+		r.bl()
+		r.bl()
+	}
+	// The first is the next free handle, the last three dictionaries: the
+	// named objects, the multiline styles and the groups.
+	want := []int{0, typeBlockControl, typeLayerControl, typeStyleControl, typeLtypeControl, typeViewControl, typeUCSControl,
+		typeVportControl, typeAppidControl, typeDimstyleCtl, typeVpEntCtl, typeDictionary, typeDictionary, typeDictionary}
+	if n := int(r.bs()); n != len(want) {
+		t.Fatalf("%d handles", n)
+	}
+	var hs []uint64
+	for i, typ := range want {
+		n := r.rc()
+		if x := int(r.rc()); x != i {
+			t.Fatalf("handle %d has index %d", i, x)
+		}
+		var h uint64
+		for ; n > 0; n-- {
+			h = h<<8 | uint64(r.rc())
+		}
+		hs = append(hs, h)
+		if got := f.objs[h].typ; got != typ {
+			t.Errorf("handle %d is %X, of type %#x, want %#x", i, h, got, typ)
+		}
+	}
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	for _, o := range f.objs {
+		if o.typ == typeMlinestyle && o.owner != hs[12] {
+			t.Errorf("handle 12 is %X, the multiline styles are in %X", hs[12], o.owner)
+		}
 	}
 }

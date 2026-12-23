@@ -511,8 +511,8 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 		}
 		data := om[2:size]
 		for len(data) > 0 {
-			dh, k, err := readMC(data)
-			if err != nil || dh <= 0 {
+			dh, k, err := readUMC(data)
+			if err != nil || dh == 0 {
 				return 0, formatErr("object map handle offset %d", dh)
 			}
 			data = data[k:]
@@ -521,7 +521,7 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 				return 0, formatErr("object map location: %v", err)
 			}
 			data = data[k:]
-			lastH += uint64(dh)
+			lastH += dh
 			if dl < -int64(len(b)) || dl > int64(len(b)) {
 				return 0, formatErr("object map location offset %d", dl)
 			}

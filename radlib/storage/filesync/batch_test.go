@@ -577,7 +577,7 @@ func TestFullAtFlush(t *testing.T) {
 		p.save(p.a, fmt.Sprint("a-big", i), strings.Repeat("x", 100+i))
 	}
 	for i := range 5 {
-		p.save(p.a, fmt.Sprint("s", i), "1")
+		p.save(p.a, fmt.Sprint("s", i), strings.Repeat("1", max(1, i)))
 	}
 	r, err := p.later()
 	if !errors.Is(err, ErrDiskFull) || len(r.Failed) != 3 || len(r.Done) != 5 {

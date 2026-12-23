@@ -33,18 +33,12 @@ func syncRead(f *os.File) error {
 	return err
 }
 
+const foldersNeedSync = true
+
 // syncFolder makes the names in a folder durable. A file system that cannot
-// do that, or a folder that may not be opened, is not an error.
-func syncFolder(r *os.Root) error {
-	f, err := r.Open(".")
-	if errors.Is(err, fs.ErrPermission) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	err = f.Sync()
+// do that is not an error.
+func syncFolder(f *os.File) error {
+	err := f.Sync()
 	if errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported) {
 		return nil
 	}

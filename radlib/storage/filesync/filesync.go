@@ -69,6 +69,9 @@ var (
 	// ErrNotEmpty: a folder deleted on one side still holds something on
 	// the other that is not synced, such as ignored files.
 	ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
+	// ErrDiskFull: there was no room for the file. Smaller ones may have
+	// been synced all the same.
+	ErrDiskFull = errors.New("filesync: disk is full")
 	// ErrLeftover: a temporary file of another pair of folders, which may
 	// be syncing now or was interrupted. If that pair, or its state file,
 	// is gone, a file with "-h" in its name may be the only copy of a
@@ -342,6 +345,7 @@ type Syncer struct {
 	now          func() time.Time      // for tests
 	wrap         func(Side, tree) tree // for tests
 	beforeCommit func() error          // for tests
+	maxBatch     int                   // for tests; 0 is batchFiles
 }
 
 // New prepares to sync the folders a and b. statePath is a file where the
@@ -419,9 +423,9 @@ func (s *Syncer) Plan(ctx context.Context) (*Plan, error) {
 // Errors: *DeleteError when the plan has a Stop and AllowDeletes is not
 // set, and ErrStalePlan for a plan that was used, is older than the last
 // Apply, or came from another Syncer; both before anything was changed.
-// ErrIncomplete when some paths could not be synced. When ctx ends or the
-// disk is full, Apply stops with that error; the Result has what was done,
-// and the next sync goes on from there.
+// ErrIncomplete when some paths could not be synced; it matches ErrDiskFull
+// too if that was a reason. When ctx ends, Apply stops with its error; the
+// Result has what was done, and the next sync goes on from there.
 func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

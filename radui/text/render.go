@@ -86,10 +86,11 @@ type glyphKey struct {
 
 // Bits of glyphKey.mode.
 const (
-	modeHinted = 1 << 0
-	modeRGB    = 1 << 1 // subpixel mask in screen order red, green, blue
-	modeBGR    = 1 << 2 // or blue, green, red
-	modeLight  = 1 << 3 // LCDFilterLight
+	modeHinted    = 1 << 0
+	modeRGB       = 1 << 1 // subpixel mask in screen order red, green, blue
+	modeBGR       = 1 << 2 // or blue, green, red
+	modeLight     = 1 << 3 // LCDFilterLight
+	modeFullStems = 1 << 4 // hinter.fullStems
 )
 
 const (
@@ -181,6 +182,9 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	var mode uint8
 	if r.Hinting == HintingSlight {
 		mode = modeHinted
+		if systemLook == lookWindows && !r.NoGamma && !r.NoStemDarkening {
+			mode |= modeFullStems
+		}
 	}
 	adj := r.adjustment(fg, solid, mode != 0)
 	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
@@ -304,6 +308,7 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	var size uint32
 	if k.mode&modeHinted != 0 {
 		size = k.size
+		r.hint.fullStems = k.mode&modeFullStems != 0
 	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
 	var m *gfx.Mask

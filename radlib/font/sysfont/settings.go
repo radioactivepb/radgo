@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/deskfont"
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 	"git.radon.win/radon/radgo/radlib/font/internal/fchook"
 )
@@ -74,6 +75,15 @@ func userConfig() *fontconfig.Config {
 func userDesktop() *fontconfig.Desktop {
 	deskOnce.Do(func() { desk = loadDesktop() })
 	return desk
+}
+
+func init() {
+	deskfont.Monospace = func() string {
+		if d := userDesktop(); d != nil {
+			return d.Monospace.Family
+		}
+		return ""
+	}
 }
 
 // generic maps the names of generic families to their canonical form

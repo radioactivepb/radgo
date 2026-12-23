@@ -65,27 +65,34 @@ func CleanName(s string) string {
 // MaxName is the longest tab name, in the bytes a file stores.
 const MaxName = 255
 
+// numberRoom is the room for the number after a name that is taken.
+const numberRoom = len(" (999999999)")
+
 // Names returns the tab names as the file stores them. store gives the
-// stored form of a clean name, cut to at most max bytes. A name that is
-// empty, taken or "Model" gets a number; names compare without regard to
-// case, and as they are stored too, since two may be cut to one.
-func Names(ls []drawing.Layout, store func(name string, max int) string) []string {
+// stored form of a clean name, cut to at most max bytes, and read what a
+// reader makes of a stored one. A name that is empty, taken or "Model"
+// gets a number; names compare as they are read, without regard to case.
+func Names(ls []drawing.Layout, store func(name string, max int) string, read func(stored string) string) []string {
+	key := func(stored string) string { return strings.ToUpper(read(stored)) }
 	used := map[string]bool{"MODEL": true}
 	names := make([]string, len(ls))
-	next := map[string]int{} // where the search for a free number goes on
+	next := map[string]int{} // by the name before the number: the first that may be free
 	for i, l := range ls {
 		base := CleanName(l.Name)
 		if base == "" {
 			base = "Layout" + strconv.Itoa(i+1)
 		}
-		full, name := base, store(base, MaxName)
-		up := strings.ToUpper(name)
-		for k := max(2, next[up]); used[strings.ToUpper(full)] || used[strings.ToUpper(name)]; k++ {
-			n := " (" + strconv.Itoa(k) + ")"
-			full, name = base+n, store(base, MaxName-len(n))+n
-			next[up] = k + 1
+		name := store(base, MaxName)
+		if used[key(name)] {
+			stem := store(base, MaxName-numberRoom)
+			ks := key(stem)
+			k := max(2, next[ks])
+			for ; used[key(stem+" ("+strconv.Itoa(k)+")")]; k++ {
+			}
+			name = stem + " (" + strconv.Itoa(k) + ")"
+			next[ks] = k + 1
 		}
-		used[strings.ToUpper(full)], used[strings.ToUpper(name)] = true, true
+		used[key(name)] = true
 		names[i] = name
 	}
 	return names

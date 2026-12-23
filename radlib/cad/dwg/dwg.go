@@ -147,7 +147,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it
 // cannot store (a non-finite number, a string or list too long for the
-// format, a degenerate entity), or the error from out.
+// format, a degenerate entity, a sheet whose sizes are out of range, see
+// [drawing.Layout]), or the error from out.
 //
 // Write and WriteFile are safe for concurrent use with different
 // arguments.

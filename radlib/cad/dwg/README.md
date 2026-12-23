@@ -247,7 +247,7 @@ Strings are stored as ASCII bytes (R2000 has no Unicode strings): other characte
 
 A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as cad/dxf stores them: an arc whose angles differ by 360 degrees or more either way (|EndAngle\-StartAngle| \>= 360) is stored as a circle. Otherwise the counterclockwise sweep is taken from the angle difference before the angles are reduced to one turn, so a near\-full turn whose stored angles round to equal (such as 0 to \-1e\-15, or \-10 to \-10\-1e\-14) is stored as a circle, and an arc that sweeps nothing or a sliver whose stored angles round to equal (10 to 10, \-1e\-15 to 0) is stored as an arc with equal angles.
 
-It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity), or the error from out.
+It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
 
 Write and WriteFile are safe for concurrent use with different arguments.
 

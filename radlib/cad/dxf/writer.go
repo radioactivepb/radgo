@@ -154,7 +154,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
-// number, or the error from out.
+// number or a sheet whose sizes are out of range (see [drawing.Layout]),
+// or the error from out.
 func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error {
 	w, err := newWriter(out, d, opt)
 	if err != nil {

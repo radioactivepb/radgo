@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"strconv"
@@ -12,13 +13,15 @@ import (
 
 func plain(s string, max int) string { return s[:min(len(s), max)] }
 
+func same(s string) string { return s }
+
 func TestNames(t *testing.T) {
 	var ls []drawing.Layout
 	for _, n := range []string{"model", "A", "a", "", "B/C", "A (2)", "A", " \x01"} {
 		ls = append(ls, drawing.Layout{Name: n})
 	}
 	want := []string{"model (2)", "A", "a (2)", "Layout4", "B_C", "A (2) (2)", "A (3)", "Layout8"}
-	if got := Names(ls, plain); !reflect.DeepEqual(got, want) {
+	if got := Names(ls, plain, same); !reflect.DeepEqual(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
@@ -48,10 +51,25 @@ func TestPaper(t *testing.T) {
 func TestNamesStored(t *testing.T) {
 	a := strings.Repeat("a", 300)
 	ls := []drawing.Layout{{Name: a}, {Name: a + "b"}, {Name: a}, {Name: "\u00c4"}, {Name: "\u00e4"}}
-	got := Names(ls, func(s string, max int) string { return plain(strings.Trim(strconv.QuoteToASCII(s), `"`), max) })
-	want := []string{a[:255], a[:251] + " (2)", a[:251] + " (3)", `\u00c4`, `\u00e4 (2)`}
+	got := Names(ls, func(s string, max int) string { return plain(strings.Trim(strconv.QuoteToASCII(s), `"`), max) },
+		func(s string) string { u, _ := strconv.Unquote(`"` + s + `"`); return u })
+	want := []string{a[:255], a[:243] + " (2)", a[:243] + " (3)", `\u00c4`, `\u00e4 (2)`}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// Many long names that share their start take one number each, without a
+// search through all the numbers taken.
+func TestNamesLinear(t *testing.T) {
+	var ls []drawing.Layout
+	for i := range 20000 {
+		ls = append(ls, drawing.Layout{Name: strings.Repeat("a", 251) + fmt.Sprintf("%04x", i/2)})
+	}
+	n := 0
+	Names(ls, plain, func(s string) string { n++; return s })
+	if n > 5*len(ls) {
+		t.Errorf("%d names compared for %d sheets", n, len(ls))
 	}
 }
 

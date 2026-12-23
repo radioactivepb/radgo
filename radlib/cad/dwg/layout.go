@@ -32,7 +32,7 @@ func (b *builder) prepareSheets() {
 		e := escape(s)
 		return strings.TrimSpace(string(e[:eedCut(e, max)]))
 	}
-	for i, n := range isheet.Names(ls, store) {
+	for i, n := range isheet.Names(ls, store, decodeString) {
 		if i > 0 {
 			b.sheets = append(b.sheets, sheet{block: "*Paper_Space" + strconv.Itoa(i-1), record: b.alloc(), blk: b.alloc(), endblk: b.alloc(), layout: b.alloc()})
 		}

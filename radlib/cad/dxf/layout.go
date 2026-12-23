@@ -23,7 +23,7 @@ type sheet struct {
 // gets a number.
 func (w *writer) prepareSheets() {
 	store := func(s string, max int) string { return strings.TrimSpace(w.enc(s, max, max)) }
-	for i, n := range isheet.Names(w.d.Layouts, store) {
+	for i, n := range isheet.Names(w.d.Layouts, store, new(parser).text) {
 		w.sheets = append(w.sheets, sheet{name: n, l: &w.d.Layouts[i]})
 	}
 	if len(w.sheets) == 0 {
@@ -181,15 +181,23 @@ type rdLayout struct {
 	tab int
 }
 
+// rdViewports are the viewports of a sheet that show the model: the first
+// when it is not number 1, and the largest of the others. numbered is set
+// when the sheet has a number 1.
+type rdViewports struct {
+	first, best isheet.Viewport
+	numbered    bool
+}
+
 func handleKey(s string) string { return strings.TrimLeft(strings.ToUpper(strings.TrimSpace(s)), "0") }
 
 // maxSheets limits the layouts, and the sheets with viewports, kept.
 const maxSheets = 1 << 16
 
 // viewport reads a VIEWPORT and keeps it when it is the largest of its
-// sheet that shows the model from above. The first of a sheet is the
-// sheet's own. AutoCAD numbers only the viewports of the active sheet, so
-// the numbers do not tell. One with a bad number is left out, so that a
+// sheet that shows the model from above. The sheet's own is number 1, or
+// the first where none is: AutoCAD may number only the viewports of the
+// active sheet. One with a bad number is left out, so that a
 // damaged sheet does not stop Read.
 func (p *parser) viewport(rec []pair) error {
 	owner, braces := "", 0
@@ -212,19 +220,28 @@ func (p *parser) viewport(rec []pair) error {
 	if owner == "" {
 		return nil
 	}
-	o, seen := p.viewports[owner]
-	if !seen {
+	if err != nil || !v.Shows([3]float64{f[16], f[26], f[36]}, f[51]) {
+		v = isheet.Viewport{}
+	}
+	o := p.viewports[owner]
+	if o == nil {
 		if len(p.viewports) >= maxSheets {
 			return fmt.Errorf("%w: viewports of more than %d sheets", ErrTooLarge, maxSheets)
 		}
 		if p.viewports == nil {
-			p.viewports = map[string]isheet.Viewport{}
+			p.viewports = map[string]*rdViewports{}
 		}
-		p.viewports[owner] = isheet.Viewport{} // the sheet's own
-		return nil
+		o = &rdViewports{}
+		p.viewports[owner] = o
+		if f[69] != 1 {
+			o.first = v
+			return nil
+		}
 	}
-	if err == nil && f[69] != 1 && v.Shows([3]float64{f[16], f[26], f[36]}, f[51]) && v.Width*v.Height > o.Width*o.Height {
-		p.viewports[owner] = v
+	if f[69] == 1 {
+		o.numbered = true
+	} else if v.Width*v.Height > o.best.Width*o.best.Height {
+		o.best = v
 	}
 	return nil
 }
@@ -271,8 +288,15 @@ func (p *parser) layout(rec []pair) error {
 func (p *parser) finishLayouts() {
 	sort.SliceStable(p.layouts, func(i, j int) bool { return p.layouts[i].tab < p.layouts[j].tab })
 	for _, l := range p.layouts {
-		v, ok := p.viewports[l.br]
-		if !ok || v.Width == 0 {
+		vs := p.viewports[l.br]
+		if vs == nil {
+			continue
+		}
+		v := vs.best
+		if vs.numbered && vs.first.Width*vs.first.Height > v.Width*v.Height {
+			v = vs.first
+		}
+		if v.Width == 0 {
 			continue
 		}
 		if r, ok := l.Layout(v); ok {

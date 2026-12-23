@@ -207,10 +207,10 @@ func (s *Screen) promptClears() bool {
 		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
 	}
 	s.endHistoryLine()
-	own := d.own
+	own, guessed := d.own, d.guessed
 	s.promptStarts(false)
 	d = &s.prompt
-	d.own, d.first = own, s.eraseStartsPrompt
+	d.own, d.first, d.guessed = own, s.eraseStartsPrompt, guessed
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
 }
@@ -383,8 +383,9 @@ func (s *Screen) redrawResize() {
 	s.shellEditing = editing
 	if editing && !s.repaints {
 		// This is where the shell's drawing starts now.
-		partial := s.prompt.set && s.prompt.partial
+		partial, guessed := s.prompt.set && s.prompt.partial, s.prompt.set && s.prompt.guessed
 		s.promptStarts(partial)
+		s.prompt.guessed = guessed
 		if s.redrawSign == RedrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}

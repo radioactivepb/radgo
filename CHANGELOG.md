@@ -15,6 +15,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased (0.4.1)
 
+### RadLib
+- text/vt (#252): bash's prompt of several rows is whole again after `Resize` to a narrower window and back; its first rows were cut off, because bash draws only the last one again. `ResizeAtRedraw`, which RadUI's terminal uses, was not affected.
+
 ### RadUI
 - window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. Limits of the new Outlook: the first drag of a mail that was not selected before gives nothing, in Explorer neither (select it first, or drag it again), and an attachment that was tried was not offered to other programs.
 - widget: text on coloured badges, primary, danger and warning buttons, selected chips, menu rows and calendar days, avatars, wizard steps and drag counts is white on a shade of the colour deep enough to read (contrast at least 4.5), in both schemes, instead of black on amber, green, red or blue or white on a bright one. Amber deepens to burnt orange. The theme's colours are unchanged; `Badge.Dot` keeps the bright colour, and an accent with dark `AccentText` keeps it.

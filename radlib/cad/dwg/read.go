@@ -31,7 +31,8 @@ const (
 	DefaultMaxEntities = 1 << 20
 	// DefaultMaxVertices is the default limit on polyline and hatch
 	// vertices, hatch paths, spline control points and knots and
-	// linetype dashes, summed over the file.
+	// linetype dashes, summed over the file. For R2004 files a cap that
+	// grows with the file applies too; see [ReadOptions].
 	DefaultMaxVertices = 1 << 24
 )
 
@@ -64,7 +65,10 @@ var (
 // decode into far more memory than its size. Read's cap on decoding
 // work for overlapping objects, and on what the pages of an R2004 file
 // decompress to (64 times the file, plus 4 MiB), which grow with the file
-// size, apply whatever the limits.
+// size, apply whatever the limits. So does a cap on the vertices, control
+// points, knots and dashes of an R2004 file: 65,536 and one more for every
+// two bytes that its objects decompress to, which no file with that many
+// different points reaches.
 type ReadOptions struct {
 	// MaxFileSize limits the file size, in bytes, and for R2004, whose
 	// pages are compressed, their decompressed size too. Zero means
@@ -103,7 +107,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // for checking files that [Write] produced, for example against the
 // DXF of the same drawing, and reads back what Write stores: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
-// entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
+// entities), LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
 // LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
 // variables, and the sheets (Drawing.Layouts). A sheet is a layout with a
 // paper size and, besides the sheet's own, a viewport that looks straight
@@ -136,6 +140,13 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in
 // any case) reads as NoPlot, whatever the file says.
 //
+// Write makes no LWPOLYLINE, but AutoCAD stores its polylines so. One reads
+// as a [drawing.Polyline] with its bulges, its closed flag and, where all its
+// widths are the same, that width; its elevation, thickness and normal must
+// be the plain ones. The flag for closed is not in the spec's list but taken
+// from its example (see PROVENANCE.md, "Open in R2004"), and no LWPOLYLINE of
+// AutoCAD has been read yet.
+//
 // The true colours of an R2004 file set TrueColor and Color, as those of a
 // DXF file do. No R2004 file of AutoCAD has been read yet, and how it marks
 // layer colours is a guess (see PROVENANCE.md, "Open in R2004"), so do not
@@ -151,13 +162,15 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // version, and for any entity or field in model space that Write does
 // not produce and the drawing model cannot hold, such as an INSERT,
 // MTEXT or a 3D entity, a pattern-filled or associative hatch, a
-// rational spline, a curve-fit polyline, an entity with thickness or
+// rational spline, a curve-fit polyline, a polyline whose width changes or
+// that has an elevation, an entity with thickness or
 // a non-default extrusion, a hatch with a gradient, an encrypted file, or
 // relative handle references in an R2000 file. Files from
 // other programs commonly hold some of these. It returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
-// too), one wrapping ErrTooLarge past a limit, or the error from r.
+// too, and an object of an R2004 file that two blocks or polylines, or one
+// twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r.
 // Read never panics on bad input. The memory it uses is bounded by a
 // multiple of the file size and the ReadOptions limits: for a file
 // Write wrote (20,000 circles, or lines, text and circles), Read
@@ -170,9 +183,18 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // crafted object map adds no more than an honest file of the same
 // size costs (about 9 times the file size; see
 // TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are
-// figures for R2000. R2004 files are compressed: 20,000 circles cost about
-// 17 times the file size, and a crafted file can make Read allocate a few
-// times what its pages may decompress to (see [ReadOptions]).
+// figures for R2000. An LWPOLYLINE takes the least space for its points: a
+// crafted R2000 file of equal ones can cost up to about 50 times its size,
+// up to MaxVertices.
+//
+// R2004 files are compressed: 20,000 circles cost about 14 times the file
+// size. What a crafted file can cost goes by what its pages decompress to:
+// Read allocates in total up to about 30 times that, plus 2 MB (measured
+// with files of each entity and table that Write makes; circles, layers and
+// knots cost the most, 26 to 28 times). The pages decompress to 64 times the
+// file size plus 4 MiB at most, and never to more than MaxFileSize, so for
+// untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps
+// Read under about 250 MB.
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds), and every checksum of an R2004 file's pages; the object map CRCs,

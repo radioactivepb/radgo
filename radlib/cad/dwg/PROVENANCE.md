@@ -86,7 +86,7 @@ used by the code, where the code uses it, and where it comes from.
 | EED item 1000: code 0, RC length, RS code page (big-endian, see Observed), bytes (R13-R2004); item 1071: code 71, 4 bytes | object.go `eedString`, `eedLong` | §28 p. 261 |
 | Fixed object type codes (TEXT 1, BLOCK 4, ENDBLK 5, SEQEND 6, VERTEX 2D 0x0A, POLYLINE 2D 0x0F, ARC 0x11, CIRCLE 0x12, LINE 0x13, ELLIPSE 0x23, SPLINE 0x24, DICTIONARY 0x2A, control objects and table entries 0x30-0x46, MLINESTYLE 0x49) | object.go | §20.3 pp. 104-105 |
 | LAYOUT, PLACEHOLDER, DICTIONARYWDFLT are class-based, HATCH is 0x4E | file.go `classDefs` | §20.3 p. 105 (non-fixed list); §20.4.75 "HATCH (varies)", §20.4.84 "LAYOUT (varies)". The fixed table on the same page also lists HATCH 0x4E, ACDBPLACEHOLDER 0x50 and LAYOUT 0x52, so the spec contradicts itself; AutoCAD settles it (see Observed) |
-| Polylines written as 2D POLYLINE + VERTEX + SEQEND, not LWPOLYLINE | entities.go `polyline` | LWPLINE (§20.4.85 pp. 204-205) is class-based, and its DWG flag bits (1 normal, 2 thickness, 4 constant width, 8 elevation, 16 bulges, 32 widths) include no closed bit, so it is not fully specified for R2000; 2D POLYLINE has a fixed type and the DXF closed flag (§20.4.16) |
+| Polylines written as 2D POLYLINE + VERTEX + SEQEND, not LWPOLYLINE | entities.go `polyline` | LWPLINE (§20.4.85 pp. 204-205) has no closed bit in its list of DWG flag bits (1 normal, 2 thickness, 4 constant width, 8 elevation, 16 bulges, 32 widths), so writing it would rest on a guess (`lwClosed`, see "Open in R2004"); `Read` does take it. 2D POLYLINE has a fixed type and the DXF closed flag (§20.4.16) |
 
 ## Header variables
 
@@ -187,11 +187,12 @@ no other DWG reader, its code or its documentation.
 | Object framing, EED, common entity and object data, reactor and xdictionary handles | read.go `readObject`, `common` | §20.1 pp. 100-101, §20.2 pp. 101-103, §20.4.1-2 pp. 106-108, §28 p. 261 |
 | Entities with a graphic image, a plot style handle (flags 11), "nolinks" set, or, in R2000 files, relative handle codes (above 5): unsupported | read.go | The spec gives these forms but Write never produces them, so the reader does not decode them (§20.4.1 p. 107, §2.13 p. 14) |
 | Tables, block record, entity prescriptions | read.go | The same sections as the writer: LAYER §20.4.54, SHAPEFILE §20.4.56, LTYPE §20.4.58, control objects §20.4.51-67, BLOCK HEADER §20.4.52, LINE §20.4.21, CIRCLE §20.4.20, ARC §20.4.18, ELLIPSE §20.4.39, SPLINE §20.4.40, TEXT §20.4.3, 2D POLYLINE §20.4.16, VERTEX 2D §20.4.11, SEQEND §20.4.8, HATCH §20.4.75 |
+| LWPOLYLINE, in R2000 and R2004: BS flags; by them BD constant width, BD elevation, BD thickness, 3BD normal; BL points, BL bulges, BL pairs of widths; the first point 2RD, the others 2DD from the one before; bulges BD, widths 2BD. `Write` makes none | read.go `lwpolyline` | §20.4.85 pp. 204-205; its example (pp. 205-206) decodes in `TestLwpolylineSpecExample`. Type 0x4D from the fixed table (§20.3 p. 105), or a class named LWPOLYLINE (the same page lists it as LWPLINE among the types that vary). Closed is `lwClosed`, unsettled.go. The data must end where the RL says, so an unknown flag that adds a field is an error; one that adds none is ignored |
 | Lineweight codes | read.go `style`, `readLayer` | lineweight.go (see Observed). On a layer any code but 0 to 23 reads as the default |
 | Layer states | read.go `readLayer` | tables.go `layerFlags`. A negative colour also reads as off, as DXF group 62 has it (Autodesk DXF Reference, LAYER); no such DWG file was seen |
 | Strings: Windows-1252 for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for Windows-1252. The DWG code page (§3.2.5) has no table in the spec, so it is not used |
 | Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
-| Limits: file size, object map entries, entities, vertices, decode work 4 x file size + 1 MiB | read.go | This package's choice (radlib hostile-input rule) |
+| Limits: file size, object map entries, entities, vertices, decode work 4 x size + 1 MiB, where the size is the file's or, for R2004, what the pages of its objects hold (not their pages of zeros) | read.go | This package's choice (radlib hostile-input rule) |
 
 ## R2004 (AC1018)
 
@@ -216,13 +217,14 @@ AutoCAD has opened one that `Write` made. What is not here is as in R2000.
 | Pages are stored whole, filled with zeros | container.go `dataPages` | §4.5 p. 28 |
 | Compression: opcodes, literal lengths, offsets | lz.go | §4.7 pp. 32-34; its worked lengths and offsets in `TestLzNumbers`. The match finder is this package's own |
 | Limits: pages decompress to at most 64 times the file plus 4 MiB, and to no more than MaxFileSize; each page is used once | container.go `maxExpansion` | This package's choice (radlib hostile-input rule) |
+| Limits: an object that a block or a polyline lists as its own is listed once and by one owner; vertices, control points, knots and dashes at most half the bytes of the objects plus 65,536 | read.go `claim`, `minVertexBytes` | One owner: §20.4.52 p. 160 and §20.4.16 p. 117, where the handles are hard owners. The number is this package's choice: two equal points in a row take 4 bits |
 
 ### Sections
 
 | Item | Code | Source |
 |---|---|---|
 | Header, Classes: the sentinels, size and CRC of R2000 around the data | file.go `sizedSection` | §9 p. 70, §10.2 pp. 84-85 |
-| Classes: highest class number, two zero bytes and a true bit first; each class with its count of objects, version and two unknown longs; eight unknown bytes at the end | file.go, read.go `readClasses` | §10.1 p. 84, §10.2 pp. 84-85 |
+| Classes: highest class number, two zero bytes and a true bit first; each class with its count of objects, version and two unknown longs; eight unknown bytes at the end. `Read` finds the end of the classes by their size alone and does not need the eight bytes | file.go, read.go `readClasses` | §10.1 p. 84, §10.2 pp. 84-85 |
 | AcDbObjects: the long 0x0DCA, then the objects | file2004.go | §20 p. 100; the value from Observed |
 | Handles: as the R2000 object map, offsets from the start of AcDbObjects | file2004.go | §23.2 p. 243 |
 | ObjFreeSpace | file2004.go `freeSpace` | §21.1 p. 241 |
@@ -277,6 +279,16 @@ files of AutoCAD 2004 show which is right.
 | Literal length byte 0x0F (lz.go) | 18 | §4.7 p. 33 gives 0x01 to 0x0E as "4 to 0x12", which is one too many |
 | Length of the far copies 0x12-0x1F (lz.go, `Read` only) | Low four bits + 2 | §4.7 p. 32 says so, but then 0x18-0x1F could be the offset's high bit, as each other form has one job a bit; `Write` never makes them |
 | The bytes that fill the space between pages (container.go) | The sequence from its start each time | §4.3 p. 26 does not say where it starts |
+| Bytes 0xEC-0xFF of the file header (container.go) | The magic number sequence from its byte 0xEC, its end | §4.1 p. 24 has them "starting at 0x100 - 0x14" of the sequence, which is that if the sequence is 0x100 bytes long |
+| Byte 0x0C, and the maintenance versions at 0x0B and 0x12, of the file header (container.go) | 1, 0 and 0 | §4.1 p. 22 allows 0, 1 and 3 for 0x0C without saying what they mean, and gives no values for the other two. `Read` ignores all three |
+| "Last section page id" and "last section page end address", 0x28 and 0x2C of the file header data (container.go) | The page map's, which is last in the file, and where it ends | §4.1 p. 24 has the names only; it could be the last page of a section, before the two system pages |
+| "Section number" at 0x04 of a data page's header (container.go) | The number of its section in the section map | §4.6 p. 31 gives the name only; it could be the number of the page. `Read` ignores a wrong one |
+| Which bits of an ENC with flags are the index (bitread.go) | The low 13, 0x1FFF | §2.11 p. 13 names only the flags 0x8000, 0x4000 and 0x2000; the index needs nine bits |
+| Whether an ENC with 0x4000, a colour book, has an RGB value too (bitread.go) | Only with 0x8000 as well | §2.11 p. 13 says of 0x4000 that "0x8000 is also set in this case", so one without the other should not occur; what it would hold is not said |
+| Previous and next handles of an entity whose nolinks bit is 0 (read.go) | `Read` expects them, as in R2000 | §20.4.1 p. 107 says the bit is always 1 in R2004, and §20.4.2 has the handles for R13 to R2000 only, so a 0 should not occur; what would follow it is not said |
+| Code of a null clip boundary handle in a VIEWPORT (layout.go) | 5, a hard pointer | §20.4.38 p. 134 says a soft pointer. 5 is what the R2000 code has from AutoCAD's file; the spec may be right for R2004 |
+| Size of the auxiliary header (file2004.go) | 123 bytes | §27 pp. 259-260 gives no size; that is the one of R2000 files (see Observed) |
+| The flag of an LWPOLYLINE that is closed (`Read` only, R2000 too) | 512 | §20.4.85 pp. 204-205 lists none. The spec's own example (pp. 205-206) has 512 beside the flag for its bulges, and draws an outline that is one only when closed |
 
 ## Other sources
 

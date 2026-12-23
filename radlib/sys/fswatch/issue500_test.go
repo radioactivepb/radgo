@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -422,7 +423,7 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			// FlushFileBuffers is slow on the windows-386 and
 			// windows-arm64 runners: with 100 ms the temporary file's
-			// events were delivered before the rename.
+			// events are delivered before the rename.
 			opts.Debounce = time.Second
 		}
 		if o != nil {
@@ -433,50 +434,59 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		tmp := filepath.Join(dir, ".note.md.tmp")
-		// save returns the longest time from one write to the next, or from
-		// the last one to after the rename: the events' longest gap.
-		save := func() (longest time.Duration) {
-			t.Helper()
-			last := time.Now()
-			step := func() {
-				now := time.Now()
-				longest = max(longest, now.Sub(last))
-				last = now
+		// The longest time between two events of one path, as the
+		// debouncer got them.
+		var mu sync.Mutex
+		var longest time.Duration
+		last := map[string]time.Time{}
+		w.deb.mu.Lock()
+		w.deb.added = func(name string, at time.Time) {
+			mu.Lock()
+			defer mu.Unlock()
+			if prev, ok := last[name]; ok {
+				longest = max(longest, at.Sub(prev))
 			}
+			last[name] = at
+		}
+		w.deb.mu.Unlock()
+		save := func() {
+			t.Helper()
 			f, err := os.Create(tmp)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for i := 0; i < 5; i++ {
 				f.WriteString("line\n")
-				step()
 				f.Sync()
 			}
 			f.Close()
 			if err := os.Rename(tmp, target); err != nil {
 				t.Fatal(err)
 			}
-			step()
-			return longest
 		}
-		// A runner's disk can stall for seconds in one Sync. Such a
-		// save pauses for longer than a quiet period, so its steps are
-		// rightly reported apart: let its events pass and save again.
+		// A runner can stall for seconds, in the save or before the
+		// backend reports a step of it. A path then has no event for a
+		// quiet period and the save is rightly reported apart: save
+		// again. Without such a pause it must be one Write.
 		for try := 1; ; try++ {
-			pause := save()
-			if pause < opts.Debounce*3/4 {
-				break
+			mu.Lock()
+			longest = 0
+			clear(last)
+			mu.Unlock()
+			save()
+			seen := waitFor(t, w, func(e Event) bool { return e.Name == target })
+			seen = append(seen, drain(t, w, settle(w)+opts.Debounce)...)
+			want := []Event{{Name: target, Op: Write}}
+			if reflect.DeepEqual(seen, want) {
+				return
 			}
-			if try == 5 {
-				t.Fatalf("every save paused for a quiet period of %v; the last for %v", opts.Debounce, pause)
+			mu.Lock()
+			pause := longest
+			mu.Unlock()
+			if pause < opts.Debounce || try == 5 {
+				t.Fatalf("got %v, want %v (longest pause %v)", seen, want, pause)
 			}
-			drain(t, w, settle(w)+2*opts.Debounce)
-		}
-		seen := waitFor(t, w, func(e Event) bool { return e.Name == target })
-		seen = append(seen, drain(t, w, settle(w)+opts.Debounce)...)
-		want := []Event{{Name: target, Op: Write}}
-		if !reflect.DeepEqual(seen, want) {
-			t.Errorf("got %v, want %v", seen, want)
+			t.Logf("try %d: a pause of %v split the save: %v", try, pause, seen)
 		}
 	})
 }

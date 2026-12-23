@@ -90,14 +90,16 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		inside := [][2]float64{at(200, 200), at(300, 100), at(200, 100), at(250, 150)}
 		path := func(parts ...[][2]float64) [][2]float64 { return slices.Concat(parts...) }
 		last := [][2]float64{to}
-		back := path([][2]float64{from, out}, inside, last)
+		// AppKit gets the drag when the pointer rests: a path stays where a
+		// point is there twice.
+		back := path([][2]float64{from, out, out}, inside, last)
 		for _, tc := range []struct {
 			name   string
 			path   [][2]float64
 			accept string
 			data   string
 			enters int
-			given  int  // sessions of AppKit's
+			given  int  // sessions of AppKit's, -1 for any
 			atOnce bool // released when AppKit may not have noticed that the drag is back
 		}{
 			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
@@ -105,13 +107,14 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			{"refused", [][2]float64{from, at(130, 80), to}, "", "", 1, 0, false},
 			{"out and back", back, utf8, "row", 2, 1, false},
 			{"out and back, refused", back, "", "", 2, 1, false},
-			{"out and back, let go at once", [][2]float64{from, out, to}, utf8, "row", 2, 1, true},
-			{"out and back, refused at once", [][2]float64{from, out, to}, "", "", 2, 1, true},
-			{"out and back twice", path([][2]float64{from, out}, inside, [][2]float64{out}, inside, last), utf8, "row", 3, 2, false},
+			{"out and back, let go at once", [][2]float64{from, out, out, to}, utf8, "row", 2, 1, true},
+			{"out and back, refused at once", [][2]float64{from, out, out, to}, "", "", 2, 1, true},
+			{"out and back twice", path([][2]float64{from, out, out}, inside, [][2]float64{out, out}, inside, last), utf8, "row", 3, 2, false},
 			// The end of the first session is told while the second runs.
 			// Inside for about 0.2 s: AppKit does not notice a visit of
 			// a few hundredths, and the app needs none then.
-			{"grazing the edge", path([][2]float64{from, right, at(340, 150), right, at(530, 150), at(540, 155), at(530, 150), at(540, 155)}, inside, last), utf8, "row", 3, 2, false},
+			{"grazing the edge", path([][2]float64{from, right, right, at(340, 150), right, right, at(530, 150), at(540, 155), at(530, 150), at(540, 155)}, inside, last), utf8, "row", 3, 2, false},
+			{"out and back without a rest", path([][2]float64{from, out}, inside, last), utf8, "row", 2, -1, false},
 			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
 		} {
 			evs, started, longest, accept = nil, false, 0, tc.accept
@@ -161,7 +164,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			if b := findAll[ButtonEvent](evs); len(b) != 2 || !b[0].Pressed || b[1].Pressed {
 				t.Errorf("%s: button events %+v", tc.name, b)
 			}
-			if n := cw.b.dnd.sessions - sessions; n != tc.given {
+			if n := cw.b.dnd.sessions - sessions; n != tc.given && tc.given >= 0 {
 				t.Errorf("%s: given to AppKit %d times, want %d", tc.name, n, tc.given)
 			}
 			dragging := false

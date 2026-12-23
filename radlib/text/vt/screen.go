@@ -265,6 +265,7 @@ type Screen struct {
 	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
 	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
+	cleared           clearedRows    // see settleCleared
 	rep               repaint        // see repaint.go
 	above             lineAbove      // see repaint.go
 	inErase           bool           // eraseLine is called by eraseDisplay
@@ -399,6 +400,7 @@ func (s *Screen) reset() {
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.outputState, s.cmdEvents = 0, nil
 	s.settleHeld(true)
+	s.settleCleared(0)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
@@ -457,6 +459,9 @@ func (s *Screen) Write(p []byte) (int, error) {
 	}
 	if len(s.prompt.held) > 0 {
 		s.settleHeld(false)
+	}
+	if len(s.cleared.rows) > 0 {
+		s.settleCleared(len(p))
 	}
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
@@ -544,6 +549,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if rows < 1 {
 		rows = 1
 	}
+	s.settleCleared(0)
 	s.repaintDrop()
 	s.above = lineAbove{}
 	if cols == s.cols && rows == s.rows {

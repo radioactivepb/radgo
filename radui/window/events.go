@@ -170,6 +170,10 @@ const (
 // DropEvent reports a drag from another application (or this one) over
 // the window. To take the drop, call Window.AcceptDrop with one of the
 // offered types while handling DropEnter or DropMove.
+//
+// On Windows, files that exist only inside the source (a mail attachment,
+// a file in a zip folder) are written to a temporary folder when a
+// text/uri-list is dropped. Copy what you keep: App.Close removes them.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.

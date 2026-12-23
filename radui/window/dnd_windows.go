@@ -33,11 +33,12 @@ import (
 // (IDataObject::EnumFormatEtc, at most maxDropFormats), mapped through
 // the table in winformats.go: text/uri-list (CF_HDROP files, or a link),
 // text/plain;charset=utf-8, text/html, image/png, text/rtf and
-// registered formats named by a MIME type, and one picture that is a
-// virtual file (winpicture.go). A drag with none of them
-// never reaches the app and shows the no-drop cursor. Only the accepted
-// type is read, in Drop, from global memory or a stream, at most
-// maxDropMem bytes. An IDropTargetHelper shows the source's drag image
+// registered formats named by a MIME type, one picture that is a
+// virtual file (winpicture.go), and virtual files as text/uri-list
+// (winfiles.go; dnd_files_windows.go writes them to disk). A drag with
+// none of them never reaches the app and shows the no-drop cursor. Only
+// the accepted type is read, in Drop, from global memory or a stream, at
+// most maxDropMem bytes (virtual files have their own bounds). An IDropTargetHelper shows the source's drag image
 // (Explorer's) over the window, as over Explorer's own. OLE wants the effect
 // from DragEnter and DragOver at once, while the app says what it takes
 // in AcceptDrop after it has seen the event, so the target pushes the
@@ -257,7 +258,7 @@ func (b *winBackend) oleDone() {
 	if !b.closed || b.oleDepth > 0 {
 		return
 	}
-	// Again: close could not remove what an OLE call then had open.
+	// Again: close could not remove what a drop then had open.
 	b.drops.remove()
 	if b.ole {
 		b.ole = false
@@ -280,6 +281,7 @@ type dropTarget struct {
 	mimes    []string    // what it offers
 	accepted string      // what the app takes, "" for nothing
 	picture  virtualFile // a picture offered as a virtual file; its name is "" for none
+	files    []dropNode  // virtual files offered as text/uri-list; nil for none
 	x, y     float64
 	helperIn bool // the drop helper was told of a drag over the window
 }
@@ -361,8 +363,18 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
+	offered := offeredFormats(data)
+	mimes := dropTypes(offered)
 	t.picture = virtualPicture(data)
-	t.mimes = addPictureTypes(dropTypes(offeredFormats(data)), t.picture.mime())
+	t.files = virtualFiles(data, offered)
+	if t.files != nil {
+		// A CF_HDROP that gives nothing may have listed it already.
+		mimes = slices.DeleteFunc(mimes, func(m string) bool { return m == mimeURIList })
+	}
+	t.mimes = addPictureTypes(mimes, t.picture.mime())
+	if t.files != nil {
+		t.mimes = addFileList(t.mimes, t.picture.mime())
+	}
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
 	if !t.active {
@@ -450,7 +462,19 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	t.helperDrop(data, x, y, *eff)
 	ww := t.ww
 	if *eff != dropEffectNone && data != 0 {
-		if b, ok := readDrop(data, t.accepted, t.picture); ok {
+		var b []byte
+		var ok bool
+		// Held as across a yield: reading may run OLE's message loop.
+		comAddRef(this)
+		ww.b.oleEnter()
+		if t.accepted == mimeURIList && t.files != nil {
+			b, ok = ww.b.saveDrop(data, t.files, newDropBudget())
+		} else {
+			b, ok = readDrop(data, t.accepted, t.picture)
+		}
+		ww.b.oleExit()
+		comRelease(this)
+		if ok {
 			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})
 			return hrOK
 		}
@@ -544,7 +568,7 @@ func probeFormats(data uintptr) []winFmt {
 // describes its files in both ways, and they are dropped as files.
 func virtualPicture(data uintptr) virtualFile {
 	group := registerFormat(fmtFileGroup)
-	if !dataHas(data, group) || dataHas(data, cfHDrop) {
+	if !dataHas(data, group) || givesFiles(data) {
 		return virtualFile{}
 	}
 	fe := contentsFormat()
@@ -560,6 +584,41 @@ func virtualPicture(data uintptr) virtualFile {
 		return nil, ok
 	})
 	return f
+}
+
+// givesFiles reports whether a data object has files on disk. The shell's
+// zip folders say they have CF_HDROP and then give none, so it is asked
+// for, as Chromium does.
+func givesFiles(data uintptr) bool {
+	if !dataHas(data, cfHDrop) {
+		return false
+	}
+	_, ok := readMedium(data, hglobalFormat(cfHDrop), func([]byte) ([]byte, bool) { return nil, true })
+	return ok
+}
+
+// virtualFiles is what to write for the virtual files a data object
+// offers as text/uri-list, or nil: none, files that are on disk, or a
+// link, which gives the list itself (a browser's picture). FileContents is
+// not asked about here: classic Outlook does not answer for it before it
+// is read.
+func virtualFiles(data uintptr, offered []winFmt) []dropNode {
+	group := registerFormat(fmtFileGroup)
+	if !dataHas(data, group) || givesFiles(data) {
+		return nil
+	}
+	for _, f := range offered {
+		if f.id != cfHDrop && formatMime(f.id, f.name) == mimeURIList {
+			return nil
+		}
+	}
+	var nodes []dropNode
+	readMedium(data, hglobalFormat(group), func(mem []byte) ([]byte, bool) {
+		v, ok := planDrop(mem)
+		nodes = v
+		return nil, ok
+	})
+	return nodes
 }
 
 // contentsFormat is the FORMATETC of the first virtual file's bytes.
@@ -635,27 +694,16 @@ func readMedium(data uintptr, fe formatEtc, parse func([]byte) ([]byte, bool)) (
 // it takes more than maxStreamReads reads (a hostile source handing
 // out a byte at a time would hold the UI thread for minutes).
 func readStream(stream uintptr) ([]byte, bool) {
-	// A data object may hand out one stream to every reader, wherever
-	// the last one left it. Seek's 64-bit offset (0) goes by value: two
-	// stack words on 386, one register elsewhere.
-	if unsafe.Sizeof(uintptr(0)) == 4 {
-		comCall(stream, streamSeek, 0, 0, streamSeekSet, 0)
-	} else {
-		comCall(stream, streamSeek, 0, streamSeekSet, 0)
-	}
+	seekStart(stream)
 	var out []byte
 	buf := make([]byte, streamChunk)
 	for range maxStreamReads {
-		var n uint32
-		hr := comCall(stream, streamRead, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
-		if int32(hr) < 0 || n > uint32(len(buf)) {
-			return nil, false
-		}
-		if len(out)+int(n) > maxDropMem {
+		n, end, err := readChunk(stream, buf)
+		if err != nil || len(out)+n > maxDropMem {
 			return nil, false
 		}
 		out = append(out, buf[:n]...)
-		if hr != hrOK || n == 0 { // S_FALSE or nothing read: the end
+		if end || n == 0 { // S_FALSE or nothing read: the end
 			if out == nil {
 				out = []byte{} // empty, as an empty global block reads
 			}

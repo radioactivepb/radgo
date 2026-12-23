@@ -226,6 +226,7 @@ const (
 	vtBSTR    = 8
 	vtBool    = 11
 	vtUnknown = 13
+	vtArray   = 0x2000 // with the element type
 )
 
 // guid is a COM GUID as laid out in memory: 16 bytes, the first three

@@ -258,7 +258,7 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			}
 		}
 		if n.Text != nil && o.Text != nil && n.Role != RolePassword {
-			if n.Text.Value != o.Text.Value && e.addRef() {
+			if (n.Text.Value != o.Text.Value || !slices.Equal(n.Text.Runs, o.Text.Runs)) && e.addRef() {
 				evs = append(evs, uiaEv{kind: evAutomation, o: e, id: uiaTextTextChangedEventID})
 			}
 			if (n.Text.Caret != o.Text.Caret || n.Text.SelStart != o.Text.SelStart || n.Text.SelEnd != o.Text.SelEnd) && e.addRef() {

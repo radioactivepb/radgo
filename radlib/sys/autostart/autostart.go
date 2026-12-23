@@ -42,9 +42,9 @@ package autostart
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -75,12 +75,9 @@ var ErrUnsupported = errs.Unsupported("autostart: not supported on this system")
 func (a App) command() ([]string, error) {
 	cmd := a.Exec
 	if len(cmd) == 0 {
-		exe, err := os.Executable()
+		exe, err := appimage.Executable()
 		if err != nil {
 			return nil, err
-		}
-		if p := os.Getenv("APPIMAGE"); p != "" {
-			exe = p
 		}
 		cmd = []string{exe}
 	}

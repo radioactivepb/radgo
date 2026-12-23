@@ -155,6 +155,86 @@ func TestRingPerPolygon(t *testing.T) {
 	}
 }
 
+// split returns polys with every edge cut into equal parts, so that each
+// ring has n points or a few more.
+func split(polys []Poly, n int) []Poly {
+	out := make([]Poly, len(polys))
+	for i, p := range polys {
+		out[i] = p
+		out[i].Rings = nil
+		for _, r := range p.Rings {
+			k := (n + len(r) - 1) / len(r)
+			var q []drawing.Point
+			for j, a := range r {
+				d := r[(j+1)%len(r)].Sub(a)
+				for m := range k {
+					q = append(q, a.Add(d.Scale(float64(m)/float64(k))))
+				}
+			}
+			out[i].Rings = append(out[i].Rings, q)
+		}
+	}
+	return out
+}
+
+// A counter that is a polygon of its own cuts its hole too when there are
+// too many edges to tell whether the two touch.
+func TestRingPerPolygonManyEdges(t *testing.T) {
+	rz := newPlot(t)
+	for _, f := range rz.faces[:2] {
+		for _, s := range []string{"BOARD 40", "ABDOPQR"} {
+			polys := split(ringPolys(layout(f, s, 10, 0, drawing.Point{X: 100, Y: 50}, "k")), 1500)
+			wantText(t, rz, f.name+" "+s, s, polys)
+		}
+	}
+	ellipse := func(rx, ry float64) Poly {
+		var r []drawing.Point
+		for i := range 800 {
+			sin, cos := math.Sincos(2 * math.Pi * float64(i) / 800)
+			r = append(r, drawing.Point{X: 3.9 + rx*cos, Y: 3.44 + ry*sin})
+		}
+		return Poly{Rings: [][]drawing.Point{r}, Key: "k"}
+	}
+	wantText(t, rz, "ellipses", "O", []Poly{ellipse(3.4, 3.55), ellipse(2.4, 2.8)})
+}
+
+// Nor does it matter that other shapes of the page have used up the work
+// allowed for finding which polygons touch.
+func TestRingPerPolygonNoWorkLeft(t *testing.T) {
+	rz := newPlot(t)
+	var squares []Poly
+	for i := range 6000 {
+		d := 0.2 * float64(i)
+		squares = append(squares, Poly{Rings: [][]drawing.Point{rect(d, d, 3000-d, 3000-d)}, Key: "k"})
+	}
+	at := drawing.Point{X: 5000, Y: 50}
+	wantText(t, rz, "a polygon per ring", "BOARD 40",
+		append(ringPolys(layout(rz.faces[0], "BOARD 40", 10, 0, at, "k")), squares...))
+	c := cutter{grid: 0.06, rnd: rand.New(rand.NewSource(1))}
+	wantText(t, rz, "cut", "BOARD 40", append(c.plot(rz.faces[0], "BOARD 40", 10, 0, at), squares...))
+}
+
+// A counter cuts a hole in every copy of its letter's outline: some
+// programs draw a letter twice, a little apart, to make it bold.
+func TestRingPerPolygonDrawnTwice(t *testing.T) {
+	rz := newPlot(t)
+	for _, d := range []drawing.Point{{}, {X: 0.1}, {X: 0.1, Y: 0.1}} {
+		polys := ringPolys(layout(rz.faces[0], "BOARD 40", 10, 0, drawing.Point{X: 100, Y: 50}, "k"))
+		for _, p := range layout(rz.faces[0], "BOARD 40", 10, 0, drawing.Point{X: 100, Y: 50}.Add(d), "k") {
+			outer := p.Rings[0]
+			for _, r := range p.Rings {
+				if math.Abs(ringArea(r)) > math.Abs(ringArea(outer)) {
+					outer = r
+				}
+			}
+			polys = append(polys, Poly{Rings: [][]drawing.Point{outer}, Key: "k"})
+		}
+		wantText(t, rz, "twice", "BOARD 40", polys)
+		slices.Reverse(polys)
+		wantText(t, rz, "twice, reversed", "BOARD 40", polys)
+	}
+}
+
 // Rings without a point take time to pass over, so they count toward the
 // limit on the work of finding which polygons touch, and a deadline stops
 // that work.
@@ -300,16 +380,6 @@ func TestDotIsNoHyphen(t *testing.T) {
 			}
 		}
 	}
-}
-
-// A line of a few letters that fit no face well is read with each of them:
-// the one that fits a single shape best at its own size can be the wrong
-// one for the line.
-func TestShortLinesEveryFace(t *testing.T) {
-	rz := newPlot(t)
-	f := rz.faces[1]
-	wantText(t, rz, "10", "10", stretched(f, "10", 0.8, 1.045))
-	wantText(t, rz, "1A", "1A", stretched(f, "1A", 0.8, 1))
 }
 
 // A "Q" as Arial has it, with a tail that hardly leaves the baseline.

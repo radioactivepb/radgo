@@ -232,7 +232,9 @@
 // text/rtf ("Rich Text Format") and formats registered under a MIME
 // type's name. Only the accepted type is read. StartDrag drags text,
 // files and links out, and every other type in the formats
-// SetClipboardData writes it as. Explorer's drag image shows over the
+// SetClipboardData writes it as. An image/ type in a drag without a
+// text/uri-list is offered as a temporary file too, for copying only, so
+// Explorer and web pages take the drop. Explorer's drag image shows over the
 // window. A drop is always offered as a copy (files as a link where the
 // source allows no copy): Ctrl and Shift do not change the effect or the
 // cursor. Drop data is refused when it decodes to more than 64 MiB. A

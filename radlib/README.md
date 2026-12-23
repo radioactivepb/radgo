@@ -19,7 +19,7 @@ Versions: radgo 0.3.x = RadLib/RadUI 2.1.x; see ../MIGRATING.md.
 RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 ```
-go get git.radon.win/radon/radgo/radlib
+go get git.radon.win/radon/radgo
 ```
 
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
@@ -128,6 +128,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 | `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
 | `crypto/scrypt` | scrypt (RFC 7914), same output as `x/crypto/scrypt`, OpenSSL and libsodium. |
 | `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+| `crypto/age` | **Experimental.** The age v1 file encryption format, as the `age` and `rage` tools read and write it: X25519 recipients or a passphrase, binary or armored, streamed in constant memory. |
 
 ### auth
 
@@ -182,6 +183,8 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/netrc` | **Experimental.** Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) with curl's rules: first matching machine, else default; quoted tokens; macro definitions skipped. Contributed from gurl. |
 | `net/jsonrpc` | JSON-RPC 2.0 over a byte stream with `Content-Length` framing, as language servers speak it: calls, notifications, requests from the other side, cancellation and message size limits. |
 | `net/retry` | **Experimental.** Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
+| `net/download` | **Experimental.** Downloads a URL into a file over `net/http`: resumes an interrupted download, verifies it (Subresource Integrity or any hash), publishes only the whole file, retries, limits bandwidth and reports progress. |
+| `net/sysproxy` | **Experimental.** Picks the HTTP proxy from the desktop's own settings (the XDG portal, KDE, GNOME, Windows, macOS), for `http.Transport.Proxy`. |
 
 ### net: WebRTC building blocks (experimental)
 
@@ -216,6 +219,8 @@ crawlers, sanitizers and tools that read web pages.
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
 | `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
 | `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. For an HTTP client use `net/http` with `net/httpcache` and `net/cookiejar` (recipe in the `net/httpcache` package doc). |
+| `web/html/sanitize` | **Experimental.** Reduces untrusted HTML to an allow-list of elements, attributes, URL schemes and CSS properties, on the `web/html` parser. |
+| `web/pagemeta` | **Experimental.** Reads the metadata of a web page for link previews, bookmarks and feed readers: title, description, Open Graph and Twitter Card images, oEmbed links, icons and feeds. |
 
 ### intl
 
@@ -235,6 +240,7 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg`, `formatToParts`, and `formatRange`/`formatRangeToParts` (a port of ICU's DateIntervalFormat with V8's part sources). Zone rules come from Go's tz database. |
 | `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
 | `intl/message` | ICU MessageFormat (v1, apostrophe mode DOUBLE_OPTIONAL): `{arg}`, number, date and time arguments (styles, `::` skeletons for numbers and dates, simple DecimalFormat patterns), plural with offset and `=N`, selectordinal, select, nested messages, `#`. `Formatter` per locale over `intl/plural`, `intl/number` and `intl/datetime`; `Catalog` and `Printer` for translated messages with locale fallback, JSON loading (embed.FS friendly) and a list of untranslated keys. Not supported: choice, spellout, ordinal, duration, MessageFormat 2. |
+| `intl/po` | **Experimental.** GNU gettext PO and MO files, read and written, and loaded into `intl/message` catalogs. |
 
 ### doc
 
@@ -279,6 +285,8 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/vcard` | (**experimental**) vCard 2.1, 3.0 and 4.0 contacts (RFC 2426, RFC 6350, and the 2.1 that phones send over Bluetooth PBAP): a streaming `Decoder` that skips a malformed card and carries on, `Parse`, and `Card.WriteTo`. Keeps property order, groups and parameters; undoes folding, quoted-printable and any WHATWG `CHARSET`; `Text`, `Components`, `Values`, `Types` (with 2.1 bare types) and `Data` for base64 photos. Line, card, property, parameter, card-count and nesting limits (zero is the default, negative is no limit). |
 | `encoding/ics` | (**experimental**) iCalendar (RFC 5545): a streaming `Decoder` and `Parse` into a generic tree of `Component`s (VCALENDAR, VEVENT, VTODO, VTIMEZONE, VALARM, X- extensions kept) with `Property` and `Params`, and `Component.WriteTo`. Undoes folding (also inside a UTF-8 sequence) and RFC 6868 escapes; writes folded at 75 octets with parameter quoting; `Text`/`Values`/`EscapeText`, `Time` (DATE, UTC, floating and TZID through a resolver), `Duration`, and `TimeProperty`/`DurationProperty`. Size, line, property, parameter, component, depth and calendar limits. `Occurrences` expands RRULE, RDATE, EXDATE and RECURRENCE-ID overrides over a window (bounded work), with TZIDs from the calendar's VTIMEZONEs (`TimeZone`, `ZoneResolver`) or IANA; typed `Rule` (parse and format) and `Recurrence`. |
 | `encoding/terminfo` | **Experimental.** Compiled terminfo entries (term(5)) in both of ncurses' formats, classic 16-bit and the 32-bit one of ncurses 6.1+, with the extended (`tic -x`) section: `Parse` (strict, size-bounded, fuzzed; checked against ncurses 6.4 infocmp), and `Install` to put a terminal emulator's own entry where ncurses looks for it (atomic, stays inside the target directory). Not yet: capability names for the standard table, `$TERMINFO` lookup, compiling from source, tparm. Contributed from RadTerm. |
+| `encoding/uuid` | **Experimental.** UUIDs (RFC 9562): random version 4, time-ordered version 7 and name-based version 5. |
+| `encoding/feed` | **Experimental.** Reads RSS 0.9x, 1.0 and 2.0, Atom and JSON Feed into one model, with podcast and Media RSS extensions; reads and writes OPML subscription lists. |
 
 ### text
 
@@ -301,6 +309,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `text/glob` | Glob patterns for paths: `*`, `?`, brackets with POSIX classes, `**`, braces, matched by an automaton that never backtracks; `Glob` and `WalkDir` over an `fs.FS` that skip directories that cannot match; `Expand` as bash; and `Ignore`, which decides what `.gitignore` files ignore as git does (`Check` names the deciding rule). Pattern, brace and ignore-file limits. |
 | `text/diff` | Line, word, grapheme, rune and byte diffs (Myers, linear space, with work limits) with git-style hunk alignment; unified diff output with git headers; a lenient patch parser and `Apply` with GNU patch's offset and fuzz rules and `.rej` output; hunks with old and new line numbers for unified and side-by-side views (`Hunk.Numbered`, `Hunk.SideBySide`). |
 | `text/linkify` | Finds URLs, e-mail addresses and, if asked, bare domain names in plain text, as byte ranges with the URL each links to; a GitHub Flavored Markdown mode. |
+| `text/editorconfig` | **Experimental.** Finds the `.editorconfig` files that apply to a file and returns its settings. |
 | `text/ocr` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Reads printed text from images through an `Engine` interface. `Builtin` is a pure-Go recognizer, but no character model has been trained yet, so `NewBuiltin` returns `ErrModel`. `Windows` uses Windows.Media.Ocr through WinRT without cgo; it has not been run on Windows yet. `FindText` finds horizontal and vertical text blocks and lines for any engine, bounded by `Options.MaxWork` (tested on synthetic drawings only). Known issues: `Builtin` is unreachable until a model exists; ctx is not checked within a text line; `FindText` cannot tell which way vertical text reads; the licences of training fonts must be settled before any model is merged. |
 
 ### unicode
@@ -376,6 +385,7 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 | `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/xcursor` | **Experimental.** XCursor files (the cursor format of X11 and Wayland cursor themes): images at each nominal size, animation frames with delays, hotspots, and the frames nearest a wanted size. `Theme` finds a cursor by name on the XCursor search path, following index.theme `Inherits` and falling back to the `default` theme, like libXcursor. Bounded side, image count, pixel total and file size (`ErrTooLarge`). |
+| `image/imghash` | **Experimental.** Image fingerprints: perceptual hashes for near-duplicates, BlurHash placeholders, and dominant and accent colours. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
 
 ### video
@@ -447,6 +457,15 @@ containers or into the codecs works the same for every format.
 | `sys/screenshot` | Linux/BSD, macOS, Windows | **Experimental.** Still screenshots as `*image.RGBA`: `Screen`, `Area`, `Window` and `Monitors` over X11, GDI (per monitor DPI aware, `PrintWindow` for windows) and CoreGraphics (sRGB, the Screen Recording permission with `HasPermission`/`RequestPermission`, own windows without it), the xdg Screenshot portal on Wayland, and `Pick` for the desktop's own picker (portal, `screencapture -i`). Image files from other processes are size-checked before decoding. |
 | `sys/serial` | Linux, macOS, Windows | **Experimental.** Serial ports: `Open` with baud rate, data bits, parity, stop bits and RTS/CTS flow control; `Read` with a read timeout (`ErrTimeout`), DTR and RTS lines, CTS/DSR/RI/DCD status, break, drain and buffer flushes; `Ports` lists the machine's ports. termios through the runtime poller on Linux and macOS, overlapped Win32 comm I/O on Windows. Tested against pseudo-terminals on Linux and against real hardware on Windows (RS-232, 4800 7E1); the macOS backend has not run on a Mac yet. |
 | `sys/win32` | Windows | **Experimental.** Win32 API without cgo for windowing toolkits and desktop apps: windows, classes and the message loop (`NewWndProc`), input, per-monitor DPI, GDI DIB sections and layered windows, IMM32 input method contexts, DWM attributes, clipboard text, registry values, common file dialogs, notification area icons and popup menus. DLLs load from System32 only; missing functions return `ErrProcNotFound`. Types and constants build on every platform. Cross-compiled for amd64, arm64 and 386 and run under Wine 9; not yet checked on real Windows. |
+| `sys/proc` | Linux, macOS, Windows | **Experimental.** Lists processes, and starts, stops and ends whole process trees. |
+| `sys/shellenv` | Linux/BSD, macOS, Windows | **Experimental.** The environment of the user's login shell, so a program started from the desktop finds the same commands as a terminal (on Windows, the process's own). |
+| `sys/sysinfo` | Linux, macOS, Windows | **Experimental.** System-wide statistics (CPU, memory, load, disk and network traffic, temperatures) and the identity of the system and machine. |
+| `sys/term` | Linux, macOS, Windows | **Experimental.** The terminal of a command-line program: detection, raw mode, size and its changes, colour support, password input. |
+| `sys/volume` | Linux, macOS, Windows | **Experimental.** Mounted volumes and free space, mounting and ejecting removable drives (Linux), and changes as they happen. |
+| `sys/recent` | Linux/BSD, macOS, Windows | **Experimental.** The desktop's list of recently used files, and an app's own "Open Recent" list. |
+| `sys/mimeinfo` | Linux/BSD, macOS, Windows | **Experimental.** The type of a file as the desktop sees it (shared-mime-info, the registry, Uniform Type Identifiers), with descriptions and icon names. |
+| `sys/icontheme` | Linux/BSD | **Experimental.** Finds icons by name in the freedesktop.org icon theme. |
+| `sys/thumbnail` | Linux/BSD, macOS, Windows | **Experimental.** The freedesktop.org shared thumbnail cache (a private one on macOS and Windows), and making thumbnails. |
 
 ### app
 
@@ -464,6 +483,8 @@ Building blocks for desktop applications.
 | `app/install/setup` | (**experimental**, Windows) The program inside the setup programs that `app/build`'s `Builder.WindowsInstaller` makes, and the `uninstall.exe` beside the installed program: one task dialog, or `--silent` with exit codes. Programs do not import it. |
 | `app/update` | Auto-update from a minisign-signed JSON manifest: `Check` finds a newer version for this OS/arch, `Install` downloads it (or a bsdiff/zstd patch against the installed file, falling back to the full file), verifies SHA-256s (again at `Apply`, so a staged file changed after download is refused), and swaps the executable, AppImage or `.app` bundle in with a rename; legacy (non-prehashed) minisign signatures only with `AllowLegacySignature`; `Restart` execs the new one. Release side: `SignManifest`, `HashFile`, `MakePatch`. Refuses under Flatpak/Snap. |
 | `app/pack` | Packaging from any OS, from one `App` description: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`), `.icns` icons from PNGs, AppImages (AppDir + type 2 runtime + SquashFS, update information), Flatpak manifests for prebuilt binaries, and the desktop entry and AppStream metainfo they carry. |
+| `app/cron` | **Experimental.** Cron expressions (crontab(5), with seconds and `@every`) and a scheduler with overlap and catch-up policies. |
+| `app/logging` | **Experimental.** For `log/slog`: a log file that rotates itself and a coloured handler for terminals. |
 
 ### script
 
@@ -477,6 +498,7 @@ Building blocks for desktop applications.
 |---|---|
 | `storage/filesync` | **Experimental.** Two-way sync of two local folders, made to lose nothing: three-way comparison with the last sync (a storage/kv state file), conflict copies, renames that change only case or accents, a dry run (`Plan`, `Apply`), a stop when many files would be deleted or a folder is suddenly empty, old versions kept for 30 days, and recovery after a crash or power cut. Files are moved aside and read again before they are replaced or deleted; links and special files are left alone. SFTP and WebDAV are planned. |
 | `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
+| `storage/kv/table` | **Experimental.** Typed records in a `storage/kv` bucket with secondary indexes, updated in the same transaction. |
 | `storage/lru` | **Experimental.** In-memory caches: `Cache` (safe for concurrent use) and `Unlocked`, with LRU, ARC or S3-FIFO eviction, an optional cost bound (LRU), per-entry TTL, an `OnEvict` callback run outside the lock, and `GetOrLoad`, which loads each missing key once however many callers wait for it. |
 
 ### internal

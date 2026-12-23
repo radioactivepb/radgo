@@ -40,7 +40,7 @@ there are untested on real Windows (see Known gaps).
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
 ```
-go get git.radon.win/radon/radgo/radui
+go get git.radon.win/radon/radgo
 ```
 
 Both repositories are private, so the Go tool has to be told not to use the

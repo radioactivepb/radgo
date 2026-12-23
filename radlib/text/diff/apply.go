@@ -2,6 +2,7 @@ package diff
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 )
 
@@ -9,6 +10,10 @@ import (
 // ApplyOptions means patch's defaults: a hunk may apply some lines away
 // from where its header says (offset) and may ignore up to DefaultFuzz
 // unchanged lines at each end (fuzz). Apply copies what it needs.
+//
+// A limit (MaxElements, MaxWork) of zero means its default, a negative
+// one no limit, for trusted input only; a negative Fuzz, which is not a
+// limit, means DefaultFuzz, as zero does.
 type ApplyOptions struct {
 	// Fuzz is the most context lines a hunk may ignore at each end when
 	// it fits nowhere with all of them (patch -F). Zero means
@@ -100,12 +105,8 @@ func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err 
 	if o.NoFuzz {
 		o.Fuzz = 0
 	}
-	if o.MaxElements <= 0 {
-		o.MaxElements = DefaultMaxElements
-	}
-	if o.MaxWork <= 0 {
-		o.MaxWork = DefaultMaxApplyWork
-	}
+	o.MaxElements = limit(o.MaxElements, DefaultMaxElements, math.MaxInt)
+	o.MaxWork = limit(o.MaxWork, DefaultMaxApplyWork, math.MaxInt64)
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err 
 		return nil, fmt.Errorf("%w: binary patch for %s", ErrUnsupported, f.Path(0))
 	}
 	if count(text, Lines) > o.MaxElements {
-		return nil, &LimitError{Limit: "ApplyOptions.MaxElements", Max: int64(o.MaxElements)}
+		return nil, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	if o.Reverse {
 		f = f.Reverse()

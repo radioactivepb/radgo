@@ -3,6 +3,7 @@ package diff
 import (
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -302,6 +303,9 @@ type Line struct {
 
 // ParseOptions control Parse. A nil *ParseOptions or the zero
 // ParseOptions means the defaults.
+//
+// A MaxSize of zero means DefaultMaxPatchSize, a negative one no limit,
+// for trusted input only.
 type ParseOptions struct {
 	// MaxSize is the largest input Parse accepts, in bytes; a larger one
 	// gives a *LimitError (ErrTooLarge) before anything is parsed. Zero
@@ -345,11 +349,9 @@ func Parse(data []byte, opt *ParseOptions) (*Patch, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxSize <= 0 {
-		o.MaxSize = DefaultMaxPatchSize
-	}
+	o.MaxSize = limit(o.MaxSize, DefaultMaxPatchSize, math.MaxInt64)
 	if int64(len(data)) > o.MaxSize {
-		return nil, &LimitError{Limit: "ParseOptions.MaxSize", Max: o.MaxSize}
+		return nil, &LimitError{Limit: "MaxSize", Max: o.MaxSize}
 	}
 	p := &parser{lines: SplitLines(string(data)), keepCR: o.KeepCR}
 	return p.parse()

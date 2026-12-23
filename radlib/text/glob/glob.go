@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"sort"
@@ -16,8 +17,8 @@ import (
 
 // Default limits for patterns, which may come from untrusted input (a
 // configuration file, a request). Each can be changed with the Options
-// field of the same name, where zero means the default; there is no way
-// to turn a limit off.
+// field of the same name, where zero means the default and a negative
+// value no limit, except as that field says.
 const (
 	// DefaultMaxPatternLength is the longest pattern Compile and Expand
 	// accept, in UTF-8 bytes.
@@ -32,6 +33,20 @@ const (
 	// DefaultMaxBraceDepth is the deepest brace nesting accepted
 	// ({a,{b,c}} has depth 2).
 	DefaultMaxBraceDepth = 16
+)
+
+// Ceilings for a negative option, which hold even for trusted patterns.
+const (
+	// noLimitBraceDepth is the nesting limit for a negative
+	// MaxBraceDepth. The parser is recursive, and its time grows with the
+	// square of the depth of braces without a comma ("{{{a}}}"): 1,000
+	// levels compile in about 35 ms, 16,000 in about 15 s, and millions
+	// overflow the goroutine stack, which crashes the program.
+	noLimitBraceDepth = 1000
+
+	// maxExpansions is the largest number of brace expansions accepted
+	// under any options, the same on 32-bit and 64-bit platforms.
+	maxExpansions = math.MaxInt32
 )
 
 // Errors returned by this package. Test for them with errors.Is.
@@ -58,9 +73,9 @@ var (
 // It matches both path.ErrBadPattern and filepath.ErrBadPattern with
 // errors.Is.
 type SyntaxError struct {
-	// Pos is the byte offset in Pattern where the problem starts. (In
-	// text/regex, SyntaxError.Pos counts pattern characters instead.)
-	Pos     int
+	// Offset is the byte offset in Pattern where the problem starts.
+	// (text/regex's SyntaxError.Pos counts pattern characters instead.)
+	Offset  int
 	Pattern string // the pattern as given
 	Msg     string // what is wrong, lower case, such as "unclosed '['"
 }
@@ -72,7 +87,7 @@ func (e *SyntaxError) Error() string {
 	if len(p) > 60 {
 		p = p[:60] + "..."
 	}
-	return fmt.Sprintf("glob: %s at offset %d in %q", e.Msg, e.Pos, p)
+	return fmt.Sprintf("glob: %s at offset %d in %q", e.Msg, e.Offset, p)
 }
 
 // Unwrap returns path.ErrBadPattern and filepath.ErrBadPattern, so that
@@ -85,6 +100,11 @@ func (e *SyntaxError) Unwrap() []error {
 // (or a nil *Options) gives the defaults: braces expand, matching is
 // case sensitive, dot files are ordinary names, and the Default limits
 // apply.
+//
+// A limit (MaxPatternLength, MaxBraceExpansions, MaxBraceDepth) of zero
+// means its default, a negative one no limit, for trusted patterns only.
+// MaxBraceExpansions and MaxBraceDepth still have ceilings, which their
+// comments give.
 type Options struct {
 	// IgnoreCase matches letters without regard to case, using Unicode
 	// simple case folding (the rule strings.EqualFold uses) for
@@ -117,11 +137,18 @@ type Options struct {
 	MaxPatternLength int
 
 	// MaxBraceExpansions bounds the number of alternatives the braces of
-	// one pattern expand to. Zero means DefaultMaxBraceExpansions.
+	// one pattern expand to. Zero means DefaultMaxBraceExpansions. A
+	// negative value, or one above math.MaxInt32, means math.MaxInt32
+	// on every platform. Expand builds every string in memory, which
+	// can run out long before that.
 	MaxBraceExpansions int
 
 	// MaxBraceDepth bounds brace nesting. Zero means
-	// DefaultMaxBraceDepth.
+	// DefaultMaxBraceDepth. A negative value means 1,000 levels, not
+	// unlimited: the parser is recursive, and its time can grow with the
+	// square of the depth. A positive value is used as given; one far
+	// above 1,000 makes nested input slow, and from millions of levels
+	// it can overflow the goroutine stack, which crashes the program.
 	MaxBraceDepth int
 }
 
@@ -183,20 +210,23 @@ func Compile(pattern string, opt *Options) (*Pattern, error) {
 	return p, nil
 }
 
+// limit resolves a limit option: zero means def, a negative value no
+// limit (none).
+func limit[T int | int64](v, def, none T) T {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return none
+	}
+	return v
+}
+
 // parsePattern parses pattern under the limits of o.
 func parsePattern(pattern string, o *Options) ([]node, error) {
-	maxLen := o.MaxPatternLength
-	if maxLen <= 0 {
-		maxLen = DefaultMaxPatternLength
-	}
-	maxExp := o.MaxBraceExpansions
-	if maxExp <= 0 {
-		maxExp = DefaultMaxBraceExpansions
-	}
-	maxDepth := o.MaxBraceDepth
-	if maxDepth <= 0 {
-		maxDepth = DefaultMaxBraceDepth
-	}
+	maxLen := limit(o.MaxPatternLength, DefaultMaxPatternLength, math.MaxInt)
+	maxExp := min(limit(o.MaxBraceExpansions, DefaultMaxBraceExpansions, maxExpansions), maxExpansions)
+	maxDepth := limit(o.MaxBraceDepth, DefaultMaxBraceDepth, noLimitBraceDepth)
 	if len(pattern) > maxLen {
 		return nil, &limitError{"pattern longer than " + strconv.Itoa(maxLen) + " bytes", true}
 	}
@@ -205,7 +235,7 @@ func parsePattern(pattern string, o *Options) ([]node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if expansions(nodes, maxExp) > maxExp {
+	if expansions(nodes, maxExp) > int64(maxExp) {
 		return nil, &limitError{"braces expand to more than " + strconv.Itoa(maxExp) + " alternatives", true}
 	}
 	return nodes, nil

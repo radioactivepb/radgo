@@ -513,7 +513,7 @@ String returns the operator as written in a range: "=", "\<", "\<=", "\>" or "\>
 
 Options controls parsing. A nil \*Options, and the zero Options, mean the Strict dialect with the default limits. Functions copy what they need; changing an Options afterwards changes nothing already parsed.
 
-Negative limits are treated as zero, that is, as the default. An unknown Dialect makes every parse fail with an error wrapping ErrUnsupported.
+A limit (MaxLength, MaxRangeLength, MaxComparators) of zero means its default, a negative one no limit, for trusted input only. An unknown Dialect makes every parse fail with an error wrapping ErrUnsupported.
 
 ```go
 type Options struct {

@@ -1,6 +1,9 @@
 package semver
 
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 // Default limits, used when the matching Options field is zero. Limits
 // apply only when parsing strings (ParseWith, ParseRange and the
@@ -100,7 +103,8 @@ func (d Dialect) String() string {
 // the Strict dialect with the default limits. Functions copy what they
 // need; changing an Options afterwards changes nothing already parsed.
 //
-// Negative limits are treated as zero, that is, as the default. An
+// A limit (MaxLength, MaxRangeLength, MaxComparators) of zero means its
+// default, a negative one no limit, for trusted input only. An
 // unknown Dialect makes every parse fail with an error wrapping
 // ErrUnsupported.
 type Options struct {
@@ -143,20 +147,26 @@ type Options struct {
 	IncludePrerelease bool
 }
 
+// limit resolves a limit option: zero means def, a negative value no
+// limit.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
+}
+
 // resolve returns a copy of opt with the limits filled in.
 func resolve(opt *Options) Options {
 	var o Options
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxLength <= 0 {
-		o.MaxLength = DefaultMaxLength
-	}
-	if o.MaxRangeLength <= 0 {
-		o.MaxRangeLength = DefaultMaxRangeLength
-	}
-	if o.MaxComparators <= 0 {
-		o.MaxComparators = DefaultMaxComparators
-	}
+	o.MaxLength = limit(o.MaxLength, DefaultMaxLength)
+	o.MaxRangeLength = limit(o.MaxRangeLength, DefaultMaxRangeLength)
+	o.MaxComparators = limit(o.MaxComparators, DefaultMaxComparators)
 	return o
 }

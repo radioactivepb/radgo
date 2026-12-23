@@ -136,8 +136,8 @@ func TestCodeEditorShowInfo(t *testing.T) {
 		}
 		return false
 	}
-	c.ShowInfo("sig", 12, NewLabel("f(a int)"), true, false)
-	c.ShowInfo("sig", 12, NewLabel("f(a int, b int)"), true, false) // replaces
+	c.ShowInfo("sig", 12, NewLabel("f(a int)"), &InfoOptions{Above: true})
+	c.ShowInfo("sig", 12, NewLabel("f(a int, b int)"), &InfoOptions{Above: true}) // replaces
 	tick(0)
 	if layers() != 1 || !inStack("sig") || !c.InfoShown("sig") || c.InfoShown("x") {
 		t.Fatalf("infos %d", layers())
@@ -158,8 +158,8 @@ func TestCodeEditorShowInfo(t *testing.T) {
 		t.Fatal("Escape left the info")
 	}
 	// A click and focus loss close infos too; CloseInfo closes one.
-	c.ShowInfo("a", 0, NewLabel("a"), false, false)
-	c.ShowInfo("b", 0, NewLabel("b"), false, false)
+	c.ShowInfo("a", 0, NewLabel("a"), nil)
+	c.ShowInfo("b", 0, NewLabel("b"), nil)
 	c.CloseInfo("a")
 	if layers() != 1 || c.infos[0].name != "b" {
 		t.Fatalf("CloseInfo: %d", layers())
@@ -169,7 +169,7 @@ func TestCodeEditorShowInfo(t *testing.T) {
 	if layers() != 0 {
 		t.Fatal("click left the info")
 	}
-	c.ShowInfo("a", 0, NewLabel("a"), false, false)
+	c.ShowInfo("a", 0, NewLabel("a"), nil)
 	c.Event(&FocusEvent{Focused: false})
 	if layers() != 0 {
 		t.Fatal("focus loss left the info")
@@ -181,7 +181,7 @@ func TestCodeEditorShowInfo(t *testing.T) {
 func TestCodeEditorHoverInfo(t *testing.T) {
 	c, r, _ := newTestCode(t, "alpha beta\nsecond line\nthird\nfourth\nfifth")
 	tick := codeClock(r)
-	c.OnRest = func(off int) { c.ShowInfo("hover", off, NewLabel("docs for beta"), false, true) }
+	c.OnRest = func(off int) { c.ShowInfo("hover", off, NewLabel("docs for beta"), &InfoOptions{Hover: true}) }
 	x, y := codeAt(c, 7)
 	move(r, x, y)
 	tick(time.Second)
@@ -215,7 +215,7 @@ func TestCodeEditorInfoRTL(t *testing.T) {
 	c, r, _ := newTestCode(t, "abc")
 	c.SetDirection(DirRTL)
 	r.Frame()
-	c.ShowInfo("x", 1, NewLabel("info"), false, false)
+	c.ShowInfo("x", 1, NewLabel("info"), nil)
 	r.Frame()
 	lr, tr := c.infos[0].box.WindowRect(), c.OffsetRect(1)
 	if lr.Y < tr.Y+tr.H-1 || lr.W <= 0 {
@@ -228,7 +228,7 @@ func TestCodeEditorInfoRTL(t *testing.T) {
 func TestCodeEditorInfoLifecycle(t *testing.T) {
 	c, r, _ := newTestCode(t, "alpha beta\n"+strings.Repeat("line\n", 200))
 	tick := codeClock(r)
-	c.ShowInfo("sig", 3, NewLabel("sig"), true, false)
+	c.ShowInfo("sig", 3, NewLabel("sig"), &InfoOptions{Above: true})
 	l := c.infos[0].layer
 	r.SetContent(NewLabel("other"))
 	if len(c.infos) != 0 || slices.Contains(r.layers, l) {
@@ -236,7 +236,7 @@ func TestCodeEditorInfoLifecycle(t *testing.T) {
 	}
 	r.SetContent(c)
 	tick(0)
-	c.ShowInfo("hover", 3, NewLabel("late"), false, true) // no rest: too late
+	c.ShowInfo("hover", 3, NewLabel("late"), &InfoOptions{Hover: true}) // no rest: too late
 	if len(c.infos) != 0 {
 		t.Fatal("hover info shown without a rest")
 	}
@@ -256,7 +256,7 @@ func TestCodeEditorInfoLifecycle(t *testing.T) {
 func TestCodeEditorInfoKeyScroll(t *testing.T) {
 	c, r, _ := newTestCode(t, strings.Repeat("line\n", 300))
 	tick := codeClock(r)
-	c.ShowInfo("sig", 0, NewLabel("sig"), false, false)
+	c.ShowInfo("sig", 0, NewLabel("sig"), nil)
 	press(r, window.KeyPageDown, 0)
 	tick(0)
 	if len(c.infos) != 0 {
@@ -265,7 +265,7 @@ func TestCodeEditorInfoKeyScroll(t *testing.T) {
 	c.Select(c.Buffer().Len(), c.Buffer().Len())
 	c.ScrollTo(gfx.Point{})
 	tick(0)
-	c.ShowInfo("sig", 0, NewLabel("sig"), false, false)
+	c.ShowInfo("sig", 0, NewLabel("sig"), nil)
 	typeText(r, "x") // reveals the caret at the end: scrolls
 	if len(c.infos) != 1 {
 		t.Fatal("typing that scrolled closed the info")

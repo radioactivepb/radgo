@@ -90,7 +90,8 @@ func (e *LimitError) Unwrap() error { return ErrTooLarge }
 // and trailing commas, unique keys, valid UTF-8, a non-empty document,
 // [DefaultMaxSize] and [DefaultMaxDepth]. Every zero field means the
 // stricter or bounded choice, and a zero or negative limit means its
-// default; there is no setting that removes a limit.
+// default. The input is untrusted, so there is no setting that removes a
+// limit: a program that needs more sets a large number.
 //
 // Methods read the options during the call and do not retain the
 // pointer; NewDecoder copies them. An Options value is never modified, so
@@ -149,14 +150,17 @@ type Options struct {
 	// MaxSize bounds the input in bytes: the whole document for Standardize,
 	// StandardizeInPlace, Valid and Unmarshal, and for a Decoder each value
 	// together with the whitespace and comments before it (including bytes
-	// read ahead by More). Zero or negative means DefaultMaxSize. Going
-	// over it returns a *SyntaxError whose Err is a *LimitError with Limit
-	// "MaxSize".
+	// read ahead by More). Zero or negative means DefaultMaxSize: the input
+	// is untrusted, so no setting removes the limit, and a program that
+	// needs more sets a large number. Going over it returns a *SyntaxError
+	// whose Err is a *LimitError with Limit "MaxSize".
 	MaxSize int64
 
 	// MaxDepth bounds the nesting of arrays and objects, in levels. Zero or
-	// negative means DefaultMaxDepth. Values above encoding/json's own
-	// limit (10000) are lowered to it, so our error is reported first.
+	// negative means DefaultMaxDepth: the input is untrusted, so no setting
+	// removes the limit, and a program that needs more sets a larger
+	// number. Values above encoding/json's own limit (10000) are lowered to
+	// it, so our error is reported first.
 	// Going over it returns a *SyntaxError whose Err is a *LimitError with
 	// Limit "MaxDepth".
 	MaxDepth int

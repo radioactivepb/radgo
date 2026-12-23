@@ -126,6 +126,14 @@ hostile file cannot take unbounded memory, time or stack.
 - Defaults are safe for untrusted input and generous for real files,
   exported as `DefaultMax…` constants, overridable with an option field
   where zero means the default (`MaxPixels`, `MaxStreamSize`).
+- In a limit option, zero is the default and a negative value is no
+  limit, except where a package's docs say that a limit cannot be turned
+  off or cap it. `encoding/jsonc` and `encoding/msgpack` are such
+  packages: they decode untrusted data, so no setting removes a limit, a
+  negative value means the default and a program that needs more sets a
+  large number. In `encoding/cbor`, `text/diff`, `text/glob`,
+  `net/jsonrpc` and `text/semver` a negative value lifts the limit (some
+  only to a high cap).
 - Going over a limit returns an error wrapping the package's
   `ErrTooLarge` (or a typed error naming the limit), never a panic.
 - Algorithms on untrusted input must not be quadratic (or worse) in the

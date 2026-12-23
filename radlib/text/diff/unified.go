@@ -12,6 +12,10 @@ import (
 // UnifiedOptions means the defaults: Myers, three lines of context, a
 // plain (non-git) header without timestamps. Unified copies what it
 // needs; changing the options afterwards has no effect.
+//
+// The limits are those of Options, where a negative value means no
+// limit; a negative Context or Abbrev, which are not limits, means the
+// default, as zero does.
 type UnifiedOptions struct {
 	// Options choose the algorithm, the limits and how lines compare.
 	// See Unified for what the comparison options do to the patch.
@@ -95,7 +99,7 @@ func Unified(oldName, newName string, a, b []byte, opt *UnifiedOptions) (*FilePa
 		return nil, err
 	}
 	if count(a, Lines) > o.MaxElements || count(b, Lines) > o.MaxElements {
-		return nil, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+		return nil, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	context := uo.Context
 	if context <= 0 {

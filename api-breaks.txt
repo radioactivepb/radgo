@@ -47,3 +47,13 @@ radlib/doc/xlsx: Threshold.Type: field type changed: string -> ThresholdType —
 radlib/doc/xlsx: Validation.Type: field type changed: string -> ValidationType — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
 radlib/doc/xlsx: Validation.Operator: field type changed: string -> Operator — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
 radlib/doc/xlsx: Validation.ErrorStyle: field type changed: string -> ErrorStyle — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
+
+# radgo 0.4: the last look at API that was Experimental in 0.3 before it froze.
+radlib/text/glob: SyntaxError.Pos: field renamed Offset (same meaning) — v0.4.0 — Experimental (new in 0.3); the same name as the offset in jsonc, msgpack and semver, settled before the package graduates (#220)
+radui/widget: CodeEditor.ShowInfo: takes (name, offset, w, opt *InfoOptions) instead of (name, offset, w, above, hover bool); nil options put the info below its text, taking no input — v0.4.0 — Experimental (new in 0.3) method; API.md asks for an options struct rather than adjacent bools (#220)
+radlib/text/diff: LimitError.Limit: holds the bare field name ("MaxElements") instead of "Options.MaxElements" and the like, and Error's message follows — v0.4.0 — Experimental (new in 0.3); as jsonc's LimitError.Limit (#220)
+radlib/text/diff: Options and ApplyOptions and ParseOptions: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
+radlib/text/glob: Options and IgnoreOptions: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
+radlib/net/jsonrpc: Options: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
+radlib/text/semver: Options: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
+radlib/crypto/bcrypt: CompareOptions.MaxCost: a negative value means no limit below MaxCost (31) instead of refusing every hash — v0.4.0 — Experimental (new in 0.3); as most packages (#220)

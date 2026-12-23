@@ -77,8 +77,9 @@ type Options struct {
 	// MaxStderrBytes is how much of the end of the server's standard
 	// error Start keeps. Zero means DefaultMaxStderrBytes.
 	MaxStderrBytes int
-	// MaxMessageSize bounds an incoming message. Zero means
-	// jsonrpc.DefaultMaxMessageSize.
+	// MaxMessageSize bounds an incoming message. Zero or negative means
+	// jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
+	// be turned off.
 	MaxMessageSize int
 	// MaxItems bounds the completion items, locations, diagnostics and
 	// edits of one answer; past it the answer fails with ErrTooLarge
@@ -161,6 +162,9 @@ func newClient(rwc io.ReadWriteCloser, opt *Options, p process, stderr *tail) *C
 	}
 	if o.MaxStderrBytes <= 0 {
 		o.MaxStderrBytes = DefaultMaxStderrBytes
+	}
+	if o.MaxMessageSize <= 0 {
+		o.MaxMessageSize = jsonrpc.DefaultMaxMessageSize
 	}
 	if o.MaxItems <= 0 {
 		o.MaxItems = DefaultMaxItems

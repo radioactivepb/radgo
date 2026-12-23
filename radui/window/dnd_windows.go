@@ -43,7 +43,8 @@ import (
 // until it polls again (uiThread.yield) before answering: the answer is
 // the app's answer for this position, not the previous one. When the app
 // is not waiting (a file dialog's loop is running), the answer is the
-// last one. The effect is a copy where the source allows one, and never
+// last one. Drop asks the same way when its point is not the last
+// DragOver's. The effect is a copy where the source allows one, and never
 // a move of files (dropEffect);
 // the data is read in Drop, before Drop returns, as OLE requires.
 //
@@ -394,21 +395,30 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 		}
 		return hrOK
 	}
-	if nx, ny := t.at(x, y); nx != t.x || ny != t.y {
-		t.x, t.y = nx, ny
-		t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
-		comAddRef(this) // as in targetEnter
-		t.ww.b.letAppAnswer()
-		gone := targetOf(this) != t
-		comRelease(this)
-		if gone {
-			*eff = dropEffectNone
-			return hrOK
-		}
+	if !t.moveTo(this, x, y) {
+		*eff = dropEffectNone
+		return hrOK
 	}
 	*eff = t.effect(*eff)
 	t.helperOver(x, y, *eff)
 	return hrOK
+}
+
+// moveTo tells the app about a new position of the drag, at the screen
+// point x, y, and lets it answer. It reports false when the app closed
+// the window meanwhile.
+func (t *dropTarget) moveTo(this uintptr, x, y int32) bool {
+	nx, ny := t.at(x, y)
+	if nx == t.x && ny == t.y {
+		return true
+	}
+	t.x, t.y = nx, ny
+	t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
+	comAddRef(this) // as in targetEnter
+	t.ww.b.letAppAnswer()
+	gone := targetOf(this) != t
+	comRelease(this)
+	return !gone
 }
 
 func targetLeave(this uintptr) uintptr {
@@ -437,7 +447,13 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 		}
 		return hrOK
 	}
-	t.x, t.y = t.at(x, y)
+	// OLE calls Drop on the release without a DragOver there first, so the
+	// pointer may have moved since the app last answered. Ask it about
+	// this point, or the drop goes to what was under the last one.
+	if !t.moveTo(this, x, y) {
+		*eff = dropEffectNone
+		return hrOK
+	}
 	allowed := *eff
 	*eff = t.effect(allowed)
 	t.active = false

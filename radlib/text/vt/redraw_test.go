@@ -285,3 +285,62 @@ func TestResizeAtRedrawBash53Clears(t *testing.T) {
 		t.Errorf("second: got %q, want %q", got, want)
 	}
 }
+
+// A shell at its prompt clears the screen with no size waiting: the
+// output above the prompt goes into the history, the prompt's own rows
+// do not, and a line taller than the window leaves no copy of its top
+// each time bash 5.3 clears before it draws it again.
+func TestPromptClearKeepsOutput(t *testing.T) {
+	s := NewScreen(20, 4, &Options{Scrollback: 100})
+	s.Write([]byte("1\r\n2\r\n\x1b[?2004h$ echo hi"))
+	s.Write([]byte("\x1b[H\x1b[2J$ echo hi"))
+	if got, want := logicalLines(s), []string{"1", "2", "$ echo hi"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if s.FirstLine() != 0 || s.hist.total != 2 {
+		t.Errorf("history has %d lines, want the 2 of the output", s.hist.total)
+	}
+	line := "$ echo " + strings.Repeat("word ", 30)
+	for range 3 {
+		s.Write([]byte("\r\x1b[H\x1b[2J" + line))
+	}
+	if got, want := logicalLines(s), []string{"1", "2", strings.TrimRight(line, " ")}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// A job's output that came without a line break and wrapped into
+	// the history looks like the top of a tall line. It is not what the
+	// shell draws again, and stays.
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	job := strings.Repeat("job0123456789 ", 12)
+	s.Write([]byte(job))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ echo"))
+	if got := strings.Join(logicalLines(s), "\n"); !strings.Contains(got, "job0123456789 job") || !strings.HasPrefix(got, "1\n2\n") {
+		t.Errorf("output without a line break is gone: %q", got)
+	}
+	// The same job printing the same characters again after a clear
+	// does not make its first output a copy: the shell's drawing came
+	// with the clear, and was not that.
+	zeros := strings.Repeat("0", 150)
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	s.Write([]byte(zeros))
+	s.Write([]byte("\r\x1b[H\x1b[2J$ "))
+	s.Write([]byte(zeros))
+	if got := strings.Count(strings.Join(logicalLines(s), ""), "0"); got < 150+150-4*20 {
+		t.Errorf("%d zeros are left of 300, less the cleared screen of 80", got)
+	}
+	// bash clears twice for Ctrl+L, and may draw more than once in one
+	// Write: one copy of a tall line's top at most, not one each time.
+	s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line))
+	before := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word")
+	for range 5 {
+		s.Write([]byte("\x1b[H\x1b[2J\x1b[H\x1b[2J" + line + "\x1b[H\x1b[2J" + line))
+	}
+	if got := strings.Count(strings.Join(logicalLines(s), " "), "$ echo word"); got > before {
+		t.Errorf("%d drawings of the line are in the text, were %d", got, before)
+	}
+	// A program that is not at a prompt clears as it says.
+	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))
+	if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "run") {
+		t.Errorf("a program's clear kept its screen: %q", got)
+	}
+}

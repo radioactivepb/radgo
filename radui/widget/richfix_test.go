@@ -552,6 +552,56 @@ func TestRichEditorRandomEdits(t *testing.T) {
 	}
 }
 
+func TestRichListNumbers(t *testing.T) {
+	numbers := func(e *RichEditor) (ns []int) {
+		for k, f := range e.doc.paras {
+			if f.Kind == BlockItem && f.Ordered {
+				ns = append(ns, e.number(k))
+			}
+		}
+		return ns
+	}
+	for _, src := range []string{
+		"1. a\n\n7) x\n8) y\n",
+		"1. a\n2. b\n\n7) x\n8) y\n",
+		"1. a\n\n3) x\n",
+		"3. a\n\n3) b\n",
+		"3. a\n\n3) b\n\n3. c\n",
+		"1. a\n   1. b\n\n   5) c\n2. d\n",
+		"- z\n\n  4. a\n\n  9) b\n",
+		"> 2. a\n>\n> 2) b\n",
+		"1. a\n\n0) b\n",
+		"1. [ ] a\n\n4) [x] b\n",
+	} {
+		e := NewRichEditor(nil)
+		e.SetMarkdown(src)
+		want := numbers(e)
+		out := e.Markdown()
+		f := NewRichEditor(nil)
+		f.SetMarkdown(out)
+		if got := numbers(f); !slices.Equal(got, want) || f.Markdown() != out {
+			t.Errorf("%q: shows %v, wrote %q, which shows %v (%q)", src, want, out, got, f.Markdown())
+		}
+	}
+}
+
+// Redo of Tab over several code lines selects them again (#143).
+func TestRichEditorRedoTabSelection(t *testing.T) {
+	e, r := richEditorRoot(t, "```\nab\ncd\n```\n")
+	e.SelectAll()
+	press(r, window.KeyTab, 0)
+	want := e.Text()
+	a, b := e.Selection()
+	if a == b {
+		t.Fatalf("Tab left no selection (%q)", want)
+	}
+	e.Undo()
+	e.Redo()
+	if x, y := e.Selection(); e.Text() != want || x != a || y != b {
+		t.Errorf("redo gives %q with %d,%d; want %q with %d,%d", e.Text(), x, y, want, a, b)
+	}
+}
+
 // A second footnote definition of a label is not read, so an edit that
 // makes one keeps it as text (#150).
 func TestRichEditorSecondNoteDefinition(t *testing.T) {

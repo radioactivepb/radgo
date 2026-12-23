@@ -42,7 +42,7 @@
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
 # linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
-# there. main, v0.3, v0.4, ci/* branches, pull requests, the nightly run and a
+# there. main, v0.4, ci/* branches, pull requests, the nightly run and a
 # dispatch run every job.
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
@@ -193,7 +193,7 @@ jobs:
           # Work branches: linux-amd64 is the only Linux job (see the header).
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             case "$GITHUB_REF" in
-            refs/heads/main | refs/heads/v0.3 | refs/heads/v0.4 | refs/heads/ci/*) ;;
+            refs/heads/main | refs/heads/v0.4 | refs/heads/ci/*) ;;
             *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
             esac
           fi
@@ -322,6 +322,11 @@ jobs:
           # reads these, since artifact downloads need a host the lead may not reach.
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          # What the live test of sys/sound found on this machine, or why it
+          # skipped: a pass alone does not tell.
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="output" and (.Package | endswith("/sys/sound")) and (.Output | contains("live_test.go:"))) |
+              "LIVE-TEST sys/sound \(.Output | ltrimstr("    ") | rtrimstr("\n"))"' | tr -d '\r'
       - name: Windows end-to-end (RADUI_E2E=1)
         # Real windows, popups, OLE and UI Automation on the runner's
         # desktop (radgo #36). The tests skip with a reason when the
@@ -359,7 +364,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
-            ./radui/window ./radui/a11y ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'
@@ -438,6 +443,37 @@ jobs:
           step after "$dir/qa2sys" install status
           has after 'not installed'
           rm -rf "$dir"
+          exit $rc
+      - name: elevate end-to-end (macOS)
+        # radlib/sys/elevate through the real Authorization Services (radgo
+        # #88). There is nobody to type a password, so the throw-away
+        # runner is told to give everyone system.privilege.admin; the rule
+        # is put back after. The test binary goes where only root can
+        # write, as Start demands. GitHub's own machines only.
+        if: always() && runner.os == 'macOS' && runner.environment == 'github-hosted' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          rc=0
+          dir=/Library/PrivilegedHelperTools/radgo-e2e
+          out="$RUNNER_TEMP/elevate-e2e.json"
+          rule="$RUNNER_TEMP/privilege-rule.plist"
+          go test -c -o "$RUNNER_TEMP/elevate.test" ./radlib/sys/elevate
+          sudo mkdir -p "$dir"
+          sudo install -o root -g wheel -m 755 "$RUNNER_TEMP/elevate.test" "$dir/elevate.test"
+          ls -lde / /Library /Library/PrivilegedHelperTools "$dir" "$dir/elevate.test"
+          security authorizationdb read system.privilege.admin > "$rule"
+          sudo security authorizationdb write system.privilege.admin allow
+          # GODEBUG and Malloc* must not reach the helper: it refuses the first.
+          GODEBUG=panicnil=0 MallocScribble=1 RADLIB_ELEVATE_E2E=silent go tool test2json -p git.radon.win/radon/radgo/radlib/sys/elevate \
+            "$dir/elevate.test" -test.v=test2json -test.count=1 -test.timeout=5m -test.run 'E2E$' > "$out" || rc=$?
+          sudo security authorizationdb write system.privilege.admin < "$rule" || rc=1
+          sudo rm -rf "$dir" "$RUNNER_TEMP/elevate.test"
+          jq -rj 'select(.Action=="output") | .Output' "$out"
+          scripts/gotest-summary.sh "$out" "${{ matrix.name }} elevate e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | sort -u
+          if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
           exit $rc
       - name: elevate end-to-end (RADLIB_ELEVATE_E2E=1)
         # radlib/sys/elevate through real ShellExecuteEx runas (radgo #21).

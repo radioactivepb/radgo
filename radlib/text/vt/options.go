@@ -20,8 +20,13 @@ type Options struct {
 
 	// MaxImageBytes bounds the decoded pixels, frames included, of all
 	// images the screen keeps, in bytes. Past it the oldest images are
-	// dropped. Zero or negative means DefaultMaxImageBytes (there is no
-	// "no limit" setting, unlike the MaxSize fields of other packages).
+	// dropped. It is the limit for one image too, at 4 bytes a pixel and
+	// at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
+	// is refused before it is decoded. Up to this limit a small
+	// compressed file can ask for all of it, and decoding takes up to
+	// three times the image's size for a moment. Zero or negative means
+	// DefaultMaxImageBytes (there is no "no limit" setting, unlike the
+	// MaxSize fields of other packages).
 	MaxImageBytes int
 
 	// FileMedia lets programs have images read from files and shared

@@ -109,6 +109,7 @@ func TestDragImageFileEnd(t *testing.T) {
 			{"copied", dragOpCopy, false, 1},
 		} {
 			b := &cocoaBackend{app: &App{}}
+			b.dnd.out = &ownDrag{}
 			if !c.closed {
 				b.dnd.srcWin = &cocoaWindow{w: &Window{}}
 			}

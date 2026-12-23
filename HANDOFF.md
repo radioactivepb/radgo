@@ -65,12 +65,12 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
-- 0.3.1: open are #153, #154 (both low), #157 (ready on `v0.3.1-appimage-env`), #158, #159 (ready on `v0.3.1-tab-drag-sideways`), #160 (test fix ready on `v0.3.1-resize-test-settle`) and soft small text (thread "Fix fuzzy text in radgo windows"). The tag needs Josh's yes.
+- 0.3.1: `main` holds #157, #159, #160 and the clangd test for Apple's clangd. `v0.3.1-missing-ui-font` (#162) and the text drawing branch (`v0.3.1-fuzzy-text`) change how text looks and wait until Josh has seen them. Open: #153, #154 (both low), #158. The tag needs Josh's yes.
 
 ### 0.4 (`v0.4`)
 
 - In: phase 1 (PLAN.md on that branch), #65 pictures, #90, #92 colour glyphs, #7 and #20 sound, #24 folder sync, and the 0.4 fixes of the bug hunt. Sound and folder sync have not run on macOS or Windows yet.
-- Next: merge `main` forward, merge `v0.4-117-cron-prev`, get a green GitHub run, then #61, #75, #50 and #88.
+- Next: get a green GitHub run, then #61, #75, #50 and #88.
 - Other branches: `v0.4-mac-widget-e2e`, `v0.4-105-cli-live-redraw` (a probe only, #118).
 - The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, small text compared with the system's own apps on all three (radui #192 asked for it; the 0.3 kit lacked it), answering No to the Windows administrator prompt, VoiceOver, listening to sound, and paste from the real Word and Google Docs.
 

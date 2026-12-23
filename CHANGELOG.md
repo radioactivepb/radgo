@@ -86,7 +86,6 @@ Branch `v0.4`.
 - app/build: `Step.Inputs` follows a folder that is a symbolic link; it counted as empty, so the step stayed cached when its files changed (#196).
 
 ### RadUI
-- window (macOS): after an Open, Save or print panel the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
 - window (macOS, #116): while a modal window is open, Cmd+Q no longer asks to quit when the app's Quit item (`MenuRoleQuit`) is disabled (`MenuItem.ForModal`, Experimental, tells that from one disabled only for the dialog) or another menu item has the key; that item's key arrives as a KeyEvent. A `ShortcutEditor` that is recording gets Cmd+Q, Cmd+H, Cmd+M, Cmd+W and the other keys the menu bar takes: `Window.SetShortcutCapture` and `widget.ShortcutCapturer` (both Experimental).
 - a11y, widget (#68, Experimental): screen readers can tell bold, italic, strikethrough, code, spelling errors and links in a RichEditor, on Linux, Windows and macOS, and headings and lists on Windows. New `Text.Runs`, `TextRun`, `TextAttr` and `TextBlock`; each link is a child node that can be followed.
 - widget/lspedit (#181, Experimental): `Servers` runs the language servers of an app from a table, one per server and project root. A server that is not installed is reported as such (`StatusNotInstalled`) and not restarted; `Workspace` gains `Status` and `Restart`, `Binding` gains `Workspace`, and `Close` now waits for a server that is still starting. With no server running, the editor keeps its own completion. The `lspedit` example holds such a table and opens any file.
@@ -136,6 +135,11 @@ Branch `v0.4`.
 - widget: screen readers on Linux and macOS no longer read hidden columns, or the old column order, in a table's rows (#210).
 - widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).
 - window (Wayland): a drop that cannot be read is no longer reported to its source as done, after which the source of a move may delete the file (#207). A second drag ends an unfinished first one with a `DragEndEvent` (#208).
+
+## Unreleased (0.3.3)
+
+### RadUI
+- window (macOS): after an Open or Save dialog the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
 
 ## 0.3.2 (2026-12-23)
 

@@ -100,6 +100,7 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		// (#172).
 		keepInFront(w)
 		keepInFront(float)
+		pump(100 * time.Millisecond)
 		// covered moves the pointer to p and reports whether a press there
 		// would go to another program.
 		covered := func(p [2]float64) bool {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
@@ -64,6 +65,8 @@ func TestPreferred(t *testing.T) {
 	desk := &fontconfig.Desktop{UI: fontconfig.DesktopFont{Family: "Helvetica", Size: 11},
 		Monospace: fontconfig.DesktopFont{Family: "Hack", Size: 10}}
 	useSettings(t, testConfig(t), desk, "en-us")
+	helvetica := NewIndex([]Font{{Info: sfnt.Info{Family: "Helvetica"}}}, nil)
+	installedFonts = func() *Index { return helvetica }
 	linuxSans := sansFor("linux")
 	cases := []struct {
 		family, lang string

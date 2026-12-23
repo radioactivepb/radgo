@@ -17,9 +17,15 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - text/vt (#158, #151): when a shell at its prompt clears the whole screen (Ctrl+L, and bash from 5.3 on before it draws a typed line taller than the window again), the rows above the prompt go into the history instead of being erased. The rows of the line itself that are already in the history are removed when the drawing that comes with the clear is the old one again, so a resize or a key leaves no copy of the line's top; in any other case they stay. It applies while no line break but the prompt's own has come since the shell drew, and not with `SetClearKeeps`; otherwise, and for any other program, the clear is as before. zsh is only known to be at its prompt after a resize.
+- sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157). A program whose own AppImage was moved or deleted while it runs now gets an error instead of registering a path that does not exist. A wrong entry that sys/assoc already wrote stays until the program calls `Unregister` and `Register` again.
+- app/install, app/update: a program is known to run from an AppImage also when the temporary folder is reached through a link with `--appimage-extract-and-run`, and when the AppImage's start script sets `APPDIR` to a folder inside it (#157).
+- font/sysfont (Linux, BSD): where the UI font chosen in the desktop's settings is not installed, `SansSerif` and `Preferred("system-ui", …)` give the substitute that `fc-match` and Qt pick. On Fedora with KDE's font set to Segoe UI that is Adwaita Sans; it was Cantarell (#162).
+- storage/kv: `Open` creates a database again where a crash left its file unfinished while it was being created, also when an earlier version left it. Such a file failed with "the file is shorter than its 2 pages" until it was deleted. A file of at most two pages with nothing but zero bytes counts as unfinished too; every other file that is not a database still gives a `CorruptError` and is not written to (#167).
 
 ### RadUI
-- widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.
+- widget, widget/dock: a floating panel's tab can be dragged out of its small window sideways, not only up or down. `TabBar.OnDragOut` is now also asked when the pointer is out of the window and more than one bar height past an end of the bar. So a tab of a docked group at the window's edge, pulled that far out sideways, now floats too, as it did above the window (#159).
+- widget/emojipicker: ":shortcode" completion offers the shortest shortcodes first, and those of one length in the picker's order, so ":thu" offers thumbs up before thumbs down and ":hea" the heart first (#165).
+- widget: a press of a mouse button, or a popover or menu opening, hides a widget's tooltip until the pointer has left the widget, so it no longer comes up over the popover that a click opened (#166).
 
 ## 0.3.0 (2026-12-22)
 

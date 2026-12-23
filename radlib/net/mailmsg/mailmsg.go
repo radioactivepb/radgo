@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
@@ -45,8 +46,9 @@ var (
 	// ContentID, or inline parts in a message without HTML.
 	ErrMissingContentID = errors.New("mailmsg: inline part without content ID, or without HTML")
 	// ErrUnsupportedType is returned for a part whose content type is
-	// multipart/* or message/*, which this package does not build.
-	ErrUnsupportedType = errors.New("mailmsg: unsupported part content type")
+	// multipart/* or message/*, which this package does not build. It
+	// matches errors.ErrUnsupported.
+	ErrUnsupportedType = errs.Unsupported("mailmsg: unsupported part content type")
 )
 
 // Message is one message to write. The zero value with From and one

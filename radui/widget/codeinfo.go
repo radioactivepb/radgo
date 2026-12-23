@@ -67,7 +67,9 @@ func (b *codeInfoBox) Event(e Event) bool {
 }
 
 // OffsetAt returns the text offset nearest p, a point in the editor's
-// coordinates (as PointerEvent.Pos gives them).
+// coordinates (as PointerEvent.Pos gives them). OffsetRect answers in
+// window coordinates: subtract WindowRect's X and Y from a point of its
+// rectangle before passing it here.
 func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 	if c.Theme() == nil {
 		return 0
@@ -77,7 +79,8 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 }
 
 // OffsetRect returns the rectangle of the character at off, in window
-// coordinates, one line high; at the end of a line it is one cell wide.
+// coordinates (not the editor's, which OffsetAt takes), one line high; at
+// the end of a line it is one cell wide.
 // It is empty while the editor has no theme (is not in a Root).
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	if c.Theme() == nil {

@@ -137,7 +137,10 @@ func (d *taskDialog) plainBox(raw *rawPage) {
 func (d *taskDialog) loop(raw *rawPage) {
 	runtime.LockOSThread() // the thread ends with the dialog
 	defer close(d.done)
-	hr, _, _ := procTaskDialogIndirect.Call(raw.config(), 0, 0, 0)
+	// Windows greys the check box out when nothing takes its last state,
+	// although the callback hears of every change.
+	box := new(int32)
+	hr, _, _ := procTaskDialogIndirect.Call(raw.config(), 0, 0, uintptr(unsafe.Pointer(box)))
 	if d.h == 0 { // never made
 		d.failed = true
 		text := raw.plain

@@ -42,7 +42,10 @@ func sample() *drawing.Drawing {
 }
 
 // normalize maps what Write stores to what the test reader reports.
-func normalize(d *drawing.Drawing) {
+func normalize(d *drawing.Drawing) { normalizeAs(d, R2000) }
+
+// normalizeAs is normalize for a version.
+func normalizeAs(d *drawing.Drawing, v Version) {
 	for i, e := range d.Entities {
 		st := e.EntityStyle()
 		if st.Layer == "0" {
@@ -53,11 +56,17 @@ func normalize(d *drawing.Drawing) {
 		}
 		// Read gives the palette colour of an index from 1 to 255, as
 		// cad/dxf's Read does.
-		st.Color = drawing.Color{}
-		if st.ACI > 0 && st.ACI < 256 {
+		trueColor := st.TrueColor && v >= R2004 && st.ACI != 7
+		if trueColor && st.ACI == drawing.ACIByBlock {
+			st.ACI = drawing.NearestACI(st.Color) // ENC index 0 says nothing
+		}
+		if !trueColor {
+			st.Color = drawing.Color{}
+		}
+		if !trueColor && st.ACI > 0 && st.ACI < 256 {
 			st.Color = drawing.ACIColor(st.ACI)
 		}
-		st.TrueColor = false
+		st.TrueColor = trueColor
 		if st.Lineweight > 0 {
 			st.Lineweight = drawing.Lineweights()[lwIndex(st.Lineweight)]
 			if st.Lineweight == 0 {
@@ -107,7 +116,7 @@ func normalize(d *drawing.Drawing) {
 		}
 	}
 	for i := range d.Layers {
-		d.Layers[i] = storedLayer(d.Layers[i])
+		d.Layers[i] = storedLayerAs(d.Layers[i], v)
 	}
 }
 
@@ -115,8 +124,14 @@ func normalize(d *drawing.Drawing) {
 // every object and returns the decoded drawing.
 func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 	t.Helper()
+	return roundTripAs(t, d, "")
+}
+
+// roundTripAs is roundTrip for a version.
+func roundTripAs(t testing.TB, d *drawing.Drawing, v Version) (*drawing.Drawing, []byte) {
+	t.Helper()
 	var buf bytes.Buffer
-	if err := Write(&buf, d, nil); err != nil {
+	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := readDWG(buf.Bytes())
@@ -265,6 +280,11 @@ func TestWriteErrors(t *testing.T) {
 func TestParseVersion(t *testing.T) {
 	for _, s := range []string{"R2000", "r2000", " 2000 ", "AC1015", "ac1015"} {
 		if v, err := ParseVersion(s); v != R2000 || err != nil {
+			t.Errorf("%q: %v %v", s, v, err)
+		}
+	}
+	for _, s := range []string{"R2004", "r2004", " 2004 ", "AC1018", "ac1018"} {
+		if v, err := ParseVersion(s); v != R2004 || err != nil {
 			t.Errorf("%q: %v %v", s, v, err)
 		}
 	}

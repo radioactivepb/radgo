@@ -247,12 +247,20 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	for i := 0; i < 4; i++ {
 		m.bd() // window
 	}
-	m.text()
+	r2004 := f.ver >= R2004
+	if !r2004 {
+		m.text() // plot view name
+	}
 	r.Paper.Num, r.Paper.Den = m.bd(), m.bd()
 	m.text()
 	m.bs()
 	for i := 0; i < 3; i++ {
 		m.bd()
+	}
+	if r2004 { // shade plot
+		m.bs()
+		m.bs()
+		m.bs()
 	}
 	r.Name = decodeString(m.text())
 	tab = m.bl()
@@ -268,10 +276,21 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	m.bs()
 	m.bd3r()
 	m.bd3r()
+	viewports := 0
+	if r2004 {
+		viewports = int(int32(m.rl()))
+		o.ref(5) // plot view
+	}
 	rec := o.ref(4).h
 	o.ref(4)
 	o.ref(5)
 	o.ref(5)
+	if viewports < 0 || viewports > o.hs.left()/8 {
+		return l, 0, false, formatErr("layout %X: %d viewports", h, viewports)
+	}
+	for i := 0; i < viewports; i++ {
+		o.ref(4)
+	}
 	if err := o.done(); err != nil {
 		return l, 0, false, err
 	}
@@ -286,32 +305,24 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	// shows the model from above counts.
 	var best isheet.Viewport
 	own := true
-	var loop loopCheck
-	for e := br.first; e != 0; {
-		if loop.seen(e) {
-			return l, 0, false, formatErr("entity list loops")
-		}
-		eo, err := f.obj(e, -1)
-		if err != nil {
-			return l, 0, false, err
-		}
+	err = f.walk(br, func(eo *rdObj) error {
 		if !eo.entity {
-			return l, 0, false, formatErr("object %X of type %#x in a sheet", e, eo.typ)
+			return formatErr("object %X of type %#x in a sheet", eo.handle, eo.typ)
 		}
 		if eo.typ == typeViewport {
 			v, shows, err := f.viewport(eo)
 			if err != nil {
-				return l, 0, false, err
+				return err
 			}
 			if !own && shows && v.Width*v.Height > best.Width*best.Height {
 				best = v
 			}
 			own = false
 		}
-		if e == br.last {
-			break
-		}
-		e = eo.next
+		return nil
+	})
+	if err != nil {
+		return l, 0, false, err
 	}
 	if best.Width == 0 {
 		return l, 0, false, nil
@@ -349,11 +360,21 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 	}
 	m.bd()
 	m.bs()
+	pointer, rest := hardPointer, 3 // clip boundary, two UCSs
+	if f.ver >= R2004 {
+		m.bs()                // shade plot mode
+		pointer = softPointer // §20.4.38 p. 134
+	} else {
+		rest = 4 // VP ENT HDR too
+	}
 	if frozen < 0 || frozen > o.hs.left()/8 {
 		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)
 	}
-	for i := 0; i < frozen+4; i++ {
-		o.ref(5) // frozen layers, clip boundary, VP ENT HDR, two UCSs
+	for i := 0; i < frozen; i++ {
+		o.ref(pointer)
+	}
+	for i := 0; i < rest; i++ {
+		o.ref(hardPointer)
 	}
 	v.View.X += target[0]
 	v.View.Y += target[1]

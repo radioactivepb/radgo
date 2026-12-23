@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"slices"
 	"time"
 )
@@ -207,7 +208,8 @@ var errFrameBusy = fmt.Errorf("EBUSY:too much frame work for the data sent so fa
 // frameWorkBurst times the image budget. Write pays the debt back by frameWorkPerByte a byte, so
 // frame work stays proportional to input.
 func (s *Screen) chargeFrameWork(n int) bool {
-	if s.gfx.frameDebt+int64(n) > frameWorkBurst*int64(max(s.maxImageBytes, DefaultMaxImageBytes)) {
+	budget := min(int64(max(s.maxImageBytes, DefaultMaxImageBytes)), math.MaxInt64/2/frameWorkBurst)
+	if s.gfx.frameDebt+int64(n) > frameWorkBurst*budget {
 		return false
 	}
 	s.gfx.frameDebt += int64(n)

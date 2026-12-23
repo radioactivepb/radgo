@@ -23,8 +23,8 @@ type Options struct {
 	// dropped. It is the limit for one image too, at 4 bytes a pixel and
 	// at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
 	// is refused before it is decoded. Up to this limit a small
-	// compressed file can ask for all of it, and decoding takes up to
-	// three times the image's size for a moment. Zero or negative means
+	// compressed file can ask for all of it, and decoding can take four
+	// times the image's size for a moment. Zero or negative means
 	// DefaultMaxImageBytes (there is no "no limit" setting, unlike the
 	// MaxSize fields of other packages).
 	MaxImageBytes int

@@ -195,7 +195,7 @@ func (s *Screen) imageLimit() int64 {
 func (s *Screen) payloadLimit() int64 { return max(s.imageLimit(), maxPayload) }
 
 // base64Limit is payloadLimit in base64.
-func (s *Screen) base64Limit() int64 { return s.payloadLimit() * 4 / 3 }
+func (s *Screen) base64Limit() int64 { return (s.payloadLimit() + 2) / 3 * 4 }
 
 // fitsLimit reports whether a w by h image, at bpp bytes a pixel, is
 // within limit bytes.

@@ -40,8 +40,13 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 	default:
 		return false
 	}
-	win := ev.Send("window")
-	if win == 0 || b.windowFor(win) != nil || win != b.nsapp.Send("keyWindow") {
+	// As -sendEvent: does, go by the key window, not by the event's: they
+	// can differ around a panel that another process runs (Save as PDF).
+	win := b.nsapp.Send("keyWindow")
+	if win == 0 {
+		win = ev.Send("window")
+	}
+	if win == 0 || b.windowFor(win) != nil {
 		return false
 	}
 	if typ == evKeyUp {

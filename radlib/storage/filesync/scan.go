@@ -99,6 +99,13 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			if mine && sidecar && n.kind != kindDir && (names[strings.ToLower(owner)] || owner == ".") {
 				continue // "._." is for the drive's top folder
 			}
+			if rest, ours := strings.CutPrefix(owner, reserved+r.s.st.pair+"-"); mine && sidecar && ours && n.kind == kindFile &&
+				(strings.HasPrefix(rest, "t") || strings.HasPrefix(rest, "h")) {
+				// macOS did not take it along when the file got its name. It
+				// holds no content, and it would stay for ever.
+				out.temps = append(out.temps, p)
+				continue
+			}
 			if entries++; entries > r.s.opt.MaxEntries {
 				return nil, fmt.Errorf("%w: %v holds more than %d files and folders", ErrTooLarge, side, r.s.opt.MaxEntries)
 			}

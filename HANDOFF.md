@@ -71,7 +71,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 - In: phase 1 (PLAN.md on that branch), #65 pictures, #90, #92 colour glyphs, #7 and #20 sound, #24 folder sync, and the 0.4 fixes of the bug hunt. Sound and folder sync have not run on macOS or Windows yet.
 - Next: get a green GitHub run, then #61, #75, #50 and #88.
-- Other branches: `v0.4-mac-widget-e2e`, `v0.4-105-cli-live-redraw` (a probe only, #118).
+- Other branches: `v0.4-105-cli-live-redraw` (a probe only, #118).
 - The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, small text compared with the system's own apps on all three (radui #192 asked for it; the 0.3 kit lacked it), answering No to the Windows administrator prompt, VoiceOver, listening to sound, and paste from the real Word and Google Docs.
 
 ### Other open items

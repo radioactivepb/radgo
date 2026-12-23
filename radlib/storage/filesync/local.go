@@ -583,6 +583,15 @@ func (l *local) clock(name string) (int64, error) {
 
 func (l *local) checkName(name string) error { return checkName(name) }
 
+func (l *local) sidecars() bool {
+	f, err := l.root.Open(".")
+	if err != nil {
+		return false // the scan will say so
+	}
+	defer f.Close()
+	return makesSidecars(f)
+}
+
 // full marks an error that means that the disk is full.
 func full(err error) error {
 	if err != nil && isFull(err) {

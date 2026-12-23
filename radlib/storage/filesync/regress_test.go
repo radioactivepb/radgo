@@ -2,6 +2,7 @@ package filesync
 
 import (
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -254,5 +255,104 @@ func TestNameOfStuckFileTaken(t *testing.T) {
 		if got := p.a.files(false); len(got) != 2 {
 			t.Errorf("A:\n%s", show(got))
 		}
+	}
+}
+
+// macOS keeps "._" files on drives that cannot store attributes. They are no
+// files of the user, and they come and go with the file beside them.
+func TestSidecars(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		p := newMemPair(t, 1)
+		p.b.sidecars, p.a.sidecars = true, both
+		p.save(p.a, "x", "one")
+		p.mkdir(p.a, "d")
+		p.save(p.a, "d/y", "two")
+		p.save(p.b, "z", "three")
+		p.sync()
+		r, err := p.later()
+		if err != nil || len(r.Done) != 0 || len(r.Skipped) != 0 {
+			t.Errorf("both %v: second Sync: %+v, %v", both, r, err)
+		}
+		p.save(p.b, "x", "one, edited")
+		p.a.removeAll("d")
+		if r, err = p.later(); err != nil || len(r.Skipped) != 0 {
+			t.Errorf("both %v: Sync: %+v, %v", both, r, err)
+		}
+		for _, d := range []*memDisk{p.a, p.b} {
+			if got := d.files(false); len(got) != 2 || got["x"] != "one, edited" || got["z"] != "three" {
+				t.Errorf("both %v: got\n%s", both, show(got))
+			}
+		}
+	}
+}
+
+// A user's own file with such a name cannot be on such a drive. It is
+// reported, and never deleted for its absence there.
+func TestOwnSidecarName(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "._x", "mine")
+	p.sync() // where nothing is special, it is a file like any other
+	p.want("._x", "mine")
+	p.b.removeAll("._x")
+	p.save(p.b, "._alone", "left over")
+	p.b.sidecars = true
+	for range 2 {
+		r, err := p.later()
+		if err != nil || len(r.Done) != 0 || !has(r.Skipped, A, "._x", ErrName) || !has(r.Skipped, B, "._alone", ErrName) {
+			t.Errorf("Sync: %+v, %v", r, err)
+		}
+	}
+	if a, b := p.a.files(false), p.b.files(false); a["._x"] != "mine" || len(a) != 2 || b["._alone"] != "left over" || len(b) != 2 {
+		t.Errorf("A:\n%sB:\n%s", show(a), show(b))
+	}
+}
+
+// heldTree has a file that cannot be looked at, with a name that its side
+// does not like.
+type heldTree struct {
+	refuseTree
+	name string
+	err  error
+}
+
+func (h heldTree) list(dir string) ([]node, error) {
+	list, err := h.refuseTree.list(dir)
+	for i, n := range list {
+		if n.name == h.name {
+			list[i] = node{name: n.name, err: h.err}
+		}
+	}
+	return list, err
+}
+
+// A file is skipped for its name only if that is why it cannot be opened.
+func TestHeldBadName(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "nul.txt", "1")
+	p.save(p.b, "nul.txt", "1")
+	p.sync()
+	p.save(p.a, "nul.txt", "2")
+	wrap := p.s.wrap
+	hold := func(err error) {
+		p.s.wrap = func(side Side, tr tree) tree {
+			if tr = wrap(side, tr); side == A && err != nil {
+				return heldTree{refuseTree{tr}, "nul.txt", err}
+			}
+			return refuseTree{tr}
+		}
+	}
+	hold(fs.ErrPermission)
+	if r, err := p.later(); !has(r.Failed, A, "nul.txt", fs.ErrPermission) || len(r.Skipped) != 0 {
+		t.Errorf("held: %+v, %v", r, err)
+	}
+	hold(nil)
+	if r, err := p.later(); err != nil || len(r.Done) != 1 || r.Done[0].Op != Replace {
+		t.Errorf("free again: %+v, %v", r, err)
+	}
+	p.want("nul.txt", "2")
+	hold(errors.New("no such device"))
+	if r, err := p.later(); err != nil || !has(r.Skipped, A, "nul.txt", ErrName) {
+		t.Errorf("a device: %+v, %v", r, err)
 	}
 }

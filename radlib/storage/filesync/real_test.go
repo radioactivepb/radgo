@@ -6,13 +6,51 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // realDisk is a folder below the test's temporary folder.
-type realDisk struct{ dir string }
+type realDisk struct {
+	dir string
+	// saves gives each version that is saved a modification time of its own
+	// if it is not nil. See newRealWorld.
+	saves *atomic.Int64
+}
+
+// setTime is called for each version that is saved.
+func (d realDisk) setTime(path string) error {
+	if d.saves == nil {
+		return nil
+	}
+	t := time.Unix(1.6e9+2*d.saves.Add(1), 0)
+	return os.Chtimes(path, t, t)
+}
+
+// coarseTimes reports whether file times in dir have steps of a second or
+// more, as on HFS+ and FAT.
+func coarseTimes(t testing.TB, dir string) bool {
+	t.Helper()
+	p := filepath.Join(dir, "times")
+	defer os.Remove(p)
+	for range 3 {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.ModTime().Nanosecond() != 0 {
+			return false
+		}
+		time.Sleep(7 * time.Millisecond)
+	}
+	return true
+}
 
 func (d realDisk) p(p string) string { return filepath.Join(d.dir, filepath.FromSlash(p)) }
 
@@ -22,10 +60,16 @@ func (d realDisk) write(p, data string, inPlace bool) error {
 		return fs.ErrExist
 	}
 	if inPlace {
-		return os.WriteFile(d.p(p), []byte(data), 0o644)
+		if err := os.WriteFile(d.p(p), []byte(data), 0o644); err != nil {
+			return err
+		}
+		return d.setTime(d.p(p))
 	}
 	tmp := d.p(p) + ".saving"
 	if err := os.WriteFile(tmp, []byte(data), 0o644); err != nil {
+		return err
+	}
+	if err := d.setTime(tmp); err != nil {
 		return err
 	}
 	err = os.Rename(tmp, d.p(p))
@@ -60,6 +104,11 @@ func (d realDisk) files(all bool) map[string]string {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if owner, ok := strings.CutPrefix(e.Name(), "._"); ok && runtime.GOOS == "darwin" {
+			if _, err := os.Lstat(filepath.Join(filepath.Dir(path), owner)); err == nil {
+				return nil // the system's own, see tree.sidecars
+			}
 		}
 		switch {
 		case e.IsDir():
@@ -108,9 +157,16 @@ func newRealWorld(t testing.TB, seed int64) *world {
 	w.now = time.Now()
 	w.names = []string{"a", "b", "c.txt", "d", "e"} // the system may ignore case
 	dir := tempDir(t)
+	// The sync gets a clock that jumps ahead, so it may take the last step
+	// of the disk's clock for over when it is not. Where the steps are long,
+	// two saves of the same size would then look the same.
+	var saves *atomic.Int64
+	if coarseTimes(t, dir) {
+		saves = new(atomic.Int64)
+	}
 	var f [2]Folder
 	for i, name := range []string{"A", "B"} {
-		d := realDisk{filepath.Join(dir, name)}
+		d := realDisk{dir: filepath.Join(dir, name), saves: saves}
 		if err := os.Mkdir(d.dir, 0o755); err != nil {
 			t.Fatal(err)
 		}

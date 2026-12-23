@@ -59,7 +59,8 @@ type AppOptions struct {
 	//		return // the running copy has our arguments
 	//	}
 	//
-	// When a copy holds the lock but sending to it fails, RunApp
+	// When that copy ends before it has taken them, this one runs in
+	// its place. When it holds the lock but sending to it fails, RunApp
 	// returns an error that does not match instance.ErrRunning (and
 	// wraps the sending error), so main reports it rather than exiting
 	// as if the running copy had the arguments.
@@ -229,7 +230,8 @@ var appInstanceOptions *instance.Options
 // startInstance is instance.Start with appInstanceOptions: it takes the
 // lock for id or sends args to the instance that holds it and returns
 // instance.ErrRunning once that one has answered. When sending fails
-// it returns an error wrapping that failure, not instance.ErrRunning.
+// it takes the lock if that instance has ended, and otherwise returns an
+// error wrapping that failure, not instance.ErrRunning.
 func startInstance(ctx context.Context, id string, args []string) (*instance.Instance, error) {
 	inst, err := instance.Lock(id, appInstanceOptions)
 	if !errors.Is(err, instance.ErrRunning) {
@@ -237,10 +239,18 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := instance.Send(ctx, id, appInstanceOptions, instance.NewMessage(args)); err != nil {
-		return nil, fmt.Errorf("widget: RunApp: another copy is running, but sending to it failed: %w", err)
+	sendErr := instance.Send(ctx, id, appInstanceOptions, instance.NewMessage(args))
+	if sendErr == nil {
+		return nil, instance.ErrRunning
 	}
-	return nil, instance.ErrRunning
+	// A copy that is ending closes its socket just before the lock.
+	for i := 0; i < 20 && ctx.Err() == nil; i++ {
+		if inst, err := instance.Lock(id, appInstanceOptions); !errors.Is(err, instance.ErrRunning) {
+			return inst, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("widget: RunApp: another copy is running, but sending to it failed: %w", sendErr)
 }
 
 // serveInstance hands each message from a later launch to onOpen on

@@ -1170,11 +1170,9 @@ func (t *Table) Access(c *AccessContext) {
 		// scroll and counts them.
 		c.Node.Scroll = l.s.access(l.accStep())
 		c.Node.Grid = &a11y.Grid{Rows: l.count, Cols: t.shownCount()}
-		if c.root.accCells {
-			// The cells follow the columns, which the rows' widget
-			// does not hear of: build it again with the table.
-			l.accDirty = true
-		}
+		// The rows' names and cells follow the columns, which the rows'
+		// widget does not hear of: build it again with the table.
+		l.accDirty = true
 	}
 	h := t.headerH()
 	pos := -1 // the column's place among the shown ones

@@ -13,7 +13,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
-## 0.3.1 (2026-12-22)
+## 0.3.1 (2026-12-23)
 
 Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).
 

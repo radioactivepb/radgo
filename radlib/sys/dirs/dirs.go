@@ -269,8 +269,9 @@ func (d *Dirs) list(env string, def ...string) []string {
 // that is unknown. Releases before this change (v0.4.0 and earlier)
 // used \tmp\runtime-<uid> there, so a program built with an older version
 // and one built with a newer one use different directories: during an
-// upgrade the two don't see each other's sockets or locks (app/instance
-// would not find a running instance of the other version).
+// upgrade the two don't see each other's sockets or locks. On Windows
+// EnsurePrivate checks nothing, so the directory is as private as the one
+// TMP names; one in StateHome is private to the user.
 func (d *Dirs) TempRuntimeDir(app string) string {
 	var tmp string
 	if d.goos == "windows" {

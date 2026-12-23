@@ -1,0 +1,18 @@
+//go:build !windows
+
+package instance
+
+import "git.radon.win/radon/radgo/radlib/sys/dirs"
+
+// userDir is the folder for the files when Options.Dir is empty.
+func userDir() (string, error) {
+	d := dirs.Default()
+	if rd, ok := d.RuntimeDir(); ok {
+		return rd, nil
+	}
+	// The fallback lives in the shared temporary directory under a name
+	// anyone can guess, so it must be checked: in a directory another user
+	// made, they could read what later launches send, talk to the
+	// instance, or make the lock file a link to one of our files.
+	return dirs.EnsurePrivate(d.TempRuntimeDir(""))
+}

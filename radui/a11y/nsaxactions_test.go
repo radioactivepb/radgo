@@ -24,6 +24,36 @@ func TestActionMaskDisclose(t *testing.T) {
 	}
 }
 
+// The keyboard focus can be set on an element that takes it now, as on
+// Windows and Linux; taking it away asks for nothing (#244).
+func TestFocusRequest(t *testing.T) {
+	area := &Node{Role: RoleTextArea, States: Focusable | Editable, Text: &Text{}}
+	for _, c := range []struct {
+		n    *Node
+		arg  uintptr
+		want bool
+	}{
+		{area, 1, true},
+		{area, 0xff01, true}, // only the low byte counts
+		{area, 0, false},
+		{area, 0xff00, false},
+		{&Node{Role: RoleButton, States: Focusable}, 1, true},
+		{&Node{Role: RoleButton, States: Focusable | Disabled}, 1, false},
+		{&Node{Role: RoleLabel}, 1, false},
+		{nil, 1, false},
+	} {
+		if got := focusRequest(c.n, c.arg); got != c.want {
+			t.Errorf("focusRequest(%+v, %#x) = %v, want %v", c.n, c.arg, got, c.want)
+		}
+	}
+	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true}); got != want {
+		t.Errorf("text area: %+v, want %+v", got, want)
+	}
+	if got, want := settableOf(&Node{Role: RoleButton, States: Focusable}), (settable{focus: true}); got != want {
+		t.Errorf("button: %+v, want %+v", got, want)
+	}
+}
+
 // Setting a row's disclosed attribute asks for Expand (YES) or Collapse
 // (NO), but only when the row offers that action now: disclosing an
 // expanded row, or a row without children, asks for nothing.

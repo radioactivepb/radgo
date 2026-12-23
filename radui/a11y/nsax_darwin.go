@@ -23,8 +23,9 @@ import (
 // recorded calls to the adapter (darwin.HandleRecorded) when it polls.
 // A tree item's Expand and Collapse come the same way, as VoiceOver
 // setting its disclosed attribute (setAccessibilityDisclosed:), and so
-// do a text field's new selection and text. The questions about a range
-// of text are the exception: they call into Go (nsaxtext_darwin.go).
+// do the focus and a text field's new selection and text. Two kinds of
+// question are the exception and call into Go: those about a range of
+// text (nsaxtext_darwin.go), and what can be set (settableMethod).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
 // The window node is the content view itself, which AppKit leaves out of
@@ -73,6 +74,8 @@ type axElem struct {
 	// asked is the text an assistive technology set since the last
 	// update, or nil: a selection it sets next is a range of that.
 	asked *string
+	// settable is what axSettables holds for the element.
+	settable settable
 }
 
 var axActions = []struct {
@@ -99,6 +102,11 @@ const (
 	selectSel = "setAccessibilitySelectedTextRange:"
 	valueSel  = "setAccessibilityValue:"
 )
+
+// focusedSel is the setter that VoiceOver moves the keyboard focus to an
+// element with. Every element implements it as discloseSel is; whether
+// it takes the focus just now is settableMethod's answer.
+const focusedSel = "setAccessibilityFocused:"
 
 // boolType is BOOL's Objective-C type encoding: bool on arm64, signed
 // char on amd64.
@@ -221,13 +229,13 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	if focus != w.focus {
 		if w.focus != 0 {
 			if _, alive := a.elems[w.focus]; alive {
-				w.focus.Send("setAccessibilityFocused:", false)
+				setOwn(w.focus, focusedSel, b2u(false))
 			}
 		}
 		w.focus = focus
 		a.syncFocus()
 		if focus != 0 {
-			focus.Send("setAccessibilityFocused:", true)
+			setOwn(focus, focusedSel, b2u(true))
 			post(focus, "AXFocusedUIElementChanged")
 		}
 	} else {
@@ -342,6 +350,7 @@ func (a *Adapter) install(view darwin.ID) {
 			darwin.SetReply(act.sel, darwin.Reply{R0: 1, Record: true})
 		}
 		darwin.SetReply(discloseSel, darwin.Reply{Record: true})
+		darwin.SetReply(focusedSel, darwin.Reply{Record: true})
 		darwin.SetReply(sayDialogSel, darwin.Reply{Record: true})
 		darwin.SetReply(selectSel, darwin.Reply{Record: true})
 		darwin.SetReply(valueSel, darwin.Reply{Record: true, Copy: 1 << 2})
@@ -447,6 +456,11 @@ func (a *Adapter) handle(c darwin.Call) bool {
 			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: s})
 		}
 		return true
+	case darwin.Sel(focusedSel):
+		if focusRequest(n, c.Ints[2]) && a.o.OnRequest != nil {
+			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: Focus})
+		}
+		return true
 	case darwin.Sel(discloseSel):
 		if act, ok := discloseAction(n, c.Ints[2]); ok && a.o.OnRequest != nil {
 			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act})
@@ -477,6 +491,7 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
 	axTexts.Delete(e.obj)
+	axSettables.Delete(e.obj)
 	e.obj.Release()
 }
 
@@ -517,6 +532,10 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		a.elems[e.obj] = axRef{win, n.ID}
 	}
 	e.asked = nil
+	if s := settableOf(n); created || s != e.settable {
+		axSettables.Store(e.obj, s)
+		e.settable = s
+	}
 	if e.parent != parent {
 		e.obj.Send("setAccessibilityParent:", parent)
 		e.parent = parent
@@ -528,7 +547,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	if p.text {
 		// Before the notifications, which make VoiceOver ask.
-		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds, canSelect: canSelectText(n), canSet: canSetText(n)})
+		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds})
 	}
 	applyProps(e.obj, old, &p)
 	if msg := announcement(n, old, &p); msg != "" {
@@ -570,7 +589,7 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	if c := a.classes[mask]; c != 0 {
 		return c
 	}
-	methods := []darwin.Method{{Sel: sayDialogSel, Types: "v@:@"}}
+	methods := []darwin.Method{{Sel: sayDialogSel, Types: "v@:@"}, {Sel: focusedSel, Types: "v@:" + boolType}}
 	for _, act := range axActions {
 		if mask&act.bit != 0 {
 			methods = append(methods, darwin.Method{Sel: act.sel, Types: "B@:"})
@@ -585,8 +604,11 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	c, err := darwin.DefineClass(fmt.Sprintf("RaduiAXElement%d", mask), "NSAccessibilityElement", nil, methods)
 	if err != nil {
 		c = darwin.Class("NSAccessibilityElement")
-	} else if mask&axText != 0 {
-		addTextMethods(c)
+	} else {
+		addMethods(c, settableMethod())
+		if mask&axText != 0 {
+			addMethods(c, textMethods())
+		}
 	}
 	a.classes[mask] = c
 	return c
@@ -886,8 +908,8 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 }
 
 // setOwn sends obj one of the setters that its class may implement by
-// ffi.Stub to hear an assistive technology ask (discloseSel, selectSel,
-// valueSel), through NSAccessibilityElement's own implementation:
+// ffi.Stub to hear an assistive technology ask (discloseSel, focusedSel,
+// selectSel, valueSel), through NSAccessibilityElement's own implementation:
 // sending it to obj would only record the call.
 func setOwn(obj darwin.ID, sel string, args ...uintptr) {
 	s := uintptr(darwin.Sel(sel))

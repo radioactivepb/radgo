@@ -1,0 +1,47 @@
+//go:build darwin
+
+package a11y
+
+import (
+	"sync"
+
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
+
+// axSettables says what can be set on an element: the element
+// (darwin.ID) -> settable. As with axTexts, a handler needs neither the
+// main thread nor an Adapter.
+var axSettables sync.Map
+
+// settableMethod makes, once, the method that tells which attributes can
+// be set. NSAccessibilityElement says none. VoiceOver then cannot give an
+// element the keyboard (#244), and takes a field for text that is only
+// shown: it reads no letter as the caret moves and calls the field
+// "text", not "edit text".
+var settableMethod = sync.OnceValue(func() []axMethod {
+	const allowed = "isAccessibilitySelectorAllowed:"
+	focus, selection, value := uintptr(darwin.Sel(focusedSel)), uintptr(darwin.Sel(selectSel)), uintptr(darwin.Sel(valueSel))
+	super := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), uintptr(darwin.Sel(allowed)))
+	cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		v, ok := axSettables.Load(darwin.ID(a.Ints[0]))
+		if !ok {
+			return // released: nothing
+		}
+		s := v.(settable)
+		switch a.Ints[2] {
+		case focus:
+			a.R0 = b2u(s.focus)
+		case selection:
+			a.R0 = b2u(s.selection)
+		case value:
+			a.R0 = b2u(s.text)
+		default:
+			a.R0 = ffi.Call(super, a.Ints[0], a.Ints[1], a.Ints[2])
+		}
+	})
+	if err != nil {
+		return nil // as NSAccessibilityElement: nothing can be set
+	}
+	return []axMethod{{allowed, boolType + "@::", cb}}
+})

@@ -349,7 +349,7 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 // the window again, in pieces of the shell's output buffer when a fast
 // reader takes them one by one. No copy of the line's top stays.
 func TestPromptClearSplitDrawing(t *testing.T) {
-	for _, cut := range []int{0, 1024, 512, 2048} {
+	for _, cut := range []int{0, 1024, 2048, 4096} {
 		s := NewScreen(111, 14, &Options{Scrollback: 1000})
 		s.Write([]byte("out1\r\nout2\r\n\x1b[?2004h"))
 		var line strings.Builder
@@ -374,5 +374,26 @@ func TestPromptClearSplitDrawing(t *testing.T) {
 		if !strings.HasPrefix(got, "out1\nout2\n") {
 			t.Errorf("pieces of %d: the output is gone: %.40q", cut, got)
 		}
+	}
+}
+
+// A burst left open is over when more rows have scrolled away than the
+// old drawing had in the history: blank output without a line break
+// after it is not looked through again at every Write.
+func TestPromptClearBurstEnds(t *testing.T) {
+	s := NewScreen(80, 24, &Options{Scrollback: 100000})
+	line := "$ echo " + strings.Repeat("word ", 500)
+	s.Write([]byte("\x1b[?2004h" + line))
+	b := []byte("\x1b[H\x1b[2J" + line)
+	s.Write(b[:1024])
+	if !s.prompt.copyBurst {
+		t.Fatal("the burst is not open after a full piece")
+	}
+	blank := []byte(strings.Repeat(" ", 4096))
+	for range 40 {
+		s.Write(blank)
+	}
+	if s.prompt.copyBurst || s.prompt.copyTo != 0 {
+		t.Error("the burst is still open after 2000 blank rows")
 	}
 }

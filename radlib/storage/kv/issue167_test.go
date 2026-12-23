@@ -146,6 +146,36 @@ func TestIssue167LeavesOtherFiles(t *testing.T) {
 	}
 }
 
+// badSector fails every read that touches the byte at.
+type badSector struct {
+	*memFile
+	at int64
+}
+
+func (f badSector) ReadAt(p []byte, off int64) (int, error) {
+	if off <= f.at && f.at < off+int64(len(p)) {
+		return 0, errors.New("input/output error")
+	}
+	return f.memFile.ReadAt(p, off)
+}
+
+// TestIssue167BadSector checks that looking for an unfinished file does
+// not make one unreadable page keep the rest of a small database closed.
+func TestIssue167BadSector(t *testing.T) {
+	db := memOpen(t, nil, 512)
+	must(t, db.Update(func(tx *Tx) error {
+		_, err := tx.CreateBucketIfNotExists("b")
+		return err
+	}))
+	f := badSector{db.f.(*memFile), 2*512 + 1}
+	if _, ok := unfinished(f, int64(len(f.cur)), &Options{}); ok {
+		t.Error("taken for an unfinished file")
+	}
+	if _, err := open(f, false, &Options{}); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestIssue167PowerCut cuts the power at each point of a creation and of
 // the creation again after it.
 func TestIssue167PowerCut(t *testing.T) {
@@ -159,8 +189,7 @@ func TestIssue167PowerCut(t *testing.T) {
 			o := &Options{PageSize: ps}
 			create := len(img) == 0
 			if !create {
-				p, c, err := unfinished(f, int64(len(img)), o)
-				must(t, err)
+				p, c := unfinished(f, int64(len(img)), o)
 				if create = c; c {
 					o.PageSize = p
 				}

@@ -304,14 +304,12 @@ func writeContainer(secs []*section) ([]byte, error) {
 
 // containerReader reads the sections of an R2004 file.
 type containerReader struct {
-	b       []byte
-	left    int64 // bytes that may still be decompressed
-	strict  bool
-	pages   map[int][2]int // number: offset, size
-	secs    map[string]*readSection
-	order   []string // the names in the section map, for the strict reader
-	preview int
-	summary int
+	b      []byte
+	left   int64 // bytes that may still be decompressed
+	strict bool
+	pages  map[int][2]int // number: offset, size
+	secs   map[string]*readSection
+	order  []string // the names in the section map, for the strict reader
 }
 
 // readSection is a section description (§4.5 pp. 27-28) with its pages.
@@ -342,7 +340,7 @@ func openContainer(b []byte, max int64, strict bool) (*containerReader, error) {
 		return nil, unsupported("encrypted file (security flags %#x)", f)
 	}
 	c := &containerReader{b: b, strict: strict, pages: map[int][2]int{}, secs: map[string]*readSection{},
-		left: min(max, maxExpansion*int64(len(b))+4<<20), preview: int(le32(b[0x0D:])), summary: int(le32(b[0x20:]))}
+		left: min(max, maxExpansion*int64(len(b))+4<<20)}
 	data := bytes.Clone(b[fileDataAt : fileDataAt+fileDataSize])
 	maskFileData(data)
 	if string(data[:len(fileID)]) != fileID {

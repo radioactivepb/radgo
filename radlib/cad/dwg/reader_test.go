@@ -11,7 +11,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -87,10 +86,15 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.work = math.MaxInt64
 
 	if f.ver >= R2004 {
-		if err := f.strictSections(b); err != nil {
+		secs, firstAt, err := checkContainer(b)
+		if err != nil {
 			return nil, err
 		}
-		return f, f.allObjects(4)
+		f.template = secs["AcDb:Template"]
+		if err := f.allObjects(4); err != nil {
+			return f, err
+		}
+		return f, f.checkSections(secs, firstAt)
 	}
 	for i := 0; i < 5; i++ {
 		if _, ok := f.recs[i]; !ok {
@@ -134,6 +138,11 @@ func (f *rdFile) allObjects(objStart int) error {
 		}
 		f.objs[h] = objInfo{typ: o.typ, at: at, owner: o.owner, entity: o.entity}
 		minAt = min(minAt, at)
+		if f.ver >= R2004 {
+			if err := o.checkR2004(); err != nil {
+				return fmt.Errorf("object %X of type %#x: %w", h, o.typ, err)
+			}
+		}
 	}
 	if len(f.omap) > 0 && minAt != objStart {
 		return fmt.Errorf("objects start at %#x, expected %#x", minAt, objStart)
@@ -143,83 +152,6 @@ func (f *rdFile) allObjects(objStart int) error {
 		if h >= seed {
 			return fmt.Errorf("handle %X not below HANDSEED %X", h, seed)
 		}
-	}
-	return nil
-}
-
-// strictSections checks the container of an R2004 file and the sections
-// that Read does not need. b is the file.
-func (f *rdFile) strictSections(b []byte) error {
-	want := []string{secEmpty, secFileDepList, secPreview, secSummaryInfo, secRevHistory, secObjects,
-		secFreeSpace, secTemplate, secHandles, secClasses, secAuxHeader, secHeader}
-	if !slices.Equal(f.con.order, want) {
-		return fmt.Errorf("sections %q", f.con.order)
-	}
-	at := map[string]int{} // the file offset of the first page
-	secs := map[string][]byte{}
-	for _, p := range f.con.pages { // those of the objects are read already
-		h := bytes.Clone(b[p[0] : p[0]+dataHeaderSize])
-		maskPageHeader(h, p[0])
-		for name, s := range f.con.secs {
-			if le32(h) == typeDataPage && le32(h[4:]) == s.id && le32(h[0x10:]) == 0 {
-				at[name] = p[0]
-			}
-		}
-	}
-	for _, name := range []string{secEmpty, secFileDepList, secPreview, secSummaryInfo, secRevHistory, secFreeSpace, secTemplate, secAuxHeader} {
-		s, err := f.con.section(name)
-		if err != nil {
-			return err
-		}
-		secs[name] = s
-	}
-	if len(f.con.pages) != 2 { // the two maps
-		return fmt.Errorf("pages that no section has: %v", f.con.pages)
-	}
-	f.template = secs[secTemplate]
-	if f.con.preview != at[secPreview]+dataHeaderSize || f.con.summary != at[secSummaryInfo]+dataHeaderSize {
-		return fmt.Errorf("addresses %#x, %#x of preview and summary", f.con.preview, f.con.summary)
-	}
-	if !emptyPreview(secs[secPreview]) {
-		return fmt.Errorf("preview % x", secs[secPreview])
-	}
-	if n := len(secs[secEmpty]); n != 0 {
-		return fmt.Errorf("empty section of %d bytes", n)
-	}
-	for name, n := range map[string]int{secFileDepList: 8, secRevHistory: 12} {
-		if s := secs[name]; !bytes.Equal(s, make([]byte, n)) {
-			return fmt.Errorf("%s % x", name, s)
-		}
-	}
-	// §21.1: the count of objects, and where they are in the file.
-	fs := secs[secFreeSpace]
-	if len(fs) != 53 || int(le32(fs[4:])) != len(f.omap) || fs[20] != 4 {
-		return fmt.Errorf("free space % x", fs)
-	}
-	objectsAt := int(le32(fs[freeSpaceObjectsAt:]))
-	h := bytes.Clone(b[objectsAt : objectsAt+dataHeaderSize])
-	maskPageHeader(h, objectsAt)
-	if le32(h) != typeDataPage || le32(h[4:]) != f.con.secs[secObjects].id || le32(h[0x10:]) != 0 {
-		return fmt.Errorf("no first page of the objects at %#x", objectsAt)
-	}
-	// §27: the auxiliary header, with HANDSEED.
-	if a := secs[secAuxHeader]; len(a) != 123 || !bytes.Equal(a[:3], []byte{0xFF, 0x77, 1}) || uint64(le32(a[79:])) != f.hv("HANDSEED") {
-		return fmt.Errorf("auxiliary header % x", a)
-	}
-	// §13: eight empty strings, three times and no properties.
-	si := secs[secSummaryInfo]
-	for i := 0; i < 8; i++ {
-		if len(si) < 3 || si[0] != 1 || si[1] != 0 || si[2] != 0 {
-			return fmt.Errorf("summary string % x", si)
-		}
-		si = si[3:]
-	}
-	if len(si) != 8+8+8+2+8 || !bytes.Equal(si[8:16], si[16:24]) {
-		return fmt.Errorf("summary % x", si)
-	}
-	// §20: the objects follow one long.
-	if le32(f.b) != 0x0DCA {
-		return fmt.Errorf("objects start with % x", f.b[:4])
 	}
 	return nil
 }

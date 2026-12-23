@@ -566,3 +566,34 @@ func TestRichEditorSecondNoteDefinition(t *testing.T) {
 		e, _ = richEditorRoot(t, md)
 	}
 }
+
+// What is left of unused definitions among used and second ones (#150).
+func TestRichEditorDefinitionsStacked(t *testing.T) {
+	many := "see [d0]"
+	for i := range 70 {
+		many += "\n> > \n> > [d" + strconv.Itoa(i) + "]: /u" + strconv.Itoa(i)
+	}
+	for _, c := range []struct {
+		src, new string
+		want     []string
+	}{
+		{"> > x\n", "see [b]\n> > \n> > [a]: /1\n> > [b]: /2", []string{"see [b](/2)", "\\[a\\]: "}},
+		{"> > x\n", "[^m]: b\n> > [^m]: c", []string{"[^m]: b", "\\[^m\\]: c"}},
+		{"p[^n]\n\n> > x\n\n[^n]: b\n", "[^n]: c", []string{"[^n]: b", "\\[^n\\]: c"}},
+		{"> > x\n", many, []string{"see [d0](/u0)", "\\[d1\\]: ", "\\[d69\\]: "}},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		i := strings.Index(e.Text(), "x")
+		e.Select(i, i+1)
+		e.InsertText(c.new)
+		md := e.Markdown()
+		for _, w := range c.want {
+			if !strings.Contains(md, w) {
+				t.Errorf("Markdown %q lacks %q", md, w)
+			}
+		}
+		if f, _ := richEditorRoot(t, md); f.Markdown() != md {
+			t.Errorf("%q read back and written as %q", md, f.Markdown())
+		}
+	}
+}

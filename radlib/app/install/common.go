@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
@@ -149,5 +151,26 @@ func (j *job) finish() (*Installation, error) {
 		return nil, err
 	}
 	a := &j.opt.App
-	return &Installation{ID: a.ID, Version: a.Version, Dir: j.dir, Target: j.target, Installed: j.rec.Installed}, nil
+	return &Installation{
+		ID: a.ID, Version: a.Version, Dir: j.dir, Target: j.target,
+		Installed: j.rec.Installed, DesktopShortcut: desktopShortcut(j.d, j.rec),
+	}, nil
+}
+
+// desktopShortcut reports whether the record lists a Desktop shortcut
+// that is still there. Only Windows has them.
+func desktopShortcut(d *dirs.Dirs, r *record) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	pf, err := platformRoots(d, r.ID, r.Name)
+	if err != nil {
+		return false
+	}
+	p := filepath.Join(pf.others[1], shortcutName(&App{Name: r.Name}))
+	if _, ok := r.entry(p); !ok {
+		return false
+	}
+	_, err = os.Lstat(p)
+	return err == nil
 }

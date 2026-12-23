@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"syscall"
 	"unicode/utf8"
@@ -130,6 +131,7 @@ func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
 }
 
 func install(ctx context.Context, opt *Options) (*Installation, error) {
+	sweepTemp()
 	a := &opt.App
 	// The program comes from Options.Files (a setup program) or is the
 	// running one.
@@ -304,6 +306,7 @@ func installedSize(r *record) int64 {
 }
 
 func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
+	sweepTemp()
 	rs, err := r.roots(d)
 	if err != nil {
 		return err
@@ -393,11 +396,43 @@ func replaceAside(w *writer, tmp, path string) error {
 	return nil
 }
 
+// tempName matches the names moveToTemp gives.
+var tempName = regexp.MustCompile(`^radlib-uninstall-[0-9a-f]{16}\.exe$`)
+
+// sweepTemp removes the programs that earlier uninstalls, of any app
+// that uses this package, left in Temp. One that still runs cannot be
+// removed and stays for the next time.
+func sweepTemp() {
+	tmp := winSys.tempDir()
+	if tmp == "" || !filepath.IsAbs(tmp) {
+		return
+	}
+	root, err := os.OpenRoot(tmp)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	f, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	names, _ := f.Readdirnames(-1)
+	for _, n := range names {
+		if !tempName.MatchString(n) {
+			continue
+		}
+		if fi, err := root.Lstat(n); err == nil && fi.Mode().IsRegular() {
+			root.Remove(n)
+		}
+	}
+}
+
 // moveToTemp moves the running program out of its folder during an
 // uninstall (SR0 M4): Windows does not let a running program be
 // deleted, but a rename on the same volume works. It goes to
 // %TEMP%\radlib-uninstall-<hex>.exe and stays there until Temp is
-// cleaned. When Temp is on another volume the rename fails and the
+// cleaned or this package installs or uninstalls something (sweepTemp). When Temp is on another volume the rename fails and the
 // program stays (LeftoverError).
 func moveToTemp(root *os.Root, dir, rel string) error {
 	fi, err := root.Lstat(rel)

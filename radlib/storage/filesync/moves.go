@@ -64,6 +64,61 @@ func (s *scanned) find(p string) (it *item, blocked bool) {
 	return it, it.blocked
 }
 
+// brings returns which contents of these sizes the plan brings to a side, and
+// the sizes of which that is not known because a file cannot be read.
+func (pl *planner) brings(side Side, sizes map[int64]bool) (found map[digest]bool, unread map[int64]bool, err error) {
+	found, unread = make(map[digest]bool), make(map[int64]bool)
+	for _, st := range pl.steps {
+		if st.Op != Copy && st.Op != Replace || st.Side != side || st.hidden || !sizes[st.Size] {
+			continue
+		}
+		if st.src.blocked {
+			unread[st.Size] = true
+			continue
+		}
+		h, err := pl.hash(side.other(), st.src)
+		if err == errBlocked {
+			unread[st.Size] = true
+		} else if err != nil {
+			return nil, nil, err
+		} else {
+			found[h] = true
+		}
+	}
+	return found, unread, nil
+}
+
+// spare keeps the file at p out of the deletions for good: it stays, and as
+// it has no record then, the next run takes it for a new one. p is spelled as
+// after the plan. The record may have any spelling that leads to that one.
+func (pl *planner) spare(p string) {
+	pl.spared = append(pl.spared, p)
+	for _, st := range slices.Backward(pl.renames) {
+		if rest, ok := strings.CutPrefix(p, st.NewPath); ok && (rest == "" || rest[0] == '/') {
+			p = st.Path + rest
+			pl.spared = append(pl.spared, p)
+		}
+	}
+	for _, q := range pl.spared {
+		for _, st := range pl.renames {
+			if st.files[q] != nil {
+				st.files[q] = nil
+			}
+		}
+	}
+}
+
+// movedOn reports whether an interrupted run has already brought the file of m
+// from its new place to a next one, where both sides keep it. other has the
+// Deletes of the other side.
+func (pl *planner) movedOn(side Side, m moved, other map[string]*step) bool {
+	return slices.ContainsFunc(pl.moved, func(n moved) bool {
+		to := pl.respell(n.to)
+		return n.side == side.other() && n.hash == m.hash && pl.respell(n.from) == m.to &&
+			other[to] == nil && !pl.away(side, to) && !pl.away(side.other(), to)
+	})
+}
+
 // respell returns p with the spelling that its folders and itself will have
 // after the plan. The scans, the records and what is remembered may have the
 // one of before.
@@ -126,8 +181,9 @@ func (pl *planner) unseen() []string {
 // first.
 func (pl *planner) moves() error {
 	held := make(map[*step]bool)
+	spared := make(map[*step]bool) // those of held that just stay, which is no error
 	for i := range pl.sides {
-		if err := pl.movesOn(Side(i), held); err != nil {
+		if err := pl.movesOn(Side(i), held, spared); err != nil {
 			return err
 		}
 	}
@@ -163,7 +219,7 @@ func (pl *planner) moves() error {
 		}
 	}
 	pl.steps = slices.DeleteFunc(pl.steps, func(st *step) bool {
-		if held[st] && !st.hidden && (st.Op == Delete || st.Op == Replace) {
+		if held[st] && !spared[st] && !st.hidden && (st.Op == Delete || st.Op == Replace) {
 			pl.fail(st.Side, st.Path, ErrKept)
 		}
 		return held[st]
@@ -185,11 +241,15 @@ type place struct {
 	hash digest
 }
 
-func (pl *planner) movesOn(side Side, held map[*step]bool) error {
+func (pl *planner) movesOn(side Side, held, spared map[*step]bool) error {
 	dels := make(map[string]*step)
-	gone := make(map[string]bool) // what no longer is what it was after the plan
+	other := make(map[string]*step) // the Deletes of the other side
+	gone := make(map[string]bool)   // what no longer is what it was after the plan
 	for _, st := range pl.steps {
 		if st.Side != side || st.hidden {
+			if st.Op == Delete && !st.hidden {
+				other[st.Path] = st
+			}
 			continue
 		}
 		switch st.Op {
@@ -216,6 +276,7 @@ func (pl *planner) movesOn(side Side, held map[*step]bool) error {
 	stays := make(map[place]bool) // by root
 	later := make(map[place]bool) // by root: cannot be brought to its new place now
 	var kept, respelled []moved
+	var lone []moved // the copy was made, and deleted again
 	members := make(map[place]bool)
 	for _, m := range pl.moved {
 		if m.side != side {
@@ -239,6 +300,10 @@ func (pl *planner) movesOn(side Side, held map[*step]bool) error {
 		}
 		if _, h := pl.find(side.other(), m.from); h {
 			hidden = true
+		}
+		if st, back := dels[m.from], other[m.to]; from == yes && to == no && !hidden && st != nil && back != nil && back.base == m.hash {
+			lone = append(lone, m)
+			continue
 		}
 		if from == no || to == no || from == yes && to == yes && !hidden && dels[m.from] == nil && dels[m.to] == nil {
 			pl.delMoved = append(pl.delMoved, m)
@@ -270,6 +335,42 @@ func (pl *planner) movesOn(side Side, held map[*step]bool) error {
 		linked[root(p)] = append(linked[root(p)], p.path)
 		if !pl.away(side, p.path) {
 			there[root(p)] = true
+		}
+	}
+
+	// After a move was cut off, its side has the file twice. If one of the two
+	// is deleted there, the user wants to keep the other one. So the old place
+	// stays, and without its record it comes back to the other side in the next
+	// run.
+	if len(lone) > 0 {
+		sizes := make(map[int64]bool)
+		for _, m := range lone {
+			sizes[m.size] = true
+		}
+		again, unread, err := pl.brings(side.other(), sizes)
+		if err != nil {
+			return err
+		}
+		for _, m := range lone {
+			st, r := dels[m.from], root(place{m.from, m.hash})
+			onward := again[m.hash] || pl.movedOn(side, m, other)
+			if onward || unread[m.size] {
+				// Not deleted, but moved on, or nobody knows. Until that is
+				// done, the new place may still be deleted, so this is not
+				// forgotten.
+				pl.addMoved = append(pl.addMoved, m)
+				st.moved = append(st.moved, m)
+				held[st] = held[st] || !onward
+				continue
+			}
+			pl.delMoved = append(pl.delMoved, m)
+			if stays[r] {
+				continue
+			}
+			stays[r] = true
+			held[st], spared[st] = true, true
+			// This goes to disk before the first step, together with the move.
+			pl.spare(m.from)
 		}
 	}
 
@@ -334,6 +435,7 @@ func (pl *planner) movesOn(side Side, held map[*step]bool) error {
 		}
 	}
 	if len(bySize) == 0 {
+		pl.addMoved = append(pl.addMoved, respelled...)
 		return nil
 	}
 	// hold keeps what may be somewhere else.

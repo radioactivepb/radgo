@@ -6,8 +6,8 @@ import (
 	"reflect"
 )
 
-// Default limits for decoding untrusted input. Zero in the matching
-// [DecOptions] or [Decoder] field means these values.
+// Default limits for decoding untrusted input. Zero or a negative value in
+// the matching [DecOptions] or [Decoder] field means these values.
 const (
 	// DefaultMaxDepth is the deepest nesting of arrays and maps.
 	DefaultMaxDepth = 512

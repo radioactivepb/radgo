@@ -137,6 +137,11 @@ Branch `v0.4`.
 - widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).
 - window (Wayland): a drop that cannot be read is no longer reported to its source as done, after which the source of a move may delete the file (#207). A second drag ends an unfinished first one with a `DragEndEvent` (#208).
 
+## Unreleased (0.3.3)
+
+### RadUI
+- window (macOS): after an Open or Save dialog the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
+
 ## 0.3.2 (2026-12-23)
 
 Fixes for 0.3.1. Release notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md).

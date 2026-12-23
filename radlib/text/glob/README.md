@@ -628,6 +628,8 @@ app/main.go
 
 IgnoreOptions configures an Ignore. The zero value (or a nil \*IgnoreOptions) gives case\-sensitive matching, ignore files named ".gitignore", directories named ".git" skipped by the walkers, and the Default limits.
 
+A limit (a Max field) of zero means its default, a negative one no limit, for trusted ignore files only.
+
 ```go
 type IgnoreOptions struct {
     // IgnoreCase matches rules without regard to the case of ASCII
@@ -683,6 +685,8 @@ type IgnoreOptions struct {
 ## type Options
 
 Options changes how a pattern is read and matched. The zero value (or a nil \*Options) gives the defaults: braces expand, matching is case sensitive, dot files are ordinary names, and the Default limits apply.
+
+A limit (MaxPatternLength, MaxBraceExpansions, MaxBraceDepth) of zero means its default, a negative one no limit, for trusted patterns only.
 
 ```go
 type Options struct {
@@ -1009,9 +1013,9 @@ It matches both path.ErrBadPattern and filepath.ErrBadPattern with errors.Is.
 
 ```go
 type SyntaxError struct {
-    // Pos is the byte offset in Pattern where the problem starts. (In
-    // text/regex, SyntaxError.Pos counts pattern characters instead.)
-    Pos     int
+    // Offset is the byte offset in Pattern where the problem starts.
+    // (text/regex's SyntaxError.Pos counts pattern characters instead.)
+    Offset  int
     Pattern string // the pattern as given
     Msg     string // what is wrong, lower case, such as "unclosed '['"
 }

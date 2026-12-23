@@ -1,6 +1,7 @@
 package glob
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"unicode/utf8"
@@ -82,7 +83,7 @@ func charAt(s string, i int, bytes bool) (rune, int) {
 }
 
 func (p *parser) syntax(pos int, msg string) error {
-	return &SyntaxError{Pos: pos, Pattern: p.src, Msg: msg}
+	return &SyntaxError{Offset: pos, Pattern: p.src, Msg: msg}
 }
 
 // parse parses the whole pattern.
@@ -262,18 +263,20 @@ func indexFrom(s string, i int, sub string) int {
 
 // expansions counts the brace expansions of nodes, saturating at limit+1.
 func expansions(nodes []node, limit int) int {
-	n := 1
+	// In int64, so that a limit of up to MaxInt32 cannot overflow.
+	over := int64(limit) + 1
+	n := int64(1)
 	for _, nd := range nodes {
 		if !nd.alt {
 			continue
 		}
-		sum := 0
+		sum := int64(0)
 		for _, a := range nd.alts {
-			sum = min(sum+expansions(a, limit), limit+1)
+			sum = min(sum+int64(expansions(a, limit)), over)
 		}
-		n = min(n*sum, limit+1)
+		n = min(n*sum, over)
 	}
-	return n
+	return int(min(n, math.MaxInt))
 }
 
 // expand returns the brace expansions of nodes as source text.

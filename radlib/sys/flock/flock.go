@@ -74,6 +74,8 @@ const (
 	Shared
 )
 
+// String returns "shared" or "exclusive", or "flock.Mode(N)" for a value
+// that is neither.
 func (m Mode) String() string {
 	switch m {
 	case Exclusive:

@@ -162,24 +162,41 @@ func (c *CodeEditor) restStop() {
 	}
 }
 
-// ShowInfo shows w in a small layer above the text at offset (below it
-// when above is false, or where there is no room above), replacing the
-// info of the same name; the layer follows the text as it is edited.
+// InfoOptions are the options of CodeEditor.ShowInfo. A nil
+// *InfoOptions, and the zero value, show the info below its text, where
+// it takes no input.
+type InfoOptions struct {
+	// Above puts the info above the text, where there is room for it,
+	// and below it otherwise. False puts it below, where there is room.
+	Above bool
+	// Hover marks a hover info, shown for the text under a resting
+	// pointer (CodeEditor.OnRest). It also closes when the pointer moves
+	// away from where it rested and does not go onto the info, and it
+	// takes pointer input (to scroll or select its text). One that comes
+	// after the pointer moved on (an answer from a slow server) is not
+	// shown; a caller that asks a server drops answers to an earlier
+	// OnRest itself. False means an info such as a signature shown while
+	// typing, which never takes input.
+	Hover bool
+}
+
+// ShowInfo shows w in a small layer at the text at offset (InfoOptions
+// say on which side; nil means the defaults), replacing the info of the
+// same name; the layer follows the text as it is edited.
 // The keyboard stays in the editor. The editor closes every info on
 // Escape, when it scrolls, when it loses the keyboard and on a click in
-// it; CloseInfo closes one. A hover info (hover true), shown for the
-// text under a resting pointer (OnRest), also closes when the pointer
-// moves away from where it rested and does not go onto the info, and
-// it takes pointer input (to scroll or select its text); other infos,
-// such as a signature shown while typing, never take input. A hover info
-// that comes after the pointer moved on (an answer from a slow server)
-// is not shown; a caller that asks a server drops answers to an earlier
-// OnRest itself.
-func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool) {
+// it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in
+// more cases.
+func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOptions) {
 	r := c.root
 	if r == nil || w == nil {
 		return
 	}
+	var o InfoOptions
+	if opt != nil {
+		o = *opt
+	}
+	hover := o.Hover
 	c.CloseInfo(name)
 	if hover && !c.resting {
 		return
@@ -187,7 +204,7 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 	in := &codeInfo{root: r, name: name, mark: c.buf.NewMark(c.runeOff(c.clampOff(offset)), buffer.Before), hover: hover}
 	in.box = newCodeInfoBox(w)
 	side := window.PopupBelow
-	if above {
+	if o.Above {
 		side = window.PopupAbove
 	}
 	in.layer = &Layer{Widget: in.box, Side: side, Owner: c, passive: !hover, Overlay: hover}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"sort"
@@ -58,9 +59,9 @@ var (
 // It matches both path.ErrBadPattern and filepath.ErrBadPattern with
 // errors.Is.
 type SyntaxError struct {
-	// Pos is the byte offset in Pattern where the problem starts. (In
-	// text/regex, SyntaxError.Pos counts pattern characters instead.)
-	Pos     int
+	// Offset is the byte offset in Pattern where the problem starts.
+	// (text/regex's SyntaxError.Pos counts pattern characters instead.)
+	Offset  int
 	Pattern string // the pattern as given
 	Msg     string // what is wrong, lower case, such as "unclosed '['"
 }
@@ -72,7 +73,7 @@ func (e *SyntaxError) Error() string {
 	if len(p) > 60 {
 		p = p[:60] + "..."
 	}
-	return fmt.Sprintf("glob: %s at offset %d in %q", e.Msg, e.Pos, p)
+	return fmt.Sprintf("glob: %s at offset %d in %q", e.Msg, e.Offset, p)
 }
 
 // Unwrap returns path.ErrBadPattern and filepath.ErrBadPattern, so that
@@ -85,6 +86,9 @@ func (e *SyntaxError) Unwrap() []error {
 // (or a nil *Options) gives the defaults: braces expand, matching is
 // case sensitive, dot files are ordinary names, and the Default limits
 // apply.
+//
+// A limit (MaxPatternLength, MaxBraceExpansions, MaxBraceDepth) of zero
+// means its default, a negative one no limit, for trusted patterns only.
 type Options struct {
 	// IgnoreCase matches letters without regard to case, using Unicode
 	// simple case folding (the rule strings.EqualFold uses) for
@@ -183,20 +187,25 @@ func Compile(pattern string, opt *Options) (*Pattern, error) {
 	return p, nil
 }
 
+// limit resolves a limit option: zero means def, a negative value no
+// limit (none).
+func limit[T int | int64](v, def, none T) T {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return none
+	}
+	return v
+}
+
 // parsePattern parses pattern under the limits of o.
 func parsePattern(pattern string, o *Options) ([]node, error) {
-	maxLen := o.MaxPatternLength
-	if maxLen <= 0 {
-		maxLen = DefaultMaxPatternLength
-	}
-	maxExp := o.MaxBraceExpansions
-	if maxExp <= 0 {
-		maxExp = DefaultMaxBraceExpansions
-	}
-	maxDepth := o.MaxBraceDepth
-	if maxDepth <= 0 {
-		maxDepth = DefaultMaxBraceDepth
-	}
+	maxLen := limit(o.MaxPatternLength, DefaultMaxPatternLength, math.MaxInt)
+	// More than MaxInt32 expansions cannot be held in memory, and the
+	// bound keeps the count in expansions from overflowing.
+	maxExp := min(limit(o.MaxBraceExpansions, DefaultMaxBraceExpansions, math.MaxInt32), math.MaxInt32)
+	maxDepth := limit(o.MaxBraceDepth, DefaultMaxBraceDepth, math.MaxInt)
 	if len(pattern) > maxLen {
 		return nil, &limitError{"pattern longer than " + strconv.Itoa(maxLen) + " bytes", true}
 	}

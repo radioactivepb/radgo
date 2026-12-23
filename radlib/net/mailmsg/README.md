@@ -336,7 +336,7 @@ The export button does nothing.
 <a name="Part"></a>
 ## type Part
 
-Part is an attachment or an inline part. Exactly one of Data and Open should be set; with neither, the part is empty.
+Part is an attachment or an inline part. Set one of Data and Open: with both, Open is used and Data is ignored; with neither, the part is empty.
 
 ```go
 type Part struct {

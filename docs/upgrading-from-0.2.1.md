@@ -27,6 +27,8 @@ And if you were on 0.3, because these did not exist in 0.2.1:
 - `radlib/text/linkify`: `DefaultSchemes` is a function. Write `linkify.DefaultSchemes()`; to link other schemes, set `Options.Schemes`.
 - `radlib/app/undo`: `Stack.BeginGroup`, `EndGroup`, `SetClean` and `Clear` return an `error`. A plain call still compiles; a use as a `func()` value (such as `t.Cleanup(s.Clear)`) or through an interface of your own does not.
 - `radlib/doc/xlsx`: `Rule.Operator` and `Validation.Operator` are an `Operator`, `Validation.Type` a `ValidationType`, `Validation.ErrorStyle` an `ErrorStyle` and `Threshold.Type` a `ThresholdType`. String literals still compile; a `string` variable needs a conversion, such as `xlsx.Operator(s)`.
+- `radui/widget`: `CodeEditor.ShowInfo` takes options instead of two bools. `ShowInfo(name, off, w, true, false)` is `ShowInfo(name, off, w, &widget.InfoOptions{Above: true})`, the second bool is `Hover`, and `false, false` is `nil`.
+- `radlib/text/glob`: `SyntaxError.Pos` is now `Offset`.
 
 ## 0.3
 
@@ -66,3 +68,5 @@ Only if you were on 0.3, because these did not exist in 0.2.1:
 - `net/mailmsg` header lines with encoded words are at most 76 characters.
 - `sys/service`: `Config.Systemd` no longer accepts `ReloadSignal`. Use `Config.Reload`.
 - `app/undo`: `AbortGroup` ends only the innermost group. An `EndGroup` without a group returns `ErrNoGroup` where it panicked. `Options.MaxBytes` 0 means `DefaultMaxBytes` (256 MiB) instead of no limit; a negative value means no limit.
+- A negative limit in the options of `text/diff`, `text/glob`, `net/jsonrpc` and `text/semver` means no limit; it meant the default. Use 0 for the default. A negative `bcrypt.CompareOptions.MaxCost` means 31; it refused every hash.
+- `text/diff`: `LimitError.Limit` is the bare field name, such as `MaxElements`, not `Options.MaxElements`.

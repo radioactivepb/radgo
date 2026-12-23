@@ -28,9 +28,9 @@ import (
 // That works for drags from other applications. While a drag session of
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit
 // stays inside nextEventMatchingMask until the button is released, so
-// the app neither draws nor sees a DropEnter, and no window of the app
-// can accept the drag. A drag that only this app can take is therefore
-// not given to AppKit: see owndrag_darwin.go.
+// the app neither draws nor sees a DropEnter. A drag from this app is
+// therefore given to AppKit only when it goes to another application;
+// over this app's windows the backend runs it itself (owndrag_darwin.go).
 
 var dndMethods = []darwin.Method{
 	{Sel: "draggingEntered:", Types: "Q@:@"},
@@ -82,7 +82,8 @@ type dndState struct {
 	accepted string // MIME type the app accepted, "" for none
 	types    map[string]string
 	x, y     float64
-	srcWin   *cocoaWindow // window a drag of ours started from
+	srcWin   *cocoaWindow // window a drag of ours that AppKit runs started from
+	out      *ownDrag     // that drag
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
 	imageDir string       // holds the image file of that drag, "" for none
@@ -107,7 +108,10 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		switch c.Sel {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
-			if cw != nil {
+			if d.out != nil && sender.Send("draggingSource") == 0 {
+				d.out, d.srcWin = nil, nil // another app's drag: the end of ours got lost
+			}
+			if cw != nil && d.out == nil {
 				b.dropOwnDrag()
 				d.win, d.accepted = cw, ""
 				setDragReply(dragOpNone)
@@ -116,9 +120,6 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				types := sender.Send("draggingPasteboard").Send("types")
 				for i := range int(types.SendUint("count")) {
 					t := types.Send("objectAtIndex:", i).GoString()
-					if t == utiFileURL && d.imageDir != "" {
-						continue // the file is for other apps; this one gets its image
-					}
 					if m := pasteboardMime(t); m != "" {
 						if _, dup := d.types[m]; !dup {
 							d.types[m] = t
@@ -147,7 +148,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			}
 		case darwin.Sel("performDragOperation:"):
 			sender := c.Arg(2)
-			if cw != nil && cw == d.win {
+			if cw != nil && d.out != nil {
+				b.droppedBack(cw, sender)
+			} else if cw != nil && cw == d.win {
 				d.x, d.y = cw.dragPos(sender)
 				data, ok := readDrop(sender.Send("draggingPasteboard"), d.accepted, d.types[d.accepted])
 				if d.accepted != "" && ok {
@@ -158,7 +161,6 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				if cocoaDebug {
 					println("radui dnd: drop", d.accepted, d.types[d.accepted], ok, len(data))
 				}
-				d.removeImage() // dropped on this app, which took no file
 				d.win = nil
 				setDragReply(dragOpNone)
 			}
@@ -171,6 +173,8 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				d.removeImage()
 			}
 			d.imageDir = "" // a target may read the file later
+			d.out = nil
+			setDragReply(dragOpNone)
 			if src := d.srcWin; src != nil {
 				d.srcWin = nil
 				action := DragNone
@@ -362,46 +366,69 @@ func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwi
 	return items
 }
 
-// startDrag drags data out of the window, starting from the mouse event
-// that pressed or dragged last.
+// startDrag starts a drag of data from the window, where the left button
+// is held.
 func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	b := cw.b
 	ev := b.lastMouse
-	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(data) == 0 {
+	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(dragItems(data)) == 0 {
 		return false
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	if onlyOurs(data) {
-		return b.startOwnDrag(cw, data)
-	}
-	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
-	b.dnd.removeImage() // of a drag whose end never came
-	items := b.dnd.draggingItems(data, loc)
-	if items.SendUint("count") == 0 {
+	return b.startOwnDrag(cw, data)
+}
+
+// giveToAppKit starts a drag session of AppKit's for the drag inside the
+// app, which then takes it to other applications, from the drag's last
+// mouse event. It reports false, with the drag as it was, when that event
+// or the button is gone or AppKit does not start one.
+func (b *cocoaBackend) giveToAppKit() bool {
+	d := &b.dnd
+	o, ev := d.own, b.lastMouse
+	if ev == 0 || b.windowFor(ev.Send("window")) != o.src || b.buttonsDown(0)&1 == 0 {
 		return false
 	}
-	setSourceMask(b.dnd.imageDir != "")
-	session := cw.view.Send("beginDraggingSessionWithItems:event:source:", items, ev, cw.view)
+	view := o.src.view
+	loc := view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
+	d.removeImage() // of a drag whose end never came
+	items := d.draggingItems(o.data, loc)
+	var session darwin.ID
+	if items.SendUint("count") > 0 {
+		setSourceMask(d.imageDir != "")
+		session = view.Send("beginDraggingSessionWithItems:event:source:", items, ev, view)
+	}
 	if cocoaDebug {
 		println("radui dnd: AppKit's drag started", session != 0)
 	}
 	if session == 0 {
-		b.dnd.removeImage()
+		d.removeImage()
+		o.private = true // do not ask at every move
 		return false
 	}
-	b.dnd.srcWin = cw
-	// The drag takes the mouse, its mouse-up too: what the app thought
-	// was held is released, and the pointer leaves, as on X11.
-	x, y, _ := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation"))
-	for i := len(cw.held) - 1; i >= 0; i-- {
-		b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
-	}
-	cw.held = cw.held[:0]
-	if cw.inContent {
-		cw.leave()
-	}
+	o.leave()
+	b.clearOwnDrag()
+	d.srcWin, d.out = o.src, o
+	// The app cannot say what it accepts while the session runs. Its
+	// windows take every drop, and droppedBack asks it afterwards.
+	setDragReply(dragOpCopy)
 	return true
+}
+
+// droppedBack handles the drop on cw of a drag of ours that AppKit ran:
+// it ends as a drag inside the app, so that the app sees it enter, says
+// whether it accepts it, and then gets the drop (finishOwnDrag).
+func (b *cocoaBackend) droppedBack(cw *cocoaWindow, sender darwin.ID) {
+	d := &b.dnd
+	o := d.out
+	o.src = d.srcWin // nil when it was closed
+	d.srcWin, d.out = nil, nil
+	d.removeImage() // it was for other apps
+	d.own = o
+	o.at = cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation"))
+	x, y := cw.dragPos(sender)
+	o.enter(cw, x, y)
+	b.endOwnDrag(DragEndDropped)
 }
 
 // pasteboardMime maps a pasteboard type (a UTI) to a MIME type.

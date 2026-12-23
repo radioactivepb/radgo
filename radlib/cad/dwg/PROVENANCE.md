@@ -131,6 +131,10 @@ used by the code, where the code uses it, and where it comes from.
 | DICTIONARYWDFLT adds the default entry (hard pointer) | tables.go `writeDict` | §20.4.45 p. 148 |
 | MLINESTYLE: name, description, BS flags, CMC fill, BD angles (radians), RC count, per element BD offset, CMC colour, BS linetype index | tables.go `writeMlinestyle` | §20.4.73 pp. 185-186; radians from the decoded R14 example (π/2) |
 | LAYOUT: plot settings fields (R2000: plot view name as T), layout fields; handles parent, xdic, block record, last viewport, base UCS, named UCS | tables.go `writeLayout` | §20.4.84 pp. 202-204 |
+| VIEWPORT (R2000): centre 3BD, width, height BD, target 3BD, direction 3BD, twist, view height, lens, front clip, back clip, snap angle BD, view centre, snap base, snap spacing, grid spacing 2RD, circle zoom BS, frozen layer count BL, status flags BL, style sheet TV, render mode RC, UCS at origin B, UCS per viewport B, UCS origin and axes 3BD, elevation BD, orthographic type BS; handles frozen layers, clip boundary, VP ENT HDR, named UCS, base UCS | layout.go `writeViewport`, `viewport` | §20.4.38 (after SHAPE §20.4.37, before ELLIPSE §20.4.39). The PDF was not at hand when this was written, so there is no page and the field order rests on AutoCAD's file: all 24 viewports in it decode to the values of the DXF it was made from and to the exact end their RL gives (see Observed) |
+| VP ENT HDR: entry, B on; handles control, xdic, xref block, viewport (soft pointer), next header | layout.go `writeVpent` | §20.4.70 (after its control object, §20.4.69); as for VIEWPORT, from AutoCAD's file |
+| Viewport values: status flags 32992 and 49376 (32 UCS icon shown, 64 icon at origin, 128 fast zoom, 16384 scale locked, 32768 always on), circle zoom 1000, lens 50, snap and grid 10 | cad/internal/sheet, layout.go | Autodesk DXF Reference (VIEWPORT group 90), as cad/dxf writes them; AutoCAD keeps them |
+| Paper names such as ANSI_B_(17.00_x_11.00_Inches), plotter none_device | cad/internal/sheet | Names AutoCAD's own page setup shows; AutoCAD 2004 keeps those cad/dxf writes |
 | Root dictionary entries ACAD_GROUP, ACAD_LAYOUT, ACAD_MLINESTYLE, ACAD_PLOTSTYLENAME and their contents; layout and plot setting values | file.go `build`, tables.go | As cad/dxf writes them (Autodesk DXF Reference names); ACAD_PLOTSETTINGS (empty) added for the header's PLOTSETTINGS handle (§9 p. 78) |
 | Object names *Model_Space, *Paper_Space, ByBlock, ByLayer, Continuous, Standard, *Active, ACAD | file.go, tables.go | Autodesk DXF Reference, as cad/dxf |
 
@@ -232,6 +236,24 @@ AutoCAD reported one error on opening and showed no line.
 | Locator 3, the unknown section (§25) | 0, 0; no such section | file.go `assemble` |
 | Second file header (§26) | Present: a bit stream; the size counts itself, the CRC and eight bytes after it; CRC seed 0xC0C1 over size and data; locators 3 and 4 are 0, 0; 14 handles | file.go `secondHeader`; `TestSecondHeaderObserved` |
 
+A third drawing, of 12 sheets, came the same way: cad/dxf's DXF, opened
+in AutoCAD 2004 and saved as R2000 (Josh, 2026-12-23). It shows how
+sheets are stored:
+
+| Item | What AutoCAD writes | Code |
+|---|---|---|
+| Block control entries | Counted (soft owner): the records of the sheets after the first. *Model_Space and the first sheet follow as hard owners | file.go `build`; `TestSheetsObserved` |
+| Names | Every sheet's block record is *Paper_Space, without a number; the BLOCK entities are *Paper_Space, *Paper_Space0, *Paper_Space1 and so on | layout.go `writeSheets`; `TestSheetsObserved` |
+| Entity mode of BLOCK, ENDBLK and VIEWPORT | The first sheet: 1, no owner. The others: 0, with the block record as owner | layout.go `writeSheets`; `TestSheetsObserved` |
+| VIEWPORT data | 1018 bits, two of them in `TestViewportObserved` | layout.go `writeViewport` |
+| VP ENT HDR | Three in the control object: one that is off and has no viewport, then one for each viewport of the first sheet, linked by their next handle. The header's current viewport header is the second. The other sheets' viewports have none | layout.go `writeSheets`; `TestSheetsObserved` |
+| LAYOUT of a sheet | Last viewport: the one that shows the model. (The first sheet's was its own viewport, and its limits and extents came from the header, which the DXF did not give) | tables.go `writeLayout` |
+| Layer Defpoints | Flags 992: not plotted | tables.go `writeLayer`; `TestSheetsObserved` |
+| Order of the layout dictionary | By name: Page 1, Page 10, Page 2 | layout.go `tabEntries` |
+
+AUDIT of that DXF reported a sheet's own viewport on another layer than
+0 ("Paperspace vport layer"), so `Write` puts it on 0.
+
 AutoCAD also writes these, which `Write` does not: a sixth locator with
 the auxiliary header, a maintenance version in the file header, and
 LWPOLYLINE for polylines. The eight bytes after the second header's CRC
@@ -240,7 +262,7 @@ zeros.
 
 ## Not settled
 
-Only AutoCAD 2004 has opened the files. Checks during development that
+Only AutoCAD 2004 has opened the files, and none with sheets yet. Checks during development that
 are not unit tests: the header section CRC of the R14 dump (§9
 pp. 80-83; seed 0xC0C1 over the size field and data gives the stored
 0x275B) and the full R14 header decode.

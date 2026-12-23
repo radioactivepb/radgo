@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -278,7 +279,10 @@ func check(d *drawing.Drawing) error {
 			return fmt.Errorf("%w: entity %d has a non-finite number", ErrInvalid, i)
 		}
 	}
-	return checkLayouts(d)
+	if err := isheet.Check(d.Layouts); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	return nil
 }
 
 type writer struct {
@@ -409,19 +413,7 @@ func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueL
 // underscores and surrounding spaces are dropped. It returns "" for a name
 // with nothing left.
 func (w *writer) name(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r < 32 || r == 0x7f:
-			return ' '
-		case r == utf8.RuneError:
-			return '_'
-		}
-		if strings.ContainsRune("<>/\\\":;?*|=`", r) {
-			return '_'
-		}
-		return r
-	}, s)
-	return strings.TrimSpace(w.enc(strings.TrimSpace(s), maxNameLen, maxNameLen))
+	return strings.TrimSpace(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
 }
 
 // Names that DXF predefines in the linetype table.
@@ -566,6 +558,19 @@ func (w *writer) header() {
 	w.pair(9, "$LIMMAX")
 	w.pair(10, w.hi.X)
 	w.pair(20, w.hi.Y)
+	if l := w.sheets[0].l; l != nil {
+		size := drawing.Point{X: l.Width, Y: l.Height}
+		w.pair(9, "$PEXTMIN")
+		w.point(10, drawing.Point{})
+		w.pair(9, "$PEXTMAX")
+		w.point(10, size)
+		w.pair(9, "$PLIMMIN")
+		w.pair(10, 0.0)
+		w.pair(20, 0.0)
+		w.pair(9, "$PLIMMAX")
+		w.pair(10, size.X)
+		w.pair(20, size.Y)
+	}
 	w.pair(9, "$LTSCALE")
 	w.pair(40, 1.0)
 	w.pair(9, "$CELTSCALE")
@@ -749,7 +754,7 @@ func (w *writer) tables() {
 		w.pair(70, 0)
 		w.pair(62, drawing.NearestACI(l.Color))
 		w.pair(6, "Continuous")
-		if strings.EqualFold(l.Name, viewportLayer) {
+		if strings.EqualFold(l.Name, isheet.ViewportLayer) {
 			w.pair(290, 0) // AutoCAD refuses the file if this layer plots
 		}
 		w.pair(370, -3)
@@ -1190,6 +1195,17 @@ func arcAngles(v *drawing.Arc) (arcsweep.Kind, float64, float64) {
 
 // ---------- OBJECTS ----------
 
+// entryOf writes the handle of an object that is an entry of the
+// dictionary dict: the dictionary is its reactor and its owner. AUDIT in
+// AutoCAD 2004 reports "Dictionary Reactor Missing" without the first.
+func (w *writer) entryOf(h, dict string) {
+	w.pair(5, h)
+	w.pair(102, "{ACAD_REACTORS")
+	w.pair(330, dict)
+	w.pair(102, "}")
+	w.pair(330, dict)
+}
+
 func (w *writer) objects() {
 	w.pair(0, "SECTION")
 	w.pair(2, "OBJECTS")
@@ -1213,8 +1229,7 @@ func (w *writer) objects() {
 
 	dict := func(h string, entries ...string) {
 		w.pair(0, "DICTIONARY")
-		w.pair(5, h)
-		w.pair(330, w.rootDict)
+		w.entryOf(h, w.rootDict)
 		w.pair(100, "AcDbDictionary")
 		w.pair(281, 1)
 		for i := 0; i+1 < len(entries); i += 2 {
@@ -1231,8 +1246,7 @@ func (w *writer) objects() {
 	dict(mline, "Standard", mlineStd)
 
 	w.pair(0, "ACDBDICTIONARYWDFLT")
-	w.pair(5, w.plotStyleDict)
-	w.pair(330, w.rootDict)
+	w.entryOf(w.plotStyleDict, w.rootDict)
 	w.pair(100, "AcDbDictionary")
 	w.pair(281, 1)
 	w.pair(3, "Normal")
@@ -1241,13 +1255,11 @@ func (w *writer) objects() {
 	w.pair(340, w.plotStyleNorm)
 
 	w.pair(0, "ACDBPLACEHOLDER")
-	w.pair(5, w.plotStyleNorm)
-	w.pair(330, w.plotStyleDict)
+	w.entryOf(w.plotStyleNorm, w.plotStyleDict)
 
 	// MLINESTYLE Standard
 	w.pair(0, "MLINESTYLE")
-	w.pair(5, mlineStd)
-	w.pair(330, mline)
+	w.entryOf(mlineStd, mline)
 	w.pair(100, "AcDbMlineStyle")
 	w.pair(2, "Standard")
 	w.pair(70, 0)

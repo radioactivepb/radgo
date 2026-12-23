@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 )
 
 // fixedHandles are the handles of the objects every file has.
@@ -67,7 +68,11 @@ func (b *builder) writeLayer(l *layerRec) {
 	// locked 8, plotting 16, lineweight 0x03E0. The spec calls bit 2
 	// "on", but AutoCAD sets it for a layer that is off (PROVENANCE.md,
 	// "Observed").
-	o.main.bs(16 | lwCodeDefault<<5)
+	flags := int16(16 | lwCodeDefault<<5)
+	if key(string(l.name)) == key(isheet.ViewportLayer) {
+		flags &^= 16 // never plots; AutoCAD refuses a DXF that says otherwise
+	}
+	o.main.bs(flags)
 	o.main.cmc(l.aci)
 	o.ownerAndXdict(b.h.layerCtl)
 	o.hs.handle(hardPointer, 0)               // external reference block
@@ -287,9 +292,9 @@ func (b *builder) writeDimstyle() {
 }
 
 // writeBlockRecord writes a BLOCK HEADER (§20.4.52 pp. 158-160) for
-// *Model_Space or *Paper_Space, with its BLOCK and ENDBLK entities
-// (§20.4.6-7 p. 111).
-func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name string, mode int, first, last uint64) {
+// *Model_Space or a sheet, with its BLOCK, called block, and ENDBLK
+// entities (§20.4.6-7 p. 111), which have the common data c.
+func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name, block string, c entityCommon, first, last uint64) {
 	o := newPlainObject(typeBlockHeader, rec, nil)
 	m := &o.main
 	tableEntry(m, []byte(name))
@@ -312,14 +317,13 @@ func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name string,
 	o.hs.handle(hardPointer, layout)
 	b.add(o)
 
-	// BLOCK and ENDBLK of model and paper space carry no owner handle:
-	// entity mode 2 (model space) or 1 (paper space) as for the ENDBLK
-	// example of §20.4.7.1 p. 111; see PROVENANCE.
-	c := &entityCommon{mode: mode, color: 256, layer: b.h.layer0, lweight: lwCodeByLayer}
-	bo := newEntity(typeBlock, blk, c)
-	bo.main.text([]byte(name))
+	// BLOCK and ENDBLK of model space and the first sheet carry no owner
+	// handle: entity mode 2 (model space) or 1 (paper space) as for the
+	// ENDBLK example of §20.4.7.1 p. 111; see PROVENANCE.
+	bo := newEntity(typeBlock, blk, &c)
+	bo.main.text([]byte(block))
 	b.add(bo)
-	b.add(newEntity(typeEndblk, endblk, c))
+	b.add(newEntity(typeEndblk, endblk, &c))
 }
 
 // dictEntry is one dictionary entry.
@@ -384,48 +388,58 @@ func (b *builder) writeMlinestyle() {
 
 // writeLayout writes a LAYOUT (§20.4.84) with the plot settings and
 // layout values cad/dxf writes (plot layout flags 1024 for the model
-// layout and 0 for paper space, layout flags 1).
-func (b *builder) writeLayout(handle, record uint64, name string, plotFlags int16, tab int32) {
-	d := b.d
+// layout and 0 for paper space, layout flags 1). s is the sheet, or nil for the model; one that shows
+// the model has a paper size, at a scale of 1 to 1.
+func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int16, tab int32, s *sheet) {
+	paper := isheet.Paper{Units: 1, Num: 1, Den: 1}
+	device, lo, hi, limits, last := "", b.d.Min, b.d.Max, drawing.Point{X: 420, Y: 297}, uint64(0)
+	if s != nil && s.l != nil {
+		paper = isheet.PaperOf(s.l, b.d.Units)
+		device, last = isheet.Device, s.model
+		lo, hi = drawing.Point{}, drawing.Point{X: s.l.Width, Y: s.l.Height}
+		limits = hi
+	}
 	o := newDictObject(b.classType(classLayout), handle, b.h.dictLayouts)
 	m := &o.main
 	m.text(nil) // page setup name
-	m.text(nil) // printer / config
+	m.text([]byte(device))
 	m.bs(plotFlags)
-	for i := 0; i < 6; i++ {
-		m.bd(0) // margins, paper width and height
+	for i := 0; i < 4; i++ {
+		m.bd(0) // margins
 	}
-	m.text(nil) // paper size
-	m.bd2(0, 0) // plot origin
-	m.bs(1)     // paper units: millimetres
-	m.bs(0)     // plot rotation
-	m.bs(5)     // plot type: layout
-	m.bd2(0, 0) // window min
-	m.bd2(0, 0) // window max
-	m.text(nil) // plot view name (R13-R2000: T)
-	m.bd(1)     // real world units
-	m.bd(1)     // drawing units
-	m.text(nil) // current style sheet
-	m.bs(16)    // scale type
-	m.bd(1)     // scale factor
+	m.bd(paper.Width)
+	m.bd(paper.Height)
+	m.text([]byte(paper.Name))
+	m.bd2(0, 0)              // plot origin
+	m.bs(int16(paper.Units)) // 0 inches, 1 millimetres
+	m.bs(0)                  // plot rotation
+	m.bs(5)                  // plot type: layout
+	m.bd2(0, 0)              // window min
+	m.bd2(0, 0)              // window max
+	m.text(nil)              // plot view name (R13-R2000: T)
+	m.bd(paper.Num)          // real world units
+	m.bd(paper.Den)          // drawing units
+	m.text(nil)              // current style sheet
+	m.bs(16)                 // scale type
+	m.bd(paper.Num / paper.Den)
 	m.bd2(0, 0) // paper image origin
-	m.text([]byte(name))
+	m.text(name)
 	m.bl(tab)
 	m.bs(1)        // layout flags
 	m.bd3(0, 0, 0) // UCS origin
 	m.rd2(0, 0)    // limits min
-	m.rd2(420, 297)
+	m.rd2(limits.X, limits.Y)
 	m.bd3(0, 0, 0) // insertion base
 	m.bd3(1, 0, 0) // UCS x axis
 	m.bd3(0, 1, 0) // UCS y axis
 	m.bd(0)        // elevation
 	m.bs(0)        // orthographic view type
-	m.bd3(d.Min.X, d.Min.Y, 0)
-	m.bd3(d.Max.X, d.Max.Y, 0)
+	m.bd3(lo.X, lo.Y, 0)
+	m.bd3(hi.X, hi.Y, 0)
 	o.dictHandles(b.h.dictLayouts)
 	o.hs.handle(softPointer, record)
-	o.hs.handle(softPointer, 0) // last active viewport
-	o.hs.handle(hardPointer, 0) // base UCS
-	o.hs.handle(hardPointer, 0) // named UCS
+	o.hs.handle(softPointer, last) // last active viewport
+	o.hs.handle(hardPointer, 0)    // base UCS
+	o.hs.handle(hardPointer, 0)    // named UCS
 	b.add(o)
 }

@@ -4,7 +4,8 @@
 // [Write] produces R2000 files (version AC1015) holding LINE, CIRCLE,
 // ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT
 // and solid HATCH entities in model space, with the layer, linetype and
-// text style tables they use. Its interface mirrors cad/dxf, so an
+// text style tables they use, and a layout tab for each
+// [drawing.Layout] that shows its window of the model. Its interface mirrors cad/dxf, so an
 // application can choose the format with a flag:
 //
 //	var d drawing.Drawing
@@ -54,6 +55,8 @@
 //
 // Experimental. AutoCAD 2004 opens the files Write makes: one line,
 // a drawing with every entity and lineweight, and one of 3,060 entities.
+// Files with sheets follow a drawing of 12 sheets that AutoCAD 2004
+// saved, and have not been opened in it yet.
 // No other AutoCAD version and no other program has been tried. What the spec leaves open or gets
 // wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2

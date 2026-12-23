@@ -12,6 +12,7 @@ type headerVars struct {
 	lwCode   int // CELWEIGHT code
 	guidFP   string
 	guidVer  string
+	sheet    *sheet // the first one
 }
 
 // Default values for header variables, from the R14 header dump of an
@@ -35,7 +36,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	}
 	w.bl(24)
 	w.bl(0)
-	w.handle(hardPointer, 0) // current viewport entity header (Pre-2004)
+	w.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
 
 	bits := []bool{
 		true,  // DIMASO
@@ -131,13 +132,20 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.handle(hardPointer, h.mlineStd)
 	w.bd(0) // PSVPSCALE (R2000+)
 
-	// Paper space: values of the R14 dump.
-	w.bd3(0, 0, 0)          // INSBASE
-	w.bd3(1e20, 1e20, 1e20) // EXTMIN
-	w.bd3(-1e20, -1e20, -1e20)
-	w.rd2(0, 0)  // LIMMIN
-	w.rd2(12, 9) // LIMMAX
-	w.bd(0)      // ELEVATION
+	// Paper space: values of the R14 dump, or the first sheet's.
+	w.bd3(0, 0, 0) // INSBASE
+	if l := v.sheet.l; l != nil {
+		w.bd3(0, 0, 0) // EXTMIN
+		w.bd3(l.Width, l.Height, 0)
+		w.rd2(0, 0) // LIMMIN
+		w.rd2(l.Width, l.Height)
+	} else {
+		w.bd3(1e20, 1e20, 1e20)
+		w.bd3(-1e20, -1e20, -1e20)
+		w.rd2(0, 0)
+		w.rd2(12, 9)
+	}
+	w.bd(0) // ELEVATION
 	w.bd3(0, 0, 0)
 	w.bd3(1, 0, 0)
 	w.bd3(0, 1, 0)

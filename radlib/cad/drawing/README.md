@@ -14,7 +14,7 @@ Use it to build a drawing in memory and hand it to a writer, such as [git.radon.
 
 The model follows DXF and DWG, so cad/dxf stores it without conversion:
 
-- Coordinates and lengths are in drawing units, which [Drawing.Units] names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
+- Coordinates and lengths are in drawing units, which [Drawing.Units](<#Drawing>) names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
 - Arc, text rotation and oblique angles are in degrees, counter\-clockwise from \+X. Ellipse parameters are in radians.
 - A polyline bulge is tan(sweep/4) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
 - Text alignment uses the DXF TEXT group 72/73 values ([HAlign](<#HAlign>), [VAlign](<#VAlign>)).
@@ -234,6 +234,7 @@ func main() {
 - [type Hatch](<#Hatch>)
   - [func (e \*Hatch) EntityStyle() \*Style](<#Hatch.EntityStyle>)
 - [type Layer](<#Layer>)
+- [type Layout](<#Layout>)
 - [type Line](<#Line>)
   - [func (e \*Line) EntityStyle() \*Style](<#Line.EntityStyle>)
 - [type Linetype](<#Linetype>)
@@ -609,6 +610,9 @@ type Drawing struct {
     // writer does not compute them: leave both zero for zero extents, or
     // set them from your geometry. Swapped corners are put in order.
     Min, Max Point
+    // Layouts are the sheets of the drawing, in tab order after the model.
+    // With none, the writers add one empty sheet named Layout1.
+    Layouts []Layout
 }
 ```
 
@@ -769,6 +773,22 @@ Layer is a layer table entry. Entities refer to it by Name through [Style](<#Sty
 type Layer struct {
     Name  string
     Color Color
+}
+```
+
+<a name="Layout"></a>
+## type Layout
+
+Layout is a sheet (a paper space layout tab): a page of the given paper size that shows a window of the model at the scale that fits the window to the page. The entities stay in the model. A sheet that shows its page at full size has a window as large as its paper.
+
+```go
+type Layout struct {
+    // Name is the text on the tab.
+    Name string
+    // Width and Height are the paper size in drawing units.
+    Width, Height float64
+    // Min and Max are the corners of the window of the model shown.
+    Min, Max Point
 }
 ```
 

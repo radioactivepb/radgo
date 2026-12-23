@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
@@ -183,7 +184,7 @@ type parser struct {
 	// layouts and viewports are the sheets found, joined in finish; the
 	// viewports by the handle of their block record.
 	layouts   []rdLayout
-	viewports map[string]rdViewport
+	viewports map[string]isheet.Viewport
 }
 
 // entry reports whether a table entry is new, and counts it against the

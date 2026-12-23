@@ -138,3 +138,59 @@ func TestDefpointsNeverPlots(t *testing.T) {
 		t.Errorf("DEFPOINTS without plot flag 0, or another layer with it")
 	}
 }
+
+// AUDIT in AutoCAD 2004 wants the dictionary as a reactor of each of its
+// entries, and a sheet's own viewport on layer 0.
+func TestAuditClean(t *testing.T) {
+	for _, d := range []*drawing.Drawing{{}, sheetDrawing(drawing.Inches)} {
+		var b bytes.Buffer
+		if err := Write(&b, d, nil); err != nil {
+			t.Fatal(err)
+		}
+		entries, own := 0, 0
+		reactor := map[string]string{}
+		dict := map[string]string{} // entry to its dictionary
+		for _, s := range []string{"OBJECTS", "ENTITIES", "BLOCKS"} {
+			for _, rec := range records(t, b.String(), s) {
+				h, layer := "", ""
+				for i, p := range rec {
+					switch p[0] {
+					case "5":
+						h = p[1]
+					case "8":
+						layer = p[1]
+					case "102":
+						if p[1] == "{ACAD_REACTORS" && rec[i-1][0] == "5" && rec[i+2][1] == "}" {
+							reactor[h] = rec[i+1][1]
+						}
+					case "350":
+						dict[p[1]] = h
+						entries++
+					}
+				}
+				if rec[0][1] == "VIEWPORT" && codes(rec)["69"] {
+					id := ""
+					for _, p := range rec {
+						if p[0] == "69" {
+							id = p[1]
+						}
+					}
+					if id == "1" {
+						own++
+					}
+					if (id == "1") != (layer == "0") {
+						t.Errorf("viewport %s on layer %q", id, layer)
+					}
+				}
+			}
+		}
+		if want := 7 + max(1, len(d.Layouts)); entries != want || own != len(d.Layouts) {
+			t.Errorf("%d dictionary entries, want %d; %d own viewports", entries, want, own)
+		}
+		for e, d := range dict {
+			if reactor[e] != d {
+				t.Errorf("entry %s: reactor %q, want %s", e, reactor[e], d)
+			}
+		}
+	}
+}

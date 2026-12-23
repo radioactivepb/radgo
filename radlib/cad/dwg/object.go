@@ -19,6 +19,7 @@ const (
 	typeArc          = 0x11
 	typeCircle       = 0x12
 	typeLine         = 0x13
+	typeViewport     = 0x22
 	typeEllipse      = 0x23
 	typeSpline       = 0x24
 	typeDictionary   = 0x2A
@@ -39,6 +40,7 @@ const (
 	typeDimstyleCtl  = 0x44
 	typeDimstyle     = 0x45
 	typeVpEntCtl     = 0x46
+	typeVpEntHdr     = 0x47
 	typeMlinestyle   = 0x49
 	typeHatch        = 0x4E
 )

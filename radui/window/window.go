@@ -816,6 +816,7 @@ type windowBackend interface {
 	setSizeLimits(minW, minH, maxW, maxH int) error
 	setIcon(icons []*image.NRGBA) error
 	monitor() (Monitor, bool)
+	subpixel() Subpixel // Window.Subpixel
 	reposition(o PopupOptions) bool
 	pending() bool
 	acceptDrop(mime string)

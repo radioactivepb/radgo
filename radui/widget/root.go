@@ -1916,7 +1916,6 @@ func (r *Root) Frame() error {
 		r.reducedLast = red
 		r.damageAll()
 	}
-	r.syncTextLook()
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
@@ -1938,6 +1937,9 @@ func (r *Root) Frame() error {
 		}
 	}
 	r.syncTextInput()
+	// Last before painting: posted functions, timers, animations and
+	// layout may have set another theme or opened a popup.
+	r.syncTextLook()
 	if err := r.framePopups(); err != nil {
 		return err
 	}

@@ -49,9 +49,9 @@
 //
 // # Status
 //
-// Experimental: tested on Linux, including between processes. The macOS
-// and Windows code is compile-checked but has not yet been run on a real
-// macOS or Windows machine.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tested on Linux, including between
+// processes, and by CI on GitHub's Windows and macOS runners.
 package flock
 
 import (

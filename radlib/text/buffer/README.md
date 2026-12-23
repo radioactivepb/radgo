@@ -772,8 +772,6 @@ func (b *Buffer) WatchEdits(f func(cs []Change)) (cancel func())
 
 WatchEdits registers f to be called once per edit call (Insert, Delete, Replace, SetText, Apply, Undo, Redo, or the end of the outermost group), with all of that call's changes in the order made, each relative to the text after the ones before it, after all of them are made: Snapshot then holds the text after the last. A language server client uses it to send one batch of changes per edit. f must not edit the buffer, and must not keep cs. The returned function unregisters f.
 
-Experimental: new in 0.3.
-
 <a name="Buffer.WriteTo"></a>
 ### func (\*Buffer) WriteTo
 

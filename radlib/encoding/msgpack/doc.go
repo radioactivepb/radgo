@@ -177,9 +177,10 @@
 //
 // # Status
 //
-// Experimental: checked against all 85 cases (233 encodings) of
-// msgpack-test-suite, and fuzzed; the API may still change in 0.x.
-// Not yet compared with msgpack-python or another implementation on
-// generated data. There is no low-level token API (a Reader, a Writer
-// and Append functions for one header or scalar at a time) yet.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against all 85 cases (233
+// encodings) of msgpack-test-suite, and fuzzed. Not yet compared with
+// msgpack-python or another implementation on generated data. There is no
+// low-level token API (a Reader, a Writer and Append functions for one
+// header or scalar at a time) yet.
 package msgpack

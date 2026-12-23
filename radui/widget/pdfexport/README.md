@@ -27,6 +27,10 @@ The widget must not be shown in a window at the same time: Write attaches it to 
 
 Use it to print what an app already shows as widgets. For PDF drawing that is not widgets, use gfx/pdfcanvas; for full control of the file, radlib\-go's doc/pdf.
 
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
 ## Index
 
 - [func Write(w io.Writer, content widget.Widget, opt \*Options) error](<#Write>)

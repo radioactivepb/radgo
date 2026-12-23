@@ -71,7 +71,7 @@
 //
 // # Status
 //
-// Experimental: checked against the RFC 9106 test vectors, the reference
-// argon2 CLI and PHP's libargon2 and libsodium, awaiting its review pass
-// (radlib #341).
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against the RFC 9106 test
+// vectors, the reference argon2 CLI and PHP's libargon2 and libsodium.
 package argon2

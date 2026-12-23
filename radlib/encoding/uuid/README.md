@@ -37,7 +37,7 @@ Parse and UnmarshalText accept, with hex digits in either case, the canonical fo
 
 Experimental: NewV5 is checked against the RFC 9562 Appendix A.4 example and against Python 3.13's uuid module for every predefined namespace; NewV7's layout is checked against the Appendix A.6 example. In a one\-off check (not a test), Python's uuid module read back the version, variant and millisecond time of NewV7 output and the version and variant of NewV4 output. The package has no platform\-specific code; it has been run only on Linux (amd64 and 386).
 
-If the Go standard library gains a UUID package, this one will be deprecated in its favour.
+Go 1.27 has a uuid package in the standard library. This one will be deprecated in its favour once radgo needs Go 1.27.
 
 ## Index
 

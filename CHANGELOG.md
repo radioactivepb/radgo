@@ -17,6 +17,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 - widget/emojipicker: ":shortcode" completion offers an exact shortcode first and then emoji in the picker's order, so ":thu" offers thumbs up before thumbs down (#165).
+- widget: a press of a mouse button, or a popover or menu opening, hides a widget's tooltip until the pointer has left the widget, so it no longer comes up over the popover that a click opened (#166).
 
 ## 0.3.0 (2026-12-22)
 

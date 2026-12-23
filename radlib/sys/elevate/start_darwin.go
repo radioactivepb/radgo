@@ -240,7 +240,7 @@ func reap(pid int, timeout time.Duration) error {
 // the C library's for the FILE it gets.
 type authAPI struct {
 	create, copyRights, execute, free uintptr
-	fileno, fclose                    uintptr
+	fileno, fclose, environ           uintptr
 }
 
 // loadAuth looks the functions up at run time.
@@ -269,6 +269,7 @@ var loadAuth = sync.OnceValues(func() (*authAPI, error) {
 		{sec, "AuthorizationFree", &a.free},
 		{libc, "fileno", &a.fileno},
 		{libc, "fclose", &a.fclose},
+		{libc, "_NSGetEnviron", &a.environ},
 	} {
 		if *s.to, err = s.lib.Sym(s.name); err != nil {
 			return nil, fmt.Errorf("%w (no %s)", ErrUnsupported, s.name)
@@ -379,14 +380,20 @@ func launch(ctx context.Context, path string, args []string, prompt string) (*os
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// The dialog may have been open for hours.
+	if err := checkUnix(osUnixFS{}, path, false); err != nil {
+		return nil, err
+	}
 
 	pipe := new(uintptr) // FILE *
 	f = new(ffi.Frame).Int(*auth).Ptr(unsafe.Pointer(cpath)).Int(0).
 		Ptr(unsafe.Pointer(&argv[0])).Ptr(unsafe.Pointer(pipe))
-	// It makes a socket pair that other programs we start would inherit,
-	// and forks.
-	syscall.ForkLock.Lock()
-	err = f.Call(api.execute)
+	// It makes a socket pair that other programs we start would inherit.
+	// The read half of the lock keeps their forks out and lets the app
+	// go on opening files and sockets; one that slips into the helper is
+	// closed by its restart.
+	syscall.ForkLock.RLock()
+	err = api.cleanEnviron(func() error { return f.Call(api.execute) })
 	fd := -1
 	var dupErr error
 	if s := int32(f.R0); err == nil && s == authSuccess && *pipe != 0 {
@@ -395,7 +402,7 @@ func launch(ctx context.Context, path string, args []string, prompt string) (*os
 		}
 		ffi.Call(api.fclose, *pipe)
 	}
-	syscall.ForkLock.Unlock()
+	syscall.ForkLock.RUnlock()
 	switch s := int32(f.R0); {
 	case err != nil:
 		return nil, err
@@ -410,6 +417,44 @@ func launch(ctx context.Context, path string, args []string, prompt string) (*os
 	}
 	return socketFile(fd)
 }
+
+// cleanEnviron calls run with C's environ holding only baseEnv. The
+// helper inherits environ, and is root before any code of ours can run:
+// the C library would act on what a hostile program set for this one
+// (MallocStackLogging loads a framework and writes files), and the Go
+// runtime on GODEBUG. macOS itself only removes DYLD_*. os.Unsetenv does
+// not change environ in a program without cgo. Other C code in the
+// process sees the short environment for as long; Go code does not.
+func (a *authAPI) cleanEnviron(run func() error) error {
+	env := baseEnv()
+	list := make([]*byte, len(env)+1) // ends with NULL
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	for i, e := range env {
+		p, err := syscall.BytePtrFromString(e)
+		if err != nil {
+			return err
+		}
+		pin.Pin(p)
+		list[i] = p
+	}
+	pin.Pin(&list[0])
+	at := ffi.Call(a.environ) // char ***
+	if at == 0 {
+		return errors.New("elevate: no environ")
+	}
+	// C's memory, so not a pointer Go knows of.
+	environ := *(**uintptr)(unsafe.Pointer(&at))
+	environMu.Lock()
+	defer environMu.Unlock()
+	old := *environ
+	*environ = uintptr(unsafe.Pointer(&list[0]))
+	defer func() { *environ = old }()
+	return run()
+}
+
+// environMu keeps two Starts from restoring each other's environ.
+var environMu sync.Mutex
 
 // socketFile makes fd, a socket, a file whose reads can have a deadline
 // and end when it is closed.

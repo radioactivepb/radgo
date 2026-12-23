@@ -460,7 +460,8 @@ jobs:
           ls -lde / /Library /Library/PrivilegedHelperTools "$dir" "$dir/elevate.test"
           security authorizationdb read system.privilege.admin > "$rule"
           sudo security authorizationdb write system.privilege.admin allow
-          RADLIB_ELEVATE_E2E=silent go tool test2json -p git.radon.win/radon/radgo/radlib/sys/elevate \
+          # GODEBUG and Malloc* must not reach the helper: it refuses the first.
+          GODEBUG=panicnil=0 MallocScribble=1 RADLIB_ELEVATE_E2E=silent go tool test2json -p git.radon.win/radon/radgo/radlib/sys/elevate \
             "$dir/elevate.test" -test.v=test2json -test.count=1 -test.timeout=5m -test.run 'E2E$' > "$out" || rc=$?
           sudo security authorizationdb write system.privilege.admin < "$rule" || rc=1
           sudo rm -rf "$dir" "$RUNNER_TEMP/elevate.test"

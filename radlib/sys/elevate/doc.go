@@ -146,13 +146,18 @@
 // macOS keeps nothing of the approval: every Start asks again. It has no
 // way to take the dialog down, so when ctx ends first the dialog stays
 // until the user answers it, and the answer then starts nothing. A
-// helper that ends before its first frame leaves an entry in the process
-// table until this program exits.
+// failed start (a helper that ends before its first frame, or a system
+// tool that cannot run it) leaves an entry in the process table until
+// this program exits. While macOS starts the helper, for a moment once
+// the dialog is answered, C code in this program sees a short
+// environment and starting other programs waits.
 //
-// The system starts the helper as root with the caller's environment and
-// real user ID. Serve, still first in main, therefore starts the program
-// again in place, as root in every respect, with a fixed environment and
-// only stdin, stdout and stderr open. Until then package variables and
+// The system starts the helper as root with the caller's environment,
+// real user ID and terminal. Start hands over a short environment, but
+// another program could start the helper through a dialog of its own. So
+// Serve, still first in main, starts the program again in place: as root
+// in every respect, in a session of its own, with a fixed environment,
+// signals at their defaults and only stdin, stdout and stderr open. Until then package variables and
 // init functions have run with the caller's environment, twice in all.
 //
 // # The channel

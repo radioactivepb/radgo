@@ -26,6 +26,7 @@ type Painter struct {
 
 	shadows *shadowCache
 	dir     Direction // of the widget being painted; see Direction
+	links   linkColors
 }
 
 // Direction returns the layout direction of the widget being painted,

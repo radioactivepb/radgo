@@ -110,7 +110,7 @@ func TestStartProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	t.Setenv("TMP", dir) // Windows
+	t.Setenv("INSTANCE_LOCALAPPDATA", dir) // Windows
 	t.Setenv("XDG_ACTIVATION_TOKEN", "tok")
 	inst, err := Start("org.example.Proc", nil)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestStartProcesses(t *testing.T) {
 // made there (here: one that is open to everyone) must be refused.
 func TestUnsafeFallbackDirRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the TMP folder is the user's own on Windows")
+		t.Skip("Windows has no fallback (TestWindowsNoLocalAppData)")
 	}
 	tmp := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", "")

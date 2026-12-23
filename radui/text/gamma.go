@@ -105,10 +105,11 @@ const (
 	// too (256 native, 242 plain, 220 with gamma) and light text with
 	// gamma.
 	lookWindows
-	// lookMac thickens text as macOS does (macBold). Dark text gets that
-	// alone, light text gamma correction as well. Without the thickening
-	// black text had about 20% less ink than AppKit's and white text
-	// about 10%.
+	// lookMac draws strokes wider, as macOS does, by an amount that
+	// depends on the size and the lightness of the text (macBold), and
+	// uses no gamma correction. With gamma correction alone black text at
+	// 11 to 20 px had about 20% less ink than AppKit's and white text
+	// about 10% less; with this both are within 3%.
 	lookMac
 )
 
@@ -145,10 +146,8 @@ func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
 				return lv
 			}
 			return 0
-		case systemLook == lookMac && lightLevel(lv):
-			return lv | adjMac
 		case systemLook == lookMac:
-			return adjMac
+			return adjMac | macLevel(fg)
 		}
 	}
 	var adj uint8

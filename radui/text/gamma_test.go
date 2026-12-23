@@ -111,6 +111,7 @@ func TestStemDarkening(t *testing.T) {
 	old := stemDarkenDefault
 	stemDarkenDefault = true // as on Linux and Windows; off on macOS
 	defer func() { stemDarkenDefault = old }()
+	setLook(t, lookBoth)
 	dv, inter := testFonts(t)
 	// DejaVu Sans's 'l' stem is 184 of 2048 units.
 	if w := dv.stemWidth(); math.Abs(w-184) > 2 {
@@ -144,6 +145,58 @@ func TestStemDarkening(t *testing.T) {
 	on := drawOn(&Renderer{}, dv, 24, 1, black, white)
 	off := drawOn(&Renderer{NoStemDarkening: true}, dv, 24, 1, black, white)
 	compareGolden(t, "24 px darkened", on, off, 0)
+}
+
+// TestMacBold checks macOS's thickening: the colours at which AppKit
+// changes it, how it grows, and that text drawn with it is heavier than
+// plain text and has no gamma correction.
+func TestMacBold(t *testing.T) {
+	grey := func(v uint8) gfx.Color { return gfx.RGB(v, v, v) }
+	for _, tc := range []struct {
+		c    gfx.Color
+		want uint8
+	}{
+		{grey(0), 0}, {grey(99), 0}, {grey(100), 1}, {grey(164), 1}, {grey(165), 2}, {grey(207), 2}, {grey(208), 3},
+		{grey(240), 3}, {grey(241), 4}, {grey(255), 4}, {gfx.RGBA(255, 255, 255, 40), 4},
+		{gfx.RGB(201, 0, 0), 0}, {gfx.RGB(202, 0, 0), 1}, {gfx.RGB(255, 0, 0), 1}, {gfx.RGB(0, 0, 255), 0},
+		{gfx.RGB(0, 116, 0), 0}, {gfx.RGB(0, 117, 0), 1}, {gfx.RGB(0, 192, 0), 2}, {gfx.RGB(0, 241, 0), 3},
+		{gfx.RGB(255, 99, 255), 1}, {gfx.RGB(255, 100, 255), 2}, {gfx.RGB(171, 255, 255), 3}, {gfx.RGB(172, 255, 255), 4},
+	} {
+		if got := macLevel(tc.c); got != tc.want {
+			t.Errorf("level of %v: %d, want %d", tc.c, got, tc.want)
+		}
+	}
+	for lv := range uint8(len(macLevels)) {
+		last := 0.0
+		for ppem := 1.0; ppem < 200; ppem++ {
+			b := macBold(ppem, lv)
+			if b < last || b-last > 0.034 || b > macBoldMax || lv > 0 && b < macBold(ppem, lv-1) {
+				t.Fatalf("level %d at %v: %v after %v", lv, ppem, b, last)
+			}
+			last = b
+		}
+		if last != macBoldMax {
+			t.Errorf("level %d ends at %v", lv, last)
+		}
+	}
+	setLook(t, lookMac)
+	dv, _ := testFonts(t)
+	for _, c := range [][2]gfx.Color{{grey(0), grey(255)}, {grey(255), grey(0)}, {grey(170), grey(0)}} {
+		for _, size := range []float64{12, 26, 60} {
+			ink := func(r *Renderer) float64 {
+				s, sum := drawOn(r, dv, size, 1, c[0], c[1]), 0.0
+				for i := 0; i < len(s.Pix); i += 4 {
+					sum += (float64(s.Pix[i]) - float64(c[1].R)) / (float64(c[0].R) - float64(c[1].R))
+				}
+				return sum
+			}
+			on, off := ink(&Renderer{}), ink(&Renderer{NoGamma: true, NoStemDarkening: true})
+			// A stem of the font is 0.09 em wide.
+			if want := 1 + macBold(size, macLevel(c[0]))/(0.09*size); on < off*(1+(want-1)*0.6) || on > off*(1+(want-1)*1.2) {
+				t.Errorf("%v on %v at %v px: %.3f times the plain ink, want about %.3f", c[0], c[1], size, on/off, want)
+			}
+		}
+	}
 }
 
 // TestEmbolden grows squares wound both ways by 2 units in each
@@ -328,7 +381,7 @@ func TestGradientTextPlain(t *testing.T) {
 // pixels on every system.
 func TestSystemLook(t *testing.T) {
 	type opts struct{ noGamma, noDarken bool }
-	for goos, want := range map[string]textLook{"darwin": lookBoth, "windows": lookWindows, "linux": lookLinux, "freebsd": lookLinux} {
+	for goos, want := range map[string]textLook{"darwin": lookMac, "windows": lookWindows, "linux": lookLinux, "freebsd": lookLinux} {
 		if got := lookFor(goos); got != want {
 			t.Errorf("%s: look %d, want %d", goos, got, want)
 		}

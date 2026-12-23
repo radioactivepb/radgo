@@ -54,7 +54,9 @@
 // a pixel, nothing for stems of 2.333 px or more). By default text gets
 // what comes closest to the system's own:
 //
-//   - macOS: gamma-correct coverage.
+//   - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35%
+//     for white text, at most 0.69 device pixels, as AppKit does, and
+//     no gamma correction.
 //   - Windows: gamma-correct coverage for light text of 18 device pixels
 //     per em or more; other text is drawn plain.
 //   - Linux and the BSDs: both for dark text, neither for light text.

@@ -61,6 +61,7 @@ Branch `v0.4`.
 - font/fontconfig: a relative `<include>` is also looked up in `/etc/fonts` (or the system's own configuration directory), as fontconfig does, so a configuration elsewhere that includes the system's no longer loses the rules of `conf.d`. It comes before the directory of the top-level file (#153).
 - font/fontconfig: a `qual="not_first"` test fails when the first family matches, also if a later one matches too, as fontconfig does (#154).
 - media/ogg: in a chained file whose groups use the same serial number, `Seek` and the durations stay in the first group's track before the next group is read; it is looked for with a few short reads, which can miss it when page sizes vary very much. Opening a seekable Ogg file now reads a bit more (up to about 1 MiB, or a few MiB when one of several tracks ends long before the others) (#156).
+- font/sysfont: an installed font is found by each of its family names: a localized one (文泉驛正黑), a style's longer one ("Inter Display Black"), and, as in fontconfig, without its spaces ("DejaVuSans") (#164).
 
 ### RadUI
 - widget/lspedit (#181, Experimental): `Servers` runs the language servers of an app from a table, one per server and project root. A server that is not installed is reported as such (`StatusNotInstalled`) and not restarted; `Workspace` gains `Status` and `Restart`, `Binding` gains `Workspace`, and `Close` now waits for a server that is still starting. With no server running, the editor keeps its own completion. The `lspedit` example holds such a table and opens any file.

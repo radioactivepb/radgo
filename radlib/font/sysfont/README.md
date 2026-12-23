@@ -160,7 +160,7 @@ type Font struct {
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. Family names compare case\-insensitively.
+Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. As in fontconfig, family names compare case\-insensitively and without their spaces \("DejaVuSans" is "DejaVu Sans"\). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>
 ### func Scan

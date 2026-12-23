@@ -9,7 +9,9 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// BadgeKind selects a Badge's colours from the theme.
+// BadgeKind selects a Badge's colours from the theme. Text on a coloured
+// badge is white (or the theme's AccentText), on a shade of the colour
+// deep enough for it to read well; a Dot badge has the colour itself.
 type BadgeKind uint8
 
 const (
@@ -182,17 +184,33 @@ func (b *Badge) pillRect() gfx.Rect {
 	return r
 }
 
+// dotColor returns the colour of a dot badge of kind k. It carries no
+// text, so it is the theme's own colour, brighter than the pill.
+func dotColor(t *Theme, k BadgeKind) gfx.Color {
+	switch k {
+	case BadgeAccent:
+		return t.Accent
+	case BadgeDanger:
+		return t.Danger
+	case BadgeWarning:
+		return t.Warning
+	case BadgeSuccess:
+		return t.Success
+	}
+	return Mix(t.Text, t.Window, 0.86)
+}
+
 // badgeColors returns the face and text colours of a badge of kind k.
 func badgeColors(t *Theme, k BadgeKind) (face, fg gfx.Color) {
 	switch k {
 	case BadgeAccent:
-		return t.Accent, t.AccentText
+		return accentLabel(t)
 	case BadgeDanger:
-		return t.Danger, textOn(t.Danger)
+		return statusLabel(t.Danger)
 	case BadgeWarning:
-		return t.Warning, textOn(t.Warning)
+		return statusLabel(t.Warning)
 	case BadgeSuccess:
-		return t.Success, textOn(t.Success)
+		return statusLabel(t.Success)
 	}
 	return Mix(t.Text, t.Window, 0.86), t.Text
 }
@@ -204,6 +222,9 @@ func (b *Badge) Paint(p *Painter) {
 	}
 	t := p.Theme
 	face, fg := badgeColors(t, b.Kind)
+	if b.Dot {
+		face = dotColor(t, b.Kind)
+	}
 	if b.Disabled() {
 		face = Mix(face, t.Window, 0.55)
 		fg = Mix(fg, face, 0.4)
@@ -418,7 +439,8 @@ func (c *Chip) Paint(p *Painter) {
 	face, fg, border := t.Control, t.Text, t.Border
 	switch {
 	case c.selected:
-		face, fg, border = t.Accent, t.AccentText, gfx.Color{}
+		face, fg = accentLabel(t)
+		border = gfx.Color{}
 		if down {
 			face = Mix(face, gfx.RGB(0, 0, 0), 0.18)
 		} else if c.hovered && !c.hoverRemove {

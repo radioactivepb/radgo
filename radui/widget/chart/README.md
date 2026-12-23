@@ -425,7 +425,7 @@ SetHorizontal says whether bars run sideways, with the categories down the side.
 func (b *BarChart) SetLegend(l Legend)
 ```
 
-SetLegend says where the legend goes. The default is LegendAuto.
+SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend \(see Legend\).
 
 <a name="BarChart.SetPalette"></a>
 ### func \(\*BarChart\) SetPalette
@@ -512,7 +512,7 @@ type BarSeries struct {
 <a name="Donut"></a>
 ## type Donut
 
-Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
+Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. In a small box the legend moves to where the ring stays at least 64 pixels across, or is left out; tooltips and keys still name every slice. Centre text too wide for the ring is left out, at the natural size too. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
 
 Hovering a slice shows its label, value and share. The donut is focusable: Left and Right step through the slices, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers it is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
 
@@ -629,7 +629,7 @@ Paint draws the ring, the centre text and the legend.
 func (d *Donut) SetCenterText(s string)
 ```
 
-SetCenterText sets the text in the middle of the ring, such as the total. Empty, the default, means none.
+SetCenterText sets the text in the middle of the ring, such as the total. Empty, the default, means none. Text too wide for the ring is not drawn, at any size of the donut.
 
 <a name="Donut.SetDescription"></a>
 ### func \(\*Donut\) SetDescription
@@ -923,7 +923,7 @@ type HoverPoint struct {
 <a name="Legend"></a>
 ## type Legend
 
-Legend says where a chart's legend goes.
+Legend says where a chart's legend goes. A bar or line chart too short to keep its plot 40 pixels high with the legend, as when many entries wrap into rows in a narrow chart, leaves the legend out, also with LegendTop and LegendBottom.
 
 ```go
 type Legend uint8
@@ -1156,7 +1156,7 @@ SetDescription sets what screen readers read as the chart's description. Empty, 
 func (c *LineChart) SetLegend(l Legend)
 ```
 
-SetLegend says where the legend goes. The default is LegendAuto.
+SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend \(see Legend\).
 
 <a name="LineChart.SetPalette"></a>
 ### func \(\*LineChart\) SetPalette

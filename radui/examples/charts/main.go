@@ -106,13 +106,17 @@ func dashboard(d *data, withSlider bool) widget.Widget {
 	)
 	donut.SetLabel("Spending")
 	donut.SetCenterText("$2,290")
+	donut.Shrink = 1 // narrower than its 280 in a window that is
 
 	return widget.Column(
 		widget.NewHeading("Live: this program"),
 		widget.WithSize(live, 0, 240),
 		sparks,
 		widget.NewHeading("This week"),
-		widget.Row(widget.Grow(bars, 1), gaugeBox, widget.WithSize(donut, 300, 180)).WithGap(16),
+		// Wrap: in a narrow window the charts go under each other.
+		// Without it the bars get what the other two leave, down to
+		// nothing.
+		widget.Row(widget.Grow(bars, 1), gaugeBox, widget.WithSize(donut, 0, 180)).WithGap(16).WithWrap(true),
 	).WithGap(10).WithPadding(widget.Pad(16))
 }
 

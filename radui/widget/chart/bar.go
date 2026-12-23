@@ -146,7 +146,8 @@ func (b *BarChart) SetValueAxis(a Axis) {
 // ValueAxis returns the value axis.
 func (b *BarChart) ValueAxis() Axis { return b.valueAxis.copied() }
 
-// SetLegend says where the legend goes. The default is LegendAuto.
+// SetLegend says where the legend goes. The default is LegendAuto. A chart
+// too short for both the legend and its plot drops the legend (see Legend).
 func (b *BarChart) SetLegend(l Legend) { b.legend = l; b.Invalidate() }
 
 // SetPalette sets the colours of series without a colour of their own.

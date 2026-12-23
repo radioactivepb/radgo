@@ -322,6 +322,11 @@ jobs:
           # reads these, since artifact downloads need a host the lead may not reach.
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          # What the live test of sys/sound found on this machine, or why it
+          # skipped: a pass alone does not tell.
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="output" and (.Package | endswith("/sys/sound")) and (.Output | contains("live_test.go:"))) |
+              "LIVE-TEST sys/sound \(.Output | ltrimstr("    ") | rtrimstr("\n"))"' | tr -d '\r'
       - name: Windows end-to-end (RADUI_E2E=1)
         # Real windows, popups, OLE and UI Automation on the runner's
         # desktop (radgo #36). The tests skip with a reason when the

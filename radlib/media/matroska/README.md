@@ -464,7 +464,7 @@ TrackErr returns the \*TrackError that ReadPacket returns in place of every bloc
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the file's tracks. Timestamps are in units of Track.Timescale (1000 per second for the usual TimestampScale). CodecDelay is converted to samples at the track's sample rate and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded (ContentEncodings with scope 2 undone); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
+Tracks returns the file's tracks. Timestamps are in units of Track.Timescale (1000 per second for the usual TimestampScale). CodecDelay is converted to samples at the track's sample rate, to the nearest one, and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded (ContentEncodings with scope 2 undone); it is nil for every track whose TrackErr is non\-nil, whatever the encodings' scope.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions

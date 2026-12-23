@@ -25,7 +25,8 @@ import (
 // Everything is integer arithmetic (font units in 1/64, device pixels in
 // 26.6, scales in 16.16), so all architectures give the same pixels.
 
-// Hinting is how a Renderer fits glyphs to the pixel grid.
+// Hinting is how a Renderer fits glyphs to the pixel grid. Experimental:
+// new in 0.4.
 type Hinting uint8
 
 const (
@@ -243,7 +244,7 @@ func gdefMarks(d []byte, fn func(lo, hi int)) {
 		prev := -1 // ranges are sorted and disjoint: no glyph twice
 		for i := range u16(o + 2) {
 			lo, hi := u16(o+4+6*i), u16(o+6+6*i)
-			if lo <= prev {
+			if lo <= prev || hi < lo {
 				return
 			}
 			if prev = hi; u16(o+8+6*i) == mark {

@@ -3,7 +3,9 @@ package text
 import "git.radon.win/radon/radgo/radui/gfx"
 
 // Subpixel is the order of the colour stripes in a screen's pixels, for
-// Renderer.Subpixel. Experimental: new in 0.4.
+// Renderer.Subpixel. Its values are not those of window.Subpixel and
+// fontconfig.Subpixel, which can also say that the order is not known.
+// Experimental: new in 0.4.
 type Subpixel uint8
 
 // Subpixel orders, left to right.

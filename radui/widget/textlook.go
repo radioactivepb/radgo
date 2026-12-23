@@ -119,6 +119,13 @@ func (r *Root) syncTextLook() {
 	}
 }
 
+// onScreen runs paint, which paints a frame on the host's framebuffer fb.
+func (r *Root) onScreen(fb *gfx.Surface, paint func()) {
+	r.screen = fb
+	defer func() { r.screen = nil }() // also when a widget panics
+	paint()
+}
+
 // textRenderer returns the Root's text renderer set up for painting on c
 // as the theme and the host ask. The glyph cache keys on the settings, so
 // switching them needs no flush.

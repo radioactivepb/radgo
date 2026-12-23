@@ -1916,11 +1916,11 @@ func (r *Root) Frame() error {
 	for _, b := range blits {
 		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
-	r.screen = fb
-	for _, rect := range paint {
-		r.paintRegion(fb, rect)
-	}
-	r.screen = nil
+	r.onScreen(fb, func() {
+		for _, rect := range paint {
+			r.paintRegion(fb, rect)
+		}
+	})
 	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = changed

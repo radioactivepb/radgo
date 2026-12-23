@@ -89,7 +89,7 @@ Map keys are matched to struct fields by exact name, then (unless DecOptions.Mat
 
 ### Extension types
 
-MessagePack lets applications define their own types 0 to 127, each an opaque byte payload. A Go type becomes one by implementing [ExtMarshaler](<#ExtMarshaler>) (to encode) and [ExtUnmarshaler](<#ExtUnmarshaler>) on its pointer (to decode). Struct fields and other typed targets of that type decode through the method automatically; to get it inside an interface\{\} (for example a map[string]any), list it in [DecOptions.ExtTypes](<#DecOptions>). Extensions you have not registered decode as [Ext](<#Ext>) and re\-encode unchanged. time.Time is built in as the timestamp extension (type \-1) and always decodes in UTC.
+MessagePack lets applications define their own types 0 to 127, each an opaque byte payload. A Go type becomes one by implementing [ExtMarshaler](<#ExtMarshaler>) (to encode) and [ExtUnmarshaler](<#ExtUnmarshaler>) on its pointer (to decode). Struct fields and other typed targets of that type decode through the method automatically; to get it inside an interface\{\} (for example a map[string]any), list it in [DecOptions.ExtTypes]. Extensions you have not registered decode as [Ext](<#Ext>) and re\-encode unchanged. time.Time is built in as the timestamp extension (type \-1) and always decodes in UTC.
 
 ### Old\\\-spec data
 
@@ -97,11 +97,11 @@ Data written before the 2013 revision of the spec has no bin type: its "raw" typ
 
 ### Limits
 
-Unmarshal and Decoder are bounded by [DecOptions.MaxDepth](<#DecOptions>), [DecOptions.MaxArrayElements](<#DecOptions>), [DecOptions.MaxMapPairs](<#DecOptions>) and [DecOptions.MaxAlloc](<#DecOptions>); zero or a negative value means [DefaultMaxDepth](<#DefaultMaxDepth>), [DefaultMaxArrayElements](<#DefaultMaxDepth>), [DefaultMaxMapPairs](<#DefaultMaxDepth>) and [DefaultMaxAlloc](<#DefaultMaxDepth>). This package decodes untrusted data, so no setting removes a limit, unlike packages such as encoding/cbor where a negative value lifts it. A program that needs more sets a large number; for MaxDepth keep it modest, because decoding is recursive and a few hundred thousand levels or more can overflow the stack, which crashes the program. A header that declares more elements than the input holds fails before anything is allocated. Exceeding a limit returns an error matching [ErrTooLarge](<#ErrUnexpectedEnd>). A [Decoder](<#Decoder>) also bounds the bytes it buffers for one item ([Decoder.MaxItemSize](<#Decoder>), with the same rule: zero or negative means [DefaultMaxItemSize](<#DefaultMaxDepth>)). Encoding stops at 1000 levels of nesting, which catches cyclic values.
+Unmarshal and Decoder are bounded by [DecOptions.MaxDepth], [DecOptions.MaxArrayElements], [DecOptions.MaxMapPairs] and [DecOptions.MaxAlloc]; zero or a negative value means [DefaultMaxDepth](<#DefaultMaxDepth>), [DefaultMaxArrayElements](<#DefaultMaxDepth>), [DefaultMaxMapPairs](<#DefaultMaxDepth>) and [DefaultMaxAlloc](<#DefaultMaxDepth>). This package decodes untrusted data, so no setting removes a limit, unlike packages such as encoding/cbor where a negative value lifts it. A program that needs more sets a large number; for MaxDepth keep it modest, because decoding is recursive and a few hundred thousand levels or more can overflow the stack, which crashes the program. A header that declares more elements than the input holds fails before anything is allocated. Exceeding a limit returns an error matching [ErrTooLarge](<#ErrUnexpectedEnd>). A [Decoder](<#Decoder>) also bounds the bytes it buffers for one item ([Decoder.MaxItemSize], with the same rule: zero or negative means [DefaultMaxItemSize](<#DefaultMaxDepth>)). Encoding stops at 1000 levels of nesting, which catches cyclic values.
 
 ### Concurrency
 
-Marshal, Unmarshal, Valid and the methods on [EncOptions](<#EncOptions>) and [DecOptions](<#DecOptions>) keep no state and are safe for concurrent use, provided [DecOptions.ExtTypes](<#DecOptions>) is not modified while in use. An [Encoder](<#Encoder>) or [Decoder](<#Decoder>) is used from one goroutine.
+Marshal, Unmarshal, Valid and the methods on [EncOptions](<#EncOptions>) and [DecOptions](<#DecOptions>) keep no state and are safe for concurrent use, provided [DecOptions.ExtTypes] is not modified while in use. An [Encoder](<#Encoder>) or [Decoder](<#Decoder>) is used from one goroutine.
 
 ### Ownership
 
@@ -311,7 +311,7 @@ func Marshal(v any) ([]byte, error)
 
 Marshal returns the MessagePack encoding of v with the default options.
 
-It returns an [\\\*UnsupportedTypeError](<#UnsupportedTypeError>) for types with no MessagePack form, an error for strings that are not valid UTF\-8 (unless [EncOptions.OldSpec](<#EncOptions>)), for maps with two keys of the same encoding (two distinct NaN float keys, or a TextMarshaler giving the same text twice), for integers past 64 bits, for ExtMarshaler types outside 0 to 127, for Marshaler output that is not exactly one well\-formed item, and for values nested more than 1000 deep (usually a cycle).
+It returns an [\\\*UnsupportedTypeError](<#UnsupportedTypeError>) for types with no MessagePack form, an error for strings that are not valid UTF\-8 (unless [EncOptions.OldSpec]), for maps with two keys of the same encoding (two distinct NaN float keys, or a TextMarshaler giving the same text twice), for integers past 64 bits, for ExtMarshaler types outside 0 to 127, for Marshaler output that is not exactly one well\-formed item, and for values nested more than 1000 deep (usually a cycle).
 
 The result is a new slice owned by the caller. v is not retained, and may be used by several goroutines at once as long as none modifies it.
 
@@ -696,7 +696,7 @@ SetOptions changes the encoding options for later calls to Encode.
 <a name="Ext"></a>
 ## type Ext
 
-Ext is an extension item with its type and opaque payload. It encodes as the smallest of fixext 1/2/4/8/16, ext 8, ext 16 and ext 32 that fits Data. Any Type is allowed, including the reserved negative types, so that unknown extensions survive a decode and re\-encode; Unmarshal gives an Ext for extensions that are neither the timestamp nor registered in [DecOptions.ExtTypes](<#DecOptions>); its Data is a fresh copy. Marshal only reads Data during the call. The zero value is an extension of type 0 with an empty payload (written as ext 8 of length 0, since no fixext holds 0 bytes).
+Ext is an extension item with its type and opaque payload. It encodes as the smallest of fixext 1/2/4/8/16, ext 8, ext 16 and ext 32 that fits Data. Any Type is allowed, including the reserved negative types, so that unknown extensions survive a decode and re\-encode; Unmarshal gives an Ext for extensions that are neither the timestamp nor registered in [DecOptions.ExtTypes]; its Data is a fresh copy. Marshal only reads Data during the call. The zero value is an extension of type 0 with an empty payload (written as ext 8 of length 0, since no fixext holds 0 bytes).
 
 encoding/cbor has Tag (decoded content) and RawTag (encoded content); an extension's payload is always opaque bytes, so one type covers both.
 
@@ -721,7 +721,7 @@ type ExtMarshaler interface {
 <a name="ExtUnmarshaler"></a>
 ## type ExtUnmarshaler
 
-ExtUnmarshaler is implemented by types that decode from an extension. Unmarshal calls it with the extension's type and payload (valid only during the call) when the target implements it; decoding any other item into such a target is an [\\\*UnmarshalTypeError](<#UnmarshalTypeError>) unless the target also implements [Unmarshaler](<#Unmarshaler>). To decode an extension into an interface\{\}, register the type in [DecOptions.ExtTypes](<#DecOptions>).
+ExtUnmarshaler is implemented by types that decode from an extension. Unmarshal calls it with the extension's type and payload (valid only during the call) when the target implements it; decoding any other item into such a target is an [\\\*UnmarshalTypeError](<#UnmarshalTypeError>) unless the target also implements [Unmarshaler](<#Unmarshaler>). To decode an extension into an interface\{\}, register the type in [DecOptions.ExtTypes].
 
 ```go
 type ExtUnmarshaler interface {

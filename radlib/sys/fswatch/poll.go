@@ -23,12 +23,23 @@ type root struct {
 	path string
 	dir  bool
 	snap map[string]entry // by name; a watched file has one entry named ""
+
+	// failing is since when scans have failed with a transient error,
+	// zero while they do not; reported is set once that went to Errors.
+	failing  time.Time
+	reported bool
 }
 
 // fallbackPollInterval is how often the native backend polls where the
 // system has no notification API it uses, and where Windows cannot watch
 // a directory (some network and virtual drives).
 const fallbackPollInterval = 500 * time.Millisecond
+
+// transientReportAfter is how long a root that will be scanned again must
+// keep failing with a transient error before that is reported (#170): a
+// file deleted while a virus scanner holds it cannot be read until the
+// scanner lets go. A variable so tests can change it.
+var transientReportAfter = 2 * time.Second
 
 // reuseIDs makes scans keep the identity of an entry whose name, size,
 // modification time and mode are unchanged instead of reading it again. It
@@ -50,11 +61,16 @@ func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) entry {
 }
 
 // scanRoot reads the current contents of a root. old is the previous scan,
-// or nil.
-func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry, error) {
+// or nil. With once, a transient error is not tried again here: the
+// caller has the next try.
+func scanRoot(path string, wantDir bool, old map[string]entry, once bool) (map[string]entry, error) {
+	try := retryTransient
+	if once {
+		try = func(op func() error) error { return op() }
+	}
 	if !wantDir {
 		var info fs.FileInfo
-		err := retryTransient(func() (err error) {
+		err := try(func() (err error) {
 			info, err = os.Lstat(path)
 			return err
 		})
@@ -65,7 +81,11 @@ func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry
 		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
 	}
 	return wholeScan(old, func() (map[string]entry, bool, error) {
-		des, err := readDir(path)
+		var des []os.DirEntry
+		err := try(func() (err error) {
+			des, err = listDir(path)
+			return err
+		})
 		if err != nil {
 			return nil, false, err
 		}
@@ -83,6 +103,10 @@ func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry
 		return m, vanished, nil
 	})
 }
+
+// rescanRoot is scanRoot as rescan calls it, a variable so that tests can
+// make it fail.
+var rescanRoot = scanRoot
 
 // maxRescans bounds how often wholeScan reads a directory again.
 const maxRescans = 2
@@ -235,6 +259,11 @@ type scanner struct {
 	// can have been rescanned just before the move, and its next rescan
 	// reports the rename and calls left.
 	moved func(dir string) bool
+
+	// eventOnly, when set, reports whether only an event of the system
+	// gets the root rescanned. No next try is sure to come for such a
+	// root, so rescan reports its transient errors at once.
+	eventOnly func(path string) bool
 }
 
 func newScanner(w *Watcher) *scanner { return &scanner{w: w, roots: map[string]*root{}} }
@@ -248,7 +277,7 @@ func (s *scanner) add(path string) error {
 	if err != nil {
 		return err
 	}
-	snap, err := scanRoot(path, info.IsDir(), nil)
+	snap, err := scanRoot(path, info.IsDir(), nil, false)
 	if err != nil {
 		return err
 	}
@@ -321,8 +350,28 @@ func (s *scanner) paths() []string {
 	return out
 }
 
+// transientFailed notes that a scan of r failed with a transient error and
+// reports whether to send it to Errors now: always with atOnce, else only
+// the first time after r has been failing for transientReportAfter.
+func (s *scanner) transientFailed(r *root, atOnce bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.roots[r.path] != r {
+		return false // removed while scanning
+	}
+	if r.failing.IsZero() {
+		r.failing = time.Now()
+	}
+	if !atOnce && (r.reported || time.Since(r.failing) < transientReportAfter) {
+		return false
+	}
+	r.reported = true
+	return true
+}
+
 // rescan compares one root with disk, emits what changed and returns the
-// events it emitted.
+// events it emitted. A transient error keeps the old listing and, unless
+// the root is eventOnly, is reported only when it lasts (#170).
 func (s *scanner) rescan(path string) []Event {
 	s.mu.Lock()
 	r := s.roots[path]
@@ -331,8 +380,19 @@ func (s *scanner) rescan(path string) []Event {
 		return nil
 	}
 	old := r.snap
+	failing := !r.failing.IsZero()
 	s.mu.Unlock()
-	cur, err := scanRoot(r.path, r.dir, old)
+	eventOnly := s.eventOnly != nil && s.eventOnly(path)
+	cur, err := rescanRoot(r.path, r.dir, old, failing && !eventOnly)
+	if err != nil && isTransient(err) {
+		if s.transientFailed(r, eventOnly) {
+			s.w.fail(err)
+		}
+		return nil
+	}
+	s.mu.Lock()
+	r.failing, r.reported = time.Time{}, false // any other outcome ends it
+	s.mu.Unlock()
 	var evs []Event
 	gone := false
 	if err != nil {
@@ -401,6 +461,11 @@ func newPoller(w *Watcher, every time.Duration) (backend, error) {
 			select {
 			case <-t.C:
 				for _, path := range p.paths() {
+					select {
+					case <-p.stop:
+						return // a scan that retries takes a while
+					default:
+					}
 					p.rescan(path)
 				}
 			case <-p.stop:

@@ -16303,7 +16303,7 @@ If a field that was composing with an input method loses the focus while the eve
 func (r *Root) HandleAccess(req a11y.Request)
 ```
 
-HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer or a dialog window (ShowDialogWindow), are ignored, as clicks and keys would be; nothing reports that. Call it on the UI goroutine (widget.Run posts requests there).
+HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer or a dialog window (ShowDialogWindow), are ignored, as clicks and keys would be; nothing reports that. A request for a table's cell acts on its row. a11y.ScrollTo and a11y.ScrollBy scroll the widget at once, and a11y.ScrollIntoView shows the node without moving the focus or the selection. Call it on the UI goroutine (widget.Run posts requests there).
 
 <a name="Root.Host"></a>
 ### func (\*Root) Host

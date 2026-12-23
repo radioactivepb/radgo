@@ -149,6 +149,9 @@ type App struct {
 	// a key until the app has handled the events queued before it (#47
 	// comment 6585 B1 and S1).
 	pushed, handled uint64
+	// at is the number, as pushed counts, of the event the app was given
+	// last. See unseen.
+	at uint64
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
@@ -271,8 +274,10 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	}
 	evs := a.queue
 	a.queue = nil
+	before := a.pushed - uint64(len(evs))
 	return func(yield func(Event) bool) {
 		for i, e := range evs {
+			a.at = before + uint64(i) + 1
 			e, ok := a.admit(e)
 			if !ok { // held back by a modal window (owned.go)
 				continue
@@ -307,6 +312,13 @@ func (a *App) push(e Event) {
 	a.queue = append(a.queue, e)
 	a.pushed++
 }
+
+// unseen reports whether event number seq (pushed right after it was
+// queued) has not been given to the app yet. A backend can take a drag's
+// move and its release in one go; when the app answers the move with
+// StartDrag, the button is up already and the app does not know it. That
+// drag is dropped where the button went up (#172).
+func (a *App) unseen(seq uint64) bool { return seq > a.at }
 
 // SetClipboard puts text on the system clipboard.
 func (a *App) SetClipboard(text string) {
@@ -622,7 +634,14 @@ func (w *Window) AcceptDrop(mime string) {
 // StartDrag starts dragging data (by mime type) out of the window. Call
 // it while a pointer button that went down in the window is held, such as
 // from a PointerEvent after a press. It reports whether a drag started;
-// a DragEndEvent follows.
+// a DragEndEvent follows. On Windows and X11 a button that went up while
+// the app was busy, so that its ButtonEvent is still to come, counts as
+// held: the drag is dropped where it went up.
+//
+// On Windows, an image/ type in a drag without a text/uri-list is also
+// written to a temporary file and offered as that file, for copying only.
+// The file is deleted when the drag is cancelled or a window of this App
+// takes it (they are offered the image alone), else when the App closes.
 func (w *Window) StartDrag(data map[string][]byte) bool {
 	return !w.closed && w.be.startDrag(data)
 }

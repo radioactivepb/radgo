@@ -123,10 +123,10 @@ type Theme struct {
 	NoTextGamma, NoStemDarkening bool
 	// NoTextHinting and NoSubpixelText switch off fitting letters to the
 	// screen's pixels, which windows do on Linux and the BSDs where the
-	// desktop's settings ask for it: hinting (text.Renderer.Hinting)
+	// desktop's settings ask for it, and on Windows: hinting (text.Renderer.Hinting)
 	// keeps the tops and bottoms of letters on whole pixels, and subpixel
 	// antialiasing (text.Renderer.Subpixel) uses the red, green and blue
-	// stripes of the screen's pixels. Set NoSubpixelText in an app that
+	// stripes of the screen's pixels, on Windows where ClearType is on. Set NoSubpixelText in an app that
 	// draws text into surfaces of its own while painting and then scales
 	// or saves them. Screenshots, printing and export never have subpixel
 	// text. Experimental: new in 0.4.

@@ -94,9 +94,100 @@ func TestHintAccents(t *testing.T) {
 	}
 }
 
+// Where strokes a pixel thick would close the white between them, all of
+// the glyph's keep their thickness; ones over a pixel are not touched.
+func TestHintFullStemsRoom(t *testing.T) {
+	dv, in := testFonts(t)
+	for _, f := range []*Font{dv, in} {
+		for _, size := range []float64{6, 7, 8, 9, 10, 12, 18, 24} {
+			for _, r := range "eagsBE8ñõåÇ" {
+				plain, full := hinter{}, hinter{fullStems: true}
+				hinted(t, &plain, f, r, size)
+				hinted(t, &full, f, r, size)
+				same := true
+				for i := range full.edges {
+					same = same && full.edges[i].pos == plain.edges[i].pos
+				}
+				if !same && !full.open() {
+					t.Errorf("%s %c at %v px: strokes close up", f.Family(), r, size)
+				}
+				if size == 24 && !same {
+					t.Errorf("%s %c at %v px: thick strokes changed", f.Family(), r, size)
+				}
+			}
+		}
+	}
+}
+
+// The full rows are Windows' look alone, and a Renderer that has drawn
+// them draws plain ones after.
+func TestFullStemsLook(t *testing.T) {
+	_, in := testFonts(t)
+	r := &Renderer{Hinting: HintingSlight}
+	black := func(look textLook) int { // the most in a row
+		setLook(t, look)
+		// The bar of this T is less than a pixel thick.
+		s := hintDraw(r, in, "T", 10, gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255))
+		most := 0
+		for y := range s.H {
+			n := 0
+			for x := range s.W {
+				if s.Pix[y*s.Stride+4*x] == 0 {
+					n++
+				}
+			}
+			most = max(most, n)
+		}
+		return most
+	}
+	for _, look := range []textLook{lookWindows, lookLinux, lookMac, lookWindows} {
+		got := black(look)
+		if full := got >= 4; full != (look == lookWindows) {
+			t.Errorf("look %v: %d black pixels in the bar of T", look, got)
+		}
+	}
+}
+
+// Windows draws no horizontal stroke thinner than a pixel, so fullStems
+// makes those of small letters whole black rows.
+func TestHintFullStems(t *testing.T) {
+	dv, in := testFonts(t)
+	for _, f := range []*Font{dv, in} {
+		thin := 0
+		for _, size := range []float64{9, 10, 11, 12, 13, 14, 16.5, 20} {
+			for _, r := range "THELFZzeasonc" {
+				plain, full := hinter{}, hinter{fullStems: true}
+				hinted(t, &plain, f, r, size)
+				hinted(t, &full, f, r, size)
+				for i, e := range full.edges {
+					if e.link <= i {
+						continue
+					}
+					l := full.edges[e.link].pos - e.pos
+					was := plain.edges[e.link].opos - plain.edges[i].opos
+					if was > 128 {
+						continue // the uprights of an H
+					}
+					if was < 60 {
+						thin++
+					}
+					if l != max(64, was) {
+						t.Errorf("%s %c at %v px: stem of %d/64 px becomes %d", f.Family(), r, size, was, l)
+					}
+					if was <= 64 && (e.pos&63 != 0) {
+						t.Errorf("%s %c at %v px: stem at %v is not on a pixel row", f.Family(), r, size, float64(e.pos)/64)
+					}
+				}
+			}
+		}
+		if thin == 0 {
+			t.Errorf("%s: no thin stems tried", f.Family())
+		}
+	}
+}
+
 // Over every glyph of the test fonts: the map from outline to pixels
-// never turns back, moves nothing far, and keeps stems as thick as they
-// were.
+// never turns back and moves nothing far.
 func TestHintBounds(t *testing.T) {
 	dv, in := testFonts(t)
 	vf, err := Open("testdata/notosansmono-vf-subset.ttf", 0)
@@ -114,6 +205,11 @@ func TestHintBounds(t *testing.T) {
 				}
 				n++
 				checkHint(t, &h, o.Segments)
+				full := hinter{fullStems: true}
+				if !full.hint(f, sfnt.GlyphID(id), o.Segments, size) {
+					t.Fatalf("%s glyph %d at %d/64 px: only hinted without fullStems", f.Family(), id, size)
+				}
+				checkHint(t, &full, o.Segments)
 			}
 		}
 		if n < 50 {
@@ -167,6 +263,34 @@ func TestHintFixed(t *testing.T) {
 		if !ok {
 			t.Errorf("%s %c at %v: %v, want %v", c.f.Family(), c.r, c.size, h.knots, c.want)
 		}
+	}
+}
+
+// Widened strokes stay on the pixel row that plain ones are centred on.
+func TestFullStemsPlace(t *testing.T) {
+	dv, in := testFonts(t)
+	n := 0
+	for _, f := range []*Font{dv, in} {
+		for _, size := range []float64{10, 10.5, 11, 11.5, 12, 12.5, 13} {
+			for _, r := range "easzEB8" {
+				plain, full := hinter{}, hinter{fullStems: true}
+				hinted(t, &plain, f, r, size)
+				hinted(t, &full, f, r, size)
+				for i, e := range full.edges {
+					if e.link <= i || e.blue || full.edges[e.link].blue {
+						continue
+					}
+					n++
+					was := plain.edges[i].pos + plain.edges[e.link].pos
+					if d := e.pos + full.edges[e.link].pos - was; d < -4 || d > 4 {
+						t.Errorf("%s %c at %v px: a stroke moves %d/128 px", f.Family(), r, size, d)
+					}
+				}
+			}
+		}
+	}
+	if n < 50 {
+		t.Errorf("only %d strokes checked", n)
 	}
 }
 

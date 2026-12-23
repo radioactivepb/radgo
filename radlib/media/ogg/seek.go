@@ -3,9 +3,11 @@ package ogg
 import (
 	"errors"
 	"io"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
 )
 
 // findDurations reads the last pages of the file to find each track's
@@ -47,7 +49,7 @@ func (rd *Reader) findDurations() {
 		t := rd.track(s)
 		switch s.codec {
 		case media.CodecTheora:
-			t.Duration = (g>>s.theora + g&(1<<s.theora-1)) * s.flacBlock
+			t.Duration = s.frames(g) * s.flacBlock
 		case media.CodecOpus:
 			t.Duration = g - s.preSkip
 		default:
@@ -62,7 +64,9 @@ func (rd *Reader) findDurations() {
 // Seek positions the reader so that the next packet of the given track
 // (0 means the first audio or video track) is the first one that ends
 // after t minus the track's seek pre-roll. Times are presentation times:
-// for Opus, pre-skip is added. Other tracks resume at their next page.
+// for Opus, pre-skip is added. A t less than 0 reaches packets from before
+// the start, which a cut file can have. Other tracks resume at their next
+// page.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if rd.rs == nil {
 		return errors.New("ogg: Seek needs an io.ReadSeeker")
@@ -78,10 +82,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		return errors.New("ogg: no such track")
 	}
 	tr := rd.track(s)
-	t -= time.Duration(tr.SeekPreroll)
-	if t < 0 {
-		t = 0
-	}
+	t = seekat.Before(t, tr.SeekPreroll)
 	target := media.FromDuration(t, tr.Timescale)
 	if s.codec == media.CodecOpus {
 		target += s.preSkip
@@ -89,60 +90,47 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if s.codec == media.CodecTheora && s.flacBlock > 0 {
 		target /= s.flacBlock
 	}
-	gran := func(g int64) int64 {
-		if s.codec == media.CodecTheora {
-			return g>>s.theora + g&(1<<s.theora-1)
-		}
-		return g
-	}
 	// Bisect for a region, then scan it for the last page at or before target.
 	lo, hi := rd.base, rd.size
 	for hi-lo > 256<<10 {
 		mid := lo + (hi-lo)/2
 		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, rd.size-mid))
-		g := int64(-1)
+		g, found := int64(0), false
 		for pr.Pos() < 1<<20 {
 			pg, err := pr.ReadPage()
 			if err != nil {
 				break
 			}
 			if pg.Serial == s.serial && pg.Granule != -1 {
-				g = gran(pg.Granule)
+				g, found = s.frames(pg.Granule), true
 				break
 			}
 		}
-		if g >= 0 && g <= target {
+		if found && g <= target {
 			lo = mid
 		} else {
 			hi = mid
 		}
 	}
 	best := int64(-1) // position of the last page with granule <= target
-	firstPos := int64(-1)
 	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, rd.size-lo))
 	for {
 		pg, err := pr.ReadPage()
 		if err != nil {
 			break
 		}
-		if pg.Serial != s.serial {
+		if pg.Serial != s.serial || pg.Granule == -1 || lo+pg.Pos-rd.base <= s.hdrEnd {
 			continue
 		}
-		if firstPos < 0 {
-			firstPos = lo + pg.Pos
-		}
-		if pg.Granule == -1 {
-			continue
-		}
-		if gran(pg.Granule) > target {
+		if s.frames(pg.Granule) > target {
 			break
 		}
 		best = lo + pg.Pos
 	}
 	if best < 0 {
-		// Target is before the first page with a granule: start from the
-		// first data page we know of.
-		return rd.restart()
+		// Target is before the end of the first data page: start from the
+		// headers of the stream's group.
+		return rd.restart(s.group)
 	}
 	if _, err := rd.rs.Seek(best, io.SeekStart); err != nil {
 		return err
@@ -176,20 +164,26 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		if x.vorbis != nil {
 			x.vorbis.Reset()
 		}
-		x.gran = -1
+		x.gran = noGran
 		x.resume = x == s
 	}
 	return nil
 }
 
-// restart rewinds to where the Reader began. The BOS pages read again
-// find their streams (see seen), which drop the header packets they have,
-// so the tracks, MaxPacket and the rest of the Reader stay as they are.
-func (rd *Reader) restart() error {
-	if _, err := rd.rs.Seek(rd.base, io.SeekStart); err != nil {
+// restart goes back to where a group of streams begins. The BOS pages read
+// again find their streams (see seen), which drop the header packets they
+// have, so the tracks, MaxPacket and the rest of the Reader stay as they are.
+func (rd *Reader) restart(group int) error {
+	pos := int64(math.MaxInt64)
+	for _, x := range rd.order {
+		if x.group == group {
+			pos = min(pos, x.bosPos)
+		}
+	}
+	if _, err := rd.rs.Seek(rd.base+pos, io.SeekStart); err != nil {
 		return err
 	}
-	rd.pr.Reset(rd.rs, 0)
+	rd.pr.Reset(rd.rs, pos)
 	rd.queue = rd.queue[:0]
 	rd.eof = false
 	rd.failed = nil

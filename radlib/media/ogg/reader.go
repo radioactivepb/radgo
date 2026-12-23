@@ -19,6 +19,9 @@ import (
 // (a new group of streams after the previous ones end, as written by
 // internet radio) add tracks as they appear; Tracks returns the ones seen
 // so far.
+//
+// In a file that was cut, the first packets of an Opus, Vorbis or FLAC
+// track can be from before its start: their times are less than 0.
 type Reader struct {
 	rs     io.ReadSeeker
 	pr     *PageReader
@@ -78,7 +81,7 @@ type stream struct {
 	partial  []byte
 	skipCont bool // drop the continuation of a packet whose start was lost
 	// Timing.
-	gran      int64 // granule at the end of the last page; -1 before the first audio page
+	gran      int64 // granule at the end of the last page (for Theora the frames up to there), or noGran before the first audio page
 	pending   []media.Packet
 	rate      int64 // granule units per second
 	preSkip   int64
@@ -90,6 +93,7 @@ type stream struct {
 	group     int   // the chain group the stream belongs to
 	bosPos    int64 // position of its BOS page
 	replay    int   // header packets to drop when its BOS page is read again
+	hdrEnd    int64 // position of the page with its last header packet, once ready
 	hdrCount  int   // how many header packets it had, once ready
 	// What the stream counts towards Reader.held.
 	hdrCost  int64 // its header packets, and the Track once ready
@@ -329,7 +333,7 @@ func (rd *Reader) readPage() error {
 				rd.group++
 				rd.sawData = false
 			}
-			s = &stream{serial: pg.Serial, gran: -1, group: rd.group, bosPos: pg.Pos}
+			s = &stream{serial: pg.Serial, gran: noGran, group: rd.group, bosPos: pg.Pos}
 			rd.order = append(rd.order, s)
 			rd.unready++
 			if rd.bos == nil {
@@ -369,7 +373,7 @@ func (rd *Reader) streamPage(s *stream, pg *Page) error {
 			s.partial = append([]byte(nil), parts[len(parts)-1]...)
 		}
 		if pg.Granule != -1 {
-			s.gran = pg.Granule
+			s.gran = s.frames(pg.Granule)
 		}
 		return nil
 	}
@@ -436,6 +440,7 @@ func (rd *Reader) streamPage(s *stream, pg *Page) error {
 			if err := rd.header(s, pkt); err != nil {
 				return err
 			}
+			s.hdrEnd = pg.Pos
 			continue
 		}
 		s.pending = append(s.pending, media.Packet{Track: s.id, Data: pkt, Pos: pg.Pos})
@@ -467,7 +472,7 @@ func (rd *Reader) seen(pg *Page) *stream {
 	x.partial = nil
 	x.skipCont = false
 	x.resume = false
-	x.gran = -1
+	x.gran = noGran
 	if x.vorbis != nil {
 		x.vorbis.Reset()
 	}
@@ -696,14 +701,23 @@ func (s *stream) packetSamples(p []byte) int64 {
 	return -1
 }
 
+// noGran stands for a granule position that is not known. The others can be
+// less than 0 in a file that was cut.
+const noGran = math.MinInt64
+
+// frames returns the granule position g without the split that Theora
+// makes: keyframe index << shift | frames since.
+func (s *stream) frames(g int64) int64 {
+	if s.codec == media.CodecTheora {
+		return g>>s.theora + g&(1<<s.theora-1)
+	}
+	return g
+}
+
 // timePage assigns timestamps to the packets that ended on page pg,
 // working back from its granule position.
 func (rd *Reader) timePage(s *stream, pg *Page) {
-	end := pg.Granule
-	if s.theora > 0 || s.codec == media.CodecTheora {
-		// Theora: granule = keyframe index << shift | frames since.
-		end = end>>s.theora + end&(1<<s.theora-1) // frames up to the end of this page
-	}
+	end := s.frames(pg.Granule)
 	durs := make([]int64, len(s.pending))
 	sum := int64(0)
 	known := true
@@ -717,10 +731,10 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		sum += d
 	}
 	start := end - sum
-	if s.gran >= 0 {
+	if s.gran != noGran {
 		start = s.gran // the previous page's granule is authoritative
-	} else if start < 0 && s.codec != media.CodecOpus {
-		start = 0
+	} else if start < 0 && (s.codec == media.CodecTheora || pg.Flags&FlagEOS != 0 && end >= 0) {
+		start = 0 // the only page: what is too much is at the end
 	}
 	t := start
 	for i := range s.pending {
@@ -755,7 +769,7 @@ func (rd *Reader) flushStream(s *stream) {
 		return
 	}
 	t := s.gran
-	if t < 0 {
+	if t == noGran {
 		t = 0
 	}
 	for i := range s.pending {

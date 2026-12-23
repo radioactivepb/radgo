@@ -3540,9 +3540,10 @@ type AppOptions struct {
     // goroutine hangs for 25 seconds with the arguments in hand counts
     // as having them.
     //
-    // The lock ends when RunApp returns. Save in Root.OnClose what
-    // the next copy reads, not after RunApp, or use a loop of your own
-    // (app/instance, "Programs with a loop of their own").
+    // The lock ends when RunApp returns, so save what the next copy
+    // reads before that: in Root.OnClose, and before calling App.Quit,
+    // which asks no OnClose (nor does the end of ctx). Or use a loop
+    // of your own (app/instance, "Programs with a loop of their own").
     //
     // In the running copy each message goes to OnOpen on the UI
     // goroutine, and then, unless OnOpen returns false, the window is

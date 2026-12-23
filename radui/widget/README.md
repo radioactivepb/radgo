@@ -4159,7 +4159,7 @@ ThemeChanged drops the cached text layout.
 <a name="BadgeKind"></a>
 ## type BadgeKind
 
-BadgeKind selects a Badge's colours from the theme.
+BadgeKind selects a Badge's colours from the theme. Text on a coloured badge is white (or the theme's AccentText), on a shade of the colour deep enough for it to read well; a Dot badge has the colour itself.
 
 ```go
 type BadgeKind uint8
@@ -5456,7 +5456,7 @@ const (
     ButtonDanger                    // destructive actions
     // ButtonWarning is filled with the theme's Warning colour (amber):
     // an action that needs attention, such as saving unsaved changes.
-    // The label is dark or light, whichever reads better on it.
+    // The label is white, on a shade of it deep enough to read well.
     ButtonWarning
 )
 ```

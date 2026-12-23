@@ -340,7 +340,7 @@ func TestChipAccess(t *testing.T) {
 }
 
 func TestChipThemes(t *testing.T) {
-	// Every scheme draws a selected chip in its accent and an unselected
+	// Every scheme draws a selected chip in its accent (deep enough for the text) and an unselected
 	// one in its control colour.
 	for _, s := range []Scheme{Light, Dark} {
 		on := NewChip("on")
@@ -355,8 +355,9 @@ func TestChipThemes(t *testing.T) {
 			wr := w.WidgetBase().WindowRect()
 			return pixelAt(fb, wr.X+6, wr.Y+wr.H/2) // inside the round end, before the text
 		}
-		if c := px(on); colorDist(c, th.Accent) > 20 {
-			t.Errorf("scheme %d: selected chip %v, want %v", s, c, th.Accent)
+		want, _ := accentLabel(th)
+		if c := px(on); colorDist(c, want) > 20 {
+			t.Errorf("scheme %d: selected chip %v, want %v", s, c, want)
 		}
 		if c := px(off); colorDist(c, th.Control) > 20 {
 			t.Errorf("scheme %d: chip %v, want %v", s, c, th.Control)

@@ -9,8 +9,9 @@
 // with ErrUnsupported. There is no encoder.
 //
 // Reader is an audio.Decoder (package media/audio), so everything that
-// takes an audio.Source can play or convert it. Titles, cover art and
-// other tags are read by media/tags.
+// takes an audio.Source can play or convert it: sys/sound plays it, and the
+// filters of media/audio/dsp change its volume, speed or sample rate.
+// Titles, cover art and other tags are read by media/tags.
 //
 // # Quick start
 //
@@ -73,9 +74,11 @@
 // a read returns an error that matches audio.ErrDamaged and the next read
 // goes on. What is lost fades to silence of the same length, as far as
 // that can be known: frames have no numbers, so for lost bytes the length
-// is estimated from the size of the frame before. A checksum is only relied
-// on when that of the first frame is right, since some encoders write wrong
-// ones. Tags between frames are no damage. A stream that begins in the
+// is estimated from the mean size of the last frames. A checksum is only
+// relied on when that of the first frame is right, since some encoders
+// write wrong ones. Damaged data without a checksum can look right and be
+// far too loud: half a frame or so that goes over 64 times full scale is
+// silent and reported as well. Tags between frames are no damage. A stream that begins in the
 // middle, such as a radio station, is silent for the first frames, which
 // need data of earlier ones.
 //
@@ -85,8 +88,15 @@
 // frames (of at most 6 KiB) and, when the input can seek, an index of at
 // most about 2 MB. A file that has no frames is refused after
 // Options.MaxJunk bytes, and a stream ends when none comes for 256 MiB. One
-// byte of input gives at most about 40 samples per channel, so a program that stores
-// what it decodes needs its own limit.
+// byte of a file gives at most about 40 samples per channel. In a track it
+// is the times of the packets that count: a jump of up to 2^20 samples,
+// about 24 seconds, is filled with silence, for each packet however small.
+// So a program that stores what it decodes needs its own limit.
+//
+// Files of another kind are refused: a WAVE file unless it says that it
+// holds MPEG audio, and data in which something looks like a few frames by
+// chance. The frames have to begin at the start, or behind a tag, or six
+// have to follow each other. The free format is found only at the start.
 //
 // # Status
 //
@@ -128,7 +138,8 @@ var (
 	errFrame       = fmt.Errorf("%w: a frame cannot be decoded", errDamaged)
 )
 
-// DefaultMaxJunk is the default of Options.MaxJunk: 256 KiB.
+// DefaultMaxJunk is the default of Options.MaxJunk for input that does not
+// begin with an ID3 tag: 256 KiB.
 const DefaultMaxJunk = 256 << 10
 
 // Options are the options of NewReader and NewTrackReader. A nil
@@ -136,12 +147,15 @@ const DefaultMaxJunk = 256 << 10
 type Options struct {
 	// MaxJunk is how many bytes NewReader looks through for the first
 	// frame before it gives up with ErrFormat. Tags at the start do not
-	// count. Zero or less means DefaultMaxJunk. NewTrackReader does not
-	// use it.
+	// count, nor do up to 16 MiB of zero bytes. Zero or less means
+	// DefaultMaxJunk, but 16 MiB for input that begins with an ID3v2 tag:
+	// that is MP3 in all likelihood, and some tags are longer than they
+	// say. NewTrackReader does not use it.
 	MaxJunk int
 }
 
-// Reader decodes an MP3 stream. It implements audio.Decoder. Use it from
+// Reader decodes an MP3 stream. It implements audio.Decoder. Make one with
+// NewReader or NewTrackReader; the zero value is not usable. Use it from
 // one goroutine at a time.
 type Reader struct {
 	w     walker
@@ -157,11 +171,10 @@ type Reader struct {
 	pending error // returned by the next read, once
 	err     error // returned by reads once the current frame is used up
 
-	index   index
-	end     int64 // the position of the end, if ended is set
-	ended   bool
-	length  int64 // -1 if unknown
-	counted bool  // length is final
+	index  index
+	end    int64 // the position of the end, if ended is set
+	ended  bool
+	length int64 // -1 if unknown
 }
 
 var _ audio.Decoder = (*Reader)(nil)
@@ -187,8 +200,8 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 			}
 		}
 	}
-	maxJunk := DefaultMaxJunk
-	if opt != nil && opt.MaxJunk > 0 {
+	maxJunk := 0
+	if opt != nil {
 		maxJunk = opt.MaxJunk
 	}
 	if err := d.w.start(maxJunk); err != nil {
@@ -247,11 +260,18 @@ func (d *Reader) Format() audio.Format { return d.f }
 // states is that of the file. Otherwise, if the input can seek, the first
 // call reads through the file and counts the frames, which takes some tens
 // of milliseconds per hour of music plus the time to read it. It is -1 for
-// other streams and when the file cannot be read. For a track it is what
-// the container says.
+// other streams, and when the file cannot be read; the next call tries
+// again.
+//
+// That count moves the input and puts it back, so like a read it must not
+// run while another goroutine uses the Reader. Call Length before the
+// Reader goes to a sound.Player, or in the Player's Do.
+//
+// For a track Length is the length that the container states. Depending on
+// the file that includes the samples hidden at the start, or the time at
+// which the track begins.
 func (d *Reader) Length() int64 {
-	if d.length < 0 && !d.counted && d.w.rs != nil {
-		d.counted = true
+	if d.length < 0 && d.w.rs != nil {
 		d.length = d.count()
 	}
 	return d.length
@@ -311,7 +331,11 @@ func (d *Reader) step() (step, error) {
 	if d.w.rs != nil {
 		d.index.add(d.w.place)
 	}
-	return d.w.next()
+	s, err := d.w.next()
+	if s.last && d.w.rs != nil {
+		d.end, d.ended = d.w.pos, true
+	}
+	return s, err
 }
 
 // take decodes the frame of s and reports damage, but not again for every
@@ -345,7 +369,7 @@ func (d *Reader) decode(s *step) bool {
 	}
 	good := s.flush
 	if s.data == nil {
-		d.dec.silence(&s.h)
+		good = d.dec.silence(&s.h) && good
 	} else {
 		good = d.dec.frame(&s.h, s.data, d.crc)
 	}

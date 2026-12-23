@@ -10,7 +10,7 @@ Package mp3 decodes MP3 audio: Layer III of MPEG\-1 (ISO 11172\-3), MPEG\-2 (ISO
 
 It decodes every sample rate from 8 to 48 kHz, constant and variable bit rates, the free format, mono, and stereo in all its codings. Its output is as exact as the standard asks of a "full accuracy" decoder, in float32 and without dither. Layers I and II (.mp1, .mp2) are refused with ErrUnsupported. There is no encoder.
 
-Reader is an audio.Decoder (package media/audio), so everything that takes an audio.Source can play or convert it. Titles, cover art and other tags are read by media/tags.
+Reader is an audio.Decoder (package media/audio), so everything that takes an audio.Source can play or convert it: sys/sound plays it, and the filters of media/audio/dsp change its volume, speed or sample rate. Titles, cover art and other tags are read by media/tags.
 
 ### Quick start
 
@@ -56,11 +56,13 @@ The first frame says how many channels the stream has. The standard lets frames 
 
 ### Damaged files
 
-When a frame is damaged, or something that is no audio lies between two, a read returns an error that matches audio.ErrDamaged and the next read goes on. What is lost fades to silence of the same length, as far as that can be known: frames have no numbers, so for lost bytes the length is estimated from the size of the frame before. A checksum is only relied on when that of the first frame is right, since some encoders write wrong ones. Tags between frames are no damage. A stream that begins in the middle, such as a radio station, is silent for the first frames, which need data of earlier ones.
+When a frame is damaged, or something that is no audio lies between two, a read returns an error that matches audio.ErrDamaged and the next read goes on. What is lost fades to silence of the same length, as far as that can be known: frames have no numbers, so for lost bytes the length is estimated from the mean size of the last frames. A checksum is only relied on when that of the first frame is right, since some encoders write wrong ones. Damaged data without a checksum can look right and be far too loud: half a frame or so that goes over 64 times full scale is silent and reported as well. Tags between frames are no damage. A stream that begins in the middle, such as a radio station, is silent for the first frames, which need data of earlier ones.
 
 ### Untrusted input
 
-Memory does not depend on what the file claims: a Reader keeps some frames (of at most 6 KiB) and, when the input can seek, an index of at most about 2 MB. A file that has no frames is refused after Options.MaxJunk bytes, and a stream ends when none comes for 256 MiB. One byte of input gives at most about 40 samples per channel, so a program that stores what it decodes needs its own limit.
+Memory does not depend on what the file claims: a Reader keeps some frames (of at most 6 KiB) and, when the input can seek, an index of at most about 2 MB. A file that has no frames is refused after Options.MaxJunk bytes, and a stream ends when none comes for 256 MiB. One byte of a file gives at most about 40 samples per channel. In a track it is the times of the packets that count: a jump of up to 2^20 samples, about 24 seconds, is filled with silence, for each packet however small. So a program that stores what it decodes needs its own limit.
+
+Files of another kind are refused: a WAVE file unless it says that it holds MPEG audio, and data in which something looks like a few frames by chance. The frames have to begin at the start, or behind a tag, or six have to follow each other. The free format is found only at the start.
 
 ### Status
 
@@ -139,6 +141,85 @@ func main() {
 </p>
 </details>
 
+<details><summary>Example (Filters)</summary>
+<p>
+
+Play a file at one and a half times the speed: the decoder, then the speed without a change of pitch, then a limiter, since both the decoder and the speed can go over full scale. sound.Play of sys/sound takes the last one; here it is only read.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+	"git.radon.win/radon/radgo/radlib/media/mp3"
+)
+
+func main() {
+	f, err := os.Open("testdata/stereo.mp3")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+	r, err := mp3.NewReader(f, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	tempo, err := dsp.NewTempo(r, &dsp.TempoOptions{Speed: 1.5})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	last, err := dsp.NewGain(tempo, &dsp.GainOptions{Gain: 12})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	// To seek, move the decoder and reset the filters.
+	if err := r.SeekFrame(int64(r.Format().SampleRate) / 2); err != nil {
+		fmt.Println(err)
+		return
+	}
+	last.Reset()
+
+	samples, peak := 0, float32(0)
+	buf := make([]float32, 4096)
+	for {
+		n, err := last.ReadFloat32(buf)
+		if err == io.EOF {
+			break
+		}
+		if err != nil && !errors.Is(err, audio.ErrDamaged) {
+			fmt.Println(err)
+			return
+		}
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		samples += n
+	}
+	seconds := float64(samples/r.Format().Channels) / float64(r.Format().SampleRate)
+	fmt.Printf("%.1f seconds, over full scale: %v\n", seconds, peak > 1)
+}
+```
+
+#### Output
+
+```
+0.7 seconds, over full scale: false
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
@@ -155,7 +236,7 @@ func main() {
 
 ## Constants
 
-<a name="DefaultMaxJunk"></a>DefaultMaxJunk is the default of Options.MaxJunk: 256 KiB.
+<a name="DefaultMaxJunk"></a>DefaultMaxJunk is the default of Options.MaxJunk for input that does not begin with an ID3 tag: 256 KiB.
 
 ```go
 const DefaultMaxJunk = 256 << 10
@@ -186,8 +267,10 @@ Options are the options of NewReader and NewTrackReader. A nil \*Options means t
 type Options struct {
     // MaxJunk is how many bytes NewReader looks through for the first
     // frame before it gives up with ErrFormat. Tags at the start do not
-    // count. Zero or less means DefaultMaxJunk. NewTrackReader does not
-    // use it.
+    // count, nor do up to 16 MiB of zero bytes. Zero or less means
+    // DefaultMaxJunk, but 16 MiB for input that begins with an ID3v2 tag:
+    // that is MP3 in all likelihood, and some tags are longer than they
+    // say. NewTrackReader does not use it.
     MaxJunk int
 }
 ```
@@ -195,7 +278,7 @@ type Options struct {
 <a name="Reader"></a>
 ## type Reader
 
-Reader decodes an MP3 stream. It implements audio.Decoder. Use it from one goroutine at a time.
+Reader decodes an MP3 stream. It implements audio.Decoder. Make one with NewReader or NewTrackReader; the zero value is not usable. Use it from one goroutine at a time.
 
 ```go
 type Reader struct {
@@ -221,7 +304,7 @@ The Reader does not close r. NewReader returns an error that matches ErrFormat o
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for an MP3 track of a container opened with media/matroska or media/mp4. track is the Track.ID, or 0 for the first MP3 track. SeekFrame works when d is a media.Seeker that can seek.
+NewTrackReader returns a Reader for an MP3 track of a container opened with media/matroska or media/mp4. id is the Track.ID, or 0 for the first MP3 track. SeekFrame works when d is a media.Seeker that can seek.
 
 Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. If it hides none, a LAME header in the first packet is used. Padding at the end stays, since containers do not say exactly how long it is. A jump in the times of the packets stands for lost ones and is reported as damage.
 
@@ -297,7 +380,11 @@ Format describes the samples. BitsPerSample is 0, as for every lossy format.
 func (d *Reader) Length() int64
 ```
 
-Length returns the number of samples per channel. It takes the number from the Xing, Info or VBRI header if there is one and the size it states is that of the file. Otherwise, if the input can seek, the first call reads through the file and counts the frames, which takes some tens of milliseconds per hour of music plus the time to read it. It is \-1 for other streams and when the file cannot be read. For a track it is what the container says.
+Length returns the number of samples per channel. It takes the number from the Xing, Info or VBRI header if there is one and the size it states is that of the file. Otherwise, if the input can seek, the first call reads through the file and counts the frames, which takes some tens of milliseconds per hour of music plus the time to read it. It is \-1 for other streams, and when the file cannot be read; the next call tries again.
+
+That count moves the input and puts it back, so like a read it must not run while another goroutine uses the Reader. Call Length before the Reader goes to a sound.Player, or in the Player's Do.
+
+For a track Length is the length that the container states. Depending on the file that includes the samples hidden at the start, or the time at which the track begins.
 
 <a name="Reader.ReadFloat32"></a>
 ### func (\*Reader) ReadFloat32

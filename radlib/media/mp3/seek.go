@@ -16,6 +16,9 @@ const (
 	maxBack = 256
 	// usualBack is enough for all but the lowest bit rates.
 	usualBack = 16
+	// farOff is how many bytes make a new place in the index, however few
+	// frames are in them: what a long search has found is not lost.
+	farOff = 1 << 20
 	// preroll is how many frames are decoded before the one with the
 	// position. The state of the decoder depends on two granules.
 	preroll = 3
@@ -28,12 +31,13 @@ type index struct {
 	every  int64
 }
 
-// add notes p if it is far enough behind the last place.
+// add notes p if it is far enough behind the last place, in frames or in
+// bytes.
 func (x *index) add(p place) {
 	if x.every == 0 {
 		x.every = 32
 	}
-	if n := len(x.places); n > 0 && p.unit < x.places[n-1].unit+x.every {
+	if n := len(x.places); n > 0 && p.unit < x.places[n-1].unit+x.every && p.off < x.places[n-1].off+farOff {
 		return
 	}
 	if len(x.places) == maxIndex {
@@ -69,6 +73,9 @@ func posOf(p *place) int64  { return p.pos }
 // samples per channel, or -1 if it cannot be read. The Reader stays where
 // it is.
 func (d *Reader) count() int64 {
+	if d.ended {
+		return d.end
+	}
 	w := d.w // the same input, with a buffer of its own
 	w.in = input{src: d.w.in.src}
 	length := int64(-1)

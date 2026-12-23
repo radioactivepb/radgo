@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp3"
 	"git.radon.win/radon/radgo/radlib/media/wav"
@@ -81,6 +82,62 @@ func ExampleReader_SeekFrame() {
 	fmt.Println(n/r.Format().Channels, "frames, then", err)
 	// Output:
 	// 100 frames, then EOF
+}
+
+// Play a file at one and a half times the speed: the decoder, then the
+// speed without a change of pitch, then a limiter, since both the decoder
+// and the speed can go over full scale. sound.Play of sys/sound takes the
+// last one; here it is only read.
+func Example_filters() {
+	f, err := os.Open("testdata/stereo.mp3")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+	r, err := mp3.NewReader(f, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	tempo, err := dsp.NewTempo(r, &dsp.TempoOptions{Speed: 1.5})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	last, err := dsp.NewGain(tempo, &dsp.GainOptions{Gain: 12})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	// To seek, move the decoder and reset the filters.
+	if err := r.SeekFrame(int64(r.Format().SampleRate) / 2); err != nil {
+		fmt.Println(err)
+		return
+	}
+	last.Reset()
+
+	samples, peak := 0, float32(0)
+	buf := make([]float32, 4096)
+	for {
+		n, err := last.ReadFloat32(buf)
+		if err == io.EOF {
+			break
+		}
+		if err != nil && !errors.Is(err, audio.ErrDamaged) {
+			fmt.Println(err)
+			return
+		}
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		samples += n
+	}
+	seconds := float64(samples/r.Format().Channels) / float64(r.Format().SampleRate)
+	fmt.Printf("%.1f seconds, over full scale: %v\n", seconds, peak > 1)
+	// Output:
+	// 0.7 seconds, over full scale: false
 }
 
 // Read an MP3 track of a container. media/mp4 works in the same way.

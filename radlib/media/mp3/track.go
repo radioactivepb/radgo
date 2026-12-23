@@ -38,9 +38,13 @@ type track struct {
 // maxHead is the most frames in track.head. LAME's own delay is at most 8.
 const maxHead = 64
 
+// maxTrim is the longest delay, over 20 years. With it positions and times
+// fit in an int64.
+const maxTrim = 1 << 45
+
 // NewTrackReader returns a Reader for an MP3 track of a container opened
-// with media/matroska or media/mp4. track is the Track.ID, or 0 for the
-// first MP3 track. SeekFrame works when d is a media.Seeker that can seek.
+// with media/matroska or media/mp4. id is the Track.ID, or 0 for the first
+// MP3 track. SeekFrame works when d is a media.Seeker that can seek.
 //
 // Samples that the container hides at the start (Track.CodecDelay) are
 // left out: position 0 is the first one after them. If it hides none, a
@@ -50,8 +54,8 @@ const maxHead = 64
 //
 // The Reader calls d.ReadPacket and drops the packets of other tracks;
 // NewTrackReader reads up to the packet with the first sample that is not
-// hidden. To decode several tracks of one file, give each decoder a Demuxer of your own that
-// hands out the packets of its track.
+// hidden. To decode several tracks of one file, give each decoder a Demuxer
+// of your own that hands out the packets of its track.
 //
 // It returns an error that matches ErrFormat when there is no such track
 // or no frame in it, one that matches ErrUnsupported for Layer I and II,
@@ -61,7 +65,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		if t.Codec != media.CodecMP3 || id != 0 && t.ID != id {
 			continue
 		}
-		r := &Reader{length: -1, track: &track{dm: d, id: t.ID, scale: t.Timescale, trim: max(t.CodecDelay, 0)}}
+		r := &Reader{length: -1, track: &track{dm: d, id: t.ID, scale: t.Timescale, trim: min(max(t.CodecDelay, 0), maxTrim)}}
 		s, err := r.track.start(&r.w)
 		if err != nil {
 			return nil, err
@@ -129,7 +133,7 @@ func (t *track) start(w *walker) (step, error) {
 // place returns the state before frame number unit.
 func (t *track) place(unit int64, h *header) place {
 	pos := unit*int64(h.samples) - t.trim
-	return place{unit: unit, pos: max(pos, 0), skip: int(max(-pos, 0)), left: -1}
+	return place{unit: unit, pos: max(pos, 0), skip: max(-pos, 0), left: -1}
 }
 
 // packet reads the next packet of the track. An error that matches

@@ -240,7 +240,8 @@ func isInfoFrame(h *header, frame []byte, first bool) bool {
 
 // tagSize returns how many bytes the tag at the start of b takes, 0 when
 // there is none. b must have 32 bytes unless the input ends before.
-// It knows ID3v2, APE tags with a header, and ID3v1 with its extension.
+// It knows ID3v2, APE tags with a header, and ID3v1 with its extension. Of
+// APE tags without a header it knows only the footer, see apeFooter.
 func tagSize(b []byte) int64 {
 	switch {
 	case len(b) >= 10 && string(b[:3]) == "ID3" && b[3] != 0xff && b[4] != 0xff && (b[6]|b[7]|b[8]|b[9])&0x80 == 0:
@@ -250,17 +251,28 @@ func tagSize(b []byte) int64 {
 		}
 		return size
 	case len(b) >= 32 && string(b[:8]) == "APETAGEX":
-		// The size counts the footer but not the header, and there may be
-		// either one without the other.
-		size := int64(binary.LittleEndian.Uint32(b[12:]))
-		if flags := binary.LittleEndian.Uint32(b[20:]); flags>>29&1 == 0 {
-			return 32 // the footer
+		if apeFooter(b) > 0 {
+			return 32
 		}
-		return 32 + size
+		return 32 + int64(binary.LittleEndian.Uint32(b[12:]))
 	case len(b) >= 4 && string(b[:4]) == "TAG+":
 		return 227
 	case len(b) >= 3 && string(b[:3]) == "TAG":
 		return 128
 	}
 	return 0
+}
+
+// apeFooter returns how long the APE tag is that ends with the 32 bytes of
+// b, without its header, or 0 if b is not a footer. Version 1 of the tag
+// has no header, and in version 2 it may be missing.
+func apeFooter(b []byte) int64 {
+	if len(b) < 32 || string(b[:8]) != "APETAGEX" {
+		return 0
+	}
+	version, flags := binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[20:])
+	if version >= 2000 && flags>>29&1 == 1 {
+		return 0 // the header
+	}
+	return max(int64(binary.LittleEndian.Uint32(b[12:])), 32)
 }

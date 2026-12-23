@@ -3,12 +3,17 @@ package mp3
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -74,18 +79,19 @@ func TestConformance(t *testing.T) {
 			}
 		}
 		n := min(len(want), len(got)-bestAt)
-		var sum, exact, top float64
+		var sum, exact, top, peak float64
 		for i, w := range want[:n] {
 			v := float64(got[bestAt+i]) * 32768
 			exact += (v - w) * (v - w)
+			peak = math.Max(peak, math.Abs(v)/32768)
 			d := math.Max(-32768, math.Min(32767, math.Round(v))) - w
 			sum += d * d
 			top = math.Max(top, math.Abs(d))
 		}
 		rms := math.Sqrt(sum/float64(n)) / 32768
 		limit := math.Exp2(-15) / math.Sqrt(12)
-		t.Logf("%-46s %7d of %7d from %5d: RMS %.2e (%.0f%% of the limit), max %.0f/2^15, unrounded RMS %.3f/2^15, %d errors",
-			name, n, len(want), bestAt, rms, 100*rms/limit, top, math.Sqrt(exact/float64(n)), errs)
+		t.Logf("%-46s %7d of %7d from %5d: RMS %.2e (%.0f%% of the limit), max %.0f/2^15, unrounded RMS %.3f/2^15, peak %.2f, %d errors",
+			name, n, len(want), bestAt, rms, 100*rms/limit, top, math.Sqrt(exact/float64(n)), peak, errs)
 		if strings.Contains(name, "nonstandard") || strings.HasPrefix(name, "ILL") {
 			continue
 		}
@@ -230,6 +236,60 @@ func TestFFmpeg(t *testing.T) {
 	for _, rate := range []int{32000, 44100, 48000} {
 		compare(fmt.Sprintf("shine, %d Hz", rate), encode(rate, 2, 1, "-c:a", "libshine", "-b:a", "128k"), 4e-6, 2*decoderDelay)
 	}
+}
+
+// TestOtherFiles opens every regular file in the folders of
+// RADLIB_MP3_SCAN, a list like PATH, and logs those that are taken for MP3
+// or for Layer I or II. A .wav file must not be.
+func TestOtherFiles(t *testing.T) {
+	dirs := os.Getenv("RADLIB_MP3_SCAN")
+	if dirs == "" {
+		t.Skip("RADLIB_MP3_SCAN not set")
+	}
+	paths := make(chan string)
+	var files, waves, layers, taken atomic.Int64
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for path := range paths {
+				f, err := os.Open(path)
+				if err != nil {
+					continue
+				}
+				_, err = NewReader(f, nil)
+				f.Close()
+				files.Add(1)
+				wav := strings.EqualFold(filepath.Ext(path), ".wav")
+				if wav {
+					waves.Add(1)
+				}
+				switch {
+				case errors.Is(err, ErrFormat):
+					continue
+				case errors.Is(err, ErrUnsupported):
+					layers.Add(1)
+				case err == nil:
+					taken.Add(1)
+				}
+				if t.Logf("%s: %v", path, err); wav {
+					t.Errorf("%s is a WAVE file", path)
+				}
+			}
+		}()
+	}
+	for _, dir := range filepath.SplitList(dirs) {
+		filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				paths <- path
+			}
+			return nil
+		})
+	}
+	close(paths)
+	wg.Wait()
+	t.Logf("%d files, %d of them .wav: %d taken for MP3, %d for Layer I or II", files.Load(), waves.Load(), taken.Load(), layers.Load())
 }
 
 func run(t *testing.T, name string, args ...string) {

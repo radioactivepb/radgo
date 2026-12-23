@@ -31,6 +31,12 @@ func contentAt(w *window.Window, x, y float64) [2]float64 {
 	return [2]float64{float64(p.X), float64(p.Y)}
 }
 
+// keepInFront puts w above all windows that are not topmost themselves.
+func keepInFront(w *window.Window) {
+	win32.SetWindowPos(win32.HWND(w.Native()), win32.HWND_TOPMOST, 0, 0, 0, 0,
+		win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
+}
+
 var (
 	user32Under        = win32.NewDLL("user32.dll")
 	procWindowFrom     = user32Under.Proc("WindowFromPoint")

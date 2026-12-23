@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -208,9 +209,7 @@ func (s *ftScore) add(t testing.TB, got, want []float64) {
 		if d <= 48 {
 			s.within48++
 		}
-		if !(d <= s.worst) { // NaN too
-			s.worst = d
-		}
+		s.worst = math.Max(s.worst, d) // NaN stays
 	}
 }
 
@@ -354,6 +353,62 @@ func TestHintFixtureScore(t *testing.T) {
 			if none.points == 0 || none.share16() >= 1 || none.worst == 0 {
 				t.Errorf("%s %s: hinting changes nothing: %v", ff.File, mode, none)
 			}
+		}
+	}
+}
+
+// The fixture's bitmap rows are those of its hinted outlines, and the
+// hinter gives almost every glyph the same ones: letters are as tall as
+// FreeType's and stand on the same row. Its points are close too, but not
+// all the same, by design (section 2.7).
+func TestHintLikeFreeType(t *testing.T) {
+	fx := loadFTFixture(t)
+	for _, ff := range fx.Fonts {
+		f := ftTestFont(t, ff.File)
+		var h hinter
+		var o sfnt.Outline
+		var score ftScore
+		glyphs, sameRows := 0, 0
+		for gi, g := range ff.Glyphs {
+			if err := f.sf.LoadGlyph(g.ID, &o); err != nil {
+				t.Fatal(err)
+			}
+			refs, err := g.align(o.Segments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for si, size := range fx.Sizes {
+				s := ff.At[si][gi]
+				for m, mode := range ff.Modes {
+					hy := s.ys(m)
+					top, bottom := math.Ceil(slices.Max(hy)/64), math.Floor(slices.Min(hy)/64)
+					// Control points may lie outside the curve.
+					if d := s.Hinted[m]; float64(d.Top) > top || float64(d.Top-d.Rows) < bottom || !strings.Contains(g.Tags, "0") && !strings.Contains(g.Tags, "2") && (float64(d.Top) != top || float64(d.Top-d.Rows) != bottom) {
+						t.Errorf("%s %s %q at %g px: %d rows from %d, the outline spans %g to %g", ff.File, mode, g.Rune, float64(size)/64, d.Rows, d.Top, bottom, top)
+					}
+				}
+				if !h.hint(f, g.ID, o.Segments, uint32(size)) {
+					continue // not a letter or digit
+				}
+				var got []float64
+				for _, p := range outlinePoints(o.Segments) {
+					got = append(got, float64(h.y(p.Y)))
+				}
+				want := ftValues(refs, s.ys(0))
+				score.add(t, got, want)
+				glyphs++
+				if math.Ceil(slices.Max(got)/64) == math.Ceil(slices.Max(want)/64) && math.Floor(slices.Min(got)/64) == math.Floor(slices.Min(want)/64) {
+					sameRows++
+				}
+			}
+		}
+		share := float64(sameRows) / float64(max(1, glyphs))
+		t.Logf("%s: %v; %d glyphs, %.2f%% on the same rows", ff.File, score, glyphs, 100*share)
+		// 95.2 and 92.6% when written. The others are signs, the tails of
+		// Q and j, r (FreeType leaves a faint row over it) and DejaVu's u,
+		// which has a point above its ink.
+		if glyphs < 1000 || share < 0.92 || score.share16() < 0.93 || score.share48() < 0.97 || !(score.worst < 80) {
+			t.Errorf("%s: further from FreeType than it was", ff.File)
 		}
 	}
 }

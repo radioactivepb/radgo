@@ -32,7 +32,8 @@
 //
 // # Status
 //
-// Experimental (0.3): the API may change before it is marked stable.
+// Experimental: new in 0.3; the API may change before it is marked
+// stable.
 // Pixel output is pure Go and identical across operating systems in
 // practice; arm64 may differ from amd64 by a level or two in
 // anti-aliased edges, which is what Tolerance is for. Not exercised

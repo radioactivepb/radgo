@@ -1303,6 +1303,13 @@ func (r *Root) drop(e window.DropEvent) {
 		if r.over != nil && r.over.Source != nil {
 			r.over.overOwn = true
 		}
+		if e.Released {
+			// Its target stays, but no longer scrolls or opens under it.
+			if r.over != nil {
+				r.over.released = true
+			}
+			return
+		}
 		r.dropMove(p)
 	case window.DropLeave:
 		if r.over != nil && r.over.Source != nil {

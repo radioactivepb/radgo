@@ -125,13 +125,13 @@ style='mso-tab-count:1'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span>tab.<o:p></o
 			"| **Name** | N |\n| --- | --: |\n| a \\| b | • x • y |\n"},
 		{"Word comments", wordDoc(normal + `Text<span class=MsoCommentReference><span style='font-size:8.0pt'><![if !supportAnnotations]><a
 class=msocomanchor id="_anchor_1" href="#_msocom_1" language=JavaScript name="_msoanchor_1">[AB1]</a><![endif]><span
-style='mso-special-character:comment'>&nbsp;</span></span></span><span style='display:none;mso-hide:all'>hidden</span><o:p></o:p></p>
+style='mso-special-character:comment'>&nbsp;</span></span></span><span style='display:none;mso-hide:all'>hidden</span>. More<o:p></o:p></p>
 <br clear=all style='page-break-before:always'>
 ` + normal + `Note<a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1"><span class=MsoFootnoteReference><span
 style='mso-special-character:footnote'><![if !supportFootnotes]>[1]<![endif]></span></span></a><o:p></o:p></p>
 <div style='mso-element:comment-list'><hr class=msocomoff align=left size=1 width="33%">
 <div style='mso-element:comment'><div id="_com_1" class=msocomtxt><p class=MsoCommentText>a comment</p></div></div></div>`),
-			"Text\n\nNote\\[1\\]\n"},
+			"Text. More\n\nNote\\[1\\]\n"},
 		{"Docs text", docs + docsP + docsSpan("700", "normal", "none", "Arial,sans-serif", "Bold") + docsSpan("700", "italic", "none", "Arial,sans-serif", " both") +
 			docsSpan("400", "normal", "none", "Arial,sans-serif", " plain ") + docsSpan("400", "normal", "line-through", "Arial,sans-serif", "gone") +
 			docsSpan("400", "normal", "none", "Arial,sans-serif", " ") + docsSpan("400", "normal", "none", "'Courier New',monospace", "code") +

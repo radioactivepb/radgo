@@ -79,7 +79,7 @@
 //
 // # Status
 //
-// Experimental. The tests read labels drawn in the bundled Liberation Sans,
+// Experimental: the tests read labels drawn in the bundled Liberation Sans,
 // whole and cut into pieces as a printer driver does; an optional one reads
 // 40 labels in other fonts, and gets 97% of the characters right in FreeSans
 // and 80% in DejaVu Sans.

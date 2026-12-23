@@ -106,11 +106,15 @@ func TestDragImageFileEnd(t *testing.T) {
 			name   string
 			op     uintptr
 			closed bool
+			before []string // calls on a window of ours before the end
 			files  int
+			ours   bool // the app has the drop
 		}{
-			{"nothing took it", dragOpNone, false, 0},
-			{"nothing took it, window closed", dragOpNone, true, 0},
-			{"copied", dragOpCopy, false, 1},
+			{"nothing took it", dragOpNone, false, nil, 0, false},
+			{"nothing took it, window closed", dragOpNone, true, nil, 0, false},
+			{"copied", dragOpCopy, false, nil, 1, false},
+			{"dropped on our window, the end told first", dragOpCopy, false, []string{"draggingEntered:"}, 0, true},
+			{"copied after a visit", dragOpCopy, false, []string{"draggingEntered:", "draggingExited:"}, 1, false},
 		} {
 			b := &cocoaBackend{app: &App{}}
 			b.dnd.out = &ownDrag{}
@@ -119,9 +123,18 @@ func TestDragImageFileEnd(t *testing.T) {
 			}
 			b.dnd.draggingItems(data, darwin.Point{})
 			before := left()
-			call := darwin.Call{Sel: darwin.Sel("draggingSession:endedAtPoint:operation:")}
-			call.Ints[3] = c.op
-			b.dndCalls([]darwin.Call{call})
+			cw := &cocoaWindow{b: b, w: &Window{}, view: darwin.Class("NSObject")}
+			b.windows = append(b.windows, cw)
+			var calls []darwin.Call
+			for _, sel := range c.before {
+				calls = append(calls, darwin.Call{Self: cw.view, Sel: darwin.Sel(sel)})
+			}
+			end := darwin.Call{Sel: darwin.Sel("draggingSession:endedAtPoint:operation:")}
+			end.Ints[3] = c.op
+			b.dndCalls(append(calls, end))
+			if got := b.dnd.own != nil && b.dnd.own.over == cw; got != c.ours {
+				t.Errorf("%s: the app has the drop: %v, want %v", c.name, got, c.ours)
+			}
 			if before != 1 || left() != c.files || b.dnd.imageDir != "" {
 				t.Errorf("%s: %d files before the end, %d after, want 1 and %d", c.name, before, left(), c.files)
 			}

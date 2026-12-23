@@ -97,6 +97,7 @@ type dndState struct {
 	inEvent  bool         // ownDragEvent looks for a drag that is back
 	lastSeq  darwin.ID    // the draggingSequenceNumber of the session before
 	back     bool         // it came back over a window of ours
+	backOver *cocoaWindow // the window it is over now, as AppKit said
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
 	imageDir string       // holds the image file of that drag, "" for none
@@ -129,7 +130,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				b.abandonSession()
 			}
 			if d.out != nil {
-				d.back = d.back || cw != nil
+				if cw != nil {
+					d.back, d.backOver = true, cw
+				}
 			} else if cw != nil {
 				b.dropOwnDrag()
 				d.win, d.accepted = cw, ""
@@ -165,6 +168,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				d.win = nil
 				setDragReply(dragOpNone)
 			}
+			if cw == d.backOver {
+				d.backOver = nil
+			}
 		case darwin.Sel("performDragOperation:"):
 			sender := c.Arg(2)
 			if cw != nil && d.out != nil {
@@ -193,14 +199,15 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if d.out == nil || c.Arg(2) != d.session || d.back && c.Ints[3] == dragOpNone {
 				break // the app has that drag back, or dealt with its drop
 			}
-			// The end can be told before the drop: one on a window of ours
-			// is the app's to take, as in performDragOperation:.
 			at := darwin.Point{X: c.Floats[0], Y: c.Floats[1]}
-			if c.Ints[3] != dragOpNone {
-				if over, x, y := b.dropWindowAt(at); over != nil {
-					b.droppedBack(over, at, x, y)
-					break
-				}
+			if over := d.backOver; over != nil && c.Ints[3] != dragOpNone {
+				// The end told before the drop on a window of ours, or
+				// without it: it is the app's, as in performDragOperation:.
+				// Without an entry another app took it, whatever is at
+				// that point.
+				x, y, _ := over.screenPos(at)
+				b.droppedBack(over, at, x, y)
+				break
 			}
 			if c.Ints[3] == dragOpNone {
 				d.removeImage()
@@ -545,7 +552,7 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	session.Send("setAnimatesToStartingPositionsOnCancelOrFail:", false)
 	o.leave()
 	b.clearOwnDrag()
-	d.srcWin, d.out, d.session, d.back = o.src, o, session.Retain(), false
+	d.srcWin, d.out, d.session, d.back, d.backOver = o.src, o, session.Retain(), false, nil
 	d.sessions++
 	// The session holds up the app until the button is released, also
 	// when the drag comes back over a window of ours. The stub then
@@ -565,7 +572,7 @@ func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	o, src := d.out, d.srcWin
 	d.lastSeq = d.session.Send("draggingSequenceNumber")
 	d.session.Release()
-	d.srcWin, d.out, d.session, d.back = nil, nil, 0, false
+	d.srcWin, d.out, d.session, d.back, d.backOver = nil, nil, 0, false, nil
 	setDragReply(dragOpNone)
 	b.disarmEscape()
 	return o, src
@@ -598,9 +605,9 @@ func (b *cocoaBackend) takeBack() {
 }
 
 // droppedBack handles the drop on cw, at screen point at and content
-// point x, y, of a drag of ours that AppKit ran:
-// it ends as a drag inside the app, so that the app sees it enter, says
-// whether it accepts it, and then gets the drop (finishOwnDrag).
+// point x, y, of a drag of ours that AppKit ran: it ends as a drag inside
+// the app, so that the app sees it enter, says whether it accepts it, and
+// then gets the drop (finishOwnDrag).
 func (b *cocoaBackend) droppedBack(cw *cocoaWindow, at darwin.Point, x, y float64) {
 	b.dnd.removeImage() // it was for other apps
 	o, src := b.endSession()

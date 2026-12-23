@@ -3,6 +3,7 @@ package ffi
 import (
 	"fmt"
 	"runtime"
+	"sync"
 	"testing"
 	"unsafe"
 )
@@ -220,6 +221,57 @@ func TestStubAsMethod(t *testing.T) {
 	}
 	if calls, lost := StubCalls(); len(calls) != maxStubCalls || lost != 5 {
 		t.Errorf("after overflow: %d calls, %d lost", len(calls), lost)
+	}
+}
+
+// Calls on other threads while StubCalls reads arrive whole and once.
+func TestStubCallsThreads(t *testing.T) {
+	imp, err := Stub()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := loadObjC(t)
+	sel := o.sel("radlibStubThreads:")
+	if err := SetStubReply(sel, StubReply{Record: true}); err != nil {
+		t.Fatal(err)
+	}
+	StubCalls()
+	const threads, each = 4, 20000
+	var wg sync.WaitGroup
+	for id := range uintptr(threads) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range uintptr(each) {
+				Call(imp, id, sel, i, i^id, ^i, id)
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	got, dropped := 0, 0
+	var next [threads]uintptr
+	for last := false; !last; {
+		select {
+		case <-done:
+			last = true
+		default:
+		}
+		calls, lost := StubCalls()
+		got, dropped = got+len(calls), dropped+lost
+		for _, c := range calls {
+			id, i := c.Ints[0], c.Ints[2]
+			if c.Ints[1] != sel || id >= threads || c.Ints[3] != i^id || c.Ints[4] != ^i || c.Ints[5] != id {
+				t.Fatalf("torn call %x", c.Ints)
+			}
+			if i < next[id] {
+				t.Fatalf("thread %d: call %d after %d", id, i, next[id])
+			}
+			next[id] = i + 1
+		}
+	}
+	if got+dropped != threads*each {
+		t.Errorf("%d calls read and %d lost, want %d", got, dropped, threads*each)
 	}
 }
 

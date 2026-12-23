@@ -236,9 +236,6 @@ func TestSameSerial(t *testing.T) {
 	// At the end of the first group and past it, the second one follows.
 	for _, r := range []*Reader{r, fresh(t, f.Bytes())} {
 		for _, at := range []time.Duration{n * 20 * time.Millisecond, time.Hour} {
-			if len(r.Tracks()) == 1 && at < time.Hour {
-				continue // #156
-			}
 			if err := r.Seek(1, at); err != nil {
 				t.Fatal(err)
 			}

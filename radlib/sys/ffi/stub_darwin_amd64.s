@@ -105,8 +105,14 @@ record:
 	LEAQ	·stubCount(SB), R11
 	LOCK
 	XADDQ	R13, 0(R11)
-	CMPQ	R13, $1024
+	// The low half of the count is the place, the high half the buffer.
+	MOVL	R13, R14
+	CMPQ	R14, $1024
 	JGE	notify
+	SHRQ	$32, R13
+	SHLQ	$10, R13
+	ADDQ	R14, R13
+	MOVQ	R13, R12
 	SHLQ	$7, R13
 	LEAQ	·stubCalls(SB), R14
 	ADDQ	R13, R14
@@ -126,6 +132,9 @@ copyf:
 	INCQ	R13
 	CMPQ	R13, $8
 	JLT	copyf
+	// Complete: StubCalls may read it.
+	LEAQ	·stubReady(SB), R11
+	MOVQ	$1, 0(R11)(R12*8)
 
 notify:
 	// Call the notify function, if set, unless it was called since the

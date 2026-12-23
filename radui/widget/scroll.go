@@ -612,7 +612,12 @@ func (sv *ScrollView) ScrollIntoView(w Widget) {
 	if len(sv.children) == 0 {
 		return
 	}
-	wr := w.WidgetBase().WindowRect()
+	sv.showRect(w.WidgetBase().WindowRect())
+}
+
+// showRect scrolls so that wr, in window coordinates, is visible with a
+// little space around it.
+func (sv *ScrollView) showRect(wr gfx.Rect) {
 	cr := sv.children[0].WidgetBase().WindowRect()
 	sv.s.reveal(gfx.Rect{X: wr.X - cr.X - 8, Y: wr.Y - cr.Y - 8, W: wr.W + 16, H: wr.H + 16})
 }

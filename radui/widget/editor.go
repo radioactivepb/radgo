@@ -79,6 +79,11 @@ type editor struct {
 	rich *richHook
 }
 
+// state is the editState of a widget that edits with e.
+func (e *editor) state() editState {
+	return editState{anchor: e.anchor, caret: e.caret, text: e.text, preedit: e.preedit}
+}
+
 type edit struct {
 	pos           int
 	del, ins      string

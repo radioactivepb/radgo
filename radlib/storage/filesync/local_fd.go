@@ -91,7 +91,7 @@ func moveNoReplace(d *folder, a string, e *folder, b string) error {
 
 func exchange(d *folder, a string, e *folder, b string) error {
 	num := renameFlagsNum()
-	if num == 0 {
+	if num == 0 || !exchangeWorks(d) {
 		return errors.ErrUnsupported
 	}
 	err := at2(num, d, a, e, b, renameSwap)

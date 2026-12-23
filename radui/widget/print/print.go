@@ -15,6 +15,17 @@
 // pdfexport. Windows has no PDF renderer to print a finished PDF with,
 // so PDF returns ErrUnavailable there.
 //
+// On macOS it shows the system's print panel, as a sheet on the parent
+// window, and PDFKit prints the document. The app goes on meanwhile,
+// but stands still when there is no window to hang a sheet on: Parent is
+// not set, or names a window that is minimized, hidden or closed.
+// Closing the window while the document is on its way to the printer
+// waits for that.
+// This needs a running window.App, whose loop shows the panel: without
+// one Widget and PDF return ErrUnavailable. The panel has no preview,
+// since the document is only made once the user has chosen. "Save as
+// PDF" in it works, and is not kept in Setup.
+//
 // # Quick start
 //
 // Print a Markdown note from a goroutine of its own, since the call
@@ -46,7 +57,8 @@
 // # Threading
 //
 // Widget and PDF block until the job has been handed to the desktop,
-// the user cancels, or ctx ends (which closes the dialog). Call them
+// the user cancels, or ctx ends. That closes the dialog; a document
+// already on its way to the printer is still printed. Call them
 // from a goroutine of their own, not the UI goroutine, and post the
 // result back (App.Post or Root.Post). Widget lays content out and
 // paints it on the calling goroutine, so, as for pdfexport.Write,
@@ -56,9 +68,10 @@
 // # Status
 //
 // Experimental: new in 0.3, the API may change before it is marked
-// stable. Linux (and other Unix systems with the XDG portal) and
-// Windows (Widget only) are implemented; on macOS Widget and PDF return
-// ErrUnavailable for now (a later slice of radui #248). The portal path
+// stable. Linux (and other Unix systems with the XDG portal), macOS
+// (new in 0.4) and Windows (Widget only) are implemented. On macOS the
+// panel and printing are tested with real windows, but only to a file:
+// no page has come out of a printer yet. The portal path
 // is tested against a fake portal on a private bus, including the PDF
 // reaching it through the passed file; it has not run against a real
 // xdg-desktop-portal or printer, so which settings a backend returns
@@ -86,9 +99,8 @@ import (
 
 var (
 	// ErrUnavailable is returned when there is no print service: no
-	// desktop portal, one without the Print interface, or a system this
-	// package does not support yet (macOS). On Windows PDF always
-	// returns it. Apps usually offer to save a PDF instead.
+	// desktop portal, one without the Print interface, or on macOS no
+	// open window.App. On Windows PDF always returns it. Apps usually offer to save a PDF instead.
 	ErrUnavailable = errors.New("print: printing is not available")
 	// ErrCancelled is returned when the user closes the print dialog
 	// without printing.
@@ -131,7 +143,10 @@ type Options struct {
 	// as a modal dialog. ParentOf gives it for a window. For the portal
 	// it is "x11:" and the X window id in hexadecimal, or "wayland:" and
 	// an xdg-foreign handle; on Windows "windows:" and the HWND in
-	// hexadecimal. Empty opens the dialog on its own.
+	// hexadecimal; on macOS "macos:" and the window number. Empty opens
+	// the dialog on its own; on macOS the app then stands still until it
+	// is answered, and while the job is handed over. When the parent
+	// window closes on macOS the dialog goes too (ErrCancelled).
 	Parent string
 	// Title names the print job, as print queues show it. Empty means
 	// PDF.Info.Title, then Strings.Document.
@@ -158,7 +173,9 @@ type Options struct {
 // an app may keep them between runs. On Windows they are filled with
 // the same keys from the printer's settings: Settings "printer",
 // "n-copies", "collate", "orientation" and "duplex", and PageSetup
-// "Width", "Height", "Orientation" and, for common papers, "Name".
+// "Width", "Height", "Orientation" and, for common papers, "Name". On
+// macOS the same, with "print-pages" and "page-ranges" too, where
+// several ranges become the one from the first to the last page.
 type Setup struct {
 	// Settings are the print settings: string values under GTK's print
 	// settings keys, such as "printer", "n-copies", "page-ranges",
@@ -257,7 +274,8 @@ type job struct {
 
 // ParentOf returns w's name for Options.Parent: its portal handle
 // (window.Window.PortalHandle) on Linux and other Unix systems, its
-// HWND on Windows, "" on macOS and for a nil or closed window. For a
+// HWND on Windows, its window number on macOS, and "" for a nil or
+// closed window. For a
 // popup it names the popup's top-level window. Call it on the UI
 // goroutine, like other Window methods, before starting the goroutine
 // that prints.
@@ -272,6 +290,9 @@ func ParentOf(w *window.Window) string {
 		}
 		return ""
 	case "darwin", "ios":
+		if v := w.Toplevel().Native(); v != 0 {
+			return parentOfView(v)
+		}
 		return ""
 	}
 	return w.PortalHandle()

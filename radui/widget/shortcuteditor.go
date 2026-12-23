@@ -292,7 +292,7 @@ func (e *ShortcutEditor) record(a *Action, add bool) bool {
 	e.rec.Description = a.label
 	r := e.root
 	if r != nil && canFocus(e.rec, r) {
-		r.SetFocus(e.rec)
+		r.pressFocus(e.rec) // a double click on a row must not scroll
 	}
 	if r == nil || r.Focus() != Widget(e.rec) {
 		e.recording = nil

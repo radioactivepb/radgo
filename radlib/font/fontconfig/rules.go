@@ -406,12 +406,14 @@ func (t *test) match(p pattern) (bool, int) {
 		}
 		return false, -1
 	}
-	start := 0
-	if t.qual == qNotFirst {
-		start = 1
-	}
-	for i := start; i < len(vals); i++ {
+	for i := range vals {
 		if compare(vals[i], t.op, t.v, t.blanks) {
+			// As in fontconfig, qual="not_first" is judged by the first
+			// matching value: it fails if that is the first of all, even
+			// when a later one matches too.
+			if t.qual == qNotFirst && i == 0 {
+				return false, -1
+			}
 			return true, i
 		}
 	}

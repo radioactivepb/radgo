@@ -7,6 +7,9 @@ const (
 	fuseMagic = 0x65735546 // FUSE_SUPER_MAGIC
 )
 
+// acl: nothing to read, see unixFS.
+func (osUnixFS) acl(string) ([]macACE, error) { return nil, nil }
+
 func (osUnixFS) statfs(p string) (unixMount, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(p, &st); err != nil {

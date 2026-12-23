@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -347,5 +348,58 @@ func BenchmarkGridPaint(b *testing.B) {
 	for b.Loop() {
 		g.Invalidate()
 		h.Frame()
+	}
+}
+
+// A wheel glide while output runs and the history is full: each new
+// line drops the oldest, the bar's offset moves up a line to stay on
+// its text, and the glide's target moves with it. The view comes to
+// rest on the text the wheel aimed at, whatever the rate of the output.
+func TestGridGlideWithFullHistory(t *testing.T) {
+	const frame = 16 * time.Millisecond
+	want := ""
+	for _, every := range []int{0, 1, 2, 5} { // 0: no output, for what the glide aims at
+		g := newGridW(&Options{Scrollback: 200})
+		h := harness(t, g, 400, 200, widget.Light)
+		c := g.c
+		for i := range 400 {
+			c.write([]byte(fmt.Sprintf("line %d\r\n", i)))
+		}
+		h.Frame()
+		c.bar.ScrollBy(-6*c.ch, true)
+		for i := range 60 {
+			h.Advance(frame) // the first step leaves the end: no longer following
+			if every > 0 && i%every == 0 {
+				c.write([]byte(fmt.Sprintf("more %d\r\n", i)))
+			}
+		}
+		h.Advance(time.Second) // the output has stopped: the glide ends
+		got := lineText(c, c.scr.AbsLine(c.firstShown()))
+		if every == 0 {
+			if want = got; !strings.HasPrefix(want, "line 38") || c.follow {
+				t.Fatalf("the glide alone ends at %q (follow %v)", want, c.follow)
+			}
+			continue
+		}
+		if got != want || c.follow {
+			t.Errorf("a line every %d frames: top is %q, want %q (follow %v)", every, got, want, c.follow)
+		}
+		// Wheeling down as far as the end still heads for the end, not
+		// for the line that was last then: it stays close behind the
+		// output and follows again when that pauses.
+		c.bar.ScrollBy(100*c.ch, true)
+		for i := range 60 {
+			h.Advance(frame)
+			if i%every == 0 {
+				c.write([]byte(fmt.Sprintf("last %d\r\n", i)))
+			}
+		}
+		if behind := c.bar.Max() - c.bar.Offset(); behind > 5*c.ch {
+			t.Errorf("a line every %d frames: %v behind the end, a line is %v", every, behind, c.ch)
+		}
+		h.Advance(time.Second)
+		if !c.follow {
+			t.Errorf("a line every %d frames: not following after a glide to the end (offset %v of %v)", every, c.bar.Offset(), c.bar.Max())
+		}
 	}
 }

@@ -2069,7 +2069,7 @@ func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point) {
 // --- input methods ---
 
 func (c *CodeEditor) editState() editState {
-	return editState{c.anchor.Offset(), c.caret.Offset(), c.buf.Len(), c.preedit}
+	return editState{anchor: c.anchor.Offset(), caret: c.caret.Offset(), version: c.buf.Version(), preedit: c.preedit}
 }
 
 // CaretRect returns the caret in window coordinates.

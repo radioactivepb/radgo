@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math/rand"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -138,6 +140,80 @@ func TestReadRepeatedEntries(t *testing.T) {
 		}
 		if got, err := Read(bytes.NewReader(p), nil); err != nil || len(got.Layers) != len(want.Layers) || len(got.TextStyles) != len(want.TextStyles) || len(got.Linetypes) != len(want.Linetypes) {
 			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
+// What Read allocates for files made of the things that cost it most for
+// their bytes. ReadOptions and Read document the figure.
+func TestReadCostR2004(t *testing.T) {
+	n := 50000
+	if testing.Short() {
+		n = 5000
+	}
+	each := func(e func(i int) drawing.Entity) *drawing.Drawing {
+		d := &drawing.Drawing{}
+		for i := 0; i < n; i++ {
+			d.Entities = append(d.Entities, e(i))
+		}
+		return d
+	}
+	files := map[string][]byte{}
+	for name, d := range map[string]*drawing.Drawing{
+		"lines":     each(func(int) drawing.Entity { return &drawing.Line{} }),
+		"circles":   each(func(int) drawing.Entity { return &drawing.Circle{Radius: 1} }),
+		"arcs":      each(func(int) drawing.Entity { return &drawing.Arc{Radius: 1, EndAngle: 90} }),
+		"texts":     each(func(int) drawing.Entity { return &drawing.Text{Height: 1, Value: "é"} }),
+		"polylines": each(func(int) drawing.Entity { return &drawing.Polyline{Vertices: make([]drawing.Vertex, 2)} }),
+		"hatches":   each(func(int) drawing.Entity { return &drawing.Hatch{Loops: [][]drawing.Vertex{make([]drawing.Vertex, 2)}} }),
+		"splines":   each(func(int) drawing.Entity { return &drawing.Spline{Degree: 1, Knots: make([]float64, 4), ControlPoints: make([]drawing.Point, 2)} }),
+		"layers": func() *drawing.Drawing {
+			d := &drawing.Drawing{}
+			for i := 0; i < n; i++ {
+				d.Layers = append(d.Layers, drawing.Layer{Name: strconv.Itoa(i)})
+			}
+			return d
+		}(),
+		"linetypes": func() *drawing.Drawing {
+			d := &drawing.Drawing{}
+			for i := 0; i < n; i++ {
+				d.Linetypes = append(d.Linetypes, drawing.Linetype{Name: strconv.Itoa(i)})
+			}
+			return d
+		}(),
+		"styles": func() *drawing.Drawing {
+			d := &drawing.Drawing{}
+			for i := 0; i < n; i++ {
+				d.TextStyles = append(d.TextStyles, drawing.TextStyle{Name: strconv.Itoa(i), FontFile: "a.ttf"})
+			}
+			return d
+		}(),
+		"sheets": func() *drawing.Drawing {
+			d := &drawing.Drawing{Max: drawing.Point{X: 1, Y: 1}}
+			for i := 0; i < n/50; i++ {
+				d.Layouts = append(d.Layouts, drawing.Layout{Name: strconv.Itoa(i), Width: 100, Height: 100, Max: drawing.Point{X: 100, Y: 100}})
+			}
+			return d
+		}(),
+		"one text": {Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: strings.Repeat("é", 4000)}}},
+	} {
+		files[name] = mustWriteAs(t, d, R2004)
+	}
+	b, line, layer := lineFile(t)
+	for name, k := range map[string]int{"knots": 1 << 15, "too many knots": 20 * n} {
+		files[name] = mustWriteAs(t, &drawing.Drawing{Entities: []drawing.Entity{&drawing.Spline{Degree: 1, Knots: make([]float64, k+2), ControlPoints: make([]drawing.Point, k)}}}, R2004)
+	}
+	for name, k := range map[string]int{"equal points": 1 << 16, "too many equal points": 40 * n} {
+		files[name] = replace(t, b, line, lwObject(R2004, typeLwpolyline, line, layer, func(w *bitWriter) {
+			w.bs(0)
+			w.bl(int32(k))
+			lwPoints(w, make([]drawing.Point, k)...)
+		}))
+	}
+	for name, p := range files {
+		err := readCost(t, name, p, 30)
+		if tooMany := strings.HasPrefix(name, "too many"); tooMany && !errors.Is(err, ErrTooLarge) || !tooMany && err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

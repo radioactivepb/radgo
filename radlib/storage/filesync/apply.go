@@ -175,6 +175,7 @@ func (x *executor) all(p *Plan) error {
 
 	// The journal of what will be moved aside goes to disk before anything
 	// is. Entries of earlier runs stay while their files do.
+	p.dropped = append(p.dropped, p.spared...)
 	x.batch.files = dropped(p)
 	// What is gone may have gone in a run that was killed. A power cut must
 	// not bring it back once nothing is known of it any more.

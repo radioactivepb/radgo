@@ -924,6 +924,94 @@ func TestMovesNeverStop(t *testing.T) {
 	})
 }
 
+// A refused sync changes nothing about that: the next one is refused too, and
+// if the files come back, nothing is there twice.
+func TestOneOfTwoDeletedRefused(t *testing.T) {
+	p := folderPair(t) // MaxDeletes 1
+	p.rename(p.a, "d", "e")
+	p.stopAfter(6)
+	e := p.b.root.kids["e"]
+	delete(p.b.root.kids, "e")
+	for range 2 {
+		if r, err := p.later(); !errors.Is(err, ErrTooManyDeletes) {
+			t.Fatalf("%v, %v", r.Done, err)
+		}
+	}
+	p.b.root.kids["e"] = e
+	p.b.settle()
+	p.later()
+	p.later()
+	for i, d := range []*memDisk{p.a, p.b} {
+		for c, n := range contents(d) {
+			if n != 1 {
+				t.Errorf("%q is %d times on %v", c, n, Side(i))
+			}
+		}
+	}
+}
+
+// Whatever stops the sync after one of two was deleted or moved on, there is
+// one in the end.
+func TestOneOfTwoWithErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		op, at string // fails on B
+		do     func(p *memPair)
+	}{
+		{"moved on to a file that cannot be read", "open", "z/f", func(p *memPair) {
+			p.rename(p.b, "q/f", "z/f")
+		}},
+		{"one of two folders does not change case", "move", "top/Dir", func(p *memPair) {
+			p.b.removeAll("q/f")
+			p.rename(p.a, "Top", "top")
+			p.rename(p.a, "top/Dir", "top/dir")
+		}},
+		{"and it is deleted only then", "move", "top/Dir", func(p *memPair) {
+			p.rename(p.a, "Top", "top")
+			p.rename(p.a, "top/Dir", "top/dir")
+			p.later()
+			p.b.removeAll("q/f")
+		}},
+	} {
+		for _, keep := range []time.Duration{0, -1} {
+			p := newMemPair(t, 1)
+			p.a.fold, p.b.fold = true, true
+			p.s.opt.KeepOld, p.s.opt.MaxDeletes = keep, -1
+			for _, d := range []string{"Top", "Top/Dir", "q", "z"} {
+				p.mkdir(p.a, d)
+				p.save(p.a, d+"/other", "other in "+d)
+			}
+			p.save(p.a, "Top/Dir/f", "content")
+			p.later()
+			p.later()
+			p.rename(p.a, "Top/Dir/f", "q/f")
+			p.stopAfter(1)
+			failed := false
+			p.hook = func(side Side, op string, paths ...string) error {
+				if side == B && op == tc.op && paths[0] == tc.at {
+					failed = true
+					return fs.ErrPermission
+				}
+				return nil
+			}
+			tc.do(p)
+			p.later()
+			p.hook = nil
+			if !failed {
+				t.Errorf("%s: nothing failed", tc.name)
+			}
+			for range 3 {
+				p.later()
+			}
+			for i, d := range []*memDisk{p.a, p.b} {
+				if n := contents(d)["content"]; n != 1 {
+					t.Errorf("%s, KeepOld %v: %d on %v:\n%s", tc.name, keep, n, Side(i), show(d.files(false)))
+				}
+			}
+		}
+	}
+}
+
 // TestDuplicatesKeepContent moves files and folders on A and interrupts the
 // syncs. Wherever B then has files twice, its user may delete or move one of
 // the two. No content is lost.

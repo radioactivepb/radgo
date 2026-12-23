@@ -38,6 +38,11 @@ type Font struct {
 	stemOnce sync.Once
 	stem     float64 // vertical stem width in font units, for stem darkening
 
+	hintOnce       sync.Once
+	hint           [hintScripts]hintMetrics // slight hinting's zones, by script
+	hintScriptOnce sync.Once
+	hintScript     []uint8 // script by glyph, on the default instance only
+
 	// Variable fonts: def is the default instance this Font is an
 	// Instance of (nil when it is the default itself), and the default's
 	// insts holds its Instances by normalized coordinates, with instLRU

@@ -69,6 +69,14 @@
 // on where the glyph lands, so a partial repaint still matches a full one
 // pixel for pixel.
 //
+// Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like
+// the "slight" hinting of Linux desktops: a small autohinter moves the
+// tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels
+// and their crossbars to where they are sharpest. It ignores the font's
+// own hints and never changes a width or an advance, so layouts are the
+// same with and without. Its rules are based in part on the work of the
+// FreeType Team (https://freetype.org, see NOTICE).
+//
 // # Line breaking
 //
 // Lines wrap at the break opportunities of UAX #14

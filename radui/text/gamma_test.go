@@ -167,7 +167,7 @@ func TestEmbolden(t *testing.T) {
 	var idx [][2]int
 	for _, cw := range []bool{false, true} {
 		s := sq(cw)
-		embolden(s, 2, &pts, &idx)
+		embolden(s, 2, false, &pts, &idx)
 		for _, g := range s {
 			p := g.Args[0]
 			for _, v := range []float32{p.X, p.Y} {
@@ -187,7 +187,7 @@ func TestEmbolden(t *testing.T) {
 		{Op: sfnt.LineTo, Args: [3]sfnt.Point{{X: 0, Y: 0.001}}},
 		{Op: sfnt.LineTo, Args: [3]sfnt.Point{{X: 0, Y: 10}}},
 	}
-	embolden(s, 2, &pts, &idx)
+	embolden(s, 2, false, &pts, &idx)
 	if p := s[1].Args[0]; p != (sfnt.Point{X: 10, Y: 0}) {
 		t.Errorf("spike tip moved to %v", p)
 	}

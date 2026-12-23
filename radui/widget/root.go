@@ -333,6 +333,9 @@ type Root struct {
 
 	// pressing is set while a press of a button or finger is handled.
 	pressing bool
+	// unshown is the focused widget when a press gave it the focus
+	// without scrolling to it, until the user types (showTyping).
+	unshown Widget
 
 	tipTimer func()
 	tipLayer *Layer
@@ -812,6 +815,13 @@ func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
 
 // userFocus is SetFocus; reveal as for setFocusReveal.
 func (r *Root) userFocus(w Widget, reveal bool) {
+	if !reveal && w != nil && w != r.focus {
+		defer func() {
+			if r.focus == w {
+				r.unshown = w
+			}
+		}()
+	}
 	if c := r.dialogRootOf(w); c != nil {
 		c.userFocus(w, reveal) // a widget in one of r's dialog windows
 		return
@@ -835,6 +845,24 @@ func (r *Root) keyLayer() *Layer {
 // setFocus is SetFocus for the Root's own moves, which say nothing about
 // what the user wants.
 func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
+
+// showTyping scrolls the ScrollViews around a text widget to its caret
+// when the user starts to type in it after a press that did not scroll,
+// so that nobody types out of sight. It does so once: the user may
+// scroll away afterwards.
+func (r *Root) showTyping() {
+	w := r.unshown
+	r.unshown = nil
+	c, ok := w.(interface{ CaretRect() gfx.Rect })
+	if !ok || w != r.focus {
+		return
+	}
+	for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+		if sv, ok := p.(*ScrollView); ok {
+			sv.showRect(c.CaretRect())
+		}
+	}
+}
 
 // setFocusReveal is setFocus; reveal says whether the scrolling ancestors
 // scroll to show w. A press (see pressFocus) and a focus move the user
@@ -1092,6 +1120,9 @@ func (r *Root) forget(w Widget) {
 	}
 	if r.tipFor == w {
 		r.hideTooltip()
+	}
+	if r.unshown == w {
+		r.unshown = nil
 	}
 	if r.dropTarget == w {
 		r.dropTarget = nil // gone: nothing to tell it
@@ -2290,6 +2321,7 @@ func (r *Root) Handle(ev window.Event) {
 		if _, ok := r.host.(TextInputHost); ok && !r.tiSent {
 			break
 		}
+		r.showTyping()
 		if c, ok := r.focus.(TextInputClient); ok {
 			r.tiPreedit = e.Preedit
 			c.IME(e)
@@ -2913,6 +2945,9 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 func (r *Root) key(e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
+		if e.Key < window.KeyLeftShift { // not a modifier alone
+			r.showTyping()
+		}
 	}
 	if d := r.drag; d != nil && !d.out {
 		// Keys steer the drag: Escape cancels it, the copy key
@@ -3007,6 +3042,7 @@ func (r *Root) keyContextMenu() {
 }
 
 func (r *Root) textInput(s string) {
+	r.showTyping()
 	e := &TextEvent{Text: s}
 	for w := r.focus; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {

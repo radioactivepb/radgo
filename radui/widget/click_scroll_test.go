@@ -5,6 +5,7 @@ package widget
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -185,4 +186,30 @@ func TestDoubleClickShortcutRowKeepsContent(t *testing.T) {
 		t.Fatalf("focus is %T, want the recorder", r.Focus())
 	}
 	unmoved(t, sv, was)
+}
+
+// Typing after a press shows the caret of a cut-off text widget, once.
+func TestTypingAfterPressShowsCaret(t *testing.T) {
+	area := NewTextArea()
+	area.SetText(strings.Repeat("line\n", 40)) // taller than the view
+	for name, w := range map[string]Widget{"field": NewTextField(""), "area": area} {
+		for _, top := range []bool{false, true} {
+			r, sv := cutView(t, w, 6, top)
+			was := sv.Offset()
+			at := visible(w)
+			click(r, at.X, at.Y)
+			r.Handle(window.KeyEvent{Key: window.KeyLeftShift, Pressed: true})
+			unmoved(t, sv, was)
+			r.Handle(window.TextEvent{Text: "x"})
+			r.Layout()
+			c := w.(interface{ CaretRect() gfx.Rect }).CaretRect()
+			if c.Y < 0 || c.Y+c.H > 200 {
+				t.Errorf("%s, top %v: caret at %v, out of the window", name, top, c)
+			}
+			// Scrolled away by the user, it stays there.
+			sv.ScrollTo(gfx.Point{})
+			r.Handle(window.TextEvent{Text: "y"})
+			unmoved(t, sv, gfx.Point{})
+		}
+	}
 }

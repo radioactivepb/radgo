@@ -120,6 +120,7 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	d.b.secure.set(false)
 	// The app's menu items stay disabled while the panel runs.
 	d.b.menus.setModal(true)
+	d.b.commitSize()
 	res := panel.SendUint("runModal")
 	d.b.menus.setModal(false)
 	// The panel's loop took the releases of the keys and buttons that

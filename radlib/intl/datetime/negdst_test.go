@@ -90,7 +90,13 @@ func TestNegativeDST(t *testing.T) {
 		{"Africa/Windhoek", 2000, 7, 1, false}, // WAT, winter
 		{"Africa/Windhoek", 2000, 1, 15, true}, // CAT, summer
 		{"Europe/Dublin", 1970, 1, 15, false},  // IST all year 1968-71
-		{"Europe/Prague", 1947, 1, 15, false},  // GMT winter 1946-47
+		// Leap years, whose last period ends a day early on Go with
+		// golang.org/issue/81583.
+		{"Europe/Dublin", 2024, 11, 15, false},
+		{"Europe/Dublin", 2028, 12, 22, false},
+		{"Europe/Dublin", 2028, 12, 31, false},
+		{"Europe/Dublin", 2028, 7, 1, true},
+		{"Europe/Prague", 1947, 1, 15, false}, // GMT winter 1946-47
 		{"Africa/Casablanca", 2024, 3, 20, false},
 		{"Africa/Casablanca", 2024, 6, 1, true},
 	} {

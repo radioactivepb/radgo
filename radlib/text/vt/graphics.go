@@ -286,6 +286,7 @@ func (s *Screen) place(p *Placement, stay bool) {
 	if p.Rows <= 0 {
 		p.Rows = (p.Y + p.H + s.cellH - 1) / s.cellH
 	}
+	s.repaintSettle()
 	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen

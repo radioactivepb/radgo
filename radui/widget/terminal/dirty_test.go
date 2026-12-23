@@ -687,3 +687,38 @@ func TestHiddenCaretAccess(t *testing.T) {
 		t.Fatalf("caret %d after a move, want 5", got)
 	}
 }
+
+// TestDamageHistoryEdits takes rows of a prompt out of the history and puts
+// them back while the view is scrolled up there: the lines keep their
+// numbers but not what they say.
+func TestDamageHistoryEdits(t *testing.T) {
+	v := NewView(&Options{Scrollback: 100})
+	c := v.c
+	host := &bufHost{w: 400, h: 60, scale: 1, bufs: make([]*gfx.Surface, 1)}
+	r := newDirtyRig(t, v, c, host, widget.Dark)
+	s := c.scr
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(true)
+	s.SetRedrawSign(vt.RedrawErasesScreen)
+	prompt := "\r\ntop of the prompt\r\nmiddle\r\nlower\r\n> "
+	c.write([]byte("one\r\ntwo\r\nthree\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
+	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n" + prompt))
+	redraw := "\r\nanother prompt\r\nin rows\r\nof its own\r\n> "
+	edits := 0
+	for _, p := range []string{"", "\r\r\x1b[A\x1b[A\x1b[J", redraw, "\r\nafter\r\n", "1\r\n2\r\n3\r\n"} {
+		n := s.HistoryEdits()
+		c.write([]byte(p))
+		if s.HistoryEdits() != n {
+			edits++
+		}
+		c.bar.SetOffset(4 * c.ch)
+		r.frame()
+		r.check(fmt.Sprintf("writing %q", p))
+		if p == "" {
+			s.ResizeAtRedraw(c.cols, c.rows)
+		}
+	}
+	if edits < 2 {
+		t.Errorf("the history was edited %d times, want 2: taken out and put back", edits)
+	}
+}

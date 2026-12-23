@@ -125,12 +125,14 @@ func main() {
 - [type ProgressState](<#ProgressState>)
 - [type PromptMark](<#PromptMark>)
 - [type Query](<#Query>)
+- [type RedrawSign](<#RedrawSign>)
 - [type Screen](<#Screen>)
   - [func NewScreen(cols, rows int, opt \*Options) \*Screen](<#NewScreen>)
   - [func (s \*Screen) AbsLine(n int64) []Cell](<#Screen.AbsLine>)
   - [func (s \*Screen) Animate(now time.Time) (next time.Time, changed bool)](<#Screen.Animate>)
   - [func (s \*Screen) Base(r rune) rune](<#Screen.Base>)
   - [func (s \*Screen) CachedHistory() int](<#Screen.CachedHistory>)
+  - [func (s \*Screen) CancelResize()](<#Screen.CancelResize>)
   - [func (s \*Screen) Cell(x, y int) Cell](<#Screen.Cell>)
   - [func (s \*Screen) CellText(c Cell) string](<#Screen.CellText>)
   - [func (s \*Screen) ClearDirty()](<#Screen.ClearDirty>)
@@ -141,7 +143,9 @@ func main() {
   - [func (s \*Screen) Dirty(y int) bool](<#Screen.Dirty>)
   - [func (s \*Screen) Find(m \*Matcher, from Pos, dir int) (Match, bool)](<#Screen.Find>)
   - [func (s \*Screen) FindIn(m \*Matcher, a, b int64, buf []Match) []Match](<#Screen.FindIn>)
+  - [func (s \*Screen) FinishResize() bool](<#Screen.FinishResize>)
   - [func (s \*Screen) FirstLine() int64](<#Screen.FirstLine>)
+  - [func (s \*Screen) HistoryEdits() int](<#Screen.HistoryEdits>)
   - [func (s \*Screen) HistoryLen() int](<#Screen.HistoryLen>)
   - [func (s \*Screen) Images(offset int) []ImageView](<#Screen.Images>)
   - [func (s \*Screen) InputStart() (Pos, bool)](<#Screen.InputStart>)
@@ -160,8 +164,11 @@ func main() {
   - [func (s \*Screen) PromptMarks(a, b int64) []PromptMark](<#Screen.PromptMarks>)
   - [func (s \*Screen) PtySized(cols int, track ...\*Pos)](<#Screen.PtySized>)
   - [func (s \*Screen) RectText(a, b Pos) string](<#Screen.RectText>)
+  - [func (s \*Screen) RepaintDone()](<#Screen.RepaintDone>)
   - [func (s \*Screen) ReportSize()](<#Screen.ReportSize>)
   - [func (s \*Screen) Resize(cols, rows int, track ...\*Pos)](<#Screen.Resize>)
+  - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
+  - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -170,9 +177,13 @@ func main() {
   - [func (s \*Screen) SetEraseStartsPrompt(on bool)](<#Screen.SetEraseStartsPrompt>)
   - [func (s \*Screen) SetFileMedia(allow bool)](<#Screen.SetFileMedia>)
   - [func (s \*Screen) SetGraphemeDefault(on bool)](<#Screen.SetGraphemeDefault>)
+  - [func (s \*Screen) SetRedrawSign(k RedrawSign)](<#Screen.SetRedrawSign>)
+  - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
+  - [func (s \*Screen) SettleRedraw()](<#Screen.SettleRedraw>)
+  - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
   - [func (s \*Screen) Shifted() int](<#Screen.Shifted>)
   - [func (s \*Screen) Size() (int, int)](<#Screen.Size>)
   - [func (s \*Screen) SyncHold(now time.Time) time.Duration](<#Screen.SyncHold>)
@@ -180,6 +191,7 @@ func main() {
   - [func (s \*Screen) TakeCommandEvents() []CommandEvent](<#Screen.TakeCommandEvents>)
   - [func (s \*Screen) TakeNotifications() []Notification](<#Screen.TakeNotifications>)
   - [func (s \*Screen) TakeProgressChanged() bool](<#Screen.TakeProgressChanged>)
+  - [func (s \*Screen) TakeResized() bool](<#Screen.TakeResized>)
   - [func (s \*Screen) TakeScrolled() int](<#Screen.TakeScrolled>)
   - [func (s \*Screen) Text(a, b Pos) string](<#Screen.Text>)
   - [func (s \*Screen) Title() string](<#Screen.Title>)
@@ -845,6 +857,29 @@ type Query struct {
 }
 ```
 
+<a name="RedrawSign"></a>
+## type RedrawSign
+
+RedrawSign is how a shell's output shows that it starts to draw its prompt and command line again.
+
+```go
+type RedrawSign uint8
+```
+
+<a name="RedrawErases"></a>
+
+```go
+const (
+    // RedrawErases: the shell first erases from column 0, to the end of
+    // the line or of the screen, as bash does. This is the default.
+    RedrawErases RedrawSign = iota
+    // RedrawErasesScreen: only an erase to the end of the screen from
+    // column 0 counts, for a shell that erases single lines in the
+    // middle of a redraw too, as zsh does.
+    RedrawErasesScreen
+)
+```
+
 <a name="Screen"></a>
 ## type Screen
 
@@ -900,6 +935,15 @@ func (s *Screen) CachedHistory() int
 ```
 
 CachedHistory reports how many decoded history lines the screen holds.
+
+<a name="Screen.CancelResize"></a>
+### func (\*Screen) CancelResize
+
+```go
+func (s *Screen) CancelResize()
+```
+
+CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
 
 <a name="Screen.Cell"></a>
 ### func (\*Screen) Cell
@@ -991,6 +1035,15 @@ func (s *Screen) FindIn(m *Matcher, a, b int64, buf []Match) []Match
 
 FindIn returns the matches that touch lines a..b, in order, appended to buf. A match on a logical line that starts above a is included.
 
+<a name="Screen.FinishResize"></a>
+### func (\*Screen) FinishResize
+
+```go
+func (s *Screen) FinishResize() bool
+```
+
+FinishResize takes the size given to ResizeAtRedraw now, if the sign of the redraw has come and only its first character has not: a shell with no room to draw its prompt in, one column wide for one, erases and prints nothing. It reports whether the size was taken.
+
 <a name="Screen.FirstLine"></a>
 ### func (\*Screen) FirstLine
 
@@ -999,6 +1052,17 @@ func (s *Screen) FirstLine() int64
 ```
 
 FirstLine and LastLine are the stable numbers (see Pos) of the oldest line that can be searched and of the bottom screen row.
+
+<a name="Screen.HistoryEdits"></a>
+### func (\*Screen) HistoryEdits
+
+```go
+func (s *Screen) HistoryEdits() int
+```
+
+HistoryEdits counts the changes to lines that were in the history already: a reflow, or rows of a shell's prompt taken out of it or put back (see ResizeAtRedraw). As long as it stays the same, the line of a number (see Pos) never changes, so a drawing of it can be kept. Lines that come in at the end or are dropped at the start do not count.
+
+Experimental: new in 0.4.
 
 <a name="Screen.HistoryLen"></a>
 ### func (\*Screen) HistoryLen
@@ -1162,6 +1226,15 @@ func (s *Screen) RectText(a, b Pos) string
 
 RectText returns the text of the block between columns a.Col and b.Col on lines a.Line to b.Line (either corner first), one line per row with trailing spaces cut: a rectangular selection.
 
+<a name="Screen.RepaintDone"></a>
+### func (\*Screen) RepaintDone
+
+```go
+func (s *Screen) RepaintDone()
+```
+
+RepaintDone says that nothing more of the repaint a pseudo console answered the last size with is on its way (see SetRepaintsOnResize). The front end calls it a moment after TakeResized has reported the size. A cursor address before that is taken for more of the repaint.
+
 <a name="Screen.ReportSize"></a>
 ### func (\*Screen) ReportSize
 
@@ -1178,9 +1251,27 @@ ReportSize sends the size in\-band (mode 2048: CSI 48 ; rows ; cols ; height px 
 func (s *Screen) Resize(cols, rows int, track ...*Pos)
 ```
 
-Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible, and a taller screen gets blank rows at the bottom rather than lines back from the history.
+Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
 
 Reflowing renumbers lines, so a Pos from before means something else after. Pass pointers to the positions to keep (each once): they are changed to where their text is now. Lines that scroll into history during a reflow are not counted by TakeScrolled; pass the position of the top of a scrolled\-back view instead.
+
+<a name="Screen.ResizeAtRedraw"></a>
+### func (\*Screen) ResizeAtRedraw
+
+```go
+func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)
+```
+
+ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size: see pendingSize. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+
+<a name="Screen.ResizePending"></a>
+### func (\*Screen) ResizePending
+
+```go
+func (s *Screen) ResizePending() bool
+```
+
+ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
 
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels
@@ -1254,6 +1345,24 @@ func (s *Screen) SetGraphemeDefault(on bool)
 
 SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see Modes.GraphemeCluster) is on when the screen starts and after a reset; it is off unless set. Changing the default also sets the mode now, and what XTSAVE saved; setting the same default again leaves alone what a program chose.
 
+<a name="Screen.SetRedrawSign"></a>
+### func (\*Screen) SetRedrawSign
+
+```go
+func (s *Screen) SetRedrawSign(k RedrawSign)
+```
+
+SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
+
+<a name="Screen.SetRepaintsOnResize"></a>
+### func (\*Screen) SetRepaintsOnResize
+
+```go
+func (s *Screen) SetRepaintsOnResize(on bool)
+```
+
+SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when that repaint has come, and the history then ends where it starts. Call RepaintDone a moment after TakeResized has reported the size. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
+
 <a name="Screen.SetScrollback"></a>
 ### func (\*Screen) SetScrollback
 
@@ -1280,6 +1389,24 @@ func (s *Screen) SetWordSeparators(sep string)
 ```
 
 SetWordSeparators sets the characters, besides space, that end a word for WordAt and IsWordAt; "" restores DefaultWordSeparators.
+
+<a name="Screen.SettleRedraw"></a>
+### func (\*Screen) SettleRedraw
+
+```go
+func (s *Screen) SettleRedraw()
+```
+
+SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that are probably copies of the prompt are held back until the new drawing shows their text, and go back into the history now if it has not. Call it a moment after TakeResized has reported the size, when the shell has had time to draw.
+
+<a name="Screen.ShellChanged"></a>
+### func (\*Screen) ShellChanged
+
+```go
+func (s *Screen) ShellChanged()
+```
+
+ShellChanged says that another shell edits at the terminal than the one before: whether the last one used bracketed paste says nothing about this one.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted
@@ -1343,6 +1470,15 @@ func (s *Screen) TakeProgressChanged() bool
 ```
 
 TakeProgressChanged reports whether a program set its progress since the last call.
+
+<a name="Screen.TakeResized"></a>
+### func (\*Screen) TakeResized
+
+```go
+func (s *Screen) TakeResized() bool
+```
+
+TakeResized reports whether the screen has taken a size given to ResizeAtRedraw since the last call.
 
 <a name="Screen.TakeScrolled"></a>
 ### func (\*Screen) TakeScrolled

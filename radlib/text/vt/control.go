@@ -26,6 +26,16 @@ func (s *Screen) execute(b byte) {
 	case 0x09: // HT
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
+		s.promptLFs++
+		if d := &s.prompt; d.set && !d.moved {
+			d.first = false
+			if d.lfs++; d.lfs > d.own {
+				// Not the prompt's own: see promptDraw.moved. What the
+				// shell drew is all there, so what is held is decided.
+				d.moved = true
+				s.settleHeld(true)
+			}
+		}
 		s.index()
 		s.cur.wrapNext = false
 		if s.modes.Newline {
@@ -81,6 +91,9 @@ func (s *Screen) reverseIndex() {
 }
 
 func (s *Screen) scrollUp(top, bot, n int) {
+	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
+		s.repaintScrolls(min(n, bot-top+1))
+	}
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if top == 0 && s.buf == s.primary {
@@ -221,7 +234,10 @@ func (s *Screen) esc(inter []byte, final byte) {
 	}
 }
 
-func (s *Screen) saveCursor() { s.buf.saved = s.cur }
+func (s *Screen) saveCursor() {
+	s.repaintSettle()
+	s.buf.saved = s.cur
+}
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
@@ -336,6 +352,9 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	if s.rep.in {
+		s.repaintAtBottom()
+	}
 	if private == '?' {
 		switch final {
 		case 'h':
@@ -458,7 +477,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case '@': // ICH
 		s.insertBlanks(p.get(0, 1))
 	case 'A', 'k': // CUU
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.upperBound(), s.rows-1)
+		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.wrapNext = false
 	case 'B', 'e': // CUD, VPR
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
@@ -474,13 +493,25 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'F': // CPL
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.upperBound(), s.rows-1)
+		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'G', '`': // CHA, HPA
 		s.cur.x = clamp(p.get(0, 1)-1, 0, s.cols-1)
 		s.cur.wrapNext = false
 	case 'H', 'f': // CUP
+		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
+		} else if s.buf == s.primary {
+			s.above.again = true
+			if s.pend.set || s.rep.on {
+				if !home && s.pend.set && s.pend.home && s.cur.y == 0 && s.cur.x > 0 {
+					s.repaintFirstRow() // it was filled with blanks, not erased
+				}
+				s.repaintAddress(home)
+			}
+		} else if s.pend.set && home {
+			s.redrawResize()
+		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
 	case 'I': // CHT
 		s.tabForward(p.get(0, 1))
@@ -692,6 +723,29 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.switchScreen(on, true)
 		case 2004:
 			s.modes.BracketedPaste = on
+			if on && s.buf == s.primary {
+				s.pasteSeen = true
+				if d := &s.prompt; d.set && s.eraseStartsPrompt && s.cur.x != 0 {
+					// zsh turns it on when it has drawn its prompt: the
+					// line breaks since the erase it started with are
+					// the prompt's own.
+					s.promptOwn = s.promptLFs
+					d.own = s.promptOwn
+					d.moved = d.lfs > d.own
+				} else if s.cur.x != 0 {
+					s.promptOwn = s.promptLFs
+				}
+			}
+			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
+				// bash turns it on just before it prints its prompt.
+				s.promptStarts(false)
+			}
+			if !on {
+				// A shell turns it off when the line is entered: the
+				// prompt is done with (see reflow).
+				s.settleHeld(true)
+				s.prompt = promptDraw{}
+			}
 		case 1000, 1002, 1003:
 			mode := map[int]MouseMode{1000: MouseClick, 1002: MouseDrag, 1003: MouseMotion}[p.vals[i]]
 			if on {
@@ -733,6 +787,18 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
+	s.repaintStop()
+	s.pend.armed = false
+	if p := s.pend; p.set && !s.repaints {
+		// No prompt is drawn: a full-screen program starts, or ends. It
+		// has read the size the pty was given, and draws for it.
+		s.pend = pendingSize{}
+		editing := s.shellEditing
+		s.shellEditing = false
+		s.Resize(p.cols, p.rows, p.track...)
+		s.shellEditing = editing
+		s.resized = true
+	}
 	if alt {
 		if saveCursor {
 			s.saveCursor()
@@ -755,14 +821,43 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 }
 
 func (s *Screen) eraseDisplay(mode int) {
+	if s.rep.in && mode >= 2 {
+		s.repaintErase(mode)
+		if mode == 3 {
+			return
+		}
+	} else if mode >= 2 && s.buf == s.primary {
+		s.repaintSettle() // what it erases is not to come back
+	}
 	switch mode {
 	case 0:
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 {
-			s.promptStarts(false)
+		if s.cur.x == 0 {
+			s.redrawStarts(RedrawErasesScreen)
+			s.redrawStarts(RedrawErases)
 		}
+		if s.cur.x == 0 {
+			s.promptLFs = 0 // counted from here: see promptOwn
+		}
+		// An erase below the prompt being edited is not a new prompt:
+		// zsh erases there before it lists completions.
+		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
+		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
+			// (A redraw for a new size records its start itself, when
+			// it has the size: see redrawResize.)
+			s.promptStarts(false)
+			s.prompt.own, s.prompt.first = s.promptOwn, true
+		}
+		s.inErase = true
 		s.eraseLine(0)
+		s.inErase = false
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
+		}
+		if s.pend.armed && s.redrawSign == RedrawErasesScreen && s.buf == s.primary {
+			// That was the last the shell did by its old count of
+			// rows. What it draws next, a line break or nothing at
+			// all as much as a character, is for the new size.
+			s.redrawResize()
 		}
 	case 1:
 		s.eraseLine(1)
@@ -809,6 +904,8 @@ func (s *Screen) keepCleared() {
 	}
 	if n > 0 {
 		s.scrollUp(0, s.rows-1, n)
+		// What is drawn on the cleared screen does not go on from it.
+		s.endHistoryLine()
 	}
 }
 
@@ -822,6 +919,12 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
+			s.repaintFirstRow()
+			from, to = min(from, s.cols), s.cols
+		} else if from == 0 && !s.inErase {
+			s.redrawStarts(RedrawErases)
+		}
 	case 1:
 		to = s.cur.x + 1
 	}

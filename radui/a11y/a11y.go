@@ -15,9 +15,10 @@
 // Active and Close must run on the main thread (the goroutine that
 // called window.NewApp), and Options.Native must give each window's
 // NSView (window.Window.Native). AppKit asks the elements the adapter
-// makes for what they show without calling into Go; requests come back
-// as calls recorded while the window package polls, and OnRequest runs
-// there, on the main thread. Open itself may run on any goroutine.
+// makes for what they show without calling into Go, except for a part
+// of a text field's text, which a goroutine answers from the latest tree
+// while AppKit waits; requests come back as calls recorded while the
+// window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
 // environment variable RADUI_A11Y set to a true value (for Accessibility
 // Inspector). RADUI_A11Y is read when Open runs, on Linux, macOS and Windows,
@@ -25,9 +26,12 @@
 // F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
-// text has no per-line or per-character geometry, and assistive
-// technologies cannot set values, text or focus directly; they press,
-// increment and decrement. Expand and Collapse have no NSAccessibility
+// and assistive technologies can set a text field's selection and text
+// but not values or focus; they press, increment and decrement. A
+// password field gives none of its text, not even its length. A terminal
+// (RoleTerminal) takes no selection, so VoiceOver may not read the
+// letter its cursor moves to. A dialog's title and message are announced
+// when it opens. Expand and Collapse have no NSAccessibility
 // action of their own: a tree item that offers them takes VoiceOver's
 // disclosure command (VO-\), which sets the row's disclosed attribute,
 // and an expander's header is a disclosure triangle, which VoiceOver
@@ -91,8 +95,8 @@
 // announcement (Polite at medium priority, Assertive at high) and
 // Invalid adds "invalid entry" to the help text, as NSAccessibility has
 // no invalid property; Busy shows only on a progress bar (an
-// indeterminate one). The macOS mapping is untested with VoiceOver (it
-// is built and vetted only). On Windows, Announce raises a UI
+// indeterminate one). The macOS mapping of Invalid and Busy is untested
+// with VoiceOver (it is built and vetted only). On Windows, Announce raises a UI
 // Automation notification on the window (Polite as MostRecent,
 // Assertive as ImportantMostRecent; nothing before Windows 10 1709),
 // Invalid sets IsDataValidForForm to false, and Busy sets the

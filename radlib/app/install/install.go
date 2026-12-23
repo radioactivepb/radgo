@@ -95,6 +95,14 @@ type Options struct {
 	// Command also makes ~/.local/bin/<Command> a link to the installed
 	// program (Linux); empty means none. One path component.
 	Command string
+	// Confirm, when not nil, is called with what is installed now, or nil,
+	// once no other Install or Uninstall can change it and before
+	// anything is written. Its error stops Install, which returns it. A
+	// program that asked the user first checks here that its question
+	// still holds.
+	//
+	// Experimental: new in 0.4.
+	Confirm func(old *Installation) error
 	// UninstallArgs are the arguments of the uninstall command (Windows);
 	// nil means [UninstallArg]. IsUninstall knows only UninstallArg.
 	UninstallArgs []string
@@ -281,6 +289,15 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 		return nil, err
 	}
 	defer unlock()
+	if opt.Confirm != nil {
+		old, err := Find(opt.App.ID)
+		if err == nil {
+			err = opt.Confirm(old)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	return install(ctx, opt)
 }
 

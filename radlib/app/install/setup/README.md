@@ -35,9 +35,13 @@ An update keeps the Desktop shortcut the user chose earlier. The exit codes are 
 
 Updating while the program runs works: the running copy goes on, and the next start is the new version. When a first install fails, what it had written is removed again.
 
-Uninstall removes what app/install recorded, the program's notification registration (sys/notify) and its start at login (sys/autostart). Both are looked up by App.ID: a program that uses another ID there removes them itself (WindowsInstallerOptions. AppUninstalls). A running program cannot delete its own file, so uninstall.exe moves itself to %TEMP%; see app/install.
+Uninstall removes what app/install recorded, the program's notification registration (sys/notify) and its start at login (sys/autostart). Both are looked up by App.ID: a program that uses another ID there removes them itself (WindowsInstallerOptions. AppUninstalls).
+
+uninstall.exe cannot delete itself while it runs, so a copy of it stays in %TEMP% (or, when that is on another drive, in %LOCALAPPDATA%\\radlib\-install) until the next install or uninstall of any program made this way, or until Temp is cleaned.
 
 ### Limits
+
+An update stops at an installed file that the user changed, and names it: keep settings elsewhere (sys/dirs). A setup program that is killed during a first install leaves files and no "Installed apps" entry; start it again to finish. An account whose programs all have administrator rights (User Account Control off, or the built\-in Administrator) can neither install nor uninstall.
 
 The window is in English. The folder cannot be chosen. A setup program is for one architecture. Its checksum finds a damaged download, not a changed one: that takes a signature (WindowsInstallerOptions.Sign).
 

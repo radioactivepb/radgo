@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/app/install"
 	"git.radon.win/radon/radgo/radlib/internal/setuppack"
@@ -48,6 +49,12 @@ type fake struct {
 	instErr  error
 	uninsErr error
 	elevated bool
+	always   bool
+	changed  int    // how often another setup program comes first
+	fileVer  string // what the installed program file says
+	gone     bool   // the record is gone though uninstall failed
+	others   bool   // another setup program finished an install
+	removed  bool
 	running  int // how many times the program is found running
 	opt      *install.Options
 	manifest setuppack.Manifest
@@ -86,17 +93,48 @@ func (f *fake) run(args ...string) int {
 			}
 			return &setuppack.Payload{Manifest: f.manifest}, nil
 		},
-		find: func(string) (*install.Installation, error) { return f.old, f.findErr },
+		always:  func() bool { return f.always },
+		version: func(string) string { return f.fileVer },
+		find: func(string) (*install.Installation, error) {
+			if f.removed && f.gone {
+				return nil, nil
+			}
+			return f.old, f.findErr
+		},
 		install: func(_ context.Context, o *install.Options) (*install.Installation, error) {
 			f.opt = o
+			now := f.old
+			if f.changed > 0 {
+				f.changed--
+				f.old = installed("1.1")
+				f.old.Installed = f.old.Installed.Add(time.Duration(f.changed+1) * time.Hour)
+				now = f.old
+			}
+			if err := o.Confirm(now); err != nil {
+				f.add("changed")
+				return nil, err
+			}
 			f.add("install desktop=%v", o.DesktopShortcut)
+			if f.others {
+				f.old = installed("1.2")
+			}
 			return &install.Installation{ID: o.App.ID}, f.instErr
 		},
-		uninstall: func(_ context.Context, id string) error { f.add("uninstall %s", id); return f.uninsErr },
-		cleanup:   func(_ context.Context, id string) error { f.add("cleanup %s", id); return nil },
-		relaunch:  func(*install.Installation) error { f.add("relaunch"); return nil },
-		running:   func(string) bool { f.running--; return f.running >= 0 },
-		window:    f, stderr: &f.stderr,
+		uninstall: func(ctx context.Context, id string, first func(context.Context) error) error {
+			if first != nil {
+				if err := first(ctx); err != nil {
+					f.add("undo stopped")
+					return err
+				}
+			}
+			f.add("uninstall %s", id)
+			f.removed = true
+			return f.uninsErr
+		},
+		cleanup:  func(_ context.Context, id string) error { f.add("cleanup %s", id); return nil },
+		relaunch: func(*install.Installation) error { f.add("relaunch"); return nil },
+		running:  func(string) bool { f.running--; return f.running >= 0 },
+		window:   f, stderr: &f.stderr,
 	}.run(context.Background(), args)
 }
 
@@ -129,7 +167,14 @@ func TestRun(t *testing.T) {
 		{"update drops the shortcut", fake{old: withShortcut, answers: []string{"yes-", "no"}}, "", 0,
 			"ask Update Pad to 1.2?|busy Installing Pad|install desktop=false|ask Pad is installed|close"},
 		{"again", fake{old: installed("1.2.0"), answers: []string{"no"}}, "", 1602, "ask Install Pad 1.2 again?|close"},
-		{"partial is no downgrade", fake{old: partial}, "--silent", 0, "install desktop=false|close"},
+		{"partial and newer", fake{old: partial}, "--silent", 1638, "close"},
+		{"updated itself", fake{old: installed("1.0"), fileVer: "2.0"}, "--silent", 1638, "close"},
+		{"older file than record", fake{old: installed("1.0"), fileVer: "0.9"}, "--silent", 0, "install desktop=false|close"},
+		{"another setup came first", fake{changed: 1, answers: []string{"yes", "no"}}, "", 1602,
+			"ask Install Pad 1.2?|busy Installing Pad|changed|ask Update Pad to 1.2?|close"},
+		{"another setup came first, silent", fake{changed: 1}, "--silent", 0, "changed|install desktop=false|close"},
+		{"never settles", fake{changed: 99}, "--silent", 1, "changed|changed|changed|changed|changed|changed|close"},
+		{"undo spares a whole install", fake{instErr: boom, others: true}, "--silent", 1, "install desktop=false|undo stopped|close"},
 		{"downgrade", fake{old: installed("1.10"), answers: []string{"yes", "no"}}, "", 0,
 			"ask Replace Pad 1.10 with the older Pad 1.2?|busy Installing Pad|install desktop=false|ask Pad is installed|close"},
 		{"silent downgrade", fake{old: installed("1.10")}, "--silent", 1638, "close"},
@@ -144,6 +189,9 @@ func TestRun(t *testing.T) {
 		{"no payload", fake{packErr: setuppack.ErrNoPayload, answers: []string{"no"}}, "", 87, "ask This program only uninstalls|close"},
 		{"bad record", fake{findErr: boom}, "--silent", 1, "close"},
 		{"bad arguments", fake{}, "--silent --what", 87, "close"},
+		{"bad arguments first", fake{}, "/quiet /S", 87, "close"},
+		{"always administrator", fake{elevated: true, always: true, answers: []string{"no"}}, "", 5,
+			"ask This Windows account always has administrator rights|close"},
 
 		{"uninstall", fake{old: installed("1.2"), answers: []string{"yes", "no"}}, un, 0,
 			"ask Uninstall Pad?|busy Uninstalling Pad|uninstall org.example.Pad|cleanup org.example.Pad|ask Pad is uninstalled|close"},
@@ -155,7 +203,9 @@ func TestRun(t *testing.T) {
 		{"running, give up", fake{old: installed("1"), running: 9, answers: []string{"yes", "no"}}, un, 1602, "ask Uninstall Pad?|ask Pad is running|close"},
 		{"running, silent", fake{old: installed("1"), running: 9}, un + " --silent", 32, "close"},
 		{"refused uninstall keeps the rest", fake{old: installed("1"), uninsErr: boom}, un + " --silent", 1, "uninstall org.example.Pad|close"},
-		{"left over", fake{old: installed("1"), uninsErr: &install.LeftoverError{Paths: []string{"x"}}}, un + " --silent", 0,
+		{"files gone, registry not", fake{old: installed("1"), gone: true, uninsErr: errors.Join(boom, &install.LeftoverError{Paths: []string{"x"}})}, un + " --silent", 1,
+			"uninstall org.example.Pad|cleanup org.example.Pad|close"},
+		{"left over", fake{old: installed("1"), uninsErr: errors.Join(&install.LeftoverError{Paths: []string{"x"}}), gone: true}, un + " --silent", 0,
 			"uninstall org.example.Pad|cleanup org.example.Pad|close"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -193,7 +243,7 @@ func TestInstallOptions(t *testing.T) {
 }
 
 func TestDowngradePage(t *testing.T) {
-	p := askInstall(&setuppack.Manifest{Name: "Pad", Version: "1.0"}, installed("2.0"), true)
+	p := askInstall(&setuppack.Manifest{Name: "Pad", Version: "1.0"}, installed("2.0"), "2.0", true)
 	if p.icon != iconWarning || p.yes != "Replace" || !strings.Contains(p.text, "newer version is installed") {
 		t.Errorf("%+v", p)
 	}

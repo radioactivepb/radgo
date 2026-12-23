@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
@@ -108,7 +109,32 @@ func (j *job) copyFiles() error {
 		return nil
 	}
 	files := j.opt.Files
+	names := map[string]string{} // the place of each file, and its name
+	var places []string
 	err := fs.WalkDir(files, ".", func(p string, de fs.DirEntry, err error) error {
+		if err == nil && de.Type().IsRegular() && !j.placedAlone(p) {
+			full := filepath.Join(j.dir, filepath.FromSlash(p))
+			names[full] = p
+			places = append(places, full)
+		}
+		return err
+	})
+	if err == nil {
+		err = j.w.planAll(places, func(place string) (string, error) {
+			f, err := files.Open(names[place])
+			if err != nil {
+				return "", err
+			}
+			defer f.Close()
+			return hashReader(f)
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("install: copying files: %w", err)
+	}
+	j.w.batch = true
+	defer func() { j.w.batch = false }()
+	err = fs.WalkDir(files, ".", func(p string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -137,10 +163,44 @@ func (j *job) copyFiles() error {
 		}
 		return j.w.writeFile(full, f, perm)
 	})
+	if serr := j.w.save(); err == nil { // what saveSoon left out, also after a failure
+		err = serr
+	}
 	if err != nil {
 		return fmt.Errorf("install: copying files: %w", err)
 	}
 	return nil
+}
+
+// removeOld removes what an earlier version installed and this one does
+// not have: a library that stays beside the program could still be
+// loaded. Uninstall's rules hold, so a file the user changed stays, and
+// stays recorded. Only for a setup program, whose Files are all there is.
+func (j *job) removeOld(keep ...string) error {
+	if j.opt.Program == "" {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, k := range keep {
+		have[k] = true
+	}
+	err := fs.WalkDir(j.opt.Files, ".", func(p string, de fs.DirEntry, err error) error {
+		if err == nil && !de.IsDir() && !j.placedAlone(p) {
+			have[filepath.Join(j.dir, filepath.FromSlash(p))] = true
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	n := len(j.rec.Files)
+	j.rec.Files = slices.DeleteFunc(j.rec.Files, func(e entry) bool {
+		return !have[e.Path] && within(e.Path, j.dir) && j.w.roots.removeEntry(e)
+	})
+	if len(j.rec.Files) == n {
+		return nil
+	}
+	return j.w.save()
 }
 
 // finish marks the record installed.
@@ -168,9 +228,22 @@ func desktopShortcut(d *dirs.Dirs, r *record) bool {
 		return false
 	}
 	p := filepath.Join(pf.others[1], shortcutName(&App{Name: r.Name}))
-	if _, ok := r.entry(p); !ok {
+	e, ok := r.entry(p)
+	if !ok {
 		return false
 	}
-	_, err = os.Lstat(p)
-	return err == nil
+	// Not one the user put there under the same name.
+	if sum, err := hashFile(p); err != nil || e.has(sum) {
+		return err == nil
+	}
+	rs, err := r.roots(d)
+	if err != nil {
+		return false
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return rs.ourShortcut(p, f, r.Target)
 }

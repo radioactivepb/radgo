@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	recordFormat    = 1
-	maxRecord       = 1 << 20
+	recordFormat = 1
+	// maxRecord is room for some 10,000 files with very long paths
+	// (setuppack's limit). save refuses more, so that no install makes a
+	// record that Uninstall would then refuse.
+	maxRecord       = 32 << 20
 	stateInstalling = "installing"
 	stateInstalled  = "installed"
 )
@@ -61,8 +64,15 @@ type record struct {
 type entry struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256,omitempty"`
-	Link   string `json:"link,omitempty"`
+	// Next is the hash of the content that is about to replace the file.
+	// It is there only while an install runs, or after one was stopped:
+	// the file may then have either content.
+	Next string `json:"next,omitempty"`
+	Link string `json:"link,omitempty"`
 }
+
+// has reports whether sum is the content Install wrote.
+func (e entry) has(sum string) bool { return sum != "" && (sum == e.SHA256 || sum == e.Next) }
 
 // recordDir is where records live: the user's local data folder.
 func recordDir(d *dirs.Dirs) string {
@@ -203,6 +213,9 @@ func (r *record) save(d *dirs.Dirs) error {
 	b, err := json.MarshalIndent(r, "", "\t")
 	if err != nil {
 		return err
+	}
+	if len(b) >= maxRecord {
+		return fmt.Errorf("install: too many files (%d) for the record", len(r.Files))
 	}
 	return atomicfile.WriteFile(p, append(b, '\n'), &atomicfile.Options{Perm: 0o600})
 }
@@ -554,7 +567,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 		if !fi.Mode().IsRegular() {
 			return false, nil
 		}
-	case e.SHA256 != "":
+	case e.SHA256 != "" || e.Next != "":
 		if !fi.Mode().IsRegular() {
 			return false, nil
 		}
@@ -563,7 +576,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 			return false, err
 		}
 		sum, err := contentSum(e.Path, f)
-		same := err == nil && sum == e.SHA256
+		same := err == nil && e.has(sum)
 		if err == nil && !same {
 			if _, err = f.Seek(0, io.SeekStart); err == nil {
 				same = rs.ourShortcut(e.Path, f, rs.target)
@@ -735,7 +748,20 @@ func (rs *roots) removeUpdateFiles() (left []string) {
 		if err != nil {
 			continue
 		}
-		if rs.custom || fi.IsDir() || root.Remove(n) != nil {
+		if rs.custom || fi.IsDir() {
+			left = append(left, filepath.Join(rs.dir, n))
+			continue
+		}
+		err = root.Remove(n)
+		if err != nil && moveRunning != nil {
+			// An old version that was moved aside may still run.
+			err = moveRunning(root, rs.dir, n)
+			var se *strandedError
+			if errors.As(err, &se) {
+				rs.stranded = append(rs.stranded, se.path)
+			}
+		}
+		if err != nil {
 			left = append(left, filepath.Join(rs.dir, n))
 		}
 	}
@@ -760,6 +786,9 @@ func isDesktop(p string) bool {
 	return strings.HasSuffix(p, ".desktop") && filepath.Base(filepath.Dir(p)) == "applications"
 }
 
+// maxDesktop is the largest desktop file contentSum reads.
+const maxDesktop = 1 << 20
+
 // contentSum is the SHA-256 the record keeps for path's content r. For a
 // desktop file it leaves out MimeType lines: sys/assoc rewrites those in
 // place (Register at run time, Unregister during Uninstall), and that
@@ -768,11 +797,11 @@ func contentSum(path string, r io.Reader) (string, error) {
 	if !isDesktop(path) {
 		return hashReader(r)
 	}
-	b, err := io.ReadAll(io.LimitReader(r, maxRecord+1))
+	b, err := io.ReadAll(io.LimitReader(r, maxDesktop+1))
 	if err != nil {
 		return "", err
 	}
-	if len(b) > maxRecord {
+	if len(b) > maxDesktop {
 		return "", fmt.Errorf("install: %s is too large for a desktop file", path)
 	}
 	h := sha256.New()

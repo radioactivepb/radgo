@@ -177,8 +177,10 @@ func TestAppendRefuses(t *testing.T) {
 		{"format", testPE(), manifestWith(func(m *Manifest) { m.Format = 0 }), files, "format"},
 		{"no program", testPE(), manifestWith(func(m *Manifest) { m.Program = "x.exe" }), files, "not one of the files"},
 		{"no uninstaller", testPE(), manifestWith(func(m *Manifest) { m.Uninstaller = "x.exe" }), files, "not one of the files"},
+		{"line break", testPE(), manifestWith(func(m *Manifest) { m.Publisher = "X\n\nVerified" }), files, "control"},
+		{"reordered text", testPE(), manifestWith(func(m *Manifest) { m.Name = "Pad\u202Eexe" }), files, "control"},
 		{"program uninstalls", testPE(), manifestWith(func(m *Manifest) { m.Uninstaller = m.Program }), files, "is the program"},
-		{"large manifest", testPE(), manifestWith(func(m *Manifest) { m.Summary = strings.Repeat("a", maxManifest) }), files, "larger"},
+		{"large manifest", testPE(), manifestWith(func(m *Manifest) { m.Types.Schemes = []string{strings.Repeat("a", maxManifest)} }), files, "larger"},
 		{"missing file", testPE(), testManifest(), append(slices.Clone(files), File{Name: "gone", Path: "/does/not/exist"}), "gone"},
 		{"a folder", testPE(), testManifest(), append(slices.Clone(files), File{Name: "dir", Path: t.TempDir()}), "not a regular file"},
 	} {
@@ -266,7 +268,7 @@ func rawZip(t testing.TB, entries ...entry) []byte {
 	return out.Bytes()
 }
 
-const goodManifest = `{"format":1,"program":"a"}`
+const goodManifest = `{"format":1,"id":"a.b","name":"A","program":"a"}`
 
 func TestOpenHostile(t *testing.T) {
 	m := entry{name: manifest, data: goodManifest}
@@ -361,4 +363,26 @@ func FuzzOpen(f *testing.F) {
 			return nil
 		})
 	})
+}
+
+// TestPayloadInSignature: a signature does not cover its own table, so a
+// payload in there is not the signer's and counts for nothing.
+func TestPayloadInSignature(t *testing.T) {
+	z := rawZip(t, entry{name: manifest, data: goodManifest}, entry{name: "files/a", data: "a"})
+	b := wrap(testPE(), z)
+	if _, err := open(b); err != nil {
+		t.Fatal(err)
+	}
+	table := round8(int64(len(testPE())))
+	for _, at := range []int64{table, table + 8, int64(len(b)) - 8} {
+		c := slices.Clone(b)
+		binary.LittleEndian.PutUint32(c[securityDir:], uint32(at))
+		binary.LittleEndian.PutUint32(c[securityDir+4:], uint32(int64(len(c))-at))
+		if _, err := open(c); err == nil {
+			t.Errorf("payload read from a certificate table at %d (payload at %d)", at, table)
+		}
+	}
+	if _, err := open(sign(b)); err != nil {
+		t.Errorf("signed after packing: %v", err)
+	}
 }

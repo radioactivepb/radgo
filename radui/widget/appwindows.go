@@ -31,6 +31,8 @@ var errNilOpenBuild = errors.New("widget: App.OpenWindow: nil build")
 //
 // An App is not safe for concurrent use: call its methods on the UI
 // goroutine (in build, a callback, or a function given to Root.Post).
+//
+// Experimental: new in 0.3.
 type App struct {
 	set      *rootSet
 	theme    *Theme
@@ -88,6 +90,8 @@ func newApp(wa *window.App, th *Theme, noFollow bool) *App {
 
 // App returns the App that RunApp runs the Root in, or nil for a Root
 // made with NewRoot, which no App serves.
+//
+// Experimental: new in 0.3.
 func (r *Root) App() *App { return r.app }
 
 // OpenWindow opens another window with options o (as
@@ -105,6 +109,8 @@ func (r *Root) App() *App { return r.app }
 // RunApp has returned.
 //
 // Call it on the UI goroutine.
+//
+// Experimental: new in 0.3.
 func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, error) {
 	if build == nil {
 		return nil, errNilOpenBuild
@@ -139,6 +145,8 @@ func (a *App) newRoot(h Host) *Root {
 
 // Roots returns the Roots of the App's open windows, in the order they
 // were opened. The slice is the caller's.
+//
+// Experimental: new in 0.3.
 func (a *App) Roots() []*Root {
 	var out []*Root
 	for _, r := range a.set.roots {
@@ -153,6 +161,8 @@ func (a *App) Roots() []*Root {
 // among the open ones, or else the one opened last; nil when no window
 // is open. To bring a window to the front, call Activate on its
 // window: r.Window().Activate("").
+//
+// Experimental: new in 0.3.
 func (a *App) Active() *Root {
 	if r := a.set.active; r != nil && !r.hostClosed() {
 		return r
@@ -168,10 +178,14 @@ func (a *App) Active() *Root {
 // one RunApp made or was given, or the last SetTheme's. A window that
 // follows the desktop (Root.FollowSystem) shows that theme with the
 // desktop's scheme and accent, so a Root's Theme may differ from it.
+//
+// Experimental: new in 0.3.
 func (a *App) Theme() *Theme { return a.theme }
 
 // SetTheme makes t the App's theme and calls SetTheme(t) on the Root
 // of every open window. A nil t does nothing.
+//
+// Experimental: new in 0.3.
 func (a *App) SetTheme(t *Theme) {
 	if t == nil {
 		return
@@ -186,6 +200,8 @@ func (a *App) SetTheme(t *Theme) {
 // window and in those opened from now on (AppOptions.NoFollowSystem
 // sets it at the start). An app that lets the user pick a scheme turns
 // it off before SetTheme, or the desktop's scheme replaces the pick.
+//
+// Experimental: new in 0.3.
 func (a *App) SetFollowSystem(on bool) {
 	a.noFollow = !on
 	for _, r := range a.Roots() {
@@ -196,6 +212,8 @@ func (a *App) SetFollowSystem(on bool) {
 // SetLocale makes t the locale of every open window (Root.SetLocale)
 // and of those opened from now on. Until it is called each window
 // uses the environment's locale.
+//
+// Experimental: new in 0.3.
 func (a *App) SetLocale(t locale.Tag) {
 	a.locale = &t
 	for _, r := range a.Roots() {
@@ -209,6 +227,8 @@ func (a *App) SetLocale(t locale.Tag) {
 // every Root in Roots instead: RunApp returns when the last one has
 // closed. Functions posted to the Roots and not yet run when RunApp
 // returns never run, and tasks still running are cancelled.
+//
+// Experimental: new in 0.3.
 func (a *App) Quit() { a.set.quit = true }
 
 // rootSet is what a loop serves: its roots, which root each window

@@ -39,7 +39,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
-The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. More than one window in an app has been tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS.
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Opening more than one window is experimental: Root.App and App are new in 0.3, tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS. RunApp with its one window is not experimental.
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
@@ -3315,6 +3315,8 @@ Every window opened through the App gets the App's theme and locale (SetTheme an
 
 An App is not safe for concurrent use: call its methods on the UI goroutine (in build, a callback, or a function given to Root.Post).
 
+Experimental: new in 0.3.
+
 ```go
 type App struct {
     // contains filtered or unexported fields
@@ -3330,6 +3332,8 @@ func (a *App) Active() *Root
 
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
 
+Experimental: new in 0.3.
+
 <a name="App.OpenWindow"></a>
 ### func (\*App) OpenWindow
 
@@ -3342,6 +3346,8 @@ OpenWindow opens another window with options o (as window.App.NewWindow takes th
 build is called once, before OpenWindow returns, with the new Root: as with RunApp's build it may set OnClose and the other Root fields and return the content (nil leaves the window empty). OpenWindow returns an error, and calls nothing, when build is nil or the window cannot be opened (window.App.NewWindow's error), which includes once RunApp has returned.
 
 Call it on the UI goroutine.
+
+Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3398,6 +3404,8 @@ func (a *App) Quit()
 
 Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
+Experimental: new in 0.3.
+
 <a name="App.Roots"></a>
 ### func (\*App) Roots
 
@@ -3406,6 +3414,8 @@ func (a *App) Roots() []*Root
 ```
 
 Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
+
+Experimental: new in 0.3.
 
 <a name="App.SetFollowSystem"></a>
 ### func (\*App) SetFollowSystem
@@ -3416,6 +3426,8 @@ func (a *App) SetFollowSystem(on bool)
 
 SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
 
+Experimental: new in 0.3.
+
 <a name="App.SetLocale"></a>
 ### func (\*App) SetLocale
 
@@ -3425,6 +3437,8 @@ func (a *App) SetLocale(t locale.Tag)
 
 SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
 
+Experimental: new in 0.3.
+
 <a name="App.SetTheme"></a>
 ### func (\*App) SetTheme
 
@@ -3433,6 +3447,8 @@ func (a *App) SetTheme(t *Theme)
 ```
 
 SetTheme makes t the App's theme and calls SetTheme(t) on the Root of every open window. A nil t does nothing.
+
+Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3489,6 +3505,8 @@ func (a *App) Theme() *Theme
 ```
 
 Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
+
+Experimental: new in 0.3.
 
 <a name="AppOptions"></a>
 ## type AppOptions
@@ -3568,6 +3586,8 @@ type AppOptions struct {
     // and raise the active one (App.Active), or, when no window is
     // open, open a new one as RunApp opened the first, with Window and
     // build. Other platforms do not report reopens.
+    //
+    // Experimental: it takes the App, which is experimental.
     OnReopen func(a *App, visible bool)
 }
 ```
@@ -9049,12 +9069,18 @@ type DocumentOptions struct {
     // Recent, if set, is the app's own "Open Recent" list: each file
     // opened or saved is added to it, and a file that is gone when
     // opened from it is removed. Errors updating it are not reported.
+    //
+    // Experimental: its type is from radlib's sys/recent, which is
+    // experimental.
     Recent *recent.MRU
     // NoSystemRecent keeps opened and saved files off the desktop's
     // recent-files list (recent.Add, run in the background, its errors
     // not reported). False means they are added.
     NoSystemRecent bool
     // SystemRecent is passed to recent.Add. Nil means its defaults.
+    //
+    // Experimental: its type is from radlib's sys/recent, which is
+    // experimental.
     SystemRecent *recent.Options
 }
 ```
@@ -16029,6 +16055,8 @@ func (r *Root) App() *App
 ```
 
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
+
+Experimental: new in 0.3.
 
 <a name="Root.BeginDrag"></a>
 ### func (\*Root) BeginDrag

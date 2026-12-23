@@ -50,12 +50,18 @@ type DocumentOptions struct {
 	// Recent, if set, is the app's own "Open Recent" list: each file
 	// opened or saved is added to it, and a file that is gone when
 	// opened from it is removed. Errors updating it are not reported.
+	//
+	// Experimental: its type is from radlib's sys/recent, which is
+	// experimental.
 	Recent *recent.MRU
 	// NoSystemRecent keeps opened and saved files off the desktop's
 	// recent-files list (recent.Add, run in the background, its errors
 	// not reported). False means they are added.
 	NoSystemRecent bool
 	// SystemRecent is passed to recent.Add. Nil means its defaults.
+	//
+	// Experimental: its type is from radlib's sys/recent, which is
+	// experimental.
 	SystemRecent *recent.Options
 }
 

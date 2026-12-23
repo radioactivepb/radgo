@@ -37,6 +37,9 @@ func richFromMarkdown(src string, opt *markdown.Options) (string, *richDoc, erro
 	text := m.sb.String()
 	m.d.orig = orig
 	m.d.refs = refLines(src, tree, len(src)-len(orig))
+	if opt == nil || opt.Footnotes {
+		m.d.refs = dropNotes(m.d.refs)
+	}
 	m.d.opt = opt
 	m.d.normalize(text)
 	return text, m.d, err
@@ -374,6 +377,23 @@ func refLines(src string, tree *markdown.Node, skip int) string {
 			sb.WriteByte('\n')
 		}
 		i = end + 1
+	}
+	return sb.String()
+}
+
+// dropNotes leaves out of refs the lines of footnote definitions that
+// the parser dropped, such as a label's second one: they resolve no link,
+// and before edited source one would take over from the definition that
+// is read there.
+func dropNotes(refs string) string {
+	var sb strings.Builder
+	note := false
+	for line := range strings.Lines(refs) {
+		if m := noteDef.FindStringIndex(line); m != nil {
+			note = true
+		} else if note = note && (line[0] == ' ' || line[0] == '\t'); !note {
+			sb.WriteString(line)
+		}
 	}
 	return sb.String()
 }

@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +42,28 @@ func TestDeviceNamesHere(t *testing.T) {
 	}
 }
 
+// hold opens a file as a program does that wants it for itself. It asks to
+// write too: os.Open and os.Root open files with backup semantics, and for
+// an administrator, as on GitHub's runners, that gets past a program that
+// only reads. The sync then reads the file as well, which is fine, since
+// nobody can be writing to it.
+func hold(t *testing.T, path string) syscall.Handle {
+	t.Helper()
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); !errors.Is(err, errorSharingViolation) {
+		syscall.CloseHandle(h)
+		t.Fatalf("reading a held file: %v", err)
+	}
+	return h
+}
+
 // A file that another program holds for itself is reported with Windows'
 // error, and synced when it is free.
 func TestHeldFile(t *testing.T) {
@@ -48,14 +71,7 @@ func TestHeldFile(t *testing.T) {
 	p.write(p.a, "f=1")
 	p.sync()
 	p.write(p.a, "f=2 is longer")
-	name, err := syscall.UTF16PtrFromString(filepath.Join(p.b.dir, "f"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := hold(t, filepath.Join(p.b.dir, "f"))
 	r, err := p.s.Sync(ctx)
 	syscall.CloseHandle(h)
 	if err == nil || !slices.ContainsFunc(r.Failed, func(f Problem) bool {
@@ -91,14 +107,7 @@ func TestHeldDeviceName(t *testing.T) {
 	if err := os.WriteFile(full(p.a), []byte("2 is longer"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	name, err := syscall.UTF16PtrFromString(full(p.a))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := hold(t, full(p.a))
 	r, err := p.s.Sync(ctx)
 	syscall.CloseHandle(h)
 	if err == nil || has(r.Skipped, A, "nul.txt", ErrName) {

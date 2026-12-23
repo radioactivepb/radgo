@@ -116,7 +116,7 @@ Branch `v0.4`.
 - widget: in `RichEditor`, redo of Tab over several code lines selects those lines again instead of leaving a bare caret (#143).
 - widget: `RichEditor` keeps the text of unused link reference and footnote definitions in edited source, also next to used ones, however many there are: one used definition no longer keeps the others from becoming text, a label in a code span or title no longer counts as a use, and a second footnote definition of a label is kept as text and does not take over from the one that is read (#150).
 - widget: two cases where a tooltip could still come up over an open menu are closed: the mark tips of `CodeEditor` keep to the same rule as other tooltips, and a tooltip does not come back while a popup of its widget is open (#169).
-- widget: `RunApp` with `SingleInstance` runs when the copy that held the lock ends before it answers; it returned an error (#200).
+- widget: `RunApp` with `SingleInstance` runs when the copy that held the lock ends before it has taken the arguments; it returned an error (#200).
 - widget: RichEditor writes a nested list item that holds only line breaks as an empty one. Its parent became a heading when the Markdown was read again (#203). Two numbered lists in a row that both start at 1 stay two lists (#204).
 - widget: screen readers on Linux and macOS no longer read hidden columns, or the old column order, in a table's rows (#210).
 - widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).

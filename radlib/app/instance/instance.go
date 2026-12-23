@@ -486,11 +486,12 @@ func Send(ctx context.Context, id string, o *Options, m Message) error {
 // args (with NewMessage) and returns ErrRunning once it has answered,
 // so the caller can exit.
 //
-// When the other instance ends before it answers, Start takes its place
-// and returns the new Instance. When it holds the lock but can't be
-// reached or doesn't answer within 30 seconds, the error says why and does
-// not match ErrRunning, since nobody may have the arguments (before 0.4 it
-// did).
+// When the other instance ends before it has taken the arguments, Start
+// takes its place and returns the new Instance. When it holds the lock but
+// can't be reached or doesn't answer within 30 seconds, the error says why
+// and does not match ErrRunning, since nobody may have the arguments
+// (before 0.4 it did). An instance that has taken them and then calls Close
+// without a Reply counts as having answered.
 func Start(id string, args []string) (*Instance, error) {
 	inst, err := Lock(id, nil)
 	if !errors.Is(err, ErrRunning) {

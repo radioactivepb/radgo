@@ -3528,8 +3528,8 @@ type AppOptions struct {
     //		return // the running copy has our arguments
     //	}
     //
-    // When that copy ends before it answers, this one runs in its
-    // place. When it holds the lock but sending to it fails, RunApp
+    // When that copy ends before it has taken them, this one runs in
+    // its place. When it holds the lock but sending to it fails, RunApp
     // returns an error that does not match instance.ErrRunning (and
     // wraps the sending error), so main reports it rather than exiting
     // as if the running copy had the arguments.

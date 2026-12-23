@@ -562,9 +562,9 @@ func (m *blkIn) blocks(bs []Block, f ParagraphFormat, depth int) {
 			g.Quote = true
 			m.blocks(b.Children, g, depth)
 		case BlockList:
-			m.list(b, f, depth)
+			m.list(b, f, depth, i > 0 && orderedList(&bs[i-1]))
 		case BlockItem:
-			m.list(&Block{Kind: BlockList, Children: []Block{*b}}, f, depth)
+			m.list(&Block{Kind: BlockList, Children: []Block{*b}}, f, depth, false)
 		case BlockImage:
 			m.para(g)
 			m.picture(joinSpans(b.Spans), &InlineImage{Src: b.Image}, b.Link)
@@ -577,14 +577,18 @@ func (m *blkIn) blocks(bs []Block, f ParagraphFormat, depth int) {
 	}
 }
 
-func (m *blkIn) list(b *Block, f ParagraphFormat, depth int) {
+func orderedList(b *Block) bool { return b.Kind == BlockList && b.Ordered }
+
+// list adds list b. again is whether it comes right after another ordered
+// list, whose numbers it would go on with if it had no start of its own.
+func (m *blkIn) list(b *Block, f ParagraphFormat, depth int, again bool) {
 	for k := range b.Children {
 		it := &b.Children[k]
 		g := f
 		g.Kind, g.Indent, g.Ordered, g.Continue = BlockItem, min(depth, MaxRichIndent-1), b.Ordered, false
 		g.Task, g.Checked = it.Task, it.Checked
-		if k == 0 && b.Ordered && b.Start > 1 {
-			g.start = b.Start + 1
+		if k == 0 && b.Ordered && (b.Start > 1 || again) {
+			g.start = max(b.Start, 1) + 1
 		}
 		kids := it.Children
 		if it.Kind != BlockItem {
@@ -597,9 +601,9 @@ func (m *blkIn) list(b *Block, f ParagraphFormat, depth int) {
 		}
 		c := f
 		c.Continue, c.Indent = true, g.Indent
-		for _, kb := range kids {
+		for i, kb := range kids {
 			if kb.Kind == BlockList {
-				m.list(&kb, f, depth+1)
+				m.list(&kb, f, depth+1, i > 0 && orderedList(&kids[i-1]))
 				continue
 			}
 			m.blocks([]Block{kb}, c, depth)

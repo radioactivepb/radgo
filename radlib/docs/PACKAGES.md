@@ -172,6 +172,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/webdav/carddav`](../net/webdav/carddav) | is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync-collection. |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
+| [`storage/filesync`](../storage/filesync) | keeps two folders in step, in both directions: what is new, changed, renamed or deleted in one is brought to the other. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
 | [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
@@ -207,6 +208,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
+| [`sys/sound`](../sys/sound) | plays sound on the computer's output device, with no C code: the samples of any audio.Source, such as a FLAC or WAV decoder, or samples the program writes itself. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/term/lineedit`](../sys/term/lineedit) | reads a line from a terminal with editing, history and completion, as GNU readline does. |

@@ -143,8 +143,10 @@ func (b *cocoaBackend) runModal(run func()) {
 	// The app's menu items stay disabled while the panel runs.
 	b.menus.setModal(true)
 	b.commitSize()
+	key := b.nsapp.Send("keyWindow")
 	run()
 	b.menus.setModal(false)
+	b.keyBack(key)
 	// The panel's loop took the releases of the keys and buttons that
 	// were down when it opened (the shortcut's own).
 	b.modalEnded()

@@ -36,6 +36,20 @@
 // it aside as app/update does. Programs under Program Files or
 // WindowsApps are left alone (ErrManaged).
 //
+// A setup program installs the program it carries instead of itself:
+// Options.Files holds the files, Options.Program names the program among
+// them, and Options.Uninstaller the program that "Installed apps" runs
+// to uninstall, which calls Uninstall. Both are for Windows only, and
+// experimental: new in 0.4. An uninstaller that runs Uninstall is moved
+// to %TEMP% as a running program is.
+//
+// On Windows Install first checks the names in Options.Files and refuses
+// those Windows would not keep as written: with \ : * ? " < > | or a
+// control character, ending in a dot or space, a device name (CON, NUL,
+// COM1, ...), longer than 255 characters (1024 bytes for the whole
+// path), and two that differ only in case, also from the program's
+// <Name>.exe.
+//
 // On macOS the running .app bundle moves to /Applications/<Name>.app,
 // or to ~/Applications/<Name>.app when /Applications is not writable
 // (Options.KeepSource copies it instead; Options.Dir is not supported).

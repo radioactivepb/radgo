@@ -77,7 +77,7 @@ func (j *job) checkFiles() error {
 	}
 	files := j.opt.Files
 	return fs.WalkDir(files, ".", func(p string, de fs.DirEntry, err error) error {
-		if err != nil || de.IsDir() || !de.Type().IsRegular() || path.Clean(p) == j.name {
+		if err != nil || de.IsDir() || !de.Type().IsRegular() || j.placedAlone(p) {
 			return err
 		}
 		sum := func() (string, error) {
@@ -92,8 +92,15 @@ func (j *job) checkFiles() error {
 	})
 }
 
-// copyFiles copies Options.Files into the install folder. A file named
-// like the program is skipped: the program is placed on its own.
+// placedAlone reports whether the file at p in Options.Files is left out
+// of the copy: the program is placed on its own, and so is a file of its
+// name.
+func (j *job) placedAlone(p string) bool {
+	return path.Clean(p) == j.name || p == j.opt.Program
+}
+
+// copyFiles copies Options.Files into the install folder, without the
+// files placedAlone names.
 func (j *job) copyFiles() error {
 	if j.opt.Files == nil {
 		return nil
@@ -110,7 +117,7 @@ func (j *job) copyFiles() error {
 		if de.IsDir() {
 			return j.w.mkdirAll(full)
 		}
-		if !de.Type().IsRegular() || path.Clean(p) == j.name {
+		if !de.Type().IsRegular() || j.placedAlone(p) {
 			return nil
 		}
 		fi, err := de.Info()

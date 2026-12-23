@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -130,12 +131,17 @@ func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
 
 func install(ctx context.Context, opt *Options) (*Installation, error) {
 	a := &opt.App
-	src, _, err := sys.source()
-	if err != nil {
-		return nil, fmt.Errorf("install: finding the running program: %w", err)
-	}
-	if managedWindows(src, []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramW6432")}) {
-		return nil, fmt.Errorf("%w (runs from %s)", ErrManaged, src)
+	// The program comes from Options.Files (a setup program) or is the
+	// running one.
+	var src string
+	if opt.Program == "" {
+		var err error
+		if src, _, err = sys.source(); err != nil {
+			return nil, fmt.Errorf("install: finding the running program: %w", err)
+		}
+		if managedWindows(src, []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramW6432")}) {
+			return nil, fmt.Errorf("%w (runs from %s)", ErrManaged, src)
+		}
 	}
 	d := sys.dirs()
 	pf, err := platformRoots(d, a.ID, a.Name)
@@ -154,9 +160,26 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	startLnk := filepath.Join(pf.others[0], shortcutName(a))
 	deskLnk := filepath.Join(pf.others[1], shortcutName(a))
 
+	openProgram := func() (io.ReadCloser, error) {
+		if opt.Program != "" {
+			return opt.Files.Open(opt.Program)
+		}
+		return os.Open(src)
+	}
+	// The running program may be in its place already.
+	inPlace := opt.Program == "" && samePath(src, target)
+
 	// Refuse before writing anything (SR0 M3). Each write checks again.
-	if !samePath(src, target) {
-		if err := w.check(target, func() (string, error) { return hashFile(src) }); err != nil {
+	if !inPlace {
+		sum := func() (string, error) {
+			f, err := openProgram()
+			if err != nil {
+				return "", err
+			}
+			defer f.Close()
+			return hashReader(f)
+		}
+		if err := w.check(target, sum); err != nil {
 			return nil, err
 		}
 	}
@@ -189,8 +212,8 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 	// The program last, so a stopped install leaves no program that
 	// looks installed. Windows always copies: the downloaded copy runs.
-	if !samePath(src, target) {
-		f, err := os.Open(src)
+	if !inPlace {
+		f, err := openProgram()
 		if err != nil {
 			return nil, fmt.Errorf("install: copying the program: %w", err)
 		}

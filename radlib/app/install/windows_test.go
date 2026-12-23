@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode"
 	"unsafe"
@@ -351,6 +352,118 @@ func TestWindowsMoveRunning(t *testing.T) {
 	}
 	cmd.Process.Kill()
 	cmd.Wait()
+}
+
+// setupFiles is what a setup program carries: the program and an
+// uninstaller, both with the content b.
+func setupFiles(b []byte) fstest.MapFS {
+	return fstest.MapFS{
+		"app.exe":       &fstest.MapFile{Data: b},
+		"uninstall.exe": &fstest.MapFile{Data: b},
+		"data/a.txt":    &fstest.MapFile{Data: []byte("a")},
+	}
+}
+
+// TestWindowsProgramFromFiles: a setup program installs the program it
+// carries, wherever it runs from itself.
+func TestWindowsProgramFromFiles(t *testing.T) {
+	f := winSetup(t)
+	ctx := context.Background()
+	sys.managed = func() string { return "flatpak" }
+	sys.source = func() (string, bool, error) { return "", false, errors.New("not asked for") }
+	opt := &Options{App: testApp(), Files: setupFiles([]byte("MZ v1")), Program: "app.exe", Uninstaller: "uninstall.exe"}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.programs, "Pad")
+	un := filepath.Join(dir, "uninstall.exe")
+	if b, _ := os.ReadFile(inst.Target); string(b) != "MZ v1" || inst.Target != filepath.Join(dir, "Pad.exe") {
+		t.Errorf("%s = %q", inst.Target, b)
+	}
+	if exists(filepath.Join(dir, "app.exe")) || !exists(un) || !exists(filepath.Join(dir, "data", "a.txt")) {
+		t.Error("the program copied under its own name, or a file missing")
+	}
+	key := uninstallKey(testID)
+	for name, want := range map[string]string{
+		"UninstallString":      `"` + un + `" --radlib-uninstall`,
+		"QuietUninstallString": `"` + un + `" --radlib-uninstall --silent`,
+	} {
+		if v, err := win32.RegString(win32.HKEY_CURRENT_USER, key, name); err != nil || v != want {
+			t.Errorf("%s = %q, %v; want %q", name, v, err, want)
+		}
+	}
+	opt.Files = setupFiles([]byte("MZ v2"))
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if b, _ := os.ReadFile(inst.Target); string(b) != "MZ v2" {
+		t.Errorf("program after the upgrade = %q", b)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir) {
+		t.Error("install folder left")
+	}
+}
+
+// TestWindowsUninstallerRunning: Uninstall run by the installed
+// uninstaller moves it to Temp, but only with its recorded content.
+func TestWindowsUninstallerRunning(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tampered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tampered=%v", tampered), func(t *testing.T) {
+			f := winSetup(t)
+			ctx := context.Background()
+			inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Files: setupFiles(b), Program: "app.exe", Uninstaller: "uninstall.exe"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			un := filepath.Join(inst.Dir, "uninstall.exe")
+			cmd := exec.Command(un, "-test.run=^TestHelperSleep$")
+			cmd.Env = append(os.Environ(), "RADLIB_INSTALL_SLEEP=1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+			time.Sleep(500 * time.Millisecond)
+			old := runningExe
+			t.Cleanup(func() { runningExe = old })
+			runningExe = func() (string, error) { return un, nil }
+			if tampered {
+				d := sys.dirs()
+				r, err := readRecord(d, testID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.setEntry(entry{Path: un, SHA256: strings.Repeat("0", 64)})
+				if err := r.save(d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = Uninstall(ctx, testID, nil)
+			ents, _ := os.ReadDir(f.temp)
+			var le *LeftoverError
+			switch {
+			case tampered:
+				if !errors.As(err, &le) || !exists(un) || len(ents) != 0 {
+					t.Errorf("Uninstall = %v, %v in Temp; want the uninstaller left", err, ents)
+				}
+			case err != nil || exists(inst.Dir) || len(ents) != 1:
+				t.Errorf("Uninstall = %v, %v in Temp", err, ents)
+			}
+			cmd.Process.Kill()
+			cmd.Wait()
+		})
+	}
 }
 
 func TestHelperSleep(t *testing.T) {

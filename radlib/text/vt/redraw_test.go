@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -256,5 +257,31 @@ func TestResizeAtRedrawKeepsOutputAfterTheRedraw(t *testing.T) {
 		if !strings.Contains(got, w+"\n") {
 			t.Errorf("%q is gone:\n%s", w, got)
 		}
+	}
+}
+
+// bash 5.3 clears the whole screen from its top-left corner before it
+// draws a line that will be taller than the window (recorded from
+// 5.3.15, 60x20 to 24x3). The grid still has the old size then, with
+// output above the line, and loses none of it.
+func TestResizeAtRedrawBash53Clears(t *testing.T) {
+	s := NewScreen(60, 20, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	line := "$ echo " + strings.Repeat("word ", 20)
+	s.Write([]byte("1\r\n2\r\n3\r\n\x1b[?2004h" + line))
+	s.ResizeAtRedraw(24, 3)
+	s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J" + line))
+	if !s.TakeResized() {
+		t.Fatal("the size was not taken at the clear")
+	}
+	want := []string{"1", "2", "3", strings.TrimRight(line, " ")}
+	if got := logicalLines(s); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// And again, now with the top of the line in the history.
+	s.ResizeAtRedraw(21, 3)
+	s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J" + line))
+	if got := logicalLines(s); !slices.Equal(got, want) {
+		t.Errorf("second: got %q, want %q", got, want)
 	}
 }

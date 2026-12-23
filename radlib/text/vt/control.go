@@ -821,6 +821,9 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 }
 
 func (s *Screen) eraseDisplay(mode int) {
+	if mode == 2 && s.pend.armed && s.redrawClears() {
+		return
+	}
 	if s.rep.in && mode >= 2 {
 		s.repaintErase(mode)
 		if mode == 3 {

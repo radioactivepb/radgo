@@ -20,6 +20,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/internal/winhook"
 	"git.radon.win/radon/radgo/radui/internal/words"
 )
@@ -975,6 +976,10 @@ func TestUIAUnits(t *testing.T) {
 // O(line length) per step (review 2, U1). A screen reader picks the
 // count, up to maxMoves.
 func TestUIAMoveLongLine(t *testing.T) {
+	slack := time.Duration(1)
+	if testutil.RaceEnabled {
+		slack = 10 // slower, and CI runs several race jobs on one machine
+	}
 	big := strings.Repeat("word é ", 1<<20/8) // about 1 MB, one line
 	tx := &Text{Value: big}
 	start := time.Now()
@@ -984,7 +989,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 		}
 		enclosing(tx, unit, len(big)/2)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > slack*5*time.Second {
 		t.Fatalf("moves on a 1 MB line took %v", d)
 	}
 	// 200 KB, 2000 Character steps from the middle (the review's shape).
@@ -993,7 +998,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 	if b, n := moveBy(tx, textUnitCharacter, 100<<10, 2000); n != 2000 || b != 100<<10+2000 {
 		t.Errorf("moveBy: %d moved %d", b, n)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > slack*time.Second {
 		t.Fatalf("2000 steps on a 200 KB line took %v", d)
 	}
 }

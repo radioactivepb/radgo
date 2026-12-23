@@ -1,6 +1,6 @@
 # RadLib (radgo)
 
-Versions: radgo 0.3.x = RadLib/RadUI 2.1.x; see ../MIGRATING.md.
+Versions: radgo 0.4.x = RadLib/RadUI 2.2.x; see ../MIGRATING.md.
 
 **RadLib** is a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. [RadUI](../radui/README.md) is a Go UI toolkit built on RadLib and shares its ideas.
 
@@ -1423,8 +1423,9 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
 - Check the exported API against the last tag from the root with
   `go run ./radlib/internal/apicompat -only-breaks`. It covers RadLib and
   RadUI together; the allowlist is [api-breaks.txt](../api-breaks.txt).
-- Fixes go on a branch off `main` (the 0.3.x line). 0.4 work goes on a branch
-  off `v0.4` named `v0.4-<issue>-<slug>`; see [HANDOFF.md](../HANDOFF.md) section 3.
+- Fixes go on a branch off `main` (the 0.4.x line). 0.5 work goes on a
+  branch off `v0.5` named `v0.5-<issue>-<slug>`; see
+  [HANDOFF.md](../HANDOFF.md) section 3.
 
 ## Support and security
 

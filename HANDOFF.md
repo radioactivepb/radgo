@@ -40,15 +40,15 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 |---|---|---|---|
 | 2.0.0 | 0.2.0 | none (old tags `legacy/radlib-go/v2.0.0`, `legacy/radui-go/v2.0.0`) | `main` |
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
-| 2.1.x | 0.3.x | `v0.3.2` | `main` |
-| 2.2.x | 0.4.x | later | `v0.4`, cut from `v0.3` on Dec 22 |
+| 2.1.x | 0.3.x | `v0.3.2` | none any more |
+| 2.2.x | 0.4.x | `v0.4.0` | `main` |
 
-- **`main` = the 0.3.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`, then `main` is merged forward into `v0.4` (`git merge --no-ff origin/main`).
-- **`v0.4` = the 0.4.0 integration line.** Work branches are `v0.4-<issue>-<slug>`, merged back with `--no-ff`. The branch `v0.3` ended with the 0.3.0 release.
+- **`main` = the 0.4.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
+- **`v0.5` = the 0.5.0 integration line, cut from `main` when the work on 0.5 starts.** Work branches are then `v0.5-<issue>-<slug>`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` and `v0.4` ended with their releases.
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
-- radgo is mirrored to the public GitHub repo radioactivepb/radgo by a Forgejo push mirror (on every commit), and `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. The account is on the Free plan (20 jobs at once, 5 macOS), so pushes to work branches skip linux-arm64 and linux-386; `main` and `v0.3` run everything, and so does `v0.4` with its own copy of the workflow. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
+- radgo is mirrored to the public GitHub repo radioactivepb/radgo by a Forgejo push mirror (on every commit), and `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. The account is on the Free plan (20 jobs at once, 5 macOS), so pushes to work branches skip linux-arm64 and linux-386; `main` and `v0.5` run everything. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
 - Tags and releases only on Josh's explicit yes. 1.x is over, with no support.
 - Milestones map the same way: v2.0.1 = v0.2.1, v2.1.0 = v0.3.0, v2.2.0 = v0.4.0. radgo issue numbers are new; old references such as "radlib #570" or "radui #334" mean the old repos.
 - The README promise text stays as written (Josh, Dec 20); radgo 1.0 will carry the same promise.
@@ -60,17 +60,19 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - v0.2.1 was released Dec 20, 2026, the first radgo tag. Fixes made after it are in 0.3.0; there is no 0.2.2.
 - Never confirmed on real machines, so their issues stay open in the old trackers: radlib #563 #564, radui #322 #324 #326. The issue comments hold Josh's steps.
 
-### 0.3.x (`main`)
+### 0.3.x (ended)
 
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
 - **v0.3.1 released Dec 23, 2026** with Josh's yes (Dec 22, 9:17 PM and 9:46 PM CT). Notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md). Josh approved the text on all three systems beside native text; the final code was checked on the same machines by script.
-- **v0.3.2 released Dec 23, 2026** with Josh's yes (Dec 23, 7:58 AM CT). Notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md). The rest of #158 (a tall line typed key by key in bash 5.3 leaves no copies; what stays open is in #151) and #186 (Windows: a running program follows a change of dark mode, accent colour or text size). Fixes for 0.3.x go into `main` first and reach 0.4 with the forward merge; a release needs Josh's yes.
+- **v0.3.2 released Dec 23, 2026** with Josh's yes (Dec 23, 7:58 AM CT). Notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md). The rest of #158 (a tall line typed key by key in bash 5.3 leaves no copies; what stays open is in #151) and #186 (Windows: a running program follows a change of dark mode, accent colour or text size).
 
-### 0.4 (`v0.4`)
+### 0.4.x (`main`)
 
-- All planned code is merged (Dec 23). Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand. Josh approved the text on Linux and Windows and the colours on macOS by eye. A Mac and a Windows 11 x64 laptop ran the tests of the 0.4 features.
+- **v0.4.0 released Dec 23, 2026** with Josh's yes (Dec 23, 10:34 AM CT).
+
+- Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand. Josh approved the text on Linux and Windows and the colours on macOS by eye. A Mac and a Windows 11 x64 laptop ran the tests of the 0.4 features.
 - The release review (Dec 23) found no blockers; its small leftovers are #222, #223 and #224.
 - Moved to 0.5: #37, #160, #185, #209, #212, #214, #216, #217, #218, #222 to #224, #227 (San Francisco as the UI font on macOS), #230 to #233.
 - Not merged on purpose: `v0.4-160-prompt-lt`, `v0.4-7-win-diag` (diagnosis only), `v0.4-105-cli-live-redraw` (a probe, #118).
@@ -86,7 +88,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Process**
 - Tags and releases only on Josh's explicit yes.
-- Reviewed, gate-passing merges to `main` (fixes) and `v0.4` (0.4 work) are the lead's call.
+- Reviewed, gate-passing merges to `main` (fixes) and `v0.5` (0.5 work) are the lead's call.
 - DECISIONS.md changes that set policy need Josh's yes.
 - Forgejo issues and milestones are THE tracker; keep them current. Feature ideas go under the `idea` label. Other app teams file issues there too.
 - Keep HANDOFF.md pushed as you go, so work can stop at any time.
@@ -114,7 +116,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Communication.** All times in US Central. Lead with what needs Josh, keep it short, skip the praise.
 
-## 6. Gates (before any push to `main` or `v0.4`)
+## 6. Gates (before any push to `main` or `v0.5`)
 
 Run from the repo root; everything is one module.
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.

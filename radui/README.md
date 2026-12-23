@@ -1,6 +1,6 @@
 # RadUI (radgo)
 
-Versions: radgo 0.3.x = RadLib/RadUI 2.1.x; see ../MIGRATING.md.
+Versions: radgo 0.4.x = RadLib/RadUI 2.2.x; see ../MIGRATING.md.
 
 **RadUI** is a Go UI toolkit built on [RadLib](../radlib/README.md), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
@@ -1064,8 +1064,8 @@ libxkbcommon. Neither is needed to build or test.
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
   `go test ./...` from the radgo root before pushing. `-race` needs cgo and
   is not used.
-- Fixes go on a branch off `main` (the 0.3.x line). 0.4 work goes on a
-  branch off `v0.4` named `v0.4-<issue>-<slug>`; see
+- Fixes go on a branch off `main` (the 0.4.x line). 0.5 work goes on a
+  branch off `v0.5` named `v0.5-<issue>-<slug>`; see
   [HANDOFF.md](../HANDOFF.md) section 3.
 - New general-purpose code goes in `radlib/` in the same module. There is
   no go.mod bump or re-pin.

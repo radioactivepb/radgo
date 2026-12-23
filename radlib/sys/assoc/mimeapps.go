@@ -9,22 +9,33 @@ import (
 
 // mimeapps.list is the user's file, so it is edited as lines rather than
 // through desktopentry.File, whose writer normalizes line ends, spacing
-// and blank lines: every byte but radlib's own entries stays (#177).
+// and blank lines: every byte of the other entries stays (#177). Entries
+// that named the program before it registered are not restored: removal
+// takes them out too.
 
 // addedGroup is the comment under a group header that RegisterContext
 // added, so that removal knows to take the group away again once it is
-// empty. The two suffixes say what else was added with it.
+// empty. The suffixes say what else was added with it. This is best
+// effort: programs that rewrite the file may drop comments (gio does),
+// and then the empty group, and a file radlib made, stay.
 const (
 	addedGroup      = "# radlib added this group"
 	addedAfterBlank = ", after a blank line"
 	addedFile       = ", and this file"
+	addedTarget     = ", and the file this link points to"
 )
+
+// emptied ends a value that was empty before the program was put in it,
+// where "name;" would end one radlib added: removal then leaves the
+// line, with its empty value, instead of taking it away.
+const emptied = ";;"
 
 // textFile is a file as lines that keep their own line ends.
 type textFile struct {
 	lines []textLine
 	eol   string // for new lines: the first line end of the file
 	isNew bool   // the file was not there before
+	link  bool   // it is reached through a symbolic link
 }
 
 type textLine struct{ text, eol string }
@@ -163,7 +174,11 @@ func (f *textFile) drop(group, desktop string, mimes []string) {
 		if len(items) == n {
 			return
 		}
-		if v := strings.Join(items, ";"); v != "" {
+		v := strings.Join(items, ";")
+		if wasEmpty := n == 3 && v == ";"; v != "" {
+			if wasEmpty {
+				v = ""
+			}
 			f.lines[i].text = head + v
 		} else {
 			f.remove(i)
@@ -185,6 +200,10 @@ func (f *textFile) prepend(group, key, desktop string) {
 			return
 		}
 		items = slices.DeleteFunc(items, func(s string) bool { return s == desktop })
+		if value == "" {
+			f.lines[i].text = head + desktop + emptied
+			return
+		}
 		f.lines[i].text = head + desktop + ";" + strings.Join(items, ";")
 	})
 	if found {
@@ -214,7 +233,10 @@ func (f *textFile) prepend(group, key, desktop string) {
 	mark := addedGroup
 	switch n := len(f.lines); {
 	case n == 0:
-		if f.isNew {
+		switch {
+		case f.isNew && f.link:
+			mark += addedTarget
+		case f.isNew:
 			mark += addedFile
 		}
 	case f.trimmed(n-1) != "":
@@ -227,7 +249,9 @@ func (f *textFile) prepend(group, key, desktop string) {
 }
 
 // prune removes the groups RegisterContext added that are empty again,
-// and reports whether that leaves nothing of a file it created.
+// and reports whether that leaves nothing of a file it created. A file
+// behind a link counts only if radlib created it behind that link: one
+// the user has since moved there is theirs.
 func (f *textFile) prune() (removeFile bool) {
 	for i := len(f.lines) - 2; i >= 0; i-- {
 		if i+1 >= len(f.lines) {
@@ -255,7 +279,7 @@ func (f *textFile) prune() (removeFile bool) {
 		switch {
 		case mark == addedAfterBlank && i > 0 && f.trimmed(i-1) == "":
 			f.remove(i - 1)
-		case mark == addedFile:
+		case mark == addedFile && !f.link, mark == addedTarget && f.link:
 			removeFile = len(f.lines) == 0
 		}
 	}

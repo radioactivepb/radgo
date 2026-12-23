@@ -53,6 +53,9 @@ func TestMimeappsRoundTrip(t *testing.T) {
 		"empty groups":            "[Default Applications]\n\n[Added Associations]\n",
 		"blank at end":            "[X]\nk=v\n\n",
 		"duplicates":              "[Default Applications]\ntext/plain=a.desktop\ntext/plain=b.desktop\n[Default Applications]\ntext/plain=c.desktop\n",
+		"empty value":             "[Default Applications]\ntext/plain=\n[Added Associations]\ntext/plain=\n",
+		"empty value, spaces":     "[Default Applications]\r\ntext/plain =   \r\nx-scheme-handler/pad=\t \r\n",
+		"empty value, at end":     "[Default Applications]\ntext/plain=",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := mimeappsHome(t)

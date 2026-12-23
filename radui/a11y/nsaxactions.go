@@ -90,7 +90,8 @@ func focusRequest(n *Node, arg uintptr) bool {
 }
 
 // bareCells reports whether table n of t has cells of its own, in no rows,
-// as a calendar has. macOS knows no such table: it would be empty.
+// as a calendar has. macOS knows no such table, which would be empty: it
+// gets a group of buttons.
 func bareCells(t *Tree, n *Node) bool {
 	return slices.ContainsFunc(n.Children, func(id uint64) bool {
 		c := t.Nodes[id]

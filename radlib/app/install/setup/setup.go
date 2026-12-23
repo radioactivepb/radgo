@@ -39,10 +39,21 @@
 // notification registration (sys/notify) and its start at login
 // (sys/autostart). Both are looked up by App.ID: a program that uses
 // another ID there removes them itself (WindowsInstallerOptions.
-// AppUninstalls). A running program cannot delete its own file, so
-// uninstall.exe moves itself to %TEMP%; see app/install.
+// AppUninstalls).
+//
+// uninstall.exe cannot delete itself while it runs, so a copy of it stays
+// in %TEMP% (or, when that is on another drive, in
+// %LOCALAPPDATA%\radlib-install) until the next install or uninstall of any
+// program made this way, or until Temp is cleaned.
 //
 // # Limits
+//
+// An update stops at an installed file that the user changed, and names
+// it: keep settings elsewhere (sys/dirs). A setup program that is killed
+// during a first install leaves files and no "Installed apps" entry; start
+// it again to finish. An account whose programs all have administrator
+// rights (User Account Control off, or the built-in Administrator) can
+// neither install nor uninstall.
 //
 // The window is in English. The folder cannot be chosen. A setup program
 // is for one architecture. Its checksum finds a damaged download, not a
@@ -59,6 +70,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/app/install"
@@ -158,16 +170,24 @@ type window interface {
 // host is what the setup program uses of the system, so that the tests
 // can run it anywhere.
 type host struct {
-	elevated  func() bool
-	payload   func() (*setuppack.Payload, error)
-	find      func(id string) (*install.Installation, error)
-	install   func(context.Context, *install.Options) (*install.Installation, error)
-	uninstall func(ctx context.Context, id string) error
+	elevated func() bool
+	// always reports whether every program of this account has
+	// administrator rights, so that no other way to start this one helps.
+	always  func() bool
+	payload func() (*setuppack.Payload, error)
+	find    func(id string) (*install.Installation, error)
+	install func(context.Context, *install.Options) (*install.Installation, error)
+	// uninstall runs first, when not nil, once nothing else can change
+	// the installation, and stops at its error.
+	uninstall func(ctx context.Context, id string, first func(context.Context) error) error
 	// cleanup removes what the program registered at run time.
 	cleanup  func(ctx context.Context, id string) error
 	relaunch func(*install.Installation) error
-	// running reports whether the program at path runs now.
+	// running reports whether the program at path runs now, or an older
+	// version of it that an update moved aside.
 	running func(path string) bool
+	// version is the version the program file at path states, or "".
+	version func(path string) string
 	window  window
 	stderr  io.Writer
 }
@@ -186,12 +206,18 @@ func (h host) run(ctx context.Context, args []string) int {
 	o, err := parseArgs(args)
 	s.options = o
 	if err != nil {
+		// Never a window when a script asked for none.
+		s.silent = slices.Contains(args, "--silent") || slices.Contains(args, "/S")
 		return s.fail(exitArgs, "Setup was started with wrong arguments", err)
 	}
 	if o.remove {
 		s.title = "Uninstall"
 	}
 	if h.elevated() {
+		if h.always() {
+			return s.fail(exitElevated, "This Windows account always has administrator rights",
+				errors.New("User Account Control is off, or this is the built-in Administrator account. The program is installed for one user, without administrator rights, which is not possible here. Use another account, or turn User Account Control on."))
+		}
 		return s.fail(exitElevated, "Start this again without administrator rights",
 			errors.New("The program is installed for your user account only, and that needs no administrator rights. Open the file with a double-click instead of \"Run as administrator\"."))
 	}
@@ -242,23 +268,46 @@ func message(err error) string {
 func (s *session) runInstall(ctx context.Context, p *setuppack.Payload) int {
 	m := &p.Manifest
 	s.title = m.Name + " Setup"
+	for try := 0; ; try++ {
+		code, again := s.tryInstall(ctx, p)
+		if !again {
+			return code
+		}
+		if try == 5 {
+			return s.fail(exitFailed, m.Name+" was not installed", errChanged)
+		}
+	}
+}
+
+// errChanged means that another setup program installed or removed the
+// program between the question and the install.
+var errChanged = errors.New("another setup program is changing it at the same time")
+
+// errComplete stops an undo that would remove a whole installation.
+var errComplete = errors.New("the installation is complete")
+
+// tryInstall asks and installs. again means that what is installed
+// changed meanwhile, so the question has to be asked again.
+func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code int, again bool) {
+	m := &p.Manifest
 	old, err := s.find(m.ID)
 	if err != nil {
-		return s.fail(exitFailed, m.Name+" cannot be installed", err)
+		return s.fail(exitFailed, m.Name+" cannot be installed", err), false
 	}
-	newer := old != nil && !old.Partial && vercmp.Compare(old.Version, m.Version) > 0
+	has := s.installedVersion(old)
+	newer := old != nil && vercmp.Compare(has, m.Version) > 0
 	desktop := s.desktop || old != nil && old.DesktopShortcut
 	if s.silent {
 		if newer && !s.downgrade {
 			return s.fail(exitNewer, "A newer version is installed",
-				fmt.Errorf("%s %s is installed; --allow-downgrade replaces it with %s.", m.Name, old.Version, m.Version))
+				fmt.Errorf("%s %s is installed; --allow-downgrade replaces it with %s.", m.Name, has, m.Version)), false
 		}
 	} else {
-		ask := askInstall(m, old, newer)
+		ask := askInstall(m, old, has, newer)
 		ask.title, ask.checked = s.title, desktop
 		b, checked := s.window.ask(ask)
 		if b != buttonYes {
-			return exitCancelled
+			return exitCancelled, false
 		}
 		desktop = checked
 		s.window.busy(page{title: s.title, heading: "Installing " + m.Name, busy: true})
@@ -273,24 +322,39 @@ func (s *session) runInstall(ctx context.Context, p *setuppack.Payload) int {
 		Program:         m.Program,
 		Uninstaller:     m.Uninstaller,
 		DesktopShortcut: desktop,
+		Confirm: func(now *install.Installation) error {
+			if (old == nil) != (now == nil) || old != nil &&
+				(old.Version != now.Version || old.Partial != now.Partial || !old.Installed.Equal(now.Installed)) {
+				return errChanged
+			}
+			return nil
+		},
 	}
 	if m.Uninstaller != "" {
 		opt.UninstallArgs = []string{install.UninstallArg, idArg, m.ID}
 	}
 	inst, err := s.install(ctx, opt)
-	if err != nil {
-		if old == nil {
-			// Leave nothing of an install that did not work. If it failed
-			// before it wrote anything there is no record, and
-			// ErrNotInstalled says so.
-			if uerr := s.uninstall(ctx, m.ID); uerr != nil && !errors.Is(uerr, install.ErrNotInstalled) {
-				err = errors.Join(err, uerr)
-			}
+	switch {
+	case errors.Is(err, errChanged):
+		return 0, true
+	case errors.Is(err, install.ErrExists):
+		return s.failDetails(exitFailed, m.Name+" was not installed",
+			"A file is in the way that this program did not put there, or that was changed since. Move the file named below to another folder, then start setup again.", err), false
+	case err != nil && old != nil:
+		return s.failDetails(exitFailed, m.Name+" was not updated completely",
+			"Start setup again to finish. Until then "+m.Name+" may not work.", err), false
+	case err != nil:
+		// Leave nothing of a first install that did not work. If it failed
+		// before it wrote anything there is no record, and ErrNotInstalled
+		// says so. Another setup program may have finished one since.
+		uerr := s.undo(ctx, m.ID)
+		if uerr != nil && !errors.Is(uerr, install.ErrNotInstalled) && !errors.Is(uerr, errComplete) {
+			err = errors.Join(err, uerr)
 		}
-		return s.fail(exitFailed, m.Name+" was not installed", err)
+		return s.fail(exitFailed, m.Name+" was not installed", err), false
 	}
 	if s.silent {
-		return exitOK
+		return exitOK, false
 	}
 	b, _ := s.window.ask(page{
 		title: s.title, heading: m.Name + " is installed",
@@ -302,11 +366,36 @@ func (s *session) runInstall(ctx context.Context, p *setuppack.Payload) int {
 			s.fail(exitOK, m.Name+" is installed but did not start", err)
 		}
 	}
-	return exitOK
+	return exitOK, false
 }
 
-// askInstall is the first page of an install over old.
-func askInstall(m *setuppack.Manifest, old *install.Installation, newer bool) page {
+// undo removes an install that stopped part way, and no other.
+func (s *session) undo(ctx context.Context, id string) error {
+	return s.uninstall(ctx, id, func(context.Context) error {
+		inst, err := s.find(id)
+		if err == nil && inst != nil && !inst.Partial {
+			err = errComplete
+		}
+		return err
+	})
+}
+
+// installedVersion is the version of old: what the record says, or what
+// the program file says when that is newer, since app/update replaces the
+// program and not the record.
+func (s *session) installedVersion(old *install.Installation) string {
+	if old == nil {
+		return ""
+	}
+	if v := s.version(old.Target); v != "" && vercmp.Compare(v, old.Version) > 0 {
+		return v
+	}
+	return old.Version
+}
+
+// askInstall is the first page of an install over old, whose version is
+// has.
+func askInstall(m *setuppack.Manifest, old *install.Installation, has string, newer bool) page {
 	name := strings.TrimSpace(m.Name + " " + m.Version)
 	p := page{
 		heading: "Install " + name + "?",
@@ -316,19 +405,19 @@ func askInstall(m *setuppack.Manifest, old *install.Installation, newer bool) pa
 	var text []string
 	switch {
 	case old == nil:
-	case old.Partial:
-		text = append(text, "An earlier install stopped part way. This one finishes it.")
 	case newer:
 		p.icon = iconWarning
-		p.heading = "Replace " + strings.TrimSpace(m.Name+" "+old.Version) + " with the older " + name + "?"
+		p.heading = "Replace " + strings.TrimSpace(m.Name+" "+has) + " with the older " + name + "?"
 		text = append(text, "A newer version is installed. The older one may not be able to read files and settings that the newer one saved.")
 		p.yes = "Replace"
-	case vercmp.Compare(old.Version, m.Version) == 0:
+	case old.Partial:
+		text = append(text, "An earlier install stopped part way. This one finishes it.")
+	case vercmp.Compare(has, m.Version) == 0:
 		p.heading = "Install " + name + " again?"
 		text = append(text, "This version is installed already. Installing it again repairs it.")
 	default:
 		p.heading = "Update " + m.Name + " to " + m.Version + "?"
-		text = append(text, strings.TrimSpace("Installed now: "+old.Version))
+		text = append(text, strings.TrimSpace("Installed now: "+has))
 		p.yes = "Update"
 	}
 	if m.Summary != "" {
@@ -351,6 +440,9 @@ func (s *session) runUninstall(ctx context.Context) int {
 		return s.fail(exitNotInstalled, "The program is not installed", fmt.Errorf("Nothing is recorded for %q.", s.id))
 	}
 	name := programName(inst.Target)
+	if name == "" { // the record names no program
+		name = s.id
+	}
 	s.title = "Uninstall " + name
 	if !s.silent {
 		b, _ := s.window.ask(page{
@@ -378,25 +470,51 @@ func (s *session) runUninstall(ctx context.Context) int {
 	if !s.silent {
 		s.window.busy(page{title: s.title, heading: "Uninstalling " + name, busy: true})
 	}
-	err = s.uninstall(ctx, s.id)
-	var left *install.LeftoverError
-	if err != nil && !errors.As(err, &left) {
-		return s.fail(exitFailed, name+" was not uninstalled completely", err)
+	err = s.uninstall(ctx, s.id, nil)
+	// After the files, and only when they are gone: a refused uninstall
+	// keeps the program whole.
+	gone := err == nil
+	if err != nil {
+		now, ferr := s.find(s.id)
+		gone = ferr == nil && now == nil
 	}
-	// After the files: a refused uninstall keeps the program whole.
-	if cerr := s.cleanup(ctx, s.id); cerr != nil {
-		fmt.Fprintln(s.stderr, "cleaning up:", cerr)
+	if gone {
+		if cerr := s.cleanup(ctx, s.id); cerr != nil {
+			fmt.Fprintln(s.stderr, "cleaning up:", cerr)
+		}
+	}
+	left, other := splitLeftovers(err)
+	if other != nil {
+		return s.fail(exitFailed, name+" was not uninstalled completely", err)
 	}
 	done := page{title: s.title, heading: name + " is uninstalled"}
 	if left != nil {
 		fmt.Fprintln(s.stderr, message(err))
-		done.text = "Some files were changed or added after the install and were left in place."
+		done.text = "Some files are left: they were changed after the install, or are in use."
 		done.details = strings.Join(left.Paths, "\n")
 	}
 	if !s.silent {
 		s.window.ask(done)
 	}
 	return exitOK
+}
+
+// splitLeftovers takes the list of files left out of Uninstall's error.
+func splitLeftovers(err error) (left *install.LeftoverError, other error) {
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range j.Unwrap() {
+			l, o := splitLeftovers(e)
+			if l != nil {
+				left = l
+			}
+			other = errors.Join(other, o)
+		}
+		return left, other
+	}
+	if errors.As(err, &left) {
+		return left, nil
+	}
+	return nil, err
 }
 
 // programName is the app's name as app/install names its program.

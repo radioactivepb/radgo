@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/appid"
 	"git.radon.win/radon/radgo/radlib/internal/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
@@ -88,7 +89,11 @@ const (
 	manifest    = "setup.json"
 	prefix      = "files/"
 	maxManifest = 1 << 20
-	maxFiles    = 65535
+	// app/install records each file it writes, and its record holds this
+	// many (maxRecord there).
+	maxFiles = 10000
+	// Windows starts no program over 4 GiB, and signtool wants less.
+	maxSetup = 2 << 30
 )
 
 // Append writes dst: the program in the file stub, followed by m and
@@ -169,6 +174,9 @@ func Append(dst string, stub string, m *Manifest, files []File, mtime time.Time)
 	}
 	hdr := binary.LittleEndian.AppendUint64([]byte(magic), uint64(w.n))
 	hdr = w.h.Sum(hdr)
+	if n := head + int64(headerSize) + round8(w.n); n > maxSetup {
+		return fmt.Errorf("the setup program would be %d MiB; the limit is %d MiB, as Windows does not start much larger programs", n>>20, int64(maxSetup>>20))
+	}
 	if _, err := out.WriteAt(hdr, head); err != nil {
 		return err
 	}
@@ -245,6 +253,18 @@ func (m *Manifest) check(names map[string]bool) error {
 	case m.Uninstaller == m.Program:
 		return fmt.Errorf("the uninstaller %q is the program", m.Uninstaller)
 	}
+	// The window shows these before app/install checks them.
+	if err := appid.ID(m.ID); err != nil {
+		return fmt.Errorf("the ID %q: %w", m.ID, err)
+	}
+	if err := appid.Name(m.Name); err != nil {
+		return fmt.Errorf("the name %q: %w", m.Name, err)
+	}
+	for _, s := range []string{m.Version, m.Publisher, m.Summary, m.Homepage} {
+		if err := appid.Text(s); err != nil {
+			return fmt.Errorf("%.80q %w", s, err)
+		}
+	}
 	return nil
 }
 
@@ -264,6 +284,12 @@ func Open(r io.ReaderAt, size int64) (*Payload, error) {
 		return nil, fmt.Errorf("%w: the program is cut short", ErrDamaged)
 	}
 	head := round8(pe.end)
+	// A signature does not cover its own table. What lies in there is not
+	// the signer's, so it is no payload: else anybody could give a signed
+	// setup program or uninstall.exe files of their own.
+	if pe.signed {
+		size = min(size, pe.cert)
+	}
 	if head >= size {
 		return nil, ErrNoPayload
 	}

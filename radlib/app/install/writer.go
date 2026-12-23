@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
@@ -24,6 +25,10 @@ type writer struct {
 	// approved are existing files Install may replace though the record
 	// does not list them (a desktop file radlib wrote, see checkDesktopFree).
 	approved map[string]bool
+	// batch, while many files are written, lets saveSoon skip a save when
+	// the last one is recent: the record is rewritten whole each time.
+	batch bool
+	saved time.Time
 }
 
 // check reports whether Install may write path (SR0 M3: never replace
@@ -57,17 +62,22 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {
-			if e.SHA256 != "" && cur == e.SHA256 {
+			if e.has(cur) {
 				return nil
 			}
-			if newSum != nil {
-				if want, err := newSum(); err == nil && want == cur {
-					return nil // the same bytes: nothing of the user's is lost
-				}
-			}
 		}
-		if w.ourShortcut(path) {
-			return nil
+	}
+	if fi.Mode().IsRegular() && w.ourShortcut(path) {
+		return nil
+	}
+	// The same bytes: nothing of the user's is lost. In the install folder
+	// that holds for a file the record does not list too: an uninstall
+	// left it there, or the record was lost.
+	if newSum != nil && fi.Mode().IsRegular() && (listed && e.Link == "" || within(path, w.roots.dir)) {
+		if cur, err := hashFile(path); err == nil {
+			if want, err := newSum(); err == nil && want == cur {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("%w: %s", ErrExists, path)
@@ -102,7 +112,66 @@ func (w *writer) checkLink(path string) error {
 	return fmt.Errorf("%w: %s", ErrExists, path)
 }
 
-func (w *writer) save() error { return w.rec.save(w.d) }
+func (w *writer) save() error {
+	err := w.rec.save(w.d)
+	w.saved = time.Now()
+	return err
+}
+
+// saveSoon is save for a change the record can do without for a moment.
+func (w *writer) saveSoon() error {
+	if w.batch && time.Since(w.saved) < 500*time.Millisecond {
+		return nil
+	}
+	return w.save()
+}
+
+// planAll is plan for many files at once, with one save: the folders
+// they need and the files. For a file whose old content the record holds
+// (or in an Options.Dir folder, where only content counts), it also
+// records the content to come, which sum returns: a stopped install then
+// leaves nothing that the record does not know.
+func (w *writer) planAll(paths []string, sum func(path string) (string, error)) error {
+	dirs := map[string]bool{}
+	for _, p := range w.rec.Dirs {
+		dirs[p] = true
+	}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		var add []string
+		for d := filepath.Dir(p); !seen[d] && within(d, w.roots.parent); d = filepath.Dir(d) {
+			seen[d] = true
+			if _, err := os.Lstat(d); errors.Is(err, fs.ErrNotExist) && !dirs[d] {
+				dirs[d] = true
+				add = append(add, d)
+			}
+		}
+		slices.Reverse(add) // parents first, as mkdirAll makes them
+		w.rec.Dirs = append(w.rec.Dirs, add...)
+		e, listed := w.rec.entry(p)
+		if !listed {
+			e = entry{Path: p}
+		}
+		if e.Next != "" {
+			// From an install that was stopped: which of the two is there?
+			if cur, err := hashFile(p); err == nil && cur == e.Next {
+				e.SHA256 = cur
+			}
+			e.Next = ""
+		}
+		if e.Link == "" && (e.SHA256 != "" || w.roots.custom) {
+			next, err := sum(p)
+			if err != nil {
+				return err
+			}
+			if next != e.SHA256 {
+				e.Next = next
+			}
+		}
+		w.rec.setEntry(e)
+	}
+	return w.save()
+}
 
 // replaceFile moves the finished temporary file tmp to path. Windows
 // replaces it with one that first moves a running program aside.
@@ -226,7 +295,7 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		return err
 	}
 	w.rec.setEntry(entry{Path: path, SHA256: sum})
-	return w.save()
+	return w.saveSoon()
 }
 
 // rehash records the current content of a file Install wrote and then

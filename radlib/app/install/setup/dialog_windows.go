@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -22,10 +23,10 @@ type taskDialog struct {
 	failed bool
 	pages  []*rawPage              // what Windows may still read
 	next   atomic.Pointer[rawPage] // the page being shown
-	// shown is the page on screen, for the callback only. Its clicks
-	// carry it, so that a second click on a page's button does not count
+	// shown is the page on screen, which the callback sets. Clicks carry
+	// it, so that a second click on a page's button does not count
 	// for the next page.
-	shown   *rawPage
+	shown   atomic.Pointer[rawPage]
 	checked atomic.Bool
 	closing atomic.Bool
 	clicks  chan click
@@ -108,6 +109,12 @@ func (d *taskDialog) show(p page) *rawPage {
 	// SendMessage runs in the dialog's thread and returns when the page
 	// is there.
 	win32.SendMessage(win32.HWND(d.h), tdmNavigatePage, 0, raw.config())
+	if d.shown.Load() != raw { // Windows refused the page
+		d.failed = true
+		if raw.plain != "" {
+			win32.MessageBox(0, raw.plain, "Setup", 0x10) // MB_ICONERROR
+		}
+	}
 	return raw
 }
 
@@ -127,20 +134,25 @@ func (d *taskDialog) loop(raw *rawPage) {
 }
 
 func (d *taskDialog) close() {
-	if !d.opened || d.failed {
+	if !d.opened || d.h == 0 {
 		return
 	}
 	d.closing.Store(true)
+	win32.PostMessage(win32.HWND(d.h), tdmEnableButton, idCancel, 1)
 	win32.PostMessage(win32.HWND(d.h), tdmClickButton, idCancel, 0)
-	<-d.done
+	select {
+	case <-d.done:
+	case <-time.After(5 * time.Second): // the process ends all the same
+	}
 }
 
 func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 	d := theDialog
 	switch msg {
 	case tdnCreated, tdnNavigated:
-		d.shown = d.next.Load()
-		if d.shown.busy {
+		raw := d.next.Load()
+		d.shown.Store(raw)
+		if raw.busy {
 			win32.SendMessage(win32.HWND(h), tdmSetMarquee, 1, 0)
 			win32.SendMessage(win32.HWND(h), tdmEnableButton, idCancel, 0)
 		}
@@ -154,7 +166,8 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 		if d.closing.Load() {
 			return 0 // S_OK: the dialog closes
 		}
-		if d.shown.busy {
+		raw := d.shown.Load()
+		if raw.busy {
 			return 1
 		}
 		b := buttonCancel
@@ -162,7 +175,7 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 			b = buttonYes
 		}
 		select {
-		case d.clicks <- click{d.shown, b}:
+		case d.clicks <- click{raw, b}:
 		default: // the flow is behind by 16 clicks
 		}
 		return 1 // S_FALSE: it stays, for the next page

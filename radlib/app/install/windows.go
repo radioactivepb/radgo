@@ -131,7 +131,6 @@ func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
 }
 
 func install(ctx context.Context, opt *Options) (*Installation, error) {
-	sweepTemp()
 	a := &opt.App
 	// The program comes from Options.Files (a setup program) or is the
 	// running one.
@@ -196,6 +195,8 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err := j.checkFiles(); err != nil {
 		return nil, err
 	}
+	sweepTemp(d)
+	j.sweepAside()
 	if _, err := uninstallValues(a, opt, dir, target, 0, sys.now()); err != nil {
 		return nil, err
 	}
@@ -233,6 +234,9 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		}
 	}
 	if err := j.step(); err != nil {
+		return nil, err
+	}
+	if err := j.removeOld(target); err != nil {
 		return nil, err
 	}
 	// The shell reads the program's details into the shortcut, so it is
@@ -306,7 +310,7 @@ func installedSize(r *record) int64 {
 }
 
 func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
-	sweepTemp()
+	sweepTemp(d)
 	rs, err := r.roots(d)
 	if err != nil {
 		return err
@@ -399,14 +403,52 @@ func replaceAside(w *writer, tmp, path string) error {
 // tempName matches the names moveToTemp gives.
 var tempName = regexp.MustCompile(`^radlib-uninstall-[0-9a-f]{16}\.exe$`)
 
+// asideName matches the names replaceAside gives.
+var asideName = regexp.MustCompile(`^\..+\.old-[0-9a-f]{12}$`)
+
+// awayDirs are the folders moveToTemp uses: Temp and, when that is on
+// another volume, the records folder.
+func awayDirs(d *dirs.Dirs) []string {
+	var out []string
+	for _, p := range []string{winSys.tempDir(), recordDir(d)} {
+		if p != "" && filepath.IsAbs(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // sweepTemp removes the programs that earlier uninstalls, of any app
-// that uses this package, left in Temp. One that still runs cannot be
-// removed and stays for the next time.
-func sweepTemp() {
-	tmp := winSys.tempDir()
-	if tmp == "" || !filepath.IsAbs(tmp) {
+// that uses this package, left in Temp or the records folder: regular
+// files with a name moveToTemp gives, never through a link. One that
+// still runs cannot be removed and stays for the next time.
+func sweepTemp(d *dirs.Dirs) {
+	for _, dir := range awayDirs(d) {
+		sweepDir(dir, tempName.MatchString)
+	}
+}
+
+// sweepAside removes the old versions that updates over a running program
+// moved aside in the default install folder (see replaceAside), and
+// forgets them.
+func (j *job) sweepAside() {
+	if j.w.roots.custom {
 		return
 	}
+	if fi, err := os.Lstat(j.dir); err != nil || !fi.IsDir() {
+		return
+	}
+	sweepDir(j.dir, asideName.MatchString)
+	j.rec.Files = slices.DeleteFunc(j.rec.Files, func(e entry) bool {
+		if !within(e.Path, j.dir) || !asideName.MatchString(filepath.Base(e.Path)) {
+			return false
+		}
+		_, err := os.Lstat(e.Path)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func sweepDir(tmp string, ours func(name string) bool) {
 	root, err := os.OpenRoot(tmp)
 	if err != nil {
 		return
@@ -419,7 +461,7 @@ func sweepTemp() {
 	defer f.Close()
 	names, _ := f.Readdirnames(-1)
 	for _, n := range names {
-		if !tempName.MatchString(n) {
+		if !ours(n) {
 			continue
 		}
 		if fi, err := root.Lstat(n); err == nil && fi.Mode().IsRegular() {
@@ -432,16 +474,14 @@ func sweepTemp() {
 // uninstall (SR0 M4): Windows does not let a running program be
 // deleted, but a rename on the same volume works. It goes to
 // %TEMP%\radlib-uninstall-<hex>.exe and stays there until Temp is
-// cleaned or this package installs or uninstalls something (sweepTemp). When Temp is on another volume the rename fails and the
-// program stays (LeftoverError).
+// cleaned or this package installs or uninstalls something (sweepTemp).
+// When Temp is on another volume it goes to the records folder in
+// %LOCALAPPDATA% instead, under the same kind of name; when that fails
+// too, the program stays (LeftoverError).
 func moveToTemp(root *os.Root, dir, rel string) error {
 	fi, err := root.Lstat(rel)
 	if err != nil || !fi.Mode().IsRegular() {
 		return errors.New("install: not a file")
-	}
-	tmp := winSys.tempDir()
-	if tmp == "" || !filepath.IsAbs(tmp) {
-		return errors.New("install: no temporary folder")
 	}
 	// os.Root cannot move a file out of its folder, so the rename goes by
 	// path. If a folder on that path was swapped in the meantime (a
@@ -454,8 +494,15 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 	if err != nil || !os.SameFile(fi, pre) {
 		return errors.New("install: the program changed while moving it")
 	}
-	dst := filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe")
-	if err := os.Rename(src, dst); err != nil {
+	var dst string
+	err = errors.New("install: no temporary folder")
+	for _, tmp := range awayDirs(sys.dirs()) {
+		dst = filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe")
+		if err = os.Rename(src, dst); err == nil {
+			break
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if moved, err := os.Lstat(dst); err != nil || !os.SameFile(pre, moved) {

@@ -88,6 +88,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func CheckWindows(t Types) error](<#CheckWindows>)
 - [func Default(mime string) (string, error)](<#Default>)
 - [func IsDefault(app App, t Types) (bool, error)](<#IsDefault>)
 - [func MIMEPackage(types []FileType) []byte](<#MIMEPackage>)
@@ -122,6 +123,17 @@ var (
     ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
 )
 ```
+
+<a name="CheckWindows"></a>
+## func CheckWindows
+
+```go
+func CheckWindows(t Types) error
+```
+
+CheckWindows reports what RegisterContext would refuse in t on Windows, on any system: for a build that makes a Windows package. Whether Windows knows an extension for a file type without Patterns cannot be told elsewhere, so that is not reported.
+
+Experimental: new in 0.4.
 
 <a name="Default"></a>
 ## func Default

@@ -17,6 +17,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/appid"
 	"git.radon.win/radon/radgo/radlib/internal/setuppack"
 	"git.radon.win/radon/radgo/radlib/internal/winname"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // WindowsInstallerOptions configure [Builder.WindowsInstaller]. The zero
@@ -35,7 +37,10 @@ type WindowsInstallerOptions struct {
 	// (not .git or the build's output and cache folders). Names that
 	// Windows would not keep as written fail the step, as do two that
 	// differ only in case, <Name>.exe, and uninstall.exe unless
-	// AppUninstalls is set. They are inputs of the step.
+	// AppUninstalls is set. They are inputs of the step. At most 10,000
+	// files. Do not list files that the user is meant to edit: an update
+	// stops at one that was changed. Programs and libraries in them are
+	// packed as they are, so sign those first if the rest is signed.
 	Files map[string]string
 	// AppUninstalls says that the program uninstalls itself: it checks
 	// install.IsUninstall early in main and calls install.Uninstall.
@@ -48,7 +53,9 @@ type WindowsInstallerOptions struct {
 	// setup program, in that order for each target; with several Windows
 	// targets, it is called for them at the same time. The program in
 	// OutDir/bin is not changed. The step's cache cannot see what Sign
-	// does: after changing it (another certificate), run with -f.
+	// does: after changing it (another certificate), run with -f. The same
+	// holds after a change to a radgo that a replace line or go.work
+	// points to.
 	Sign func(ctx context.Context, r *Run, file string) error
 }
 
@@ -158,9 +165,34 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 	s.Inputs("go.mod", "go.sum")
 	s.invalid = checkSetupApp(&a)
 	for _, t := range targets {
+		if other := b.setups[out[t]]; other != "" {
+			s.invalid = fmt.Errorf("step %q writes %s too; give the App another name", other, out[t])
+		}
+		if b.setups == nil {
+			b.setups = map[string]string{}
+		}
+		b.setups[out[t]] = name
+	}
+	for _, t := range targets {
 		s.Outputs(out[t])
 	}
 	return s
+}
+
+// checkSetup reads the finished setup program back, as it will on the
+// user's machine: Sign may have done something else to it than sign.
+func checkSetup(p string) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	_, err = setuppack.Open(f, fi.Size())
+	return err
 }
 
 // checkSetupApp applies app/install's rules to what the setup program
@@ -179,6 +211,9 @@ func checkSetupApp(a *pack.App) error {
 		if err := appid.Text(v.s); err != nil {
 			return fmt.Errorf("App.%s %w", v.what, err)
 		}
+	}
+	if err := assoc.CheckWindows(a.Types); err != nil {
+		return fmt.Errorf("App.Types: %w", err)
 	}
 	return nil
 }
@@ -285,6 +320,9 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 		return err
 	}
 	cmd := r.Command(ctx, b.goCmd, "build", "-o", stub, "-trimpath", "-buildvcs=false",
+		// A vendor folder has only what the project itself imports, which
+		// app/install/setup is not.
+		"-mod=readonly",
 		"-ldflags", "-s -w -H windowsgui", "./"+filepath.ToSlash(rel))
 	cmd.Env = goEnv(&t, nil)
 	if err := r.run(cmd); err != nil {
@@ -343,5 +381,9 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 	if err := sign(done); err != nil {
 		return err
 	}
-	return os.Rename(done, out)
+	if err := checkSetup(done); err != nil {
+		return fmt.Errorf("the finished setup program: %w", err)
+	}
+	// A virus scanner may still hold the new file; this tries again.
+	return atomicfile.Rename(done, out, nil)
 }

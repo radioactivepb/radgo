@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"debug/pe"
+	"errors"
 	"fmt"
 	"image"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
 	"git.radon.win/radon/radgo/radlib/internal/setuppack"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 // radgoModule is module with a go.mod that requires this radgo, which a
@@ -76,7 +78,7 @@ func TestWindowsInstaller(t *testing.T) {
 						return err
 					}
 					_, err = f.WriteString("SIGNED")
-					return err
+					return errors.Join(err, f.Close())
 				},
 			},
 		}
@@ -243,4 +245,28 @@ func TestWindowsInstallerNoTarget(t *testing.T) {
 		}
 	}()
 	b.WindowsInstaller("other", st.Binaries, &pack.App{ID: "com.example.Hello", Name: "Hello"}, nil)
+}
+
+// TestWindowsInstallerRefuses: what the user's machine would refuse is
+// refused here, and two steps do not write one file.
+func TestWindowsInstallerRefuses(t *testing.T) {
+	for name, types := range map[string]assoc.Types{
+		"scheme":    {Schemes: []string{"bad scheme"}},
+		"MIME type": {Files: []assoc.FileType{{MIME: "notmime", Patterns: []string{"*.x"}}}},
+	} {
+		b, _ := newTest(t, module(t), "setup")
+		exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: MustTargets("windows/amd64")})
+		b.WindowsInstaller("setup", exe, &pack.App{ID: "a.b", Name: "A", Version: "1", Types: types}, nil)
+		if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "App.Types") {
+			t.Errorf("bad %s: %v", name, err)
+		}
+	}
+	b, _ := newTest(t, module(t), "two")
+	exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: MustTargets("windows/amd64")})
+	app := &pack.App{ID: "a.b", Name: "A", Version: "1"}
+	b.WindowsInstaller("one", exe, app, nil)
+	b.WindowsInstaller("two", exe, app, nil)
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), `step "one" writes`) {
+		t.Errorf("two steps, one file: %v", err)
+	}
 }

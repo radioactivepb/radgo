@@ -1613,7 +1613,10 @@ type WindowsInstallerOptions struct {
     // (not .git or the build's output and cache folders). Names that
     // Windows would not keep as written fail the step, as do two that
     // differ only in case, <Name>.exe, and uninstall.exe unless
-    // AppUninstalls is set. They are inputs of the step.
+    // AppUninstalls is set. They are inputs of the step. At most 10,000
+    // files. Do not list files that the user is meant to edit: an update
+    // stops at one that was changed. Programs and libraries in them are
+    // packed as they are, so sign those first if the rest is signed.
     Files map[string]string
     // AppUninstalls says that the program uninstalls itself: it checks
     // install.IsUninstall early in main and calls install.Uninstall.
@@ -1626,7 +1629,9 @@ type WindowsInstallerOptions struct {
     // setup program, in that order for each target; with several Windows
     // targets, it is called for them at the same time. The program in
     // OutDir/bin is not changed. The step's cache cannot see what Sign
-    // does: after changing it (another certificate), run with -f.
+    // does: after changing it (another certificate), run with -f. The same
+    // holds after a change to a radgo that a replace line or go.work
+    // points to.
     Sign func(ctx context.Context, r *Run, file string) error
 }
 ```

@@ -601,3 +601,73 @@ func TestLocalPath(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowsOldFilesGo: an update drops what the new version does not
+// have, but for a file the user changed; the versions moved aside go at
+// the next install; and a Temp on another volume does not keep the
+// uninstaller in place.
+func TestWindowsOldFilesGo(t *testing.T) {
+	f := winSetup(t)
+	ctx := context.Background()
+	files := func(names ...string) fstest.MapFS {
+		m := fstest.MapFS{"app.exe": {Data: []byte("MZ")}}
+		for _, n := range names {
+			m[n] = &fstest.MapFile{Data: []byte(n)}
+		}
+		return m
+	}
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Files: files("old.dll", "sub/changed.txt", "both.txt"), Program: "app.exe"}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(n string) string { return filepath.Join(inst.Dir, filepath.FromSlash(n)) }
+	os.WriteFile(at("sub/changed.txt"), []byte("mine"), 0o600)
+	aside := at(".Pad.exe.old-0123456789ab")
+	os.WriteFile(aside, []byte("MZ"), 0o600)
+	other := at(".Pad.exe.old-notours")
+	os.WriteFile(other, nil, 0o600)
+	stale := filepath.Join(f.temp, "radlib-uninstall-0123456789abcdef.exe")
+	os.WriteFile(stale, nil, 0o600)
+	foreign := filepath.Join(f.temp, "radlib-uninstall-setup.exe")
+	os.WriteFile(foreign, nil, 0o600)
+	opt.Files = files("both.txt")
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{at("old.dll"): false, at("sub/changed.txt"): true, at("both.txt"): true,
+		aside: false, other: true, stale: false, foreign: true} {
+		if exists(p) != want {
+			t.Errorf("%s: there %v, want %v", p, exists(p), want)
+		}
+	}
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, at("sub/changed.txt")) {
+		t.Errorf("Uninstall: %v", err)
+	}
+}
+
+func TestWindowsMoveWithoutTemp(t *testing.T) {
+	f := winSetup(t)
+	winSys.tempDir = func() string { return filepath.Join(f.root, "no such folder") }
+	inst, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(inst.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := moveToTemp(root, inst.Dir, "Pad.exe"); err != nil {
+		t.Fatal(err)
+	}
+	away, _ := filepath.Glob(filepath.Join(recordDir(sys.dirs()), "radlib-uninstall-*.exe"))
+	if len(away) != 1 || exists(inst.Target) {
+		t.Fatalf("moved to %q", away)
+	}
+	sweepTemp(sys.dirs())
+	if exists(away[0]) {
+		t.Error("not swept")
+	}
+}

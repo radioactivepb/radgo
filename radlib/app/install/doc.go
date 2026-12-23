@@ -139,13 +139,16 @@
 //     hold the only copy of the program (a downloaded AppImage is moved
 //     there), and on Linux ~/.local/share/<ID> is also where sys/dirs
 //     puts the app's data.
+//     A program that a setup program installed (app/install/setup) is
+//     installed again with that setup program.
 //  3. Without the record Install takes the other files of the old install
-//     for the user's own and stops at each with ErrExists: move the file
-//     it names to another folder and install again. These are the icons
+//     for the user's own, unless it would write the same content in the
+//     install folder, and stops at each with ErrExists: move the file it
+//     names to another folder and install again. These are the icons
 //     ~/.local/share/icons/hicolor/*/apps/<ID>.png and the command link in
-//     ~/.local/bin on Linux, the Start Menu and Desktop shortcuts on
-//     Windows, and in the install folder what Options.Files put there and
-//     the program, when the download was started.
+//     ~/.local/bin on Linux, and in the install folder what another
+//     version of Options.Files put there and the program, when the
+//     download was started.
 //
 // The program should show the user that error rather than delete the
 // record itself: the record is all that says which files are the

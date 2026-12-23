@@ -10,6 +10,7 @@ import (
 type peImage struct {
 	end    int64 // where the last section's data ends, as the headers say
 	signed bool  // there is a certificate table
+	cert   int64 // where that starts in the file
 }
 
 var errNotPE = errors.New("not a PE program")
@@ -90,6 +91,7 @@ func readPE(r io.ReaderAt, size int64) (peImage, error) {
 			return none, errNotPE
 		}
 		img.signed = le.Uint64(b[dirs+4*8:]) != 0
+		img.cert = int64(le.Uint32(b[dirs+4*8:]))
 	}
 	for s := range sections {
 		h := b[optSize+s*40:]

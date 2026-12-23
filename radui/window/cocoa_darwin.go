@@ -1431,6 +1431,9 @@ func (cw *cocoaWindow) close() {
 	if b.dnd.srcWin == cw {
 		b.dnd.srcWin = nil
 	}
+	if b.dnd.backOver == cw {
+		b.dnd.backOver = nil
+	}
 	b.ownDragClosed(cw)
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {

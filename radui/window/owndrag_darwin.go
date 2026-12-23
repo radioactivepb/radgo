@@ -174,6 +174,15 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 		}
 	}
 	o := b.dnd.own
+	if o == nil && b.dnd.out != nil {
+		switch typ {
+		case evLeftDragged, evMouseEntered, evMouseExited:
+			// AppKit has the drag, and the pointer with it, though its
+			// session has not begun or is over but not reported yet.
+			b.nsapp.Send("sendEvent:", ev)
+			return true
+		}
+	}
 	if o == nil || o.end != DragEndUnknown {
 		return false
 	}
@@ -191,6 +200,10 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 			b.setLastMouse(ev)
 			b.shareOwnDrag()
 		}
+		return true
+	case evMouseEntered, evMouseExited:
+		// The drag has the pointer: it is not back in the window.
+		b.nsapp.Send("sendEvent:", ev)
 		return true
 	case evMouseMoved, evLeftDown:
 		if typ == evLeftDown || b.buttonsDown(0)&1 == 0 {

@@ -25,10 +25,11 @@ const (
 	addedTarget     = ", and the file this link points to"
 )
 
-// emptied ends a value that was empty before the program was put in it,
-// where "name;" would end one radlib added: removal then leaves the
-// line, with its empty value, instead of taking it away.
-const emptied = ";;"
+// onlySemicolons reports a value without a name in it. Such a value gets
+// one semicolon more behind the program ("name;;" for an empty one), which
+// removal takes away again: "name;" is a line radlib added, so removal
+// takes that line out.
+func onlySemicolons(v string) bool { return strings.Trim(v, ";") == "" }
 
 // textFile is a file as lines that keep their own line ends.
 type textFile struct {
@@ -175,9 +176,9 @@ func (f *textFile) drop(group, desktop string, mimes []string) {
 			return
 		}
 		v := strings.Join(items, ";")
-		if wasEmpty := n == 3 && v == ";"; v != "" {
-			if wasEmpty {
-				v = ""
+		if v != "" {
+			if onlySemicolons(v) {
+				v = v[1:]
 			}
 			f.lines[i].text = head + v
 		} else {
@@ -200,11 +201,11 @@ func (f *textFile) prepend(group, key, desktop string) {
 			return
 		}
 		items = slices.DeleteFunc(items, func(s string) bool { return s == desktop })
-		if value == "" {
-			f.lines[i].text = head + desktop + emptied
-			return
+		v := strings.Join(items, ";")
+		if onlySemicolons(v) {
+			v += ";"
 		}
-		f.lines[i].text = head + desktop + ";" + strings.Join(items, ";")
+		f.lines[i].text = head + desktop + ";" + v
 	})
 	if found {
 		return

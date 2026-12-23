@@ -99,3 +99,20 @@ func TestArtFilePath(t *testing.T) {
 		}
 	}
 }
+
+// Only the Session's own window gets the ID, and only a usable one.
+func TestWindowAppID(t *testing.T) {
+	for _, c := range []struct {
+		o    Options
+		want string
+	}{
+		{Options{DesktopEntry: "org.example.Player"}, "org.example.Player"},
+		{Options{}, ""},
+		{Options{DesktopEntry: "Example Player"}, ""},
+		{Options{DesktopEntry: "org.example.Player", Window: 1}, ""},
+	} {
+		if got := windowAppID(&c.o); got != c.want {
+			t.Errorf("windowAppID(%q, window %d) = %q, want %q", c.o.DesktopEntry, c.o.Window, got, c.want)
+		}
+	}
+}

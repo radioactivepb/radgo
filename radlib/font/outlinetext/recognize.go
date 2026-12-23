@@ -20,9 +20,12 @@ import (
 // Poly is one filled path (even-odd rule, one or more rings) in drawing
 // coordinates.
 type Poly struct {
-	// Rings are the closed outlines. A polygon with a NaN or infinite
-	// coordinate is ignored, and so are touching polygons whose combined
-	// width or height overflows float64.
+	// Rings are the closed outlines. A letter may also come as several
+	// polygons: what any of them fills is ink, except that a polygon inside
+	// another one, without touching it, cuts a hole in it, so a counter may
+	// be a polygon of its own. A polygon with a NaN or infinite coordinate
+	// is ignored, and so are touching polygons whose combined width or
+	// height overflows float64.
 	Rings [][]drawing.Point
 	Key   string // polygons are only combined with others of the same key (colour/layer)
 	// Strip marks a thin filled strip that may also be a plotted line. A
@@ -313,6 +316,7 @@ func systemArial() (regular, bold []byte) {
 
 type blob struct {
 	polys []int
+	ink   [][]int    // polys as filled shapes: a polygon and the ones that cut holes in it
 	bb    [4]float64 // drawing coordinates
 	key   string
 }
@@ -321,7 +325,7 @@ type blob struct {
 type framed struct {
 	blobs          []int
 	rings          [][]drawing.Point
-	ends           []int // len(rings) after each polygon; nil: one polygon
+	ends           []int // len(rings) after each shape of blob.ink; nil: one
 	x0, y0, x1, y1 float64
 	asm            shape // see assembled
 	asmDone        bool
@@ -441,25 +445,50 @@ func (r *rec) makeBlobs() {
 		}
 	}
 	sort.Slice(idx, func(a, b int) bool { return bbs[idx[a]][0] < bbs[idx[b]][0] })
-	e := r.opt.TouchEps
-	touchWork := 0
+	// A polygon inside another one without touching it cuts a hole in it, as
+	// a ring of its own would: some callers pass each ring as a polygon.
+	depth := make([]int, n)  // how many polygons polygon i lies inside
+	around := make([]int, n) // the innermost of them
+	touch := &toucher{rec: r}
 	for a, i := range idx {
 		if a%1024 == 0 && r.stopped() {
 			return
 		}
+		e := r.opt.TouchEps + rounding(bbs[i])
 		for _, j := range idx[a+1:] {
 			if bbs[j][0] > bbs[i][2]+e {
 				break
 			}
-			if r.polys[i].Key != r.polys[j].Key {
+			if !touch.spend(1) {
+				return
+			}
+			if r.polys[i].Key != r.polys[j].Key || bbs[j][1] > bbs[i][3]+e || bbs[i][1] > bbs[j][3]+e {
 				continue
 			}
-			if bbs[j][1] <= bbs[i][3]+e && bbs[i][1] <= bbs[j][3]+e && find(i) != find(j) &&
-				ringsTouch(r.polys[i].Rings, r.polys[j].Rings, bbs[i], bbs[j], e, &touchWork) {
-				par[find(i)] = find(j)
+			in, out := j, i
+			if boxInside(bbs[i], bbs[j]) {
+				in, out = i, j
 			}
+			nested := boxInside(bbs[in], bbs[out])
+			if !nested && find(i) == find(j) {
+				continue
+			}
+			switch touch.rings(r.polys[in].Rings, r.polys[out].Rings, bbs[in], bbs[out], e) {
+			case ringsApart:
+				continue
+			case ringsInside:
+				if !nested {
+					break
+				}
+				if depth[in] == 0 || boxInside(bbs[out], bbs[around[in]]) {
+					around[in] = out
+				}
+				depth[in]++
+			}
+			par[find(i)] = find(j)
 		}
 	}
+	cuts := func(i int) bool { return depth[i]%2 == 1 && depth[around[i]]%2 == 0 }
 	groups := map[int][]int{}
 	var order []int
 	for i := 0; i < n; i++ {
@@ -479,6 +508,19 @@ func (r *rec) makeBlobs() {
 		for _, i := range g {
 			b.bb[0], b.bb[1] = math.Min(b.bb[0], bbs[i][0]), math.Min(b.bb[1], bbs[i][1])
 			b.bb[2], b.bb[3] = math.Max(b.bb[2], bbs[i][2]), math.Max(b.bb[3], bbs[i][3])
+		}
+		at := map[int]int{} // index in b.ink of each polygon that is ink
+		for _, i := range g {
+			if !cuts(i) {
+				at[i] = len(b.ink)
+				b.ink = append(b.ink, []int{i})
+			}
+		}
+		for _, i := range g {
+			if cuts(i) {
+				k := at[around[i]]
+				b.ink[k] = append(b.ink[k], i)
+			}
 		}
 		w, h := b.bb[2]-b.bb[0], b.bb[3]-b.bb[1]
 		// A blob whose width or height overflows is never text, and its
@@ -505,16 +547,18 @@ func unrotPt(p drawing.Point, a float64) drawing.Point { return rotPt(p, -a) }
 func (r *rec) frame(blobs []int, a float64) *framed {
 	f := &framed{blobs: blobs, seam: r.opt.TouchEps, x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
 	for _, bi := range blobs {
-		for _, pi := range r.blobs[bi].polys {
-			for _, rg := range r.polys[pi].Rings {
-				ring := make([]drawing.Point, len(rg))
-				for k, p := range rg {
-					q := rotPt(p, a)
-					ring[k] = q
-					f.x0, f.y0 = math.Min(f.x0, q.X), math.Min(f.y0, q.Y)
-					f.x1, f.y1 = math.Max(f.x1, q.X), math.Max(f.y1, q.Y)
+		for _, ink := range r.blobs[bi].ink {
+			for _, pi := range ink {
+				for _, rg := range r.polys[pi].Rings {
+					ring := make([]drawing.Point, len(rg))
+					for k, p := range rg {
+						q := rotPt(p, a)
+						ring[k] = q
+						f.x0, f.y0 = math.Min(f.x0, q.X), math.Min(f.y0, q.Y)
+						f.x1, f.y1 = math.Max(f.x1, q.X), math.Max(f.y1, q.Y)
+					}
+					f.rings = append(f.rings, ring)
 				}
-				f.rings = append(f.rings, ring)
 			}
 			f.ends = append(f.ends, len(f.rings))
 		}
@@ -645,25 +689,18 @@ func (r *rec) run() []Run {
 				var best []Run
 				bestScore := 0.0
 				for k, a := range jobs[i].angles {
-					rs, sc := r.recognizeLine(jobs[i].blobs, a)
-					// Prefer upright readings (6/9, u/n), and among the
-					// others the one read from the right side of the sheet:
-					// "0" or "X" alone looks the same both ways up.
-					if k > 0 {
-						sc *= 0.97
-					}
-					if k > 1 {
-						sc *= 0.97
-					}
-					if sc > bestScore {
-						best, bestScore = rs, sc
-					}
-					// A line that reads in full and well needs no second
-					// look from the other side: it could only be letters
-					// that are the same both ways up, and those are upright.
-					if k == 0 && len(rs) == 1 && len(jobs[i].blobs) > 1 && len(rs[0].Tags) == r.polyCount(jobs[i].blobs) &&
-						sc >= wellRead*float64(len(rs[0].Glyphs)) {
+					// Prefer upright readings (6/9, u/n), and for a character
+					// alone ("0", "N") the one read from the right side of
+					// the sheet to the one read from the left.
+					weight := [...]float64{1, 0.97, 0.97, 0.97 * 0.98}[k]
+					// A shape scores at most 1, so the angles left cannot
+					// change the result once the best is as good as that.
+					if bestScore >= weight*float64(len(jobs[i].blobs)) {
 						break
+					}
+					rs, sc := r.recognizeLine(jobs[i].blobs, a)
+					if sc *= weight; sc > bestScore {
+						best, bestScore = rs, sc
 					}
 				}
 				results[i] = best
@@ -709,19 +746,6 @@ feed:
 		}
 	}
 	return runs
-}
-
-// wellRead is the mean score per character, spaces counted, from which a
-// line is not tried upside down.
-const wellRead = 0.85
-
-// polyCount returns the number of polygons in blobs.
-func (r *rec) polyCount(blobs []int) int {
-	n := 0
-	for _, b := range blobs {
-		n += len(r.blobs[b].polys)
-	}
-	return n
 }
 
 type match struct {
@@ -975,8 +999,8 @@ func (s *scorer) scoreAbove(ps []placed, floor float64, strict bool) float64 {
 }
 
 // tidy drops strip-only glyphs standing apart at the ends of a run (wire
-// stubs next to labels; a colon is no stub), joins two single quotes drawn as one double quote,
-// and collects the run's polygon tags.
+// stubs next to labels; a colon is no stub), joins two single quotes drawn
+// as one double quote, and collects the run's polygon tags.
 func tidy(r *Run, em float64, f *face) {
 	g := r.Glyphs
 	isSpace := func(i int) bool { return i >= 0 && i < len(g) && g[i].Rune == " " }
@@ -1281,6 +1305,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			}
 		}
 		best = preferCommon(best, alt, c, em, base)
+		clear(alt)
 		if best.score < r.opt.MinScore {
 			// Marks that fonts set at different heights, and a colon that
 			// is a text of its own between a name and its value, set a
@@ -1379,9 +1404,9 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 const maxMisfit = 0.07
 
 // markPartWords marks what was read of lettering that is not in the
-// template font, such as a logo, as doubtful. The letters of it that do fit a template
-// are as doubtful as the ones that do not, so all of it stays as drawn.
-// The signs are, besides letters that read as nothing:
+// template font, such as a logo, as doubtful. The letters of it that do fit
+// a template are as doubtful as the ones that do not, so all of it stays as
+// drawn. The signs are, besides letters that read as nothing:
 //
 //   - they are a third or more of a word's letters, and at least two; or
 //   - the letters around them are wider or narrower than the font's.
@@ -1480,9 +1505,8 @@ func (r *rec) markPartWords(cl []*framed, read []int, wide []float64, runs []Run
 
 // pairMargin is how much more than one letter a pair must score. There are
 // some two thousand pairs to try on a shape, so one of them often comes
-// near a shape that is neither: of the shapes on a page of plotted lettering
-// that no single letter fits, the pairs offered score 0.62 to 0.70, and
-// two letters that do touch 0.8 and up.
+// near a shape that is neither: without the margin 400 random polygons
+// read as 34 runs instead of 29 (TestJunkDense).
 const pairMargin = 0.1
 
 // canTouch reports whether a character may be one of two that touch.

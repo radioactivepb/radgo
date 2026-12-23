@@ -2,6 +2,7 @@ package outlinetext
 
 import (
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -35,11 +36,13 @@ type shape struct {
 	circle   bool    // a ring of even width, round outside and inside
 }
 
-// pieces returns the number of polygons in the cluster.
+// pieces returns the number of polygons in the cluster, not counting those
+// that only cut a hole in another.
 func (c *framed) pieces() int { return max(len(c.ends), 1) }
 
-// fillInto draws the cluster: each polygon by the even-odd rule, and what
-// any polygon covers is ink, so pieces that overlap leave no gap.
+// fillInto draws the cluster: each polygon, with those that cut holes in
+// it, by the even-odd rule, and what any of them covers is ink, so pieces
+// that overlap leave no gap.
 func (c *framed) fillInto(b *bitmap) {
 	if c.pieces() == 1 {
 		b.fill(c.rings, true)
@@ -141,8 +144,8 @@ func (b *bitmap) erode() *bitmap {
 }
 
 // counters returns the extents of the patches of paper of at least minArea
-// pixels that the ink encloses. Paper joins along pixel sides only, so ink that meets
-// at a corner encloses.
+// pixels that the ink encloses. Paper joins along pixel sides only, so ink
+// that meets at a corner encloses.
 func (b *bitmap) counters(minArea int) []pixBox {
 	seen := make([]bool, len(b.bits))
 	var stack []int
@@ -205,33 +208,76 @@ func inkHull(b *bitmap) float64 {
 	return hullArea(pts)
 }
 
-// maxTouchWork is the most edge pairs ringsTouch compares for two
-// polygons, and maxTouchTotal the most work, in edges visited and pairs
-// compared, for a call of Recognize (about a second). Past either,
-// polygons whose boxes touch count as touching.
+// maxTouchWork is the most edge pairs a toucher compares for two polygons,
+// and maxTouchTotal the most work, in edges visited and pairs compared, for
+// a call of Recognize: a second or two, and up to ten for shapes made to be
+// slow. Past either, polygons whose boxes touch count as touching.
 const (
 	maxTouchWork  = 1 << 16
 	maxTouchTotal = 1 << 27
 )
 
-// ringsTouch reports whether two polygons, whose boxes a and b come within
-// eps of each other, do so themselves. Boxes alone would join letters that
-// only lean over each other, such as "AV" or "7.", into one shape.
-func ringsTouch(p, q [][]drawing.Point, a, b [4]float64, eps float64, work *int) bool {
-	if *work >= maxTouchTotal {
+// touchStep is the work after which a toucher looks at the context again,
+// some hundredths of a second. It finishes the two polygons it is at first.
+const touchStep = 1 << 20
+
+// toucher finds which polygons touch, within a limit of work for them all.
+type toucher struct {
+	rec  *rec
+	work int // edges visited and pairs compared
+	step int // work since the context was last looked at
+}
+
+// spend counts n units toward the next look at the context, and reports
+// false when that finds it done.
+func (t *toucher) spend(n int) bool {
+	if t.step += n; t.step < touchStep {
 		return true
 	}
+	t.step = 0
+	return !t.rec.stopped()
+}
+
+// contact is how two polygons lie to each other.
+type contact uint8
+
+const (
+	ringsApart  contact = iota
+	ringsTouch          // edges cross or come within reach
+	ringsInside         // one in the ink of the other, clear of its edges
+)
+
+// rounding is how far apart edges in box b that were meant to coincide can
+// be, since each polygon's coordinates were rounded by themselves.
+func rounding(b [4]float64) float64 {
+	return 1e-12 * max(math.Abs(b[0]), math.Abs(b[1]), math.Abs(b[2]), math.Abs(b[3]))
+}
+
+// boxInside reports whether box a lies inside box b clear of its sides.
+func boxInside(a, b [4]float64) bool {
+	return a[0] > b[0] && a[1] > b[1] && a[2] < b[2] && a[3] < b[3]
+}
+
+// rings tells how two polygons lie, whose boxes a and b come within eps of
+// each other. Boxes alone would join letters that only lean over each
+// other, such as "AV" or "7.", into one shape.
+func (t *toucher) rings(p, q [][]drawing.Point, a, b [4]float64, eps float64) contact {
+	if t.work >= maxTouchTotal {
+		return ringsTouch
+	}
+	from := t.work
+	defer func() { t.step += t.work - from }()
 	// only edges near both boxes can be near each other
 	x0, y0 := math.Max(a[0], b[0])-eps, math.Max(a[1], b[1])-eps
 	x1, y1 := math.Min(a[2], b[2])+eps, math.Min(a[3], b[3])+eps
 	near := func(rings [][]drawing.Point) (es [][2]drawing.Point) {
 		for _, r := range rings {
-			*work += len(r)
+			t.work += len(r) + 1 // an empty ring takes time too
 			for i, s := range r {
-				t := r[(i+1)%len(r)]
-				if math.Max(s.X, t.X) >= x0 && math.Min(s.X, t.X) <= x1 &&
-					math.Max(s.Y, t.Y) >= y0 && math.Min(s.Y, t.Y) <= y1 {
-					es = append(es, [2]drawing.Point{s, t})
+				e := r[(i+1)%len(r)]
+				if math.Max(s.X, e.X) >= x0 && math.Min(s.X, e.X) <= x1 &&
+					math.Max(s.Y, e.Y) >= y0 && math.Min(s.Y, e.Y) <= y1 {
+					es = append(es, [2]drawing.Point{s, e})
 				}
 			}
 		}
@@ -239,27 +285,34 @@ func ringsTouch(p, q [][]drawing.Point, a, b [4]float64, eps float64, work *int)
 	}
 	ep, eq := near(p), near(q)
 	if tooManyPairs(len(ep), len(eq)) {
-		return true
+		return ringsTouch
 	}
-	*work += len(ep) * len(eq)
+	t.work += len(ep) * len(eq)
 	for _, e := range ep {
 		for _, f := range eq {
 			if segsWithin(e, f, eps) {
-				return true
+				return ringsTouch
 			}
 		}
 	}
-	// one inside the other
 	inside := func(p, q [][]drawing.Point) bool {
+		k := slices.IndexFunc(p, func(r []drawing.Point) bool { return len(r) > 0 })
+		if k < 0 {
+			return false
+		}
 		in := false
 		for _, r := range q {
-			if len(p) > 0 && len(p[0]) > 0 && inRing(p[0][0], r) {
+			t.work += len(r) + 1
+			if inRing(p[k][0], r) {
 				in = !in
 			}
 		}
 		return in
 	}
-	return inside(p, q) || inside(q, p)
+	if inside(p, q) || inside(q, p) {
+		return ringsInside
+	}
+	return ringsApart
 }
 
 // tooManyPairs reports whether n times m is more than maxTouchWork. It

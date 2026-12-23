@@ -281,6 +281,69 @@ func dragPicture(bs []byte) (img darwin.ID, w, h float64) {
 	return img, w, h
 }
 
+// filePicture is the icon of the file at url, 0 when url is no file's.
+func filePicture(url string) (img darwin.ID, w, h float64) {
+	u := darwin.Class("NSURL").Send("URLWithString:", darwin.String(url))
+	if u == 0 || !u.SendBool("isFileURL") {
+		return 0, 0, 0
+	}
+	img = darwin.Class("NSWorkspace").Send("sharedWorkspace").Send("iconForFile:", u.Send("path"))
+	return img, 32, 32
+}
+
+// textPicture is a picture of text (dragLine), in the colours of the
+// system's selection so that it can be read on anything.
+func textPicture(text string) (img darwin.ID, w, h float64) {
+	const padX, padY = 6, 3
+	attrs := darwin.Class("NSMutableDictionary").Send("dictionary")
+	for name, v := range map[string]darwin.ID{
+		"NSFontAttributeName":            darwin.Class("NSFont").Send("systemFontOfSize:", 13.0),
+		"NSForegroundColorAttributeName": darwin.Class("NSColor").Send("selectedTextColor"),
+	} {
+		if key := darwin.Global(name); key != 0 && v != 0 {
+			attrs.Send("setObject:forKey:", v, key)
+		}
+	}
+	str := darwin.Class("NSAttributedString").Send("alloc").
+		Send("initWithString:attributes:", darwin.String(text), attrs).Send("autorelease")
+	size := str.SendSize("size")
+	if !(size.W > 0 && size.H > 0) {
+		return 0, 0, 0
+	}
+	w, h = math.Ceil(size.W)+2*padX, math.Ceil(size.H)+2*padY
+	img = darwin.Class("NSImage").Send("alloc").Send("initWithSize:", darwin.Size{W: w, H: h})
+	if img == 0 {
+		return 0, 0, 0
+	}
+	img.Send("autorelease")
+	img.Send("lockFocus")
+	darwin.Class("NSColor").Send("selectedTextBackgroundColor").Send("setFill")
+	darwin.Class("NSBezierPath").Send("bezierPathWithRoundedRect:xRadius:yRadius:",
+		darwin.Rect{Size: darwin.Size{W: w, H: h}}, 5.0, 5.0).Send("fill")
+	str.Send("drawAtPoint:", darwin.Point{X: padX, Y: padY})
+	img.Send("unlockFocus")
+	return img, w, h
+}
+
+// itemPicture is what follows the pointer for one item of a drag: its
+// image, its file's icon or its text, 0 for none of them.
+func itemPicture(it dragItem) (img darwin.ID, w, h float64) {
+	if mime := dragImage(it.data); mime != "" {
+		if img, w, h = dragPicture(it.data[mime]); img != 0 {
+			return img, w, h
+		}
+	}
+	if it.url != "" {
+		if img, w, h = filePicture(it.url); img != 0 {
+			return img, w, h
+		}
+	}
+	if text := dragLine(it); text != "" {
+		return textPicture(text)
+	}
+	return 0, 0, 0
+}
+
 // writeImage writes the image of a drag to a file of its own and returns
 // the file's URL, "" if that fails. Finder, browsers and mail apps take a
 // dropped file, and most of them no bare image data. The file stays when
@@ -319,16 +382,17 @@ func (d *dndState) removeImage() {
 
 // draggingItems makes an NSArray with one dragging item, and one
 // pasteboard item in it, for each URI of a text/uri-list (dragItems); the
-// other types ride on the first. loc is the pointer in the view. An image
-// is the picture that follows the pointer, and is offered as a file too
-// when the drag has no URI.
+// other types ride on the first. loc is the pointer in the view. Each has
+// its picture that follows the pointer (itemPicture). An image is offered
+// as a file too when the drag has no URI.
 func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwin.ID {
 	// frameOf is where a picture of w by h starts: around the pointer.
 	frameOf := func(w, h float64) darwin.Rect {
 		return darwin.Rect{Origin: darwin.Point{X: loc.X - w/2, Y: loc.Y - h/2}, Size: darwin.Size{W: w, H: h}}
 	}
 	items := darwin.Class("NSMutableArray").Send("array")
-	for _, it := range dragItems(data) {
+	const pictures = 10 // more only pile up, and icons take time to read
+	for i, it := range dragItems(data) {
 		item := darwin.Class("NSPasteboardItem").Send("alloc").Send("init").Send("autorelease")
 		n := 0
 		if it.url != "" && item.SendBool("setString:forType:", darwin.String(it.url), darwin.String(urlPasteboardType(it.url))) {
@@ -351,19 +415,18 @@ func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwi
 		}
 		var picture darwin.ID
 		frame := frameOf(32, 32)
-		if mime := dragImage(it.data); mime != "" && n > 0 {
-			img, w, h := dragPicture(it.data[mime])
-			if img != 0 {
-				picture, frame = img, frameOf(w, h)
-			}
-			if it.url == "" {
-				if u := d.writeImage(mime, it.data[mime]); u != "" {
-					item.SendBool("setString:forType:", darwin.String(u), darwin.String(utiFileURL))
-				}
-			}
-		}
 		if n == 0 {
 			continue
+		}
+		if i < pictures {
+			if img, w, h := itemPicture(it); img != 0 {
+				picture, frame = img, frameOf(w, h)
+			}
+		}
+		if mime := dragImage(it.data); mime != "" && it.url == "" {
+			if u := d.writeImage(mime, it.data[mime]); u != "" {
+				item.SendBool("setString:forType:", darwin.String(u), darwin.String(utiFileURL))
+			}
 		}
 		di := darwin.Class("NSDraggingItem").Send("alloc").Send("initWithPasteboardWriter:", item).Send("autorelease")
 		di.Send("setDraggingFrame:contents:", frame, picture)

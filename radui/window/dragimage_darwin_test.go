@@ -75,7 +75,7 @@ func TestDraggingItemsImage(t *testing.T) {
 			t.Error("a picture of bytes that are no image")
 		}
 		d.removeImage()
-		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); picture || len(files()) != 0 {
+		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); !picture || len(files()) != 0 {
 			t.Errorf("text: picture %v, files %q", picture, files())
 		}
 	})

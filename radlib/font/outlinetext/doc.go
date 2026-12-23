@@ -58,14 +58,19 @@
 // symbols) are tried only against the few solid glyphs: a row of 1,000
 // small squares takes milliseconds instead of seconds. A page can still
 // hold up to Options.MaxPolys glyph-like shapes, so bound the time with
-// RecognizeContext and a deadline. Finding which polygons touch has a
-// work limit of about a second a call; past it, and for two polygons with
+// RecognizeContext and a deadline. Comparing the outlines of polygons
+// whose boxes touch has a work limit, reached after a second or two, or
+// about ten on shapes made to be slow; past it, and for two polygons with
 // very many edges side by side, polygons whose boxes touch are taken to
-// touch.
+// touch. A deadline that passes during that work stops it within some
+// hundredths of a second, plus the time to go over one pair of polygons.
 //
 // # Status
 //
-// Experimental: measured on two plotted wiring diagrams. Fonts other than
-// Arial-like sans serifs (SHX stroke fonts, serif faces) are not
-// supported.
+// Experimental. The tests read labels drawn in the bundled Liberation Sans,
+// whole and cut into pieces as a printer driver does; an optional one reads
+// 40 labels in other fonts, and gets 97% of the characters right in FreeSans
+// and 80% in DejaVu Sans.
+// Fonts other than Arial-like sans serifs (SHX stroke fonts, serif faces)
+// are not supported.
 package outlinetext

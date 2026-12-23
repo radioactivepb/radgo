@@ -30,11 +30,11 @@ The character set is ASCII letters, digits and punctuation plus °±µØΩ²³.
 
 ### Untrusted input
 
-Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline. Finding which polygons touch has a work limit of about a second a call; past it, and for two polygons with very many edges side by side, polygons whose boxes touch are taken to touch.
+Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline. Comparing the outlines of polygons whose boxes touch has a work limit, reached after a second or two, or about ten on shapes made to be slow; past it, and for two polygons with very many edges side by side, polygons whose boxes touch are taken to touch. A deadline that passes during that work stops it within some hundredths of a second, plus the time to go over one pair of polygons.
 
 ### Status
 
-Experimental: measured on two plotted wiring diagrams. Fonts other than Arial\-like sans serifs (SHX stroke fonts, serif faces) are not supported.
+Experimental. The tests read labels drawn in the bundled Liberation Sans, whole and cut into pieces as a printer driver does; an optional one reads 40 labels in other fonts, and gets 97% of the characters right in FreeSans and 80% in DejaVu Sans. Fonts other than Arial\-like sans serifs (SHX stroke fonts, serif faces) are not supported.
 
 <details><summary>Example</summary>
 <p>
@@ -227,9 +227,12 @@ Poly is one filled path (even\-odd rule, one or more rings) in drawing coordinat
 
 ```go
 type Poly struct {
-    // Rings are the closed outlines. A polygon with a NaN or infinite
-    // coordinate is ignored, and so are touching polygons whose combined
-    // width or height overflows float64.
+    // Rings are the closed outlines. A letter may also come as several
+    // polygons: what any of them fills is ink, except that a polygon inside
+    // another one, without touching it, cuts a hole in it, so a counter may
+    // be a polygon of its own. A polygon with a NaN or infinite coordinate
+    // is ignored, and so are touching polygons whose combined width or
+    // height overflows float64.
     Rings [][]drawing.Point
     Key   string // polygons are only combined with others of the same key (colour/layer)
     // Strip marks a thin filled strip that may also be a plotted line. A

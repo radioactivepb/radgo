@@ -319,7 +319,8 @@ const pieces = 8
 type piece struct {
 	addr   uintptr
 	frames int
-	busy   bool // the queue has it, or gets it at the start
+	busy   bool // it is in order, or the queue still has it after a flush
+	handed bool // the queue has it
 	epoch  int  // the flush count when it was given
 }
 
@@ -349,7 +350,15 @@ type queueStream struct {
 	// stopped. Before that the pieces wait in order only: what a stop
 	// does with the buffers of a queue that never ran is not written
 	// down.
-	started  bool
+	started bool
+	// starting says that start runs. The first start of a device can
+	// block for half a second, and longer for a wireless one, and so can
+	// other calls for the queue until it is done. So start makes that
+	// call without mu, nothing else is asked of the queue meanwhile, and
+	// start does afterwards what the rest of the state says.
+	starting bool
+	stale    bool // flushed while starting: the queue is to be stopped
+	starts   sync.WaitGroup
 	taken    bool // a piece came back since the start
 	playing  bool
 	since    time.Time     // the start of the piece now playing, or of the playing
@@ -546,7 +555,7 @@ func (b *queueStream) back(addr uintptr) {
 		if p.addr != addr || !p.busy {
 			continue
 		}
-		p.busy = false
+		p.busy, p.handed = false, false
 		if p.epoch != b.epoch {
 			break
 		}
@@ -591,7 +600,7 @@ func (b *queueStream) enqueue(p *piece) error {
 		b.since, b.played = time.Now(), 0
 	}
 	p.busy, p.epoch = true, b.epoch
-	if b.started {
+	if b.started && !b.starting {
 		if err := b.hand(p); err != nil {
 			p.busy = false
 			return err
@@ -603,7 +612,25 @@ func (b *queueStream) enqueue(p *piece) error {
 }
 
 func (b *queueStream) hand(p *piece) error {
-	return call("writing", frameworks.queueEnqueue, frame().Int(b.queue).Int(p.addr).Uint32(0).Int(0))
+	// Before the call: the piece may be back before it returns.
+	p.handed = true
+	err := call("writing", frameworks.queueEnqueue, frame().Int(b.queue).Int(p.addr).Uint32(0).Int(0))
+	if err != nil {
+		p.handed = false
+	}
+	return err
+}
+
+// handAll gives the queue the pieces that it does not have yet. mu is held.
+func (b *queueStream) handAll() error {
+	for _, p := range b.order {
+		if !p.handed {
+			if err := b.hand(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // free returns a piece that the queue does not have. mu is held.
@@ -661,7 +688,7 @@ func (b *queueStream) queued() int {
 	n := b.flying
 	if len(b.order) > 0 {
 		t := b.played
-		if b.playing {
+		if b.playing && !b.starting {
 			t += time.Since(b.since)
 		}
 		n -= min(frames(t, b.cfg.rate), b.order[0].frames)
@@ -685,8 +712,11 @@ func (b *queueStream) run(on bool) error {
 			// must not count as late.
 			return b.reset()
 		}
-		b.played += now.Sub(b.since)
 		b.playing = false
+		if b.starting {
+			return nil
+		}
+		b.played += now.Sub(b.since)
 		return call("pausing", frameworks.queuePause, frame().Int(b.queue))
 	}
 	if b.fill != nil && b.fill.frames > 0 {
@@ -694,19 +724,64 @@ func (b *queueStream) run(on bool) error {
 			return err
 		}
 	}
-	if !b.started {
-		for _, p := range b.order {
-			if err := b.hand(p); err != nil {
-				return err
+	b.playing, b.taken, b.since = true, false, now
+	if !b.starting {
+		b.starting = true
+		b.starts.Add(1)
+		go b.start()
+	}
+	return nil
+}
+
+// start starts the queue, and stops or pauses it again if that was asked
+// for while it did.
+func (b *queueStream) start() {
+	defer b.starts.Done()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	defer func() { b.starting = false }()
+	for !b.closed {
+		if b.stale {
+			b.stale = false
+			if err := b.halt(); err != nil {
+				b.ev.lost(err)
+				return
 			}
 		}
-		b.started = true
+		if !b.playing {
+			if b.started {
+				if err := call("pausing", frameworks.queuePause, frame().Int(b.queue)); err != nil {
+					b.ev.lost(err)
+				}
+			}
+			return
+		}
+		err := b.handAll()
+		if err == nil {
+			b.started = true
+			b.mu.Unlock()
+			err = call("starting", frameworks.queueStart, frame().Int(b.queue).Int(0))
+			b.mu.Lock()
+		}
+		if err == nil && b.playing && !b.stale && !b.closed {
+			if !b.taken {
+				b.since = time.Now()
+			}
+			err = b.handAll() // what was written meanwhile
+			if err == nil {
+				return
+			}
+		}
+		if err != nil {
+			b.ev.lost(err)
+			return
+		}
 	}
-	if err := call("starting", frameworks.queueStart, frame().Int(b.queue).Int(0)); err != nil {
-		return err
-	}
-	b.playing, b.taken, b.since = true, false, time.Now()
-	return nil
+}
+
+// halt stops the queue at once; it gives all pieces back. mu is held.
+func (b *queueStream) halt() error {
+	return call("dropping the queue", frameworks.queueStop, frame().Int(b.queue).Uint32(1))
 }
 
 func (b *queueStream) flush() error {
@@ -715,11 +790,11 @@ func (b *queueStream) flush() error {
 	return b.reset()
 }
 
-// reset stops the queue at once; it gives all pieces back. mu is held.
+// reset stops the queue at once and drops what it has. mu is held.
 func (b *queueStream) reset() error {
 	b.epoch++
-	if !b.started {
-		for _, p := range b.order {
+	for _, p := range b.order {
+		if !p.handed {
 			p.busy = false // only we had it
 		}
 	}
@@ -729,7 +804,11 @@ func (b *queueStream) reset() error {
 	if !started {
 		return nil
 	}
-	return call("dropping the queue", frameworks.queueStop, frame().Int(b.queue).Uint32(1))
+	if b.starting {
+		b.stale = true
+		return nil
+	}
+	return b.halt()
 }
 
 func (b *queueStream) drain(stop <-chan struct{}) error {
@@ -783,6 +862,7 @@ func (b *queueStream) close() {
 	// Not waited for: closing a device that is gone can take a while.
 	go func() {
 		<-b.stopped
+		b.starts.Wait()
 		if b.queue != 0 {
 			frame().Int(b.queue).Uint32(1).Call(frameworks.queueStop)
 			frame().Int(b.queue).Uint32(1).Call(frameworks.queueDispose)

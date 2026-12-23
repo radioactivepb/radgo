@@ -46,7 +46,15 @@ func TestLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"", d[0].ID, ""} {
+	// Only the default device plays, unless RADLIB_SOUND_DEVICE has the ID
+	// of another one: the list can have loudspeakers in other rooms.
+	other := os.Getenv("RADLIB_SOUND_DEVICE")
+	for _, x := range d {
+		if other == "" && x.Default {
+			other = x.ID
+		}
+	}
+	for _, id := range []string{"", other, ""} {
 		open := time.Now()
 		p, err := Play(ctx, &tone{n: 44100}, &PlayOptions{Options: Options{Device: id, Name: "radgo sound test"}})
 		if err != nil {
@@ -86,6 +94,10 @@ func TestLive(t *testing.T) {
 		t.Logf("device %q: position %d after 0.5 s, %d and %d in the pause, %d at the end after %v, %d underruns", id, mid, a, b, p.Position(), el, p.Underruns())
 		if mid < 44100/10 || mid > 44100*6/10 || b-a > 441 || p.Position() != 44100 || el < 1200*time.Millisecond || el > 3*time.Second {
 			t.Error("out of range")
+		}
+		// A program may ask for the position while it draws a window.
+		if longest > 200*time.Millisecond {
+			t.Errorf("Position took %v while the device started", longest)
 		}
 		p.Close()
 	}
@@ -130,7 +142,7 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	for _, id := range []string{d[len(d)-1].ID, ""} {
+	for _, id := range []string{other, ""} {
 		time.Sleep(200 * time.Millisecond)
 		if err := p.SetDevice(ctx, id); err != nil {
 			t.Errorf("SetDevice(%q): %v", id, err)

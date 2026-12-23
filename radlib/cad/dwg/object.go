@@ -79,8 +79,8 @@ func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
 
 // newDictObject starts a non-entity object that is an entry of the
 // dictionary dict, or the root dictionary when dict is 0. The dictionary
-// is a reactor of its entries: AutoCAD writes it so, and its AUDIT reports
-// "Dictionary Reactor Missing" otherwise (PROVENANCE.md, "Observed").
+// is a reactor of its entries: AUDIT in AutoCAD 2004 reports "Dictionary
+// Reactor Missing" otherwise (PROVENANCE.md, "Observed").
 // Write the handles with dictHandles.
 func newDictObject(typ int, handle, dict uint64) *object {
 	o := newObject(typ, handle, nil)

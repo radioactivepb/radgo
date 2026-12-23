@@ -523,6 +523,9 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 				return 0, formatErr("object map location: %v", err)
 			}
 			data = data[k:]
+			if lastH+dh < lastH {
+				return 0, formatErr("object map handle over 64 bits")
+			}
 			lastH += dh
 			if dl < -int64(len(b)) || dl > int64(len(b)) {
 				return 0, formatErr("object map location offset %d", dl)

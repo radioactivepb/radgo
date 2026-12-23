@@ -126,6 +126,11 @@ func TestReadUMC(t *testing.T) {
 			t.Errorf("% x: %d, %d, %v, want %d", in, v, n, err, want)
 		}
 	}
+	m := map[uint64]int{}
+	f := &rdFile{b: make([]byte, 100), lim: readLimits(nil)}
+	if _, err := f.objectMap([]byte{0, 4, 0x6B, 1, 0, 0, 0, 2, 0, 0}, m); err != nil || m[107] != 1 {
+		t.Errorf("object map with handle 6B: %v, %v", m, err)
+	}
 	if _, _, err := readUMC([]byte{0x80}); err == nil {
 		t.Error("cut short: no error")
 	}

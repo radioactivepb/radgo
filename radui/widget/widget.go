@@ -594,6 +594,10 @@ func (b *Base) invalidate(over func(Widget) bool) {
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
 	if over(b.self) {
 		r = r.Inset(-overflowMargin)
+	} else {
+		// Letters can reach a little past their advance, and so past a label
+		// measured by it, more so where strokes are widened (macOS).
+		r = r.Inset(-1)
 	}
 	b.root.damageFrom(top, r)
 }

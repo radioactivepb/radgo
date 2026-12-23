@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Stem darkening (#192).
@@ -21,8 +22,8 @@ import (
 // none), so heavy weights and big sizes are left alone. On top of the
 // curve, darkening is full up to 14 device pixels per em and fades out
 // by 18, so it only touches small text. By default only dark text on
-// Linux and the BSDs has it (textLook). macOS's own text rendering
-// already darkens, native text on Windows has none, and since glyphs grow
+// Linux and the BSDs has it (textLook). macOS widens strokes its own way
+// (macBold), native text on Windows has none, and since glyphs grow
 // downwards too, it puts a grey row under the baseline.
 
 // stemDarkenDefault is whether stem darkening is on when
@@ -33,6 +34,36 @@ const (
 	darkenFull = 14 // device px per em up to which darkening is full
 	darkenNone = 18 // and from which there is none
 )
+
+// macLevels is how much wider macOS draws strokes than their outlines, as
+// a share of the em, for each macLevel, and macBoldMax is the most it adds
+// in device pixels. Measured from the ink of AppKit's text (macOS 27.3) in
+// Helvetica Neue and its bold at 11 to 192 pixels per em: the widening
+// that gives the same ink grows with the em up to macBoldMax and is the
+// same for both weights.
+var macLevels = [5]float64{0.013, 0.019, 0.024, 0.0285, 0.0335}
+
+const macBoldMax = 0.69
+
+// macLevel returns the index in macLevels for text in fg: its luminance in
+// linear light, in quarters. AppKit changes the weight at exactly these
+// colours: greys 100, 165, 208 and 241, red 202, green 117, 192 and 241.
+func macLevel(fg gfx.Color) uint8 {
+	lin := func(c uint8) float64 {
+		v := float64(c) / 255
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return uint8(math.Round(4 * (0.2126*lin(fg.R) + 0.7152*lin(fg.G) + 0.0722*lin(fg.B))))
+}
+
+// macBold returns the widening in device pixels at ppem device pixels per
+// em for a macLevel.
+func macBold(ppem float64, level uint8) float64 {
+	return min(macLevels[level]*ppem, macBoldMax)
+}
 
 // darkenCurve is FreeType's default darkening curve: stem width to
 // emboldening, both in device pixels.

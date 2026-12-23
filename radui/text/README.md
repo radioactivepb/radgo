@@ -33,13 +33,13 @@ Colour fonts (emoji) draw through the Renderer like any text. An app that places
 
 ### Text rendering
 
-The Renderer has two effects for text in one colour. Gamma\-correct coverage adjusts each glyph mask for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Stem darkening emboldens glyphs below 18 device pixels per em by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more). By default text gets what comes closest to the system's own:
+The Renderer has two effects for text in one colour. Gamma\-correct coverage adjusts each glyph mask for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Stem darkening emboldens glyphs below 18 device pixels per em by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more). By default text gets what comes closest to the system's own, on macOS with a third effect, wider strokes, in place of those two:
 
 - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35% for white text, at most 0.69 device pixels, as AppKit does, and no gamma correction.
 - Windows: 60% of the gamma correction for light text; dark text is drawn plain.
 - Linux and the BSDs: both for dark text, neither for light text.
 
-Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without either. Both depend only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
+Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
 
 ### Line breaking
 

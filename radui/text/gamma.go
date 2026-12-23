@@ -109,7 +109,7 @@ const (
 	// depends on the size and the lightness of the text (macBold), and
 	// uses no gamma correction. With gamma correction alone black text at
 	// 11 to 20 px had about 20% less ink than AppKit's and white text
-	// about 10% less; with this both are within 3%.
+	// somewhat less; with this both are within 3%.
 	lookMac
 )
 

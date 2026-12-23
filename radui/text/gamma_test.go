@@ -471,7 +471,7 @@ func TestSystemLook(t *testing.T) {
 	}
 	stemDarkenDefault = true
 	for _, o := range []opts{{noGamma: true}, {noDarken: true}, plain} {
-		for _, l := range []textLook{lookLinux, lookWindows} {
+		for _, l := range []textLook{lookLinux, lookWindows, lookMac} {
 			for i, fg := range []gfx.Color{white, black} {
 				bg := []gfx.Color{black, white}[i]
 				if !bytes.Equal(draw(o, l, 14, fg, bg).Pix, draw(o, lookBoth, 14, fg, bg).Pix) {

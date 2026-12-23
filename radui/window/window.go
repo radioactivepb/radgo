@@ -400,6 +400,10 @@ type Window struct {
 	modal         bool
 	owned         []*Window
 	hiddenByOwner bool
+	// sheet is set while a native sheet, such as macOS's print panel,
+	// hangs on the window: it holds back the window's input as a modal
+	// window does (App.admitted).
+	sheet bool
 	// tool is Options.ToolWindow with an Owner (toolwindow.go).
 	tool        bool
 	held        heldInput

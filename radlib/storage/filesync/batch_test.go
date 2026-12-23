@@ -538,3 +538,39 @@ func BenchmarkFirstSync(b *testing.B) {
 		})
 	}
 }
+
+// Two equal files are recorded, but one could not be flushed. Its absence
+// is no deletion then.
+func TestRecordedNotDurable(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "other", "o")
+	p.save(p.a, "x", "one")
+	p.save(p.b, "x", "one")
+	p.noFlushOnA()
+	p.sync()
+	p.a.removeAll("x")
+	p.sync()
+	p.want("x", "one")
+}
+
+// When a folder cannot be made durable, the state must not say that its
+// files are there.
+func TestFolderFlushFails(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "other", "o")
+	p.later()
+	p.save(p.a, "x", "one")
+	errIO := errors.New("I/O error")
+	p.hook = func(side Side, op string, paths ...string) error {
+		if _, ok := p.b.files(false)["x"]; ok && op == "syncdir" {
+			return errIO
+		}
+		return nil
+	}
+	if _, err := p.later(); !errors.Is(err, errIO) {
+		t.Errorf("Sync: %v", err)
+	}
+	if ok, err := p.s.st.has("x"); ok || err != nil {
+		t.Errorf("x has a record: %v, %v", ok, err)
+	}
+}

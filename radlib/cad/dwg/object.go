@@ -44,6 +44,7 @@ const (
 	typeVpEntCtl     = 0x46
 	typeVpEntHdr     = 0x47
 	typeMlinestyle   = 0x49
+	typeLwpolyline   = 0x4D
 	typeHatch        = 0x4E
 )
 

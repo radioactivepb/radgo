@@ -117,10 +117,16 @@ func lineHead(handle uint64, color func(w *bitWriter)) (*bitWriter, int) {
 
 func lineFile(t *testing.T) (b []byte, line, layer uint64) {
 	t.Helper()
+	return lineFileAs(t, R2004)
+}
+
+// lineFileAs is a file with one line on layer L, and their handles.
+func lineFileAs(t *testing.T, ver Version) (b []byte, line, layer uint64) {
+	t.Helper()
 	b = mustWriteAs(t, &drawing.Drawing{
 		Layers:   []drawing.Layer{{Name: "L"}},
 		Entities: []drawing.Entity{&drawing.Line{Style: drawing.Style{Layer: "L"}, P2: drawing.Point{X: 1}}},
-	}, R2004)
+	}, ver)
 	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +135,11 @@ func lineFile(t *testing.T) (b []byte, line, layer uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := f.obj(ms.owned[0], typeLine)
+	h := ms.first
+	if ver >= R2004 {
+		h = ms.owned[0]
+	}
+	o, err := f.obj(h, typeLine)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -80,6 +80,49 @@ func TestThemeFind(t *testing.T) {
 	}
 }
 
+// With several names the theme goes before the name: the user's theme
+// with an old name wins over a new name in what it inherits, and that
+// over the "default" theme (#251).
+func TestThemeFindAny(t *testing.T) {
+	user, sys := t.TempDir(), t.TempDir()
+	writeTheme(t, user, "Mine", "Base", 1, "xterm")
+	writeTheme(t, sys, "Mine", "", 2, "ibeam", "wait")
+	writeTheme(t, sys, "Base", "", 3, "text", "watch")
+	writeTheme(t, sys, "default", "", 4, "text", "progress", "hand2")
+
+	th := &Theme{Name: "Mine", Path: []string{user, sys}}
+	for _, c := range []struct {
+		names string
+		size  int // identifies the theme the file came from
+	}{
+		{"text xterm", 1},     // not Base's or default's "text"
+		{"ibeam xterm", 2},    // in one theme the first name wins, in any directory
+		{"xterm ibeam", 1},    //
+		{"progress watch", 3}, // an inherited theme before "default"
+		{"pointer hand2", 4},  // only "default" has one
+		{"../x . text", 3},    // names that can't be a file are skipped
+		{"text", 3},           // one name: as Find
+	} {
+		names := strings.Fields(c.names)
+		f, err := th.LoadAny(names...)
+		if err != nil {
+			t.Errorf("%s: %v", c.names, err)
+			continue
+		}
+		if f.Images[0].Size != c.size {
+			t.Errorf("%s: from theme with size %d, want %d", c.names, f.Images[0].Size, c.size)
+		}
+	}
+	for _, names := range [][]string{nil, {""}, {"nope", "none"}, {"..", "a/b"}} {
+		if _, err := th.FindAny(names...); !errors.Is(err, ErrNotFound) {
+			t.Errorf("FindAny(%q): err = %v, want ErrNotFound", names, err)
+		}
+		if _, err := th.LoadAny(names...); !errors.Is(err, ErrNotFound) {
+			t.Errorf("LoadAny(%q): err = %v, want ErrNotFound", names, err)
+		}
+	}
+}
+
 func TestThemeLoadBadFile(t *testing.T) {
 	dir := t.TempDir()
 	writeTheme(t, dir, "T", "", 1)

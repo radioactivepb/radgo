@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.4.1)
+
+### RadUI
+- widget: text pasted from Word into a RichEditor has no extra space after a word with a comment (#242).
+
 ## 0.4.0 (2026-12-23)
 
 Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md).

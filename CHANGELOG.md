@@ -22,6 +22,7 @@ Branch `v0.4`.
 - app/instance (#180, behaviour change on Windows): works on Windows, where `Lock` and `Start` returned `ErrUnsupported`. A later launch also lets the running one bring its window to the front. RadUI programs with `AppOptions.SingleInstance` therefore keep to one copy on Windows too.
 - sys/notify: `Options.StartOnClick` keeps notifications clickable after the program has ended, on Windows: they stay in Notification Center, and a click starts the program again and arrives in `Events` (#61, Experimental). `IsActivation` recognizes such a start.
 - sys/fswatch: on Windows, polling no longer reports an error for a file that is deleted while a virus scanner holds it; it is sent on Errors, once, only when it lasts 2 seconds (#170). Watches with a directory handle report it at once, as before.
+- sys/nowplaying (Windows): `Options.DesktopEntry` is now the AppUserModelID of the media session, so a program installed with a Start Menu shortcut that carries it (app/install with the same `App.ID`) can be named in the media controls instead of "Unknown app". Without `Options.Window` only; not yet seen on a real machine (#115).
 - net/mailmsg: a header line that holds encoded words is at most 76 characters long, the limit of RFC 2047, not 78 (#85).
 - app/cron: `Schedule.Prev` no longer loops forever for a time before 1970 in a time zone that consists only of a rule, such as one made by hand (#117).
 - text/vt: `Screen.HistoryEdits` counts the changes to lines that are in the history already, for programs that keep a drawing of them (Experimental).

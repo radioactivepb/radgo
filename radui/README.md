@@ -858,8 +858,12 @@ useful under a headless compositor.
   MIME-named formats) and shows Explorer's drag image; it is untested on
   real Windows (issues #52, #36). A picture dragged from Edge or Chrome
   arrives as a picture (#65), and so should a single picture attached to a
-  mail, which is untested. Not yet: other virtual files dropped from a
-  mail app or a zip folder, and a drag image for drags out. Input methods
+  mail, which is untested. Other virtual files, dropped from a mail app
+  or a zip folder, arrive as a `text/uri-list` of files written to a
+  temporary folder (#65, untested with Outlook and Explorer): copy what
+  you keep before the App closes, which removes them. An image dragged
+  out is offered as a file too (#119), in the same folder. Not yet: a
+  drag image for drags out. Input methods
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is

@@ -125,3 +125,30 @@ func TestDecodePicture(t *testing.T) {
 		}
 	}
 }
+
+// An image dragged out with no file of its own is written as one (#119).
+func TestDragImageFile(t *testing.T) {
+	one := []byte{1}
+	for _, c := range []struct {
+		data      map[string][]byte
+		mime, ext string
+	}{
+		{map[string][]byte{"text/plain": one}, "", ""},
+		{map[string][]byte{"image/jpeg": one, "Image/PNG; x=y": one}, "Image/PNG; x=y", "png"},
+		{map[string][]byte{"image/webp": one, "image/jpeg": one, "image/gif": one, "text/plain": one}, "image/gif", "gif"},
+		{map[string][]byte{"image/png": nil, "image/svg+xml": one}, "image/svg+xml", "svg"},
+		{map[string][]byte{"image/x-unknown": one}, "", ""},
+		{map[string][]byte{"image/png": one, "text/uri-list": []byte("https://example.com/")}, "", ""},
+	} {
+		for range 10 { // map order
+			if m, e := dragImageFile(c.data); m != c.mime || e != c.ext {
+				t.Fatalf("%v: %q %q, want %q %q", c.data, m, e, c.mime, c.ext)
+			}
+		}
+	}
+	for _, p := range pictureTypes {
+		if got := (virtualFile{name: "image." + pictureExt(p.mime)}).mime(); got != p.mime {
+			t.Errorf("%s: written as a name of %q", p.mime, got)
+		}
+	}
+}

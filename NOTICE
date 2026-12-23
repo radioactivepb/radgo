@@ -744,7 +744,7 @@ is next to it in Noto-LICENSE-OFL.txt.
 Part 2: radui
 =============
 
-The sections below are numbered U1 to U5 so they do not clash with part 1.
+The sections below are numbered U1 to U6 so they do not clash with part 1.
 radui itself is licensed under the MIT License, see LICENSE. This part
 records the protocol definitions the Wayland packages are written from.
 
@@ -762,6 +762,7 @@ Package map
   radui/platform/wayland          wayland-protocols, see U2         MIT (Expat), one HPND
   radui/platform/wayland/staging  wayland-protocols staging, see U3 MIT (Expat)
   radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
+  radui/text (hint.go)            FreeType 2.13.2 auto-hinter       FreeType License, see U6
 
 
 U1. Wayland core protocol (radui/platform/wayland)
@@ -885,3 +886,22 @@ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+U6. FreeType (radui/text)
+-------------------------
+radui/text/hint.go, the slight hinting of radui/text, is written for this
+module, but its rules and constants are taken from FreeType 2.13.2's Latin
+auto-hinter (src/autofit: aflatin.c, afhints.c, afblue.dat, afranges.c): the
+letters that define the blue zones, the character ranges, the x-height
+adjustment, and how segments are found, linked and placed. It is not the
+original FreeType code and gives other results. https://freetype.org
+
+    Portions of this software are copyright © 2023 The FreeType
+    Project (https://freetype.org).  All rights reserved.
+
+FreeType is dual-licensed; this module uses it under the FreeType License
+(FTL), whose full text is in LICENSES/FTL.txt. The licence asks that
+documentation of a product distributed in binary form states that the
+software is based in part of the work of the FreeType Team, so a program
+that includes radui/text must say so.

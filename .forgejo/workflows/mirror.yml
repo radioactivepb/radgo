@@ -35,6 +35,10 @@ jobs:
           MIRROR_RULES: ${{ secrets.MIRROR_RULES }}
           MIRROR_MAILMAP: ${{ secrets.MIRROR_MAILMAP }}
           MIRROR_GH_TOKEN: ${{ secrets.MIRROR_GH_TOKEN }}
+          # Work branches that need no tests there and stay on Forgejo only.
+          MIRROR_SKIP: >-
+            bench-data fix/dwg-autocad-2004 v0.3-105-* v0.4-105-cli-live-redraw
+            v0.4-160-prompt-lt v0.4-7-win-diag
         run: |
           if [ -z "$MIRROR_RULES" ]; then echo "MIRROR_RULES is not set: nothing to do"; exit 0; fi
           apt-get update -q >/dev/null && apt-get install -y -q git-filter-repo >/dev/null

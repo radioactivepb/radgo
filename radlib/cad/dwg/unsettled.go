@@ -2,9 +2,9 @@ package dwg
 
 import "git.radon.win/radon/radgo/radlib/cad/drawing"
 
-// What the ODA spec leaves open about R2004, or says in two ways, and that
-// no file of AutoCAD has settled yet. Each choice is made here and nowhere
-// else, and listed under "Open in R2004" in PROVENANCE.md.
+// What the ODA spec leaves open, or says in two ways, and that no file of
+// AutoCAD has settled yet, nearly all of it about R2004. Each choice is made
+// here and nowhere else, and listed under "Open in R2004" in PROVENANCE.md.
 
 // lzOffsetBias is what is added to an offset field of a copy to get the
 // distance back from the current position (§4.7 pp. 32-34). The spec
@@ -75,3 +75,10 @@ func appString(s string) []byte {
 	n := len(s) + 1
 	return append(append([]byte{byte(n), byte(n >> 8)}, s...), 0)
 }
+
+// lwClosed is the flag of an LWPOLYLINE that is closed, in R2000 too. The
+// spec's list (§20.4.85 pp. 204-205) has none. But the spec's own example
+// (pp. 205-206) has the flags 528, 16 for its bulges and 512, which is not
+// in the list, and draws the outline of a shaft from (0,0) to (0,30) that is
+// no outline unless it is closed.
+const lwClosed = 512

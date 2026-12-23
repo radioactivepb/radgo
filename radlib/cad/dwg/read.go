@@ -1770,6 +1770,12 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 			return nil, err
 		}
 		e = p
+	case o.typ == typeLwpolyline, o.typ >= 500 && f.classes[o.typ].dxf == "LWPOLYLINE":
+		p, err := f.lwpolyline(o, st)
+		if err != nil {
+			return nil, err
+		}
+		e = p
 	case o.typ == typeHatch, o.typ >= 500 && f.classes[o.typ].dxf == "HATCH": // the class form is what Write made before 2026-12-23
 		h, err := f.hatch(o, st)
 		if err != nil {
@@ -1963,6 +1969,93 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	}
 	if err := so.done(); err != nil {
 		return nil, err
+	}
+	return p, nil
+}
+
+// Flags of an LWPOLYLINE (§20.4.85 pp. 204-205): the fields it has. See
+// lwClosed for one more.
+const (
+	lwNormal    = 1
+	lwThickness = 2
+	lwWidth     = 4 // one for all
+	lwElevation = 8
+	lwBulges    = 16
+	lwWidths    = 32   // two for each vertex
+	lwIDs       = 1024 // R2010 and later
+)
+
+// lwpolyline decodes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form),
+// which Write does not make: AutoCAD stores its polylines so.
+func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
+	m := o.main
+	p := &drawing.Polyline{Style: st}
+	fl := int(m.bs())
+	width, elev, thickness, normal := 0.0, 0.0, 0.0, [3]float64{0, 0, 1}
+	if fl&lwWidth != 0 {
+		width = m.bd()
+	}
+	if fl&lwElevation != 0 {
+		elev = m.bd()
+	}
+	if fl&lwThickness != 0 {
+		thickness = m.bd()
+	}
+	if fl&lwNormal != 0 {
+		normal = m.bd3r()
+	}
+	n, bulges, widths := int(m.bl()), 0, 0
+	if fl&lwBulges != 0 {
+		bulges = int(m.bl())
+	}
+	if fl&lwWidths != 0 {
+		widths = int(m.bl())
+	}
+	switch {
+	case m.err != nil:
+		return p, nil // done reports it
+	case fl&lwIDs != 0:
+		return nil, unsupported("LWPOLYLINE with vertex identifiers")
+	case planar(thickness, normal) != nil || elev != 0:
+		return nil, unsupported("LWPOLYLINE out of the XY plane")
+	case n == 0:
+		return nil, unsupported("LWPOLYLINE without vertices")
+	// The first point takes 128 bits, each other one 4 or more.
+	case n < 0 || n-1 > (o.end-m.p-128)/4:
+		return nil, formatErr("LWPOLYLINE of %d vertices", n)
+	case bulges != 0 && bulges != n || widths != 0 && widths != n:
+		return nil, formatErr("LWPOLYLINE of %d vertices, %d bulges and %d widths", n, bulges, widths)
+	}
+	if err := f.take(n); err != nil {
+		return nil, err
+	}
+	p.Closed = fl&lwClosed != 0
+	p.Vertices = make([]drawing.Vertex, n)
+	var at drawing.Point
+	for i := range p.Vertices {
+		if i == 0 {
+			at = drawing.Point{X: m.rd(), Y: m.rd()}
+		} else {
+			at = drawing.Point{X: m.dd(at.X), Y: m.dd(at.Y)}
+		}
+		p.Vertices[i].P = at
+	}
+	for i := 0; i < bulges; i++ {
+		p.Vertices[i].Bulge = m.bd()
+	}
+	for i := 0; i < widths && m.err == nil; i++ {
+		w1, w2 := m.bd(), m.bd()
+		if i == 0 && fl&lwWidth == 0 {
+			width = w1
+		}
+		if (w1 != width || w2 != width) && m.err == nil {
+			return nil, unsupported("LWPOLYLINE with widths %v and %v", w1, w2)
+		}
+	}
+	p.LineWidth = width
+	if m.err == nil && m.p != o.end {
+		// A flag that the spec does not list may add a field.
+		return nil, formatErr("LWPOLYLINE with flags %#x: data ends at bit %d, not %d", fl, m.p, o.end)
 	}
 	return p, nil
 }

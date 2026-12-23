@@ -23,11 +23,12 @@ type Surface struct {
 	// Tolerance is the curve flattening tolerance in device pixels.
 	Tolerance float64
 
-	st    state
-	stack []state
-	ras   rasterizer
-	mp    maskedPainter // reused by wrap
-	layer *layer        // innermost SaveLayer target, nil for the surface
+	st      state
+	stack   []state
+	ras     rasterizer
+	mp      maskedPainter // reused by wrap
+	lcdFull []uint8       // full coverage, for drawLCD
+	layer   *layer        // innermost SaveLayer target, nil for the surface
 }
 
 type state struct {

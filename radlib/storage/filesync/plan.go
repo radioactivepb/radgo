@@ -685,7 +685,9 @@ func (pl *planner) twoFiles(p string, x [2]*item, base *baseNode, dep *step) (ke
 		}
 	}
 	for i := range x {
-		if same[i] {
+		// Without old versions a replaced file is gone. So not if the change
+		// may be damage from a power cut.
+		if same[i] && (pl.s.opt.KeepOld >= 0 || !base.rec.side[Side(i).other()].unsure) {
 			pl.add(&step{
 				Action: Action{Op: Replace, Side: Side(i), Path: p, Size: x[Side(i).other()].size},
 				phase:  phaseCopy, src: x[Side(i).other()], dst: x[i], base: base.rec.hash,

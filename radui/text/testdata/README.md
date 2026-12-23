@@ -35,3 +35,11 @@ layout feature:
   are this package's own renderings at wght 300, 400 and 700
   (`go test -run VariableWeightGolden -update`), kept as a regression
   check after review by eye.
+- `hint/freetype.json`: FreeType 2.13.2's light hinting of `dejavu.ttf`
+  and `inter.otf` (ASCII letters, digits and punctuation; the two subsets
+  have no Greek or Cyrillic) at 9 to 20, 12.5 and 13.33 px, for the
+  hinter's tests (`hintfixture_test.go`). Written by
+  `python3 scripts/ft-hint-fixtures.py` from the repository root, which
+  needs `libfreetype.so.6` 2.13.2 and describes the format; CI does not run
+  it. The values are FreeType's output for the fonts above, under their
+  licenses.

@@ -249,3 +249,41 @@ func preferred(goos, family, lang string) []string {
 	add(last...)
 	return out
 }
+
+// Rendering returns the desktop's text rendering settings for family (a
+// generic family such as "system-ui" or "monospace", or any family
+// name; empty means none in particular): antialiasing, hinting, hint
+// style, subpixel order and LCD filter. Each is taken from the desktop
+// environment's settings (GNOME through the settings portal, KDE from
+// kdeglobals) and, where those do not set it, from fontconfig's
+// configuration as it applies to family in the user's locale. A field
+// neither sets is zero (see fontconfig.Rendering). Systems without
+// fontconfig, such as macOS and Windows, get the zero Rendering.
+//
+// It uses the settings Preferred reads, once per process, so a change in
+// the system's settings applies at the next start. Its first call in a
+// process has the cost SansSerif's has, without the font scan.
+//
+// Experimental: new in 0.4.
+func Rendering(family string) fontconfig.Rendering {
+	return rendering(runtime.GOOS, family)
+}
+
+func rendering(goos, family string) fontconfig.Rendering {
+	if !usesFontconfig(goos) {
+		return fontconfig.Rendering{}
+	}
+	var r fontconfig.Rendering
+	if d := userDesktop(); d != nil {
+		r = d.Rendering
+	}
+	if c := userConfig(); c != nil {
+		lang := localeLang()
+		p := fontconfig.Pattern{Lang: cmp.Or(configLang(lang), lang)}
+		if family != "" {
+			p.Families = []string{family}
+		}
+		r = r.Or(c.Rendering(p, family))
+	}
+	return r
+}

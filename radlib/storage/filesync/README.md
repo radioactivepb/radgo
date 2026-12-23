@@ -17,6 +17,7 @@ It is made for people's documents and photos, so losing nothing comes before eve
 - A sync that would delete many files, or whose one folder has become empty, stops before it changes anything (DeleteError).
 - Clocks never decide which version wins. They may be wrong.
 - A sync that was interrupted, by a crash or a power cut too, is made good by the next one.
+- A copy gets its name only once it is on disk as a whole. A file that the disk has no room for is reported (ErrDiskFull), and the others are synced.
 
 ### Quick start
 
@@ -63,15 +64,15 @@ The old versions in ".filesync\-old" are removed after Options.KeepOld by a late
 
 ### What is synced
 
-Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that the other side cannot hold, such as "a:b" on Windows. Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
+Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that a side cannot hold or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
 
-Names that start with ".filesync\-" belong to this package.
+Names that start with ".filesync\-" belong to this package. On drives that cannot store extended attributes, such as USB sticks with FAT or exFAT, macOS keeps them in a file ".\_x" beside each x. On a Mac those are left out. A ".\_x" with no x beside it is reported in Result.Skipped, and so is one on the other side. Do not use such names for files of your own there: macOS replaces or removes ".\_x" whenever a program, or a sync, puts an x beside it. Other systems take what a Mac left there for ordinary files; Options.Ignore can leave them out.
 
 ### Limits
 
 A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
 
-A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file.
+A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
 
 A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links (FAT on some systems), a file that somebody else makes in the very moment between the last check and the rename is lost.
 
@@ -260,14 +261,19 @@ var (
     // ErrSpecial: neither a file nor a folder, such as a device, a named
     // pipe or a Windows junction.
     ErrSpecial = errors.New("filesync: not a file or folder")
-    // ErrName: the other side cannot hold a file of this name.
-    ErrName = errors.New("filesync: name not possible on the other side")
+    // ErrName: the other side cannot hold a file of this name, or this side
+    // cannot open it, as Windows with a file named "aux" that another system
+    // made. Also a "._" file where macOS uses such names for its own.
+    ErrName = errors.New("filesync: name not possible on one of the sides")
     // ErrNameClash: the other side treats this name and that of a
     // neighbour as the same ("Readme" and "README").
     ErrNameClash = errors.New("filesync: name is the same as another one on the other side")
     // ErrNotEmpty: a folder deleted on one side still holds something on
     // the other that is not synced, such as ignored files.
     ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
+    // ErrDiskFull: there was no room for the file. Smaller ones may have
+    // been synced all the same.
+    ErrDiskFull = errors.New("filesync: disk is full")
     // ErrLeftover: a temporary file of another pair of folders, which may
     // be syncing now or was interrupted. If that pair, or its state file,
     // is gone, a file with "-h" in its name may be the only copy of a
@@ -746,7 +752,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error)
 
 Apply does what a plan of this Syncer says. A path that has changed since the plan was made is left alone and reported in Result.Failed; Apply never does more than the plan shows.
 
-Errors: \*DeleteError when the plan has a Stop and AllowDeletes is not set, and ErrStalePlan for a plan that was used, is older than the last Apply, or came from another Syncer; both before anything was changed. ErrIncomplete when some paths could not be synced. When ctx ends or the disk is full, Apply stops with that error; the Result has what was done, and the next sync goes on from there.
+Errors: \*DeleteError when the plan has a Stop and AllowDeletes is not set, and ErrStalePlan for a plan that was used, is older than the last Apply, or came from another Syncer; both before anything was changed. ErrIncomplete when some paths could not be synced; it matches ErrDiskFull too if that was a reason. When ctx ends, Apply stops with its error; the Result has what was done, and the next sync goes on from there.
 
 <a name="Syncer.Close"></a>
 ### func (\*Syncer) Close

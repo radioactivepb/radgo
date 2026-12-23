@@ -248,6 +248,14 @@ is that the role, name, value and state are all there and right.
 70. Quit the app with File > Quit while VoiceOver is on. Expected: no
     crash report.
 
+70a. In `examples/composer`, press Shift-Tab until the keyboard is on a
+    toolbar button, then move the VoiceOver cursor alone (VO-Right) to
+    the message field and type, without Tab or a click. Expected: the
+    letters arrive in the field (issue #244).
+70b. In the gallery's "Lists" tab, move the VoiceOver cursor over the
+    lists, the tree and the tab bar and back. Expected: it never jumps
+    or sticks, no row gets selected, no tab opens by itself.
+
 ## L. Accessibility Inspector (Xcode > Open Developer Tool >
 Accessibility Inspector)
 

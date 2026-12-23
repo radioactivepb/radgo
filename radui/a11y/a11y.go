@@ -16,8 +16,8 @@
 // called window.NewApp), and Options.Native must give each window's
 // NSView (window.Window.Native). AppKit asks the elements the adapter
 // makes for what they show without calling into Go, except for a part
-// of a text field's text, which a goroutine answers from the latest tree
-// while AppKit waits; requests come back as calls recorded while the
+// of a text field's text and what can be set on an element, which a
+// goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the
 // window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
 // environment variable RADUI_A11Y set to a true value (for Accessibility
@@ -26,8 +26,9 @@
 // F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
-// and assistive technologies can set a text field's selection and text
-// but not values or focus; they press, increment and decrement. A
+// and assistive technologies can set the keyboard focus and a text
+// field's selection and text but not values; they press, increment and
+// decrement. A
 // password field gives none of its text, not even its length. A terminal
 // (RoleTerminal) takes no selection, so VoiceOver may not read the
 // letter its cursor moves to. A dialog's title and message are announced

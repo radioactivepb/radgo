@@ -95,11 +95,11 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		target /= s.flacBlock
 	}
 	// Bisect for a region, then scan it for the last page at or before target.
-	// Both end where the next group of a chained file begins, whose streams
-	// can have the same serial number.
+	// Both end where the next group of a chained file uses the serial number
+	// again.
 	lo, end := rd.base+s.hdrEnd, rd.size
 	for _, x := range rd.order {
-		if x.group > s.group {
+		if x.group > s.group && x.serial == s.serial {
 			end = min(end, rd.base+x.bosPos)
 		}
 	}
@@ -134,13 +134,18 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		if rd.otherGroup(s, pg, lo+pg.Pos) {
 			break
 		}
-		if pg.Serial != s.serial || pg.Granule == -1 || lo+pg.Pos-rd.base <= s.hdrEnd {
+		if pg.Serial != s.serial || lo+pg.Pos-rd.base <= s.hdrEnd {
 			continue
 		}
-		if s.frames(pg.Granule) > target {
+		if pg.Granule != -1 {
+			if s.frames(pg.Granule) > target {
+				break
+			}
+			best = lo + pg.Pos
+		}
+		if pg.Flags&FlagEOS != 0 {
 			break
 		}
-		best = lo + pg.Pos
 	}
 	if best < 0 {
 		// Target is before the end of the first data page: start from the
@@ -186,10 +191,11 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	return nil
 }
 
-// otherGroup says whether pg, at offset off of the source, begins a group
-// after that of s, which may not have been read yet.
+// otherGroup says whether pg, at offset off of the source, begins another
+// stream with the serial number of s, in a group that may not have been read
+// yet.
 func (rd *Reader) otherGroup(s *stream, pg *Page, off int64) bool {
-	if pg.Flags&FlagBOS == 0 {
+	if pg.Flags&FlagBOS == 0 || pg.Serial != s.serial {
 		return false
 	}
 	x := rd.bos[bosKey{pg.Serial, off - rd.base}]

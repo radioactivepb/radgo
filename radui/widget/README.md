@@ -6591,7 +6591,7 @@ Offset returns how far the text is scrolled, in logical pixels.
 func (c *CodeEditor) OffsetAt(p gfx.Point) int
 ```
 
-OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them).
+OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them). OffsetRect answers in window coordinates: subtract WindowRect's X and Y from a point of its rectangle before passing it here.
 
 <a name="CodeEditor.OffsetRect"></a>
 ### func (\*CodeEditor) OffsetRect
@@ -6600,7 +6600,7 @@ OffsetAt returns the text offset nearest p, a point in the editor's coordinates 
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
-OffsetRect returns the rectangle of the character at off, in window coordinates, one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
+OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6672,7 +6672,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -10306,7 +10306,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions

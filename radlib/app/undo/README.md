@@ -25,7 +25,7 @@ The stack also covers what Edit menus need beyond a plain list:
 - Merging: a command that implements [Merger](<#Merger>) can absorb the next one, so a run of keystrokes becomes one "Typing" step. Undo, Redo, [Stack.SetClean](<#Stack.SetClean>) and [Stack.BreakMerge](<#Stack.BreakMerge>) end a run.
 - Grouping: commands between [Stack.BeginGroup](<#Stack.BeginGroup>) and [Stack.EndGroup](<#Stack.EndGroup>) become one step ("Undo Move 12 Files"). [Stack.AbortGroup](<#Stack.AbortGroup>) reverts a group that failed half way. [Stack.Group](<#Stack.Group>) does both around a function. Groups nest.
 - The clean mark: [Stack.SetClean](<#Stack.SetClean>) after a save, and [Stack.IsClean](<#Stack.IsClean>) reports whether the document matches what was saved, even after undoing past the save and redoing back to it.
-- Limits: [Options.MaxSteps](<#Options>) and [Options.MaxBytes](<#Options>) (for commands that implement [Sizer](<#Sizer>)) drop the oldest steps. Both have defaults.
+- Limits: [Options.MaxSteps] and [Options.MaxBytes] (for commands that implement [Sizer](<#Sizer>)) drop the oldest steps. Both have defaults.
 - Change notification: [Stack.OnChange](<#Stack.OnChange>) calls a function after every change, so menu items can be enabled and relabelled.
 
 A Stack is not safe for concurrent use; use it from one goroutine, usually the UI's. Commands run on the caller's goroutine. While a command runs, every method that would change the stack does nothing and returns [ErrBusy](<#ErrEmpty>), so a document's own change hook that records edits, in groups or not, does not record the stack's undo and redo as new edits. The exception is [Stack.SetClean](<#Stack.SetClean>), which then drops the clean mark. [Stack.Busy](<#Stack.Busy>) tells whether a command runs. CanUndo, IsClean and the like still describe the state before that command; while [Stack.AbortGroup](<#Stack.AbortGroup>) reverts a group, they describe the state it is going back to, with that group closed.
@@ -139,13 +139,13 @@ func main() {
 
 ## Constants
 
-<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the number of bytes kept when [Options.MaxBytes](<#Options>) is 0: 256 MiB.
+<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the number of bytes kept when [Options.MaxBytes] is 0: 256 MiB.
 
 ```go
 const DefaultMaxBytes = 256 << 20
 ```
 
-<a name="DefaultMaxSteps"></a>DefaultMaxSteps is the number of undo steps kept when [Options.MaxSteps](<#Options>) is 0.
+<a name="DefaultMaxSteps"></a>DefaultMaxSteps is the number of undo steps kept when [Options.MaxSteps] is 0.
 
 ```go
 const DefaultMaxSteps = 1000
@@ -252,7 +252,7 @@ type Options struct {
 <a name="Sizer"></a>
 ## type Sizer
 
-A Sizer is a [Command](<#Command>) that reports roughly how much memory it holds, in bytes, for [Options.MaxBytes](<#Options>). A command that is not a Sizer counts as 0 bytes. The stack asks when it records the command, and again after each merge, Undo and Redo, so the size may change with them.
+A Sizer is a [Command](<#Command>) that reports roughly how much memory it holds, in bytes, for [Options.MaxBytes]. A command that is not a Sizer counts as 0 bytes. The stack asks when it records the command, and again after each merge, Undo and Redo, so the size may change with them.
 
 ```go
 type Sizer interface {

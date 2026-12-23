@@ -11,7 +11,7 @@ Package filesync keeps two folders in step, in both directions: what is new, cha
 It is made for people's documents and photos, so losing nothing comes before everything else:
 
 - A file is replaced or deleted only after it was moved aside, read again, and found to be what both sides had at the last sync.
-- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side.
+- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side. The days are counted by this computer's clock: if it was far off at a sync, or jumps, old versions go sooner or later than that.
 - A file changed on both sides is kept in both versions. Folder A's keeps the name, B's becomes "name (conflict 2026\-12\-22).txt", and both go to both sides. A change beats a deletion.
 - A file counts as deleted only when that is certain. What cannot be read is left alone on both sides and reported.
 - A sync that would delete many files, or whose one folder has become empty, stops before it changes anything (DeleteError).
@@ -26,7 +26,10 @@ a, err := filesync.Dir("/home/ann/Documents", nil)
 if err != nil {
 	return err
 }
-b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: "ann's stick"})
+// stickID is something read from the drive itself, such as its volume
+// ID or a file the app once put there: never a fixed name for whatever
+// is mounted at the path (see DirOptions.ID).
+b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: stickID})
 if err != nil {
 	return err
 }
@@ -51,7 +54,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Ask the user, then:
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements are not limited: where an older copy of a folder can turn up under the same ID, as with a second drive at the same path, its files replace the newer ones (which are kept as old versions), so show the Plan first if that can happen. Ask the user, then:
 
 ```
 p, err := s.Plan(ctx)
@@ -374,8 +377,10 @@ type DirOptions struct {
     // ID names the folder in the state file. Empty means its absolute
     // path. Set it for a folder whose path changes, such as one on a
     // removable drive that gets another drive letter. It must name this
-    // one folder for sure: with the state of another folder, files would
-    // look deleted.
+    // one folder for sure, so take it from the drive itself (its volume
+    // ID, or a file the app put there) and not from the place it is
+    // mounted at: with the state of another folder, files would look
+    // deleted, and older versions would replace newer ones.
     ID string
 }
 ```

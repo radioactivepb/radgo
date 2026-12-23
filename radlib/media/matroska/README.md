@@ -312,8 +312,9 @@ type Reader struct {
     Title                 string
     MuxingApp, WritingApp string
     // Duration is the segment's length from its Info element, or 0 when
-    // the file does not say (live streams, some muxers). It is the same
-    // length every Track.Duration holds, as a time.Duration.
+    // the file does not say (live streams, some muxers). It is the end of
+    // the last block. Every Track.Duration holds it less the delay of the
+    // track, which is too long for a track that ends before the others.
     Duration time.Duration
     // contains filtered or unexported fields
 }
@@ -410,7 +411,7 @@ Frames of tracks with ContentEncodings are returned decoded: header stripping (C
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. For tracks with a seek pre\-roll (Opus), t is moved back by it first. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
+Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. For tracks with a seek pre\-roll (Opus), t is moved back by it first. A t less than 0 reaches packets from before the start, which a cut file can have; a t before the first packet means that one. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
 
 <details><summary>Example</summary>
 <p>

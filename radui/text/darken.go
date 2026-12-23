@@ -20,10 +20,10 @@ import (
 // pixel get 0.4 px, of 1 to 1.667 px 0.275 px, of 2.333 px or more
 // none), so heavy weights and big sizes are left alone. On top of the
 // curve, darkening is full up to 14 device pixels per em and fades out
-// by 18, so it only touches small text. It is off by default on macOS,
-// whose own text rendering already darkens, so radui text matches the
-// native apps there, on Windows, and for light text on Linux and the BSDs
-// (textLook).
+// by 18, so it only touches small text. By default only dark text on
+// Linux and the BSDs has it (textLook). macOS's own text rendering
+// already darkens, native text on Windows has none, and since glyphs grow
+// downwards too, it puts a grey row under the baseline.
 
 // stemDarkenDefault is whether stem darkening is on when
 // Renderer.NoStemDarkening is false.

@@ -14,6 +14,15 @@ type Mask struct {
 	Stride int
 	W, H   int
 	X, Y   int
+
+	// LCD means Pix holds three coverages per pixel, for its red, green
+	// and blue, and Stride is at least 3*W: text antialiased at the
+	// screen's subpixels. DrawMask blends each channel by its own
+	// coverage where the surface is opaque, and by the mean of the three
+	// elsewhere, as it does for paints that are not a Color and in blend
+	// modes other than SrcOver. Canvases other than a Surface may not
+	// know LCD masks. Experimental: new in 0.4.
+	LCD bool
 }
 
 // RasterizeMask fills p, transformed by m, into a mask that covers exactly
@@ -202,6 +211,10 @@ func maskBox(m *Mask, x, y int) (image.Rectangle, bool) {
 }
 
 func (s *Surface) drawMask(m *Mask, x, y int, paint Paint) {
+	if m.LCD {
+		s.drawLCD(m, x, y, paint)
+		return
+	}
 	pt := s.wrap(s.painterFor(paint))
 	if pt == nil {
 		return

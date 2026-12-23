@@ -55,8 +55,9 @@ func Path() (string, bool) {
 // AppImage it runs from, else os.Executable. Use it for a command that
 // is kept (a service, a login item, a file type): the executable inside
 // an AppImage is gone when the program ends. For that reason it fails
-// when the executable lies inside $APPDIR but Path does not accept
-// $APPIMAGE, for example because the image was moved since.
+// when the executable lies in the runtime's temporary $APPDIR but Path
+// does not accept $APPIMAGE, for example because the image was moved
+// since.
 func Executable() (string, error) {
 	p, inside, ok := real.path()
 	if ok {
@@ -72,7 +73,7 @@ func Executable() (string, error) {
 var ErrNotKnown = errors.New("this program runs from an AppImage whose file is not known (moved or deleted?); name the program to run")
 
 // path is Path; inside reports, where ok is false, that the executable
-// lies inside $APPDIR all the same.
+// lies inside an $APPDIR that is gone when the AppImage ends.
 func (s sys) path() (img string, inside, ok bool) {
 	if s.goos != "linux" {
 		return "", false, false
@@ -85,20 +86,32 @@ func (s sys) path() (img string, inside, ok bool) {
 	if dir == "/" {
 		return "", false, false
 	}
-	unpacked := s.unpacked(dir) // before links are resolved
 	// /proc/self/exe and mountinfo show resolved paths; $APPDIR may go
 	// through a link (/home -> /var/home on Fedora Atomic).
-	if r, err := s.resolve(dir); err == nil && r != "/" {
-		dir = r
+	resolve := func(p string) string {
+		if r, err := s.resolve(p); err == nil && r != "/" {
+			return r
+		}
+		return p
+	}
+	root := s.unpacked(dir)
+	dir = resolve(dir)
+	if root != "" { // a link in there may lead out of it
+		root = resolve(root)
+		if dir != root && !within(dir, root) {
+			return "", false, false
+		}
 	}
 	exe, err := s.exe()
 	if err != nil || !within(path.Clean(exe), dir) {
 		return "", false, false
 	}
-	if !unpacked {
+	if root == "" {
 		mi, err := s.mountinfo()
 		if err != nil || !mounted(mi, dir) {
-			return "", true, false
+			// Another folder, such as an unpacked AppDir in /opt whose
+			// AppRun sets $APPDIR, stays, and $APPIMAGE is inherited.
+			return "", temporary(dir), false
 		}
 	}
 	fi, err := s.lstat(img)
@@ -108,11 +121,23 @@ func (s sys) path() (img string, inside, ok bool) {
 	return img, true, true
 }
 
-// unpacked reports whether dir is, or lies inside, a folder extracted
-// accepts.
-func (s sys) unpacked(dir string) bool {
+// unpacked returns the folder extracted accepts that dir is or lies
+// inside, or "".
+func (s sys) unpacked(dir string) string {
 	for ; dir != "/"; dir = path.Dir(dir) {
 		if s.extracted(dir) {
+			return dir
+		}
+	}
+	return ""
+}
+
+// temporary reports whether dir is, or lies inside, a folder named as
+// the AppImage runtime names those it removes at the end.
+func temporary(dir string) bool {
+	for ; dir != "/"; dir = path.Dir(dir) {
+		b := path.Base(dir)
+		if strings.HasPrefix(b, ".mount_") || strings.HasPrefix(b, "appimage_extracted_") {
 			return true
 		}
 	}

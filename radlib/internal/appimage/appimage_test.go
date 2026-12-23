@@ -36,6 +36,9 @@ func fake(env map[string]string, exe string, files map[string]fs.FileMode) sys {
 			return nil, fs.ErrNotExist
 		},
 		resolve: func(p string) (string, error) {
+			if strings.HasSuffix(p, "/hostlink") {
+				return "/x/host", nil
+			}
 			if strings.HasPrefix(p, "/home/") {
 				return "/var" + p, nil
 			}
@@ -88,6 +91,7 @@ func TestPath(t *testing.T) {
 		{"APPDIR inside the mount", ex("/tmp/.mount_PadAbC/usr"), "/tmp/.mount_PadAbC/usr/bin/pad", regular, "", true},
 		{"APPDIR inside another mount", ex("/tmp/with space/usr"), "/tmp/with space/usr/pad", regular, "", false},
 		{"APPDIR inside the extracted folder", ex("/tmp/appimage_extracted_0123abcd/usr"), "/tmp/appimage_extracted_0123abcd/usr/bin/pad", regular, "", true},
+		{"APPDIR a link out of the extracted folder", ex("/tmp/appimage_extracted_0123abcd/hostlink"), "/x/host/pad", regular, "", false},
 		{"extract-and-run, TMPDIR through a link", ex("/home/u/t/appimage_extracted_ff", "TMPDIR", "/home/u/t"), "/var/home/u/t/appimage_extracted_ff/pad", regular, "", true},
 		{"not linux", ok, "/tmp/.mount_PadAbC/pad", regular, "freebsd", false},
 	}
@@ -107,6 +111,15 @@ func TestPath(t *testing.T) {
 // when the AppImage ends, but must for an inherited $APPDIR.
 func TestInside(t *testing.T) {
 	env := map[string]string{"APPIMAGE": "/a/moved.AppImage", "APPDIR": "/tmp/.mount_PadAbC"}
+	// A program in an unpacked AppDir that stays, started from an
+	// AppImage terminal, and one whose TMPDIR changed since.
+	img := map[string]fs.FileMode{"/a/T.AppImage": 0o755}
+	for dir, want := range map[string]bool{"/opt/pad": false, "/var/t/appimage_extracted_0a": true} {
+		e := map[string]string{"APPIMAGE": "/a/T.AppImage", "APPDIR": dir}
+		if _, inside, ok := fake(e, dir+"/usr/bin/pad", img).path(); ok || inside != want {
+			t.Errorf("%s: inside %v, ok %v; want %v, false", dir, inside, ok, want)
+		}
+	}
 	for exe, want := range map[string]bool{"/tmp/.mount_PadAbC/usr/bin/pad": true, "/usr/bin/pad": false} {
 		if _, inside, ok := fake(env, exe, nil).path(); ok || inside != want {
 			t.Errorf("%s: inside %v, ok %v; want %v, false", exe, inside, ok, want)

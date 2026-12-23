@@ -36,7 +36,9 @@ A program that hands messages to its own loop, such as a window's, should call R
 
 ### Windows
 
-Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in the user's %TMP% folder, and the socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
+Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in radgo\\instance in the user's LocalAppData folder (as Windows names it, not the variable), which other users without administrator rights cannot open; when it can't be found or used, Lock and Call return an error. The folder is the same in all of the user's sessions, so there is one instance per user: a launch in a remote desktop session hands its arguments to an instance in another session, whose window does not show in this one. The socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
+
+Windows gives a copy installed as a package (MSIX) folders of its own for new files, so it and a normal copy may not find each other: use two IDs when both can be installed.
 
 A copy started with "Run as administrator" and a normal copy of the same user share the lock and the socket. So a message may come from a program with fewer rights than the one that reads it: treat Args, Dir and Data as untrusted input there, and do not act on them with administrator rights without asking the user.
 
@@ -281,12 +283,11 @@ Options configure Lock.
 type Options struct {
     // Dir holds the lock and socket. Empty means the user's runtime
     // directory (XDG_RUNTIME_DIR, or a private directory in the
-    // temporary directory). Whoever can write to Dir can talk to the
+    // temporary directory), and on Windows a folder in the user's
+    // LocalAppData folder. Whoever can write to Dir can talk to the
     // instance and read what later launches send it, so a directory you
-    // set here must be private to the user (dirs.EnsurePrivate checks).
-    //
-    // On Windows the fallback is a folder in the user's %TMP%, which
-    // other users cannot open.
+    // set here must be private to the user (dirs.EnsurePrivate checks
+    // that on Unix, and nothing does on Windows).
     Dir string
 }
 ```

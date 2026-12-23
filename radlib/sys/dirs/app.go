@@ -62,7 +62,8 @@ func (a App) LogDir() string { return a.sub(a.d.LogHome()) }
 
 // RuntimeDir is the application's runtime directory: inside XDG_RUNTIME_DIR
 // when there is one, else the fallback in the temporary directory. Create
-// it with EnsurePrivate, which refuses a fallback another user made first.
+// it with EnsurePrivate, which on Unix refuses a fallback another user made
+// first. On Windows nothing checks it: see TempRuntimeDir.
 func (a App) RuntimeDir() string {
 	if r, ok := a.d.RuntimeDir(); ok {
 		return a.sub(r)

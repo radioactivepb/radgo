@@ -15,7 +15,7 @@ func startDirs(t *testing.T) {
 	dir := testDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	t.Setenv("TMPDIR", dir)
-	t.Setenv("TMP", dir) // Windows
+	t.Setenv("INSTANCE_LOCALAPPDATA", dir) // Windows
 }
 
 // connections accepts on the socket of id, whose lock the caller has, in

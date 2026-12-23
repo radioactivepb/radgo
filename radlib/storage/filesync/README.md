@@ -11,7 +11,7 @@ Package filesync keeps two folders in step, in both directions: what is new, cha
 It is made for people's documents and photos, so losing nothing comes before everything else:
 
 - A file is replaced or deleted only after it was moved aside, read again, and found to be what both sides had at the last sync.
-- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side.
+- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side. The days are counted by this computer's clock: if it was far off at a sync, or jumps, old versions go sooner or later than that.
 - A file changed on both sides is kept in both versions. Folder A's keeps the name, B's becomes "name (conflict 2026\-12\-22).txt", and both go to both sides. A change beats a deletion.
 - A file counts as deleted only when that is certain. What cannot be read is left alone on both sides and reported.
 - A sync that would delete many files, or whose one folder has become empty, stops before it changes anything (DeleteError).
@@ -26,7 +26,10 @@ a, err := filesync.Dir("/home/ann/Documents", nil)
 if err != nil {
 	return err
 }
-b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: "ann's stick"})
+// stickID is something read from the drive itself, such as its volume
+// ID or a file the app once put there: never a fixed name for whatever
+// is mounted at the path (see DirOptions.ID).
+b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: stickID})
 if err != nil {
 	return err
 }
@@ -51,7 +54,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Ask the user, then:
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements are not limited: where an older copy of a folder can turn up under the same ID, as with a second drive at the same path, its files replace the newer ones (which are kept as old versions), so show the Plan first if that can happen. Ask the user, then:
 
 ```
 p, err := s.Plan(ctx)
@@ -60,11 +63,13 @@ p.AllowDeletes = true
 res, err := s.Apply(ctx, p)
 ```
 
+The old copy of a moved file goes only once the file is at its new place. If it cannot be read or copied there, the old copy stays; Result.Failed has the new place, or the old one with ErrKept, or both. The old copy does go when the new place is one that is not synced, such as an ignored folder or a name that the other side cannot hold; when it is in the way of the new one, as when a file "x" was moved to "x/x"; and when the new place is in a folder that cannot be listed. In the last case it stays if there are no old versions (Options.KeepOld), unless another file was saved under the old name.
+
 The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync, and only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
 
 ### What is synced
 
-Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that a side cannot hold or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
+Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that a side cannot hold or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files. If several of them are deleted on the side where they are separate, a sync may delete only one of the links on the other side and report the rest with ErrChanged, for the next ones.
 
 Names that start with ".filesync\-" belong to this package. On drives that cannot store extended attributes, such as USB sticks with FAT or exFAT, macOS keeps them in a file ".\_x" beside each x. On a Mac those are left out. A ".\_x" with no x beside it is reported in Result.Skipped, and so is one on the other side. Do not use such names for files of your own there: macOS replaces or removes ".\_x" whenever a program, or a sync, puts an x beside it. Other systems take what a Mac left there for ordinary files; Options.Ignore can leave them out.
 
@@ -73,6 +78,8 @@ Names that start with ".filesync\-" belong to this package. On drives that canno
 A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
 
 A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
+
+A sync that is stopped in the middle of a move can leave a side with the file in both places. If one of the two is then deleted there, the other one stays and is copied back in the sync after the next. In a few cases both go: when the old place cannot be read in the next sync, when it got a new file on the side of the move, or when the file was moved again, that sync was stopped too, and then the newest copy or two of the three are deleted. The old versions have the file then, unless Options.KeepOld is negative.
 
 A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links (FAT on some systems), a file that somebody else makes in the very moment between the last check and the rename is lost.
 
@@ -274,6 +281,11 @@ var (
     // ErrDiskFull: there was no room for the file. Smaller ones may have
     // been synced all the same.
     ErrDiskFull = errors.New("filesync: disk is full")
+    // ErrKept: a file, or its old version, that was to be deleted here stays
+    // for now, with what was to take its place. The other side may have moved
+    // it to a file or folder that cannot be read; Result.Failed names that
+    // too.
+    ErrKept = errors.New("filesync: kept, as it may have been moved to a file that cannot be read")
     // ErrLeftover: a temporary file of another pair of folders, which may
     // be syncing now or was interrupted. If that pair, or its state file,
     // is gone, a file with "-h" in its name may be the only copy of a
@@ -365,8 +377,10 @@ type DirOptions struct {
     // ID names the folder in the state file. Empty means its absolute
     // path. Set it for a folder whose path changes, such as one on a
     // removable drive that gets another drive letter. It must name this
-    // one folder for sure: with the state of another folder, files would
-    // look deleted.
+    // one folder for sure, so take it from the drive itself (its volume
+    // ID, or a file the app put there) and not from the place it is
+    // mounted at: with the state of another folder, files would look
+    // deleted, and older versions would replace newer ones.
     ID string
 }
 ```
@@ -462,7 +476,11 @@ type Options struct {
     // kept, in the folder ".filesync-old" on their side. Zero means
     // DefaultKeepOld. Negative means that they are not kept; then what a
     // program writes to a file it still has open after the file was
-    // replaced is lost.
+    // replaced is lost. As a file could have been moved to a folder that
+    // cannot be listed now, deletions then wait until it can, and so do
+    // replacements that may be such moves; see ErrKept.
+    // Leave out with Ignore what can never be listed. That does not concern
+    // "lost+found", trash folders and the like at the top of a drive.
     KeepOld time.Duration
     // Checksum reads every file on every sync, instead of only those whose
     // size or times changed. A file that was damaged on disk then counts as

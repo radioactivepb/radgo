@@ -1,6 +1,13 @@
 package window
 
-import "strings"
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // This file plans the pasteboard items of a drag out of a macOS window.
 // It has no build tag so its tests run everywhere; dnd_darwin.go builds
@@ -78,6 +85,55 @@ func dragImage(data map[string][]byte) string {
 		}
 	}
 	return best
+}
+
+// byCanonicalName returns the types of data in a fixed order, the usual
+// names of plain text first: of several names for one type, the first that
+// is there counts.
+func byCanonicalName(data map[string][]byte) []string {
+	return slices.SortedFunc(maps.Keys(data), func(a, b string) int {
+		rank := func(m string) int {
+			switch {
+			case m == "text/plain;charset=utf-8":
+				return 0
+			case strings.HasPrefix(m, "text/plain"):
+				return 1
+			case m == "UTF8_STRING":
+				return 2
+			}
+			return 3 // STRING and TEXT may not be UTF-8
+		}
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a, b))
+	})
+}
+
+// dragLine is the text shown under the pointer for an item with no
+// picture of its own: the first line of its plain text that is not blank,
+// or its link, cut short. "" when it has neither.
+func dragLine(it dragItem) string {
+	const most = 40 // characters
+	text := it.url
+	for _, mime := range byCanonicalName(it.data) {
+		base, _, _ := strings.Cut(strings.ToLower(mime), ";")
+		if strings.TrimSpace(base) == "text/plain" && utf8.Valid(it.data[mime]) {
+			text = string(it.data[mime])
+			break
+		}
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, line))
+	n := 0
+	for i := range line {
+		if n++; n > most {
+			return strings.TrimSpace(line[:i]) + "…"
+		}
+	}
+	return line
 }
 
 // dragPictureSize fits a picture of w by h points into the space a

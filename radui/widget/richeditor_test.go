@@ -468,7 +468,7 @@ func TestRichEditorRandom(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	keys := []window.Key{window.KeyEnter, window.KeyBackspace, window.KeyDelete, window.KeyTab, window.KeyLeft, window.KeyRight, window.KeyUp, window.KeyDown}
 	n := 3000
-	if testing.Short() {
+	if smallRuns() {
 		n = 500
 	}
 	for i := 0; i < n; i++ {

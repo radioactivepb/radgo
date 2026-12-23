@@ -50,12 +50,18 @@ type DocumentOptions struct {
 	// Recent, if set, is the app's own "Open Recent" list: each file
 	// opened or saved is added to it, and a file that is gone when
 	// opened from it is removed. Errors updating it are not reported.
+	//
+	// Experimental: its type is from radlib's sys/recent, which is
+	// experimental.
 	Recent *recent.MRU
 	// NoSystemRecent keeps opened and saved files off the desktop's
 	// recent-files list (recent.Add, run in the background, its errors
 	// not reported). False means they are added.
 	NoSystemRecent bool
 	// SystemRecent is passed to recent.Add. Nil means its defaults.
+	//
+	// Experimental: its type is from radlib's sys/recent, which is
+	// experimental.
 	SystemRecent *recent.Options
 }
 
@@ -157,7 +163,10 @@ func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, mod
 // SetUndoStack ties the modified state to s: the document is modified
 // whenever s is not at its clean mark (undo.Stack.IsClean), saving sets
 // the mark, and opening a file or New clears s. Nil unties it. s must
-// be used on the UI goroutine.
+// be used on the UI goroutine. A document saved while s runs a command
+// stays modified, also after undoing, until it is saved again, as s
+// cannot mark that state. Opening a file or New from a running command
+// panics before the document is touched.
 func (c *DocumentController) SetUndoStack(s *undo.Stack) {
 	if c.unsub != nil {
 		c.unsub()
@@ -190,23 +199,33 @@ func (c *DocumentController) setState(path string, modified bool) {
 // lists. The new path and state are set once, so OnChange does not
 // see the old path flash modified while the stack is cleared.
 func (c *DocumentController) saved(path string, loaded bool) {
-	c.resetUndo(loaded)
-	c.setState(path, false)
+	c.setState(path, !c.resetUndo(loaded))
 	c.addRecent(path)
 }
 
 // resetUndo clears the undo stack, if clear is set, and sets its clean
-// mark, without the stack's changes reaching setState.
-func (c *DocumentController) resetUndo(clear bool) {
+// mark, without the stack's changes reaching setState. It reports
+// whether the mark was set: not while the stack runs a command, when the
+// old mark is dropped. Callers that clear call checkReplace first.
+func (c *DocumentController) resetUndo(clear bool) bool {
 	if c.undo == nil {
-		return
+		return true
 	}
 	c.quiet = true
 	defer func() { c.quiet = false }()
 	if clear {
 		c.undo.Clear()
 	}
-	c.undo.SetClean()
+	return c.undo.SetClean() == nil
+}
+
+// checkReplace panics if the undo stack runs a command: its history could
+// not be cleared, and would then apply to another document. It is called
+// before the app's document is replaced.
+func (c *DocumentController) checkReplace() {
+	if c.undo != nil && c.undo.Busy() {
+		panic("widget: document replaced from a running undo command")
+	}
 }
 
 // documentRecentAdd is recent.Add; tests replace it so they never
@@ -369,6 +388,7 @@ func (c *DocumentController) MayClose() bool {
 // DocumentOptions.New), after ConfirmClose.
 func (c *DocumentController) New() {
 	c.ConfirmClose(func() {
+		c.checkReplace()
 		if c.opt.New != nil {
 			c.opt.New()
 		}
@@ -406,6 +426,7 @@ func (c *DocumentController) OpenPath(path string) {
 }
 
 func (c *DocumentController) load(path string) {
+	c.checkReplace()
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}

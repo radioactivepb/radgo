@@ -2,6 +2,8 @@ package filesync
 
 import (
 	"context"
+	"errors"
+	"io"
 	"io/fs"
 	"math/rand"
 	"os"
@@ -50,6 +52,12 @@ func coarseTimes(t testing.TB, dir string) bool {
 		time.Sleep(7 * time.Millisecond)
 	}
 	return true
+}
+
+// realChangeTimes reports whether this system tells a file's change time.
+func realChangeTimes(d any) bool {
+	fi, err := os.Stat(d.(realDisk).dir)
+	return err == nil && changeTime(fi) != 0
 }
 
 func (d realDisk) p(p string) string { return filepath.Join(d.dir, filepath.FromSlash(p)) }
@@ -234,12 +242,41 @@ func TestRealEdits(t *testing.T) {
 	})
 }
 
+// unsureTree makes it happen that an original cannot be flushed, as on
+// Windows while its owner deletes it.
+type unsureTree struct {
+	tree
+	every int64 // fail each time after so many, 0 for never
+	n     *atomic.Int64
+}
+
+func (t unsureTree) flush(files []io.Closer) []error {
+	errs := t.tree.flush(files)
+	for i, f := range files {
+		if _, ok := f.(hookSource); !ok {
+			continue
+		}
+		if t.every > 0 && t.n.Add(1)%t.every == 0 {
+			errs[i] = errors.New("not flushed")
+		}
+	}
+	return errs
+}
+
 // TestRealParallel has users who really work at the same time.
 func TestRealParallel(t *testing.T) {
 	eachWorld(t, 6, func(t *testing.T, seed int64) {
 		w := newRealWorld(t, seed)
 		s := w.syncer()
 		s.now = time.Now
+		unsure, n, every, wrap := new(atomic.Bool), new(atomic.Int64), int64(0), s.wrap
+		if seed%3 == 0 {
+			every = 7
+		}
+		s.onUnsure = func() { unsure.Store(true) }
+		s.wrap = func(side Side, t tree) tree {
+			return unsureTree{wrap(side, t), every, n}
+		}
 		// Each user has files of their own, so that it is known who saved
 		// what last.
 		stop, done := make(chan bool), make(chan map[string]string, 2)
@@ -284,12 +321,22 @@ func TestRealParallel(t *testing.T) {
 		w.settle()
 		got := w.disks[A].files(false)
 		for p, c := range want {
-			if got[p] != c {
+			if got[p] == c {
+				continue
+			}
+			// What could not be flushed may be damaged by a power cut. So
+			// without old versions the sync then keeps both.
+			both := false
+			for q, d := range got {
+				both = both || d == c && strings.HasPrefix(q, p+" (conflict ")
+			}
+			if !both || !unsure.Load() || s.opt.KeepOld >= 0 {
 				w.fatalf("%s is %q, last saved as %q", p, got[p], c)
 			}
 		}
 		for p := range got {
-			if _, ok := want[p]; !ok && !strings.Contains(p, "conflict") {
+			// Nor does its absence count as a deletion at first.
+			if _, ok := want[p]; !ok && !strings.Contains(p, "conflict") && !unsure.Load() {
 				w.fatalf("%s came back", p)
 			}
 		}

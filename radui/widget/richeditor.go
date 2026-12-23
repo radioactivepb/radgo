@@ -66,6 +66,7 @@ type RichEditorOptions struct {
 // Experimental: new in 0.3; its API may grow or change before it is
 // declared stable.
 type RichEditor struct {
+	ax richAccess
 	Base
 	// Placeholder is shown, muted, while the editor is empty.
 	Placeholder string
@@ -167,6 +168,8 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	a.ed.rich = &richHook{
 		para:    e.para,
 		changed: e.changed,
+		access:  e.access,
+		follow:  e.accessFollow,
 		state:   func() any { return e.doc.state() },
 		restore: func(s any) { e.doc.restore(s); e.autoLast = nil },
 		size:    func(s any) int { return e.doc.stateSize(s) },
@@ -276,6 +279,7 @@ func (e *RichEditor) load(t string, d *richDoc) {
 	}
 	e.cancelLoads()
 	e.doc = d
+	e.ax = richAccess{next: e.ax.next}
 	e.loading = true
 	e.area.ed.setText(t)
 	e.loading = false
@@ -288,6 +292,7 @@ func (e *RichEditor) load(t string, d *richDoc) {
 
 // changed follows the editor's edit text[a:b] -> s in the model.
 func (e *RichEditor) changed(a, b int, s string) {
+	e.ax.shift(a, b, len(s))
 	t := e.area.ed.text
 	if e.loading {
 		e.last = t

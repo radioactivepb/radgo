@@ -30,9 +30,17 @@ Messages can also carry arbitrary Data and get a reply, so the same channel serv
 
 The lock is on a file next to the socket (flock, or LockFileEx on Windows), and the system drops it when the process ends, so a crashed instance never leaves the program unable to start.
 
+### Programs with a loop of their own
+
+A program that hands messages to its own loop, such as a window's, should call Reply only once it has acted on a message. When that loop has ended, it calls StopListening, then saves, then calls Close. A later launch whose message was not acted on then waits for the lock and runs in its place, so the file the user opened is not lost. Start waits 30 seconds; when saving takes longer, it returns an error.
+
 ### Windows
 
-Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in the user's %TMP% folder, and the socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
+Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in radgo\\instance in the user's LocalAppData folder (as Windows names it, not the variable), which other users without administrator rights cannot open; when it can't be found or used, Lock and Call return an error. The folder is the same in all of the user's sessions, so there is one instance per user: a launch in a remote desktop session hands its arguments to an instance in another session, whose window does not show in this one. The socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
+
+Windows gives a copy installed as a package (MSIX) folders of its own for new files, so it and a normal copy may not find each other: use two IDs when both can be installed.
+
+A copy started with "Run as administrator" and a normal copy of the same user share the lock and the socket. So a message may come from a program with fewer rights than the one that reads it: treat Args, Dir and Data as untrusted input there, and do not act on them with administrator rights without asking the user.
 
 ### Status
 
@@ -86,6 +94,7 @@ func main() {
   - [func Start(id string, args []string) (\*Instance, error)](<#Start>)
   - [func (in \*Instance) Close() error](<#Instance.Close>)
   - [func (in \*Instance) Messages() \<\-chan \*Message](<#Instance.Messages>)
+  - [func (in \*Instance) StopListening()](<#Instance.StopListening>)
 - [type Message](<#Message>)
   - [func NewMessage(args []string) Message](<#NewMessage>)
   - [func (m \*Message) Reply(data []byte)](<#Message.Reply>)
@@ -98,10 +107,12 @@ func main() {
 
 ```go
 var (
-    // ErrRunning is returned by Lock and Start when another instance
-    // holds the lock.
+    // ErrRunning is returned by Lock when another instance holds the
+    // lock, and by Start when that instance has the arguments.
     ErrRunning = errors.New("instance: another instance is running")
-    // ErrNotRunning is returned by Send and Call when no instance runs.
+    // ErrNotRunning is matched (errors.Is) by the error Send and Call
+    // return when no instance can be reached, or when it closes the
+    // connection without an answer, as one that is quitting does.
     ErrNotRunning = errors.New("instance: no instance is running")
 )
 ```
@@ -114,6 +125,8 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 ```
 
 Call sends m to the running instance for id and returns its reply. o may be nil.
+
+The error matches ErrNotRunning when the instance can't be reached, or closes the connection before any of its answer arrives: it is quitting or has ended, so it has not answered m. A reply that is cut off, and a ctx that is done once connected, do not match it.
 
 Inside a sys/elevate helper process Call (and so Send) returns an error: the socket lives in the user's folders (new in 0.3).
 
@@ -191,6 +204,8 @@ func Start(id string, args []string) (*Instance, error)
 
 Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
 
+When the other instance ends, or stops listening (StopListening), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments (before 0.4 it did). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning.
+
 <a name="Instance.Close"></a>
 ### func (\*Instance) Close
 
@@ -198,7 +213,7 @@ Start takes the lock for id or, if another instance has it, sends it args (with 
 func (in *Instance) Close() error
 ```
 
-Close stops listening and releases the lock. It interrupts connections that are still waiting to read a message, so a peer whose message Close cuts off is dropped: its Call fails, and the program never sees the message. Messages already delivered keep their reply path, and unanswered ones get an empty reply.
+Close stops listening and releases the lock. It interrupts connections that are still waiting to read a message, so a peer whose message Close cuts off is dropped: its Call fails, and the program never sees the message. Messages already delivered keep their reply path, and unanswered ones get an empty reply, so a program may act on a message and close without a Reply. After StopListening, they have had no answer and Close only releases the lock.
 
 <a name="Instance.Messages"></a>
 ### func (\*Instance) Messages
@@ -207,7 +222,18 @@ Close stops listening and releases the lock. It interrupts connections that are 
 func (in *Instance) Messages() <-chan *Message
 ```
 
-Messages delivers what later launches send. It is closed by Close. Read it promptly: senders wait (up to their timeout) until a message is taken.
+Messages delivers what later launches send. It is closed by StopListening and by Close. Read it promptly: senders wait (up to their timeout) until a message is taken.
+
+<a name="Instance.StopListening"></a>
+### func (\*Instance) StopListening
+
+```go
+func (in *Instance) StopListening()
+```
+
+StopListening stops taking messages and keeps the lock until Close, for a program that is ending and still has to save. It closes the listener and the connections, and Messages is closed. A delivered message that has no Reply yet gets no answer: its sender's Call returns an error matching ErrNotRunning, and Start tries again until it can take the lock. A Reply made before is still sent; after StopListening, Reply does nothing. It returns when all connections are done. It may be called more than once, and Close may be called with or without it.
+
+Experimental: new in 0.4.
 
 <a name="Message"></a>
 ## type Message
@@ -246,7 +272,7 @@ NewMessage returns a Message holding args, the working directory and the activat
 func (m *Message) Reply(data []byte)
 ```
 
-Reply answers the message; the sender's Call returns data. A message not answered within 25 seconds, or by the time the instance closes, gets an empty reply. Answering more than once does nothing.
+Reply answers the message; the sender's Call returns data. A message not answered within 25 seconds, or by the time the instance closes, gets an empty reply. Answering more than once does nothing, and so does answering after StopListening.
 
 <a name="Options"></a>
 ## type Options
@@ -257,12 +283,11 @@ Options configure Lock.
 type Options struct {
     // Dir holds the lock and socket. Empty means the user's runtime
     // directory (XDG_RUNTIME_DIR, or a private directory in the
-    // temporary directory). Whoever can write to Dir can talk to the
+    // temporary directory), and on Windows a folder in the user's
+    // LocalAppData folder. Whoever can write to Dir can talk to the
     // instance and read what later launches send it, so a directory you
-    // set here must be private to the user (dirs.EnsurePrivate checks).
-    //
-    // On Windows the fallback is a folder in the user's %TMP%, which
-    // other users cannot open.
+    // set here must be private to the user (dirs.EnsurePrivate checks
+    // that on Unix, and nothing does on Windows).
     Dir string
 }
 ```

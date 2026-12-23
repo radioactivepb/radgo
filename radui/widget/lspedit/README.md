@@ -32,6 +32,8 @@ if errors.Is(err, lspedit.ErrNoServer) { ... } // the editor works without
 defer servers.Close(ctx)
 ```
 
+A language server runs code that the project chooses, such as build scripts and plugins. A program that opens folders from strangers should set ServersOptions.Allow and ask the user before a project's server starts; with Allow nil every project's server is started.
+
 Syntax colours come from the editor's styler (widget/syntax), so they are there with no server.
 
 Attach binds one editor to a Client the program runs itself.
@@ -106,7 +108,7 @@ var (
 ```
 
 <a name="ThemeStyle"></a>
-## func [ThemeStyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/semantic.go#L581>)
+## func ThemeStyle
 
 ```go
 func ThemeStyle(th *highlight.Theme) func(typ string, mods []string) widget.TextStyle
@@ -119,7 +121,7 @@ A Binding without a SemanticStyle uses it with the theme of the editor's styler.
 Experimental: new in 0.4.
 
 <a name="Binding"></a>
-## type [Binding](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L67-L97>)
+## type Binding
 
 Binding ties a CodeEditor to an lsp.Document. Its methods must be called on the UI goroutine.
 
@@ -130,7 +132,7 @@ type Binding struct {
 ```
 
 <a name="Attach"></a>
-### func [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L121>)
+### func Attach
 
 ```go
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
@@ -141,7 +143,7 @@ Attach opens uri, whose text is ed's buffer, with the server c, and binds them: 
 Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
 
 <a name="Binding.Actions"></a>
-### func (\*Binding) [Actions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/actions.go#L21>)
+### func (\*Binding) Actions
 
 ```go
 func (b *Binding) Actions() []*widget.Action
@@ -150,7 +152,7 @@ func (b *Binding) Actions() []*widget.Action
 Actions returns the binding's commands, made once: Go to Definition (F12), Find References (Shift\+F12), Rename Symbol (F2), Format Document (Shift\+Alt\+F) and Quick Fix (Primary\+.). Add them to a menu or the Root's actions; they act at the editor's caret.
 
 <a name="Binding.Detach"></a>
-### func (\*Binding) [Detach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L188>)
+### func (\*Binding) Detach
 
 ```go
 func (b *Binding) Detach()
@@ -159,7 +161,7 @@ func (b *Binding) Detach()
 Detach closes the document, clears the marks and infos, and puts back the editor's hooks as they were before Attach.
 
 <a name="Binding.Document"></a>
-### func (\*Binding) [Document](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L181>)
+### func (\*Binding) Document
 
 ```go
 func (b *Binding) Document() *lsp.Document
@@ -168,7 +170,7 @@ func (b *Binding) Document() *lsp.Document
 Document returns the bound document, or nil while its server is not running (in a Workspace).
 
 <a name="Binding.Editor"></a>
-### func (\*Binding) [Editor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L184>)
+### func (\*Binding) Editor
 
 ```go
 func (b *Binding) Editor() *widget.CodeEditor
@@ -177,7 +179,7 @@ func (b *Binding) Editor() *widget.CodeEditor
 Editor returns the bound editor.
 
 <a name="Binding.Workspace"></a>
-### func (\*Binding) [Workspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L177>)
+### func (\*Binding) Workspace
 
 ```go
 func (b *Binding) Workspace() *Workspace
@@ -188,7 +190,7 @@ Workspace returns the workspace the binding is in, or nil for one that Attach ma
 Experimental: new in 0.4.
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/lspedit.go#L29-L63>)
+## type Options
 
 Options configures a Binding. The zero value (or nil) is valid.
 
@@ -231,7 +233,7 @@ type Options struct {
 ```
 
 <a name="Servers"></a>
-## type [Servers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L55-L61>)
+## type Servers
 
 Servers runs the language servers of a program from a table: one Workspace for each server and project root, started when the first file needs it. Its methods must be called on the UI goroutine.
 
@@ -246,7 +248,7 @@ type Servers struct {
 ```
 
 <a name="NewServers"></a>
-### func [NewServers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L72>)
+### func NewServers
 
 ```go
 func NewServers(r *widget.Root, table []lsp.ServerConfig, opt *ServersOptions) *Servers
@@ -257,7 +259,7 @@ NewServers returns Servers for table. Where two configs take a file, the first o
 Experimental: new in 0.4.
 
 <a name="Servers.Close"></a>
-### func (\*Servers) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L201>)
+### func (\*Servers) Close
 
 ```go
 func (s *Servers) Close(ctx context.Context) error
@@ -266,7 +268,7 @@ func (s *Servers) Close(ctx context.Context) error
 Close stops every server, all at the same time, as Workspace.Close does. It blocks until they have stopped or ctx ends.
 
 <a name="Servers.Open"></a>
-### func (\*Servers) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L115>)
+### func (\*Servers) Open
 
 ```go
 func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Binding, error)
@@ -285,7 +287,7 @@ Each binding has its own Actions; a program with tabs adds those of the shown ed
 Open reads the file system on the UI goroutine, which can take a while on a network drive.
 
 <a name="ServersOptions"></a>
-## type [ServersOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L27-L45>)
+## type ServersOptions
 
 ServersOptions configures Servers. The zero value (or nil) is valid.
 
@@ -312,7 +314,7 @@ type ServersOptions struct {
 ```
 
 <a name="Status"></a>
-## type [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L19>)
+## type Status
 
 Status is the state of a Workspace's server.
 
@@ -338,7 +340,7 @@ const (
 ```
 
 <a name="Status.String"></a>
-### func (Status) [String](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L36>)
+### func (Status) String
 
 ```go
 func (s Status) String() string
@@ -347,7 +349,7 @@ func (s Status) String() string
 String returns the status in words, such as "ready".
 
 <a name="Workspace"></a>
-## type [Workspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L83-L110>)
+## type Workspace
 
 Workspace owns one language server for a set of editors. It starts the server, opens each attached editor's document with it, applies the server's own edits (workspace/applyEdit), and starts the server again after a crash, at most 3 times in 3 minutes, 1, 2 and 4 seconds later, opening every document again. Its methods must be called on the UI goroutine.
 
@@ -358,7 +360,7 @@ type Workspace struct {
 ```
 
 <a name="NewWorkspace"></a>
-### func [NewWorkspace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L116>)
+### func NewWorkspace
 
 ```go
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace
@@ -367,7 +369,7 @@ func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Optio
 NewWorkspace starts a server with start, off the UI goroutine. start gets the Options the workspace needs (OnApplyEdit), fills in its own fields, such as RootURI and ClientName, and returns lsp.Start (or lsp.NewClient) with them. It is called again for each restart.
 
 <a name="Workspace.Attach"></a>
-### func (\*Workspace) [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L309>)
+### func (\*Workspace) Attach
 
 ```go
 func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
@@ -376,7 +378,7 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 Attach binds ed, whose buffer holds the document uri, to the workspace's server, as the function Attach does. While the server is not running the binding waits, and it opens the document when the server starts.
 
 <a name="Workspace.Client"></a>
-### func (\*Workspace) [Client](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L133>)
+### func (\*Workspace) Client
 
 ```go
 func (w *Workspace) Client() *lsp.Client
@@ -385,7 +387,7 @@ func (w *Workspace) Client() *lsp.Client
 Client returns the running server's client, or nil.
 
 <a name="Workspace.Close"></a>
-### func (\*Workspace) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L385>)
+### func (\*Workspace) Close
 
 ```go
 func (w *Workspace) Close(ctx context.Context) error
@@ -394,7 +396,7 @@ func (w *Workspace) Close(ctx context.Context) error
 Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped, also one that is still starting.
 
 <a name="Workspace.Restart"></a>
-### func (\*Workspace) [Restart](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L147>)
+### func (\*Workspace) Restart
 
 ```go
 func (w *Workspace) Restart()
@@ -405,7 +407,7 @@ Restart starts the server again: after it was not installed or stopped for good,
 Experimental: new in 0.4.
 
 <a name="Workspace.Status"></a>
-### func (\*Workspace) [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L140>)
+### func (\*Workspace) Status
 
 ```go
 func (w *Workspace) Status() (Status, string)
@@ -416,7 +418,7 @@ Status returns the server's state, and the reason of the last failure: it is kep
 Experimental: new in 0.4.
 
 <a name="WorkspaceOptions"></a>
-## type [WorkspaceOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L64-L75>)
+## type WorkspaceOptions
 
 WorkspaceOptions configures a Workspace. The zero value (or nil) is valid.
 

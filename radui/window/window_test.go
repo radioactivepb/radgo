@@ -53,7 +53,8 @@ type fakeWindow struct {
 	shown     []bool
 	activated []string
 	above     bool
-	attention int // requestAttention calls
+	attention int  // requestAttention calls
+	capture   bool // the last setShortcutCapture
 }
 
 func (f *fakeWindow) setSize(w, h int) error {
@@ -92,6 +93,10 @@ func (f *fakeWindow) activate(token string) bool {
 }
 func (f *fakeWindow) setKeepAbove(on bool) bool { f.above = on; return true }
 func (f *fakeWindow) requestAttention() bool    { f.attention++; return true }
+func (f *fakeWindow) setShortcutCapture(on bool) bool {
+	f.capture = on
+	return true
+}
 func (f *fakeWindow) reposition(o PopupOptions) bool {
 	// Below the anchor, never constrained.
 	f.w.setPosition(int(o.Anchor.X)-o.Margin, int(o.Anchor.Y+o.Anchor.H)-o.Margin)
@@ -185,6 +190,46 @@ func TestPollAndRunning(t *testing.T) {
 	w.Present() // no-op after close
 	if p := w.be.(*fakeWindow).presents; p != 1 {
 		t.Errorf("presents = %d", p)
+	}
+}
+
+// Which events the app was given: a backend asks at StartDrag whether the
+// release is still to come (#172).
+func TestUnseen(t *testing.T) {
+	a, _ := newFakeApp()
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range a.PollTimeout(0) {
+	}
+	a.push(PointerEvent{Window: w, Kind: PointerMove})
+	a.push(ButtonEvent{Window: w, Button: ButtonLeft})
+	up := a.pushed
+	n := 0
+	for range a.Poll() {
+		n++
+		a.push(FocusEvent{w, true}) // what the app does queues more
+		if want := n == 1; a.unseen(up) != want {
+			t.Errorf("at event %d: unseen %v, want %v", n, !want, want)
+		}
+	}
+	for range a.Poll() {
+	}
+	// Left early, the rest is still unseen.
+	a.push(PointerEvent{Window: w, Kind: PointerMove})
+	a.push(ButtonEvent{Window: w, Button: ButtonLeft})
+	up = a.pushed
+	for range a.Poll() {
+		break
+	}
+	if !a.unseen(up) {
+		t.Error("the release counts as seen after an early break")
+	}
+	for range a.Poll() {
+	}
+	if a.unseen(up) {
+		t.Error("the release is unseen after it was given")
 	}
 }
 

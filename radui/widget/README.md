@@ -39,7 +39,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
-The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Opening more than one window is experimental: Root.App and App are new in 0.3, tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS. RunApp with its one window is not experimental.
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
@@ -162,6 +162,10 @@ A nil callback means nobody is listening: OnClick, OnChange and the other On... 
 ### Errors
 
 Few calls return errors. NewTheme fails when no UI font is installed (MustTheme panics then). Root.Frame, and so Root.Step(nil), Run and RunWith, return the error of presenting a frame; with a window.Window host that error is fatal (the connection to the display is gone) and window.App.Err reports it too. Run otherwise returns the app's error once it stops. File dialogs answer through window.FileDialogEvent.Err: window.ErrDialogCancelled when the user dismissed the dialog, window.ErrNoFileDialogs where the desktop has no file dialog service.
+
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 ## Index
 
@@ -1286,6 +1290,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*SettingsView) SearchField() \*SearchField](<#SettingsView.SearchField>)
   - [func (v \*SettingsView) SetPage(i int)](<#SettingsView.SetPage>)
   - [func (v \*SettingsView) SetQuery(s string)](<#SettingsView.SetQuery>)
+- [type ShortcutCapturer](<#ShortcutCapturer>)
 - [type ShortcutEditor](<#ShortcutEditor>)
   - [func NewShortcutEditor(k \*Keymap) \*ShortcutEditor](<#NewShortcutEditor>)
   - [func (e \*ShortcutEditor) Keymap() \*Keymap](<#ShortcutEditor.Keymap>)
@@ -2221,8 +2226,6 @@ InsertText inserts s into w at its caret, as the user's own edit, and reports wh
 For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty (for a RichEditor also when it is only U\+FFFC, which stands for a picture), the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus. A disabled widget, or one inside a disabled widget, takes no text and reports false.
 
 The widget does not need the keyboard focus, and the focus does not move. A nil w reports false. Call it from the UI goroutine.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 <details><summary>Example</summary>
 <p>
@@ -3312,6 +3315,8 @@ Every window opened through the App gets the App's theme and locale (SetTheme an
 
 An App is not safe for concurrent use: call its methods on the UI goroutine (in build, a callback, or a function given to Root.Post).
 
+Experimental: new in 0.3.
+
 ```go
 type App struct {
     // contains filtered or unexported fields
@@ -3327,6 +3332,8 @@ func (a *App) Active() *Root
 
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
 
+Experimental: new in 0.3.
+
 <a name="App.OpenWindow"></a>
 ### func (\*App) OpenWindow
 
@@ -3339,6 +3346,8 @@ OpenWindow opens another window with options o (as window.App.NewWindow takes th
 build is called once, before OpenWindow returns, with the new Root: as with RunApp's build it may set OnClose and the other Root fields and return the content (nil leaves the window empty). OpenWindow returns an error, and calls nothing, when build is nil or the window cannot be opened (window.App.NewWindow's error), which includes once RunApp has returned.
 
 Call it on the UI goroutine.
+
+Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3395,6 +3404,8 @@ func (a *App) Quit()
 
 Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
+Experimental: new in 0.3.
+
 <a name="App.Roots"></a>
 ### func (\*App) Roots
 
@@ -3403,6 +3414,8 @@ func (a *App) Roots() []*Root
 ```
 
 Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
+
+Experimental: new in 0.3.
 
 <a name="App.SetFollowSystem"></a>
 ### func (\*App) SetFollowSystem
@@ -3413,6 +3426,8 @@ func (a *App) SetFollowSystem(on bool)
 
 SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
 
+Experimental: new in 0.3.
+
 <a name="App.SetLocale"></a>
 ### func (\*App) SetLocale
 
@@ -3422,6 +3437,8 @@ func (a *App) SetLocale(t locale.Tag)
 
 SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
 
+Experimental: new in 0.3.
+
 <a name="App.SetTheme"></a>
 ### func (\*App) SetTheme
 
@@ -3430,6 +3447,8 @@ func (a *App) SetTheme(t *Theme)
 ```
 
 SetTheme makes t the App's theme and calls SetTheme(t) on the Root of every open window. A nil t does nothing.
+
+Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3487,6 +3506,8 @@ func (a *App) Theme() *Theme
 
 Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
 
+Experimental: new in 0.3.
+
 <a name="AppOptions"></a>
 ## type AppOptions
 
@@ -3528,10 +3549,21 @@ type AppOptions struct {
     //		return // the running copy has our arguments
     //	}
     //
-    // When a copy holds the lock but sending to it fails, RunApp
+    // When that copy is quitting (its loop has ended), or ends before it
+    // has given them to OnOpen, this one waits for it to release the
+    // lock and runs in its place, or hands them to the launch that got
+    // there first. This takes at most 30 seconds. When the copy still
+    // holds the lock then, or sending to it fails in another way, RunApp
     // returns an error that does not match instance.ErrRunning (and
     // wraps the sending error), so main reports it rather than exiting
-    // as if the running copy had the arguments.
+    // as if the running copy had the arguments. A copy whose UI
+    // goroutine hangs for 25 seconds with the arguments in hand counts
+    // as having them.
+    //
+    // The lock ends when RunApp returns, so save what the next copy
+    // reads before that: in Root.OnClose, and before calling App.Quit,
+    // which asks no OnClose (nor does the end of ctx). Or use a loop
+    // of your own (app/instance, "Programs with a loop of their own").
     //
     // In the running copy each message goes to OnOpen on the UI
     // goroutine, and then, unless OnOpen returns false, the window is
@@ -3543,19 +3575,21 @@ type AppOptions struct {
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
     // command. r is the Root of the app's active window (App.Active),
     // so OnOpen can also open a window of its own with
-    // r.App().OpenWindow. It returns whether to show and raise r's
-    // window; a nil
-    // OnOpen raises it for every message. After it returns the sender
-    // gets an empty reply, unless OnOpen answered with m.Reply.
+    // r.App().OpenWindow (experimental). It returns whether to show and
+    // raise r's window; a nil OnOpen raises it for every message. After
+    // it returns the sender gets an empty reply, unless OnOpen answered
+    // with m.Reply.
     OnOpen func(r *Root, m *instance.Message) (raise bool)
 
     // LastWindow says whether RunApp returns when the app's last
     // window closes (QuitAfterLastWindow, the zero value) or keeps
     // running with no window: on macOS only, as Mac apps do
     // (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
-    // with a tray icon does. An app that keeps running ends with
-    // App.Quit, ctx, or Quit in the macOS app menu once every window
-    // has closed (see window.QuitEvent).
+    // with a tray icon does. To end an app that keeps running, cancel
+    // the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
+    // which is experimental, makes it return nil instead. Quit in the
+    // macOS app menu ends it too, once every window has closed (see
+    // window.QuitEvent).
     LastWindow LastWindowPolicy
     // OnReopen is called on the UI goroutine when the user asks the
     // running app to come forward: on macOS, a click on its Dock icon
@@ -3565,6 +3599,9 @@ type AppOptions struct {
     // and raise the active one (App.Active), or, when no window is
     // open, open a new one as RunApp opened the first, with Window and
     // build. Other platforms do not report reopens.
+    //
+    // Experimental: it takes the App, which is experimental. What a nil
+    // OnReopen does is stable.
     OnReopen func(a *App, visible bool)
 }
 ```
@@ -6153,23 +6190,17 @@ type CodeEditor struct {
     // (600 ms), such as to ask a language server for hover text and show
     // it with ShowInfo. Not over the gutter, past the end of a line or
     // while a button is held.
-    //
-    // Experimental: new in 0.3.
     OnRest func(offset int)
     // OnTyped, if set, is called after the user typed text at the caret:
     // keys and input-method commits, not paste, drop or a program's
     // edits. A language-server client asks for signature help on its
     // trigger characters here.
-    //
-    // Experimental: new in 0.3.
     OnTyped func(text string)
     // OnTextClick, if set, sees a press of the primary button over the
     // text, with the offset nearest the pointer and the modifiers, before
     // the editor does; returning true consumes it. A language-server
     // client goes to a definition on Ctrl+click (Command+click on macOS)
     // here.
-    //
-    // Experimental: new in 0.3.
     OnTextClick func(offset int, mods window.Mods) bool
     // contains filtered or unexported fields
 }
@@ -6311,8 +6342,6 @@ func (c *CodeEditor) CloseInfo(name string)
 
 CloseInfo closes the info of the given name, if it shows.
 
-Experimental: new in 0.3.
-
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6330,8 +6359,6 @@ func (c *CodeEditor) CompletionsShown() bool
 ```
 
 CompletionsShown reports whether the completion list shows.
-
-Experimental: new in 0.3.
 
 <a name="CodeEditor.Copy"></a>
 ### func (\*CodeEditor) Copy
@@ -6503,8 +6530,6 @@ func (c *CodeEditor) InfoShown(name string) bool
 
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
-Experimental: new in 0.3.
-
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6522,8 +6547,6 @@ func (c *CodeEditor) InsertText(s string)
 ```
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become the document's own. Nothing changes when the editor is read\-only (the InsertText function reports which). The editor does not need the keyboard focus. Call it from the UI goroutine.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 <a name="CodeEditor.LineHeight"></a>
 ### func (\*CodeEditor) LineHeight
@@ -6568,9 +6591,7 @@ Offset returns how far the text is scrolled, in logical pixels.
 func (c *CodeEditor) OffsetAt(p gfx.Point) int
 ```
 
-OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them).
-
-Experimental: new in 0.3.
+OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them). OffsetRect answers in window coordinates: subtract WindowRect's X and Y from a point of its rectangle before passing it here.
 
 <a name="CodeEditor.OffsetRect"></a>
 ### func (\*CodeEditor) OffsetRect
@@ -6579,9 +6600,7 @@ Experimental: new in 0.3.
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
-OffsetRect returns the rectangle of the character at off, in window coordinates, one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
-
-Experimental: new in 0.3.
+OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6932,8 +6951,6 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 ```
 
 ShowInfo shows w in a small layer above the text at offset (below it when above is false, or where there is no room above), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (hover true), shown for the text under a resting pointer (OnRest), also closes when the pointer moves away from where it rested and does not go onto the info, and it takes pointer input (to scroll or select its text); other infos, such as a signature shown while typing, never take input. A hover info that comes after the pointer moved on (an answer from a slow server) is not shown; a caller that asks a server drops answers to an earlier OnRest itself.
-
-Experimental: new in 0.3.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7942,8 +7959,6 @@ type DayState struct {
 ## type Detacher
 
 Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
-
-Experimental: new in 0.3.
 
 ```go
 type Detacher interface {
@@ -9026,7 +9041,7 @@ SetModified records whether the document has unsaved changes. With an undo stack
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine.
+SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
 
 <a name="DocumentOptions"></a>
 ## type DocumentOptions
@@ -9068,12 +9083,18 @@ type DocumentOptions struct {
     // Recent, if set, is the app's own "Open Recent" list: each file
     // opened or saved is added to it, and a file that is gone when
     // opened from it is removed. Errors updating it are not reported.
+    //
+    // Experimental: its type is from radlib's sys/recent, which is
+    // experimental.
     Recent *recent.MRU
     // NoSystemRecent keeps opened and saved files off the desktop's
     // recent-files list (recent.Add, run in the background, its errors
     // not reported). False means they are added.
     NoSystemRecent bool
     // SystemRecent is passed to recent.Add. Nil means its defaults.
+    //
+    // Experimental: its type is from radlib's sys/recent, which is
+    // experimental.
     SystemRecent *recent.Options
 }
 ```
@@ -12437,7 +12458,7 @@ const (
     // KeepRunning keeps the app running with no window on every
     // platform. Outside macOS nothing on screen is left to quit it,
     // so the app needs a way of its own: a tray icon (widget/tray)
-    // whose menu calls App.Quit, for instance.
+    // whose menu cancels RunApp's ctx, for instance.
     KeepRunning
 )
 ```
@@ -16049,6 +16070,8 @@ func (r *Root) App() *App
 
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
 
+Experimental: new in 0.3.
+
 <a name="Root.BeginDrag"></a>
 ### func (\*Root) BeginDrag
 
@@ -16303,7 +16326,7 @@ If a field that was composing with an input method loses the focus while the eve
 func (r *Root) HandleAccess(req a11y.Request)
 ```
 
-HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer or a dialog window (ShowDialogWindow), are ignored, as clicks and keys would be; nothing reports that. Call it on the UI goroutine (widget.Run posts requests there).
+HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer or a dialog window (ShowDialogWindow), are ignored, as clicks and keys would be; nothing reports that. A request for a table's cell acts on its row. a11y.ScrollTo and a11y.ScrollBy scroll the widget at once, and a11y.ScrollIntoView shows the node without moving the focus or the selection. Call it on the UI goroutine (widget.Run posts requests there).
 
 <a name="Root.Host"></a>
 ### func (\*Root) Host
@@ -18426,12 +18449,29 @@ func (v *SettingsView) SetQuery(s string)
 
 SetQuery puts s in the search field and filters the rows at once.
 
+<a name="ShortcutCapturer"></a>
+## type ShortcutCapturer
+
+ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns the capture on while it records.
+
+Experimental: this interface may change in a later release.
+
+```go
+type ShortcutCapturer interface {
+    // SetShortcutCapture, while on, has every key press reach the app;
+    // it reports whether the system takes any otherwise.
+    SetShortcutCapture(on bool) bool
+}
+```
+
 <a name="ShortcutEditor"></a>
 ## type ShortcutEditor
 
 ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
 
 Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S". A plain Tab or Shift\+Tab is not recorded: it moves the focus as usual, which cancels the recording.
+
+While it records, the editor turns on its host's ShortcutCapturer (window.Window.SetShortcutCapture), so on macOS keys that the menu bar takes, such as Command\-Q, Command\-H or Command\-W, are recorded rather than run.
 
 Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too. Conflicts are only among the keymap's actions: actions not in it, and keys that widgets handle themselves (such as Ctrl\+C in a text field), are not checked.
 
@@ -21524,8 +21564,6 @@ func (a *TextArea) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -22222,8 +22260,6 @@ func (f *TextField) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become spaces. Nothing changes when the field is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s: s goes in whole or not at all (the InsertText function reports which). The field does not need the keyboard focus. Call it from the UI goroutine.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="TextField.MaxLength"></a>
 ### func (\*TextField) MaxLength
 
@@ -22589,8 +22625,6 @@ type TextInputHost interface {
 ## type TextInserter
 
 TextInserter is implemented by widgets that take text at the caret: TextField, TextArea, CodeEditor and RichEditor. Pickers, symbol palettes and snippet menus use it, usually through the InsertText function, which also reports whether the text went in.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 ```go
 type TextInserter interface {

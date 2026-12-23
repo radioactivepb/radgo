@@ -10,7 +10,9 @@
 //   - A file is replaced or deleted only after it was moved aside, read
 //     again, and found to be what both sides had at the last sync.
 //   - Replaced and deleted versions are kept for 30 days (Options.KeepOld)
-//     in a folder ".filesync-old" on their side.
+//     in a folder ".filesync-old" on their side. The days are counted by
+//     this computer's clock: if it was far off at a sync, or jumps, old
+//     versions go sooner or later than that.
 //   - A file changed on both sides is kept in both versions. Folder A's
 //     keeps the name, B's becomes "name (conflict 2026-12-22).txt", and both
 //     go to both sides. A change beats a deletion.
@@ -31,7 +33,10 @@
 //	if err != nil {
 //		return err
 //	}
-//	b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: "ann's stick"})
+//	// stickID is something read from the drive itself, such as its volume
+//	// ID or a file the app once put there: never a fixed name for whatever
+//	// is mounted at the path (see DirOptions.ID).
+//	b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: stickID})
 //	if err != nil {
 //		return err
 //	}
@@ -59,18 +64,31 @@
 //
 // # Deletions
 //
-// By default a sync may delete a tenth of the files the folders shared, but
-// at least 10 and at most 100; Options.MaxDeletes changes that. Files that
-// were only moved do not count. When the limit is passed, or when a folder
-// is empty, or lacks 3 or more files and has none of the others as they were,
-// as when a drive is not mounted, Sync and Apply return a *DeleteError. A
-// drive mounted somewhere below the top is guarded only by the limit: sync it
-// as a pair of its own. Ask the user, then:
+// By default a sync may delete a tenth of the files the folders shared, but at
+// least 10 and at most 100; Options.MaxDeletes changes that. Files that were
+// only moved do not count, also when a sync of the move was interrupted. When
+// the limit is passed, or when a folder is empty, or lacks 3 or more files and
+// has none of the others as they were, as when a drive is not mounted, Sync and
+// Apply return a *DeleteError. A drive mounted somewhere below the top is
+// guarded only by the limit: sync it as a pair of its own. Replacements are
+// not limited: where an older copy of a folder can turn up under the same ID,
+// as with a second drive at the same path, its files replace the newer ones
+// (which are kept as old versions), so show the Plan first if that can
+// happen. Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
 //	p.AllowDeletes = true
 //	res, err := s.Apply(ctx, p)
+//
+// The old copy of a moved file goes only once the file is at its new place. If
+// it cannot be read or copied there, the old copy stays; Result.Failed has the
+// new place, or the old one with ErrKept, or both. The old copy does go when
+// the new place is one that is not synced, such as an ignored folder or a name
+// that the other side cannot hold; when it is in the way of the new one, as
+// when a file "x" was moved to "x/x"; and when the new place is in a folder
+// that cannot be listed. In the last case it stays if there are no old versions
+// (Options.KeepOld), unless another file was saved under the old name.
 //
 // The old versions in ".filesync-old" are removed after Options.KeepOld by a
 // later sync, and only those: it knows from the state file which files it
@@ -82,15 +100,18 @@
 // # What is synced
 //
 // Files with their content, modification time and, for new files, their
-// permissions, and folders, empty ones too. Not synced: owners, access
-// lists, extended attributes, and changes of the time or permissions alone.
-// A file that is replaced keeps its permissions, but not its owner, access
-// list and attributes: it is a new file. Symbolic
-// links, devices, named pipes and Windows junctions are left alone on both
-// sides and reported in Result.Skipped, as are names that a side cannot hold
-// or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case,
-// or in how an accent is written, cannot both exist on some systems; the
-// second one is then reported too. Hard links become separate files.
+// permissions, and folders, empty ones too. Not synced: owners, access lists,
+// extended attributes, and changes of the time or permissions alone. A file
+// that is replaced keeps its permissions, but not its owner, access list and
+// attributes: it is a new file. Symbolic links, devices, named pipes and
+// Windows junctions are left alone on both sides and reported in
+// Result.Skipped, as are names that a side cannot hold or, on Windows, cannot
+// open, such as "a:b" and "aux". Two names that differ only in case, or in how
+// an accent is written, cannot both exist on some systems; the second one is
+// then reported too. Hard links become separate files. If several of them are
+// deleted on the side where they are separate, a sync may delete only one of
+// the links on the other side and report the rest with ErrChanged, for the
+// next ones.
 //
 // Names that start with ".filesync-" belong to this package. On drives that
 // cannot store extended attributes, such as USB sticks with FAT or exFAT,
@@ -115,6 +136,14 @@
 // old copy is kept as an old version. So moving much needs as much free space
 // there. Files are read once more by the sync after the one that copied them.
 // A sync needs about 2 KB of memory per file, and has up to 128 files open.
+//
+// A sync that is stopped in the middle of a move can leave a side with the
+// file in both places. If one of the two is then deleted there, the other one
+// stays and is copied back in the sync after the next. In a few cases both
+// go: when the old place cannot be read in the next sync, when it got a new
+// file on the side of the move, or when the file was moved again, that sync
+// was stopped too, and then the newest copy or two of the three are deleted.
+// The old versions have the file then, unless Options.KeepOld is negative.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

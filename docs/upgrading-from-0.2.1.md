@@ -2,8 +2,6 @@
 
 For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4](#04) applies. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
-> **Written before 0.4.0 was tagged**, against branch `v0.4` at `3291ae51`. The 0.4 changes below can still grow.
-
 ## Steps
 
 Import paths do not change.
@@ -13,9 +11,9 @@ go get git.radon.win/radon/radgo@v0.4.0 && go mod tidy
 go vet ./...
 ```
 
-Before the v0.4.0 tag exists, give a commit of branch `v0.4` instead of `v0.4.0` (`@3291ae51`). `@v0.4` does not work: Go reads it as "the newest v0.4.x tag", not as the branch name.
-
 Then run your tests and use the app. Most of what changed is behaviour.
+
+**Credit FreeType.** From 0.4, `radui/text` hints text by rules and constants taken from FreeType, under the FreeType License. A program built with RadUI has to mention the FreeType Project in its documentation or its About window, for example: "This software is based in part on the work of the FreeType Team (https://freetype.org)." The full text is in [NOTICE](../NOTICE), section U6.
 
 ## What can stop compiling
 
@@ -23,6 +21,12 @@ Only Experimental packages broke:
 
 - `radlib/image/svg`: `Filter.Primitives` and `Primitive` are removed. A filter is now a typed `filtergraph.Graph`.
 - `radlib/sys/hotkey`, Windows only: `Manager` is no longer comparable (no `==`, no map key).
+
+And if you were on 0.3, because these did not exist in 0.2.1:
+
+- `radlib/text/linkify`: `DefaultSchemes` is a function. Write `linkify.DefaultSchemes()`; to link other schemes, set `Options.Schemes`.
+- `radlib/app/undo`: `Stack.BeginGroup`, `EndGroup`, `SetClean` and `Clear` return an `error`. A plain call still compiles; a use as a `func()` value (such as `t.Cleanup(s.Clear)`) or through an interface of your own does not.
+- `radlib/doc/xlsx`: `Rule.Operator` and `Validation.Operator` are an `Operator`, `Validation.Type` a `ValidationType`, `Validation.ErrorStyle` an `ErrorStyle` and `Threshold.Type` a `ThresholdType`. String literals still compile; a `string` variable needs a conversion, such as `xlsx.Operator(s)`.
 
 ## 0.3
 
@@ -42,7 +46,7 @@ The [0.3.0 release notes](../release/v0.3.0-notes.md#upgrading-from-021) have th
 
 ## 0.4
 
-This includes the 0.3.1 fixes. [CHANGELOG.md](../CHANGELOG.md) has everything.
+This includes the 0.3.1 and 0.3.2 fixes. [CHANGELOG.md](../CHANGELOG.md) has everything.
 
 - Double click and Ctrl+arrows work on real words in Thai, Lao, Khmer and Myanmar, and a double click on the right half of a word's last letter now selects that word.
 - On Windows, pictures dragged from Edge or Chrome arrive as pictures. On macOS, dragged images follow the pointer and can be dropped in Finder.
@@ -50,6 +54,10 @@ This includes the 0.3.1 fixes. [CHANGELOG.md](../CHANGELOG.md) has everything.
 - `media/ogg`: in a cut file, packets from before the start now have times below zero.
 - A renderer of your own for `image/svg` trees has to draw the new `Glyph` nodes (colour emoji).
 - `storage/kv` can reopen a database that a crash left half created.
+- **Text on Linux and the BSDs looks different.** It follows the desktop's settings for hinting and subpixel order, so tests that compare pixels of a window need new images, or `Theme.NoTextHinting` and `Theme.NoSubpixelText` for the 0.3 look. Layouts, printing and export do not change; a picture made with `Root.Paint` is hinted but has no subpixel colours.
+- **One running copy on Windows.** `app/instance` and `AppOptions.SingleInstance` work on Windows now; they returned `ErrUnsupported` there, so such an app ran as many copies as were started.
+- `app/instance`: when a copy holds the lock but cannot be reached, `Start` no longer returns an error that matches `ErrRunning` and may take over instead. `Call` and `Send` can return a wrapped `ErrNotRunning`; test with `errors.Is`.
+- `widget/print` and `sys/elevate` work on macOS, where they returned an error.
 
 Only if you were on 0.3, because these did not exist in 0.2.1:
 
@@ -57,5 +65,4 @@ Only if you were on 0.3, because these did not exist in 0.2.1:
 - Pasting from Word and Google Docs into `RichEditor` keeps formatting and lists.
 - `net/mailmsg` header lines with encoded words are at most 76 characters.
 - `sys/service`: `Config.Systemd` no longer accepts `ReloadSignal`. Use `Config.Reload`.
-
-Text rendering is due to change again before 0.4.0 (hinting and subpixel text), so wait for the release before you regenerate pixel-comparison images.
+- `app/undo`: `AbortGroup` ends only the innermost group. An `EndGroup` without a group returns `ErrNoGroup` where it panicked. `Options.MaxBytes` 0 means `DefaultMaxBytes` (256 MiB) instead of no limit; a negative value means no limit.

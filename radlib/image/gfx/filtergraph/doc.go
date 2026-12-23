@@ -52,6 +52,5 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. The types may still change before they
-// move into image/gfx.
+// Experimental: new in 0.3; the types may still change.
 package filtergraph

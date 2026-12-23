@@ -8,8 +8,6 @@ import (
 
 // ErrInvalidTree is wrapped by the error RenderMarkdown returns for a
 // tree that has no Markdown form, such as a Link inside a Link.
-//
-// Experimental: new in 0.3; may change before it is declared stable.
 var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 
 // RenderMarkdown writes doc, a Document node, as Markdown for the syntax
@@ -65,8 +63,6 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 // list start outside 0 to 999999999. Output over opt.MaxMarkdownBytes
 // (32 MiB by default) returns an error wrapping ErrTooLarge and writes
 // nothing. An error from w is returned as is.
-//
-// Experimental: new in 0.3; may change before it is declared stable.
 func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error {
 	o := GFM
 	if opt != nil {

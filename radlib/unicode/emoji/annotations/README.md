@@ -22,7 +22,7 @@ The data is CLDR emoji.CLDRVersion (annotations and annotationsDerived), generat
 
 ### Status
 
-Experimental: new in 0.3, with the emoji package.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

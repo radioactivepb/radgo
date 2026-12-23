@@ -43,7 +43,8 @@ type paConn struct {
 	// reading goroutine, like the handlers of the replies, so both see
 	// the packets in the server's order.
 	onEvent func(cmd uint32, r *paReader)
-	// onEnd is called once when the connection ends.
+	// onEnd is called once when a connection that let the program in ends.
+	// Set under mu once the login is over: paStart.
 	onEnd func(error)
 }
 
@@ -181,6 +182,10 @@ func paStart(ctx context.Context, c net.Conn, name string, setup func(*paConn)) 
 	if setup != nil {
 		setup(p)
 	}
+	// The end of a connection that does not let the program in is not the
+	// caller's: paDial goes on to the next server.
+	onEnd := p.onEnd
+	p.onEnd = func(error) {}
 	go p.readLoop()
 	err := func() error {
 		var w paWriter
@@ -207,6 +212,13 @@ func paStart(ctx context.Context, c net.Conn, name string, setup func(*paConn)) 
 		_, err = p.call(ctx, paCmdSetClientName, w.b)
 		return err
 	}()
+	if err == nil {
+		p.mu.Lock()
+		if err = p.err; err == nil {
+			p.onEnd = onEnd
+		}
+		p.mu.Unlock()
+	}
 	if err != nil {
 		p.close()
 		return nil, err
@@ -227,12 +239,13 @@ func (p *paConn) fail(err error) {
 	p.err = err
 	pending := p.pending
 	p.pending = nil
+	onEnd := p.onEnd
 	p.mu.Unlock()
 	p.c.Close()
 	for _, h := range pending {
 		h(nil, err)
 	}
-	p.onEnd(err)
+	onEnd(err)
 }
 
 // send sends a command. done, if not nil, runs with the reply on the

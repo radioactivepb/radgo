@@ -147,3 +147,6 @@ func (ww *x11Window) keepState(on bool, atoms ...uint32) {
 		}
 	}
 }
+
+// setShortcutCapture reports false: no menu bar takes keys first.
+func (ww *x11Window) setShortcutCapture(bool) bool { return false }

@@ -83,7 +83,7 @@ The package\-level functions and the methods on [Options](<#Options>) keep no st
 
 ### Status
 
-Experimental: new in v0.3, outside the compatibility promise until it graduates. Pure Go and platform independent.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Pure Go and platform independent.
 
 Checked against JSONTestSuite's test\_parsing files (Strict accepts every y\_ file and rejects every n\_ file; JSONC also accepts exactly six n\_ files that use comments or trailing commas) and the 52 parse cases of node\-jsonc\-parser, the parser VS Code uses, and fuzzed against encoding/json. Not supported yet: editing a document while keeping its comments.
 

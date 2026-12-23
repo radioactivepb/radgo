@@ -32,6 +32,17 @@ type aside struct {
 	hash digest // for a file that is replaced or deleted, its content at the last sync
 }
 
+// moved is a file that the user moved on the other side. The sync copies it
+// to its new place on side and then deletes it at the old one. It is written
+// before the first of that, so that a sync that takes over from one that was
+// interrupted knows why the file at from goes.
+type moved struct {
+	side     Side
+	from, to string
+	size     int64
+	hash     digest
+}
+
 // kept is an old version in the folder of old versions.
 type kept struct {
 	side        Side
@@ -51,6 +62,7 @@ var (
 	bucketFiles = "files"
 	bucketAside = "aside"
 	bucketKept  = "kept"
+	bucketMoved = "moved"
 )
 
 // state is the state file.
@@ -72,6 +84,9 @@ func openState(path, a, b string) (*state, error) {
 	err = db.Update(func(tx *kv.Tx) error {
 		m, err := tx.CreateBucketIfNotExists(bucketMeta)
 		if err != nil {
+			return err
+		}
+		if _, err := tx.CreateBucketIfNotExists(bucketMoved); err != nil {
 			return err
 		}
 		v, ok, err := m.Get([]byte("pair"))
@@ -144,8 +159,8 @@ func (s *state) scan(tx *kv.Tx, bucket string, fn func(k []byte, d *dec)) error 
 	return nil
 }
 
-// load reads the records and the journal.
-func (s *state) load() (files map[string]*record, journal []aside, err error) {
+// load reads the records, the journal, and the moves that were not finished.
+func (s *state) load() (files map[string]*record, journal []aside, moves []moved, err error) {
 	files = make(map[string]*record)
 	err = s.db.View(func(tx *kv.Tx) error {
 		err := s.scan(tx, bucketFiles, func(k []byte, d *dec) {
@@ -160,9 +175,16 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 			d.hash(&a.hash)
 			journal = append(journal, a)
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return s.scan(tx, bucketMoved, func(k []byte, d *dec) {
+			m := moved{side: Side(d.uint() & 1), from: d.str(), to: d.str(), size: d.int()}
+			d.hash(&m.hash)
+			moves = append(moves, m)
+		})
 	})
-	return files, journal, stateErr(err)
+	return files, journal, moves, stateErr(err)
 }
 
 // record decodes a record and its path.
@@ -236,10 +258,14 @@ type batch struct {
 	delHeld []aside
 	addKept []kept
 	delKept []kept
+	// delMoved goes first.
+	delMoved []moved
+	addMoved []moved
 }
 
 func (b *batch) empty() bool {
-	return len(b.files) == 0 && len(b.addHeld) == 0 && len(b.delHeld) == 0 && len(b.addKept) == 0 && len(b.delKept) == 0
+	return len(b.files) == 0 && len(b.addHeld) == 0 && len(b.delHeld) == 0 && len(b.addKept) == 0 && len(b.delKept) == 0 &&
+		len(b.delMoved) == 0 && len(b.addMoved) == 0
 }
 
 // pathKey is the key of a path: the path, or its hash when that is too long
@@ -268,6 +294,26 @@ func (s *state) write(b *batch) error {
 		old, err := tx.Bucket(bucketKept)
 		if err != nil {
 			return err
+		}
+		moves, err := tx.Bucket(bucketMoved)
+		if err != nil {
+			return err
+		}
+		for _, m := range b.delMoved {
+			if err := moves.Delete(pathKey(m.side.String(), m.from+"\x00"+m.to)); err != nil {
+				return err
+			}
+		}
+		for _, m := range b.addMoved {
+			var e enc
+			e.uint(uint64(m.side))
+			e.str(m.from)
+			e.str(m.to)
+			e.int(m.size)
+			e.b = append(e.b, m.hash[:]...)
+			if err := moves.Put(pathKey(m.side.String(), m.from+"\x00"+m.to), e.b); err != nil {
+				return err
+			}
 		}
 		for p, r := range b.files {
 			if r == nil {

@@ -154,6 +154,21 @@ func NotifyRecorded(target ID, sel string, arg ID) {
 	ffi.SetStubNotify(Func("objc_msgSend"), uintptr(target), uintptr(Sel(sel)), uintptr(arg), 0)
 }
 
+// TriggerRecorded makes the next recorded call of the stub-implemented
+// method sel also send [target msg:arg], once, before the message of
+// NotifyRecorded: for an answer that cannot wait until the app's loop
+// runs again. The message is sent on the thread that called the method. A
+// zero target takes it away.
+//
+// Experimental: this function may change in a later release.
+func TriggerRecorded(sel string, target ID, msg string, arg ID) {
+	if target == 0 {
+		ffi.SetStubTrigger(0, 0, 0, 0, 0, 0)
+		return
+	}
+	ffi.SetStubTrigger(uintptr(Sel(sel)), Func("objc_msgSend"), uintptr(target), uintptr(Sel(msg)), uintptr(arg), 0)
+}
+
 var (
 	handlersMu sync.Mutex
 	handlers   []*func(Call) bool

@@ -106,6 +106,24 @@ func (cw *cocoaWindow) keyToOwner() {
 	}
 }
 
+// keyBack makes win, the key window before a native panel opened, the key
+// window again after it, or the dialog that holds its input back. AppKit
+// leaves the app with no key window then too, and the keyboard would do
+// nothing until the user clicks (#225). It takes the keyboard from no one:
+// neither from another app nor from another window of this one.
+func (b *cocoaBackend) keyBack(win darwin.ID) {
+	cw := b.windowFor(win)
+	if cw == nil || !b.nsapp.SendBool("isActive") || b.nsapp.Send("keyWindow") != 0 {
+		return
+	}
+	if m := cw.w.modalBlocker(); m != nil {
+		cw = ownedCocoa(m)
+	}
+	if cw != nil && cw.win.SendBool("isVisible") {
+		cw.win.Send("makeKeyWindow")
+	}
+}
+
 // Window levels of tool windows.
 const (
 	normalLevel   = 0 // NSNormalWindowLevel

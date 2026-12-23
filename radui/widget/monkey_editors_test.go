@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -209,19 +210,25 @@ type monkeyTA struct{ *TextArea }
 type monkeyTF struct{ *TextField }
 
 // monkeySeeds returns how many seeds a monkey test runs: a few by default
-// so the suite stays fast, fewer with -short, or RADUI_MONKEY_SEEDS for
-// a long hunt. The seeds are fixed, so a failure repeats.
+// so the suite stays fast, fewer with -short or -race, or
+// RADUI_MONKEY_SEEDS for a long hunt. The seeds are fixed, so a failure
+// repeats.
 func monkeySeeds(def, short int) int {
 	if s := os.Getenv("RADUI_MONKEY_SEEDS"); s != "" {
 		if n, err := strconv.Atoi(s); err == nil {
 			return n
 		}
 	}
-	if testing.Short() {
+	if smallRuns() {
 		return short
 	}
 	return def
 }
+
+// smallRuns reports whether the heaviest random tests should do fewer
+// rounds: with -short, and with -race, where the package would otherwise
+// take longer than go test's 20 minutes on GitHub's runners.
+func smallRuns() bool { return testing.Short() || testutil.RaceEnabled }
 
 // TestMonkeyEditors sends random key, text, IME, pointer, accessibility,
 // resize and paint events to each text editor widget. Nothing may panic,

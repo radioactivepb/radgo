@@ -109,6 +109,9 @@ var (
 	stubNotifyArgs [4]uintptr // its arguments
 	stubNotified   uintptr    // 1 once it was called, until StubCalls
 
+	stubTriggerSel  uintptr    // the selector that calls stubTriggerCall, or 0
+	stubTriggerCall [5]uintptr // a C function and its arguments
+
 	stubABI0 uintptr // set in assembly
 )
 
@@ -192,6 +195,27 @@ func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
 	atomic.StoreUintptr(&stubNotifyFn, 0)
 	stubNotifyArgs = [4]uintptr{a0, a1, a2, a3}
 	atomic.StoreUintptr(&stubNotifyFn, fn)
+}
+
+// SetStubTrigger makes the stub call the C function fn(a0, a1, a2, a3)
+// the next time it records a call with selector sel, once, whatever other
+// calls it records before that. It is for answering a call that comes
+// while the C code that makes it holds up the thread, such as ending a
+// drag session of AppKit's that has come back to the app's window. The
+// function runs before that of SetStubNotify, under the same rules. A zero
+// sel or fn takes the trigger away. sel needs a reply with Record set. Set
+// it on the thread whose C calls produce the callbacks.
+//
+// Experimental: this function may change in a later release.
+func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {
+	stubMu.Lock()
+	defer stubMu.Unlock()
+	atomic.StoreUintptr(&stubTriggerSel, 0)
+	if fn == 0 {
+		return
+	}
+	stubTriggerCall = [5]uintptr{fn, a0, a1, a2, a3}
+	atomic.StoreUintptr(&stubTriggerSel, sel)
 }
 
 // StubCalls returns the calls recorded since the last call to StubCalls,

@@ -33,6 +33,10 @@ f.Close()
 
 A Surface, like the other types here, is for one goroutine at a time; separate surfaces may be drawn on concurrently.
 
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
 <details><summary>Example</summary>
 <p>
 

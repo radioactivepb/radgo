@@ -163,16 +163,28 @@ type Options struct {
 	// '_'. Linux and the BSDs only.
 	Name string
 	// Identity is the program's name as the desktop shows it. Empty
-	// means Name. Linux and the BSDs only: Windows and macOS show the
-	// program's own name and icon.
+	// means Name. Linux and the BSDs only: macOS shows the program's own
+	// name and icon, and Windows takes both from a Start Menu shortcut
+	// (see DesktopEntry).
 	Identity string
 	// DesktopEntry is the program's desktop file name without .desktop
 	// ("org.example.Player"), which desktops use for the icon. Empty
-	// leaves it out. Linux and the BSDs only.
+	// leaves it out.
+	//
+	// On Windows it is the session's AppUserModelID, as in sys/notify:
+	// the media controls show the name and icon of the Start Menu
+	// shortcut with this ID (app/install writes one when App.ID is the
+	// same), and "Unknown app" without such a shortcut. It may hold 1 to
+	// 128 ASCII letters, digits, '.', '-' and '_'; any other value is
+	// not used. It goes on the Session's hidden window only, so it has
+	// no effect when Window is set. Ignored on macOS.
 	DesktopEntry string
 	// Window is the program's main window, as an HWND, on Windows: a
 	// click on the media flyout brings it forward. Zero means a hidden
-	// window of the Session's own. Ignored elsewhere.
+	// window of the Session's own. The Session does not change the
+	// window's AppUserModelID, so the media controls name the program by
+	// the ID the window or process already has, not by DesktopEntry.
+	// Ignored elsewhere.
 	Window uintptr
 	// SkipInterval is how far the skip buttons move, through OnSeek
 	// (macOS's skip commands, Windows's fast forward and rewind). Zero

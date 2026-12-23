@@ -9,8 +9,6 @@ import (
 // TextField, TextArea, CodeEditor and RichEditor. Pickers, symbol
 // palettes and snippet menus use it, usually through the InsertText
 // function, which also reports whether the text went in.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 type TextInserter interface {
 	// InsertText puts s at the caret, replacing the selection, and moves
 	// the caret after it, as a paste does. Each widget's own method says
@@ -46,8 +44,6 @@ var (
 //
 // The widget does not need the keyboard focus, and the focus does not
 // move. A nil w reports false. Call it from the UI goroutine.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func InsertText(w Widget, s string) bool {
 	if w == nil || s == "" || w.WidgetBase().Disabled() {
 		return false
@@ -118,8 +114,6 @@ func (ed *editor) insertWhole(s string) bool {
 // s: s goes in whole or not at all (the InsertText function reports
 // which). The field does not need the keyboard focus. Call it from the
 // UI goroutine.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (f *TextField) InsertText(s string) { f.insertText(s) }
 
 func (f *TextField) insertText(s string) bool {
@@ -138,8 +132,6 @@ func (f *TextField) insertText(s string) bool {
 // (a line break is '\n'): s goes in whole or not at all (the InsertText
 // function reports which). The area does not need the keyboard focus.
 // Call it from the UI goroutine.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (a *TextArea) InsertText(s string) { a.insertText(s) }
 
 func (a *TextArea) insertText(s string) bool {
@@ -156,8 +148,6 @@ func (a *TextArea) insertText(s string) bool {
 // Nothing changes when the editor is read-only (the InsertText function
 // reports which). The editor does not need the keyboard focus. Call it
 // from the UI goroutine.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (c *CodeEditor) InsertText(s string) { c.insertText(s) }
 
 func (c *CodeEditor) insertText(s string) bool {

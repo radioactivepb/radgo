@@ -32,8 +32,6 @@ const (
 // given, and a spreadsheet may hold at most MaxCells cells
 // (counting empty cells before the last one of each row and empty rows
 // before the last row), or Write returns ErrTooLarge.
-//
-// Experimental: new in 0.3.
 func (s *Spreadsheet) Write(w io.Writer) error {
 	sheets := s.Sheets
 	if len(sheets) == 0 {

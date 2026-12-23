@@ -350,3 +350,38 @@ func BenchmarkGridPaint(b *testing.B) {
 		h.Frame()
 	}
 }
+
+// A wheel glide while output runs and the history is full: each new
+// line drops the oldest, the bar's offset moves up a line to stay on
+// its text, and the glide's target moves with it. The view comes to
+// rest on the text the wheel aimed at, whatever the rate of the output.
+func TestGridGlideWithFullHistory(t *testing.T) {
+	want := ""
+	for _, every := range []int{0, 1, 2, 5} { // 0: no output, for what the glide aims at
+		g := newGridW(&Options{Scrollback: 200})
+		h := harness(t, g, 400, 200, widget.Light)
+		c := g.c
+		for i := range 400 {
+			c.write([]byte(fmt.Sprintf("line %d\r\n", i)))
+		}
+		h.Frame()
+		c.bar.ScrollBy(-6*c.ch, true)
+		for i := range 60 {
+			h.Frame() // the first step leaves the end: no longer following
+			if every > 0 && i%every == 0 {
+				c.write([]byte(fmt.Sprintf("more %d\r\n", i)))
+			}
+		}
+		for range 30 { // the output has stopped: the glide ends
+			h.Frame()
+		}
+		got := lineText(c, c.scr.AbsLine(c.firstShown()))
+		if every == 0 {
+			if want = got; !strings.HasPrefix(want, "line 38") || c.follow {
+				t.Fatalf("the glide alone ends at %q (follow %v)", want, c.follow)
+			}
+		} else if got != want || c.follow {
+			t.Errorf("a line every %d frames: top is %q, want %q (follow %v)", every, got, want, c.follow)
+		}
+	}
+}

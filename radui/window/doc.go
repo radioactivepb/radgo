@@ -112,8 +112,10 @@
 // against a fake compositor, on X11 against a fake server and Xvfb
 // without a window manager, and on Windows and macOS by tests that run on
 // GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog
-// windows and dock panels were also tried by hand there (0.3), which
-// found faults with dialogs; real Linux desktops are untested.
+// windows were tried by hand on Windows 11 and macOS, dock panels there
+// and on KDE Plasma (0.3); dialog windows are untested on real Linux
+// desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
+// return on macOS are fixed since (#111).
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window

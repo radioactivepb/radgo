@@ -54,7 +54,7 @@
 // handling is tested with a fake shell; it compiles for 386, amd64 and
 // arm64. The icon, its tooltip and its menu were tried by hand on Windows
 // 11 (0.3), where the menu opened at the bottom right of the screen instead
-// of at the pointer.
+// of at the pointer; that is fixed since (#113), not tried by hand again.
 //
 // # Windows limits
 //

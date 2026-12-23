@@ -18,7 +18,7 @@ release with a changelog entry.
 | Windows | Windows 11, x86_64 and arm64 |
 | Linux | x86_64 and arm64, on Wayland. Tested on Fedora 45 (KDE Plasma) and on Raspberry Pi OS on a Raspberry Pi 5. |
 | X11 (Linux) | The native X11 backend exists and is best effort. It is tested under XWayland and under headless Xvfb in CI, not on a native X11 desktop. |
-| 32-bit | Built and tested in CI (`radlib/sys/ffi` needs them), and on a real machine only `radui/window`'s short tests, once, as 386 on Windows 11. |
+| 32-bit | Built and tested in CI (`radlib/sys/ffi` needs them). On real machines only in part: the short tests and a demo app on Fedora (1.0), and the short tests of `radui/window`, `sys/win32` and `sys/serial` on Windows 11. |
 
 "Supported" means CI builds it and the maintainers fix bugs reported on it.
 Anything not listed may build, but no fixes are promised.

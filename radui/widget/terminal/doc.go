@@ -53,7 +53,8 @@
 // View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (tested
 // on GitHub's Macs), ConPTY on Windows (tested on CI runners). The view
 // was also tried by hand on Windows 11 and macOS (0.3); resizing left
-// copies of lines on Windows. Attach takes any stream, so a View works
+// copies of lines on Windows; fixed since, and resizing passed on the
+// final 0.3 code, apart from the leftovers in #151. Attach takes any stream, so a View works
 // without a pty too (an ssh session, a serial port).
 //
 // # Status

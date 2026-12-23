@@ -72,8 +72,10 @@
 // # Status
 //
 // Experimental: the Linux backend is tested sample for sample against real
-// PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, and
-// the Windows backend under Wine 9.0, not yet by ear on a sound card. The
-// macOS backend is tested against a stand-in for Audio Queues, and on
-// GitHub's Macs it plays to their virtual devices.
+// PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device; the
+// Windows backend is tested under Wine 9.0. The live test has also passed
+// on real Fedora, Windows 11 and macOS machines. Played by ear, macOS was
+// clean; on one Windows 11 PC short skips were heard, which PlaySound has
+// there too. The macOS backend is also tested against a stand-in for Audio
+// Queues, and on GitHub's Macs it plays to their virtual devices.
 package sound

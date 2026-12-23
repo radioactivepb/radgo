@@ -34,6 +34,8 @@ type axShown struct {
 	// canSelect and canSet are whether an assistive technology may set
 	// the selection and the text (canSelectText, canSetText).
 	canSelect, canSet bool
+	// links are the elements of the text's links, by node ID.
+	links map[uint64]darwin.ID
 }
 
 var (
@@ -78,8 +80,15 @@ func textMethods() []axTextMethod {
 		}
 		str := func(attributed bool) func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
 			return func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
-				if t, ok := axString(s.text, argRange(a, 2)); ok {
-					a.R0 = uintptr(axReturned.string(t, attributed))
+				r := argRange(a, 2)
+				t, ok := axString(s.text, r)
+				switch {
+				case !ok:
+				case attributed:
+					lo, hi, _ := r.bytes(s.text.Value)
+					a.R0 = uintptr(axReturned.attributed(s, t, lo, hi))
+				default:
+					a.R0 = uintptr(axReturned.string(t))
 				}
 			}
 		}
@@ -184,15 +193,82 @@ type returnedStrings struct {
 
 var axReturned returnedStrings
 
-func (r *returnedStrings) string(s string, attributed bool) darwin.ID {
+func (r *returnedStrings) string(s string) darwin.ID {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	var id darwin.ID
-	if attributed {
-		id = darwin.Class("NSAttributedString").Send("alloc").Send("initWithString:", darwin.String(s))
-	} else {
-		id = darwin.String(s).Retain()
+	return r.keep(darwin.String(s).Retain())
+}
+
+// attributed is str, the bytes from lo to hi of s's text, as an
+// NSAttributedString that says how it is formatted and where its links
+// are.
+func (r *returnedStrings) attributed(s *axShown, str string, lo, hi int) darwin.ID {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	id := darwin.Class("NSMutableAttributedString").Send("alloc").Send("initWithString:", darwin.String(str))
+	// A range past the end raises an exception nothing catches, and the
+	// count of a string with invalid UTF-8 is not ours.
+	length := int(id.SendUint("length"))
+	for _, st := range axStyles(s.text, lo, hi) {
+		n := min(st.r.n, length-st.r.loc)
+		if st.r.loc < 0 || n <= 0 {
+			continue
+		}
+		at := darwin.Range{Loc: uint64(st.r.loc), Len: uint64(n)}
+		add := func(key string, value darwin.ID) {
+			id.Send("addAttribute:value:range:", axKey(key), value, at)
+		}
+		yes := func() darwin.ID { return darwin.Class("NSNumber").Send("numberWithBool:", true) }
+		if st.Attrs&(TextBold|TextItalic|TextCode) != 0 {
+			font := darwin.Class("NSMutableDictionary").Send("dictionary")
+			set := func(key string, value darwin.ID) { font.Send("setObject:forKey:", value, axKey(key)) }
+			if st.Attrs&TextBold != 0 {
+				set("NSAccessibilityFontBoldAttribute", yes())
+			}
+			if st.Attrs&TextItalic != 0 {
+				set("NSAccessibilityFontItalicAttribute", yes())
+			}
+			if st.Attrs&TextCode != 0 {
+				set("NSAccessibilityFontFamilyKey", darwin.String("monospace"))
+			}
+			add("NSAccessibilityFontTextAttribute", font)
+		}
+		if st.Attrs&TextStrikethrough != 0 {
+			add("NSAccessibilityStrikethroughTextAttribute", yes())
+		}
+		if st.Attrs&TextMisspelled != 0 {
+			add("NSAccessibilityMarkedMisspelledTextAttribute", yes())
+		}
+		if e := s.links[st.Link]; st.Link != 0 && e != 0 {
+			add("NSAccessibilityLinkTextAttribute", e)
+		}
 	}
+	return r.keep(id)
+}
+
+// axKeyNames are the values of AppKit's constants, used if one of the
+// symbols is not exported.
+var axKeyNames = map[string]string{
+	"NSAccessibilityFontTextAttribute":             "AXFont",
+	"NSAccessibilityFontBoldAttribute":             "AXFontBold",
+	"NSAccessibilityFontItalicAttribute":           "AXFontItalic",
+	"NSAccessibilityFontFamilyKey":                 "AXFontFamily",
+	"NSAccessibilityStrikethroughTextAttribute":    "AXStrikethrough",
+	"NSAccessibilityMarkedMisspelledTextAttribute": "AXMarkedMisspelled",
+	"NSAccessibilityLinkTextAttribute":             "AXLink",
+}
+
+// axKey is the NSString constant of AppKit named name.
+func axKey(name string) darwin.ID {
+	if k := darwin.Global(name); k != 0 {
+		return k
+	}
+	return darwin.String(axKeyNames[name])
+}
+
+// keep holds id, which the caller owns, until several more have been
+// asked for.
+func (r *returnedStrings) keep(id darwin.ID) darwin.ID {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.last[r.next].Release()

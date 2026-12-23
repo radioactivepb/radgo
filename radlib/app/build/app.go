@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
@@ -78,6 +79,15 @@ type AppSpec struct {
 	// Files are added to the archives next to the program, relative to
 	// the project root (README, LICENSE).
 	Files []string
+	// WindowsInstaller, when not nil, adds the "setup" step, which makes a
+	// setup program for each Windows target (see
+	// [Builder.WindowsInstaller]); they join the packages, the checksums
+	// and the release. With Icon and no Icons of its own, the setup
+	// program has the drawn icon. It has no effect without a Windows
+	// target.
+	//
+	// Experimental: new in 0.4.
+	WindowsInstaller *WindowsInstallerOptions
 	// Release, when not nil, adds the sign and release steps that
 	// publish the AppImages, archives and checksums to a Forgejo or
 	// Gitea release. An empty Tag means Options.TagPrefix ("v") +
@@ -103,15 +113,21 @@ type AppSteps struct {
 	AppImage       *Step // "appimage": one AppImage per Linux architecture
 	Flatpak        *Step // "flatpak": manifest for linux/amd64 (else linux/arm64)
 	Archives       *Step // "archives": tar.gz per target, zip for Windows
-	Checksums      *Step // "checksums": SHA256SUMS of the AppImages and archives
-	Package        *Step // "package": every package, archive and the checksums
-	Sign           *Step // "sign": minisign signatures, only with Release and -Dsign-key
-	Release        *Step // "release": the upload, only with Release; depends on Check
+	// WindowsInstaller is "setup": a setup program per Windows target; nil
+	// without AppSpec.WindowsInstaller.
+	//
+	// Experimental: new in 0.4.
+	WindowsInstaller *Step
+	Checksums        *Step // "checksums": SHA256SUMS of the AppImages, archives and setup programs
+	Package          *Step // "package": every package, archive and the checksums
+	Sign             *Step // "sign": minisign signatures, only with Release and -Dsign-key
+	Release          *Step // "release": the upload, only with Release; depends on Check
 }
 
 // App adds the usual steps for a desktop program in one call: checks,
 // builds for every target, packages for each platform (a .app for
 // macOS, AppImages and a Flatpak manifest for Linux, archives for all,
+// with spec.WindowsInstaller setup programs for Windows, and
 // SHA256SUMS) and, with spec.Release, signing and publishing. A whole
 // build.go can be:
 //
@@ -132,7 +148,8 @@ type AppSteps struct {
 // signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS-ARCH/EXE,
 // OutDir/Name.app, OutDir/Name-VERSION-ARCH.AppImage,
 // OutDir/flatpak/ID.json, OutDir/EXE-VERSION-OS-ARCH.tar.gz (.zip for
-// Windows) and OutDir/SHA256SUMS. Windows programs get an icon,
+// Windows), OutDir/Name-VERSION-windows-ARCH-setup.exe and
+// OutDir/SHA256SUMS. Windows programs get an icon,
 // version information and a manifest (see AppSpec.Build and
 // ExeOptions.Windows), which leaves zz_appbuild_windows_ARCH.syso in
 // the main package's directory; AppSpec.NoWindowsResources turns
@@ -282,9 +299,24 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files}).
 		Describe("the bare program per target: tar.gz, zip for Windows")
 	release = append(release, st.Archives)
-	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the AppImages and archives")
+	pkgs = append(pkgs, st.Archives)
+	if sp.WindowsInstaller != nil && slices.ContainsFunc(sp.Targets, func(t Target) bool { return t.OS == "windows" }) {
+		wo := *sp.WindowsInstaller
+		drawn := wo.Icons == nil && sp.Icon != nil
+		if drawn {
+			wo.Icons = iconFiles(winIconSizes)
+		}
+		st.WindowsInstaller = b.WindowsInstaller("setup", st.Binaries, &app, &wo).
+			Describe("setup programs for Windows")
+		if drawn {
+			withIcons(st.WindowsInstaller)
+		}
+		release = append(release, st.WindowsInstaller)
+		pkgs = append(pkgs, st.WindowsInstaller)
+	}
+	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the AppImages, archives and setup programs")
 	release = append(release, st.Checksums)
-	pkgs = append(pkgs, st.Archives, st.Checksums)
+	pkgs = append(pkgs, st.Checksums)
 	st.Package = b.Group("package", pkgs...).Describe("every package for every target")
 
 	if sp.Release != nil {

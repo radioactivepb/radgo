@@ -186,6 +186,7 @@ func TestSchedulerRuns(t *testing.T) {
 	if got := cronRecv(t, runs); !got.Equal(cronAt(10, 5)) {
 		t.Errorf("run at %s, want 10:05", got)
 	}
+	cronIdle(t, s)
 	clk.step(t, 5*time.Minute)
 	if got := cronRecv(t, runs); !got.Equal(cronAt(10, 10)) {
 		t.Errorf("run at %s, want 10:10", got)

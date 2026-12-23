@@ -65,7 +65,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
-- 0.3.1: `main` holds #157, #159, #160 and the clangd test for Apple's clangd. `v0.3.1-missing-ui-font` (#162) and the text drawing branch (`v0.3.1-fuzzy-text`) change how text looks and wait until Josh has seen them. Open: #153, #154 (both low), #158. The tag needs Josh's yes.
+- 0.3.1: `main` holds #157, #159, #160, #162 and the clangd test for Apple's clangd. Josh said yes to the release (Dec 22, 9:17 PM CT). It waits for `v0.3.1-fuzzy-text` (sharper small text, seen by Josh on Linux), the storage/kv creation fix, #158 and #161, and a green GitHub run. #153 and #154 (both low) can move on.
 
 ### 0.4 (`v0.4`)
 

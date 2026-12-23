@@ -1,0 +1,467 @@
+package terminal
+
+import (
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
+	"git.radon.win/radon/radgo/radlib/text/vt"
+)
+
+// Resizing under a program that draws again when told of a new size.
+//
+// A shell told of a new size (SIGWINCH) draws its prompt and the line
+// being edited again. It goes up as many rows as it counted between the
+// cursor and where it started drawing, erases, and writes for the size
+// it has just read. The rows it counts are rows of the grid as it was
+// when they were written. So the resize goes wrong, with copies of the
+// prompt left behind or output above it overwritten, whenever the grid
+// has changed under what the shell drew before the shell has gone back
+// over it: when the grid rewraps the prompt, and when sizes come faster
+// than the shell answers them, as they do while a window edge is
+// dragged.
+//
+// The View therefore does not resize the grid itself while the shell is
+// the program at the terminal. It gives the pty the new size, and the
+// screen takes that size at the point in the shell's output where the
+// shell, having gone up and erased, starts to write for it
+// (vt.Screen.ResizeAtRedraw). What was drawn for the old size is all on
+// a grid of the old size, what is drawn for the new one on a grid of the
+// new one, however late the answer is and whatever is still on its way.
+// One size is given at a time: the next, always the newest the widget
+// has room for, when the answer to the last has started. A shell
+// answers within a millisecond or so, so the grid follows a drag as it
+// goes, and nothing waits for the drag to end.
+//
+// A Windows pseudo console answers every size by painting its whole
+// screen again from the top row, and the grid takes the size when that has
+// come.
+//
+// Any other program (one the shell runs in the foreground, anything on
+// the alternate screen, a program that is not one of the shells known
+// to draw this way: see kindOf) is given every size at once, with the
+// grid, as before. So is a shell that did not answer the last size:
+// sizeWait (consoleWait) bounds how long the grid waits, and after it the
+// shell is not waited for again in the same drag (sizes less than
+// sizeRest apart).
+type ptySizer struct {
+	given    pty.Winsize // what the pty was last given
+	awaiting bool        // the grid takes given when the program draws again
+	since    time.Time   // when given was given
+	gen      uint64      // numbers the waits, for their timers
+	silent   bool        // the program let the last wait time out
+	editing  bool        // the shell was editing when last looked at
+	asked    time.Time   // when a new size was last wanted
+	shell    int         // the process group of the shell last seen at its prompt
+	draws    uint64      // numbers the shell's redraws, for their timers
+	repaints uint64      // numbers the repaints of a pseudo console, for their timers
+	settling bool        // more of the last one may be on its way: see sizeSettles
+}
+
+// sizeWait is how long the grid waits for a program to draw again after
+// its pty was given a size, before it takes the size anyway. It is for
+// a shell that is at its prompt and does not answer at all. One that
+// answers after the grid has given up draws by a count of rows the
+// grid no longer has, and leaves copies of its prompt as it would in a
+// terminal that does not wait, so the wait is long: a shell on a busy
+// machine answers late, not never.
+const sizeWait = 2 * time.Second
+
+// consoleWait is sizeWait for a Windows pseudo console. It does answer
+// every size, only late when the computer is busy, and an answer that is
+// given up on would be drawn on a grid of another size.
+const consoleWait = sizeWait
+
+// wait is how long to wait for the program at the terminal.
+func (z *ptySizer) wait() time.Duration {
+	if conPTY {
+		return consoleWait
+	}
+	return sizeWait
+}
+
+// sizeRest is the pause between two sizes after which a shell that did
+// not answer is waited for again.
+const sizeRest = 400 * time.Millisecond
+
+// repaintWait is how long after a pseudo console's repaint more of it can
+// still come. All of it is written within a millisecond or two.
+const repaintWait = 50 * time.Millisecond
+
+// settleWait is the pause between the repaint for one size and the next
+// size.
+const settleWait = 10 * time.Millisecond
+
+// conPTY is whether a pty is a Windows pseudo console.
+const conPTY = runtime.GOOS == "windows"
+
+// shellKind is a shell known to draw its prompt again the way
+// described above, counting the rows it drew.
+type shellKind uint8
+
+const (
+	notShell shellKind = iota
+	bashShell
+	zshShell
+)
+
+// kindOf tells a known shell by the name of its program: "bash",
+// "-zsh" (a login shell), "bash-5.2", "zsh.exe". Only bash and zsh are
+// known. A line editor can as well count on the terminal having
+// rewrapped its line before it draws, as package lineedit does, and
+// going by the wrong one loses the rows above the prompt; fish draws in
+// a way of its own that is not followed yet. Any other program gets
+// every size at once on a grid that rewraps everything, which is what
+// terminals do.
+func kindOf(name string) shellKind {
+	name = strings.TrimPrefix(filepath.Base(name), "-")
+	name = strings.TrimSuffix(name, ".exe")
+	name, _, _ = strings.Cut(name, "-")
+	switch name {
+	case "bash":
+		return bashShell
+	case "zsh":
+		return zshShell
+	}
+	return notShell
+}
+
+// interactive reports whether a shell started with args (the first is
+// its own name) reads its commands from the terminal: it was given no
+// script to run and no -c. A shell that runs a script draws no prompt,
+// also when the script reads single keys with the terminal's line mode
+// off, as a menu does.
+func interactive(args []string) bool {
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--rcfile" || a == "--init-file" || a == "--emulate":
+			i++ // its value follows
+		case a == "--" || a == "-":
+			return i+1 >= len(args)
+		case strings.HasPrefix(a, "--"):
+		case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+"):
+			// Letters, of which o and O take a value: the rest of
+			// the word, or the next one.
+		letters:
+			for j := 1; j < len(a); j++ {
+				switch a[j] {
+				case 'c':
+					return false
+				case 's':
+					return true // commands from the terminal; the rest are its arguments
+				case 'o', 'O':
+					if j == len(a)-1 {
+						i++
+					}
+					break letters
+				}
+			}
+		default:
+			return false // a script
+		}
+	}
+	return true
+}
+
+// shellEditing looks at which program is in the foreground of the
+// terminal now, and tells the screen when it is a known shell at its
+// prompt and how that shell's redraw starts. It is the foreground program that counts,
+// not the one that was started: a shell can run another shell, or
+// replace itself with another program (exec).
+func (v *View) shellEditing() bool {
+	kind, pg := notShell, 0
+	if v.ptyF != nil && !v.exitd {
+		var err error
+		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
+			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
+				kind = kindOf(p.Name)
+			}
+		}
+	}
+	if kind != notShell {
+		// And it is at its prompt: its line editor reads the keys
+		// itself. A shell that runs a script, is still starting or
+		// runs a command of its own has left the terminal reading
+		// lines, has nothing to draw again and gives a new size no
+		// answer. Where the system cannot tell, it counts as editing.
+		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
+			kind = notShell
+		}
+	}
+	if kind != notShell && pg != v.sz.shell {
+		// The first one seen, one started from the shell, or back.
+		v.c.scr.ShellChanged()
+		v.sz.shell = pg
+	}
+	on, s := kind != notShell, v.c.scr
+	if on && !v.sz.editing {
+		v.sz.silent = false // back at its prompt: it may answer now
+	}
+	v.sz.editing = on
+	s.SetShellEditing(on)
+	if on {
+		s.SetEraseStartsPrompt(kind == zshShell)
+		s.SetRedrawSign(vt.RedrawErases)
+		if kind == zshShell {
+			s.SetRedrawSign(vt.RedrawErasesScreen)
+		}
+	}
+	return on
+}
+
+// redraws reports whether the program will answer a new size by drawing
+// again at a point the screen can see: a shell at its prompt on the
+// primary screen, or a pseudo console.
+func (v *View) redraws() bool {
+	if conPTY {
+		return true
+	}
+	return v.shellEditing() && !v.c.scr.Modes().AltScreen
+}
+
+// holdSize is the core's hold, asked when the widget has room for
+// another grid than it has. It returns true when the grid is to keep
+// its size for now: the pty has been given the new size, and the grid
+// takes it when the program draws again.
+func (v *View) holdSize() bool {
+	z := &v.sz
+	rested := time.Since(z.asked) > sizeRest
+	z.asked = time.Now()
+	if v.ptyF == nil || v.exitd || v.Root() == nil {
+		z.awaiting, z.settling = false, false
+		v.c.scr.CancelResize()
+		return false
+	}
+	if z.settling {
+		return true // the newest size is given at the end of that
+	}
+	if z.silent && rested {
+		z.silent = false
+	}
+	if z.awaiting {
+		if time.Since(z.since) < z.wait() {
+			return true // the newest size is given when this one is taken
+		}
+		// Its timer was lost with the window it ran in.
+		if v.sizeDrawnEmpty() {
+			return v.c.want != [2]int{v.c.cols, v.c.rows} && v.holdSize()
+		}
+		z.silent = true
+	}
+	z.awaiting = false
+	// The screen forgets a size still waiting only when no other one is
+	// given: ResizeAtRedraw follows the edited line from the last to the
+	// next, and a line editor may be in the middle of drawing it.
+	hold := false
+	defer func() {
+		if !hold {
+			v.c.scr.CancelResize()
+		}
+	}()
+	if !v.redraws() {
+		return false
+	}
+	if z.silent {
+		// It does not draw again, so its line is text like any other.
+		v.c.scr.SetShellEditing(false)
+		return false
+	}
+	cols, rows := v.c.want[0], v.c.want[1]
+	ws := v.winsizeOf(cols, rows)
+	if ws.Col == z.given.Col && ws.Row == z.given.Row {
+		return false // the program has this size and will not draw again
+	}
+	z.given = ws
+	pty.SetSize(v.ptyF, ws)
+	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
+	z.awaiting, z.since = true, time.Now()
+	v.sizeTimer(z.wait())
+	hold = true
+	return true
+}
+
+// sizeTimer ends the wait after d if the program has not drawn again
+// by then: the grid takes the size anyway.
+func (v *View) sizeTimer(d time.Duration) {
+	z := &v.sz
+	z.gen++
+	gen, r := z.gen, v.Root()
+	if r == nil {
+		return
+	}
+	time.AfterFunc(d, func() {
+		r.Post(func() {
+			if z.awaiting && z.gen == gen {
+				v.sizeUnanswered()
+			}
+		})
+	})
+}
+
+// drawWait is how long a shell has to show, in what it draws for a
+// new size, the rows the screen holds back as probable copies of its
+// prompt: see vt.Screen.SettleRedraw. One that takes longer keeps the
+// copies, and loses nothing.
+const drawWait = 300 * time.Millisecond
+
+// settleTimer has the screen decide about rows it holds back, when the
+// shell has had time to draw.
+func (v *View) settleTimer() {
+	z := &v.sz
+	z.draws++
+	n, r := z.draws, v.Root()
+	if r == nil {
+		v.c.scr.SettleRedraw()
+		return
+	}
+	time.AfterFunc(drawWait, func() {
+		r.Post(func() {
+			if z.draws == n {
+				v.c.scr.SettleRedraw()
+				v.c.syncBar()
+				v.c.base.Invalidate()
+				v.c.changed()
+			}
+		})
+	})
+}
+
+// repaintTimer tells the screen when the repaint it has just taken a size
+// from is over: see vt.Screen.RepaintDone.
+func (v *View) repaintTimer() {
+	z := &v.sz
+	z.repaints++
+	n, r := z.repaints, v.Root()
+	if r == nil {
+		return
+	}
+	time.AfterFunc(repaintWait, func() {
+		r.Post(func() {
+			if z.repaints == n {
+				v.c.scr.RepaintDone()
+			}
+		})
+	})
+}
+
+// sizeSettles waits a moment after a pseudo console's repaint, and then
+// gives the next size. What it still sends for the last size would
+// otherwise be taken for the answer to the next one: cmd draws its line
+// again in many small pieces.
+func (v *View) sizeSettles() {
+	z := &v.sz
+	r := v.Root()
+	if r == nil {
+		v.sizeNext()
+		return
+	}
+	z.settling = true
+	n := z.repaints
+	time.AfterFunc(settleWait, func() {
+		r.Post(func() {
+			if z.settling && z.repaints == n {
+				z.settling = false
+				v.sizeNext()
+			}
+		})
+	})
+}
+
+// sizeUnanswered ends a wait the program did not answer: the grid takes
+// the size the widget has room for now, the plain way, and the pty is
+// given it, also when that is the size the grid already has.
+func (v *View) sizeUnanswered() {
+	z := &v.sz
+	if v.sizeDrawnEmpty() {
+		v.sizeNext()
+		return
+	}
+	z.silent, z.awaiting = true, false
+	v.c.scr.CancelResize()
+	v.c.scr.SetShellEditing(false) // its line is text like any other
+	if v.c.want != [2]int{v.c.cols, v.c.rows} {
+		v.c.fit()
+	} else {
+		v.givePtySize()
+	}
+}
+
+// sizeDrawnEmpty ends a wait for a program that did start to draw
+// again and then printed nothing: it has answered, and the grid takes
+// the size. It reports whether that was so.
+func (v *View) sizeDrawnEmpty() bool {
+	z := &v.sz
+	if !z.awaiting || !v.c.scr.FinishResize() {
+		return false
+	}
+	z.awaiting = false
+	if v.c.scr.TakeResized() {
+		v.c.sized()
+		if !conPTY {
+			v.settleTimer()
+		}
+	}
+	return true
+}
+
+// sizeAttached is called when the View is put in a window: a wait begun
+// in another window (a docked View made a floating one, or back) is
+// timed in this one, because the first window may no longer run what
+// was posted to it.
+func (v *View) sizeAttached() {
+	v.c.scr.RepaintDone() // its timer may have been lost too
+	if !conPTY {
+		v.settleTimer() // and this one
+	}
+	if v.sz.settling {
+		v.sizeSettles()
+	}
+	if z := &v.sz; z.awaiting {
+		v.sizeTimer(max(z.wait()-time.Since(z.since), 0))
+	}
+}
+
+// givePtySize gives the pty the grid's size, after the grid changed.
+func (v *View) givePtySize() {
+	z := &v.sz
+	if v.ptyF == nil || v.exitd {
+		return
+	}
+	if ws := v.winsize(); ws != z.given {
+		z.given = ws
+		pty.SetSize(v.ptyF, ws)
+	}
+}
+
+// sizeAnswered is called after output reached the screen: when the
+// screen has taken the size it waited to take, the view follows, and
+// the next size is given.
+func (v *View) sizeAnswered() {
+	z := &v.sz
+	if !z.awaiting || v.c.scr.ResizePending() {
+		return
+	}
+	z.awaiting = false
+	if v.c.scr.TakeResized() {
+		v.c.sized()
+		if conPTY {
+			v.repaintTimer()
+			v.sizeSettles()
+			return
+		}
+		v.settleTimer()
+	}
+	v.sizeNext()
+}
+
+// sizeNext gives the grid the size the widget has room for now, or
+// starts the wait for it.
+func (v *View) sizeNext() {
+	if v.c.want != [2]int{v.c.cols, v.c.rows} && !v.holdSize() {
+		v.c.fit()
+	}
+}

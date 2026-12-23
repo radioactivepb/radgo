@@ -61,7 +61,7 @@ With Options.StartOnClick, Close leaves the toasts in Notification Center (but f
 
 Any program the user runs can make such a call, so treat Event.ID and Event.Action as input: look the ID up, never run or open what it says.
 
-A program that keeps to one copy with app/instance must take the click before it looks for a running copy. If it exits first because a copy runs, which has not called New yet, the click is lost. The example "startOnClick" shows the order: a start by a click opens a Notifier, reads the click, closes it, and goes on with the click as its arguments, which app/instance hands to a running copy.
+A program that keeps to one copy must take the click before it looks for a running copy. If it exits first because a copy runs, which has not called New yet, the click is lost. The example "startOnClick" shows the order: a start by a click opens a Notifier, reads the click, closes it, and goes on with the click as its arguments, which it hands to a running copy. (app/instance does that on other systems, but does not support Windows yet.)
 
 For this New writes, under HKEY\_CURRENT\_USER only, the class Software\\Classes\\CLSID\\\{...\}\\LocalServer32 with this program's path, and its ID as CustomActivator beside DisplayName. When several copies of a program use one ID, a click starts the copy that called New last. New without the option removes what the same program registered; Unregister removes it too. Pictures of toasts are kept in %LOCALAPPDATA%\\radlib\-notify\\\<DesktopEntry\> for 4 days, longer than Windows keeps the toasts. Withdraw also removes a notification of an earlier run, and returns nil for an ID it does not know.
 
@@ -174,14 +174,19 @@ func main() {
 	}
 
 	// A copy that runs already gets the arguments, click included.
+	// app/instance does not support Windows yet: there, use a lock and a
+	// channel of your own in this place, or let several copies run.
+	var messages <-chan *instance.Message
 	inst, err := instance.Start(appID, args)
-	if errors.Is(err, instance.ErrRunning) {
+	switch {
+	case errors.Is(err, instance.ErrRunning):
 		return
-	}
-	if err != nil {
+	case err == nil:
+		defer inst.Close()
+		messages = inst.Messages()
+	case !errors.Is(err, errors.ErrUnsupported):
 		log.Fatal(err)
 	}
-	defer inst.Close()
 
 	n, err := notify.New(ctx, opts)
 	if err != nil {
@@ -192,7 +197,7 @@ func main() {
 	show(args)
 	for {
 		select {
-		case m := <-inst.Messages():
+		case m := <-messages:
 			show(m.Args)
 			m.Reply(nil)
 		case ev := <-n.Events():
@@ -276,7 +281,7 @@ IsActivation reports whether args (os.Args) are those of a program that a click 
 Experimental: new in 0.4.
 
 <a name="Unregister"></a>
-## func [Unregister](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L367>)
+## func [Unregister](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L368>)
 
 ```go
 func Unregister(appID string) error
@@ -287,7 +292,7 @@ Unregister removes what New registered for appID (an Options.DesktopEntry) so th
 Experimental: new in 0.3.
 
 <a name="Action"></a>
-## type [Action](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L212-L215>)
+## type [Action](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L213-L216>)
 
 Action is a button on a notification.
 
@@ -299,7 +304,7 @@ type Action struct {
 ```
 
 <a name="Backend"></a>
-## type [Backend](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L341>)
+## type [Backend](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L342>)
 
 Backend names a way of showing notifications.
 
@@ -327,7 +332,7 @@ const WinRT Backend = "winrt"
 ```
 
 <a name="CloseReason"></a>
-## type [CloseReason](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L257>)
+## type [CloseReason](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L258>)
 
 CloseReason says why a notification went away.
 
@@ -347,7 +352,7 @@ const (
 ```
 
 <a name="Event"></a>
-## type [Event](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L267-L281>)
+## type [Event](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L268-L282>)
 
 Event is something the user did with a notification.
 
@@ -370,7 +375,7 @@ type Event struct {
 ```
 
 <a name="Notification"></a>
-## type [Notification](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L218-L254>)
+## type [Notification](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L219-L255>)
 
 Notification is what to show. Only Title is required.
 
@@ -415,7 +420,7 @@ type Notification struct {
 ```
 
 <a name="Notifier"></a>
-## type [Notifier](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L386-L395>)
+## type [Notifier](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L387-L396>)
 
 Notifier sends notifications and reports what the user does with them. It is safe for use by several goroutines.
 
@@ -426,7 +431,7 @@ type Notifier struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L415>)
+### func [New](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L416>)
 
 ```go
 func New(ctx context.Context, o *Options) (*Notifier, error)
@@ -439,7 +444,7 @@ When ctx has no deadline and o.CallTimeout is zero, each backend attempt (freede
 The session bus is dialled with ctx, so a ctx deadline also bounds the dial; without one the dial stops after 2 seconds (dbus.SessionClient). If ctx is canceled or expires, New returns an error wrapping ctx.Err() (check it with errors.Is(err, context.Canceled)), not ErrUnavailable. The macOS backend does no waiting I/O and ignores ctx.
 
 <a name="Notifier.Backend"></a>
-### func (\*Notifier) [Backend](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L438>)
+### func (\*Notifier) [Backend](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L439>)
 
 ```go
 func (n *Notifier) Backend() Backend
@@ -448,7 +453,7 @@ func (n *Notifier) Backend() Backend
 Backend reports which backend New chose.
 
 <a name="Notifier.Capabilities"></a>
-### func (\*Notifier) [Capabilities](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L514>)
+### func (\*Notifier) [Capabilities](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L515>)
 
 ```go
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
@@ -457,7 +462,7 @@ func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list.
 
 <a name="Notifier.Close"></a>
-### func (\*Notifier) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L525>)
+### func (\*Notifier) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L526>)
 
 ```go
 func (n *Notifier) Close() error
@@ -466,7 +471,7 @@ func (n *Notifier) Close() error
 Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits), and the Notifier's toasts are hidden and removed from Notification Center unless Options.StartOnClick is set.
 
 <a name="Notifier.Events"></a>
-### func (\*Notifier) [Events](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L463>)
+### func (\*Notifier) [Events](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L464>)
 
 ```go
 func (n *Notifier) Events() <-chan Event
@@ -475,7 +480,7 @@ func (n *Notifier) Events() <-chan Event
 Events delivers clicks and closes. It is closed by Close. The channel holds 64 events; past that the oldest are dropped.
 
 <a name="Notifier.Send"></a>
-### func (\*Notifier) [Send](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L466>)
+### func (\*Notifier) [Send](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L467>)
 
 ```go
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error)
@@ -521,7 +526,7 @@ func main() {
 </details>
 
 <a name="Notifier.Withdraw"></a>
-### func (\*Notifier) [Withdraw](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L504>)
+### func (\*Notifier) [Withdraw](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L505>)
 
 ```go
 func (n *Notifier) Withdraw(ctx context.Context, id string) error
@@ -530,7 +535,7 @@ func (n *Notifier) Withdraw(ctx context.Context, id string) error
 Withdraw removes a notification the program sent.
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L284-L317>)
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L285-L318>)
 
 Options configure a Notifier.
 
@@ -572,7 +577,7 @@ type Options struct {
 ```
 
 <a name="Urgency"></a>
-## type [Urgency](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L201>)
+## type [Urgency](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/notify/notify.go#L202>)
 
 Urgency is how important a notification is. Servers may show critical notifications until dismissed, and hide low ones during do\-not\-disturb.
 

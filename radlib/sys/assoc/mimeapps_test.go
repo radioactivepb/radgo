@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,7 @@ func TestMimeappsRoundTrip(t *testing.T) {
 		"empty value":             "[Default Applications]\ntext/plain=\n[Added Associations]\ntext/plain=\n",
 		"empty value, spaces":     "[Default Applications]\r\ntext/plain =   \r\nx-scheme-handler/pad=\t \r\n",
 		"empty value, at end":     "[Default Applications]\ntext/plain=",
+		"semicolons only":         "[Default Applications]\ntext/plain=;\nx-scheme-handler/pad=;;\n[Added Associations]\ntext/plain= ;",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := mimeappsHome(t)
@@ -156,5 +158,89 @@ func TestMimeappsUntouched(t *testing.T) {
 	now, _ := os.Stat(path)
 	if b, _ := os.ReadFile(path); string(b) != before || !os.SameFile(old, now) {
 		t.Errorf("rewritten: %q", b)
+	}
+}
+
+// TestMimeappsRandom: files put together at random come back byte for
+// byte, with one program or with two removed in either order.
+func TestMimeappsRandom(t *testing.T) {
+	path := mimeappsHome(t)
+	d := env()
+	rng := rand.New(rand.NewPCG(177, 1))
+	pick := func(s ...string) string { return s[rng.IntN(len(s))] }
+	mimes := []string{"text/plain", "x-scheme-handler/pad"}
+	tried := 0
+	for range 4000 {
+		eol := pick("\n", "\n", "\r\n")
+		var b strings.Builder
+		b.WriteString(pick("", "", "", "\ufeff"))
+		for range rng.IntN(12) {
+			switch rng.IntN(6) {
+			case 0, 1:
+				b.WriteString(pick("", " ") + "[" + pick("Default Applications", "Added Associations", "Removed Associations", "X") + "]" + pick("", " "))
+			case 2:
+				b.WriteString(pick("", " ", "# note", "#"))
+			default:
+				b.WriteString(pick("text/plain", "image/png", "x-scheme-handler/pad") + pick("=", " = ", "=\t"))
+				for range rng.IntN(4) {
+					b.WriteString(pick("a.desktop", "b.desktop", "", " ", `x\;y`) + pick(";", ";", ""))
+				}
+			}
+			b.WriteString(pick(eol, eol, eol, eol, "\n"))
+		}
+		before := b.String()
+		if rng.IntN(3) == 0 {
+			before = strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r")
+		}
+		if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		names := []string{"one.desktop", "two.desktop"}[:1+rng.IntN(2)]
+		if err := setDefaults(d, names[0], mimes, true); err != nil {
+			if now, _ := os.ReadFile(path); string(now) != before {
+				t.Fatalf("%v, but changed\n%q\n%q", err, before, now)
+			}
+			continue // not a file of this format
+		}
+		tried++
+		for _, n := range append(names[1:], names[len(names)-1]) {
+			if err := setDefaults(d, n, mimes, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reg, _ := os.ReadFile(path)
+		if rng.IntN(2) == 0 {
+			names[0], names[len(names)-1] = names[len(names)-1], names[0]
+		}
+		for _, n := range names {
+			if err := setDefaults(d, n, nil, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if now, err := os.ReadFile(path); err != nil || string(now) != before {
+			t.Fatalf("%v removed in order %q\nbefore     %q\nregistered %q\nafter      %q", err, names, before, reg, now)
+		}
+	}
+	if tried < 1000 {
+		t.Errorf("only %d files could be read", tried)
+	}
+}
+
+// An empty name in a list (radlib adds one behind itself to an empty
+// value) is no program: Default goes on to the next list.
+func TestDefaultSkipsEmptyName(t *testing.T) {
+	path := mimeappsHome(t)
+	os.WriteFile(path, []byte("[Default Applications]\ntext/plain=\n"), 0o644)
+	if err := RegisterContext(context.Background(), mimeappsApp, mimeappsTypes); err != nil {
+		t.Fatal(err)
+	}
+	apps := filepath.Join(os.Getenv("XDG_DATA_HOME"), "applications")
+	if err := os.Remove(filepath.Join(apps, "org.example.Pad.desktop")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(apps, "ed.desktop"), nil, 0o644)
+	os.WriteFile(filepath.Join(apps, "mimeapps.list"), []byte("[Default Applications]\ntext/plain=ed.desktop\n"), 0o644)
+	if got, err := Default("text/plain"); err != nil || got != "ed.desktop" {
+		t.Errorf("Default = %q, %v", got, err)
 	}
 }

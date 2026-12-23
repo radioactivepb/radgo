@@ -99,6 +99,12 @@ type Installation struct {
 	Partial bool
 	// Running means the running program is this installed copy.
 	Running bool
+	// DefaultsErr is set by Install (Linux) when the program is installed
+	// and its types are registered, but the user's mimeapps.list could not
+	// be changed, so that it may not be their default program. It matches
+	// assoc.ErrDefaults. A later Install of the same types does not try
+	// again: tell the user, who can choose the default.
+	DefaultsErr error
 }
 
 // UninstallOptions configures Uninstall.

@@ -93,6 +93,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/internal/vercmp"
 )
 
 // Manifest describes the latest release.
@@ -252,7 +253,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if Compare(m.Version, u.Version) <= 0 {
 		return nil, nil
 	}
-	if !u.Prerelease && strings.Contains(trimVersion(m.Version), "-") && !strings.Contains(trimVersion(u.Version), "-") {
+	if !u.Prerelease && strings.Contains(vercmp.Trim(m.Version), "-") && !strings.Contains(vercmp.Trim(u.Version), "-") {
 		return nil, nil
 	}
 	goos, goarch := u.OS, u.Arch

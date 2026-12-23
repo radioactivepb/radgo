@@ -17,6 +17,20 @@ func isFull(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
+const errTooManyOpen = syscall.EMFILE
+
+func isTooManyOpen(err error) bool {
+	return errors.Is(err, errTooManyOpen) || errors.Is(err, syscall.ENFILE)
+}
+
+// isHeld reports whether a file could not be looked at for a reason that may
+// pass, not for its name.
+func isHeld(err error) bool { return errors.Is(err, fs.ErrPermission) }
+
+// isBusy reports whether a file could not be opened or flushed because
+// somebody has it open.
+func isBusy(error, bool) bool { return false }
+
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func isNotEmpty(err error) bool {
@@ -33,18 +47,17 @@ func syncRead(f *os.File) error {
 	return err
 }
 
+// openForSync opens a folder for its flush, or returns nil if that has no use.
+func openForSync(d *folder) (*os.File, error) { return d.root.Open(".") }
+
+// needNotSync reports whether an error that keeps a folder from being
+// opened for syncDirs is none: if we have no right to.
+func (l *local) needNotSync(_ string, err error) bool { return errors.Is(err, fs.ErrPermission) }
+
 // syncFolder makes the names in a folder durable. A file system that cannot
-// do that, or a folder that may not be opened, is not an error.
-func syncFolder(r *os.Root) error {
-	f, err := r.Open(".")
-	if errors.Is(err, fs.ErrPermission) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	err = f.Sync()
+// do that is not an error.
+func syncFolder(f *os.File) error {
+	err := f.Sync()
 	if errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported) {
 		return nil
 	}

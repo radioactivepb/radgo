@@ -220,7 +220,7 @@ func checkRulesWorkbook(t *testing.T, wb *Workbook) {
 	}
 	byKind := map[string]Validation{}
 	for _, v := range vals {
-		byKind[v.Type] = v
+		byKind[string(v.Type)] = v
 	}
 	if len(vals) != 6 {
 		t.Errorf("%d validations: %+v", len(vals), vals)

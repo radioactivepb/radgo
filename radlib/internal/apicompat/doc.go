@@ -133,10 +133,9 @@
 // # Package status
 //
 // TestPackageStatus (status.go) fails when a public library package under
-// radlib/ has no status line in its package doc: a line starting
+// radlib/ or radui/ has no status line in its package doc: a line starting
 // "Stable:" or "Experimental:" (API.md, "Stability and experimental
 // packages"; radlib #97). It runs with go test, not with this command.
-// radui/ is not checked yet: radui-go never had the rule.
 //
 // # Major version module paths
 //

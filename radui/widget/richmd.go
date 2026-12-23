@@ -37,6 +37,9 @@ func richFromMarkdown(src string, opt *markdown.Options) (string, *richDoc, erro
 	text := m.sb.String()
 	m.d.orig = orig
 	m.d.refs = refLines(src, tree, len(src)-len(orig))
+	if opt == nil || opt.Footnotes {
+		m.d.refs = dropNotes(m.d.refs)
+	}
 	m.d.opt = opt
 	m.d.normalize(text)
 	return text, m.d, err
@@ -325,7 +328,7 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 		for it := b.FirstChild; it != nil; it = it.Next {
 			itf := ParagraphFormat{Kind: BlockItem, Indent: depth, Quote: f.Quote,
 				Ordered: b.List.Ordered, Task: it.Task, Checked: it.Checked}
-			if it == b.FirstChild && b.List.Ordered && b.List.Start != 1 {
+			if it == b.FirstChild && b.List.Ordered && (b.List.Start != 1 || afterOrdered(b)) {
 				itf.start = b.List.Start + 1 // 0 means none
 			}
 			c := it.FirstChild
@@ -345,6 +348,13 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 	}
 }
 
+// afterOrdered reports whether ordered list b comes right after another
+// one ("1." and then "1)"): without a number of its own its first item
+// would go on with the numbers of that one.
+func afterOrdered(b *markdown.Node) bool {
+	return b.Prev != nil && b.Prev.Kind == markdown.List && b.Prev.List.Ordered
+}
+
 // refLines returns the source lines no top-level block covers: the
 // link reference definitions (and footnote definitions Parse moved),
 // kept so an edited source block parsed alone still resolves them.
@@ -354,6 +364,9 @@ func refLines(src string, tree *markdown.Node, skip int) string {
 	covered := make([]bool, len(src)+1)
 	for b := tree.FirstChild; b != nil; b = b.Next {
 		from := max(0, min(b.Start, len(src)))
+		if c := b.FirstChild; b.Kind == markdown.Paragraph && c != nil {
+			from = max(from, min(c.Start, len(src))) // definitions can come before the text
+		}
 		from = strings.LastIndexByte(src[:from], '\n') + 1
 		for i := from; i < min(b.End, len(src)); i++ {
 			covered[i] = true
@@ -371,6 +384,23 @@ func refLines(src string, tree *markdown.Node, skip int) string {
 			sb.WriteByte('\n')
 		}
 		i = end + 1
+	}
+	return sb.String()
+}
+
+// dropNotes leaves out of refs the lines of footnote definitions that
+// the parser dropped, such as a label's second one: they resolve no link,
+// and before edited source one would take over from the definition that
+// is read there.
+func dropNotes(refs string) string {
+	var sb strings.Builder
+	note := false
+	for line := range strings.Lines(refs) {
+		if m := noteDef.FindStringIndex(line); m != nil {
+			note = true
+		} else if note = note && (line[0] == ' ' || line[0] == '\t'); !note {
+			sb.WriteString(line)
+		}
 	}
 	return sb.String()
 }
@@ -490,6 +520,8 @@ type mdOut struct {
 	stack []mdLevel
 	orig  []*markdown.Node // the original document's blocks, parsed when needed
 	notes map[string]bool  // the text's footnote labels, found when needed
+	owner map[string]int   // where the run of source starts whose definition of a footnote is read
+	wrote map[string]bool  // the labels of the footnotes the tree defines so far
 }
 
 type mdLevel struct{ list, item *markdown.Node }
@@ -515,20 +547,16 @@ func (t *mdOut) build() {
 	}
 	starts[len(t.d.paras)] = len(t.text) + 1
 	bounds := func(p int) (int, int) { return starts[p], starts[p+1] - 1 }
+	t.ownNotes(bounds)
 	for p := 0; p < len(t.d.paras); {
 		f := t.d.paras[p]
 		a, b := bounds(p)
 		if f.Source {
 			q := p
-			var lines []string
-			for q < len(t.d.paras) && t.d.paras[q].Source && t.d.paras[q].src == f.src {
-				qa, qb := bounds(q)
-				// A picture joined onto the source goes in as source.
-				lines = append(lines, t.d.replacePictures(t.text, qa, qb, t.pictureSource))
-				q++
-			}
+			var s string
+			s, q = t.run(p, bounds)
 			t.quote, t.stack = nil, nil
-			t.source(f.src, strings.Join(lines, "\n"))
+			t.source(p, f.src, s)
 			p = q
 			continue
 		}
@@ -599,10 +627,28 @@ func (t *mdOut) place(n *markdown.Node, f ParagraphFormat) {
 }
 
 func (t *mdOut) item(f ParagraphFormat, a, b int) {
+	// The item's text, or nil: line breaks alone have no Markdown form.
+	p := &markdown.Node{Kind: markdown.Paragraph}
+	if t.inlines(p, a, b); p.FirstChild == nil {
+		p = nil
+	}
 	depth := min(f.Indent, len(t.stack))
 	t.stack = t.stack[:min(len(t.stack), depth+1)]
 	if len(t.stack) == depth+1 && t.stack[depth].list.List.Ordered != f.Ordered {
 		t.stack = t.stack[:depth]
+	}
+	// An item with a number of its own that the list before it would not
+	// give starts another list, as the editor shows it: the renderer
+	// keeps the two apart with the other delimiter.
+	if len(t.stack) == depth+1 && f.Ordered && f.start > 0 {
+		l := t.stack[depth].list
+		next := l.List.Start
+		for c := l.FirstChild; c != nil; c = c.Next {
+			next++
+		}
+		if f.start-1 != next {
+			t.stack = t.stack[:depth]
+		}
 	}
 	if len(t.stack) == depth {
 		start := 1
@@ -610,7 +656,7 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 			start = f.start - 1
 		}
 		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: start, Tight: true, BulletChar: '-', Delimiter: '.'}}
-		if depth > 0 && (a == b || f.Ordered && start != 1) {
+		if depth > 0 && (p == nil || f.Ordered && start != 1) {
 			// A nested list starting with an empty item, or numbered
 			// from other than 1, cannot follow a paragraph line in a
 			// tight list: it would make a heading or run on.
@@ -624,17 +670,13 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 		t.stack = append(t.stack, mdLevel{list: l})
 	}
 	it := &markdown.Node{Kind: markdown.Item, Task: f.Task, Checked: f.Checked}
-	if a == b && f.Task {
+	switch {
+	case p != nil:
+		it.AppendChild(p)
+	case f.Task:
 		// A task box needs a paragraph to sit before; without one it
 		// would land on a nested item's line.
 		it.AppendChild(&markdown.Node{Kind: markdown.Paragraph})
-	}
-	if a < b {
-		p := &markdown.Node{Kind: markdown.Paragraph}
-		t.inlines(p, a, b)
-		if p.FirstChild != nil {
-			it.AppendChild(p)
-		}
 	}
 	t.stack[depth].list.AppendChild(it)
 	t.stack[depth].item = it
@@ -658,22 +700,115 @@ func (t *mdOut) pictureSource(r richRun) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, `\|`, "|"), "|", `\|`)
 }
 
-// source adds kept-source block id with its current text s: the
-// original block while s is unchanged, else s parsed again.
-func (t *mdOut) source(id int, s string) {
-	src := t.d.srcs[id]
-	if src != nil && src.text == s && t.d.orig != "" {
-		if t.orig == nil {
-			// Parsed once per tree: each kept block is taken from it.
-			back, _, _ := parseNotes(t.d.orig, t.d.opt)
-			for b := back.FirstChild; b != nil; b = b.Next {
-				t.orig = append(t.orig, b)
+// run returns the kept source that starts at paragraph p, and the
+// paragraph after it.
+func (t *mdOut) run(p int, bounds func(int) (int, int)) (string, int) {
+	var lines []string
+	id := t.d.paras[p].src
+	for ; p < len(t.d.paras) && t.d.paras[p].Source && t.d.paras[p].src == id; p++ {
+		a, b := bounds(p)
+		// A picture joined onto the source goes in as source.
+		lines = append(lines, t.d.replacePictures(t.text, a, b, t.pictureSource))
+	}
+	return strings.Join(lines, "\n"), p
+}
+
+// ownNotes finds the kept source that holds the footnote definitions
+// the document's references read, so that a definition of the same label
+// anywhere else does not take over.
+func (t *mdOut) ownNotes(bounds func(int) (int, int)) {
+	t.owner, t.wrote = map[string]int{}, map[string]bool{}
+	if t.d.orig == "" || len(noteLabels(t.text, t.d.opt)) == 0 {
+		return
+	}
+	for p := 0; p < len(t.d.paras); {
+		f := t.d.paras[p]
+		if !f.Source {
+			p++
+			continue
+		}
+		s, q := t.run(p, bounds)
+		// The parser moves the definitions it reads to the top level;
+		// others stay where they are.
+		if src, b := t.d.srcs[f.src], t.block(f.src); b != nil && b.Kind == markdown.FootnoteDefinition {
+			k := noteKey(b.Label)
+			_, ok := t.owner[k]
+			if !ok && (s == src.text || slices.ContainsFunc(noteLabels(s, t.d.opt), func(l string) bool { return noteKey(l) == k })) {
+				t.owner[k] = p
 			}
 		}
-		if src.index < len(t.orig) && t.orig[src.index].Parent != nil {
-			b := t.orig[src.index]
+		p = q
+	}
+}
+
+// block returns the original block of kept source id, or nil.
+func (t *mdOut) block(id int) *markdown.Node {
+	src := t.d.srcs[id]
+	if src == nil || t.d.orig == "" {
+		return nil
+	}
+	if t.orig == nil {
+		// Parsed once per tree: each kept block is taken from it.
+		back, _, _ := parseNotes(t.d.orig, t.d.opt)
+		for b := back.FirstChild; b != nil; b = b.Next {
+			t.orig = append(t.orig, b)
+		}
+	}
+	if src.index < len(t.orig) {
+		return t.orig[src.index]
+	}
+	return nil
+}
+
+// keep adds block b of the kept source at paragraph p. A definition in it
+// of a footnote that is read from source further down becomes text, as it
+// would be read instead.
+func (t *mdOut) keep(p int, b *markdown.Node) {
+	var second []*markdown.Node
+	b.Walk(func(c *markdown.Node, entering bool) bool {
+		if !entering || c.Kind != markdown.FootnoteDefinition {
+			return true
+		}
+		k := noteKey(c.Label)
+		if _, ok := t.owner[k]; !ok {
+			t.owner[k] = p
+		}
+		if t.owner[k] == p {
+			t.wrote[k] = true
+		} else if c != b && !t.wrote[k] {
+			second = append(second, c)
+		}
+		return true
+	})
+	for _, c := range second {
+		first := c.FirstChild
+		if first == nil || first.Kind != markdown.Paragraph {
+			first = &markdown.Node{Kind: markdown.Paragraph}
+			c.InsertBefore(first)
+		}
+		label := &markdown.Node{Kind: markdown.Text, Literal: "[^" + c.Label + "]: "}
+		if first.FirstChild != nil {
+			first.FirstChild.InsertBefore(label)
+		} else {
+			first.AppendChild(label)
+		}
+		for k := c.FirstChild; k != nil; k = c.FirstChild {
+			k.Unlink()
+			c.InsertBefore(k)
+		}
+		c.Unlink()
+	}
+	t.doc.AppendChild(b)
+}
+
+// source adds kept-source block id, which starts at paragraph p, with its
+// current text s: the original block while s is unchanged, else s parsed
+// again.
+func (t *mdOut) source(p, id int, s string) {
+	if src := t.d.srcs[id]; src != nil && src.text == s {
+		if b := t.block(id); b != nil && b.Parent != nil {
 			b.Unlink()
-			t.doc.AppendChild(b)
+			t.keep(p, b)
 			return
 		}
 	}
@@ -695,6 +830,13 @@ func (t *mdOut) source(id int, s string) {
 		done[noteKey(l)] = true
 	}
 	var pre strings.Builder
+	// A second definition of a label is not read, so it is made text
+	// below: one of the label goes before s.
+	for _, l := range own {
+		if at, ok := t.owner[noteKey(l)]; ok && at != p {
+			pre.WriteString("[^" + l + "]: x\n")
+		}
+	}
 	if len(t.notes) > 0 {
 		for _, m := range noteRef.FindAllStringSubmatch(s, -1) {
 			if k := noteKey(m[1]); t.notes[k] && !done[k] {
@@ -712,52 +854,246 @@ func (t *mdOut) source(id int, s string) {
 	if len(own) == 0 {
 		pre.WriteString("x\n\n")
 	}
-	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
-	for _, escape := range []func(string, *markdown.Node, int) string{escapeUnusedRefs, escapeExtraCells} {
-		if e := escape(pre.String()+s, back, pre.Len()); e != s {
-			s = e
-			back = markdown.Parse([]byte(pre.String()+s), t.d.opt)
-		}
+	before := pre.String()
+	back := markdown.Parse([]byte(before+s), t.d.opt)
+	before, s, back = escapeUnusedRefs(before, s, t.d.refs, back, t.d.opt)
+	if e := escapeExtraCells(before+s, back, len(before)); e != s {
+		back = markdown.Parse([]byte(before+e), t.d.opt)
 	}
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
-		if b.Start >= pre.Len() {
-			t.doc.AppendChild(b)
+		if b.Start >= len(before) {
+			t.keep(p, b)
 		}
 		b = next
 	}
 }
 
-// refStart matches the start of a link reference definition, for its
-// label.
-var refStart = regexp.MustCompile(`^[ \t]{0,3}\[([^\]]+)\]:`)
+// defStart matches what may be the start of a link reference definition
+// or a footnote definition, for its label: also in a list or quote, with
+// a label over several lines, and right after the "]:" of the one before.
+var defStart = regexp.MustCompile(`(?m)^(?:\]:)?[ \t>*+\-0-9.)]*\[((?:[^\[\]\\]|\\(?s:.))+)\]:`)
 
-// escapeUnusedRefs returns src[skip:], source the user edited, with the
-// link reference definitions in it that nothing there refers to escaped
-// into plain text: such a definition makes no block in tree, src's
-// parse, so its line would be on screen but not in the output.
-func escapeUnusedRefs(src string, tree *markdown.Node, skip int) string {
+// refKey is the form in which the parser compares link labels.
+func refKey(label string) string {
+	return noteKey(strings.Join(strings.Fields(label), " "))
+}
+
+// keepsRefs reports whether every link, picture and footnote reference
+// in a is in b too, with the same destination.
+func keepsRefs(a, b *markdown.Node) bool {
+	type ref struct {
+		kind               markdown.Kind
+		dest, title, label string
+	}
+	n := map[ref]int{}
+	count := func(tree *markdown.Node, by int) {
+		tree.Walk(func(c *markdown.Node, entering bool) bool {
+			if entering && (c.Kind == markdown.Link || c.Kind == markdown.Image || c.Kind == markdown.FootnoteReference) {
+				n[ref{c.Kind, c.Destination, c.Title, c.Label}] += by
+			}
+			return true
+		})
+	}
+	count(a, 1)
+	count(b, -1)
+	for _, left := range n {
+		if left > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// maxRefTries bounds the parses in escapeUnusedRefs.
+const maxRefTries = 16
+
+// escapeUnusedRefs returns s, source the user edited, with the
+// definitions in it that nothing refers to escaped into plain text: such
+// a definition makes no node in back, the parse of pre+s, so its text
+// would be on screen but not in the output. refs are the document's
+// reference definitions in pre. It also returns what now goes before s,
+// and the parse of both.
+//
+// The definitions that links in s use go before s too. An escaped one is
+// the start of a paragraph that can take in the lines after it, so a
+// definition there may become text, but then its links still work.
+func escapeUnusedRefs(pre, s, refs string, back *markdown.Node, opt *markdown.Options) (string, string, *markdown.Node) {
+	defs := unshownDefs(pre+s, back, len(pre))
+	if len(defs) == 0 {
+		return pre, s, back
+	}
+	used, lines := usedRefs(pre+s, back, len(pre))
+	// Only a label's first definition is read, and the document's are
+	// before those in s.
+	for _, m := range defStart.FindAllStringSubmatch(refs, -1) {
+		delete(used, sourceKey(m[1]))
+	}
+	unused := defs[:0]
+	for _, d := range defs {
+		l := linkLabel.FindString(s[d:])
+		k := sourceKey(strings.TrimSuffix(strings.TrimPrefix(l, "["), "]"))
+		if used[k] {
+			delete(used, k)
+		} else {
+			unused = append(unused, d)
+		}
+	}
+	if len(unused) == 0 {
+		return pre, s, back
+	}
+	before := lines + pre
+	out, tree := s, (*markdown.Node)(nil)
+	var at []int
+	tries := 0
+	// Escaping them all works but for odd cases, such as a backquote in
+	// one that now pairs with a later one: then halves are tried, to
+	// leave out those that would lose a link or a footnote.
+	var add func(defs []int)
+	add = func(defs []int) {
+		if len(defs) == 0 || tries == maxRefTries {
+			return
+		}
+		tries++
+		with := slices.Concat(at, defs)
+		e := escapeAt(s, with)
+		if b := markdown.Parse([]byte(before+e), opt); keepsRefs(back, b) {
+			at, out, tree = with, e, b
+			return
+		}
+		if len(defs) > 1 {
+			add(defs[:len(defs)/2])
+			add(defs[len(defs)/2:])
+		}
+	}
+	add(unused)
+	if tree == nil {
+		return pre, s, back
+	}
+	return before, out, tree
+}
+
+// linkLabel matches a link label, a definition's included.
+var linkLabel = regexp.MustCompile(`\[(?:[^\[\]\\]|\\(?s:.))+\]`)
+
+// linePrefix matches a line break in a label with the quote marks and
+// indentation after it, which are not the label's.
+var linePrefix = regexp.MustCompile(`\n[ \t>]*`)
+
+// sourceKey is refKey for a label as it is in the source.
+func sourceKey(label string) string {
+	return refKey(linePrefix.ReplaceAllString(label, " "))
+}
+
+// usedRefs returns the labels by which links and pictures in src[skip:]
+// refer to definitions, given src's parse, and a definition of each.
+func usedRefs(src string, tree *markdown.Node, skip int) (map[string]bool, string) {
+	used := map[string]bool{}
+	var sb strings.Builder
+	tree.Walk(func(n *markdown.Node, entering bool) bool {
+		if !entering || n.Kind != markdown.Link && n.Kind != markdown.Image || n.Start < skip || n.End > len(src) || n.End <= n.Start {
+			return true
+		}
+		// "[text][label]", "[label][]" or "[label]"; other links do not
+		// end in a bracket.
+		s, ok := strings.CutSuffix(src[n.Start:n.End], "]")
+		if !ok {
+			return true
+		}
+		s = strings.TrimSuffix(s, "][")
+		i := len(s) - 1
+		for ; i >= 0; i-- {
+			if s[i] == '[' && (len(s[:i])-len(strings.TrimRight(s[:i], `\`)))%2 == 0 {
+				break
+			}
+		}
+		label := linePrefix.ReplaceAllString(s[i+1:], " ")
+		for _, l := range []string{label, strings.ReplaceAll(label, `\|`, "|")} { // in a table, "\|" is a "|"
+			if k := refKey(l); !used[k] {
+				used[k] = true
+				sb.WriteString("[" + l + "]: <" + refEscaper.Replace(n.Destination) + "> \"" + refEscaper.Replace(n.Title) + "\"\n")
+			}
+		}
+		return true
+	})
+	if sb.Len() > 0 {
+		sb.WriteByte('\n')
+	}
+	return used, sb.String()
+}
+
+// refEscaper escapes the destination and title of a definition.
+var refEscaper = strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`, `"`, `\"`, "&", `\&`, "\n", "&#10;", "\r", "&#13;")
+
+// unshownDefs returns where in src[skip:] the labels start of the link
+// reference and footnote definitions that tree, src's parse, shows
+// nothing of.
+func unshownDefs(src string, tree *markdown.Node, skip int) []int {
 	s := src[skip:]
-	lost := refLines(src, tree, skip)
-	if lost == "" {
-		return s
-	}
-	lower := strings.ToLower(s)
-	lines := strings.Split(s, "\n")
-	left := strings.Split(lost, "\n")
-	for i, l := range lines {
-		if len(left) == 0 || l != left[0] {
-			continue
+	var defs []int // the "[" of each
+	for from := 0; ; {
+		m := defStart.FindStringSubmatchIndex(s[from:])
+		if m == nil {
+			break
 		}
-		left = left[1:]
-		m := refStart.FindStringSubmatch(l)
-		if m == nil || strings.HasPrefix(m[1], "^") || strings.Count(lower, "["+strings.ToLower(m[1])+"]") > 1 {
-			continue
-		}
-		k := strings.IndexByte(l, '[')
-		lines[i] = l[:k] + `\` + l[k:]
+		defs = append(defs, from+m[2]-1)
+		from += m[3]
 	}
-	return strings.Join(lines, "\n")
+	if defs == nil {
+		return nil
+	}
+	// The bytes tree shows, as steps up and down: a definition can share
+	// a paragraph with text, so a block's range does not tell.
+	steps := make([]int, len(s)+1)
+	tree.Walk(func(n *markdown.Node, entering bool) bool {
+		if !entering || n.Start < skip || n.Start >= len(src) {
+			return true
+		}
+		end := n.End
+		switch n.Kind {
+		case markdown.FootnoteDefinition:
+			// The one of a label that is read is moved to the top level.
+			// A second one can be a node too, where it stands.
+			if n.Parent != tree {
+				return false
+			}
+			end = n.Start + 1
+		case markdown.Text, markdown.Code, markdown.HTMLInline, markdown.Link, markdown.Image,
+			markdown.FootnoteReference, markdown.CodeBlock, markdown.HTMLBlock, markdown.TableCell:
+		default:
+			return true
+		}
+		if end > n.Start {
+			steps[n.Start-skip]++
+			steps[min(end, len(src))-skip]--
+		}
+		return true
+	})
+	at, shown := 0, 0
+	unshown := defs[:0]
+	for _, open := range defs {
+		for ; at <= open; at++ {
+			shown += steps[at]
+		}
+		if shown == 0 {
+			unshown = append(unshown, open)
+		}
+	}
+	return unshown
+}
+
+// escapeAt returns s with a "\\" before each of the offsets in at, which
+// are in order.
+func escapeAt(s string, at []int) string {
+	var sb strings.Builder
+	pos := 0
+	for _, i := range at {
+		sb.WriteString(s[pos:i])
+		sb.WriteByte('\\')
+		pos = i
+	}
+	sb.WriteString(s[pos:])
+	return sb.String()
 }
 
 // escapeExtraCells returns src[skip:], source the user edited, with the

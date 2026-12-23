@@ -2,6 +2,7 @@ package text
 
 import (
 	"math"
+	"runtime"
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -79,13 +80,103 @@ func gammaLevel(fg gfx.Color, ok bool) uint8 {
 	return 1 + uint8(math.Round(math.Pow(y, 1/textGamma)*gammaLevels))
 }
 
-// applyGamma adjusts m's coverage in place for luminance level lv (from
-// gammaLevel).
-func applyGamma(m *gfx.Mask, lv uint8) {
+// textLook is which of gamma correction and stem darkening one-coloured
+// text gets while neither Renderer.NoGamma nor NoStemDarkening is set.
+// With one of them set, the other effect applies as in lookBoth, so that
+// apps which chose keep their pixels on every system.
+type textLook uint8
+
+const (
+	// lookBoth applies both effects to every colour (stem darkening not
+	// on macOS, see stemDarkenDefault).
+	lookBoth textLook = iota
+	// lookLinux draws light text plain. GTK and Qt blend grey masks in
+	// sRGB values and FreeType has its darkening off: with both effects
+	// white 14 px text on black had about 60% more ink than FreeType's
+	// and a grey row under each baseline, and looked bold and blurred on
+	// a screen at scale 1.
+	lookLinux
+	// lookWindows draws dark text plain and gives light text softGamma of
+	// the gamma correction, at every size. Nothing gets stem darkening:
+	// at scale 1 it puts a grey row under the baseline. Fitted to ink on
+	// screen, Segoe UI against WPF's grey text. Light text on dark, by
+	// device pixels per em (plain, all of the correction, WPF): 14 px
+	// 916, about 1270, 1152; 16.5 px 961, -, 1229; 21 px about 1420,
+	// 1776, 1592. Dark text on light, plain and WPF: 14 px 916 and 869,
+	// 21 px 1385 and 1289.
+	lookWindows
+	// lookMac draws strokes wider, as macOS does, by an amount that
+	// depends on the size and the lightness of the text (macBold), and
+	// uses no gamma correction. With gamma correction alone black text at
+	// 11 to 20 px had about 20% less ink than AppKit's and white text
+	// somewhat less; with this both are within 3%.
+	lookMac
+)
+
+var systemLook = lookFor(runtime.GOOS)
+
+func lookFor(goos string) textLook {
+	switch goos {
+	case "darwin":
+		return lookMac
+	case "windows":
+		return lookWindows
+	}
+	return lookLinux
+}
+
+// lightLevel reports whether lv (from gammaLevel) is of a text colour the
+// tables assume a black background for: greys from 144 up.
+func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
+
+// adjustment returns the coverage adjustments (glyphKey.adj) for text in
+// fg. Hinted text on Linux and the BSDs gets none, as native text there.
+// solid is false for a paint that is not one colour, which gets none
+// either.
+func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
+	if !solid {
+		return 0
+	}
+	lv := gammaLevel(fg, true)
+	if !r.NoGamma && !r.NoStemDarkening {
+		switch {
+		case systemLook == lookLinux && (hinted || lightLevel(lv)):
+			return 0
+		case systemLook == lookWindows:
+			if lightLevel(lv) {
+				return lv | adjSoft
+			}
+			return 0
+		case systemLook == lookMac:
+			return adjMac | macLevel(fg)
+		}
+	}
+	var adj uint8
+	if !r.NoGamma {
+		adj = lv
+	}
+	if !r.NoStemDarkening && stemDarkenDefault {
+		adj |= adjDarken
+	}
+	return adj
+}
+
+// softGamma is the part of the gamma correction adjSoft leaves on.
+const softGamma = 0.6
+
+// applyGamma adjusts m's coverage in place for the luminance level in adj
+// (glyphKey.adj).
+func applyGamma(m *gfx.Mask, adj uint8) {
+	lv := adj & 0xF
 	if m == nil || lv == 0 {
 		return
 	}
-	t := &gammaTables()[lv-1]
+	t := gammaTables()[lv-1]
+	if adj&adjSoft != 0 {
+		for i, v := range t {
+			t[i] = uint8(math.Round(float64(i) + softGamma*(float64(v)-float64(i))))
+		}
+	}
 	for i, v := range m.Pix {
 		m.Pix[i] = t[v]
 	}

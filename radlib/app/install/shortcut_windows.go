@@ -11,20 +11,17 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 var (
-	clsidShellLink    = wincom.MustGUID("{00021401-0000-0000-C000-000000000046}")
-	iidIShellLinkW    = wincom.MustGUID("{000214F9-0000-0000-C000-000000000046}")
-	iidIPersistFile   = wincom.MustGUID("{0000010b-0000-0000-C000-000000000046}")
-	iidIPropertyStore = wincom.MustGUID("{886d8eeb-8cf2-4446-8d02-cdba1dbdcf99}")
-	// PKEY_AppUserModel_ID: the shortcut's AUMID, which ties the Start
-	// Menu entry to the app's windows and to sys/notify's toasts.
-	pkeyAppUserModelID = propertyKey{fmtid: wincom.MustGUID("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), pid: 5}
+	clsidShellLink  = wincom.MustGUID("{00021401-0000-0000-C000-000000000046}")
+	iidIShellLinkW  = wincom.MustGUID("{000214F9-0000-0000-C000-000000000046}")
+	iidIPersistFile = wincom.MustGUID("{0000010b-0000-0000-C000-000000000046}")
 )
 
-// IShellLinkW, IPersistFile and IPropertyStore vtable slots.
+// IShellLinkW and IPersistFile vtable slots.
 const (
 	slGetPath             = 3
 	slSetDescription      = 7
@@ -36,27 +33,7 @@ const (
 
 	pfLoad = 5
 	pfSave = 6
-
-	psGetValue = 5
-	psSetValue = 6
-	psCommit   = 7
-
-	vtLPWSTR = 31
 )
-
-type propertyKey struct {
-	fmtid wincom.GUID
-	pid   uint32
-}
-
-// propVariant is PROPVARIANT holding a pointer: 16 bytes on 32-bit
-// Windows, 24 on 64-bit.
-type propVariant struct {
-	vt  uint16
-	_   [3]uint16
-	ptr uintptr
-	_   uintptr
-}
 
 // withShellLink runs f on a COM thread with a new ShellLink object.
 func withShellLink(f func(link uintptr) error) error {
@@ -124,16 +101,18 @@ func shellLink(s shortcut) ([]byte, error) {
 			return err
 		}
 		if s.AUMID != "" {
-			ps, err := wincom.QueryInterface(link, &iidIPropertyStore)
+			ps, err := wincom.QueryInterface(link, &winshell.IIDPropertyStore)
 			if err != nil {
 				return fmt.Errorf("IPropertyStore: %w", err)
 			}
 			defer wincom.Release(ps)
-			pv := &propVariant{vt: vtLPWSTR, ptr: uintptr(unsafe.Pointer(u[5]))}
-			if err := hr("SetValue", wincom.Call(ps, psSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(pv)))); err != nil {
+			// The shortcut's AUMID ties the Start Menu entry to the
+			// app's toasts and media controls.
+			pv := &winshell.PropVariant{VT: winshell.VTLPWSTR, Str: u[5]}
+			if err := hr("SetValue", wincom.Call(ps, winshell.SlotPropertySetValue, uintptr(unsafe.Pointer(&winshell.PKEYAppUserModelID)), uintptr(unsafe.Pointer(pv)))); err != nil {
 				return err
 			}
-			if err := hr("Commit", wincom.Call(ps, psCommit)); err != nil {
+			if err := hr("Commit", wincom.Call(ps, winshell.SlotPropertyCommit)); err != nil {
 				return err
 			}
 		}

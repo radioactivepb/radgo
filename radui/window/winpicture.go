@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"math"
 	"slices"
 	"strings"
 )
@@ -14,8 +15,9 @@ import (
 // FileContents. A drag of exactly one such file with the name of a
 // picture is offered under the type that name stands for, and as
 // image/png too when it can be converted. Mail apps and zip folders drag
-// their files this way as well. Other virtual files are not offered. No
-// Win32 calls, as in winformats.go.
+// their files this way as well. Virtual files are offered as files too,
+// unless there is a link (winfiles.go). No Win32 calls, as in
+// winformats.go.
 
 // Registered clipboard format names of virtual files (shlobj.h).
 const (
@@ -41,27 +43,27 @@ type virtualFile struct {
 	size int64 // -1 when the source does not say
 }
 
+// parseFileDesc reads one FILEDESCRIPTORW, which is fileDescSize bytes.
+func parseFileDesc(d []byte) (f virtualFile, dir bool) {
+	le := binary.LittleEndian
+	flags := le.Uint32(d)
+	dir = flags&fdAttributes != 0 && le.Uint32(d[fileDescAttrs:])&fileAttrDir != 0
+	f = virtualFile{name: utf16Text(d[fileDescName:fileDescSize]), size: -1}
+	if flags&fdFileSize != 0 {
+		n := uint64(le.Uint32(d[fileDescSizeHi:]))<<32 | uint64(le.Uint32(d[fileDescSizeHi+4:]))
+		f.size = int64(min(n, math.MaxInt64))
+	}
+	return f, dir
+}
+
 // parseVirtualFile reads a FILEGROUPDESCRIPTORW that describes exactly
 // one file, and reports false for any other, a folder or malformed data.
 func parseVirtualFile(mem []byte) (virtualFile, bool) {
-	le := binary.LittleEndian
-	if len(mem) < 4+fileDescSize || le.Uint32(mem) != 1 {
+	if len(mem) < 4+fileDescSize || binary.LittleEndian.Uint32(mem) != 1 {
 		return virtualFile{}, false
 	}
-	d := mem[4 : 4+fileDescSize]
-	flags := le.Uint32(d)
-	if flags&fdAttributes != 0 && le.Uint32(d[fileDescAttrs:])&fileAttrDir != 0 {
-		return virtualFile{}, false
-	}
-	f := virtualFile{name: utf16Text(d[fileDescName:]), size: -1}
-	if flags&fdFileSize != 0 {
-		n := uint64(le.Uint32(d[fileDescSizeHi:]))<<32 | uint64(le.Uint32(d[fileDescSizeHi+4:]))
-		if n > maxDropMem {
-			return virtualFile{}, false
-		}
-		f.size = int64(n)
-	}
-	if f.name == "" {
+	f, dir := parseFileDesc(mem[4:])
+	if dir || f.name == "" || f.size > maxDropMem {
 		return virtualFile{}, false
 	}
 	return f, true
@@ -77,33 +79,72 @@ func (f virtualFile) contents(mem []byte) []byte {
 	return mem
 }
 
+// pictureTypes is the picture types that have a file name, and those names'
+// extensions, the first being the one a file is written with. The list is
+// fixed: the types Windows has for names are settings any program can
+// change.
+var pictureTypes = []struct {
+	mime string
+	exts []string
+}{
+	{MimePNG, []string{"png"}},
+	{"image/jpeg", []string{"jpg", "jpeg", "jpe", "jfif"}},
+	{"image/gif", []string{"gif"}},
+	{"image/webp", []string{"webp"}},
+	{"image/avif", []string{"avif"}},
+	{"image/bmp", []string{"bmp"}},
+	{"image/svg+xml", []string{"svg"}},
+	{"image/tiff", []string{"tif", "tiff"}},
+}
+
 // mime is the picture type a virtual file's name stands for, "" when it
-// is not a picture. The list is fixed: the types Windows has for names
-// are settings any program can change.
+// is not a picture.
 func (f virtualFile) mime() string {
 	i := strings.LastIndexByte(f.name, '.')
 	if i < 0 {
 		return ""
 	}
-	switch strings.ToLower(f.name[i+1:]) {
-	case "png":
-		return MimePNG
-	case "jpg", "jpeg", "jpe", "jfif":
-		return "image/jpeg"
-	case "gif":
-		return "image/gif"
-	case "webp":
-		return "image/webp"
-	case "avif":
-		return "image/avif"
-	case "bmp":
-		return "image/bmp"
-	case "svg":
-		return "image/svg+xml"
-	case "tif", "tiff":
-		return "image/tiff"
+	ext := strings.ToLower(f.name[i+1:])
+	for _, t := range pictureTypes {
+		if slices.Contains(t.exts, ext) {
+			return t.mime
+		}
 	}
 	return ""
+}
+
+// pictureExt is the extension a picture of type mime is written with, ""
+// for a type without one. Case and parameters of mime do not matter.
+func pictureExt(mime string) string {
+	base, _, _ := strings.Cut(mime, ";")
+	base = strings.TrimSpace(base)
+	for _, t := range pictureTypes {
+		if strings.EqualFold(t.mime, base) {
+			return t.exts[0]
+		}
+	}
+	return ""
+}
+
+// dragImageFile picks the image a drag out also offers as a file, and the
+// file's extension: PNG first, then the other types in alphabetical
+// order. "" when there is none, or the drag has a text/uri-list and so
+// files or a link of its own. As on macOS.
+func dragImageFile(data map[string][]byte) (mime, ext string) {
+	for m, b := range data {
+		if isURIList(m) {
+			return "", ""
+		}
+		e := pictureExt(m)
+		if e == "" || len(b) == 0 {
+			continue
+		}
+		isPNG, have := e == "png", ext == "png"
+		if mime == "" || isPNG && !have || isPNG == have && m < mime {
+			mime, ext = m, e
+		}
+	}
+	return mime, ext
 }
 
 // addPictureTypes adds the types of a dragged virtual picture to those

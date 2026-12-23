@@ -1,8 +1,8 @@
 package sysfont
 
 import (
+	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -51,7 +51,8 @@ type IndexOptions struct {
 // An Index is safe for concurrent use.
 type Index struct {
 	fonts     []Font
-	byFamily  map[string][]int // folded family to indices in fonts
+	byFamily  map[string][]int // folded Family to indices in fonts
+	byOther   map[string][]int // the same for the fonts' other family names
 	maxGroups int
 
 	mu     sync.Mutex
@@ -67,6 +68,7 @@ func NewIndex(fonts []Font, opts *IndexOptions) *Index {
 	x := &Index{
 		fonts:    fonts,
 		byFamily: map[string][]int{},
+		byOther:  map[string][]int{},
 		sets:     make([]sfnt.RangeSet, len(fonts)),
 		read:     make([]bool, len(fonts)),
 		byRune:   map[rune][]int32{},
@@ -77,22 +79,43 @@ func NewIndex(fonts []Font, opts *IndexOptions) *Index {
 	for i, f := range fonts {
 		k := foldKey(f.Family)
 		x.byFamily[k] = append(x.byFamily[k], i)
+		for rest := f.others; rest != ""; {
+			var other string
+			other, rest, _ = strings.Cut(rest, "\x00")
+			k := foldKey(other)
+			if at := x.byOther[k]; len(at) == 0 || at[len(at)-1] != i {
+				x.byOther[k] = append(at, i)
+			}
+		}
 	}
 	return x
 }
 
-// foldKey maps s to a key that is equal for two strings exactly when
-// strings.EqualFold reports them equal (the package-level Match's
-// comparison): each rune becomes the smallest rune of its simple case
-// folding orbit.
+// named returns the indices of the fonts of the family: those whose
+// Family it is, else those that have it as another name, as the
+// package-level Match has it.
+func (x *Index) named(family string) []int {
+	k := foldKey(family)
+	if k == "" {
+		return nil // a blank name names no font, as for sameName
+	}
+	if at := x.byFamily[k]; len(at) > 0 {
+		return at
+	}
+	return x.byOther[k]
+}
+
+// foldKey maps s to a key that is equal for two names exactly when
+// sameName reports them equal (the package-level Match's comparison),
+// and "" for a blank name, which sameName matches with nothing:
+// spaces are left out and each rune becomes the smallest rune of its
+// simple case folding orbit.
 func foldKey(s string) string {
 	b := make([]byte, 0, len(s))
 	for _, r := range s {
-		m := r
-		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-			m = min(m, f)
+		if r != ' ' {
+			b = utf8.AppendRune(b, foldRune(r))
 		}
-		b = utf8.AppendRune(b, m)
 	}
 	return string(b)
 }
@@ -165,7 +188,7 @@ func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font,
 	var cand []int
 	for _, fam := range families {
 		cand = cand[:0]
-		for _, i := range x.byFamily[foldKey(fam)] {
+		for _, i := range x.named(fam) {
 			if x.set(i).Contains(r) {
 				cand = append(cand, i)
 			}

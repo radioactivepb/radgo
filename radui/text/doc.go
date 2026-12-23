@@ -44,30 +44,51 @@
 //
 // # Text rendering
 //
-// The Renderer draws text in one colour with gamma-correct coverage: each
-// glyph mask is adjusted for the text colour's luminance (gamma 1.8,
-// contrast 0.5, the background taken to be the opposite extreme), so that
-// light text on a dark background has the same stem weight as dark text
-// on a light one, where plain blending in sRGB values makes it look thin.
-// Below 18 device pixels per em it also darkens stems, emboldening each
-// glyph by FreeType's default stem darkening curve (up to 0.4 px for
-// stems of half a pixel, nothing for stems of 2.333 px or more), as
-// native text on Linux and Windows does; macOS text needs none, so it is
-// off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's
-// NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or
-// pattern, rotated or skewed text and text over 1024 device pixels is
-// drawn without either. Both depend only on the glyph and colour, never
-// on where the glyph lands, so a partial repaint still matches a full one
+// The Renderer has two effects for text in one colour. Gamma-correct
+// coverage adjusts each glyph mask for the text colour's luminance (gamma
+// 1.8, contrast 0.5, the background taken to be the opposite extreme), so
+// that light text on a dark background has the same stem weight as dark
+// text on a light one, where plain blending in sRGB values makes it look
+// thin. Stem darkening emboldens glyphs below 18 device pixels per em by
+// FreeType's default stem darkening curve (up to 0.4 px for stems of half
+// a pixel, nothing for stems of 2.333 px or more). By default text gets
+// what comes closest to the system's own, on macOS with a third effect,
+// wider strokes, in place of those two:
+//
+//   - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35%
+//     for white text, at most 0.69 device pixels, as AppKit does, and
+//     no gamma correction.
+//   - Windows: 60% of the gamma correction for light text; dark text is
+//     drawn plain.
+//   - Linux and the BSDs: both for dark text, neither for light text.
+//
+// Light text is text in a colour as bright as grey 144 or brighter; the
+// Renderer does not see the background. Renderer.NoGamma and
+// NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch
+// the effects off. Set both for plain text: with only one of them set,
+// the other applies to every colour (stem darkening never on macOS).
+// Text in a gradient or pattern, rotated or skewed text and text over
+// 1024 device pixels is drawn without any of this, the wider strokes on
+// macOS included. All of it depends only on the glyph and colour, never on
+// where the glyph lands, so a partial repaint still matches a full one
 // pixel for pixel.
+//
+// Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like
+// the "slight" hinting of Linux desktops: a small autohinter moves the
+// tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels
+// and their crossbars to where they are sharpest. It ignores the font's
+// own hints and never changes a width or an advance, so layouts are the
+// same with and without. Its rules are based in part on the work of the
+// FreeType Team (https://freetype.org, see NOTICE).
 //
 // # Line breaking
 //
 // Lines wrap at the break opportunities of UAX #14
 // (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces
 // between words, so for them Layout asks radlib/unicode/linebreak/dict,
-// which finds word boundaries with ICU's word lists and algorithm. That
-// package is Experimental: where these scripts wrap may change in any
-// release. It adds about 580 KB to a program (word lists and code). Each
+// which finds word boundaries with ICU's word lists and algorithm. Where
+// these scripts wrap may change in any release, as the lists and the
+// algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each
 // script's list is built the first time text in that script is laid out
 // (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then
 // kept.
@@ -88,4 +109,9 @@
 // fonts can serve every window and goroutine. Faces and Layouts are plain
 // values: share them read-only, or give each goroutine its own. A Renderer
 // (its glyph cache) and a Catalog are for one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package text

@@ -236,7 +236,7 @@ func (m *motion) running() bool { return m.stop != nil }
 func (b *Base) setFade(f float64) {
 	if f != b.fade {
 		b.fade = f
-		b.Invalidate()
+		b.invalidateTree()
 	}
 }
 
@@ -244,8 +244,8 @@ func (b *Base) setFade(f float64) {
 // where it was and where it goes.
 func (b *Base) setShift(s gfx.Point) {
 	if s != b.shift {
-		b.Invalidate()
+		b.invalidateTree()
 		b.shift = s
-		b.Invalidate()
+		b.invalidateTree()
 	}
 }

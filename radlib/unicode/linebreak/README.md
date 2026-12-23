@@ -29,7 +29,7 @@ Trailing spaces stay on the segment before the break ("Hello, " above); a render
 
 ### Tailoring
 
-Conditional Japanese starters (CJ) are treated as NS, which corresponds to CSS line\-break: strict. Complex\-context scripts (Thai, Lao, Khmer, Myanmar and similar) are treated as alphabetic, so they only break at spaces and punctuation; a dictionary\-based breaker is out of scope. To break inside them at word boundaries, pass [Options](<#Options>) with a [Dictionary](<#Dictionary>) to [NewBreakerOptions](<#NewBreakerOptions>), [SegmentsOptions](<#SegmentsOptions>) or [BreaksOptions](<#BreaksOptions>) (experimental, new in 0.3); [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/dict/>) has one for Thai, Lao, Khmer and Myanmar. Nothing else is tailored: there is no hyphenation and no locale option.
+Conditional Japanese starters (CJ) are treated as NS, which corresponds to CSS line\-break: strict. Complex\-context scripts (Thai, Lao, Khmer, Myanmar and similar) are treated as alphabetic, so they only break at spaces and punctuation; a dictionary\-based breaker is out of scope. To break inside them at word boundaries, pass [Options](<#Options>) with a [Dictionary](<#Dictionary>) to [NewBreakerOptions](<#NewBreakerOptions>), [SegmentsOptions](<#SegmentsOptions>) or [BreaksOptions](<#BreaksOptions>); [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/dict/>) has one for Thai, Lao, Khmer and Myanmar. Nothing else is tailored: there is no hyphenation and no locale option.
 
 ### Conformance
 
@@ -149,8 +149,6 @@ func BreaksOptions[T Text](s T, o *Options) []int
 
 BreaksOptions is [Breaks](<#Breaks>) with options. A nil o is the same as Breaks.
 
-Experimental: new in 0.3.
-
 <a name="Class"></a>
 ## func Class
 
@@ -205,8 +203,6 @@ func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]]
 ```
 
 SegmentsOptions is [Segments](<#Segments>) with options. A nil o is the same as Segments.
-
-Experimental: new in 0.3.
 
 <a name="Breaker"></a>
 ## type Breaker
@@ -275,8 +271,6 @@ func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T]
 
 NewBreakerOptions is [NewBreaker](<#NewBreaker>) with options. A nil o is the same as NewBreaker.
 
-Experimental: new in 0.3.
-
 <a name="Breaker[T].Next"></a>
 ### func (\*Breaker[T]) Next
 
@@ -290,8 +284,6 @@ Next returns the byte offset of the next break opportunity, and whether it is ma
 ## type Dictionary
 
 Dictionary finds word boundaries inside a run of complex\-context text (Line\_Break class SA: Thai, Lao, Khmer, Myanmar and similar scripts), which UAX \#14 leaves to the implementation. A Dictionary must be safe for concurrent use.
-
-Experimental: new in 0.3.
 
 ```go
 type Dictionary interface {
@@ -318,8 +310,6 @@ type Dictionary interface {
 ## type Options
 
 Options adjusts line breaking. A nil \*Options means all defaults, the behaviour of [Segments](<#Segments>), [Breaks](<#Breaks>) and [NewBreaker](<#NewBreaker>).
-
-Experimental: new in 0.3.
 
 ```go
 type Options struct {

@@ -215,6 +215,18 @@ func winIcon(exe string, icons ...string) string {
 	return exe + ",0"
 }
 
+// CheckWindows reports what RegisterContext would refuse in t on Windows,
+// on any system: for a build that makes a Windows package. Whether
+// Windows knows an extension for a file type without Patterns cannot be
+// told elsewhere, so that is not reported.
+//
+// Experimental: new in 0.4.
+func CheckWindows(t Types) error {
+	known := func(string) ([]string, error) { return []string{".x"}, nil }
+	_, _, err := winRegisterPlan(App{ID: "a.b"}, []string{`C:\a.exe`}, t, known, winManifest{})
+	return err
+}
+
 // winRegisterPlan returns the registry changes that register t for app,
 // with cmd as the command, and the manifest to record, merged with prev
 // (what an earlier RegisterContext wrote).

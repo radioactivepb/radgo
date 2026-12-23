@@ -51,3 +51,5 @@ func fileNumber(fs.FileInfo) (dev, ino uint64) { return 0, 0 }
 func stableNumbers(*os.File) bool { return false }
 
 func setModTime(*os.File, time.Time) error { return errors.ErrUnsupported }
+
+func flushAll(list []flushFile) []error { return flushEach(list) }

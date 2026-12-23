@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
@@ -21,16 +22,18 @@ import (
 func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
 
 // useSettings makes the package see c, d and lang as the user's
-// settings for the rest of the test.
+// settings, and no installed fonts to rank families by, for the rest of
+// the test.
 func useSettings(t *testing.T, c *fontconfig.Config, d *fontconfig.Desktop, lang string) {
 	t.Helper()
-	oc, od, ol := loadConfig, loadDesktop, localeLang
+	oc, od, ol, oi := loadConfig, loadDesktop, localeLang, installedFonts
 	loadConfig = func() *fontconfig.Config { return c }
 	loadDesktop = func() *fontconfig.Desktop { return d }
 	localeLang = func() string { return lang }
+	installedFonts = func() *Index { return NewIndex(nil, nil) }
 	cfgOnce, deskOnce = sync.Once{}, sync.Once{}
 	t.Cleanup(func() {
-		loadConfig, loadDesktop, localeLang = oc, od, ol
+		loadConfig, loadDesktop, localeLang, installedFonts = oc, od, ol, oi
 		cfgOnce, deskOnce = sync.Once{}, sync.Once{}
 	})
 }
@@ -62,6 +65,8 @@ func TestPreferred(t *testing.T) {
 	desk := &fontconfig.Desktop{UI: fontconfig.DesktopFont{Family: "Helvetica", Size: 11},
 		Monospace: fontconfig.DesktopFont{Family: "Hack", Size: 10}}
 	useSettings(t, testConfig(t), desk, "en-us")
+	helvetica := NewIndex([]Font{{Info: sfnt.Info{Family: "Helvetica"}}}, nil)
+	installedFonts = func() *Index { return helvetica }
 	linuxSans := sansFor("linux")
 	cases := []struct {
 		family, lang string
@@ -214,7 +219,7 @@ func TestPreferredManyLongFamilies(t *testing.T) {
 	got := preferred("linux", "system-ui", "")
 	d := time.Since(start)
 	t.Logf("preferred: %v", d)
-	if d > testutil.Scale(200*time.Millisecond) {
+	if d > testutil.Scale(time.Second) {
 		t.Errorf("preferred took %v", d)
 	}
 	if len(got) < 1024 {

@@ -50,6 +50,10 @@ A request returns an error only when it could not be written (a closed or broken
 
 A Conn is not safe for concurrent use. Create objects, send requests and dispatch on one goroutine. Only Conn.Wake, which makes a waiting DispatchTimeout return, and Proxy.Send may be called from other goroutines. Objects belong to the Conn that made them; closing the Conn invalidates all of them.
 
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
 <details><summary>Example</summary>
 <p>
 

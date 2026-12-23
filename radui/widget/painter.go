@@ -26,6 +26,7 @@ type Painter struct {
 
 	shadows *shadowCache
 	dir     Direction // of the widget being painted; see Direction
+	links   linkColors
 }
 
 // Direction returns the layout direction of the widget being painted,
@@ -181,6 +182,16 @@ func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color) {
 		p.shadows.put(k, mask)
 	}
 	p.Canvas.DrawMask(mask, int(math.Round(o.X)), int(math.Round(o.Y+blur/3*m.D)), c)
+}
+
+// shadowBounds returns what Shadow(r, rad, blur, c) may draw on at the
+// given device scale, for damage and culling.
+func shadowBounds(r gfx.Rect, blur, scale float64) gfx.Rect {
+	// The blur spreads no further than three standard deviations (blur/2,
+	// kept in quarter pixels as above); one more pixel covers the rounding
+	// of the mask's place and size.
+	m := (math.Ceil(3*math.Round(blur*scale*4)/8) + 1) / scale
+	return gfx.Rect{X: r.X - m, Y: r.Y + blur/3 - m, W: r.W + 2*m, H: r.H + 2*m}
 }
 
 // shadowCache keeps blurred shadow masks by device size.

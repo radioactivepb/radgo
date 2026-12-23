@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -43,6 +44,9 @@ type pendingSize struct {
 	bound int64
 	// moved is promptDraw.moved then.
 	moved bool
+	// top is the topmost line the shell has erased from column 0 since
+	// the sign: where it went up to before it draws. See redrawClears.
+	top int64
 }
 
 // RedrawSign is how a shell's output shows that it starts to draw its
@@ -101,10 +105,15 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 		return
 	}
 	p := &s.pend
-	if !p.set || p.armed || s.repaints || s.buf != s.primary {
+	if !p.set || s.repaints || s.buf != s.primary {
 		return
 	}
-	p.armed = true
+	here := s.hist.total + int64(s.cur.y)
+	if p.armed {
+		p.top = min(p.top, here)
+		return
+	}
+	p.armed, p.top = true, here
 	p.bound, p.moved = -1, true
 	// A shell that uses bracketed paste has it on at its prompt. With it
 	// off, what draws is a command of the shell's own that reads keys,
@@ -116,6 +125,201 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 			p.bound++ // the row is shared with the end of a command's output
 		}
 	}
+}
+
+// redrawClears is an erase of the whole screen with the cursor in its
+// top-left corner, after the sign of a redraw and before anything is
+// printed. bash from 5.3 on sends that, after it has gone up over its
+// old drawing and erased it row by row, when the line will be taller
+// than the window at the new size: all of such a window is the line's.
+// That is said of the window the shell knows, though, not of this grid,
+// which still has the old size and may show output above the line. So
+// the erase is not done: the drawing starts where the shell went up to,
+// as it does for a shell that draws from there without clearing, and
+// the size is taken now.
+func (s *Screen) redrawClears() bool {
+	p := &s.pend
+	if !p.armed || s.redrawSign != RedrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	// As in redrawStarts: with bracketed paste off in a shell that uses
+	// it, a command of the shell's own draws, and its clear is one.
+	if !s.modes.BracketedPaste && s.pasteSeen {
+		return false
+	}
+	if y := p.top - s.hist.total; y >= 0 && y < int64(s.rows) {
+		s.cur.y = int(y)
+	}
+	s.cur.wrapNext = false
+	s.redrawResize()
+	return true
+}
+
+// promptClears is an erase of the whole screen from its top-left
+// corner by a shell at its prompt, with no size waiting: Ctrl+L, or
+// bash from 5.3 on before each drawing of a line taller than the
+// window. The shell draws its prompt and line again from the top after
+// it. Rows of the screen above where its drawing started are output
+// and are kept: they go into the history. Rows of the drawing that are
+// in the history already, the top of a line taller than the window,
+// would stay there as a copy each time. They are probably the
+// drawing's, but output with no line break looks the same, so they
+// stay where they are and dropCopy decides. It reports whether it has
+// seen to what is kept.
+//
+// After a line break that is not the drawing's the rows are not known
+// apart, and it is the clear it says. A shell that has bracketed paste
+// on is known to be at its prompt; so is one that never had it on, as
+// long as no such line break has come.
+func (s *Screen) promptClears() bool {
+	d := &s.prompt
+	if !d.set || d.partial || d.moved || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	if !s.modes.BracketedPaste && s.pasteSeen {
+		return false
+	}
+	s.settleHeld(true)
+	total := s.hist.total
+	from, to, length := d.copyFrom, d.copyTo, d.copyLen
+	switch {
+	case to > from && to == d.at.Line && to == total && s.drawn(to, 1) == 0:
+		// Nothing drawn since the last clear, as between the two
+		// that bash sends for Ctrl+L: its rows are still to decide.
+	case d.copyBurst:
+		// The drawing after the last clear is all there by now.
+		s.dropCopy(0)
+		d, total = &s.prompt, s.hist.total
+		fallthrough
+	default:
+		from, to, length = 0, 0, 0
+	}
+	bound := d.at.Line
+	if d.at.Col > 0 {
+		bound++ // the row is shared with the end of a command's output
+	}
+	lo := max(bound, s.FirstLine())
+	if to == 0 && lo < total && total-lo <= heldMax {
+		// All of the old drawing, for dropCopy to compare with.
+		from, to, length = lo, total, s.drawn(lo, math.MaxInt)
+	}
+	if y := bound - total; y > 0 {
+		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
+	}
+	s.endHistoryLine()
+	own := d.own
+	s.promptStarts(false)
+	d = &s.prompt
+	d.own, d.first = own, s.eraseStartsPrompt
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
+	return true
+}
+
+// drawn is how many characters there are from line n on. It stops
+// counting at limit.
+func (s *Screen) drawn(n int64, limit int) (k int) {
+	for ; n < s.hist.total+int64(s.rows) && k < limit; n++ {
+		k += len(squeezed(nil, s.AbsLine(n)))
+	}
+	return k
+}
+
+// stdioBuf is the size of the buffer a C program's standard output has
+// for a terminal, or a divisor of it: a shell's drawing that is larger
+// reaches the terminal in pieces of a multiple of this size, all but
+// the last. (bash 5.3 on Linux: 1024.)
+const stdioBuf = 1024
+
+// dropCopy decides about the rows of the history that promptClears took
+// for the top of the shell's last drawing. It is called at the end of a
+// Write of size bytes while the drawing that followed the clear may
+// still be coming. If the new drawing starts with the text of those
+// rows and is as long as the old one was, but for a few characters
+// typed or deleted, it is the old drawing again and they were its
+// copy: they go. In every other case they stay.
+//
+// The drawing is the shell's own burst of output after its clear, and
+// nothing later: what comes afterwards may be a job's, which is not a
+// copy of the prompt even where it repeats what it printed before. A
+// burst larger than the shell's output buffer comes in pieces that a
+// fast reader gets one by one. Each piece but the last fills the
+// buffer, so after a Write of a multiple of that size with less than
+// the old drawing there, the decision waits for the next. Any other
+// size ends the burst, and so does more text than the old drawing had.
+func (s *Screen) dropCopy(size int) {
+	d := &s.prompt
+	from, to, length := d.copyFrom, d.copyTo, d.copyLen
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = 0, 0, 0, false
+	if to <= from || d.moved || to != d.at.Line || to > s.hist.total || from < s.FirstLine() {
+		return
+	}
+	// The same drawing scrolls as many rows into the history as the
+	// old one had there. With more, and be they blank, it is something
+	// else, and the burst is over.
+	if s.hist.total-to > to-from+1 {
+		return
+	}
+	// To the end of the screen: at a second clear the cursor is in the
+	// corner again.
+	n := s.drawn(to, length+heldSlack+1)
+	switch {
+	case n > length+heldSlack:
+		return
+	case n < length-heldSlack:
+		if size > 0 && size%stdioBuf == 0 {
+			d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, true
+		}
+		return
+	}
+	var want, got []rune
+	for n := from; n < to; n++ {
+		want = squeezed(want, s.AbsLine(n))
+	}
+	for n := to; n < s.hist.total+int64(s.rows); n++ {
+		got = squeezed(got, s.AbsLine(n))
+	}
+	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || repeats(want) {
+		return
+	}
+	s.dropHistory(from, to, nil)
+}
+
+// repeats reports whether text is the same few characters over and
+// over, as the dots of a progress display or a line a job prints again
+// and again without a line break. Such rows could be that job's output
+// as well as the shell's drawing, which the same output after the
+// clear would then look like: they are not taken for a copy. A typed
+// line that reads so leaves its copy.
+//
+// The start is left out, where a prompt would be. The rest counts as
+// repeating when, moved by some period of up to repeatMax characters,
+// it falls on itself but for fewer than one character in two rounds
+// (and in 64 characters):
+// a counter that changes once does not hide the repeating, and a list
+// of numbered names, which differ in every round, is not one.
+func repeats(text []rune) bool {
+	const lead, window, repeatMax = 64, 2048, 256
+	t := text
+	if len(t) > 2*lead {
+		t = t[lead:]
+	} else {
+		t = t[len(t)/2:]
+	}
+	if len(t) > window {
+		t = t[:window]
+	}
+	for p := 1; p <= repeatMax && 2*p <= len(t); p++ {
+		same := 0
+		for i := p; i < len(t); i++ {
+			if t[i] == t[i-p] {
+				same++
+			}
+		}
+		if n := len(t) - p; (n-same)*max(2*p, 64) < n {
+			return true
+		}
+	}
+	return false
 }
 
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to

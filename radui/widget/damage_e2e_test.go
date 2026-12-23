@@ -169,6 +169,7 @@ func TestDamageE2E(t *testing.T) {
 			t.Skipf("window content %v does not match framebuffer %dx%d (scaled output?)", at, fw, fh)
 		}
 		want := gfx.NewSurface(fw, fh)
+		r.screen = want // with the subpixel text of the real framebuffer
 		r.Paint(want)
 		got := gfx.NewSurfaceFrom(shot.Pix[int(at.Y)*shot.Stride+int(at.X)*4:], fw, fh, shot.Stride)
 		if n, first := diffPixels(got, want); n > 0 {

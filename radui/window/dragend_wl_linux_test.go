@@ -38,6 +38,12 @@ func TestWaylandDragEndKind(t *testing.T) {
 		{"cancelled", []uint16{2}, DragEndUnknown, DragNone},
 	} {
 		b.pressSerial = 7
+		ww := w.be.(*wlWindow)
+		ww.grab = 0
+		if ww.startDrag(map[string][]byte{MimeText: []byte("x")}) {
+			t.Fatalf("%s: a drag started with the button up (#172)", tc.name)
+		}
+		ww.grab = 1
 		if !w.be.(*wlWindow).startDrag(map[string][]byte{MimeText: []byte("x")}) {
 			t.Fatalf("%s: startDrag failed", tc.name)
 		}

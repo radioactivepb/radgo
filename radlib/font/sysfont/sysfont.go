@@ -25,7 +25,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/font/internal/sfnthook"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
@@ -34,6 +37,10 @@ type Font struct {
 	Path  string // file holding the font
 	Index int    // index within a collection (.ttc/.otc), else 0
 	sfnt.Info
+	// others holds the family names that are not Info.Family (localized
+	// ones, and the longer one of a style such as "Inter Display Black"),
+	// each followed by a NUL; a string so that Fonts stay comparable.
+	others string
 }
 
 // Dirs returns the font directories for the running platform, most
@@ -117,7 +124,8 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // which fonts are found depends on the order the system lists entries in.
 func Scan(dirs ...string) []Font {
 	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
-	if len(dirs) == 0 {
+	all := len(dirs) == 0
+	if all {
 		dirs = Dirs()
 		if usesFontconfig(runtime.GOOS) {
 			s.reject = userConfig().Rejected
@@ -137,6 +145,10 @@ func Scan(dirs ...string) []Font {
 			cmp.Compare(a.Index, b.Index),
 		)
 	})
+	if all && usesFontconfig(runtime.GOOS) {
+		// For Preferred. The caller may change out.
+		installed.Store(NewIndex(slices.Clone(out), nil))
+	}
 	return out
 }
 
@@ -248,15 +260,21 @@ func readFile(path string) []Font {
 		return nil
 	}
 	var out []Font
-	info, n, err := sfnt.ReadInfo(f, 0)
-	if err == nil && info.Family != "" {
-		out = append(out, Font{Path: path, Info: info})
-	}
-	for i := 1; i < n && i < 256; i++ {
-		info, _, err := sfnt.ReadInfo(f, i)
+	read := func(i int) (n int) {
+		v, others, n, err := sfnthook.ReadInfo(f, i)
+		info, _ := v.(sfnt.Info)
 		if err == nil && info.Family != "" {
-			out = append(out, Font{Path: path, Index: i, Info: info})
+			font := Font{Path: path, Index: i, Info: info}
+			if len(others) > 0 {
+				font.others = strings.Join(others, "\x00") + "\x00"
+			}
+			out = append(out, font)
 		}
+		return n
+	}
+	n := read(0)
+	for i := 1; i < n && i < 256; i++ {
+		read(i)
 	}
 	return out
 }
@@ -274,14 +292,25 @@ func Families(fonts []Font) []string {
 
 // Match returns the font of the first family in families that is
 // installed, choosing the face closest to weight (400 is regular, 700
-// bold) and italic. Family names compare case-insensitively.
+// bold) and italic. As in fontconfig, family names compare
+// case-insensitively and without their spaces ("DejaVuSans" is "DejaVu
+// Sans"). Where no font's Family is the name, fonts that Scan found
+// under it as another family name match: a name in another language, or
+// the longer name of a style, such as "Inter Display Black".
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool) {
 	var cand []int
 	for _, fam := range families {
 		cand = cand[:0]
-		for i, f := range fonts {
-			if strings.EqualFold(f.Family, fam) {
+		for i := range fonts {
+			if sameName(fonts[i].Family, fam) {
 				cand = append(cand, i)
+			}
+		}
+		if len(cand) == 0 {
+			for i := range fonts {
+				if fonts[i].hasOther(fam) {
+					cand = append(cand, i)
+				}
 			}
 		}
 		if i := closest(fonts, cand, weight, italic); i >= 0 {
@@ -289,6 +318,48 @@ func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool
 		}
 	}
 	return Font{}, false
+}
+
+// hasOther reports whether name is one of f's other family names.
+func (f *Font) hasOther(name string) bool {
+	for rest := f.others; rest != ""; {
+		var other string
+		other, rest, _ = strings.Cut(rest, "\x00")
+		if sameName(other, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameName reports whether two family names are the same but for case
+// and spaces: whether foldKey gives them one key, without allocating. A
+// name of only spaces, or "", is the same as none.
+func sameName(a, b string) bool {
+	if strings.TrimLeft(a, " ") == "" {
+		return false
+	}
+	for {
+		a, b = strings.TrimLeft(a, " "), strings.TrimLeft(b, " ")
+		if a == "" || b == "" {
+			return a == b
+		}
+		ra, na := utf8.DecodeRuneInString(a)
+		rb, nb := utf8.DecodeRuneInString(b)
+		if ra != rb && foldRune(ra) != foldRune(rb) {
+			return false
+		}
+		a, b = a[na:], b[nb:]
+	}
+}
+
+// foldRune returns the smallest rune of r's simple case folding orbit.
+func foldRune(r rune) rune {
+	m := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		m = min(m, f)
+	}
+	return m
 }
 
 // closest returns the index, from cand, of the font closest to weight
@@ -330,7 +401,8 @@ func abs(v int) int {
 // reads the fontconfig configuration (bounded, see font/fontconfig) and
 // connects to the D-Bus session bus to ask the settings portal, which
 // can wait up to 2 seconds when the bus or portal does not answer. Later
-// calls use what was read. Call it off the UI thread at start if that
+// calls use what was read. Where Scan has not run yet, the call scans the
+// fonts too (see Preferred). Call it off the UI thread at start if that
 // matters.
 func SansSerif() []string { return Preferred("system-ui", "") }
 

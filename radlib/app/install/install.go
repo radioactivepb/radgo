@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/internal/appid"
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
@@ -67,6 +67,26 @@ type Options struct {
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
 	Files fs.FS
+	// Program is the slash path of a file in Files to install, instead of
+	// the running program: a setup program installs the program it
+	// carries. It is installed as <Name>.exe, last, and is not also copied
+	// under its own name. Empty means the running program. It must satisfy
+	// fs.ValidPath and name a regular file in Files. ErrManaged then does
+	// not look at where the running program is. Windows only: elsewhere
+	// Install returns an error that matches ErrUnsupported.
+	//
+	// Experimental: new in 0.4.
+	Program string
+	// Uninstaller is the slash path of a file in Files that the
+	// "Installed apps" entry runs instead of the installed program, with
+	// UninstallArgs; its quiet command adds "--silent". It is copied as
+	// the other Files are, and it must call Uninstall. Empty means the
+	// installed program. It must name a regular file in Files that is not
+	// Program. Windows only: elsewhere Install returns an error that
+	// matches ErrUnsupported.
+	//
+	// Experimental: new in 0.4.
+	Uninstaller string
 	// KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
 	// where it was. False moves it, as people expect from an installer.
 	KeepSource bool
@@ -75,6 +95,14 @@ type Options struct {
 	// Command also makes ~/.local/bin/<Command> a link to the installed
 	// program (Linux); empty means none. One path component.
 	Command string
+	// Confirm, when not nil, is called with what is installed now, or nil,
+	// once no other Install or Uninstall can change it and before
+	// anything is written. Its error stops Install, which returns it. A
+	// program that asked the user first checks here that its question
+	// still holds.
+	//
+	// Experimental: new in 0.4.
+	Confirm func(old *Installation) error
 	// UninstallArgs are the arguments of the uninstall command (Windows);
 	// nil means [UninstallArg]. IsUninstall knows only UninstallArg.
 	UninstallArgs []string
@@ -99,6 +127,21 @@ type Installation struct {
 	Partial bool
 	// Running means the running program is this installed copy.
 	Running bool
+	// DesktopShortcut means the Desktop shortcut Install made is still
+	// there (Windows). An update that should keep it passes it on as
+	// Options.DesktopShortcut, since Install removes one it is not asked
+	// for.
+	//
+	// Experimental: new in 0.4.
+	DesktopShortcut bool
+	// DefaultsErr is set by Install (Linux) when the program is installed
+	// and its types are registered, but the user's mimeapps.list could not
+	// be changed, so that it may not be their default program. It matches
+	// assoc.ErrDefaults. A later Install of the same types does not try
+	// again, so nil then does not mean the program is the default (see
+	// assoc.IsDefault): tell the user, who can choose it. An update that
+	// drops types may leave the list still naming the program for them.
+	DefaultsErr error
 }
 
 // UninstallOptions configures Uninstall.
@@ -199,6 +242,7 @@ func Find(id string) (*Installation, error) {
 		}
 		inst.Running = samePath(src, r.Target)
 	}
+	inst.DesktopShortcut = desktopShortcut(d, r)
 	return inst, nil
 }
 
@@ -227,18 +271,41 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 	}
-	if m := sys.managed(); m != "" {
-		return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
+	if (opt.Program != "" || opt.Uninstaller != "") && runtime.GOOS != "windows" {
+		return nil, fmt.Errorf("install: Options.Program and Options.Uninstaller are for Windows: %w", ErrUnsupported)
+	}
+	// ErrManaged is about the program that installs itself; a setup
+	// program installs the one it carries, wherever it runs from.
+	if opt.Program == "" {
+		if m := sys.managed(); m != "" {
+			return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
+		}
 	}
 	d := sys.dirs()
 	if _, err := platformRoots(d, opt.App.ID, opt.App.Name); err != nil {
 		return nil, err
+	}
+	// Windows reads some names as something else; refuse them before
+	// anything is written.
+	if runtime.GOOS == "windows" {
+		if err := checkWindowsFiles(opt.Files, opt.App.Name+".exe", opt.Program, opt.Uninstaller); err != nil {
+			return nil, err
+		}
 	}
 	unlock, err := lockRecords(ctx, d)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if opt.Confirm != nil {
+		old, err := Find(opt.App.ID)
+		if err == nil {
+			err = opt.Confirm(old)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	return install(ctx, opt)
 }
 
@@ -246,7 +313,10 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 // file type registrations, menu entries, icons, links, files and the
 // folders Install created, then the record. It runs opt.OnUninstall
 // first. Files it leaves (see the package doc) are listed in a
-// *LeftoverError; the record is removed even then.
+// *LeftoverError; the record is removed even then. On Linux it can
+// return an error matching assoc.ErrDefaults after everything else was
+// removed, when mimeapps.list still names the program and could not be
+// changed.
 func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
 	if sys.elevated() {
 		return ErrElevated
@@ -300,58 +370,16 @@ func Relaunch(inst *Installation, args ...string) error {
 
 // checkID applies SR0 M1 to an app ID.
 func checkID(id string) error {
-	bad := func(why string) error { return fmt.Errorf("install: App.ID %q is not a reverse-DNS ID: %s", id, why) }
-	if id == "" || len(id) > 128 {
-		return bad("1 to 128 bytes")
-	}
-	labels := strings.Split(id, ".")
-	if len(labels) < 2 {
-		return bad("needs at least one dot")
-	}
-	for _, l := range labels {
-		if l == "" {
-			return bad("empty label")
-		}
-		if l[0] == '-' {
-			return bad("label starts with -")
-		}
-		for i := 0; i < len(l); i++ {
-			c := l[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
-				return bad("only letters, digits, '.', '_' and '-'")
-			}
-		}
+	if err := appid.ID(id); err != nil {
+		return fmt.Errorf("install: App.ID %q is not a reverse-DNS ID: %w", id, err)
 	}
 	return nil
 }
 
-var reserved = []string{"CON", "PRN", "AUX", "NUL",
-	"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-	"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
-
 // checkComponent applies SR0 M1 to a name used as one path component.
 func checkComponent(what, s string) error {
-	bad := func(why string) error { return fmt.Errorf("install: %s %q: %s", what, s, why) }
-	switch {
-	case s == "" || len(s) > 64:
-		return bad("must be 1 to 64 bytes")
-	case !utf8.ValidString(s):
-		return bad("not valid UTF-8")
-	case s == "." || s == "..":
-		return bad("not a name")
-	case strings.ContainsAny(s, `/\:*?"<>|`):
-		return bad(`contains one of / \ : * ? " < > |`)
-	case strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.HasPrefix(s, " "):
-		return bad("starts with a space or ends with a dot or space")
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
-			return bad("contains a control character")
-		}
-	}
-	base, _, _ := strings.Cut(s, ".")
-	if slices.Contains(reserved, strings.ToUpper(strings.TrimRight(base, " "))) {
-		return bad("is a Windows device name")
+	if err := appid.Name(s); err != nil {
+		return fmt.Errorf("install: %s %q: %w", what, s, err)
 	}
 	return nil
 }
@@ -364,8 +392,8 @@ func checkApp(a *App) error {
 		return err
 	}
 	for what, s := range map[string]string{"App.Version": a.Version, "App.Publisher": a.Publisher, "App.Summary": a.Summary, "App.Homepage": a.Homepage} {
-		if len(s) > 1024 || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
-			return fmt.Errorf("install: %s must be valid UTF-8 of at most 1024 bytes without control characters", what)
+		if err := appid.Text(s); err != nil {
+			return fmt.Errorf("install: %s %w", what, err)
 		}
 	}
 	for _, c := range a.Categories {

@@ -49,6 +49,7 @@ type world struct {
 	names  []string
 	near   string
 	noSwap bool // real folders without swap
+	batch  int  // see Syncer.maxBatch
 	// strict means that a content is given up only with the last file on
 	// that side that has it.
 	strict bool
@@ -69,9 +70,11 @@ func newWorld(t testing.TB, seed int64) *world {
 		d.skew = []time.Duration{0, 0, 61*time.Minute + 17*time.Second, -7*time.Hour + 23*time.Second, 400*24*time.Hour + time.Minute}[w.r.Intn(5)]
 		d.noSwap = w.r.Intn(2) == 0
 		d.plain = w.r.Intn(4) == 0
+		d.sidecars = seed%int64(4+i) == 0
 		w.mem[i], w.disks[i] = d, d
 	}
 	path := filepath.Join(t.TempDir(), "state")
+	w.batch = 1 + w.r.Intn(6)
 	opt := &Options{MaxDeletes: -1}
 	if w.r.Intn(4) == 0 {
 		opt.KeepOld = -1
@@ -112,6 +115,7 @@ func (w *world) syncer() *Syncer {
 				return nil
 			}}
 		}
+		s.maxBatch = w.batch
 		w.s = s
 	}
 	return w.s
@@ -233,6 +237,11 @@ func (w *world) act(side Side, near string) {
 		d.removeAll(file)
 	case k == 8 && file != "":
 		q := w.newPath(side)
+		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) && (w.mem[side] != nil || realChangeTimes(d)) {
+			// Over another file; not on Windows, see plain above.
+			w.lose(side, q)
+			d.removeAll(q)
+		}
 		err := d.rename(file, q)
 		w.logf("user %v: rename %s to %s: %v", side, file, q, err)
 	case k == 9:
@@ -332,6 +341,9 @@ func (w *world) check() {
 	p, err := w.syncer().Plan(context.Background())
 	if err != nil || !p.Empty() {
 		w.fatalf("Plan after Sync: %+v, %v", p, err)
+	}
+	if _, _, m, err := w.s.st.load(); err != nil || len(m) > 0 {
+		w.fatalf("moves still remembered: %v, %v", m, err)
 	}
 }
 
@@ -739,7 +751,11 @@ func testCrash(t *testing.T, edits bool) {
 					user = w.meddle
 				}
 				crashed := w.crashAfter(w.r.Intn(1+w.r.Intn(250)), user)
+				if w.r.Intn(5) == 0 {
+					w.mem[w.r.Intn(2)].free = int64(w.r.Intn(30))
+				}
 				w.sync()
+				w.mem[A].free, w.mem[B].free = -1, -1
 				w.hook = nil
 				if !*crashed {
 					w.s.beforeCommit = nil
@@ -846,7 +862,7 @@ func TestDiskFull(t *testing.T) {
 			}
 			d := w.mem[w.r.Intn(2)]
 			d.free = int64(w.r.Intn(30))
-			if _, err := w.sync(); err != nil && !errors.Is(err, errFull) {
+			if _, err := w.sync(); err != nil && !errors.Is(err, ErrDiskFull) {
 				w.fatalf("Sync: %v", err)
 			}
 			d.free = -1

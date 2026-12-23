@@ -41,9 +41,10 @@
 // The App that RunApp runs (Root.App) opens more windows in the same
 // loop, with the same theme, locale and accessibility connection
 // (App.OpenWindow), lists them (App.Roots, App.Active) and quits
-// (App.Quit); RunApp returns when the last window has closed.
-// Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway
-// headless), untested on Windows and macOS.
+// (App.Quit); RunApp returns when the last window has closed. Opening
+// more than one window is experimental: Root.App and App are new in 0.3,
+// tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or
+// macOS. RunApp with its one window is not experimental.
 //
 // For an app's navigation shell, NavView is a sidebar of destinations
 // (icons, labels, badges, sections) that shows each one's page and
@@ -109,10 +110,13 @@
 // checked radio, or its first when none is checked) and the arrow keys
 // move inside it. A click gives the focus to the nearest focusable
 // widget under the pointer, except on a menu bar, whose menus hand it
-// back. Root.Push remembers where the focus was, and a modal layer
-// takes it away from anything below; Root.Pop gives it back if the
-// layer had it (or nobody does and it was not cleared on purpose with
-// SetFocus(nil)) and that widget can still take it; layers closed out
+// back. Focus moved with Tab or by SetFocus scrolls the ScrollViews
+// around the widget to show it; a press does not, but
+// typing then scrolls to the caret. Root.Push remembers
+// where the focus was, and a modal layer takes it away from anything
+// below; Root.Pop gives it back if the layer had it (or nobody does and
+// it was not cleared on purpose with SetFocus(nil)) and that widget can
+// still take it; layers closed out
 // of order pass their saved focus up to the layer above. Escape calls Dismiss
 // on the top layer that takes the keyboard, and goes no further down
 // than a modal layer. The Menu key and Shift+F10 open the context menu
@@ -487,4 +491,10 @@
 // window.FileDialogEvent.Err: window.ErrDialogCancelled when the user
 // dismissed the dialog, window.ErrNoFileDialogs where the desktop has no
 // file dialog service.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package widget

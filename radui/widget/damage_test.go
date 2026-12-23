@@ -274,6 +274,41 @@ func TestDamageOverflowOfChildren(t *testing.T) {
 	})
 }
 
+// The focus ring of a button at the edge of a page or of an expander's
+// content goes along while a transition fades or moves that (#147).
+func TestDamageOverflowInTransitions(t *testing.T) {
+	step := func(t *testing.T, r *Root, host *agedHost, now *time.Time, do func()) {
+		r.Transitions = true
+		checkFullRepaint(t, r, host, "before")
+		do()
+		for i := range 40 {
+			*now = now.Add(16 * time.Millisecond)
+			checkFullRepaint(t, r, host, fmt.Sprintf("frame %d", i))
+			if t.Failed() {
+				return
+			}
+		}
+	}
+	t.Run("tabs", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		tabs := NewTabs().AddTab("A", NewLabel("a")).AddTab("B", Column(b))
+		r.SetContent(Column(tabs).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { tabs.Select(1); b.Focus() })
+	})
+	t.Run("expander", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		x := NewExpander("Section", Column(b))
+		r.SetContent(Column(x, NewLabel("below")).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { x.SetExpanded(true); b.Focus() })
+	})
+}
+
 // checkFullRepaint shows a frame and compares it with a full repaint.
 func checkFullRepaint(t *testing.T, r *Root, host *agedHost, what string) {
 	t.Helper()
@@ -284,5 +319,42 @@ func checkFullRepaint(t *testing.T, r *Root, host *agedHost, what string) {
 	r.Paint(full)
 	if n, at := diffPixels(full, host.shown); n > 0 {
 		t.Errorf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+	}
+}
+
+// Letters can reach a little past their advance, and a label is as wide as
+// its advances: repainting a label also repaints what it painted there.
+func TestDamageLetterEdges(t *testing.T) {
+	for _, scale := range []float64{1, 1.25, 1.5, 2} {
+		for _, style := range []FontStyle{Regular, Bold} {
+			for _, s := range []string{"W", "f", "VAT", "gjpqy", "Offf", "/", "EEE", "TTT", "|", "100%"} {
+				for _, size := range []float64{11, 13, 15, 22} {
+					for i, at := range []float64{0, 0.3, 0.5, 0, 0.3, 0.5} {
+						h := newAgedHost(100, 50, 1)
+						h.scale = scale
+						scheme, fg := Light, uint8(0)
+						if i >= 3 {
+							scheme, fg = Dark, 255
+						}
+						r := NewRoot(h, testTheme(t, scheme))
+						l := NewLabel(s)
+						l.FontSize, l.Style = size, style
+						r.SetContent(Row(l).WithPadding(Pad(10 + at)))
+						for _, c := range []gfx.Color{gfx.RGB(fg, fg, fg), gfx.RGBA(fg, fg, fg, 1)} {
+							l.Color = c
+							l.Invalidate()
+							if err := r.Frame(); err != nil {
+								t.Fatal(err)
+							}
+						}
+						want := gfx.NewSurface(h.shown.W, h.shown.H)
+						r.Paint(want)
+						if n, first := diffPixels(want, h.shown); n > 0 {
+							t.Errorf("%q style %v, %v px in grey %d at %v, scale %v: %d stale pixels, first %s", s, style, size, fg, 10+at, scale, n, first)
+						}
+					}
+				}
+			}
+		}
 	}
 }

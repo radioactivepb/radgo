@@ -71,8 +71,7 @@
 // positions, setext headings on one line, indented code and link
 // reference definitions are not kept (RenderMarkdown lists the details).
 // A tree Parse could not have made, such as a link inside a link,
-// returns an error wrapping ErrInvalidTree. RenderMarkdown is
-// experimental, new in 0.3.
+// returns an error wrapping ErrInvalidTree.
 //
 // # The syntax tree
 //

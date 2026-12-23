@@ -69,11 +69,11 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -125,6 +125,12 @@ type Types struct {
 var (
 	ErrUnsupported = errs.Unsupported("assoc: not supported on this system")
 	ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
+	// ErrDefaults (Linux, BSD) means that everything was done except the
+	// change to the user's mimeapps.list, which could not be written: it
+	// may be a link into a read-only place, as on NixOS. After
+	// RegisterContext the program is in the "Open with" lists but is not
+	// the default of every type; the user has to choose it.
+	ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
 
 // Targets sorts command-line arguments into URLs (with a scheme other
@@ -250,19 +256,16 @@ func optionSafe(target string) string {
 	return target
 }
 
-func (a App) exec() []string {
+func (a App) exec() ([]string, error) {
 	if len(a.Exec) > 0 {
-		return a.Exec
+		return a.Exec, nil
 	}
-	exe, err := os.Executable()
+	// Inside an AppImage, register the image, not the mounted binary.
+	exe, err := appimage.Executable()
 	if err != nil {
-		return []string{filepath.Base(os.Args[0])}
+		return nil, fmt.Errorf("assoc: App.Exec is empty: %w", err)
 	}
-	if p := os.Getenv("APPIMAGE"); p != "" {
-		// Inside an AppImage, register the image, not the mounted binary.
-		exe = p
-	}
-	return []string{exe}
+	return []string{exe}, nil
 }
 
 // Register is RegisterContext with context.Background(): on Linux each

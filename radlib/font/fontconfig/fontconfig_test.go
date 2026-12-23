@@ -172,6 +172,37 @@ func TestLoadEnvFile(t *testing.T) {
 	}
 }
 
+// fontconfig looks a relative include up in $FONTCONFIG_PATH and then in
+// its built-in directory, so a top-level file elsewhere that includes the
+// system's gets the system's conf.d (#153).
+func TestLoadIncludeSystemDir(t *testing.T) {
+	if systemConfigDirs(runtime.GOOS) == nil {
+		t.Skip("no built-in configuration directory")
+	}
+	// The first system directory is /etc/fonts only on some systems.
+	sys := strings.TrimPrefix(systemConfigDirs(runtime.GOOS)[0], "/")
+	fsys := fstest.MapFS{
+		"tmp/x/fonts.conf": conf(`<include>/` + sys + `/fonts.conf</include>
+			<include>both.conf</include><include>path.conf</include><include>beside.conf</include>`),
+		"tmp/x/both.conf":         conf(`<dir>/top</dir>`),
+		"tmp/x/beside.conf":       conf(`<dir>/beside</dir>`),
+		sys + "/fonts.conf":       conf(`<include ignore_missing="yes">conf.d</include>`),
+		sys + "/conf.d/10-a.conf": conf(`<dir>/confd</dir>`),
+		sys + "/both.conf":        conf(`<dir>/system</dir>`),
+		sys + "/path.conf":        conf(`<dir>/system-not-path</dir>`),
+		"cfg/path.conf":           conf(`<dir>/path</dir>`),
+	}
+	c, err := Load(&Options{FS: fsys, File: "/tmp/x/fonts.conf", Getenv: env(map[string]string{"FONTCONFIG_PATH": "/cfg"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The top-level file's directory comes last: only beside.conf is
+	// found there.
+	if got, want := c.Dirs(), []string{"/confd", "/system", "/path", "/beside"}; !slices.Equal(got, want) {
+		t.Errorf("Dirs = %q, want %q (Skipped: %q)", got, want, c.Skipped())
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	fsys := fstest.MapFS{
 		"bad.conf":   {Data: []byte("<fontconfig><dir>")},
@@ -320,6 +351,35 @@ func TestTests(t *testing.T) {
 		got := slices.Contains(c.Substitute(tc.p), "Hit")
 		if got != tc.hit {
 			t.Errorf("%s on %+v: hit = %v", tc.test, tc.p, got)
+		}
+	}
+}
+
+// notFirstConf prepends X to B where B is in the list, but not first
+// (#154).
+const notFirstConf = `<fontconfig><match>
+<test name="family" qual="not_first"><string>B</string></test>
+<edit name="family" mode="prepend"><string>X</string></edit></match></fontconfig>`
+
+// As in fontconfig, qual="not_first" looks at the first matching value and
+// fails if that is the first of all, whatever matches after it.
+func TestQualNotFirst(t *testing.T) {
+	c, err := Parse("test.conf", []byte(notFirstConf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"B":       "B",
+		"B,A":     "B,A",
+		"B,A,B":   "B,A", // Substitute drops the second B
+		"b,A,B":   "b,A",
+		"A,B":     "A,X,B",
+		"A,B,C":   "A,X,B,C",
+		"A,B,C,B": "A,X,B,C",
+		"A":       "A",
+	} {
+		if got := sub(c, "", strings.Split(in, ",")...); got != want {
+			t.Errorf("%s: Substitute = %s, want %s", in, got, want)
 		}
 	}
 }
@@ -481,4 +541,41 @@ func TestWorkBudget(t *testing.T) {
 		t.Error("rule past the work budget applied")
 	}
 	t.Logf("%d rules in %v", len(c.rules), time.Since(start))
+}
+
+// bindingConf has rules with every binding, matched and not.
+const bindingConf = `<fontconfig>
+<match><test name="family"><string>One</string></test>
+  <edit name="family" mode="prepend"><string>Weak Before</string></edit>
+  <edit name="family" mode="prepend" binding="same"><string>Same Before</string></edit>
+  <edit name="family" mode="append" binding="strong"><string>Strong After</string></edit></match>
+<match><edit name="family" mode="append_last" binding="same"><string>Same Last</string></edit></match>
+<match><edit name="family" mode="prepend_first" binding="same"><string>Same First</string></edit></match>
+<alias binding="same"><family>Strong After</family><prefer><family>Of Strong</family></prefer></alias>
+<alias binding="same"><family>Weak Before</family><accept><family>Of Weak</family></accept><default><family>Default Of Weak</family></default></alias>
+<alias binding="strong"><family>Two</family><accept><family>Two Strong</family></accept></alias>
+<alias><family>Two Strong</family><accept><family>Two</family><family>Two Weak</family></accept></alias>
+<match><test name="family"><string>Three</string></test>
+  <edit name="family" mode="assign" binding="same"><string>Three Same</string></edit></match>
+</fontconfig>`
+
+func TestSubstituteBound(t *testing.T) {
+	c, err := Parse("/etc/fonts/fonts.conf", []byte(bindingConf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		family       string
+		strong, weak []string
+	}{
+		{"One", []string{"Same Before", "One", "Of Strong", "Strong After"},
+			[]string{"Same First", "Weak Before", "Of Weak", "Same Last", "Default Of Weak"}},
+		{"Two", []string{"Two", "Two Strong"}, []string{"Same First", "Two Weak", "Same Last"}},
+		{"Three", []string{"Three Same"}, []string{"Same First", "Same Last"}},
+	} {
+		strong, weak := c.substituteBound(Pattern{Families: []string{tc.family}})
+		if !slices.Equal(strong, tc.strong) || !slices.Equal(weak, tc.weak) {
+			t.Errorf("%s:\n got %q, %q\nwant %q, %q", tc.family, strong, weak, tc.strong, tc.weak)
+		}
+	}
 }

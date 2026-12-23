@@ -49,6 +49,10 @@
 // JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
 // writing tiles, several pages, JPEG, CCITT or PackBits.
 //
+// A page whose JPEG strips or tiles have restart markers in a scan of one
+// subsampled component, such as progressive ones with 4:2:0 chroma, is
+// valid but can fail with ErrFormat, because image/jpeg cannot decode them.
+//
 // # Limits
 //
 //   - [DefaultMaxPixels]: each page at most 2^26 pixels, checked before
@@ -103,7 +107,6 @@
 //
 // Experimental: new in 0.3.0 (#342). Checked against files written by
 // libtiff 4.5, directly and through Pillow 13 and ImageMagick 6.9
-// (decoded by Pillow),
-// and Pillow reads every layout Encode writes; not yet against libtiff's
-// pics-3.8.0 set (DESIGN.md); awaiting its review pass.
+// (decoded by Pillow), and Pillow reads every layout Encode writes; not yet against libtiff's
+// pics-3.8.0 set (DESIGN.md).
 package tiff

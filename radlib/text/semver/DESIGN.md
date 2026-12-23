@@ -1,6 +1,6 @@
 # text/semver design (API sketch, revision 2, 2026-12-09)
 
-Status: implemented in `text/semver` (Experimental, radlib #343). This
+Status: implemented in `text/semver` (Stable since radgo 0.4, radlib #343). This
 file is the design record (revision 2, after the review of 4ba7a9b);
 where the code and this file differ, the package doc (`doc.go`) and
 DECISIONS.md are right.

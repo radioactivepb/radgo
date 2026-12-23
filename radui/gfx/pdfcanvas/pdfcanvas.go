@@ -51,6 +51,11 @@
 // with different texts a code for each), so a letter or mark that is
 // part of a cluster in one place and alone in another copies correctly
 // in both, right-to-left text with marks included.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package pdfcanvas
 
 import (

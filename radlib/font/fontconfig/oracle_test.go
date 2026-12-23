@@ -3,6 +3,8 @@ package fontconfig
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -69,6 +71,145 @@ func TestOracleFcPattern(t *testing.T) {
 			if gotR, wantR := renderLine(r), strings.TrimSpace(rendLine); gotR != wantR {
 				t.Errorf("%s:lang=%s rendering\n got %s\nwant %s", g, lang, gotR, wantR)
 			}
+		}
+	}
+}
+
+// TestOracleRelativeInclude compares a top-level file outside the system
+// directory that includes the system's, whose <include>conf.d</include>
+// fontconfig finds in its built-in directory (#153).
+func TestOracleRelativeInclude(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	system := "/etc/fonts/fonts.conf"
+	if _, err := os.Stat(system); err != nil {
+		t.Skip("no " + system)
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if err := os.WriteFile(file, []byte("<fontconfig><include>"+system+"</include></fontconfig>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FONTCONFIG_FILE", file)
+	t.Setenv("FC_LANG", "en")
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []string{"sans-serif", "serif", "monospace"} {
+		out, err := exec.Command(bin, "-c", "--format", "%{family}", strings.ReplaceAll(g, "-", `\-`)+":lang=en").Output()
+		if err != nil {
+			t.Fatalf("fc-pattern %s: %v", g, err)
+		}
+		var want []string
+		for _, f := range strings.Split(strings.TrimSpace(string(out)), ",") {
+			if f != "" && !slices.ContainsFunc(want, func(s string) bool { return strings.EqualFold(s, f) }) {
+				want = append(want, f)
+			}
+		}
+		if got := cfg.Substitute(Pattern{Families: []string{g}, Lang: "en"}); !slices.Equal(got, want) {
+			t.Errorf("%s\n got %q\nwant %q", g, got, want)
+		}
+	}
+}
+
+// TestOracleBindings compares the bindings of the resulting families with
+// those fc-pattern prints without a format, as "Name"(s) or "Name"(w).
+func TestOracleBindings(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if err := os.WriteFile(file, []byte(bindingConf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name := regexp.MustCompile(`"([^"]*)"\((.)\)`)
+	for _, conf := range []string{"", file} { // the system's, the test's
+		if conf != "" {
+			t.Setenv("FONTCONFIG_FILE", conf)
+		}
+		cfg, err := Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Files()) == 0 {
+			continue
+		}
+		for _, g := range []string{"sans-serif", "monospace", "emoji", "Helvetica", "Arial", "Courier New", "Unknown Family", "One", "Two", "Three"} {
+			for _, lang := range []string{"en", "ja", "ar"} {
+				cmd := exec.Command(bin, "-c", strings.ReplaceAll(g, "-", `\-`)+":lang="+lang)
+				cmd.Env = append(os.Environ(), "FC_LANG="+lang)
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("fc-pattern %s:lang=%s: %v", g, lang, err)
+				}
+				var strong, weak []string
+				for _, line := range strings.Split(string(out), "\n") {
+					if !strings.HasPrefix(line, "\tfamily:") {
+						continue
+					}
+					found := name.FindAllStringSubmatch(line, -1)
+					for _, b := range []string{"s", "w"} {
+						list := &strong
+						if b == "w" {
+							list = &weak
+						}
+						for _, m := range found {
+							same := func(s string) bool { return strings.EqualFold(s, m[1]) }
+							if m[2] == b && !slices.ContainsFunc(strong, same) && !slices.ContainsFunc(weak, same) {
+								*list = append(*list, m[1])
+							}
+						}
+					}
+				}
+				gs, gw := cfg.substituteBound(Pattern{Families: []string{g}, Lang: lang})
+				if !slices.Equal(gs, strong) || !slices.Equal(gw, weak) {
+					t.Errorf("%q %s:lang=%s\n got %q, %q\nwant %q, %q", conf, g, lang, gs, gw, strong, weak)
+				}
+			}
+		}
+	}
+}
+
+// TestOracleNotFirst compares qual="not_first" with fc-pattern (#154).
+func TestOracleNotFirst(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if err := os.WriteFile(file, []byte(notFirstConf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FONTCONFIG_FILE", file)
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{"B", "B,A", "B,A,B", "A,B", "A,B,C", "A,B,C,B", "A"} {
+		out, err := exec.Command(bin, "-c", "--format", "%{family}", in).Output()
+		if err != nil {
+			t.Fatalf("fc-pattern %s: %v", in, err)
+		}
+		var want []string
+		for _, f := range strings.Split(strings.TrimSpace(string(out)), ",") {
+			if !slices.Contains(want, f) {
+				want = append(want, f)
+			}
+		}
+		if got := cfg.Substitute(Pattern{Families: strings.Split(in, ",")}); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", in, got, want)
 		}
 	}
 }

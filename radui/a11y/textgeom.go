@@ -75,13 +75,18 @@ func scrolledOff(ov, nv string) (gone string) {
 	nl := strings.Split(nv, "\n")
 	m := len(ol) - 1
 	last := ol[m]
-	if m == 0 || strings.Count(ov, "\n") >= len(nl) {
-		return "" // one row, or fewer rows than before: not a scroll
+	if m == 0 {
+		return ""
+	}
+	for len(nl) <= m {
+		nl = append(nl, "") // an app may leave out empty rows at the end
 	}
 	// Find the fewest lines to drop so that the rest of ol[:m] starts
-	// nl, and last starts the line after it. This is Knuth-Morris-Pratt,
-	// as comparing at every offset takes quadratic time on many equal
-	// lines. border[i] is the length of the longest proper prefix of
+	// nl, and last starts the line after it. If last fits nowhere, the
+	// lines above it decide: a pager's prompt, a status line or a
+	// progress line is replaced, not typed on. This is
+	// Knuth-Morris-Pratt, as comparing at every offset takes quadratic
+	// time on many equal lines. border[i] is the length of the longest proper prefix of
 	// nl[:i+1] that also ends it.
 	border := make([]int, m)
 	for i, k := 1, 0; i < m; i++ {
@@ -102,11 +107,16 @@ func scrolledOff(ov, nv string) (gone string) {
 			k++
 		}
 	}
+	above := k
 	for !strings.HasPrefix(nl[k], last) {
 		if k == 0 {
-			return ""
+			k = above
+			break
 		}
 		k = border[k-1]
+	}
+	if k == 0 && !strings.HasPrefix(nl[0], last) {
+		return "" // nothing lines up
 	}
 	n := m - k // each line with its break
 	for _, l := range ol[:m-k] {

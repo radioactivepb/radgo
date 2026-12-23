@@ -58,6 +58,14 @@ func TestTerminalScroll(t *testing.T) {
 		// widget/terminal keeps the empty rows below the prompt.
 		{"empty rows filled", "one\ntwo\n$ ls\n\n", "two\n$ ls\na\nb\n$",
 			[]edit{{true, 0, "one\n"}, {true, 9, "\n"}, {false, 9, "a\nb\n$"}}},
+		// widget/terminal's Output leaves out empty rows at the end.
+		{"empty rows left out", "one\ntwo\nthree\nfour", "three\nfour\nx", []edit{{true, 0, "one\ntwo\n"}, {false, 10, "\nx"}}},
+		// The last row is replaced, not typed on.
+		{"pager", "one\ntwo\nthree\n:", "two\nthree\nfour\n:", []edit{{true, 0, "one\n"}, {false, 10, "four\n"}}},
+		{"suggestion", "one\ntwo\n$ ls -la", "two\n$ ls\nx\n$",
+			[]edit{{true, 0, "one\n"}, {true, 8, " -la"}, {false, 8, "\nx\n$"}}},
+		{"progress", "one\ntwo\n 50%", "two\n100% done\n$",
+			[]edit{{true, 0, "one\n"}, {true, 4, " 50%"}, {false, 4, "100% done\n$"}}},
 		{"characters", "ä日\nzwei\n$", "zwei\n$ x\nü", []edit{{true, 0, "ä日\n"}, {false, 6, " x\nü"}}},
 		{"equal lines", "a\ny\ny\ny\ny", "y\ny\ny\ny\nb", []edit{{true, 0, "a\n"}, {false, 7, "\nb"}}},
 		{"cleared", "one\ntwo\n$ clear", "$ \n\n", []edit{{true, 0, "one\ntwo\n$ clear"}, {false, 0, "$ \n\n"}}},
@@ -70,7 +78,8 @@ func TestTerminalScroll(t *testing.T) {
 
 // The events always turn the old text into the new one, and are never
 // longer than those of a plain change. The lines dropped are the fewest
-// that line up, as a search at every offset finds.
+// that line up, with the last row if it can, as a search at every offset
+// finds.
 func TestTerminalScrollRandom(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	rows := []string{"", "$", "$ ", "$ ls", "a", "é日", "y", "y", "\xff"}
@@ -115,19 +124,36 @@ func TestTerminalScrollRandom(t *testing.T) {
 
 		want := ""
 		text := strings.Split(strings.TrimRight(ov, " \n"), "\n")
-	search:
-		for s := 1; s < len(text) && len(ol) <= len(nl); s++ {
-			rest := text[s:]
-			for i, l := range rest {
-				if i < len(rest)-1 && l != nl[i] || !strings.HasPrefix(nl[i], l) {
-					continue search
+		m := len(text) - 1
+		row := func(i int) string {
+			if i < len(nl) {
+				return nl[i]
+			}
+			return ""
+		}
+		find := func(last bool) int {
+		search:
+			for s := 1; s <= m; s++ {
+				for i, l := range text[s:m] {
+					if l != row(i) {
+						continue search
+					}
+				}
+				if last && strings.HasPrefix(row(m-s), text[m]) || !last && s < m {
+					return s
 				}
 			}
+			return 0
+		}
+		s := find(true)
+		if s == 0 {
+			s = find(false)
+		}
+		if s > 0 {
 			gone := strings.Join(text[:s], "\n") + "\n"
 			if len(gone)+size(ov[len(gone):], nv) < size(ov, nv) {
 				want = gone
 			}
-			break
 		}
 		got := scrolledOff(ov, nv)
 		if got != want {

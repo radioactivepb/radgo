@@ -539,7 +539,7 @@ func TestDecodeImageProgressiveRestart(t *testing.T) {
 	}
 
 	// The same failure of image/jpeg in a file that it can decode when
-	// whole is damage: here the file is baseline, with a stray marker in
+	// whole is damage: here the file is baseline with one scan, with a stray marker in
 	// its coded data.
 	base, err := base64.StdEncoding.DecodeString("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/90ABAAB/9oADAMBAAIRAxEAPwDMitvarcVt7VbitvarkVt7U51gwuIP/9k=")
 	if err != nil {
@@ -571,6 +571,37 @@ func TestDecodeImageProgressiveRestart(t *testing.T) {
 			t.Errorf("restart interval %d: %v, want %v", ri, got, want)
 		}
 	}
+}
+
+// The same holds for baseline and extended JPEGs with a scan for each
+// component (#144).
+func TestDecodeImageSequentialRestart(t *testing.T) {
+	for _, sof := range []byte{0xc0, 0xc1} {
+		r, s := imageReader(t, nil, dataStream("/Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", restartScanJPEG(sof)))
+		_, err := r.DecodeImage(s, nil)
+		if !errors.Is(err, ErrUnsupportedImage) || errors.Is(err, ErrMalformed) {
+			t.Errorf("SOF %#x: err = %v, want ErrUnsupportedImage", sof, err)
+		}
+	}
+}
+
+// restartScanJPEG is a valid grey 16 x 16 JPEG, 4:2:0, with a scan for each
+// component and a restart marker after every block. Its Huffman tables are
+// those of threeScanJPEG.
+func restartScanJPEG(sof byte) []byte {
+	out := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
+	out = append(out, bytes.Repeat([]byte{1}, 64)...)
+	out = append(out, 0xff, sof, 0, 17, 8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0)
+	for _, class := range []byte{0x00, 0x10} {
+		out = append(out, 0xff, 0xc4, 0, 20, class, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	}
+	out = append(out, 0xff, 0xdd, 0, 4, 0, 1)
+	// The luma has 4 blocks.
+	out = append(out, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x3f, 0xff, 0xd0, 0x3f, 0xff, 0xd1, 0x3f, 0xff, 0xd2, 0x3f)
+	for c := range byte(2) {
+		out = append(out, 0xff, 0xda, 0, 8, 1, c+2, 0, 0, 63, 0, 0x3f)
+	}
+	return append(out, 0xff, 0xd9)
 }
 
 // threeScanJPEG is a grey 8 x 8 JPEG with a scan for each of its three

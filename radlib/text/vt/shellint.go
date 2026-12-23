@@ -89,6 +89,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	if len(data) == 0 || s.buf != s.primary {
 		return
 	}
+	s.repaintSettle()
 	here := Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}
 	last := func() *promptInfo {
 		if n := len(s.markInfo); n > 0 && n == len(s.marks) {
@@ -103,6 +104,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		}
 		return
 	case 'C':
+		s.settleHeld(true)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState = 1
@@ -132,6 +134,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.commandEvent(e)
 		return
 	case 'A':
+		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
 		s.promptStarts(strings.Contains(string(data), ";redraw=0"))
@@ -180,17 +183,57 @@ func (s *Screen) alignMarks() {
 // SetEraseStartsPrompt), at that erase.
 type promptDraw struct {
 	set     bool
-	at      Pos  // Col is not used
+	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
+	// moved: more line breaks have come since (lfs) than the drawing
+	// has itself (own). bash draws its line without one. zsh ends each
+	// row of its prompt but the last with one; how many that is, is
+	// learned when it turns bracketed paste on after a prompt (see
+	// Screen.promptOwn). A line break more is the output of something
+	// else, or may be, and the rows from at on are then no longer known
+	// to be the shell's.
+	lfs, own int
+	moved    bool
+	// first: nothing of the drawing has shown yet. zsh starts one that
+	// has no room for its prompt with "<" and what fits of the typed
+	// line, and that one has no line break of its own: see
+	// drawingBegins.
+	first bool
+	// held are rows taken out of the history just above at, until the
+	// drawing shows whether they were copies of it: see settleHeld.
+	held      [][]Cell
+	heldTrack []*Pos
+}
+
+// drawingBegins sees the first character of zsh's drawing. A window
+// with no room for the prompt gets only the end of the typed line,
+// after a "<", and none of the prompt's line breaks: one that comes
+// then is something else's. (A prompt that starts with "<" itself only
+// has its rows kept where they could have gone.)
+func (s *Screen) drawingBegins(r rune) {
+	s.prompt.first = false
+	if r == '<' {
+		s.prompt.own = 0
+	}
 }
 
 func (s *Screen) promptStarts(partial bool) {
+	if d := &s.prompt; d.set && !d.moved && d.lfs == 0 && d.at == (Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}) {
+		// Seen already, by the erase or the new size that came just
+		// before a mark in the prompt: what is known and held stays.
+		d.partial, d.cols, d.forCols = partial, s.cols, s.cols
+		if s.ptyCols > 0 {
+			d.forCols = s.ptyCols
+		}
+		return
+	}
+	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:   Pos{Line: s.hist.total + int64(s.cur.y)},
+		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
 		cols: s.cols, forCols: s.cols,
 	}
 	if s.ptyCols > 0 {
@@ -211,7 +254,7 @@ func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
 // redraws. track is as for Resize.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
-		s.reflow(s.cols, s.rows, track)
+		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
 	}
@@ -222,6 +265,26 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 // its command line, so that it will redraw that line when told of a new
 // size. The line is then not rewrapped by Resize: see reflower.
 func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
+
+// promptBound is how far up the cursor may be moved by a count of rows:
+// the top of the screen or of the scrolling region, and while the shell
+// is about to draw its prompt again for a new size (ResizeAtRedraw) and
+// the prompt's first row is known, that row. A shell goes
+// up from the cursor to where it started drawing, by its own count of
+// rows. When the count is too high the rows above the prompt, which are
+// output and not the shell's, would be erased with the old prompt: zsh
+// counts one row too many after drawing in a window of one or two rows.
+// Stopping at the prompt's first row is where a right count would have
+// ended.
+func (s *Screen) promptBound() int {
+	top := s.upperBound()
+	if p := &s.prompt; s.pend.set && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	return top
+}
 
 // dropMarks forgets the prompt marks on lines a..b.
 func (s *Screen) dropMarks(a, b int64) {
@@ -237,6 +300,7 @@ func (s *Screen) dropMarks(a, b int64) {
 		s.inputSet = false
 	}
 	if s.prompt.at.Line >= a && s.prompt.at.Line <= b {
+		s.settleHeld(true)
 		s.prompt = promptDraw{}
 	}
 }

@@ -30,7 +30,7 @@
 //     on a Mac (macOS 27.3, Apple silicon) on Dec 18, 2026, after two
 //     fixes to test assumptions.
 //   - Windows 10 1809 and later: pseudo consoles (ConPTY), when built
-//     with Go 1.25 or later. Start, SetSize and Size work; Open and
+//     with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and
 //     ForegroundPgrp return ErrUnsupported. See "Windows" below.
 //     Written to the Win32 documentation; builds and vets for 386,
 //     amd64 and arm64, and runs on the GitHub Windows runners, not yet on
@@ -189,3 +189,11 @@ func Size(f *os.File) (Winsize, error) { return size(f) }
 // the terminal to be some session's controlling terminal. Windows has
 // no process groups, so it returns ErrUnsupported there.
 func ForegroundPgrp(f *os.File) (int, error) { return foregroundPgrp(f) }
+
+// Canonical reports whether the terminal of a pty hands its input over
+// a line at a time (the ICANON flag of its termios). f may be either
+// side. A program that reads keys itself, as a shell's line editor does
+// while it shows its prompt, has turned this off; a program that reads
+// lines, or does not read at all, has left it on. On Windows it
+// returns ErrUnsupported.
+func Canonical(f *os.File) (bool, error) { return canonical(f) }

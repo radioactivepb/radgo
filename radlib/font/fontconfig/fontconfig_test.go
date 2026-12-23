@@ -324,6 +324,35 @@ func TestTests(t *testing.T) {
 	}
 }
 
+// notFirstConf prepends X to B where B is in the list, but not first
+// (#154).
+const notFirstConf = `<fontconfig><match>
+<test name="family" qual="not_first"><string>B</string></test>
+<edit name="family" mode="prepend"><string>X</string></edit></match></fontconfig>`
+
+// As in fontconfig, qual="not_first" looks at the first matching value and
+// fails if that is the first of all, whatever matches after it.
+func TestQualNotFirst(t *testing.T) {
+	c, err := Parse("test.conf", []byte(notFirstConf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"B":       "B",
+		"B,A":     "B,A",
+		"B,A,B":   "B,A", // Substitute drops the second B
+		"b,A,B":   "b,A",
+		"A,B":     "A,X,B",
+		"A,B,C":   "A,X,B,C",
+		"A,B,C,B": "A,X,B,C",
+		"A":       "A",
+	} {
+		if got := sub(c, "", strings.Split(in, ",")...); got != want {
+			t.Errorf("%s: Substitute = %s, want %s", in, got, want)
+		}
+	}
+}
+
 func TestSkippedRules(t *testing.T) {
 	c := mustParse(t, `
 		<match><test name="size" compare="less"><double>9</double></test><edit name="family"><string>Tiny</string></edit></match>

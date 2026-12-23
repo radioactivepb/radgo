@@ -3,6 +3,7 @@ package dwg
 import (
 	"bytes"
 	"errors"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestLzNumbers(t *testing.T) {
 		want int
 	}{{[]byte{0xDD}, 0xDD}, {[]byte{0x00, 0x00, 0x34}, 0x232}, {[]byte{0x00, 0x01}, 0x100}} {
 		r := &lzReader{src: c.src, max: 1 << 20}
-		if n := r.long(); n != c.want || r.bad {
+		if n := r.long(0); n != c.want || r.bad {
 			t.Errorf("long offset % x = %#x, want %#x", c.src, n, c.want)
 		}
 	}
@@ -124,6 +125,25 @@ func TestLzRoundTrip(t *testing.T) {
 			}
 			if len(c) > len(in)+len(in)/100+8 {
 				t.Errorf("input %d grew from %d to %d bytes", i, len(in), len(c))
+			}
+		}
+	}
+}
+
+// A length near the largest int does not overflow, which it could on 32-bit
+// systems.
+func TestLzLengthOverflow(t *testing.T) {
+	const max = math.MaxInt32 - 1
+	zeros := make([]byte, (max-0x0F)/0xFF+1) // one more adds up to more than max
+	for name, head := range map[string][]byte{
+		"literals": {},
+		"0x10":     {1, 'a', 'b', 'c', 'd', 0x10},
+		"0x20":     {1, 'a', 'b', 'c', 'd', 0x20},
+	} {
+		for _, n := range []int{len(zeros) - 2, len(zeros) - 1, len(zeros)} {
+			src := append(append(bytes.Clone(head), zeros[:n]...), 0xFF, 0x11, 0, 0x11)
+			if _, err := lzDecompress(nil, src, max, 1); !errors.Is(err, ErrFormat) {
+				t.Errorf("%s, %d zeros: %v, want ErrFormat", name, n, err)
 			}
 		}
 	}

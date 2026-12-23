@@ -56,3 +56,31 @@ func TestNameAliasedRecordsDecodedOnce(t *testing.T) {
 		}
 	}
 }
+
+// The other family names Scan keeps are bounded however many records a
+// name table has and however long they are (#164).
+func TestOtherFamiliesBounded(t *testing.T) {
+	const count = 4000
+	long := make([]byte, 2*count)
+	for i := range long {
+		long[i] = 'a'
+	}
+	table := binary.BigEndian.AppendUint16(nil, 0)
+	table = binary.BigEndian.AppendUint16(table, count)
+	table = binary.BigEndian.AppendUint16(table, 6+12*count)
+	for i := 0; i < count; i++ {
+		// Each record is a different, ever longer, part of one string.
+		for _, v := range []int{3, 1, 0x409, 1, 2 * (i + 1), 0} {
+			table = binary.BigEndian.AppendUint16(table, uint16(v))
+		}
+	}
+	f := &Font{tables: map[uint32]data{tag("name"): append(table, long...)}}
+	names := f.otherFamilies("")
+	size := 0
+	for _, n := range names {
+		size += len(n)
+	}
+	if len(names) == 0 || size > maxFamilyBytes {
+		t.Errorf("%d names, %d bytes; want some, at most %d bytes", len(names), size, maxFamilyBytes)
+	}
+}

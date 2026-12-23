@@ -66,6 +66,10 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ## Dated log
 
+### 2026-12-23
+
+- [radui] 2026-12-23, engineer-senior (Sonnet 5.6) on #65: table cell nodes are built only while the Windows adapter is attached (a flag in radui/internal/a11ycells), so Linux and macOS trees stay as small as before and their adapters need no change. A cell of a row out of view has no node and GetItem answers S_OK with no element, although Microsoft asks for a provider for every cell: a virtual list of a million rows cannot have them. Horizontal scroll percent counts from the left also in right-to-left views.
+
 ### 2026-12-22
 
 - [radlib] 2026-12-22, engineer-senior (Opus 5.6) on v0.4-24-filesync, #24, design approved by the lead: storage/filesync. (1) `Folder` has only unexported methods until SFTP has shown that its shape is right. (2) In a conflict side A keeps the name; the newer file does not win, because that trusts the clocks. (3) A file is moved aside and read again before it is replaced or deleted, and old versions are kept for 30 days on their side. Only files that the state file recorded are ever cleaned up there. (4) Two stops, more than a tenth of the files (10 to 100) and an emptied folder; `AllowDeletes` passes both, a negative `MaxDeletes` only the first. (5) A file is read again until its times are at least a minute older, by its own file system's clock, than the start of the last read; that clock is measured with a temporary file, because servers' clocks are off. (6) Inode numbers are compared except on FAT, exFAT, FUSE, SMB and 9P, where they are not stable. (7) Upper and lower case and accents are not looked up in tables: a name that is not listed but found is another spelling. (8) What is not synced by rule (ignored, a link, a clash of names) loses its record, so that what happens to it meanwhile never comes over as a deletion. (9) Old versions are watched for a day for programs that still write to them. (10) If old versions cannot be kept, nothing is synced (`ErrKeepOld`). Go's os.Root in 1.24 has no Rename, so renames go through renameat2 and renameatx_np on open folders.

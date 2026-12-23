@@ -49,11 +49,13 @@
 // once a UI Automation client asked for a window or listens for events,
 // or when RADUI_A11Y forces it. Served: names, control types, states,
 // bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
-// ExpandCollapse, Selection and SelectionItem; a basic Text pattern
+// ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem;
+// Grid, GridItem, Table and TableItem on tables; a basic Text pattern
 // (document and selection ranges, reading by character, word, line and
 // paragraph); focus, property, structure, selection, text and alert
-// events. Not served: scrolling, tables' row and column positions, and
-// text attributes. A password field's value is never read. A menu,
+// events. Not served: text attributes, row headers, and a cell of a row
+// that is scrolled out of view (GetItem gives none; scroll to it first).
+// A password field's value is never read. A menu,
 // dropdown list or tooltip that package widget shows in a native popup
 // window is served from that window, as a fragment root of its own whose
 // element is the menu or list: pointing at an open menu finds its items,
@@ -64,6 +66,16 @@
 // Those runners have no screen reader and no real user input:
 // NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
 // yet.
+//
+// # Scrolling and tables
+//
+// Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
+// far a node is scrolled and where a cell is in its table, and the
+// ScrollTo and ScrollIntoView requests ask for a scroll. The Windows
+// adapter serves them. The Linux and macOS adapters ignore them: they
+// send no scroll or table positions and never make those requests.
+// Package widget adds table cell nodes only while the Windows adapter is
+// attached, so Linux and macOS trees have rows without cells, as before.
 //
 // # Opening and the context
 //

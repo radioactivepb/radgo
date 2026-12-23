@@ -16212,7 +16212,7 @@ Direction returns the Root's layout direction: DirLTR unless SetDirection chose 
 func (r *Root) Dragging() *Drag
 ```
 
-Dragging returns the drag running in or over the window, or nil.
+Dragging returns the drag running in or over the window, or nil. A drag that was let go is no longer one, also while its files are still to come (window.DropEvent.Released).
 
 <a name="Root.DropTarget"></a>
 ### func (\*Root) DropTarget

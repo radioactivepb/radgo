@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -399,22 +400,34 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		// Edit menu's Copy item does (MenuItem.Shortcut). Without a key
 		// window there is no one to deliver them to, so the menu keeps
 		// them.
-		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
+		// While a shortcut is being recorded (SetShortcutCapture) the
+		// menu bar gets no key at all, nor the repeats of one the app
+		// was given: the recording ends with the press, and a key still
+		// held must not then choose an item.
+		capture := b.kbFocus != nil && (b.kbFocus.shortcutCapture ||
+			typ == evKeyDown && ev.SendBool("isARepeat") && slices.Contains(b.keysDown, uint16(ev.SendUint("keyCode"))))
+		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW && !capture {
 			appKey := false
 			if b.kbFocus != nil {
-				// Command-Q while a dialog is open quits like the
-				// standard Quit item. An app item with that key would
-				// get it as a KeyEvent in the dialog's window, which
-				// does not know its owner's items (#111).
-				if quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
-					b.kbFocus.w.inModal() {
-					if !ev.SendBool("isARepeat") {
+				// While a dialog is open Command-Q quits like the
+				// standard Quit item, unless that item is disabled or
+				// an app item holds the key (modalQuit). Such a key
+				// arrives as a KeyEvent in the dialog's window (#111,
+				// #116).
+				quit := quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
+					b.kbFocus.w.inModal()
+				switch {
+				case !quit:
+					code := uint16(ev.SendUint("keyCode"))
+					appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
+				case modalQuit(b.menus.plan) == quitToApp:
+					appKey = true
+				default:
+					if modalQuit(b.menus.plan) == quitNow && !ev.SendBool("isARepeat") {
 						b.menus.quit()
 					}
 					return
 				}
-				code := uint16(ev.SendUint("keyCode"))
-				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
 			}
 			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
@@ -778,7 +791,8 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
-	ownCloseKey bool // Options.HandleCloseKey
+	ownCloseKey     bool // Options.HandleCloseKey
+	shortcutCapture bool // Window.SetShortcutCapture
 
 	surfaces []*darwin.Surface
 	frames   map[*darwin.Surface]uint64 // present count when each was last shown

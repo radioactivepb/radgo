@@ -46,8 +46,11 @@ type MenuItem struct {
 // window. A Settings or Quit item without a Shortcut gets Command-Comma
 // or Command-Q, and those keys choose it like a click (a MenuEvent);
 // a Shortcut of the app's own is a KeyEvent, as everywhere. While a modal
-// window (Options.Modal) is open, Command-Q always asks every window to
-// close, as the standard Quit item does.
+// window (Options.Modal) is open, Command-Q asks every window to close,
+// as the standard Quit item does; but it does nothing when the Quit item
+// that has the key is disabled, and when another of the app's items has
+// it, it arrives as a KeyEvent in the modal window like that item's keys
+// anywhere. SetShortcutCapture keeps every key from the menu bar.
 //
 // MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top-level items
 // (the menus themselves) and mark the app's Edit, Window and Help menus
@@ -144,4 +147,22 @@ func copyMenu(items []MenuItem) []MenuItem {
 		out[i] = it
 	}
 	return out
+}
+
+// SetShortcutCapture, while on, gives the window the key presses that the
+// system's menu bar would otherwise take, such as Command-Q, Command-H,
+// Command-M and Command-W: they arrive as KeyEvents and choose no menu
+// item, also in a modal window. It is for recording a shortcut; turn it
+// off again when the recording ends. It reports whether there is such a
+// menu bar: macOS only. Elsewhere, and on a closed window, it does
+// nothing and returns false. On a popup it applies to the window the
+// popup belongs to.
+//
+// Experimental: this method may change in a later release.
+func (w *Window) SetShortcutCapture(on bool) bool {
+	t := w.Toplevel()
+	if w.closed || t.closed || t.be == nil {
+		return false
+	}
+	return t.be.setShortcutCapture(on)
 }

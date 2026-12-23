@@ -441,3 +441,46 @@ func TestQuitChord(t *testing.T) {
 		}
 	}
 }
+
+// TestModalQuit: what Command-Q does while a modal window is open
+// (#116).
+func TestModalQuit(t *testing.T) {
+	cmdQ := Shortcut{Mods: ModSuper, Key: KeyQ}
+	cmdShiftQ := Shortcut{Mods: ModSuper | ModShift, Key: KeyQ}
+	file := func(it MenuItem) []MenuItem {
+		return []MenuItem{{Label: "File", Submenu: []MenuItem{it}}}
+	}
+	quit := func(sc Shortcut, disabled bool) []MenuItem {
+		return file(MenuItem{Label: "Quit", ID: 1, Role: MenuRoleQuit, Shortcut: sc, Disabled: disabled})
+	}
+	tests := []struct {
+		name  string
+		menus []MenuItem
+		want  quitAnswer
+	}{
+		{"no menus", nil, quitNow},
+		{"standard Quit", file(MenuItem{Label: "Open", ID: 1}), quitNow},
+		{"role Quit", quit(Shortcut{}, false), quitNow},
+		{"role Quit, own Cmd+Q", quit(cmdQ, false), quitNow},
+		{"role Quit disabled", quit(Shortcut{}, true), quitNothing},
+		{"role Quit disabled, own Cmd+Q", quit(cmdQ, true), quitNothing},
+		{"role Quit on other keys", quit(cmdShiftQ, false), quitNow},
+		{"app item", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdQ}), quitToApp},
+		{"app item disabled", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdQ, Disabled: true}), quitToApp},
+		{"app item, deeper", file(MenuItem{Label: "More", Submenu: []MenuItem{{Label: "Queue", ID: 1, Shortcut: cmdQ}}}), quitToApp},
+		{"app item Cmd+Shift+Q", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdShiftQ}), quitNow},
+		{"settings item", file(MenuItem{Label: "Settings", ID: 1, Role: MenuRoleSettings, Shortcut: cmdQ}), quitToApp},
+		{"app item beside role Quit", []MenuItem{{Label: "File", Submenu: []MenuItem{
+			{Label: "Queue", ID: 1, Shortcut: cmdQ},
+			{Label: "Quit", ID: 2, Role: MenuRoleQuit, Disabled: true},
+		}}}, quitToApp},
+	}
+	for _, tt := range tests {
+		if got := modalQuit(planMenuBar("Feed", tt.menus)); got != tt.want {
+			t.Errorf("%s: modalQuit = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+	if got := modalQuit(nil); got != quitNow {
+		t.Errorf("no bar: modalQuit = %d", got)
+	}
+}

@@ -61,6 +61,7 @@ type nativeItem struct {
 	hasSub    bool     // the item opens a submenu (sub may be empty: Services)
 	app       bool     // the app's item or menu (its enabled state is the app's)
 	sc        Shortcut // the app's Shortcut, for actApp (see appKey)
+	quit      bool     // the app's MenuRoleQuit item
 }
 
 // sameShape reports whether a and b differ at most in titles and in
@@ -72,7 +73,7 @@ func sameShape(a, b []nativeItem) bool {
 	}
 	for i := range a {
 		x, y := a[i], b[i]
-		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id || x.sc != y.sc ||
+		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id || x.sc != y.sc || x.quit != y.quit ||
 			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app ||
 			!sameShape(x.sub, y.sub) {
 			return false
@@ -192,6 +193,7 @@ func planMenuBar(appName string, menus []MenuItem) []nativeItem {
 		sep)
 	if quit != nil {
 		it := appItem(*quit)
+		it.quit = true
 		it.title = "Quit " + appName
 		if quit.Shortcut == (Shortcut{}) {
 			q := std("", actNone, "q", nsCommand)
@@ -330,6 +332,46 @@ func quitChord(chars, plain string, flags uint64) bool {
 		chars = plain
 	}
 	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+}
+
+// quitAnswer is what Command-Q does while a modal window is open.
+type quitAnswer uint8
+
+const (
+	quitNow     quitAnswer = iota // as the standard Quit item
+	quitNothing                   // the Quit item is disabled
+	quitToApp                     // an app item's key: a KeyEvent
+)
+
+// modalQuit returns what Command-Q does while a modal window is open,
+// by the first item of plan that holds it, as NSMenu would look. An
+// ordinary app item's key stays the app's, also while the item is
+// disabled (see appKey). With no such item it quits, so that a dialog
+// never takes the way out away by accident.
+func modalQuit(plan []nativeItem) quitAnswer {
+	switch it := itemWithKey(plan, "q", nsCommand); {
+	case it == nil:
+		return quitNow
+	case it.act == actApp && !it.quit:
+		return quitToApp
+	case it.disabled:
+		return quitNothing
+	}
+	return quitNow
+}
+
+// itemWithKey returns the first item of plan, depth first, with the key
+// equivalent key and mask, or nil.
+func itemWithKey(plan []nativeItem, key string, mask uint64) *nativeItem {
+	for i := range plan {
+		if it := &plan[i]; it.key == key && it.mask == mask {
+			return it
+		}
+		if it := itemWithKey(plan[i].sub, key, mask); it != nil {
+			return it
+		}
+	}
+	return nil
 }
 
 // tidySeparators drops separators at the start and end of items and

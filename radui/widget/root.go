@@ -78,6 +78,17 @@ type Dragger interface {
 	StartDrag(data map[string][]byte) bool
 }
 
+// ShortcutCapturer is implemented by hosts whose system takes some key
+// presses before the app sees them, as the macOS menu bar does. A
+// ShortcutEditor turns it off while it records.
+//
+// Experimental: this interface may change in a later release.
+type ShortcutCapturer interface {
+	// SetShortcutCapture, while on, has every key press reach the app;
+	// it reports whether the system takes any otherwise.
+	SetShortcutCapture(on bool) bool
+}
+
 // DropTarget is implemented by widgets that take dropped data.
 type DropTarget interface {
 	// AcceptDrop returns which of the offered types the widget would
@@ -1580,6 +1591,9 @@ func (r *Root) hostClosed() bool {
 // closures. Issue #261: without this a closed Root kept Deadline at 0
 // for good, and Run spun.
 func (r *Root) frameClosed() {
+	if rec, ok := r.focus.(*shortcutRecorder); ok {
+		rec.ed.stopRecording(false)
+	}
 	r.endDragClosed()
 	r.flushCommits()
 	r.runPosted()

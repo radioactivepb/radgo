@@ -54,6 +54,7 @@ type nativeItem struct {
 	act       menuAction
 	id        int // MenuEvent ID, for actApp
 	disabled  bool
+	forModal  bool // disabled only while a dialog is open (MenuItem.ForModal)
 	checked   bool
 	separator bool
 	special   menuSpecial // of the submenu
@@ -278,7 +279,8 @@ func appItem(it MenuItem) nativeItem {
 	if it.Separator {
 		return nativeItem{separator: true}
 	}
-	n := nativeItem{title: it.Label, disabled: it.Disabled, checked: it.Checked, app: true}
+	n := nativeItem{title: it.Label, disabled: it.Disabled, forModal: it.Disabled && it.ForModal,
+		checked: it.Checked, app: true}
 	if len(it.Submenu) > 0 {
 		n.hasSub = true
 		n.sub = appItems(it.Submenu)
@@ -331,6 +333,62 @@ func quitChord(chars, plain string, flags uint64) bool {
 		chars = plain
 	}
 	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+}
+
+// quitAnswer is what Command-Q does while a modal window is open.
+type quitAnswer uint8
+
+const (
+	quitNow     quitAnswer = iota // as the standard Quit item
+	quitNothing                   // the app disabled its Quit item
+	quitToApp                     // an app item's key: a KeyEvent
+)
+
+// modalQuit returns what Command-Q does while a modal window is open,
+// by the first item of plan that holds it, as NSMenu would look. An
+// ordinary app item's key stays the app's, also while the item is
+// disabled (see appKey). With no such item it quits, so that a dialog
+// never takes the way out away by accident. An item without
+// MenuRoleQuit that is called Quit or Exit is the app's Quit item too.
+func modalQuit(plan []nativeItem) quitAnswer {
+	switch it := itemWithKey(plan, "q", nsCommand); {
+	case it == nil:
+		return quitNow
+	case it.act == actApp && !it.quit && !quitTitle(it.title):
+		return quitToApp
+	case it.disabled && !it.forModal:
+		return quitNothing
+	}
+	return quitNow
+}
+
+// quitForModal reports whether the item of plan that holds Command-Q is
+// disabled only for a dialog. That can be one drawn inside the window,
+// which the window itself knows nothing of.
+func quitForModal(plan []nativeItem) bool {
+	it := itemWithKey(plan, "q", nsCommand)
+	return it != nil && it.forModal
+}
+
+// quitTitle reports whether title is the English name of a Quit item, as
+// menus without roles go by their English titles.
+func quitTitle(title string) bool {
+	word, _, _ := strings.Cut(strings.TrimSpace(title), " ") // "Quit Notes"
+	return strings.EqualFold(word, "Quit") || strings.EqualFold(word, "Exit")
+}
+
+// itemWithKey returns the first item of plan, depth first, with the key
+// equivalent key and mask, or nil.
+func itemWithKey(plan []nativeItem, key string, mask uint64) *nativeItem {
+	for i := range plan {
+		if it := &plan[i]; it.key == key && it.mask == mask {
+			return it
+		}
+		if it := itemWithKey(plan[i].sub, key, mask); it != nil {
+			return it
+		}
+	}
+	return nil
 }
 
 // tidySeparators drops separators at the start and end of items and

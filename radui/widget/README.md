@@ -1286,6 +1286,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*SettingsView) SearchField() \*SearchField](<#SettingsView.SearchField>)
   - [func (v \*SettingsView) SetPage(i int)](<#SettingsView.SetPage>)
   - [func (v \*SettingsView) SetQuery(s string)](<#SettingsView.SetQuery>)
+- [type ShortcutCapturer](<#ShortcutCapturer>)
 - [type ShortcutEditor](<#ShortcutEditor>)
   - [func NewShortcutEditor(k \*Keymap) \*ShortcutEditor](<#NewShortcutEditor>)
   - [func (e \*ShortcutEditor) Keymap() \*Keymap](<#ShortcutEditor.Keymap>)
@@ -18426,12 +18427,29 @@ func (v *SettingsView) SetQuery(s string)
 
 SetQuery puts s in the search field and filters the rows at once.
 
+<a name="ShortcutCapturer"></a>
+## type ShortcutCapturer
+
+ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns the capture on while it records.
+
+Experimental: this interface may change in a later release.
+
+```go
+type ShortcutCapturer interface {
+    // SetShortcutCapture, while on, has every key press reach the app;
+    // it reports whether the system takes any otherwise.
+    SetShortcutCapture(on bool) bool
+}
+```
+
 <a name="ShortcutEditor"></a>
 ## type ShortcutEditor
 
 ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
 
 Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S". A plain Tab or Shift\+Tab is not recorded: it moves the focus as usual, which cancels the recording.
+
+While it records, the editor turns on its host's ShortcutCapturer (window.Window.SetShortcutCapture), so on macOS keys that the menu bar takes, such as Command\-Q, Command\-H or Command\-W, are recorded rather than run.
 
 Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too. Conflicts are only among the keymap's actions: actions not in it, and keys that widgets handle themselves (such as Ctrl\+C in a text field), are not checked.
 

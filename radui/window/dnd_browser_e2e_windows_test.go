@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"syscall"
@@ -82,13 +83,17 @@ func startTree(t *testing.T, cmd *exec.Cmd) {
 }
 
 // browserPage fills the window with a drop zone that reports what is
-// dropped on it, and has a picture to drag out.
+// dropped on it, and has a picture to drag out and an element that gives a
+// file, which the browser downloads when it is dropped.
 const browserPage = `<!DOCTYPE html>
 <title>radui drag test</title>
 <style>html,body{margin:0;height:100%}#zone{width:100%;height:100%;background:#dfe}
-img{position:absolute;left:20px;top:20px;width:160px;height:160px}</style>
-<div id="zone"><img src="/img.png" draggable="true"></div>
+img{position:absolute;left:20px;top:20px;width:160px;height:160px}
+#file{position:absolute;left:220px;top:20px;width:160px;height:160px;background:#fc8}</style>
+<div id="zone"><img src="/img.png" draggable="true"><div id="file" draggable="true"></div></div>
 <script>
+document.getElementById("file").addEventListener("dragstart", e =>
+  e.dataTransfer.setData("DownloadURL", "image/png:radui-test.png:" + location.origin + "/slow.png"));
 const post = (path, v) => fetch(path, {method: "POST", body: JSON.stringify(v)});
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", async e => {
@@ -169,8 +174,8 @@ type browserDrop struct {
 }
 
 // TestWinDragImageToBrowserE2E drags an image out of a window onto a web
-// page with the real mouse, and the page's picture into the window (#119,
-// #65). RADUI_E2E_BROWSER names a Chromium-based browser's exe; without
+// page with the real mouse, and the page's picture and a file it has yet
+// to download into the window (#119, #65, #241). RADUI_E2E_BROWSER names a Chromium-based browser's exe; without
 // it nothing is started, so nobody's own browser is by accident.
 func TestWinDragImageToBrowserE2E(t *testing.T) {
 	exe := os.Getenv("RADUI_E2E_BROWSER")
@@ -199,6 +204,11 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, browserPage) })
 	mux.HandleFunc("/img.png", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngData)
+	})
+	mux.HandleFunc("/slow.png", func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(2 * time.Second)
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(pngData)
 	})
@@ -257,6 +267,7 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 
 	var (
 		out, pressed, started bool // dragging out of w
+		take                  = MimePNG
 		mimes                 []string
 		dropped               *DropEvent
 		ended                 *DragEndEvent
@@ -279,9 +290,9 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 					switch e.Kind {
 					case DropEnter:
 						mimes = e.Mimes
-						w.AcceptDrop(MimePNG)
+						w.AcceptDrop(take)
 					case DropMove:
-						w.AcceptDrop(MimePNG)
+						w.AcceptDrop(take)
 					case DropDrop:
 						dropped = &e
 					}
@@ -379,5 +390,27 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 			t.Errorf("not the page's picture: %v by %v, %v", cfg.Width, cfg.Height, err)
 		}
 		t.Logf("the window got %d bytes, the file's own: %v", len(dropped.Data), bytes.Equal(dropped.Data, pngData))
+	}
+
+	// A file that the browser downloads only once it is dropped.
+	take, mimes, dropped = MimeURIList, nil, nil
+	testutil.DragMouse(run, page.at(300, 100), page.at(340, 140), inW(150, 150))
+	for end := time.Now().Add(20 * time.Second); dropped == nil && time.Now().Before(end); {
+		run(200 * time.Millisecond)
+	}
+	if dropped == nil {
+		t.Fatalf("no drop of the page's file, offered %q", mimes)
+	}
+	paths := uriListPaths(string(dropped.Data))
+	if len(paths) != 1 {
+		t.Fatalf("the page's file was dropped as %q", dropped.Data)
+	}
+	// The browser leaves it, alone in a folder of its own.
+	t.Cleanup(func() {
+		os.Remove(paths[0])
+		os.Remove(filepath.Dir(paths[0]))
+	})
+	if got, err := os.ReadFile(paths[0]); err != nil || filepath.Base(paths[0]) != "radui-test.png" || !bytes.Equal(got, pngData) {
+		t.Errorf("the page's file came as %s, %d bytes, %v; want radui-test.png, %d bytes", paths[0], len(got), err, len(pngData))
 	}
 }

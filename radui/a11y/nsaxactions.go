@@ -68,6 +68,56 @@ func discloseAction(n *Node, arg uintptr) (Action, bool) {
 	return act, true
 }
 
+// settable is what an assistive technology may set on an element.
+type settable struct {
+	focus, selection, text, disclosed bool
+}
+
+func settableOf(n *Node) settable {
+	return settable{canFocus(n), canSelectText(n), canSetText(n), actionMask(n)&axDisclose != 0}
+}
+
+// canFocus reports whether n takes the keyboard focus now.
+func canFocus(n *Node) bool {
+	return n.States&Focusable != 0 && n.States&Disabled == 0
+}
+
+// focusRequest reports whether setAccessibilityFocused: with argument arg
+// (a BOOL, as in discloseAction) on node n's element asks for the
+// keyboard focus. NO asks for nothing: the focus has to be somewhere.
+func focusRequest(n *Node, arg uintptr) bool {
+	return n != nil && arg&0xff != 0 && canFocus(n)
+}
+
+// bareCells reports whether table n of t has cells of its own, in no rows,
+// as a calendar has. macOS knows no such table, which would be empty: it
+// gets a group of buttons.
+func bareCells(t *Tree, n *Node) bool {
+	return slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleTableCell
+	})
+}
+
+// rowParents returns, for the rows of a tree with these levels, the index
+// of the row each is under, -1 for none: the nearest one before it of a
+// lower level. A row whose parent is scrolled out of view has none.
+func rowParents(levels []int) []int {
+	out := make([]int, len(levels))
+	var open []int // the rows the next one may be under
+	for i, l := range levels {
+		for len(open) > 0 && levels[open[len(open)-1]] >= l {
+			open = open[:len(open)-1]
+		}
+		out[i] = -1
+		if len(open) > 0 {
+			out[i] = open[len(open)-1]
+		}
+		open = append(open, i)
+	}
+	return out
+}
+
 // invalidHelp is the macOS help text of a node in the Invalid state:
 // its description followed by "invalid entry". NSAccessibility has no
 // invalid property to set on an element, so the state is said in the

@@ -22549,7 +22549,8 @@ type Theme struct {
     // NoTextGamma and NoStemDarkening switch off the text renderer's
     // gamma-correct coverage and stem darkening (text.Renderer's NoGamma
     // and NoStemDarkening), for apps that need the exact pixels of radui
-    // 0.2. Both are on by default; stem darkening is always off on macOS.
+    // 0.2. Set both for that. With neither set, the system decides which
+    // text gets which (see "Text rendering" in package text).
     NoTextGamma, NoStemDarkening bool
     // contains filtered or unexported fields
 }

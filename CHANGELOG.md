@@ -25,6 +25,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget, widget/dock: a floating panel's tab can be dragged out of its small window sideways, not only up or down. `TabBar.OnDragOut` is now also asked when the pointer is out of the window and more than one bar height past an end of the bar. So a tab of a docked group at the window's edge, pulled that far out sideways, now floats too, as it did above the window (#159).
 - widget/emojipicker: ":shortcode" completion offers the shortest shortcodes first, and those of one length in the picker's order, so ":thu" offers thumbs up before thumbs down and ":hea" the heart first (#165).
 - widget: a press of a mouse button, or a popover or menu opening, hides a widget's tooltip until the pointer has left the widget, so it no longer comes up over the popover that a click opened (#166).
+- text: light text on Linux and the BSDs, and all text on Windows, no longer looks bold and blurred at small sizes on screens at scale 1. Of the two effects new in 0.3.0, gamma correction and stem darkening, light text on Linux and the BSDs now gets neither; on Windows no text gets stem darkening, light text gets 60% of the gamma correction and dark text none. Light means the text's own colour, whatever is behind it. Dark text on Linux and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged; set both for plain text.
+- text: on macOS, text has the weight AppKit gives it. Strokes are drawn wider by up to 0.69 device pixels, depending on the size and on the lightness of the text, in place of gamma correction; black text was about 20% too light at usual sizes, white text less so.
+- widget: changing or recolouring a label could leave a faint trace of a letter's edge just outside it.
 
 ## 0.3.0 (2026-12-22)
 

@@ -257,6 +257,12 @@ func newLateEnv(t *testing.T) *lateEnv {
 			w.Present()
 		}
 	}
+	// Other programs' windows, such as a terminal, must not cover them.
+	e.ui(func() {
+		for _, ww := range []*winWindow{e.ww, e.toWW} {
+			win32.SetWindowPos(ww.hwnd, win32.HWND_TOPMOST, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
+		}
+	})
 	e.poll(200*time.Millisecond, func(Event) {})
 	return e
 }

@@ -212,6 +212,8 @@ func (c *Catalog) Monospace(weight int) ([]*Font, error)
 
 Monospace returns the default monospace font closest to weight, then the same fallbacks as UI. Errors are as for UI.
 
+Text in columns needs a fixed\-width font, and a system may name a proportional one as its monospace default \(Fedora does in an Arabic locale\). Such a default is passed over for the next fixed\-width family and kept as the first fallback, for the letters that one lacks. The font chosen in the desktop's settings is not passed over.
+
 <a name="Catalog.UI"></a>
 ### func (\*Catalog) UI
 

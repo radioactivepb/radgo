@@ -109,4 +109,9 @@
 // fonts can serve every window and goroutine. Faces and Layouts are plain
 // values: share them read-only, or give each goroutine its own. A Renderer
 // (its glyph cache) and a Catalog are for one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package text

@@ -27,6 +27,11 @@
 // Icons are drawn, not bitmaps, so there is nothing to load and nothing
 // to free. They do not cover every need: for a brand logo or a file-type
 // picture use widget.ImageIcon.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package icon
 
 import (

@@ -28,6 +28,11 @@
 // Use it to print what an app already shows as widgets. For PDF drawing
 // that is not widgets, use gfx/pdfcanvas; for full control of the file,
 // radlib-go's doc/pdf.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package pdfexport
 
 import (

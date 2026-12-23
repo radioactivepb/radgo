@@ -105,11 +105,10 @@
 // the owner's input back with the shared filter only (no
 // runModalForWindow:, which would block the loop, and no sheet). The
 // same filter holds back a window that has a sheet of macOS's own, such
-// as widget/print's.
-// Experimental: checked on Wayland against a fake compositor, on X11
-// against a fake server and Xvfb without a window manager, and on
-// Windows and macOS by tests built for the GitHub runners; real
-// desktops are untested.
+// as widget/print's. Owned windows are experimental: checked on Wayland
+// against a fake compositor, on X11 against a fake server and Xvfb
+// without a window manager, and on Windows and macOS by tests built for
+// the GitHub runners; real desktops are untested.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -124,7 +123,8 @@
 // and where: X11 and Windows tell both, macOS tells the point and
 // guesses the kind from the last button release and key press, and
 // Wayland tells only a drop the compositor reports (dnd_drop_performed).
-// Experimental: new in 0.3, checked like owned windows.
+// Tool windows, positions and drag results are experimental too, checked
+// like owned windows.
 //
 // # Pointer lock and custom cursors
 //
@@ -258,4 +258,10 @@
 // temporary: copy what you keep before the App closes, which removes
 // them. Not yet: a drag image for drags out.
 // PLAN.md "Windows backend" has the details.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package window

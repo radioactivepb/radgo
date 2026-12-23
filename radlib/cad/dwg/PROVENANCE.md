@@ -199,15 +199,17 @@ On 2026-12-23 Josh opened two DXF files made with cad/dxf in AutoCAD
 2004 and saved each as an AutoCAD 2000 (R2000) drawing: one line, and
 a drawing with every lineweight, layer state, entity type and a TrueType
 style. The bytes AutoCAD wrote were decoded with a field dump built on this
-package's reader (not kept in the repository) and compared with what `Write` makes of the same drawings. Every
-object in both files decodes to the exact end its RL gives. No other
-program's code or output was used. The two files are not in the
-repository; observed_test.go holds the short byte strings.
+package's reader (not kept in the repository) and compared with what `Write` makes
+of the same drawings. Every object in both files decodes to the exact
+end its RL gives. No other program's code or output was used. The two
+files are not in the repository; observed_test.go holds the short byte
+strings.
 
 Before this, every file of `Write` that was tried crashed AutoCAD 2004
-(access violation on open); the default text style alone is enough. The files made after it open in AutoCAD 2004 without
-a message (Josh, 2026-12-23: one line, and the drawing with every
-entity, and 3,060 entities). With only the code page corrected the crash was gone, but
+(access violation on open); the default text style alone is enough. The
+files made after it open in AutoCAD 2004 without a message (Josh,
+2026-12-23: one line, a drawing with every entity, and one of 3,060
+entities). With only the code page corrected the crash was gone, but
 AutoCAD reported one error on opening and showed no line.
 
 | Item | What AutoCAD writes | Code |
@@ -217,7 +219,7 @@ AutoCAD reported one error on opening and showed no line.
 | Layer flags | 1008 for a visible layer, 1010 off, 1009 frozen, 1016 locked, 992 not plotted (default weight): bit 2 is off | tables.go `writeLayer`; `TestObjectsObserved` |
 | LAYER trailing "Unknown handle" (p. 162) | None | tables.go `writeLayer` |
 | DIMSTYLE control object | One more RC, 0, after the count | tables.go `control`; `TestObjectsObserved` |
-| Reactors of dictionary entries | An entry it made itself has the dictionary as its one reactor, a soft pointer after the owner. Without it AUDIT in AutoCAD 2004 reports "Dictionary Reactor Missing" for each entry (12 errors, the only ones it found in two files) | object.go `newDictObject`; `strictCommon` in every written file |
+| Reactors of dictionary entries | Mixed: the dictionaries, DICTIONARYVARs and XRECORDs it adds have the dictionary as their one reactor, a soft pointer after the owner; the entries that came from the DXF (layouts, MLINESTYLE, placeholder, some dictionaries) have none. `Write` gives it to every entry, because without it AUDIT in AutoCAD 2004 reports "Dictionary Reactor Missing" for each entry (12 errors, the only ones it found in two files) | object.go `newDictObject`; `strictCommon` in every written file |
 | Type of HATCH | Fixed, 0x4E | object.go `typeHatch`; `TestObjectsObserved` |
 | Classes ACDBDICTIONARYWDFLT, ACDBPLACEHOLDER, LAYOUT | Class-based, with the names used here | file.go `classDefs` |
 | MLINESTYLE element linetype index for BYLAYER | 32767 | tables.go `writeMlinestyle` |

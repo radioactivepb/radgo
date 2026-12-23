@@ -150,6 +150,7 @@ func (b *Binding) open(c *lsp.Client) error {
 		return err
 	}
 	b.c, b.doc = c, doc
+	b.ed.AutoComplete = true
 	b.ed.CompleteOn = b.saved.completeOn + strings.Join(c.Capabilities().CompletionTriggers, "")
 	b.semOpen()
 	return nil
@@ -160,12 +161,20 @@ func (b *Binding) hook() {
 	ed := b.ed
 	ed.OnComplete = b.complete
 	ed.OnCompleted = b.completed
-	ed.AutoComplete = true
+	if b.doc != nil {
+		ed.AutoComplete = true
+	}
 	ed.OnRest = b.rest
 	ed.OnTyped = b.typed
 	ed.OnTextClick = b.textClick
 	ed.OnScroll = b.scrolled
 }
+
+// Workspace returns the workspace the binding is in, or nil for one that
+// Attach made.
+//
+// Experimental: new in 0.4.
+func (b *Binding) Workspace() *Workspace { return b.ws }
 
 // Document returns the bound document, or nil while its server is not
 // running (in a Workspace).
@@ -210,6 +219,7 @@ func (b *Binding) lost() {
 		b.doc.Close() // stops following the buffer
 	}
 	b.doc, b.c = nil, nil
+	b.ed.AutoComplete = b.saved.autoComplete
 	b.diags = nil
 	b.ed.SetGutterMarks(MarkSet, nil)
 	b.ed.SetDecorations(MarkSet, nil)
@@ -307,6 +317,9 @@ func (b *Binding) diagnosticsAt(start, end int) []lsp.Diagnostic {
 // complete is the editor's OnComplete: it asks the server and shows the
 // answer later.
 func (b *Binding) complete(off int) []widget.CompletionItem {
+	if b.doc == nil && b.saved.onComplete != nil {
+		return b.saved.onComplete(off) // no server: the program's own list
+	}
 	if b.doc == nil || !b.c.Capabilities().Completion {
 		return nil
 	}
@@ -353,7 +366,13 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 // resolving it when the server wants that.
 func (b *Binding) completed(w widget.CompletionItem) {
 	it, ok := w.Data.(*lsp.CompletionItem)
-	if !ok || b.doc == nil {
+	if !ok {
+		if b.saved.onCompleted != nil {
+			b.saved.onCompleted(w) // from the program's own list
+		}
+		return
+	}
+	if b.doc == nil {
 		return
 	}
 	finish := func(r *lsp.CompletionItem, v int32) {

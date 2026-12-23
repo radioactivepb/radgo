@@ -333,6 +333,7 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	if m.Uninstaller != "" {
 		opt.UninstallArgs = []string{install.UninstallArg, idArg, m.ID}
 	}
+	// inst.DefaultsErr is not shown: only Linux sets it.
 	inst, err := s.install(ctx, opt)
 	switch {
 	case errors.Is(err, errChanged):

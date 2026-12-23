@@ -33,7 +33,15 @@ Colour fonts (emoji) draw through the Renderer like any text. An app that places
 
 ### Text rendering
 
-The Renderer draws text in one colour with gamma\-correct coverage: each glyph mask is adjusted for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Below 18 device pixels per em it also darkens stems, emboldening each glyph by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more), as native text on Linux and Windows does; macOS text needs none, so it is off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without either. Both depend only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
+The Renderer has two effects for text in one colour. Gamma\-correct coverage adjusts each glyph mask for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Stem darkening emboldens glyphs below 18 device pixels per em by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more). By default text gets what comes closest to the system's own, on macOS with a third effect, wider strokes, in place of those two:
+
+- macOS: strokes drawn wider by 1.3% of the em for black text to 3.35% for white text, at most 0.69 device pixels, as AppKit does, and no gamma correction.
+- Windows: 60% of the gamma correction for light text; dark text is drawn plain.
+- Linux and the BSDs: both for dark text, neither for light text.
+
+Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
+
+Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "slight" hinting of Linux desktops: a small autohinter moves the tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels and their crossbars to where they are sharpest. It ignores the font's own hints and never changes a width or an advance, so layouts are the same with and without. Its rules are based in part on the work of the FreeType Team (https://freetype.org, see NOTICE).
 
 ### Line breaking
 
@@ -109,7 +117,9 @@ func main() {
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
 - [type Glyph](<#Glyph>)
 - [type GlyphDrawer](<#GlyphDrawer>)
+- [type Hinting](<#Hinting>)
 - [type Inline](<#Inline>)
+- [type LCDFilter](<#LCDFilter>)
 - [type Layout](<#Layout>)
   - [func (l \*Layout) Caret(i int) (x, top, bottom float64)](<#Layout.Caret>)
   - [func (l \*Layout) ClusterAt(x, y float64) (start, end int, ok bool)](<#Layout.ClusterAt>)
@@ -137,6 +147,7 @@ func main() {
 - [type Run](<#Run>)
 - [type Span](<#Span>)
 - [type Style](<#Style>)
+- [type Subpixel](<#Subpixel>)
 
 
 ## Constants
@@ -205,6 +216,8 @@ func (c *Catalog) Monospace(weight int) ([]*Font, error)
 ```
 
 Monospace returns the default monospace font closest to weight, then the same fallbacks as UI. Errors are as for UI.
+
+Text in columns needs a fixed\-width font, and a system may name a proportional one as its monospace default (Fedora does in an Arabic locale). Such a default is passed over for the next fixed\-width family and kept as the first fallback, for the letters that one lacks. The font chosen in the desktop's settings is not passed over.
 
 <a name="Catalog.UI"></a>
 ### func (\*Catalog) UI
@@ -581,6 +594,32 @@ type GlyphDrawer interface {
 }
 ```
 
+<a name="Hinting"></a>
+## type Hinting
+
+Hinting is how a Renderer fits glyphs to the pixel grid. Experimental: new in 0.4.
+
+```go
+type Hinting uint8
+```
+
+<a name="HintingNone"></a>
+
+```go
+const (
+    // HintingNone draws outlines as the font has them.
+    HintingNone Hinting = iota
+    // HintingSlight moves the horizontal features of Latin, Greek and
+    // Cyrillic glyphs to pixel rows, like FreeType's light mode (the
+    // "slight" of Linux desktops' font settings): letter tops, baselines
+    // and crossbars are sharp, shapes stay close to the design, and
+    // widths and spacing do not change. Glyphs of other scripts, symbols
+    // and colour glyphs are drawn as with HintingNone, and so is text
+    // that is rotated, skewed or over 1024 device pixels per em.
+    HintingSlight
+)
+```
+
 <a name="Inline"></a>
 ## type Inline
 
@@ -599,6 +638,24 @@ type Inline struct {
     // floats its own height above it. Infinite and NaN mean 0.
     Descent float64
 }
+```
+
+<a name="LCDFilter"></a>
+## type LCDFilter
+
+LCDFilter is how much Renderer.Subpixel text is smoothed to keep its edges from looking coloured. Experimental: new in 0.4.
+
+```go
+type LCDFilter uint8
+```
+
+<a name="LCDFilterDefault"></a>LCD filters, the two that desktops offer.
+
+```go
+const (
+    LCDFilterDefault LCDFilter = iota
+    LCDFilterLight             // a little sharper and more coloured
+)
 ```
 
 <a name="Layout"></a>
@@ -759,21 +816,51 @@ Renderer draws shaped text onto a gfx.Canvas, rasterizing each glyph once per de
 
 ```go
 type Renderer struct {
-    // Budget caps the bytes of cached glyph masks (default 4 MiB). The
+    // Budget caps the bytes of cached glyph masks (default 4 MiB), or
+    // twice that while Subpixel is set, whose masks are larger. The
     // least recently drawn glyphs are evicted first.
     Budget int
 
     // NoGamma turns off gamma-correct coverage: glyph masks are blended
-    // as rasterized, linearly in sRGB values, as radui 0.2 drew them. By
-    // default the coverage of text drawn in one colour is adjusted for
+    // as rasterized, linearly in sRGB values, as radui 0.2 drew them.
+    // Otherwise the coverage of text drawn in one colour is adjusted for
     // the colour's luminance so that light text on dark and dark text on
     // light have the same stem weight (see "Text rendering" in the
     // package documentation).
+    //
+    // While neither NoGamma nor NoStemDarkening is set, the system
+    // decides who gets which: on Linux and the BSDs light text gets
+    // neither, on Windows light text gets a softer gamma correction and
+    // dark text none, and nothing stem darkening, and on macOS strokes
+    // are widened as AppKit does instead of both. Setting one of the two
+    // leaves the other on for every colour, so set both for plain text.
     NoGamma bool
     // NoStemDarkening turns off stem darkening, the slight emboldening
     // of text under 18 device pixels per em that keeps thin stems from
-    // looking grey. It is already off on macOS.
+    // looking grey. It is already off on macOS; for Windows, Linux and
+    // the BSDs see NoGamma.
     NoStemDarkening bool
+
+    // Hinting fits glyphs to the pixel grid. The default, HintingNone,
+    // draws outlines as they are. Layout does not depend on it, and it
+    // may change between draws: both kinds of mask stay cached. With
+    // HintingSlight, stem darkening widens hinted glyphs' vertical stems
+    // only. Experimental: new in 0.4.
+    Hinting Hinting
+    // Subpixel is the order of the screen's subpixels, for text drawn
+    // with subpixel antialiasing: three times the horizontal resolution,
+    // at the cost of faintly coloured edges. The default, SubpixelNone,
+    // is grey antialiasing. Set it only for a surface shown pixel for
+    // pixel on a screen with that order. Text on pixels that are not
+    // opaque, in a gradient or pattern, rotated or skewed, over 1024
+    // device pixels, or on a canvas other than a *gfx.Surface is grey all
+    // the same. Package widget sets it on Painter.Text for a window's
+    // frame: to draw into a surface that is then scaled or saved, use a
+    // Renderer of your own. Experimental: new in 0.4.
+    Subpixel Subpixel
+    // LCDFilter is how Subpixel text spreads colour over neighbouring
+    // subpixels. Experimental: new in 0.4.
+    LCDFilter LCDFilter
     // contains filtered or unexported fields
 }
 ```
@@ -995,6 +1082,25 @@ type Style struct {
     // Underline, Strikethrough and Position do not apply to it.
     Inline *Inline
 }
+```
+
+<a name="Subpixel"></a>
+## type Subpixel
+
+Subpixel is the order of the colour stripes in a screen's pixels, for Renderer.Subpixel. Its values are not those of window.Subpixel and fontconfig.Subpixel, which can also say that the order is not known. Experimental: new in 0.4.
+
+```go
+type Subpixel uint8
+```
+
+<a name="SubpixelNone"></a>Subpixel orders, left to right.
+
+```go
+const (
+    SubpixelNone Subpixel = iota // no stripes, or not known: grey text
+    SubpixelRGB
+    SubpixelBGR
+)
 ```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

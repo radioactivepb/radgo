@@ -16,7 +16,7 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 }
 ```
 
-On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path.
+On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path. If the user's mimeapps.list cannot be written (on NixOS it may be a link into the read\-only store), the install completes and Installation.DefaultsErr says so.
 
 On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned or a later Install or Uninstall, of any program that uses this package, removes it. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
 
@@ -188,7 +188,7 @@ Relaunch starts the installed copy with args, detached from this process, and re
 func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error
 ```
 
-Uninstall removes the installation of the program with this ID: its file type registrations, menu entries, icons, links, files and the folders Install created, then the record. It runs opt.OnUninstall first. Files it leaves (see the package doc) are listed in a \*LeftoverError; the record is removed even then.
+Uninstall removes the installation of the program with this ID: its file type registrations, menu entries, icons, links, files and the folders Install created, then the record. It runs opt.OnUninstall first. Files it leaves (see the package doc) are listed in a \*LeftoverError; the record is removed even then. On Linux it can return an error matching assoc.ErrDefaults after everything else was removed, when mimeapps.list still names the program and could not be changed.
 
 <a name="App"></a>
 ## type App
@@ -255,6 +255,14 @@ type Installation struct {
     //
     // Experimental: new in 0.4.
     DesktopShortcut bool
+    // DefaultsErr is set by Install (Linux) when the program is installed
+    // and its types are registered, but the user's mimeapps.list could not
+    // be changed, so that it may not be their default program. It matches
+    // assoc.ErrDefaults. A later Install of the same types does not try
+    // again, so nil then does not mean the program is the default (see
+    // assoc.IsDefault): tell the user, who can choose it. An update that
+    // drops types may leave the list still naming the program for them.
+    DefaultsErr error
 }
 ```
 

@@ -108,9 +108,10 @@ func (w *Window) inModal() bool {
 
 // raiseModal answers a press on a window that a modal window holds
 // back: it asks for the modal window to come to the front, or at least
-// to draw the user's eye.
+// to draw the user's eye. A nil w is a native sheet, which is always in
+// front of its window.
 func (w *Window) raiseModal() {
-	if w.be == nil || w.closed || w.hidden {
+	if w == nil || w.be == nil || w.closed || w.hidden {
 		return
 	}
 	if !w.be.activate("") {
@@ -164,7 +165,8 @@ func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
 
 // admit returns the event to give the app for e, and whether it goes
 // to the app at all. Input events for a window
-// whose top-level window has a modal window open are held back, menu
+// whose top-level window has a modal window open, or a native sheet
+// (Window.sheet), are held back, menu
 // events too, except the ends of presses the app was given before (a
 // button or key release, a touch lifted or cancelled, the pen's tip
 // lifted, a gesture ending, the end of a composition whose preedit
@@ -182,7 +184,7 @@ func (a *App) admit(e Event) (Event, bool) {
 		case DropEnter, DropMove:
 			h.dropX, h.dropY = d.X, d.Y
 		case DropDrop:
-			if len(d.Window.Toplevel().owned) > 0 && d.Window.modalBlocker() != nil {
+			if t := d.Window.Toplevel(); t.sheet || len(t.owned) > 0 && d.Window.modalBlocker() != nil {
 				// Its moves were held back: it drops where the app
 				// last saw it, on what accepted it there.
 				d.X, d.Y = h.dropX, h.dropY
@@ -203,15 +205,16 @@ func (a *App) admitted(e Event) bool {
 	// the window may end on a popup that took the pointer (an X11 menu
 	// grab), and that release ends the press.
 	h := &t.Toplevel().held
-	var m *Window
+	var m *Window // the modal window, nil when it is a native sheet
 	if len(t.Toplevel().owned) > 0 {
 		m = t.modalBlocker()
 	}
+	blocked := m != nil || t.Toplevel().sheet
 	switch ev := e.(type) {
 	case ButtonEvent:
 		bit := buttonBit(ev.Button)
 		if ev.Pressed {
-			if m != nil {
+			if blocked {
 				m.raiseModal()
 				return false
 			}
@@ -224,11 +227,11 @@ func (a *App) admitted(e Event) bool {
 		was := h.buttons&bit != 0
 		h.buttons &^= bit
 		t.Toplevel().releasedOnPopups(bit)
-		return m == nil || was
+		return !blocked || was
 	case KeyEvent:
 		i := slices.Index(h.keys, ev.Code)
 		if ev.Pressed {
-			if m != nil {
+			if blocked {
 				return false
 			}
 			if i < 0 {
@@ -239,12 +242,12 @@ func (a *App) admitted(e Event) bool {
 		if i >= 0 {
 			h.keys = slices.Delete(h.keys, i, i+1)
 		}
-		return m == nil || i >= 0
+		return !blocked || i >= 0
 	case TouchEvent:
 		i := slices.Index(h.touches, ev.ID)
 		switch ev.Kind {
 		case TouchDown:
-			if m != nil {
+			if blocked {
 				m.raiseModal()
 				return false
 			}
@@ -256,13 +259,13 @@ func (a *App) admitted(e Event) bool {
 			if i >= 0 {
 				h.touches = slices.Delete(h.touches, i, i+1)
 			}
-			return m == nil || i >= 0
+			return !blocked || i >= 0
 		}
-		return m == nil || i >= 0 // a move of a touch begun before
+		return !blocked || i >= 0 // a move of a touch begun before
 	case PenEvent:
 		switch ev.Kind {
 		case PenDown:
-			if m != nil {
+			if blocked {
 				m.raiseModal()
 				return false
 			}
@@ -271,16 +274,16 @@ func (a *App) admitted(e Event) bool {
 		case PenUp:
 			was := h.pen
 			h.pen = false
-			return m == nil || was
+			return !blocked || was
 		case PenLeave:
 			h.pen = false
 			return true
 		}
-		return m == nil || h.pen
+		return !blocked || h.pen
 	case GestureEvent:
 		switch ev.Kind {
 		case GesturePinchBegin, GestureSwipeBegin, GestureHoldBegin:
-			if m != nil {
+			if blocked {
 				return false
 			}
 			h.gesture = true
@@ -288,9 +291,9 @@ func (a *App) admitted(e Event) bool {
 		case GesturePinchEnd, GestureSwipeEnd, GestureHoldEnd:
 			was := h.gesture
 			h.gesture = false
-			return m == nil || was
+			return !blocked || was
 		}
-		return m == nil || h.gesture
+		return !blocked || h.gesture
 	case PointerEvent:
 		if ev.Kind == PointerLeave {
 			// Not a reason to forget held buttons: touch and pen
@@ -300,7 +303,7 @@ func (a *App) admitted(e Event) bool {
 		}
 		// Motion goes on while a button pressed before is held (a
 		// drag), so the release finds the pointer where it is.
-		return m == nil || h.buttons != 0
+		return !blocked || h.buttons != 0
 	case FocusEvent:
 		if !ev.Focused && t.parent == nil {
 			h.keys = nil // released before the focus went, or lost
@@ -316,23 +319,23 @@ func (a *App) admitted(e Event) bool {
 		d := &t.held.drop
 		switch ev.Kind {
 		case DropEnter:
-			*d = m == nil
-			return m == nil
+			*d = !blocked
+			return !blocked
 		case DropLeave, DropDrop:
 			was := *d
 			*d = false
-			return m == nil || was || ev.Kind == DropLeave
+			return !blocked || was || ev.Kind == DropLeave
 		}
-		return m == nil
+		return !blocked
 	case MenuEvent:
-		return m == nil // the owner's menus, still in the menu bar
+		return !blocked // the owner's menus, still in the menu bar
 	case IMEEvent:
 		// A composition the app was shown ends (commits or clears,
 		// Preedit empty) even with a modal window open: X11 commits it
 		// when the owner loses the focus to the modal window, and that
 		// text would be lost. Its updates, and new compositions, are
 		// held back.
-		if m == nil {
+		if !blocked {
 			h.ime = ev.Preedit != ""
 			return true
 		}
@@ -342,7 +345,7 @@ func (a *App) admitted(e Event) bool {
 		}
 		return false
 	case TextEvent, ScrollEvent, RelativeMotionEvent:
-		return m == nil
+		return !blocked
 	}
 	return true
 }

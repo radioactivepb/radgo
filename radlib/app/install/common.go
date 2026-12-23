@@ -272,6 +272,7 @@ func (j *job) finish() (*Installation, error) {
 	return &Installation{
 		ID: a.ID, Version: a.Version, Dir: j.dir, Target: j.target,
 		Installed: j.rec.Installed, DesktopShortcut: desktopShortcut(j.d, j.rec),
+		DefaultsErr: j.w.defaultsErr,
 	}, nil
 }
 

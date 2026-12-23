@@ -347,6 +347,7 @@ type Syncer struct {
 	now          func() time.Time      // for tests
 	wrap         func(Side, tree) tree // for tests
 	beforeCommit func() error          // for tests
+	onUnsure     func()                // for tests; see stamp.unsure
 	maxBatch     int                   // for tests; 0 is batchFiles
 }
 

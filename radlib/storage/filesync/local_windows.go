@@ -44,6 +44,14 @@ func isFull(err error) bool {
 
 func isTooManyOpen(err error) bool { return errors.Is(err, errTooManyOpen) }
 
+// isBusy reports whether a file could not be opened or flushed because
+// somebody has it open. A file that is being deleted denies access to those
+// who open it. In a flush that comes from a file that we may only read, which
+// will not change.
+func isBusy(err error, flush bool) bool {
+	return errors.Is(err, errorSharingViolation) || !flush && errors.Is(err, errorAccessDenied)
+}
+
 // isHeld reports whether a file could not be looked at for a reason that may
 // pass, not for its name.
 func isHeld(err error) bool {

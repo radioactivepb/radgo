@@ -166,7 +166,9 @@ func TestReadCostR2004(t *testing.T) {
 		"texts":     each(func(int) drawing.Entity { return &drawing.Text{Height: 1, Value: "é"} }),
 		"polylines": each(func(int) drawing.Entity { return &drawing.Polyline{Vertices: make([]drawing.Vertex, 2)} }),
 		"hatches":   each(func(int) drawing.Entity { return &drawing.Hatch{Loops: [][]drawing.Vertex{make([]drawing.Vertex, 2)}} }),
-		"splines":   each(func(int) drawing.Entity { return &drawing.Spline{Degree: 1, Knots: make([]float64, 4), ControlPoints: make([]drawing.Point, 2)} }),
+		"splines": each(func(int) drawing.Entity {
+			return &drawing.Spline{Degree: 1, Knots: make([]float64, 4), ControlPoints: make([]drawing.Point, 2)}
+		}),
 		"layers": func() *drawing.Drawing {
 			d := &drawing.Drawing{}
 			for i := 0; i < n; i++ {

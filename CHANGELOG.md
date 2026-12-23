@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.1)
+
+### RadUI
+- widget, widget/dock: a floating panel's tab can be dragged out of its small window sideways, not only up or down. `TabBar.OnDragOut` is now also asked when the pointer is out of the window and more than one bar height past an end of the bar. So a tab of a docked group at the window's edge, pulled that far out sideways, now floats too, as it did above the window (#159).
+
 ## 0.3.0 (2026-12-22)
 
 The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.

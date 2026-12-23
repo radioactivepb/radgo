@@ -18,10 +18,11 @@ var axSettables sync.Map
 // be set. NSAccessibilityElement says none. VoiceOver then cannot give an
 // element the keyboard (#244), and takes a field for text that is only
 // shown: it reads no letter as the caret moves and calls the field
-// "text", not "edit text".
+// "text", not "edit text"; and it does not say that a row of a tree is
+// expanded or collapsed (#246).
 var settableMethod = sync.OnceValue(func() []axMethod {
 	const allowed = "isAccessibilitySelectorAllowed:"
-	focus, selection, value := uintptr(darwin.Sel(focusedSel)), uintptr(darwin.Sel(selectSel)), uintptr(darwin.Sel(valueSel))
+	focus, selection, value, disclosed := uintptr(darwin.Sel(focusedSel)), uintptr(darwin.Sel(selectSel)), uintptr(darwin.Sel(valueSel)), uintptr(darwin.Sel(discloseSel))
 	super := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), uintptr(darwin.Sel(allowed)))
 	cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
 		v, ok := axSettables.Load(darwin.ID(a.Ints[0]))
@@ -36,6 +37,8 @@ var settableMethod = sync.OnceValue(func() []axMethod {
 			a.R0 = b2u(s.selection)
 		case value:
 			a.R0 = b2u(s.text)
+		case disclosed:
+			a.R0 = b2u(s.disclosed)
 		default:
 			pool := darwin.PoolPush()
 			defer darwin.PoolPop(pool)

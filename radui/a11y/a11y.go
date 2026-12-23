@@ -37,7 +37,8 @@
 // disclosure command (VO-\), which sets the row's disclosed attribute,
 // and an expander's header is a disclosure triangle, which VoiceOver
 // presses. Other nodes' Expand and Collapse are not offered on macOS.
-// The disclosure command is untested on a Mac with VoiceOver (issue #9).
+// VoiceOver reads a row of a tree or table as one cell, whatever its
+// columns, and only the rows in view.
 //
 // On Windows the adapter is a UI Automation provider, written in Go
 // without cgo, and is Experimental until its checks with Narrator and

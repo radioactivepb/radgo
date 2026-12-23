@@ -125,3 +125,16 @@ func TestLayoutHandles(t *testing.T) {
 		}
 	}
 }
+
+// AutoCAD 2004 discards a file whose DEFPOINTS layer plots ("Invalid
+// AcDbLayerTableRecord plot flag for DEFPOINTS layer").
+func TestDefpointsNeverPlots(t *testing.T) {
+	d := &drawing.Drawing{Layers: []drawing.Layer{{Name: "A"}, {Name: "DEFPOINTS"}}}
+	var b bytes.Buffer
+	if err := Write(&b, d, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := b.String(); !strings.Contains(s, "\nDEFPOINTS\n 70\n0\n 62\n7\n  6\nContinuous\n290\n0\n370\n") || strings.Count(s, "\n290\n0\n") != 1 {
+		t.Errorf("DEFPOINTS without plot flag 0, or another layer with it")
+	}
+}

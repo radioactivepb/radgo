@@ -21,12 +21,14 @@ var trampSlots = [nABI][]trampSlot{
 	abiAMD64: {
 		{uiFragmentRoot, 3}, // ElementProviderFromPoint(x XMM1, y XMM2, out R9)
 		{uiRangeValue, 3},   // SetValue(value XMM1)
+		{uiScroll, 4},       // SetScrollPercent(h XMM1, v XMM2)
 		// ITextProvider::RangeFromPoint gets its UiaPoint as a pointer to a copy.
 	},
 	abiARM64: {
 		{uiFragmentRoot, 3}, // ElementProviderFromPoint(x D0, y D1, out X1)
 		{uiRangeValue, 3},   // SetValue(value D0)
 		{uiText, 6},         // RangeFromPoint(UiaPoint in D0 and D1, out X1)
+		{uiScroll, 4},       // SetScrollPercent(h D0, v D1)
 	},
 }
 

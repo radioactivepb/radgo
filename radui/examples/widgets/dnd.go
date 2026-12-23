@@ -87,10 +87,13 @@ type dropZone struct {
 	label   *widget.Label
 	say     func(string)
 	offered string // the types of the drag over the zone, as last said
+	taken   bool   // the zone takes one of them
 }
 
+const dropZoneText = "Drop files, links, HTML, images or text here"
+
 func newDropZone(say func(string)) *dropZone {
-	z := &dropZone{label: widget.NewLabel("Drop files, links, HTML, images or text here"), say: say}
+	z := &dropZone{label: widget.NewLabel(dropZoneText), say: say}
 	z.SetChildren(z.label)
 	return z
 }
@@ -108,14 +111,29 @@ func (z *dropZone) Arrange() {
 func (z *dropZone) Paint(pt *widget.Painter) {
 	t := z.Theme()
 	c := t.Border
-	if r := z.Root(); r != nil && r.DropTarget() == widget.Widget(z) {
-		c = t.Accent
-		pt.FillRound(z.Bounds(), 8, t.Accent.WithAlpha(40))
+	if r := z.Root(); r != nil {
+		if r.DropTarget() == widget.Widget(z) {
+			c = t.Accent
+			pt.FillRound(z.Bounds(), 8, t.Accent.WithAlpha(40))
+		} else if z.taken {
+			// The Root repaints its last target when a drag it took left
+			// or its drop failed; Drop has cleared taken after a drop.
+			r.Post(z.reset)
+		}
 	}
 	pt.StrokeRound(z.Bounds(), 8, 2, c)
 }
 
 func (z *dropZone) Event(widget.Event) bool { return false }
+
+// reset shows the first text again, unless a drag has come back.
+func (z *dropZone) reset() {
+	if r := z.Root(); z.taken && r != nil && r.DropTarget() != widget.Widget(z) {
+		z.taken, z.offered = false, ""
+		z.label.SetText(dropZoneText)
+		z.Invalidate()
+	}
+}
 
 // AcceptDrop shows the offered types and takes the richest it knows:
 // an image, then HTML, a file or link list, RTF and text. A browser
@@ -129,15 +147,17 @@ func (z *dropZone) AcceptDrop(mimes []string, _ gfx.Point) string {
 	for _, want := range []string{"image/png", "text/html", "text/uri-list", "text/rtf", "text/plain;charset=utf-8", "text/plain"} {
 		for _, m := range mimes {
 			if m == want {
+				z.taken = true
 				return m
 			}
 		}
 	}
+	z.taken = false
 	return ""
 }
 
 func (z *dropZone) Drop(mime string, data []byte, _ gfx.Point) {
-	z.offered = ""
+	z.taken, z.offered = false, ""
 	s := strings.TrimSpace(string(data))
 	switch mime {
 	case "text/uri-list":

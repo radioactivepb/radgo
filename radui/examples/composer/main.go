@@ -34,16 +34,21 @@ func main() {
 	}
 	err = widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Composer", Width: 560, Height: 480},
-	}, func(*widget.Root) widget.Widget {
-		v := newView()
-		if d != nil {
-			v.checkSpelling(d)
-		}
-		return v.root
-	})
+	}, func(r *widget.Root) widget.Widget { return build(r, d) })
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// build makes the window's content, with d, if not nil, to check the
+// spelling.
+func build(r *widget.Root, d *spell.Dictionary) widget.Widget {
+	v := newView()
+	if d != nil {
+		v.checkSpelling(d)
+	}
+	r.Post(v.editor.Focus) // once it is in the window
+	return v.root
 }
 
 // openDict opens a dictionary by the name of its .dic file, or the

@@ -332,8 +332,9 @@ func (m *menu) Paint(p *Painter) {
 		if it.Disabled {
 			col = th.TextDisabled
 		} else if i == m.hover {
-			p.FillRound(row, th.Radius, th.Accent)
-			col = th.AccentText
+			var bg gfx.Color
+			bg, col = accentLabel(th)
+			p.FillRound(row, th.Radius, bg)
 		}
 		if it.Checked != nil && *it.Checked {
 			p.Check(mx(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}), 1.8, col)

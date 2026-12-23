@@ -800,8 +800,9 @@ func (r *navRow) Paint(p *Painter) {
 			bw := max(r.blay.Height, r.blay.Width+10)
 			pill := gfx.Rect{X: end - bw, Y: box.Y + (box.H-r.blay.Height-2)/2, W: bw, H: r.blay.Height + 2}
 			pr := put(pill)
-			p.FillRound(pr, pill.H/2, t.Accent)
-			p.DrawLayout(r.blay, pr.X+(pr.W-r.blay.Width)/2, pr.Y+1, t.AccentText)
+			bg, on := accentLabel(t)
+			p.FillRound(pr, pill.H/2, bg)
+			p.DrawLayout(r.blay, pr.X+(pr.W-r.blay.Width)/2, pr.Y+1, on)
 			end = pill.X - 6
 		}
 		l := r.layout(t.Body(), end-x)

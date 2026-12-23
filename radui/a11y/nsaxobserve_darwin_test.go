@@ -274,6 +274,27 @@ func TestVoiceOverE2E(t *testing.T) {
 			return
 		}
 		defer o.close()
+
+		// VoiceOver moves the keyboard to another field (#244).
+		var other darwin.ID
+		all := axAttr(axAttr(axAttr(o.app, "AXFocusedUIElement"), "AXParent"), "AXChildren")
+		for i := range all.SendUint("count") {
+			if e := all.Send("objectAtIndex:", int(i)); axAttr(e, "AXDescription").GoString() == "Password" {
+				other = e
+			}
+		}
+		if other == 0 {
+			t.Errorf("no password field among the %d elements beside the focused one", all.SendUint("count"))
+		} else {
+			reqs = nil
+			var can uint8
+			ffi.Call(darwin.Func("AXUIElementIsAttributeSettable"), uintptr(other), uintptr(darwin.String("AXFocused")), uintptr(unsafe.Pointer(&can)))
+			e := int32(ffi.Call(darwin.Func("AXUIElementSetAttributeValue"), uintptr(other), uintptr(darwin.String("AXFocused")), uintptr(darwin.Global("kCFBooleanTrue"))))
+			pump(app, 50*time.Millisecond)
+			if can == 0 || e != 0 || !slices.Equal(reqs, []a11y.Request{{Window: 1, Node: 3, Kind: a11y.DoAction, Action: a11y.Focus}}) {
+				t.Errorf("focus set by a client: settable %d, error %d, requests %+v; want one Focus of the password field", can, e, reqs)
+			}
+		}
 		step := func(what string, tr *a11y.Tree, want ...string) []axNote {
 			o.take(app)
 			ad.Update(1, tr)

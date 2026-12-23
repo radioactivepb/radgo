@@ -94,3 +94,30 @@ func TestAXTerminal(t *testing.T) {
 		t.Errorf("text: %+v", p)
 	}
 }
+
+// Expanding a row is announced, but not that the rows below it moved into
+// other elements (#246): with A closed, B open over B1, and C closed,
+// opening A puts A1 into B's element and B into that of C.
+func TestAXToggled(t *testing.T) {
+	row := func(name string, level int, s State) *axProps {
+		p := propsOf(&Node{Role: RoleTreeItem, Name: name, Level: level, States: s}, parentBox)
+		return &p
+	}
+	const open = Expandable | Expanded
+	for _, c := range []struct {
+		old, p *axProps
+		want   bool
+	}{
+		{row("A", 1, Expandable), row("A", 1, open), true},
+		{row("A", 1, open), row("A", 1, Expandable), true},
+		{row("A", 1, open), row("A", 1, open), false},
+		{row("B", 1, open), row("A1", 2, Expandable), false},
+		{row("C", 1, Expandable), row("B", 1, open), false},
+		{row("src", 1, Expandable), row("src", 2, open), false},
+		{row("A", 1, 0), row("A", 1, open), false},
+	} {
+		if got := toggled(c.old, c.p); got != c.want {
+			t.Errorf("%s (expanded %v) to %s (%v): toggled %v, want %v", c.old.label, c.old.expanded, c.p.label, c.p.expanded, got, c.want)
+		}
+	}
+}

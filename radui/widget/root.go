@@ -3115,6 +3115,39 @@ func (r *Root) muteTip(ch []Widget) {
 	if w := tipOwner(ch); w != nil {
 		r.tipMute = w
 	}
+	// A CodeEditor's mark tips are muted one at a time (hoverTip).
+	for _, w := range ch {
+		if c, ok := w.(*CodeEditor); ok {
+			c.tipMuted = c.tipText
+		}
+	}
+}
+
+// tipHeld reports whether w gets no tooltip: it is muted, or a popup of
+// its own, or of a widget inside it, is open, or a menu of a widget
+// around it.
+func (r *Root) tipHeld(w Widget) bool {
+	if w == r.tipMute {
+		return true
+	}
+	for _, l := range r.layers {
+		if l.passive || l.Dismiss == nil {
+			continue
+		}
+		for o := l.Owner; o != nil; o = o.WidgetBase().parent {
+			if o == w {
+				return true
+			}
+		}
+		if _, ok := l.Widget.(*menu); ok && l.Owner != nil {
+			for o := w; o != nil; o = o.WidgetBase().parent {
+				if o == l.Owner {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (r *Root) tooltipHover() {
@@ -3123,13 +3156,13 @@ func (r *Root) tooltipHover() {
 		return
 	}
 	r.hideTooltip()
-	if owner == nil || owner == r.tipMute {
+	if owner == nil || r.tipHeld(owner) {
 		return
 	}
 	r.tipFor = owner
 	r.tipTimer = r.After(600*time.Millisecond, func() {
 		r.tipTimer = nil
-		if r.tipFor != owner || owner.WidgetBase().root != r {
+		if r.tipFor != owner || owner.WidgetBase().root != r || r.tipHeld(owner) {
 			return
 		}
 		tip := newTooltip(owner.WidgetBase().Tooltip)

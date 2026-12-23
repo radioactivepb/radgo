@@ -284,6 +284,7 @@ type CodeEditor struct {
 	tokens   *codeTokens // SetTokens (codetokens.go), nil for none
 	brk      codeBracketCache
 	tipText  string
+	tipMuted string // the mark tip kept away, as after a press
 	goClose  func()
 	comp     *codeComp
 	compAsk  codeAsk // where Complete last asked (ShowCompletions)

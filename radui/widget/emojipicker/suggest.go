@@ -1,6 +1,8 @@
 package emojipicker
 
 import (
+	"cmp"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,8 +21,11 @@ const maxShortcode = 64
 // ":shortcode" before the caret, once two or more of its letters are
 // typed: ":thu" offers 👍 for ":thumbsup:". Each row shows the emoji and
 // its shortcode, with the emoji's name in a's locale as detail; picking
-// it replaces the colon and the letters with the emoji. It offers at
-// most 8 rows. A nil a means English.
+// it replaces the colon and the letters with the emoji. A shortcode that
+// is just the letters typed comes first, then the rest as their emoji
+// stand in the picker (emoji.Emoji.Index), and in byte order of the
+// shortcode for one emoji. It offers at most 8 rows. A nil a means
+// English.
 //
 // The colon must not follow a letter or number, a colon or a slash, so
 // "12:30", "NOTE:sm" and "http://" offer nothing. Chinese and Japanese
@@ -35,8 +40,28 @@ func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggest
 		if start < 0 {
 			return nil
 		}
-		var out []widget.Suggestion
+		type match struct {
+			code string
+			e    *emoji.Emoji
+		}
+		var found []match
 		for code, e := range emoji.ShortcodesWithPrefix(prefix) {
+			found = append(found, match{code, e})
+		}
+		// The sort is stable, so shortcodes of one emoji stay in byte
+		// order. Byte order alone would put thumbs down before thumbs up.
+		slices.SortStableFunc(found, func(x, y match) int {
+			switch {
+			case x.code == prefix:
+				return -1
+			case y.code == prefix:
+				return 1
+			}
+			return cmp.Compare(x.e.Index(), y.e.Index())
+		})
+		var out []widget.Suggestion
+		for _, m := range found[:min(len(found), maxSuggest)] {
+			code, e := m.code, m.e
 			name := a.Name(e)
 			if name == "" {
 				name = e.Name()
@@ -48,9 +73,6 @@ func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggest
 				Start:  start,
 				End:    caret,
 			})
-			if len(out) == maxSuggest {
-				break
-			}
 		}
 		return out
 	}

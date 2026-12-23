@@ -1373,8 +1373,8 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
 - Check the exported API against the last tag from the root with
   `go run ./radlib/internal/apicompat -only-breaks`. It covers RadLib and
   RadUI together; the allowlist is [api-breaks.txt](../api-breaks.txt).
-- Fixes go on a branch off `main` (the 0.2.x line). 0.3 work goes on a branch
-  off `v0.3` named `v0.3-<issue>-<slug>`; see [HANDOFF.md](../HANDOFF.md) section 3.
+- Fixes go on a branch off `main` (the 0.3.x line). 0.4 work goes on a branch
+  off `v0.4` named `v0.4-<issue>-<slug>`; see [HANDOFF.md](../HANDOFF.md) section 3.
 
 ## Support and security
 

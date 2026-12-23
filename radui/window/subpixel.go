@@ -40,8 +40,10 @@ const (
 // moves between outputs or an output changes, the app is woken to redraw
 // (Poll returns).
 //
-// On X11 it is always SubpixelUnknown. On macOS and Windows it is always
-// SubpixelNone. It is SubpixelUnknown for a closed window and where
+// On X11 it is always SubpixelUnknown. On Windows it is the order set for
+// ClearType, swapped on a screen turned by 180 degrees, and SubpixelNone
+// where ClearType is off or the screen stands on its side. On macOS it is
+// always SubpixelNone. It is SubpixelUnknown for a closed window and where
 // there is no backend.
 //
 // Experimental: new in 0.4.

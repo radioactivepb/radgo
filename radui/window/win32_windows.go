@@ -240,6 +240,9 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 		if m.b.desk != nil {
 			m.b.desk.refresh()
 		}
+		for _, ww := range m.b.windows {
+			ww.updateSubpixel() // ClearType switched on or off
+		}
 	}
 	return 0, false
 }
@@ -386,8 +389,9 @@ type winWindow struct {
 	popup *popupState // nil for a top-level window (popup_windows.go)
 	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
-	hmon  win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
-	icons [2]win32.HICON // small and big icons from SetIcon, or 0
+	hmon   win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
+	subpix atomic.Uint32  // the Subpixel last seen (winsubpixel_windows.go)
+	icons  [2]win32.HICON // small and big icons from SetIcon, or 0
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -566,6 +570,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case wmDisplayChange:
 		b.checkMonitors()
+		ww.updateSubpixel() // the screen may be turned
 	case win32.WM_MOVE:
 		ww.checkMonitor()
 	case win32.WM_SETFOCUS:

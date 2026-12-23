@@ -5,6 +5,7 @@ package window
 import (
 	"errors"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"syscall"
@@ -43,7 +44,8 @@ import (
 // until it polls again (uiThread.yield) before answering: the answer is
 // the app's answer for this position, not the previous one. When the app
 // is not waiting (a file dialog's loop is running), the answer is the
-// last one. The effect is a copy where the source allows one, and never
+// last one. Drop asks the same way when its point is not the last
+// DragOver's. The effect is a copy where the source allows one, and never
 // a move of files (dropEffect);
 // the data is read in Drop, before Drop returns, as OLE requires.
 //
@@ -55,6 +57,14 @@ import (
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
 // The DragEndEvent follows when DoDragDrop returns.
+//
+// One pass of pump can take a drag's last move and its release together,
+// when the app was busy. The button is then up when the app answers the
+// move with StartDrag, and DoDragDrop, which asks where the pointer is
+// now, would come too late. Such a drag is dropped where the button went
+// up (dropLate): on the window of this App there, through the same
+// IDropTarget code, or on nothing. Another program's window there does
+// not get it.
 //
 // Lifetimes: the COM objects live in CoTaskMemAlloc memory holding only
 // the vtable pointer, so no Go pointer is handed to OLE; their state and
@@ -394,21 +404,30 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 		}
 		return hrOK
 	}
-	if nx, ny := t.at(x, y); nx != t.x || ny != t.y {
-		t.x, t.y = nx, ny
-		t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
-		comAddRef(this) // as in targetEnter
-		t.ww.b.letAppAnswer()
-		gone := targetOf(this) != t
-		comRelease(this)
-		if gone {
-			*eff = dropEffectNone
-			return hrOK
-		}
+	if !t.moveTo(this, x, y) {
+		*eff = dropEffectNone
+		return hrOK
 	}
 	*eff = t.effect(*eff)
 	t.helperOver(x, y, *eff)
 	return hrOK
+}
+
+// moveTo tells the app about a new position of the drag, at the screen
+// point x, y, and lets it answer. It reports false when the app closed
+// the window meanwhile.
+func (t *dropTarget) moveTo(this uintptr, x, y int32) bool {
+	nx, ny := t.at(x, y)
+	if nx == t.x && ny == t.y {
+		return true
+	}
+	t.x, t.y = nx, ny
+	t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
+	comAddRef(this) // as in targetEnter
+	t.ww.b.letAppAnswer()
+	gone := targetOf(this) != t
+	comRelease(this)
+	return !gone
 }
 
 func targetLeave(this uintptr) uintptr {
@@ -437,7 +456,13 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 		}
 		return hrOK
 	}
-	t.x, t.y = t.at(x, y)
+	// OLE calls Drop on the release without a DragOver there first, so the
+	// pointer may have moved since the app last answered. Ask it about
+	// this point, or the drop goes to what was under the last one.
+	if !t.moveTo(this, x, y) {
+		*eff = dropEffectNone
+		return hrOK
+	}
 	allowed := *eff
 	*eff = t.effect(allowed)
 	t.active = false
@@ -682,6 +707,60 @@ type winDrag struct {
 	data    uintptr // IDataObject, one reference
 	allowed uint32
 	buttons uint32
+
+	// late: the button was up before StartDrag. over is the App's window
+	// at pt, where it went up, or nil, and effect is what it did.
+	late   bool
+	over   *winWindow
+	pt     win32.Point
+	effect uint32
+}
+
+// winRelease is a release that left no button held: the number of its
+// ButtonEvent (App.unseen), 0 for none, and where on the screen it was.
+type winRelease struct {
+	seq uint64
+	pt  win32.Point
+}
+
+// released records the release of btn, whose ButtonEvent was just queued,
+// at the client position lp.
+func (ww *winWindow) released(btn Button, lp uintptr) {
+	ww.up = winRelease{}
+	if dragButtons([]Button{btn}) != 0 {
+		ww.up = winRelease{seq: ww.b.app.pushed,
+			pt: win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})}
+	}
+}
+
+var (
+	user32DnD         = win32.NewDLL("user32.dll")
+	procDropWindowAt  = user32DnD.Proc("WindowFromPoint")
+	procDropWindowTop = user32DnD.Proc("GetAncestor")
+)
+
+// windowAt returns the App's window that is topmost at screen point p, or
+// nil when there is none or another program's window covers it.
+func (b *winBackend) windowAt(p win32.Point) *winWindow {
+	var h uintptr
+	if unsafe.Sizeof(uintptr(0)) == 4 { // POINT by value: two stack words
+		h, _, _ = procDropWindowAt.Call(uintptr(p.X), uintptr(p.Y))
+	} else {
+		h, _, _ = procDropWindowAt.Call(uintptr(uint64(uint32(p.X)) | uint64(uint32(p.Y))<<32))
+	}
+	if h == 0 {
+		return nil
+	}
+	const gaRoot = 2
+	if top, _, _ := procDropWindowTop.Call(h, gaRoot); top != 0 {
+		h = top
+	}
+	for _, ww := range b.windows {
+		if ww.hwnd == win32.HWND(h) {
+			return ww
+		}
+	}
+	return nil
 }
 
 // dropSource is IDropSource's state.
@@ -734,7 +813,8 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	buttons := dragButtons(ww.held)
-	if buttons == 0 {
+	late := len(ww.held) == 0 && ww.up.seq != 0 && b.app.unseen(ww.up.seq)
+	if buttons == 0 && !late {
 		return false // DoDragDrop would drop at once
 	}
 	offer := dragSourceData(data)
@@ -779,6 +859,10 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	b.drag = &winDrag{ww: ww, data: obj, allowed: allowed, buttons: buttons}
+	if late {
+		b.drag.late, b.drag.pt, b.drag.over = true, ww.up.pt, b.windowAt(ww.up.pt)
+		ww.up = winRelease{} // one drag for one press
+	}
 	return true
 }
 
@@ -815,6 +899,10 @@ func (b *winBackend) runDrag() {
 		comCall(d.data, dataObjRelease)
 		return
 	}
+	if d.late {
+		b.dropLate(d)
+		return
+	}
 	ds := &dropSource{b: b, ww: d.ww, buttons: d.buttons}
 	src, err := newCOMObject(&dropSourceVtbl[0], &comObject{source: ds})
 	if err != nil {
@@ -839,6 +927,38 @@ func (b *winBackend) runDrag() {
 	if !b.closed && !d.ww.destroyed {
 		// Some targets report effects that were not offered.
 		b.app.push(ds.endEvent(dragAction(uint32(hr), effect&d.allowed)))
+	}
+}
+
+// dropLate ends a drag whose button was up before it started: it takes
+// the window under the release through DragEnter and Drop (or DragLeave,
+// when the app takes nothing there), as DoDragDrop would have. Called
+// from pump with the app's wait outstanding, so the app answers in
+// between, and may close any window or itself then.
+func (b *winBackend) dropLate(d *winDrag) {
+	b.oleEnter()
+	b.dragging = true
+	if o := d.over; o != nil && !o.destroyed && o.drop != nil {
+		obj := o.drop.obj
+		comAddRef(obj)
+		eff := uintptr(unsafe.Pointer(&d.effect)) // d is on the heap: it was in b.drag
+		d.effect = d.allowed
+		targetEnter(obj, d.data, 0, d.pt.X, d.pt.Y, eff)
+		if d.effect == dropEffectNone {
+			targetLeave(obj)
+		} else {
+			d.effect = d.allowed
+			targetDrop(obj, d.data, 0, d.pt.X, d.pt.Y, eff)
+		}
+		runtime.KeepAlive(d)
+		comRelease(obj)
+	}
+	b.dragging = false
+	comCall(d.data, dataObjRelease)
+	b.oleExit()
+	if !b.closed && !d.ww.destroyed {
+		ds := &dropSource{b: b, ww: d.ww, kind: DragEndDropped, pt: d.pt, ptOK: true}
+		b.app.push(ds.endEvent(dragAction(hrDragDropSDrop, d.effect&d.allowed)))
 	}
 }
 

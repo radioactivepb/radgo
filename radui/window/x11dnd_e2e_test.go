@@ -532,3 +532,100 @@ func TestX11DragE2E(t *testing.T) {
 		t.Errorf("self drop: %v", e.Action)
 	}
 }
+
+// TestX11DragLateE2E: the app is busy while the pointer leaves its window
+// and the button goes up, so StartDrag comes when the button is up
+// already. The drag is dropped where it went up: on the app's other
+// window, on another client's, or on nothing (#172). A StartDrag after
+// the app was given the release is refused.
+func TestX11DragLateE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	w2, err := a.NewWindow(Options{Title: "x11 e2e target", Width: 200, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.ConfigureWindow(uint32(w2.Native()), x11.Values{{Bit: x11.ConfigX, Val: 600}, {Bit: x11.ConfigY, Val: 100}})
+	ctl.Sync()
+	poll(200 * time.Millisecond)
+	p := newDndPeer(t, ctl)
+	tgt, err := ctl.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.CreateWindow(tgt, ctl.Screen().Root, 600, 400, 200, 200, 0, 0, x11.Values{{Bit: x11.CWBackPixel, Val: 0x00ff00}})
+	ctl.ChangeProperty32(tgt, p.as.Aware, x11.AtomAtom, 5)
+	ctl.MapWindow(tgt)
+	ctl.Sync()
+	t.Cleanup(func() {
+		ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		ctl.DestroyWindow(tgt)
+		ctl.Sync()
+	})
+	app := startDndApp(t, a, w)
+	data := map[string][]byte{x11MimeUTF8: []byte("late")}
+	drag := func(x, y int16) {
+		t.Helper()
+		app.set(x11MimeUTF8, nil)
+		ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+		ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+		ctl.Sync()
+		app.next(t, "press", func(e Event) bool { b, ok := e.(ButtonEvent); return ok && b.Pressed })
+		app.drain()
+		app.stallNext(500 * time.Millisecond)
+		ctl.FakeInput(x11.EvMotionNotify, 0, 155, 150)
+		ctl.Sync()
+		app.next(t, "move", func(e Event) bool { _, ok := e.(PointerEvent); return ok })
+		app.set(x11MimeUTF8, data)
+		app.dragOnMove()
+		ctl.FakeInput(x11.EvMotionNotify, 0, x, y)
+		ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		// Where the pointer goes after the release does not matter.
+		ctl.FakeInput(x11.EvMotionNotify, 0, 1000, 700)
+		ctl.Sync()
+		if !<-app.started {
+			t.Fatal("StartDrag refused the drag whose release the app had not seen")
+		}
+	}
+
+	drag(650, 160)
+	if e := app.drop(t, DropEnter); e.Window != w2 || e.X != 50 || e.Y != 60 {
+		t.Errorf("DropEnter at %v,%v of %q, want 50,60 of the other window", e.X, e.Y, e.Window.Title())
+	}
+	if e := app.drop(t, DropDrop); e.Window != w2 || string(e.Data) != "late" {
+		t.Errorf("DropDrop %q on %q", e.Data, e.Window.Title())
+	}
+	if e := app.dragEnd(t); e.Window != w || e.Action != DragCopy || e.Kind != DragEndDropped || e.ScreenX != 650 || e.ScreenY != 160 {
+		t.Errorf("end %+v, want a copy dropped at 650,160", e)
+	}
+
+	drag(650, 460)
+	enter := p.msg(t, x11.DndEnter)
+	p.msg(t, x11.DndPosition)
+	p.send(enter.From, p.as.StatusMsg(enter.From, tgt, true, p.as.ActionCopy))
+	drop := p.msg(t, x11.DndDrop)
+	if _, got, err := p.sel.ConvertAt(p.as.Selection, p.atom(t, "UTF8_STRING"), drop.Time); err != nil || string(got) != "late" {
+		t.Errorf("another client read %q, %v", got, err)
+	}
+	p.send(enter.From, p.as.FinishedMsg(enter.From, tgt, true, p.as.ActionCopy))
+	if e := app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("end on another client %+v", e)
+	}
+
+	drag(900, 700)
+	if e := app.dragEnd(t); e.Action != DragNone || e.Kind != DragEndDropped {
+		t.Errorf("end on nothing %+v, want none, dropped", e)
+	}
+
+	// The next press works, and once its release was given it is over.
+	app.close()
+	ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+	ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+	ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+	ctl.Sync()
+	if n := clicks(poll(200*time.Millisecond), w); n != 1 {
+		t.Errorf("%d clicks after the drags, want 1", n)
+	}
+	if w.StartDrag(data) {
+		t.Error("StartDrag took a drag whose release the app was given")
+	}
+}

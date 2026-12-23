@@ -16,4 +16,5 @@ func init() {
 		}
 		return nil
 	}
+	testhook.DropMime = func(root any) string { return root.(*Root).dropMime }
 }

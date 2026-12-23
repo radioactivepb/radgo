@@ -358,7 +358,7 @@ A limit (MaxElements, MaxWork) of zero means its default, a negative one no limi
 ```go
 type ApplyOptions struct {
     // Fuzz is the most context lines a hunk may ignore at each end when
-    // it fits nowhere with all of them (patch -F). Zero means
+    // it fits nowhere with all of them (patch -F). Zero or negative means
     // DefaultFuzz; set NoFuzz to require every context line.
     Fuzz int
 
@@ -1435,8 +1435,8 @@ type UnifiedOptions struct {
 
     // Context is the number of unchanged lines shown before and after
     // each change, which lets Apply find the place even when the file
-    // has changed elsewhere (diff -U). Zero means DefaultContext; set
-    // NoContext for none.
+    // has changed elsewhere (diff -U). Zero or negative means
+    // DefaultContext; set NoContext for none.
     Context int
 
     // NoContext shows no unchanged lines, whatever Context says
@@ -1482,7 +1482,8 @@ type UnifiedOptions struct {
     OldHash, NewHash string
 
     // Abbrev is the number of hex digits of each object name on the
-    // "index" line. Zero means 7, as git diff --no-index writes.
+    // "index" line. Zero or negative means 7, as git diff --no-index
+    // writes.
     Abbrev int
 }
 ```

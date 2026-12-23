@@ -29,7 +29,7 @@ type RunOptions struct {
 	// Windows Reload and "sc control <Name> paramchange" work either way.
 	OnReload func()
 	// StopTimeout is how long Run tells the manager a stop may take.
-	// Zero means DefaultStopTimeout.
+	// Zero or negative means DefaultStopTimeout.
 	StopTimeout time.Duration
 }
 

@@ -69,13 +69,13 @@ type Options struct {
 	// MaxBytes bounds the tag data Read loads into memory for one file,
 	// all tags and pictures together, counting decompressed and decoded
 	// sizes and the keys Read builds (such as "TXXX:" plus a
-	// description, or a nested Matroska tag path), in bytes. Zero means
-	// DefaultMaxBytes.
+	// description, or a nested Matroska tag path), in bytes. Zero or
+	// negative means DefaultMaxBytes.
 	MaxBytes int64
-	// MaxFields bounds the number of values in Tags.Fields. Zero means
-	// DefaultMaxFields.
+	// MaxFields bounds the number of values in Tags.Fields. Zero or
+	// negative means DefaultMaxFields.
 	MaxFields int
-	// MaxPictures bounds len(Tags.Pictures). Zero means
+	// MaxPictures bounds len(Tags.Pictures). Zero or negative means
 	// DefaultMaxPictures.
 	MaxPictures int
 	// SkipPictures leaves Tags.Pictures empty and skips picture data

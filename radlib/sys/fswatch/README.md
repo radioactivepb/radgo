@@ -86,9 +86,9 @@ File permissions on Windows are only the read\-only attribute, so a Chmod event 
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Windows backend (ReadDirectoryChangesW) is new in 0.3 and untested on real machines; Options.PollInterval selects polling, as before, if it misbehaves.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Windows backend (ReadDirectoryChangesW) is new in 0.3; the package's tests pass on GitHub's Windows machines and passed on a real Windows 11 PC. Options.PollInterval selects polling, as before, if it misbehaves.
 
-Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 0.3) work on the events of any backend, but have been run only on Linux, with inotify and with polling; on macOS, the BSDs and Windows they are untested.
+Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 0.3) work on the events of any backend. They are tested on Linux, macOS and Windows, and not on the BSDs.
 
 <details><summary>Example</summary>
 <p>

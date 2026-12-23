@@ -74,5 +74,6 @@
 // Experimental: the Linux backend is tested sample for sample against real
 // PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, and
 // the Windows backend under Wine 9.0, not yet by ear on a sound card. The
-// macOS backend has run only against a stand-in for Audio Queues.
+// macOS backend is tested against a stand-in for Audio Queues, and on
+// GitHub's Macs it plays to their virtual devices.
 package sound

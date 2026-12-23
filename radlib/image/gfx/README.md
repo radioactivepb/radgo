@@ -1332,7 +1332,7 @@ type StrokeStyle struct {
     Join  Join
     Cap   Cap
     // MiterLimit bounds the ratio of miter length to half the width before
-    // a miter join falls back to a bevel; 0 means 10.
+    // a miter join falls back to a bevel; 0 or negative means 10.
     MiterLimit float64
     // Dash alternates the lengths of dashes and gaps, in user units,
     // starting with a dash; an odd count is repeated to make it even.

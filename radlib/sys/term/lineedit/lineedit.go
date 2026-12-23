@@ -25,7 +25,8 @@ var (
 	ErrClosed      = errors.New("lineedit: editor closed")
 )
 
-// DefaultMaxLine is the longest line, in bytes, when Options.MaxLine is 0.
+// DefaultMaxLine is the longest line, in bytes, when Options.MaxLine is 0
+// or less.
 const DefaultMaxLine = 1 << 20
 
 // escWait is how long an ESC waits for the rest of a sequence.
@@ -76,9 +77,9 @@ type Options struct {
 	// a second Tab lists them above the prompt. It runs on ReadLine's
 	// goroutine and may use Writer.
 	Complete func(text string, cursor int) (start int, c []Completion)
-	// MaxLine is the longest line in bytes; 0 means DefaultMaxLine.
-	// Typing or pasting past it is refused with a bell; in plain mode a
-	// longer line is an ErrTooLarge.
+	// MaxLine is the longest line in bytes; 0 or negative means
+	// DefaultMaxLine. Typing or pasting past it is refused with a bell; in
+	// plain mode a longer line is an ErrTooLarge.
 	MaxLine int
 	// Plain reads plain lines and never edits.
 	Plain bool

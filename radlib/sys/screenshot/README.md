@@ -45,7 +45,7 @@ Area takes points; the image is in pixels \(Shot.Scale is 2 on a Retina display\
 
 ### Status
 
-Experimental: the X11 path has run on Xvfb and against a fake X server, the portal path only against a fake portal, the Windows and macOS paths only on CI runners.
+Experimental: the X11 path has run on Xvfb and against a fake X server, the portal path only against a fake portal, the Windows and macOS paths on CI runners and by hand (0.3): screen and window captures on Windows 11; on macOS a window capture, while the system's picker answered permission denied.
 
 ## Index
 

@@ -15,7 +15,8 @@ import (
 )
 
 // DefaultMaxAnimationBytes is the decoded size DecodeAnimation allows
-// when AnimationOptions.MaxBytes is zero: 128 MiB, at 4 bytes per pixel.
+// when AnimationOptions.MaxBytes is zero or negative: 128 MiB, at 4 bytes
+// per pixel.
 const DefaultMaxAnimationBytes = 128 << 20
 
 // ErrAnimationFormat is returned by DecodeAnimation for data that is not
@@ -27,9 +28,9 @@ var ErrAnimationFormat = errors.New("widget: not a GIF, PNG or WebP image")
 type AnimationOptions struct {
 	// MaxBytes bounds the decoded bytes of all frames together, at 4
 	// bytes per pixel, and the canvas size: the canvas may hold at most
-	// MaxBytes/4 pixels. Zero means DefaultMaxAnimationBytes. An Image
-	// showing the animation holds two more canvas-sized buffers (the
-	// composited canvas and the surface it paints).
+	// MaxBytes/4 pixels. Zero or negative means DefaultMaxAnimationBytes.
+	// An Image showing the animation holds two more canvas-sized buffers
+	// (the composited canvas and the surface it paints).
 	MaxBytes int64
 }
 

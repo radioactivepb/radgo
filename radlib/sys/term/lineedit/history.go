@@ -29,9 +29,10 @@ const DefaultMaxHistoryLine = 64 << 10
 // HistoryOptions configure a [History]. A nil *HistoryOptions means the
 // zero value.
 type HistoryOptions struct {
-	// Max is the number of entries kept; 0 means DefaultMaxHistory.
+	// Max is the number of entries kept; 0 or negative means
+	// DefaultMaxHistory.
 	Max int
-	// MaxLine is the longest entry in bytes; 0 means
+	// MaxLine is the longest entry in bytes; 0 or negative means
 	// DefaultMaxHistoryLine. Longer lines are not added, and longer
 	// entries in a file are skipped.
 	MaxLine int

@@ -68,10 +68,11 @@ type Options struct {
 	Out io.Writer
 	// Mode is how to draw; Auto chooses.
 	Mode Mode
-	// Interval is how often a live display redraws; 0 means 100 ms.
+	// Interval is how often a live display redraws; 0 or negative means 100
+	// ms.
 	Interval time.Duration
 	// PlainInterval is the shortest time between two plain lines for one
-	// bar; 0 means 10 s.
+	// bar; 0 or negative means 10 s.
 	PlainInterval time.Duration
 	// ASCII draws bars and spinners with ASCII only. It is also chosen
 	// for TERM=linux and for a locale that is not UTF-8.

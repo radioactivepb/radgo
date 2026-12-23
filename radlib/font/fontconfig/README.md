@@ -82,7 +82,7 @@ Experimental: checked against fc\-pattern on one Linux configuration (fontconfig
 
 ## Constants
 
-<a name="DefaultMaxFiles"></a>Default limits, used when the Options field is zero.
+<a name="DefaultMaxFiles"></a>Default limits, used when the Options field is zero or negative.
 
 ```go
 const (
@@ -471,9 +471,9 @@ type Options struct {
     Getenv func(string) string
 
     // MaxFiles caps the number of files read, includes counted
-    // (DefaultMaxFiles when zero). MaxBytes caps their total size, so
-    // also the size of any one file (DefaultMaxBytes). MaxDepth caps
-    // <include> nesting (DefaultMaxDepth). Past a limit Load returns
+    // (DefaultMaxFiles when zero or negative). MaxBytes caps their total
+    // size, so also the size of any one file (DefaultMaxBytes). MaxDepth
+    // caps <include> nesting (DefaultMaxDepth). Past a limit Load returns
     // what it has read with an error wrapping ErrTooLarge.
     MaxFiles int
     MaxBytes int64 // bytes, summed over all files

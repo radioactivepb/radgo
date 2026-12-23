@@ -123,7 +123,9 @@
 // signed, and Windows SmartScreen warns about unsigned downloads;
 // WindowsInstallerOptions.Sign is the hook for Authenticode signing. The
 // checksum inside the setup program finds a damaged download, not a
-// changed one. Experimental: new in 0.4; not yet run on Windows.
+// changed one. Experimental: new in 0.4. On GitHub's Windows machines,
+// which run as administrator, the setup program is built and its refusal
+// is tested; installing with it has not been run on Windows.
 //
 // # Caching
 //

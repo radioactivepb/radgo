@@ -93,7 +93,7 @@ b.App(&build.AppSpec{
 })
 ```
 
-The setup program is a small Go program on app/install that the step builds, so the step needs a module that requires radgo. It is not signed, and Windows SmartScreen warns about unsigned downloads; WindowsInstallerOptions.Sign is the hook for Authenticode signing. The checksum inside the setup program finds a damaged download, not a changed one. Experimental: new in 0.4; not yet run on Windows.
+The setup program is a small Go program on app/install that the step builds, so the step needs a module that requires radgo. It is not signed, and Windows SmartScreen warns about unsigned downloads; WindowsInstallerOptions.Sign is the hook for Authenticode signing. The checksum inside the setup program finds a damaged download, not a changed one. Experimental: new in 0.4. On GitHub's Windows machines, which run as administrator, the setup program is built and its refusal is tested; installing with it has not been run on Windows.
 
 ### Caching
 

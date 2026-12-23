@@ -38,7 +38,7 @@ The runtime writes only the crashing goroutine's stack unless GOTRACEBACK (or ru
 
 ### Status
 
-Experimental: new in v0.3. Tested on Linux (crashes in a child process: panics in goroutines, a fatal error, crash.Go). The Windows file claim (CreateFile without sharing) and macOS are compile\-checked for windows and darwin but have not been run on a real Windows or macOS machine. On AIX, Solaris (illumos has flock) and systems that are neither Unix nor Windows, Pending cannot tell a running copy's file from a finished one.
+Experimental: new in v0.3. Tested on Linux (crashes in a child process: panics in goroutines, a fatal error, crash.Go). The same tests, the Windows file claim (CreateFile without sharing) among them, run on GitHub's Windows and macOS machines; neither has been tried on a real one. On AIX, Solaris (illumos has flock) and systems that are neither Unix nor Windows, Pending cannot tell a running copy's file from a finished one.
 
 <details><summary>Example</summary>
 <p>

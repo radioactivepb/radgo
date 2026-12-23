@@ -27,7 +27,7 @@ Everything a program prints is untrusted, and over ssh it comes from another mac
 
 ### Platforms
 
-View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its tests run once on a Mac), ConPTY on Windows (run only on CI runners, with an open bug, radgo \#56). Attach takes any stream, so a View works without a pty too (an ssh session, a serial port).
+View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (tested on GitHub's Macs), ConPTY on Windows (tested on CI runners). The view was also tried by hand on Windows 11 and macOS (0.3); resizing left copies of lines on Windows. Attach takes any stream, so a View works without a pty too (an ssh session, a serial port).
 
 ### Status
 
@@ -87,7 +87,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 
 ## Constants
 
-<a name="DefaultMaxPending"></a>DefaultMaxPending is how many bytes Output.Writer queues before it blocks, when Options.MaxPending is zero.
+<a name="DefaultMaxPending"></a>DefaultMaxPending is how many bytes Output.Writer queues before it blocks, when Options.MaxPending is zero or negative.
 
 ```go
 const DefaultMaxPending = 4 << 20
@@ -168,7 +168,7 @@ type Options struct {
     // for double-click selection; "" means vt.DefaultWordSeparators.
     WordSeparators string
     // MaxPending bounds the bytes Output.Writer queues, as for
-    // DefaultMaxPending; 0 means DefaultMaxPending.
+    // DefaultMaxPending; 0 or negative means DefaultMaxPending.
     MaxPending int
     // OnLink is called with an OSC 8 link's URI when the user clicks it
     // with Primary held. The URI comes from the program's output: treat

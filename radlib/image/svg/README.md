@@ -680,7 +680,7 @@ type FontSetOptions struct {
     // families by the installed fonts. Names
     // compare in lower case.
     Generic map[string][]string
-    // MaxOpen is the number of faces kept open; 0 means 32.
+    // MaxOpen is the number of faces kept open; 0 or negative means 32.
     MaxOpen int
 }
 ```

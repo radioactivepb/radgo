@@ -100,6 +100,8 @@
 //
 // Experimental: the Linux backend is tested against an MPRIS client on a
 // private D-Bus daemon, not yet against GNOME Shell or KDE Plasma
-// themselves. The Windows and macOS backends have not run on a real
-// machine.
+// themselves. The Windows and macOS backends were tried by hand (0.3, on
+// Windows 11 and macOS): the track showed and the media keys arrived.
+// Windows called the app "Unknown app"; the change to
+// Options.DesktopEntry made for that has not been seen on a real machine.
 package nowplaying

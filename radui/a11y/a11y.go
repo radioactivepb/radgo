@@ -16,8 +16,8 @@
 // called window.NewApp), and Options.Native must give each window's
 // NSView (window.Window.Native). AppKit asks the elements the adapter
 // makes for what they show without calling into Go, except for a part
-// of a text field's text, which a goroutine answers from the latest tree
-// while AppKit waits; requests come back as calls recorded while the
+// of a text field's text and what can be set on an element, which a
+// goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the
 // window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
 // environment variable RADUI_A11Y set to a true value (for Accessibility

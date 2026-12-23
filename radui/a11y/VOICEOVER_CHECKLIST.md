@@ -248,6 +248,16 @@ is that the role, name, value and state are all there and right.
 70. Quit the app with File > Quit while VoiceOver is on. Expected: no
     crash report.
 
+70a. In `examples/composer`, move the VoiceOver cursor with VO-Right from
+    the toolbar to the message field, without Tab or a click, and type.
+    Expected: the letters arrive in the field (issue #244). If they do
+    not, press VO-Shift-Command-F4 (keyboard focus to the VoiceOver
+    cursor) and type again; note which of the two worked.
+70b. In the gallery's "Lists" tab, VO-Right from the element before the
+    big list, over the list and the tree, without interacting. Expected:
+    the cursor stops once on each and goes on; it is not pulled into
+    their rows.
+
 ## L. Accessibility Inspector (Xcode > Open Developer Tool >
 Accessibility Inspector)
 

@@ -37,6 +37,8 @@ var settableMethod = sync.OnceValue(func() []axMethod {
 		case value:
 			a.R0 = b2u(s.text)
 		default:
+			pool := darwin.PoolPush()
+			defer darwin.PoolPop(pool)
 			a.R0 = ffi.Call(super, a.Ints[0], a.Ints[1], a.Ints[2])
 		}
 	})

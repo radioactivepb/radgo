@@ -456,6 +456,11 @@ func (l *local) two(p, q string, fn func(d *folder, a string, e *folder, b strin
 func (l *local) move(from, to string) error {
 	return l.two(from, to, func(d *folder, a string, e *folder, b string) error {
 		err := moveNoReplace(d, a, e, b)
+		if errors.Is(err, fs.ErrNotExist) {
+			if c, ok := composed(d, a); ok {
+				err = moveNoReplace(d, c, e, b)
+			}
+		}
 		if isCrossDevice(err) {
 			err = fmt.Errorf("%w: %w", errCrossDevice, err)
 		}

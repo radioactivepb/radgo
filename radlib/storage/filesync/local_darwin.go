@@ -6,6 +6,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // System call numbers from xnu's bsd/kern/syscalls.master.
@@ -22,6 +24,22 @@ const (
 func renameFlagsNum() uintptr { return 488 } // renameatx_np
 
 func exchangeWorks(*folder) bool { return true }
+
+// composed returns another spelling of name for a file that is there but
+// could not be renamed. On FAT, macOS lists "é" as "e" and an accent. It finds
+// a file by such a name, except to rename it; that takes the "é" of the disk.
+func composed(d *folder, name string) (string, bool) {
+	c := norm.NFC.String(name)
+	if c == name {
+		return "", false
+	}
+	was, err := d.root.Lstat(name)
+	if err != nil {
+		return "", false
+	}
+	is, err := d.root.Lstat(c)
+	return c, err == nil && os.SameFile(was, is)
+}
 
 func changeTime(fi fs.FileInfo) int64 {
 	st, ok := fi.Sys().(*syscall.Stat_t)

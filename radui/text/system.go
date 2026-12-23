@@ -161,14 +161,17 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 // Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
 // SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
 var fallbackFamilies = []string{
-	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue", "Arial Unicode MS", "Arial",
+	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue",
+	// Arial Unicode MS has many scripts, but its Lao marks stand beside
+	// their letters, so macOS's Lao font comes first.
+	"Lao Sangam MN", "Arial Unicode MS", "Arial",
 	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
 	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
 	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
 	"Apple SD Gothic Neo", "Malgun Gothic",
 	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
 	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
-	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
+	"Noto Sans Lao", "Lao UI",
 	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
 	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",

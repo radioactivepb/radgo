@@ -35,7 +35,7 @@ func TestDropFolder(t *testing.T) {
 func TestSweepDrops(t *testing.T) {
 	tmp := t.TempDir()
 	gone := []string{"radui-drop-41-123", "radui-drop-42-9"}
-	kept := []string{"radui-drop-7-55", "radui-drop-123", "radui-drop--5", "radui-drop-x-1", "radui-drop--41-1", "radui-drag-41-1", "other"}
+	kept := []string{"radui-drop-7-55", "radui-drop-123", "radui-drop--5", "radui-drop-x-1", "radui-drop--41-1", "radui-drop-+41-1", "radui-drop-0-1", "radui-drop-4294967337-1", "radui-drag-41-1", "other"}
 	for _, n := range slices.Concat(gone, kept) {
 		if err := os.MkdirAll(filepath.Join(tmp, n, "1", "sub"), 0o700); err != nil {
 			t.Fatal(err)

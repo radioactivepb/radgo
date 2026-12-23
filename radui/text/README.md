@@ -45,13 +45,17 @@ Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "sligh
 
 ### Line breaking
 
-Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
+Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. Where these scripts wrap may change in any release, as the lists and the algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
 
 ### Units and concurrency
 
 Face sizes and every measurement (advances, metrics, layout positions) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.
 
 A parsed Font is read\-only and safe for concurrent use, so one set of fonts can serve every window and goroutine. Faces and Layouts are plain values: share them read\-only, or give each goroutine its own. A Renderer (its glyph cache) and a Catalog are for one goroutine at a time.
+
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -96,6 +100,7 @@ func main() {
   - [func (c \*Catalog) Monospace(weight int) ([]\*Font, error)](<#Catalog.Monospace>)
   - [func (c \*Catalog) UI(weight int) ([]\*Font, error)](<#Catalog.UI>)
   - [func (c \*Catalog) UIItalic(weight int) ([]\*Font, error)](<#Catalog.UIItalic>)
+- [type ColorRange](<#ColorRange>)
 - [type Face](<#Face>)
   - [func NewFace(size float64, fonts ...\*Font) \*Face](<#NewFace>)
   - [func (f \*Face) Advance(s string) float64](<#Face.Advance>)
@@ -136,6 +141,7 @@ func main() {
   - [func (r \*Renderer) CacheSize() (glyphs, bytes int)](<#Renderer.CacheSize>)
   - [func (r \*Renderer) DrawLayout(c gfx.Canvas, l \*Layout, x, y float64, paint gfx.Paint)](<#Renderer.DrawLayout>)
   - [func (r \*Renderer) DrawRich(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint)](<#Renderer.DrawRich>)
+  - [func (r \*Renderer) DrawRichColors(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)](<#Renderer.DrawRichColors>)
   - [func (r \*Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)](<#Renderer.DrawRun>)
   - [func (r \*Renderer) DrawString(c gfx.Canvas, f \*Face, s string, x, y float64, paint gfx.Paint)](<#Renderer.DrawString>)
 - [type RichLayout](<#RichLayout>)
@@ -236,6 +242,18 @@ func (c *Catalog) UIItalic(weight int) ([]*Font, error)
 ```
 
 UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic, its upright style comes first. Errors are as for UI.
+
+<a name="ColorRange"></a>
+## type ColorRange
+
+ColorRange is a colour for bytes \[Start, End\) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
+
+```go
+type ColorRange struct {
+    Start, End int
+    Color      gfx.Color
+}
+```
 
 <a name="Face"></a>
 ## type Face
@@ -931,6 +949,15 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 ```
 
 DrawRich draws a rich layout with its top left at (x, y): span backgrounds, then the text, then underlines and strikethroughs. Spans without a colour use paint. Backgrounds and lines of superscript and subscript spans follow the raised or lowered text.
+
+<a name="Renderer.DrawRichColors"></a>
+### func (\*Renderer) DrawRichColors
+
+```go
+func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)
+```
+
+DrawRichColors is DrawRich with the text in ranges, and its underlines and strikethroughs, in the ranges' colours in place of the spans' own, as for links on a selection. The layout stays as it is and each glyph is drawn once, so text in a PDF stays whole. A glyph has one colour, that of the first byte it shows: a range that ends inside a ligature does not cut it. ranges must be in order and not overlap; a zero colour changes nothing. Experimental: new in 0.4.
 
 <a name="Renderer.DrawRun"></a>
 ### func (\*Renderer) DrawRun

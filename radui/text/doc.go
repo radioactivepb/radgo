@@ -86,9 +86,9 @@
 // Lines wrap at the break opportunities of UAX #14
 // (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces
 // between words, so for them Layout asks radlib/unicode/linebreak/dict,
-// which finds word boundaries with ICU's word lists and algorithm. That
-// package is Experimental: where these scripts wrap may change in any
-// release. It adds about 580 KB to a program (word lists and code). Each
+// which finds word boundaries with ICU's word lists and algorithm. Where
+// these scripts wrap may change in any release, as the lists and the
+// algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each
 // script's list is built the first time text in that script is laid out
 // (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then
 // kept.
@@ -109,4 +109,9 @@
 // fonts can serve every window and goroutine. Faces and Layouts are plain
 // values: share them read-only, or give each goroutine its own. A Renderer
 // (its glyph cache) and a Catalog are for one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package text

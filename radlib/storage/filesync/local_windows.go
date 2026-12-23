@@ -15,6 +15,9 @@ var (
 	kernel32        = syscall.NewLazyDLL("kernel32.dll")
 	procMoveFileExW = kernel32.NewProc("MoveFileExW")
 	procReOpenFile  = kernel32.NewProc("ReOpenFile")
+
+	procGetVolumeInformationByHandle = kernel32.NewProc("GetVolumeInformationByHandleW")
+	procGetFinalPathNameByHandle     = kernel32.NewProc("GetFinalPathNameByHandleW")
 )
 
 const (
@@ -24,6 +27,7 @@ const (
 	errorAccessDenied     syscall.Errno = 5
 	errorNotSameDevice    syscall.Errno = 17
 	errorSharingViolation syscall.Errno = 32
+	errorWriteProtect     syscall.Errno = 19
 	errorHandleDiskFull   syscall.Errno = 39
 	errorDiskFull         syscall.Errno = 112
 	errorDirNotEmpty      syscall.Errno = 145
@@ -40,10 +44,18 @@ func isFull(err error) bool {
 
 func isTooManyOpen(err error) bool { return errors.Is(err, errTooManyOpen) }
 
+// isBusy reports whether a file could not be opened or flushed because
+// somebody has it open. A file that is being deleted denies access to those
+// who open it. In a flush that comes from a file that we may only read, which
+// will not change.
+func isBusy(err error, flush bool) bool {
+	return errors.Is(err, errorSharingViolation) || !flush && errors.Is(err, errorAccessDenied)
+}
+
 // isHeld reports whether a file could not be looked at for a reason that may
 // pass, not for its name.
 func isHeld(err error) bool {
-	return errors.Is(err, errorSharingViolation) || errors.Is(err, errorAccessDenied)
+	return errors.Is(err, errorSharingViolation) || errors.Is(err, fs.ErrPermission) // ERROR_ACCESS_DENIED is one
 }
 
 func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
@@ -73,8 +85,8 @@ func retry(d *folder, fn func() error) error {
 }
 
 // moveNoReplace uses MoveFileEx without MOVEFILE_REPLACE_EXISTING, which
-// fails when there is something, and with MOVEFILE_WRITE_THROUGH, which
-// returns only once the move is on disk.
+// fails when there is something. Unless syncDirs sees to it later, it also
+// has MOVEFILE_WRITE_THROUGH, which returns only once the move is on disk.
 func moveNoReplace(d *folder, a string, e *folder, b string) error {
 	from, err := syscall.UTF16PtrFromString(longPath(filepath.Join(d.path, a)))
 	if err != nil {
@@ -84,8 +96,12 @@ func moveNoReplace(d *folder, a string, e *folder, b string) error {
 	if err != nil {
 		return err
 	}
+	flags := uintptr(movefileWriteThrough)
+	if movesWait(d) && movesWait(e) {
+		flags = 0
+	}
 	return retry(d, func() error {
-		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), movefileWriteThrough)
+		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), flags)
 		if r != 0 {
 			return nil
 		}
@@ -162,10 +178,112 @@ func syncRead(f *os.File) error {
 	return syscall.FlushFileBuffers(h)
 }
 
-// foldersNeedSync is false: MOVEFILE_WRITE_THROUGH has seen to it.
-const foldersNeedSync = false
+// movesWait reports whether moves in a folder are durable only after
+// syncDirs. That is so on local NTFS drives, where one flush of the folder
+// does for all of them, and each move that writes through costs a flush of
+// the drive. Other file systems take the flush of a folder and do nothing
+// (MS-FSA 2.1.5.7, note 80), so there each move writes through.
+func movesWait(d *folder) bool {
+	if wait, ok := d.lazy[d.path]; ok {
+		return wait
+	}
+	r, err := d.root.Open(".")
+	if err != nil {
+		return false // for now
+	}
+	defer r.Close()
+	if !localNTFS(r) {
+		d.lazy[d.path] = false
+		return false
+	}
+	f, err := openWritable(d)
+	if err != nil && !mayNotWrite(err) {
+		return false // for now: perhaps somebody else has it open
+	}
+	if err == nil {
+		f.Close()
+	}
+	d.lazy[d.path] = err == nil
+	return err == nil
+}
 
-func syncFolder(*os.File) error { return nil }
+// mayNotWrite reports whether an error says that we have no right to write
+// there, or that nobody can.
+func mayNotWrite(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, errorWriteProtect)
+}
+
+func localNTFS(f *os.File) bool {
+	var name [32]uint16
+	if r, _, _ := procGetVolumeInformationByHandle.Call(f.Fd(), 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&name)), uintptr(len(name))); r == 0 || syscall.UTF16ToString(name[:]) != "NTFS" {
+		return false
+	}
+	// A server's drive has the name of the file system there. Only a volume
+	// of this machine has a GUID.
+	const volumeNameGUID = 1
+	r, _, _ := procGetFinalPathNameByHandle.Call(f.Fd(), 0, 0, volumeNameGUID)
+	return r != 0
+}
+
+// openWritable opens a folder for writing, which its flush asks for.
+// ReOpenFile and os.Root do not do that with folders.
+func openWritable(d *folder) (*os.File, error) {
+	p, err := syscall.UTF16PtrFromString(longPath(d.path))
+	if err != nil {
+		return nil, err
+	}
+	h, err := syscall.CreateFile(p, syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
+		syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(h), d.path)
+	// Moves go by the path too, and it may lead to another one by now.
+	was, err := d.root.Stat(".")
+	if err == nil {
+		var is fs.FileInfo
+		if is, err = f.Stat(); err == nil && !os.SameFile(was, is) {
+			err = ErrChanged
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// needNotSync reports whether an error that keeps a folder from being
+// opened for syncDirs is none: if no move there relied on it, and we have no
+// right to or know that it has no use.
+func (l *local) needNotSync(p string, err error) bool {
+	wait, sure := l.lazy[filepath.Join(l.path, filepath.FromSlash(p))]
+	return !wait && (mayNotWrite(err) || sure && !errors.Is(err, fs.ErrNotExist))
+}
+
+// openForSync opens a folder for its flush, or returns nil if that has no
+// use: on other drives, and in folders that we may not write to.
+func openForSync(d *folder) (f *os.File, err error) {
+	if !movesWait(d) {
+		if _, sure := d.lazy[d.path]; sure {
+			return nil, nil
+		}
+	}
+	err = retry(d, func() error {
+		f, err = openWritable(d)
+		return err
+	})
+	return f, err
+}
+
+// syncFolder makes the names in a folder durable. On a write-protected drive
+// they are.
+func syncFolder(f *os.File) error {
+	if err := f.Sync(); !errors.Is(err, errorWriteProtect) {
+		return err
+	}
+	return nil
+}
 
 func flushAll(list []flushFile) []error { return flushEach(list) }
 

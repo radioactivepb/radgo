@@ -32,6 +32,12 @@
 // It needs a Hunspell dictionary on disk (spell.OpenLang finds the
 // installed ones); without one there is nothing to check against. It
 // checks words, not grammar.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package spellcheck
 
 import (

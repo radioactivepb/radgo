@@ -52,7 +52,10 @@
 //
 // # Limits
 //
-// The server is untrusted. Incoming messages are bounded
+// The server is untrusted, but what it runs is not held back: a language
+// server may run code that the project chooses (build scripts, plugins), so
+// ask the user before ServerConfig.Start for a folder from a stranger.
+// Incoming messages are bounded
 // (Options.MaxMessageSize), as are the items of one answer
 // (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error
 // (Options.MaxStderrBytes). Positions out of range are clamped to the

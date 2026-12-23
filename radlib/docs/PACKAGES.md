@@ -9,6 +9,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
 | [`app/cron`](../app/cron) | parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads. |
 | [`app/install`](../app/install) | installs a program for the current user, without administrator rights, and uninstalls it. |
+| [`app/install/setup`](../app/install/setup) | is the program inside the Windows setup programs that app/build's Builder.WindowsInstaller makes; a program does not import it. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/logging`](../app/logging) | gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
@@ -181,7 +182,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |
 | [`sys/dirs`](../sys/dirs) | finds the standard places for an application's files and the user's own folders. |
-| [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux and User Account Control on Windows (macOS is planned for 0.4). |
+| [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux, User Account Control on Windows and Authorization Services on macOS. |
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |
 | [`sys/ffi/dynlink`](../sys/ffi/dynlink) | gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. |
 | [`sys/fileop`](../sys/fileop) | copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists. |

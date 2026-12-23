@@ -90,7 +90,7 @@ Every function is safe to call from several goroutines at once and keeps no stat
 
 ### Status
 
-Experimental: new in v0.3, outside the compatibility promise until it graduates. Pure Go; it does no I/O, so it behaves the same on every platform.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Pure Go; it does no I/O, so it behaves the same on every platform.
 
 Conformance, checked with the tools as black boxes (their source was not read): Myers scripts are minimal (the same edit distance as diff \-\-minimal, and against an O(N\*M) table in the tests), and Unified output is byte\-identical to diff \-u \-\-minimal (GNU diffutils 3.10) and git diff \-\-no\-index \-\-minimal \-\-no\-indent\-heuristic (git 2.43) in about 97% of random small\-alphabet cases; the rest pick a different one of several shortest scripts. Apply agrees with GNU patch 2.7.6 (patched text, applied and rejected hunks, the printed line, offset and fuzz, .rej contents, \-R and \-N) on 20,000 random cases. A golden set of these answers in testdata runs with the default tests.
 

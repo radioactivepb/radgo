@@ -68,7 +68,7 @@ type Options struct {
 	GFM bool
 
 	// Schemes lists the URL schemes linked when written "scheme://",
-	// compared without case. Empty means DefaultSchemes.
+	// compared without case. Empty means DefaultSchemes().
 	Schemes []string
 
 	// BareDomains also links domain names without "www." whose top-level
@@ -76,8 +76,9 @@ type Options struct {
 	BareDomains bool
 }
 
-// DefaultSchemes are the schemes linked when Options.Schemes is empty.
-var DefaultSchemes = []string{"http", "https", "ftp"}
+// DefaultSchemes returns the schemes linked when Options.Schemes is
+// empty: http, https and ftp. The slice is a new one at each call.
+func DefaultSchemes() []string { return []string{"http", "https", "ftp"} }
 
 // Find returns the links in s, in order and not overlapping. It runs in
 // time linear in len(s).
@@ -87,7 +88,7 @@ func Find(s string, o *Options) []Link {
 		ao = autolink.Options{GFM: o.GFM, Schemes: o.Schemes, BareDomains: o.BareDomains, PublicDomain: publicDomain}
 	}
 	if ao.GFM || len(ao.Schemes) == 0 {
-		ao.Schemes = DefaultSchemes
+		ao.Schemes = DefaultSchemes()
 	}
 	found := autolink.Find(s, ao)
 	if len(found) == 0 {

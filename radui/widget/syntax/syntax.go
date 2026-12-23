@@ -26,6 +26,11 @@
 // grammars are regular-expression based, so very large code blocks are
 // slow to colour (see PLAN.md reviewer notes). It colours text; it does
 // not parse code or check it.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package syntax
 
 import (

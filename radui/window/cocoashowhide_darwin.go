@@ -46,3 +46,8 @@ func (cw *cocoaWindow) setKeepAbove(on bool) bool {
 	cw.relevelTools()                           // they may follow this one's level
 	return true
 }
+
+func (cw *cocoaWindow) setShortcutCapture(on bool) bool {
+	cw.shortcutCapture = on // handle reads it
+	return true
+}

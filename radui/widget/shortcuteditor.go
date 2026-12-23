@@ -23,6 +23,11 @@ import (
 // Tab or Shift+Tab is not recorded: it moves the focus as usual, which
 // cancels the recording.
 //
+// While it records, the editor turns on its host's ShortcutCapturer
+// (window.Window.SetShortcutCapture), so on macOS keys that the menu bar
+// takes, such as Command-Q, Command-H or Command-W, are recorded rather
+// than run.
+//
 // Two actions with a shortcut in common (Keymap.Conflicts) are both
 // marked in the table, and the line under it names the other actions
 // when one of them is selected; a key press then runs only the first
@@ -299,6 +304,13 @@ func (e *ShortcutEditor) record(a *Action, add bool) bool {
 		e.rec.SetHidden(true)
 		return false
 	}
+	// Only now: moving the focus may have ended another editor's
+	// recording, which turns the capture off.
+	e.rec.releaseKeys()
+	if h, ok := r.host.(ShortcutCapturer); ok {
+		h.SetShortcutCapture(true)
+		e.rec.capture = h
+	}
 	e.changed()
 	return true
 }
@@ -331,6 +343,7 @@ func (e *ShortcutEditor) stopRecording(refocus bool) {
 		return
 	}
 	e.recording = nil
+	e.rec.releaseKeys()
 	if refocus && e.root != nil {
 		e.root.SetFocus(e.table.List())
 	}
@@ -345,7 +358,22 @@ type shortcutRecorder struct {
 	label *Label
 	// Description is read out with the prompt: the action's label.
 	Description string
+	// capture is the host whose key capture is on, or nil: kept, since
+	// the recorder may have left its Root when it turns it off.
+	capture ShortcutCapturer
 }
+
+// releaseKeys gives the system its keys back.
+func (r *shortcutRecorder) releaseKeys() {
+	if r.capture != nil {
+		r.capture.SetShortcutCapture(false)
+		r.capture = nil
+	}
+}
+
+// detachHook ends the recording when the editor leaves the tree, which
+// takes the focus away without a FocusEvent.
+func (r *shortcutRecorder) detachHook() { r.ed.stopRecording(false) }
 
 func newShortcutRecorder(ed *ShortcutEditor) *shortcutRecorder {
 	r := &shortcutRecorder{ed: ed, label: NewLabel("")}

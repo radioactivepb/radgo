@@ -336,12 +336,21 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
           RADUI_E2E: "1"
+          # TestWinDragImageToBrowserE2E starts this browser (radgo #119,
+          # #65) on the 64-bit runners; without it the test skips.
+          RADUI_E2E_BROWSER: ${{ matrix.goarch != '386' && 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' || '' }}
         # -p 1: one test binary at a time, so no other test's window
         # takes activation from a popup under test.
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
             ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
+          # The browser drag once more, with Chrome.
+          chrome='C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if [ -n "$RADUI_E2E_BROWSER" ] && [ -f "$chrome" ]; then
+            RADUI_E2E_BROWSER="$chrome" go test -json -count=1 -timeout 5m -run '^TestWinDragImageToBrowserE2E$' \
+              ./radui/window >> "$RUNNER_TEMP/e2e.json" || rc=$?
+          fi
           # The test output and build errors (build-output events), as -v shows them.
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
@@ -363,6 +372,11 @@ jobs:
         # the keyboard from the one under test.
         run: |
           rc=0
+          # The print panel's Print button is off without a printer. This
+          # one leads nowhere, and the tests print to files.
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            scripts/ci-mac-printer.sh || echo "::warning::no printer added: the tests that press Print skip"
+          fi
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
             ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }

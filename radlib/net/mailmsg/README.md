@@ -41,7 +41,7 @@ A non\-ASCII local part ("josé@example.com") cannot be encoded and is written i
 
 ### Status
 
-Experimental: new in 0.3. Checked by reading the output back with net/mail, mime/multipart and mime.WordDecoder, and with Python's email package (see radlib/internal/interop), which decodes every value and reports no defect other than the RFC 2047 name parameter and RFC 6532 addresses. How mail programs show the result (the RFC 2047 name parameter, inline images in Outlook) is on the 0.3 smoke list and not yet checked.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked by reading the output back with net/mail, mime/multipart and mime.WordDecoder, and with Python's email package (see radlib/internal/interop), which decodes every value and reports no defect other than the RFC 2047 name parameter and RFC 6532 addresses. How mail programs show the result (the RFC 2047 name parameter, inline images in Outlook) is not yet checked.
 
 ## Index
 
@@ -84,8 +84,9 @@ var (
     // ContentID, or inline parts in a message without HTML.
     ErrMissingContentID = errors.New("mailmsg: inline part without content ID, or without HTML")
     // ErrUnsupportedType is returned for a part whose content type is
-    // multipart/* or message/*, which this package does not build.
-    ErrUnsupportedType = errors.New("mailmsg: unsupported part content type")
+    // multipart/* or message/*, which this package does not build. It
+    // matches errors.ErrUnsupported.
+    ErrUnsupportedType = errs.Unsupported("mailmsg: unsupported part content type")
 )
 ```
 

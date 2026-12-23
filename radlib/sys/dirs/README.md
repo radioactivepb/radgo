@@ -257,7 +257,7 @@ LogDir is the application's own log directory.
 func (a App) RuntimeDir() string
 ```
 
-RuntimeDir is the application's runtime directory: inside XDG\_RUNTIME\_DIR when there is one, else the fallback in the temporary directory. Create it with EnsurePrivate, which refuses a fallback another user made first.
+RuntimeDir is the application's runtime directory: inside XDG\_RUNTIME\_DIR when there is one, else the fallback in the temporary directory. Create it with EnsurePrivate, which on Unix refuses a fallback another user made first. On Windows nothing checks it: see TempRuntimeDir.
 
 <a name="App.StateDir"></a>
 ### func (App) StateDir
@@ -461,7 +461,7 @@ StateHome is where state that should persist but is not worth backing up goes (l
 func (d *Dirs) TempRuntimeDir(app string) string
 ```
 
-TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory (%TMP%, %TEMP%, or AppData\\Local\\Temp), or "" if that is unknown. Releases before this change (v0.4.0 and earlier) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks (app/instance would not find a running instance of the other version).
+TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory (%TMP%, %TEMP%, or AppData\\Local\\Temp), or "" if that is unknown. Old releases of radlib-go (0.4 and earlier) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks. On Windows EnsurePrivate checks nothing, so the directory is as private as the one TMP names; one in StateHome is private to the user.
 
 <a name="Dirs.User"></a>
 ### func (\*Dirs) User

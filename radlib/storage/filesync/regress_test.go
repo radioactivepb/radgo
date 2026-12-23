@@ -3,6 +3,8 @@ package filesync
 import (
 	"errors"
 	"io/fs"
+	"math/rand"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -357,5 +359,86 @@ func TestHeldBadName(t *testing.T) {
 	hold(errors.New("no such device"))
 	if r, err := p.later(); err != nil || !has(r.Skipped, A, "nul.txt", ErrName) {
 		t.Errorf("a device: %+v, %v", r, err)
+	}
+}
+
+// A run is killed after it deleted a file, alone or with its folder, and the
+// power fails during the next one, once that has forgotten the file. It must
+// not come back.
+func TestKilledThenPowerCut(t *testing.T) {
+	cut := errors.New("cut")
+	for _, gone := range []string{"d/x", "d"} {
+		for seed := range int64(200) {
+			p := newMemPair(t, 1)
+			p.save(p.a, "other", "o")
+			p.mkdir(p.a, "d")
+			p.save(p.a, "d/x", "one")
+			p.sync()
+			p.a.settle()
+			p.b.settle()
+			p.now = p.now.Add(time.Hour)
+			p.a.removeAll(gone)
+			p.a.settle()
+			killed := false
+			p.hook = func(_ Side, op string, paths ...string) error {
+				if killed {
+					return cut
+				}
+				if gone == "d" {
+					killed = op == "rmdir" && paths[0] == "d"
+				} else {
+					killed = op == "move" && strings.Contains(paths[0], "-h")
+				}
+				return nil
+			}
+			if _, err := p.s.Sync(ctx); err == nil || !killed {
+				t.Fatalf("Sync: %v", err)
+			}
+			p.hook = nil
+			p.sync()
+			p.b.powerCut(rand.New(rand.NewSource(seed)))
+			p.sync()
+			for _, d := range []*memDisk{p.a, p.b} {
+				for f := range d.files(false) {
+					if f != "other" && f != "d/" && !strings.HasPrefix(f, oldName+"/") {
+						t.Fatalf("%s, seed %d: %s came back", gone, seed, f)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A synced folder with another one in it is a link now. Its files are
+// forgotten, and the rest is synced.
+func TestFolderBecomesLink(t *testing.T) {
+	p := newPair(t, nil)
+	if err := os.MkdirAll(filepath.Join(p.a.dir, "d", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.a.write("d/sub/x", "one", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.a.write("o", "one", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(tempDir(t), "d")
+	if err := os.Rename(filepath.Join(p.a.dir, "d"), other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(p.a.dir, "d")); err != nil {
+		t.Skip(err)
+	}
+	if err := p.a.write("new", "one", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.s.Sync(ctx); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(p.b.dir, "new")); err != nil {
+		t.Error(err)
 	}
 }

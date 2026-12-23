@@ -81,6 +81,10 @@ func TestPartialRepaintRandomRegions(t *testing.T) {
 // Random changes to random widgets, each frame presented with damage
 // into rotating buffers, always show what a full repaint shows.
 func TestPartialRepaintRandomChanges(t *testing.T) {
+	rounds := 60
+	if smallRuns() {
+		rounds = 20
+	}
 	for _, scale := range repaintScales {
 		for _, buffers := range []int{1, 3} {
 			t.Run(fmt.Sprintf("%v/%d", scale, buffers), func(t *testing.T) {
@@ -147,7 +151,7 @@ func TestPartialRepaintRandomChanges(t *testing.T) {
 						return fmt.Sprint("window focus ", f)
 					},
 				}
-				for i := 0; i < 60; i++ {
+				for i := 0; i < rounds; i++ {
 					what := steps[rng.IntN(len(steps))]()
 					for k := 0; k < 200 && (k == 0 || r.Deadline() == 0); k++ {
 						now = now.Add(time.Second / 60)

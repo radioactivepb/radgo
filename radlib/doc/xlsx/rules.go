@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // RuleType is the kind of a conditional formatting rule.
@@ -42,16 +43,41 @@ type ConditionalFormat struct {
 	Rules []Rule
 }
 
+// Operator is a comparison in a Rule or a Validation: "between",
+// "notBetween", "equal", "notEqual", "greaterThan", "lessThan",
+// "greaterThanOrEqual" or "lessThanOrEqual". Other rule types may use
+// values of their own ("containsText", ...).
+//
+// Experimental: new in 0.4.
+type Operator string
+
+// ThresholdType says what a Threshold's Value is: "min", "max", "num",
+// "percent", "percentile" or "formula".
+//
+// Experimental: new in 0.4.
+type ThresholdType string
+
+// ValidationType is what a Validation allows: "list", "whole",
+// "decimal", "date", "time", "textLength" or "custom" ("" when reading
+// means any value, used for an input prompt alone).
+//
+// Experimental: new in 0.4.
+type ValidationType string
+
+// ErrorStyle says what happens when a validated value is refused: "" or
+// "stop" (the value is refused), "warning" or "information" (the user
+// may keep the value).
+//
+// Experimental: new in 0.4.
+type ErrorStyle string
+
 // Rule is one conditional formatting rule.
 //
 // Experimental: new in 0.3.
 type Rule struct {
 	Type RuleType
-	// Operator compares for RuleCellIs: "between", "notBetween",
-	// "equal", "notEqual", "greaterThan", "lessThan",
-	// "greaterThanOrEqual", "lessThanOrEqual". Other rule types may use
-	// it too ("containsText", ...).
-	Operator string
+	// Operator compares for RuleCellIs. Other rule types may use it too.
+	Operator Operator
 	// Formulas are the rule's formulas, without "=", as Excel stores
 	// them: references are relative to the top-left cell of the first
 	// range.
@@ -71,13 +97,13 @@ type Rule struct {
 	Bar *DataBar
 }
 
-// Threshold is a point of a colour scale or data bar: Type "min", "max",
-// "num", "percent", "percentile" or "formula", with Value the number or
-// formula for the last four.
+// Threshold is a point of a colour scale or data bar, with Value the
+// number or formula for every Type but "min" and "max".
 //
 // Experimental: new in 0.3.
 type Threshold struct {
-	Type, Value string
+	Type  ThresholdType
+	Value string
 }
 
 // ColorStop is a colour of a colour scale at a threshold.
@@ -104,14 +130,10 @@ type DataBar struct {
 type Validation struct {
 	// Ranges are the cells validated.
 	Ranges []Range
-	// Type is "list", "whole", "decimal", "date", "time",
-	// "textLength" or "custom" ("" when reading means any value, used
-	// for an input prompt alone).
-	Type string
-	// Operator is "between" (or "" for it), "notBetween", "equal",
-	// "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual" or
-	// "lessThanOrEqual".
-	Operator string
+	// Type is what is allowed.
+	Type ValidationType
+	// Operator compares with Formula1 and Formula2; "" means "between".
+	Operator Operator
 	// Formula1 and Formula2 are the limits, without "=": numbers, dates
 	// as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
 	// for "custom" a formula that must be true.
@@ -128,9 +150,8 @@ type Validation struct {
 	// PromptTitle and Prompt are shown when a cell is selected;
 	// ErrorTitle and Error when a value is refused.
 	PromptTitle, Prompt, ErrorTitle, Error string
-	// ErrorStyle is "" (stop: the value is refused), "warning" or
-	// "information" (the user may keep the value).
-	ErrorStyle string
+	// ErrorStyle is how a refused value is treated; "" means "stop".
+	ErrorStyle ErrorStyle
 }
 
 // maxRules bounds the conditional formatting rules, validations and
@@ -393,7 +414,7 @@ func readCF(d *xml.Decoder, rules *int, dxf func(int) *Style) (cf ConditionalFor
 }
 
 func (x *xRule) rule(dxf func(int) *Style) Rule {
-	r := Rule{Type: RuleType(x.Type), Operator: x.Operator, StopIfTrue: xmlBool(x.StopIfTrue)}
+	r := Rule{Type: RuleType(x.Type), Operator: Operator(x.Operator), StopIfTrue: xmlBool(x.StopIfTrue)}
 	r.Priority, _ = strconv.Atoi(x.Priority)
 	// Formulas are bounded by the sheet part's size (MaxPartSize).
 	for i, f := range x.Formulas {
@@ -407,16 +428,16 @@ func (x *xRule) rule(dxf func(int) *Style) Rule {
 	}
 	if cs := x.ColorScale; cs != nil {
 		for i := 0; i < len(cs.Cfvo) && i < len(cs.Color) && i < 3; i++ {
-			r.Scale = append(r.Scale, ColorStop{At: Threshold{cs.Cfvo[i].Type, cs.Cfvo[i].Val}, Color: parseRGB(cs.Color[i].RGB)})
+			r.Scale = append(r.Scale, ColorStop{At: Threshold{ThresholdType(cs.Cfvo[i].Type), cs.Cfvo[i].Val}, Color: parseRGB(cs.Color[i].RGB)})
 		}
 	}
 	if db := x.DataBar; db != nil {
 		b := &DataBar{HideValue: db.ShowValue != "" && !xmlBool(db.ShowValue)}
 		if len(db.Cfvo) > 0 {
-			b.Min = Threshold{db.Cfvo[0].Type, db.Cfvo[0].Val}
+			b.Min = Threshold{ThresholdType(db.Cfvo[0].Type), db.Cfvo[0].Val}
 		}
 		if len(db.Cfvo) > 1 {
-			b.Max = Threshold{db.Cfvo[1].Type, db.Cfvo[1].Val}
+			b.Max = Threshold{ThresholdType(db.Cfvo[1].Type), db.Cfvo[1].Val}
 		}
 		if len(db.Color) > 0 {
 			b.Color = parseRGB(db.Color[0].RGB)
@@ -446,11 +467,11 @@ func parseRGB(s string) color.Color {
 // reports ranges past the limits.
 func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v Validation, cut bool, err error) {
 	v = Validation{
-		Type: attr(se, "type"), Operator: attr(se, "operator"),
+		Type: ValidationType(attr(se, "type")), Operator: Operator(attr(se, "operator")),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
 		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
 		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
-		ErrorStyle: attr(se, "errorStyle"),
+		ErrorStyle: ErrorStyle(attr(se, "errorStyle")),
 	}
 	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
 	if v.Type == "none" {
@@ -524,7 +545,7 @@ const maxInlineList = 8 << 10
 // maxListItems is the list items Validations makes for one sheet.
 const maxListItems = 1 << 20
 
-func inlineList(typ, f string) []string {
+func inlineList(typ ValidationType, f string) []string {
 	if typ != "list" || len(f) < 2 || f[0] != '"' || f[len(f)-1] != '"' {
 		return nil
 	}
@@ -657,17 +678,18 @@ func (v *xVal) on() bool {
 // Writing.
 
 // ErrTooManyRules is returned when a sheet would have more than 65,536
-// conditional formatting rules, validations or ranges in one of them.
+// conditional formatting rules, validations or ranges in one of them. It
+// wraps ErrTooLarge.
 //
 // Experimental: new in 0.3.
-var ErrTooManyRules = errors.New("xlsx: too many rules")
+var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
 
-var cellIsOps = map[string]bool{
+var cellIsOps = map[Operator]bool{
 	"between": true, "notBetween": true, "equal": true, "notEqual": true, "greaterThan": true,
 	"lessThan": true, "greaterThanOrEqual": true, "lessThanOrEqual": true,
 }
 
-var thresholdTypes = map[string]bool{"min": true, "max": true, "num": true, "percent": true, "percentile": true, "formula": true}
+var thresholdTypes = map[ThresholdType]bool{"min": true, "max": true, "num": true, "percent": true, "percentile": true, "formula": true}
 
 // AddConditionalFormat adds conditional formatting to the sheet. Rules
 // get priorities in the order they are added to the sheet. It reports
@@ -741,7 +763,7 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int) error {
 			}
 			body.WriteString("<formula>" + opc.Escape(formulaText(f)) + "</formula>")
 		}
-		attrs += ` operator="` + r.Operator + `"`
+		attrs += ` operator="` + string(r.Operator) + `"`
 	case RuleExpression:
 		if len(r.Formulas) < 1 || formulaText(r.Formulas[0]) == "" {
 			return errors.New("xlsx: expression rule needs a formula")
@@ -816,7 +838,7 @@ func writeCfvo(b *strings.Builder, t Threshold) error {
 	return nil
 }
 
-var validationTypes = map[string]bool{"list": true, "whole": true, "decimal": true, "date": true, "time": true, "textLength": true, "custom": true}
+var validationTypes = map[ValidationType]bool{"list": true, "whole": true, "decimal": true, "date": true, "time": true, "textLength": true, "custom": true}
 
 // AddValidation adds a data validation to the sheet.
 //

@@ -12,8 +12,10 @@ import (
 // The rules and constants below (the blue zone strings, the x-height
 // scale adjustment, how segments are found, linked into stems and
 // placed) are based in part on FreeType 2.13.2's Latin auto-hinter
-// (src/autofit, FreeType License); this is not the original code and its
-// output is close to, not the same as, FreeType's "light" mode.
+// (src/autofit, Copyright (C) 2003-2023 by David Turner, Robert Wilhelm,
+// and Werner Lemberg; FreeType License, see NOTICE section U6); this is
+// not the original code and its output is close to, not the same as,
+// FreeType's "light" mode.
 //
 // A glyph is hinted by moving horizontal features only: the tops and
 // bottoms of letters go to whole pixels (blue zones), and the other

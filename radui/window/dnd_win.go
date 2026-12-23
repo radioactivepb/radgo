@@ -66,6 +66,9 @@ const (
 	streamRead           = 3 // IStream (ISequentialStream::Read)
 	streamSeek           = 5
 	streamSeekSet        = 0 // STREAM_SEEK_SET
+	storageRelease       = 2 // IStorage
+	storageCopyTo        = 7
+	storageCommit        = 9
 )
 
 // comGUID is a GUID as COM lays it out.
@@ -105,6 +108,7 @@ const (
 	dvAspectContent = 1
 	tymedHGlobal    = 1
 	tymedIStream    = 4
+	tymedIStorage   = 8
 	dataDirGet      = 1 // DATADIR_GET
 )
 

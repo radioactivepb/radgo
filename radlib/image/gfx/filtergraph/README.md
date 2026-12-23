@@ -34,7 +34,7 @@ Apply checks [Options](<#Options>) before it allocates: the region's pixels (Max
 
 ### Status
 
-Experimental: new in 0.3. The types may still change before they move into image/gfx.
+Experimental: new in 0.3; the types may still change.
 
 <details><summary>Example</summary>
 <p>

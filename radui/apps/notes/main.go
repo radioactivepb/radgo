@@ -195,20 +195,31 @@ func main() {
 			for msg := range inst.Messages() {
 				m := msg
 				root.Post(func() {
+					if !app.Running() {
+						return // the loop's last turn: no reply, as below
+					}
 					for _, p := range m.Args {
 						if !filepath.IsAbs(p) {
 							p = filepath.Join(m.Dir, p)
 						}
 						a.openPath(p)
 					}
+					// Only now: a launch whose files were not
+					// opened gets no answer and takes over.
+					m.Reply(nil)
 				})
-				m.Reply(nil)
 			}
 		}()
 	}
 
 	if err := widget.Run(app, root); err != nil {
 		log.Print(err)
+	}
+	if inst != nil {
+		// Before saving: a later launch must not hand its files to a
+		// copy that will not open them. The lock stays until Close.
+		guard.enter("no longer taking later launches", false)
+		inst.StopListening()
 	}
 	guard.enter("saving the open note", false)
 	a.leave()

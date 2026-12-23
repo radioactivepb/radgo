@@ -1,0 +1,226 @@
+package a11y
+
+import (
+	"math"
+	"testing"
+	"unsafe"
+)
+
+func variantArgs(v variant) []uintptr {
+	if hostABI == abi386 {
+		q := (*[4]uint32)(unsafe.Pointer(&v))
+		return []uintptr{uintptr(q[0]), uintptr(q[1]), uintptr(q[2]), uintptr(q[3])}
+	}
+	p := testMem.alloc(unsafe.Sizeof(variant{}))
+	*(*variant)(ptrAt(p)) = v
+	return []uintptr{p}
+}
+
+// TestUIATextAttributes: attributes, the Format unit and links of a text
+// with runs.
+func TestUIATextAttributes(t *testing.T) {
+	r := newRig(t)
+	// "Title\n" is a heading; "é😀 " comes before the bold word, so byte
+	// and UTF-16 offsets differ; "here" is a link.
+	const s = "Title\né😀 bold and here now"
+	const link = 100
+	tr := testTree()
+	n := tr.Nodes[7]
+	n.Text = &Text{Value: s, Runs: []TextRun{
+		{Start: 0, End: 5, Heading: 2},
+		{Start: 13, End: 17, Attrs: TextBold | TextStrikethrough},
+		{Start: 22, End: 26, Link: link},
+	}}
+	n.Children = []uint64{link}
+	tr.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "here"}
+	r.ad.Update(1, tr)
+	r.flush()
+	root := r.root(rigHWND)
+	tp := r.pattern(r.element(root, 7), uiaTextPatternID)
+	out := testMem.alloc(ptrSize)
+	moved := testMem.alloc(4)
+	text := func(rg uintptr) string {
+		t.Helper()
+		if hr := hresult(comCall(rg, 12, uintptr(math.MaxUint32), out)); hr != sOK {
+			t.Fatalf("GetText: %#x", hr)
+		}
+		v, _ := bstrString(readWord(out), 1000)
+		outside.freeBSTR(readWord(out))
+		return v
+	}
+	attr := func(rg uintptr, id int) variant {
+		t.Helper()
+		v := testMem.alloc(unsafe.Sizeof(variant{}))
+		if hr := hresult(comCall(rg, 9, uintptr(id), v)); hr != sOK {
+			t.Fatalf("GetAttributeValue(%d): %#x", id, hr)
+		}
+		return *(*variant)(ptrAt(v))
+	}
+	i4 := func(rg uintptr, id int) int32 {
+		t.Helper()
+		v := attr(rg, id)
+		if v.vt != vtI4 {
+			t.Fatalf("attribute %d has type %d", id, v.vt)
+		}
+		return v.i4()
+	}
+
+	comCall(tp, 7, out)
+	doc := r.keep(readWord(out))
+	clone := func() uintptr {
+		comCall(doc, 3, out)
+		return r.keep(readWord(out))
+	}
+
+	// The Format unit follows the runs; a heading keeps its line break.
+	rg := clone()
+	comCall(rg, 15, textEndpointEnd, textEndpointStart, doc) // collapse to the start
+	comCall(rg, 6, textUnitFormat)
+	var got []string
+	for range 10 {
+		got = append(got, text(rg))
+		comCall(rg, 13, textUnitFormat, 1, moved)
+		if *(*int32)(ptrAt(moved)) == 0 {
+			break
+		}
+	}
+	want := []string{"Title\n", "é😀 ", "bold", " and ", "here", " now"}
+	if len(got) != len(want) {
+		t.Fatalf("format units %q, want %q", got, want)
+	}
+	for k := range want {
+		if got[k] != want[k] {
+			t.Errorf("format unit %d = %q, want %q", k, got[k], want[k])
+		}
+	}
+
+	find := func(id int, v variant, backward uintptr) uintptr {
+		t.Helper()
+		args := append([]uintptr{uintptr(id)}, variantArgs(v)...)
+		if hr := hresult(comCall(doc, 7, append(args, backward, out)...)); hr != sOK {
+			t.Fatalf("FindAttribute(%d): %#x", id, hr)
+		}
+		p := readWord(out)
+		if p != 0 {
+			r.keep(p)
+		}
+		return p
+	}
+	var bold, heading variant
+	bold.setI4(700)
+	heading.setI4(uiaStyleHeading1 + 1)
+	b := find(uiaFontWeightAttributeID, bold, 0)
+	if b == 0 || text(b) != "bold" {
+		t.Fatal("bold text not found")
+	}
+	h := find(uiaStyleIDAttributeID, heading, 1)
+	if h == 0 || text(h) != "Title" {
+		t.Fatal("heading not found")
+	}
+	var h3 variant
+	h3.setI4(uiaStyleHeading1 + 2)
+	if find(uiaStyleIDAttributeID, h3, 0) != 0 {
+		t.Error("found a level 3 heading")
+	}
+
+	if v := i4(b, uiaFontWeightAttributeID); v != 700 {
+		t.Errorf("weight of bold %d", v)
+	}
+	if v := i4(b, uiaStrikethroughStyleAttributeID); v != uiaLineSingle {
+		t.Errorf("strikethrough %d", v)
+	}
+	if v := attr(b, uiaIsItalicAttributeID); v.vt != vtBool || v.boolean() {
+		t.Errorf("italic %+v", v)
+	}
+	if v := attr(doc, uiaFontWeightAttributeID); v.vt != vtUnknown || v.ptr() != fakeMixed {
+		t.Errorf("weight of the document %+v, want mixed", v)
+	}
+	// The heading's line, with its break, is one style.
+	line := clone()
+	comCall(line, 15, textEndpointEnd, textEndpointStart, doc)
+	comCall(line, 6, textUnitLine)
+	if s := text(line); s != "Title\n" {
+		t.Fatalf("line %q", s)
+	}
+	if v := i4(line, uiaStyleIDAttributeID); v != uiaStyleHeading1+1 {
+		t.Errorf("style of the heading line %d", v)
+	}
+	if v := attr(doc, 40008); v.vt != vtEmpty { // the fake's "not supported" is 0
+		t.Errorf("foreground colour %+v", v)
+	}
+
+	// Links: inside the text and as its children.
+	l := clone()
+	comCall(l, 6, textUnitDocument)
+	if hr := hresult(comCall(l, 20, out)); hr != sOK {
+		t.Fatalf("GetChildren: %#x", hr)
+	}
+	sa := readWord(out)
+	kids := arrayWords(sa)
+	if len(kids) != 1 {
+		t.Fatalf("%d children", len(kids))
+	}
+	clientAddRef(kids[0])
+	outside.destroyArray(sa)
+	kid, hr := clientQI(kids[0], &iidIRawElementProviderSimple)
+	if hr != sOK {
+		t.Fatalf("child: %#x", hr)
+	}
+	r.keep(kid)
+	clientRelease(kids[0])
+	if id := r.nodeID(kid); id != link {
+		t.Errorf("child is node %d", id)
+	}
+	if hr := hresult(comCall(tp, 5, kid, out)); hr != sOK { // RangeFromChild
+		t.Fatalf("RangeFromChild: %#x", hr)
+	}
+	in := r.keep(readWord(out))
+	if s := text(in); s != "here" {
+		t.Errorf("RangeFromChild %q", s)
+	}
+	comCall(in, 11, out) // GetEnclosingElement
+	if id := r.nodeID(r.keep(readWord(out))); id != link {
+		t.Errorf("enclosing element of the link is %d", id)
+	}
+	comCall(doc, 11, out)
+	if id := r.nodeID(r.keep(readWord(out))); id != 7 {
+		t.Errorf("enclosing element of the document is %d", id)
+	}
+}
+
+// TestFormatSpan: offsets from a widget that are out of order or past
+// the end never panic or give a span that misses b.
+func TestFormatSpan(t *testing.T) {
+	tx := &Text{Value: "ab\ncd", Runs: []TextRun{{Start: 4, End: 99}, {Start: -3, End: 1}, {Start: 2, End: 2}}}
+	for b := range len(tx.Value) {
+		s, e := formatSpan(tx, b)
+		if s > b || e <= b || s < 0 || e > len(tx.Value) {
+			t.Errorf("formatSpan(%d) = %d, %d", b, s, e)
+		}
+		for _, id := range []int32{uiaStyleIDAttributeID, uiaFontWeightAttributeID} {
+			rangeValue(tx, id, b, len(tx.Value))
+			findAttr(tx, id, 0, len(tx.Value), true, func(attrValue) bool { return b%2 == 0 })
+		}
+	}
+}
+
+// TestTextSpanWholeCharacters: a run that starts or ends inside a
+// character gives spans and links of whole characters.
+func TestTextSpanWholeCharacters(t *testing.T) {
+	tx := &Text{Value: "a\U0001F600b", Runs: []TextRun{{Start: 1, End: 3, Attrs: TextBold}, {Start: 3, End: 6, Link: 9}}}
+	for at := -1; at <= len(tx.Value)+1; at++ {
+		r := textSpan(tx, at)
+		want := charStart(tx.Value, min(at, len(tx.Value)-1))
+		if r.Start > want || r.End <= want || charStart(tx.Value, r.Start) != r.Start || charStart(tx.Value, r.End) != r.End {
+			t.Errorf("textSpan(%d) = %d, %d", at, r.Start, r.End)
+		}
+	}
+	if l := textLinks(tx); len(l) != 1 || l[0].start != 1 || l[0].end != 6 {
+		t.Errorf("links %+v", l)
+	}
+	for _, st := range axStyles(tx, 0, len(tx.Value)) {
+		if st.r.loc < 0 || st.r.loc+st.r.n > 4 {
+			t.Errorf("style %+v past the 4 units", st)
+		}
+	}
+}

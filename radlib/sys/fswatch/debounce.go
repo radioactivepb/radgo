@@ -21,6 +21,8 @@ type debouncer struct {
 	room   *sync.Cond // signalled when held paths are delivered
 	byName map[string]*pend
 	order  list.List // of *pend, least recently touched first
+
+	added func(name string, at time.Time) // for tests: sees each add
 }
 
 // pend is what the debouncer knows about one path during a burst.
@@ -80,6 +82,9 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 	}
 	first := p.last.IsZero()
 	p.last = time.Now()
+	if d.added != nil {
+		d.added(ev.Name, p.last)
+	}
 	p.ignored = ignored
 	switch {
 	case ev.Op&Create != 0:

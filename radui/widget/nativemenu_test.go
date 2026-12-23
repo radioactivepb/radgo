@@ -42,7 +42,7 @@ func TestNativeMenusMapping(t *testing.T) {
 		{open, nil, Sep(), {Label: "Recent", Submenu: []*MenuItem{sub}}, settings, Sep(), quit},
 		{{Label: "Wrap", Checked: &on}, {Label: "Ruler", Checked: &off, Disabled: true}, {Label: "Odd", Shortcut: "not a shortcut"}},
 	}
-	desc, ids := nativeMenus([]string{"File", "View"}, nil, items, false, new(nativeMenuState).shortcut)
+	desc, ids := nativeMenus([]string{"File", "View"}, nil, items, menuOn, new(nativeMenuState).shortcut)
 	want := []window.MenuItem{
 		{Label: "File", Submenu: []window.MenuItem{
 			{Label: "Open…", ID: 1, Shortcut: window.MustParseShortcut("Primary+O")},
@@ -64,10 +64,20 @@ func TestNativeMenusMapping(t *testing.T) {
 	if len(ids) != 7 || ids[0] != open || ids[1] != sub || ids[2] != settings || ids[3] != quit {
 		t.Errorf("ids = %v", ids)
 	}
-	desc, _ = nativeMenus([]string{"File"}, nil, items[:1], true, new(nativeMenuState).shortcut)
+	desc, _ = nativeMenus([]string{"File"}, nil, items[:1], menuOff, new(nativeMenuState).shortcut)
 	for _, it := range desc[0].Submenu {
-		if !it.Separator && !it.Disabled {
-			t.Errorf("off: %q enabled", it.Label)
+		if !it.Separator && (!it.Disabled || it.ForModal) {
+			t.Errorf("off: %q: disabled %v, for a dialog %v", it.Label, it.Disabled, it.ForModal)
+		}
+	}
+	// A dialog disables every item too, but says which ones the app had
+	// left enabled (#116).
+	desc, _ = nativeMenus([]string{"File", "View"}, nil, items, menuModal, new(nativeMenuState).shortcut)
+	for _, top := range desc {
+		for _, it := range top.Submenu {
+			if !it.Separator && (!it.Disabled || it.ForModal != (it.Label != "Ruler")) {
+				t.Errorf("dialog open: %q: disabled %v, for the dialog %v", it.Label, it.Disabled, it.ForModal)
+			}
 		}
 	}
 }

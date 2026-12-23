@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -136,6 +137,9 @@ func (b *cocoaBackend) close() {
 	b.secure.set(false)
 	b.closePointerLock()
 	b.closeAppDelegate()
+	if b.dnd.out != nil {
+		b.endSession()
+	}
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -347,6 +351,9 @@ func (b *cocoaBackend) modalEnded() {
 	b.mods = modsFromFlags(b.flags)
 	b.edge, b.hold = edgePress{}, edgeDrag{}
 	b.forgetEdgeDrag()
+	if o := b.dnd.own; o != nil && o.end == DragEndUnknown && b.buttonsDown(0)&1 == 0 {
+		b.endOwnDrag(DragEndCancelled) // that loop took its mouse-up
+	}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {
@@ -357,6 +364,7 @@ func (b *cocoaBackend) modalEnded() {
 			b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
 		}
 		cw.held = cw.held[:0]
+		cw.ups.add(b.app, false, sp)
 		if !inside && cw.inContent {
 			cw.leave()
 		}
@@ -423,22 +431,34 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		// Edit menu's Copy item does (MenuItem.Shortcut). Without a key
 		// window there is no one to deliver them to, so the menu keeps
 		// them.
-		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
+		// While a shortcut is being recorded (SetShortcutCapture) the
+		// menu bar gets no key at all, nor the repeats of one the app
+		// was given: the recording ends with the press, and a key still
+		// held must not then choose an item.
+		capture := b.kbFocus != nil && (b.kbFocus.shortcutCapture ||
+			typ == evKeyDown && ev.SendBool("isARepeat") && slices.Contains(b.keysDown, uint16(ev.SendUint("keyCode"))))
+		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW && !capture {
 			appKey := false
 			if b.kbFocus != nil {
-				// Command-Q while a dialog is open quits like the
-				// standard Quit item. An app item with that key would
-				// get it as a KeyEvent in the dialog's window, which
-				// does not know its owner's items (#111).
-				if quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
-					b.kbFocus.w.inModal() {
-					if !ev.SendBool("isARepeat") {
+				// While a dialog is open Command-Q quits like the
+				// standard Quit item, unless the app disabled that item
+				// or another of its items holds the key (modalQuit). Such a key
+				// arrives as a KeyEvent in the dialog's window (#111,
+				// #116).
+				quit := quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
+					(b.kbFocus.w.inModal() || quitForModal(b.menus.plan))
+				switch {
+				case !quit:
+					code := uint16(ev.SendUint("keyCode"))
+					appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
+				case modalQuit(b.menus.plan) == quitToApp:
+					appKey = true
+				default:
+					if modalQuit(b.menus.plan) == quitNow && !ev.SendBool("isARepeat") {
 						b.menus.quit()
 					}
 					return
 				}
-				code := uint16(ev.SendUint("keyCode"))
-				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
 			}
 			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
@@ -802,7 +822,9 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
-	ownCloseKey bool // Options.HandleCloseKey
+	ownCloseKey     bool                   // Options.HandleCloseKey
+	shortcutCapture bool                   // Window.SetShortcutCapture
+	ups             releases[darwin.Point] // for a late StartDrag (dnd_late.go), in screen coordinates
 
 	surfaces []*darwin.Surface
 	frames   map[*darwin.Surface]uint64 // present count when each was last shown
@@ -1041,6 +1063,9 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
 	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
+	if typ == evLeftUp || len(cw.held) == 0 {
+		cw.ups.add(b.app, typ == evLeftUp, eventPoint(ev)) // only the left button drags
+	}
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()
 	}
@@ -1405,6 +1430,9 @@ func (cw *cocoaWindow) close() {
 	}
 	if b.dnd.srcWin == cw {
 		b.dnd.srcWin = nil
+	}
+	if b.dnd.backOver == cw {
+		b.dnd.backOver = nil
 	}
 	b.ownDragClosed(cw)
 	cw.layer.Send("setContents:", darwin.ID(0))

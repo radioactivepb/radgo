@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -53,10 +54,13 @@ type executor struct {
 	bytes   int64     // in waiting
 	since   time.Time // of the first one
 	cut     bool      // something was given up because ctx ended
+	// patience is how long this run may still wait for files that somebody
+	// holds, just to flush them.
+	patience time.Duration
 	// room is what a disk had left when a file did not fit: a larger one
 	// is not tried any more. The key is the side and its volume.
 	room   map[volume]int64
-	dirs   [2]map[string]bool // folders whose names changed since the last commit
+	dirs   [2]map[string]bool // folders whose names changed since the last commit; false if we removed them
 	held   map[*step]*aside
 	clocks [2]struct {
 		asked, known bool
@@ -117,9 +121,10 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	rand.Read(id[:])
 	x := &executor{
 		run: r, id: hex.EncodeToString(id[:]), res: res, last: time.Now(),
-		dirs:    [2]map[string]bool{{}, {}},
-		oldMade: [2]map[string]bool{{}, {}},
-		held:    make(map[*step]*aside),
+		dirs:     [2]map[string]bool{{}, {}},
+		oldMade:  [2]map[string]bool{{}, {}},
+		held:     make(map[*step]*aside),
+		patience: 2 * time.Second,
 	}
 	r.skipped = append(r.skipped, p.Skipped...)
 	r.failed = append(r.failed, p.Failed...)
@@ -170,12 +175,20 @@ func (x *executor) all(p *Plan) error {
 
 	// The journal of what will be moved aside goes to disk before anything
 	// is. Entries of earlier runs stay while their files do.
+	p.dropped = append(p.dropped, p.spared...)
 	x.batch.files = dropped(p)
+	// What is gone may have gone in a run that was killed. A power cut must
+	// not bring it back once nothing is known of it any more.
+	for _, q := range p.dropped {
+		x.dirty(A, dirOf(q))
+		x.dirty(B, dirOf(q))
+	}
 	for _, a := range p.journal {
 		if p.found[heldAt{a.side, path.Base(a.held)}] {
 			continue // perhaps in a folder that was renamed
 		}
 		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}
 	}
@@ -207,6 +220,7 @@ func (x *executor) all(p *Plan) error {
 		x.held[st] = a
 		x.batch.addHeld = append(x.batch.addHeld, *a)
 	}
+	x.batch.delMoved, x.batch.addMoved = p.delMoved, p.addMoved
 	if err := x.commit(); err != nil {
 		return err
 	}
@@ -439,14 +453,47 @@ func (x *executor) flush(list []*pending) {
 	x.flushReads(list)
 }
 
+// read is one of the files that a step has read.
+type read struct {
+	p *pending
+	n readFile
+}
+
 // flushReads is flush for what the steps read. The files are open only for
 // that, because on some systems a program cannot replace its own file while
 // somebody has it open.
 func (x *executor) flushReads(list []*pending) {
-	type read struct {
-		p *pending
-		n readFile
+	var todo []read
+	for _, p := range list {
+		if p.err == nil {
+			for _, n := range p.reads {
+				todo = append(todo, read{p, n})
+			}
+		}
 	}
+	todo = x.flushSome(todo)
+	// On Windows a file cannot be opened in the moment in which its program
+	// replaces it.
+	for _, wait := range []time.Duration{5 * time.Millisecond, 20 * time.Millisecond, 80 * time.Millisecond} {
+		if len(todo) == 0 || x.patience < wait || x.ctx.Err() != nil {
+			break
+		}
+		time.Sleep(wait)
+		x.patience -= wait
+		todo = x.flushSome(todo)
+	}
+	if x.s.onUnsure != nil {
+		for _, p := range list {
+			if p.f != nil && p.f.src.unsure {
+				x.s.onUnsure()
+			}
+		}
+	}
+}
+
+// flushSome makes one attempt at flushing files and notes for each whether
+// it is sure to be on disk. It returns those that somebody holds only now.
+func (x *executor) flushSome(todo []read) (busy []read) {
 	var files [2][]io.Closer
 	var reads [2][]read
 	flush := func(side Side) {
@@ -463,37 +510,43 @@ func (x *executor) flushReads(list []*pending) {
 					r.side[side].unsure = err != nil
 				}
 			}
+			if isBusy(err, true) {
+				busy = append(busy, reads[side][i])
+			}
 		}
 		files[side], reads[side] = nil, nil
 	}
-	for _, p := range list {
+	for _, r := range todo {
+		p, n := r.p, r.n
 		if p.err != nil {
 			continue
 		}
-		for _, n := range p.reads {
-			f, err := x.openRead(p, n)
-			if isTooManyOpen(err) {
-				flush(A)
-				flush(B)
-				f, err = x.openRead(p, n)
+		f, err := x.openRead(p, n)
+		if isTooManyOpen(err) {
+			flush(A)
+			flush(B)
+			f, err = x.openRead(p, n)
+		}
+		switch {
+		case err == nil:
+			files[n.side], reads[n.side] = append(files[n.side], f), append(reads[n.side], r)
+			if len(files[n.side]) >= maxFlush {
+				flush(n.side)
 			}
-			switch {
-			case err == nil:
-				files[n.side], reads[n.side] = append(files[n.side], f), append(reads[n.side], read{p, n})
-				if len(files[n.side]) >= maxFlush {
-					flush(n.side)
-				}
-			case p.f == nil:
-				p.err = errLater
-			default:
-				// If it is gone, or changes all the time, that is the
-				// user's doing. A deletion then counts.
-				p.f.src.unsure = !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
+		case p.f == nil:
+			p.err = errLater
+		default:
+			// If it is gone, or changes all the time, that is the
+			// user's doing. A deletion then counts.
+			p.f.src.unsure = !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
+			if isBusy(err, false) {
+				busy = append(busy, r)
 			}
 		}
 	}
 	flush(A)
 	flush(B)
+	return busy
 }
 
 // openRead opens a file that a step has read.
@@ -594,6 +647,7 @@ func (x *executor) finished(st *step) {
 	if st.kept != nil {
 		x.batch.delKept = append(x.batch.delKept, *st.kept)
 	}
+	x.batch.delMoved = append(x.batch.delMoved, st.moved...)
 	if !st.hidden {
 		x.prog.Side, x.prog.Path = st.Side, st.Path
 		x.res.Done = append(x.res.Done, st.Action)
@@ -684,31 +738,33 @@ func (x *executor) dirty(side Side, dir string) { x.dirs[side][dir] = true }
 func (x *executor) commit() error {
 	x.steps, x.last = 0, time.Now()
 	for i, dirs := range x.dirs {
-		if len(dirs) == 0 {
-			continue
-		}
-		list := make([]string, 0, len(dirs))
-		for d := range dirs {
-			list = append(list, d)
-		}
-		sort.Strings(list)
-		for k, err := range x.trees[i].syncDirs(list) {
-			d := list[k]
-			if err != nil {
-				n, lerr := x.trees[i].lstat(d)
-				if lerr == nil && n.kind == kindDir || lerr != nil && x.gone(Side(i), d, kindDir) != nil {
-					return fmt.Errorf("filesync: %w", err)
-				}
-				// The folder is not there any more, by our doing or the
-				// user's. Then say nothing new about its files: the next
-				// run finds out how they are.
-				for p, r := range x.batch.files {
-					if r != nil && dirOf(p) == d {
-						delete(x.batch.files, p)
-					}
+		for len(dirs) > 0 {
+			var list, missing []string
+			for d, there := range dirs {
+				if there {
+					list = append(list, d)
+				} else {
+					missing = append(missing, d)
 				}
 			}
-			delete(dirs, d)
+			sort.Strings(list)
+			for k, err := range x.trees[i].syncDirs(list) {
+				if err == nil {
+					continue
+				}
+				if !x.noFolder(Side(i), list[k]) {
+					return fmt.Errorf("filesync: %w", err)
+				}
+				missing = append(missing, list[k])
+			}
+			clear(dirs)
+			for _, d := range missing {
+				x.unsay(d)
+				// That it is gone must last, too.
+				if d != "" {
+					dirs[dirOf(d)] = true
+				}
+			}
 		}
 	}
 	if x.s.beforeCommit != nil {
@@ -719,6 +775,27 @@ func (x *executor) commit() error {
 	err := x.s.st.write(&x.batch)
 	x.batch = batch{}
 	return err
+}
+
+// noFolder reports whether there certainly is no folder at d. A link on the
+// way there will do: this decides only what is flushed.
+func (x *executor) noFolder(side Side, d string) bool {
+	n, err := x.trees[side].lstat(d)
+	if err == nil {
+		return n.kind != kindDir
+	}
+	return errors.Is(err, syscall.ENOTDIR) || x.gone(side, d, kindDir) == nil
+}
+
+// unsay is for a folder that is not there any more, by our doing or the
+// user's: the state gets nothing new about its files. The next run finds
+// out how they are.
+func (x *executor) unsay(dir string) {
+	for p, r := range x.batch.files {
+		if r != nil && dirOf(p) == dir {
+			delete(x.batch.files, p)
+		}
+	}
 }
 
 // name returns a new name for a temporary file in dir: use "t" for an
@@ -758,7 +835,7 @@ func (x *executor) do(st *step) error {
 // record prepares a change of the state alone.
 func (x *executor) record(st *step) error {
 	for p, r := range st.files {
-		if r != nil && r.kind == kindDir {
+		if r == nil || r.kind == kindDir {
 			x.dirty(A, dirOf(p))
 			x.dirty(B, dirOf(p))
 		}
@@ -810,10 +887,15 @@ func (x *executor) rmdir(st *step) error {
 	}
 	x.dirty(st.Side, dirOf(st.Path))
 	err := x.trees[st.Side].rmdir(st.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return err
+	if dirs := x.dirs[st.Side]; dirs[st.Path] {
+		// On Windows it may not go before others close it, and cannot be
+		// opened until then.
+		dirs[st.Path] = false
+	}
+	return nil
 }
 
 // gone returns nil only if the side certainly has nothing of kind k at p:

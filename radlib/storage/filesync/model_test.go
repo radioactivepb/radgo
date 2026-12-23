@@ -237,6 +237,11 @@ func (w *world) act(side Side, near string) {
 		d.removeAll(file)
 	case k == 8 && file != "":
 		q := w.newPath(side)
+		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) && (w.mem[side] != nil || realChangeTimes(d)) {
+			// Over another file; not on Windows, see plain above.
+			w.lose(side, q)
+			d.removeAll(q)
+		}
 		err := d.rename(file, q)
 		w.logf("user %v: rename %s to %s: %v", side, file, q, err)
 	case k == 9:
@@ -336,6 +341,9 @@ func (w *world) check() {
 	p, err := w.syncer().Plan(context.Background())
 	if err != nil || !p.Empty() {
 		w.fatalf("Plan after Sync: %+v, %v", p, err)
+	}
+	if _, _, m, err := w.s.st.load(); err != nil || len(m) > 0 {
+		w.fatalf("moves still remembered: %v, %v", m, err)
 	}
 }
 

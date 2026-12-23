@@ -690,7 +690,7 @@ func TestTooManyOpen(t *testing.T) {
 		t.Errorf("%d files are still open", open)
 	}
 	p.want("f7", "7")
-	recs, _, err := p.s.st.load()
+	recs, _, _, err := p.s.st.load()
 	if err != nil || len(recs) != 2*files {
 		t.Errorf("%d records, %v", len(recs), err)
 	}
@@ -853,7 +853,7 @@ func TestLocalFlush(t *testing.T) {
 	}
 	dirs[70] = "none"
 	for i, err := range l.syncDirs(dirs) {
-		if (err != nil) != (i == 70) && foldersNeedSync {
+		if (err != nil) != (i == 70) {
 			t.Errorf("syncDirs %d: %v", i, err)
 		}
 	}

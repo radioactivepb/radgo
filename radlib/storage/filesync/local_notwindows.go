@@ -27,6 +27,10 @@ func isTooManyOpen(err error) bool {
 // pass, not for its name.
 func isHeld(err error) bool { return errors.Is(err, fs.ErrPermission) }
 
+// isBusy reports whether a file could not be opened or flushed because
+// somebody has it open.
+func isBusy(error, bool) bool { return false }
+
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func isNotEmpty(err error) bool {
@@ -43,7 +47,12 @@ func syncRead(f *os.File) error {
 	return err
 }
 
-const foldersNeedSync = true
+// openForSync opens a folder for its flush, or returns nil if that has no use.
+func openForSync(d *folder) (*os.File, error) { return d.root.Open(".") }
+
+// needNotSync reports whether an error that keeps a folder from being
+// opened for syncDirs is none: if we have no right to.
+func (l *local) needNotSync(_ string, err error) bool { return errors.Is(err, fs.ErrPermission) }
 
 // syncFolder makes the names in a folder durable. A file system that cannot
 // do that is not an error.

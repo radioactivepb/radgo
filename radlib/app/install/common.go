@@ -41,7 +41,9 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 		if err := checkCustomDir(d, opt.Dir); err != nil {
 			return nil, err
 		}
-		dir, custom = opt.Dir, opt.Dir != def
+		if !samePathName(opt.Dir, def) {
+			dir, custom = opt.Dir, true
+		}
 	}
 	rec := &record{Format: recordFormat, State: stateInstalling, ID: a.ID, Name: a.Name, Version: a.Version, Dir: dir, CustomDir: custom}
 	if old, err := readRecord(d, a.ID); err == nil {
@@ -50,7 +52,7 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 		if err := old.usable(d); err != nil {
 			return nil, err
 		}
-		if old.Dir != dir || old.CustomDir != custom {
+		if !samePathName(old.Dir, dir) || old.CustomDir != custom {
 			return nil, fmt.Errorf("install: already installed in %s; uninstall first to change the folder", old.Dir)
 		}
 		// Keep what the old install wrote, so Uninstall still finds it.
@@ -69,7 +71,26 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 		types:  planTypes(rec.Types, a.Types),
 	}
 	rec.Target = j.target
+	rec.respell(append([]string{dir, j.target}, rs.owned...))
 	return j, nil
+}
+
+// respell gives the recorded paths that name one of paths its spelling:
+// where case does not count, a new version may write App.Name in another
+// one. The other code compares these paths as they are written.
+func (r *record) respell(paths []string) {
+	for _, p := range paths {
+		for i := range r.Files {
+			if samePathName(r.Files[i].Path, p) {
+				r.Files[i].Path = p
+			}
+		}
+		for i := range r.Dirs {
+			if samePathName(r.Dirs[i], p) {
+				r.Dirs[i] = p
+			}
+		}
+	}
 }
 
 // step reports whether Install should stop.

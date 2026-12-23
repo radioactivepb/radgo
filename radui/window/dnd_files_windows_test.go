@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -436,5 +437,32 @@ func TestWindowsDropOwnImage(t *testing.T) {
 		if os.IsNotExist(err) != own {
 			t.Errorf("own %v: the file's folder after the drop: %v", own, err)
 		}
+	}
+}
+
+// TestProcessAlive: this process, one that ended, and one that ended and is
+// still held open.
+func TestProcessAlive(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Error("this process does not count as alive")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+	if processAlive(pid) {
+		t.Error("alive after its end, while a handle to it is open")
+	}
+	syscall.CloseHandle(h)
+	if processAlive(pid) {
+		t.Error("alive after its end")
 	}
 }

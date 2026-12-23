@@ -18,6 +18,7 @@ The loop is explicit: the app polls for events, draws into the window's framebuf
 
 ```
 app := window.NewApp()
+defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "demo", Width: 800, Height: 600})
 for app.Running() {
 	for ev := range app.Poll() {
@@ -107,6 +108,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Hello", Width: 400, Height: 300})
 	if err != nil {
 		log.Fatal(err) // no display, or an unsupported platform
@@ -519,7 +521,7 @@ ClipboardTypes lists the types the clipboard's owner offers, as MIME types, best
 func (a *App) Close()
 ```
 
-Close closes every window and the connection.
+Close closes every window and the connection, and removes the temporary files of drops and drags. Call it when the loop has ended, also when all windows are closed already.
 
 <a name="App.Err"></a>
 ### func (\*App) Err
@@ -627,6 +629,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Paint"})
 	if err != nil {
 		log.Fatal(err)
@@ -723,6 +726,7 @@ func (loaded) Target() *window.Window { return nil }
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	go func() {
 		time.Sleep(time.Second) // slow work off the UI goroutine
 		app.Post(loaded{"data.txt"})
@@ -1070,7 +1074,7 @@ String returns the constant's name without its prefix, such as "dropped".
 
 DropEvent reports a drag from another application (or this one) over the window. To take the drop, call Window.AcceptDrop with one of the offered types while handling DropEnter or DropMove.
 
-On Windows, files that exist only inside the source (a mail attachment, a file in a zip folder) are written to a temporary folder when a text/uri\-list is dropped. Copy what you keep: App.Close removes them.
+On Windows, files that exist only inside the source (a mail attachment, a file in a zip folder) are written to a temporary folder when a text/uri\-list is dropped. Copy what you keep: App.Close removes them, so an app that ends without it leaves them until a later one takes such a drop.
 
 ```go
 type DropEvent struct {
@@ -2495,6 +2499,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Canvas", NoTouchEmulation: true})
 	if err != nil {
 		log.Fatal(err)
@@ -2767,6 +2772,7 @@ func (trayOpen) Target() *window.Window { return nil }
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
 	if err != nil {
 		log.Fatal(err)
@@ -2822,6 +2828,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Viewer"})
 	if err != nil {
 		log.Fatal(err)
@@ -2933,6 +2940,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	notes, err := app.NewWindow(window.Options{Title: "Notes", AppID: "org.example.Notes"})
 	if err != nil {
 		log.Fatal(err)
@@ -3087,6 +3095,7 @@ func (m messageArrived) Target() *window.Window { return m.w }
 // the user works in another app.
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
 	if err != nil {
 		log.Fatal(err)
@@ -3206,6 +3215,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Mini player", Width: 320, Height: 80})
 	if err != nil {
 		log.Fatal(err)

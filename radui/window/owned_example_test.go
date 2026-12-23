@@ -13,6 +13,7 @@ import (
 // dialog too.
 func ExampleWindow_Owner() {
 	app := window.NewApp()
+	defer app.Close()
 	notes, err := app.NewWindow(window.Options{Title: "Notes", AppID: "org.example.Notes"})
 	if err != nil {
 		log.Fatal(err)

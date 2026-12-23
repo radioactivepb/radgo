@@ -173,7 +173,9 @@ const (
 //
 // On Windows, files that exist only inside the source (a mail attachment,
 // a file in a zip folder) are written to a temporary folder when a
-// text/uri-list is dropped. Copy what you keep: App.Close removes them.
+// text/uri-list is dropped. Copy what you keep: App.Close removes them, so an
+// app that ends without it leaves them until a later one takes such a
+// drop.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.

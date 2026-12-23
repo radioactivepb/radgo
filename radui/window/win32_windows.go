@@ -372,7 +372,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
-	ups        releases[win32.Point] // where on the screen, for a late StartDrag (dnd_late.go)
+	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
 
@@ -649,7 +649,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 				ww.held = ww.held[:len(ww.held)-1]
 				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
 				if len(ww.held) == 0 {
-					ww.ups.add(b.app, false, win32.Point{})
+					ww.ups.add(b.app, false, winRelease{})
 				}
 			}
 			if !ww.inContent {

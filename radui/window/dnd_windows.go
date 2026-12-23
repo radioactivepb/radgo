@@ -780,11 +780,25 @@ type winDrag struct {
 	effect uint32
 }
 
+// winRelease is what a late StartDrag needs to know of a release
+// (dnd_late.go): where on the screen it was, and the App's window there,
+// or nil. The window is looked up at the release: a click that waits
+// behind it can raise another one over that point.
+type winRelease struct {
+	pt   win32.Point
+	over *winWindow
+}
+
 // released records the release of btn, the last button held, whose
 // ButtonEvent was just queued, at the client position lp.
 func (ww *winWindow) released(btn Button, lp uintptr) {
-	ww.ups.add(ww.b.app, dragButtons([]Button{btn}) != 0,
-		win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)}))
+	drag := dragButtons([]Button{btn}) != 0
+	var at winRelease
+	if drag {
+		at.pt = win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
+		at.over = ww.b.windowAt(at.pt)
+	}
+	ww.ups.add(ww.b.app, drag, at)
 }
 
 var (
@@ -950,7 +964,7 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	drag.allowed = allowed
 	b.drag = drag
 	if up != nil {
-		b.drag.late, b.drag.pt, b.drag.over = true, up.at, b.windowAt(up.at)
+		b.drag.late, b.drag.pt, b.drag.over = true, up.at.pt, up.at.over
 		up.drag = false
 	}
 	return true

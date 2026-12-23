@@ -237,8 +237,8 @@ func (w *world) act(side Side, near string) {
 		d.removeAll(file)
 	case k == 8 && file != "":
 		q := w.newPath(side)
-		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) {
-			// Over another file.
+		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) && (w.mem[side] != nil || realChangeTimes(d)) {
+			// Over another file; not on Windows, see plain above.
 			w.lose(side, q)
 			d.removeAll(q)
 		}

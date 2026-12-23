@@ -162,6 +162,7 @@ func TestWindowsSetupIgnoresPlantedDLLs(t *testing.T) {
 }
 
 var (
+	procGetWindowThreadProcessId  = win32.NewDLL("user32.dll").Proc("GetWindowThreadProcessId")
 	dbgKernel32                   = win32.NewDLL("kernel32.dll")
 	procWaitForDebugEvent         = dbgKernel32.Proc("WaitForDebugEvent")
 	procContinueDebugEvent        = dbgKernel32.Proc("ContinueDebugEvent")
@@ -211,7 +212,9 @@ func loadedDLLs(t *testing.T, exe, title string, args ...string) (int, []string)
 					continue
 				}
 				h, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win32.UTF16Ptr("#32770"))), uintptr(unsafe.Pointer(win32.UTF16Ptr(title))))
-				if h != 0 {
+				var pid uint32
+				procGetWindowThreadProcessId.Call(h, uintptr(unsafe.Pointer(&pid)))
+				if h != 0 && pid == uint32(cmd.Process.Pid) {
 					win32.PostMessage(win32.HWND(h), tdmClickButton, 2, 0)
 				}
 			}

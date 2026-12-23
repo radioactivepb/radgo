@@ -29,10 +29,16 @@ func TestRichListStartsAgainAtOne(t *testing.T) {
 		{"> 1. a\n>\n> 1) b\n", []int{1, 1}},
 		{"1. a\n\ntext\n\n1. b\n", []int{1, 1}},
 		{"- a\n\n1. b\n", []int{1}},
+		{"> 1. a\n\n> 1. b\n", []int{1, 1}},
 	} {
 		e, _ := richEditorRoot(t, c.md)
 		if got := numbers(e); !slices.Equal(got, c.want) {
 			t.Errorf("%q shows %v, want %v", c.md, got, c.want)
+		}
+		e3, _ := richEditorRoot(t, "")
+		e3.SetBlocks(e.Blocks())
+		if got := numbers(e3); !slices.Equal(got, c.want) || e3.Markdown() != e.Markdown() {
+			t.Errorf("%q through Blocks shows %v and writes %q, want %v", c.md, got, e3.Markdown(), c.want)
 		}
 		out := e.Markdown()
 		e2, _ := richEditorRoot(t, out)

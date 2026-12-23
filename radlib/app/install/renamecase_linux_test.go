@@ -38,6 +38,11 @@ func TestNewJobCaseOnly(t *testing.T) {
 	if _, err := job(other); err == nil {
 		t.Error("another folder was accepted")
 	}
+	// Up to 0.3 the default folder in another case was recorded as the
+	// caller's own.
+	if j, err := newJob(context.Background(), &Options{App: App{ID: testID, Name: "PAD"}, Dir: was}, d, now, "PAD.exe"); err != nil || !j.rec.CustomDir || j.rec.Dir != was {
+		t.Errorf("the default folder in another case: %+v, %v", j, err)
+	}
 	j, err := job(now)
 	if err != nil {
 		t.Fatal(err)

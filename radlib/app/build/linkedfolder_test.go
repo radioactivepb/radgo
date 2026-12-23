@@ -72,3 +72,30 @@ func TestInputsLinkedFolder(t *testing.T) {
 		}
 	}
 }
+
+// The output and cache folders are left out below a link too, and a pattern
+// below a file matches nothing.
+func TestExpandThroughLink(t *testing.T) {
+	testutil.NeedSymlinks(t)
+	dir := t.TempDir()
+	b := New(&Options{Dir: dir, Stdout: io.Discard, Stderr: io.Discard})
+	for _, f := range []string{filepath.Join(dir, "docs"), filepath.Join(b.outDir, "out.bin"), filepath.Join(b.cacheDir, "c")} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dir, filepath.Join(dir, "self")); err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string][]string{
+		"self":      {filepath.Join(dir, "self", "docs")},
+		"docs/*.md": nil,
+	} {
+		if got, err := b.expand([]string{in}); err != nil || len(got) != len(want) || len(want) > 0 && got[0] != want[0] {
+			t.Errorf("%s: %q, %v, want %q", in, got, err, want)
+		}
+	}
+}

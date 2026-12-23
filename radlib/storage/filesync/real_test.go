@@ -52,6 +52,12 @@ func coarseTimes(t testing.TB, dir string) bool {
 	return true
 }
 
+// realChangeTimes reports whether this system tells a file's change time.
+func realChangeTimes(d any) bool {
+	fi, err := os.Stat(d.(realDisk).dir)
+	return err == nil && changeTime(fi) != 0
+}
+
 func (d realDisk) p(p string) string { return filepath.Join(d.dir, filepath.FromSlash(p)) }
 
 func (d realDisk) write(p, data string, inPlace bool) error {

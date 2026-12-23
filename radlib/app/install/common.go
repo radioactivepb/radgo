@@ -52,6 +52,12 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 		if err := old.usable(d); err != nil {
 			return nil, err
 		}
+		if opt.Dir != "" && old.CustomDir && samePathName(old.Dir, opt.Dir) {
+			// Up to 0.3 the default folder in another case counted as the
+			// caller's own.
+			dir, custom = opt.Dir, true
+			rec.Dir, rec.CustomDir = dir, custom
+		}
 		if !samePathName(old.Dir, dir) || old.CustomDir != custom {
 			return nil, fmt.Errorf("install: already installed in %s; uninstall first to change the folder", old.Dir)
 		}

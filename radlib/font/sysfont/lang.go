@@ -1,6 +1,9 @@
 package sysfont
 
 import (
+	"cmp"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -11,7 +14,7 @@ import (
 // supporting a language written in the script (ISO 15924). fontconfig
 // has a list per language (its .orth files); the script's common letters
 // are enough to tell a font made for another script. A script that is
-// not here ranks no fonts.
+// not here counts as Latn.
 var scriptLetters = map[string]string{
 	"Latn": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
 	"Cyrl": "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШабвгдежзиклмнопрстуфхцчш",
@@ -53,8 +56,8 @@ var scriptLetters = map[string]string{
 }
 
 // langLetters returns the letters for lang in fontconfig's form ("en",
-// "zh-tw"): "" when its script has no list, the Latin ones when the
-// language is not known.
+// "zh-tw"): the Latin ones when the language is not known or its
+// script has no list, "" when there is no language.
 func langLetters(lang string) string {
 	if lang == "" {
 		return ""
@@ -63,13 +66,44 @@ func langLetters(lang string) string {
 	if err != nil || t.Language == "" || t.Language == "und" {
 		return ""
 	}
-	if t, err = t.Maximize(); err != nil {
+	if t, err = t.Canonical().Maximize(); err != nil {
 		return ""
 	}
-	if t.Script == "" {
-		return scriptLetters["Latn"]
+	return cmp.Or(scriptLetters[t.Script], scriptLetters["Latn"])
+}
+
+// configRegions are the languages fontconfig tells apart by region (its
+// .orth files with a territory).
+var configRegions = map[string]string{
+	"az": "az ir", "ber": "dz ma", "ku": "am iq ir tr", "mn": "cn mn", "pa": "pk", "pap": "an aw",
+	"ps": "af pk", "ti": "er et", "zh": "cn hk mo sg tw",
+}
+
+// configLang returns lang, in fontconfig's form, as fontconfig names the
+// language of a locale: "ja" for "ja-jp", because rules test for "ja",
+// but "zh-tw" for "zh-tw". It is "" when lang does not start with a
+// language.
+func configLang(lang string) string {
+	parts := strings.Split(lang, "-")
+	if n := len(parts[0]); n < 2 || n > 3 || strings.Trim(parts[0], "abcdefghijklmnopqrstuvwxyz") != "" {
+		return ""
 	}
-	return scriptLetters[t.Script]
+	if parts[0] == "und" {
+		return lang // "und-zsye" is emoji
+	}
+	regions := strings.Fields(configRegions[parts[0]])
+	other := ""
+	if parts[0] == "zh" && slices.Contains(parts, "hans") {
+		regions, other = []string{"cn", "sg"}, "-cn"
+	} else if parts[0] == "zh" && slices.Contains(parts, "hant") {
+		regions, other = []string{"hk", "mo", "tw"}, "-tw"
+	}
+	for _, p := range parts[1:] {
+		if slices.Contains(regions, p) {
+			return parts[0] + "-" + p
+		}
+	}
+	return parts[0] + other
 }
 
 // installed is an Index over the fonts of the last Scan without

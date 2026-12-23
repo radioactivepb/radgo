@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"runtime"
@@ -52,12 +53,13 @@ var (
 	}
 	localeLang = func() string {
 		for _, k := range []string{"FC_LANG", "LC_ALL", "LC_CTYPE", "LANG"} {
-			if v := os.Getenv(k); v != "" {
+			// macOS sets LC_CTYPE=UTF-8, also on the machines ssh goes to.
+			if v := os.Getenv(k); v != "" && !strings.EqualFold(v, "UTF-8") {
 				v, _, _ = strings.Cut(v, ":")
-				if l := fontconfig.NormalizeLang(v); l != "" {
+				if l := fontconfig.NormalizeLang(v); configLang(l) != "" {
 					return l
 				}
-				break // C or POSIX
+				break // C, POSIX or no language
 			}
 		}
 		return "en" // as fontconfig has it
@@ -198,6 +200,7 @@ func preferred(goos, family, lang string) []string {
 		if hasConfig && gen != "emoji" { // emoji fonts have no letters
 			letters = langLetters(lang)
 		}
+		lang = cmp.Or(configLang(lang), lang)
 		if d := userDesktop(); d != nil {
 			chosen := ""
 			switch gen {

@@ -112,8 +112,12 @@ func recordLimit(maxVertices int) int {
 // Read reads an ASCII DXF file into a drawing. It keeps the model space
 // entities of the types cad/drawing models (LINE, CIRCLE, ARC,
 // LWPOLYLINE, ELLIPSE, SPLINE, TEXT, and HATCH with polyline boundary
-// loops), the LAYER, LTYPE and STYLE tables, and the $INSUNITS,
-// $EXTMIN and $EXTMAX header variables; everything else is skipped.
+// loops), the LAYER, LTYPE and STYLE tables, the sheets, and the
+// $INSUNITS, $EXTMIN and $EXTMAX header variables; everything else is
+// skipped. A sheet is a layout with a paper size and a viewport that looks
+// straight down on the model without a turn; of several the largest
+// counts, and its scale gives the window for the whole paper. Entities
+// drawn on the sheet itself are skipped.
 // Strings in files before R2007 are decoded from the $DWGCODEPAGE code
 // page, \U+XXXX escapes are expanded, and the TEXT control codes %%d,
 // %%p, %%c and %%% become °, ±, Ø and %. A TEXT height of 0, which
@@ -176,6 +180,10 @@ type parser struct {
 	// STYLE entry of each upper-case name; zero-height TEXT takes it in
 	// finish.
 	styleHeight map[string]float64
+	// layouts and viewports are the sheets found, joined in finish; the
+	// viewports by the handle of their block record.
+	layouts   []rdLayout
+	viewports map[string]rdViewport
 }
 
 // entry reports whether a table entry is new, and counts it against the
@@ -299,7 +307,8 @@ func (p *parser) run() error {
 			return &SyntaxError{p.line, fmt.Sprintf("group %d outside a record", g.code)}
 		}
 		kind := strings.TrimSpace(g.val)
-		keep := kind == "SECTION" || section == "TABLES" || (section == "ENTITIES" && modeled(kind))
+		keep := kind == "SECTION" || section == "TABLES" || (section == "ENTITIES" && modeled(kind)) ||
+			kind == "VIEWPORT" || (section == "OBJECTS" && kind == "LAYOUT")
 		rec, err := p.record(keep)
 		if err != nil {
 			return err
@@ -324,6 +333,15 @@ func (p *parser) run() error {
 			continue
 		}
 		var err2 error
+		switch {
+		case section == "OBJECTS" && kind == "LAYOUT":
+			err2 = p.layout(rec)
+		case kind == "VIEWPORT" && (section == "ENTITIES" || section == "BLOCKS"):
+			err2 = p.viewport(rec)
+		}
+		if err2 != nil {
+			return err2
+		}
 		switch section {
 		case "TABLES":
 			err2 = p.table(kind, rec)
@@ -339,6 +357,7 @@ func (p *parser) run() error {
 }
 
 func (p *parser) finish() {
+	p.finishLayouts()
 	// TEXT height 0 means the height of the text style: take the style's
 	// fixed height where it has one (the STYLE table may come after the
 	// entities), and keep 0 where it has none or the style is missing.

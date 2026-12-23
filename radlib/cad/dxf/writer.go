@@ -224,14 +224,6 @@ func (w *writer) run() error {
 
 // check rejects non-finite numbers and entity types it cannot write.
 func check(d *drawing.Drawing) error {
-	bad := func(f ...float64) bool {
-		for _, x := range f {
-			if math.IsNaN(x) || math.IsInf(x, 0) {
-				return true
-			}
-		}
-		return false
-	}
 	pts := func(ps ...drawing.Point) bool {
 		for _, p := range ps {
 			if bad(p.X, p.Y) {
@@ -286,7 +278,7 @@ func check(d *drawing.Drawing) error {
 			return fmt.Errorf("%w: entity %d has a non-finite number", ErrInvalid, i)
 		}
 	}
-	return checkLayouts(d, bad)
+	return checkLayouts(d)
 }
 
 type writer struct {

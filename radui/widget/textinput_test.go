@@ -338,3 +338,30 @@ func TestTextAreaNoWrapRTLBarClear(t *testing.T) {
 		t.Errorf("click at the line start: caret %d, want 0", s)
 	}
 }
+
+// A selection is one even area: no lines where two letters meet.
+func TestSelectionEven(t *testing.T) {
+	f := NewTextArea()
+	f.SetText("Wavy illumination, fit\nand more")
+	r, h := newTestRoot(t, 260, 90, f)
+	r.theme.Text = r.theme.Selection // hide the letters
+	f.Focus()
+	f.SelectAll()
+	for _, scale := range []float64{1, 1.25} {
+		h.scale = scale
+		s := gfx.NewSurface(int(260*scale), int(90*scale))
+		r.Paint(s)
+		sel, bad := s.Pixel(int(20*scale), int(14*scale)), 0
+		if sel != r.theme.Selection {
+			t.Fatalf("scale %v: no selection at (20, 14) but %v", scale, sel)
+		}
+		for x := int(20 * scale); x < int(110*scale); x++ {
+			if s.Pixel(x, int(14*scale)) != sel {
+				bad++
+			}
+		}
+		if bad > 0 {
+			t.Errorf("scale %v: %d pixels in the selection have another colour", scale, bad)
+		}
+	}
+}

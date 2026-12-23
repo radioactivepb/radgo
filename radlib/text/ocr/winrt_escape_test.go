@@ -17,22 +17,29 @@ import (
 // results through pointers that windows.go passes as uintptr. A variable
 // whose address is passed must not live on the goroutine stack: the
 // stack can move (grow or shrink) between the conversion and the system
-// call, and the callee would then write into the old stack. call is
-// marked //go:uintptrescapes, as syscall.LazyProc.Call is, which puts
+// call, and the callee would then write into the old stack. wincom.Call
+// is marked //go:uintptrescapes, as syscall.LazyProc.Call is, which puts
 // every such variable on the heap (the Go heap does not move) and keeps
-// it alive for the call.
+// it alive for the call, when the conversion is written in the argument
+// list itself.
 //
-// The test reads windows.go, so it runs on every platform. It checks the
-// directive is there and, unless -short, that the compiler's escape
-// analysis for GOOS=windows moves every local whose address windows.go
-// passes as uintptr(unsafe.Pointer(&x)) to the heap.
+// The test reads the sources, so it runs on every platform. It checks
+// that the directive is there, that windows.go converts pointers only in
+// wincom.Call's argument list and, unless -short, that the compiler's
+// escape analysis for GOOS=windows moves every local whose address
+// windows.go passes as uintptr(unsafe.Pointer(&x)) to the heap.
 func TestWinRTOutParamsOnHeap(t *testing.T) {
 	src, err := os.ReadFile("windows.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "//go:uintptrescapes\nfunc call(") {
-		t.Error("windows.go: call lost //go:uintptrescapes: out-parameters may stay on the stack (#74)")
+	com, err := os.ReadFile(filepath.Join("..", "..", "internal", "wincom", "com_windows.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A checkout on Windows may have turned the line ends into CR LF.
+	if !strings.Contains(strings.ReplaceAll(string(com), "\r\n", "\n"), "//go:uintptrescapes\nfunc Call(") {
+		t.Error("wincom.Call lost //go:uintptrescapes: out-parameters may stay on the stack (#74)")
 	}
 
 	// Locals whose address windows.go takes, by declaration line.
@@ -41,6 +48,25 @@ func TestWinRTOutParamsOnHeap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	inCall := map[ast.Expr]bool{} // the arguments of every wincom.Call
+	ast.Inspect(f, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if s, ok := c.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Call" {
+			if x, ok := s.X.(*ast.Ident); ok && x.Name == "wincom" {
+				for _, a := range c.Args {
+					inCall[a] = true
+				}
+			}
+		}
+		if isCall(c, "uintptr") && isCall(c.Args[0], "Pointer") && !inCall[c] {
+			t.Errorf("windows.go:%d: a pointer is converted to uintptr outside wincom.Call's argument list (#74)",
+				fset.Position(c.Pos()).Line)
+		}
+		return true
+	})
 	want := map[string]bool{} // "line: name"
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)

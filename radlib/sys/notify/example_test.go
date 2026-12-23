@@ -2,9 +2,13 @@ package notify_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"os"
+	"time"
 
+	"git.radon.win/radon/radgo/radlib/app/instance"
 	"git.radon.win/radon/radgo/radlib/sys/notify"
 )
 
@@ -57,5 +61,59 @@ func ExampleNotifier_Send_replace() {
 			Body:      fmt.Sprintf("%d%% done", pct),
 			Transient: true,
 		})
+	}
+}
+
+// Keep notifications clickable after the program has ended (Windows),
+// in a program that runs only one copy at a time.
+func Example_startOnClick() {
+	const appID = "org.example.Mail"
+	ctx := context.Background()
+	opts := &notify.Options{AppName: "Mail", DesktopEntry: appID, StartOnClick: true}
+	args := os.Args[1:]
+
+	// First, before flags and before looking for a running copy: take the
+	// click and turn it into ordinary arguments.
+	if notify.IsActivation(os.Args) {
+		args = nil
+		n, err := notify.New(ctx, opts)
+		if err != nil {
+			log.Fatal(err)
+		}
+		select {
+		case ev := <-n.Events():
+			args = []string{"--notification", ev.ID, ev.Action}
+		case <-time.After(30 * time.Second):
+		}
+		n.Close()
+	}
+
+	// A copy that runs already gets the arguments, click included.
+	inst, err := instance.Start(appID, args)
+	if errors.Is(err, instance.ErrRunning) {
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer inst.Close()
+
+	n, err := notify.New(ctx, opts)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer n.Close()
+	show := func(args []string) { fmt.Println("open", args) }
+	show(args)
+	for {
+		select {
+		case m := <-inst.Messages():
+			show(m.Args)
+			m.Reply(nil)
+		case ev := <-n.Events():
+			if ev.Action != "" {
+				show([]string{"--notification", ev.ID, ev.Action})
+			}
+		}
 	}
 }

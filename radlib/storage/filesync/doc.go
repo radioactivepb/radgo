@@ -21,6 +21,9 @@
 //   - Clocks never decide which version wins. They may be wrong.
 //   - A sync that was interrupted, by a crash or a power cut too, is made
 //     good by the next one.
+//   - A copy gets its name only once it is on disk as a whole. A file that
+//     the disk has no room for is reported (ErrDiskFull), and the others are
+//     synced.
 //
 // # Quick start
 //
@@ -84,12 +87,19 @@
 // A file that is replaced keeps its permissions, but not its owner, access
 // list and attributes: it is a new file. Symbolic
 // links, devices, named pipes and Windows junctions are left alone on both
-// sides and reported in Result.Skipped, as are names that the other side
-// cannot hold, such as "a:b" on Windows. Two names that differ only in case,
+// sides and reported in Result.Skipped, as are names that a side cannot hold
+// or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case,
 // or in how an accent is written, cannot both exist on some systems; the
 // second one is then reported too. Hard links become separate files.
 //
-// Names that start with ".filesync-" belong to this package.
+// Names that start with ".filesync-" belong to this package. On drives that
+// cannot store extended attributes, such as USB sticks with FAT or exFAT,
+// macOS keeps them in a file "._x" beside each x. On a Mac those are left
+// out. A "._x" with no x beside it is reported in Result.Skipped, and so is
+// one on the other side. Do not use such names for files of your own there:
+// macOS replaces or removes "._x" whenever a program, or a sync, puts an x
+// beside it. Other systems take what a Mac left there for ordinary files;
+// Options.Ignore can leave them out.
 //
 // # Limits
 //
@@ -104,7 +114,7 @@
 // A file or folder that was moved is copied again on the other side, and the
 // old copy is kept as an old version. So moving much needs as much free space
 // there. Files are read once more by the sync after the one that copied them.
-// A sync needs about 2 KB of memory per file.
+// A sync needs about 2 KB of memory per file, and has up to 128 files open.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

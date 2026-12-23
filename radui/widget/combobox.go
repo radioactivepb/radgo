@@ -116,7 +116,7 @@ func (c *ComboBox) Open() {
 		return
 	}
 	if !c.field.Focused() {
-		c.field.Focus()
+		c.root.pressFocus(c.field) // a press on the arrow must not scroll
 	}
 	sel := slices.Index(c.items, c.field.Text())
 	c.field.showSuggest(c.all(), sel)

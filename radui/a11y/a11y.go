@@ -361,6 +361,55 @@ type Text struct {
 	// navigation. They are in text order (by Start) and may be only
 	// the lines on screen.
 	Lines []TextLine
+	// Runs are the stretches of Value that look or act differently from
+	// plain text: in order, not overlapping, and plain between them.
+	// Adapters clamp offsets that are out of range.
+	//
+	// Experimental: new in 0.4.
+	Runs []TextRun
+}
+
+// TextAttr is the set of attributes of a TextRun.
+//
+// Experimental: new in 0.4.
+type TextAttr uint16
+
+// TextAttr values.
+const (
+	TextBold TextAttr = 1 << iota
+	TextItalic
+	TextStrikethrough
+	TextCode       // a monospace font
+	TextMisspelled // marked as misspelled or wrong
+)
+
+// TextBlock is the kind of block a TextRun is part of.
+//
+// Experimental: new in 0.4.
+type TextBlock uint8
+
+// TextBlock values.
+const (
+	TextBlockNone TextBlock = iota
+	TextBlockBulleted
+	TextBlockNumbered
+	TextBlockQuote
+	TextBlockCode
+)
+
+// TextRun is a stretch of a Text's Value with the same attributes. Start
+// and End are byte offsets.
+//
+// Experimental: new in 0.4.
+type TextRun struct {
+	Start, End int
+	Attrs      TextAttr
+	// Heading is the heading level, 1 to 6, or 0.
+	Heading int
+	Block   TextBlock
+	// Link is the ID of the RoleLink node, a child of the text's node,
+	// that the run is part of, or 0.
+	Link uint64
 }
 
 // TextLine is one visual line of a Text. Offsets are bytes of Value.

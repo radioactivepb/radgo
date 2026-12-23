@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
@@ -19,6 +20,8 @@ import (
 // bindings. Offsets are bytes into the text and always fall on grapheme
 // cluster boundaries.
 type editor struct {
+	rev uint64 // counts the changes, for what is cached about the text
+
 	owner     *Base
 	multiline bool
 	text      string
@@ -111,6 +114,10 @@ type richHook struct {
 	restore func(any)
 	// size is about how many bytes a state takes; nil means none.
 	size func(any) int
+	// access, if set, adds the text's attributes and links to the
+	// accessibility node, and follow carries out a request on a link.
+	access func(c *AccessContext)
+	follow func(key int, r a11y.Request) bool
 	// typed, if set, is told that the user typed s, which went in before
 	// the caret: not a paste or a drop, and not while an input method is
 	// composing.
@@ -345,6 +352,7 @@ func (ed *editor) textChanged(a, b int, s string) {
 }
 
 func (ed *editor) changed() {
+	ed.rev++
 	ed.layOK = false
 	ed.hasPrefer = false
 	ed.owner.Invalidate()

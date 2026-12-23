@@ -163,7 +163,7 @@ func TestSync(t *testing.T) {
 func TestTimesAndModes(t *testing.T) {
 	p := newPair(t, nil)
 	p.write(p.a, "x=1", "tool=1")
-	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	old := time.Date(2020, 1, 2, 3, 4, 6, 0, time.UTC) // FAT has only even seconds
 	os.Chtimes(p.a.p("x"), old, old)
 	os.Chmod(p.a.p("tool"), 0o700)
 	p.sync()
@@ -189,6 +189,9 @@ func TestTimesAndModes(t *testing.T) {
 	}
 	// A replaced file keeps the mode it has on its side.
 	os.Chmod(p.b.p("x"), 0o640)
+	if mode(p.b.p("x")) != 0o640 {
+		t.Skip("no permissions here")
+	}
 	p.write(p.a, "x=2")
 	p.sync()
 	p.wantBoth("x=2", "tool=1")
@@ -477,7 +480,7 @@ func TestOldVersions(t *testing.T) {
 	p.write(p.a, "x=2")
 	p.a.removeAll("d")
 	p.sync()
-	dirs, _ := filepath.Glob(filepath.Join(p.b.dir, oldName, "*"))
+	dirs := matches(t, p.b.dir, oldName, "*")
 	if len(dirs) != 1 {
 		t.Fatalf("old versions in %v", dirs)
 	}
@@ -532,7 +535,7 @@ func TestOldVersionsLink(t *testing.T) {
 	p.sync()
 	p.a.removeAll("d")
 	p.sync()
-	dirs, _ := filepath.Glob(filepath.Join(p.b.dir, oldName, "*"))
+	dirs := matches(t, p.b.dir, oldName, "*")
 	// The folder d moves out, and a link leads to it.
 	out := filepath.Join(p.dir, "outside")
 	if err := os.Rename(filepath.Join(dirs[0], "d"), out); err != nil {
@@ -590,7 +593,7 @@ func TestCrossDevice(t *testing.T) {
 		}}
 	}
 	p.sync()
-	m, _ := filepath.Glob(filepath.Join(p.b.dir, oldName, "*", "d", "x"))
+	m := matches(t, p.b.dir, oldName, "*", "d", "x")
 	if len(m) != 1 {
 		t.Errorf("old version: %v, %v", m, p.b.files(true))
 	}

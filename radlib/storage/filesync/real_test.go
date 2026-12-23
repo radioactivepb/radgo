@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,10 +114,8 @@ func (d realDisk) files(all bool) map[string]string {
 			}
 			return nil
 		}
-		if owner, ok := strings.CutPrefix(e.Name(), "._"); ok && runtime.GOOS == "darwin" {
-			if _, err := os.Lstat(filepath.Join(filepath.Dir(path), owner)); err == nil {
-				return nil // the system's own, see tree.sidecars
-			}
+		if isSidecar(path) {
+			return nil
 		}
 		switch {
 		case e.IsDir():
@@ -130,6 +129,27 @@ func (d realDisk) files(all bool) map[string]string {
 		return nil
 	})
 	return out
+}
+
+// isSidecar reports whether a file is one that macOS keeps beside another one
+// on some drives, see tree.sidecars.
+func isSidecar(path string) bool {
+	owner, ok := strings.CutPrefix(filepath.Base(path), "._")
+	if !ok || runtime.GOOS != "darwin" {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(filepath.Dir(path), owner))
+	return err == nil
+}
+
+// matches is filepath.Glob without the files of macOS.
+func matches(t testing.TB, elem ...string) []string {
+	t.Helper()
+	list, err := filepath.Glob(filepath.Join(elem...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(list, isSidecar)
 }
 
 // tempDir is t.TempDir, checked to be where tests may delete files.

@@ -4,9 +4,11 @@ package window
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +57,8 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			pressed bool // as the app was told: a flick's release waits behind its moves
 			accept  string
 			longest time.Duration
+			begun   time.Time
+			trace   strings.Builder // of evs, for a failure
 		)
 		run := func(d time.Duration) {
 			for end := time.Now().Add(d); time.Now().Before(end); {
@@ -63,10 +67,13 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 				longest = max(longest, time.Since(from))
 				for ev := range polled {
 					evs = append(evs, ev)
+					ms := time.Since(begun).Milliseconds()
 					switch e := ev.(type) {
 					case ButtonEvent:
+						fmt.Fprintf(&trace, "\n%d pressed %v %.0f,%.0f", ms, e.Pressed, e.X, e.Y)
 						pressed = e.Pressed
 					case PointerEvent:
+						fmt.Fprintf(&trace, "\n%d pointer %v %.0f,%.0f", ms, e.Kind, e.X, e.Y)
 						if e.Kind == PointerMove && !started && pressed {
 							started = w.StartDrag(map[string][]byte{"text/plain": []byte("row"), "image/png": pic.Bytes()})
 							if !started {
@@ -74,6 +81,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 							}
 						}
 					case DropEvent:
+						fmt.Fprintf(&trace, "\n%d %v %.0f,%.0f, %d bytes of %q", ms, e.Kind, e.X, e.Y, len(e.Data), e.Mime)
 						if e.Kind == DropEnter || e.Kind == DropMove {
 							w.AcceptDrop(accept)
 						}
@@ -90,14 +98,16 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		inside := [][2]float64{at(200, 200), at(300, 100), at(200, 100), at(250, 150)}
 		path := func(parts ...[][2]float64) [][2]float64 { return slices.Concat(parts...) }
 		last := [][2]float64{to}
-		back := path([][2]float64{from, out}, inside, last)
+		// AppKit gets the drag when the pointer rests: a path stays where a
+		// point is there twice.
+		back := path([][2]float64{from, out, out}, inside, last)
 		for _, tc := range []struct {
 			name   string
 			path   [][2]float64
 			accept string
 			data   string
 			enters int
-			given  int  // sessions of AppKit's
+			given  int  // sessions of AppKit's, -1 for any
 			atOnce bool // released when AppKit may not have noticed that the drag is back
 		}{
 			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
@@ -105,26 +115,34 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			{"refused", [][2]float64{from, at(130, 80), to}, "", "", 1, 0, false},
 			{"out and back", back, utf8, "row", 2, 1, false},
 			{"out and back, refused", back, "", "", 2, 1, false},
-			{"out and back, let go at once", [][2]float64{from, out, to}, utf8, "row", 2, 1, true},
-			{"out and back, refused at once", [][2]float64{from, out, to}, "", "", 2, 1, true},
-			{"out and back twice", path([][2]float64{from, out}, inside, [][2]float64{out}, inside, last), utf8, "row", 3, 2, false},
+			{"out and back, let go at once", [][2]float64{from, out, out, to}, utf8, "row", 2, 1, true},
+			{"out and back, refused at once", [][2]float64{from, out, out, to}, "", "", 2, 1, true},
+			{"out and back twice", path([][2]float64{from, out, out}, inside, [][2]float64{out, out}, inside, last), utf8, "row", 3, 2, false},
 			// The end of the first session is told while the second runs.
 			// Inside for about 0.2 s: AppKit does not notice a visit of
 			// a few hundredths, and the app needs none then.
-			{"grazing the edge", path([][2]float64{from, right, at(340, 150), right, at(530, 150), at(540, 155), at(530, 150), at(540, 155)}, inside, last), utf8, "row", 3, 2, false},
+			{"grazing the edge", path([][2]float64{from, right, right, at(340, 150), right, right, at(530, 150), at(540, 155), at(530, 150), at(540, 155)}, inside, last), utf8, "row", 3, 2, false},
+			{"out and back without a rest", path([][2]float64{from, out}, inside, last), utf8, "row", 2, -1, false},
 			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
 		} {
 			evs, started, longest, accept = nil, false, 0, tc.accept
+			trace.Reset()
+			begun = time.Now()
+			failed := false
+			failf := func(format string, args ...any) {
+				failed = true
+				t.Errorf(format, args...)
+			}
 			sessions := cw.b.dnd.sessions
 			testutil.DragMouse(run, tc.path...)
 			run(500 * time.Millisecond)
 			if !started {
-				t.Errorf("%s: no drag started", tc.name)
+				failf("%s: no drag started", tc.name)
 				return
 			}
 			t.Logf("%s: the app's loop stood still for at most %v", tc.name, longest)
 			if tc.enters == 1 && longest > 500*time.Millisecond {
-				t.Errorf("%s: the app's loop stood still for %v", tc.name, longest)
+				failf("%s: the app's loop stood still for %v", tc.name, longest)
 			}
 			enters, moves := 0, 0
 			var drops []DropEvent
@@ -142,27 +160,27 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			if missed {
 				t.Logf("%s: released before AppKit saw the window", tc.name)
 			} else if enters != tc.enters || moves < 3 && !tc.atOnce {
-				t.Errorf("%s: entered %d times, then %d moves; want %d times and the drag followed", tc.name, enters, moves, tc.enters)
+				failf("%s: entered %d times, then %d moves; want %d times and the drag followed", tc.name, enters, moves, tc.enters)
 			}
 			action := DragNone
 			if tc.accept != "" && !missed {
 				action = DragCopy
 				if len(drops) != 1 || drops[0].Mime != tc.accept || string(drops[0].Data) != tc.data ||
 					abs64(drops[0].X-300) > 2 || abs64(drops[0].Y-200) > 2 {
-					t.Errorf("%s: %d drops, want one at 300,200 of %s", tc.name, len(drops), tc.accept)
+					failf("%s: %d drops, want one at 300,200 of %s", tc.name, len(drops), tc.accept)
 				}
 			} else if len(drops) != 0 {
-				t.Errorf("%s: dropped, though not accepted", tc.name)
+				failf("%s: dropped, though not accepted", tc.name)
 			}
 			ends := findAll[DragEndEvent](evs)
 			if len(ends) != 1 || ends[0].Window != w || ends[0].Kind != DragEndDropped || ends[0].Action != action || !ends[0].ScreenKnown {
-				t.Errorf("%s: ends %+v, want one, dropped with action %v", tc.name, ends, action)
+				failf("%s: ends %+v, want one, dropped with action %v", tc.name, ends, action)
 			}
 			if b := findAll[ButtonEvent](evs); len(b) != 2 || !b[0].Pressed || b[1].Pressed {
-				t.Errorf("%s: button events %+v", tc.name, b)
+				failf("%s: button events %+v", tc.name, b)
 			}
-			if n := cw.b.dnd.sessions - sessions; n != tc.given {
-				t.Errorf("%s: given to AppKit %d times, want %d", tc.name, n, tc.given)
+			if n := cw.b.dnd.sessions - sessions; n != tc.given && tc.given >= 0 {
+				failf("%s: given to AppKit %d times, want %d", tc.name, n, tc.given)
 			}
 			dragging := false
 			for _, ev := range evs {
@@ -173,15 +191,18 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 					dragging = false
 				case PointerEvent:
 					if dragging && e.Kind != PointerLeave {
-						t.Errorf("%s: %+v during the drag", tc.name, e)
+						failf("%s: %+v during the drag", tc.name, e)
 					}
 				}
 			}
 			if k := findAll[KeyEvent](evs); len(k) != 0 {
-				t.Errorf("%s: key events %+v", tc.name, k)
+				failf("%s: key events %+v", tc.name, k)
 			}
 			if cw.b.dnd.own != nil || cw.b.dnd.out != nil {
-				t.Errorf("%s: a drag is left over", tc.name)
+				failf("%s: a drag is left over", tc.name)
+			}
+			if failed {
+				t.Logf("%s: what the app was told, in ms:%s", tc.name, trace.String())
 			}
 		}
 

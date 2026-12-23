@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
@@ -93,6 +94,8 @@ type dndState struct {
 	out      *ownDrag     // that drag
 	session  darwin.ID    // retained: AppKit's session for it
 	escape   darwin.ID    // retained: the press that ends the session (armEscape)
+	unwatch  func()       // ends watchRelease for it
+	watched  atomic.Int32 // the mouse-ups watchRelease has posted, for tests
 	sessions int          // how many have started, for tests
 	inEvent  bool         // ownDragEvent looks for a drag that is back
 	lastSeq  darwin.ID    // the draggingSequenceNumber of the session before
@@ -520,12 +523,16 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 // giveToAppKit starts a drag session of AppKit's for the drag inside the
 // app, which then takes it to other applications, from the drag's last
 // mouse event. It reports false, with the drag as it was, when that event
-// or the button is gone or AppKit does not start one.
+// or the button is gone, a later move waits or AppKit does not start one.
 func (b *cocoaBackend) giveToAppKit() bool {
 	d := &b.dnd
 	o, ev := d.own, b.lastMouse
 	if ev == 0 || b.windowFor(ev.Send("window")) != o.src || b.buttonsDown(0)&1 == 0 {
 		return false
+	}
+	if next := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:", uint64(1)<<evLeftDragged|uint64(1)<<evLeftUp,
+		darwin.Class("NSDate").Send("distantPast"), b.mode, false); next != 0 && next.SendUint("type") == evLeftDragged {
+		return false // AppKit would lose it (dragRest)
 	}
 	if d.out != nil {
 		b.abandonSession()
@@ -559,6 +566,7 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	// presses Escape for it, which ends the session with the button still
 	// held, and takeBack goes on.
 	b.armEscape()
+	d.unwatch = b.watchRelease()
 	// If the button is released before that, the drop is taken and
 	// droppedBack asks the app afterwards whether it accepts it.
 	setDragReply(dragOpCopy)
@@ -569,6 +577,11 @@ func (b *cocoaBackend) giveToAppKit() bool {
 // drag and its window, nil when that was closed.
 func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	d := &b.dnd
+	if d.unwatch != nil {
+		d.unwatch()
+		d.unwatch = nil
+		b.dropWatchedUps()
+	}
 	o, src := d.out, d.srcWin
 	d.lastSeq = d.session.Send("draggingSequenceNumber")
 	d.session.Release()

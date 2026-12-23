@@ -221,9 +221,9 @@
 // Ctrl-Cmd-Space) and drag and drop work there as on Wayland. While the
 // user resizes a window by its border, the app gets each new size and
 // keeps running. A drag started with StartDrag runs in the app while the
-// pointer is over its windows; outside them macOS runs it, and the app
-// stands still until the pointer comes back or the button is released. An
-// image, a file's icon or the text follows the pointer. In a drag without
+// pointer is over its windows; outside them macOS runs it, once the
+// pointer rests there for a moment or the button is released, and the app
+// stands still until the pointer comes back or the drag ends. An image, a file's icon or the text follows the pointer. In a drag without
 // a text/uri-list an image is offered to other apps as a temporary file
 // as well, which Finder and web pages take. The file stays after such a
 // drop until macOS clears the temporary folder. PLAN.md phase 4 lists

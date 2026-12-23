@@ -129,18 +129,20 @@ func globRoot(base string, lead []string) string {
 // root. A root that is itself a link to a directory is followed: the
 // caller named it. Links to directories below it are not.
 func (b *Builder) walk(root string, fn func(string)) error {
-	skip := func(p string, _ fs.DirEntry) bool { return p == b.outDir || p == b.cacheDir }
 	if li, err := os.Lstat(root); err == nil && !li.IsDir() {
 		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
 			root += string(filepath.Separator) // WalkDir's Lstat then follows the link
-			// Through the link these two have other paths.
-			out, _ := os.Stat(b.outDir)
-			cache, _ := os.Stat(b.cacheDir)
-			skip = func(_ string, d fs.DirEntry) bool {
-				fi, err := d.Info()
-				return err == nil && (os.SameFile(fi, out) || os.SameFile(fi, cache))
-			}
 		}
+	}
+	out, _ := os.Stat(b.outDir)
+	cache, _ := os.Stat(b.cacheDir)
+	skip := func(p string, d fs.DirEntry) bool {
+		if p == b.outDir || p == b.cacheDir {
+			return true
+		}
+		// Reached through a link, they have other paths.
+		fi, err := d.Info()
+		return err == nil && (os.SameFile(fi, out) || os.SameFile(fi, cache))
 	}
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

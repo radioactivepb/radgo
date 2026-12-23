@@ -31,7 +31,7 @@ On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\S
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
-The Windows registration (RegisterContext, UnregisterContext, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is not yet checked on a real machine: the list of registry changes is tested on every system, but the registry calls themselves have only been compiled and vetted, not run on Windows. It is on the 0.3 smoke list.
+The Windows registration (RegisterContext, UnregisterContext, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run there.
 
 Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
 

@@ -49,10 +49,12 @@
 // experimental packages").
 //
 // The Windows registration (RegisterContext, UnregisterContext, Default,
-// IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is not
-// yet checked on a real machine: the list of registry changes is tested on
-// every system, but the registry calls themselves have only been compiled
-// and vetted, not run on Windows. It is on the 0.3 smoke list.
+// IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is
+// partly checked: the list of registry changes is tested on every system,
+// and registering and unregistering run in a test on GitHub's Windows
+// machines. Registering a file type was also tried by hand on Windows 11
+// (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run
+// there.
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
 // yet checked on real desktops. On Linux they are tested against desktop

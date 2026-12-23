@@ -66,7 +66,7 @@ const (
 // The zero value is ready to use. A Decoder is not safe for concurrent
 // use.
 type Decoder struct {
-	// MaxPaste is the most bytes of one paste kept; 0 means
+	// MaxPaste is the most bytes of one paste kept; 0 or negative means
 	// DefaultMaxPaste. The rest is dropped and Input.Truncated set.
 	MaxPaste int
 

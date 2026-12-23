@@ -90,14 +90,15 @@
 //
 // # Status
 //
-// Experimental: tested on Linux only (cross-device moves are simulated
-// there). The cross-device fallback on Windows (ERROR_NOT_SAME_DEVICE)
-// and macOS, Windows rename rules (read-only or open files, junctions)
-// and real removable or network file systems have not been checked on a
-// real system. A cross-device Move drops what a copy does not carry
-// (ownership, extended attributes, ACLs, Windows alternate data streams
-// including the Mark of the Web; on macOS also Finder tags, quarantine
-// flags and resource forks) before it removes the source.
+// Experimental: tested on Linux, macOS and Windows (the last two on
+// GitHub's machines), with cross-device moves simulated. The cross-device
+// fallback across real drives on Windows (ERROR_NOT_SAME_DEVICE) and
+// macOS, Windows rename rules (read-only or open files, junctions) and
+// real removable or network file systems have not been checked. A
+// cross-device Move drops what a copy does not carry (ownership, extended
+// attributes, ACLs, Windows alternate data streams including the Mark of
+// the Web; on macOS also Finder tags, quarantine flags and resource
+// forks) before it removes the source.
 package fileop
 
 import (
@@ -180,7 +181,7 @@ type Options struct {
 	OnConflict func(dst string, isDir bool) (res Resolution, applyAll bool)
 	// OnProgress is called with the running totals. Nil means none.
 	OnProgress func(Progress)
-	// BufferSize is the copy buffer size in bytes. Zero means
+	// BufferSize is the copy buffer size in bytes. Zero or negative means
 	// DefaultBufferSize.
 	BufferSize int
 }

@@ -29,12 +29,12 @@ const (
 
 // MakeOptions bound Make. A nil *MakeOptions means all defaults.
 type MakeOptions struct {
-	// MaxFileBytes bounds the bytes read from the file. Zero means
-	// DefaultMaxFileBytes.
+	// MaxFileBytes bounds the bytes read from the file. Zero or negative
+	// means DefaultMaxFileBytes.
 	MaxFileBytes int64
 
 	// MaxPixels bounds width×height of the image, checked from its
-	// header before it is decoded. Zero means DefaultMaxPixels.
+	// header before it is decoded. Zero or negative means DefaultMaxPixels.
 	MaxPixels int
 }
 

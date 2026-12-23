@@ -105,6 +105,6 @@
 // fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg
 // 6.1 to the same audio and their tags read with ffprobe; files it
 // writes have not yet been checked with other taggers or players, and
-// WriteFile's atomic replace has not been run on a real Windows
-// machine. The API may still change.
+// WriteFile's atomic replace runs in tests on GitHub's Windows machines
+// but has not been tried on a real one. The API may still change.
 package tags

@@ -67,10 +67,11 @@ type CommandPalette struct {
 	// are stale until the next refresh.)
 	Commands []Command
 	// MaxWidth is the widest the palette may be, in logical pixels. Zero
-	// means DefaultPaletteWidth. It shrinks to fit a smaller window.
+	// or negative means DefaultPaletteWidth. It shrinks to fit a smaller
+	// window.
 	MaxWidth float64
 	// MaxRows is how many results show before the list scrolls. Zero
-	// means DefaultPaletteRows.
+	// or negative means DefaultPaletteRows.
 	MaxRows int
 	// OnClose, if set, is called when the palette closes, however it
 	// closed (a command ran, Escape, a click outside, Close), before the

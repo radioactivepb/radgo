@@ -46,6 +46,6 @@
 // vectors of the C2SP CCTV age test suite (testdata/README; the 19
 // post-quantum vectors are skipped), and files were exchanged both ways
 // with age 1.1.1 on Linux (X25519, scrypt, armored and binary, empty,
-// one-chunk and multi-chunk). Pure Go, so Windows and macOS behave the
-// same but were not run there.
+// one-chunk and multi-chunk). Pure Go; the tests also run on GitHub's
+// Windows and macOS machines, without the exchange with age.
 package age

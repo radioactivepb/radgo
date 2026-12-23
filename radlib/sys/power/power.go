@@ -40,10 +40,12 @@
 // and a fake logind and fake screen saver service on a private bus, not
 // against the real services. The macOS backend compiles but has never run
 // on a Mac; there sleep and wake are noticed by polling. The Windows
-// backend is new in 0.3 and untested on real machines; on systems with
-// Modern Standby, Windows may not send the suspend and resume messages,
-// and such a sleep is then not reported. On other systems Read returns an empty Status with a nil error rather than
-// ErrUnsupported.
+// backend is new in 0.3; its tests run on GitHub's Windows machines, and a
+// change between charger and battery was seen by hand on Windows 11. Sleep
+// and resume have not been tried. On systems with Modern Standby, Windows
+// may not send the suspend and resume messages, and such a sleep is then
+// not reported. On other systems Read returns an empty Status with a nil
+// error rather than ErrUnsupported.
 package power
 
 import (

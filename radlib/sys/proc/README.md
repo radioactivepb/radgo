@@ -38,15 +38,15 @@ A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
-- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Builds; the libproc and kqueue paths are not yet run on a Mac.
-- Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Builds; not yet run on Windows.
+- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs.
+- Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Tested on GitHub's Windows machines.
 - Every other system: every function returns an error matching errors.ErrUnsupported.
 
 The functions are safe for concurrent use, and so are Group's methods.
 
 ### Status
 
-Experimental: the Linux code is tested; the macOS and Windows code builds and vets but has not run on a real machine, and the structure offsets it reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers, not checked against a running system.
+Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
 
 ## Index
 

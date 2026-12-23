@@ -13,7 +13,9 @@ import (
 // origin (cocoamonitor_darwin.go), and so do these. ScreenPosition is the
 // top left of the window's frame (title bar included);
 // SetScreenPosition is setFrameTopLeftPoint:, which AppKit may adjust to
-// keep the title bar below the menu bar. Untested on a real machine.
+// keep the title bar below the menu bar. The owned-window tests read
+// ScreenPosition, on GitHub's runners and a real Mac; SetScreenPosition
+// is untested.
 
 // primaryScreenHeight returns the height of the primary screen (the
 // first of +[NSScreen screens]), or false when there is none.

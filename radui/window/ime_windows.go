@@ -43,8 +43,9 @@ import (
 // (completeIME), so a click on another field cannot carry it over.
 // DisableTextInput cancels any composition, without an IMEEvent, and
 // detaches the context again. imeGate (passwordinput.go) holds the
-// attach rule, ime_win.go the message decoding; both are tested on
-// every platform. None of this has run on real Windows yet.
+// attach rule, ime_win.go the message decoding; both are tested on every
+// platform. A test attaches and detaches the context on Windows;
+// composing with a real input method has not been tried there.
 
 // Local declarations of functions radlib's sys/win32 does not wrap.
 var (

@@ -345,7 +345,7 @@ At start, call Start; once the program is known to work (its window is shown, it
 
 ```go
 type Checker struct {
-    // Interval is the time between scheduled checks; 0 means
+    // Interval is the time between scheduled checks; 0 or negative means
     // DefaultInterval.
     Interval time.Duration
     // Jitter is the most a random delay adds to each scheduled check,
@@ -353,9 +353,9 @@ type Checker struct {
     // moment; 0 means Interval/10, negative means none.
     Jitter time.Duration
     // RetryInterval is the time before a failed check is retried, plus
-    // jitter; 0 means DefaultRetryInterval (at most Interval).
+    // jitter; 0 or negative means DefaultRetryInterval (at most Interval).
     RetryInterval time.Duration
-    // RemindAfter is how long Later holds back offers; 0 means
+    // RemindAfter is how long Later holds back offers; 0 or negative means
     // DefaultRemindAfter.
     RemindAfter time.Duration
     // MaxStarts is how many starts a newly installed version gets

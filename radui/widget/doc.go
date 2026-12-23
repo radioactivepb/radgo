@@ -261,8 +261,10 @@
 // Escape and the window's close button run the dialog's OnCancel;
 // closing the owner closes its dialog windows without it. Screen readers
 // are told it is a dialog. Experimental: checked with fake hosts and
-// window tests only; real desktops are untested (see window's "Owned and
-// modal windows").
+// window tests, and tried by hand on Windows 11 and macOS (0.3), which
+// found faults; Cmd+Q and keyboard return on macOS are fixed since
+// (#111). Real Linux desktops are untested (see window's "Owned and modal
+// windows").
 //
 // Known gaps: GNOME by default attaches a modal dialog to its owner, so
 // there it cannot be moved off the window. On Wayland the desktop decides
@@ -282,7 +284,8 @@
 // its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd,
 // whether it ended outside every window of the app and where. Package
 // widget/dock builds its floating panels on these. Experimental: new in
-// 0.3; real desktops are untested.
+// 0.3; dock's floating panels were tried by hand on Windows 11, macOS and
+// Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested.
 //
 // # Remembering window and layout state
 //

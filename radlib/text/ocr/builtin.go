@@ -21,10 +21,10 @@ type Options struct {
 	// engine allocate several bytes per pixel and work through them all.
 	MaxPixels int
 	// MinHeight and MaxHeight bound the cap height of text to read, in
-	// pixels. Zero means 6 and 200.
+	// pixels. Zero or negative means 6 and 200.
 	MinHeight, MaxHeight float64
 	// MinConfidence drops characters the model is less sure of (0 to
-	// 1). Zero means 0.3. Builtin only.
+	// 1). Zero or negative means 0.3. Builtin only.
 	MinConfidence float64
 	// Language is the BCP-47 tag of the language to read, such as
 	// "en-US". Empty means the user's profile languages. Windows only.

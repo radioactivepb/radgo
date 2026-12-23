@@ -16,7 +16,7 @@ import (
 // limit, means DefaultFuzz, as zero does.
 type ApplyOptions struct {
 	// Fuzz is the most context lines a hunk may ignore at each end when
-	// it fits nowhere with all of them (patch -F). Zero means
+	// it fits nowhere with all of them (patch -F). Zero or negative means
 	// DefaultFuzz; set NoFuzz to require every context line.
 	Fuzz int
 

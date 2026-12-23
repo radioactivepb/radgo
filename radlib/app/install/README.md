@@ -48,7 +48,7 @@ The program should show the user that error rather than delete the record itself
 
 ### Status
 
-Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key, not yet on a real machine. macOS is tested on CI runners in temporary folders and with a real bundle, without translocation; on a real Mac only an earlier build has run, whose registration failed.
+Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key. It was tried by hand once on Windows 11 with 0.3: installing worked, and uninstalling left the Desktop shortcut and the file type's key; both are fixed since and not tried by hand again. macOS is tested on CI runners in temporary folders and with a real bundle, without translocation; on a real Mac only an earlier build has run, whose registration failed.
 
 <details><summary>Example</summary>
 <p>

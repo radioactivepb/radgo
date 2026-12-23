@@ -29,13 +29,15 @@ framebuffer, text on top of both, or the widgets.
 
 Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
 wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
-(Apple silicon) with input methods and drag and drop, but later changes
-have not been run on a Mac yet, and its accessibility adapter
-(NSAccessibility) is tested in-process only, never with VoiceOver.
-Windows support is **experimental** too: it builds and vets for amd64,
-arm64 and 386 and has had little time on real Windows; native popups,
-drag and drop, inline input methods and accessibility (UI Automation)
-there are untested on real Windows (see Known gaps).
+(Apple silicon) with input methods and drag and drop, its tests run on
+GitHub's Macs, and its accessibility adapter (NSAccessibility) is
+tested in-process and tried twice by hand with VoiceOver: a short
+check passed (1.0), and a longer one (0.3) found faults, which are
+fixed since but not heard again. Windows support is **experimental** too: it is tested on
+GitHub's Windows machines and has had little time on real Windows;
+popups and drag and drop were tried there with 0.3, inline input methods
+and accessibility (UI Automation with a screen reader) were not (see
+Known gaps).
 [PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
@@ -115,16 +117,16 @@ short quick start; `go doc` on it is the reference.
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
 | `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
-| `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux; untested on macOS and Windows desktops. |
+| `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. On Windows `Widget` shows the common print dialog and draws the pages through GDI as images (not yet run on Windows), and `PDF` returns `ErrUnavailable`, as Windows cannot print a finished PDF. On macOS both show the system's print panel as a sheet on the window, and PDFKit prints; they need an open `window.App`. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
-| `widget/dock` | Experimental | Dock panels for IDE-style editors and CAD apps: tab groups and splits around an optional central widget. The user drags a tab or a group's grip onto a tab strip, a group's side, the center's sides or the window's edge (a tinted area shows where), or uses the group's menu; F6 moves between groups. A panel dragged out of the window, or floated from the menu, gets a tool window of its own and docks again when dragged back. The layout (`Layout`) is plain data for the app's settings, with floating windows' size and place, and is checked against depth, node and window limits when restored. Checked with headless tests and window tests; real desktops are untested (smoke items in the 0.3 plan). |
+| `widget/dock` | Experimental | Dock panels for IDE-style editors and CAD apps: tab groups and splits around an optional central widget. The user drags a tab or a group's grip onto a tab strip, a group's side, the center's sides or the window's edge (a tinted area shows where), or uses the group's menu; F6 moves between groups. A panel dragged out of the window, or floated from the menu, gets a tool window of its own and docks again when dragged back. The layout (`Layout`) is plain data for the app's settings, with floating windows' size and place, and is checked against depth, node and window limits when restored. Checked with headless tests and window tests; floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested. |
 | `widget/emojipicker` | Experimental | An emoji picker panel: search in the app's locale, category bar, recently used emoji, a skin tone choice and keyboard use. It inserts at a text widget's caret or reports the pick. Emoji the installed fonts cannot draw are hidden. |
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process and tried twice by hand with VoiceOver: a short check passed (1.0), and a longer one (0.3) found faults, which are fixed since but not heard again), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
@@ -269,7 +271,8 @@ with no input serial on Wayland, `FlashWindowEx` on Windows,
 `requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
 a second launch hands its arguments to `OnOpen` in the first and the
 window is raised with the launch's activation token. All of this is
-experimental: Windows and macOS are untested.
+experimental; on Windows and macOS only parts of it are tested (see the
+package documentation).
 
 ### Popups
 
@@ -844,21 +847,24 @@ useful under a headless compositor.
   (NSTextInputClient, NSDraggingDestination/Source) are answered by
   `ffi.Stub` from replies set beforehand and recorded for the backend to
   turn into events after the AppKit call returns. Accessibility
-  (NSAccessibility) is experimental: tested in-process, never run with
-  VoiceOver (see Accessibility below). Content is redrawn while the
+  (NSAccessibility) is experimental: tested in-process and tried twice
+  by hand with VoiceOver: a short check passed (1.0), and a longer one
+  (0.3) found faults, which are fixed since but not heard again (see
+  Accessibility below). Content is redrawn while the
   user drags a window's border, but not while a window is moved.
-- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by Josh's decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
-  layered windows that may extend past the window; they are untested on
-  real Windows (issue #49). Drag and drop (OLE) takes and offers the
+  layered windows that may extend past the window; they were tried on
+  Windows 11 with 0.3. Drag and drop (OLE) takes and offers the
   same types as the clipboard (files, links, text, HTML, PNG, RTF and
-  MIME-named formats) and shows Explorer's drag image; it is untested on
-  real Windows (issues #52, #36). A picture dragged from Edge or Chrome
-  arrives as a picture (#65), and so should a single picture attached to a
-  mail, which is untested. Other virtual files, dropped from a mail app
+  MIME-named formats) and shows Explorer's drag image; it was tried on
+  Windows 11 with 0.3, where a picture dragged from a web browser failed
+  (fixed since, not tried by hand again). Such a picture should arrive as
+  a picture (#65), and so should a single picture attached to a mail,
+  which is untested. Other virtual files, dropped from a mail app
   or a zip folder, arrive as a `text/uri-list` of files written to a
   temporary folder (#65, untested with Outlook and Explorer): copy what
   you keep before the App closes, which removes them. An image dragged
@@ -892,12 +898,13 @@ useful under a headless compositor.
   says so); package widget does not zoom `DocView` by pinch yet (only a
   `Zoomable` `Image`). Touch, pens and gestures are checked on Wayland
   against a fake compositor only (no touchscreen, tablet or touchpad);
-  the Windows and macOS input code is built and vetted only. The rich
-  clipboard and window size, icon and monitor calls are untested on real
-  Windows and macOS (see the package doc). Dialogs are drawn inside the
+  the Windows and macOS input code has not been tried with real devices.
+  On Windows and macOS the rich clipboard was tried by hand only in part,
+  and the window size, icon and monitor calls not at all (see the package
+  doc). Dialogs are drawn inside the
   window unless the app calls `Root.ShowDialogWindow` or sets
   `Root.DialogWindows`, which open them in windows of their own (new in
-  0.3, untested on real desktops). Popups on macOS are dismissed
+  0.3, tried by hand on Windows 11 and macOS only). Popups on macOS are dismissed
   only when the app loses focus, not on a click in another of its
   windows.
 - **Damage.** The widget root tracks up to eight damaged rectangles
@@ -920,7 +927,8 @@ useful under a headless compositor.
   are tested in-process only: not yet on real KDE at 125% or 150%,
   Windows or macOS.
 - **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
-  Experimental (tested in-process, not yet with VoiceOver). Text exposes characters, words, sentences and visual lines
+  Experimental (tested in-process and tried twice by hand with VoiceOver,
+  as above). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
   from the layout; password fields expose neither. While an assistive
   technology listens, the tree is updated after each painted frame,

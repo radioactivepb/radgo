@@ -54,7 +54,7 @@ An .editorconfig file comes with a cloned repository, so it is untrusted. Files 
 
 ### Status
 
-Experimental: new in 0.3.0 (\#480) and not yet reviewed; the API may still change. Globs, parsing, precedence and the core defaults pass the EditorConfig core tests (editorconfig\-core\-test, vendored in testdata/core\-test) except the command\-line tests; behaviour beyond them follows editorconfig\-core\-py and the editorconfig\-vim core except where the package doc above says otherwise. Find is run on Linux only; its Windows and macOS path handling is untested.
+Experimental: new in 0.3.0 (\#480) and not yet reviewed; the API may still change. Globs, parsing, precedence and the core defaults pass the EditorConfig core tests (editorconfig\-core\-test, vendored in testdata/core\-test) except the command\-line tests; behaviour beyond them follows editorconfig\-core\-py and the editorconfig\-vim core except where the package doc above says otherwise. Find is tested on Linux, and on GitHub's Windows and macOS machines, not by hand on either.
 
 ## Index
 
@@ -178,7 +178,8 @@ type Options struct {
     FileName string
 
     // MaxFileSize is the largest file read, in bytes; a larger file
-    // makes Find fail with ErrTooLarge. Zero means DefaultMaxFileSize.
+    // makes Find fail with ErrTooLarge. Zero or negative means
+    // DefaultMaxFileSize.
     MaxFileSize int64
 }
 ```

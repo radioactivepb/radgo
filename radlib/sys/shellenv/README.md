@@ -25,7 +25,7 @@ On Windows there is no login shell to ask: programs already inherit the user's e
 
 ### Status
 
-Experimental: tested on Linux with stand\-in shells only. Real bash, zsh and fish start\-up files, and macOS (where this matters most), are untested. Shells that do not take \-l \-i \-c (csh, tcsh, nushell) fail with an error and the caller keeps its own environment. The command run needs env \-0, which older macOS releases may lack (unverified). On macOS /etc/passwd does not list ordinary users, so with \$SHELL unset /bin/sh is used.
+Experimental: tested with stand\-in shells only, on Linux and GitHub's Macs. Real bash, zsh and fish start\-up files are untested, on macOS (where this matters most) too. Shells that do not take \-l \-i \-c (csh, tcsh, nushell) fail with an error and the caller keeps its own environment. The command run needs env \-0, which older macOS releases may lack (unverified). On macOS /etc/passwd does not list ordinary users, so with \$SHELL unset /bin/sh is used.
 
 ## Index
 
@@ -225,11 +225,11 @@ type Options struct {
     // then the user's login shell from /etc/passwd, then /bin/sh.
     Shell string
 
-    // Timeout limits how long the shell may run. Zero means
+    // Timeout limits how long the shell may run. Zero or negative means
     // DefaultTimeout. The context's deadline also applies.
     Timeout time.Duration
 
-    // MaxBytes limits the shell's output, in bytes. Zero means
+    // MaxBytes limits the shell's output, in bytes. Zero or negative means
     // DefaultMaxBytes.
     MaxBytes int
 }

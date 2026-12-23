@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -29,8 +30,8 @@ import (
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit
 // stays inside nextEventMatchingMask until the button is released, so
 // the app neither draws nor sees a DropEnter. A drag from this app is
-// therefore given to AppKit only when it goes to another application;
-// over this app's windows the backend runs it itself (owndrag_darwin.go).
+// therefore given to AppKit only while it is outside the app; over this
+// app's windows the backend runs it itself (owndrag_darwin.go).
 
 var dndMethods = []darwin.Method{
 	{Sel: "draggingEntered:", Types: "Q@:@"},
@@ -84,6 +85,9 @@ type dndState struct {
 	x, y     float64
 	srcWin   *cocoaWindow // window a drag of ours that AppKit runs started from
 	out      *ownDrag     // that drag
+	session  darwin.ID    // retained: AppKit's session for it
+	posts    darwin.ID    // retained: what notifyEscape has the stub do
+	back     bool         // it came back over a window of ours
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
 	imageDir string       // holds the image file of that drag, "" for none
@@ -108,10 +112,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		switch c.Sel {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
-			if d.out != nil && sender.Send("draggingSource") == 0 {
-				d.out, d.srcWin = nil, nil // another app's drag: the end of ours got lost
-			}
-			if cw != nil && d.out == nil {
+			if d.out != nil {
+				d.back = d.back || cw != nil
+			} else if cw != nil {
 				b.dropOwnDrag()
 				d.win, d.accepted = cw, ""
 				setDragReply(dragOpNone)
@@ -169,14 +172,14 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if cocoaDebug {
 				println("radui dnd: ended, operation", c.Ints[3])
 			}
+			if d.out == nil || c.Arg(2) != d.session || d.back && c.Ints[3] == dragOpNone {
+				break // the app has that drag back, or dealt with its drop
+			}
 			if c.Ints[3] == dragOpNone {
 				d.removeImage()
 			}
 			d.imageDir = "" // a target may read the file later
-			d.out = nil
-			setDragReply(dragOpNone)
-			if src := d.srcWin; src != nil {
-				d.srcWin = nil
+			if _, src := b.endSession(); src != nil {
 				action := DragNone
 				switch op := c.Ints[3]; {
 				case op&dragOpMove != 0:
@@ -200,6 +203,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				b.app.push(end)
 			}
 		}
+	}
+	if d.back {
+		b.takeBack()
 	}
 }
 
@@ -406,29 +412,125 @@ func (b *cocoaBackend) giveToAppKit() bool {
 		o.private = true // do not ask at every move
 		return false
 	}
+	// The slide back to where the drag began would show while the drag
+	// goes on in the app (takeBack).
+	session.Send("setAnimatesToStartingPositionsOnCancelOrFail:", false)
 	o.leave()
 	b.clearOwnDrag()
-	d.srcWin, d.out = o.src, o
-	// The app cannot say what it accepts while the session runs. Its
-	// windows take every drop, and droppedBack asks it afterwards.
+	d.srcWin, d.out, d.session, d.back = o.src, o, session.Retain(), false
+	// The session holds up the app until the button is released. The
+	// first thing it tells the app is that the drag is over one of its
+	// windows: the stub then presses Escape for it, which ends the
+	// session with the button still held, and takeBack goes on.
+	b.notifyEscape()
+	// If the button is released before that, the drop is taken and
+	// droppedBack asks the app afterwards whether it accepts it.
 	setDragReply(dragOpCopy)
 	return true
+}
+
+// endSession forgets AppKit's part of a drag of ours and returns the
+// drag and its window, nil when that was closed.
+func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
+	d := &b.dnd
+	o, src := d.out, d.srcWin
+	d.session.Release()
+	d.srcWin, d.out, d.session, d.back = nil, nil, 0, false
+	setDragReply(dragOpNone)
+	b.notifyWake()
+	return o, src
+}
+
+// takeBack goes on with a drag of ours that AppKit ran and that came back
+// over a window of ours, as a drag inside the app.
+func (b *cocoaBackend) takeBack() {
+	d := &b.dnd
+	d.removeImage() // made again if the drag leaves again
+	o, src := b.endSession()
+	if src == nil {
+		return // closed meanwhile, as in ownDragClosed
+	}
+	if cocoaDebug {
+		println("radui dnd: the app has the drag back")
+	}
+	d.own = o
+	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	o.picture.open(o.data, sp)
+	b.moveOwnDrag(sp)
+	if b.buttonsDown(0)&1 == 0 {
+		b.endOwnDrag(DragEndDropped) // the session took the release
+	}
 }
 
 // droppedBack handles the drop on cw of a drag of ours that AppKit ran:
 // it ends as a drag inside the app, so that the app sees it enter, says
 // whether it accepts it, and then gets the drop (finishOwnDrag).
 func (b *cocoaBackend) droppedBack(cw *cocoaWindow, sender darwin.ID) {
-	d := &b.dnd
-	o := d.out
-	o.src = d.srcWin // nil when it was closed
-	d.srcWin, d.out = nil, nil
-	d.removeImage() // it was for other apps
-	d.own = o
+	b.dnd.removeImage() // it was for other apps
+	o, src := b.endSession()
+	o.src = src
+	b.dnd.own = o
 	o.at = cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation"))
 	x, y := cw.dragPos(sender)
 	o.enter(cw, x, y)
 	b.endOwnDrag(DragEndDropped)
+}
+
+// escapeTime is the timestamp of the Escape press notifyEscape has
+// posted, in seconds after the system started: no key is that early.
+const escapeTime = 0.001
+
+// isOurEscape reports whether ev is the press that notifyEscape has
+// posted. The app must not see it if the session was over before it came.
+func isOurEscape(ev darwin.ID) bool {
+	t := ev.SendFloat("timestamp")
+	return t > 0 && t < 2*escapeTime
+}
+
+// notifyEscape makes the next recorded call of the stub post an Escape
+// press and then the wake event, instead of the wake event alone.
+func (b *cocoaBackend) notifyEscape() {
+	f := new(ffi.Frame)
+	esc := uintptr(darwin.String("\x1b"))
+	f.Int(uintptr(darwin.Class("NSEvent"))).
+		Int(uintptr(darwin.Sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"))).
+		Int(evKeyDown).Float(0).Float(0).Int(0).Float(escapeTime).
+		Int(uintptr(b.dnd.srcWin.win.SendUint("windowNumber"))).Int(0).Int(esc).Int(esc)
+	if runtime.GOARCH == "arm64" {
+		f.Stack(keyEscape << 16) // isARepeat and keyCode share a slot in Apple's ABI
+	} else {
+		f.Int(0).Int(keyEscape)
+	}
+	if f.Call(darwin.Func("objc_msgSend")) != nil || f.R0 == 0 {
+		return
+	}
+	// The stub sends one message: -makeObjectsPerformSelector: to an array
+	// of invocations of -postEvent:atStart:.
+	posts := darwin.Class("NSMutableArray").Send("array")
+	sel := darwin.Sel("postEvent:atStart:")
+	sig := b.nsapp.Send("methodSignatureForSelector:", sel)
+	for _, ev := range []darwin.ID{darwin.ID(f.R0), b.wakeEv} {
+		inv := darwin.Class("NSInvocation").Send("invocationWithMethodSignature:", sig)
+		if inv == 0 {
+			return
+		}
+		inv.Send("setTarget:", b.nsapp)
+		inv.Send("setSelector:", sel)
+		inv.Send("setArgument:atIndex:", unsafe.Pointer(&ev), 2)
+		inv.Send("retainArguments")
+		posts.Send("addObject:", inv) // atStart: stays NO
+	}
+	b.dnd.posts = posts.Retain()
+	darwin.NotifyRecorded(posts, "makeObjectsPerformSelector:", darwin.ID(darwin.Sel("invoke")))
+}
+
+// notifyWake makes the stub's recorded calls end the app's wait.
+func (b *cocoaBackend) notifyWake() {
+	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
+	if p := b.dnd.posts; p != 0 {
+		p.Release()
+		b.dnd.posts = 0
+	}
 }
 
 // pasteboardMime maps a pasteboard type (a UTI) to a MIME type.

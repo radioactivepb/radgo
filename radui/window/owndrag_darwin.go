@@ -22,9 +22,8 @@ import (
 // DropEvents.
 //
 // A drag that another application could take is given to AppKit once the
-// pointer is over none of our windows (giveToAppKit). If it comes back
-// after that, the app stands still, but still gets the drop
-// (droppedBack). A drag whose types no other application knows, such as
+// pointer is over none of our windows (giveToAppKit), and taken back when
+// it returns (takeBack). The app stands still in between. A drag whose types no other application knows, such as
 // package widget's drag of a dock panel, never leaves the app.
 //
 // The app answers a DropEnter or DropMove with AcceptDrop after wait has
@@ -142,11 +141,15 @@ func (b *cocoaBackend) shareOwnDrag() {
 	b.giveToAppKit()
 }
 
+const keyEscape = 0x35 // the key code of Escape
+
 // ownDragEvent handles event ev of type typ for a drag inside the app
 // and reports whether it was one of the drag's.
 func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
-	const escape = 0x35 // its key code
-	if b.dnd.escHeld && (typ == evKeyDown || typ == evKeyUp) && ev.SendUint("keyCode") == escape {
+	if typ == evKeyDown && isOurEscape(ev) {
+		return true // too late for the session it was to end
+	}
+	if b.dnd.escHeld && (typ == evKeyDown || typ == evKeyUp) && ev.SendUint("keyCode") == keyEscape {
 		// The press that cancelled a drag is not the app's, nor are its
 		// repeats and its release.
 		if typ == evKeyUp || !ev.SendBool("isARepeat") {
@@ -181,7 +184,7 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 		}
 	case evKeyDown:
 		// A repeat is of a press the app saw before the drag.
-		if ev.SendUint("keyCode") == escape && !ev.SendBool("isARepeat") {
+		if ev.SendUint("keyCode") == keyEscape && !ev.SendBool("isARepeat") {
 			b.endOwnDrag(DragEndCancelled)
 			b.dnd.escHeld = true
 			return true

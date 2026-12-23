@@ -84,14 +84,15 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			path   [][2]float64
 			accept string
 			data   string
-			live   bool // the app never stands still
+			enters int
 		}{
-			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", true},
-			{"picture", [][2]float64{from, at(130, 80), to}, "image/png", pic.String(), true},
-			{"refused", [][2]float64{from, at(130, 80), to}, "", "", true},
-			{"out and back", [][2]float64{from, out, to}, utf8, "row", false},
-			{"out and back, refused", [][2]float64{from, out, to}, "", "", false},
-			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", true},
+			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", 1},
+			{"picture", [][2]float64{from, at(130, 80), to}, "image/png", pic.String(), 1},
+			{"refused", [][2]float64{from, at(130, 80), to}, "", "", 1},
+			{"out and back", [][2]float64{from, out, to}, utf8, "row", 2},
+			{"out and back, refused", [][2]float64{from, out, to}, "", "", 2},
+			{"out and back twice", [][2]float64{from, out, at(200, 200), out, to}, utf8, "row", 3},
+			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1},
 		} {
 			evs, started, longest, accept = nil, false, 0, tc.accept
 			testutil.DragMouse(run, tc.path...)
@@ -101,21 +102,23 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 				return
 			}
 			t.Logf("%s: the app's loop stood still for at most %v", tc.name, longest)
-			if tc.live && longest > 500*time.Millisecond {
+			if tc.enters == 1 && longest > 500*time.Millisecond {
 				t.Errorf("%s: the app's loop stood still for %v", tc.name, longest)
 			}
-			moves := 0
+			enters, moves := 0, 0
 			var drops []DropEvent
 			for _, e := range findAll[DropEvent](evs) {
 				switch e.Kind {
+				case DropEnter:
+					enters, moves = enters+1, 0
 				case DropMove:
-					moves++
+					moves++ // since it entered
 				case DropDrop:
 					drops = append(drops, e)
 				}
 			}
-			if tc.live && moves < 5 {
-				t.Errorf("%s: %d moves, want the drag followed", tc.name, moves)
+			if enters != tc.enters || moves < 5 {
+				t.Errorf("%s: entered %d times, then %d moves; want %d times and the drag followed", tc.name, enters, moves, tc.enters)
 			}
 			action := DragNone
 			if tc.accept != "" {
@@ -133,6 +136,9 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			}
 			if b := findAll[ButtonEvent](evs); len(b) != 2 || !b[0].Pressed || b[1].Pressed {
 				t.Errorf("%s: button events %+v", tc.name, b)
+			}
+			if k := findAll[KeyEvent](evs); len(k) != 0 {
+				t.Errorf("%s: key events %+v", tc.name, k)
 			}
 			if cw.b.dnd.own != nil || cw.b.dnd.out != nil {
 				t.Errorf("%s: a drag is left over", tc.name)

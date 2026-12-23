@@ -114,12 +114,18 @@ type Workspace struct {
 // fields, such as RootURI and ClientName, and returns lsp.Start (or
 // lsp.NewClient) with them. It is called again for each restart.
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
+	w := newWorkspace(r, start, opt)
+	w.launch()
+	return w
+}
+
+// newWorkspace is NewWorkspace before the first start.
+func newWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
 	w := &Workspace{r: r, start: start, closing: make(chan struct{})}
 	if opt != nil {
 		w.opt = *opt
 	}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
-	w.launch()
 	return w
 }
 

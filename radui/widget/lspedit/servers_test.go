@@ -264,3 +264,34 @@ func TestServersCloseFromOnStatus(t *testing.T) {
 		t.Errorf("Open = %v, %v", b, err)
 	}
 }
+
+// An OnStatus that calls Open for the same project gets the same workspace.
+func TestServersOpenFromOnStatus(t *testing.T) {
+	ed, second := widget.NewCodeEditor(), widget.NewCodeEditor()
+	h := widgettest.New(t, ed, nil)
+	path := goFile(t, "")
+	other := filepath.Join(filepath.Dir(path), "other.go")
+	var s *Servers
+	var inner *Binding
+	called := false
+	s = NewServers(h.Root(), []lsp.ServerConfig{{Command: "radgo-no-such-server", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod"}}},
+		&ServersOptions{OnStatus: func(string, string, Status, string) {
+			if called {
+				return
+			}
+			called = true
+			b, err := s.Open(second, other, nil)
+			if err != nil {
+				t.Error(err)
+			}
+			inner = b
+		}})
+	defer s.Close(context.Background())
+	b, err := s.Open(ed, path, nil)
+	if err != nil || inner == nil {
+		t.Fatal(err)
+	}
+	if b.Workspace() != inner.Workspace() || len(s.spaces) != 1 || len(b.Workspace().bindings) != 2 {
+		t.Errorf("%d workspaces, same = %v", len(s.spaces), b.Workspace() == inner.Workspace())
+	}
+}

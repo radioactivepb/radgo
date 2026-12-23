@@ -257,7 +257,7 @@ NewServers returns Servers for table. Where two configs take a file, the first o
 Experimental: new in 0.4.
 
 <a name="Servers.Close"></a>
-### func (\*Servers) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L204>)
+### func (\*Servers) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/servers.go#L201>)
 
 ```go
 func (s *Servers) Close(ctx context.Context) error
@@ -367,7 +367,7 @@ func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Optio
 NewWorkspace starts a server with start, off the UI goroutine. start gets the Options the workspace needs (OnApplyEdit), fills in its own fields, such as RootURI and ClientName, and returns lsp.Start (or lsp.NewClient) with them. It is called again for each restart.
 
 <a name="Workspace.Attach"></a>
-### func (\*Workspace) [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L303>)
+### func (\*Workspace) [Attach](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L309>)
 
 ```go
 func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
@@ -376,7 +376,7 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 Attach binds ed, whose buffer holds the document uri, to the workspace's server, as the function Attach does. While the server is not running the binding waits, and it opens the document when the server starts.
 
 <a name="Workspace.Client"></a>
-### func (\*Workspace) [Client](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L127>)
+### func (\*Workspace) [Client](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L133>)
 
 ```go
 func (w *Workspace) Client() *lsp.Client
@@ -385,7 +385,7 @@ func (w *Workspace) Client() *lsp.Client
 Client returns the running server's client, or nil.
 
 <a name="Workspace.Close"></a>
-### func (\*Workspace) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L379>)
+### func (\*Workspace) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L385>)
 
 ```go
 func (w *Workspace) Close(ctx context.Context) error
@@ -394,7 +394,7 @@ func (w *Workspace) Close(ctx context.Context) error
 Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped, also one that is still starting.
 
 <a name="Workspace.Restart"></a>
-### func (\*Workspace) [Restart](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L141>)
+### func (\*Workspace) [Restart](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L147>)
 
 ```go
 func (w *Workspace) Restart()
@@ -405,7 +405,7 @@ Restart starts the server again: after it was not installed or stopped for good,
 Experimental: new in 0.4.
 
 <a name="Workspace.Status"></a>
-### func (\*Workspace) [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L134>)
+### func (\*Workspace) [Status](<https://git.radon.win/radon/radgo/blob/main/radui/widget/lspedit/workspace.go#L140>)
 
 ```go
 func (w *Workspace) Status() (Status, string)

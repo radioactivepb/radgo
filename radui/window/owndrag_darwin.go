@@ -5,9 +5,12 @@ package window
 import (
 	"maps"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -22,9 +25,11 @@ import (
 // DropEvents.
 //
 // A drag that another application could take is given to AppKit once the
-// pointer is over none of our windows (giveToAppKit), and taken back when
-// it returns (takeBack). The app stands still in between. A drag whose types no other application knows, such as
-// package widget's drag of a dock panel, never leaves the app.
+// pointer rests over none of our windows, or the button goes up there
+// (shareOwnDrag, giveToAppKit), and taken back when it returns (takeBack).
+// The app stands still in between. A drag whose types no other application
+// knows, such as package widget's drag of a dock panel, never leaves the
+// app.
 //
 // The app answers a DropEnter or DropMove with AcceptDrop after wait has
 // returned, so a release only marks the drag as over, and the drop is
@@ -42,6 +47,10 @@ type ownDrag struct {
 	x, y     float64      // where in over's content
 	accepted string       // the type over takes, "" for none
 	at       darwin.Point // the pointer, in AppKit's screen coordinates
+	// restAt is when AppKit gets the drag unless the pointer moves on from
+	// restPos, zero while it is not outside the app's windows.
+	restAt  time.Time
+	restPos darwin.Point
 	// end is set once the button was released or the drag cancelled:
 	// the drag ends when the app has handled the events up to seq.
 	end DragEndKind
@@ -160,19 +169,143 @@ func (b *cocoaBackend) clearOwnDrag() {
 	}
 }
 
-// shareOwnDrag gives the drag to AppKit if the pointer is over none of
-// the app's windows and other applications could take it. The app's title
-// bars, popups and panels count as its windows: they take no drops, but
-// the pointer is still in the app.
+// dragRest is how long the pointer has to stay where it is before AppKit
+// gets the drag. AppKit loses mouse events that come while its session
+// starts: it then drops at an earlier place, or misses the release and
+// holds up the app until the next one (#226). A moving pointer sends an
+// event at least every 17 ms or so. A variable for tests.
+var dragRest = 30 * time.Millisecond
+
+// shareOwnDrag has the drag given to AppKit, by shareAtRest or at the
+// release, if the pointer is over none of the app's windows and other
+// applications could take it. The app's title bars, popups and panels
+// count as its windows: they take no drops, but the pointer is still in
+// the app.
 func (b *cocoaBackend) shareOwnDrag() {
 	o := b.dnd.own
+	switch {
+	case !b.dragOutside():
+		o.restAt = time.Time{}
+		return
+	case o.restAt.IsZero() || o.at != o.restPos: // not so for a change of pressure
+		o.restAt, o.restPos = time.Now().Add(dragRest), o.at
+	}
+	b.shareAtRest()
+}
+
+// dragOutside reports whether the drag inside the app is where only
+// another application could take it.
+func (b *cocoaBackend) dragOutside() bool {
+	o := b.dnd.own
 	if o.private || o.over != nil {
+		return false
+	}
+	n := windowNumberAt(o.at)
+	return n <= 0 || b.nsapp.Send("windowWithWindowNumber:", n) == 0
+}
+
+// shareAtRest gives the drag to AppKit if the pointer has rested outside
+// the app's windows. wait calls it when that is due.
+func (b *cocoaBackend) shareAtRest() {
+	o := b.dnd.own
+	if o == nil || o.end != DragEndUnknown || o.restAt.IsZero() || time.Now().Before(o.restAt) {
 		return
 	}
-	if n := windowNumberAt(o.at); n > 0 && b.nsapp.Send("windowWithWindowNumber:", n) != 0 {
-		return
-	}
+	o.restAt = time.Time{} // the next move sets it again
 	b.giveToAppKit()
+}
+
+// shareAtRelease gives the drag to AppKit if ev, the release, came outside
+// the app's windows before the pointer had rested there. AppKit finds the
+// release in the queue and drops at once.
+func (b *cocoaBackend) shareAtRelease(ev darwin.ID) bool {
+	if !b.dragOutside() {
+		return false
+	}
+	b.dnd.own.restAt = time.Time{}
+	b.nsapp.Send("postEvent:atStart:", ev, true)
+	if b.giveToAppKit() {
+		return true
+	}
+	b.nextLeftUp() // ev again
+	return false
+}
+
+// watchNumber is the event number of the mouse-ups of watchRelease. The
+// window server counts up from 0.
+const watchNumber = -226
+
+// watchRelease posts a left mouse-up when the button has been up for a
+// moment and AppKit's session goes on: it missed the release (#226). A
+// session that did not miss it has it in the queue ahead of this one,
+// which ownDragEvent then drops. stop ends the watch; nothing is posted
+// after it returned.
+func (b *cocoaBackend) watchRelease() (stop func()) {
+	const (
+		tick  = 20 * time.Millisecond
+		wait  = 8  // ticks until the first one
+		again = 50 // and until the next, should that be missed too
+	)
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		t := time.NewTicker(tick)
+		defer t.Stop()
+		for left := wait; ; {
+			select {
+			case <-quit:
+				return
+			case <-t.C:
+			}
+			if leftDown() {
+				left = wait
+				continue
+			}
+			if left--; left > 0 {
+				continue
+			}
+			left = again
+			if cocoaDebug {
+				println("radui dnd: AppKit missed the release")
+			}
+			pool := darwin.PoolPush()
+			b.nsapp.Send("postEvent:atStart:", watchedUp(), false)
+			darwin.PoolPop(pool)
+		}
+	}()
+	return func() {
+		close(quit)
+		<-done
+	}
+}
+
+// watchedUp returns a left mouse-up where the pointer is.
+func watchedUp() darwin.ID {
+	ns := darwin.Class("NSEvent")
+	return ns.Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+		uint64(evLeftUp), ns.SendPoint("mouseLocation"), uint64(0),
+		darwin.Class("NSProcessInfo").Send("processInfo").SendFloat("systemUptime"), 0, darwin.ID(0), watchNumber, 1, 0.0)
+}
+
+// leftDown reports whether the left button is down, for the hardware or
+// for the session: a remote desktop may press it in the session only.
+func leftDown() bool {
+	fn := darwin.Func("CGEventSourceButtonState")
+	if fn == 0 {
+		return true // never known to be up
+	}
+	const (
+		combinedSessionState = 0 // kCGEventSourceStateCombinedSessionState
+		hidSystemState       = 1 // kCGEventSourceStateHIDSystemState
+	)
+	for _, state := range []uintptr{combinedSessionState, hidSystemState} {
+		if f := new(ffi.Frame).Int(state).Int(0); f.Call(fn) == nil && f.R0&0xff != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 const keyEscape = 0x35 // the key code of Escape
@@ -182,6 +315,9 @@ const keyEscape = 0x35 // the key code of Escape
 func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	if typ == evKeyDown && isOurEscape(ev) {
 		return true // too late for the session it was to end
+	}
+	if typ == evLeftUp && int(ev.SendUint("eventNumber")) == watchNumber {
+		return true // the session saw the real one after all
 	}
 	if b.dnd.out != nil {
 		switch typ {
@@ -225,6 +361,9 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	switch typ {
 	case evLeftDragged, evLeftUp:
 		b.moveOwnDrag(eventPoint(ev))
+		if typ == evLeftUp && b.shareAtRelease(ev) {
+			return true
+		}
 		b.nsapp.Send("sendEvent:", ev) // AppKit saw the press
 		if typ == evLeftUp {
 			b.endOwnDrag(DragEndDropped)

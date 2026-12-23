@@ -29,12 +29,14 @@ const (
 // window's surface is on (a popup that is on none yet takes its
 // parent's). The order is as seen in the window: an output turned by 180
 // degrees, or mirrored, swaps RGB and BGR (both together do not). It is
-// SubpixelNone when the outputs disagree, when one has no subpixels or
+// SubpixelNone when the outputs disagree or differ in
+// their (whole) scale, when one has no subpixels or
 // stripes it in vertical order, when one is turned by 90 or 270 degrees,
 // or when the compositor may resample the window (it has no
 // fractional-scale protocol and the window's scale is not 1). It is
 // SubpixelUnknown when the compositor says it does not know, and before
-// the window is on an output. When the answer changes, as the window
+// the window is first on an output; a window that leaves them all, such
+// as a minimized one, keeps its last answer. When the answer changes, as the window
 // moves between outputs or an output changes, the app is woken to redraw
 // (Poll returns).
 //

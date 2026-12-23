@@ -52,6 +52,9 @@ type Renderer struct {
 	// device pixels, or on a canvas other than a *gfx.Surface is grey all
 	// the same. Experimental: new in 0.4.
 	Subpixel Subpixel
+	// LCDFilter is how Subpixel text spreads colour over neighbouring
+	// subpixels. Experimental: new in 0.4.
+	LCDFilter LCDFilter
 
 	cache map[glyphKey]*list.Element
 	lru   list.List // front is most recent; values are *cacheEntry
@@ -83,6 +86,7 @@ const (
 	modeHinted = 1 << 0
 	modeRGB    = 1 << 1 // subpixel mask in screen order red, green, blue
 	modeBGR    = 1 << 2 // or blue, green, red
+	modeLight  = 1 << 3 // LCDFilterLight
 )
 
 const (
@@ -172,20 +176,19 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		return
 	}
 	var mode uint8
-	if r.Hinting == HintingSlight || protoHint {
+	if r.Hinting == HintingSlight {
 		mode = modeHinted
 	}
 	adj := r.adjustment(fg, solid, mode != 0)
 	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
-		sp := r.Subpixel
-		if protoSubpixel != SubpixelNone {
-			sp = protoSubpixel
-		}
-		switch sp {
+		switch r.Subpixel {
 		case SubpixelRGB:
 			mode |= modeRGB
 		case SubpixelBGR:
 			mode |= modeBGR
+		}
+		if mode&(modeRGB|modeBGR) != 0 && r.LCDFilter == LCDFilterLight {
+			mode |= modeLight
 		}
 	}
 	for _, g := range run.Glyphs {
@@ -299,7 +302,7 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
 	var m *gfx.Mask
 	if k.mode&(modeRGB|modeBGR) != 0 {
-		m = subpixelMask(&r.path, k.mode&modeBGR != 0)
+		m = subpixelMask(&r.path, k.mode&modeBGR != 0, k.mode&modeLight != 0)
 	} else {
 		m = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
 	}

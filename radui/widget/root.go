@@ -144,14 +144,15 @@ type Layer struct {
 	follow func() gfx.Rect
 
 	// Shown in a popup window:
-	native  bool             // asked for one
-	win     popupWindow      // the popup, once open
-	grab    bool             // it grabbed the pointer and keyboard
-	origin  gfx.Point        // its top left, margin included, in window coordinates
-	pw, ph  int              // its requested content size
-	pside   window.PopupSide // the side it was placed on
-	pdirty  bool             // its content needs painting
-	focused bool             // it has the keyboard
+	native   bool             // asked for one
+	win      popupWindow      // the popup, once open
+	textLook textLook         // popupTextLook at the last Frame
+	grab     bool             // it grabbed the pointer and keyboard
+	origin   gfx.Point        // its top left, margin included, in window coordinates
+	pw, ph   int              // its requested content size
+	pside    window.PopupSide // the side it was placed on
+	pdirty   bool             // its content needs painting
+	focused  bool             // it has the keyboard
 
 	// prevFocus is the focused widget when the layer was pushed; Pop
 	// gives the keyboard back to it if the layer took it. Popping a
@@ -261,7 +262,9 @@ type Root struct {
 	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
 	// is set, and whether or not FollowSystem is on. See ReducedMotion.
 	ReduceMotion bool
-	reducedLast  bool // ReducedMotion at the last Frame
+	reducedLast  bool         // ReducedMotion at the last Frame
+	textLook     textLook     // hostTextLook at the last Frame
+	screen       *gfx.Surface // the framebuffer being painted, in Frame only
 
 	host      Host
 	toasts    *toastStack
@@ -1824,6 +1827,7 @@ func (r *Root) Frame() error {
 		r.reducedLast = red
 		r.damageAll()
 	}
+	r.syncTextLook()
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
@@ -1906,9 +1910,11 @@ func (r *Root) Frame() error {
 	for _, b := range blits {
 		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
+	r.screen = fb
 	for _, rect := range paint {
 		r.paintRegion(fb, rect)
 	}
+	r.screen = nil
 	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = changed
@@ -1994,7 +2000,8 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 	}
 	// r.scale(), as the tree was laid out (and its scroll offsets
 	// aligned) at the zoomed scale.
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
+	// The pages are not shown on the host's screen: no fitting to pixels.
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, textLook{}), Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
 	c.Save()
 	c.ClipRect(view)
 	paintTree(p, r.content, view)
@@ -2033,20 +2040,12 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	r.paintLayers(c, region, m, len(r.layers), false)
 }
 
-// textRenderer returns the Root's text renderer set up as the theme
-// asks (Theme.NoTextGamma, NoStemDarkening). The glyph cache keys on the
-// settings, so switching them needs no flush.
-func (r *Root) textRenderer() *text.Renderer {
-	r.text.NoGamma, r.text.NoStemDarkening = r.theme.NoTextGamma, r.theme.NoStemDarkening
-	return r.text
-}
-
 // paintLayers paints the part of the window inside region (logical
 // units, aligned to device pixels): the content when withContent is
 // set, then layers[from:to] (those drawn in the window).
 func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
 	scale := r.scale()
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, r.textLook), Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))

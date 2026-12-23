@@ -1,6 +1,7 @@
 package text
 
 import (
+	"bytes"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -10,7 +11,7 @@ import (
 func TestSubpixelMask(t *testing.T) {
 	bar := func(x0, x1 float64) *gfx.Path { return gfx.NewPath().Rect(gfx.Rect{X: x0, Y: 2, W: x1 - x0, H: 3}) }
 	for _, x := range []float64{-7, 0, 5} {
-		m := subpixelMask(bar(x, x+4), false)
+		m := subpixelMask(bar(x, x+4), false, false)
 		if !m.LCD || m.Y != 2 || m.H != 3 || m.X != int(x)-1 || m.W != 6 {
 			t.Fatalf("bar at %v: mask %+v", x, m)
 		}
@@ -23,11 +24,32 @@ func TestSubpixelMask(t *testing.T) {
 			}
 		}
 	}
+	// The light filter reaches one subpixel less, and the Renderer keeps
+	// masks of both apart.
+	light := subpixelMask(bar(0, 4), false, true)
+	for i, w := range []uint8{0, 85, 171, 255, 255} {
+		if g := int(light.Pix[1+i]); i == 0 && g != 0 || g < int(w)-1 || g > int(w)+1 {
+			t.Errorf("light filter: subpixel %d is %d, want %d", i+1, g, w)
+		}
+	}
+	dv, _ := testFonts(t)
+	r := NewRenderer()
+	r.Subpixel = SubpixelRGB
+	var seen [3]*gfx.Surface
+	for i, f := range []LCDFilter{LCDFilterDefault, LCDFilterLight, LCDFilterDefault} {
+		seen[i] = gfx.NewSurface(60, 30)
+		seen[i].Clear(gfx.RGB(255, 255, 255))
+		r.LCDFilter = f
+		r.DrawString(seen[i], NewFace(14, dv), "Illumi", 4, 20, gfx.RGB(0, 0, 0))
+	}
+	if bytes.Equal(seen[0].Pix, seen[1].Pix) || !bytes.Equal(seen[0].Pix, seen[2].Pix) {
+		t.Error("the Renderer mixes the masks of the two filters up")
+	}
 	// A thin stem's three channels add up to the same light wherever it
 	// stands, and the order swaps red and blue only.
 	for q := range 12 {
 		x := 3 + float64(q)/12
-		rgb, bgr := subpixelMask(bar(x, x+1), false), subpixelMask(bar(x, x+1), true)
+		rgb, bgr := subpixelMask(bar(x, x+1), false, false), subpixelMask(bar(x, x+1), true, false)
 		sum := 0
 		for i := 0; i < rgb.Stride; i += 3 {
 			sum += int(rgb.Pix[i]) + int(rgb.Pix[i+1]) + int(rgb.Pix[i+2])

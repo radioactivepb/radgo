@@ -188,6 +188,7 @@ type planner struct {
 	deletes [2]int
 	same    [2]int   // files that are as they were at the last sync
 	dropped []string // paths whose records go
+	spared  []string // and these, if the plan is not refused
 	renames []*step
 	found   map[heldAt]bool // see Plan
 
@@ -234,7 +235,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	}
 	pl.order()
 	p.steps, p.dropped, p.found = pl.steps, pl.dropped, pl.found
-	p.addMoved, p.delMoved = pl.addMoved, pl.delMoved
+	p.addMoved, p.delMoved, p.spared = pl.addMoved, pl.delMoved, pl.spared
 	for _, st := range pl.steps {
 		if !st.hidden {
 			p.Actions = append(p.Actions, st.Action)

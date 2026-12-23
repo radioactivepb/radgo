@@ -1024,7 +1024,7 @@ func TestChangingSource(t *testing.T) {
 			if op == "unchanged" && side == A {
 				n++
 				os.WriteFile(p.a.p("x"), []byte("222222"), 0o644)
-				later := time.Now().Add(time.Duration(n) * time.Second)
+				later := time.Now().Add(time.Duration(n) * 3 * time.Second) // FAT has steps of 2 s
 				os.Chtimes(p.a.p("x"), later, later)
 			}
 			return nil

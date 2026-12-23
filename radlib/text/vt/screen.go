@@ -259,6 +259,17 @@ type Screen struct {
 	editStash         *editStash     // see keep
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
+	pend              pendingSize    // see ResizeAtRedraw
+	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
+	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
+	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
+	pull              bool           // Resize takes rows back from the history: see redrawResize
+	resized           bool           // see TakeResized
+	rep               repaint        // see repaint.go
+	above             lineAbove      // see repaint.go
+	inErase           bool           // eraseLine is called by eraseDisplay
+	repaints          bool           // see SetRepaintsOnResize
+	redrawSign        RedrawSign     // see SetRedrawSign
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
@@ -367,6 +378,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 }
 
 func (s *Screen) reset() {
+	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
 	s.autowrap = true
@@ -385,6 +397,7 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.outputState, s.cmdEvents = 0, nil
+	s.settleHeld(true)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
@@ -431,7 +444,19 @@ func (s *Screen) resetTabs() {
 func (s *Screen) Write(p []byte) (int, error) {
 	s.writes++
 	s.gfx.frameDebt = max(s.gfx.frameDebt-int64(len(p))*frameWorkPerByte, 0)
+	if s.rep.live {
+		s.swapGrid()
+	}
 	s.parser.write(p)
+	if s.rep.in {
+		s.repaintWrite()
+	}
+	if s.above.set && !s.rep.live {
+		s.drawnWhole()
+	}
+	if len(s.prompt.held) > 0 {
+		s.settleHeld(false)
+	}
 	return len(p), nil
 }
 
@@ -489,8 +514,9 @@ func (s *Screen) markAllDirty() {
 // and wrapped again, and the cursor stays on its character. The alternate
 // screen is truncated or padded, and so is the primary screen when only
 // the height changes: if the cursor would fall off the bottom then, the
-// content scrolls up so the cursor line stays visible, and a taller screen
-// gets blank rows at the bottom rather than lines back from the history.
+// content scrolls up so the cursor line stays visible. A taller screen
+// whose text reached the bottom row takes lines back from the history,
+// so the text stays at the bottom, as it does when the width changes.
 //
 // Reflowing renumbers lines, so a Pos from before means something else
 // after. Pass pointers to the positions to keep (each once): they are
@@ -504,12 +530,16 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if rows < 1 {
 		rows = 1
 	}
+	s.repaintDrop()
+	s.above = lineAbove{}
 	if cols == s.cols && rows == s.rows {
 		return
 	}
-	reflowed := cols != s.cols
+	// A taller screen goes through the reflow too when there is history
+	// for it to take rows back from.
+	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	if reflowed {
-		s.reflow(cols, rows, track)
+		s.reflow(cols, rows, track, nil, nil)
 	} else {
 		s.resizeBuffer(s.primary, cols, rows)
 	}

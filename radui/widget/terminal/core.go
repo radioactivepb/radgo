@@ -75,9 +75,15 @@ type core struct {
 	sendsKeys bool    // the widget sends Primary+F to a program
 
 	afterWrite func() // called after output reached the screen
+	onWrote    func() // called first after output reached the screen
 
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
+	// hold is asked before the grid changes to the size the widget now
+	// has room for (want). When it returns true the grid keeps its size
+	// for now, and whoever held it calls fit later.
+	hold func() bool
+	want [2]int
 	// onPixels is called after the cells change size in device pixels
 	// (a zoom) when the grid keeps its columns and rows. cellPx is the
 	// size given to the screen, and pxMoved marks it changed since the
@@ -270,12 +276,24 @@ func (c *core) arrange() {
 	sz := c.base.Size()
 	cols := max(1, int((sz.W-2*pad)/c.cw))
 	rows := max(1, int((sz.H-2*pad)/c.ch))
+	c.want = [2]int{cols, rows}
+	if (cols != c.cols || rows != c.rows) && c.hold != nil && c.hold() {
+		return
+	}
 	c.resize(cols, rows)
 	if c.pxMoved { // same grid, new pixel sizes
 		c.pxMoved = false
 		if c.onPixels != nil {
 			c.onPixels()
 		}
+	}
+}
+
+// fit gives the grid the size the widget has room for, after hold kept
+// it from changing.
+func (c *core) fit() {
+	if c.want[0] > 0 {
+		c.resize(c.want[0], c.want[1])
 	}
 }
 
@@ -286,12 +304,24 @@ func (c *core) resize(cols, rows int) {
 		c.syncBar()
 		return
 	}
+	c.scr.Resize(cols, rows, c.tracked()...)
+	c.sized()
+}
+
+// tracked returns the positions the screen keeps on their text when it
+// resizes: the top line and the selection.
+func (c *core) tracked() []*vt.Pos {
 	c.top.Col = 0
 	track := []*vt.Pos{&c.top}
 	if c.sel.on {
 		track = append(track, &c.sel.a, &c.sel.b, &c.sel.wa, &c.sel.wb)
 	}
-	c.scr.Resize(cols, rows, track...)
+	return track
+}
+
+// sized brings the view up to date with the size the screen has now.
+func (c *core) sized() {
+	cols, rows := c.scr.Size()
 	c.cols, c.rows = cols, rows
 	c.syncBar()
 	c.base.Invalidate()
@@ -423,6 +453,9 @@ func (c *core) write(p []byte) {
 
 // wrote brings the view up to date after the screen changed.
 func (c *core) wrote() {
+	if c.onWrote != nil {
+		c.onWrote() // the screen may have resized itself
+	}
 	c.scr.TakeScrolled() // stable line numbers keep a scrolled view still
 	c.syncBar()
 	c.sel.dropGone(c.scr.FirstLine())

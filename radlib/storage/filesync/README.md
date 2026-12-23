@@ -75,7 +75,7 @@ Names that start with ".filesync\-" belong to this package. On drives that canno
 
 ### Limits
 
-A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
+A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do. Two files that were saved at almost the same moment have the same time there: within 2 seconds on FAT, and 10 milliseconds on exFAT. If one is moved over the other, the folders differ from then on and no sync says so, until one runs with Options.Checksum.
 
 A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
 

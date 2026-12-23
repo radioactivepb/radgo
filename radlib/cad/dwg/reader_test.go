@@ -91,13 +91,12 @@ func readDWG(b []byte) (*rdFile, error) {
 			return nil, fmt.Errorf("no locator %d", i)
 		}
 	}
-	// §25: unknown section.
-	r := f.recs[3]
-	unk := b[r[0] : r[0]+r[1]]
-	if len(unk) != 53 || le32(unk) != 0 || int(le32(unk[4:])) != len(f.omap)+3 {
-		return nil, fmt.Errorf("unknown section % x", unk)
+	// §25: the unknown section, which AutoCAD leaves empty too.
+	if r := f.recs[3]; r != [2]int{} {
+		return nil, fmt.Errorf("unknown section at %v", r)
 	}
-	objStart := int(le32(unk[16:]))
+	// The objects follow the classes and one long.
+	objStart := f.recs[1][0] + f.recs[1][1] + 4
 
 	// §14.2: preview area.
 	if at := f.imageAt; at != 0 {
@@ -122,7 +121,7 @@ func readDWG(b []byte) (*rdFile, error) {
 		minAt = min(minAt, at)
 	}
 	if len(f.omap) > 0 && minAt != objStart {
-		return nil, fmt.Errorf("objects start at %#x, unknown section says %#x", minAt, objStart)
+		return nil, fmt.Errorf("objects start at %#x, expected %#x", minAt, objStart)
 	}
 	seed := f.hv("HANDSEED")
 	for h := range f.objs {

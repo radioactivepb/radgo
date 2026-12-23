@@ -427,6 +427,27 @@ type Drawing struct {
 	// writer does not compute them: leave both zero for zero extents, or
 	// set them from your geometry. Swapped corners are put in order.
 	Min, Max Point
+	// Layouts are the sheets of the drawing, in tab order after the model.
+	// With none, the writers add one empty sheet named Layout1.
+	Layouts []Layout
+}
+
+// Layout is a sheet (a paper space layout tab): a page of the given paper
+// size that shows a window of the model at the scale that fits the window
+// to the page. The entities stay in the model. A sheet that shows its
+// page at full size has a window as large as its paper.
+type Layout struct {
+	// Name is the text on the tab. The writers replace the characters
+	// AutoCAD does not allow in a name (<>/\":;?*|=`) with underscores, cut
+	// it to 255 bytes as stored, and put a number after a name that is
+	// taken, without regard to case: "Page (2)".
+	Name string
+	// Width and Height are the paper size in drawing units, each from
+	// 0.0001 to 1e9.
+	Width, Height float64
+	// Min and Max are the corners of the window of the model shown, in
+	// any order. The window must have a width and a height.
+	Min, Max Point
 }
 
 // Units names the drawing unit. The zero value is Millimeters. Values

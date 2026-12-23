@@ -40,6 +40,7 @@ func writerDrawings() map[string]*drawing.Drawing {
 			&drawing.Arc{Radius: 1, StartAngle: 0, EndAngle: -1e-15},
 		}},
 	}
+	m["sheets"] = sheetDrawing(drawing.Inches)
 	big := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
 	for i := 0; i < 5000; i++ {
 		x := float64(i % 1000)
@@ -87,6 +88,9 @@ func TestReadRoundTrip(t *testing.T) {
 					seen[strings.ToUpper(l.Name)] = true
 				}
 			}
+			if name == "sheets" {
+				wantLayers = append(wantLayers, drawing.Layer{Name: "Defpoints", Color: drawing.ACIColor(7)})
+			}
 			for _, e := range want.Entities {
 				// Layers an entity names but the drawing does not list
 				// are added, white.
@@ -109,6 +113,9 @@ func TestReadRoundTrip(t *testing.T) {
 			}
 			if name == "implicit" {
 				want.Entities[1].EntityStyle().Layer = "NEW" // the first spelling
+			}
+			if len(got.Layouts) != len(want.Layouts) {
+				t.Errorf("%d layouts, want %d", len(got.Layouts), len(want.Layouts))
 			}
 			if len(got.Entities) != len(want.Entities) {
 				t.Fatalf("%d entities, want %d", len(got.Entities), len(want.Entities))
@@ -419,7 +426,9 @@ func FuzzRead(f *testing.F) {
 // CRCs keep FuzzRead's random bytes away from. The first two bytes pick
 // the object, the next two the offset in it; the rest is XORed in.
 func FuzzReadObject(f *testing.F) {
-	file := mustWrite(f, sample())
+	d := sample()
+	d.Layouts = sheetDrawing(d.Units).Layouts
+	file := mustWrite(f, d)
 	rf, err := readDWG(file)
 	if err != nil {
 		f.Fatal(err)

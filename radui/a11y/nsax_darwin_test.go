@@ -406,7 +406,7 @@ func TestTreeRowDisclose(t *testing.T) {
 }
 
 // TestRows checks that trees and tables name their rows, for without them
-// VoiceOver calls them empty (#246), as an assistive technology reads them.
+// VoiceOver calls them empty (#246).
 func TestRows(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
@@ -513,6 +513,79 @@ func TestRows(t *testing.T) {
 		utilCell.Release()
 		if src.Send("accessibilityChildren").Send("objectAtIndex:", 0) != cell {
 			t.Error("src has another cell")
+		}
+		ad.Remove(1)
+	})
+}
+
+// TestRowsGone replaces a tree while a row of it has the keyboard and an
+// assistive technology holds the row and its cell, as VoiceOver does when
+// another tab opens. The app must live on: a test version of #246 did not.
+func TestRowsGone(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		o := observe(t, "AXFocusedUIElementChanged", "AXRowExpanded")
+		if o == nil {
+			return
+		}
+		defer o.close()
+
+		page := func(id uint64, box, row a11y.Role, names ...string) *a11y.Tree {
+			b := gfx.Rect{W: 200, H: 200}
+			t := &a11y.Tree{Root: 1, Focus: id + 1, Nodes: map[uint64]*a11y.Node{
+				1:  {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{id}},
+				id: {ID: id, Role: box, Name: "Rows", Bounds: b},
+			}}
+			for i, s := range names {
+				k := id + 1 + uint64(i)
+				t.Nodes[id].Children = append(t.Nodes[id].Children, k)
+				t.Nodes[k] = &a11y.Node{ID: k, Role: row, Name: s, Level: 1, States: a11y.Focusable, Bounds: gfx.Rect{Y: float64(20 * i), W: 200, H: 20}}
+			}
+			return t
+		}
+		for range 20 {
+			ad.Update(1, page(10, a11y.RoleTree, a11y.RoleTreeItem, "src", "docs", "go.mod"))
+			pump(app, 10*time.Millisecond)
+			row := axAttr(o.app, "AXFocusedUIElement")
+			cell := axAttr(row, "AXChildren").Send("objectAtIndex:", 0)
+			if r := axAttr(cell, "AXRole").GoString(); r != "AXCell" {
+				t.Errorf("the focused row has a child %q, want its AXCell", r)
+				return
+			}
+			ad.Update(1, page(20, a11y.RoleTable, a11y.RoleTableRow, "one", "two"))
+			for _, e := range []darwin.ID{row, cell} {
+				for _, name := range []string{"AXParent", "AXWindow", "AXTopLevelUIElement", "AXFocused", "AXPosition", "AXChildren", "AXSelected"} {
+					axAttr(e, name)
+				}
+			}
+			axDump(axAttr(o.app, "AXFocusedUIElement"))
+			o.take(app)
+		}
+		if n := axAttr(axAttr(o.app, "AXFocusedUIElement"), "AXDescription").GoString(); n != "one" {
+			t.Errorf("the focus is on %q, want the table's row one", n)
 		}
 		ad.Remove(1)
 	})

@@ -53,11 +53,14 @@ type glyphKey struct {
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
-	// none), bit 4 stem darkening.
+	// none), bit 4 stem darkening, bit 5 softened gamma.
 	adj uint8
 }
 
-const adjDarken = 1 << 4
+const (
+	adjDarken = 1 << 4
+	adjSoft   = 1 << 5 // softGamma of the gamma correction
+)
 
 type cacheEntry struct {
 	key  glyphKey
@@ -139,7 +142,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if size == 0 {
 		return
 	}
-	adj := r.adjustment(fg, solid, size)
+	adj := r.adjustment(fg, solid)
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
 		qx, qy := snapUnit(p.X), snapUnit(p.Y)
@@ -243,7 +246,7 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
 	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
-	applyGamma(m, k.adj&0xF)
+	applyGamma(m, k.adj)
 	return m
 }
 

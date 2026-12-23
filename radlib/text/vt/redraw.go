@@ -141,6 +141,11 @@ func (s *Screen) redrawClears() bool {
 	if !p.armed || s.redrawSign != RedrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
+	// As in redrawStarts: with bracketed paste off in a shell that uses
+	// it, a command of the shell's own draws, and its clear is one.
+	if !s.modes.BracketedPaste && s.pasteSeen {
+		return false
+	}
 	if y := p.top - s.hist.total; y >= 0 && y < int64(s.rows) {
 		s.cur.y = int(y)
 	}

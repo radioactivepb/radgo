@@ -22,6 +22,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - a11y (macOS): a screen reader can move the keyboard focus to any element that takes it, as on Windows and Linux (#244).
 - a11y (macOS): VoiceOver reads the rows of trees and tables, which it called empty, and the days of a calendar; it can expand and collapse a row of a Tree (not yet of a TreeTable), and says when one was (#246).
 - a11y (Linux): output that scrolls a terminal is announced as the lines that went off the top and the new lines, not as the whole screen deleted and inserted (#250). A screen with several changed places, or with more than one fixed row below the part that scrolls, is still announced whole. Without `Options.OnRequest`, requests to move the caret, select, edit, focus or act answer false; they answered true and did nothing. Setting a value still reports no error.
+- platform/wayland/staging: the docs told apps not to import the package. A program with its own Wayland windows, such as a terminal, may use its activation, session and blur bindings; they stay Experimental (#256).
 - examples: composer, lspedit and terminal start with the keyboard in their editor or terminal; composer had not asked for it, the other two asked too early (#245).
 
 ## 0.4.0 (2026-12-23)

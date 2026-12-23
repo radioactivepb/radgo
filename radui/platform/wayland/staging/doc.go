@@ -32,8 +32,11 @@
 //	tok.SetSurface(surface)
 //	tok.Commit()
 //
-// Apps should not import this package; package window will use it.
-// Like package wayland it is a client only and needs Unix sockets.
+// Most apps do not need this package: package window asks for
+// activation and dialogs itself. It is there for a program that has its own
+// Wayland windows on package wayland, as a terminal may, and wants these
+// protocols too. Like package wayland it is a client only and needs Unix
+// sockets.
 //
 // The opcodes, argument types, nullability and enum values follow the
 // protocol XML; see the NOTICE file at the root of the module for where

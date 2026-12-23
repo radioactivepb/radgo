@@ -1,7 +1,8 @@
 // Package dwg writes AutoCAD DWG files from the model in cad/drawing,
 // and reads them back.
 //
-// [Write] produces R2000 files (version AC1015) holding LINE, CIRCLE,
+// [Write] produces R2000 files (version AC1015), or on request R2004 files
+// (AC1018), holding LINE, CIRCLE,
 // ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT
 // and solid HATCH entities in model space, with the layer, linetype and
 // text style tables they use, and a layout tab for each
@@ -12,7 +13,7 @@
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
 //
-// [Read] reads R2000 files back into a drawing: everything Write
+// [Read] reads files of both versions back into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
 // drawing:
@@ -29,7 +30,8 @@
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
 // entities, which DWG gives fixed type codes, rather than as
-// LWPOLYLINE. Colours are colour indexes (R2000 has no true colour), and
+// LWPOLYLINE. Colours are colour indexes in R2000; R2004 has true colours
+// too ([drawing.Style] and [drawing.Layer], TrueColor). In both,
 // strings are ASCII, with other characters written as \U+XXXX escapes
 // (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000.
 // Output is deterministic: the same drawing gives the same bytes, dated
@@ -61,9 +63,15 @@
 // program has been tried. What the spec leaves open or gets wrong follows
 // drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2
-// and before crash AutoCAD 2004: write them again. Only R2000 is written
-// and read; R2004 and later are not implemented. Read is tested on files
+// and before crash AutoCAD 2004: write them again. Read is tested on files
 // Write produced only.
+//
+// All of that is about R2000, the default. No AutoCAD has opened an R2004
+// file yet, and Read has seen none that AutoCAD wrote: it is written from the
+// spec alone, which leaves some of it open ("Open in R2004" in
+// PROVENANCE.md). The most doubtful is how layer colours are stored. An R2004
+// file is for tests until AutoCAD has opened one. R2007 and later are not
+// implemented.
 //
 // # Lineweights
 //
@@ -78,6 +86,7 @@
 // # Layers
 //
 // Layers keep their colour index, lineweight, linetype, and whether they
-// are off, frozen, locked or not plotted. A layer's true colour is not
-// stored, since R2000 has none, nor is that it is frozen in new viewports.
+// are off, frozen, locked or not plotted. A layer's true colour is stored in
+// R2004 only, in place of its index: it reads back with the nearest index.
+// That a layer is frozen in new viewports is not stored.
 package dwg

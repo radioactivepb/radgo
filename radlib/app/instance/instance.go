@@ -73,8 +73,8 @@ import (
 
 // Errors.
 var (
-	// ErrRunning is returned by Lock and Start when another instance
-	// holds the lock.
+	// ErrRunning is returned by Lock when another instance holds the
+	// lock, and by Start when that instance has the arguments.
 	ErrRunning = errors.New("instance: another instance is running")
 	// ErrNotRunning is returned by Send and Call when no instance runs.
 	ErrNotRunning = errors.New("instance: no instance is running")
@@ -474,6 +474,12 @@ func Send(ctx context.Context, id string, o *Options, m Message) error {
 // Start takes the lock for id or, if another instance has it, sends it
 // args (with NewMessage) and returns ErrRunning once it has answered,
 // so the caller can exit.
+//
+// When the other instance ends before it answers, Start takes its place
+// and returns the new Instance. When it holds the lock but can't be
+// reached or doesn't answer within 30 seconds, the error says why and does
+// not match ErrRunning, since nobody may have the arguments (before 0.4 it
+// did).
 func Start(id string, args []string) (*Instance, error) {
 	inst, err := Lock(id, nil)
 	if !errors.Is(err, ErrRunning) {
@@ -481,8 +487,16 @@ func Start(id string, args []string) (*Instance, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := Send(ctx, id, nil, NewMessage(args)); err != nil {
-		return nil, fmt.Errorf("%w (and sending to it failed: %v)", ErrRunning, err)
+	sendErr := Send(ctx, id, nil, NewMessage(args))
+	if sendErr == nil {
+		return nil, ErrRunning
 	}
-	return nil, ErrRunning
+	// An instance that is ending closes its socket just before the lock.
+	for range 20 {
+		if inst, err := Lock(id, nil); !errors.Is(err, ErrRunning) {
+			return inst, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("instance: another instance is running, but sending to it failed: %w", sendErr)
 }

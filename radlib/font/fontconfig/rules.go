@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/font/internal/fchook"
 )
 
 // kind is the type of a property value.
@@ -23,6 +25,9 @@ type value struct {
 	s string
 	n float64
 	b bool
+	// strong is the value's binding. fontconfig's matcher ranks weakly
+	// bound families below language support.
+	strong bool
 }
 
 func (v value) equal(w value) bool { return v.k == w.k && v.s == w.s && v.n == w.n && v.b == w.b }
@@ -119,6 +124,20 @@ type edit struct {
 	obj  string
 	mode mode
 	vals []value
+	// same is set for binding="same": the values take the binding of the
+	// value the rule's test matched. strong are then the strongly bound
+	// copies of vals.
+	same   bool
+	strong []value
+}
+
+// values returns the values to put in for an edit at value idx of vals
+// (-1 for an edit at an end of the list, which "same" binds weakly).
+func (e *edit) values(vals []value, idx int) []value {
+	if e.same && idx >= 0 && vals[idx].strong {
+		return e.strong
+	}
+	return e.vals
 }
 
 // rule is an <alias> or a <match>, in document order.
@@ -179,7 +198,7 @@ func parseMatch(n *node) (r rule, ok bool, why string) {
 			}
 			r.tests = append(r.tests, t)
 		case "edit":
-			if e, ok := parseEdit(k, k.get("name"), k.get("mode")); ok {
+			if e, ok := parseEdit(k, k.get("name"), k.get("mode"), k.get("binding")); ok {
 				r.edits = append(r.edits, e)
 			}
 		}
@@ -234,10 +253,11 @@ func parseTest(n *node, fontRule bool) (test, string) {
 	return t, ""
 }
 
-// parseEdit reads an edit (or an alias list, given its object and mode).
+// parseEdit reads an edit (or an alias list, given its object, mode and
+// binding, which is weak unless given).
 // Edits of properties this package does not model, or with expressions
 // it does not evaluate, are dropped.
-func parseEdit(n *node, obj, modeName string) (edit, bool) {
+func parseEdit(n *node, obj, modeName, binding string) (edit, bool) {
 	k, known := objects[obj]
 	if !known {
 		return edit{}, false
@@ -249,7 +269,7 @@ func parseEdit(n *node, obj, modeName string) (edit, bool) {
 	if !ok {
 		return edit{}, false
 	}
-	e := edit{obj: obj, mode: m}
+	e := edit{obj: obj, mode: m, same: binding == "same"}
 	for _, v := range n.kids {
 		if obj == "family" && v.name == "family" { // alias lists
 			v = &node{name: "string", text: v.text}
@@ -258,7 +278,14 @@ func parseEdit(n *node, obj, modeName string) (edit, bool) {
 		if !ok || val.k != k {
 			return edit{}, false
 		}
+		val.strong = binding == "strong"
 		e.vals = append(e.vals, val)
+	}
+	if e.same {
+		e.strong = slices.Clone(e.vals)
+		for i := range e.strong {
+			e.strong[i].strong = true
+		}
 	}
 	return e, true
 }
@@ -278,7 +305,7 @@ func parseAlias(n *node) []rule {
 			}
 		case "prefer", "accept", "default":
 			m := map[string]string{"prefer": "prepend", "accept": "append", "default": "append_last"}[k.name]
-			if e, ok := parseEdit(k, "family", m); ok && len(e.vals) > 0 {
+			if e, ok := parseEdit(k, "family", m, n.get("binding")); ok && len(e.vals) > 0 {
 				edits = append(edits, e)
 			}
 		}
@@ -424,7 +451,8 @@ func (r *rule) apply(p pattern) (cost int) {
 		}
 		at[t.obj] = idx
 	}
-	for _, e := range r.edits {
+	for i := range r.edits {
+		e := &r.edits[i]
 		idx, matched := at[e.obj]
 		if matched && idx < 0 {
 			matched = false
@@ -436,13 +464,13 @@ func (r *rule) apply(p pattern) (cost int) {
 		var out []value
 		switch {
 		case e.mode == mAssign && matched:
-			out = slices.Concat(vals[:idx], e.vals, vals[idx+1:])
+			out = slices.Concat(vals[:idx], e.values(vals, idx), vals[idx+1:])
 			delete(at, e.obj)
 		case e.mode == mAssign || e.mode == mAssignReplace:
 			out = slices.Clone(e.vals)
 			delete(at, e.obj)
 		case e.mode == mPrepend && matched:
-			out = slices.Concat(vals[:idx], e.vals, vals[idx:])
+			out = slices.Concat(vals[:idx], e.values(vals, idx), vals[idx:])
 			at[e.obj] = idx + len(e.vals)
 		case e.mode == mPrepend || e.mode == mPrependFirst:
 			out = slices.Concat(e.vals, vals)
@@ -450,7 +478,7 @@ func (r *rule) apply(p pattern) (cost int) {
 				at[e.obj] = idx + len(e.vals)
 			}
 		case e.mode == mAppend && matched:
-			out = slices.Concat(vals[:idx+1], e.vals, vals[idx+1:])
+			out = slices.Concat(vals[:idx+1], e.values(vals, idx), vals[idx+1:])
 		case e.mode == mAppend || e.mode == mAppendLast:
 			out = slices.Concat(vals, e.vals)
 		case e.mode == mDelete && matched:
@@ -540,7 +568,7 @@ func (p Pattern) pattern() pattern {
 	q := pattern{}
 	for _, f := range p.Families {
 		if len(q["family"]) < maxValues {
-			q["family"] = append(q["family"], value{k: kString, s: f})
+			q["family"] = append(q["family"], value{k: kString, s: f, strong: true})
 		}
 	}
 	if l := NormalizeLang(p.Lang); l != "" {
@@ -587,8 +615,8 @@ func (c *Config) run(p pattern, font bool) {
 // fontconfig's matcher also ranks weakly bound families (most alias
 // targets) below language support, so `fc-match sans-serif:lang=ja` can
 // pick a font that comes later in this list because it covers Japanese.
-// Substitute returns the configuration's order; pick per character with
-// font/sysfont.Index.Match to get the same effect.
+// Substitute returns the configuration's order; font/sysfont.Preferred
+// returns the matcher's.
 func (c *Config) Substitute(p Pattern) []string {
 	q := p.pattern()
 	c.run(q, false)
@@ -601,6 +629,33 @@ func (c *Config) Substitute(p Pattern) []string {
 		}
 	}
 	return out
+}
+
+func init() {
+	fchook.Substitute = func(config any, families []string, lang string) (strong, weak []string) {
+		return config.(*Config).substituteBound(Pattern{Families: families, Lang: lang})
+	}
+}
+
+// substituteBound is Substitute with the families split by binding, as
+// fchook.Substitute says.
+func (c *Config) substituteBound(p Pattern) (strong, weak []string) {
+	q := p.pattern()
+	c.run(q, false)
+	seen := map[string]bool{}
+	for _, v := range q["family"] {
+		if k := foldKey(v.s); v.strong && !seen[k] {
+			seen[k] = true
+			strong = append(strong, v.s)
+		}
+	}
+	for _, v := range q["family"] {
+		if k := foldKey(v.s); !seen[k] { // strong ones are all seen
+			seen[k] = true
+			weak = append(weak, v.s)
+		}
+	}
+	return strong, weak
 }
 
 // foldKey maps s to a key that is equal for two strings exactly when

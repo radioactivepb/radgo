@@ -58,14 +58,16 @@ func TestCJKVariableFallback(t *testing.T) {
 		t.Fatalf("no font for U+65E5 among %d", len(fonts))
 		return nil
 	}
-	ui, err := c.UI(400)
+	// Not c.UI, whose first family is the user's choice.
+	ui := func(weight int) ([]*Font, error) { return c.load([]string{"DejaVu Sans"}, weight) }
+	regularUI, err := ui(400)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ui[0].Family() != "DejaVu Sans" {
-		t.Errorf("first font %q, want DejaVu Sans", ui[0].Family())
+	if regularUI[0].Family() != "DejaVu Sans" {
+		t.Errorf("first font %q, want DejaVu Sans", regularUI[0].Family())
 	}
-	regular := cjk(ui)
+	regular := cjk(regularUI)
 	if regular.Family() != "Noto Sans CJK JP" {
 		t.Errorf("CJK fallback %q", regular.Family())
 	}
@@ -75,13 +77,13 @@ func TestCJKVariableFallback(t *testing.T) {
 
 	// The text field case: the Japanese of "smoke ✓ é 日" comes from the
 	// CJK font, not .notdef.
-	run := NewFace(14, ui...).Shape("smoke ✓ é 日", false)
+	run := NewFace(14, regularUI...).Shape("smoke ✓ é 日", false)
 	last := run.Glyphs[len(run.Glyphs)-1]
 	if last.Font != regular || last.ID == 0 {
 		t.Errorf("U+65E5 shaped with %q glyph %d", last.Font.Family(), last.ID)
 	}
 
-	bold, err := c.UI(700)
+	bold, err := ui(700)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestCJKVariableFallback(t *testing.T) {
 	if x := stem(t, b); !(x > 180 && x < 300) {
 		t.Errorf("weight 700: stem edge %v, want between 180 and 300", x)
 	}
-	thin, err := c.UI(100)
+	thin, err := ui(100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +102,7 @@ func TestCJKVariableFallback(t *testing.T) {
 
 	// One instance per weight, one read of the file for the whole
 	// collection, and the non-variable DejaVu shared by all weights.
-	again, _ := c.UI(400)
+	again, _ := ui(400)
 	if cjk(again) != regular || b == regular || th == regular {
 		t.Error("instances not cached per weight")
 	}

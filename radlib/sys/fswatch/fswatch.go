@@ -140,7 +140,7 @@
 // last-write time moved, because NTFS updates them in a directory entry
 // only later while the writer keeps the file open. A change of other
 // attributes (hidden, archive) gives no event. Writes to a file that is
-// held open and not flushed (Sync) are not reported until it is closed,
+// held open and not flushed (Sync) may not be reported until it is closed,
 // so with Options.Debounce a save that writes that way for longer than
 // Debounce arrives in parts: the temporary file's Create, then its Rename
 // and a Create of the final name with From set. When

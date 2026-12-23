@@ -596,3 +596,39 @@ func TestTreeDragItemsAfterSpring(t *testing.T) {
 		t.Errorf("dropped items name %v, want [C]", got)
 	}
 }
+
+// TestDropReleasedStandsStill: between the release of a drag and the
+// arrival of its files (#241) a list under it neither scrolls nor opens
+// nodes, so the drop goes to the row it was released on.
+func TestDropReleasedStandsStill(t *testing.T) {
+	_, b := dnd235Lists(200)
+	b.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	var got []DropAt
+	b.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) { got = append(got, at) }
+	opened := false
+	b.springHook = func(int) func() { return func() { opened = true } }
+	r, _ := dnd235Root(t, 500, 300, b)
+	now := time.Unix(1000, 0)
+	r.clock = func() time.Time { return now }
+	wr := b.WindowRect()
+	ev := window.DropEvent{Kind: window.DropEnter, X: wr.X + 40, Y: wr.Y + wr.H - 3, Mimes: []string{window.MimeURIList}}
+	r.Handle(ev)
+	want := b.dnd.at
+	ev.Kind, ev.Released = window.DropMove, true
+	r.Handle(ev)
+	for range 100 {
+		now = now.Add(16 * time.Millisecond)
+		r.Frame()
+	}
+	if b.s.off.Y != 0 || opened {
+		t.Errorf("after the release the list scrolled to %v, opened a node: %v", b.s.off.Y, opened)
+	}
+	if r.DropTarget() != Widget(b) {
+		t.Errorf("the target is %v until the files come, want the list", r.DropTarget())
+	}
+	ev.Kind, ev.Released, ev.Mime, ev.Data = window.DropDrop, false, window.MimeURIList, []byte("file:///tmp/a.eml\r\n")
+	r.Handle(ev)
+	if !slices.Equal(got, []DropAt{want}) {
+		t.Errorf("dropped at %+v, want once at %+v", got, want)
+	}
+}

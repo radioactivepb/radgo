@@ -339,10 +339,13 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 		return 0, true
 	case errors.Is(err, install.ErrExists):
 		if old == nil {
-			s.undo(ctx, m.ID) // it can come up part way too
+			// It can come up part way too.
+			if uerr := s.undo(ctx, m.ID); uerr != nil && !errors.Is(uerr, install.ErrNotInstalled) && !errors.Is(uerr, errComplete) {
+				err = errors.Join(err, uerr)
+			}
 		}
 		return s.failDetails(exitFailed, m.Name+" was not installed",
-			"A file is in the way that this program did not put there, or that was changed since. Move the file named below to another folder, then start setup again.", err), false
+			"A file or folder is in the way that this program did not put there, or that was changed since. Move the one named below to another folder, then start setup again.", err), false
 	case err != nil && old != nil:
 		return s.failDetails(exitFailed, m.Name+" was not updated completely",
 			"Start setup again to finish. Until then "+m.Name+" may not work.", err), false

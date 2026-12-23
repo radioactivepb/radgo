@@ -290,8 +290,14 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		}
 	}
 	// Now that the entry names the new uninstaller.
+	before := installedSize(rec)
 	if err := j.removeOld(target); err != nil {
 		return nil, err
+	}
+	if size := installedSize(rec); size != before {
+		if err := winSys.setDWORD(key, "EstimatedSize", sizeKB(size)); err != nil {
+			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
+		}
 	}
 	win32.SHChangeNotify(win32.SHCNE_ASSOCCHANGED, win32.SHCNF_IDLIST, 0, 0)
 	return j.finish()

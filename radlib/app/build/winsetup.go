@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"context"
+	"debug/pe"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -182,7 +183,16 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 // statesVersion reports whether the version resource of the program at p,
 // which the project may have made itself, gives v as the ProductVersion.
 func statesVersion(p, v string) (bool, error) {
-	b, err := os.ReadFile(p)
+	f, err := pe.Open(p)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	rsrc := f.Section(".rsrc") // the program's own: it may embed others
+	if rsrc == nil {
+		return false, nil
+	}
+	b, err := rsrc.Data()
 	if err != nil {
 		return false, err
 	}

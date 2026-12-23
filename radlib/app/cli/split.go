@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Limits of [Split].
@@ -16,8 +18,11 @@ var (
 	// ErrUnterminated means the line ends inside quotes or after a
 	// backslash: a REPL can read another line and try again.
 	ErrUnterminated = errors.New("cli: unterminated quote or escape")
-	ErrTooLong      = errors.New("cli: line too long")
-	ErrTooManyWords = errors.New("cli: too many words")
+	// ErrTooLarge means the line is over a limit. ErrTooLong and
+	// ErrTooManyWords, which say which one, wrap it.
+	ErrTooLarge     = errors.New("cli: input too large")
+	ErrTooLong      = errs.Kind("cli: line too long", ErrTooLarge)
+	ErrTooManyWords = errs.Kind("cli: too many words", ErrTooLarge)
 )
 
 // Split cuts line into words as a POSIX shell does, without any

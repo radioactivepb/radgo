@@ -3,6 +3,7 @@ package mainloop
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -173,5 +174,42 @@ func TestModalAndOrder(t *testing.T) {
 		if log[i] != want[i] {
 			t.Fatalf("log %v, want %v", log, want)
 		}
+	}
+}
+
+func TestPending(t *testing.T) {
+	l := Open(func() {}, nil)
+	defer l.Close()
+	if l.Pending() {
+		t.Fatal("pending with nothing queued")
+	}
+	done := make(chan error, 1)
+	go func() { done <- l.Do(context.Background(), func() {}) }()
+	for !l.Pending() {
+		runtime.Gosched()
+	}
+	l.Run()
+	if err := <-done; err != nil || l.Pending() {
+		t.Fatalf("after Run: err %v, pending %v", err, l.Pending())
+	}
+}
+
+func TestHold(t *testing.T) {
+	l := Open(func() {}, nil)
+	defer l.Close()
+	if l.Held(1) {
+		t.Fatal("held at first")
+	}
+	a, b := l.Hold(1), l.Hold(1)
+	if !l.Held(1) || l.Held(2) {
+		t.Fatal("Hold(1) holds the wrong window")
+	}
+	a()
+	if !l.Held(1) {
+		t.Fatal("released with one hold left")
+	}
+	b()
+	if l.Held(1) {
+		t.Fatal("still held")
 	}
 }

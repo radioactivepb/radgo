@@ -60,6 +60,7 @@ type cocoaBackend struct {
 	flags        uint64
 	mods         Mods
 	keysDown     []uint16
+	sheetKey     uint16 // code + 1 of the key last pressed in a native sheet, until its release
 	kbFocus      *cocoaWindow
 	cursorHidden bool
 	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
@@ -214,6 +215,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 					limit = d
 				}
 			}
+		}
+		if b.loop.Pending() {
+			limit = 0 // its wake may have gone by in the last drain
 		}
 		date := darwin.Class("NSDate").Send("distantPast")
 		switch {
@@ -393,6 +397,14 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	}
 	switch typ {
 	case evKeyDown, evKeyUp:
+		if b.sheetKey != 0 && b.sheetKey == uint16(ev.SendUint("keyCode"))+1 {
+			// The key that closed a sheet, still held, is not for the
+			// window behind it.
+			if typ == evKeyDown && ev.SendBool("isARepeat") {
+				return
+			}
+			b.sheetKey = 0
+		}
 		b.flags = ev.SendUint("modifierFlags")
 		b.mods = modsFromFlags(b.flags)
 		// Command-W goes to the app, not the Close menu item, when the
@@ -1070,7 +1082,7 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
-		if w == cw || len(w.held) > 0 {
+		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet {
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {
@@ -1101,7 +1113,7 @@ func (cw *cocoaWindow) mouseMovedTo(x, y float64, inside bool) {
 		b.app.push(PointerEvent{cw.w, PointerMove, x, y, b.mods})
 		return
 	}
-	if inside {
+	if inside && !cw.w.Toplevel().sheet { // else a native sheet has the pointer
 		kind := PointerMove
 		if !cw.inContent {
 			kind = PointerEnter

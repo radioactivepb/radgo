@@ -67,6 +67,7 @@ type testApp struct {
 	t      *testing.T
 	loop   *mainloop.Loop
 	win    *window.Window // only on the main thread
+	other  *window.Window // keeps the app open when win closes; likewise
 	parent string
 	events []window.Event // only on the main thread
 	gap    time.Duration  // the longest time between two turns of the loop
@@ -89,7 +90,12 @@ func startApp(t *testing.T) *testApp {
 			ready <- err
 			return
 		}
-		a.win, a.parent, a.loop = w, ParentOf(w), mainloop.Current()
+		o, err := app.NewWindow(window.Options{Title: "radui print test: other", Width: 200, Height: 150})
+		if err != nil {
+			ready <- err
+			return
+		}
+		a.win, a.other, a.parent, a.loop = w, o, ParentOf(w), mainloop.Current()
 		ready <- nil
 		last := time.Now()
 		for app.Running() {
@@ -99,9 +105,11 @@ func startApp(t *testing.T) *testApp {
 					c.Window.Close()
 				}
 			}
-			if !w.Closed() && !w.FramePending() {
-				w.Framebuffer().Clear(gfx.RGB(200, 220, 255))
-				w.Present()
+			for _, w := range []*window.Window{w, o} {
+				if !w.Closed() && !w.FramePending() {
+					w.Framebuffer().Clear(gfx.RGB(200, 220, 255))
+					w.Present()
+				}
 			}
 			a.gap = max(a.gap, time.Since(last))
 			last = time.Now()
@@ -120,8 +128,10 @@ func startApp(t *testing.T) *testApp {
 
 func (a *testApp) stop() {
 	a.loop.Do(context.Background(), func() {
-		if !a.win.Closed() {
-			a.win.Close()
+		for _, w := range []*window.Window{a.win, a.other} {
+			if !w.Closed() {
+				w.Close()
+			}
 		}
 	})
 	select {
@@ -261,9 +271,20 @@ func TestPrintEscapeE2E(t *testing.T) {
 func TestPrintContextE2E(t *testing.T) {
 	a := startApp(t)
 	for _, parent := range []string{a.parent, ""} {
+		a.do(func() { a.gap = 0 })
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		r := a.result(start(func() (*Setup, error) { return PDF(ctx, testPDF(t, 1), &Options{Parent: parent}) }))
+		c := start(func() (*Setup, error) { return PDF(ctx, testPDF(t, 1), &Options{Parent: parent}) })
+		if parent != "" {
+			a.sheet()
+		}
+		r := a.result(c)
 		cancel()
+		a.do(func() {
+			// Without a parent the panel's own loop runs.
+			if stood := a.gap > time.Second; stood != (parent == "") {
+				t.Errorf("parent %q: the app stood still for %v", parent, a.gap)
+			}
+		})
 		if !errors.Is(r.err, context.DeadlineExceeded) {
 			t.Errorf("parent %q: err %v, want the context's", parent, r.err)
 		}
@@ -284,20 +305,84 @@ func TestPrintWindowClosedE2E(t *testing.T) {
 	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
 		t.Fatalf("err %v, want ErrCancelled", r.err)
 	}
+	select {
+	case <-a.left: // which cancels as well, so the above would prove nothing
+		t.Fatal("the app ended with its other window open")
+	default:
+	}
+}
+
+// Closing the window while the document prints waits for it.
+func TestPrintWindowClosedPrintingE2E(t *testing.T) {
+	a := startApp(t)
+	name := toFile(t)
+	running := make(chan bool, 1)
+	checkRun = func(_ darwin.ID, sheet bool) error { running <- sheet; return nil }
+	t.Cleanup(func() { checkRun = nil })
+	const pages = 400
+	c := start(func() (*Setup, error) {
+		return PDF(context.Background(), testPDF(t, pages), &Options{Parent: a.parent})
+	})
+	s := a.sheet()
+	a.do(func() { key(s, codeReturn, 0, "\r") })
+	select {
+	case sheet := <-running:
+		if !sheet {
+			t.Error("the job did not run as a sheet")
+		}
+	case r := <-c:
+		t.Fatalf("print returned %v before the job ran", r.err)
+	}
+	a.do(func() { a.win.Close() })
+	if r := a.result(c); r.err != nil {
+		t.Fatal(r.err)
+	}
+	checkPDF(t, name, pages, pdf.Size{})
 }
 
 func TestPrintQuitE2E(t *testing.T) {
-	a := startApp(t)
-	c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
-	s := a.sheet()
-	a.do(func() { key(s, codeQ, darwin.FlagCommand, "q") })
-	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
-		t.Fatalf("err %v, want ErrCancelled", r.err)
+	quitItem := func(sc window.Shortcut) []window.MenuItem {
+		return []window.MenuItem{{Label: "File", Submenu: []window.MenuItem{
+			{Label: "New", ID: 1},
+			{Label: "Quit", ID: 2, Role: window.MenuRoleQuit, Shortcut: sc},
+		}}}
 	}
-	select {
-	case <-a.left:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Command-Q did not end the app")
+	for _, tc := range []struct {
+		name  string
+		menus []window.MenuItem
+		click bool
+	}{
+		{"standard item", nil, false},
+		{"own item", quitItem(window.Shortcut{}), false},
+		{"own item and key", quitItem(window.Shortcut{Mods: window.ModSuper, Key: window.KeyQ}), false},
+		{"own item clicked", quitItem(window.Shortcut{}), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := startApp(t)
+			a.do(func() { a.win.SetMenu(tc.menus) })
+			c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
+			s := a.sheet()
+			a.do(func() {
+				if !tc.click {
+					key(s, codeQ, darwin.FlagCommand, "q")
+					return
+				}
+				menu := nsApp().Send("mainMenu").Send("itemAtIndex:", 0).Send("submenu")
+				quit := menu.SendUint("numberOfItems") - 1
+				if !menu.Send("itemAtIndex:", quit).SendBool("isEnabled") {
+					t.Error("Quit is disabled")
+				}
+				menu.Send("performActionForItemAtIndex:", quit)
+			})
+			if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+				t.Fatalf("err %v, want ErrCancelled", r.err)
+			}
+			select {
+			case <-a.left:
+			case <-time.After(5 * time.Second):
+				t.Fatal("Quit did not end the app")
+			}
+		})
 	}
 }
 
@@ -330,7 +415,18 @@ func TestPrintWidgetToFileE2E(t *testing.T) {
 func TestPrintLongPDFToFileE2E(t *testing.T) {
 	a := startApp(t)
 	name := toFile(t)
-	const pages = 400
+	// What prints is the operation's own copy of the settings.
+	checkRun = func(op darwin.ID, sheet bool) error {
+		if got := op.Send("printInfo").Send("jobDisposition").GoString(); got != darwin.Global("NSPrintSaveJob").GoString() {
+			return fmt.Errorf("print: the operation goes to %q, not to a file", got)
+		}
+		if !sheet {
+			t.Error("the job did not run as a sheet")
+		}
+		return nil
+	}
+	t.Cleanup(func() { checkRun = nil })
+	const pages = 1000
 	c := start(func() (*Setup, error) {
 		return PDF(context.Background(), testPDF(t, pages), &Options{Parent: a.parent})
 	})
@@ -343,8 +439,9 @@ func TestPrintLongPDFToFileE2E(t *testing.T) {
 	}
 	var gap time.Duration
 	a.do(func() { gap = a.gap })
-	t.Logf("%d pages in %v; the app stood still for at most %v", pages, time.Since(began), gap)
-	if gap > 2*time.Second {
+	took := time.Since(began)
+	t.Logf("%d pages in %v; the app stood still for at most %v", pages, took, gap)
+	if gap > max(250*time.Millisecond, took/4) {
 		t.Errorf("the app stood still for %v", gap)
 	}
 	checkPDF(t, name, pages, pdf.Size{})

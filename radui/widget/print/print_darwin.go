@@ -62,6 +62,10 @@ const (
 // the job runs, to send it to a file. An error stops the job.
 var beforeRun func(info darwin.ID) error
 
+// checkRun, when a test sets it, gets the operation about to run and
+// whether it runs as a sheet. An error stops it.
+var checkRun func(op darwin.ID, sheet bool) error
+
 // macParent is Options.Parent for a window number.
 func macParent(number int64) string { return "macos:" + strconv.FormatInt(number, 10) }
 
@@ -124,6 +128,9 @@ type macJob struct {
 	delegate darwin.ID // retained
 	unhandle func()
 	panel    darwin.ID // retained NSPrintPanel
+	doc      darwin.ID // retained PDFDocument
+	op       darwin.ID // retained NSPrintOperation that runOp is to run
+	unhold   func()    // undoes mainloop's Hold for the running operation
 	// open is set while a sheet is on the window and AppKit owes the
 	// delegate a call.
 	open bool
@@ -161,14 +168,15 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 
-	if derr := loop.Do(ctx, func() { err = m.openPanel() }); derr != nil {
+	var sheet bool
+	if derr := loop.Do(ctx, func() { sheet, err = m.openPanel() }); derr != nil {
 		return nil, loopErr(derr)
 	}
 	if err != nil {
 		return nil, err // nothing to release: openPanel has done it
 	}
 	defer m.leave(loop)
-	setup, err := m.choose(ctx, loop)
+	setup, err := m.choose(ctx, loop, sheet)
 	if err != nil {
 		return nil, err
 	}
@@ -177,11 +185,23 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	if err := j.write(setup, &doc); err != nil {
 		return nil, fmt.Errorf("print: %w", err)
 	}
-	if derr := loop.Do(ctx, func() { err = m.startJob(doc.Bytes()) }); derr != nil {
+	size, err := m.load(doc.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	if err := m.sheetGone(ctx, loop); err != nil {
+		return nil, err
+	}
+	if derr := loop.Do(ctx, func() { sheet, err = m.startJob(size) }); derr != nil {
 		return nil, loopErr(derr)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !sheet {
+		if err := loop.DoModal(ctx, m.runOp); err != nil {
+			return nil, loopErr(err)
+		}
 	}
 	ok, err := m.wait(ctx, loop)
 	if err != nil {
@@ -201,12 +221,8 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 }
 
 // choose waits for the user's answer to the panel and returns the
-// choices.
-func (m *macJob) choose(ctx context.Context, loop *mainloop.Loop) (*Setup, error) {
-	var sheet bool
-	if err := loop.Do(ctx, func() { sheet = m.open }); err != nil {
-		return nil, loopErr(err)
-	}
+// choices. sheet is whether the panel is open as one.
+func (m *macJob) choose(ctx context.Context, loop *mainloop.Loop, sheet bool) (*Setup, error) {
 	if !sheet {
 		if err := loop.DoModal(ctx, func() { m.runPanel(ctx) }); err != nil {
 			return nil, loopErr(err)
@@ -244,8 +260,31 @@ func (m *macJob) wait(ctx context.Context, loop *mainloop.Loop) (uint64, error) 
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	case <-loop.Done():
-		return 0, ErrCancelled
+		// The app may have waited for the job before it closed.
+		select {
+		case v := <-m.answer:
+			return v, ctx.Err()
+		default:
+			return 0, ErrCancelled
+		}
 	}
+}
+
+// sheetGone waits until the parent window has no sheet: the print panel
+// is still sliding out when it has been answered, and the job's sheet
+// could not open. It gives up on one that stays.
+func (m *macJob) sheetGone(ctx context.Context, loop *mainloop.Loop) error {
+	for range 100 {
+		gone := false
+		if err := loop.Do(ctx, func() { gone = windowNumbered(m.o.Parent).Send("attachedSheet") == 0 }); err != nil {
+			return loopErr(err)
+		}
+		if gone {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	return nil
 }
 
 // leave gives the job up once run returns. It does not wait for the main
@@ -276,15 +315,16 @@ func endSheets(win darwin.ID, depth int) {
 }
 
 // openPanel makes the job's objects and opens the panel as a sheet on
-// the parent window. Without a window it leaves that to runPanel.
-func (m *macJob) openPanel() error {
+// the parent window, and reports whether it did. Without a window it
+// leaves that to runPanel.
+func (m *macJob) openPanel() (sheet bool, err error) {
 	cls, err := darwin.DefineClass(macDelegateClass, "NSObject", nil, macDelegateMethods)
 	if err != nil {
-		return fmt.Errorf("print: %w", err)
+		return false, fmt.Errorf("print: %w", err)
 	}
 	for _, d := range macDelegateMethods {
 		if err := darwin.SetReply(d.Sel, darwin.Reply{Record: true}); err != nil {
-			return fmt.Errorf("print: %w", err)
+			return false, fmt.Errorf("print: %w", err)
 		}
 	}
 	m.delegate = cls.Send("alloc").Send("init")
@@ -294,7 +334,7 @@ func (m *macJob) openPanel() error {
 	m.panel = darwin.Class("NSPrintPanel").Send("printPanel").Retain()
 	if m.info == 0 || m.panel == 0 {
 		m.release()
-		return fmt.Errorf("%w: AppKit gave no print panel", ErrUnavailable)
+		return false, fmt.Errorf("%w: AppKit gave no print panel", ErrUnavailable)
 	}
 	m.panel.Send("setOptions:", uint64(panelCopies|panelPageRange|panelPaperSize|panelOrientation))
 	if t := m.o.Strings.Print; t != "" { // else AppKit's own, translated
@@ -306,11 +346,11 @@ func (m *macJob) openPanel() error {
 	// behind it.
 	if win == 0 || !win.SendBool("isVisible") || win.Send("attachedSheet") != 0 ||
 		!m.panel.SendBool("respondsToSelector:", darwin.Sel(begin)) {
-		return nil
+		return false, nil
 	}
 	m.open = true
 	m.panel.Send(begin, m.info, win, m.delegate, darwin.Sel(selPanelEnded), uintptr(0))
-	return nil
+	return true, nil
 }
 
 // runPanel shows the panel on its own and returns when it is answered.
@@ -374,6 +414,10 @@ func (m *macJob) ended(c darwin.Call) bool {
 		v &= 0xff // a BOOL
 	}
 	m.open = false
+	if m.unhold != nil {
+		m.unhold()
+		m.unhold = nil
+	}
 	if m.gone {
 		m.release()
 		return true
@@ -388,31 +432,53 @@ func (m *macJob) release() {
 		m.unhandle()
 		m.unhandle = nil
 	}
-	for _, id := range []*darwin.ID{&m.panel, &m.info, &m.delegate} {
+	for _, id := range []*darwin.ID{&m.panel, &m.op, &m.doc, &m.info, &m.delegate} {
 		id.Release() // nothing for 0
 		*id = 0
 	}
 }
 
-// startJob prints the document doc with the panel's settings.
-func (m *macJob) startJob(doc []byte) error {
+// load makes the PDFDocument from doc and returns the size of paper that
+// takes all its pages, upright. The caller's goroutine does this, as it
+// takes long for a long document; the main thread has no use for m.doc
+// until startJob.
+func (m *macJob) load(doc []byte) (darwin.Size, error) {
+	var most darwin.Size
+	if len(doc) == 0 {
+		return most, errors.New("print: the document is empty")
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	data := darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&doc[0]), len(doc))
+	m.doc = darwin.Class("PDFDocument").Send("alloc").Send("initWithData:", data)
+	switch {
+	case m.doc == 0:
+		return most, errors.New("print: macOS cannot read the PDF")
+	case m.doc.SendBool("isLocked"):
+		return most, errors.New("print: the PDF needs a password")
+	case !m.doc.SendBool("allowsPrinting"):
+		return most, errors.New("print: the PDF does not allow printing")
+	}
+	n := m.doc.SendUint("pageCount")
+	if n == 0 {
+		return most, errors.New("print: the PDF has no pages")
+	}
+	for i := range n {
+		pool := darwin.PoolPush()
+		r := m.doc.Send("pageAtIndex:", i).SendRect("boundsForBox:", cropBox)
+		darwin.PoolPop(pool)
+		most.W = max(most.W, min(r.Size.W, r.Size.H))
+		most.H = max(most.H, max(r.Size.W, r.Size.H))
+	}
+	return most, nil
+}
+
+// startJob prints the document, whose pages take paper of size, with the
+// panel's settings. It reports whether that goes on in a sheet, with
+// ended to follow; else runOp has to run it.
+func (m *macJob) startJob(size darwin.Size) (sheet bool, err error) {
 	m.panel.Release()
 	m.panel = 0
-	if len(doc) == 0 {
-		return errors.New("print: the document is empty")
-	}
-	data := darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&doc[0]), len(doc))
-	pdf := darwin.Class("PDFDocument").Send("alloc").Send("initWithData:", data).Send("autorelease")
-	switch {
-	case pdf == 0:
-		return errors.New("print: macOS cannot read the PDF")
-	case pdf.SendBool("isLocked"):
-		return errors.New("print: the PDF needs a password")
-	case !pdf.SendBool("allowsPrinting"):
-		return errors.New("print: the PDF does not allow printing")
-	case pdf.SendUint("pageCount") == 0:
-		return errors.New("print: the PDF has no pages")
-	}
 	// The pages bring their own margins.
 	for _, s := range []string{"setLeftMargin:", "setRightMargin:", "setTopMargin:", "setBottomMargin:"} {
 		m.info.Send(s, 0.0)
@@ -421,35 +487,50 @@ func (m *macJob) startJob(doc []byte) error {
 	m.info.Send("setVerticallyCentered:", true)
 	if beforeRun != nil {
 		if err := beforeRun(m.info); err != nil {
-			return err
+			return false, err
 		}
 	}
 	scale := scaleNone
-	if !pagesFit(pdf, m.info.SendSize("paperSize")) {
+	if !fits(size, m.info.SendSize("paperSize")) {
 		scale = scaleDownToFit
 	}
-	op := pdf.Send("printOperationForPrintInfo:scalingMode:autoRotate:", m.info, scale, true)
+	op := m.doc.Send("printOperationForPrintInfo:scalingMode:autoRotate:", m.info, scale, true)
 	if op == 0 {
-		return errors.New("print: macOS cannot print the PDF")
+		return false, errors.New("print: macOS cannot print the PDF")
 	}
 	op.Send("setJobTitle:", darwin.String(m.title))
 	op.Send("setShowsPrintPanel:", false)
+	m.setInfo(op)
+	// A minimized or hidden window cannot show a sheet.
 	win := windowNumbered(m.o.Parent)
-	if win == 0 || !win.SendBool("isVisible") || win.Send("attachedSheet") != 0 {
-		var ok uint64
-		if op.SendBool("runOperation") {
-			ok = 1
+	sheet = win != 0 && win.SendBool("isVisible") && win.Send("attachedSheet") == 0
+	if checkRun != nil {
+		if err := checkRun(op, sheet); err != nil {
+			return false, err
 		}
-		m.setInfo(op)
-		m.answer <- ok
-		return nil
+	}
+	if !sheet {
+		m.op = op.Retain()
+		return false, nil
 	}
 	op.Send("setCanSpawnSeparateThread:", true) // the app goes on
 	m.open = true
-	m.setInfo(op)
+	if loop := mainloop.Current(); loop != nil {
+		m.unhold = loop.Hold(uintptr(win))
+	}
 	op.Send("runOperationModalForWindow:delegate:didRunSelector:contextInfo:",
 		win, m.delegate, darwin.Sel(selJobEnded), uintptr(0))
-	return nil
+	return true, nil
+}
+
+// runOp runs the operation on its own and returns when it is done. The
+// app stands still meanwhile.
+func (m *macJob) runOp() {
+	var ok uint64
+	if m.op.SendBool("runOperation") {
+		ok = 1
+	}
+	m.answer <- ok
 }
 
 // setInfo keeps the operation's own NSPrintInfo, a copy of ours, where
@@ -468,20 +549,11 @@ func (m *macJob) cancelled() bool {
 	return m.info.Send("jobDisposition").GoString() == darwin.Global("NSPrintCancelJob").GoString()
 }
 
-// pagesFit reports whether every page of pdf fits on the paper, upright
-// or turned.
-func pagesFit(pdf darwin.ID, paper darwin.Size) bool {
+// fits reports whether pages of at most size fit on the paper, upright
+// or turned. size is upright.
+func fits(size, paper darwin.Size) bool {
 	const slack = 1 // point: page sizes are rounded
-	long, short := max(paper.W, paper.H)+slack, min(paper.W, paper.H)+slack
-	for i := range pdf.SendUint("pageCount") {
-		pool := darwin.PoolPush()
-		r := pdf.Send("pageAtIndex:", i).SendRect("boundsForBox:", cropBox)
-		darwin.PoolPop(pool)
-		if max(r.Size.W, r.Size.H) > long || min(r.Size.W, r.Size.H) > short {
-			return false
-		}
-	}
-	return true
+	return size.W <= min(paper.W, paper.H)+slack && size.H <= max(paper.W, paper.H)+slack
 }
 
 // setPrefs puts p into the job's NSPrintInfo. What p does not know stays

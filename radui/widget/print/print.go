@@ -16,7 +16,11 @@
 // so PDF returns ErrUnavailable there.
 //
 // On macOS it shows the system's print panel, as a sheet on the parent
-// window, and PDFKit prints the document. The app goes on meanwhile.
+// window, and PDFKit prints the document. The app goes on meanwhile,
+// but stands still when there is no window to hang a sheet on: Parent is
+// not set, or names a window that is minimized, hidden or closed.
+// Closing the window while the document is on its way to the printer
+// waits for that.
 // This needs a running window.App, whose loop shows the panel: without
 // one Widget and PDF return ErrUnavailable. The panel has no preview,
 // since the document is only made once the user has chosen. "Save as
@@ -53,7 +57,8 @@
 // # Threading
 //
 // Widget and PDF block until the job has been handed to the desktop,
-// the user cancels, or ctx ends (which closes the dialog). Call them
+// the user cancels, or ctx ends. That closes the dialog; a document
+// already on its way to the printer is still printed. Call them
 // from a goroutine of their own, not the UI goroutine, and post the
 // result back (App.Post or Root.Post). Widget lays content out and
 // paints it on the calling goroutine, so, as for pdfexport.Write,
@@ -65,8 +70,8 @@
 // Experimental: new in 0.3, the API may change before it is marked
 // stable. Linux (and other Unix systems with the XDG portal), macOS
 // (new in 0.4) and Windows (Widget only) are implemented. On macOS the
-// panel and printing to a file are tested with real windows; no page
-// has come out of a printer yet. The portal path
+// panel and printing are tested with real windows, but only to a file:
+// no page has come out of a printer yet. The portal path
 // is tested against a fake portal on a private bus, including the PDF
 // reaching it through the passed file; it has not run against a real
 // xdg-desktop-portal or printer, so which settings a backend returns

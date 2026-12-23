@@ -164,8 +164,9 @@ func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, mod
 // whenever s is not at its clean mark (undo.Stack.IsClean), saving sets
 // the mark, and opening a file or New clears s. Nil unties it. s must
 // be used on the UI goroutine. A document saved while s runs a command
-// stays modified, as s cannot mark that state; opening a file or New
-// from a running command panics.
+// stays modified, also after undoing, until it is saved again, as s
+// cannot mark that state. Opening a file or New from a running command
+// panics before the document is touched.
 func (c *DocumentController) SetUndoStack(s *undo.Stack) {
 	if c.unsub != nil {
 		c.unsub()
@@ -204,7 +205,8 @@ func (c *DocumentController) saved(path string, loaded bool) {
 
 // resetUndo clears the undo stack, if clear is set, and sets its clean
 // mark, without the stack's changes reaching setState. It reports
-// whether the mark was set: not while the stack runs a command.
+// whether the mark was set: not while the stack runs a command, when the
+// old mark is dropped. Callers that clear call checkReplace first.
 func (c *DocumentController) resetUndo(clear bool) bool {
 	if c.undo == nil {
 		return true
@@ -212,11 +214,18 @@ func (c *DocumentController) resetUndo(clear bool) bool {
 	c.quiet = true
 	defer func() { c.quiet = false }()
 	if clear {
-		if err := c.undo.Clear(); err != nil {
-			panic("widget: document replaced from a running undo command")
-		}
+		c.undo.Clear()
 	}
 	return c.undo.SetClean() == nil
+}
+
+// checkReplace panics if the undo stack runs a command: its history could
+// not be cleared, and would then apply to another document. It is called
+// before the app's document is replaced.
+func (c *DocumentController) checkReplace() {
+	if c.undo != nil && c.undo.Busy() {
+		panic("widget: document replaced from a running undo command")
+	}
 }
 
 // documentRecentAdd is recent.Add; tests replace it so they never
@@ -379,6 +388,7 @@ func (c *DocumentController) MayClose() bool {
 // DocumentOptions.New), after ConfirmClose.
 func (c *DocumentController) New() {
 	c.ConfirmClose(func() {
+		c.checkReplace()
 		if c.opt.New != nil {
 			c.opt.New()
 		}
@@ -416,6 +426,7 @@ func (c *DocumentController) OpenPath(path string) {
 }
 
 func (c *DocumentController) load(path string) {
+	c.checkReplace()
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}

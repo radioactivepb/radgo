@@ -28,7 +28,7 @@ The stack also covers what Edit menus need beyond a plain list:
 - Limits: [Options.MaxSteps](<#Options>) and [Options.MaxBytes](<#Options>) (for commands that implement [Sizer](<#Sizer>)) drop the oldest steps. Both have defaults.
 - Change notification: [Stack.OnChange](<#Stack.OnChange>) calls a function after every change, so menu items can be enabled and relabelled.
 
-A Stack is not safe for concurrent use; use it from one goroutine, usually the UI's. Commands run on the caller's goroutine. While a command runs, every method that would change the stack does nothing and returns [ErrBusy](<#ErrEmpty>), so a document's own change hook that records edits, in groups or not, does not record the stack's undo and redo as new edits. CanUndo, IsClean and the like still describe the state before that command.
+A Stack is not safe for concurrent use; use it from one goroutine, usually the UI's. Commands run on the caller's goroutine. While a command runs, every method that would change the stack does nothing and returns [ErrBusy](<#ErrEmpty>), so a document's own change hook that records edits, in groups or not, does not record the stack's undo and redo as new edits. The exception is [Stack.SetClean](<#Stack.SetClean>), which then drops the clean mark. [Stack.Busy](<#Stack.Busy>) tells whether a command runs. CanUndo, IsClean and the like still describe the state before that command; while [Stack.AbortGroup](<#Stack.AbortGroup>) reverts a group, they describe the state it is going back to, with that group closed.
 
 When the document may no longer match any recorded step, because taking back a half\-done group failed or a command panicked, the stack drops the whole history rather than offer steps that would damage the document; see [ErrHistoryLost](<#ErrEmpty>).
 
@@ -120,6 +120,7 @@ func main() {
   - [func (s \*Stack) AbortGroup() error](<#Stack.AbortGroup>)
   - [func (s \*Stack) BeginGroup(label string) error](<#Stack.BeginGroup>)
   - [func (s \*Stack) BreakMerge()](<#Stack.BreakMerge>)
+  - [func (s \*Stack) Busy() bool](<#Stack.Busy>)
   - [func (s \*Stack) CanRedo() bool](<#Stack.CanRedo>)
   - [func (s \*Stack) CanUndo() bool](<#Stack.CanUndo>)
   - [func (s \*Stack) Clear() error](<#Stack.Clear>)
@@ -162,7 +163,8 @@ var (
 
     // ErrBusy is returned by every method that would change the stack
     // while the stack is running a command (when called from a command's
-    // Do, Undo or Merge, or from code they call). The call did nothing.
+    // Do, Undo or Merge, or from code they call). The call did nothing,
+    // except that SetClean dropped the clean mark.
     ErrBusy = errors.New("undo: stack is running a command")
 
     // ErrGroupOpen is returned by Undo and Redo between BeginGroup and
@@ -177,7 +179,9 @@ var (
     // or Group when a command failed and the document could not be
     // brought back to a recorded state. The whole undo and redo history
     // has been dropped and IsClean is false until the next SetClean. The
-    // error also wraps the commands' own errors.
+    // error also wraps the commands' own errors. When this happens in a
+    // group, or a command panics there, every AbortGroup of a group
+    // around it returns such an error too.
     ErrHistoryLost = errors.New("undo: document matches no step, history dropped")
 )
 ```
@@ -285,9 +289,11 @@ func (s *Stack) AbortGroup() error
 
 AbortGroup ends the innermost open group and undoes the commands recorded since its BeginGroup, newest first: use it instead of EndGroup when an operation fails half way. The document is then as it was at the BeginGroup. Groups around it stay open with their commands, so a helper can abort its own group whatever its caller has open.
 
+The redo history does not come back: the first command recorded in the group discarded it.
+
 Do not defer AbortGroup to run after an EndGroup too: it would abort the caller's group, if there is one. Use [Stack.Group](<#Stack.Group>) for that.
 
-If one of the Undo calls fails, AbortGroup still undoes the rest of the group, drops the whole history, with what the groups around it hold, and returns an error that wraps [ErrHistoryLost](<#ErrEmpty>) and the failures. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs.
+If one of the Undo calls fails, AbortGroup still undoes the rest of the group, drops the whole history, with what the groups around it hold, and returns an error that wraps [ErrHistoryLost](<#ErrEmpty>) and the failures. If the history was already lost inside the outermost open group, by such a failure or a panic in a command, AbortGroup can only undo what was recorded since; the document is not as it was at the BeginGroup, and the error wraps ErrHistoryLost as well, for every AbortGroup until the outermost group closes. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs.
 
 <a name="Stack.BeginGroup"></a>
 ### func (\*Stack) BeginGroup
@@ -361,6 +367,15 @@ func (s *Stack) BreakMerge()
 
 BreakMerge stops the next recorded command from merging with the one before it: call it when the user moves the cursor, changes tool or pauses, so that the next edit undoes on its own. It does nothing while a command runs, so a cursor that the command itself moves does not end the run.
 
+<a name="Stack.Busy"></a>
+### func (\*Stack) Busy
+
+```go
+func (s *Stack) Busy() bool
+```
+
+Busy reports whether the stack is running a command, so that a method that would change it returns [ErrBusy](<#ErrEmpty>).
+
 <a name="Stack.CanRedo"></a>
 ### func (\*Stack) CanRedo
 
@@ -406,7 +421,7 @@ Do runs c and records it as the newest undo step (or, inside a group, as part of
 func (s *Stack) EndGroup() error
 ```
 
-EndGroup ends the innermost open group, keeping its commands. The outermost EndGroup records the group as one undo step, or nothing if no command was recorded in it. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs.
+EndGroup ends the innermost open group, keeping its commands. The outermost EndGroup records the group as one undo step, or nothing if no command was recorded in it. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs. It does not report a history lost inside the group, as it has nothing to revert.
 
 <a name="Stack.Group"></a>
 ### func (\*Stack) Group
@@ -415,7 +430,7 @@ EndGroup ends the innermost open group, keeping its commands. The outermost EndG
 func (s *Stack) Group(label string, f func() error) (err error)
 ```
 
-Group calls f between BeginGroup(label) and EndGroup, so that what f records becomes one undo step. If f returns an error or panics, the group is aborted as by [Stack.AbortGroup](<#Stack.AbortGroup>), and Group returns f's error, joined with AbortGroup's if that fails as well, or lets the panic continue. Groups nest, so f may call helpers that use Group themselves; an error that f handles reverts only the helper's part. Groups that f leaves open are closed in the same way as f's; f must not end more groups than it begins.
+Group calls f between BeginGroup(label) and EndGroup, so that what f records becomes one undo step. If f returns an error or panics, the group is aborted as by [Stack.AbortGroup](<#Stack.AbortGroup>), and Group returns f's error, joined with AbortGroup's if that fails as well, or lets the panic continue. The redo history is lost then too. Groups nest, so f may call helpers that use Group themselves; an error that f handles reverts only the helper's part. Groups that f leaves open are closed in the same way as f's; f must not end more groups than it begins. All of them are closed even if a command panics while they are aborted.
 
 Group returns [ErrBusy](<#ErrEmpty>) without calling f while a command runs.
 
@@ -473,7 +488,7 @@ func (s *Stack) SetClean() error
 
 SetClean marks the current state as the saved one: call it after saving the document. IsClean then reports true until the document changes and again whenever undo or redo returns to this state. Commands recorded later do not merge into the one before the mark. Inside a group it marks the state half way through the group, which stays reachable only if nothing more is recorded in the group, or what is gets aborted.
 
-It returns [ErrBusy](<#ErrEmpty>), and marks nothing, while a command runs: the document is then between two states.
+While a command runs the document is between two states, which cannot be marked. SetClean then returns [ErrBusy](<#ErrEmpty>) and drops the mark there was, as what was saved is no longer the state it stands for: IsClean is false until the next SetClean that succeeds. If that changes IsClean, the functions registered with OnChange are called while the command runs.
 
 <details><summary>Example</summary>
 <p>

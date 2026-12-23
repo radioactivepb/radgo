@@ -75,7 +75,7 @@
 // PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device; the
 // Windows backend is tested under Wine 9.0. The live test has also passed
 // on real Fedora, Windows 11 and macOS machines. Played by ear, macOS was
-// clean; on one Windows 11 PC short skips were heard, whose cause is
-// open (#183). The macOS backend is also tested against a stand-in for Audio
+// clean; on one Windows 11 PC short skips were heard, and
+// Windows' own PlaySound skipped as often there (#183). The macOS backend is also tested against a stand-in for Audio
 // Queues, and on GitHub's Macs it plays to their virtual devices.
 package sound

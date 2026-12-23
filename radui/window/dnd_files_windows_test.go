@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -16,9 +17,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-// Virtual files (radgo #65), without a mouse or a second process. The source is a data object made
-// here, so that it can do what a shell data object cannot: give storages,
-// fail, and not list FileContents.
+// Virtual files (radgo #65), without a mouse or a second process. The
+// source is a data object made here, so that it can do what a shell data
+// object cannot: give storages, fail, and not list FileContents.
 
 var (
 	procCreateILockBytes      = ole32DnD.Proc("CreateILockBytesOnHGlobal")
@@ -48,6 +49,9 @@ type fakeSource struct {
 	// answers makes QueryGetData say yes for FileContents, as browsers
 	// and mail apps other than classic Outlook do.
 	answers bool
+	// blocks are other formats, in global memory. A nil one is listed
+	// and then not given.
+	blocks map[uint16][]byte
 }
 
 var (
@@ -75,7 +79,10 @@ func (s *fakeSource) object(t *testing.T) uintptr {
 			notImpl3, // GetDataHere
 			syscall.NewCallback(func(this, fe uintptr) uintptr {
 				f := win32.FromLParam[formatEtc](fe)
-				if f.cfFormat == registerFormat(fmtFileGroup) ||
+				if _, ok := fakeSources[this].blocks[f.cfFormat]; ok {
+					return hrOK
+				}
+				if f.cfFormat == registerFormat(fmtFileGroup) && fakeSources[this].group != nil ||
 					f.cfFormat == registerFormat(fmtFileContents) && fakeSources[this].answers {
 					return hrOK
 				}
@@ -115,6 +122,14 @@ func fakeGetData(this, pfe, pm uintptr) uintptr {
 		copy(unsafe.Slice((*byte)(p), len(data)), data)
 		win32.GlobalUnlock(h)
 		return h, true
+	}
+	if mem := s.blocks[fe.cfFormat]; mem != nil {
+		h, ok := block(mem)
+		if !ok {
+			return hrEFail
+		}
+		m.tymed, m.handle = tymedHGlobal, uintptr(h)
+		return hrOK
 	}
 	switch fe.cfFormat {
 	case registerFormat(fmtFileGroup):
@@ -213,6 +228,11 @@ func readStorage(path string) ([]byte, bool) {
 // returns the types offered and the drop or leave that ended it, nil
 // when the drag was never offered.
 func (e *dndEnv) dropFake(s *fakeSource) (mimes []string, end *DropEvent) {
+	return e.dropFakeAs(s, mimeURIList)
+}
+
+// dropFakeAs is dropFake for an app that takes the type take.
+func (e *dndEnv) dropFakeAs(s *fakeSource, take string) (mimes []string, end *DropEvent) {
 	var data uintptr
 	var x, y int32
 	e.ui(func() {
@@ -229,7 +249,7 @@ func (e *dndEnv) dropFake(s *fakeSource) (mimes []string, end *DropEvent) {
 		}
 	}
 	e.ui(func() {
-		e.ww.acceptDrop(mimeURIList)
+		e.ww.acceptDrop(take)
 		eff := uint32(dropEffectCopy | dropEffectMove)
 		targetDrop(e.ww.drop.obj, data, 0, x, y, uintptr(unsafe.Pointer(&eff)))
 		if eff&dropEffectMove != 0 {
@@ -258,7 +278,8 @@ func (e *dndEnv) left() []string {
 
 func TestWindowsDropVirtualFiles(t *testing.T) {
 	e := newDnDEnv(t)
-	g := group("a.txt", "docs/", `docs\b.bin`, `docs\sub\c.txt`, "mail.msg", "a.txt", "con.log")
+	long := strings.Repeat("s", 190) + ".msg" // a path over MAX_PATH
+	g := group("a.txt", "docs/", `docs\b.bin`, `docs\sub\c.txt`, "mail.msg", "a.txt", "con.log", long)
 	// a.txt's global memory is longer than the file.
 	d := g[4:]
 	binary.LittleEndian.PutUint32(d, fdFileSize)
@@ -271,7 +292,8 @@ func TestWindowsDropVirtualFiles(t *testing.T) {
 		4: {tymed: tymedIStorage, data: []byte("a message")},
 		5: {tymed: tymedIStream, data: []byte("second a")},
 		6: {tymed: tymedHGlobal, data: []byte("device name")},
-	}}
+		7: {tymed: tymedIStorage, data: []byte("a long subject")},
+	}, blocks: map[uint16][]byte{cfHDrop: nil}} // as zip folders
 	mimes, end := e.dropFake(src)
 	if !slices.Contains(mimes, mimeURIList) {
 		t.Fatalf("offered %q", mimes)
@@ -284,7 +306,7 @@ func TestWindowsDropVirtualFiles(t *testing.T) {
 	for _, p := range paths {
 		names = append(names, filepath.Base(p))
 	}
-	if want := []string{"a.txt", "docs", "mail.msg", "a (2).txt", "_con.log"}; !slices.Equal(names, want) {
+	if want := []string{"a.txt", "docs", "mail.msg", "a (2).txt", "_con.log", long}; !slices.Equal(names, want) {
 		t.Fatalf("listed %q, want %q", names, want)
 	}
 	dir := filepath.Dir(paths[0])
@@ -308,6 +330,12 @@ func TestWindowsDropVirtualFiles(t *testing.T) {
 	}
 	if got, ok := readStorage(filepath.Join(dir, "mail.msg")); !ok || string(got) != "a message" {
 		t.Errorf("mail.msg: %q %v", got, ok)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, long)); err != nil || fi.Size() == 0 {
+		t.Errorf("the message with a long name: %v", err)
+	}
+	if l := e.left(); !slices.Equal(l, []string{dir}) {
+		t.Errorf("the drop folder holds %q, want only %q", l, dir)
 	}
 
 	// Closing the App removes them.
@@ -370,5 +398,43 @@ func TestWindowsDropVirtualPicture(t *testing.T) {
 		t.Errorf("listed %q", end.Data)
 	} else if got, err := os.ReadFile(paths[0]); err != nil || !bytes.Equal(got, pngData) {
 		t.Errorf("the file differs: %v", err)
+	}
+}
+
+// TestWindowsDropOwnImage drops an image drag of this App on its own
+// window: the file made for other apps is not offered, and goes (#119).
+func TestWindowsDropOwnImage(t *testing.T) {
+	e := newDnDEnv(t)
+	pngData := testPNG(t)
+	for _, own := range []bool{true, false} {
+		var dir, path string
+		e.ui(func() {
+			var ok bool
+			if dir, path, ok = e.ww.b.writeImage("image.png", pngData); !ok {
+				return
+			}
+			if own {
+				e.ww.b.running = &winDrag{ww: e.ww, dir: dir}
+			}
+		})
+		if path == "" {
+			t.Fatal("no file")
+		}
+		take, wantMimes := mimeURIList, []string{mimeURIList, MimePNG}
+		if own {
+			take, wantMimes = MimePNG, wantMimes[1:]
+		}
+		mimes, end := e.dropFakeAs(&fakeSource{blocks: map[uint16][]byte{
+			cfHDrop:                buildDropFiles([]string{path}),
+			registerFormat(fmtPNG): pngData,
+		}}, take)
+		e.ui(func() { e.ww.b.running = nil })
+		_, err := os.Stat(dir)
+		if !slices.Equal(mimes, wantMimes) || end == nil || end.Kind != DropDrop || end.Mime != take {
+			t.Errorf("own %v: offered %q, ended %+v", own, mimes, end)
+		}
+		if os.IsNotExist(err) != own {
+			t.Errorf("own %v: the file's folder after the drop: %v", own, err)
+		}
 	}
 }

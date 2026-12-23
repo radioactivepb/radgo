@@ -38,8 +38,9 @@ import (
 // (winfiles.go; dnd_files_windows.go writes them to disk). A drag with
 // none of them never reaches the app and shows the no-drop cursor. Only
 // the accepted type is read, in Drop, from global memory or a stream, at
-// most maxDropMem bytes (virtual files have their own bounds). An IDropTargetHelper shows the source's drag image
-// (Explorer's) over the window, as over Explorer's own. OLE wants the effect
+// most maxDropMem bytes (virtual files have their own bounds). An
+// IDropTargetHelper shows the source's drag image (Explorer's) over the
+// window, as over Explorer's own. OLE wants the effect
 // from DragEnter and DragOver at once, while the app says what it takes
 // in AcceptDrop after it has seen the event, so the target pushes the
 // DropEnter or DropMove and, when the app is waiting in Poll, lets it run
@@ -55,7 +56,8 @@ import (
 // CF_HDROP from the app's text and text/uri-list, and every other type
 // in the formats the clipboard writes it as (writeFormats). An image
 // with no text/uri-list is written to a file too, and offered as
-// CF_HDROP, since Explorer and web pages take no bare bitmap. DoDragDrop runs a modal
+// CF_HDROP, since Explorer and web pages take no bare bitmap; the app's
+// own windows are offered the image alone. DoDragDrop runs a modal
 // loop until the drop, so it does not run inside StartDrag: it starts
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
@@ -364,6 +366,10 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 	}
 	ww := t.ww
 	offered := offeredFormats(data)
+	if d := ww.b.running; d != nil && d.dir != "" {
+		// The file is for other apps; this one gets its image.
+		offered = slices.DeleteFunc(offered, func(f winFmt) bool { return f.id == cfHDrop })
+	}
 	mimes := dropTypes(offered)
 	t.picture = virtualPicture(data)
 	t.files = virtualFiles(data, offered)
@@ -474,6 +480,9 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 		}
 		ww.b.oleExit()
 		comRelease(this)
+		if d := ww.b.running; d != nil {
+			d.discard() // dropped on this app, which took no file
+		}
 		if ok {
 			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})
 			return hrOK
@@ -739,10 +748,12 @@ type winDrag struct {
 	dir     string // holds the image written for the drag, "" for none
 }
 
-// discard removes the image file of a drag that nothing took.
+// discard removes the image file of a drag that no other app can have
+// taken.
 func (d *winDrag) discard() {
 	if d.dir != "" {
 		os.RemoveAll(d.dir)
+		d.dir = ""
 	}
 }
 
@@ -912,7 +923,7 @@ func (b *winBackend) runDrag() {
 		return
 	}
 	b.oleEnter()
-	b.dragging = true
+	b.dragging, b.running = true, d
 	b.modal++
 	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.interval.Milliseconds(), 1)))
 	var effect uint32
@@ -921,19 +932,19 @@ func (b *winBackend) runDrag() {
 		_ = win32.KillTimer(d.ww.hwnd, dragTimer)
 	}
 	b.modal--
-	b.dragging = false
+	b.dragging, b.running = false, nil
 	comRelease(src)
 	comCall(d.data, dataObjRelease)
 	b.oleExit()
-	// Some targets report effects that were not offered.
-	action := dragAction(uint32(hr), effect&d.allowed)
-	if action == DragNone {
+	// Once dropped, the file stays until the App closes, whatever effect
+	// was reported: a target may read it after DoDragDrop returned, and
+	// some take it and report none.
+	if uint32(hr) != hrDragDropSDrop {
 		d.discard()
 	}
-	// Else the file stays until the App closes: the target may read it
-	// after DoDragDrop returned.
 	if !b.closed && !d.ww.destroyed {
-		b.app.push(ds.endEvent(action))
+		// Some targets report effects that were not offered.
+		b.app.push(ds.endEvent(dragAction(uint32(hr), effect&d.allowed)))
 	}
 }
 

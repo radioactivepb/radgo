@@ -168,7 +168,8 @@ type winBackend struct {
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
 	drops    dropFolder
-	dragging bool // DoDragDrop is running
+	dragging bool     // DoDragDrop is running
+	running  *winDrag // the drag it runs
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it

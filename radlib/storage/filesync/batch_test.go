@@ -278,6 +278,28 @@ func TestChangedBeforeFlush(t *testing.T) {
 	p.want("x", "two")
 }
 
+// The same with a file that was deleted. It does not come back.
+func TestDeletedBeforeFlush(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "y")
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "create" && side == B && p.b.files(true)["y"] == "" && len(p.b.files(true)) > 0 {
+			p.a.removeAll("x")
+		}
+		return nil
+	}
+	p.sync()
+	p.hook = nil
+	if _, ok := p.a.files(false)["x"]; ok {
+		t.Fatal("x was not deleted")
+	}
+	p.sync()
+	if got := p.b.files(false); len(got) != 1 || len(p.a.files(false)) != 1 {
+		t.Errorf("B:\n%s", show(got))
+	}
+}
+
 // No file of the user's stays open while others are copied: on Windows that
 // would keep programs from saving it.
 func TestOriginalsNotKeptOpen(t *testing.T) {

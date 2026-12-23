@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -131,6 +132,21 @@ func windowNameAt(p [2]float64) string {
 		return syscall.UTF16ToString(buf[:min(int(n), len(buf))])
 	}
 	return fmt.Sprintf("window class %q, title %q", text(procClassName), text(procTitle))
+}
+
+// watchFeedback keeps in effect what the target under the pointer last
+// said it does with a drag that w's app started, from IDropSource's
+// GiveFeedback, until the test ends.
+func watchFeedback(t *testing.T, w *Window, effect *atomic.Uint32) {
+	const giveFeedback = 4 // its place in the table
+	old := dropSourceVtbl[giveFeedback]
+	seen := syscall.NewCallback(func(_, e uintptr) uintptr {
+		effect.Store(uint32(e))
+		return hrDragDropSDefaultCursors
+	})
+	set := func(f uintptr) { w.be.(winWin).call(func() { dropSourceVtbl[giveFeedback] = f }) }
+	set(seen)
+	t.Cleanup(func() { set(old) })
 }
 
 type browserWindow struct {
@@ -305,13 +321,26 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 	run(500 * time.Millisecond)
 	click(inW(150, 150))
 
-	out = true
+	// The browser asks the page what it does with the drag and answers
+	// with "none" until the page has said so. OLE makes no drop of a
+	// release before that, so wait for the copy cursor, as a person would.
+	var effect atomic.Uint32
+	watchFeedback(t, w, &effect)
 	to, under := page.at(page.InnerW/2, page.InnerH*3/4), ""
-	testutil.DragMouseWatched(run, func() { under = windowNameAt(to) }, inW(150, 150), inW(150, 190), to)
+	release := func() {
+		start := time.Now()
+		for k := 0; effect.Load()&dropEffectCopy == 0 && time.Since(start) < 10*time.Second; k++ {
+			testutil.PostMouse(testutil.MouseDrag, to[0]+float64(k%2), to[1])
+			time.Sleep(20 * time.Millisecond)
+		}
+		under = fmt.Sprintf("%s, effect %d after %v", windowNameAt(to), effect.Load(), time.Since(start).Round(time.Millisecond))
+	}
+	out = true
+	testutil.DragMouseWatched(run, release, inW(150, 150), inW(150, 190), to)
 	out = false
 	select {
 	case d := <-drops:
-		t.Logf("the page got types %q", d.Types)
+		t.Logf("the page got types %q, released over %s", d.Types, under)
 		if len(d.Files) != 1 {
 			t.Errorf("the page got %d files", len(d.Files))
 			break

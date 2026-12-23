@@ -71,7 +71,7 @@
 //
 // # State
 //
-// Stub, SetStubReply, SetStubNotify and StubCalls share one process-global table of
+// Stub, SetStubReply, SetStubNotify, SetStubTrigger and StubCalls share one process-global table of
 // replies and recorded calls: it belongs to the process, not to one
 // caller, so code that uses Stub must not assume it is isolated from
 // other code in the same process doing the same. The MaxCallbacks

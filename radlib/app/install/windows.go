@@ -35,8 +35,10 @@ type winHost struct {
 	shortcut  func(s shortcut) ([]byte, error)
 	setString func(key, name, value string) error
 	setDWORD  func(key, name string, value uint32) error
-	deleteKey func(key string) error
-	tempDir   func() string
+	// deleteValue does nothing when there is no such value.
+	deleteValue func(key, name string) error
+	deleteKey   func(key string) error
+	tempDir     func() string
 }
 
 var winSys = winHost{
@@ -44,6 +46,13 @@ var winSys = winHost{
 	shortcut:  shellLink,
 	setString: func(k, n, v string) error { return win32.RegSetString(win32.HKEY_CURRENT_USER, k, n, v) },
 	setDWORD:  func(k, n string, v uint32) error { return win32.RegSetDWORD(win32.HKEY_CURRENT_USER, k, n, v) },
+	deleteValue: func(k, n string) error {
+		err := win32.RegDeleteValue(win32.HKEY_CURRENT_USER, k, n)
+		if errors.Is(err, syscall.Errno(win32.ERROR_FILE_NOT_FOUND)) {
+			return nil
+		}
+		return err
+	},
 	deleteKey: deleteUninstallKey,
 	tempDir:   os.TempDir,
 }
@@ -286,6 +295,11 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			err = winSys.setString(key, v.name, v.str)
 		}
 		if err != nil {
+			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
+		}
+	}
+	for _, name := range emptyValues(vals) {
+		if err := winSys.deleteValue(key, name); err != nil {
 			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
 		}
 	}

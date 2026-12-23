@@ -54,6 +54,9 @@ type executor struct {
 	bytes   int64     // in waiting
 	since   time.Time // of the first one
 	cut     bool      // something was given up because ctx ended
+	// patience is how long this run may still wait for files that somebody
+	// holds, just to flush them.
+	patience time.Duration
 	// room is what a disk had left when a file did not fit: a larger one
 	// is not tried any more. The key is the side and its volume.
 	room   map[volume]int64
@@ -118,9 +121,10 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	rand.Read(id[:])
 	x := &executor{
 		run: r, id: hex.EncodeToString(id[:]), res: res, last: time.Now(),
-		dirs:    [2]map[string]bool{{}, {}},
-		oldMade: [2]map[string]bool{{}, {}},
-		held:    make(map[*step]*aside),
+		dirs:     [2]map[string]bool{{}, {}},
+		oldMade:  [2]map[string]bool{{}, {}},
+		held:     make(map[*step]*aside),
+		patience: 2 * time.Second,
 	}
 	r.skipped = append(r.skipped, p.Skipped...)
 	r.failed = append(r.failed, p.Failed...)
@@ -447,14 +451,47 @@ func (x *executor) flush(list []*pending) {
 	x.flushReads(list)
 }
 
+// read is one of the files that a step has read.
+type read struct {
+	p *pending
+	n readFile
+}
+
 // flushReads is flush for what the steps read. The files are open only for
 // that, because on some systems a program cannot replace its own file while
 // somebody has it open.
 func (x *executor) flushReads(list []*pending) {
-	type read struct {
-		p *pending
-		n readFile
+	var todo []read
+	for _, p := range list {
+		if p.err == nil {
+			for _, n := range p.reads {
+				todo = append(todo, read{p, n})
+			}
+		}
 	}
+	todo = x.flushSome(todo)
+	// On Windows a file cannot be opened in the moment in which its program
+	// replaces it.
+	for _, wait := range []time.Duration{5 * time.Millisecond, 20 * time.Millisecond, 80 * time.Millisecond} {
+		if len(todo) == 0 || x.patience < wait || x.ctx.Err() != nil {
+			break
+		}
+		time.Sleep(wait)
+		x.patience -= wait
+		todo = x.flushSome(todo)
+	}
+	if x.s.onUnsure != nil {
+		for _, p := range list {
+			if p.f != nil && p.f.src.unsure {
+				x.s.onUnsure()
+			}
+		}
+	}
+}
+
+// flushSome makes one attempt at flushing files and notes for each whether
+// it is sure to be on disk. It returns those that somebody holds only now.
+func (x *executor) flushSome(todo []read) (busy []read) {
 	var files [2][]io.Closer
 	var reads [2][]read
 	flush := func(side Side) {
@@ -471,37 +508,43 @@ func (x *executor) flushReads(list []*pending) {
 					r.side[side].unsure = err != nil
 				}
 			}
+			if isBusy(err, true) {
+				busy = append(busy, reads[side][i])
+			}
 		}
 		files[side], reads[side] = nil, nil
 	}
-	for _, p := range list {
+	for _, r := range todo {
+		p, n := r.p, r.n
 		if p.err != nil {
 			continue
 		}
-		for _, n := range p.reads {
-			f, err := x.openRead(p, n)
-			if isTooManyOpen(err) {
-				flush(A)
-				flush(B)
-				f, err = x.openRead(p, n)
+		f, err := x.openRead(p, n)
+		if isTooManyOpen(err) {
+			flush(A)
+			flush(B)
+			f, err = x.openRead(p, n)
+		}
+		switch {
+		case err == nil:
+			files[n.side], reads[n.side] = append(files[n.side], f), append(reads[n.side], r)
+			if len(files[n.side]) >= maxFlush {
+				flush(n.side)
 			}
-			switch {
-			case err == nil:
-				files[n.side], reads[n.side] = append(files[n.side], f), append(reads[n.side], read{p, n})
-				if len(files[n.side]) >= maxFlush {
-					flush(n.side)
-				}
-			case p.f == nil:
-				p.err = errLater
-			default:
-				// If it is gone, or changes all the time, that is the
-				// user's doing. A deletion then counts.
-				p.f.src.unsure = !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
+		case p.f == nil:
+			p.err = errLater
+		default:
+			// If it is gone, or changes all the time, that is the
+			// user's doing. A deletion then counts.
+			p.f.src.unsure = !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
+			if isBusy(err, false) {
+				busy = append(busy, r)
 			}
 		}
 	}
 	flush(A)
 	flush(B)
+	return busy
 }
 
 // openRead opens a file that a step has read.

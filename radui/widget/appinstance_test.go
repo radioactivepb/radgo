@@ -106,6 +106,7 @@ func TestAppInstanceSendFails(t *testing.T) {
 	if removed == 0 {
 		t.Skip("no socket file to remove")
 	}
+	shortInstanceTimeout(t, time.Second)
 	err = RunApp(context.Background(), opt, func(*Root) Widget { t.Error("build called"); return nil })
 	if err == nil || errors.Is(err, instance.ErrRunning) {
 		t.Fatalf("send failed: %v, want an error not matching instance.ErrRunning", err)

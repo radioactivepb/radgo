@@ -733,6 +733,7 @@ func TestCocoaDropE2E(t *testing.T) {
 		info, err := darwin.DefineClass("RaduiTestDragInfo", "NSObject", nil, []darwin.Method{
 			{Sel: "draggingPasteboard", Types: "@@:"},
 			{Sel: "draggingLocation", Types: "{CGPoint=dd}@:"},
+			{Sel: "draggingSequenceNumber", Types: "q@:"},
 		})
 		if err != nil {
 			t.Error(err)

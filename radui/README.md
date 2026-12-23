@@ -840,8 +840,8 @@ useful under a headless compositor.
   `ffi.Stub` from replies set beforehand and recorded for the backend to
   turn into events after the AppKit call returns. Accessibility
   (NSAccessibility) is experimental: tested in-process, never run with
-  VoiceOver (see Accessibility below). Content is not redrawn during a
-  live resize or window move.
+  VoiceOver (see Accessibility below). Content is redrawn while the
+  user drags a window's border, but not while a window is moved.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by Josh's decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the

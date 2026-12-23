@@ -62,6 +62,12 @@ func foregroundPgrp(f *os.File) (int, error) {
 	return int(pgrp), err
 }
 
+func canonical(f *os.File) (bool, error) {
+	var t syscall.Termios
+	err := ioctl(f, ioctlGetattr, unsafe.Pointer(&t))
+	return uint64(t.Lflag)&tICANON != 0, err
+}
+
 // ioctl runs an ioctl on f's descriptor, with arg pointing at its
 // argument (or nil for none).
 func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) error {

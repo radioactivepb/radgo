@@ -239,6 +239,7 @@ func main() {
   - [func (sc Shortcut) String() string](<#Shortcut.String>)
 - [type StateEvent](<#StateEvent>)
   - [func (e StateEvent) Target() \*Window](<#StateEvent.Target>)
+- [type Subpixel](<#Subpixel>)
 - [type TextEvent](<#TextEvent>)
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
@@ -297,6 +298,7 @@ func main() {
   - [func (w \*Window) SetMinSize(width, height int) error](<#Window.SetMinSize>)
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
   - [func (w \*Window) SetScreenPosition(x, y int) bool](<#Window.SetScreenPosition>)
+  - [func (w \*Window) SetShortcutCapture(on bool) bool](<#Window.SetShortcutCapture>)
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) SetTitleBarAreas(areas ...TitleBarArea)](<#Window.SetTitleBarAreas>)
@@ -305,6 +307,7 @@ func main() {
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
   - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
   - [func (w \*Window) State() WindowState](<#Window.State>)
+  - [func (w \*Window) Subpixel() Subpixel](<#Window.Subpixel>)
   - [func (w \*Window) SystemButtons() gfx.Rect](<#Window.SystemButtons>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
@@ -1601,6 +1604,14 @@ type MenuItem struct {
     Shortcut Shortcut
     // Disabled items are shown greyed and can't be chosen.
     Disabled bool
+    // ForModal says that the item is Disabled only because a modal dialog
+    // is open, not because the app disabled it. It changes nothing
+    // unless Disabled is set. The Quit item then still answers its keys
+    // while the dialog is open on macOS (see MenuRole). widget.MenuBar sets
+    // it.
+    //
+    // Experimental: new in 0.4.
+    ForModal bool
     // Checked shows a check mark beside the item.
     Checked bool
     // Separator makes the item a divider line; other fields are ignored.
@@ -1617,7 +1628,7 @@ type MenuItem struct {
 <a name="MenuRole"></a>
 ## type MenuRole
 
-MenuRole says that a menu item is one the platform has a fixed place for. On macOS the items with a role move to the application menu (the one named after the app): MenuRoleAbout replaces the standard "About" item, MenuRoleSettings items go below it (the first gets Command\-Comma when it has no Shortcut), and MenuRoleQuit replaces the standard Quit item, so choosing it reports the item's ID instead of closing every window. A Settings or Quit item without a Shortcut gets Command\-Comma or Command\-Q, and those keys choose it like a click (a MenuEvent); a Shortcut of the app's own is a KeyEvent, as everywhere. While a modal window (Options.Modal) is open, Command\-Q always asks every window to close, as the standard Quit item does.
+MenuRole says that a menu item is one the platform has a fixed place for. On macOS the items with a role move to the application menu (the one named after the app): MenuRoleAbout replaces the standard "About" item, MenuRoleSettings items go below it (the first gets Command\-Comma when it has no Shortcut), and MenuRoleQuit replaces the standard Quit item, so choosing it reports the item's ID instead of closing every window. A Settings or Quit item without a Shortcut gets Command\-Comma or Command\-Q, and those keys choose it like a click (a MenuEvent); a Shortcut of the app's own is a KeyEvent, as everywhere. While a modal window (Options.Modal) or a dialog inside the window (MenuItem.ForModal) is open, Command\-Q asks every window to close, as the standard Quit item does; but it does nothing when the Quit item that has the key is disabled (other than for the dialog's sake, see MenuItem.ForModal), and when another of the app's items has it, it arrives as a KeyEvent in the modal window like that item's keys anywhere. An item called Quit or Exit counts as the Quit item there without the role; one with a name in another language needs it. SetShortcutCapture keeps every key from the menu bar.
 
 MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top\-level items (the menus themselves) and mark the app's Edit, Window and Help menus whatever their titles, so a localised "Bearbeiten" menu gets the standard Edit items instead of a second, English "Edit" menu beside it. Menus with none of these roles are recognised by their English titles "Edit", "Window" and "Help" as a fallback; a role wins over a title. On items inside a menu these three roles change nothing.
 
@@ -2327,6 +2338,35 @@ func (e StateEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="Subpixel"></a>
+## type Subpixel
+
+Subpixel is the order of the color stripes in the pixels of the screens a window is on, as far as subpixel antialiasing can use it (Window.Subpixel).
+
+Experimental: new in 0.4.
+
+```go
+type Subpixel uint8
+```
+
+<a name="SubpixelUnknown"></a>The answers of Window.Subpixel.
+
+Experimental: new in 0.4.
+
+```go
+const (
+    // SubpixelUnknown means the platform does not say, so the desktop's
+    // text settings are the only guide. It is the zero value.
+    SubpixelUnknown Subpixel = iota
+    // SubpixelNone means subpixel antialiasing should not be used.
+    SubpixelNone
+    // SubpixelRGB means red, green and blue stripes from left to right.
+    SubpixelRGB
+    // SubpixelBGR means blue, green and red stripes from left to right.
+    SubpixelBGR
+)
+```
 
 <a name="TextEvent"></a>
 ## type TextEvent
@@ -3237,6 +3277,17 @@ On Windows, monitors of different scales have logical Bounds that can overlap or
 
 Package widget's StateKeeper uses it to put a window back where it was, naming the monitor; most apps should leave window placement to the desktop.
 
+<a name="Window.SetShortcutCapture"></a>
+### func (\*Window) SetShortcutCapture
+
+```go
+func (w *Window) SetShortcutCapture(on bool) bool
+```
+
+SetShortcutCapture, while on, gives the window the key presses that the system's menu bar would otherwise take, such as Command\-Q, Command\-H, Command\-M and Command\-W: they arrive as KeyEvents and choose no menu item, also in a modal window. It is for recording a shortcut; turn it off again when the recording ends. It reports whether there is such a menu bar: macOS only. Elsewhere, and on a closed window, it does nothing and returns false. On a popup it applies to the window the popup belongs to.
+
+Experimental: this method may change in a later release.
+
 <a name="Window.SetSize"></a>
 ### func (\*Window) SetSize
 
@@ -3312,6 +3363,21 @@ func (w *Window) State() WindowState
 ```
 
 Closed reports whether Close was called. State returns how the window manager is showing the window.
+
+<a name="Window.Subpixel"></a>
+### func (\*Window) Subpixel
+
+```go
+func (w *Window) Subpixel() Subpixel
+```
+
+Subpixel reports the subpixel order of the screens the window is on, for text drawn with subpixel antialiasing.
+
+On Wayland it follows what the compositor says of the outputs the window's surface is on (a popup that is on none yet takes its parent's). The order is as seen in the window: an output turned by 180 degrees, or mirrored, swaps RGB and BGR (both together do not). It is SubpixelNone when the outputs disagree or differ in their (whole) scale, when one has no subpixels or stripes it in vertical order, when one is turned by 90 or 270 degrees, or when the compositor may resample the window (it has no fractional\-scale protocol and the window's scale is not 1). It is SubpixelUnknown when the compositor says it does not know, and before the window is first on an output; a window that leaves them all, such as a minimized one, keeps its last answer. When the answer changes, as the window moves between outputs or an output changes, the app is woken to redraw (Poll returns).
+
+On X11 it is always SubpixelUnknown. On macOS and Windows it is always SubpixelNone. It is SubpixelUnknown for a closed window and where there is no backend.
+
+Experimental: new in 0.4.
 
 <a name="Window.SystemButtons"></a>
 ### func (\*Window) SystemButtons

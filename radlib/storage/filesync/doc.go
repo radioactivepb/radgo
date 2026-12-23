@@ -130,7 +130,11 @@
 // Linux and macOS with their own file systems. On Windows, the BSDs, and FAT
 // and exFAT drives, only size and modification time can be relied on, and
 // there it can happen when a file is replaced with another of the same size
-// and time, as programs that unpack archives may do.
+// and time, as programs that unpack archives may do. Two files that were
+// saved at almost the same moment have the same time there: within 2 seconds
+// on FAT, and 10 milliseconds on exFAT. If one is moved over the other, the
+// folders differ from then on and no sync says so, until one runs with
+// Options.Checksum.
 //
 // A file or folder that was moved is copied again on the other side, and the
 // old copy is kept as an old version. So moving much needs as much free space

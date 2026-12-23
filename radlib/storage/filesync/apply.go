@@ -373,12 +373,22 @@ func (x *executor) flush(list []*pending) {
 		}
 		for _, n := range p.fresh {
 			f, err := x.trees[n.side].open(n.path, n.node)
+			if p.f != nil && errors.Is(err, ErrChanged) {
+				// Saved again since it was copied. The new version counts
+				// as well: what matters is that there is a file.
+				if now, lerr := x.trees[n.side].lstat(n.path); lerr != nil {
+					err = lerr
+				} else if now.kind == kindFile {
+					f, err = x.trees[n.side].open(n.path, now)
+				}
+			}
 			if err == nil {
 				defer f.Close()
 			}
 			if p.f != nil {
-				// When it is gone, the user deleted it, and that counts.
-				p.f.src.unsure = err != nil && !errors.Is(err, fs.ErrNotExist)
+				// If it is gone, or changes all the time, that is the
+				// user's doing. A deletion then counts.
+				p.f.src.unsure = err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
 			} else if err != nil {
 				p.err = errLater
 			}

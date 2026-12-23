@@ -243,20 +243,28 @@ func TestNewFileWithOldTime(t *testing.T) {
 			t.Errorf("x was flushed %d times, on %d sides", flushed, len(disks))
 		}
 	}
-	// If that does not work, its absence is no deletion.
+	// If that does not work, its absence is no deletion, until later.
 	p := newMemPair(t, 1)
 	p.save(p.a, "other", "o")
-	p.save(p.a, "x", "one")
-	_, _, n, err := p.a.at("x")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"x", "z"} {
+		p.save(p.a, name, name)
+		_, _, n, err := p.a.at(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.mtime -= int64(24 * time.Hour)
 	}
-	n.mtime -= int64(24 * time.Hour)
 	p.noFlushOnA()
 	p.sync()
 	p.a.removeAll("x")
 	p.sync()
-	p.want("x", "one")
+	p.want("x", "x")
+	p.later()
+	p.a.removeAll("z")
+	p.later()
+	if got := p.b.files(false); len(got) != 2 {
+		t.Errorf("B:\n%s", show(got))
+	}
 }
 
 // A file that was saved again between the copy and the flush.
@@ -279,6 +287,55 @@ func TestChangedBeforeFlush(t *testing.T) {
 	}
 	p.sync()
 	p.want("x", "two")
+}
+
+// The same, and then it is deleted. It does not come back.
+func TestChangedBeforeFlushAndDeleted(t *testing.T) {
+	for _, inPlace := range []bool{true, false} {
+		p := newMemPair(t, 1)
+		p.save(p.a, "x", "one")
+		p.save(p.a, "y", "y")
+		p.hook = func(side Side, op string, paths ...string) error {
+			if op == "create" && side == B && len(p.b.files(true)) == 1 {
+				p.hook = nil // x is copied, and y is next
+				if err := p.a.write("x", "two", inPlace); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return nil
+		}
+		p.sync()
+		if p.hook != nil {
+			t.Fatal("x was not changed")
+		}
+		p.a.removeAll("x")
+		p.sync()
+		if got := p.b.files(false); len(got) != 1 || len(p.a.files(false)) != 1 {
+			t.Errorf("B:\n%s", show(got))
+		}
+	}
+}
+
+// A file that was to be replaced is saved before the new version is in
+// place. It is left alone.
+func TestReplacedFileChangedBeforeFlush(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "flush" {
+			p.hook = nil
+			p.save(p.b, "x", "mine")
+		}
+		return nil
+	}
+	if r, err := p.later(); !errors.Is(err, ErrChanged) || !has(r.Failed, B, "x", ErrChanged) || len(r.Done) != 0 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.b.files(false); got["x"] != "mine" || len(got) != 1 {
+		t.Errorf("B:\n%s", show(got))
+	}
 }
 
 // The same with a file that was deleted. It does not come back.

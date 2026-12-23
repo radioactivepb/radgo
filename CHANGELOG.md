@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.2)
+
+### RadUI
+- window (Windows): changing light or dark mode, the accent colour, text size, contrast or animations in the system's settings reaches a running app. The message was awaited in a window that never gets it (#186).
+
 ## 0.3.1 (2026-12-22)
 
 Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).

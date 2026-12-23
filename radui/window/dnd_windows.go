@@ -25,7 +25,8 @@ import (
 // is a single-threaded apartment. Every OLE call, and every callback OLE
 // makes into these objects, happens on that thread: cross-process drags
 // reach the target through OLE's messages, which the UI thread
-// dispatches in pump. If the thread already has a multithreaded
+// dispatches in pump. Only a source's download is waited for elsewhere
+// (dnd_async_windows.go). If the thread already has a multithreaded
 // apartment (OleInitialize returns RPC_E_CHANGED_MODE), drag and drop is
 // off for that App: nothing is dropped and StartDrag reports false.
 //
@@ -51,7 +52,9 @@ import (
 // last one. Drop asks the same way when its point is not the last
 // DragOver's. The effect is a copy where the source allows one, and never
 // a move of files (dropEffect);
-// the data is read in Drop, before Drop returns, as OLE requires.
+// the data is read in Drop, before Drop returns, as OLE requires, but for
+// files that the source has yet to download, which a thread of their own
+// waits for (dnd_async_windows.go).
 //
 // Drag source: StartDrag builds a shell data object (SHCreateDataObject,
 // which takes any format through SetData) with CF_UNICODETEXT and
@@ -295,7 +298,8 @@ type dropTarget struct {
 	picture  virtualFile // a picture offered as a virtual file; its name is "" for none
 	files    []dropNode  // virtual files offered as text/uri-list; nil for none
 	x, y     float64
-	helperIn bool // the drop helper was told of a drag over the window
+	late     *lateDrop // a drop whose files the source is fetching; nil for none
+	helperIn bool      // the drop helper was told of a drag over the window
 }
 
 // registerDrop makes the window a drop target.
@@ -372,6 +376,12 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 	t := targetOf(this)
 	if t == nil || data == 0 {
 		*eff = dropEffectNone
+		return hrOK
+	}
+	if t.busy() { // dnd_async_windows.go
+		t.active = false
+		*eff = dropEffectNone
+		t.helperEnter(data, x, y, *eff)
 		return hrOK
 	}
 	ww := t.ww
@@ -494,19 +504,33 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	ww := t.ww
 	if *eff != dropEffectNone && data != 0 {
 		var b []byte
-		var ok bool
+		var ok, late bool
 		// Held as across a yield: reading may run OLE's message loop.
 		comAddRef(this)
 		ww.b.oleEnter()
 		if t.accepted == mimeURIList && t.files != nil {
 			b, ok = ww.b.saveDrop(data, t.files, newDropBudget())
 		} else {
-			b, ok = readDrop(data, t.accepted, t.picture)
+			files := t.accepted == mimeURIList && ww.b.running == nil
+			if files {
+				b, ok = readFiles(data)
+			}
+			if !ok {
+				b, ok = readDrop(data, t.accepted, t.picture)
+				// A source that has yet to fetch its files gave none, at
+				// most a link to them.
+				late = files && targetOf(this) == t && t.fetchLate(data, *eff, b, ok)
+			}
 		}
 		ww.b.oleExit()
 		comRelease(this)
 		if d := ww.b.running; d != nil {
 			d.discard() // dropped on this app, which took no file
+		}
+		if late {
+			// The DropDrop comes with the files.
+			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropMove, X: t.x, Y: t.y, Released: true})
+			return hrOK
 		}
 		if ok {
 			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})

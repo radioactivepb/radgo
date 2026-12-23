@@ -176,6 +176,14 @@ const (
 // text/uri-list is dropped. Copy what you keep: App.Close removes them, so an
 // app that ends without it leaves them until a later one takes such a
 // drop.
+//
+// Also on Windows, some sources fetch a text/uri-list's files only when it
+// is dropped: a mail from the new Outlook, a download link in a web page.
+// The window goes on working meanwhile, and DropDrop, or DropLeave if the
+// files don't come, follows once they are there, at the point of the
+// release. A DropMove with Released set says that this wait began. For
+// its first 30 seconds the window takes no other drag; after that a new
+// drag ends the wait with DropLeave.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.
@@ -185,6 +193,13 @@ type DropEvent struct {
 	Mimes  []string // DropEnter
 	Mime   string   // DropDrop
 	Data   []byte   // DropDrop
+	// Released is set on the DropMove that says the drag was let go and
+	// its DropDrop or DropLeave will follow. AcceptDrop does nothing
+	// after it. Only on Windows, and only when the source has yet to
+	// fetch what was dropped.
+	//
+	// Experimental: new in 0.4.1.
+	Released bool
 }
 
 // DragAction says what happened to data dragged out of the app.

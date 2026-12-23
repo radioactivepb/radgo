@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	recordFormat    = 1
-	maxRecord       = 1 << 20
+	recordFormat = 1
+	// maxRecord is room for some 10,000 files with very long paths
+	// (setuppack's limit). save refuses more, so that no install makes a
+	// record that Uninstall would then refuse.
+	maxRecord       = 32 << 20
 	stateInstalling = "installing"
 	stateInstalled  = "installed"
 )
@@ -54,6 +57,11 @@ type record struct {
 	// Dirs are the folders Install created, each recorded before its mkdir.
 	Dirs  []string `json:"dirs,omitempty"`
 	Files []entry  `json:"files,omitempty"`
+
+	// index finds an entry by pathKey; indexed is len(Files) when it was
+	// made. An entry is looked at before it is trusted.
+	index   map[string]int
+	indexed int
 }
 
 // entry is one file or link Install wrote. An entry without SHA256 or
@@ -61,8 +69,17 @@ type record struct {
 type entry struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256,omitempty"`
-	Link   string `json:"link,omitempty"`
+	// Next is the hash of the content that is about to replace the file.
+	// It is there only while an install runs, or after one was stopped:
+	// the file may then have either content. The record keeps it behind a
+	// "|" in sha256: a program built with radgo 0.3 refuses fields it does
+	// not know, but such a hash only makes it leave the file.
+	Next string `json:"-"`
+	Link string `json:"link,omitempty"`
 }
+
+// has reports whether sum is the content Install wrote.
+func (e entry) has(sum string) bool { return sum != "" && (sum == e.SHA256 || sum == e.Next) }
 
 // recordDir is where records live: the user's local data folder.
 func recordDir(d *dirs.Dirs) string {
@@ -119,6 +136,10 @@ func readRecord(d *dirs.Dirs, id string) (*record, error) {
 	}
 	if dec.More() {
 		return nil, fmt.Errorf("install: record %s: trailing data", p)
+	}
+	for i := range r.Files {
+		e := &r.Files[i]
+		e.SHA256, e.Next, _ = strings.Cut(e.SHA256, "|")
 	}
 	if err := r.check(id); err != nil {
 		return nil, fmt.Errorf("install: record %s: %v", p, err)
@@ -200,9 +221,19 @@ func (r *record) save(d *dirs.Dirs) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(r, "", "\t")
+	out := *r
+	out.Files = slices.Clone(r.Files)
+	for i := range out.Files {
+		if e := &out.Files[i]; e.Next != "" {
+			e.SHA256 += "|" + e.Next
+		}
+	}
+	b, err := json.MarshalIndent(&out, "", "\t")
 	if err != nil {
 		return err
+	}
+	if len(b) >= maxRecord {
+		return fmt.Errorf("install: too many files (%d) for the record", len(r.Files))
 	}
 	return atomicfile.WriteFile(p, append(b, '\n'), &atomicfile.Options{Perm: 0o600})
 }
@@ -215,22 +246,54 @@ func (r *record) remove(d *dirs.Dirs) error {
 	return os.Remove(p)
 }
 
-// setEntry adds e or replaces the entry with the same path.
-func (r *record) setEntry(e entry) {
-	for i := range r.Files {
-		if r.Files[i].Path == e.Path {
-			r.Files[i] = e
-			return
+// pathKey is the same for two paths that name one file: Windows does not
+// tell "Readme" from "README".
+func pathKey(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
+// find returns the index of path's entry, or -1.
+func (r *record) find(path string) int {
+	k := pathKey(path)
+	if i, ok := r.index[k]; r.index != nil && r.indexed == len(r.Files) && (!ok || pathKey(r.Files[i].Path) == k) {
+		if !ok {
+			return -1
+		}
+		return i
+	}
+	r.index = make(map[string]int, len(r.Files))
+	r.indexed = len(r.Files)
+	at := -1
+	for i, e := range r.Files {
+		ek := pathKey(e.Path)
+		if _, ok := r.index[ek]; !ok {
+			r.index[ek] = i
+			if ek == k {
+				at = i
+			}
 		}
 	}
+	return at
+}
+
+// setEntry adds e or replaces the entry with the same path, whose
+// spelling e's replaces.
+func (r *record) setEntry(e entry) {
+	if i := r.find(e.Path); i >= 0 {
+		r.Files[i] = e
+		return
+	}
 	r.Files = append(r.Files, e)
+	r.index[pathKey(e.Path)] = len(r.Files) - 1
+	r.indexed = len(r.Files)
 }
 
 func (r *record) entry(path string) (entry, bool) {
-	for _, e := range r.Files {
-		if e.Path == path {
-			return e, true
-		}
+	if i := r.find(path); i >= 0 {
+		return r.Files[i], true
 	}
 	return entry{}, false
 }
@@ -529,6 +592,8 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 	if err != nil {
 		return false, nil
 	}
+	// Set when the file's content is what Install wrote.
+	hashed := false
 	switch {
 	case e.Link != "":
 		if fi.Mode()&fs.ModeSymlink == 0 {
@@ -542,7 +607,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 			return false, nil
 		}
 	case rootDir == rs.dir && !rs.custom && e.Path == rs.target,
-		e.SHA256 == "" && rs.plannedOurs(e.Path):
+		e.SHA256 == "" && e.Next == "" && rs.plannedOurs(e.Path):
 		// The record's claim is enough for the program in the default
 		// install folder, which is named for the app's ID (app/update
 		// replaces it in place), and for a planned file (an install
@@ -552,7 +617,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 		if !fi.Mode().IsRegular() {
 			return false, nil
 		}
-	case e.SHA256 != "":
+	case e.SHA256 != "" || e.Next != "":
 		if !fi.Mode().IsRegular() {
 			return false, nil
 		}
@@ -561,7 +626,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 			return false, err
 		}
 		sum, err := contentSum(e.Path, f)
-		same := err == nil && sum == e.SHA256
+		same := err == nil && e.has(sum)
 		if err == nil && !same {
 			if _, err = f.Seek(0, io.SeekStart); err == nil {
 				same = rs.ourShortcut(e.Path, f, rs.target)
@@ -572,11 +637,17 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 		if err != nil || serr != nil || !os.SameFile(fi, ofi) || !same {
 			return false, nil
 		}
+		hashed = true
 	default:
 		return false, nil // planned in an Options.Dir folder: content unknown
 	}
 	err = root.Remove(rel)
-	if err != nil && e.Path == rs.target && moveRunning != nil {
+	// The program, and an uninstaller (Options.Uninstaller) that runs
+	// this Uninstall, cannot be removed while they run. The uninstaller
+	// goes only with its recorded content, so a changed record cannot
+	// make Uninstall move a file it would not otherwise remove.
+	running := e.Path == rs.target || hashed && rootDir == rs.dir && runsFrom(fi)
+	if err != nil && running && moveRunning != nil {
 		err = moveRunning(root, rootDir, rel)
 		var se *strandedError
 		if errors.As(err, &se) {
@@ -623,7 +694,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 		}
 		fi, err := root.Lstat(rel)
 		if err == nil && fi.IsDir() {
-			if p == rs.dir && !rs.custom {
+			if !rs.custom && (p == rs.dir || rootDir == rs.dir) {
 				removeTemps(root, rel)
 			}
 			if err := root.Remove(rel); err != nil && p == rs.dir {
@@ -636,7 +707,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 }
 
 // removeTemps removes the temporary files an install that was stopped
-// left in the default install folder, which is named for the app's ID
+// left in rel, which is or is in the default install folder, which is named for the app's ID
 // (writeFile's ".radlib-install-*"): they are never recorded.
 func removeTemps(root *os.Root, rel string) {
 	sub, err := root.OpenRoot(rel)
@@ -658,6 +729,19 @@ func removeTemps(root *os.Root, rel string) {
 			sub.Remove(n)
 		}
 	}
+}
+
+// runningExe is the running program's file; a test replaces it.
+var runningExe = os.Executable
+
+// runsFrom reports whether fi is the running program.
+func runsFrom(fi fs.FileInfo) bool {
+	exe, err := runningExe()
+	if err != nil {
+		return false
+	}
+	efi, err := os.Stat(exe)
+	return err == nil && os.SameFile(fi, efi)
 }
 
 // moveRunning, when set, moves the program at rel inside root (the
@@ -714,7 +798,20 @@ func (rs *roots) removeUpdateFiles() (left []string) {
 		if err != nil {
 			continue
 		}
-		if rs.custom || fi.IsDir() || root.Remove(n) != nil {
+		if rs.custom || fi.IsDir() {
+			left = append(left, filepath.Join(rs.dir, n))
+			continue
+		}
+		err = root.Remove(n)
+		if err != nil && moveRunning != nil {
+			// An old version that was moved aside may still run.
+			err = moveRunning(root, rs.dir, n)
+			var se *strandedError
+			if errors.As(err, &se) {
+				rs.stranded = append(rs.stranded, se.path)
+			}
+		}
+		if err != nil {
 			left = append(left, filepath.Join(rs.dir, n))
 		}
 	}
@@ -739,6 +836,9 @@ func isDesktop(p string) bool {
 	return strings.HasSuffix(p, ".desktop") && filepath.Base(filepath.Dir(p)) == "applications"
 }
 
+// maxDesktop is the largest desktop file contentSum reads.
+const maxDesktop = 1 << 20
+
 // contentSum is the SHA-256 the record keeps for path's content r. For a
 // desktop file it leaves out MimeType lines: sys/assoc rewrites those in
 // place (Register at run time, Unregister during Uninstall), and that
@@ -747,11 +847,11 @@ func contentSum(path string, r io.Reader) (string, error) {
 	if !isDesktop(path) {
 		return hashReader(r)
 	}
-	b, err := io.ReadAll(io.LimitReader(r, maxRecord+1))
+	b, err := io.ReadAll(io.LimitReader(r, maxDesktop+1))
 	if err != nil {
 		return "", err
 	}
-	if len(b) > maxRecord {
+	if len(b) > maxDesktop {
 		return "", fmt.Errorf("install: %s is too large for a desktop file", path)
 	}
 	h := sha256.New()

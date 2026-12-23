@@ -780,21 +780,11 @@ type winDrag struct {
 	effect uint32
 }
 
-// winRelease is a release that left no button held: the number of its
-// ButtonEvent (App.unseen), 0 for none, and where on the screen it was.
-type winRelease struct {
-	seq uint64
-	pt  win32.Point
-}
-
-// released records the release of btn, whose ButtonEvent was just queued,
-// at the client position lp.
+// released records the release of btn, the last button held, whose
+// ButtonEvent was just queued, at the client position lp.
 func (ww *winWindow) released(btn Button, lp uintptr) {
-	ww.up = winRelease{}
-	if dragButtons([]Button{btn}) != 0 {
-		ww.up = winRelease{seq: ww.b.app.pushed,
-			pt: win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})}
-	}
+	ww.ups.add(ww.b.app, dragButtons([]Button{btn}) != 0,
+		win32.ClientToScreen(ww.hwnd, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)}))
 }
 
 var (
@@ -900,8 +890,10 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	buttons := dragButtons(ww.held)
-	late := len(ww.held) == 0 && ww.up.seq != 0 && b.app.unseen(ww.up.seq)
-	if buttons == 0 && !late {
+	// up: the button went up before the app was given the move it starts
+	// the drag from (dnd_late.go), and may be down again.
+	up := ww.ups.next(b.app)
+	if up != nil && !up.drag || up == nil && buttons == 0 {
 		return false // DoDragDrop would drop at once
 	}
 	offer := dragSourceData(data)
@@ -957,9 +949,9 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	}
 	drag.allowed = allowed
 	b.drag = drag
-	if late {
-		b.drag.late, b.drag.pt, b.drag.over = true, ww.up.pt, b.windowAt(ww.up.pt)
-		ww.up = winRelease{} // one drag for one press
+	if up != nil {
+		b.drag.late, b.drag.pt, b.drag.over = true, up.at, b.windowAt(up.at)
+		up.drag = false
 	}
 	return true
 }

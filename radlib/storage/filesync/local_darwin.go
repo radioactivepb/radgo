@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"syscall"
@@ -25,20 +26,33 @@ func renameFlagsNum() uintptr { return 488 } // renameatx_np
 
 func exchangeWorks(*folder) bool { return true }
 
-// composed returns another spelling of name for a file that is there but
-// could not be renamed. On FAT, macOS lists "é" as "e" and an accent. It finds
-// a file by such a name, except to rename it; that takes the "é" of the disk.
-func composed(d *folder, name string) (string, bool) {
-	c := norm.NFC.String(name)
-	if c == name {
-		return "", false
+// respelled calls fn, which renames or removes name, and calls it again with
+// the other spelling of accents if the file is there but fn did not find it.
+// On FAT and exFAT, macOS lists "é" as "e" and an accent. It opens a file by
+// either spelling, but until the drive is mounted again it may rename or
+// remove it only by the one that the file was last written or renamed under.
+func respelled(d *folder, name string, fn func(name string) error) error {
+	err := fn(name)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	was, err := d.root.Lstat(name)
-	if err != nil {
-		return "", false
+	was, lerr := d.root.Lstat(name)
+	if lerr != nil {
+		return err
 	}
-	is, err := d.root.Lstat(c)
-	return c, err == nil && os.SameFile(was, is)
+	for _, form := range []norm.Form{norm.NFC, norm.NFD} {
+		c := form.String(name)
+		if c == name {
+			continue
+		}
+		if is, lerr := d.root.Lstat(c); lerr != nil || !os.SameFile(was, is) {
+			continue
+		}
+		if again := fn(c); !errors.Is(again, fs.ErrNotExist) {
+			return again
+		}
+	}
+	return err
 }
 
 func changeTime(fi fs.FileInfo) int64 {

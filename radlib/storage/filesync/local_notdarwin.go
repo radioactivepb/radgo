@@ -8,5 +8,5 @@ import "os"
 // drive are files like any other.
 func makesSidecars(*os.File) bool { return false }
 
-// composed is about FAT on macOS.
-func composed(*folder, string) (string, bool) { return "", false }
+// respelled is about FAT and exFAT on macOS.
+func respelled(_ *folder, name string, fn func(name string) error) error { return fn(name) }

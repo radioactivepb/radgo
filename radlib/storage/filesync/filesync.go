@@ -61,8 +61,10 @@ var (
 	// ErrSpecial: neither a file nor a folder, such as a device, a named
 	// pipe or a Windows junction.
 	ErrSpecial = errors.New("filesync: not a file or folder")
-	// ErrName: the other side cannot hold a file of this name.
-	ErrName = errors.New("filesync: name not possible on the other side")
+	// ErrName: the other side cannot hold a file of this name, or this side
+	// cannot open it, as Windows with a file named "aux" that another system
+	// made. Also a "._" file where macOS uses such names for its own.
+	ErrName = errors.New("filesync: name not possible on one of the sides")
 	// ErrNameClash: the other side treats this name and that of a
 	// neighbour as the same ("Readme" and "README").
 	ErrNameClash = errors.New("filesync: name is the same as another one on the other side")

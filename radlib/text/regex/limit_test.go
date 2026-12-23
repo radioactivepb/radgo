@@ -170,34 +170,31 @@ func TestExplicitLimits(t *testing.T) {
 	}
 }
 
-// Scans that leave no backtrack entry count against the default budget
-// too (a71bed3): a*?a*b over 8,000 'a's is cubic and must stop with
-// ErrBacktrackLimit. The step count is not observable, so the cost of a
-// step is checked instead: (?:a|b)*?c on the same input spends the same
-// default budget on ordinary backtracking steps, and a*?a*b may take at
-// most 8 times as long (measured 1.1x under -race, 1.8x on amd64, 2.5x on
-// 386). Scans charged too little per character would take longer per
-// step (charging an eighth as much failed at 15x); not charged at all,
-// the match did not finish in a minute. Both are timed in the same
-// process, so a slow or busy machine does not fail the test.
+// Scans that leave no backtrack entry count against the budgets too
+// (a71bed3). One attempt of a*?a*b over n 'a's gives the lazy loop 0, 1,
+// ... n characters and each time scans all the rest with a*, n*n/2
+// characters in all, which at 8 characters a step is n*n/16 steps. The
+// steps reported must cover that (less a tenth, for the remainders below
+// 8 that a scan is not charged for): everything else the attempt does is
+// only linear in n. The default budget then stops the same match on 8,000
+// 'a's, which without the y flag is cubic. Both are counts of work, not
+// timings, so the machine does not matter (#125).
 func TestDefaultLimitCountsScans(t *testing.T) {
-	in := utf16.Encode([]rune(strings.Repeat("a", 8000)))
-	run := func(pattern string) func() {
-		re := MustCompile(pattern, "")
-		if testutil.RaceEnabled {
-			// A quarter of the default budget, set explicitly: scans are
-			// charged the same way, and the six to eighteen full-budget
-			// runs took 49 s under -race (#143).
-			a, s := re.limits(len(in))
-			re.BacktrackLimit, re.SearchLimit = a/4, s/4
-		}
-		return func() {
-			if _, err := re.ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
-				t.Fatalf("%s on 8,000 a: err = %v, want ErrBacktrackLimit", pattern, err)
-			}
-		}
+	const n = 2000
+	sticky := MustCompile(`a*?a*b`, "y")
+	sticky.BacktrackLimit, sticky.SearchLimit = -1, -1
+	m, steps, err := sticky.AppendExecUTF16Steps(nil, utf16.Encode([]rune(strings.Repeat("a", n))), 0, 0)
+	if err != nil || len(m) != 0 {
+		t.Fatalf("no limit: m = %v, err = %v, want no match and no error", m, err)
 	}
-	testutil.CheckRatio(t, 8, run(`(?:a|b)*?c`), run(`a*?a*b`))
+	if want := n * n / 16 * 9 / 10; steps < want {
+		// Fatal: with scans not charged, the search below runs for minutes.
+		t.Fatalf("a*?a*b on %d a: %d steps, want at least %d: scans are not charged", n, steps, want)
+	}
+	in := utf16.Encode([]rune(strings.Repeat("a", 8000)))
+	if _, err := MustCompile(`a*?a*b`, "").ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
+		t.Fatalf("a*?a*b on 8,000 a: err = %v, want ErrBacktrackLimit", err)
+	}
 }
 
 // The scan inside a lookahead counts: (?=a*b)c rescans the rest of the

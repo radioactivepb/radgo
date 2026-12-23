@@ -139,7 +139,7 @@ func (x *Index) has(family string) bool { return len(x.byFamily[foldKey(family)]
 func (x *Index) lacks(family, letters string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	fonts := x.byFamily[foldKey(family)]
+	fonts := x.named(family)
 next:
 	for _, i := range fonts {
 		set := x.set(i)

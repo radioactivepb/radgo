@@ -23,8 +23,9 @@ import (
 // "Win" in its name on Windows and by "E2E" on macOS.
 //
 // A failure logs what the windows were sent (dragTrace). On Windows it
-// skips, naming the window, when another process's window was under the
-// pointer at the release: the drop went there. -count=N works; each run
+// skips, naming the window, when another process's window is under the
+// pointer at a press or at the release, as that window gets it, or took
+// the focus in the middle of the drag, which ends it. -count=N works; each run
 // takes about 4 s, so raise -timeout with it.
 func TestWinDockFloatTabDragE2E(t *testing.T) { floatTabDragE2E(t, 0) }
 
@@ -40,7 +41,7 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		t.Fatal(err)
 	}
 	root := lay(t, "H([a] C)")
-	foreign := "" // another process's window under the pointer at the drop
+	foreign := "" // another process's window under the pointer at a press or the drop
 	onMain(func() {
 		app := window.NewApp()
 		if app.Err() != nil {
@@ -95,8 +96,23 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		}
 		float := fv.win()
 		trace.float, trace.floatRoot = float, fv.root
+		// Other programs' windows (a terminal of the CI machine) came to
+		// the front and took the presses, so the panel stayed floating
+		// (#172).
+		keepInFront(w)
+		keepInFront(float)
+		pump(100 * time.Millisecond)
+		// covered moves the pointer to p and reports whether a press there
+		// would go to another program.
+		covered := func(p [2]float64) bool {
+			testutil.PostMouse(testutil.MouseMove, p[0], p[1])
+			_, foreign = underPointer()
+			return foreign != ""
+		}
 		click := contentAt(w, 400, 300)
-		testutil.PostMouse(testutil.MouseMove, click[0], click[1])
+		if covered(click) {
+			return
+		}
 		testutil.PostMouse(testutil.MouseDown, click[0], click[1])
 		pump(100 * time.Millisecond)
 		testutil.PostMouse(testutil.MouseUp, click[0], click[1])
@@ -106,10 +122,19 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		tab.X = fv.g.tabs.WindowRect().X + fv.g.tabs.TabRect(0).W/2
 		from, down := contentAt(float, tab.X, tab.Y), contentAt(float, tab.X, tab.Y+100)
 		to := contentAt(w, 6, 200)
+		if covered(from) {
+			return
+		}
 		trace.note("drag from %v by %v to %v", from, down, to)
 		var release, other string
 		testutil.DragMouseWatched(pump, func() { release, other = underPointer() }, from, down, to)
 		trace.note("at the release: %s", release)
+		if trace.lost && trace.taker == "" {
+			trace.taker = foreground()
+		}
+		if other == "" && trace.lost && d.Floating("b") {
+			other = trace.taker // it ended the drag, as it should
+		}
 		if other != "" {
 			foreign = other
 			return
@@ -129,7 +154,7 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		}
 	})
 	if foreign != "" && !t.Failed() {
-		t.Skipf("the drop went to another process's %s, over the drop point", foreign)
+		t.Skipf("another process's %s took the pointer or the focus from the test's window", foreign)
 	}
 }
 
@@ -142,6 +167,10 @@ type dragTrace struct {
 	main, float     *window.Window
 	root, floatRoot *widget.Root
 	lines           []string
+
+	held  bool   // the button is down in the floating window
+	lost  bool   // that window lost the focus meanwhile
+	taker string // to this window of another process, "" when not known
 }
 
 func newDragTrace(main *window.Window, root *widget.Root) *dragTrace {
@@ -173,9 +202,13 @@ func (d *dragTrace) add(ev window.Event) {
 		d.note("DragEnd %s: %v, action %s, screen %d,%d (known %t)", d.name(e.Window),
 			e.Kind, actions[e.Action], e.ScreenX, e.ScreenY, e.ScreenKnown)
 	case window.ButtonEvent:
+		d.held = e.Pressed && e.Window == d.float
 		d.note("Button %s: pressed %t at %.1f,%.1f", d.name(e.Window), e.Pressed, e.X, e.Y)
 	case window.FocusEvent:
 		d.note("Focus %s: %t", d.name(e.Window), e.Focused)
+		if d.held && !e.Focused && e.Window == d.float {
+			d.lost, d.taker = true, foreground()
+		}
 	}
 }
 

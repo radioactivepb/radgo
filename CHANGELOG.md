@@ -67,7 +67,7 @@ Branch `v0.4`.
 - widget/spellcheck: `MenuFor` and `AddWordTo` work with any `Target`: a `TextArea`, `RichEditor` or `CodeEditor` (#66, Experimental). In a read-only editor the menu's suggestions are disabled; they changed the text before.
 - widget: text pasted into `RichEditor` from Word, Word Online and Google Docs keeps bold, italic, struck and typewriter text, nested and numbered lists and checklists (#66). Bold text from Google Docs came in plain, and Word's lists as paragraphs with a bullet character.
 - window: on Windows a picture dragged from Edge or Chrome is offered as a picture, not only as its link and HTML (#65, Experimental). The browsers carry it as a virtual file (FileGroupDescriptorW and FileContents). A single virtual file with the name of a picture, from any source, is offered under the type its name stands for, such as `image/jpeg`, and a JPEG, GIF or WebP as `image/png` too, converted when the app takes that (up to 2^24 pixels). Other virtual files are still not offered, and files on disk are dropped as files, as before.
-- widget: `RichEditor` keeps the text of more unused definitions in edited source: one used definition no longer keeps the others from becoming text, a label in a code span or title no longer counts as a use, and a second footnote definition of a label is kept as text (#150).
+- widget: `RichEditor` keeps the text of unused link reference and footnote definitions in edited source, also next to used ones, however many there are: one used definition no longer keeps the others from becoming text, a label in a code span or title no longer counts as a use, and a second footnote definition of a label is kept as text and does not take over from the one that is read (#150).
 
 ## Unreleased (0.3.1)
 

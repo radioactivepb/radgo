@@ -27,11 +27,14 @@ func loaded(t *testing.T, fonts []*Font, err error) []string {
 // Here DejaVu Sans stands for the proportional font.
 func TestMonospaceFixedWidth(t *testing.T) {
 	const second = "notosansmono-vf-w700-wd80.ttf"
-	c := testCatalog(t, "dejavu.ttf", "notosansmono-vf-subset.ttf", second)
+	c := testCatalog(t, "dejavu.ttf", "notosansmono-vf-subset.ttf", second, "inter.otf")
 	// The second fixed-width file is another family to the catalog.
 	i := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return filepath.Base(f.Path) == second })
 	c.all[i].Family = "Other Mono"
 	otherPath := c.all[i].Path
+	// Another proportional font, for one the user chose.
+	prop := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return filepath.Base(f.Path) == "inter.otf" })
+	c.all[prop].Family = "Chosen Prop"
 
 	for _, tc := range []struct {
 		name   string
@@ -49,6 +52,8 @@ func TestMonospaceFixedWidth(t *testing.T) {
 		// after the default.
 		{"chosen further down", []string{"DejaVu Sans", "Noto Sans Mono", "Other Mono"}, "Other Mono",
 			[]string{"Noto Sans Mono", "DejaVu Sans"}}, // Font.Family is the file's
+		{"chosen proportional further down", []string{"DejaVu Sans", "Noto Sans Mono", "Chosen Prop"}, "Chosen Prop",
+			[]string{"Inter", "DejaVu Sans"}},
 		{"fixed default", []string{"Noto Sans Mono", "DejaVu Sans"}, "",
 			[]string{"Noto Sans Mono", "DejaVu Sans"}},
 		{"no fixed-width font", []string{"DejaVu Sans"}, "",
@@ -62,5 +67,12 @@ func TestMonospaceFixedWidth(t *testing.T) {
 		if tc.name == "chosen further down" && fonts[0] != c.opened[otherPath+"#0"] {
 			t.Errorf("%s: not the chosen font", tc.name)
 		}
+	}
+
+	// No chosen font is "", not one whose family name is empty.
+	c.all[prop].Family = ""
+	fonts, err := c.monospace([]string{"DejaVu Sans", "Noto Sans Mono"}, "", 400)
+	if got := loaded(t, fonts, err); len(got) == 0 || got[0] != "Noto Sans Mono" {
+		t.Errorf("no chosen font: fonts %q, want Noto Sans Mono first", got)
 	}
 }

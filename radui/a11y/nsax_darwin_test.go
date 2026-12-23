@@ -5,6 +5,7 @@ package a11y_test
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -377,7 +378,7 @@ func TestTreeRowDisclose(t *testing.T) {
 			t.Error("collapsed row says disclosed")
 		}
 		if !elem.SendBool("isAccessibilitySelectorAllowed:", darwin.Sel("setAccessibilityDisclosed:")) {
-			t.Log("setAccessibilityDisclosed: is not allowed: VoiceOver may not offer it")
+			t.Error("a row that can be expanded does not say so")
 		}
 		elem.Send("setAccessibilityDisclosed:", true)
 		pump(app, 50*time.Millisecond)
@@ -400,6 +401,98 @@ func TestTreeRowDisclose(t *testing.T) {
 		if len(reqs) != 1 || reqs[0].Action != a11y.Collapse {
 			t.Errorf("after undisclose: requests %+v, want one Collapse", reqs)
 		}
+		ad.Remove(1)
+	})
+}
+
+// TestRows checks that trees and tables name their rows, for without them
+// VoiceOver calls them empty (#246), as an assistive technology reads them.
+func TestRows(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		// A tree, src with children or closed, and a table whose rows
+		// are in a node of their own, as package widget has them.
+		tree := func(open bool) *a11y.Tree {
+			box := gfx.Rect{W: 200, H: 20}
+			row := func(id uint64, name string, level int) *a11y.Node {
+				return &a11y.Node{ID: id, Role: a11y.RoleTreeItem, Name: name, Level: level, Bounds: box}
+			}
+			nodes := map[uint64]*a11y.Node{
+				1:  {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 10}},
+				2:  {ID: 2, Role: a11y.RoleTree, Name: "Files", Children: []uint64{3, 6}, Bounds: gfx.Rect{W: 200, H: 100}},
+				3:  row(3, "src", 1),
+				6:  row(6, "go.mod", 1),
+				10: {ID: 10, Role: a11y.RoleTable, Name: "Sizes", Children: []uint64{11, 12}, Bounds: gfx.Rect{Y: 100, W: 200, H: 100}},
+				11: {ID: 11, Role: a11y.RoleColumnHeader, Name: "Size", Bounds: box},
+				12: {ID: 12, Role: a11y.RoleNone, Children: []uint64{13, 14}, Bounds: box},
+				13: {ID: 13, Role: a11y.RoleTableRow, Name: "one", Bounds: box},
+				14: {ID: 14, Role: a11y.RoleTableRow, Name: "two", Bounds: box, States: a11y.Selected},
+			}
+			if open {
+				nodes[2].Children = []uint64{3, 4, 5, 6}
+				nodes[4], nodes[5] = row(4, "main.go", 2), row(5, "util.go", 2)
+			}
+			return &a11y.Tree{Root: 1, Nodes: nodes}
+		}
+		names := func(rows darwin.ID) string {
+			var out []string
+			for i := range rows.SendUint("count") {
+				out = append(out, rows.Send("objectAtIndex:", int(i)).Send("accessibilityLabel").GoString())
+			}
+			return strings.Join(out, " ")
+		}
+		check := func(what string, e darwin.ID, sel, want string) {
+			t.Helper()
+			if got := names(e.Send(sel)); got != want {
+				t.Errorf("%s: %s %q, want %q", what, sel, got, want)
+			}
+		}
+		ad.Update(1, tree(false))
+		kids := darwin.ID(w.Native()).Send("accessibilityChildren")
+		files, sizes := kids.Send("objectAtIndex:", 0), kids.Send("objectAtIndex:", 1)
+		src := files.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		check("closed", files, "accessibilityRows", "src go.mod")
+		check("closed", src, "accessibilityDisclosedRows", "")
+		check("table", sizes, "accessibilityRows", "one two")
+		check("table", sizes, "accessibilitySelectedRows", "two")
+		check("table", sizes, "accessibilityColumnHeaderUIElements", "Size")
+
+		ad.Update(1, tree(true))
+		check("open", files, "accessibilityRows", "src main.go util.go go.mod")
+		check("open", files, "accessibilityVisibleRows", "src main.go util.go go.mod")
+		check("open", src, "accessibilityDisclosedRows", "main.go util.go")
+		util := files.Send("accessibilityRows").Send("objectAtIndex:", 2)
+		if by, i := util.Send("accessibilityDisclosedByRow"), util.SendUint("accessibilityIndex"); by != src || i != 2 {
+			t.Errorf("util.go is under %v at %d, want src, %v, at 2", by, i, src)
+		}
+
+		ad.Update(1, tree(false))
+		check("closed again", files, "accessibilityRows", "src go.mod")
+		check("closed again", src, "accessibilityDisclosedRows", "")
 		ad.Remove(1)
 	})
 }

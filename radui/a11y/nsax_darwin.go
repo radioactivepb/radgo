@@ -76,6 +76,14 @@ type axElem struct {
 	asked *string
 	// settable is what axSettables holds for the element.
 	settable settable
+	// rows, selected and heads are what a tree or table was told of its
+	// rows and column headers (setRows).
+	rows, selected, heads []darwin.ID
+	// by, below and index are what a row was told of its place: the row
+	// it is under, the rows under it, and its place from 0.
+	by    darwin.ID
+	below []darwin.ID
+	index int
 }
 
 var axActions = []struct {
@@ -488,6 +496,10 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	} else if w.picked == e.obj {
 		w.picked = 0 // syncPicked takes it off the list, which keeps it alive
 	}
+	if e.by != 0 || len(e.below) > 0 { // the rows would keep each other alive
+		e.obj.Send("setAccessibilityDisclosedByRow:", darwin.ID(0))
+		e.obj.Send("setAccessibilityDisclosedRows:", darwin.ID(0))
+	}
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
 	axTexts.Delete(e.obj)
@@ -524,7 +536,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	created := e == nil
 	if created {
-		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask}
+		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask, index: -1}
 		// Said outright: an element that is not one is skipped by
 		// VoiceOver, its children taking its place.
 		e.obj.Send("setAccessibilityElement:", true)
@@ -574,6 +586,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.obj.Send("setAccessibilityChildren:", nsArray(kids))
 		e.kids = kids
 	}
+	if n.Role == RoleTree || n.Role == RoleTable {
+		a.setRows(w, e)
+	}
 	if created {
 		post(e.obj, "AXCreated")
 		if n.Role == RoleDialog {
@@ -581,6 +596,60 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		}
 	}
 	return e.obj
+}
+
+// setRows tells e, the element of a tree or table, which of its children
+// are its rows and column headers, and the rows how they are nested. An
+// outline or table that names no rows is "empty" to VoiceOver, whatever
+// its children are (#246). Only the rows in view are in the tree, so
+// they are all there are.
+func (a *Adapter) setRows(w *axWindow, e *axElem) {
+	var rows, selected, heads []darwin.ID
+	var elems []*axElem
+	var levels []int
+	for _, k := range e.kids {
+		id := a.elems[k].id
+		switch n := w.tree.Nodes[id]; n.Role {
+		case RoleColumnHeader:
+			heads = append(heads, k)
+		case RoleTreeItem, RoleTableRow:
+			rows, elems, levels = append(rows, k), append(elems, w.elems[id]), append(levels, n.Level)
+			if n.States&Selected != 0 {
+				selected = append(selected, k)
+			}
+		}
+	}
+	set := func(obj darwin.ID, sel string, old *[]darwin.ID, now []darwin.ID) {
+		if !slices.Equal(*old, now) {
+			obj.Send(sel, nsArray(now))
+			*old = now
+		}
+	}
+	if !slices.Equal(e.rows, rows) {
+		e.obj.Send("setAccessibilityVisibleRows:", nsArray(rows))
+	}
+	set(e.obj, "setAccessibilityRows:", &e.rows, rows)
+	set(e.obj, "setAccessibilitySelectedRows:", &e.selected, selected)
+	set(e.obj, "setAccessibilityColumnHeaderUIElements:", &e.heads, heads)
+	below := make([][]darwin.ID, len(rows))
+	for i, up := range rowParents(levels) {
+		r, by := elems[i], darwin.ID(0)
+		if up >= 0 {
+			by = rows[up]
+			below[up] = append(below[up], rows[i])
+		}
+		if r.by != by {
+			r.obj.Send("setAccessibilityDisclosedByRow:", by)
+			r.by = by
+		}
+		if r.index != i {
+			r.obj.Send("setAccessibilityIndex:", i)
+			r.index = i
+		}
+	}
+	for i, r := range elems {
+		set(r.obj, "setAccessibilityDisclosedRows:", &r.below, below[i])
+	}
 }
 
 // class returns the element class whose instances offer the actions in

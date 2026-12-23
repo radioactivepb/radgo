@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadUI
 - widget: text pasted from Word into a RichEditor has no extra space after a word with a comment (#242).
 - a11y (macOS): a screen reader can move the keyboard focus to any element that takes it, as on Windows and Linux (#244).
+- a11y (macOS): VoiceOver no longer calls a tree or a table empty, and can tell and change whether a row of a tree is expanded (#246).
 - examples: composer, lspedit and terminal start with the keyboard in their editor or terminal; composer had not asked for it, the other two asked too early (#245).
 
 ## 0.4.0 (2026-12-23)

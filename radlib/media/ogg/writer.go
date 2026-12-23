@@ -98,7 +98,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	if w.started {
 		return 0, errors.New("ogg: AddTrack after the first packet")
 	}
-	s := &wstream{t: t, serial: rand.Uint32(), lastGran: -1}
+	s := &wstream{t: t, serial: rand.Uint32(), lastGran: noGran}
 	for _, o := range w.streams {
 		if o.serial == s.serial {
 			s.serial++
@@ -245,7 +245,9 @@ func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 		for i := 0; i < nseg; i++ {
 			size += int(s.segs[i])
 			if ne < len(s.ends) && s.ends[ne].seg == i {
-				gran = s.ends[ne].gran
+				if gran = s.ends[ne].gran; gran == -1 {
+					gran = -2 // -1 would say that no packet ends here
+				}
 				ne++
 				if size >= pageSize {
 					nseg = i + 1
@@ -353,7 +355,10 @@ func (w *Writer) Close() error {
 	for _, s := range w.streams {
 		if len(s.segs) == 0 {
 			// Empty EOS page.
-			if err := w.pw.WritePage(&Page{Flags: FlagEOS, Granule: max(s.lastGran, 0), Serial: s.serial, Sequence: s.seq}); err != nil {
+			if s.lastGran == noGran {
+				s.lastGran = 0
+			}
+			if err := w.pw.WritePage(&Page{Flags: FlagEOS, Granule: s.lastGran, Serial: s.serial, Sequence: s.seq}); err != nil {
 				return err
 			}
 			s.seq++

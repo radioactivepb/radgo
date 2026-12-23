@@ -13,6 +13,7 @@ import (
 // granule shift 6 and 25 frames per second.
 func theoraTrack() media.Track {
 	ident := theoraID(16, 16, 25, 1)
+	copy(ident[7:], []byte{3, 2, 1}) // the version
 	ident[40] = byte(6 << 5 >> 8)
 	ident[41] = byte(6 << 5)
 	priv := XiphLace([][]byte{ident, {0x81, 't', 'h', 'e', 'o', 'r', 'a'}, {0x82, 't', 'h', 'e', 'o', 'r', 'a'}})

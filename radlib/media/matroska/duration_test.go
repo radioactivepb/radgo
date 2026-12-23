@@ -63,7 +63,8 @@ func TestDurationDelay(t *testing.T) {
 		want     time.Duration
 	}{
 		{ms, 1006.5, 6500000, time.Second},
-		{ms, 1007, 6500000, time.Second}, // rounded down to a tick
+		{ms, 1006.8, 6500000, time.Second}, // to the nearest tick
+		{ms, 1006.2, 6500000, time.Second},
 		{11111, 90000, 22222, 89998 * 11111},
 		{ms, 5, 5 * ms, 0},
 		{ms, 5, 6 * ms, 0},
@@ -82,7 +83,7 @@ func TestDurationDelay(t *testing.T) {
 		if d := media.ToDuration(tr.Duration, tr.Timescale); d != c.want && !(c.scale == 1e12 && d > c.want && d < all) {
 			t.Errorf("%v: Track.Duration %v, want %v", c, d, c.want)
 		}
-		if tr := rd.tracks[1]; media.ToDuration(tr.Duration, tr.Timescale) > all {
+		if tr := rd.tracks[1]; (media.ToDuration(tr.Duration, tr.Timescale) - all).Abs() > time.Duration(c.scale)/2 {
 			t.Errorf("%v: the other track has %d ticks", c, tr.Duration)
 		}
 	}

@@ -2,6 +2,7 @@ package ogg
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"testing"
 	"time"
@@ -83,6 +84,148 @@ func TestBeforeStart(t *testing.T) {
 				t.Errorf("cut %d: Seek(%v) goes to %d", cut, at, got.PTS)
 			}
 		}
+	}
+}
+
+// TestTheoraBeforeStart is the same for Theora, whose first key frame is
+// often alone on its page. A copy has the same times.
+func TestTheoraBeforeStart(t *testing.T) {
+	write := func(from int64) []byte {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		w.PageSize = 250
+		id, err := w.AddTrack(theoraTrack())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range int64(40) {
+			b := make([]byte, 100)
+			if i%16 != 0 {
+				b[0] = 0x40
+			} else {
+				b = append(b, b...)
+			}
+			b[1] = byte(i)
+			if err := w.WritePacket(media.Packet{Track: id, PTS: from + i, Data: b}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	for _, from := range []int64{0, -1, -2, -3, -4, -10, -39, -40, -60} {
+		r, err := NewReader(bytes.NewReader(write(from)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := drain(t, r)
+		if len(all) != 40 {
+			t.Fatalf("from %d: %d frames", from, len(all))
+		}
+		for i, p := range all {
+			if p.PTS != from+int64(i) {
+				t.Errorf("from %d: frame %d at %d", from, i, p.PTS)
+			}
+		}
+		for i := range all {
+			// Between two frames, also below 0.
+			at := time.Duration(from+int64(i))*40*time.Millisecond + 15*time.Millisecond
+			if err := r.Seek(1, at); err != nil {
+				t.Fatal(err)
+			}
+			got := first(t, r)
+			if j := int(got.Data[1]); j > i || got.PTS != all[j].PTS {
+				t.Errorf("from %d: Seek to frame %d gives %d at %d", from, i, j, got.PTS)
+			}
+		}
+	}
+}
+
+// TestSeekOtherTrack: a Seek gives the packets of the other track the times
+// that they had before, also when only its last page is left.
+func TestSeekOtherTrack(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	w.PageDuration = 0.1
+	for range 2 {
+		if _, err := w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, CodecDelay: 312}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const n, from = 12, -7000
+	for i := range int64(n) {
+		for id := 2; id > 0; id-- {
+			if err := w.WritePacket(media.Packet{Track: id, PTS: from + i*960, Data: []byte{0xf8, byte(i), 0}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at := -300; at < 200; at += 7 {
+		for id := 1; id <= 2; id++ {
+			if err := r.Seek(id, time.Duration(at)*time.Millisecond); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range drain(t, r) {
+				if want := from + int64(p.Data[1])*960; p.PTS != want {
+					t.Fatalf("Seek(%d, %d ms): packet %d of track %d at %d, want %d", id, at, p.Data[1], p.Track, p.PTS, want)
+				}
+			}
+		}
+	}
+}
+
+// TestSameSerial seeks in a chained file whose groups have the same serial
+// number, once the second group is known.
+func TestSameSerial(t *testing.T) {
+	const n = 2000 // more than Seek reads without a search
+	one := opusFile(t, n, 1)
+	two := bytes.Clone(opusFile(t, n, 2))
+	var f bytes.Buffer
+	f.Write(one)
+	pr, pw := NewPageReader(bytes.NewReader(two)), NewPageWriter(&f)
+	serial := binary.LittleEndian.Uint32(one[14:])
+	for {
+		pg, err := pr.ReadPage()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg.Serial = serial
+		if err := pw.WritePage(pg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := NewReader(bytes.NewReader(f.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seek := func(id, packet int) {
+		t.Helper()
+		if err := r.Seek(id, time.Duration(packet)*20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		p := first(t, r)
+		if i := int(p.Data[1]) | int(p.Data[2])<<8; int(p.Data[3]) != id || p.Track != id || i > packet || i < packet-15 {
+			t.Errorf("Seek(%d, packet %d) goes to packet %d of %d", id, packet, i, p.Data[3])
+		}
+	}
+	if all := drain(t, r); len(r.Tracks()) != 2 {
+		t.Fatalf("%d packets, %d tracks", len(all), len(r.Tracks()))
+	}
+	for i := 0; i < n; i += 97 {
+		seek(1, i)
+		seek(2, i)
 	}
 }
 

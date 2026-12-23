@@ -328,7 +328,7 @@ func (rd *Reader) timebase() {
 			// The times of blocks count the samples that are hidden at the
 			// start, and so does the segment's duration.
 			delay := float64(ti.delay) / float64(rd.tsScale)
-			t.Duration = int64(max(rd.duration-delay, 0) * float64(rd.mult))
+			t.Duration = int64(math.Round(max(rd.duration-delay, 0) * float64(rd.mult)))
 		}
 	}
 }

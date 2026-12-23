@@ -235,7 +235,7 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 	if !d.varied && d.fixed == 0 {
 		// Two frames tell what the numbers mean.
 		t.gate.reset()
-		if err := sk.Seek(t.id, t.zero); err != nil {
+		if err := seek(sk, t.id, t.zero); err != nil {
 			return !cannotSeek(err), fmt.Errorf("flac: %w", err)
 		}
 		t.held = false
@@ -275,7 +275,7 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 			at = floor
 		}
 		t.gate.reset()
-		if err := sk.Seek(t.id, at); err != nil {
+		if err := seek(sk, t.id, at); err != nil {
 			return !cannotSeek(err), fmt.Errorf("flac: %w", err)
 		}
 		t.held = false
@@ -297,6 +297,15 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 			}
 		}
 	}
+}
+
+// seek is sk.Seek. A Seeker that refuses a time below 0 gets 0.
+func seek(sk media.Seeker, id int, at time.Duration) error {
+	err := sk.Seek(id, at)
+	if err != nil && at < 0 && !cannotSeek(err) {
+		err = sk.Seek(id, 0)
+	}
+	return err
 }
 
 // cannotSeek reports whether err, from the Seek of a demuxer, says that

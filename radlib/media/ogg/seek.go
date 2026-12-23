@@ -66,7 +66,8 @@ func (rd *Reader) findDurations() {
 // after t minus the track's seek pre-roll. Times are presentation times:
 // for Opus, pre-skip is added. A t less than 0 reaches packets from before
 // the start, which a cut file can have. Other tracks resume at their next
-// page.
+// page. In a chained file whose groups use the same serial number, a Seek
+// can go to a group that was not read yet.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if rd.rs == nil {
 		return errors.New("ogg: Seek needs an io.ReadSeeker")
@@ -88,17 +89,28 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		target += s.preSkip
 	}
 	if s.codec == media.CodecTheora && s.flacBlock > 0 {
+		if target < 0 {
+			target -= s.flacBlock - 1 // to round down
+		}
 		target /= s.flacBlock
 	}
 	// Bisect for a region, then scan it for the last page at or before target.
-	lo, hi := rd.base, rd.size
+	// Both end where the next group of a chained file begins, whose streams
+	// can have the same serial number.
+	lo, end := rd.base+s.hdrEnd, rd.size
+	for _, x := range rd.order {
+		if x.group > s.group {
+			end = min(end, rd.base+x.bosPos)
+		}
+	}
+	hi := end
 	for hi-lo > 256<<10 {
 		mid := lo + (hi-lo)/2
-		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, rd.size-mid))
+		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, end-mid))
 		g, found := int64(0), false
 		for pr.Pos() < 1<<20 {
 			pg, err := pr.ReadPage()
-			if err != nil {
+			if err != nil || rd.otherGroup(s, pg, mid+pg.Pos) {
 				break
 			}
 			if pg.Serial == s.serial && pg.Granule != -1 {
@@ -113,10 +125,13 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		}
 	}
 	best := int64(-1) // position of the last page with granule <= target
-	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, rd.size-lo))
+	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, end-lo))
 	for {
 		pg, err := pr.ReadPage()
 		if err != nil {
+			break
+		}
+		if rd.otherGroup(s, pg, lo+pg.Pos) {
 			break
 		}
 		if pg.Serial != s.serial || pg.Granule == -1 || lo+pg.Pos-rd.base <= s.hdrEnd {
@@ -165,9 +180,20 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 			x.vorbis.Reset()
 		}
 		x.gran = noGran
+		x.begin = false
 		x.resume = x == s
 	}
 	return nil
+}
+
+// otherGroup says whether pg, at offset off of the source, begins a group
+// after that of s, which may not have been read yet.
+func (rd *Reader) otherGroup(s *stream, pg *Page, off int64) bool {
+	if pg.Flags&FlagBOS == 0 {
+		return false
+	}
+	x := rd.bos[bosKey{pg.Serial, off - rd.base}]
+	return x == nil || x.group != s.group
 }
 
 // restart goes back to where a group of streams begins. The BOS pages read

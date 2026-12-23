@@ -253,6 +253,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
+		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
 	s.ptyCols = cols
 }

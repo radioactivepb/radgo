@@ -228,7 +228,7 @@ func (s *Screen) drawn(n int64, limit int) (k int) {
 // for a terminal, or a divisor of it: a shell's drawing that is larger
 // reaches the terminal in pieces of a multiple of this size, all but
 // the last. (bash 5.3 on Linux: 1024.)
-const stdioBuf = 512
+const stdioBuf = 1024
 
 // dropCopy decides about the rows of the history that promptClears took
 // for the top of the shell's last drawing. It is called at the end of a
@@ -251,6 +251,12 @@ func (s *Screen) dropCopy(size int) {
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = 0, 0, 0, false
 	if to <= from || d.moved || to != d.at.Line || to > s.hist.total || from < s.FirstLine() {
+		return
+	}
+	// The same drawing scrolls as many rows into the history as the
+	// old one had there. With more, and be they blank, it is something
+	// else, and the burst is over.
+	if s.hist.total-to > to-from+1 {
 		return
 	}
 	// To the end of the screen: at a second clear the cursor is in the

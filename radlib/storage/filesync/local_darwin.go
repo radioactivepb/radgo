@@ -58,3 +58,40 @@ func setModTime(f *os.File, t time.Time) error {
 	tv := syscall.NsecToTimeval(t.UnixNano())
 	return syscall.Futimes(int(f.Fd()), []syscall.Timeval{tv, tv})
 }
+
+// flushAll has the system write each file to its drive with fsync, and then
+// asks each drive once to write out its cache. Sync alone does both for
+// every file, and the second part is the slow one.
+func flushAll(list []flushFile) []error {
+	errs := make([]error, len(list))
+	last := make(map[uint64]int) // by drive
+	devs := make([]uint64, len(list))
+	for i, f := range list {
+		fi, err := f.Stat()
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+		for {
+			if err = syscall.Fsync(int(f.Fd())); err != syscall.EINTR {
+				break
+			}
+		}
+		if err != nil {
+			errs[i] = f.sync() // it knows which errors are none
+			continue
+		}
+		devs[i], _ = fileNumber(fi)
+		last[devs[i]] = i
+	}
+	for dev, i := range last {
+		if err := list[i].sync(); err != nil {
+			for k := range list {
+				if devs[k] == dev && errs[k] == nil {
+					errs[k] = list[k].sync()
+				}
+			}
+		}
+	}
+	return errs
+}

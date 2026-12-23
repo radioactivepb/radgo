@@ -3,6 +3,7 @@ package filesync
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 )
 
@@ -75,11 +76,30 @@ func (h hookTree) rmdir(p string) error {
 	}
 	return h.tree.rmdir(p)
 }
-func (h hookTree) syncDir(p string) error {
-	if err := h.hook("syncdir", p); err != nil {
-		return err
+func (h hookTree) syncDirs(dirs []string) []error {
+	errs := make([]error, len(dirs))
+	for i, p := range dirs {
+		if errs[i] = h.hook("syncdir", p); errs[i] == nil {
+			errs[i] = h.tree.syncDirs(dirs[i : i+1])[0]
+		}
 	}
-	return h.tree.syncDir(p)
+	return errs
+}
+func (h hookTree) flush(files []io.Closer) []error {
+	errs := make([]error, len(files))
+	for i, f := range files {
+		var p string
+		switch s := f.(type) {
+		case hookSink:
+			p, f = s.p, s.sink
+		case hookSource:
+			p, f = s.p, s.source
+		}
+		if errs[i] = h.hook("flush", p); errs[i] == nil {
+			errs[i] = h.tree.flush([]io.Closer{f})[0]
+		}
+	}
+	return errs
 }
 
 func (h hookTree) clock(name string) (int64, error) {
@@ -120,9 +140,9 @@ func (s hookSink) Write(b []byte) (int, error) {
 	}
 	return s.sink.Write(b)
 }
-func (s hookSink) finish(mtime int64) (node, error) {
+func (s hookSink) finish(mtime int64) error {
 	if err := s.h.hook("finish", s.p); err != nil {
-		return node{}, err
+		return err
 	}
 	return s.sink.finish(mtime)
 }

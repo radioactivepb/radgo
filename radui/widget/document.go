@@ -157,7 +157,9 @@ func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, mod
 // SetUndoStack ties the modified state to s: the document is modified
 // whenever s is not at its clean mark (undo.Stack.IsClean), saving sets
 // the mark, and opening a file or New clears s. Nil unties it. s must
-// be used on the UI goroutine.
+// be used on the UI goroutine. A document saved while s runs a command
+// stays modified, as s cannot mark that state; opening a file or New
+// from a running command panics.
 func (c *DocumentController) SetUndoStack(s *undo.Stack) {
 	if c.unsub != nil {
 		c.unsub()
@@ -190,23 +192,25 @@ func (c *DocumentController) setState(path string, modified bool) {
 // lists. The new path and state are set once, so OnChange does not
 // see the old path flash modified while the stack is cleared.
 func (c *DocumentController) saved(path string, loaded bool) {
-	c.resetUndo(loaded)
-	c.setState(path, false)
+	c.setState(path, !c.resetUndo(loaded))
 	c.addRecent(path)
 }
 
 // resetUndo clears the undo stack, if clear is set, and sets its clean
-// mark, without the stack's changes reaching setState.
-func (c *DocumentController) resetUndo(clear bool) {
+// mark, without the stack's changes reaching setState. It reports
+// whether the mark was set: not while the stack runs a command.
+func (c *DocumentController) resetUndo(clear bool) bool {
 	if c.undo == nil {
-		return
+		return true
 	}
 	c.quiet = true
 	defer func() { c.quiet = false }()
 	if clear {
-		c.undo.Clear()
+		if err := c.undo.Clear(); err != nil {
+			panic("widget: document replaced from a running undo command")
+		}
 	}
-	c.undo.SetClean()
+	return c.undo.SetClean() == nil
 }
 
 // documentRecentAdd is recent.Add; tests replace it so they never

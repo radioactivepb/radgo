@@ -20,6 +20,7 @@ func (trayOpen) Target() *window.Window { return nil }
 // nothing then: FramePending is true.
 func ExampleWindow_Hide() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
 	if err != nil {
 		log.Fatal(err)
@@ -44,6 +45,7 @@ func ExampleWindow_Hide() {
 // allows it.
 func ExampleWindow_SetKeepAbove() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Mini player", Width: 320, Height: 80})
 	if err != nil {
 		log.Fatal(err)

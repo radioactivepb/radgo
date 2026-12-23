@@ -14,6 +14,7 @@ import (
 // themselves; most apps use widget.Root and widget.Run instead.
 func Example() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Hello", Width: 400, Height: 300})
 	if err != nil {
 		log.Fatal(err) // no display, or an unsupported platform

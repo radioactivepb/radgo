@@ -12,6 +12,7 @@ import (
 // pinches itself, so it turns off the pointer emulation.
 func ExampleTouchEvent() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Canvas", NoTouchEmulation: true})
 	if err != nil {
 		log.Fatal(err)

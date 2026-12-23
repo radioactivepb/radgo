@@ -85,19 +85,21 @@ type AppOptions struct {
 	// UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
 	// command. r is the Root of the app's active window (App.Active),
 	// so OnOpen can also open a window of its own with
-	// r.App().OpenWindow. It returns whether to show and raise r's
-	// window; a nil
-	// OnOpen raises it for every message. After it returns the sender
-	// gets an empty reply, unless OnOpen answered with m.Reply.
+	// r.App().OpenWindow (experimental). It returns whether to show and
+	// raise r's window; a nil OnOpen raises it for every message. After
+	// it returns the sender gets an empty reply, unless OnOpen answered
+	// with m.Reply.
 	OnOpen func(r *Root, m *instance.Message) (raise bool)
 
 	// LastWindow says whether RunApp returns when the app's last
 	// window closes (QuitAfterLastWindow, the zero value) or keeps
 	// running with no window: on macOS only, as Mac apps do
 	// (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
-	// with a tray icon does. An app that keeps running ends with
-	// App.Quit, ctx, or Quit in the macOS app menu once every window
-	// has closed (see window.QuitEvent).
+	// with a tray icon does. To end an app that keeps running, cancel
+	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
+	// which is experimental, makes it return nil instead. Quit in the
+	// macOS app menu ends it too, once every window has closed (see
+	// window.QuitEvent).
 	LastWindow LastWindowPolicy
 	// OnReopen is called on the UI goroutine when the user asks the
 	// running app to come forward: on macOS, a click on its Dock icon
@@ -108,7 +110,8 @@ type AppOptions struct {
 	// open, open a new one as RunApp opened the first, with Window and
 	// build. Other platforms do not report reopens.
 	//
-	// Experimental: it takes the App, which is experimental.
+	// Experimental: it takes the App, which is experimental. What a nil
+	// OnReopen does is stable.
 	OnReopen func(a *App, visible bool)
 }
 
@@ -127,7 +130,7 @@ const (
 	// KeepRunning keeps the app running with no window on every
 	// platform. Outside macOS nothing on screen is left to quit it,
 	// so the app needs a way of its own: a tray icon (widget/tray)
-	// whose menu calls App.Quit, for instance.
+	// whose menu cancels RunApp's ctx, for instance.
 	KeepRunning
 )
 

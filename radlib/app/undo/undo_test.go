@@ -753,8 +753,8 @@ func TestBusy(t *testing.T) {
 		t.Fatal("SetClean from a running command marked a state")
 	}
 	s.Undo()
-	if !s.IsClean() {
-		t.Fatal("not clean at the start")
+	if s.IsClean() {
+		t.Fatal("SetClean from a running command kept the old mark")
 	}
 	s.Redo()
 	s.Do(mergeFunc{Func("M", nil, nil), func() { reenter() }})
@@ -781,6 +781,146 @@ func TestBusy(t *testing.T) {
 
 // After a panic the stack still works, but offers no step that may not
 // match the half-changed document.
+// SetClean from a running command drops the mark, and says so.
+func TestSetCleanBusy(t *testing.T) {
+	s := New(nil)
+	var told []bool
+	s.OnChange(func() { told = append(told, s.IsClean()) })
+	fail := errors.New("fail")
+	if s.Busy() {
+		t.Error("Busy with no command running")
+	}
+	err := s.Do(Func("save", func() error {
+		if !s.Busy() {
+			t.Error("not Busy in a command")
+		}
+		if !s.IsClean() {
+			t.Error("not clean before SetClean")
+		}
+		for range 2 {
+			if err := s.SetClean(); !errors.Is(err, ErrBusy) {
+				t.Errorf("SetClean = %v", err)
+			}
+		}
+		return fail
+	}, nil))
+	if err != fail || s.IsClean() || s.Busy() || !slices.Equal(told, []bool{false}) {
+		t.Fatalf("Do = %v, clean %v, busy %v, told %v", err, s.IsClean(), s.Busy(), told)
+	}
+	if s.SetClean(); !s.IsClean() {
+		t.Fatal("SetClean after the command did not mark")
+	}
+}
+
+// Once the history is lost inside a group, every abort around it says so,
+// until the outermost group closes.
+func TestAbortAfterLoss(t *testing.T) {
+	for name, lose := range map[string]func(s *Stack){
+		"panic": func(s *Stack) {
+			defer func() { recover() }()
+			s.Do(Func("P", func() error { panic("boom") }, nil))
+		},
+		"abort": func(s *Stack) {
+			s.BeginGroup("inner")
+			s.Push(Func("F", nil, func() error { return errors.New("undo failed") }))
+			if err := s.AbortGroup(); !errors.Is(err, ErrHistoryLost) {
+				t.Errorf("inner abort = %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := &list{}
+			s := New(nil)
+			s.BeginGroup("1")
+			s.BeginGroup("2")
+			s.BeginGroup("3")
+			lose(s)
+			s.Do(add(l, 1))
+			for i := range 3 {
+				if i == 1 {
+					s.Clear() // does not make the loss undone
+				}
+				if err := s.AbortGroup(); !errors.Is(err, ErrHistoryLost) {
+					t.Errorf("abort %d = %v", i, err)
+				}
+			}
+			want(t, l)
+			s.BeginGroup("next")
+			if err := s.AbortGroup(); err != nil {
+				t.Errorf("abort of the next group = %v", err)
+			}
+
+			// f may drop the helper's error; Group still reports it.
+			fail := errors.New("fail")
+			err := s.Group("G", func() error { lose(s); return fail })
+			if !errors.Is(err, fail) || !errors.Is(err, ErrHistoryLost) {
+				t.Errorf("Group = %v", err)
+			}
+			if err := s.Group("G", func() error { lose(s); return nil }); err != nil {
+				t.Errorf("Group that worked = %v", err)
+			}
+			if err := s.Group("G", func() error { return fail }); err != fail {
+				t.Errorf("next Group = %v", err)
+			}
+		})
+	}
+	s := New(nil)
+	s.BeginGroup("G")
+	s.Clear()
+	if err := s.AbortGroup(); err != nil {
+		t.Errorf("abort after Clear = %v", err)
+	}
+}
+
+// A panic in Undo while Group aborts leaves none of its groups open, and
+// the caller's open.
+func TestGroupAbortPanics(t *testing.T) {
+	s := New(nil)
+	s.BeginGroup("caller")
+	func() {
+		defer func() {
+			if r := recover(); r != "boom" {
+				t.Errorf("recovered %v", r)
+			}
+		}()
+		s.Group("G", func() error {
+			s.BeginGroup("left open")
+			s.BeginGroup("left open too")
+			s.Push(Func("P", nil, func() error { panic("boom") }))
+			return errors.New("fail")
+		})
+	}()
+	if len(s.marks) != 1 {
+		t.Fatalf("%d groups open, want the caller's", len(s.marks))
+	}
+	if err := s.AbortGroup(); !errors.Is(err, ErrHistoryLost) {
+		t.Errorf("the caller's abort = %v", err)
+	}
+	if err := s.EndGroup(); err != ErrNoGroup {
+		t.Errorf("EndGroup = %v", err)
+	}
+}
+
+// While a group is reverted, the stack shows the state it goes back to.
+func TestStateDuringAbort(t *testing.T) {
+	s := New(nil)
+	s.Do(Func("A", nil, nil))
+	s.SetClean()
+	ran := false
+	s.BeginGroup("G")
+	s.Push(Func("B", nil, func() error {
+		ran = true
+		if !s.CanUndo() || s.UndoLabel() != "A" || !s.IsClean() {
+			t.Errorf("CanUndo %v, label %q, clean %v", s.CanUndo(), s.UndoLabel(), s.IsClean())
+		}
+		return nil
+	}))
+	s.AbortGroup()
+	if !ran {
+		t.Error("Undo not called")
+	}
+}
+
 func TestCommandPanics(t *testing.T) {
 	boom := func() error { panic("boom") }
 	try := func(f func()) {

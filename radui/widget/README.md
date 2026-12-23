@@ -3575,19 +3575,21 @@ type AppOptions struct {
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
     // command. r is the Root of the app's active window (App.Active),
     // so OnOpen can also open a window of its own with
-    // r.App().OpenWindow. It returns whether to show and raise r's
-    // window; a nil
-    // OnOpen raises it for every message. After it returns the sender
-    // gets an empty reply, unless OnOpen answered with m.Reply.
+    // r.App().OpenWindow (experimental). It returns whether to show and
+    // raise r's window; a nil OnOpen raises it for every message. After
+    // it returns the sender gets an empty reply, unless OnOpen answered
+    // with m.Reply.
     OnOpen func(r *Root, m *instance.Message) (raise bool)
 
     // LastWindow says whether RunApp returns when the app's last
     // window closes (QuitAfterLastWindow, the zero value) or keeps
     // running with no window: on macOS only, as Mac apps do
     // (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
-    // with a tray icon does. An app that keeps running ends with
-    // App.Quit, ctx, or Quit in the macOS app menu once every window
-    // has closed (see window.QuitEvent).
+    // with a tray icon does. To end an app that keeps running, cancel
+    // the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
+    // which is experimental, makes it return nil instead. Quit in the
+    // macOS app menu ends it too, once every window has closed (see
+    // window.QuitEvent).
     LastWindow LastWindowPolicy
     // OnReopen is called on the UI goroutine when the user asks the
     // running app to come forward: on macOS, a click on its Dock icon
@@ -3598,7 +3600,8 @@ type AppOptions struct {
     // open, open a new one as RunApp opened the first, with Window and
     // build. Other platforms do not report reopens.
     //
-    // Experimental: it takes the App, which is experimental.
+    // Experimental: it takes the App, which is experimental. What a nil
+    // OnReopen does is stable.
     OnReopen func(a *App, visible bool)
 }
 ```
@@ -9038,7 +9041,7 @@ SetModified records whether the document has unsaved changes. With an undo stack
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, as s cannot mark that state; opening a file or New from a running command panics.
+SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
 
 <a name="DocumentOptions"></a>
 ## type DocumentOptions
@@ -9975,7 +9978,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -12455,7 +12458,7 @@ const (
     // KeepRunning keeps the app running with no window on every
     // platform. Outside macOS nothing on screen is left to quit it,
     // so the app needs a way of its own: a tray icon (widget/tray)
-    // whose menu calls App.Quit, for instance.
+    // whose menu cancels RunApp's ctx, for instance.
     KeepRunning
 )
 ```

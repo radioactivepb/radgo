@@ -84,6 +84,54 @@ type axElem struct {
 	by    darwin.ID
 	below []darwin.ID
 	index int
+	cell  axCell
+}
+
+// axCell is the cell of a row whose node has no children, and the text in
+// it: VoiceOver's cursor goes from cell to cell, and stops on no row
+// without one (#246). obj is 0 when there is none.
+type axCell struct {
+	obj, text darwin.ID
+	str       string
+	size      darwin.Size
+}
+
+// show makes the cell in row if there is none, and has it show str.
+func (c *axCell) show(row darwin.ID, str string, size darwin.Size) {
+	if c.obj == 0 {
+		part := func(role string, parent darwin.ID) darwin.ID {
+			o := darwin.Class("NSAccessibilityElement").Send("alloc").Send("init")
+			o.Send("setAccessibilityElement:", true)
+			o.Send("setAccessibilityRole:", darwin.String(role))
+			o.Send("setAccessibilityEnabled:", true)
+			o.Send("setAccessibilityParent:", parent)
+			return o
+		}
+		*c = axCell{obj: part("AXCell", row)}
+		c.text = part("AXStaticText", c.obj)
+		c.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Len: 1})
+		c.obj.Send("setAccessibilityChildren:", nsArray([]darwin.ID{c.text}))
+	}
+	if str != c.str {
+		c.text.Send("setAccessibilityValue:", darwin.String(str))
+		c.str = str
+	}
+	if size != c.size {
+		c.obj.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
+		c.text.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
+		c.size = size
+	}
+}
+
+// drop releases the cell, if any.
+func (c *axCell) drop() {
+	for _, o := range []darwin.ID{c.text, c.obj} {
+		if o != 0 {
+			o.Send("setAccessibilityParent:", darwin.ID(0)) // see destroy
+			o.Release()
+		}
+	}
+	*c = axCell{}
 }
 
 var axActions = []struct {
@@ -500,6 +548,14 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 		e.obj.Send("setAccessibilityDisclosedByRow:", darwin.ID(0))
 		e.obj.Send("setAccessibilityDisclosedRows:", darwin.ID(0))
 	}
+	if e.cell.obj != 0 {
+		e.obj.Send("setAccessibilityChildren:", darwin.ID(0))
+		e.cell.drop()
+	}
+	// AppKit or an assistive technology may keep the element. It does not
+	// keep its parent, whose memory another element, even one inside this
+	// one, may get.
+	e.obj.Send("setAccessibilityParent:", darwin.ID(0))
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
 	axTexts.Delete(e.obj)
@@ -553,6 +609,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
+	if n.Role == RoleTable && bareCells(w.tree, n) {
+		p.role = "AXGroup"
+	}
 	var old *axProps
 	if !created {
 		old = &e.props
@@ -580,6 +639,14 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 			shown := *v.(*axShown)
 			shown.links = links
 			axTexts.Store(e.obj, &shown)
+		}
+	}
+	if n.Role == RoleTreeItem || n.Role == RoleTableRow {
+		if len(kids) == 0 {
+			e.cell.show(e.obj, p.label, p.frame.Size)
+			kids = []darwin.ID{e.cell.obj}
+		} else if e.cell.obj != 0 {
+			defer e.cell.drop() // once it is no child
 		}
 	}
 	if !slices.Equal(kids, e.kids) {
@@ -644,6 +711,9 @@ func (a *Adapter) setRows(w *axWindow, e *axElem) {
 		}
 		if r.index != i {
 			r.obj.Send("setAccessibilityIndex:", i)
+			if r.cell.obj != 0 {
+				r.cell.obj.Send("setAccessibilityRowIndexRange:", darwin.Range{Loc: uint64(i), Len: 1})
+			}
 			r.index = i
 		}
 	}
@@ -973,6 +1043,9 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	}
 	if valueChanged && !isNew {
 		post(obj, "AXValueChanged")
+	}
+	if p.level >= 0 && p.expanded != old.expanded && !isNew {
+		post(obj, map[bool]string{true: "AXRowExpanded", false: "AXRowCollapsed"}[p.expanded])
 	}
 }
 

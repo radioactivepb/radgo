@@ -66,6 +66,10 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ## Dated log
 
+### 2026-12-23
+
+- [radlib] 2026-12-23, engineer-senior (Opus 5.6) on v0.4-24-filesync-batch, #24: storage/filesync flushes copies in batches of up to 128 open files or 64 MB, because one fsync for each took 10 ms on btrfs. (1) The order that power cuts depend on stays: content on disk, then the name, then the folder, then the state. (2) On Linux syncfs comes first and then an fsync for each file all the same. Many fsyncs at once are slower than one after the other on btrfs (measured), and syncfs does not report errors on old kernels. On macOS each file gets fsync and each drive one F_FULLFSYNC; on Windows eight full flushes run at once, because the flush without a drive sync is not there on every file system. (3) A file that does not fit is reported and the rest goes on; before, the sync stopped there. Larger files are then not tried again in that run. Moves stay safe, since the old place is only removed after the copy. (4) The originals are flushed too, however old they look: on FAT Linux gives the modification time as the change time, and a slow drive may be minutes behind (review). In a batch that costs next to nothing. (5) ENOSPC from a flush can be about every file of a batch (NFS, SMB), so those are copied again one by one, the smallest first.
+
 ### 2026-12-22
 
 - [radlib] 2026-12-22, engineer (Sonnet 5.6, reviewed by Opus 5.6) on v0.4-61-wincom-fold, #61: sys/launcher, sys/trash and text/ocr call COM through internal/wincom; their private copies are gone. Each keeps its own apartment and thread. sys/trash's progress sink is a wincom object that is not agile (`Interface.NotAgile`), so the shell calls it only in the single-threaded apartment that made it, and a delete whose state cannot be found is refused. text/ocr's test that out-parameters are on the heap (#74) now reads wincom.Call.

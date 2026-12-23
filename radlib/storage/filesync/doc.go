@@ -21,6 +21,9 @@
 //   - Clocks never decide which version wins. They may be wrong.
 //   - A sync that was interrupted, by a crash or a power cut too, is made
 //     good by the next one.
+//   - A copy gets its name only once it is on disk as a whole. A file that
+//     the disk has no room for is reported (ErrDiskFull), and the others are
+//     synced.
 //
 // # Quick start
 //
@@ -104,7 +107,7 @@
 // A file or folder that was moved is copied again on the other side, and the
 // old copy is kept as an old version. So moving much needs as much free space
 // there. Files are read once more by the sync after the one that copied them.
-// A sync needs about 2 KB of memory per file.
+// A sync needs about 2 KB of memory per file, and has up to 128 files open.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

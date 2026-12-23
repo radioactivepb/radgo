@@ -20,6 +20,7 @@ var (
 const (
 	movefileWriteThrough = 0x8
 
+	errTooManyOpen        syscall.Errno = 4
 	errorAccessDenied     syscall.Errno = 5
 	errorNotSameDevice    syscall.Errno = 17
 	errorSharingViolation syscall.Errno = 32
@@ -36,6 +37,8 @@ func checkName(name string) error { return windowsName(name) }
 func isFull(err error) bool {
 	return errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleDiskFull)
 }
+
+func isTooManyOpen(err error) bool { return errors.Is(err, errTooManyOpen) }
 
 func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
 
@@ -153,8 +156,12 @@ func syncRead(f *os.File) error {
 	return syscall.FlushFileBuffers(h)
 }
 
-// syncFolder does nothing: MOVEFILE_WRITE_THROUGH has seen to it.
-func syncFolder(*os.Root) error { return nil }
+// foldersNeedSync is false: MOVEFILE_WRITE_THROUGH has seen to it.
+const foldersNeedSync = false
+
+func syncFolder(*os.File) error { return nil }
+
+func flushAll(list []flushFile) []error { return flushEach(list) }
 
 // longPath gives an absolute path the \\?\ prefix. That lifts the old limit
 // of 260 characters, and keeps Windows from dropping dots and spaces at the

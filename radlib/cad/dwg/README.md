@@ -172,7 +172,7 @@ Read reads an R2000 (AC1015) DWG file into a drawing. It is meant for checking f
 
 The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches (INSUNITS 1) and unitless (0) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees (so they can differ from the DXF values in the last bits), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII, which Write never stores, are read as Windows\-1252. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
 
-A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous.
+A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in any case) reads as NoPlot, whatever the file says.
 
 Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight (the zero Style.Lineweight).
 
@@ -253,7 +253,7 @@ Strings are stored as ASCII bytes (R2000 has no Unicode strings): other characte
 
 A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as cad/dxf stores them: an arc whose angles differ by 360 degrees or more either way (|EndAngle\-StartAngle| \>= 360) is stored as a circle. Otherwise the counterclockwise sweep is taken from the angle difference before the angles are reduced to one turn, so a near\-full turn whose stored angles round to equal (such as 0 to \-1e\-15, or \-10 to \-10\-1e\-14) is stored as a circle, and an arc that sweeps nothing or a sliver whose stored angles round to equal (10 to 10, \-1e\-15 to 0) is stored as an arc with equal angles.
 
-Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]. A layer's linetype that the drawing does not list is written as Continuous.
+Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
 

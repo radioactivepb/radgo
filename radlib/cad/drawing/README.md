@@ -775,7 +775,7 @@ Layer is a layer table entry. Entities refer to it by Name through [Style](<#Sty
 Layer names are case\-insensitive in CAD files, and the writers keep the first of names that differ only in case. Two layers are special:
 
 - Every file has a layer "0". Without an entry of that name it is white and plain. The first entry named "0" gives its settings, and its colour if ACI or TrueColor is set. If neither is, cad/dxf leaves the layer white, and cad/dwg takes Color from the last entry named "0". Layer 0 is the current layer of the files, which CAD programs do not let anyone freeze, so Frozen is written as Off for it.
-- DEFPOINTS (in any case) never plots, whatever NoPlot is: AutoCAD refuses a DXF file where it does. The readers report it as NoPlot.
+- DEFPOINTS (in any case) never plots, whatever NoPlot is: AutoCAD refuses a DXF file where it does. The readers report it as NoPlot, in files of other programs too.
 
 The readers set ACI, so to give a layer that was read another colour, set ACI to zero (or to the new index) as well as changing Color.
 
@@ -790,13 +790,12 @@ type Layer struct {
     Color Color
     // ACI is the AutoCAD Color Index of the layer, 1 to 255. Zero, and any
     // other value outside that range (ACIByLayer and ACIByBlock, too),
-    // means the index nearest to Color ([NearestACI]). The readers leave it
-    // zero for index 7 with a true colour, since a writer would drop the
-    // true colour.
+    // means the index nearest to Color ([NearestACI]). The readers give the
+    // index of the file, and zero when the file's is not from 1 to 255.
     ACI int
     // TrueColor also writes Color as a 24-bit colour, in DXF files of
-    // R2004 and later. As in Style, it is ignored when the index is 7. DWG
-    // files (R2000) hold only the index.
+    // R2004 and later. Unlike [Style].TrueColor, it is written with every
+    // index, 7 too. DWG files (R2000) hold only the index.
     TrueColor bool
     // Lineweight is the plotted line weight in 1/100 mm of the entities
     // whose weight is LineweightByLayer. Values that are not one of
@@ -810,8 +809,11 @@ type Layer struct {
     Hairline bool
     // Linetype is a linetype name from [Drawing.Linetypes] (any case) for
     // the entities whose linetype is ByLayer. Empty, "ByLayer", "ByBlock"
-    // and a name with no table entry mean Continuous, a solid line, which
-    // the readers give as empty.
+    // and a name with no table entry mean Continuous, a solid line. The
+    // readers give the first three as empty. For a name that a file of
+    // another program does not define, [git.radon.win/radon/radgo/radlib/cad/dxf.Read]
+    // keeps the name and [git.radon.win/radon/radgo/radlib/cad/dwg.Read]
+    // gives empty.
     Linetype string
     // Off hides the layer's entities and keeps them out of plots.
     Off bool

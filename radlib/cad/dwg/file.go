@@ -283,8 +283,18 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	}
 	// Before the entities add linetypes: a layer uses only listed ones, as
 	// in cad/dxf. ByLayer, ByBlock and Continuous are never in the map.
+	// Spaces around a name do not count, as in cad/dxf.
+	trimmed := map[string]uint64{}
+	for _, lt := range b.ltypeL {
+		if k := key(strings.TrimSpace(lt.name)); trimmed[k] == 0 {
+			trimmed[k] = lt.handle
+		}
+	}
+	for _, k := range []string{"", "BYLAYER", "BYBLOCK", "CONTINUOUS"} {
+		delete(trimmed, k)
+	}
 	for _, l := range b.layerL {
-		l.ltype = b.ltypes[key(l.set.Linetype)]
+		l.ltype = trimmed[key(strings.TrimSpace(l.set.Linetype))]
 	}
 
 	b.prepareSheets()

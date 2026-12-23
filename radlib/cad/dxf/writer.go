@@ -140,8 +140,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // drawing does not list is written with the ByLayer linetype or the
 // Standard style, and a layer that does so is Continuous. Lineweights
 // become the nearest standard weight. Layers "0" and DEFPOINTS follow the
-// rules in [drawing.Layer], and a layer's true colour is written for R2004
-// and later. An
+// rules in [drawing.Layer]: set ACI to colour layer "0". A layer's true
+// colour is written for R2004 and later, whatever its index. An
 // arc whose angles differ by 360 degrees or more either way, or that is
 // a full turn to within a rounding step of the written angles, is
 // written as a circle, and an
@@ -896,7 +896,7 @@ func (w *writer) layerRecord(owner string, l *drawing.Layer) {
 	} else {
 		w.pair(62, aci)
 	}
-	if l.TrueColor && w.ver >= string(R2004) && aci != 7 {
+	if l.TrueColor && w.ver >= string(R2004) {
 		w.pair(420, int(l.Color.R)<<16|int(l.Color.G)<<8|int(l.Color.B))
 	}
 	lt, ok := w.linetype(l.Linetype)

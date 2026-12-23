@@ -42,6 +42,7 @@ func layerDrawing() *drawing.Drawing {
 			{Name: "lt ByLayer", Linetype: "ByLayer"},
 			{Name: "lt ByBlock", Linetype: "ByBlock"},
 			{Name: "lt unknown", Linetype: "nowhere"},
+			{Name: "lt spaces", Linetype: " DASHED "},
 			{Name: "off", Off: true, ACI: 7},
 			{Name: "frozen", Frozen: true},
 			{Name: "locked", Locked: true},
@@ -79,7 +80,7 @@ func storedLayer(l drawing.Layer) drawing.Layer {
 	case l.Lineweight < 0:
 		l.Lineweight, l.Hairline = 0, false
 	}
-	if strings.EqualFold(l.Linetype, "DASHED") {
+	if strings.EqualFold(strings.TrimSpace(l.Linetype), "DASHED") {
 		l.Linetype = "DASHED"
 	} else {
 		l.Linetype = ""
@@ -135,6 +136,44 @@ func TestLayerSettings(t *testing.T) {
 		if !reflect.DeepEqual(fromDXF.Entities, fromDWG.Entities) {
 			t.Errorf("%s: entities differ", v)
 		}
+	}
+}
+
+// A true colour on the first entry of layer "0" is its colour: a later
+// entry's Color does not replace it.
+func TestLayerZeroTrueColor(t *testing.T) {
+	d := &drawing.Drawing{Layers: []drawing.Layer{
+		{Name: "0", Color: drawing.Color{R: 255}, TrueColor: true},
+		{Name: "0", Color: drawing.Color{B: 255}},
+	}}
+	got, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aci := layerNamed(t, got, "0").ACI; aci != 1 {
+		t.Errorf("layer 0 has ACI %d, want 1", aci)
+	}
+}
+
+// Spaces around a linetype name, in the table or the layer, do not count.
+func TestLayerLinetypeSpaces(t *testing.T) {
+	d := &drawing.Drawing{
+		Linetypes: []drawing.Linetype{{Name: " DASHED ", Pattern: []float64{1, -1}}},
+		Layers:    []drawing.Layer{{Name: "L", Linetype: "dashed"}},
+	}
+	got, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lt := layerNamed(t, got, "L").Linetype; strings.TrimSpace(lt) != "DASHED" {
+		t.Errorf("linetype %q, want DASHED", lt)
+	}
+}
+
+// DEFPOINTS reads as NoPlot from a file where it plots.
+func TestReadDefpointsPlotting(t *testing.T) {
+	if l := readLayer("DefPoints", layerPlots, 7); !l.NoPlot {
+		t.Errorf("got %+v, want NoPlot", l)
 	}
 }
 
@@ -255,14 +294,11 @@ func FuzzLayers(f *testing.F) {
 		if got, _ := roundTrip(t, d); layerNamed(t, got, name) != want {
 			t.Errorf("DWG: got %+v\nwant %+v", layerNamed(t, got, name), want)
 		}
-		if strings.EqualFold(strings.TrimSpace(lt), "DASHED") {
-			want.Linetype = "DASHED" // cad/dxf trims names
-		}
 		if name == "0" && !in.TrueColor && (aci < 1 || aci > 255) {
 			want.ACI, want.Color = 7, drawing.ACIColor(7) // Color alone does not count
 		}
 		for _, v := range []dxf.Version{dxf.R2000, dxf.R2004} {
-			if v == dxf.R2004 && in.TrueColor && want.ACI != 7 {
+			if v == dxf.R2004 && in.TrueColor {
 				want.TrueColor, want.Color = true, in.Color
 			}
 			var buf bytes.Buffer

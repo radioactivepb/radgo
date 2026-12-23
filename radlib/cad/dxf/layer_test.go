@@ -52,7 +52,8 @@ func TestLayerGroups(t *testing.T) {
 		{drawing.Layer{Linetype: "none"}, R2000, "70=0 62=7 6=Continuous 370=-3"},
 		{drawing.Layer{Color: blue, ACI: 5, TrueColor: true}, R2000, "70=0 62=5 6=Continuous 370=-3"},
 		{drawing.Layer{Color: blue, ACI: 5, TrueColor: true}, R2004, "70=0 62=5 420=686280 6=Continuous 370=-3"},
-		{drawing.Layer{Color: blue, ACI: 7, TrueColor: true}, R2018, "70=0 62=7 6=Continuous 370=-3"},
+		{drawing.Layer{Color: blue, ACI: 7, TrueColor: true}, R2018, "70=0 62=7 420=686280 6=Continuous 370=-3"},
+		{drawing.Layer{Color: drawing.Color{R: 250, G: 250, B: 250}, TrueColor: true}, R2004, "70=0 62=7 420=16448250 6=Continuous 370=-3"},
 		{drawing.Layer{Color: blue, ACI: 5, TrueColor: true, Off: true, Frozen: true, Locked: true, NoPlot: true, Lineweight: 200, Linetype: "DASHED"},
 			R2018, "70=5 62=-5 420=686280 6=DASHED 290=0 370=200"},
 	} {
@@ -95,6 +96,18 @@ func TestSpecialLayers(t *testing.T) {
 	}
 }
 
+// DEFPOINTS reads as NoPlot from a file that does not say so.
+func TestReadDefpointsPlotting(t *testing.T) {
+	file := "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nDefPoints\n290\n1\n0\nENDTAB\n0\nENDSEC\n0\nEOF\n"
+	d, err := Read(strings.NewReader(file), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Layers) != 1 || !d.Layers[0].NoPlot {
+		t.Errorf("got %+v, want NoPlot", d.Layers)
+	}
+}
+
 // What Read makes of odd LAYER groups. None of them stopped it before it
 // looked at them, and none does now.
 func TestReadLayerGroups(t *testing.T) {
@@ -107,7 +120,7 @@ func TestReadLayerGroups(t *testing.T) {
 		"62 300":                    {},
 		"62 -300":                   {Off: true},
 		"62 5 420 686280":           {ACI: 5, Color: drawing.Color{R: 10, G: 120, B: 200}, TrueColor: true},
-		"62 7 420 686280":           {Color: drawing.Color{R: 10, G: 120, B: 200}, TrueColor: true},
+		"62 7 420 686280":           {ACI: 7, Color: drawing.Color{R: 10, G: 120, B: 200}, TrueColor: true},
 		"70 1":                      {ACI: 7, Color: white, Frozen: true},
 		"70 4":                      {ACI: 7, Color: white, Locked: true},
 		"70 114":                    {ACI: 7, Color: white}, // bits that mean something else

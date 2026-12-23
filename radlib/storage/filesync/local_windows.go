@@ -27,6 +27,7 @@ const (
 	errorAccessDenied     syscall.Errno = 5
 	errorNotSameDevice    syscall.Errno = 17
 	errorSharingViolation syscall.Errno = 32
+	errorWriteProtect     syscall.Errno = 19
 	errorHandleDiskFull   syscall.Errno = 39
 	errorDiskFull         syscall.Errno = 112
 	errorDirNotEmpty      syscall.Errno = 145
@@ -188,7 +189,7 @@ func movesWait(d *folder) bool {
 		return false
 	}
 	f, err := openWritable(d)
-	if err != nil && !errors.Is(err, fs.ErrPermission) {
+	if err != nil && !mayNotWrite(err) {
 		return false // for now: perhaps somebody else has it open
 	}
 	if err == nil {
@@ -196,6 +197,12 @@ func movesWait(d *folder) bool {
 	}
 	d.lazy[d.path] = err == nil
 	return err == nil
+}
+
+// mayNotWrite reports whether an error says that we have no right to write
+// there, or that nobody can.
+func mayNotWrite(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, errorWriteProtect)
 }
 
 func localNTFS(f *os.File) bool {
@@ -239,10 +246,11 @@ func openWritable(d *folder) (*os.File, error) {
 }
 
 // needNotSync reports whether an error that keeps a folder from being
-// opened for syncDirs is none: if we have no right to, and no move there
-// relied on it.
+// opened for syncDirs is none: if no move there relied on it, and we have no
+// right to or know that it has no use.
 func (l *local) needNotSync(p string, err error) bool {
-	return errors.Is(err, fs.ErrPermission) && !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))]
+	wait, sure := l.lazy[filepath.Join(l.path, filepath.FromSlash(p))]
+	return !wait && (mayNotWrite(err) || sure && !errors.Is(err, fs.ErrNotExist))
 }
 
 // openForSync opens a folder for its flush, or returns nil if that has no
@@ -260,8 +268,14 @@ func openForSync(d *folder) (f *os.File, err error) {
 	return f, err
 }
 
-// syncFolder makes the names in a folder durable.
-func syncFolder(f *os.File) error { return f.Sync() }
+// syncFolder makes the names in a folder durable. On a write-protected drive
+// they are.
+func syncFolder(f *os.File) error {
+	if err := f.Sync(); !errors.Is(err, errorWriteProtect) {
+		return err
+	}
+	return nil
+}
 
 func flushAll(list []flushFile) []error { return flushEach(list) }
 

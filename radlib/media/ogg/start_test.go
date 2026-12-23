@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"math"
 	"testing"
 	"time"
 
@@ -31,6 +32,15 @@ func shift(t *testing.T, f []byte, cut int64) []byte {
 			t.Fatal(err)
 		}
 	}
+}
+
+func fresh(t *testing.T, f []byte) *Reader {
+	t.Helper()
+	r, err := NewReader(bytes.NewReader(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 func first(t *testing.T, r *Reader) media.Packet {
@@ -223,6 +233,26 @@ func TestSameSerial(t *testing.T) {
 	if all := drain(t, r); len(r.Tracks()) != 2 {
 		t.Fatalf("%d packets, %d tracks", len(all), len(r.Tracks()))
 	}
+	// At the end of the first group and past it, the second one follows.
+	for _, r := range []*Reader{r, fresh(t, f.Bytes())} {
+		for _, at := range []time.Duration{n * 20 * time.Millisecond, time.Hour} {
+			if len(r.Tracks()) == 1 && at < time.Hour {
+				continue // #156
+			}
+			if err := r.Seek(1, at); err != nil {
+				t.Fatal(err)
+			}
+			all := drain(t, r)
+			for _, p := range all {
+				if p.Track > 2 || int(p.Data[3]) != p.Track {
+					t.Fatalf("Seek(1, %v): packet of group %d on track %d", at, p.Data[3], p.Track)
+				}
+			}
+			if len(all) > n+10 || len(r.Tracks()) > 2 {
+				t.Errorf("Seek(1, %v): %d packets, %d tracks", at, len(all), len(r.Tracks()))
+			}
+		}
+	}
 	for i := 0; i < n; i += 97 {
 		seek(1, i)
 		seek(2, i)
@@ -353,5 +383,172 @@ func TestSeekStartTwoTracks(t *testing.T) {
 	}
 	if len(r.Tracks()) != 4 {
 		t.Errorf("%d tracks", len(r.Tracks()))
+	}
+}
+
+// TestLastPageFull: a packet that is cut short is on the page marked as the
+// last one, also when it fills the page, so that its length is not lost.
+func TestLastPageFull(t *testing.T) {
+	for _, size := range []int{1, 400, 1200, 1600, 4096} {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		w.PageSize = size
+		if _, err := w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, CodecDelay: 312}); err != nil {
+			t.Fatal(err)
+		}
+		pkt := append([]byte{0xf8}, make([]byte, 399)...)
+		for i := range int64(4) {
+			before := buf.Len()
+			p := media.Packet{Track: 1, PTS: i * 960, Data: pkt}
+			if i == 3 {
+				p.Duration = 100
+			}
+			if err := w.WritePacket(p); err != nil {
+				t.Fatal(err)
+			}
+			if size == 1 && i < 3 && buf.Len() == before {
+				t.Errorf("packet %d waits", i)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for i, p := range drain(t, fresh(t, buf.Bytes())) {
+			if p.PTS != int64(i)*960 || i == 3 && p.Duration != 100 {
+				t.Errorf("page size %d: packet %d at %d for %d", size, i, p.PTS, p.Duration)
+			}
+		}
+	}
+}
+
+// TestSeekVorbis: packets have the same times after a Seek as before, also
+// when each goes over the border of a page.
+func TestSeekVorbis(t *testing.T) {
+	src := open(t, "sine.ogg")
+	tr, in := src.Tracks()[0], drain(t, src)
+	for _, size := range []int{1, 300, 4096} {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		w.PageSize = size
+		if _, err := w.AddTrack(tr); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range in {
+			if err := w.WritePacket(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r := fresh(t, buf.Bytes())
+		all := drain(t, r)
+		if len(all) != len(in) {
+			t.Fatalf("page size %d: %d packets, want %d", size, len(all), len(in))
+		}
+		for i := range all {
+			if all[i].PTS != in[i].PTS || all[i].Duration != in[i].Duration {
+				t.Fatalf("page size %d: packet %d at %d for %d, want %d for %d", size, i, all[i].PTS, all[i].Duration, in[i].PTS, in[i].Duration)
+			}
+		}
+		for i := range all {
+			if err := r.Seek(1, media.ToDuration(all[i].PTS, tr.Timescale)); err != nil {
+				t.Fatal(err)
+			}
+			got := drain(t, r)
+			want := all[len(all)-len(got):]
+			for j, p := range got {
+				if p.PTS != want[j].PTS || p.Duration != want[j].Duration {
+					t.Fatalf("page size %d: after Seek to packet %d, packet %d at %d for %d, want %d for %d", size, i, len(all)-len(got)+j, p.PTS, p.Duration, want[j].PTS, want[j].Duration)
+				}
+			}
+		}
+	}
+}
+
+// TestLateStream: a stream that begins while another one goes on, which the
+// format does not allow, does not keep Seek from the pages after it.
+func TestLateStream(t *testing.T) {
+	const n = 3000
+	a, b := opusFile(t, n, 1), opusFile(t, 100, 2)
+	cut := 0
+	pr := NewPageReader(bytes.NewReader(a))
+	for range 40 {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut = int(pg.Pos)
+	}
+	r := fresh(t, bytes.Join([][]byte{a[:cut], b, a[cut:]}, nil))
+	drain(t, r)
+	for i := 0; i < n; i += 111 {
+		if err := r.Seek(1, time.Duration(i)*20*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		p := first(t, r)
+		if j := int(p.Data[1]) | int(p.Data[2])<<8; p.Track != 1 || j > i || j < i-15 {
+			t.Errorf("Seek to packet %d goes to %d of track %d", i, j, p.Track)
+		}
+	}
+}
+
+// TestShortTrack: a track of one page that ends early has the same times
+// after a Seek of another track, and granule positions out of all measure
+// do not turn into times of the other sign.
+func TestShortTrack(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	w.PageDuration = 0.5
+	for range 2 {
+		if _, err := w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, CodecDelay: 312}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range int64(100) {
+		p := media.Packet{Track: 1, PTS: i * 960, Data: []byte{0xf8, byte(i), 0}}
+		if err := w.WritePacket(p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Track = 2; i < 4 {
+			if i == 3 {
+				p.Duration = 100
+			}
+			if err := w.WritePacket(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := fresh(t, buf.Bytes())
+	drain(t, r)
+	if err := r.Seek(1, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, p := range drain(t, r) {
+		if p.PTS != int64(p.Data[1])*960 {
+			t.Errorf("packet %d of track %d at %d", p.Data[1], p.Track, p.PTS)
+		}
+		if p.Track == 2 {
+			n++
+		}
+	}
+	if n != 4 {
+		t.Errorf("%d packets of the short track", n)
+	}
+	f := opusFile(t, 20, 0)
+	for _, cut := range []int64{math.MaxInt64, math.MaxInt64 - 1e6, math.MinInt64 + 1e6} {
+		r := fresh(t, shift(t, f, cut))
+		if d := r.Tracks()[0].Duration; d < 0 || cut > 0 && d != 0 {
+			t.Errorf("cut %d: Duration %d", cut, d)
+		}
+		for _, p := range drain(t, r) {
+			if (p.PTS < 0) != (cut > 0) {
+				t.Fatalf("cut %d: PTS %d", cut, p.PTS)
+			}
+		}
 	}
 }

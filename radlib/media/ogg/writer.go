@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/pktdur"
 )
 
 // Writer multiplexes tracks into an Ogg file. It implements media.Muxer
@@ -73,6 +74,8 @@ type wstream struct {
 	lastGran int64
 	rate     int64
 	nPkts    int
+	vorbis   *pktdur.Vorbis
+	short    bool  // the last packet in segs is cut short, so it is the end
 	keyFrame int64 // Theora: number (from 1) of the last key frame; 0 before one
 	// cont is true when the last page written ended mid-packet, so the
 	// next page carries FlagContinued. It lives here, not in flush,
@@ -141,6 +144,9 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 		}
 		s.headers = h
 		s.rate = int64(t.SampleRate)
+		if t.Codec == media.CodecVorbis {
+			s.vorbis = pktdur.NewVorbis(h[0], h[2])
+		}
 		if t.Codec == media.CodecTheora {
 			s.rate = int64(t.FrameRate + 0.5)
 		}
@@ -225,7 +231,9 @@ func (s *wstream) add(p []byte, gran int64) {
 	s.nPkts++
 }
 
-// flush writes full pages of s; with all, it writes everything pending.
+// flush writes full pages of s; with all, it writes everything pending. A
+// page that ends with a packet cut short waits for the next packet or Close:
+// only on the last page, marked as the end, does its granule position say so.
 func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 	pageSize := w.pageSize()
 	for len(s.segs) > 0 {
@@ -254,6 +262,9 @@ func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 					break
 				}
 			}
+		}
+		if nseg == len(s.segs) && s.short && !all {
+			return nil
 		}
 		pg := &Page{Flags: flags, Granule: gran, Serial: s.serial, Sequence: s.seq, Segments: s.segs[:nseg], Data: s.data[:size]}
 		if s.cont {
@@ -338,6 +349,16 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		}
 	}
 	s.add(p.Data, gran)
+	full := int64(0)
+	switch {
+	case s.t.Codec == media.CodecOpus:
+		full = OpusPacketSamples(p.Data)
+	case s.t.Codec == media.CodecFLAC:
+		full = pktdur.FLAC(p.Data, 0)
+	case s.vorbis != nil:
+		full = s.vorbis.Next(p.Data)
+	}
+	s.short = p.Duration > 0 && p.Duration < full
 	return w.flush(s, false, 0)
 }
 

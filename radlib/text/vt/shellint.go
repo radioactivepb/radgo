@@ -105,6 +105,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		return
 	case 'C':
 		s.settleHeld(true)
+		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState = 1
@@ -256,12 +257,13 @@ func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
 // redraws. track is as for Resize.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
+		s.settleCleared(0)
 		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
-	s.ptyCols = cols
+	s.ptyCols, s.ptyRows = cols, s.rows
 }
 
 // SetShellEditing says whether the shell is in the foreground, editing
@@ -287,6 +289,19 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
+}
+
+// clearOutput forgets the part of the last command's output that is on
+// the screen, which is being erased.
+func (s *Screen) clearOutput() {
+	total := s.hist.total
+	switch {
+	case s.outputState != 2:
+	case s.output[0].Line >= total:
+		s.outputState = 0
+	case s.output[1].Line >= total:
+		s.output[1] = Pos{Line: total}
+	}
 }
 
 // dropMarks forgets the prompt marks on lines a..b.

@@ -112,6 +112,24 @@ func findServer(ctx context.Context, name string) (string, error) {
 	return "", fmt.Errorf("%s is not installed", name)
 }
 
+// newEditor returns an editor on text, highlighted by path's language
+// in light or dark colours as r's theme is, also when that changes. It
+// sets r.OnThemeChange.
+func newEditor(r *widget.Root, path, text string) *widget.CodeEditor {
+	ed := widget.NewCodeEditor()
+	ed.SetText(text)
+	if g := grammars.ForFile(path, ""); g != nil {
+		hl := syntax.New(g, themes.ForMode(r.Theme().Scheme == widget.Dark))
+		ed.SetStyler(hl)
+		// The semantic tokens' colours come from hl's theme too.
+		r.OnThemeChange = func(t *widget.Theme) {
+			hl.SetTheme(themes.ForMode(t.Scheme == widget.Dark))
+			ed.Restyle()
+		}
+	}
+	return ed
+}
+
 func main() {
 	path := ""
 	if len(os.Args) > 1 {
@@ -150,12 +168,8 @@ func main() {
 	err = widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: filepath.Base(path) + " - lspedit", Width: 900, Height: 640},
 	}, func(r *widget.Root) widget.Widget {
-		ed := widget.NewCodeEditor()
-		ed.SetText(string(text))
+		ed := newEditor(r, path, string(text))
 		ed.UseTabs = lang == "go"
-		if g := grammars.ForFile(path, ""); g != nil {
-			ed.SetStyler(syntax.New(g, themes.LightPlus()))
-		}
 		status := widget.NewStatusBar()
 		say := func(s string) { status.SetText(name + ": " + s) }
 

@@ -347,17 +347,25 @@ const (
 // by the first item of plan that holds it, as NSMenu would look. An
 // ordinary app item's key stays the app's, also while the item is
 // disabled (see appKey). With no such item it quits, so that a dialog
-// never takes the way out away by accident.
+// never takes the way out away by accident. An item without
+// MenuRoleQuit that is called Quit or Exit is the app's Quit item too.
 func modalQuit(plan []nativeItem) quitAnswer {
 	switch it := itemWithKey(plan, "q", nsCommand); {
 	case it == nil:
 		return quitNow
-	case it.act == actApp && !it.quit:
+	case it.act == actApp && !it.quit && !quitTitle(it.title):
 		return quitToApp
 	case it.disabled:
 		return quitNothing
 	}
 	return quitNow
+}
+
+// quitTitle reports whether title is the English name of a Quit item, as
+// menus without roles go by their English titles.
+func quitTitle(title string) bool {
+	word, _, _ := strings.Cut(strings.TrimSpace(title), " ") // "Quit Notes"
+	return strings.EqualFold(word, "Quit") || strings.EqualFold(word, "Exit")
 }
 
 // itemWithKey returns the first item of plan, depth first, with the key

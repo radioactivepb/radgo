@@ -607,6 +607,19 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 	if len(t.stack) == depth+1 && t.stack[depth].list.List.Ordered != f.Ordered {
 		t.stack = t.stack[:depth]
 	}
+	// An item with a number of its own that the list before it would not
+	// give starts another list, as the editor shows it: the renderer
+	// keeps the two apart with the other delimiter.
+	if len(t.stack) == depth+1 && f.Ordered && f.start > 0 {
+		l := t.stack[depth].list
+		next := l.List.Start
+		for c := l.FirstChild; c != nil; c = c.Next {
+			next++
+		}
+		if f.start-1 != next {
+			t.stack = t.stack[:depth]
+		}
+	}
 	if len(t.stack) == depth {
 		start := 1
 		if f.start > 0 {

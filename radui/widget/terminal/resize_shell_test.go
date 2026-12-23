@@ -597,7 +597,10 @@ func TestViewResizeLineTallerThanBoth(t *testing.T) {
 				r.h.Frame()
 			}
 			r.v.Send([]byte("seq -f 'out%g' 1 40\r"))
-			r.waitFor("out40")
+			// The prompt after the output, not just the output: a
+			// resize before it is another case.
+			r.waitFor("out40\nrad@go")
+			r.settle()
 			size(110, 15)
 			r.settle()
 			var line strings.Builder

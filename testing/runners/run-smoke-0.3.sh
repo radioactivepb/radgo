@@ -730,6 +730,7 @@ do_install() {
   for f in "$HOME/.local/bin/qa2sys" "$HOME/.local/share/$APPID"; do
     [ -e "$f" ] && { skip "$f is there already"; return; }
   done
+  keep_mimeapps
   INSTALLED=1
   helper 120 install -command qa2sys || return
   limit 60 "$HOME/.local/bin/qa2sys" install status
@@ -741,6 +742,32 @@ do_install() {
   if has '^RESULT PASS uninstall'; then INSTALLED=0; else bad "uninstall: $(tail -n 1 "$OUT")"; fi
   f=$(find "$HOME/.local/bin/qa2sys" "$HOME/.local/share/$APPID" "$HOME/.local/share/applications" "$HOME/.local/share/icons" -name '*qa2sys*' 2>/dev/null | head -n 3 | tr '\n' ' ')
   if [ -n "$f" ]; then bad "left after uninstall: $f"; else note "nothing left after uninstall"; fi
+  check_desktop_lists
+}
+# The install items also look inside the files other programs share.
+# keep_mimeapps copies your mimeapps.list before the install (and only
+# reads it); check_desktop_lists compares it, byte for byte, afterwards.
+keep_mimeapps() {
+  local f
+  rm -f "${TMP:?}/mimeapps.before"
+  f="$(config_dir)/mimeapps.list"
+  [ ! -e "$f" ] || cp "$f" "$TMP/mimeapps.before" || bad "could not copy $f to compare it later"
+}
+check_desktop_lists() {
+  local list cache
+  list="$(config_dir)/mimeapps.list"
+  cache="${XDG_DATA_HOME:-${HOME:?}/.local/share}/applications/mimeinfo.cache"
+  if [ -e "$TMP/mimeapps.before" ]; then
+    if cmp -s "$TMP/mimeapps.before" "$list"; then note "mimeapps.list is as before"
+    else
+      bad "$list is not as before the install"
+      diff "$TMP/mimeapps.before" "$list" >> "$LOG" 2>&1
+    fi
+  elif [ -e "$list" ]; then
+    bad "$list was not there before the install and is left"
+    cat "$list" >> "$LOG"
+  fi
+  if grep -qF -- "$APPID.desktop" "$cache" 2>/dev/null; then bad "$cache still lists $APPID.desktop"; fi
 }
 
 root_process() { [ -n "$1" ] && [ "$(ps -o user= -p "$1" 2>/dev/null | tr -d ' ')" = root ]; }

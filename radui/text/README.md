@@ -45,13 +45,17 @@ Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "sligh
 
 ### Line breaking
 
-Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
+Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. Where these scripts wrap may change in any release, as the lists and the algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
 
 ### Units and concurrency
 
 Face sizes and every measurement (advances, metrics, layout positions) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.
 
 A parsed Font is read\-only and safe for concurrent use, so one set of fonts can serve every window and goroutine. Faces and Layouts are plain values: share them read\-only, or give each goroutine its own. A Renderer (its glyph cache) and a Catalog are for one goroutine at a time.
+
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

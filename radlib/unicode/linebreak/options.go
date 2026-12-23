@@ -9,8 +9,6 @@ import (
 // (Line_Break class SA: Thai, Lao, Khmer, Myanmar and similar scripts),
 // which UAX #14 leaves to the implementation. A Dictionary must be safe
 // for concurrent use.
-//
-// Experimental: new in 0.3.
 type Dictionary interface {
 	// WordBreaks appends to dst the indexes into run (counted in runes)
 	// where a new word starts, excluding 0 and len(run), in increasing
@@ -32,8 +30,6 @@ type Dictionary interface {
 
 // Options adjusts line breaking. A nil *Options means all defaults, the
 // behaviour of [Segments], [Breaks] and [NewBreaker].
-//
-// Experimental: new in 0.3.
 type Options struct {
 	// Dictionary, if not nil, adds break opportunities inside runs of
 	// SA characters at the word boundaries it reports. Breaks at the

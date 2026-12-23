@@ -68,12 +68,14 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. The data is checked against emoji-test.txt and
-// CLDR's JSON at generation and in the tests; the search ranking is this
-// package's own and may change. Shortcodes cover the emoji gemoji 4.1.0
-// knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none.
-// Names for emoji newer than the CLDR data fall back to the English name
-// from emoji-test.txt.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what is marked
+// Experimental. The data is checked against emoji-test.txt and CLDR's JSON
+// at generation and in the tests; the search ranking is this package's own
+// and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji
+// 15.0 and earlier, base emoji only); newer emoji have none. Names for
+// emoji newer than the CLDR data fall back to the English name from
+// emoji-test.txt.
 package emoji
 
 import (

@@ -157,3 +157,9 @@ func allocated(f func()) uint64 {
 	runtime.ReadMemStats(&m1)
 	return m1.TotalAlloc - m0.TotalAlloc
 }
+
+func TestErrTooManyRulesIsErrTooLarge(t *testing.T) {
+	if !errors.Is(ErrTooManyRules, ErrTooLarge) {
+		t.Error("ErrTooManyRules does not wrap ErrTooLarge")
+	}
+}

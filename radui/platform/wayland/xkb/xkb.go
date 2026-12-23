@@ -28,6 +28,11 @@
 // A Keymap is read-only after Parse and may be used from several
 // goroutines. The functions in this package are pure and are safe for
 // concurrent use.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package xkb
 
 import (

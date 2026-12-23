@@ -37,6 +37,8 @@
 //
 // # Status
 //
-// Experimental: results may change in any release, as the word lists
-// and the algorithm follow ICU.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Where a line may break
+// inside a word of these scripts may change in any release, as the word
+// lists and the algorithm follow ICU.
 package dict

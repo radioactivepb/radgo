@@ -24,6 +24,11 @@ Only Experimental packages broke:
 - `radlib/image/svg`: `Filter.Primitives` and `Primitive` are removed. A filter is now a typed `filtergraph.Graph`.
 - `radlib/sys/hotkey`, Windows only: `Manager` is no longer comparable (no `==`, no map key).
 
+And if you were on 0.3, because these did not exist in 0.2.1:
+
+- `radlib/text/linkify`: `DefaultSchemes` is a function. Write `linkify.DefaultSchemes()`; to link other schemes, set `Options.Schemes`.
+- `radlib/doc/xlsx`: `Rule.Operator` and `Validation.Operator` are an `Operator`, `Validation.Type` a `ValidationType`, `Validation.ErrorStyle` an `ErrorStyle` and `Threshold.Type` a `ThresholdType`. String literals still compile; a `string` variable needs a conversion, such as `xlsx.Operator(s)`.
+
 ## 0.3
 
 The [0.3.0 release notes](../release/v0.3.0-notes.md#upgrading-from-021) have the full list. Check these first:

@@ -44,8 +44,6 @@ const maxWriteDepth = 32
 // Images whose size is 0 are shown at their pixel size at 96 dpi;
 // those that are not PNG, JPEG or GIF and have no size are 1 inch
 // square.
-//
-// Experimental: new in 0.3.
 func WriteText(w io.Writer, d *docx.Document) error {
 	if d == nil {
 		return errors.New("odf: nil document")

@@ -42,7 +42,7 @@ New starts one goroutine that reads from the stream, and handlers run on gorouti
 
 ### Status
 
-Experimental: tested against itself over in\-memory pipes (with \-race), against hand\-written messages from the JSON\-RPC 2.0 specification's examples, and by fuzzing the reader; not yet against a real language server or another JSON\-RPC implementation.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested over in\-memory pipes (with \-race), against hand\-written messages from the JSON\-RPC 2.0 specification's examples and by fuzzing the reader. CI's net/lsp tests run it against gopls and clangd.
 
 <details><summary>Example</summary>
 <p>

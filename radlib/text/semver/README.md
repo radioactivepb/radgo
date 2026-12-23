@@ -102,7 +102,7 @@ Parse agrees with the specification's suggested regular expression on a list wri
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; it graduates to Stable after a review pass (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

@@ -34,7 +34,7 @@ Lost on the way: attributes (classes, styles, ids), colspan and rowspan (spanned
 
 ### Converting to Markdown
 
-RenderMarkdown writes any tree Parse makes, changed or built in code, back as Markdown for the given Options. Parsing its output gives the same tree in kinds, text and the fields that carry meaning; source positions, setext headings on one line, indented code and link reference definitions are not kept \(RenderMarkdown lists the details\). A tree Parse could not have made, such as a link inside a link, returns an error wrapping ErrInvalidTree. RenderMarkdown is experimental, new in 0.3.
+RenderMarkdown writes any tree Parse makes, changed or built in code, back as Markdown for the given Options. Parsing its output gives the same tree in kinds, text and the fields that carry meaning; source positions, setext headings on one line, indented code and link reference definitions are not kept (RenderMarkdown lists the details). A tree Parse could not have made, such as a link inside a link, returns an error wrapping ErrInvalidTree.
 
 ### The syntax tree
 
@@ -98,8 +98,6 @@ const DefaultFromHTMLMaxDepth = html.DefaultMaxDepth
 
 <a name="DefaultMaxMarkdownBytes"></a>DefaultMaxMarkdownBytes is the default for Options.MaxMarkdownBytes: 32 MiB. The Markdown of a tree can be far longer than the source it was parsed from: a line inside n block quotes gets n markers though the source may leave them out, and every reference link is written with the whole destination of its definition. Without a bound 32 KB of source makes 134 MB.
 
-Experimental: new in 0.3.
-
 ```go
 const DefaultMaxMarkdownBytes = 32 << 20
 ```
@@ -125,8 +123,6 @@ var CommonMark = Options{}
 ```
 
 <a name="ErrInvalidTree"></a>ErrInvalidTree is wrapped by the error RenderMarkdown returns for a tree that has no Markdown form, such as a Link inside a Link.
-
-Experimental: new in 0.3; may change before it is declared stable.
 
 ```go
 var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
@@ -282,8 +278,6 @@ Some trees have no Markdown form, so they come back different. Parse itself make
 - after Parse drops a definition (an unreferenced footnote or a link reference) from a list item: a loose list of one item holding one block (written tight), two block quotes in a row in a tight item (written as one), or a list whose first item is empty right after a paragraph in a tight item.
 
 A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. Output over opt.MaxMarkdownBytes (32 MiB by default) returns an error wrapping ErrTooLarge and writes nothing. An error from w is returned as is.
-
-Experimental: new in 0.3; may change before it is declared stable.
 
 <details><summary>Example</summary>
 <p>
@@ -861,8 +855,6 @@ type Options struct {
     // bytes; past it RenderMarkdown returns an error wrapping ErrTooLarge
     // and writes nothing. Zero means DefaultMaxMarkdownBytes; a negative
     // value means no limit. Parse and RenderHTML do not use it.
-    //
-    // Experimental: new in 0.3.
     MaxMarkdownBytes int
 }
 ```

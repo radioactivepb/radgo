@@ -58,8 +58,6 @@ type Options struct {
 	// bytes; past it RenderMarkdown returns an error wrapping ErrTooLarge
 	// and writes nothing. Zero means DefaultMaxMarkdownBytes; a negative
 	// value means no limit. Parse and RenderHTML do not use it.
-	//
-	// Experimental: new in 0.3.
 	MaxMarkdownBytes int
 }
 
@@ -69,8 +67,6 @@ type Options struct {
 // source may leave them out, and every reference link is written with the
 // whole destination of its definition. Without a bound 32 KB of source
 // makes 134 MB.
-//
-// Experimental: new in 0.3.
 const DefaultMaxMarkdownBytes = 32 << 20
 
 // DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes.

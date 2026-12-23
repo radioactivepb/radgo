@@ -1,6 +1,6 @@
 # image/bmp: API sketch
 
-Status: implemented in `image/bmp` (Experimental, radlib #342,
+Status: implemented in `image/bmp` (Stable since radgo 0.4, radlib #342,
 2026-12-17). This file is the design record; where it and the package
 doc differ, the package doc is right. Changes made at implementation:
 

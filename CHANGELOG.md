@@ -72,6 +72,10 @@ Branch `v0.4`.
 - sys/assoc (Linux): registering and removing changes only the program's own entries in mimeapps.list (at the target if it is a symbolic link, which stays), so comments, line ends, missing semicolons and blank lines stay byte for byte; an earlier default stays in the list behind the program and is the default again after removal (#177). If the list cannot be written (a link into the read-only Nix store), `RegisterContext` does the rest and returns an error that matches the new `ErrDefaults`; app/install completes and reports it in the new `Installation.DefaultsErr`.
 - app/install (Linux): after Uninstall, or a reinstall without file types, the desktop database (mimeinfo.cache) no longer lists the program: it was rebuilt before the menu entry was removed or rewritten (#178).
 - net/lsp (#121): the clangd interop test passes with clangd 21 and later. Those give no definition from inside a statement that holds an undeclared name; the client was not at fault.
+- app/instance (behaviour change): `Start` takes over when the running copy ends before it has the arguments, and its error no longer matches `ErrRunning` when a copy that holds the lock cannot be reached. A program that exits on `ErrRunning` lost the arguments then (#200).
+- app/instance: arguments and folders that are not valid UTF-8 reach the running copy unchanged (#199), and an error such as too many open files no longer ends `Messages` for good (#201).
+- app/install (Windows): an update may change the case of `App.Name`; it was refused as a change of the folder (#193). An empty Publisher or Homepage is removed from Installed apps (#195).
+- app/build: `Step.Inputs` follows a folder that is a symbolic link; it counted as empty, so the step stayed cached when its files changed (#196).
 
 ### RadUI
 - a11y, widget (#68, Experimental): screen readers can tell bold, italic, strikethrough, code, spelling errors and links in a RichEditor, on Linux, Windows and macOS, and headings and lists on Windows. New `Text.Runs`, `TextRun`, `TextAttr` and `TextBlock`; each link is a child node that can be followed.
@@ -112,6 +116,11 @@ Branch `v0.4`.
 - widget: in `RichEditor`, redo of Tab over several code lines selects those lines again instead of leaving a bare caret (#143).
 - widget: `RichEditor` keeps the text of unused link reference and footnote definitions in edited source, also next to used ones, however many there are: one used definition no longer keeps the others from becoming text, a label in a code span or title no longer counts as a use, and a second footnote definition of a label is kept as text and does not take over from the one that is read (#150).
 - widget: two cases where a tooltip could still come up over an open menu are closed: the mark tips of `CodeEditor` keep to the same rule as other tooltips, and a tooltip does not come back while a popup of its widget is open (#169).
+- widget: `RunApp` with `SingleInstance` runs when the copy that held the lock ends before it answers; it returned an error (#200).
+- widget: RichEditor writes a nested list item that holds only line breaks as an empty one. Its parent became a heading when the Markdown was read again (#203). Two numbered lists in a row that both start at 1 stay two lists (#204).
+- widget: screen readers on Linux and macOS no longer read hidden columns, or the old column order, in a table's rows (#210).
+- widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).
+- window (Wayland): a drop that cannot be read is no longer reported to its source as done, after which the source of a move may delete the file (#207). A second drag ends an unfinished first one with a `DragEndEvent` (#208).
 
 ## Unreleased (0.3.2)
 

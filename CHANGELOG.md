@@ -19,6 +19,8 @@ Branch `v0.4`.
 
 ### RadLib
 - sys/launcher, sys/trash, text/ocr: share one COM helper on Windows; no change in behaviour (#61).
+- app/instance (#180, behaviour change on Windows): works on Windows, where `Lock` and `Start` returned `ErrUnsupported`. A later launch also lets the running one bring its window to the front. RadUI programs with `AppOptions.SingleInstance` therefore keep to one copy on Windows too.
+- sys/notify: `Options.StartOnClick` keeps notifications clickable after the program has ended, on Windows: they stay in Notification Center, and a click starts the program again and arrives in `Events` (#61, Experimental). `IsActivation` recognizes such a start.
 - net/mailmsg: a header line that holds encoded words is at most 76 characters long, the limit of RFC 2047, not 78 (#85).
 - app/cron: `Schedule.Prev` no longer loops forever for a time before 1970 in a time zone that consists only of a rule, such as one made by hand (#117).
 - text/vt: `Screen.HistoryEdits` counts the changes to lines that are in the history already, for programs that keep a drawing of them (Experimental).

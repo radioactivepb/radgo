@@ -179,6 +179,41 @@ func TestOracleBindings(t *testing.T) {
 	}
 }
 
+// TestOracleNotFirst compares qual="not_first" with fc-pattern (#154).
+func TestOracleNotFirst(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if err := os.WriteFile(file, []byte(notFirstConf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FONTCONFIG_FILE", file)
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{"B", "B,A", "B,A,B", "A,B", "A,B,C", "A,B,C,B", "A"} {
+		out, err := exec.Command(bin, "-c", "--format", "%{family}", in).Output()
+		if err != nil {
+			t.Fatalf("fc-pattern %s: %v", in, err)
+		}
+		var want []string
+		for _, f := range strings.Split(strings.TrimSpace(string(out)), ",") {
+			if !slices.Contains(want, f) {
+				want = append(want, f)
+			}
+		}
+		if got := cfg.Substitute(Pattern{Families: strings.Split(in, ",")}); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 // renderLine formats r as fc-pattern's format line above: unset values
 // are empty, booleans True/False, constants their numbers.
 func renderLine(r Rendering) string {

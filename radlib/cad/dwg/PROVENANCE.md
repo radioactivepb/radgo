@@ -219,7 +219,7 @@ AutoCAD reported one error on opening and showed no line.
 | Layer flags | 1008 for a visible layer, 1010 off, 1009 frozen, 1016 locked, 992 not plotted (default weight): bit 2 is off | tables.go `writeLayer`; `TestObjectsObserved` |
 | LAYER trailing "Unknown handle" (p. 162) | None | tables.go `writeLayer` |
 | DIMSTYLE control object | One more RC, 0, after the count | tables.go `control`; `TestObjectsObserved` |
-| Reactors of dictionary entries | Mixed: the dictionaries, DICTIONARYVARs and XRECORDs it adds have the dictionary as their one reactor, a soft pointer after the owner; the entries that came from the DXF (layouts, MLINESTYLE, placeholder, some dictionaries) have none. `Write` gives it to every entry, because without it AUDIT in AutoCAD 2004 reports "Dictionary Reactor Missing" for each entry (12 errors, the only ones it found in two files) | object.go `newDictObject`; `strictCommon` in every written file |
+| Reactors of dictionary entries | Mixed: the dictionaries, DICTIONARYVARs and XRECORDs it adds have the dictionary as their one reactor, a soft pointer after the owner; the entries that came from the DXF (layouts, MLINESTYLE, placeholder, some dictionaries) have none. `Write` gives it to every entry, because without it AUDIT in AutoCAD 2004 reports "Dictionary Reactor Missing" for each entry (12 errors, the only ones it found in two files); with it AUDIT finds none | object.go `newDictObject`; `strictCommon` in every written file |
 | Type of HATCH | Fixed, 0x4E | object.go `typeHatch`; `TestObjectsObserved` |
 | Classes ACDBDICTIONARYWDFLT, ACDBPLACEHOLDER, LAYOUT | Class-based, with the names used here | file.go `classDefs` |
 | MLINESTYLE element linetype index for BYLAYER | 32767 | tables.go `writeMlinestyle` |

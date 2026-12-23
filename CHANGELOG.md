@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.4`.
 
 ### RadLib
+- radui/a11y, widget (#68, Experimental): screen readers can tell bold, italic, strikethrough, code, spelling errors and links in a RichEditor, on Linux, Windows and macOS, and headings and lists on Windows. New `Text.Runs`, `TextRun`, `TextAttr` and `TextBlock`; each link is a child node that can be followed.
 - sys/launcher, sys/trash, text/ocr: share one COM helper on Windows; no change in behaviour (#61).
 - app/instance (#180, behaviour change on Windows): works on Windows, where `Lock` and `Start` returned `ErrUnsupported`. A later launch also lets the running one bring its window to the front. RadUI programs with `AppOptions.SingleInstance` therefore keep to one copy on Windows too.
 - sys/notify: `Options.StartOnClick` keeps notifications clickable after the program has ended, on Windows: they stay in Notification Center, and a click starts the program again and arrives in `Events` (#61, Experimental). `IsActivation` recognizes such a start.

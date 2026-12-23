@@ -50,11 +50,12 @@
 // or when RADUI_A11Y forces it. Served: names, control types, states,
 // bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
 // ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem;
-// Grid, GridItem, Table and TableItem on tables; a basic Text pattern
-// (document and selection ranges, reading by character, word, line and
-// paragraph); focus, property, structure, selection, text and alert
-// events. Not served: text attributes, row headers, and a cell of a row
-// that is scrolled out of view (GetItem gives none; scroll to it first).
+// Grid, GridItem, Table and TableItem on tables; a Text pattern
+// (document and selection ranges, reading by character, word, format,
+// line and paragraph, and the attributes and links of Text.Runs);
+// focus, property, structure, selection, text and alert events. Not
+// served: row headers, and a cell of a row that is scrolled out of view
+// (GetItem gives none; scroll to it first).
 // A password field's value is never read. A menu,
 // dropdown list or tooltip that package widget shows in a native popup
 // window is served from that window, as a fragment root of its own whose
@@ -66,6 +67,20 @@
 // Those runners have no screen reader and no real user input:
 // NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
 // yet.
+//
+// # Formatted text
+//
+// Experimental, new in 0.4: Text.Runs says how a text is formatted and
+// where its links are, and each link is also a child node (RoleLink) of
+// the text's node. Linux serves bold, italic, strikethrough, code and
+// spelling errors as AT-SPI text attributes, and the links through
+// Hypertext; it says nothing about headings, lists or quotes, for which
+// AT-SPI has no attribute. Windows serves the same attributes, headings,
+// lists and quotes as styles, and the links. macOS serves bold, italic,
+// code, strikethrough, spelling errors and links in attributed strings,
+// and nothing about headings, lists or quotes. None of this has been
+// heard with Orca, Narrator or VoiceOver yet. Package widget's
+// RichEditor gives its text this way.
 //
 // # Scrolling and tables
 //

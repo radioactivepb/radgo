@@ -259,6 +259,12 @@ func (c combined) StyleLine(i int, line string) []TextStyle {
 			layers = append(layers, st)
 		}
 	}
+	return layerStyles(line, layers)
+}
+
+// layerStyles merges layers of styles for line, later layers over
+// earlier ones, as CombineStylers does.
+func layerStyles(line string, layers [][]TextStyle) []TextStyle {
 	switch len(layers) {
 	case 0:
 		return nil

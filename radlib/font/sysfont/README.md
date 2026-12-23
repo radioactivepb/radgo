@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/font/sysfont"
 
 Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names and style without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
 
-It does not read fontconfig configuration; it looks in the directories fontconfig and macOS use by default.
+On Linux and the BSDs it follows the user's font settings, read once per process with font/fontconfig (no cgo, no programs run): Dirs adds the directories fontconfig's configuration names, Scan with no arguments leaves out the files it rejects, and Preferred, SansSerif and Monospace put the fonts chosen in the desktop's settings and in fontconfig's configuration first. On macOS and Windows it looks in the platform's font directories and uses built\-in preference lists.
 
 ### Status
 
@@ -47,6 +47,7 @@ func main() {
 - [func Dirs() []string](<#Dirs>)
 - [func Families(fonts []Font) []string](<#Families>)
 - [func Monospace() []string](<#Monospace>)
+- [func Preferred(family, lang string) []string](<#Preferred>)
 - [func SansSerif() []string](<#SansSerif>)
 - [type Font](<#Font>)
   - [func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)](<#Match>)
@@ -65,7 +66,7 @@ func main() {
 func Dirs() []string
 ```
 
-Dirs returns the default font directories for the running platform, most specific (per\-user) first.
+Dirs returns the font directories for the running platform, most specific (per\-user) first. On Linux and the BSDs the directories the user's fontconfig configuration names (\<dir\>) follow the default ones; the first call in a process reads that configuration (files only, no D\-Bus), as Scan with no dirs does.
 
 <a name="Families"></a>
 ## func Families
@@ -83,7 +84,50 @@ Families returns the distinct family names in fonts, in order.
 func Monospace() []string
 ```
 
-Monospace lists common monospace families for the running platform.
+Monospace lists monospace families for the running platform, in order of preference. It is Preferred("monospace", ""): on Linux and the BSDs the desktop's monospace font and fontconfig's choices come first. Its first call in a process has the cost SansSerif's has.
+
+<a name="Preferred"></a>
+## func Preferred
+
+```go
+func Preferred(family, lang string) []string
+```
+
+Preferred returns the font families to try, best first, for family (a generic family such as "sans\-serif", "serif", "monospace", "system\-ui" or "emoji", or any family name) and text in lang (a BCP 47 tag such as "ja" or "zh\-TW"; empty means the user's locale, from FC\_LANG, LC\_ALL, LC\_CTYPE or LANG, or English where that is C or not set). Pass it to Match for a default font, or to Index.Match for fallback per character. Generic names are not in the result, a family name given is (first, unless the configuration replaces it), and the platform's built\-in names for a generic family follow the user's.
+
+On Linux and the BSDs it follows the user's settings, read once per process on first use (font/fontconfig, no cgo and no programs run): for "system\-ui" and "monospace" the UI or monospace font chosen in the desktop's settings (GNOME through the settings portal, KDE from kdeglobals) comes first; then the families fontconfig's configuration (/etc/fonts/fonts.conf, its conf.d and the user's \~/.config/fontconfig) substitutes for the name and language, in the order fontconfig's own matcher (\`fc\-match\`) ranks them: strongly bound families, then weakly bound ones (most of them) and the built\-in names, and last those of these whose installed fonts lack the letters of lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the default for English text, and for "ja" a Japanese font comes before a Latin one. Whether a font has the letters is judged by the common letters of the language's script, not by every letter of the language.
+
+For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists.
+
+The result is a fresh slice.
+
+<details><summary>Example</summary>
+<p>
+
+Pick the UI font for Japanese text the way the user configured it: on Linux the desktop's chosen font and fontconfig's order come first. Results depend on the system.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
+)
+
+func main() {
+	fonts := sysfont.Scan()
+	f, ok := sysfont.Match(fonts, sysfont.Preferred("sans-serif", "ja"), 400, false)
+	if !ok {
+		fmt.Println("no fonts installed")
+		return
+	}
+	fmt.Println(f.Family)
+}
+```
+
+</p>
+</details>
 
 <a name="SansSerif"></a>
 ## func SansSerif
@@ -92,7 +136,9 @@ Monospace lists common monospace families for the running platform.
 func SansSerif() []string
 ```
 
-SansSerif lists common sans\-serif UI families for the running platform, in order of preference. Pass it to Match to pick a default UI font.
+SansSerif lists sans\-serif UI families for the running platform, in order of preference. Pass it to Match to pick a default UI font. It is Preferred("system\-ui", ""): on Linux and the BSDs the UI font chosen in the desktop's settings and fontconfig's choices come first, then common families; on macOS and Windows, common families.
+
+First\-call cost on Linux and the BSDs: the first call in a process reads the fontconfig configuration (bounded, see font/fontconfig) and connects to the D\-Bus session bus to ask the settings portal, which can wait up to 2 seconds when the bus or portal does not answer. Later calls use what was read. Where Scan has not run yet, the call scans the fonts too (see Preferred). Call it off the UI thread at start if that matters.
 
 <a name="Font"></a>
 ## type Font
@@ -123,7 +169,7 @@ Match returns the font of the first family in families that is installed, choosi
 func Scan(dirs ...string) []Font
 ```
 
-Scan walks dirs (Dirs() when none are given) and returns every font it can read, sorted by family and then by weight. Like fontconfig, it follows symbolic links to files and directories (a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened (on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
+Scan walks dirs (Dirs() when none are given) and returns every font it can read, sorted by family and then by weight. With no dirs given it also leaves out the files the user's fontconfig configuration rejects (\<selectfont\>\<rejectfont\>\<glob\>) on Linux and the BSDs. Like fontconfig, it follows symbolic links to files and directories (a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened (on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
 
 <a name="Index"></a>
 ## type Index

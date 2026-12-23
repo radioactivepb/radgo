@@ -101,8 +101,8 @@ var ErrNoPopups = errors.New("window: popups not supported")
 // topmost first.
 //
 // Sizes in o are logical units. NewPopup returns ErrNoPopups where the
-// platform has no popups (Windows today), an error if w is closed, the app's error if it has one, or
-// the backend's. Call it on the goroutine that called NewApp.
+// platform has no popups, an error if w is closed, the app's error if it
+// has one, or the backend's. Call it on the goroutine that called NewApp.
 func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	if w.closed {
 		return nil, errors.New("window: parent is closed")
@@ -115,6 +115,7 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	p := &Window{
 		app: a, parent: w, margin: o.Margin, scale: w.scale,
 		width: o.Width + 2*o.Margin, height: o.Height + 2*o.Margin,
+		noTouchEmu: w.noTouchEmu,
 	}
 	pb, err := a.be.newPopup(p, w, o)
 	if err != nil {
@@ -140,7 +141,8 @@ func (w *Window) Toplevel() *Window {
 
 // Position returns the top left of a popup, margin included, in the
 // content coordinates of its top-level window. It is 0, 0 for a
-// top-level window.
+// top-level window; ScreenPosition is a top-level window's place on the
+// desktop.
 func (w *Window) Position() (x, y int) { return w.x, w.y }
 
 // Margin returns a popup's shadow margin.

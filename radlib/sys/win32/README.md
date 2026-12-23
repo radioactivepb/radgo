@@ -40,6 +40,52 @@ Structures, handle types and constants are defined on every platform, so code th
 
 Experimental: written to the Win32 documentation, with structure sizes checked against the Windows SDK for 386 and amd64, and run under Wine 9; not yet run on Windows itself.
 
+<details><summary>Example (Notify Icon)</summary>
+<p>
+
+A notification area icon on an existing window h, with a balloon, and a popup menu shown at the cursor. Events for the icon arrive at h as WM\_APP\+1 with the NIN\_ or WM\_ event in LOWORD(lParam).
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
+
+func main() {
+	var h win32.HWND // a window of this thread
+	icon, _ := win32.LoadIcon(0, win32.MakeIntResource(win32.IDI_APPLICATION))
+	n := win32.NotifyIconData{Wnd: h, ID: 1, Flags: win32.NIF_MESSAGE | win32.NIF_ICON | win32.NIF_TIP | win32.NIF_SHOWTIP | win32.NIF_INFO,
+		CallbackMessage: win32.WM_APP + 1, Icon: icon}
+	n.SetTip("Example")
+	n.SetInfoTitle("Download finished")
+	n.SetInfo("report.pdf is ready")
+	if err := win32.Shell_NotifyIcon(win32.NIM_ADD, &n); err != nil {
+		fmt.Println("no notification area:", err)
+		return
+	}
+	defer win32.Shell_NotifyIcon(win32.NIM_DELETE, &win32.NotifyIconData{Wnd: h, ID: 1})
+	n.TimeoutOrVersion = win32.NOTIFYICON_VERSION_4
+	win32.Shell_NotifyIcon(win32.NIM_SETVERSION, &n)
+
+	m, _ := win32.CreatePopupMenu()
+	defer win32.DestroyMenu(m)
+	win32.AppendMenu(m, win32.MF_STRING, 1, "&Open")
+	win32.AppendMenu(m, win32.MF_SEPARATOR, 0, "")
+	win32.AppendMenu(m, win32.MF_STRING, 2, "E&xit")
+	p, _ := win32.GetCursorPos()
+	win32.SetForegroundWindow(h)
+	id, _ := win32.TrackPopupMenuEx(m, win32.TPM_RIGHTBUTTON|win32.TPM_RETURNCMD, p.X, p.Y, h)
+	win32.PostMessage(h, win32.WM_NULL, 0, 0)
+	fmt.Println("chosen:", id)
+}
+```
+
+</p>
+</details>
+
 <details><summary>Example (Window)</summary>
 <p>
 
@@ -102,6 +148,7 @@ func main() {
 - [func HIWORD(v uintptr) uint16](<#HIWORD>)
 - [func LOWORD(v uintptr) uint16](<#LOWORD>)
 - [func MakeIntResource(id uint16) uintptr](<#MakeIntResource>)
+- [func PutUTF16(dst []uint16, s string) bool](<#PutUTF16>)
 - [func RGB(r, g, b byte) uint32](<#RGB>)
 - [func WheelDelta(wp uintptr) int16](<#WheelDelta>)
 - [func XLParam(lp uintptr) int32](<#XLParam>)
@@ -112,6 +159,8 @@ func main() {
 - [type BrowseInfo](<#BrowseInfo>)
 - [type CandidateForm](<#CandidateForm>)
 - [type CompositionForm](<#CompositionForm>)
+- [type FlashWInfo](<#FlashWInfo>)
+- [type GUID](<#GUID>)
 - [type HBITMAP](<#HBITMAP>)
 - [type HBRUSH](<#HBRUSH>)
 - [type HCURSOR](<#HCURSOR>)
@@ -128,15 +177,21 @@ func main() {
   - [func (h HRESULT) Failed() bool](<#HRESULT.Failed>)
 - [type HWND](<#HWND>)
 - [type Handle](<#Handle>)
+- [type IconInfo](<#IconInfo>)
 - [type MinMaxInfo](<#MinMaxInfo>)
 - [type MonitorInfo](<#MonitorInfo>)
 - [type Msg](<#Msg>)
+- [type NotifyIconData](<#NotifyIconData>)
+  - [func (n \*NotifyIconData) SetInfo(s string)](<#NotifyIconData.SetInfo>)
+  - [func (n \*NotifyIconData) SetInfoTitle(s string)](<#NotifyIconData.SetInfoTitle>)
+  - [func (n \*NotifyIconData) SetTip(s string)](<#NotifyIconData.SetTip>)
 - [type OpenFileName](<#OpenFileName>)
 - [type PaintStruct](<#PaintStruct>)
 - [type Point](<#Point>)
 - [type Rect](<#Rect>)
   - [func (r Rect) Height() int32](<#Rect.Height>)
   - [func (r Rect) Width() int32](<#Rect.Width>)
+- [type ShellExecuteInfo](<#ShellExecuteInfo>)
 - [type Size](<#Size>)
 - [type TrackMouseEvent](<#TrackMouseEvent>)
 - [type WindowPlacement](<#WindowPlacement>)
@@ -252,14 +307,23 @@ const (
 
 ```go
 const (
-    WS_EX_TOPMOST     = 0x00000008
-    WS_EX_ACCEPTFILES = 0x00000010
-    WS_EX_TRANSPARENT = 0x00000020
-    WS_EX_TOOLWINDOW  = 0x00000080
-    WS_EX_WINDOWEDGE  = 0x00000100
-    WS_EX_APPWINDOW   = 0x00040000
-    WS_EX_LAYERED     = 0x00080000
-    WS_EX_NOACTIVATE  = 0x08000000
+    WS_EX_DLGMODALFRAME = 0x00000001
+    WS_EX_TOPMOST       = 0x00000008
+    WS_EX_ACCEPTFILES   = 0x00000010
+    WS_EX_TRANSPARENT   = 0x00000020
+    WS_EX_TOOLWINDOW    = 0x00000080
+    WS_EX_WINDOWEDGE    = 0x00000100
+    WS_EX_APPWINDOW     = 0x00040000
+    WS_EX_LAYERED       = 0x00080000
+    WS_EX_NOACTIVATE    = 0x08000000
+)
+```
+
+<a name="GW_OWNER"></a>GetWindow relations (GW\_\*).
+
+```go
+const (
+    GW_OWNER = 4
 )
 ```
 
@@ -553,6 +617,19 @@ const (
 )
 ```
 
+<a name="FLASHW_STOP"></a>FlashWindowEx flags (FLASHW\_\*).
+
+```go
+const (
+    FLASHW_STOP      = 0x0 // stop flashing and restore the window
+    FLASHW_CAPTION   = 0x1 // flash the caption
+    FLASHW_TRAY      = 0x2 // flash the task bar button
+    FLASHW_ALL       = 0x3 // FLASHW_CAPTION | FLASHW_TRAY
+    FLASHW_TIMER     = 0x4 // flash until FLASHW_STOP
+    FLASHW_TIMERNOFG = 0xC // flash until the window comes to the foreground
+)
+```
+
 <a name="DPI_AWARENESS_CONTEXT_UNAWARE"></a>DPI awareness contexts (DPI\_AWARENESS\_CONTEXT pseudo\-handles).
 
 ```go
@@ -673,6 +750,15 @@ const (
 )
 ```
 
+<a name="SHCNE_ASSOCCHANGED"></a>SHChangeNotify events and flags.
+
+```go
+const (
+    SHCNE_ASSOCCHANGED = 0x08000000
+    SHCNF_IDLIST       = 0x0000
+)
+```
+
 <a name="ERROR_SUCCESS"></a>Error codes that callers compare against.
 
 ```go
@@ -684,6 +770,225 @@ const (
     ERROR_INSUFFICIENT_BUFFER  = 122
     ERROR_MORE_DATA            = 234
     ERROR_CLASS_ALREADY_EXISTS = 1410
+)
+```
+
+<a name="NIM_ADD"></a>Shell\_NotifyIcon messages (NIM\_\*).
+
+```go
+const (
+    NIM_ADD        = 0x0
+    NIM_MODIFY     = 0x1
+    NIM_DELETE     = 0x2
+    NIM_SETFOCUS   = 0x3
+    NIM_SETVERSION = 0x4
+)
+```
+
+<a name="NIF_MESSAGE"></a>NotifyIconData.Flags (NIF\_\*).
+
+```go
+const (
+    NIF_MESSAGE  = 0x01
+    NIF_ICON     = 0x02
+    NIF_TIP      = 0x04
+    NIF_STATE    = 0x08
+    NIF_INFO     = 0x10
+    NIF_GUID     = 0x20
+    NIF_REALTIME = 0x40
+    NIF_SHOWTIP  = 0x80
+)
+```
+
+<a name="NIS_HIDDEN"></a>NotifyIconData.State and StateMask (NIS\_\*).
+
+```go
+const (
+    NIS_HIDDEN     = 0x1
+    NIS_SHAREDICON = 0x2
+)
+```
+
+<a name="NIIF_NONE"></a>NotifyIconData.InfoFlags (NIIF\_\*), the balloon's icon and options.
+
+```go
+const (
+    NIIF_NONE               = 0x00
+    NIIF_INFO               = 0x01
+    NIIF_WARNING            = 0x02
+    NIIF_ERROR              = 0x03
+    NIIF_USER               = 0x04 // BalloonIcon (or Icon) is the balloon's picture
+    NIIF_NOSOUND            = 0x10
+    NIIF_LARGE_ICON         = 0x20
+    NIIF_RESPECT_QUIET_TIME = 0x80
+)
+```
+
+<a name="NIN_SELECT"></a>Notification icon callback events (NIN\_\*), in LOWORD(lParam) of the callback message. Mouse events arrive as WM\_\* messages, a right click or the menu key as WM\_CONTEXTMENU.
+
+```go
+const (
+    NIN_SELECT           = WM_USER + 0
+    NIN_KEYSELECT        = WM_USER + 1
+    NIN_BALLOONSHOW      = WM_USER + 2
+    NIN_BALLOONHIDE      = WM_USER + 3
+    NIN_BALLOONTIMEOUT   = WM_USER + 4
+    NIN_BALLOONUSERCLICK = WM_USER + 5
+    NIN_POPUPOPEN        = WM_USER + 6
+    NIN_POPUPCLOSE       = WM_USER + 7
+)
+```
+
+<a name="WM_CONTEXTMENU"></a>Menu messages.
+
+```go
+const (
+    WM_CONTEXTMENU = 0x007B
+    WM_COMMAND     = 0x0111
+)
+```
+
+<a name="MF_STRING"></a>Menu item flags for AppendMenu (MF\_\*).
+
+```go
+const (
+    MF_STRING     = 0x0000
+    MF_BYCOMMAND  = 0x0000
+    MF_GRAYED     = 0x0001
+    MF_DISABLED   = 0x0002
+    MF_CHECKED    = 0x0008
+    MF_POPUP      = 0x0010
+    MF_BYPOSITION = 0x0400
+    MF_SEPARATOR  = 0x0800
+)
+```
+
+<a name="TPM_LEFTALIGN"></a>TrackPopupMenuEx flags (TPM\_\*).
+
+```go
+const (
+    TPM_LEFTALIGN    = 0x0000
+    TPM_RIGHTBUTTON  = 0x0002
+    TPM_CENTERALIGN  = 0x0004
+    TPM_RIGHTALIGN   = 0x0008
+    TPM_TOPALIGN     = 0x0000
+    TPM_VCENTERALIGN = 0x0010
+    TPM_BOTTOMALIGN  = 0x0020
+    TPM_NONOTIFY     = 0x0080
+    TPM_RETURNCMD    = 0x0100
+)
+```
+
+<a name="SM_CXICON"></a>GetSystemMetrics indexes (SM\_\*).
+
+```go
+const (
+    SM_CXICON            = 11
+    SM_CYICON            = 12
+    SM_MENUDROPALIGNMENT = 40
+    SM_CXSMICON          = 49
+    SM_CYSMICON          = 50
+)
+```
+
+<a name="IMAGE_BITMAP"></a>LoadImage types and flags.
+
+```go
+const (
+    IMAGE_BITMAP = 0
+    IMAGE_ICON   = 1
+    IMAGE_CURSOR = 2
+
+    LR_DEFAULTCOLOR = 0x0000
+    LR_LOADFROMFILE = 0x0010
+    LR_DEFAULTSIZE  = 0x0040
+    LR_SHARED       = 0x8000
+)
+```
+
+<a name="MSGFLT_RESET"></a>ChangeWindowMessageFilterEx actions.
+
+```go
+const (
+    MSGFLT_RESET    = 0
+    MSGFLT_ALLOW    = 1
+    MSGFLT_DISALLOW = 2
+)
+```
+
+<a name="NOTIFYICON_VERSION_4"></a>NOTIFYICON\_VERSION\_4 is the NotifyIconData version (NIM\_SETVERSION) whose callback message carries the event in LOWORD(lParam), the icon ID in HIWORD(lParam) and the anchor point in wParam.
+
+```go
+const NOTIFYICON_VERSION_4 = 4
+```
+
+<a name="SEE_MASK_NOCLOSEPROCESS"></a>SEE\_MASK\_\* values for ShellExecuteInfo.Mask.
+
+```go
+const (
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040 // return the process in Process
+    SEE_MASK_NOASYNC        = 0x00000100 // finish before returning
+    SEE_MASK_FLAG_NO_UI     = 0x00000400 // no error dialogs
+)
+```
+
+<a name="PIPE_ACCESS_INBOUND"></a>Named pipe values for CreateNamedPipe.
+
+```go
+const (
+    PIPE_ACCESS_INBOUND           = 0x00000001
+    PIPE_ACCESS_OUTBOUND          = 0x00000002
+    PIPE_ACCESS_DUPLEX            = 0x00000003
+    FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+    FILE_FLAG_OVERLAPPED          = 0x40000000
+    PIPE_TYPE_BYTE                = 0x00000000
+    PIPE_READMODE_BYTE            = 0x00000000
+    PIPE_WAIT                     = 0x00000000
+    PIPE_REJECT_REMOTE_CLIENTS    = 0x00000008
+    ERROR_PIPE_CONNECTED          = 535
+    ERROR_IO_PENDING              = 997
+    ERROR_CANCELLED               = 1223
+)
+```
+
+<a name="SECURITY_SQOS_PRESENT"></a>Values for opening a pipe as a client with CreateFile: the server may identify the client but not act as it \(SECURITY\_IDENTIFICATION\).
+
+```go
+const (
+    SECURITY_SQOS_PRESENT   = 0x00100000
+    SECURITY_IDENTIFICATION = 0x00010000
+)
+```
+
+<a name="OWNER_SECURITY_INFORMATION"></a>Security information flags for GetKernelObjectSecurity.
+
+```go
+const (
+    OWNER_SECURITY_INFORMATION = 0x00000001
+    DACL_SECURITY_INFORMATION  = 0x00000004
+)
+```
+
+<a name="DRIVE_UNKNOWN"></a>Drive types from GetDriveType.
+
+```go
+const (
+    DRIVE_UNKNOWN     = 0
+    DRIVE_NO_ROOT_DIR = 1
+    DRIVE_REMOVABLE   = 2
+    DRIVE_FIXED       = 3
+    DRIVE_REMOTE      = 4
+    DRIVE_CDROM       = 5
+    DRIVE_RAMDISK     = 6
+)
+```
+
+<a name="PROCESS_QUERY_LIMITED_INFORMATION"></a>Process access rights for OpenProcess.
+
+```go
+const (
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+    SYNCHRONIZE                       = 0x00100000
 )
 ```
 
@@ -722,6 +1027,15 @@ func MakeIntResource(id uint16) uintptr
 ```
 
 MakeIntResource returns the pseudo\-pointer MAKEINTRESOURCE(id), as LoadCursor takes for system cursors.
+
+<a name="PutUTF16"></a>
+## func PutUTF16
+
+```go
+func PutUTF16(dst []uint16, s string) bool
+```
+
+PutUTF16 writes s into dst as NUL\-terminated UTF\-16 and clears the rest of dst. It stops at a NUL in s, and when s does not fit it is cut at the last whole character that leaves room for the NUL (a surrogate pair is never split). It reports whether all of s fitted. An empty dst is left alone.
 
 <a name="RGB"></a>
 ## func RGB
@@ -848,6 +1162,35 @@ type CompositionForm struct {
     Style      uint32
     CurrentPos Point
     Area       Rect
+}
+```
+
+<a name="FlashWInfo"></a>
+## type FlashWInfo
+
+FlashWInfo is FLASHWINFO. FlashWindowEx sets Size.
+
+```go
+type FlashWInfo struct {
+    Size    uint32
+    Window  HWND
+    Flags   uint32
+    Count   uint32
+    Timeout uint32
+}
+```
+
+<a name="GUID"></a>
+## type GUID
+
+GUID is a Windows GUID (CLSIDs, IIDs, NOTIFYICONDATAW.guidItem).
+
+```go
+type GUID struct {
+    Data1 uint32
+    Data2 uint16
+    Data3 uint16
+    Data4 [8]byte
 }
 ```
 
@@ -1008,6 +1351,21 @@ Handle types. They are distinct types so a device context cannot be passed where
 type Handle uintptr // HANDLE: events, global memory, other kernel objects
 ```
 
+<a name="IconInfo"></a>
+## type IconInfo
+
+IconInfo is ICONINFO, for CreateIconIndirect.
+
+```go
+type IconInfo struct {
+    Icon     int32 // TRUE for an icon, FALSE for a cursor
+    XHotspot uint32
+    YHotspot uint32
+    Mask     HBITMAP
+    Color    HBITMAP
+}
+```
+
 <a name="MinMaxInfo"></a>
 ## type MinMaxInfo
 
@@ -1052,6 +1410,60 @@ type Msg struct {
     Pt      Point  // cursor position in screen coordinates
 }
 ```
+
+<a name="NotifyIconData"></a>
+## type NotifyIconData
+
+NotifyIconData is NOTIFYICONDATAW in its Vista and later layout, for Shell\_NotifyIcon. Shell\_NotifyIcon sets Size. Tip, Info and InfoTitle are NUL\-terminated UTF\-16; SetTip, SetInfo and SetInfoTitle fill them.
+
+```go
+type NotifyIconData struct {
+    Size            uint32
+    Wnd             HWND
+    ID              uint32
+    Flags           uint32 // NIF_*
+    CallbackMessage uint32
+    Icon            HICON
+    Tip             [128]uint16
+    State           uint32 // NIS_*
+    StateMask       uint32
+    Info            [256]uint16
+    // TimeoutOrVersion is the union of uTimeout (ignored since Vista)
+    // and uVersion (NOTIFYICON_VERSION_4 with NIM_SETVERSION).
+    TimeoutOrVersion uint32
+    InfoTitle        [64]uint16
+    InfoFlags        uint32 // NIIF_*
+    GUIDItem         GUID
+    BalloonIcon      HICON
+}
+```
+
+<a name="NotifyIconData.SetInfo"></a>
+### func (\*NotifyIconData) SetInfo
+
+```go
+func (n *NotifyIconData) SetInfo(s string)
+```
+
+SetInfo copies s into Info, cut to fit (see PutUTF16).
+
+<a name="NotifyIconData.SetInfoTitle"></a>
+### func (\*NotifyIconData) SetInfoTitle
+
+```go
+func (n *NotifyIconData) SetInfoTitle(s string)
+```
+
+SetInfoTitle copies s into InfoTitle, cut to fit (see PutUTF16).
+
+<a name="NotifyIconData.SetTip"></a>
+### func (\*NotifyIconData) SetTip
+
+```go
+func (n *NotifyIconData) SetTip(s string)
+```
+
+SetTip copies s into Tip, cut to fit (see PutUTF16).
 
 <a name="OpenFileName"></a>
 ## type OpenFileName
@@ -1137,6 +1549,31 @@ func (r Rect) Width() int32
 ```
 
 Width returns Right\-Left.
+
+<a name="ShellExecuteInfo"></a>
+## type ShellExecuteInfo
+
+ShellExecuteInfo is SHELLEXECUTEINFOW, the argument of ShellExecuteEx. ShellExecuteEx sets Size. With SEE\_MASK\_NOCLOSEPROCESS in Mask, Process holds the started process \(if any\) when the call returns; the caller closes it.
+
+```go
+type ShellExecuteInfo struct {
+    Size       uint32
+    Mask       uint32
+    Wnd        HWND
+    Verb       *uint16
+    File       *uint16
+    Parameters *uint16
+    Directory  *uint16
+    Show       int32
+    InstApp    HINSTANCE
+    IDList     uintptr
+    Class      *uint16
+    KeyClass   HKEY
+    HotKey     uint32
+    Icon       Handle // union with hMonitor
+    Process    Handle
+}
+```
 
 <a name="Size"></a>
 ## type Size

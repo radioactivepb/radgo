@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("ID3\x0300\x00\x00\x00\x00\x01\x00\x00\x00000000000\x000APETAGEX0000/\x00\x00\x00\x01\x00\x00\x00000000000000")
+bool(true)
+string("0")
+string("0")

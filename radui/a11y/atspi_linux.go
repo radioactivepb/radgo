@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
-	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
 )
 
@@ -432,6 +430,40 @@ func (a *Adapter) Remove(win uint32) {
 	}
 }
 
+// AT-SPI live region politeness (AtspiLive).
+const (
+	atspiLivePolite    = 1
+	atspiLiveAssertive = 2
+)
+
+// Announce asks screen readers to say text, without moving the focus:
+// a status change such as "3 files copied". p says whether it waits for
+// what is being read (Polite) or interrupts it (Assertive). Text is
+// trimmed of space and cut to 1024 bytes; empty text is ignored, as is
+// everything while no assistive technology listens (Active).
+//
+// It sends AT-SPI's object:announcement event from window win's root
+// node (from the application when win is not known), which Orca 46 and
+// later read; older screen readers ignore it. Any goroutine may call
+// it.
+func (a *Adapter) Announce(win uint32, text string, p Politeness) {
+	text = announceText(text)
+	if text == "" || !a.Active() {
+		return
+	}
+	path := rootPath
+	a.mu.Lock()
+	if w := a.windows[win]; w != nil {
+		path = nodePath(win, w.tree.Root)
+	}
+	a.mu.Unlock()
+	live := int32(atspiLivePolite)
+	if p == Assertive {
+		live = atspiLiveAssertive
+	}
+	a.emit(path, evObject, "Announcement", "", live, 0, dbus.Variant{Sig: "s", Value: text})
+}
+
 func (a *Adapter) emit(path, iface, member, detail string, d1, d2 int32, data any) {
 	a.bus.c.EmitValues(path, iface, member, "siiva{sv}", validUTF8(detail), d1, d2, clean(data), map[string]any{})
 }
@@ -550,7 +582,7 @@ var stateEvents = []struct {
 }{
 	{Focused, "focused"}, {Checked, "checked"}, {Mixed, "indeterminate"}, {Selected, "selected"},
 	{Expanded, "expanded"}, {Pressed, "pressed"}, {Busy, "busy"}, {Active, "active"},
-	{Editable, "editable"}, {ReadOnly, "read-only"},
+	{Editable, "editable"}, {ReadOnly, "read-only"}, {Invalid, "invalid-entry"},
 }
 
 // diff reports the changes between old and w to listeners, looking at
@@ -584,6 +616,15 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 				member = "Activate"
 			}
 			a.emit(path, evWindow, member, "", 0, 0, dbus.Variant{Sig: "s", Value: n.Name})
+		}
+		if dialogWindow(n) != dialogWindow(o) {
+			// The Modal state turns a window root into a dialog and back.
+			on := int32(0)
+			if n.States&Modal != 0 {
+				on = 1
+			}
+			a.emit(path, evObject, "StateChanged", "modal", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			a.emit(path, evObject, "PropertyChange", "accessible-role", 0, 0, dbus.Variant{Sig: "u", Value: atspiRole(target{win: win, n: n})})
 		}
 		for _, se := range stateEvents {
 			if n.States&se.s == o.States&se.s {
@@ -644,26 +685,6 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 	}
 }
 
-// maxEventText is the most text, in bytes, a TextChanged signal
-// carries. The signal still gives the whole change's offset and length
-// in characters; only the text it quotes is cut, at a character
-// boundary. Opening a big file in an editor inserts all of it, and a
-// D-Bus message over 128 MB is not delivered at all; screen readers
-// speak the start of a big insertion, if any of it.
-const maxEventText = 1 << 20
-
-// eventText returns s cut to maxEventText bytes at a character boundary.
-func eventText(s string) string {
-	if len(s) <= maxEventText {
-		return s
-	}
-	n := maxEventText
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
 // textEvents reports the changed middle of the text, in characters.
 func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.Value != n.Value {
@@ -681,61 +702,6 @@ func (a *Adapter) textEvents(path string, o, n *Text) {
 	if o.SelStart != n.SelStart || o.SelEnd != n.SelEnd {
 		a.emit(path, evObject, "TextSelectionChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
-}
-
-// textChange returns the middle of ov that nv replaces: the character
-// offset where it starts, the text deleted and the text inserted. It
-// compares bytes and counts characters only up to the change, so a big
-// text costs no copies.
-func textChange(ov, nv string) (at int, del, ins string) {
-	// Each end is moved to a byte that starts a character in both
-	// texts. Any byte that is not a continuation byte does, whatever
-	// comes before it (also in invalid UTF-8), so the shared prefix and
-	// suffix hold the same characters in both texts.
-	// Compare blocks first (string comparison is vectorised), then
-	// bytes: a keystroke in a 10 MB text compares 10 MB.
-	const block = 4096
-	p := 0
-	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
-		p += block
-	}
-	for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
-		p++
-	}
-	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
-		p--
-	}
-	s := 0
-	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
-		s += block
-	}
-	for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
-		s++
-	}
-	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
-		s--
-	}
-	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
-}
-
-// runes converts a byte offset in s to a character offset.
-func runes(s string, b int) int {
-	b = max(0, min(b, len(s)))
-	return utf8.RuneCountInString(s[:b])
-}
-
-// bytesAt converts a character offset in s to a byte offset.
-func bytesAt(s string, r int) int {
-	if r <= 0 {
-		return 0
-	}
-	for i := range s {
-		if r == 0 {
-			return i
-		}
-		r--
-	}
-	return len(s)
 }
 
 // --- serving ---
@@ -1090,6 +1056,9 @@ func atspiRole(t target) uint32 {
 	if t.root {
 		return 75 // application
 	}
+	if dialogWindow(t.n) {
+		return roleMap[RoleDialog]
+	}
 	r := t.n.Role
 	if int(r) < len(roleMap) {
 		return roleMap[r]
@@ -1145,6 +1114,7 @@ const (
 	sVertical        = 29
 	sVisible         = 30
 	sIndeterminate   = 32
+	sInvalidEntry    = 36
 	sSelectableText  = 38
 	sIsDefault       = 39
 	sCheckable       = 41
@@ -1181,13 +1151,16 @@ func atspiStates(t target) (lo, hi uint32) {
 		{Pressed, sPressed}, {Editable, sEditable}, {ReadOnly, sReadOnly}, {Multiline, sMultiLine},
 		{Modal, sModal}, {Default, sIsDefault}, {HasPopup, sHasPopup}, {Busy, sBusy}, {Active, sActive},
 		{Horizontal, sHorizontal}, {Vertical, sVertical}, {MultiSelect, sMultiselectable},
+		{Invalid, sInvalidEntry},
 	}
 	for _, f := range flags {
 		if s&f.f != 0 {
 			set(f.b)
 		}
 	}
-	if s&Busy != 0 {
+	if s&Busy != 0 && t.n.Role == RoleProgressBar {
+		// Only a progress bar's busy is indeterminate: on a checkbox
+		// indeterminate means mixed.
 		set(sIndeterminate)
 	}
 	// Expanded holds without Expandable too (a popup that is open), as
@@ -1334,97 +1307,6 @@ func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Req
 }
 
 // --- Text ---
-
-// span finds the segment of granularity g around character offset off:
-// 0 character, 1 word, 2 sentence, 3 line, 4 paragraph. Lines are the
-// visual lines when the text is laid out; otherwise a line ends at "\n".
-func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
-	n := utf8.RuneCountInString(s)
-	off = max(0, min(off, n))
-	if g == 0 {
-		if off >= n {
-			return n, n
-		}
-		return off, off + 1
-	}
-	b := bytesAt(s, off)
-	if g == 3 && len(lines) > 0 {
-		// Lines may be only those on screen (radui-go issue #168): the
-		// last one ends at its own break, and an offset outside them
-		// gets its "\n" line, cut where the supplied lines begin or end.
-		last := lines[len(lines)-1].End
-		last += lineBreak(s, last)
-		if b < lines[0].Start || b >= last && last < len(s) {
-			st, en := hardLine(s, b)
-			if b < lines[0].Start {
-				en = min(en, lines[0].Start)
-			} else {
-				st = max(st, last)
-			}
-			return runes(s, st), runes(s, en)
-		}
-		k := lineOf(lines, b)
-		st, en := lines[k].Start, last
-		if k+1 < len(lines) {
-			en = lines[k+1].Start
-		}
-		return runes(s, st), runes(s, en)
-	}
-	var segs func(string) func(func(string) bool)
-	switch g {
-	case 1:
-		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Words(s)(y) } }
-	case 2:
-		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Sentences(s)(y) } }
-	default:
-		segs = func(s string) func(func(string) bool) {
-			return func(y func(string) bool) {
-				for line := range strings.SplitAfterSeq(s, "\n") {
-					if !y(line) {
-						return
-					}
-				}
-			}
-		}
-	}
-	pos := 0
-	for seg := range segs(s) {
-		e := pos + len(seg)
-		if b < e || e == len(s) {
-			return runes(s, pos), runes(s, e)
-		}
-		pos = e
-	}
-	return n, n
-}
-
-// lineBreak is the length of the line break at byte offset i of s: 2
-// for "\r\n", the character's length for "\n", "\r", VT, FF, NEL,
-// U+2028 or U+2029, and 0 for anything else or the end of s.
-func lineBreak(s string, i int) int {
-	if i < 0 || i >= len(s) {
-		return 0
-	}
-	if strings.HasPrefix(s[i:], "\r\n") {
-		return 2
-	}
-	switch r, n := utf8.DecodeRuneInString(s[i:]); r {
-	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
-		return n
-	}
-	return 0
-}
-
-// hardLine is the "\n"-ended line of s holding byte offset b, its break
-// included.
-func hardLine(s string, b int) (start, end int) {
-	start = strings.LastIndexByte(s[:b], '\n') + 1
-	end = len(s)
-	if i := strings.IndexByte(s[b:], '\n'); i >= 0 {
-		end = b + i + 1
-	}
-	return start, end
-}
 
 // boundary maps GetTextAtOffset's boundary types onto granularities.
 func boundary(t uint32) uint32 {
@@ -1594,81 +1476,4 @@ func (a *Adapter) editable(t target, member string, vs []any) (string, []any, *R
 		return "", nil, nil, false
 	}
 	return "b", []any{true}, r, true
-}
-
-// lineOf returns the line holding byte offset b: the last line that
-// starts at or before b. An offset at a soft wrap belongs to the line
-// it starts. An offset before the first line belongs to the first line
-// (index 0), so the extents of text scrolled above the visible rows are
-// the top row's, not the bottom's. With no lines it returns 0, which the
-// caller must not index. lines are in text order, so this is a binary
-// search (the range calls look up every character of a range).
-func lineOf(lines []TextLine, b int) int {
-	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start > b }) - 1
-	if k < 0 {
-		return 0
-	}
-	return k
-}
-
-// charBox is the box of the character at byte offset b, in window
-// coordinates. A line break or the end of the text has zero width.
-func charBox(tx *Text, b int) gfx.Rect {
-	ln := &tx.Lines[lineOf(tx.Lines, b)]
-	l, r := ln.caretX(b), ln.caretX(b)
-	for i := max(b+1, ln.xStart()); b < ln.End && i <= min(ln.End, ln.xEnd()); i++ {
-		if x := ln.at(i); !math.IsNaN(x) {
-			r = x
-			break
-		}
-	}
-	return gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H}
-}
-
-// xStart is the byte offset X[0] is for.
-func (ln *TextLine) xStart() int { return max(ln.Start, ln.XStart) }
-
-// xEnd is the last byte offset X covers (xStart-1 when X is empty).
-func (ln *TextLine) xEnd() int { return ln.xStart() + len(ln.X) - 1 }
-
-// at is the caret x before byte offset b of the line, NaN if unknown.
-func (ln *TextLine) at(b int) float64 {
-	if i := b - ln.xStart(); i >= 0 && i < len(ln.X) {
-		return ln.X[i]
-	}
-	return math.NaN()
-}
-
-// caretX is the caret x at b, or at the start of the cluster holding b.
-// An offset before the part X covers is at Bounds.X, one after it at
-// X's last known position; the walk back stays within X, so a clipped
-// long line costs no more than its part in view.
-func (ln *TextLine) caretX(b int) float64 {
-	b = max(ln.Start, min(b, ln.End))
-	for i := min(b, ln.xEnd()); i >= ln.xStart(); i-- {
-		if x := ln.at(i); !math.IsNaN(x) {
-			return x
-		}
-	}
-	return ln.Bounds.X
-}
-
-// offsetAt returns the byte offset of the character at (x, y) in window
-// coordinates, or -1 when the point is on no character.
-func offsetAt(tx *Text, x, y float64) int {
-	for _, ln := range tx.Lines {
-		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
-			continue
-		}
-		for b := ln.xStart(); b < min(ln.End, ln.xEnd()+1); b++ {
-			if math.IsNaN(ln.at(b)) {
-				continue
-			}
-			c := charBox(tx, b)
-			if x >= c.X && x < c.X+c.W {
-				return b
-			}
-		}
-	}
-	return -1
 }

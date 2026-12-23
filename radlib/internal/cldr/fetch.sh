@@ -33,6 +33,13 @@ for loc in $locales; do
     echo "$base/${pf%%:*}/main/$loc/${pf##*:}.json $dir/main/$loc/${pf##*:}.json"
   done
 done | xargs -P 16 -n 2 sh -c 'curl -fsSL --retry 3 -o "$1" "$0" || echo "missing $0" >&2'
+# Emoji names and keywords (unicode/emoji): every locale with annotations.
+# Not every full locale has them, so a missing file is not an error.
+mkdir -p "$dir/annotations" "$dir/annotationsDerived"
+for loc in $locales; do
+  echo "$base/cldr-annotations-full/annotations/$loc/annotations.json $dir/annotations/$loc.json"
+  echo "$base/cldr-annotations-derived-full/annotationsDerived/$loc/annotations.json $dir/annotationsDerived/$loc.json"
+done | xargs -P 16 -n 2 sh -c 'curl -fsSL --retry 3 -o "$1" "$0" 2>/dev/null || rm -f "$1"'
 mkdir -p "$dir/bcp47"
 for f in calendar collation currency measure number timezone transform transform-destination transform_hybrid transform_ime transform_keyboard transform_mt transform_private_use variant; do
   curl -fsSL -o "$dir/bcp47/$f.json" "$base/cldr-bcp47/bcp47/$f.json" || echo "missing bcp47/$f" >&2

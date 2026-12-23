@@ -56,3 +56,7 @@
 *.vcf -text
 *.ics -text
 radlib/font/shape/testdata/LICENSE-jetbrainsmono.txt -text
+# The EditorConfig core test of CRLF line endings must keep them.
+radlib/text/editorconfig/testdata/core-test/parser/crlf.in -text
+# The age test vectors are byte-exact (CRLF and binary payloads).
+radlib/crypto/age/testdata/cctv/* binary

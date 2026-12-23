@@ -43,6 +43,8 @@ type MenuItem struct {
 	// to the application menu: About, Settings and Quit items (see
 	// window.MenuRole). In menus drawn in the window it changes nothing.
 	Role window.MenuRole
+
+	act *Action // the action the item shows (Action.MenuItem), or nil
 }
 
 // Sep returns a separator item.
@@ -90,6 +92,9 @@ func (m *menu) Measure(c Constraints) Size {
 	m.lays, m.keys = m.lays[:0], m.keys[:0]
 	w, h := 160.0, 2.0*menuPad
 	for _, it := range m.items {
+		if it != nil {
+			it.syncAction()
+		}
 		var l, k *text.Layout
 		if !it.Separator {
 			l = f.Layout(it.Label, text.Options{})
@@ -139,15 +144,17 @@ func (m *menu) view() (top, h float64) {
 }
 
 // scale is the device pixels per logical pixel the menu is drawn at:
-// its native popup's, else the root's, else 1.
+// its native popup's, else the root's, else 1. Both include the UI
+// scale.
 func (m *menu) scale() float64 {
-	if m.layer != nil && m.layer.win != nil {
-		if v := m.layer.win.Scale(); v > 0 {
+	r := m.Root()
+	if m.layer != nil && m.layer.win != nil && r != nil {
+		if v := m.layer.win.Scale() * r.zoom(); v > 0 {
 			return v
 		}
 	}
-	if r := m.Root(); r != nil {
-		if v := r.host.Scale(); v > 0 {
+	if r != nil {
+		if v := r.scale(); v > 0 {
 			return v
 		}
 	}

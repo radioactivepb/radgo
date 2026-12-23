@@ -1,11 +1,15 @@
 // Package tray puts an icon with a menu in the system tray (the
-// notification area on Linux desktops, the menu bar's status items on
-// macOS).
+// notification area on Linux desktops and Windows, the menu bar's status
+// items on macOS).
 //
 // On Linux and the BSDs it implements the StatusNotifierItem protocol
 // with a com.canonical.dbusmenu menu, which KDE Plasma, most other
 // desktops and GNOME with the AppIndicator extension show. On macOS it
-// creates an NSStatusItem.
+// creates an NSStatusItem. On Windows it adds a notification area icon
+// (Shell_NotifyIconW) owned by a hidden window with a message loop on an
+// OS thread of the tray's own; a left click runs OnActivate (or opens the
+// menu when there is none), a right click or the menu key opens the menu,
+// and the icon comes back by itself when Explorer restarts.
 //
 //	t, err := tray.New(ctx, &tray.Options{
 //		ID:      "org.example.App",
@@ -24,7 +28,9 @@
 //
 // The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while
 // it shows. Callbacks run on a goroutine of the tray's own on Linux and
-// the BSDs. On macOS, AppKit requires New and the setters to run on the
+// the BSDs, and on the tray's own thread on Windows, where the setters
+// may be called from any goroutine and return before the change shows.
+// On macOS, AppKit requires New and the setters to run on the
 // main thread, and clicks are queued until the program calls Poll, which
 // runs their callbacks; Poll does nothing elsewhere, so a portable
 // program can always call it.
@@ -44,7 +50,18 @@
 // Experimental: the StatusNotifierItem and dbusmenu backend has been tested
 // against a fake StatusNotifierWatcher and host on a private bus, not
 // against a real panel. The macOS backend compiles but has never run on a
-// Mac.
+// Mac. The Windows backend's message handling is tested with a fake
+// shell; it compiles for 386, amd64 and arm64 but has not yet run on
+// Windows.
+//
+// # Windows limits
+//
+// Icon names a program icon resource ("APP", or "#101" for a numeric
+// ID), not an icon theme; an unknown name shows the program's icon or
+// the system's application icon. Template, OnScroll (the notification
+// area reports no wheel) and the Image and Icon of menu items are not
+// used. Tooltips show at most 127 UTF-16 units. If no taskbar runs when
+// New is called, New returns ErrUnavailable rather than waiting for one.
 package tray
 
 import (
@@ -104,24 +121,26 @@ type Options struct {
 	// Title is the program's name; hosts show it in settings and lists,
 	// and macOS shows it in the menu bar when there is no Image.
 	Title string
-	// Icon is an icon theme name (Linux); Image, if set, is used instead
-	// and is the only icon macOS shows. Small images (22 to 64 pixels)
+	// Icon is an icon theme name (Linux) or a program icon resource name
+	// (Windows); Image, if set, is used instead and is the only icon
+	// macOS shows. Small images (22 to 64 pixels)
 	// work best. On macOS a black-and-alpha Image set as Template adapts
 	// to light and dark menu bars.
 	Icon     string
 	Image    image.Image
 	Template bool
 	// AttentionIcon and AttentionImage show while Status is
-	// NeedsAttention (Linux).
+	// NeedsAttention (Linux, Windows).
 	AttentionIcon  string
 	AttentionImage image.Image
 	Tooltip        string
 	Status         Status // empty is Active
 	Menu           []*MenuItem
 
-	// OnActivate runs on a primary click (Linux; on macOS only when the
-	// item has no menu). OnSecondaryActivate runs on a middle click
-	// (Linux). OnScroll gets wheel movement over the icon (Linux).
+	// OnActivate runs on a primary click (Linux and Windows; on macOS
+	// only when the item has no menu). OnSecondaryActivate runs on a
+	// middle click (Linux, Windows). OnScroll gets wheel movement over
+	// the icon (Linux).
 	OnActivate          func()
 	OnSecondaryActivate func()
 	OnScroll            func(delta int, horizontal bool)
@@ -129,5 +148,6 @@ type Options struct {
 
 // ErrUnavailable is returned when the desktop has no tray: on Linux,
 // when no StatusNotifierWatcher runs (GNOME without the AppIndicator
-// extension, for instance).
+// extension, for instance); on Windows, when the shell refuses the icon
+// (no taskbar, as in a service).
 var ErrUnavailable = errors.New("tray: no system tray")

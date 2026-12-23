@@ -17,7 +17,8 @@
 // pthread stack), and as a system call for the scheduler, so a C call
 // that blocks hands its P to another thread.
 //
-// C must not call back into Go.
+// C calls Go through NewCallback (callback.go), which needs no loader
+// of its own but only makes sense once C is in the process.
 
 package ffi
 
@@ -106,7 +107,9 @@ func (f *Frame) Call(fn uintptr) error {
 	}
 	f.fn = fn
 	f.errnoFn = dl.ErrnoLocation
+	raceSync()
 	runtime_cgocall(trampolineABI0, unsafe.Pointer(f))
+	raceSync()
 	runtime.KeepAlive(f)
 	return nil
 }

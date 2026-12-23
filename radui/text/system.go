@@ -13,9 +13,9 @@ import (
 
 // SystemFonts loads the platform's default sans-serif UI font closest to
 // weight (400 regular, 700 bold), followed by installed fallback fonts
-// with wide coverage, ready for NewFace. A variable font with CFF2
-// outlines (such as Noto Sans CJK as Fedora installs it) is drawn at
-// weight; other variable fonts draw their default instance. It scans the
+// with wide coverage, ready for NewFace. A variable font with a weight
+// axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is
+// drawn at weight, clamped to the axis. It scans the
 // font directories on every call, so call it once and keep the result. It
 // returns an error when no fonts are installed or none can be parsed.
 func SystemFonts(weight int) ([]*Font, error) {
@@ -29,7 +29,7 @@ func SystemFonts(weight int) ([]*Font, error) {
 // again.
 type Catalog struct {
 	all    []sysfont.Font
-	opened map[string]*Font            // by path#index, and @weight for CFF2 variable fonts
+	opened map[string]*Font            // by path#index; weights are its Instances
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 }
@@ -89,42 +89,19 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 		}
 		c.parsed[base] = sf
 	}
-	key := base
-	var at map[string]float64
-	// Only CFF2 outlines vary with Instance (radlib draws a TrueType
-	// variable font, gvar, at its default), so other fonts with a wght
-	// axis are opened once, not once per weight with identical copies
-	// (#105). IsCFF is also true of CFF1, which radlib never varies; a
-	// CFF1 font with an fvar axis is malformed, and at worst gets
-	// identical copies per weight. The weight is clamped to the axis
-	// first, so weights past its ends share the instance at the end.
-	//
-	// TODO(radlib-go#162): this gate copies radlib's current limit.
-	// When radlib's Instance varies gvar (TrueType) outlines, widen it
-	// to every font with a wght axis, or TrueType variable fonts stay
-	// at their default weight; TestCatalogWeightOnlyWhereItVaries must
-	// change with it.
-	if sf.IsCFF() {
-		for _, a := range sf.Axes() {
-			if a.Tag != "wght" {
-				continue
-			}
-			w := max(a.Min, min(a.Max, float64(weight)))
-			if w != a.Default {
-				key += "@" + strconv.FormatFloat(w, 'g', -1, 64)
-				at = map[string]float64{"wght": w}
-			}
-		}
+	f := c.opened[base]
+	if f == nil {
+		f = newFont(sf)
+		c.opened[base] = f
 	}
-	if f := c.opened[key]; f != nil {
-		return f, nil
-	}
-	if at != nil {
-		sf = sf.Instance(at)
-	}
-	f := newFont(sf)
-	c.opened[key] = f
-	return f, nil
+	// Every variable font with a wght axis is drawn at weight: radlib's
+	// Instance varies CFF2 and TrueType (gvar, HVAR, MVAR) alike
+	// (radlib-go#162). Font.Instance clamps the weight to the axis and
+	// returns one Font per distinct instance, so weights past an end of
+	// the axis share the Font at that end, a font without the axis is
+	// returned as it is, and every Catalog and app call for the same
+	// weight shares one glyph cache entry per glyph.
+	return f.Instance(map[string]float64{"wght": float64(weight)}), nil
 }
 
 func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
@@ -191,6 +168,9 @@ var fallbackFamilies = []string{
 	"Apple SD Gothic Neo", "Malgun Gothic",
 	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
 	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
+	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
+	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
+	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",
 	// Colour emoji. Clusters in emoji style pick these first.
 	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",

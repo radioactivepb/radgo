@@ -3,6 +3,8 @@ package gfx
 import (
 	"image"
 	"math"
+
+	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
 )
 
 // Filter is a chain of filter functions applied in order, as in CSS's
@@ -182,11 +184,11 @@ func (f Filter) reach() int {
 	for _, fn := range f {
 		switch fn.kind {
 		case filterBlur:
-			p, _ := planBlur(fn.sigma)
-			r += p.pad
+			p, _ := blurcore.New(fn.sigma)
+			r += p.Pad
 		case filterShadow:
-			p, _ := planBlur(fn.sigma)
-			r += p.pad + int(math.Ceil(max(math.Abs(fn.offset.X), math.Abs(fn.offset.Y))))
+			p, _ := blurcore.New(fn.sigma)
+			r += p.Pad + int(math.Ceil(max(math.Abs(fn.offset.X), math.Abs(fn.offset.Y))))
 		}
 	}
 	return min(r, MaxFilterReach)
@@ -276,7 +278,7 @@ func mirrorIndex(i, n int) int {
 
 // blurBuffer blurs a buffer in place, its edges transparent or mirrored.
 func blurBuffer(pix []byte, w, h, stride int, sigma float64, mirror bool) {
-	p, ok := planBlur(sigma)
+	p, ok := blurcore.New(sigma)
 	if !ok || w == 0 || h == 0 {
 		return
 	}
@@ -284,7 +286,7 @@ func blurBuffer(pix []byte, w, h, stride int, sigma float64, mirror bool) {
 		blurPix(pix, w, h, stride, sigma)
 		return
 	}
-	d := p.pad
+	d := p.Pad
 	pw, ph := w+2*d, h+2*d
 	buf := make([]byte, pw*ph*4)
 	for y := 0; y < ph; y++ {

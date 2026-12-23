@@ -12,7 +12,7 @@ Matching is backtracking, as JavaScript requires (backreferences and lookaround 
 
 Patterns and inputs may be hostile. Matching is bounded by default: a Regexp's BacktrackLimit and SearchLimit default to work budgets that grow with the input (see DefaultBacktrackLimit and DefaultSearchLimit), so a catastrophic pattern such as (a\+)\+\$ stops with ErrBacktrackLimit instead of running for exponential time; set both limits to a negative value to turn the budgets off, as a JavaScript engine must. Every instruction the matcher runs counts against them, so a step costs about the same time whatever the pattern, even one with tens of thousands of groups. FindAllStringSubmatchIndex also bounds the size of its result by default (ResultLimit), since every match holds two ints for each group.
 
-Only ExecUTF16 and AppendExecUTF16 report a stopped match, as ErrBacktrackLimit or ErrStackLimit. The \*String helpers (MatchString, FindString..., FindAllStringSubmatchIndex) report it as no match, so a hostile pattern or input can turn a match into a silent non\-match: do not use them as an allow or deny filter on untrusted data (a deny list that matches nothing lets everything through); use ExecUTF16 and treat an error as a failure.
+Only ExecUTF16, AppendExecUTF16 and AppendExecUTF16Steps report a stopped match, as ErrBacktrackLimit or ErrStackLimit. The \*String helpers (MatchString, FindString..., FindAllStringSubmatchIndex) report it as no match, so a hostile pattern or input can turn a match into a silent non\-match: do not use them as an allow or deny filter on untrusted data (a deny list that matches nothing lets everything through); use ExecUTF16 and treat an error as a failure.
 
 Matching runs on a bytecode machine with an explicit backtrack stack on the heap, so it never recurses; a match that needs more backtracking state than ErrStackLimit describes fails with it, and a pattern that is nested too deeply or is too large is a SyntaxError. A pattern with more than DefaultMaxCaptureGroups capture groups or DefaultMaxBackreferences backreferences is a SyntaxError that wraps ErrTooLarge. Compiling is linear in the number of groups and backreferences, named or not.
 
@@ -42,6 +42,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func MustCompile(pattern, flags string) \*Regexp](<#MustCompile>)
   - [func MustCompileOniguruma(pattern string) \*Regexp](<#MustCompileOniguruma>)
   - [func (re \*Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]int, error)](<#Regexp.AppendExecUTF16>)
+  - [func (re \*Regexp) AppendExecUTF16Steps(dst []int, input []uint16, lastIndex, maxSteps int) ([]int, int, error)](<#Regexp.AppendExecUTF16Steps>)
   - [func (re \*Regexp) ExecUTF16(input []uint16, lastIndex int) (\*Match, error)](<#Regexp.ExecUTF16>)
   - [func (re \*Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int](<#Regexp.FindAllStringSubmatchIndex>)
   - [func (re \*Regexp) FindStringIndex(s string) []int](<#Regexp.FindStringIndex>)
@@ -452,6 +453,63 @@ c 3
 </p>
 </details>
 
+<a name="Regexp.AppendExecUTF16Steps"></a>
+### func (\*Regexp) AppendExecUTF16Steps
+
+```go
+func (re *Regexp) AppendExecUTF16Steps(dst []int, input []uint16, lastIndex, maxSteps int) ([]int, int, error)
+```
+
+AppendExecUTF16Steps is AppendExecUTF16 that also returns the work the search did, in steps (the unit of BacktrackLimit), and, when maxSteps is positive, stops the search after maxSteps steps: it then returns dst unchanged and ErrBacktrackLimit, as past SearchLimit. maxSteps adds to BacktrackLimit and SearchLimit (or their defaults), and the lower bound wins; zero or a negative value adds none.
+
+It is for a caller that shares one budget among many searches, such as a tokenizer that bounds the time of a line: pass what is left of the budget as maxSteps and subtract the steps returned. A search that maxSteps stopped reports more steps than maxSteps, so the remainder then drops below zero; one that BacktrackLimit stopped (one attempt over its bound) reports the steps it used. The steps returned are counted as for the limits: failed attempts at the positions a \\G expression cannot match cost none.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf16"
+
+	"git.radon.win/radon/radgo/radlib/text/regex"
+)
+
+func main() {
+	// Several searches share one budget of steps: each gets what is
+	// left, and once a search runs out of it the rest are skipped.
+	quick := regex.MustCompile(`a+`, "")
+	slow := regex.MustCompile(`(a|aa)+b`, "") // exponential on "aaa..."
+	in := utf16.Encode([]rune(strings.Repeat("a", 40)))
+	budget := 100_000
+	for _, re := range []*regex.Regexp{quick, slow, quick} {
+		if budget <= 0 {
+			fmt.Println(re.Source(), "skipped")
+			continue
+		}
+		m, steps, err := re.AppendExecUTF16Steps(nil, in, 0, budget)
+		budget -= steps
+		fmt.Println(re.Source(), m, err)
+	}
+}
+```
+
+#### Output
+
+```
+a+ [0 40] <nil>
+(a|aa)+b [] regex: backtracking limit exceeded
+a+ skipped
+```
+
+</p>
+</details>
+
 <a name="Regexp.ExecUTF16"></a>
 ### func (\*Regexp) ExecUTF16
 
@@ -461,7 +519,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error)
 
 ExecUTF16 runs the expression on input as RegExpBuiltinExec does: matching starts at lastIndex when the g or y flag is set and at 0 otherwise, and with y only a match starting at lastIndex counts. It returns nil when there is no match.
 
-The work is bounded by BacktrackLimit and SearchLimit (or their defaults); past them ExecUTF16 returns ErrBacktrackLimit and no match. The Match holds 2\*(NumGroups()\+1) ints, 1 MB for a pattern with 65,536 groups; FindStringIndex and MatchString copy only the span of the whole match. Every other matching method runs through the same matcher and has the same bounds, but only ExecUTF16 and AppendExecUTF16 report the error.
+The work is bounded by BacktrackLimit and SearchLimit (or their defaults); past them ExecUTF16 returns ErrBacktrackLimit and no match. The Match holds 2\*(NumGroups()\+1) ints, 1 MB for a pattern with 65,536 groups; FindStringIndex and MatchString copy only the span of the whole match. Every other matching method runs through the same matcher and has the same bounds, but only ExecUTF16, AppendExecUTF16 and AppendExecUTF16Steps report the error.
 
 To match without allocating, use AppendExecUTF16.
 

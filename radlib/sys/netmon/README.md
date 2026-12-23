@@ -17,11 +17,11 @@ for st := range m.Changes() {
 }
 ```
 
-On Linux the state comes from the XDG desktop portal's NetworkMonitor or NetworkManager, which also know about captive portals and metered connections; without them, from the routing table, watched through a netlink socket. On macOS and the BSDs it comes from the interfaces' addresses, watched through a routing socket.
+On Linux the state comes from the XDG desktop portal's NetworkMonitor or NetworkManager, which also know about captive portals and metered connections; without them, from the routing table, watched through a netlink socket. On macOS and the BSDs it comes from the interfaces' addresses, watched through a routing socket. On Windows it comes from the Network List Manager (connectivity, and the connection's cost for Metered), checked again whenever an IP interface changes (NotifyIpInterfaceChange) and every 30 seconds, which catches cost changes; without the Network List Manager, from the interfaces every 30 seconds. Windows reports a local network with no internet as Local and online, and never reports Portal.
 
 ### Status
 
-Experimental: the Linux backend has been tested against a fake NetworkManager and a fake NetworkMonitor portal on a private bus, not against the real services. The routing\-table fallback is tested against /proc fixtures. The macOS and BSD routing\-socket backend compiles but has never run on a Mac.
+Experimental: the Linux backend has been tested against a fake NetworkManager and a fake NetworkMonitor portal on a private bus, not against the real services. The routing\-table fallback is tested against /proc fixtures. The macOS and BSD routing\-socket backend compiles but has never run on a Mac. The Windows backend is new in 0.3 and untested on real machines.
 
 <details><summary>Example</summary>
 <p>

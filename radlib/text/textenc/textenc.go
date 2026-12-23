@@ -14,6 +14,16 @@
 //	r := enc.NewReader(body) // an io.Reader of UTF-8
 //	xmlDec.CharsetReader = textenc.CharsetReader
 //
+// For text of unknown origin, such as a file opened in an editor, Detect
+// guesses the encoding (byte order mark, UTF-8, UTF-16, or a legacy
+// encoding by statistics), tells binary data from text and counts the
+// line endings, so the file can be saved back the way it came:
+//
+//	d := textenc.Detect(data, nil)
+//	if d.Binary { ... }
+//	text := d.Encoding.DecodeString(data[d.BOM:])
+//	newline := d.LineEndings.Most() // LF, CRLF or CR
+//
 // Encoding values are immutable and safe for concurrent use; a Decoder
 // is for one goroutine at a time.
 //

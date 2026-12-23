@@ -20,6 +20,9 @@ type wlClipboard struct {
 	offer *wayland.DataOffer // the current selection, from any client
 	src   *wayland.DataSource
 	text  string // what src serves
+	// data is what src serves when SetClipboardData set more than text
+	// (wlclipdata_linux.go), nil otherwise; text is then its MimeText.
+	data map[string][]byte
 
 	pdev   *wayland.PrimaryDevice
 	poffer *wayland.PrimaryOffer
@@ -93,8 +96,9 @@ var serveSlots = make(chan struct{}, maxServing)
 // takes longer than serveTotal. With
 // maxServing transfers already running the fd is closed at once (an
 // empty paste), so readers that do not read cannot use up the process's
-// file descriptors.
-func serve(fd int, data string) {
+// file descriptors. data is text or bytes (the rich clipboard's types,
+// #303).
+func serve[T string | []byte](fd int, data T) {
 	select {
 	case serveSlots <- struct{}{}:
 	default:
@@ -123,7 +127,14 @@ func serve(fd int, data string) {
 				dl = end
 			}
 			f.SetWriteDeadline(dl)
-			n, err := f.WriteString(data[:min(len(data), serveChunk)])
+			var n int
+			var err error
+			switch c := any(data[:min(len(data), serveChunk)]).(type) {
+			case string:
+				n, err = f.WriteString(c)
+			case []byte:
+				n, err = f.Write(c)
+			}
 			data = data[n:]
 			// A deadline that passed with some of the chunk taken is
 			// a slow reader, not a stalled one: go on.
@@ -162,6 +173,7 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 		c.pdev.SetSelection(src, b.serial)
 		return
 	}
+	c.data = nil
 	if b.dataMgr == nil || c.dev == nil {
 		c.text = s
 		return
@@ -204,6 +216,10 @@ func (b *wlBackend) clipboard(primary bool) (string, bool) {
 		return string(data), err == nil
 	}
 	if c.src != nil || c.dev == nil {
+		if c.data != nil {
+			_, ok := c.data[MimeText]
+			return c.text, ok
+		}
 		return c.text, c.src != nil || c.text != ""
 	}
 	if c.offer == nil {

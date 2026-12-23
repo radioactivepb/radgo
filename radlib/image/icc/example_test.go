@@ -28,3 +28,23 @@ func Example() {
 	fmt.Println(p3.Description, dst)
 	// Output: sP3 [255 0 0 0 130 0]
 }
+
+// A profile from chromaticities and gamma, as BMP and PNG files describe
+// their colour space, converts pixels to sRGB.
+func ExampleNewRGB() {
+	// Adobe RGB (1998) primaries, D65 white, gamma 563/256.
+	p, err := icc.NewRGB([2]float64{0.3127, 0.3290},
+		[2]float64{0.64, 0.33}, [2]float64{0.21, 0.71}, [2]float64{0.15, 0.06},
+		[3]float64{563.0 / 256, 563.0 / 256, 563.0 / 256})
+	if err != nil {
+		panic(err)
+	}
+	t, err := icc.NewTransform(p, icc.SRGB(), icc.Perceptual, 0)
+	if err != nil {
+		panic(err)
+	}
+	px := []byte{255, 255, 255}
+	t.Bytes(px, px)
+	fmt.Println(px)
+	// Output: [255 255 255]
+}

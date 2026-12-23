@@ -26,7 +26,8 @@ type root struct {
 }
 
 // fallbackPollInterval is how often the native backend polls where the
-// system has no notification API it uses (Windows, among others).
+// system has no notification API it uses, and where Windows cannot watch
+// a directory (some network and virtual drives).
 const fallbackPollInterval = 500 * time.Millisecond
 
 // reuseIDs makes scans keep the identity of an entry whose name, size,
@@ -63,20 +64,61 @@ func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry
 		prev, ok := old[""]
 		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
 	}
-	des, err := readDir(path)
-	if err != nil {
-		return nil, err
-	}
-	m := make(map[string]entry, len(des))
-	for _, d := range des {
-		info, err := d.Info()
+	return wholeScan(old, func() (map[string]entry, bool, error) {
+		des, err := readDir(path)
 		if err != nil {
-			continue // removed since the listing
+			return nil, false, err
 		}
-		prev, ok := old[d.Name()]
-		m[d.Name()] = statEntry(filepath.Join(path, d.Name()), info, prev, ok)
+		m := make(map[string]entry, len(des))
+		vanished := false
+		for _, d := range des {
+			info, err := d.Info()
+			if err != nil {
+				vanished = true // removed or renamed since the listing
+				continue
+			}
+			prev, ok := old[d.Name()]
+			m[d.Name()] = statEntry(filepath.Join(path, d.Name()), info, prev, ok)
+		}
+		return m, vanished, nil
+	})
+}
+
+// maxRescans bounds how often wholeScan reads a directory again.
+const maxRescans = 2
+
+// wholeScan returns a scan of a directory that no rename cut in two, as far
+// as it can tell. A scan is not atomic: a file renamed while it runs can
+// show under its old name, under both names or under neither, and diff
+// then sees a removal and a creation in different scans, not a rename. So
+// a scan is made again, at most maxRescans times, when an entry vanished
+// after it was listed (vanished) or when two names have become the same
+// file. The latter is also what a new hard link looks like, which costs
+// extra scans only when it is made. old is the previous scan, nil for the
+// first one, which nothing is compared with.
+func wholeScan(old map[string]entry, scan func() (m map[string]entry, vanished bool, err error)) (map[string]entry, error) {
+	for try := 0; ; try++ {
+		m, vanished, err := scan()
+		if err != nil || old == nil || try == maxRescans || !vanished && !newlyShared(old, m) {
+			return m, err
+		}
 	}
-	return m, nil
+}
+
+// newlyShared reports whether two names in cur are one file and were not
+// in old.
+func newlyShared(old, cur map[string]entry) bool {
+	names := make(map[fileID]string, len(cur))
+	for n, e := range cur {
+		if !e.id.valid() {
+			continue
+		}
+		if m, ok := names[e.id]; ok && (old[n].id != e.id || old[m].id != e.id) {
+			return true
+		}
+		names[e.id] = n
+	}
+	return false
 }
 
 // diff turns two snapshots into events, with names relative to the root.

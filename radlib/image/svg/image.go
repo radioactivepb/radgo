@@ -48,14 +48,55 @@ func spend(left *int64, n int64) bool {
 type nesting struct {
 	budget *int
 	img    *imageBudget
-	depth  int // how many SVG images enclose this one
+	chars  *int       // text characters left
+	tc     *textCache // fonts, outlines and text path limits, shared
+	depth  int        // how many SVG images enclose this one
 }
 
 // loaded is a resolved <image> reference.
 type loaded struct {
 	raster image.Image
 	svg    *Document
+	// cost is what drawing svg again takes from the node budget.
+	cost int
 }
+
+// treeCost counts the nodes a rendering of g goes through, with nested
+// SVG images each time they are drawn, and one more for every 64
+// segments or dashes of a path, a clip path drawn on the canvas included.
+func treeCost(g *Group) int {
+	n := 1
+	if g.ClipPath != nil && simpleClip(g.ClipPath) {
+		n += int(measure(g.ClipPath.Root.Children[0].(*Path).Data).segs) / 64
+	}
+	for _, ch := range g.Children {
+		switch ch := ch.(type) {
+		case *Group:
+			n += treeCost(ch)
+		case *Path:
+			s := measure(ch.Data)
+			n += 1 + int(s.segs)/64
+			if ch.Stroke != nil {
+				n += int(s.dashes(ch.Stroke)) / 64
+			}
+			if ch.Markers != nil {
+				n += treeCost(ch.Markers)
+			}
+		case *Image:
+			n++
+			if ch.src != nil {
+				n += ch.src.cost
+			}
+		}
+		if n > maxTreeCost {
+			return maxTreeCost
+		}
+	}
+	return n
+}
+
+// maxTreeCost keeps sums of costs far from overflowing.
+const maxTreeCost = 1 << 28
 
 // image resolves an <image> element.
 func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
@@ -103,6 +144,7 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 		Box:  box,
 		View: gfx.Rect{X: x + m.E, Y: y + m.F, W: iw * m.A, H: ih * m.D},
 		SVG:  src.svg, Raster: src.raster,
+		src: src,
 	}
 	if par.slice {
 		im.Clip = box
@@ -164,6 +206,10 @@ func (c *conv) resolveURL(ref string) string {
 func (c *conv) loadImage(ref string) *loaded {
 	u := c.resolveURL(ref)
 	if im, ok := c.images[u]; ok {
+		// The tree is shared, but drawn again.
+		if im != nil && im.svg != nil && !c.spendN(im.cost) {
+			return nil
+		}
 		return im
 	}
 	if c.images == nil {
@@ -243,7 +289,7 @@ func looksLikeSVG(data []byte) bool {
 func (c *conv) svgImage(u string, data []byte) *loaded {
 	n := c.opts.nest
 	if n == nil {
-		n = &nesting{budget: c.budget, img: c.img}
+		n = &nesting{budget: c.budget, img: c.img, chars: c.textChars, tc: c.textCache()}
 	}
 	if n.depth >= maxImageDepth {
 		return nil
@@ -251,7 +297,8 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	sub := &Options{
 		BaseURL:   u,
 		Languages: c.opts.Languages,
-		nest:      &nesting{budget: n.budget, img: n.img, depth: n.depth + 1},
+		Fonts:     c.opts.Fonts,
+		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, tc: n.tc, depth: n.depth + 1},
 	}
 	if strings.HasPrefix(strings.ToLower(u), "data:") {
 		sub.BaseURL = ""
@@ -260,5 +307,5 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	if err != nil {
 		return nil
 	}
-	return &loaded{svg: doc}
+	return &loaded{svg: doc, cost: treeCost(doc.Root)}
 }

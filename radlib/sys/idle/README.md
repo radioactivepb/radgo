@@ -17,11 +17,11 @@ for ev := range events {
 }
 ```
 
-On Linux idle time comes from GNOME's Mutter IdleMonitor, org.freedesktop.ScreenSaver (KDE and others) or systemd\-logind's idle hint, and the lock state from the screen saver service or logind. On macOS both come from IOKit and the window server. Wayland programs that have a window can also use the compositor's idle protocol, which radui exposes.
+On Linux idle time comes from GNOME's Mutter IdleMonitor, org.freedesktop.ScreenSaver (KDE and others) or systemd\-logind's idle hint, and the lock state from the screen saver service or logind. On macOS both come from IOKit and the window server. On Windows idle time comes from GetLastInputInfo, the lock state from the session's flags (WTSQuerySessionInformationW), and lock changes from session notifications to a hidden window, so Watch hears of them at once. Wayland programs that have a window can also use the compositor's idle protocol, which radui exposes.
 
 ### Status
 
-Experimental: the Linux backend (built on every Unix except macOS, so on the BSDs too) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. The macOS backend compiles but has never run on a Mac; there locks are noticed by polling.
+Experimental: the Linux backend (built on every Unix except macOS, so on the BSDs too) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. The macOS backend compiles but has never run on a Mac; there locks are noticed by polling. The Windows backend is new in 0.3 and untested on real machines.
 
 ## Index
 

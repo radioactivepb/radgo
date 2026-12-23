@@ -379,7 +379,7 @@ func TestAppPreset(t *testing.T) {
 	if err := b.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if drawn != 8 {
+	if drawn != len(iconSizes) {
 		t.Errorf("icon drawn %d times", drawn)
 	}
 	for _, p := range []string{
@@ -391,6 +391,12 @@ func TestAppPreset(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	// The Windows program carries the drawn icon and App's details.
+	winExe, err := os.ReadFile(filepath.Join(dir, "dist/bin/windows-amd64/helloworld.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	winresCheck(t, winExe, true, &WinResources{Version: "1.0", ProductName: "Hello World", OriginalFilename: "helloworld.exe"}, winIconSizes)
 	srv.mu.Lock()
 	sort.Strings(srv.uploaded)
 	got := strings.Join(srv.uploaded, " ")

@@ -46,10 +46,10 @@ import (
 // timer rate (the monitor's refresh rate, at most about 100 Hz), and the
 // app's code runs while Windows is inside the drag, so an app that takes
 // long over a frame makes the drag stutter. Other modal loops (the
-// system menu, window menus) still stop drawing until they end. Popups
-// are not native windows yet (NewPopup returns ErrNoPopups, so widget
-// draws menus inside the window), input methods use the system's
-// default composition window, and drag and drop is not supported.
+// system menu, window menus) still stop drawing until they end. Input
+// methods compose inline (ime_windows.go). Popups are in
+// popup_windows.go, OLE drag and drop is in dnd_windows.go and the UI
+// Automation hook is in uiahook_win.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -113,6 +113,22 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		}
 	}
 	if mh != nil {
+		watchPopups(mh, msg, wp) // popup_windows.go
+		// Top-level windows and popups (registered as their popupProc):
+		// UI Automation (uiahook_win.go). A popup the adapter was told
+		// about is a fragment root of its own (radgo #36).
+		var hooked, popup bool
+		switch mh.(type) {
+		case *winWindow:
+			hooked = true
+		case *popupProc:
+			hooked, popup = true, true
+		}
+		if hooked {
+			if r, done := uiaHookFor(uintptr(h), msg, wp, lp, popup); done {
+				return r
+			}
+		}
 		if r, done := mh.handle(h, msg, wp, lp); done {
 			return r
 		}
@@ -129,6 +145,7 @@ type winBackend struct {
 	msgWin  win32.HWND // message-only: wake-ups, clipboard owner, settings
 	windows []*winWindow
 	cursors map[Cursor]win32.HCURSOR
+	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
 
@@ -137,9 +154,23 @@ type winBackend struct {
 	surr     uint16 // pending high surrogate of WM_CHAR
 	closed   bool
 
+	caretOwner     *winWindow // has the hidden system caret (ime_windows.go)
+	caretW, caretH int32
+
 	ui    *uiThread
-	modal int  // windows inside a size/move modal loop
+	modal int  // windows inside a size/move modal loop, or a drag of ours
 	com   bool // the UI thread holds a COM apartment (comInit)
+
+	lastMons []Monitor // the monitor list last reported
+
+	// Drag and drop (dnd_windows.go).
+	ole      bool     // OLE is initialised on the UI thread
+	oleDepth int      // inside DoDragDrop or an OLE callback that yields
+	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	dragging bool     // DoDragDrop is running
+
+	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
+	dropHelperTried bool    // dropHelper tried to make it
 }
 
 type keyDown struct {
@@ -196,6 +227,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	}
 	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
+	b.ole = oleInit() // drag and drop; off if the thread has another apartment
 	return b, nil
 }
 
@@ -222,11 +254,13 @@ func (b *winBackend) close() {
 	for len(b.windows) > 0 {
 		b.windows[0].close()
 	}
+	b.freeCustomCursors()
+	b.cancelDrag()
 	win32.DestroyWindow(b.msgWin)
-	if b.com {
-		b.com = false
-		comUninit()
-	}
+	// Inside DoDragDrop or an OLE callback (the app closed from a yield
+	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
+	// on quit, back at the top level (oleDone).
+	b.oleDone()
 }
 
 // pump runs on the UI thread for the app's wait (b.ui.wait): it drains
@@ -237,6 +271,9 @@ func (b *winBackend) close() {
 func (b *winBackend) pump() error {
 	var m win32.Msg
 	for {
+		if b.drag != nil && !b.ui.quit {
+			b.runDrag() // dnd_windows.go: DoDragDrop's modal loop
+		}
 		for !b.ui.quit && win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
 			if m.Message == win32.WM_QUIT {
 				continue
@@ -245,6 +282,7 @@ func (b *winBackend) pump() error {
 			win32.DispatchMessage(&m)
 		}
 		if b.ui.quit {
+			b.oleDone() // OLE's calls into us have all returned
 			return nil
 		}
 		next, ok := b.ready()
@@ -279,7 +317,7 @@ func (b *winBackend) ready() (next time.Duration, ok bool) {
 			next = d
 		}
 	}
-	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0
+	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor()
 	return next, ok
 }
 
@@ -303,6 +341,10 @@ type winWindow struct {
 	hwnd  win32.HWND
 	style uint32
 	opts  Options
+	// exStyle is the extended style, own the owned-window state
+	// (win32owned_windows.go).
+	exStyle uint32
+	own     winOwned
 
 	// framebuffer: a DIB section selected into a memory DC
 	dib       win32.HBITMAP
@@ -317,10 +359,18 @@ type winWindow struct {
 	interval  time.Duration
 
 	cursor    Cursor
+	plock     winLock // pointer lock (winpointerlock_windows.go)
 	inContent bool
-	held      []Button
-	lastX     float64
-	lastY     float64
+	// mouseTrack is the TrackMouseEvent leave tracking that is armed: none,
+	// over the client area, or over the non-client area (a custom title
+	// bar's maximize button, which is content to the app). rearmed: a
+	// leave was taken for a move between the two (hoverStays) and no
+	// move has come since.
+	mouseTrack mouseTrack
+	rearmed    bool
+	held       []Button
+	lastX      float64
+	lastY      float64
 
 	fullscreen bool
 	savedStyle uint32
@@ -328,30 +378,55 @@ type winWindow struct {
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
 
-	// ime records whether a password field has the input method
-	// detached; winWin.textInput reads and sets it on the app goroutine.
-	ime imeGate
+	// Input methods (ime_windows.go), UI thread only.
+	ime   imeGate        // whether the input method is attached
+	text  *TextInputSpec // the field with text input on; nil when off or a password field
+	track imeTrack       // the preedit last sent
+
+	popup *popupState // nil for a top-level window (popup_windows.go)
+	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
+
+	hmon  win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
+	icons [2]win32.HICON // small and big icons from SetIcon, or 0
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, interval: time.Second / 60}
+	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
+	owner, ownerDPI := ww.ownedSetup(o)
+	if ownerDPI > 0 {
+		scale = float64(ownerDPI) / 96 // created on the owner's monitor
+	}
+	if o.Positioned { // toolwindow.go: created on the monitor of the point
+		if s, ok := b.startScale(o.ScreenX, o.ScreenY); ok {
+			scale = s
+		}
+	}
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
-	_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(scale*96))
+	ww.adjustRect(&r, uint32(scale*96))
+	x, y := ww.ownedPlace(r.Width(), r.Height())
+	if o.Positioned {
+		x, y = int32(math.Round(float64(o.ScreenX)*scale)), int32(math.Round(float64(o.ScreenY)*scale))
+	}
 	h, err := createWindow(ww, func(tok uintptr) (win32.HWND, error) {
-		return win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
-			win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, tok)
+		return win32.CreateWindowEx(ww.exStyle, className, o.Title, ww.style,
+			x, y, r.Width(), r.Height(), owner, 0, b.inst, tok)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
 	}
 	ww.hwnd = h
+	ww.detachIME() // until EnableTextInput
 	b.windows = append(b.windows, ww)
 	w.scale = float64(win32.GetDpiForWindow(h)) / 96
 	if w.scale != scale { // created on a monitor with another DPI
 		r = win32.Rect{Right: int32(scaled(o.Width, w.scale)), Bottom: int32(scaled(o.Height, w.scale))}
-		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(w.scale*96))
+		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+	}
+	if o.CustomTitleBar {
+		// The first WM_NCCALCSIZE came before ww handled messages.
+		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
 	}
 	ww.refreshRate()
 	if b.desk != nil {
@@ -359,6 +434,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	}
 	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
 	win32.UpdateWindow(h)
+	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
 	ww.sync()
 	w.frameReady = true
@@ -395,6 +471,7 @@ func (ww *winWindow) sync() {
 		w.frameReady = true
 	}
 	ww.syncState()
+	ww.checkMonitor()
 }
 
 func (ww *winWindow) syncState() {
@@ -412,12 +489,33 @@ func (ww *winWindow) pos(x, y int32) (float64, float64) {
 
 func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	b, w := ww.b, ww.w
+	if r, ok := ww.pointerInput(msg, wp, lp); ok { // touch, pen and pinch (winpointer_windows.go)
+		return r, true
+	}
+	if ww.lockInput(msg, lp) { // pointer lock (winpointerlock_windows.go)
+		return 0, true
+	}
+	if r, done := ww.imeMessage(h, msg, wp, lp); done {
+		return r, true
+	}
+	if r, done := ww.titleBarMessage(h, msg, wp, lp); done { // Options.CustomTitleBar (wintitlebar_windows.go)
+		return r, true
+	}
 	switch msg {
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
 		return 0, true
+	case win32.WM_CREATE:
+		// Every window of the backend, top-level or popup, is a drop
+		// target from its creation on (dnd_windows.go); registering
+		// here rather than after CreateWindowEx covers every kind of
+		// window without each creator remembering to.
+		ww.hwnd = h
+		ww.registerDrop()
+		return 0, false
 	case win32.WM_DESTROY:
 		ww.endSizeMove()
+		ww.revokeDrop() // also for windows Windows destroys with their owner
 		ww.destroyed = true
 		return 0, true
 	case win32.WM_ERASEBKGND:
@@ -445,7 +543,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.endSizeMove()
 		return 0, true
 	case win32.WM_TIMER:
-		if wp == modalTimer {
+		if wp == modalTimer || wp == dragTimer {
 			b.modalTick()
 			return 0, true
 		}
@@ -463,14 +561,22 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 		ww.sync()
 		ww.refreshRate()
+		b.checkMonitors()
+		ww.placeIME()
 		return 0, true
+	case wmDisplayChange:
+		b.checkMonitors()
+	case win32.WM_MOVE:
+		ww.checkMonitor()
 	case win32.WM_SETFOCUS:
 		b.focus = ww
+		ww.placeIME() // takes the system caret
 		w.focused = true
 		b.app.push(FocusEvent{w, true})
 		return 0, true
 	case win32.WM_KILLFOCUS:
 		b.releaseKeys(ww)
+		b.dropCaret(ww)
 		if b.focus == ww {
 			b.focus = nil
 		}
@@ -489,11 +595,17 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if !ww.inContent {
 			ww.inContent = true
 			kind = PointerEnter
-			win32.TrackMouseEventFor(h, win32.TME_LEAVE, 0)
 		}
+		ww.trackLeave(h, trackClient)
 		b.app.push(PointerEvent{w, kind, x, y, b.mods()})
 		return 0, true
 	case win32.WM_MOUSELEAVE:
+		if ww.mouseTrack == trackClient {
+			ww.mouseTrack = trackNone
+		}
+		if ww.hoverStays(h, trackClient) {
+			return 0, true
+		}
 		ww.inContent = false
 		if len(ww.held) == 0 {
 			b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
@@ -613,6 +725,7 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 	x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
 	ww.lastX, ww.lastY = x, y
 	if pressed {
+		ww.completeIME() // the commit goes to the field before the click moves the focus
 		if len(ww.held) == 0 {
 			win32.SetCapture(ww.hwnd)
 		}
@@ -641,7 +754,7 @@ func (ww *winWindow) minMax(mm *win32.MinMaxInfo) {
 	o, s := ww.opts, ww.w.scale
 	frame := func(cw, ch int) (int32, int32) {
 		r := win32.Rect{Right: int32(scaled(cw, s)), Bottom: int32(scaled(ch, s))}
-		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(s*96))
+		ww.adjustRect(&r, uint32(s*96))
 		return r.Width(), r.Height()
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
@@ -706,8 +819,16 @@ func (ww *winWindow) minimize() { win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE) }
 
 func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	b := ww.b
-	if ww.cursor == CursorHidden {
+	if ww.cursor == CursorHidden || ww.plock.on {
 		return 0
+	}
+	if ww.cursor.isCustom() {
+		if c := b.customCursor(ww); c != 0 {
+			return c
+		}
+		if c, ok := b.cursors[CursorDefault]; ok {
+			return c // released, or the cursor could not be made
+		}
 	}
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
@@ -814,6 +935,9 @@ func (ww *winWindow) previousFrame() *gfx.Surface {
 }
 
 func (ww *winWindow) present(damage []gfx.Rect) error {
+	if ww.popup != nil {
+		return ww.presentPopup()
+	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -849,19 +973,27 @@ func (ww *winWindow) pending() bool { return ww.frameWait }
 
 func (ww *winWindow) close() {
 	b := ww.b
+	ww.dropLock()
+	b.dropCaret(ww)
 	if b.focus == ww {
 		b.focus = nil
 		b.keysDown = b.keysDown[:0]
+	}
+	if d := b.drag; d != nil && d.ww == ww {
+		b.cancelDrag()
 	}
 	ww.freeDIB()
 	if ww.memDC != 0 {
 		win32.DeleteDC(ww.memDC)
 		ww.memDC = 0
 	}
+	ww.releaseOwner() // before the window goes, so the owner is activated
 	if !ww.destroyed {
+		ww.revokeDrop()
 		ww.destroyed = true
 		win32.DestroyWindow(ww.hwnd)
 	}
+	ww.freeIcons() // after the window that used them is gone
 	hwndTable.Delete(ww.hwnd)
 	for i, x := range b.windows {
 		if x == ww {
@@ -871,45 +1003,9 @@ func (ww *winWindow) close() {
 	}
 }
 
-func (ww *winWindow) reposition(PopupOptions) bool { return false }
-func (ww *winWindow) acceptDrop(string)            {}
-
-// detachIME keeps the input method out of a password field, as
-// ES_PASSWORD does for an edit control (#159): with off set the window's
-// input context is detached, so an IME or TSF text service neither shows
-// the password in its composition window nor learns it, and keys are
-// typed with the keyboard layout as WM_CHAR. Otherwise the default
-// context is attached again. Other fields need nothing more: the IME
-// composes in its own window and commits as WM_CHAR. winWin.textInput
-// decides when (imeGate); this runs on the window's thread, which Imm
-// calls need.
-func (ww *winWindow) detachIME(off bool) {
-	if ww.destroyed {
-		return
-	}
-	if off {
-		// Drop a composition begun in the field before, so that it is
-		// not committed into the password field.
-		if c := win32.ImmGetContext(ww.hwnd); c != 0 {
-			_ = win32.ImmNotifyIME(c, win32.NI_COMPOSITIONSTR, win32.CPS_CANCEL, 0)
-			win32.ImmReleaseContext(ww.hwnd, c)
-		}
-		_ = win32.ImmAssociateContextEx(ww.hwnd, 0, 0)
-		return
-	}
-	_ = win32.ImmAssociateContextEx(ww.hwnd, 0, win32.IACE_DEFAULT)
-}
-
-func (ww *winWindow) startDrag(map[string][]byte) bool {
-	return false
-}
 func (ww *winWindow) exportHandle() string { return "" }
 
 func (ww *winWindow) native() uintptr { return uintptr(ww.hwnd) }
-
-func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return nil, ErrNoPopups
-}
 
 // --- keyboard ---
 
@@ -946,7 +1042,7 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 		code |= 0x100
 	}
 	if vk == win32.VK_PROCESSKEY || vk == win32.VK_PACKET {
-		return // the input method has the key; text follows as WM_CHAR
+		return // the input method has the key; its text follows as IMEEvents
 	}
 	key := winKey(vk, scan, ext)
 	repeat := pressed && lp&(1<<30) != 0

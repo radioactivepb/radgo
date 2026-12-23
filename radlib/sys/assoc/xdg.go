@@ -5,6 +5,8 @@ package assoc
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -174,16 +176,33 @@ func writeDesktop(d *dirs.Dirs, app App, mimes []string) error {
 	return writeFile(user, e.File().Bytes())
 }
 
-// writeFile writes atomically, creating the directory.
+// writeFile writes atomically, creating the directory. The temporary
+// file has a random name and is made new (O_EXCL), so a link or file
+// already there is never written through. A link at path itself is
+// replaced, not followed.
 func writeFile(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir, base := filepath.Split(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	var rnd [8]byte
+	rand.Read(rnd[:]) // never fails on Go 1.24 and later
+	tmp := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(rnd[:]))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func writeMIME(d *dirs.Dirs, id string, types []FileType) error {

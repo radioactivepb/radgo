@@ -53,3 +53,41 @@ func ExampleInstall() {
 	// x/xterm-radterm true
 	// 78/xterm-radterm true
 }
+
+// A program finds the entry for its terminal as ncurses would. Here
+// TERMINFO points at a directory with RadTerm's entry in it.
+func ExampleLookup() {
+	dir, err := os.MkdirTemp("", "terminfo-example")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	compiled, err := os.ReadFile("testdata/xterm-radterm.compiled")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if err := terminfo.Install(dir, "xterm-radterm", compiled); err != nil {
+		fmt.Println(err)
+		return
+	}
+	old, had := os.LookupEnv("TERMINFO")
+	os.Setenv("TERMINFO", dir)
+	defer func() {
+		if had {
+			os.Setenv("TERMINFO", old)
+		} else {
+			os.Unsetenv("TERMINFO")
+		}
+	}()
+
+	e, err := terminfo.Lookup("xterm-radterm") // usually os.Getenv("TERM")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(e.Names[0], e.Nums[terminfo.NumMaxColors], e.ExtBools["RGB"])
+	// Output:
+	// xterm-radterm 256 true
+}

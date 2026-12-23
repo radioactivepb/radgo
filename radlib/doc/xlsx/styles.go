@@ -16,12 +16,14 @@ type styleTable struct {
 	fmtIdx                         map[string]int // format code to id
 	xfs                            []string
 	xfIdx                          map[string]int
+	dxfs                           []string // differential formats
+	dxfIdx                         map[string]int
 }
 
 func newStyleTable() *styleTable {
 	t := &styleTable{
 		fontIdx: map[string]int{}, fillIdx: map[string]int{}, borderIdx: map[string]int{},
-		fmtIdx: map[string]int{}, xfIdx: map[string]int{},
+		fmtIdx: map[string]int{}, xfIdx: map[string]int{}, dxfIdx: map[string]int{},
 	}
 	t.font(&Style{})
 	t.fills = []string{`<fill><patternFill patternType="none"/></fill>`, `<fill><patternFill patternType="gray125"/></fill>`}
@@ -173,6 +175,10 @@ func (t *styleTable) xml() []byte {
 	list("borders", t.borders)
 	b.WriteString(`<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`)
 	list("cellXfs", t.xfs)
-	b.WriteString(`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)
+	b.WriteString(`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`)
+	if len(t.dxfs) > 0 {
+		list("dxfs", t.dxfs)
+	}
+	b.WriteString(`</styleSheet>`)
 	return b.Bytes()
 }

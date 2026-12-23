@@ -29,7 +29,7 @@ Trailing spaces stay on the segment before the break ("Hello, " above); a render
 
 ### Tailoring
 
-Conditional Japanese starters (CJ) are treated as NS, which corresponds to CSS line\-break: strict. Complex\-context scripts (Thai, Lao, Khmer, Myanmar and similar) are treated as alphabetic, so they only break at spaces and punctuation; a dictionary\-based breaker is out of scope. Nothing else is tailored: there is no hyphenation and no locale option.
+Conditional Japanese starters (CJ) are treated as NS, which corresponds to CSS line\-break: strict. Complex\-context scripts (Thai, Lao, Khmer, Myanmar and similar) are treated as alphabetic, so they only break at spaces and punctuation; a dictionary\-based breaker is out of scope. To break inside them at word boundaries, pass [Options](<#Options>) with a [Dictionary](<#Dictionary>) to [NewBreakerOptions](<#NewBreakerOptions>), [SegmentsOptions](<#SegmentsOptions>) or [BreaksOptions](<#BreaksOptions>) (experimental, new in 0.3); [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/dict/>) has one for Thai, Lao, Khmer and Myanmar. Nothing else is tailored: there is no hyphenation and no locale option.
 
 ### Conformance
 
@@ -37,7 +37,7 @@ The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). 
 
 ### Concurrency
 
-[Segments](<#Segments>), [Breaks](<#Breaks>) and [Class](<#Class>) are safe for concurrent use. A [Breaker](<#Breaker>) holds scanning state and must be used by one goroutine at a time.
+[Segments](<#Segments>), [Breaks](<#Breaks>), [Class](<#Class>) and the ...Options functions are safe for concurrent use (when the Dictionary is, as it must be). A [Breaker](<#Breaker>) holds scanning state and must be used by one goroutine at a time.
 
 ### Status
 
@@ -81,11 +81,16 @@ func main() {
 
 - [Constants](<#constants>)
 - [func Breaks[T Text](s T) []int](<#Breaks>)
+- [func BreaksOptions[T Text](s T, o \*Options) []int](<#BreaksOptions>)
 - [func Class(r rune) string](<#Class>)
 - [func Segments[T Text](s T) iter.Seq[Segment[T]]](<#Segments>)
+- [func SegmentsOptions[T Text](s T, o \*Options) iter.Seq[Segment[T]]](<#SegmentsOptions>)
 - [type Breaker](<#Breaker>)
   - [func NewBreaker[T Text](s T) \*Breaker[T]](<#NewBreaker>)
+  - [func NewBreakerOptions[T Text](s T, o \*Options) \*Breaker[T]](<#NewBreakerOptions>)
   - [func (b \*Breaker[T]) Next() (pos int, mandatory bool)](<#Breaker[T].Next>)
+- [type Dictionary](<#Dictionary>)
+- [type Options](<#Options>)
 - [type Segment](<#Segment>)
 - [type Text](<#Text>)
 
@@ -135,6 +140,17 @@ func main() {
 </p>
 </details>
 
+<a name="BreaksOptions"></a>
+## func BreaksOptions
+
+```go
+func BreaksOptions[T Text](s T, o *Options) []int
+```
+
+BreaksOptions is [Breaks](<#Breaks>) with options. A nil o is the same as Breaks.
+
+Experimental: new in 0.3.
+
 <a name="Class"></a>
 ## func Class
 
@@ -180,6 +196,17 @@ func Segments[T Text](s T) iter.Seq[Segment[T]]
 ```
 
 Segments yields the line segments of s in order: each ends at a break opportunity, including any trailing spaces. Concatenated they give s exactly. Empty s yields nothing. Breaking stops when the loop body returns early.
+
+<a name="SegmentsOptions"></a>
+## func SegmentsOptions
+
+```go
+func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]]
+```
+
+SegmentsOptions is [Segments](<#Segments>) with options. A nil o is the same as Segments.
+
+Experimental: new in 0.3.
 
 <a name="Breaker"></a>
 ## type Breaker
@@ -239,6 +266,17 @@ func NewBreaker[T Text](s T) *Breaker[T]
 
 NewBreaker returns a Breaker positioned at the start of s.
 
+<a name="NewBreakerOptions"></a>
+### func NewBreakerOptions
+
+```go
+func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T]
+```
+
+NewBreakerOptions is [NewBreaker](<#NewBreaker>) with options. A nil o is the same as NewBreaker.
+
+Experimental: new in 0.3.
+
 <a name="Breaker[T].Next"></a>
 ### func (\*Breaker[T]) Next
 
@@ -247,6 +285,102 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool)
 ```
 
 Next returns the byte offset of the next break opportunity, and whether it is mandatory (after a hard line break character: LF, CR not followed by LF, NEL, U\+2028, U\+2029 or another BK; or at the end of the text). A break at offset p means a line may end after s[:p]. Offsets strictly increase. After the break at len(s) it returns \-1, false, and so it does at once for empty text.
+
+<a name="Dictionary"></a>
+## type Dictionary
+
+Dictionary finds word boundaries inside a run of complex\-context text (Line\_Break class SA: Thai, Lao, Khmer, Myanmar and similar scripts), which UAX \#14 leaves to the implementation. A Dictionary must be safe for concurrent use.
+
+Experimental: new in 0.3.
+
+```go
+type Dictionary interface {
+    // WordBreaks appends to dst the indexes into run (counted in runes)
+    // where a new word starts, excluding 0 and len(run), in increasing
+    // order, and returns dst. run is one run of SA characters with the
+    // combining marks attached to them, at most 1024 runes long (longer
+    // runs are passed in overlapping pieces). A run starts with an SA
+    // mark only when the mark has nothing to attach to (at the start of
+    // the text or after a space), and a piece of a long run may start
+    // with marks when the run holds hundreds of them. WordBreaks must not
+    // keep run or modify it. A Dictionary that does not know the script
+    // appends nothing.
+    //
+    // The breaker does not trust the result: it ignores indexes out of
+    // range or not increasing, and indexes before a combining mark or
+    // ZWJ or just after a ZWJ, so a faulty Dictionary cannot split a
+    // character from its marks.
+    WordBreaks(dst []int, run []rune) []int
+}
+```
+
+<a name="Options"></a>
+## type Options
+
+Options adjusts line breaking. A nil \*Options means all defaults, the behaviour of [Segments](<#Segments>), [Breaks](<#Breaks>) and [NewBreaker](<#NewBreaker>).
+
+Experimental: new in 0.3.
+
+```go
+type Options struct {
+    // Dictionary, if not nil, adds break opportunities inside runs of
+    // SA characters at the word boundaries it reports. Breaks at the
+    // edges of a run, and all other breaks, are unchanged, so the
+    // result is always a superset of the breaks without a Dictionary.
+    // Nil means none: SA characters are treated as AL (or CM for marks),
+    // as UAX #14's default rule LB1 says.
+    // git.radon.win/radon/radgo/radlib/unicode/linebreak/dict has a
+    // Dictionary for Thai, Lao, Khmer and Myanmar.
+    Dictionary Dictionary
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A Dictionary adds break opportunities inside Thai, Lao, Khmer and Myanmar text, which has no spaces between words.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak"
+)
+
+// splitter is a toy Dictionary that knows two Thai words. Real programs
+// use git.radon.win/radon/radgo/radlib/unicode/linebreak/dict.
+type splitter struct{}
+
+func (splitter) WordBreaks(dst []int, run []rune) []int {
+
+	if string(run) == "ภาษาไทย" {
+		dst = append(dst, 4)
+	}
+	return dst
+}
+
+func main() {
+	o := &linebreak.Options{Dictionary: splitter{}}
+	for seg := range linebreak.SegmentsOptions("ภาษาไทย ok", o) {
+		fmt.Printf("%q\n", seg.Text)
+	}
+	fmt.Println(linebreak.Breaks("ภาษาไทย ok"), linebreak.BreaksOptions("ภาษาไทย ok", o))
+}
+```
+
+#### Output
+
+```
+"ภาษา"
+"ไทย "
+"ok"
+[22 24] [12 22 24]
+```
+
+</p>
+</details>
 
 <a name="Segment"></a>
 ## type Segment

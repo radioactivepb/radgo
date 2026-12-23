@@ -1,0 +1,523 @@
+package widget
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/app/undo"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/recent"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// DocumentOptions configures a DocumentController. Load and Save are
+// required; every other field's zero value is a default.
+type DocumentOptions struct {
+	// Load reads the file at path into the app's document, replacing
+	// what it holds; Save writes the document to path. They run on the
+	// UI goroutine, so the window waits for them. An error is shown to
+	// the user and leaves the controller's path and modified state as
+	// they were.
+	Load func(path string) error
+	Save func(path string) error
+	// New, if set, empties the app's document for the New command.
+	// Nil means New only forgets the path and the modified state.
+	New func()
+
+	// AppName follows the document's name in the window title
+	// ("plan.md — Notes"). Empty means the title is the name alone.
+	AppName string
+	// Title, if set, makes the window title from the document's name
+	// (Name) and modified state, replacing the default
+	// "*plan.md — Notes" (the asterisk only while modified).
+	Title func(name string, modified bool) string
+	// NoTitle leaves the window title alone, for an app that shows
+	// several documents (in a TabBar, with TabBar.SetModified) and
+	// titles the window itself.
+	NoTitle bool
+
+	// Filters are the file types the Open and Save As dialogs offer.
+	// Empty means all files.
+	Filters []window.FileFilter
+	// SaveName is the name Save As suggests for a document never
+	// saved. Empty means the Root's Strings.Untitled.
+	SaveName string
+
+	// Recent, if set, is the app's own "Open Recent" list: each file
+	// opened or saved is added to it, and a file that is gone when
+	// opened from it is removed. Errors updating it are not reported.
+	Recent *recent.MRU
+	// NoSystemRecent keeps opened and saved files off the desktop's
+	// recent-files list (recent.Add, run in the background, its errors
+	// not reported). False means they are added.
+	NoSystemRecent bool
+	// SystemRecent is passed to recent.Add. Nil means its defaults.
+	SystemRecent *recent.Options
+}
+
+// DocumentController runs the file side of a document-based app (an
+// editor, a notes app, an image editor) for one document: its path and
+// modified state, the window title, "Save changes?" before the document
+// is replaced or the window closes, the Open and Save As file dialogs,
+// the recent-files lists, and files opened from the OS or a second
+// launch.
+//
+//	doc := widget.NewDocumentController(root, &widget.DocumentOptions{
+//		Load: editor.Load, Save: editor.Save, AppName: "Notes",
+//	})
+//	doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+//	root.OnClose = doc.MayClose
+//	root.AddActions(doc.Actions()...)
+//
+// The app tells it about edits with SetModified, or by SetUndoStack.
+// Files reach it from AppOptions.OnOpen (a second launch,
+// SingleInstance) and, on macOS, from an assoc.Receiver polled in
+// AppOptions.OnTick: pass them to HandleArgs or OpenPath.
+//
+// The window shows the modified state only in its title; the macOS
+// close button's edited dot is not set.
+//
+// Use it on the UI goroutine. Make one with NewDocumentController; the
+// zero DocumentController is not usable.
+type DocumentController struct {
+	// OnChange, if set, is called after the path or the modified state
+	// changes, however it changed (to update a TabBar or a status bar).
+	OnChange func()
+
+	root     *Root
+	opt      DocumentOptions
+	path     string
+	modified bool
+	undo     *undo.Stack
+	unsub    func()
+	confirm  *Dialog // the "Save changes?" dialog while it shows
+	// pending: a ConfirmClose is under way, from its question (or a
+	// Save As it waits for) until its save ends; then is what runs at
+	// the end, the latest request.
+	pending  bool
+	then     func()
+	savingAs int  // SaveAs file dialogs open
+	quiet    bool // ignore the undo stack's changes (Clear on load)
+	actions  []*Action
+}
+
+// NewDocumentController returns a controller for an untitled,
+// unmodified document in r's window, and sets the window title. It
+// copies opt; it panics if opt, opt.Load or opt.Save is nil.
+func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController {
+	if opt == nil || opt.Load == nil || opt.Save == nil {
+		panic("widget: NewDocumentController needs Load and Save")
+	}
+	c := &DocumentController{root: r, opt: *opt}
+	c.opt.Filters = append([]window.FileFilter(nil), opt.Filters...)
+	c.syncTitle()
+	r.stringsHooks = append(r.stringsHooks, stringsHook{c, c.syncTitle}) // Strings.Untitled
+	return c
+}
+
+// Close detaches the controller from its Root: the Root stops calling it
+// when Strings change, so a controller made for a document that is gone
+// (a closed tab) can be freed. It also unties the undo stack. It may be
+// called more than once; the controller is not used afterwards. Close
+// does not ask to save changes and does not close the window: call
+// ConfirmClose first when the document may be modified.
+func (c *DocumentController) Close() {
+	c.root.removeStringsHook(c)
+	if c.unsub != nil {
+		c.unsub()
+		c.unsub = nil
+	}
+}
+
+// Path returns the document's file, or "" for a document never saved.
+func (c *DocumentController) Path() string { return c.path }
+
+// Name returns the document's file name, or the Root's
+// Strings.Untitled for a document never saved.
+func (c *DocumentController) Name() string {
+	if c.path == "" {
+		return c.root.Strings().Untitled
+	}
+	return filepath.Base(c.path)
+}
+
+// Modified reports whether the document has changes that are not
+// saved.
+func (c *DocumentController) Modified() bool { return c.modified }
+
+// SetModified records whether the document has unsaved changes. With
+// an undo stack (SetUndoStack) the stack's clean mark decides instead,
+// and SetModified(true) only marks a change the stack does not hold.
+func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, modified) }
+
+// SetUndoStack ties the modified state to s: the document is modified
+// whenever s is not at its clean mark (undo.Stack.IsClean), saving sets
+// the mark, and opening a file or New clears s. Nil unties it. s must
+// be used on the UI goroutine.
+func (c *DocumentController) SetUndoStack(s *undo.Stack) {
+	if c.unsub != nil {
+		c.unsub()
+		c.unsub = nil
+	}
+	c.undo = s
+	if s != nil {
+		c.unsub = s.OnChange(func() {
+			if !c.quiet {
+				c.setState(c.path, !s.IsClean())
+			}
+		})
+		c.setState(c.path, !s.IsClean())
+	}
+}
+
+func (c *DocumentController) setState(path string, modified bool) {
+	if path == c.path && modified == c.modified {
+		return
+	}
+	c.path, c.modified = path, modified
+	c.syncTitle()
+	if c.OnChange != nil {
+		c.OnChange()
+	}
+}
+
+// saved records a load or a save of path: not modified, the undo
+// stack's clean mark (cleared first after a load), and the recent
+// lists. The new path and state are set once, so OnChange does not
+// see the old path flash modified while the stack is cleared.
+func (c *DocumentController) saved(path string, loaded bool) {
+	c.resetUndo(loaded)
+	c.setState(path, false)
+	c.addRecent(path)
+}
+
+// resetUndo clears the undo stack, if clear is set, and sets its clean
+// mark, without the stack's changes reaching setState.
+func (c *DocumentController) resetUndo(clear bool) {
+	if c.undo == nil {
+		return
+	}
+	c.quiet = true
+	defer func() { c.quiet = false }()
+	if clear {
+		c.undo.Clear()
+	}
+	c.undo.SetClean()
+}
+
+// documentRecentAdd is recent.Add; tests replace it so they never
+// touch the desktop's list.
+var documentRecentAdd = recent.Add
+
+// titler is a host whose title can be set: a window.Window.
+type titler interface{ SetTitle(string) }
+
+func (c *DocumentController) syncTitle() {
+	if c.opt.NoTitle {
+		return
+	}
+	w, ok := c.root.Host().(titler)
+	if !ok {
+		return
+	}
+	name := c.Name()
+	var t string
+	switch {
+	case c.opt.Title != nil:
+		t = c.opt.Title(name, c.modified)
+	default:
+		t = name
+		if c.modified {
+			t = "*" + t
+		}
+		if c.opt.AppName != "" {
+			t += " — " + c.opt.AppName
+		}
+	}
+	w.SetTitle(t)
+}
+
+// addRecent puts path on the app's and the desktop's recent lists.
+func (c *DocumentController) addRecent(path string) {
+	if c.opt.Recent != nil {
+		_ = c.opt.Recent.Add(path) // a stale menu entry is not worth an alert
+	}
+	if !c.opt.NoSystemRecent {
+		documentRecent.add(path, c.opt.SystemRecent)
+	}
+}
+
+// documentRecent adds files to the desktop's recent list from one
+// goroutine at a time, in order, however fast files are saved; the
+// goroutine ends when the queue is empty.
+var documentRecent recentQueue
+
+type recentQueue struct {
+	mu      sync.Mutex
+	queue   []recentJob
+	running bool
+}
+
+type recentJob struct {
+	path string
+	opt  *recent.Options
+}
+
+func (q *recentQueue) add(path string, opt *recent.Options) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.queue = append(q.queue, recentJob{path, opt})
+	if !q.running {
+		q.running = true
+		go q.run()
+	}
+}
+
+func (q *recentQueue) run() {
+	for {
+		q.mu.Lock()
+		if len(q.queue) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		j := q.queue[0]
+		q.queue = q.queue[1:]
+		q.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = documentRecentAdd(ctx, j.path, j.opt) // as recent's docs advise: not worth bothering the user
+		cancel()
+	}
+}
+
+// ConfirmClose runs then once the document may be replaced or closed:
+// at once when it is not modified; otherwise after asking "Save
+// changes?", when the user saves (and the save succeeds) or chooses
+// Don't Save. When the user cancels, or the save fails or is
+// cancelled, then is not called. While a ConfirmClose is under way,
+// from its question until its save ends, another one does not ask
+// again but replaces then: the latest request (closing the window
+// after an Open, say) is the one that runs. A ConfirmClose that comes
+// while a SaveAs's file dialog is open asks nothing and waits for that
+// save instead, as if the user had chosen Save.
+func (c *DocumentController) ConfirmClose(then func()) {
+	if c.pending && c.confirm != nil && !c.confirm.showingIn(c.root) {
+		// The question went away unanswered (Root.Pop, say): the
+		// sequence it began is over, as if cancelled; ask again.
+		c.endPending(false)
+	}
+	if c.pending {
+		c.then = then
+		return
+	}
+	if !c.modified {
+		if then != nil {
+			then()
+		}
+		return
+	}
+	c.then, c.pending = then, true
+	if c.savingAs > 0 {
+		return // that Save As ends it (endPending)
+	}
+	str := c.root.Strings()
+	d := NewDialog(str.SaveChanges, NewParagraph(str.UnsavedChangesLost))
+	c.confirm = d
+	d.AddButton(str.DontSave, ButtonDanger, func() bool { d.Close(); c.endPending(true); return false })
+	d.AddCancelButton("", func() { c.endPending(false) })
+	d.AddButton(str.Save, ButtonPrimary, func() bool {
+		c.confirm = nil // the question is gone; the sequence waits for the save
+		d.Close()
+		c.Save(c.endPending)
+		return false
+	})
+	c.root.ShowDialog(d)
+}
+
+// endPending ends the ConfirmClose under way, running its latest then
+// when ok.
+func (c *DocumentController) endPending(ok bool) {
+	if !c.pending {
+		return
+	}
+	then := c.then
+	c.confirm, c.then, c.pending = nil, nil, false
+	if ok && then != nil {
+		then()
+	}
+}
+
+// MayClose is for Root.OnClose: it reports true when the document is
+// not modified, and otherwise asks "Save changes?" (ConfirmClose) and
+// reports false, closing the window itself once the user saves or
+// chooses Don't Save.
+//
+//	root.OnClose = doc.MayClose
+func (c *DocumentController) MayClose() bool {
+	if !c.modified {
+		return true
+	}
+	c.ConfirmClose(c.root.closeHost)
+	return false
+}
+
+// New replaces the document with an empty, untitled one (calling
+// DocumentOptions.New), after ConfirmClose.
+func (c *DocumentController) New() {
+	c.ConfirmClose(func() {
+		if c.opt.New != nil {
+			c.opt.New()
+		}
+		c.resetUndo(true)
+		c.setState("", false)
+	})
+}
+
+// Open asks for a file with the desktop's file dialog, after
+// ConfirmClose, and opens it (OpenPath without asking again).
+func (c *DocumentController) Open() {
+	c.ConfirmClose(func() {
+		fd := window.FileDialog{Mode: window.OpenFile, Filters: c.opt.Filters}
+		if c.path != "" {
+			fd.Folder = filepath.Dir(c.path)
+		}
+		c.root.ShowFileDialog(fd, func(e window.FileDialogEvent) {
+			if e.Err != nil {
+				c.dialogError(c.root.Strings().CouldNotOpen, e.Err)
+				return
+			}
+			if len(e.Paths) > 0 {
+				c.load(e.Paths[0])
+			}
+		})
+	})
+}
+
+// OpenPath opens the file at path, after ConfirmClose. A file that
+// cannot be loaded is reported to the user (and, if it no longer
+// exists, taken off DocumentOptions.Recent); the document is then
+// left as it was.
+func (c *DocumentController) OpenPath(path string) {
+	c.ConfirmClose(func() { c.load(path) })
+}
+
+func (c *DocumentController) load(path string) {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if err := c.opt.Load(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) && c.opt.Recent != nil {
+			_ = c.opt.Recent.Remove(path)
+		}
+		str := c.root.Strings()
+		c.root.Alert(str.CouldNotOpen, filepath.Base(path)+": "+err.Error(), nil)
+		return
+	}
+	c.saved(path, true)
+}
+
+// HandleArgs opens the first file among command-line style arguments
+// (assoc.Targets: absolute paths and file: URLs, relative paths taken
+// against dir, flags and other URLs skipped), as a second launch sends
+// them (instance.Message's Args and Dir). It reports whether there was
+// a file to open; the opening itself waits for ConfirmClose.
+func (c *DocumentController) HandleArgs(args []string, dir string) bool {
+	_, files := assoc.Targets(args, dir)
+	if len(files) == 0 {
+		return false
+	}
+	c.OpenPath(files[0])
+	return true
+}
+
+// Save writes the document to its file, or asks for one (SaveAs) when
+// it was never saved, and then calls done, if set, with whether it was
+// saved. A failure is reported to the user.
+func (c *DocumentController) Save(done func(ok bool)) {
+	if c.path == "" {
+		c.SaveAs(done)
+		return
+	}
+	c.save(c.path, done)
+}
+
+// SaveAs asks for a file with the desktop's file dialog, writes the
+// document to it and makes it the document's file, then calls done, if
+// set, with whether it was saved (false also when the user cancelled).
+func (c *DocumentController) SaveAs(done func(ok bool)) {
+	fd := window.FileDialog{Mode: window.SaveFile, Filters: c.opt.Filters, File: c.path}
+	if c.path != "" {
+		fd.Folder, fd.Name = filepath.Dir(c.path), filepath.Base(c.path)
+	} else if fd.Name = c.opt.SaveName; fd.Name == "" {
+		fd.Name = c.root.Strings().Untitled
+	}
+	c.savingAs++
+	c.root.ShowFileDialog(fd, func(e window.FileDialogEvent) {
+		c.savingAs--
+		ok := false
+		if e.Err != nil || len(e.Paths) == 0 {
+			c.dialogError(c.root.Strings().CouldNotSave, e.Err)
+			if done != nil {
+				done(false)
+			}
+		} else {
+			ok = c.save(e.Paths[0], done)
+		}
+		if c.pending && c.confirm == nil && c.savingAs == 0 {
+			c.endPending(ok) // a ConfirmClose waited for this save
+		}
+	})
+}
+
+func (c *DocumentController) save(path string, done func(bool)) bool {
+	err := c.opt.Save(path)
+	if err != nil {
+		str := c.root.Strings()
+		c.root.Alert(str.CouldNotSave, filepath.Base(path)+": "+err.Error(), nil)
+	} else {
+		c.saved(path, false)
+	}
+	if done != nil {
+		done(err == nil)
+	}
+	return err == nil
+}
+
+// dialogError reports a file dialog's failure other than the user
+// cancelling it, under title.
+func (c *DocumentController) dialogError(title string, err error) {
+	if err == nil || errors.Is(err, window.ErrDialogCancelled) {
+		return
+	}
+	c.root.Alert(title, err.Error(), nil)
+}
+
+// Actions returns the File commands, made once and then the same:
+// New (Primary+N, only when DocumentOptions.New is set), Open
+// (Primary+O), Save (Primary+S) and Save As (Primary+Shift+S), with ids
+// "file.new", "file.open", "file.save" and "file.saveas" and labels
+// from the Root's Strings at the first call. Add them to a menu and
+// with Root.AddActions.
+func (c *DocumentController) Actions() []*Action {
+	if c.actions != nil {
+		return append([]*Action(nil), c.actions...)
+	}
+	str := c.root.Strings()
+	if c.opt.New != nil {
+		a := NewAction("file.new", str.NewDocument, c.New)
+		a.SetShortcuts("Primary+N")
+		c.actions = append(c.actions, a)
+	}
+	open := NewAction("file.open", str.OpenDocument, c.Open)
+	open.SetShortcuts("Primary+O")
+	save := NewAction("file.save", str.Save, func() { c.Save(nil) })
+	save.SetShortcuts("Primary+S")
+	saveAs := NewAction("file.saveas", str.SaveAs, func() { c.SaveAs(nil) })
+	saveAs.SetShortcuts("Primary+Shift+S")
+	c.actions = append(c.actions, open, save, saveAs)
+	return append([]*Action(nil), c.actions...)
+}

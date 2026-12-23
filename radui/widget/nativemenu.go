@@ -90,6 +90,9 @@ func (r *Root) syncMenu() {
 		return
 	}
 	off := disabled || r.modalOpen()
+	for _, items := range bar.menus {
+		syncActionItems(items)
+	}
 	if bar == m.bar && m.sent != nil && m.same(bar, off) {
 		return
 	}

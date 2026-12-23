@@ -1,6 +1,7 @@
 package window_test
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -82,4 +83,35 @@ func ExampleShortcut_Match() {
 	// Output:
 	// true
 	// false
+}
+
+// Restore a window on the monitor and at the size it had last time,
+// with the app's icon. A Wayland compositor without
+// xdg-toplevel-icon-v1 refuses SetIcon with ErrIconUnsupported; the
+// icon then comes from the .desktop file that matches Options.AppID.
+func ExampleApp_Monitors() {
+	app := window.NewApp()
+	defer app.Close()
+	w, err := app.NewWindow(window.Options{Title: "Notes", AppID: "org.example.Notes"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	saved := struct {
+		monitor       string
+		width, height int
+	}{"DP-1", 1100, 700} // from the app's settings
+	ms, err := app.Monitors()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, m := range ms { // the primary monitor first
+		if m.Name == saved.monitor && float64(saved.width) <= m.WorkArea.W {
+			w.SetSize(saved.width, saved.height) // a request; a ResizeEvent reports the result
+		}
+	}
+	icon := gfx.NewSurface(64, 64) // a gfx.Surface is an image.Image
+	icon.Fill(gfx.NewPath().Circle(32, 32, 30), gfx.RGB(38, 112, 222))
+	if err := w.SetIcon(icon); errors.Is(err, errors.ErrUnsupported) {
+		fmt.Println("this desktop takes the icon from the .desktop file")
+	}
 }

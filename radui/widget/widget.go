@@ -65,7 +65,9 @@ type Base struct {
 	// not (an icon button, say).
 	Label string
 	// ContextMenu, if set, returns the items of a menu shown on a right
-	// click that the widget (or a descendant) did not handle.
+	// click that the widget (or a descendant) did not handle, and on the
+	// Menu key or Shift+F10 while it (or a descendant) has the focus and
+	// no widget took the key.
 	ContextMenu func() []*MenuItem
 
 	self   Widget
@@ -88,14 +90,26 @@ type Base struct {
 
 	dir Direction // DirInherit: the parent's
 
+	// fade and shift are a transition's (anim.go): the widget and its
+	// subtree are painted at opacity 1-fade (nothing at 1), moved by
+	// shift. Hit testing does not see them.
+	fade  float64
+	shift gfx.Point
+
 	aid uint32 // accessibility id, from the root
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
 	formLabel string
+	// formDesc is the text a SettingsRow put under the widget's label,
+	// which describes it when nothing else does.
+	formDesc string
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache
 	accDirty bool
+	// accBusy and accInvalid are the a11y.Busy and a11y.Invalid states
+	// set by SetAccessBusy and SetAccessInvalid.
+	accBusy, accInvalid bool
 
 	// measure cache
 	mcOK bool
@@ -224,9 +238,9 @@ func (b *Base) Bounds() gfx.Rect { return gfx.Rect{W: b.rect.W, H: b.rect.H} }
 // SetRect places the widget. Containers call it from Arrange.
 func (b *Base) SetRect(r gfx.Rect) {
 	if r != b.rect {
-		b.Invalidate() // the old area
+		b.invalidateTree() // the old area
 		b.rect = r
-		b.Invalidate() // the new one
+		b.invalidateTree() // the new one
 	}
 }
 
@@ -370,6 +384,7 @@ func (b *Base) attachChild(c Widget) {
 func (b *Base) detachChild(c Widget) {
 	cb := c.WidgetBase()
 	if b.root != nil {
+		cb.invalidateTree() // it may have drawn outside b
 		detach(c, b.root)
 	}
 	cb.parent = nil
@@ -403,6 +418,9 @@ func attach(w Widget, r *Root) {
 	if h, ok := w.(attachHooker); ok {
 		h.attachHook()
 	}
+	if c, ok := w.(stringsChanger); ok {
+		c.stringsChanged()
+	}
 }
 
 // attachHooker is Attacher for exported widgets that act on joining a
@@ -420,6 +438,30 @@ func detach(w Widget, r *Root) {
 	r.forget(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
+	if h, ok := w.(detachHooker); ok {
+		h.detachHook()
+	}
+	if d, ok := w.(Detacher); ok {
+		d.Detached()
+	}
+}
+
+// Detacher is implemented by widgets that act when they leave a Root's
+// tree: close windows they opened for it, stop work. Detached runs
+// after the widget's descendants are detached; Root is nil in it. A
+// widget moved within its tree leaves it and joins it again, so
+// Detached is followed by Attacher's Attached.
+//
+// Experimental: new in 0.3.
+type Detacher interface {
+	Detached()
+}
+
+// detachHooker is implemented by widgets that act when they leave a
+// Root's tree (AsyncImage cancels its load). detachHook runs after the
+// widget's descendants are detached.
+type detachHooker interface {
+	detachHook()
 }
 
 // Hidden reports whether the widget is hidden.
@@ -432,7 +474,7 @@ func (b *Base) Hidden() bool { return b.hidden }
 func (b *Base) SetHidden(h bool) {
 	if b.hidden != h {
 		b.hidden = h
-		b.Invalidate()
+		b.invalidateTree()
 		b.Relayout()
 		if h && b.root != nil {
 			b.root.hiddenChanged(b.self)
@@ -508,7 +550,34 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() {
+func (b *Base) Invalidate() { b.invalidate(overflows) }
+
+// invalidateTree is Invalidate for a widget that moves, comes or goes with
+// all in it: a focus ring or shadow of a widget in it may lie outside b's
+// rectangle, where Invalidate does not reach.
+func (b *Base) invalidateTree() { b.invalidate(treeOverflows) }
+
+// treeOverflows reports whether w or a widget shown in it may draw outside
+// w's rectangle.
+func treeOverflows(w Widget) bool {
+	if overflows(w) {
+		return true
+	}
+	b := w.WidgetBase()
+	if b.clip {
+		return false // it cuts its children off
+	}
+	for _, c := range b.children {
+		if !c.WidgetBase().hidden && treeOverflows(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// invalidate is Invalidate; over says whether the widget reaches outside its
+// rectangle.
+func (b *Base) invalidate(over func(Widget) bool) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -522,7 +591,8 @@ func (b *Base) Invalidate() {
 		return
 	}
 	r := b.WindowRect()
-	if overflows(b.self) {
+	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
+	if over(b.self) {
 		r = r.Inset(-overflowMargin)
 	}
 	b.root.damageFrom(top, r)

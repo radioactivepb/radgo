@@ -115,7 +115,8 @@ func (f *Face) Shape(s string, rtl bool) Run {
 type item struct {
 	font   *Font
 	script string
-	a, b   int // byte range
+	own    bool // a character of the item has this script; else it is a neighbour's
+	a, b   int  // byte range
 }
 
 // itemize splits s[start:end] into items at grapheme clusters, by the
@@ -140,6 +141,7 @@ func (f *Face) itemize(s string, start, end int, items []item) []item {
 				}
 			}
 		}
+		own := sc != ""
 		if n := len(items); n > 0 {
 			last := &items[n-1]
 			if last.script == "" && sc != "" {
@@ -147,6 +149,7 @@ func (f *Face) itemize(s string, start, end int, items []item) []item {
 			}
 			if last.font == fo && (sc == "" || sc == last.script) {
 				last.b = off + len(g)
+				last.own = last.own || sc != ""
 				off += len(g)
 				continue
 			}
@@ -154,7 +157,7 @@ func (f *Face) itemize(s string, start, end int, items []item) []item {
 				sc = last.script
 			}
 		}
-		items = append(items, item{font: fo, script: sc, a: off, b: off + len(g)})
+		items = append(items, item{font: fo, script: sc, own: own, a: off, b: off + len(g)})
 		off += len(g)
 	}
 	return items
@@ -211,8 +214,15 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 			runes = append(runes, r)
 			offs = append(offs, it.a+i)
 		}
+		script := it.script
+		if !it.own && it.font.IsColor() {
+			// Emoji beside Hebrew or Arabic are not of that script: shaped
+			// as such, their sequences come reversed to a font that joins
+			// them with morx (Apple Color Emoji), and fall apart.
+			script = "Zyyy"
+		}
 		opt := shape.Options{
-			Direction: dir, Script: it.script,
+			Direction: dir, Script: script,
 			BeginningOfText: it.a == 0, EndOfText: it.b == len(s),
 			PreContext: contextBefore(s, it.a), PostContext: contextAfter(s, it.b),
 			RemoveDefaultIgnorables: true,

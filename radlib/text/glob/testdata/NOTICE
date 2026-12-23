@@ -1,0 +1,4 @@
+oracle.json holds the output of git (GPLv2) and bash (GPLv3) run as
+programs on radlib-go's own inputs (oracle/corpus.json and seeded random
+inputs from oracle/main.go). No source code or test data of git or bash
+is included in or derived for this package.

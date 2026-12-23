@@ -2,9 +2,9 @@ package widget
 
 import (
 	"math"
-	"strconv"
 
 	"git.radon.win/radon/radgo/radlib/image/colorspace"
+	"git.radon.win/radon/radgo/radlib/intl/message"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
@@ -22,9 +22,11 @@ import (
 // Make one with NewColorPicker; the zero ColorPicker is not usable.
 type ColorPicker struct {
 	Base
-	// OnChange is called as the colour changes, also while dragging.
+	// OnChange is called as the user changes the colour, also while
+	// dragging. SetColor and SetHSV do not call it.
 	OnChange func(c gfx.Color)
 
+	bound    bindSlot[gfx.Color] // BindColor
 	hsv      colorspace.HSV
 	plane    *colorPlane
 	hue      *colorSlider
@@ -40,22 +42,26 @@ func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker {
 	p := &ColorPicker{OnChange: onChange}
 	p.plane = &colorPlane{p: p}
 	p.plane.SetFocusable(true)
-	p.plane.Label = "Saturation and brightness"
 	p.hue = &colorSlider{p: p, hue: true}
 	p.hue.SetFocusable(true)
-	p.hue.Label = "Hue"
 	p.alpha = &colorSlider{p: p}
 	p.alpha.SetFocusable(true)
-	p.alpha.Label = "Opacity"
 	p.field = NewTextField("#rrggbb")
-	p.field.Label = "Colour"
 	p.field.OnChange = p.typed
 	p.field.OnSubmit = func(string) { p.showHex() }
 	p.swatches = &swatchGrid{p: p, hover: -1}
 	p.swatches.SetHidden(true)
 	p.SetChildren(p.plane, p.hue, p.alpha, p.field, p.swatches)
+	p.stringsChanged()
 	p.setColor(c, false)
 	return p
+}
+
+// stringsChanged names the parts from the Root's Strings.
+func (p *ColorPicker) stringsChanged() {
+	str := stringsOf(p)
+	p.plane.Label, p.hue.Label = str.SaturationBrightness, str.Hue
+	p.alpha.Label, p.field.Label = str.Opacity, str.Colour
 }
 
 // Color returns the colour.
@@ -66,6 +72,21 @@ func (p *ColorPicker) Color() gfx.Color {
 
 // SetColor shows c without calling OnChange.
 func (p *ColorPicker) SetColor(c gfx.Color) { p.setColor(c, false) }
+
+// BindColor keeps the colour and v in step until unbind: the picker
+// shows v's colour now and whenever it changes (as SetColor; a colour
+// equal to the one shown leaves the hue of a grey alone), and the
+// user's changes set v before OnChange is called. Binding again (or
+// BindColor(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func()) {
+	return p.bound.bind(v, func(c gfx.Color) {
+		if p.Color() != c {
+			p.SetColor(c)
+		}
+	})
+}
 
 // HSV returns the colour as hue (degrees), saturation, value and alpha.
 func (p *ColorPicker) HSV() colorspace.HSV { return p.hsv }
@@ -139,8 +160,12 @@ func (p *ColorPicker) setHSV(h colorspace.HSV, notify bool) {
 	if !p.field.Focused() {
 		p.showHex()
 	}
-	if notify && p.OnChange != nil && p.Color() != old {
-		p.OnChange(p.Color())
+	if notify && p.Color() != old {
+		p.bound.report(p.Color(), p.Color, func(c gfx.Color) {
+			if p.OnChange != nil {
+				p.OnChange(c)
+			}
+		})
 	}
 }
 
@@ -327,7 +352,8 @@ func (c *colorPlane) Access(ac *AccessContext) {
 	h := c.p.hsv
 	ac.Node.Role = a11y.RoleSlider
 	ac.Node.Value = &a11y.Value{Min: 0, Max: 100, Step: 1, Now: math.Round(h.S * 100)}
-	ac.Node.Description = "saturation " + strconv.Itoa(int(math.Round(h.S*100))) + "%, brightness " + strconv.Itoa(int(math.Round(h.V*100))) + "%"
+	ac.Node.Description = formatString(c, func(s *Strings) string { return s.SaturationBrightnessValue },
+		message.Args{"saturation": math.Round(h.S*100) / 100, "brightness": math.Round(h.V*100) / 100})
 	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
@@ -652,7 +678,7 @@ func (g *swatchGrid) Event(e Event) bool {
 // Access lists the swatches as a list of colours named by hex value.
 func (g *swatchGrid) Access(ac *AccessContext) {
 	ac.Node.Role = a11y.RoleList
-	ac.Node.Name = "Swatches"
+	ac.Node.Name = stringsOf(g).Swatches
 	cur := g.p.Color()
 	for i, c := range g.colors {
 		v := ac.Virtual(i, g.cell(i))
@@ -686,10 +712,12 @@ func (g *swatchGrid) AccessRequest(key int, r a11y.Request) bool {
 // Make one with NewColorButton; the zero ColorButton is not usable.
 type ColorButton struct {
 	Button
-	// OnChange is called as the colour changes in the open picker.
+	// OnChange is called as the user changes the colour in the open
+	// picker. SetColor does not call it.
 	OnChange func(c gfx.Color)
 	picker   *ColorPicker
 	close    func()
+	bound    bindSlot[gfx.Color] // BindColor
 }
 
 // NewColorButton returns a button showing c.
@@ -697,9 +725,11 @@ func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton {
 	b := &ColorButton{OnChange: onChange}
 	b.picker = NewColorPicker(c, func(c gfx.Color) {
 		b.Invalidate()
-		if b.OnChange != nil {
-			b.OnChange(c)
-		}
+		b.bound.report(c, b.Color, func(c gfx.Color) {
+			if b.OnChange != nil {
+				b.OnChange(c)
+			}
+		})
 	})
 	b.SetFocusable(true)
 	b.OnClick = b.Open
@@ -716,6 +746,21 @@ func (b *ColorButton) Color() gfx.Color { return b.picker.Color() }
 func (b *ColorButton) SetColor(c gfx.Color) {
 	b.picker.SetColor(c)
 	b.Invalidate()
+}
+
+// BindColor keeps the colour and v in step until unbind, as
+// ColorPicker.BindColor does: the button shows v's colour now and
+// whenever it changes, and the user's changes in its picker set v
+// before OnChange is called. Binding again (or BindColor(nil)) ends the
+// previous binding. See Bind.
+//
+// Experimental: see Value.
+func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func()) {
+	return b.bound.bind(v, func(c gfx.Color) {
+		if b.Color() != c {
+			b.SetColor(c)
+		}
+	})
 }
 
 // Open shows the picker.

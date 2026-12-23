@@ -7,8 +7,8 @@ import (
 	"os"
 	"strconv"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // X11 popups are override-redirect windows, which the window manager
@@ -271,6 +271,9 @@ func (ww *x11Window) reposition(o PopupOptions) bool {
 
 // takeGrab grabs the pointer and the keyboard for a popup.
 func (b *x11Backend) takeGrab(ww *x11Window) {
+	if l := b.plock.ww; l != nil {
+		l.unlockPointer() // the popup's grab replaces the lock's
+	}
 	b.ptrGrab = b.grabPointer(ww.id)
 	if b.ptrGrab {
 		b.dnd.pressGrabbed = true // a held button's implicit grab is over

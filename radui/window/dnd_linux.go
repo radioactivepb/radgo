@@ -131,6 +131,10 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	}
 	src.SetActions(wayland.DndCopy | wayland.DndMove)
 	var action uint32
+	// dropped: the compositor sent dnd_drop_performed, so the user let
+	// go of the drag. A cancel without it may be Escape or a drop that
+	// no client took (compositors differ), so it is DragEndUnknown.
+	dropped := false
 	end := func(done bool) {
 		if d.src != src {
 			return
@@ -146,13 +150,18 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 				a = DragCopy
 			}
 		}
-		b.app.push(DragEndEvent{Window: ww.w, Action: a})
+		k := DragEndUnknown
+		if done || dropped {
+			k = DragEndDropped
+		}
+		b.app.push(DragEndEvent{Window: ww.w, Action: a, Kind: k})
 	}
 	src.OnSend = func(mime string, fd int) { serve(fd, string(data[mime])) }
 	src.OnAction = func(a uint32) { action = a }
 	src.OnCancelled = func() { end(false) }
 	src.OnFinished = func() { end(true) }
 	src.OnDropped = func() {
+		dropped = true
 		if src.Version() < 3 {
 			end(true)
 		}

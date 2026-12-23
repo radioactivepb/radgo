@@ -12,8 +12,8 @@ import (
 )
 
 // cocoaDesktop reads appearance from AppKit and shows NSOpenPanel and
-// NSSavePanel. Without callbacks from AppKit it can't be told about
-// appearance changes, so it looks again whenever the key window changes.
+// NSSavePanel. It reads the appearance again when macOS says that it
+// changed (observeLook) and whenever the key window changes.
 type cocoaDesktop struct {
 	b    *cocoaBackend
 	look AppearanceEvent
@@ -42,6 +42,8 @@ func (d *cocoaDesktop) read() AppearanceEvent {
 	}
 	look.HighContrast = darwin.Class("NSWorkspace").Send("sharedWorkspace").
 		SendBool("accessibilityDisplayShouldIncreaseContrast")
+	look.ReduceMotion = darwin.Class("NSWorkspace").Send("sharedWorkspace").
+		SendBool("accessibilityDisplayShouldReduceMotion")
 	accent := darwin.Class("NSColor").Send("controlAccentColor").
 		Send("colorUsingColorSpace:", darwin.Class("NSColorSpace").Send("sRGBColorSpace"))
 	if accent != 0 {
@@ -118,6 +120,7 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	d.b.secure.set(false)
 	// The app's menu items stay disabled while the panel runs.
 	d.b.menus.setModal(true)
+	d.b.commitSize()
 	res := panel.SendUint("runModal")
 	d.b.menus.setModal(false)
 	// The panel's loop took the releases of the keys and buttons that

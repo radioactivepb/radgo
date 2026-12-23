@@ -170,7 +170,9 @@ func (f *Frame) Call(fn uintptr) error {
 	if testHookCall != nil {
 		testHookCall()
 	}
+	raceSync()
 	syscall_syscall6(trampolineABI0, uintptr(unsafe.Pointer(f)), 0, 0, 0, 0, 0)
+	raceSync()
 	runtime.KeepAlive(f)
 	return nil
 }

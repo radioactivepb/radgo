@@ -91,3 +91,7 @@ func (f *Frame) Int64Result() int64 { return int64(uint64(f.R1)<<32 | uint64(f.R
 // Float32Result is a C float result: the low half of F[0] (XMM0) on
 // amd64; on 386 F[0] holds it widened to a double.
 func (f *Frame) Float32Result() float32 { return float32(f.F[0]) }
+
+// intRegs is the number of integer argument registers: none, every
+// argument is on the stack.
+const intRegs = 0

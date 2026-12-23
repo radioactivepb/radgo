@@ -39,13 +39,19 @@ import "sort"
 //     a line that was wrapped across the top) and leaves blank rows at the
 //     bottom. When the text reached the bottom row, it stays at the bottom
 //     instead: lines come back from history to fill the top, so narrowing
-//     and widening again gives back the same screen. When narrowing leaves
+//     and widening again gives back the same screen (not under a console
+//     that repaints, see SetRepaintsOnResize: it keeps the top row, and
+//     the rows are left blank). When narrowing leaves
 //     more rows than fit, the top ones go into history until the last row
 //     with text is on screen, but never so far that the cursor's row would
 //     leave it: rows below the screen are lost then, as rows below the
 //     cursor are when the height shrinks.
 //
-//   - The prompt. While the shell is at its prompt (SetShellEditing, and
+//   - The prompt. A front end that can give the shell its new size
+//     first uses ResizeAtRedraw, which resizes when the shell has gone
+//     back over its prompt and nothing of it is left to rewrap. What
+//     follows is for a Resize under a prompt the shell has yet to draw
+//     again. While the shell is at its prompt (SetShellEditing, and
 //     no OSC 133 C without its D), the rows it will draw again when told
 //     of the new size are not rewrapped: each keeps its place and is cut
 //     or padded to the new width. A shell redraws by going back up as
@@ -376,8 +382,10 @@ func blankRow(l []Cell) bool {
 }
 
 // reflow rewraps the primary screen and the history to cols columns and
-// makes the screen rows high. See reflower for the rules.
-func (s *Screen) reflow(cols, rows int, user []*Pos) {
+// makes the screen rows high. See reflower for the rules. With top the
+// screen is instead left to be drawn: every row before that position is in
+// the history, with the rows more after them, and the screen is blank.
+func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	h, b := &s.hist, s.primary
 	onPrimary := s.buf == b
 	// The cursor of the primary screen: while the alternate screen is
@@ -396,7 +404,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 	for last > cy && blankRow(b.lines[last]) {
 		last--
 	}
-	full := last == s.rows-1
+	full := last == s.rows-1 || s.pull
 	hn := h.n
 	n := hn + last + 1
 	oldTotal := h.total
@@ -450,6 +458,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 			p.Line = min(p.Line, oldLast)
 			pts = append(pts, p)
 		}
+	}
+	if top != nil {
+		pts = append(pts, top)
 	}
 	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Less(*pts[j]) })
 
@@ -547,6 +558,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 	// The screen: the rows from the old top on, less what has to scroll
 	// into history for the text to fit, the cursor's row staying.
 	scr := w.scr
+	if top != nil {
+		scr = w.cut(*top, more, pts)
+	}
 	shift := 0
 	if len(scr) > rows {
 		shift = min(len(scr)-rows, int(curPos.Line-nh.total))
@@ -556,7 +570,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 		w.emit(l)
 	}
 	scr = scr[shift:]
-	if full && len(scr) < rows && nh.n > 0 {
+	if full && len(scr) < rows && nh.n > 0 && !s.repaints {
 		// The text reached the bottom and now takes fewer rows: it stays
 		// at the bottom and lines come back from the history above it,
 		// as narrowing sent them there. Leaving the top where it was

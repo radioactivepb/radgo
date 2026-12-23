@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -242,9 +243,18 @@ func TestRandom(t *testing.T) {
 		var marks []modelMark
 		var watched []Change
 		b.Watch(func(c Change) { watched = append(watched, c) })
+		// WatchEdits sees one batch per edit call, holding the same
+		// changes as Watch, once all of them are made.
+		var batches [][]Change
+		var batchLen int
+		b.WatchEdits(func(cs []Change) {
+			batches = append(batches, slices.Clone(cs))
+			batchLen = b.Len()
+		})
 		for i := 0; i < 400; i++ {
 			before := b.Bytes()
 			watched = watched[:0]
+			batches = batches[:0]
 			switch op := r.IntN(12); {
 			case op < 4:
 				off := r.IntN(len(model) + 1)
@@ -313,6 +323,11 @@ func TestRandom(t *testing.T) {
 			}
 			if !bytes.Equal(b.Bytes(), model) {
 				t.Fatalf("seed %d op %d: text %q, want %q", seed, i, b.Bytes(), model)
+			}
+			switch {
+			case len(watched) == 0 && len(batches) != 0,
+				len(watched) > 0 && (len(batches) != 1 || !slices.Equal(batches[0], watched) || batchLen != len(model)):
+				t.Fatalf("seed %d op %d: batches %v, want one of %v", seed, i, batches, watched)
 			}
 			// Replaying the watched changes on the old text must give the
 			// new one, and marks must follow them.
@@ -669,4 +684,35 @@ func TestSetTextFrees(t *testing.T) {
 		t.Fatal("text wrong after SetText")
 	}
 	runtime.KeepAlive(text)
+}
+
+// WatchEdits waits for the end of the outermost group, and stops after
+// cancel.
+func TestWatchEditsGroups(t *testing.T) {
+	b := NewString("abc")
+	var got [][]Change
+	cancel := b.WatchEdits(func(cs []Change) { got = append(got, slices.Clone(cs)) })
+	b.BeginGroup()
+	b.InsertString(0, "x")
+	b.BeginGroup()
+	b.Delete(1, 1)
+	b.EndGroup()
+	if len(got) != 0 {
+		t.Fatalf("called inside a group: %v", got)
+	}
+	b.EndGroup()
+	if len(got) != 1 || len(got[0]) != 2 {
+		t.Fatalf("group: %v", got)
+	}
+	b.Undo()
+	if len(got) != 2 || len(got[1]) != 2 || got[1][0].Off != 1 || got[1][0].Inserted != 1 {
+		t.Fatalf("undo: %v", got)
+	}
+	b.BeginGroup()
+	b.EndGroup() // no changes: no call
+	cancel()
+	b.InsertString(0, "y")
+	if len(got) != 2 {
+		t.Fatalf("called after cancel: %v", got)
+	}
 }

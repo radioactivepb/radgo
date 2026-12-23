@@ -114,15 +114,23 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 			b.app.push(MenuEvent{Window: m.owner, ID: r.id})
 		}
 	case actQuit:
-		for _, cw := range b.windows {
-			b.app.push(CloseEvent{cw.w})
-		}
+		m.quit()
 	case actClose:
 		if b.kbFocus != nil {
 			b.app.push(CloseEvent{b.kbFocus.w})
 		}
 	}
 	return true
+}
+
+// quit is the standard Quit item: it asks every window to close.
+func (m *menuState) quit() {
+	// The ask first: an OnClose that refuses then comes after it and
+	// calls the quit off.
+	m.b.app.push(QuitEvent{})
+	for _, cw := range m.b.windows {
+		m.b.app.push(CloseEvent{cw.w})
+	}
 }
 
 // appKey reports whether the key press ev (with key and mods as the

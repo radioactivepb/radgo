@@ -29,8 +29,11 @@ type portalDesktop struct {
 	p     *portal.Portal
 	err   error
 
-	mu      sync.Mutex
-	look    AppearanceEvent
+	mu   sync.Mutex
+	look AppearanceEvent
+	// motion holds what the desktop's settings say about animations:
+	// look.ReduceMotion is motion.reduce().
+	motion  motionSettings
 	dialogs map[int]dialogRun
 }
 
@@ -78,14 +81,38 @@ func (d *portalDesktop) start() {
 	if r, g, b, ok, err := d.p.AccentColor(ctx); err == nil && ok {
 		look.Accent, look.HasAccent = unitColor(r, g, b), true
 	}
+	if v, err := d.p.Setting(ctx, gnomeInterface, textScalingKey); err == nil {
+		look.TextScale = textScale(v)
+	}
+	var motion motionSettings
+	for _, k := range motionKeys {
+		if v, err := d.p.Setting(ctx, k[0], k[1]); err == nil {
+			motion.set(k[0], k[1], v)
+		}
+	}
+	look.ReduceMotion = motion.reduce()
+	d.mu.Lock()
+	d.motion = motion
+	d.mu.Unlock()
 	d.publish(look)
 	d.p.Watch(func(ns, key string, v any) {
-		if ns != "org.freedesktop.appearance" {
-			return
-		}
 		d.mu.Lock()
 		look := d.look
+		isMotion := d.motion.set(ns, key, v)
+		look.ReduceMotion = d.motion.reduce()
 		d.mu.Unlock()
+		if ns == gnomeInterface && key == textScalingKey {
+			look.TextScale = textScale(v)
+			d.publish(look)
+			return
+		}
+		if isMotion {
+			d.publish(look)
+			return
+		}
+		if ns != appearanceNS {
+			return
+		}
 		switch key {
 		case "color-scheme":
 			u, _ := v.(uint32)
@@ -117,6 +144,58 @@ func (d *portalDesktop) publish(look AppearanceEvent) {
 	d.mu.Unlock()
 	d.app.Post(look)
 }
+
+// GNOME's text size setting, which the GNOME and GTK portal backends
+// pass on from GSettings.
+const (
+	gnomeInterface = "org.gnome.desktop.interface"
+	textScalingKey = "text-scaling-factor"
+	// GNOME's switch for animations, and KDE's animation speed (0 is
+	// instant), which the KDE portal backend passes on from kdeglobals.
+	animationsKey   = "enable-animations"
+	kdeGlobals      = "org.kde.kdeglobals.KDE"
+	kdeAnimationKey = "AnimationDurationFactor"
+	// The standard setting (xdg-desktop-portal 1.21 and later).
+	appearanceNS     = "org.freedesktop.appearance"
+	reducedMotionKey = "reduced-motion"
+)
+
+// motionKeys are the settings read for reduced motion: the standard
+// key first, then GNOME's and KDE's for portals without it.
+var motionKeys = [][2]string{
+	{appearanceNS, reducedMotionKey},
+	{gnomeInterface, animationsKey},
+	{kdeGlobals, kdeAnimationKey},
+}
+
+// motionSettings is what each reduced-motion setting says: true where
+// it asks for reduced motion.
+type motionSettings struct {
+	std, gnome, kde bool
+}
+
+// set records setting ns/key with value v and reports whether it is a
+// reduced-motion setting.
+func (m *motionSettings) set(ns, key string, v any) bool {
+	switch {
+	case ns == appearanceNS && key == reducedMotionKey:
+		m.std, _ = portalReducedMotion(v)
+	case ns == gnomeInterface && key == animationsKey:
+		m.gnome, _ = gnomeAnimations(v)
+	case ns == kdeGlobals && key == kdeAnimationKey:
+		m.kde, _ = kdeAnimationFactor(v)
+	default:
+		return false
+	}
+	return true
+}
+
+// reduce reports whether the desktop asks for reduced motion: any of
+// the settings does. The standard key alone cannot be the answer when
+// it says no preference: a portal whose backend does not fill it in
+// may still report it, as 0, while GNOME's or KDE's own setting turns
+// animations off.
+func (m *motionSettings) reduce() bool { return m.std || m.gnome || m.kde }
 
 func scheme(c portal.ColorScheme) ColorScheme {
 	switch c {

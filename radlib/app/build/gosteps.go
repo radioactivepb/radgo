@@ -128,6 +128,19 @@ type ExeOptions struct {
 	// Env adds environment variables ("NAME=value") for the go command.
 	// CGO_ENABLED is 0 unless Env sets it.
 	Env []string
+	// Windows, when not nil, embeds an icon, version information and
+	// a manifest in the programs built for Windows. For each Windows
+	// target, before go build, the step writes them as
+	// zz_appbuild_windows_ARCH.syso into the main package's directory
+	// and leaves the file there, so that a plain go build embeds them
+	// too; it is rewritten only when its contents change. Add
+	// zz_appbuild_windows_*.syso to .gitignore: an untracked file
+	// marks the build as modified in its embedded VCS information. If
+	// the package already has another .syso file with resources for
+	// the target (from rsrc or go-winres), the build fails, as the Go
+	// linker takes one resource section only. An empty
+	// OriginalFilename is the program's file name.
+	Windows *WinResources
 }
 
 // exeInfo is what an Exe step builds.
@@ -135,6 +148,9 @@ type exeInfo struct {
 	name    string
 	targets []Target
 	flat    bool // one host binary written straight into OutDir
+	// winAuto: the Windows resources were filled in by App, so another
+	// resource file in the package skips them instead of failing.
+	winAuto bool
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -174,6 +190,11 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 				args = append(args, "-ldflags", strings.Join(ldflags, " "))
 			}
 			args = append(append(args, o.Flags...), pkg)
+			if t.OS == "windows" && o.Windows != nil {
+				if err := b.writeWinRes(ctx, r, t, pkg, o.Env, o.Windows, s.exe.name, s.exe.winAuto); err != nil {
+					return err
+				}
+			}
 			cmd := r.Command(ctx, b.goCmd, args...)
 			cmd.Env = goEnv(&t, o.Env)
 			return r.run(cmd)

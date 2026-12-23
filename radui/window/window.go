@@ -3,9 +3,11 @@ package window
 import (
 	"errors"
 	"fmt"
+	"image"
 	"iter"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -56,6 +58,79 @@ type Options struct {
 	// menu. It has no effect on other platforms, where no key closes a
 	// window by itself.
 	HandleCloseKey bool
+	// CustomTitleBar opens the window without the system's title bar,
+	// for an app that draws its own in the top of its content (tabs,
+	// a search field or account controls beside the window buttons, as
+	// in a GNOME header bar); package widget's TitleBar is one. The
+	// window keeps its resize borders and, where the platform draws
+	// one, its shadow. SetTitleBarAreas says which parts of the content
+	// move the window, and SystemButtons where the platform's own
+	// window buttons stay (macOS).
+	//
+	// Per platform: Wayland asks for client-side decorations
+	// (xdg-decoration) and draws only the resize border and shadow,
+	// moving, resizing and showing the window menu with xdg_toplevel
+	// requests (a compositor that insists on server-side decorations
+	// still draws its title bar); X11 sets _MOTIF_WM_HINTS for no
+	// decorations, so the window manager draws no frame, border or
+	// shadow, and the window resizes from a 6-pixel band inside its
+	// edges and moves with _NET_WM_MOVERESIZE (the window menu is
+	// _GTK_SHOW_WINDOW_MENU, which only some window managers answer);
+	// Windows extends the content over the caption with WM_NCCALCSIZE
+	// and answers WM_NCHITTEST (HTCAPTION, HTMAXBUTTON for Snap
+	// Layouts, and the top resize edge); macOS uses a full-size content
+	// view with a transparent, titleless title bar, keeps the
+	// traffic-light buttons and moves the window only from the drag
+	// areas. It is ignored for popups.
+	CustomTitleBar bool
+	// NoTouchEmulation stops touch and pen input from also being
+	// reported as pointer and button events (see TouchEvent and
+	// PenEvent), for apps that handle TouchEvent and PenEvent
+	// themselves. A popup inherits it from its top-level window.
+	NoTouchEmulation bool
+	// Owner makes the new window belong to Owner, an open, shown
+	// top-level window of the same App: a dialog. The desktop keeps it
+	// above Owner, leaves it out of the task bar, gives it no minimize
+	// or maximize button where the platform draws them, and places it
+	// over Owner (the compositor places it on Wayland). It closes with
+	// Owner and hides and shows with it, without a CloseEvent. Nil
+	// means an ordinary top-level window. NewWindow returns ErrBadOwner
+	// for an owner it cannot take.
+	//
+	// Experimental: owned windows are new in 0.3; see "Owned and modal
+	// windows" in the package doc.
+	Owner *Window
+	// Modal makes an owned window block its Owner until it closes or
+	// is hidden: the desktop is told where it has a way, and Poll
+	// delivers no pointer, button, key, text, scroll, touch, pen,
+	// gesture or drop events for Owner and its popups, except the ends
+	// of presses delivered before (a button release, a key release, a
+	// touch lifted). A press on Owner raises the modal window. It is
+	// ignored without Owner. Experimental.
+	Modal bool
+	// ToolWindow makes an owned window (Owner set) a tool window, such
+	// as a floating panel or a palette, instead of a dialog: it is never
+	// modal (Modal is ignored), the desktop types it as a utility
+	// window, and on macOS it is not a child window, so it does not move
+	// with Owner. Without Positioned, the window manager places it on X11
+	// and Wayland, and Windows and macOS center it over Owner. Like any
+	// owned window it stays above Owner, stays out of the task bar, and
+	// closes and hides with Owner. Ignored without Owner.
+	//
+	// Experimental: new in 0.3.
+	ToolWindow bool
+	// ScreenX and ScreenY, with Positioned, ask for the top left of the
+	// new window's frame on the desktop, in the coordinates of
+	// SetScreenPosition, before the window is first shown. The window
+	// is kept inside the work area of the monitor that holds the point.
+	// Ignored on Wayland, where the compositor places windows.
+	//
+	// Experimental: new in 0.3.
+	ScreenX, ScreenY int
+	// Positioned makes NewWindow use ScreenX and ScreenY.
+	//
+	// Experimental: new in 0.3.
+	Positioned bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -77,8 +152,16 @@ type App struct {
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
-	pmu      sync.Mutex // guards posted
-	posted   []Event
+	// cursors are the images of NewCursor's cursors. Backends read
+	// them through customCursor on their own threads (the Win32 UI
+	// thread in WM_SETCURSOR), so cmu guards cursors; nextCursor is
+	// where NewCursor looks for a free value first.
+	cmu        sync.Mutex
+	cursors    map[Cursor]*cursorImage
+	nextCursor Cursor
+	pmu        sync.Mutex // guards posted
+	posted     []Event
+	keep       atomic.Bool // SetKeepRunning; read on the Windows UI thread too
 }
 
 // NewApp connects to the window system. A connection error is reported by
@@ -96,10 +179,14 @@ func NewApp() *App {
 func (a *App) Err() error { return a.err }
 
 // Running reports whether the app should keep looping: it has a working
-// connection and at least one open window.
+// connection and at least one open window, or none while SetKeepRunning
+// is on.
 func (a *App) Running() bool {
 	if a.err != nil || a.closed {
 		return false
+	}
+	if a.keep.Load() {
+		return true
 	}
 	for _, w := range a.windows {
 		if w.parent == nil {
@@ -133,14 +220,23 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if o.Height <= 0 {
 		o.Height = 480
 	}
+	if err := a.checkOwner(o); err != nil {
+		return nil, err
+	}
 	o = capOptions(o)
-	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title}
+	o = a.placeStart(o)
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
+		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
 		return nil, err
 	}
 	w.be = wb
+	w.noTouchEmu = o.NoTouchEmulation
 	a.windows = append(a.windows, w)
+	if o.Owner != nil {
+		o.Owner.owned = append(o.Owner.owned, w)
+	}
 	return w, nil
 }
 
@@ -177,12 +273,25 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	a.queue = nil
 	return func(yield func(Event) bool) {
 		for i, e := range evs {
+			e, ok := a.admit(e)
+			if !ok { // held back by a modal window (owned.go)
+				continue
+			}
 			if !yield(e) {
 				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
 				return
 			}
 		}
 	}
+}
+
+// nothingToWaitFor reports whether a backend's wait should end at once
+// because the app has no window to wait on. With SetKeepRunning on it
+// must keep waiting (for a ReopenEvent, a QuitEvent, a posted event or
+// the timeout): returning straight away would make a loop over Running
+// spin a core while no window is open.
+func (a *App) nothingToWaitFor() bool {
+	return len(a.windows) == 0 && !a.keep.Load()
 }
 
 func (a *App) frameDue() bool {
@@ -267,13 +376,38 @@ type Window struct {
 	title         string
 	focused       bool
 	closed        bool
+	hidden        bool // by Hide
 	state         WindowState
+	customTitle   bool           // Options.CustomTitleBar
+	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
+	titleAreas    []TitleBarArea // from SetTitleBarAreas
 	frameReady    bool
+	// minW to maxH are the size limits (logical, 0 none), from Options,
+	// SetMinSize and SetMaxSize.
+	minW, minH, maxW, maxH int
 
 	parent   *Window   // of a popup
 	children []*Window // open popups, oldest first
 	x, y     int       // popup position in the top-level's content
 	margin   int       // popup shadow margin
+
+	// Owned windows (owned.go): the window's Options.Owner and Modal,
+	// the open windows it owns (oldest first), whether its owner's Hide
+	// hid it, and the input the app has been given and not seen end
+	// (a top-level window's, for it and its popups; on a popup, the
+	// buttons pressed on it).
+	owner         *Window
+	modal         bool
+	owned         []*Window
+	hiddenByOwner bool
+	// tool is Options.ToolWindow with an Owner (toolwindow.go).
+	tool        bool
+	held        heldInput
+	pressedHere uint64
+
+	noTouchEmu bool       // Options.NoTouchEmulation
+	touch      touchState // pointer emulation for touch and pen
+	cursor     Cursor     // set with SetCursor
 }
 
 // Size returns the window's content size in logical units.
@@ -358,9 +492,12 @@ func (w *Window) SetTitle(t string) {
 	w.be.setTitle(t)
 }
 
-// SetCursor changes the pointer image while it is over the window.
+// SetCursor changes the pointer image while it is over the window: a
+// standard Cursor, or one made with App.NewCursor (a cursor released
+// with App.ReleaseCursor shows as CursorDefault).
 func (w *Window) SetCursor(c Cursor) {
 	if !w.closed {
+		w.cursor = c
 		w.be.setCursor(c)
 	}
 }
@@ -513,8 +650,11 @@ func (w *Window) DisableTextInput() {
 // window system to ask for the next one. Drawing again before then only
 // replaces a frame nobody has seen yet; apps that redraw on demand can
 // skip work while it is true, and Poll wakes when it becomes false.
+//
+// It is true while the window is hidden (Hide), so such apps draw
+// nothing until it is shown again.
 func (w *Window) FramePending() bool {
-	return !w.closed && w.be.pending()
+	return !w.closed && (w.hidden || w.be.pending())
 }
 
 // Close closes the window. Running becomes false when the last one closes.
@@ -522,10 +662,13 @@ func (w *Window) Close() {
 	if w.closed {
 		return
 	}
+	w.closeOwned()            // topmost first, before the popups
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}
 	w.closed = true
+	w.leaveOwner()
+	w.popupGone()
 	if p := w.parent; p != nil {
 		for i, c := range p.children {
 			if c == w {
@@ -593,6 +736,30 @@ func (w *Window) Native() uintptr {
 	return w.be.native()
 }
 
+// PortalHandle names the window to the XDG desktop portal, as the
+// parent window of a portal dialog (radlib's sys/portal takes it as
+// parent): "x11:" and the window id in hexadecimal on X11, "wayland:"
+// and an xdg-foreign handle on Wayland. For a popup it names the
+// top-level window. It is "" on Windows and macOS, once the window is
+// closed, for a hidden window on Wayland, and when the compositor can't
+// export windows; a portal opens its dialog on its own then.
+//
+// Call it on the UI goroutine. On Wayland the first call exports the
+// window and waits for the compositor's answer; later calls return the
+// same handle, which stays valid while the window is open.
+func (w *Window) PortalHandle() string {
+	if w.closed {
+		return "" // a closed popup too, though its top-level is open
+	}
+	for w.parent != nil {
+		w = w.parent
+	}
+	if w.closed || w.be == nil {
+		return ""
+	}
+	return w.be.exportHandle()
+}
+
 // Closed reports whether the window has been closed and destroyed.
 func (w *Window) Closed() bool { return w.closed }
 
@@ -609,6 +776,8 @@ type backend interface {
 	newPopup(w, parent *Window, o PopupOptions) (windowBackend, error)
 	setClipboard(primary bool, text string)
 	clipboard(primary bool) (string, bool)
+	// monitorList lists the monitors, in the platform's order.
+	monitorList() []Monitor
 	// wait dispatches platform events, waiting up to timeout (negative:
 	// indefinitely) when nothing is pending.
 	wait(timeout time.Duration) error
@@ -627,6 +796,26 @@ type windowBackend interface {
 	setMaximized(bool)
 	setFullscreen(bool)
 	minimize()
+	// hide and show take a top-level window off the screen and put it
+	// back (showhide.go); activate raises it and asks for the focus,
+	// and setKeepAbove keeps it above others; both report whether the
+	// platform could make the request.
+	hide()
+	show()
+	activate(token string) bool
+	setKeepAbove(on bool) bool
+	// requestAttention asks the desktop to draw the user's eye to a
+	// shown top-level window (attention.go); it reports whether the
+	// platform could make the request.
+	requestAttention() bool
+	// setSize asks for a content size (logical, already clamped to the
+	// limits); setSizeLimits replaces the limits (0 none); setIcon sets
+	// the icon (square images, largest first; none for the default);
+	// monitor is the top-level window's monitor.
+	setSize(width, height int) error
+	setSizeLimits(minW, minH, maxW, maxH int) error
+	setIcon(icons []*image.NRGBA) error
+	monitor() (Monitor, bool)
 	reposition(o PopupOptions) bool
 	pending() bool
 	acceptDrop(mime string)

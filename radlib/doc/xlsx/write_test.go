@@ -6,12 +6,12 @@ import (
 	"image/color"
 	"math"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
 )
 
 // sampleWorkbook writes a workbook using every writer feature.
@@ -116,28 +116,11 @@ func TestWriteReadBack(t *testing.T) {
 	}
 }
 
-// TestWriteLibreOffice opens the sample in LibreOffice (when installed),
-// which calculates the formulas, and checks its CSV output.
+// TestWriteLibreOffice opens the sample in LibreOffice (when SOFFICE
+// names it), which calculates the formulas, and checks its CSV output.
 func TestWriteLibreOffice(t *testing.T) {
-	if _, err := exec.LookPath("soffice"); err != nil {
-		t.Skip("LibreOffice not installed")
-	}
-	dir := t.TempDir()
-	in := filepath.Join(dir, "sample.xlsx")
-	os.WriteFile(in, sampleWorkbook(t), 0o644)
-	cmd := exec.Command("soffice", "--headless", "-env:UserInstallation=file://"+dir+"/lo", "--convert-to",
-		"csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true", "--outdir", dir, in)
-	// LibreOffice's GLib side makes $XDG_RUNTIME_DIR/dconf and may write
-	// to the home, cache and config folders: keep all of it in dir (#172).
-	cmd.Env = append(os.Environ(), "HOME="+dir+"/home", "XDG_RUNTIME_DIR="+dir,
-		"XDG_CACHE_HOME="+dir+"/cache", "XDG_CONFIG_HOME="+dir+"/config", "XDG_DATA_HOME="+dir+"/data")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("soffice: %v\n%s", err, out)
-	}
-	f, err := os.Open(filepath.Join(dir, "sample.csv"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := soffice.Convert(t, "sample.xlsx", sampleWorkbook(t), "csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,true")
+	f := bytes.NewReader(out)
 	r := csv.NewReader(f)
 	r.FieldsPerRecord = -1
 	rec, err := r.ReadAll()

@@ -124,22 +124,23 @@ func imeDebugText(text, class string, password bool) string {
 	return text + " (" + class + ")"
 }
 
-// imeGate tracks whether a password field has the platform input method
-// detached from a window (Windows: ImmAssociateContextEx with no
-// context, #159). It holds no platform code so the rule is tested on
-// every platform.
+// imeGate tracks whether the platform input method is attached to a
+// window (Windows: ImmAssociateContextEx, #50 and #159). As on Wayland
+// and macOS, it is attached only while a text field has text input on,
+// and never for a password field, as a native ES_PASSWORD edit control
+// keeps it out: then no input method composes, shows or learns the
+// password. The zero value is detached, as a new window starts. It holds
+// no platform code so the rule is tested on every platform.
 type imeGate struct {
-	off bool // the input method is detached
+	on bool // the input method is attached
 }
 
 // set records spec, the field EnableTextInput describes (nil when text
 // input is off), and reports whether the input method must now be
-// detached (off) and whether that differs from before (change). Only a
-// password field detaches it; any other field, or none, attaches it
-// again.
-func (g *imeGate) set(spec *TextInputSpec) (off, change bool) {
-	off = spec != nil && spec.Password
-	change = off != g.off
-	g.off = off
-	return off, change
+// attached (on) and whether that differs from before (change).
+func (g *imeGate) set(spec *TextInputSpec) (on, change bool) {
+	on = spec != nil && !spec.Password
+	change = on != g.on
+	g.on = on
+	return on, change
 }

@@ -4,12 +4,13 @@ package window
 
 import (
 	"bytes"
+	"math"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // dndApp runs an App's loop on its own goroutine, as an app does, while
@@ -451,8 +452,10 @@ func TestX11DragE2E(t *testing.T) {
 		}
 	}
 	p.send(src, p.as.FinishedMsg(src, tgt, true, p.as.ActionMove))
-	if e := app.dragEnd(t); e.Action != DragMove || e.Window != w {
-		t.Errorf("DragEnd %v, want DragMove", e.Action)
+	if e := app.dragEnd(t); e.Action != DragMove || e.Window != w || e.Kind != DragEndDropped {
+		t.Errorf("DragEnd %v %v, want DragMove, dropped", e.Action, e.Kind)
+	} else if sc := w.Scale(); !e.ScreenKnown || e.ScreenX != int(math.Round(660/sc)) || e.ScreenY != int(math.Round(170/sc)) {
+		t.Errorf("DragEnd at %d,%d (%v), want the release's root point 660,170 at scale %v", e.ScreenX, e.ScreenY, e.ScreenKnown, sc)
 	}
 	// The selection is no longer served.
 	if _, _, err := p.sel.ConvertAt(p.as.Selection, p.atom(t, "UTF8_STRING"), 0); err == nil {
@@ -463,8 +466,10 @@ func TestX11DragE2E(t *testing.T) {
 	press(150, 150)
 	moveTo(1000, 700)
 	release()
-	if e := app.dragEnd(t); e.Action != DragNone {
-		t.Errorf("drop on nothing: %v", e.Action)
+	if e := app.dragEnd(t); e.Action != DragNone || e.Kind != DragEndDropped || !e.ScreenKnown {
+		t.Errorf("drop on nothing: %v %v %v, want DragNone, dropped, with a point", e.Action, e.Kind, e.ScreenKnown)
+	} else if sc := w.Scale(); e.ScreenX != int(math.Round(1000/sc)) || e.ScreenY != int(math.Round(700/sc)) {
+		t.Errorf("drop on nothing at %d,%d, want 1000,700 at scale %v", e.ScreenX, e.ScreenY, sc)
 	}
 	moveTo(150, 150)
 
@@ -493,8 +498,10 @@ func TestX11DragE2E(t *testing.T) {
 	ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
 	ctl.Sync()
 	p.msg(t, x11.DndLeave)
-	if e := app.dragEnd(t); e.Action != DragNone {
-		t.Errorf("Escape: %v", e.Action)
+	if e := app.dragEnd(t); e.Action != DragNone || e.Kind != DragEndCancelled || !e.ScreenKnown {
+		t.Errorf("Escape: %v %v %v, want DragNone, cancelled, with a point", e.Action, e.Kind, e.ScreenKnown)
+	} else if sc := w.Scale(); e.ScreenX != int(math.Round(650/sc)) || e.ScreenY != int(math.Round(160/sc)) {
+		t.Errorf("Escape at %d,%d, want the pointer's 650,160 at scale %v", e.ScreenX, e.ScreenY, sc)
 	}
 	release()
 	p.none(t, x11.DndDrop, 200*time.Millisecond)

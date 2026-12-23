@@ -129,7 +129,7 @@ func TestPortalTrashFileAndFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Through Move, as a Snap app would run it.
-	t.Setenv("SNAP", "/snap/test/1")
+	asSnap(t)
 	for _, item := range []string{file, dir} {
 		if err := Move(context.Background(), item); err != nil {
 			t.Fatalf("Move(context.Background(), %s) = %v", item, err)
@@ -251,7 +251,7 @@ func TestPortalCtxEndsDuringCall(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SNAP", "/snap/test/1")
+	asSnap(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -261,5 +261,28 @@ func TestPortalCtxEndsDuringCall(t *testing.T) {
 	err := Move(ctx, file)
 	if !errors.Is(err, ErrNoTrash) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("Move = %v, want ErrNoTrash and context.Canceled", err)
+	}
+}
+
+// asSnap makes the test program look like a Snap's: its executable lies
+// inside $SNAP.
+func asSnap(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SNAP", filepath.Dir(exe))
+}
+
+// A $SNAP inherited from a Snap terminal does not send Move to the
+// portal.
+func TestInheritedSnap(t *testing.T) {
+	t.Setenv("SNAP", "/snap/term/3")
+	if sandboxed() {
+		t.Error("another program's $SNAP counts as a sandbox")
+	}
+	asSnap(t)
+	if !sandboxed() {
+		t.Error("a program inside $SNAP is not seen as sandboxed")
 	}
 }

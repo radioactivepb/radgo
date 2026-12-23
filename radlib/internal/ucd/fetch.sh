@@ -38,7 +38,7 @@ done
 for f in IdnaMappingTable.txt IdnaTestV2.txt; do
   curl -fsSL -o "$dir/$f" "$base/idna/dev/$f"
 done
-for f in emoji-sequences.txt emoji-zwj-sequences.txt; do
+for f in emoji-sequences.txt emoji-zwj-sequences.txt emoji-test.txt; do
   curl -fsSL -o "$dir/$f" "$base/emoji/dev/$f"
 done
 echo "Unicode $ver data in $dir"

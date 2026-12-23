@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 	"time"
@@ -66,6 +67,11 @@ func (h *agedHost) PresentDamage(rs ...gfx.Rect) error {
 
 func diffPixels(a, b *gfx.Surface) (n int, first string) {
 	for y := 0; y < a.H; y++ {
+		// Rows are nearly always equal, and comparing pixels one by one is
+		// slow with -race.
+		if bytes.Equal(a.Pix[y*a.Stride:][:a.W*4], b.Pix[y*b.Stride:][:a.W*4]) {
+			continue
+		}
 		for x := 0; x < a.W; x++ {
 			i := y*a.Stride + x*4
 			j := y*b.Stride + x*4
@@ -227,5 +233,91 @@ func TestScrimBlur(t *testing.T) {
 		frame("change behind")
 		d.Close()
 		frame("dialog closed")
+	}
+}
+
+// What a widget draws outside its rectangle goes with it when a parent
+// that is no larger moves, hides or loses it (#137): the focus ring of a
+// button, the shadow of a toast in the stack of toasts.
+func TestDamageOverflowOfChildren(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(r *Root, above *Label, box *Flex, b *Button)
+	}{
+		{"parent moves", func(_ *Root, above *Label, _ *Flex, _ *Button) { above.SetText("a\nb\nc") }},
+		{"child removed", func(_ *Root, _ *Label, box *Flex, _ *Button) { box.SetChildren() }},
+		{"parent removed", func(r *Root, _ *Label, box *Flex, _ *Button) { r.content.WidgetBase().Remove(box) }},
+		{"parent hidden", func(_ *Root, _ *Label, box *Flex, _ *Button) { box.SetHidden(true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := newAgedHost(300, 200, 1)
+			r := NewRoot(host, testTheme(t, Light))
+			above, b := NewLabel("a"), NewButton("Button", nil)
+			box := Column(b)
+			r.SetContent(Column(above, box).WithPadding(Pad(20)))
+			b.Focus()
+			checkFullRepaint(t, r, host, "before")
+			tc.do(r, above, box, b)
+			checkFullRepaint(t, r, host, "after")
+		})
+	}
+	t.Run("toast closed", func(t *testing.T) {
+		host := newAgedHost(400, 300, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		r.SetContent(NewLabel(""))
+		r.ShowToast(Toast{Text: "first"})
+		checkFullRepaint(t, r, host, "first")
+		done := r.ShowToast(Toast{Text: "second"})
+		checkFullRepaint(t, r, host, "second")
+		done()
+		checkFullRepaint(t, r, host, "second closed")
+	})
+}
+
+// The focus ring of a button at the edge of a page or of an expander's
+// content goes along while a transition fades or moves that (#147).
+func TestDamageOverflowInTransitions(t *testing.T) {
+	step := func(t *testing.T, r *Root, host *agedHost, now *time.Time, do func()) {
+		r.Transitions = true
+		checkFullRepaint(t, r, host, "before")
+		do()
+		for i := range 40 {
+			*now = now.Add(16 * time.Millisecond)
+			checkFullRepaint(t, r, host, fmt.Sprintf("frame %d", i))
+			if t.Failed() {
+				return
+			}
+		}
+	}
+	t.Run("tabs", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		tabs := NewTabs().AddTab("A", NewLabel("a")).AddTab("B", Column(b))
+		r.SetContent(Column(tabs).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { tabs.Select(1); b.Focus() })
+	})
+	t.Run("expander", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		x := NewExpander("Section", Column(b))
+		r.SetContent(Column(x, NewLabel("below")).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { x.SetExpanded(true); b.Focus() })
+	})
+}
+
+// checkFullRepaint shows a frame and compares it with a full repaint.
+func checkFullRepaint(t *testing.T, r *Root, host *agedHost, what string) {
+	t.Helper()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	full := gfx.NewSurface(host.w, host.h)
+	r.Paint(full)
+	if n, at := diffPixels(full, host.shown); n > 0 {
+		t.Errorf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
 	}
 }

@@ -73,6 +73,14 @@ func (p *Pointer) MoveTo(x, y uint32) error {
 	return p.conn.Roundtrip()
 }
 
+// Move moves by (dx, dy) surface-local units, as a mouse does: the
+// compositor sends relative-pointer motion for it.
+func (p *Pointer) Move(dx, dy float64) error {
+	p.vp.Send(0, func(e *wayland.Encoder) { e.Uint(ms()); e.Fixed(wayland.FixedFrom(dx)); e.Fixed(wayland.FixedFrom(dy)) })
+	p.vp.Send(4, nil)
+	return p.conn.Roundtrip()
+}
+
 // Button presses (or releases) a button, using evdev codes (wayland.BtnLeft).
 func (p *Pointer) Button(button uint32, pressed bool) error {
 	st := uint32(0)

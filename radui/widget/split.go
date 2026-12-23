@@ -25,7 +25,8 @@ type SplitView struct {
 	// MinFirst and MinSecond are the smallest sizes the panes may be
 	// given, in logical pixels.
 	MinFirst, MinSecond float64
-	// OnChange, if set, is called when the user moves the divider.
+	// OnChange, if set, is called when the user moves the divider (drag,
+	// keys, assistive technology). SetRatio does not call it.
 	OnChange func(ratio float64)
 
 	first, second Widget
@@ -128,25 +129,29 @@ func (s *SplitView) mirror(r gfx.Rect) gfx.Rect {
 
 // Paint draws the divider, highlighted while hovered or dragged.
 func (h *splitHandle) Paint(p *Painter) {
-	s := h.s
+	focused := h.focused && h.Root().WindowFocused()
+	paintDivider(p, h.Bounds(), h.s.Axis, h.s.hot || h.s.dragging, focused)
+}
+
+// paintDivider draws a SplitView or Panes divider in r: a line across
+// the axis, and a grip while it is hot (hovered or dragged) or focused.
+func paintDivider(p *Painter, r gfx.Rect, axis Axis, hot, focused bool) {
 	t := p.Theme
-	r := h.Bounds()
 	c := t.Border
-	if s.hot || s.dragging {
+	if hot {
 		c = t.BorderStrong
 	}
-	focused := h.focused && h.Root().WindowFocused()
 	if focused {
 		c = t.Accent
 	}
-	if s.Axis == Horizontal {
+	if axis == Horizontal {
 		p.Fill(gfx.Rect{X: r.X + splitBar/2 - 0.5, Y: r.Y, W: 1, H: r.H}, c)
-		if s.hot || s.dragging || focused {
+		if hot || focused {
 			p.FillRound(gfx.Rect{X: r.X + 2, Y: r.H/2 - 12, W: 3, H: 24}, 1.5, c)
 		}
 	} else {
 		p.Fill(gfx.Rect{X: r.X, Y: r.Y + splitBar/2 - 0.5, W: r.W, H: 1}, c)
-		if s.hot || s.dragging || focused {
+		if hot || focused {
 			p.FillRound(gfx.Rect{X: r.W/2 - 12, Y: r.Y + 2, W: 24, H: 3}, 1.5, c)
 		}
 	}

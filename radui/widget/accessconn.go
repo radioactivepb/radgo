@@ -2,9 +2,11 @@ package widget
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -71,10 +73,10 @@ var openAdapter = func(ctx context.Context, o *a11y.Options) (accessAdapter, err
 // OpenAccess opens the accessibility adapter for app and waits until it
 // is ready. ctx bounds the opening only; the Access lives until Close.
 // On failure the result is nil, with a11y.Open's error: one wrapping
-// a11y.ErrUnsupported where no service runs (always on Windows for
-// now), or one wrapping ctx.Err() when ctx was done first. The nil
-// Access may still be used (see Access), but as RunOptions.Access it
-// means "start one"; set RunOptions.NoAccess to run without.
+// a11y.ErrUnsupported where no service runs, or one wrapping ctx.Err()
+// when ctx was done first. The nil Access may still be used (see
+// Access), but as RunOptions.Access it means "start one"; set
+// RunOptions.NoAccess to run without.
 //
 // Call it on the UI goroutine. It blocks that goroutine while the
 // desktop starts its accessibility service, which can take seconds, so
@@ -138,9 +140,9 @@ func (a *Access) adapterOptions(opt *AccessOptions) *a11y.Options {
 	o := &a11y.Options{
 		OnRequest: func(r a11y.Request) { a.post(accessRequest{a, r}) },
 		OnActive:  func(bool) { a.post(accessRefresh{a}) },
-		// Native is called by the macOS adapter from Update, Remove and
-		// Close, which Access calls on the UI goroutine, so byWin needs
-		// no lock.
+		// Native is called by the macOS and Windows adapters from
+		// Update (macOS also from Remove and Close), which Access calls
+		// on the UI goroutine, so byWin needs no lock.
 		Native: func(win uint32) uintptr {
 			if r := a.byWin[win]; r != nil {
 				if w, ok := r.host.(*window.Window); ok && !w.Closed() {
@@ -184,7 +186,7 @@ func (a *Access) Add(r *Root) {
 		r.acc.remove(r)
 	}
 	a.nextWin++
-	r.acc, r.accessWin, r.accSent = a, a.nextWin, 0
+	r.acc, r.accessWin, r.accSent, r.accPopSent = a, a.nextWin, 0, nil
 	a.byWin[r.accessWin] = r
 }
 
@@ -250,7 +252,7 @@ func (a *Access) remove(r *Root) {
 		ad.Remove(r.accessWin)
 	}
 	delete(a.byWin, r.accessWin)
-	r.acc, r.accessWin, r.accSent = nil, 0, 0
+	r.acc, r.accessWin, r.accSent, r.accPopSent = nil, 0, 0, nil
 }
 
 // sync sends r's tree when it changed and someone listens, and takes r
@@ -261,18 +263,40 @@ func (a *Access) sync(r *Root) {
 		a.remove(r)
 		return
 	}
+	said := r.announced
+	r.announced = nil
 	ad := a.adapter()
 	if ad == nil || !ad.Active() {
-		return
+		return // nobody listens: announcements are dropped
 	}
 	if s := r.accessStamp(); s != r.accSent {
 		title := ""
 		if w != nil {
 			title = w.Title()
 		}
-		ad.Update(r.accessWin, r.AccessTree(title))
+		t := r.AccessTree(title)
+		if a11ypopup.Set != nil && !slices.Equal(r.accPopups, r.accPopSent) {
+			// Before the tree, which the adapter applies them with.
+			a11ypopup.Set(ad, r.accessWin, r.accPopups)
+			r.accPopSent = slices.Clone(r.accPopups)
+		}
+		ad.Update(r.accessWin, t)
 		r.accSent = s
 	}
+	// After the tree, so that an announcement of what changed follows
+	// the change.
+	if an, ok := ad.(announcer); ok {
+		for _, m := range said {
+			an.Announce(r.accessWin, m.text, m.p)
+		}
+	}
+}
+
+// announcer is the part of *a11y.Adapter that Root.Announce uses. It is
+// apart from accessAdapter so that adapters without it (tests') still
+// serve.
+type announcer interface {
+	Announce(win uint32, text string, p a11y.Politeness)
 }
 
 // Events an Access posts to the app's queue from the adapter.

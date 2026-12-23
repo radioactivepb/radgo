@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/platform/wayland/staging"
 ```
 
-Package staging has Wayland bindings for protocols that are still settling: xdg\-activation\-v1, xdg\-toplevel\-icon\-v1, ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
+Package staging has Wayland bindings for protocols that are still settling: xdg\-activation\-v1, xdg\-toplevel\-icon\-v1, ext\-background\-effect\-v1, xdg\-session\-management\-v1 and xdg\-dialog\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
 
 The bindings are written by hand on the exported raw layer of package wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so they show how to bind a protocol that package has no bindings for. Objects made by a request take their parent's version, and destroying one drops the events the compositor sent before it saw the request.
 
@@ -60,6 +60,11 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (m \*BackgroundEffectManager) Destroy() error](<#BackgroundEffectManager.Destroy>)
   - [func (m \*BackgroundEffectManager) Dispatch(op uint16, d \*wayland.Decoder) error](<#BackgroundEffectManager.Dispatch>)
   - [func (m \*BackgroundEffectManager) GetBackgroundEffect(s \*wayland.Surface) (\*BackgroundEffect, error)](<#BackgroundEffectManager.GetBackgroundEffect>)
+- [type Dialog](<#Dialog>)
+  - [func (d \*Dialog) Destroy() error](<#Dialog.Destroy>)
+  - [func (\*Dialog) Dispatch(uint16, \*wayland.Decoder) error](<#Dialog.Dispatch>)
+  - [func (d \*Dialog) SetModal() error](<#Dialog.SetModal>)
+  - [func (d \*Dialog) UnsetModal() error](<#Dialog.UnsetModal>)
 - [type KWinBlur](<#KWinBlur>)
   - [func (k \*KWinBlur) Commit() error](<#KWinBlur.Commit>)
   - [func (\*KWinBlur) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlur.Dispatch>)
@@ -94,6 +99,10 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (t \*ToplevelSession) Destroy() error](<#ToplevelSession.Destroy>)
   - [func (t \*ToplevelSession) Dispatch(op uint16, m \*wayland.Decoder) error](<#ToplevelSession.Dispatch>)
   - [func (t \*ToplevelSession) Rename(name string) error](<#ToplevelSession.Rename>)
+- [type WmDialog](<#WmDialog>)
+  - [func (m \*WmDialog) Destroy() error](<#WmDialog.Destroy>)
+  - [func (\*WmDialog) Dispatch(uint16, \*wayland.Decoder) error](<#WmDialog.Dispatch>)
+  - [func (m \*WmDialog) GetDialog(t \*wayland.Toplevel) (\*Dialog, error)](<#WmDialog.GetDialog>)
 
 
 ## Constants
@@ -371,6 +380,51 @@ func (m *BackgroundEffectManager) GetBackgroundEffect(s *wayland.Surface) (*Back
 ```
 
 GetBackgroundEffect creates the effect object for s. A surface may have only one.
+
+<a name="Dialog"></a>
+## type Dialog
+
+Dialog is xdg\_dialog\_v1, the dialog hints of one toplevel.
+
+```go
+type Dialog struct{ wayland.Proxy }
+```
+
+<a name="Dialog.Destroy"></a>
+### func (\*Dialog) Destroy
+
+```go
+func (d *Dialog) Destroy() error
+```
+
+Destroy removes the dialog hints from the toplevel, modal included.
+
+<a name="Dialog.Dispatch"></a>
+### func (\*Dialog) Dispatch
+
+```go
+func (*Dialog) Dispatch(uint16, *wayland.Decoder) error
+```
+
+Dispatch decodes event op for the Dialog (Object). It has no events.
+
+<a name="Dialog.SetModal"></a>
+### func (\*Dialog) SetModal
+
+```go
+func (d *Dialog) SetModal() error
+```
+
+SetModal asks the compositor to treat the toplevel as modal to its parent: the parent may not take input while it is open. The toplevel should have a parent (wayland.Toplevel.SetParent); without one the compositor may make it modal to the whole app or ignore it.
+
+<a name="Dialog.UnsetModal"></a>
+### func (\*Dialog) UnsetModal
+
+```go
+func (d *Dialog) UnsetModal() error
+```
+
+UnsetModal undoes SetModal.
 
 <a name="KWinBlur"></a>
 ## type KWinBlur
@@ -733,5 +787,41 @@ func (t *ToplevelSession) Rename(name string) error
 ```
 
 Rename gives the toplevel a new name in the session, keeping its state.
+
+<a name="WmDialog"></a>
+## type WmDialog
+
+WmDialog is xdg\_wm\_dialog\_v1 (staging/xdg\-dialog): it marks toplevels as dialogs, so the compositor can place them over their parent and keep the parent from being used while a modal dialog is open. Set the parent with wayland.Toplevel.SetParent; this protocol only adds the dialog and modal hints.
+
+```go
+type WmDialog struct{ wayland.Proxy }
+```
+
+<a name="WmDialog.Destroy"></a>
+### func (\*WmDialog) Destroy
+
+```go
+func (m *WmDialog) Destroy() error
+```
+
+Destroy destroys the manager. Dialog objects made from it stay valid.
+
+<a name="WmDialog.Dispatch"></a>
+### func (\*WmDialog) Dispatch
+
+```go
+func (*WmDialog) Dispatch(uint16, *wayland.Decoder) error
+```
+
+Dispatch decodes event op for the WmDialog (Object). It has no events.
+
+<a name="WmDialog.GetDialog"></a>
+### func (\*WmDialog) GetDialog
+
+```go
+func (m *WmDialog) GetDialog(t *wayland.Toplevel) (*Dialog, error)
+```
+
+GetDialog makes t a dialog and returns its xdg\_dialog\_v1 object. A toplevel can have only one: a second one is a protocol error (already\_used). Destroy the Dialog before t.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

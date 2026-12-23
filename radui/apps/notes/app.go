@@ -68,8 +68,7 @@ type App struct {
 	lookAccent gfx.Color     // the accent of the [look] settings last applied
 
 	darkMenu, monoMenu, sidebarMenu, syncMenu, hlMenu, spellMenu bool
-	syncing                                                      bool      // applying a scroll sync
-	lastEdit                                                     time.Time // the last keystroke
+	scrollSync                                                   *widget.ScrollSync
 
 	// Desktop hooks, set by main (nil in tests).
 	openURL  func(url string)         // show a web link in the browser
@@ -88,7 +87,10 @@ func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App 
 		a.syntax = h
 	}
 	a.build()
-	root.OnThemeChange = a.applyStyling
+	root.OnThemeChange = func(t *widget.Theme) {
+		a.darkMenu = t.Scheme == widget.Dark // the desktop may have changed it
+		a.applyStyling(t)
+	}
 	a.rescan()
 	a.applySettings()
 	for _, rel := range a.set.Tabs {
@@ -160,13 +162,16 @@ func (a *App) build() {
 	a.editor.Placeholder = "Write in Markdown…"
 	a.editor.Label = "Note"
 	a.editor.OnChange = a.edited
+	a.editor.ContinueLists = true
 	a.preview = widget.NewMarkdownView("")
 	a.preview.OnLink = a.followLink
 	a.preview.OnReplace = a.previewReplaced
 	a.preview.LoadImage = a.loadImage
 	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
-	a.editor.OnScroll = func(gfx.Point) { a.syncPreview() }
-	a.previewView.OnScroll = func(gfx.Point) { a.syncEditor() }
+	a.scrollSync = widget.NewScrollSync(a.editor, a.preview, a.previewView)
+	a.scrollSync.Enabled = func() bool {
+		return a.set.ScrollSync && a.set.View == "split" && a.cur != ""
+	}
 	a.mainArea = widget.Column().WithGap(0)
 	a.tabs = widget.NewTabBar()
 	a.tabs.SetLabel("Open notes")
@@ -831,7 +836,6 @@ func (a *App) tabsChanged() {
 // edited runs after every keystroke: autosave and preview, both after a
 // pause.
 func (a *App) edited(text string) {
-	a.lastEdit = time.Now()
 	if a.cur == "" && text != "" {
 		// Typing into the empty state makes a note.
 		rel, err := a.store.Create(a.newNoteDir(), firstLineTitle(text), text)
@@ -1219,78 +1223,26 @@ func (a *App) paintHit(p *widget.Painter, i int, r gfx.Rect, st widget.RowState)
 // --- formatting ---
 
 // wrap puts before and after around the selection, or inserts them
-// around placeholder (selected) when nothing is selected.
+// around placeholder (selected) when nothing is selected; markers
+// already there come off.
 func (a *App) wrap(before, after, placeholder string) {
 	if a.cur == "" && a.editor.Text() == "" {
 		return
 	}
-	s, e := a.editor.Selection()
-	text := a.editor.Text()
-	sel := text[s:e]
-	if s >= len(before) && e+len(after) <= len(text) && text[s-len(before):s] == before && text[e:e+len(after)] == after &&
-		(sel != "" || before != after) {
-		// The markers sit just outside the selection: take them off.
-		a.editor.Replace(e, e+len(after), "")
-		a.editor.Replace(s-len(before), s, "")
-		a.editor.Select(s-len(before), e-len(before))
-	} else if sel == "" {
-		a.editor.Replace(s, e, before+placeholder+after)
-		a.editor.Select(s+len(before), s+len(before)+len(placeholder))
-	} else if strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after) && len(sel) >= len(before)+len(after) {
-		inner := sel[len(before) : len(sel)-len(after)]
-		a.editor.Replace(s, e, inner)
-		a.editor.Select(s, s+len(inner))
-	} else {
-		a.editor.Replace(s, e, before+sel+after)
-		a.editor.Select(s+len(before), s+len(before)+len(sel))
-	}
+	a.editor.WrapSelection(before, after, placeholder)
 	a.editor.Focus()
 }
 
 // linePrefix adds prefix to the start of each selected line, or removes
 // it when every line already has it.
 func (a *App) linePrefix(prefix string) {
-	text := a.editor.Text()
-	s, e := a.editor.Selection()
-	ls := strings.LastIndexByte(text[:s], '\n') + 1
-	le := e
-	if i := strings.IndexByte(text[e:], '\n'); i >= 0 {
-		le = e + i
-	} else {
-		le = len(text)
-	}
-	lines := strings.Split(text[ls:le], "\n")
-	all := true
-	for _, l := range lines {
-		if !strings.HasPrefix(l, prefix) {
-			all = false
-		}
-	}
-	for i, l := range lines {
-		if all {
-			lines[i] = strings.TrimPrefix(l, prefix)
-		} else {
-			lines[i] = prefix + l
-		}
-	}
-	out := strings.Join(lines, "\n")
-	a.editor.Replace(ls, le, out)
-	a.editor.Select(ls+len(out), ls+len(out))
+	a.editor.ToggleLinePrefix(prefix)
 	a.editor.Focus()
 }
 
+// link makes the selection a link, with the URL selected to type over.
 func (a *App) link() {
-	s, e := a.editor.Selection()
-	text := a.editor.Text()
-	label := text[s:e]
-	if label == "" {
-		label = "text"
-	}
-	ins := "[" + label + "](https://)"
-	a.editor.Replace(s, e, ins)
-	// Select the URL part to type over it.
-	u := s + len(label) + 3
-	a.editor.Select(u, u+len("https://"))
+	a.editor.InsertLink("text", "https://")
 	a.editor.Focus()
 }
 
@@ -1352,81 +1304,3 @@ func webLink(dest string) bool {
 	}
 	return false
 }
-
-// --- scroll sync ---
-
-// syncOn reports whether scrolling one side should move the other.
-func (a *App) syncOn() bool {
-	return a.set.ScrollSync && a.set.View == "split" && !a.syncing && a.cur != ""
-}
-
-// previewTop is where the preview starts inside its scroll view's
-// content (its padding).
-func (a *App) previewTop() float64 {
-	return a.preview.WindowRect().Y - a.previewView.WindowRect().Y + a.previewView.Offset().Y
-}
-
-// syncPreview scrolls the preview to the block at the top of the
-// editor, as far into it as the editor is into its source.
-func (a *App) syncPreview() {
-	if !a.syncOn() {
-		return
-	}
-	a.syncing = true
-	defer func() { a.syncing = false }()
-	if a.editor.Offset().Y == 0 {
-		a.previewView.ScrollTo(gfx.Point{})
-		return
-	}
-	// The source at the top of the editor; blank lines between blocks
-	// belong to no block, so take the next one.
-	src := a.editor.Text()
-	i := a.editor.TextAt(gfx.Point{X: 8, Y: 0})
-	for i < len(src) && (src[i] == '\n' || src[i] == ' ' || src[i] == '\t') {
-		i++
-	}
-	b, r, ok := a.preview.SourceBlock(i)
-	if !ok {
-		return
-	}
-	ys, ye := a.editor.TextRect(b.Source).Y, a.editor.TextRect(b.SourceEnd).Y
-	f := 0.0
-	if ye > ys {
-		f = clampf(-ys/(ye-ys), 0, 1)
-	}
-	a.previewView.ScrollTo(gfx.Point{Y: a.previewTop() + r.Y + f*r.H})
-}
-
-// syncEditor scrolls the editor to the source of the block at the top
-// of the preview.
-func (a *App) syncEditor() {
-	if !a.syncOn() {
-		return
-	}
-	a.syncing = true
-	defer func() { a.syncing = false }()
-	if time.Since(a.lastEdit) < time.Second {
-		// The preview moved because its content changed while typing
-		// (its scroll range shrank): the editor stays where it is.
-		return
-	}
-	top := a.previewView.Offset().Y - a.previewTop()
-	if a.previewView.Offset().Y == 0 {
-		a.editor.ScrollTo(gfx.Point{})
-		return
-	}
-	x := a.preview.Bounds().W / 2
-	for dy := 0.0; dy < 64; dy += 8 { // step over the gaps between blocks
-		b, r, ok := a.preview.BlockAt(gfx.Point{X: x, Y: top + dy})
-		if !ok {
-			continue
-		}
-		f := clampf((top-r.Y)/max(r.H, 1), 0, 1)
-		off := a.editor.Offset().Y
-		ys, ye := a.editor.TextRect(b.Source).Y+off, a.editor.TextRect(b.SourceEnd).Y+off
-		a.editor.ScrollTo(gfx.Point{Y: ys + f*(ye-ys)})
-		return
-	}
-}
-
-func clampf(v, lo, hi float64) float64 { return max(lo, min(v, hi)) }

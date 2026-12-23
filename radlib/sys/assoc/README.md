@@ -8,6 +8,8 @@ import "git.radon.win/radon/radgo/radlib/sys/assoc"
 
 Package assoc makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers.
 
+It also gives file managers, downloaders and other programs that show files the two commands around them: an "Open with" menu (Handlers and HandlersForFile list the programs for a type, default first; OpenWith starts the chosen one) and "Show in folder" (Reveal opens the file manager with the files selected: FileManager1.ShowItems over D\-Bus on Linux, NSWorkspace on macOS, SHOpenFolderAndSelectItems on Windows).
+
 On Linux and the BSDs it follows the freedesktop.org specifications: a desktop entry in \~/.local/share/applications lists the types, a shared\-mime\-info package defines new file types by extension, and mimeapps.list records the user's defaults. On macOS the types are declared in the app bundle's Info.plist (see app/pack), and RegisterContext makes the bundle the default through Launch Services.
 
 ```
@@ -23,11 +25,15 @@ err := assoc.RegisterContext(ctx, app, assoc.Types{
 
 When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux (Targets sorts them out, and app/instance hands them to a running instance). On macOS they arrive as Apple events instead: see Receiver.
 
-On Windows only Open works (through the shell, as a double click in Explorer does); RegisterContext, UnregisterContext, Default and IsDefault return ErrUnsupported there for now.
+On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives as an argument, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
 
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The Windows registration (RegisterContext, UnregisterContext, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is not yet checked on a real machine: the list of registry changes is tested on every system, but the registry calls themselves have only been compiled and vetted, not run on Windows. It is on the 0.3 smoke list.
+
+Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
 
 <details><summary>Example</summary>
 <p>
@@ -86,13 +92,19 @@ func main() {
 - [func IsDefault(app App, t Types) (bool, error)](<#IsDefault>)
 - [func MIMEPackage(types []FileType) []byte](<#MIMEPackage>)
 - [func Open(ctx context.Context, target string) error](<#Open>)
+- [func OpenWith(ctx context.Context, h Handler, targets ...string) error](<#OpenWith>)
 - [func Register(app App, t Types) error](<#Register>)
 - [func RegisterContext(ctx context.Context, app App, t Types) error](<#RegisterContext>)
+- [func Reveal(ctx context.Context, paths ...string) error](<#Reveal>)
+- [func ShowDefaultAppsSettings(ctx context.Context) error](<#ShowDefaultAppsSettings>)
 - [func Targets(args []string, dir string) (urls []\*url.URL, files []string)](<#Targets>)
 - [func Unregister(app App) error](<#Unregister>)
 - [func UnregisterContext(ctx context.Context, app App) error](<#UnregisterContext>)
 - [type App](<#App>)
 - [type FileType](<#FileType>)
+- [type Handler](<#Handler>)
+  - [func Handlers(mime string) ([]Handler, error)](<#Handlers>)
+  - [func HandlersForFile(path string) ([]Handler, error)](<#HandlersForFile>)
 - [type Receiver](<#Receiver>)
   - [func NewReceiver() (\*Receiver, error)](<#NewReceiver>)
   - [func (\*Receiver) Close() error](<#Receiver.Close>)
@@ -203,6 +215,17 @@ func main() {
 </p>
 </details>
 
+<a name="OpenWith"></a>
+## func OpenWith
+
+```go
+func OpenWith(ctx context.Context, h Handler, targets ...string) error
+```
+
+OpenWith opens the files or URLs with the handler, as choosing it in an "Open with" menu does. Relative paths are made absolute. It returns once the program has started, without waiting for it; ctx is checked only before then and does not stop the program.
+
+On Linux h.ID names the desktop file (any installed one, not only one from Handlers). The program is started from its Exec line, once for all targets when the line takes a list (%F, %U) or none, and once per target when it takes one (%f, %u). An Exec line with a target field code inside a longer argument (sh \-c "viewer %f") is refused, so a file name never reaches a shell as text. A program that takes paths (%f, %F) gets file: URLs as paths, and a URL on another host is refused. A Terminal=true program is refused, as there is no standard way to find the user's terminal; D\-Bus activation is not used. The program does not inherit DESKTOP\_STARTUP\_ID or XDG\_ACTIVATION\_TOKEN. When no installed desktop file has the ID, the error wraps fs.ErrNotExist.
+
 <a name="Register"></a>
 ## func Register
 
@@ -226,6 +249,89 @@ RegisterContext makes the program the default handler of the types. On Linux it 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
 ctx bounds the cache refresh, which runs update\-desktop\-database and update\-mime\-database (each also capped at 20 seconds). If ctx ends, the tools are stopped and the error wraps ctx.Err(); the files written before that stay in place, and desktops pick them up on their own.
+
+<a name="Reveal"></a>
+## func Reveal
+
+```go
+func Reveal(ctx context.Context, paths ...string) error
+```
+
+Reveal shows the files or folders selected in the file manager, as a "Show in folder" command does. Each path must exist; relative paths are made absolute. ctx bounds the request (on Linux, starting the file manager may take a while), not the window it opens.
+
+On Linux it asks the file manager through D\-Bus (org.freedesktop.FileManager1.ShowItems), which opens each folder with its items selected. Without that service (as inside a Flatpak sandbox with no access to it) it asks the desktop portal's OpenDirectory to show the first path's folder, and as a last resort opens the folder holding it with Open, without a selection.
+
+<details><summary>Example</summary>
+<p>
+
+"Show in folder" for a finished download.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := assoc.Reveal(ctx, "/home/me/Downloads/episode-42.mp3"); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="ShowDefaultAppsSettings"></a>
+## func ShowDefaultAppsSettings
+
+```go
+func ShowDefaultAppsSettings(ctx context.Context) error
+```
+
+ShowDefaultAppsSettings opens the system's default\-apps settings on Windows; elsewhere it returns ErrUnsupported (RegisterContext sets the defaults itself there).
+
+<details><summary>Example</summary>
+<p>
+
+On Windows only the user can choose the default handler: after registering, send them to the settings page when the program is not the default yet.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+func main() {
+	app := assoc.App{ID: "org.example.App", Name: "Example"}
+	types := assoc.Types{Schemes: []string{"example"}}
+	ctx := context.Background()
+	if err := assoc.RegisterContext(ctx, app, types); err != nil {
+		log.Print(err)
+		return
+	}
+	if ok, _ := assoc.IsDefault(app, types); !ok {
+		if err := assoc.ShowDefaultAppsSettings(ctx); err != nil && !errors.Is(err, assoc.ErrUnsupported) {
+			log.Print(err)
+		}
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Targets"></a>
 ## func Targets
@@ -292,12 +398,15 @@ type App struct {
     // Linux, the bundle identifier on macOS.
     ID  string
     // Name is shown in "Open with" lists (Linux, when Register writes the
-    // desktop file).
+    // desktop file) and names the URL schemes on Windows.
     Name string
-    // Exec is the command to run (Linux). Empty means this executable;
-    // the URLs or files are appended (%U).
+    // Exec is the command to run (Linux, Windows). Empty means this
+    // executable; the URLs or files are appended (%U on Linux, one "%1"
+    // argument on Windows).
     Exec []string
-    // Icon is an icon theme name or absolute path (Linux).
+    // Icon is an icon theme name or absolute path (Linux). On Windows an
+    // absolute .ico path is used; anything else means the program's own
+    // icon.
     Icon string
 }
 ```
@@ -314,16 +423,142 @@ type FileType struct {
     MIME string
     // Patterns are glob patterns ("*.ex") that define the type when the
     // system doesn't know it yet (Linux). Leave empty for known types.
+    // Windows uses the "*.ext" patterns as the type's extensions, and the
+    // MIME type's known extensions when there are none.
     Patterns []string
     // Description names the type for people ("Example document").
     Description string
-    // Icon is an icon theme name for files of this type (Linux).
+    // Icon is an icon theme name for files of this type (Linux), or an
+    // absolute .ico path (Windows).
     Icon string
     // UTI is the type's Uniform Type Identifier on macOS
     // ("public.png", "org.example.document").
     UTI string
 }
 ```
+
+<a name="Handler"></a>
+## type Handler
+
+Handler is a program that can open a file type or URL scheme, as an "Open with" menu lists it. Handlers and HandlersForFile return them; OpenWith starts one.
+
+```go
+type Handler struct {
+    // ID names the program: the desktop file ID on Linux
+    // ("org.gnome.TextEditor.desktop", as Default returns it), the
+    // bundle identifier on macOS ("com.apple.TextEdit"), and on Windows
+    // what the shell names the handler by, usually the program's path
+    // (C:\Windows\notepad.exe) or an app's ID.
+    ID  string
+    // Name is the program's name to show, in the user's language where
+    // the system has it.
+    Name string
+    // Icon is an icon theme name or absolute icon path (Linux), the
+    // app bundle's path (macOS, for NSWorkspace iconForFile:), or an
+    // icon location "path,index" (Windows). It may be empty.
+    Icon string
+    // Default reports the system's default handler for the type. At most
+    // one handler in a list has it, and it comes first.
+    Default bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Handlers"></a>
+### func Handlers
+
+```go
+func Handlers(mime string) ([]Handler, error)
+```
+
+Handlers returns the programs that can open the MIME type ("image/png") or URL scheme ("x\-scheme\-handler/https"), best first, for an "Open with" menu: the default handler, then the user's added associations, then the programs whose desktop files list the type, then those added or listed for a type it is a kind of (a text editor for "text/plain" also opens "text/x\-go"; "application/octet\-stream" counts only when asked for). A program the user removed from the type's list in mimeapps.list is left out; as in GIO, a file's Removed Associations apply to files of lower precedence and to desktop files, not to the same file's Added Associations. On Linux it reads the desktop files and mimeapps.list files as GIO does, skipping hidden entries and those whose TryExec program is missing. The list is empty when nothing handles the type.
+
+Inside a Flatpak or Snap sandbox only the programs visible in the sandbox are listed; Open with the portal (which lets the user choose) is the way to reach the host's programs there.
+
+<details><summary>Example</summary>
+<p>
+
+List the programs that handle a link scheme.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+func main() {
+	handlers, err := assoc.Handlers("x-scheme-handler/mailto")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	for _, h := range handlers {
+		fmt.Println(h.Name, h.ID)
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="HandlersForFile"></a>
+### func HandlersForFile
+
+```go
+func HandlersForFile(path string) ([]Handler, error)
+```
+
+HandlersForFile returns Handlers for the type of the file at path, as sys/mimeinfo's TypeOfFile tells it (from its name and first bytes; "inode/directory" for a folder).
+
+<details><summary>Example</summary>
+<p>
+
+Build an "Open with" menu for a file, then open the file with the program the user picks.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+func main() {
+	const path = "/home/me/Pictures/cat.png"
+	handlers, err := assoc.HandlersForFile(path)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	for i, h := range handlers {
+		mark := ""
+		if h.Default {
+			mark = " (default)"
+		}
+		fmt.Printf("%d. %s%s\n", i+1, h.Name, mark)
+	}
+	if len(handlers) == 0 {
+		return
+	}
+	picked := handlers[0] // the user's choice
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := assoc.OpenWith(ctx, picked, path); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Receiver"></a>
 ## type Receiver

@@ -1,0 +1,22 @@
+Test data for text/editorconfig.
+
+core-test/
+    The glob, parser, properties and filetree directories of
+    editorconfig-core-test (https://github.com/editorconfig/editorconfig-core-test),
+    commit 895b3a65d0d823dbd0acf2bc402376381995d1b1 (2025-04-21),
+    unchanged: the EditorConfig spec's published core tests.
+    BSD-2-Clause, see core-test/LICENSE.txt and the repository NOTICE.
+    TestCoreTests reads the CMakeLists.txt files and runs every test
+    except indent_size_default_pre_0_9_0 (behaviour of spec 0.8, asked
+    for with -b) and path_separator_backslash_in_cmd_line (the CLI's
+    handling of a path argument). The meta and cli directories test
+    the command-line program and are not copied.
+vimoracle/main.go
+    Runs the EditorConfig core in Vim 9.1 (pack/dist/opt/editorconfig,
+    a port of editorconfig-core-py) on random section globs and names
+    and writes vim-oracle.json. Run from text/editorconfig:
+        go run ./testdata/vimoracle > testdata/vim-oracle.json
+    With VIMORACLE_ALL=1 it keeps every non-matching name (about 2.7 MB);
+    point EDITORCONFIG_VIM_ORACLE at that file to check all of them.
+vim-oracle.json
+    Its answers, read by TestVimOracle.

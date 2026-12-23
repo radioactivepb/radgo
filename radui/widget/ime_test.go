@@ -98,3 +98,28 @@ func TestIME(t *testing.T) {
 		t.Errorf("disabled %d times", host.disabled)
 	}
 }
+
+// TestIMECommitBeforeClick checks the order the Windows backend relies
+// on to commit a composition into the field that has it when a click
+// moves the focus (#50): a commit sent before the press reaches the old
+// field, and the new field gets nothing.
+func TestIMECommitBeforeClick(t *testing.T) {
+	host := &imeHost{testHost: newTestHost(400, 200)}
+	r := NewRoot(host, testTheme(t, Light))
+	a, b := NewTextField(""), NewTextField("")
+	r.SetContent(Column(a, b).WithPadding(Pad(10)))
+	r.Frame()
+	a.Focus()
+	r.Frame()
+	r.Handle(window.IMEEvent{Preedit: "にほん", CursorBegin: -1, CursorEnd: -1})
+	r.Handle(window.IMEEvent{Commit: "にほん", CursorBegin: -1, CursorEnd: -1})
+	br := b.WindowRect()
+	click(r, br.X+br.W/2, br.Y+br.H/2)
+	r.Frame()
+	if !b.Focused() {
+		t.Fatal("click did not focus the second field")
+	}
+	if a.Text() != "にほん" || b.Text() != "" {
+		t.Errorf("commit went to the wrong field: a=%q b=%q", a.Text(), b.Text())
+	}
+}

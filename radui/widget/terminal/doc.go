@@ -1,0 +1,49 @@
+// Package terminal shows a terminal screen (package text/vt) in a radui
+// window. It has two widgets:
+//
+//   - Output, a read-only view of ANSI-coloured output, such as a build
+//     log or a command run without a pseudo-terminal. It follows new
+//     output while scrolled to the end, and stops following while the
+//     user reads the history.
+//   - View, an interactive terminal connected to a program on a
+//     pseudo-terminal (package sys/pty) or any stream: keys, text,
+//     input methods, pastes (bracketed when asked) and mouse reports go
+//     to the program, and its queries are answered from the widget's
+//     palette and size.
+//
+// Both draw the screen's cells on a grid of one monospace font, with
+// truecolor and 256 colours, bold, faint, italic (drawn upright unless the
+// font list has an italic), the underline styles and colours,
+// strikethrough, overline, inverse and hidden text, wide characters and
+// grapheme clusters. Both have a scroll bar over the history, selection
+// with the mouse (double-click for a word, triple-click for a line, Alt
+// and drag for a block), copy, OSC 8 links opened by Primary+click
+// through Options.OnLink, and search with a widget.FindBar.
+//
+// Images (kitty graphics, sixel) are not drawn; their cells show as
+// blanks. Box-drawing characters come from the font.
+//
+// # Security
+//
+// Everything a program prints is untrusted, and over ssh it comes from
+// another machine. Package vt bounds what parsing can cost. On top of
+// that the widgets never open a link themselves (OnLink decides), keep
+// vt's FileMedia off, and feed output to the screen in chunks of a
+// bounded size each frame, so a flood cannot freeze the window. A View
+// lets a program set the clipboard only through View.OnClipboard and
+// never lets it read the clipboard, passes the title on cut to 256
+// bytes, removes ESC [201~ from pastes so a paste cannot end bracketed
+// paste early, and bounds the input waiting to be written.
+//
+// # Platforms
+//
+// View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its
+// tests run once on a Mac), ConPTY on Windows (run only on CI runners,
+// with an open bug, radgo #56). Attach takes any stream, so a View works
+// without a pty too (an ssh session, a serial port).
+//
+// # Status
+//
+// Experimental: depends on text/vt and sys/pty, both Experimental; the
+// API may change. Keyboard encoding is checked on Linux only.
+package terminal

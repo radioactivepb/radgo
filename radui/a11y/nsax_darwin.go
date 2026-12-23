@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
-	"unicode/utf16"
-	"unicode/utf8"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
@@ -24,7 +22,9 @@ import (
 // they answer YES and are recorded, and the window package hands the
 // recorded calls to the adapter (darwin.HandleRecorded) when it polls.
 // A tree item's Expand and Collapse come the same way, as VoiceOver
-// setting its disclosed attribute (setAccessibilityDisclosed:).
+// setting its disclosed attribute (setAccessibilityDisclosed:), and so
+// do a text field's new selection and text. The questions about a range
+// of text are the exception: they call into Go (nsaxtext_darwin.go).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
 // The window node is the content view itself, which AppKit leaves out of
@@ -56,6 +56,12 @@ type axWindow struct {
 	elems map[uint64]*axElem
 	kids  []darwin.ID
 	focus darwin.ID
+	// dialog is whether the NSWindow was last given the AXDialog
+	// subrole, for a modal dialog window's root (dialogWindow).
+	dialog bool
+	// list is the list last told that picked is its selected child, both
+	// 0 when there is none (pickedItem).
+	list, picked darwin.ID
 }
 
 type axElem struct {
@@ -64,6 +70,9 @@ type axElem struct {
 	parent darwin.ID
 	kids   []darwin.ID
 	props  axProps
+	// asked is the text an assistive technology set since the last
+	// update, or nil: a selection it sets next is a range of that.
+	asked *string
 }
 
 var axActions = []struct {
@@ -81,12 +90,32 @@ var axActions = []struct {
 // to an outline row: YES to expand it, NO to collapse it. Elements with
 // axDisclose implement it by ffi.Stub, which records the call; the
 // adapter's own updates go to NSAccessibilityElement's setter instead
-// (setDisclosed), so they are not taken for requests.
+// (setOwn), so they are not taken for requests.
 const discloseSel = "setAccessibilityDisclosed:"
+
+// The setters an assistive technology changes a text field with, on
+// elements with axText, implemented as discloseSel is.
+const (
+	selectSel = "setAccessibilitySelectedTextRange:"
+	valueSel  = "setAccessibilityValue:"
+)
 
 // boolType is BOOL's Objective-C type encoding: bool on arm64, signed
 // char on amd64.
 var boolType = map[bool]string{true: "B", false: "c"}[runtime.GOARCH == "arm64"]
+
+// sayDialogSel is sent to a new dialog's element a moment after the
+// dialog opened, to have its text announced (dialogText). The focus has
+// moved to a button of the dialog by then: VoiceOver drops what it is
+// saying to name the focused element, so a text announced with the focus
+// change, or the window's title, which it says by itself, is cut off
+// after a word (issue #110). An announcement of medium priority made
+// while the button is being named waits for that. The delay leaves a
+// busy VoiceOver time to begin: half a second was not always enough.
+const (
+	sayDialogSel   = "raduiSayDialog:"
+	sayDialogDelay = 1.0 // seconds
+)
 
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
@@ -167,6 +196,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		a.windows[win] = w
 	}
 	w.tree = t
+	a.syncDialog(w, t.Nodes[t.Root])
 	size := w.view.SendRect("bounds").Size
 	seen := map[uint64]bool{}
 	var kids []darwin.ID
@@ -202,6 +232,34 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		}
 	} else {
 		a.syncFocus()
+	}
+	a.syncPicked(w)
+}
+
+// syncPicked tells the list holding the focused item that the item is
+// its selected child (pickedItem). A native list says where the arrow
+// keys are by that; its items never have the focus themselves.
+func (a *Adapter) syncPicked(w *axWindow) {
+	l, i := pickedItem(w.tree, func(n *Node) uint64 {
+		if e := w.elems[n.ID]; e != nil {
+			return a.elems[e.parent].id
+		}
+		return 0
+	})
+	var list, item darwin.ID
+	if e := w.elems[l]; e != nil {
+		list, item = e.obj, w.elems[i].obj
+	}
+	if list == w.list && item == w.picked {
+		return
+	}
+	if w.list != 0 && w.list != list { // destroy zeroes a list that is gone
+		w.list.Send("setAccessibilitySelectedChildren:", darwin.ID(0))
+	}
+	w.list, w.picked = list, item
+	if list != 0 {
+		list.Send("setAccessibilitySelectedChildren:", nsArray([]darwin.ID{item}))
+		post(list, "AXSelectedChildrenChanged")
 	}
 }
 
@@ -257,8 +315,9 @@ func (a *Adapter) release(win uint32, w *axWindow) {
 		// The window, not nil: nil would say nothing in the app has
 		// focus. The window owns the view, so it is not retained.
 		a.replies.release(uintptr(view), uintptr(view.Send("window")))
+		a.syncDialog(w, nil) // back to a standard window
 	}
-	w.kids, w.focus = nil, 0
+	w.kids, w.focus, w.list, w.picked = nil, 0, 0, 0
 	for id, e := range w.elems {
 		a.destroy(w, id, e)
 	}
@@ -283,6 +342,9 @@ func (a *Adapter) install(view darwin.ID) {
 			darwin.SetReply(act.sel, darwin.Reply{R0: 1, Record: true})
 		}
 		darwin.SetReply(discloseSel, darwin.Reply{Record: true})
+		darwin.SetReply(sayDialogSel, darwin.Reply{Record: true})
+		darwin.SetReply(selectSel, darwin.Reply{Record: true})
+		darwin.SetReply(valueSel, darwin.Reply{Record: true, Copy: 1 << 2})
 	}
 	// A nil answer would mean nothing has focus, so the answer is set
 	// before the method can be called.
@@ -355,11 +417,37 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	if !ok {
 		return false
 	}
-	if c.Sel == darwin.Sel(discloseSel) {
-		var n *Node
-		if w := a.windows[ref.win]; w != nil && w.tree != nil {
-			n = w.tree.Nodes[ref.id]
+	var n *Node
+	var e *axElem
+	if w := a.windows[ref.win]; w != nil && w.tree != nil {
+		n, e = w.tree.Nodes[ref.id], w.elems[ref.id]
+	}
+	switch c.Sel {
+	case darwin.Sel(sayDialogSel):
+		if n != nil && n.Role == RoleDialog {
+			announce(dialogText(a.windows[ref.win].tree, n, roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
 		}
+		return true
+	case darwin.Sel(selectSel):
+		if e == nil {
+			return true
+		}
+		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok && a.o.OnRequest != nil {
+			r.Window = ref.win
+			a.o.OnRequest(r)
+		}
+		return true
+	case darwin.Sel(valueSel):
+		v := c.Arg(2) // the reply's copy
+		defer v.Release()
+		if n != nil && e != nil && canSetText(n) && v.SendBool("isKindOfClass:", darwin.Class("NSString")) && a.o.OnRequest != nil {
+			s := v.GoString()
+			asked := askedText(n, s)
+			e.asked = &asked
+			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: s})
+		}
+		return true
+	case darwin.Sel(discloseSel):
 		if act, ok := discloseAction(n, c.Ints[2]); ok && a.o.OnRequest != nil {
 			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act})
 		}
@@ -381,8 +469,14 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	if w.focus == e.obj {
 		w.focus = 0
 	}
+	if w.list == e.obj {
+		w.list, w.picked = 0, 0
+	} else if w.picked == e.obj {
+		w.picked = 0 // syncPicked takes it off the list, which keeps it alive
+	}
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
+	axTexts.Delete(e.obj)
 	e.obj.Release()
 }
 
@@ -422,6 +516,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		w.elems[n.ID] = e
 		a.elems[e.obj] = axRef{win, n.ID}
 	}
+	e.asked = nil
 	if e.parent != parent {
 		e.obj.Send("setAccessibilityParent:", parent)
 		e.parent = parent
@@ -431,9 +526,13 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	if !created {
 		old = &e.props
 	}
+	if p.text {
+		// Before the notifications, which make VoiceOver ask.
+		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds, canSelect: canSelectText(n), canSet: canSetText(n)})
+	}
 	applyProps(e.obj, old, &p)
 	if msg := announcement(n, old, &p); msg != "" {
-		announce(msg)
+		announce(msg, axPriorityHigh)
 	}
 	e.props = p
 	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
@@ -443,6 +542,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	if created {
 		post(e.obj, "AXCreated")
+		if n.Role == RoleDialog {
+			e.obj.Send("performSelector:withObject:afterDelay:", darwin.Sel(sayDialogSel), darwin.ID(0), sayDialogDelay)
+		}
 	}
 	return e.obj
 }
@@ -453,7 +555,7 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	if c := a.classes[mask]; c != 0 {
 		return c
 	}
-	var methods []darwin.Method
+	methods := []darwin.Method{{Sel: sayDialogSel, Types: "v@:@"}}
 	for _, act := range axActions {
 		if mask&act.bit != 0 {
 			methods = append(methods, darwin.Method{Sel: act.sel, Types: "B@:"})
@@ -462,9 +564,14 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	if mask&axDisclose != 0 {
 		methods = append(methods, darwin.Method{Sel: discloseSel, Types: "v@:" + boolType})
 	}
+	if mask&axText != 0 {
+		methods = append(methods, darwin.Method{Sel: selectSel, Types: "v@:" + encRange}, darwin.Method{Sel: valueSel, Types: "v@:@"})
+	}
 	c, err := darwin.DefineClass(fmt.Sprintf("RaduiAXElement%d", mask), "NSAccessibilityElement", nil, methods)
 	if err != nil {
 		c = darwin.Class("NSAccessibilityElement")
+	} else if mask&axText != 0 {
+		addTextMethods(c)
 	}
 	a.classes[mask] = c
 	return c
@@ -485,6 +592,7 @@ type axProps struct {
 	frame                      darwin.Rect
 	text                       bool
 	sel                        darwin.Range
+	selText                    string
 	chars                      uint64
 	line                       int
 }
@@ -503,6 +611,11 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	p.frame = darwin.Rect{
 		Origin: darwin.Point{X: b.X - pb.X, Y: (pb.Y + pb.H) - (b.Y + b.H)},
 		Size:   darwin.Size{W: b.W, H: b.H},
+	}
+	if n.States&Invalid != 0 {
+		// NSAccessibility has no invalid property to set: say it in
+		// the help text, which VoiceOver reads after the element.
+		p.help = invalidHelp(n.Description)
 	}
 	var static bool
 	p.role, p.subrole, static = axRole(n)
@@ -547,7 +660,7 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		p.hasRange, p.min, p.max = true, v.Min, v.Max
 		p.valueDesc = v.Text
 	}
-	if t := n.Text; t != nil && n.Role != RolePassword {
+	if t := n.Text; hasAXText(n) {
 		p.text = true
 		// A node with a numeric Value (a spin button, AXIncrementor)
 		// keeps it as AXValue, with the text as its description, so
@@ -562,6 +675,7 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		}
 		ulo := utf16Len(t.Value, lo)
 		p.sel = darwin.Range{Loc: uint64(ulo), Len: uint64(utf16Len(t.Value, hi) - ulo)}
+		p.selText = t.Value[max(0, min(lo, len(t.Value))):max(0, min(hi, len(t.Value)))]
 		p.chars = uint64(utf16Len(t.Value, len(t.Value)))
 		p.line = lineIndex(t, t.Caret)
 	}
@@ -704,7 +818,7 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	if p.expanded != old.expanded || p.expandable != old.expandable {
 		obj.Send("setAccessibilityExpanded:", p.expanded)
 		if p.level >= 0 {
-			setDisclosed(obj, p.expanded)
+			setOwn(obj, discloseSel, b2u(p.expanded))
 		}
 	}
 	if p.level != old.level && p.level >= 0 {
@@ -716,14 +830,11 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	if valueChanged {
 		switch p.valueKind {
 		case valNone:
-			obj.Send("setAccessibilityValue:", darwin.ID(0))
+			setOwn(obj, valueSel, 0)
 		case valString:
-			obj.Send("setAccessibilityValue:", darwin.String(p.str))
+			setOwn(obj, valueSel, uintptr(darwin.String(p.str)))
 		case valNumber:
-			obj.Send("setAccessibilityValue:", number(p.num))
-		}
-		if !isNew {
-			post(obj, "AXValueChanged")
+			setOwn(obj, valueSel, uintptr(number(p.num)))
 		}
 	}
 	if p.hasRange && (p.min != old.min || p.max != old.max || !old.hasRange) {
@@ -733,6 +844,7 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	if p.valueDesc != old.valueDesc {
 		obj.Send("setAccessibilityValueDescription:", nsString(p.valueDesc))
 	}
+	selChanged := false
 	if p.text {
 		if p.chars != old.chars || !old.text {
 			obj.Send("setAccessibilityNumberOfCharacters:", int(p.chars))
@@ -742,26 +854,47 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 			obj.Send("setAccessibilityInsertionPointLineNumber:", p.line)
 		}
 		if p.sel != old.sel || !old.text {
-			obj.Send("setAccessibilitySelectedTextRange:", p.sel)
-			if !isNew {
-				post(obj, "AXSelectedTextChanged")
-			}
+			setOwn(obj, selectSel, uintptr(p.sel.Loc), uintptr(p.sel.Len))
+			selChanged = !isNew
 		}
+		if p.selText != old.selText || !old.text {
+			obj.Send("setAccessibilitySelectedText:", darwin.String(p.selText))
+		}
+	}
+	// Once everything is set, in the order NSTextField posts them.
+	if selChanged {
+		post(obj, "AXSelectedTextChanged")
+	}
+	if valueChanged && !isNew {
+		post(obj, "AXValueChanged")
 	}
 }
 
-// setDisclosed sets obj's disclosed attribute through
-// NSAccessibilityElement's own setter: obj's class may implement
-// setAccessibilityDisclosed: by ffi.Stub to hear VoiceOver ask (see
-// discloseSel), and sending it there would only record the call.
-func setDisclosed(obj darwin.ID, on bool) {
-	sel := uintptr(darwin.Sel(discloseSel))
-	imp := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), sel)
-	var b uintptr
-	if on {
-		b = 1
+// setOwn sends obj one of the setters that its class may implement by
+// ffi.Stub to hear an assistive technology ask (discloseSel, selectSel,
+// valueSel), through NSAccessibilityElement's own implementation:
+// sending it to obj would only record the call.
+func setOwn(obj darwin.ID, sel string, args ...uintptr) {
+	s := uintptr(darwin.Sel(sel))
+	imp := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), s)
+	ffi.Call(imp, append([]uintptr{uintptr(obj), s}, args...)...)
+}
+
+func b2u(b bool) uintptr {
+	if b {
+		return 1
 	}
-	ffi.Call(imp, uintptr(obj), sel, b)
+	return 0
+}
+
+// roleDescription is what the system calls an element of the role and
+// subrole, in the user's language: "dialog".
+func roleDescription(role, subrole string) string {
+	fn := darwin.Func("NSAccessibilityRoleDescription")
+	if fn == 0 {
+		return ""
+	}
+	return darwin.ID(ffi.Call(fn, uintptr(darwin.String(role)), uintptr(darwin.String(subrole)))).GoString()
 }
 
 // announcement is what VoiceOver should say for an element given props
@@ -775,17 +908,44 @@ func announcement(n *Node, old, p *axProps) string {
 	return p.label
 }
 
-// announce asks VoiceOver to say msg now, interrupting what it says.
-func announce(msg string) {
+// NSAccessibilityPriorityLevel values.
+const (
+	axPriorityMedium = 50
+	axPriorityHigh   = 90
+)
+
+// Announce asks VoiceOver to say text, without moving the focus: a
+// status change such as "3 files copied". p says whether it waits for
+// what is being read (Polite: NSAccessibilityPriorityMedium) or
+// interrupts it (Assertive: NSAccessibilityPriorityHigh). Text is
+// trimmed of space and cut to 1024 bytes; empty text is ignored. win is
+// not used: macOS announces for the application. Call it on the main
+// thread.
+func (a *Adapter) Announce(win uint32, text string, p Politeness) {
+	text = announceText(text)
+	if a.closed || text == "" {
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	prio := axPriorityMedium
+	if p == Assertive {
+		prio = axPriorityHigh
+	}
+	announce(text, prio)
+}
+
+// announce asks VoiceOver to say msg at priority prio
+// (NSAccessibilityPriorityLevel); high interrupts what it says.
+func announce(msg string, prio int) {
 	fn := darwin.Func("NSAccessibilityPostNotificationWithUserInfo")
 	app := darwin.Class("NSApplication").Send("sharedApplication")
-	if fn == 0 || app == 0 {
+	if fn == 0 || app == 0 || msg == "" {
 		return
 	}
 	info := darwin.Class("NSMutableDictionary").Send("dictionary")
 	info.Send("setObject:forKey:", darwin.String(msg), darwin.String("AXAnnouncementKey"))
-	// NSAccessibilityPriorityHigh.
-	info.Send("setObject:forKey:", darwin.Class("NSNumber").Send("numberWithInteger:", 90), darwin.String("AXPriorityKey"))
+	info.Send("setObject:forKey:", darwin.Class("NSNumber").Send("numberWithInteger:", prio), darwin.String("AXPriorityKey"))
 	ffi.Call(fn, uintptr(app), uintptr(darwin.String("AXAnnouncementRequested")), uintptr(info))
 }
 
@@ -815,35 +975,24 @@ func post(obj darwin.ID, name string) {
 	}
 }
 
-// utf16Len is the length in UTF-16 code units of s[:b].
-func utf16Len(s string, b int) int {
-	b = min(max(b, 0), len(s))
-	n := 0
-	for _, r := range s[:b] {
-		if r == utf8.RuneError {
-			n++
-			continue
-		}
-		n += utf16.RuneLen(r)
+// syncDialog gives the view's NSWindow the AXDialog subrole and the
+// modal flag while the tree's root is a modal dialog window
+// (dialogWindow), so VoiceOver announces it as a dialog, and gives back
+// the standard window subrole when it no longer is.
+func (a *Adapter) syncDialog(w *axWindow, root *Node) {
+	on := dialogWindow(root)
+	if on == w.dialog {
+		return
 	}
-	return n
-}
-
-// lineIndex is the visual line holding byte offset b, counting from 0.
-func lineIndex(t *Text, b int) int {
-	if len(t.Lines) == 0 {
-		n := 0
-		for i := 0; i < min(b, len(t.Value)); i++ {
-			if t.Value[i] == '\n' {
-				n++
-			}
-		}
-		return n
+	nsw := w.view.Send("window")
+	if nsw == 0 {
+		return
 	}
-	for i, l := range t.Lines {
-		if b <= l.End {
-			return i
-		}
+	w.dialog = on
+	sub := "AXStandardWindow"
+	if on {
+		sub = "AXDialog"
 	}
-	return len(t.Lines) - 1
+	nsw.Send("setAccessibilitySubrole:", nsString(sub))
+	nsw.Send("setAccessibilityModal:", on)
 }

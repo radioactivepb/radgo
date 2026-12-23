@@ -77,6 +77,10 @@ A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) 
 
 [Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
 
+### Windows resources
+
+[ExeOptions](<#ExeOptions>).Windows embeds an icon, version information (shown on the Details tab of the file's Properties and by Task Manager) and an application manifest in the programs built for Windows, written as a .syso object next to the main package; [Builder.App](<#Builder.App>) fills them in from its pack.App and icon. The default manifest declares per\-monitor (v2) DPI awareness, the UTF\-8 code page, long path awareness and common controls version 6, and asks for no elevation. Add zz\_appbuild\_windows\_\*.syso to .gitignore, or set [AppSpec](<#AppSpec>).NoWindowsResources to keep App from writing it. [WinResources.Syso](<#WinResources.Syso>) writes the same object without a build step.
+
 ### Caching
 
 The go tool caches compiling and testing itself, so the go steps always run and are fast when nothing changed. Other steps are skipped when nothing they read has changed: a step that declares [Step.Inputs](<#Step.Inputs>) (file patterns) or [Step.Key](<#Step.Key>) (strings) is cacheable. Its key hashes the step's name, its key strings, the contents of its input files and of the outputs of the steps it depends on. When the key matches the one stored after its last successful run, and every [Step.Outputs](<#Step.Outputs>) path exists, the step is skipped and reported as "• name (up to date)". \-f runs everything. Keys live in the cache directory (default .build\-cache), which belongs in .gitignore along with the output directory (default dist).
@@ -108,7 +112,7 @@ A [Builder](<#Builder>) is described from one goroutine, then run once with [Bui
 
 ### Status
 
-Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented.
+Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
 
 <details><summary>Example</summary>
 <p>
@@ -237,6 +241,8 @@ radlib
   - [func (t Target) String() string](<#Target.String>)
 - [type TestOptions](<#TestOptions>)
 - [type VetOptions](<#VetOptions>)
+- [type WinResources](<#WinResources>)
+  - [func (r \*WinResources) Syso(goarch string) ([]byte, error)](<#WinResources.Syso>)
 
 
 ## Constants
@@ -317,15 +323,29 @@ type AppSpec struct {
     // Empty means App.Name in lower case without spaces.
     Exe string
     // Icon draws the program's icon at a size in pixels. It is called
-    // for each size from 16 to 1024 on every run, from the icons step's
-    // goroutine. Nil means App.Icons, or no icon.
+    // for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
+    // 20, 24 and 40 since 0.3, for Windows) on every run that needs the
+    // icons, whatever the targets, from the icons step's goroutine. Nil
+    // means App.Icons, or no icon.
     Icon func(size int) image.Image
     // Targets are the platforms to build and package for. Empty means
     // DefaultAppTargets.
     Targets []Target
     // Build sets go build options (LDFlags, Tags, Strip and so on) for
-    // every binary; its Targets field is ignored.
+    // every binary; its Targets field is ignored. A nil Build.Windows
+    // means resources filled in from App: the icon (from Icon, else
+    // the PNG files of App.Icons), Version, Name (as product and
+    // description), Developer (as company) and Copyright, with the
+    // default manifest. They are left out, with a line in the step's
+    // log, when the main package already has its own resource .syso
+    // file. See NoWindowsResources to turn them off.
     Build ExeOptions
+    // NoWindowsResources turns off the Windows resources App fills in
+    // when Build.Windows is nil, so that no
+    // zz_appbuild_windows_ARCH.syso file is written into the main
+    // package's directory (as before 0.3). It has no effect when
+    // Build.Windows is set.
+    NoWindowsResources bool
     // Flatpak sets the Flatpak runtime and permissions; its Icons,
     // Target and Dir fields are ignored.
     Flatpak FlatpakOptions
@@ -435,7 +455,7 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
@@ -850,6 +870,19 @@ type ExeOptions struct {
     // Env adds environment variables ("NAME=value") for the go command.
     // CGO_ENABLED is 0 unless Env sets it.
     Env []string
+    // Windows, when not nil, embeds an icon, version information and
+    // a manifest in the programs built for Windows. For each Windows
+    // target, before go build, the step writes them as
+    // zz_appbuild_windows_ARCH.syso into the main package's directory
+    // and leaves the file there, so that a plain go build embeds them
+    // too; it is rewritten only when its contents change. Add
+    // zz_appbuild_windows_*.syso to .gitignore: an untracked file
+    // marks the build as modified in its embedded VCS information. If
+    // the package already has another .syso file with resources for
+    // the target (from rsrc or go-winres), the build fails, as the Go
+    // linker takes one resource section only. An empty
+    // OriginalFilename is the program's file name.
+    Windows *WinResources
 }
 ```
 
@@ -1416,5 +1449,104 @@ type VetOptions struct {
     Env []string
 }
 ```
+
+<a name="WinResources"></a>
+## type WinResources
+
+WinResources are the resources [Builder.Exe](<#Builder.Exe>) embeds in the programs it builds for Windows: the icon Explorer and the taskbar show, the version information on the Details tab of the file's Properties (and the name Task Manager shows), and an application manifest. The zero value embeds the default manifest only.
+
+Exe writes them as a COFF object (a .syso file) next to the main package's sources for the duration of each Windows build; see [ExeOptions](<#ExeOptions>).Windows. [WinResources.Syso](<#WinResources.Syso>) returns the same object for use without Exe, for example from go generate.
+
+```go
+type WinResources struct {
+    // Icons are PNG or ICO files, joined into the program's icon
+    // (resource 1, the one Explorer shows). PNGs must be square; those
+    // over 256 pixels are left out, as an icon holds nothing larger.
+    // Every entry of an ICO file is used. When two images have the same
+    // size and depth, the first is kept. Windows picks the closest size
+    // for each use: give 16, 20, 24, 32, 40, 48, 64 and 256 for a sharp
+    // icon at every scale. Syso fails when Icons is not empty but none
+    // of the files gives an image (only PNGs over 256 pixels).
+    Icons []string
+    // Version is the program's version, such as "1.2.0" or
+    // "1.2.0-3-g1a2b3c4". It is shown as is in the FileVersion and
+    // ProductVersion strings; its leading numbers (up to four) are the
+    // numeric file and product versions. Windows keeps 16 bits per
+    // number, so the numbers stop at the first one over 65535, which and
+    // all after it are 0: "20261219" is 0.0.0.0 and "1.2.100000" is
+    // 1.2.0.0, with the strings unchanged. A large number never fails
+    // the build. Empty means 0.0.0.0 and no version strings.
+    Version string
+    // ProductName names the product, and Description the program: Task
+    // Manager and the Properties dialog show Description. An empty
+    // Description means ProductName.
+    ProductName, Description string
+    // Company and Copyright are the CompanyName and LegalCopyright
+    // strings ("Example Ltd", "© 2026 Example Ltd").
+    Company, Copyright string
+    // OriginalFilename is the program's file name ("pad.exe"). Exe
+    // fills it in when empty.
+    OriginalFilename string
+    // Manifest replaces the default application manifest. Nil means the
+    // default: Windows 7 to 11 compatibility, per-monitor (v2) DPI
+    // awareness, the UTF-8 code page for the -A functions, long path
+    // awareness, common controls version 6, and no elevation
+    // (asInvoker).
+    Manifest []byte
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+Windows programs with an icon, version information and the default manifest, from build.go or from go generate.
+
+```go
+package main
+
+import (
+	"log"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/app/build"
+)
+
+func main() {
+	b := build.New(nil)
+	b.Exe("tool", "./cmd/tool", &build.ExeOptions{
+		Targets: build.MustTargets("windows/amd64", "windows/arm64"),
+		Windows: &build.WinResources{
+			Icons:       []string{"assets/icon-16.png", "assets/icon-32.png", "assets/icon-256.png"},
+			Version:     b.Version(),
+			ProductName: "Tool",
+			Company:     "Example Ltd",
+			Copyright:   "© 2026 Example Ltd",
+		},
+	})
+	b.Main()
+
+	// Without a build step: write the object next to the main package.
+	res := &build.WinResources{ProductName: "Tool", Version: "1.0.0"}
+	data, err := res.Syso("amd64")
+	if err == nil {
+		err = os.WriteFile("cmd/tool/rsrc_windows_amd64.syso", data, 0o644)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="WinResources.Syso"></a>
+### func (\*WinResources) Syso
+
+```go
+func (r *WinResources) Syso(goarch string) ([]byte, error)
+```
+
+Syso returns the resources as a COFF object for goarch ("386", "amd64" or "arm64"). Saved as NAME\_windows\_GOARCH.syso next to a main package's Go files, go build links it into the program for that target. A package must have at most one such file per target: the Go linker refuses two resource sections. The output depends only on r and the icon files, so builds stay reproducible.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

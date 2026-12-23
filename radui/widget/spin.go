@@ -20,6 +20,10 @@ import (
 // ("1234.5"), and typed text may use a point or a comma as the decimal
 // separator. Set LocaleFormat to show and read it in the locale's
 // digits, separators and sign placement instead.
+//
+// Validate and SetError show an error or warning under the box, as on
+// a TextField; text that is not a number still just goes back to the
+// value.
 type SpinBox struct {
 	Base
 	// Min and Max bound the value; Step is the arrows' step.
@@ -43,8 +47,18 @@ type SpinBox struct {
 	// Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
 	// "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.
 	Locale string
-	// OnChange, if set, is called when the user changes the value.
+	// OnChange, if set, is called when the user changes the value
+	// (arrows, keys, typed text on Enter or leaving the box, assistive
+	// technology). SetValue does not call it.
 	OnChange func(v float64)
+	// Validate, if set, checks the value, as TextField.Validate checks
+	// text: nil accepts it, a FieldWarning accepts it with a warning,
+	// and any other error shows under the box and makes it invalid. It
+	// runs when the user changes the value (before OnChange), when
+	// SetValue changes it while a message shows, and on Check and
+	// ValidateAll. Min and Max are enforced already; Validate is for
+	// other rules (an even number, no more than what is in stock).
+	Validate func(v float64) error
 
 	field   *TextField
 	value   float64
@@ -53,6 +67,8 @@ type SpinBox struct {
 	repeat  func()
 	invalid bool
 	nf      *spinFmt
+	vmsg    fieldMsg          // the validation message (SetError)
+	bound   bindSlot[float64] // BindValue
 }
 
 const spinButtons = 22 // width of the arrow column
@@ -79,10 +95,26 @@ func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
 // Value returns the value.
 func (s *SpinBox) Value() float64 { return s.value }
 
-// SetValue sets the value without calling OnChange.
+// SetValue sets the value without calling OnChange. While the spin box
+// shows a message, Validate (if set) runs again on the new value.
 func (s *SpinBox) SetValue(v float64) {
+	old := s.value
 	s.value = s.clampValue(v)
 	s.show()
+	if s.Validate != nil && s.vmsg.err != nil && s.value != old {
+		s.SetError(s.Validate(s.value))
+	}
+}
+
+// BindValue keeps the spin box's value and v in step until unbind: the
+// box shows v's value now and whenever it changes (clamped and rounded
+// as SetValue does; v keeps what was set), and the user's changes set v
+// before OnChange is called. Binding again (or BindValue(nil)) ends the
+// previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *SpinBox) BindValue(v *Value[float64]) (unbind func()) {
+	return s.bound.bind(v, s.SetValue)
 }
 
 // Field returns the text field inside, for its label or tooltip.
@@ -134,8 +166,15 @@ func (s *SpinBox) change(v float64) {
 	changed := v != s.value
 	s.value = v
 	s.show()
-	if changed && s.OnChange != nil {
-		s.OnChange(v)
+	if changed && s.Validate != nil {
+		s.SetError(s.Validate(v))
+	}
+	if changed {
+		s.bound.report(v, s.Value, func(v float64) {
+			if s.OnChange != nil {
+				s.OnChange(v)
+			}
+		})
 	}
 }
 
@@ -197,11 +236,16 @@ func (s *SpinBox) key(e *KeyEvent) bool {
 // Measure returns the size the SpinBox wants within c (Widget).
 func (s *SpinBox) Measure(c Constraints) Size {
 	f := MeasureChild(s.field, c.Loosen())
-	return c.Clamp(Size{max(c.MinW, 110), f.H})
+	return c.Clamp(Size{max(c.MinW, 110), f.H + s.vmsg.height(s.Theme())})
 }
 
-// Arrange places the SpinBox's children in its bounds (Widget).
-func (s *SpinBox) Arrange() { s.field.SetRect(s.Bounds()) }
+// Arrange places the SpinBox's children in its bounds (Widget): the
+// field takes all of them but the room for a message under it.
+func (s *SpinBox) Arrange() {
+	r := s.Bounds()
+	r.H = s.boxH()
+	s.field.SetRect(r)
+}
 
 // arrows returns the up and down button rectangles.
 func (s *SpinBox) arrows() (up, down gfx.Rect) {
@@ -209,8 +253,9 @@ func (s *SpinBox) arrows() (up, down gfx.Rect) {
 	if s.rtl() {
 		x = 0 // at the end, the left
 	}
-	h := s.rect.H / 2
-	return gfx.Rect{X: x, Y: 0, W: spinButtons, H: h}, gfx.Rect{X: x, Y: h, W: spinButtons, H: s.rect.H - h}
+	bh := s.boxH()
+	h := bh / 2
+	return gfx.Rect{X: x, Y: 0, W: spinButtons, H: h}, gfx.Rect{X: x, Y: h, W: spinButtons, H: bh - h}
 }
 
 func (s *SpinBox) arrowAt(p gfx.Point) int {
@@ -255,7 +300,9 @@ func (s *SpinBox) PaintOver(p *Painter) {
 	if s.rtl() {
 		sep = up.X + up.W - 1
 	}
-	p.Fill(gfx.Rect{X: sep, Y: 5, W: 1, H: s.rect.H - 10}, t.Border)
+	bh := s.boxH()
+	p.Fill(gfx.Rect{X: sep, Y: 5, W: 1, H: bh - 10}, t.Border)
+	s.vmsg.paint(p, &s.Base, bh, t.Padding*0.8)
 }
 
 func (s *SpinBox) stopRepeat() {

@@ -3,10 +3,11 @@
 package window
 
 import (
+	"math"
 	"slices"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // XDND drag and drop (version 5) for the X11 backend. Every window,
@@ -131,11 +132,13 @@ type x11Drag struct {
 	action       uint32
 
 	// released: the button is up. From then on the pointer is the
-	// app's again and the drag only waits for the target.
-	released bool
-	relTime  uint32
-	dropped  bool
-	deadline time.Time
+	// app's again and the drag only waits for the target. relX and relY
+	// are where it went up, for DragEndEvent.
+	released   bool
+	relX, relY int16
+	relTime    uint32
+	dropped    bool
+	deadline   time.Time
 	// ungrabDue: the button went up outside win with no popup grab
 	// held, so the server sends win one LeaveNotify for the end of the
 	// press's implicit grab; it is not the app's (it had its
@@ -183,13 +186,34 @@ func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
 	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
 	d.pressWin = ww
-	if ie.State&x11ButtonMask == 0 {
+	if ie.State&x11ButtonMask == 0 && !b.extraHeld(ie.Detail) {
 		// No button was down before this one: its implicit grab begins
 		// now, unless the app holds the pointer.
 		d.pressGrabbed = b.ptrGrab
 	} else if b.ptrGrab {
 		d.pressGrabbed = true
 	}
+}
+
+// extraHeld reports whether a button the core state does not carry
+// (8 and up: back, forward and others) is held in one of the app's
+// windows, other than the press of button just recorded. The core state,
+// and XI2's CoreState, hold buttons 1 to 5 only, so without this a press
+// of button 1 while button 8 is held would look like the start of the
+// implicit grab (N23 of #76 comment 6520).
+func (b *x11Backend) extraHeld(button uint8) bool {
+	n := 0
+	for _, ww := range b.windows {
+		for _, h := range ww.held {
+			if h == ButtonBack || h == ButtonForward || h == ButtonOther {
+				n++
+			}
+		}
+	}
+	if button >= 8 {
+		n-- // the press being recorded, already in held
+	}
+	return n > 0
 }
 
 // dndMessage handles ev if it is an XDND message to one of the app's
@@ -600,6 +624,7 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 func (b *x11Backend) dragReleased(ie x11.InputEvent) {
 	d := b.dnd.out
 	d.released, d.relTime = true, ie.Time
+	d.relX, d.relY = ie.RootX, ie.RootY
 	ww := d.win
 	if !d.inside || b.windows[ww.id] != ww {
 		return
@@ -741,7 +766,18 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 	if b.windows[ww.id] != ww {
 		return // closed meanwhile
 	}
-	b.app.push(DragEndEvent{Window: ww.w, Action: a})
+	// A drag the user let go of was dropped, even when the target then
+	// stopped answering; one that ends with the button held was
+	// cancelled (Escape, or the window unmapped).
+	end := DragEndEvent{Window: ww.w, Action: a, Kind: DragEndCancelled, ScreenKnown: true}
+	px, py := d.rootX, d.rootY // the pointer's last root position
+	if d.released {
+		end.Kind, px, py = DragEndDropped, d.relX, d.relY
+	}
+	s := ww.w.scale
+	end.ScreenX = int(math.Round(float64(px) / s))
+	end.ScreenY = int(math.Round(float64(py) / s))
+	b.app.push(end)
 	if d.inside && !d.released {
 		// Cancelled with the button still held, over the window it left
 		// at the start.

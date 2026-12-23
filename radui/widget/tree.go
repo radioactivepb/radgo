@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"slices"
+
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -13,11 +15,34 @@ import (
 // ancestor): such a node is shown as a leaf where it repeats.
 //
 // Keyboard: as List, plus Right expands (or moves to the first child)
-// and Left collapses (or moves to the parent).
+// and Left collapses (or moves to the parent). Type-ahead and inline
+// rename (BeginEdit, OnRename) work as in List, on RowLabel; OnRename
+// gets the row, and Node(i) names the node.
 //
 // In a right-to-left layout (Base.Direction) rows are indented from the
 // right, the expander arrow of a closed node points left, and Left
 // expands while Right collapses.
+//
+// Rows drag and take drops as a List's do (OnDragStart, OnDragOver,
+// OnDrop, with row indices; Node names a row's node). A drag of its
+// rows carries the dragged nodes, a []N, as Drag.Items when
+// OnDragStart leaves Items nil: rows move during a drag, so the row
+// indices given to OnDragStart are good only there. A closed node
+// opens when a drag rests on it, the drop line between rows is
+// indented to the depth the drop goes in, and DropPlace says which
+// node's children a drop between rows goes among.
+//
+// With Checkable set each row has a check box after its arrow, for
+// choosing parts of the hierarchy (components to install, folders to
+// back up). Checking a node checks everything inside it, loaded or not;
+// a node shows mixed (CheckMixed) while only some of what is inside it
+// is checked, and checked or unchecked once all its children agree. A
+// click on the box or Space toggles it (a mixed node becomes checked);
+// CheckedNodes reads the result. Checks are kept by node, so each node
+// should appear once in the hierarchy. A check remembers the node's
+// ancestors as they were when it was made: after nodes with checks
+// below them move or go away, call ClearChecks (and check again) so
+// that no row shows mixed for a node that is no longer there.
 //
 // Make one with NewTree; the zero Tree is not usable. Children must be
 // set.
@@ -36,10 +61,22 @@ type Tree[N comparable] struct {
 	// Icon, if set, returns the icon drawn before a node's label (nil
 	// for none), such as a folder or a file.
 	Icon func(N) Icon
+	// Checkable shows a check box on each row (see the type's doc).
+	Checkable bool
+	// OnCheck, if set, is called after the user checks or unchecks n,
+	// with on its new state; what is inside n and the rows above it have
+	// changed with it. SetChecked and ClearChecks do not call it.
+	OnCheck func(n N, on bool)
 
+	checks   treeChecks[N]
 	expanded map[N]bool
 	flat     []treeRow[N]
 	indent   float64
+	// In a TreeTable: colSpan returns where the tree column starts,
+	// laid out left to right, and its width, and rowsChanged is called
+	// after the rows were rebuilt.
+	colSpan     func() (x, w float64)
+	rowsChanged func()
 }
 
 type treeRow[N comparable] struct {
@@ -56,8 +93,28 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List = *l
 	t.List.s.owner = &t.Base
 	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
-	t.List.s.onScroll = t.List.syncRows
+	t.List.s.onScroll = t.List.scrolled // as NewList sets it (#309)
 	t.PaintRow = t.paintRow
+	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
+	t.editBoxHook = t.editBox
+	t.springHook = t.springOpen
+	// A drag carries the nodes, not row indices: a node that springs
+	// open under the drag moves the rows below it (#298).
+	t.dragItemsHook = func(rows []int) any {
+		out := make([]N, 0, len(rows))
+		for _, i := range rows {
+			if i >= 0 && i < len(t.flat) {
+				out = append(out, t.flat[i].node)
+			}
+		}
+		return out
+	}
+	t.dropIndentHook = func(gap int) float64 {
+		if gap < 0 || gap >= len(t.flat) {
+			return 0
+		}
+		return float64(t.flat[gap].depth) * t.indent
+	}
 	t.flatten()
 	t.count = len(t.flat)
 	return t
@@ -103,7 +160,22 @@ func (t *Tree[N]) Refresh() {
 			sel[t.flat[i].node] = struct{}{}
 		}
 	}
+	var editNode N
+	editing := t.rename.field != nil && t.rename.row < len(t.flat)
+	if editing {
+		editNode = t.flat[t.rename.row].node
+	}
 	t.flatten()
+	if editing {
+		// The rename follows its node to its new row, or ends with it.
+		row := slices.IndexFunc(t.flat, func(r treeRow[N]) bool { return r.node == editNode })
+		if row < 0 {
+			t.EndEdit(false)
+		} else {
+			t.rename.row = row
+			t.placeEditor()
+		}
+	}
 	clear(t.selected)
 	if len(sel) > 0 {
 		for i, r := range t.flat {
@@ -113,6 +185,9 @@ func (t *Tree[N]) Refresh() {
 		}
 	}
 	t.List.SetCount(len(t.flat))
+	if t.rowsChanged != nil {
+		t.rowsChanged()
+	}
 }
 
 func (t *Tree[N]) hasKids(n N) bool {
@@ -176,6 +251,45 @@ func (t *Tree[N]) SelectedNodes() []N {
 	return out
 }
 
+// springOpen returns what opens row i's node when a drag hovers over
+// it, or nil for a leaf or an open node.
+func (t *Tree[N]) springOpen(i int) func() {
+	if i < 0 || i >= len(t.flat) || !t.flat[i].kids || t.expanded[t.flat[i].node] {
+		return nil
+	}
+	n := t.flat[i].node
+	return func() { t.SetExpanded(n, true) }
+}
+
+// DropPlace says where a drop into a gap (DropAt.On not set) goes in
+// the hierarchy: into parent's children (top set: among the top-level
+// nodes, parent unset) at index, counted in the children before the
+// drop. A gap takes the parent of the row below it; the gap after the
+// last row is the end of the top level. For a drop onto a row (On) it
+// returns that row's node and index -1.
+func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int) {
+	if at.On {
+		if at.Index >= 0 && at.Index < len(t.flat) {
+			return t.flat[at.Index].node, false, -1
+		}
+		return parent, true, len(t.roots)
+	}
+	g := at.Index
+	if g < 0 || g >= len(t.flat) {
+		return parent, true, len(t.roots)
+	}
+	p := t.flat[g].parent
+	for j := p + 1; j < g; j++ {
+		if t.flat[j].parent == p {
+			index++
+		}
+	}
+	if p < 0 {
+		return parent, true, index
+	}
+	return t.flat[p].node, false, index
+}
+
 // Expanded reports whether n is expanded.
 func (t *Tree[N]) Expanded(n N) bool { return t.expanded[n] }
 
@@ -214,11 +328,17 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 func (t *Tree[N]) Attached() {
 	t.flatten()
 	t.List.SetCount(len(t.flat))
+	if t.rowsChanged != nil {
+		t.rowsChanged()
+	}
 }
 
 // paintRow draws row i, laid out left to right from the indent and
 // mirrored within r in a right-to-left tree.
 func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
+	if i >= len(t.flat) {
+		return
+	}
 	th := p.Theme
 	row := t.flat[i]
 	rtl := t.rtl()
@@ -244,6 +364,11 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 		p.Chevron(cx, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
 	}
 	x += 18
+	if t.Checkable {
+		var box gfx.Rect
+		box, x = t.checkBox(i, r, x)
+		paintCheck(p, m(box), t.rowCheck(i), t.Disabled())
+	}
 	if t.Icon != nil {
 		if ic := t.Icon(row.node); ic != nil {
 			is := min(16, r.H-6)
@@ -256,8 +381,34 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	p.DrawLayout(lay, box.X, r.Y+(r.H-lay.Height)/2, col)
 }
 
+// editBox returns where row i's rename field goes within the row r:
+// over the label, after the indent, arrow and icon.
+func (t *Tree[N]) editBox(i int, r gfx.Rect) gfx.Rect {
+	th := t.Theme()
+	if th == nil || i >= len(t.flat) {
+		return r
+	}
+	x := th.Padding*0.5 + float64(t.flat[i].depth)*t.indent + 18
+	if t.Checkable {
+		_, x = t.checkBox(i, r, x)
+	}
+	if t.Icon != nil && t.Icon(t.flat[i].node) != nil {
+		x += min(16, r.H-6) + 6
+	}
+	// The field's text starts its padding in: line it up with the label.
+	x = max(0, x-th.Padding)
+	b := gfx.Rect{X: r.X + x, Y: r.Y, W: max(1, r.W-x), H: r.H}
+	if t.rtl() {
+		b.X = 2*r.X + r.W - b.X - b.W
+	}
+	return b
+}
+
 // Event handles an input event for the Tree and reports whether it used it (Widget).
 func (t *Tree[N]) Event(e Event) bool {
+	if t.rename.field != nil {
+		return t.List.Event(e) // keys left by the rename field do not expand or collapse
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		if e.Kind == PointerDown && e.Button == window.ButtonLeft && t.s.barAt(e.Pos) == 0 {
@@ -268,12 +419,29 @@ func (t *Tree[N]) Event(e Event) bool {
 				if t.rtl() {
 					px = t.rect.W - px // the arrow, mirrored
 				}
-				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
+				inCol := true
+				if t.colSpan != nil {
+					cx, cw := t.colSpan() // the tree column of a TreeTable
+					px -= cx
+					inCol = px >= 0 && px < cw // arrow and box are clipped to it
+				}
+				if row.kids && (e.Clicks == 2 || (inCol && px >= x0 && px < x0+18)) {
 					if e.Clicks != 2 {
-						t.List.Event(e) // select it too
+						t.List.Event(e)       // select it too
+						t.rename.slowRow = -1 // a click on the arrow renames nothing
 					}
 					t.SetExpanded(row.node, !t.expanded[row.node])
 					return true
+				}
+				if t.Checkable && e.Clicks != 2 && inCol {
+					_, h := t.rowSpan(i)
+					box, _ := t.checkBox(i, gfx.Rect{H: h}, x0+18)
+					if px >= box.X-2 && px < box.X+box.W+2 {
+						t.List.Event(e)       // select it too
+						t.rename.slowRow = -1 // a click on the box renames nothing
+						t.toggleRow(i)
+						return true
+					}
 				}
 			}
 		}
@@ -288,6 +456,11 @@ func (t *Tree[N]) Event(e Event) bool {
 					t.pick(t.cursor+1, 0, false)
 				}
 				return true
+			case window.KeySpace:
+				if t.Checkable && e.Mods == 0 && !t.typingAhead() {
+					t.toggleRow(t.cursor)
+					return true
+				}
 			case window.KeyLeft:
 				if row.kids && t.expanded[row.node] {
 					t.SetExpanded(row.node, false)

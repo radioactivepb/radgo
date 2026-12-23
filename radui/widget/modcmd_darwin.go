@@ -13,3 +13,6 @@ const ModCommand = window.ModPrimary
 const ModWord = window.ModAlt
 
 const macKeys = true
+
+// dragCopyMod is the key that makes a drag copy rather than move.
+const dragCopyMod = window.ModAlt

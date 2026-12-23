@@ -1,7 +1,9 @@
 package text
 
 import (
+	"container/list"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 
@@ -32,6 +34,85 @@ type Font struct {
 
 	col     *fontcolor.Font // colour glyphs, nil for a font without any
 	bitmaps bitmapCache     // decoded bitmap colour glyphs
+
+	stemOnce sync.Once
+	stem     float64 // vertical stem width in font units, for stem darkening
+
+	// Variable fonts: def is the default instance this Font is an
+	// Instance of (nil when it is the default itself), and the default's
+	// insts holds its Instances by normalized coordinates, with instLRU
+	// ordering them most recently used first.
+	def     *Font
+	instMu  sync.Mutex
+	insts   map[string]*list.Element // of *instEntry
+	instLRU list.List
+}
+
+// instEntry is one cached Instance.
+type instEntry struct {
+	key string
+	f   *Font
+}
+
+// maxInstances caps the Instances one variable font keeps, so that an
+// app stepping an axis through many values (an animation) cannot grow
+// it without bound. Past it, the least recently used Instance is
+// dropped from the cache (a Font already returned keeps working).
+const maxInstances = 64
+
+// Instance returns f drawn at other variation axis values, keyed by axis
+// tag in the axis's design units, such as {"wght": 700} or {"wght": 300,
+// "wdth": 87.5}. As in sfnt.Font.Instance, values are clamped to their
+// axis's range, NaN values and tags the font has no axis for are
+// ignored, and axes not given take their defaults (not f's values, when
+// f is itself an instance). Sfnt().Axes lists the axes, and
+// Sfnt().NamedInstances the font's named styles with their values.
+//
+// Calls whose values give the same normalized coordinates return the
+// same *Font, so the Renderer, whose glyph cache is keyed by Font,
+// rasterizes each glyph once per instance. The default instance is the
+// Font the instances were made from, and a font that is not variable
+// returns f. Outlines (gvar, CFF2), advances (HVAR or gvar phantom
+// points), metrics (MVAR), shaping (GSUB and GPOS variations, through
+// radlib's font/shape) and colour glyphs (COLR, through font/color) vary
+// with the instance. Instance is safe for concurrent use.
+//
+// The default instance keeps the 64 most recently used instances. An
+// app that animates an axis should step it through a few dozen values
+// (round them) rather than a new value every frame, so that instances
+// and their glyphs are reused instead of made and rasterized afresh.
+func (f *Font) Instance(axes map[string]float64) *Font {
+	d := f
+	if f.def != nil {
+		d = f.def
+	}
+	sf := d.sf.Instance(axes)
+	nc := sf.NormalizedCoords()
+	if nc == nil {
+		return d
+	}
+	key := make([]byte, 0, 2*len(nc))
+	for _, c := range nc {
+		v := uint16(int16(math.Round(c * 16384)))
+		key = append(key, byte(v>>8), byte(v))
+	}
+	d.instMu.Lock()
+	defer d.instMu.Unlock()
+	if e := d.insts[string(key)]; e != nil {
+		d.instLRU.MoveToFront(e)
+		return e.Value.(*instEntry).f
+	}
+	g := newFont(sf)
+	g.def = d
+	if d.insts == nil {
+		d.insts = map[string]*list.Element{}
+	}
+	if len(d.insts) >= maxInstances {
+		old := d.instLRU.Back()
+		delete(d.insts, d.instLRU.Remove(old).(*instEntry).key)
+	}
+	d.insts[string(key)] = d.instLRU.PushFront(&instEntry{string(key), g})
+	return g
 }
 
 // shapeFont returns the font's shaper.

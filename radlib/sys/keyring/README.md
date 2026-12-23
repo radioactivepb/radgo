@@ -32,11 +32,15 @@ A deadline on the context a method is given bounds the whole method. With a cont
 
 On macOS, Open uses the login Keychain's generic passwords through Security.framework instead (called without cgo through sys/ffi; Options are ignored, and OpenAddr still reaches a Secret Service). The Keychain has fixed attributes, so only "service" and "username" can be used, Set needs "service", and Item.Path is empty. The Keychain itself asks the user when an application not on an item's access list reads it; cancelling gives ErrDismissed. Tested on macOS 27 (arm64) against the login keychain.
 
+### Windows
+
+On Windows, Open uses the Credential Manager's generic credentials (CredWriteW and friends; Options are ignored, and OpenAddr still reaches a Secret Service). As on macOS only "service" and "username" can be used and Set needs "service". An item is stored as go\-keyring stores it: target name service + ":" + username, user name username, the secret as raw bytes, kept for the local machine. So passwords that go\-keyring stored are found, and the reverse. Python keyring's layout (target name service, UTF\-16 secret) is not read. Item.Label is the credential's comment, cut to 255 UTF\-16 units; Item.Modified is when it was last written; Created is zero, Locked false and Path empty. A secret over 2560 bytes gives ErrTooLarge. A session with no credential store (some service sessions) gives ErrUnavailable. Because the target name joins service and username with ":", service "a" with username "b:c" and service "a:b" with username "c" share one credential; the stored user name tells them apart when reading, and setting one while the other exists fails instead of replacing it. Set also fails rather than replace a generic credential with the same target name that another program stored for another user name. The Credential Manager compares target names without regard to case, so "service" and "username" match that way too on Windows: setting ("MyApp", "Ada") replaces ("myapp", "ada").
+
 Elsewhere, Open returns ErrUnavailable where there is no Secret Service.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Windows backend is new in 0.3 and untested on real machines.
 
 <details><summary>Example</summary>
 <p>
@@ -122,6 +126,11 @@ var (
     // ErrPlain is returned by Open when RequireEncryption is set and the
     // service supports only plain sessions.
     ErrPlain = errors.New("keyring: the service does not support encrypted sessions")
+    // ErrTooLarge is returned by Set and SetPassword when the secret is
+    // larger than the platform keyring stores: 2560 bytes in the Windows
+    // Credential Manager (CRED_MAX_CREDENTIAL_BLOB_SIZE). Other backends
+    // never return it.
+    ErrTooLarge = errors.New("keyring: secret too large for this keyring")
 )
 ```
 

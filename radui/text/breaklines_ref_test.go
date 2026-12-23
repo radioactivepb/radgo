@@ -10,7 +10,7 @@ func oldBreakLines(f *Face, s string, maxWidth float64) [][2]int {
 	var out [][2]int
 	start, pos := 0, 0
 	w := 0.0 // width of s[start:pos], including trailing spaces
-	for seg := range linebreak.Segments(s) {
+	for seg := range linebreak.SegmentsOptions(s, &lbOptions) {
 		end := pos + len(seg.Text)
 		segStart := pos
 		if maxWidth > 0 {

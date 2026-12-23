@@ -5,7 +5,9 @@
 // write when a number does not fit in 16 bits (magic 01036), each with
 // the extended section of user-defined capabilities that tic -x adds.
 // Install puts a compiled entry where ncurses looks for it, for a
-// terminal emulator that ships its own entry.
+// terminal emulator that ships its own entry; Lookup finds the entry for
+// a terminal name where ncurses would ($TERMINFO, ~/.terminfo,
+// $TERMINFO_DIRS and the system directories).
 //
 //	b, err := os.ReadFile("/usr/share/terminfo/x/xterm-256color")
 //	if err != nil {
@@ -19,15 +21,18 @@
 //
 // Standard capabilities are kept by their index in term(5) order (the
 // order of ncurses' term.h); a few are named by constants here. There
-// is no table of every standard capability name, no lookup of an entry
-// by name through $TERMINFO and the search path, no compiler from
-// terminfo source and no tparm.
+// is no table of every standard capability name, no reader for ncurses'
+// hashed databases (terminfo.db), no compiler from terminfo source and no
+// tparm.
 //
 // # Security
 //
-// Parse is meant for untrusted input: it reads at most DefaultMaxSize
-// bytes (the largest entry ncurses reads), checks every count against
-// the bytes left before allocating for it, and is fuzzed. It is strict:
+// Parse is meant for untrusted input, and Lookup reads every file through
+// it: it reads at most DefaultMaxSize bytes (the largest entry ncurses
+// reads), checks every count against the bytes left before allocating
+// for it, and is fuzzed. Lookup takes the name from the caller (often
+// $TERM) and refuses one that is not a plain file name, so it cannot
+// leave the search directories. Parse is strict:
 // any count, offset or string that does not fit is an error wrapping
 // ErrFormat, where ncurses quietly treats some of them as absent.
 //
@@ -392,7 +397,7 @@ func (p *parser) parseExt(e *Entry) error {
 // directory a program installs into, dir must not be writable by users
 // the caller does not trust: the final rename goes by path.
 func Install(dir, name string, compiled []byte) error {
-	if name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\\\x00") {
+	if !plainName(name) {
 		return fmt.Errorf("%w: %q", ErrName, name)
 	}
 	e, err := Parse(compiled)

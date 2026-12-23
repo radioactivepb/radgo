@@ -56,7 +56,7 @@ func oldRichBreakLines(spans []Span, maxW float64) [][2]int {
 	var lines [][2]int
 	start, lineW := 0, 0.0
 	pos := 0
-	for seg := range linebreak.Segments(s) {
+	for seg := range linebreak.SegmentsOptions(s, &lbOptions) {
 		end := pos + len(seg.Text)
 		vis := trimNewline(s, pos, end)
 		ink := trimSpace(s, pos, vis)

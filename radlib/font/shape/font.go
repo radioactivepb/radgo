@@ -65,6 +65,7 @@ type Font struct {
 
 	gsub, gpos *layoutTable
 	gdef       *gdefTable
+	morx       *morxTable // nil for a font with GSUB
 	kern       data
 	cmap14     data
 	vmtx       data
@@ -100,6 +101,9 @@ func NewFont(f *sfnt.Font) *Font {
 	sf.gdef = parseGDEF(data(f.Table("GDEF")))
 	sf.gsub = parseLayout(data(f.Table("GSUB")), false)
 	sf.gpos = parseLayout(data(f.Table("GPOS")), true)
+	if sf.gsub == nil {
+		sf.morx = parseMorx(data(f.Table("morx")), data(f.Table("feat")))
+	}
 	if nc := f.NormalizedCoords(); nc != nil {
 		sf.coords = make([]int16, len(nc))
 		for i, c := range nc {

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/doc/odf"
 ```
 
-Package odf reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
+Package odf reads and writes OpenDocument text documents and spreadsheets (.odt, .ods; it reads their templates and the flat XML .fodt and .fods too), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
 
 Text documents are read into the doc/docx document model, which gives plain text, Markdown and DOCX output for free:
 
@@ -23,7 +23,18 @@ ss, err := odf.ReadSpreadsheetFile("budget.ods", nil)
 rows := ss.Sheets[0].Strings()
 ```
 
-Not supported: presentations and drawings, writing, encrypted files, and recalculating formulas.
+### Writing
+
+WriteText writes a docx.Document as an OpenDocument text file (.odt), so a document read from DOCX, ODT or Markdown can be saved for users without Office; Spreadsheet.Write writes an .ods file:
+
+```
+err := odf.WriteText(f, d)
+err = ss.Write(f)
+```
+
+Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. (Experimental: new in 0.3.)
+
+Not supported: presentations and drawings, encrypted files, writing flat XML files, and recalculating formulas.
 
 ### Status
 
@@ -35,6 +46,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [Variables](<#variables>)
 - [func ReadText(r io.ReaderAt, size int64, opt \*Options) (\*docx.Document, error)](<#ReadText>)
 - [func ReadTextFile(name string, opt \*Options) (\*docx.Document, error)](<#ReadTextFile>)
+- [func WriteText(w io.Writer, d \*docx.Document) error](<#WriteText>)
 - [type Cell](<#Cell>)
   - [func (c Cell) Bool() (bool, bool)](<#Cell.Bool>)
   - [func (c Cell) Duration() (time.Duration, bool)](<#Cell.Duration>)
@@ -46,6 +58,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Spreadsheet](<#Spreadsheet>)
   - [func ReadSpreadsheet(r io.ReaderAt, size int64, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheet>)
   - [func ReadSpreadsheetFile(name string, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheetFile>)
+  - [func (s \*Spreadsheet) Write(w io.Writer) error](<#Spreadsheet.Write>)
 
 
 ## Constants
@@ -120,6 +133,69 @@ func main() {
 ```
 ODF sample
 Title words
+```
+
+</p>
+</details>
+
+<a name="WriteText"></a>
+## func WriteText
+
+```go
+func WriteText(w io.Writer, d *docx.Document) error
+```
+
+WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
+
+Left out, as ReadText does not read them: headers and footers, sections after the first (the last section's page is used, as Document.Write does), comments, and table styles. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it, as Document.Write does. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+
+Images whose size is 0 are shown at their pixel size at 96 dpi; those that are not PNG, JPEG or GIF and have no size are 1 inch square.
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/odf"
+)
+
+func main() {
+	d := &docx.Document{Title: "Notes", Blocks: []docx.Block{
+		&docx.Paragraph{Heading: 1, Runs: []docx.Run{{Text: "Notes"}}},
+		&docx.Paragraph{Runs: []docx.Run{{Text: "Plain and "}, {Text: "bold", Bold: true}}},
+		&docx.Paragraph{List: &docx.List{Ordered: true}, Runs: []docx.Run{{Text: "First"}}},
+	}}
+	var b bytes.Buffer // or an *os.File
+	if err := odf.WriteText(&b, d); err != nil {
+		log.Fatal(err)
+	}
+	back, err := odf.ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Print(back.Markdown(nil))
+}
+```
+
+#### Output
+
+```
+# Notes
+
+Plain and **bold**
+
+1. First
 ```
 
 </p>
@@ -289,6 +365,61 @@ func main() {
 
 ```
 Formats: "1.00" is float 1
+```
+
+</p>
+</details>
+
+<a name="Spreadsheet.Write"></a>
+### func (\*Spreadsheet) Write
+
+```go
+func (s *Spreadsheet) Write(w io.Writer) error
+```
+
+Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
+
+Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/doc/odf"
+)
+
+func main() {
+	ss := &odf.Spreadsheet{Sheets: []*odf.Sheet{{Name: "Prices", Rows: [][]odf.Cell{
+		{{Type: "string", Text: "Item"}, {Type: "string", Text: "Price"}},
+		{{Type: "string", Text: "Tea"}, {Type: "currency", Value: "3.5", Currency: "USD"}},
+	}}}}
+	var b bytes.Buffer // or an *os.File
+	if err := ss.Write(&b); err != nil {
+		log.Fatal(err)
+	}
+	back, err := odf.ReadSpreadsheet(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(back.Sheets[0].Strings())
+}
+```
+
+#### Output
+
+```
+[[Item Price] [Tea $3.50]]
 ```
 
 </p>

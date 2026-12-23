@@ -1,0 +1,110 @@
+package vt
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// bashAnswer is what bash sent once its pty had the size cols by rows; 0
+// by 0 is what it echoed of a typed line.
+type bashAnswer struct {
+	cols, rows int
+	out        string
+}
+
+// bash32 was recorded on a bare pty with macOS's own bash, 3.2.57, started
+// with --norc --noprofile and a made-up prompt. This bash erases the row
+// the cursor is on first and only then goes up to where its line starts,
+// by the rows the line had at the old size. It erases none of the rows it
+// goes over.
+var bash32 = []struct {
+	name  string
+	sizes []bashAnswer
+}{
+	{"one row", []bashAnswer{
+		{100, 24, "\x1b[?1034hp> "},
+		{0, 0, "echo hi"},
+		{60, 24, "\r\x1b[Kp> echo hi"},
+		{100, 24, "\r\x1b[Kp> echo hi"},
+		{60, 10, "\r\x1b[Kp> echo hi"},
+		{60, 24, "\r\x1b[Kp> echo hi"},
+		{5, 24, "\r\x1b[Kp> ech\rho hi \r"},
+		{60, 24, "\r\x1b[K\x1b[A\x1b[Ap> echo hi"},
+	}},
+	{"wrapped", []bashAnswer{
+		{40, 24, "\x1b[?1034hp> "},
+		{0, 0, "echo word00 word01 word02 word03 word \r04 word05 word06 word07 word08 word09 wo \rrd10 word11"},
+		{30, 24, "\r\x1b[K\x1b[A\x1b[Ap> echo word00 word01 word02 wo\rord03 word04 word05 word06 word\rd07 word08 word09 word10 word11\r1"},
+		{20, 24, "\r\x1b[K\x1b[A\x1b[A\x1b[Ap> echo word00 word01\r1 word02 word03 word0\r04 word05 word06 word\rd07 word08 word09 wor\rrd10 word11"},
+		{60, 24, "\r\x1b[K\x1b[A\x1b[A\x1b[A\x1b[Ap> echo word00 word01 word02 word03 word04 word05 word06 word\rd07 word08 word09 word10 word11"},
+		{100, 24, "\r\x1b[K\x1b[Ap> echo word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11"},
+		{40, 24, "\r\x1b[Kp> echo word00 word01 word02 word03 word0\r04 word05 word06 word07 word08 word09 wor\rrd10 word11"},
+		{40, 2, "\r\x1b[K\x1b[A\x1b[Ap> echo word00 word01 word02 word03 word0\r04 word05 word06 word07 word08 word09 wor\rrd10 word11"},
+		{40, 24, "\r\x1b[K\x1b[A\x1b[Ap> echo word00 word01 word02 word03 word0\r04 word05 word06 word07 word08 word09 wor\rrd10 word11"},
+	}},
+	{"wrapped, jumps", []bashAnswer{
+		{100, 24, "\x1b[?1034hp> "},
+		{0, 0, "echo word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11"},
+		{8, 1, "\r\x1b[Kp> echo w\rword00 wo\rord01 wor\rrd02 word\rd03 word0\r04 word05\r5 word06 \r word07 w\rword08 wo\rord09 wor\rrd10 word\rd11"},
+		{100, 24, "\r\x1b[K\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[Ap> echo word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11"},
+		{8, 1, "\r\x1b[Kp> echo w\rword00 wo\rord01 wor\rrd02 word\rd03 word0\r04 word05\r5 word06 \r word07 w\rword08 wo\rord09 wor\rrd10 word\rd11"},
+		{100, 24, "\r\x1b[K\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[Ap> echo word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11"},
+	}},
+	{"two rows of prompt", []bashAnswer{
+		{100, 24, "\x1b[?1034htop\r\nq> "},
+		{0, 0, "echo hi"},
+		{60, 24, "\r\x1b[Kq> echo hi"},
+		{5, 24, "\r\x1b[Kq> ech\rho hi \r"},
+		{100, 24, "\r\x1b[K\x1b[A\x1b[Aq> echo hi"},
+	}},
+	{"nothing typed", []bashAnswer{
+		{100, 24, "\x1b[?1034hp> "},
+		{0, 0, ""},
+		{60, 24, "\r\x1b[Kp> "},
+		{2, 24, "\r\x1b[Kp> \r "},
+		{100, 24, "\r\x1b[K\x1b[Ap> "},
+	}},
+}
+
+// TestResizeAtRedrawBash32: the screen takes each size so that bash 3.2's
+// moves up still fit, and every line printed before is left, with the
+// prompt after them once (radgo #105).
+func TestResizeAtRedrawBash32(t *testing.T) {
+	for _, c := range bash32 {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(c.sizes[0].cols, c.sizes[0].rows, &Options{Scrollback: 1000})
+			var want []string
+			for i := range 30 {
+				l := fmt.Sprintf("line %d", i)
+				want = append(want, l)
+				fmt.Fprintf(s, "%s\r\n", l)
+			}
+			var prompt []string
+			for i, a := range c.sizes {
+				if a.cols != 0 && i > 0 {
+					s.SetShellEditing(true)
+					s.ResizeAtRedraw(a.cols, a.rows)
+				}
+				s.Write([]byte(a.out))
+				if s.ResizePending() {
+					t.Fatalf("%d by %d is not taken", a.cols, a.rows)
+				}
+				got := logicalLines(s)
+				if i == 1 { // the line as typed
+					prompt = got[len(want):]
+				}
+				if i < 2 {
+					continue
+				}
+				if w := append(slices.Clone(want), prompt...); !slices.Equal(got, w) {
+					t.Fatalf("at %d by %d:\n%s\n-- want:\n%s", a.cols, a.rows, lastLines(got), lastLines(w))
+				}
+			}
+		})
+	}
+}
+
+// lastLines is the last 8 of l.
+func lastLines(l []string) string { return strings.Join(l[max(0, len(l)-8):], "\n") }

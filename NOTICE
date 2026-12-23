@@ -26,6 +26,27 @@ Package map
   radlib/text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
                (list of 297 code points only, no code)
                https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
+  radlib/crypto/argon2, radlib/crypto/bcrypt  test vectors only (tests, not built
+               into binaries): Go x/crypto  BSD-3-Clause; Openwall
+               crypt_blowfish  public domain (section 13)
+  radlib/crypto/age   C2SP CCTV age test vectors only (tests, not built into
+               binaries)  0BSD / CC0 / Unlicense, no notice required
+  radlib/text/editorconfig  EditorConfig glob translation (editorconfig-vim
+               core, editorconfig-core-py); core tests in testdata
+               (tests only)  BSD-2-Clause; Python fnmatch.py
+               PSF License (section 14)
+  radlib/unicode/emoji  gemoji 4.1.0 shortcodes (data/emoji.txt.gz)  MIT
+               (section 15)
+  radlib/unicode/linebreak/dict  ICU 78.3 word lists and dictionary break
+               engine  Unicode License V3 (section 5); Lao word list
+               BSD-style (section 16); Myanmar word list BSD-3-Clause
+               (section 17)
+  radlib/image/gfx/filtergraph  feTurbulence reference code in the SVG 1.1
+               and Filter Effects 1 specifications (turbulence.go)
+               W3C Software and Document License (section 18)
+  radlib/image/svg  resvg test files and a Noto Sans subset in
+               testdata/resvg (tests only)  MIT or Apache-2.0 (resvg);
+               SIL Open Font License 1.1 (Noto Sans) (section 19)
 
 
 1. HarfBuzz (radlib/font/shape, radlib/font/sfnt, radlib/font/internal/varstore, radlib/font/color)
@@ -188,13 +209,18 @@ Copyright notices from the AFM Notice fields:
 
 5. Unicode Character Database and CLDR (radlib/font/shape, radlib/unicode/*, radlib/intl/*)
 ----------------------------------------------------------------------
-radlib/font/shape/tables.go, radlib/unicode/{bidi,linebreak,norm,segment,width}/tables.go
+radlib/font/shape/tables.go, radlib/unicode/{bidi,linebreak,norm,segment,width}/tables.go,
+radlib/unicode/emoji's tables.go and data (emoji-test.txt, emoji-data.txt and
+CLDR 48.2's emoji annotations, also in radlib/unicode/emoji/annotations/data)
 and radlib/intl/* are generated from the Unicode Character Database (UCD 18.0.0,
 via internal/ucd/fetch.sh) and from CLDR; the lists of locales ICU ships
 and which of them hold list and number data (radlib/intl/displaynames,
 radlib/intl/internal/cldrdata/data/icu.txt) come from ICU 78.1's locale sources
 (internal/cldr/fetch.sh). The tables are derived data (property values
-re-encoded into Go tables). All are covered by the Unicode License V3,
+re-encoded into Go tables). radlib/unicode/linebreak/dict holds ICU
+78.3's Thai, Lao, Khmer and Burmese word lists (re-encoded) and a port of
+ICU's dictionary break engine (dictbe.cpp); sections 16 and 17 add the
+notices of the Lao and Myanmar lists. All are covered by the Unicode License V3,
 which requires this notice with all copies. The text below is
 quoted verbatim from HarfBuzz's COPYING.unicode
 (https://github.com/harfbuzz/harfbuzz/blob/main/COPYING.unicode).
@@ -389,6 +415,332 @@ using CLDR data. ICU is licensed under the Unicode License V3, the same
 licence as the data in section 5; the notice in section 5 applies to this
 code as well and must be kept with copies of it.
 
+
+
+
+13. Password hash test vectors (radlib/crypto/argon2, radlib/crypto/bcrypt; tests only)
+---------------------------------------------------------------------------------------
+radlib/crypto/argon2/vectors_test.go copies the table of reference argon2 CLI
+outputs from golang.org/x/crypto/argon2/argon2_test.go (v0.62.0), and
+radlib/crypto/bcrypt/bcrypt_test.go copies two hashes from
+golang.org/x/crypto/bcrypt/bcrypt_test.go. No x/crypto code is used; the
+implementations follow RFC 9106 and the bcrypt paper. The copied data is
+under the x/crypto licence:
+
+    Copyright 2009 The Go Authors.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google LLC nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+radlib/crypto/bcrypt/bcrypt_test.go also uses test vectors from Openwall's
+crypt_blowfish (wrapper.c), https://www.openwall.com/crypt/, written by
+Solar Designer and placed in the public domain. The RFC 9106 vectors are
+from the RFC itself.
+
+
+14. EditorConfig (radlib/text/editorconfig)
+-------------------------------------------
+radlib/text/editorconfig/glob.go (translate, the brace scan, the numeric range check)
+follows the glob translation of the EditorConfig core in editorconfig-vim
+(autoload/editorconfig_core/fnmatch.vim, as shipped with Vim 9.1), itself
+ported from editorconfig-core-py's fnmatch.py, which is based on the
+fnmatch.py module of Python 2.6; the section header rule in radlib/text/editorconfig/parse.go
+follows the same core's ini.vim. The differences from that core are
+listed in glob.go and in the package documentation.
+
+fnmatch.vim and ini.vim carry this notice:
+
+    Copyright (c) 2012-2019 EditorConfig Team
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+radlib/text/editorconfig/testdata/core-test holds unchanged files of
+editorconfig-core-test (commit 895b3a65, tests only, not built into
+binaries) with their LICENSE.txt, which reads the same but for its first
+line:
+
+    Copyright (c) 2011-2018 EditorConfig Team
+
+The Python parts are under the PSF License (as editorconfig-vim's
+LICENSE.PSF gives it). Summary of changes, as its clause 3 asks: the
+pattern translation was reworked by the EditorConfig Team for
+EditorConfig globs ("**", "{a,b}", "{n..m}", paths), then rewritten in
+Go for this package; radlib/text/editorconfig/glob.go lists what it does.
+
+    Copyright (c) 2001-2010 Python Software Foundation; All Rights Reserved
+
+    PSF LICENSE AGREEMENT FOR PYTHON 2.6.9
+
+    1. This LICENSE AGREEMENT is between the Python Software Foundation
+    (``PSF''), and the Individual or Organization (``Licensee'') accessing and
+    otherwise using Python 2.6.9 software in source or binary form and its
+    associated documentation.
+
+    2. Subject to the terms and conditions of this License Agreement, PSF
+    hereby grants Licensee a nonexclusive, royalty-free, world-wide
+    license to reproduce, analyze, test, perform and/or display publicly,
+    prepare derivative works, distribute, and otherwise use Python 2.6.9
+    alone or in any derivative version, provided, however, that PSF's
+    License Agreement and PSF's notice of copyright, i.e., ``Copyright (c)
+    2001-2010 Python Software Foundation; All Rights Reserved'' are
+    retained in Python 2.6.9 alone or in any derivative version prepared
+    by Licensee.
+
+    3. In the event Licensee prepares a derivative work that is based on
+    or incorporates Python 2.6.9 or any part thereof, and wants to make
+    the derivative work available to others as provided herein, then
+    Licensee hereby agrees to include in any such work a brief summary of
+    the changes made to Python 2.6.9.
+
+    4. PSF is making Python 2.6.9 available to Licensee on an ``AS IS''
+    basis. PSF MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED.
+    BY WAY OF EXAMPLE, BUT NOT LIMITATION, PSF MAKES NO AND DISCLAIMS ANY
+    REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS FOR ANY
+    PARTICULAR PURPOSE OR THAT THE USE OF PYTHON 2.6.9 WILL NOT INFRINGE
+    ANY THIRD PARTY RIGHTS.
+
+    5. PSF SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
+    2.6.9 FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
+    A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON 2.6.9,
+    OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+    6. This License Agreement will automatically terminate upon a material
+    breach of its terms and conditions.
+
+    7. Nothing in this License Agreement shall be deemed to create any
+    relationship of agency, partnership, or joint venture between PSF and
+    Licensee. This License Agreement does not grant permission to use PSF
+    trademarks or trade name in a trademark sense to endorse or promote
+    products or services of Licensee, or any third party.
+
+    8. By copying, installing or otherwise using Python 2.6.9, Licensee
+    agrees to be bound by the terms and conditions of this License
+    Agreement.
+
+
+15. gemoji (radlib/unicode/emoji)
+---------------------------------
+The shortcodes in radlib/unicode/emoji/data/emoji.txt.gz (the aliases such as
+"smile" and "+1") come from GitHub's gemoji 4.1.0, db/emoji.json
+(https://github.com/github/gemoji, tag v4.1.0, commit
+5476a66d2794e0d1551b1f96e449afc72e9f7bec). Only the emoji-to-alias mapping
+is used. gemoji is licensed under the MIT License:
+
+    Copyright (c) 2019 GitHub, Inc.
+
+    Permission is hereby granted, free of charge, to any person
+    obtaining a copy of this software and associated documentation
+    files (the "Software"), to deal in the Software without
+    restriction, including without limitation the rights to use,
+    copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+    OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+    HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+    WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+    OTHER DEALINGS IN THE SOFTWARE.
+
+16. Lao word list (radlib/unicode/linebreak/dict)
+------------------------------------------------
+radlib/unicode/linebreak/dict/data/lao.gz holds the words of ICU's
+laodict.txt (ICU 78.3), which ICU derived from the lao-dictionary project
+(https://github.com/rober42539/lao-dictionary, version of Nov 22, 2020).
+Its notice:
+
+    Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+        Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+        Redistributions in binary form must reproduce the above
+        copyright notice, this list of conditions and the following
+        disclaimer in the documentation and/or other materials provided
+        with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+17. Myanmar word list (radlib/unicode/linebreak/dict)
+-----------------------------------------------------
+radlib/unicode/linebreak/dict/data/mymr.gz holds the words of ICU's
+burmesedict.txt (ICU 78.3), which ICU derived from LeRoy Benjamin
+Sharon's burmese-word-list.txt (github.com/kanyawtech/myanmar-karen-word-lists).
+Its notice:
+
+    Copyright (c) 2013, LeRoy Benjamin Sharon
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+      Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+      Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+
+      Neither the name Myanmar Karen Word Lists, nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+18. W3C feTurbulence reference code (radlib/image/gfx/filtergraph)
+-------------------------------------------------------------------
+
+radlib/image/gfx/filtergraph/turbulence.go is a Go translation of the
+feTurbulence reference implementation published in Scalable Vector
+Graphics (SVG) 1.1 (Second Edition), section 15.25, and Filter Effects
+Module Level 1, section 9.20.
+https://www.w3.org/TR/SVG11/filters.html#feTurbulenceElement
+https://www.w3.org/TR/filter-effects-1/#feTurbulenceElement
+
+Copyright © 2011 World Wide Web Consortium. This software or document
+includes material copied from or derived from the specifications above.
+It is used under the W3C Software and Document License:
+https://www.w3.org/copyright/software-license-2023/
+
+    By obtaining and/or copying this work, you (the licensee) agree that
+    you have read, understood, and will comply with the following terms
+    and conditions.
+
+    Permission to copy, modify, and distribute this work, with or
+    without modification, for any purpose and without fee or royalty is
+    hereby granted, provided that you include the following on ALL
+    copies of the work or portions thereof, including modifications:
+
+    - The full text of this NOTICE in a location viewable to users of
+      the redistributed or derivative work.
+    - Any pre-existing intellectual property disclaimers, notices, or
+      terms and conditions. If none exist, the W3C software and document
+      short notice should be included.
+    - Notice of any changes or modifications, through a copyright
+      statement on the new code or document such as "This software or
+      document includes material copied from or derived from [title and
+      URI of the W3C document]. Copyright © [$year-of-document] World
+      Wide Web Consortium. https://www.w3.org/copyright/software-license-2023/"
+
+    THIS WORK IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO
+    REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+    LIMITED TO, WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY
+    PARTICULAR PURPOSE OR THAT THE USE OF THE SOFTWARE OR DOCUMENT WILL
+    NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+    OTHER RIGHTS.
+
+    COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT,
+    SPECIAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE
+    SOFTWARE OR DOCUMENT.
+
+    The name and trademarks of copyright holders may NOT be used in
+    advertising or publicity pertaining to the work without specific,
+    written prior permission. Title to copyright in this work will at
+    all times remain with copyright holders.
+
+The Go translation was changed from the C reference: it keeps the
+lattice per seed instead of in globals and takes the stitching tile as
+an argument.
+
+19. resvg tests and Noto Sans (radlib/image/svg; tests only)
+------------------------------------------------------------
+
+radlib/image/svg/testdata/resvg/tests holds a copy of some of the test
+files (SVG and reference PNG) of resvg, https://github.com/linebender/resvg,
+crates/resvg/tests/tests, at commit d08bae066591076d8a77abf5b834ad19b91ea9c2.
+They are not changed. resvg is licensed under either of the Apache
+License, Version 2.0, or the MIT license, at the user's option; both
+texts are in testdata/resvg (LICENSE-APACHE, LICENSE-MIT).
+
+    Copyright 2017 the Resvg Authors
+
+radlib/image/svg/testdata/resvg/fonts/NotoSans-Regular.subset.ttf is
+Noto Sans Regular from resvg's test fonts, cut down with fontTools'
+pyftsubset to the printable ASCII characters (its layout features
+kept). It is under the SIL Open Font License, Version 1.1, whose text
+is next to it in Noto-LICENSE-OFL.txt.
+
+    Copyright 2015 Google Inc. All Rights Reserved.
+    (Noto Sans version 2.000)
+
 Part 2: radui
 =============
 
@@ -442,6 +794,11 @@ From https://gitlab.freedesktop.org/wayland/wayland-protocols:
     Copyright © 2015, 2016 Red Hat
   unstable/xdg-foreign/xdg-foreign-unstable-v2.xml
     Copyright © 2015-2016 Red Hat Inc.
+  unstable/xdg-output/xdg-output-unstable-v1.xml
+    Copyright © 2017 Red Hat Inc.
+    (checked against the copy in the wayland-protocols 0.32.5 crate)
+  staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
+    (also bound in radui/platform/wayland; see section U3)
   unstable/text-input/text-input-unstable-v3.xml
     Copyright © 2012, 2013 Intel Corporation, © 2015, 2016 Jan Arne
     Petersen, © 2017, 2018 Red Hat, Inc., © 2018 Purism SPC
@@ -487,6 +844,9 @@ build machine:
   staging/xdg-session-management/xdg-session-management-v1.xml
     Copyright 2018 Mike Blumenkrantz, 2018 Samsung Electronics Co., Ltd,
     2018 Red Hat Inc.
+  staging/xdg-dialog/xdg-dialog-v1.xml (checked against the copy in the
+  wayland-protocols 0.32.9 crate)
+    Copyright © 2023 Carlos Garnacho
 
 All are under the MIT "Expat" License (section U5).
 

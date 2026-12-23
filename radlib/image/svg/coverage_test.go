@@ -175,9 +175,8 @@ func TestStrokeAndPathLength(t *testing.T) {
 func TestFiltersMasksOpacity(t *testing.T) {
 	off := `<filter id="f" x="0" y="0" width="3" height="1"><feOffset dx="10" dy="0"/></filter>` +
 		`<rect width="5" height="20" fill="green" filter="url(#f)"/>`
-	// Filters are not implemented yet (see the package doc): a filtered
-	// element is drawn as if the filter were absent.
-	cvWant(t, "filtered element drawn unfiltered", cvPixel(t, nil, off, 2, 10), cvGreen)
+	cvWant(t, "filter moves the element away", cvPixel(t, nil, off, 2, 10), cvClear)
+	cvWant(t, "filter moves the element here", cvPixel(t, nil, off, 12, 10), cvGreen)
 	mask := `<mask id="m"><rect width="10" height="20" fill="white"/></mask>` +
 		`<rect width="20" height="20" fill="green" mask="url(#m)"/>`
 	cvWant(t, "mask keeps", cvPixel(t, nil, mask, 5, 10), cvGreen)
@@ -292,5 +291,34 @@ func TestFromHTML(t *testing.T) {
 	}
 	if _, err := FromHTML(page, nil); err == nil {
 		t.Error("document node accepted")
+	}
+}
+
+// TestClipInForceOnLayer checks that a clip path in force on the canvas
+// is applied again on a mask's surface and on a pattern's tile, where the
+// same transform means another place.
+func TestClipInForceOnLayer(t *testing.T) {
+	const circle = `<clipPath id="c"><circle cx="8" cy="8" r="8"/></clipPath>`
+	// The mask's surface covers (4,4) to (20,20), so on it the mask's
+	// group has the transform the outer clip was set with. The mask's
+	// circle is centred on (12,12): (4,6) is in the outer one only,
+	// (10,10) in both.
+	mask := circle + `<mask id="m" maskUnits="userSpaceOnUse" x="4" y="4" width="16" height="16"><g transform="translate(4 4)"><rect width="20" height="20" fill="white" clip-path="url(#c)"/></g></mask>` +
+		`<g clip-path="url(#c)"><rect width="20" height="20" fill="green" mask="url(#m)"/></g>`
+	if got := cvPixel(t, nil, mask, 4, 6); got != cvClear {
+		t.Errorf("mask: outside its clip %v", got)
+	}
+	if got := cvPixel(t, nil, mask, 10, 10); got != cvGreen {
+		t.Errorf("mask: inside both clips %v", got)
+	}
+	// The tile has the identity as its transform, as the canvas has, and
+	// its patternTransform puts it at (4,4).
+	tile := circle + `<pattern id="p" patternUnits="userSpaceOnUse" width="16" height="16" patternTransform="translate(4 4)"><g clip-path="url(#c)"><rect width="20" height="20" fill="green"/></g></pattern>` +
+		`<g clip-path="url(#c)"><rect width="20" height="20" fill="url(#p)"/></g>`
+	if got := cvPixel(t, nil, tile, 4, 6); got != cvClear {
+		t.Errorf("tile: outside its clip %v", got)
+	}
+	if got := cvPixel(t, nil, tile, 10, 10); got != cvGreen {
+		t.Errorf("tile: inside both clips %v", got)
 	}
 }

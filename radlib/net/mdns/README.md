@@ -6,15 +6,35 @@
 import "git.radon.win/radon/radgo/radlib/net/mdns"
 ```
 
-Package mdns implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link.
+Package mdns implements Multicast DNS (RFC 6762) and DNS\-based service discovery (DNS\-SD, RFC 6763) on top of it.
 
-WebRTC uses this to hide host addresses behind random names (draft\-ietf\-mmusic\-mdns\-ice\-candidates): an ICE agent registers "\<uuid\>.local" for its address and signals the name instead of the IP.
+Addresses: a Responder answers A and AAAA queries for the names registered with Register, and Resolve looks a ".local" name up on the local link. WebRTC uses this to hide host addresses behind random names (draft\-ietf\-mmusic\-mdns\-ice\-candidates): an ICE agent registers "\<uuid\>.local" for its address and signals the name instead of the IP.
 
-The Responder shares UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT). Service discovery (DNS\-SD) is not part of this package yet.
+Services: Responder.RegisterService probes for a service instance name, renames it on a conflict ("Name (2)"), announces it and says goodbye on UnregisterService or Close. Browse streams the instances of a service type as they appear and leave, and ResolveService returns one instance's host, port, TXT strings and addresses:
+
+```
+r, _ := mdns.NewResponder()
+defer r.Close()
+svc, _ := r.RegisterService(ctx, mdns.Service{Instance: "My Notes", Service: "_notes._tcp", Port: 8080})
+
+events, _ := mdns.Browse(ctx, "_notes._tcp", nil)
+for ev := range events {
+	if !ev.Removed {
+		s, err := mdns.ResolveService(ctx, ev.Instance, ev.Service, nil)
+		...
+	}
+}
+```
+
+Options picks the interfaces and address families, or a custom net.PacketConn (for tests). The Responder, Browse and ResolveService share UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT). Network input is treated as hostile: messages, records, TXT strings, addresses and browsed instances are counted and bounded.
+
+Unicast replies (RFC 6762 11): a query that asks for one (the QU bit) or comes from a port other than 5353 (a legacy one\-shot querier) gets a unicast reply only when its source is on a local link: loopback, link\-local, or inside an address prefix of the responder's interfaces (any of them: the receiving interface of a datagram is not known). Otherwise a QU query is answered by multicast and a legacy query is dropped. With Options.PacketConn the only prefix is that of the conn's local address, when it is one of the host's addresses. Replies to legacy queries repeat the ID and question, have TTLs of at most 10 seconds and fit 512 bytes (TC set when records were left out). Messages are split to fit a 1500\-byte MTU, a Browse query's known answers over several messages with the TC bit (RFC 6762 7.2), and the sockets send with TTL (hop limit) 255. Answers received are not checked for an on\-link source.
+
+Not supported yet: service subtypes, conflict detection after a service or host name is announced, and sending multicast on each of several selected interfaces (with more than one, it leaves through the interface the operating system picks).
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Not yet checked against another mDNS implementation (Avahi, Bonjour).
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. DNS\-SD is new in 0.3 and tested only against itself on an in\-memory link, not yet against another mDNS implementation (Avahi, Bonjour) or on a real network. Multicast sockets work on Linux and the BSDs (macOS untested); on Windows, joining the group is not implemented, so only Options.PacketConn works there.
 
 <details><summary>Example</summary>
 <p>
@@ -56,15 +76,29 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func Browse(ctx context.Context, service string, opt \*Options) (\<\-chan BrowseEvent, error)](<#Browse>)
 - [func Resolve(ctx context.Context, name string) (netip.Addr, error)](<#Resolve>)
+- [type BrowseEvent](<#BrowseEvent>)
+- [type Options](<#Options>)
 - [type Responder](<#Responder>)
   - [func NewResponder() (\*Responder, error)](<#NewResponder>)
+  - [func NewResponderWith(opt \*Options) (\*Responder, error)](<#NewResponderWith>)
   - [func (r \*Responder) Close() error](<#Responder.Close>)
   - [func (r \*Responder) Register(name string, addrs ...netip.Addr)](<#Responder.Register>)
+  - [func (r \*Responder) RegisterService(ctx context.Context, svc Service) (Service, error)](<#Responder.RegisterService>)
   - [func (r \*Responder) Unregister(name string)](<#Responder.Unregister>)
+  - [func (r \*Responder) UnregisterService(svc Service) error](<#Responder.UnregisterService>)
+- [type Service](<#Service>)
+  - [func ResolveService(ctx context.Context, instance, service string, opt \*Options) (Service, error)](<#ResolveService>)
 
 
 ## Constants
+
+<a name="MaxBrowseInstances"></a>MaxBrowseInstances bounds the instances one Browse call tracks; more are ignored, since the network may be hostile.
+
+```go
+const MaxBrowseInstances = 1024
+```
 
 <a name="Port"></a>Port is the mDNS port.
 
@@ -83,11 +117,70 @@ var (
 )
 ```
 
+<a name="ErrConflict"></a>ErrConflict is returned by RegisterService when every instance name it tried ("Name", "Name (2)", "Name (3)", ...) was taken on the link.
+
+```go
+var ErrConflict = errors.New("mdns: no free service instance name")
+```
+
 <a name="ErrNotFound"></a>ErrNotFound is returned by Resolve when nobody answered before the context's deadline passed.
 
 ```go
 var ErrNotFound = errors.New("mdns: name not found")
 ```
+
+<a name="Browse"></a>
+## func Browse
+
+```go
+func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
+```
+
+Browse looks for instances of service (for example "\_myapp.\_tcp", or "\_myapp.\_tcp.local") on the link and sends an event on the returned channel when one appears and when it leaves (a goodbye, or its record expires). It queries at once, then at doubling intervals up to an hour (RFC 6762 5.2), sending the instances it knows as known answers, and again at 80, 85, 90 and 95% of an instance's TTL. The channel is closed after ctx ends; read it until then. Browse tracks at most MaxBrowseInstances instances.
+
+<details><summary>Example</summary>
+<p>
+
+Watch for instances of a service type for ten seconds and resolve each new one.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/mdns"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	events, err := mdns.Browse(ctx, "_notes._tcp", nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for ev := range events {
+		if ev.Removed {
+			fmt.Println("gone:", ev.Instance)
+			continue
+		}
+		rctx, rcancel := context.WithTimeout(ctx, 3*time.Second)
+		s, err := mdns.ResolveService(rctx, ev.Instance, ev.Service, nil)
+		rcancel()
+		if err != nil {
+			fmt.Println(ev.Instance, err)
+			continue
+		}
+		fmt.Println(s.Instance, s.Host, s.Port, s.Addrs, s.Text)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Resolve"></a>
 ## func Resolve
@@ -133,10 +226,57 @@ func main() {
 </p>
 </details>
 
+<a name="BrowseEvent"></a>
+## type BrowseEvent
+
+BrowseEvent reports a service instance that appeared on or left the link.
+
+```go
+type BrowseEvent struct {
+    Instance string // the instance name, for ResolveService
+    Service  string // the service type, for example "_myapp._tcp"
+    Domain   string // the domain, normally "local"
+    Removed  bool   // true when the instance said goodbye or expired
+}
+```
+
+<a name="Options"></a>
+## type Options
+
+Options configures a Responder made by NewResponderWith, Browse and ResolveService. The zero value (or nil) uses IPv4 and IPv6 on every interface that is up and multicast\-capable.
+
+```go
+type Options struct {
+    // Interfaces limits multicast to these interfaces: the sockets join
+    // the mDNS group only on them, and when there is exactly one, the
+    // package also sends its multicast through it. With several, sent
+    // multicast leaves through the interface the operating system picks
+    // for the group. Nil means every interface that is up and
+    // multicast-capable.
+    Interfaces []net.Interface
+
+    // Network is "udp4" for IPv4 only, "udp6" for IPv6 only, or "" for
+    // both.
+    Network string
+
+    // PacketConn, when set, is used for all sending and receiving instead
+    // of sockets on port 5353, and Interfaces is ignored. Multicast is
+    // written to it with WriteTo(GroupIPv4) (or GroupIPv6 when Network is
+    // "udp6"), and replies come from ReadFrom, whose addresses must be
+    // *net.UDPAddr. The package closes it when the Responder is closed or
+    // the Browse or ResolveService call ends. Use it for tests or a custom
+    // transport. A Responder on it sends unicast replies only to
+    // loopback and link-local sources, and to the subnet of the conn's
+    // local address when that is one of the host's addresses; other QU
+    // queries are answered by multicast, other legacy queries dropped.
+    PacketConn net.PacketConn
+}
+```
+
 <a name="Responder"></a>
 ## type Responder
 
-Responder answers A/AAAA queries for registered names.
+Responder answers queries for the host names and DNS\-SD services registered with it.
 
 ```go
 type Responder struct {
@@ -151,7 +291,16 @@ type Responder struct {
 func NewResponder() (*Responder, error)
 ```
 
-NewResponder starts a responder on the IPv4 and (when available) IPv6 groups. It fails only when neither family works.
+NewResponder starts a responder on the IPv4 and (when available) IPv6 groups. It fails only when neither family works. It is NewResponderWith(nil).
+
+<a name="NewResponderWith"></a>
+### func NewResponderWith
+
+```go
+func NewResponderWith(opt *Options) (*Responder, error)
+```
+
+NewResponderWith starts a responder with the interfaces, address families or transport that opt names; nil opt means every interface, IPv4 and IPv6. It fails only when no socket works.
 
 <a name="Responder.Close"></a>
 ### func (\*Responder) Close
@@ -160,7 +309,7 @@ NewResponder starts a responder on the IPv4 and (when available) IPv6 groups. It
 func (r *Responder) Close() error
 ```
 
-Close stops the responder.
+Close sends goodbye packets for the registered services and stops the responder.
 
 <a name="Responder.Register"></a>
 ### func (\*Responder) Register
@@ -169,7 +318,7 @@ Close stops the responder.
 func (r *Responder) Register(name string, addrs ...netip.Addr)
 ```
 
-Register makes the responder answer for name (for example "1f2e3d4c\-....local") with addrs, and announces it once.
+Register makes the responder answer for name (for example "1f2e3d4c\-....local") with addrs, and announces it once. A name that registered services use as their host then belongs to the caller: unregistering those services leaves it, and Unregister removes it.
 
 <details><summary>Example</summary>
 <p>
@@ -203,6 +352,59 @@ func main() {
 </p>
 </details>
 
+<a name="Responder.RegisterService"></a>
+### func (\*Responder) RegisterService
+
+```go
+func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, error)
+```
+
+RegisterService probes the link for svc's instance name, picks "Name (2)", "Name (3)" and so on while another host owns it (RFC 6762 8, RFC 6763 appendix D), then answers for the service and announces it twice. It returns the service as registered, with the final instance name and the defaults filled in; pass that to UnregisterService. Probing takes about a second. It fails with ErrConflict after 32 taken names and with ctx.Err() when ctx ends first.
+
+Unless the responder already answers for the host name (Register, or an earlier service), RegisterService also probes the host name, at the same time as the instance name. When another responder answers for it, as Avahi or Bonjour do for the machine's own "\<hostname\>.local", the service's SRV record points at that name and no address records are published: the other responder answers for the addresses, and the returned Service's Addrs are the ones it gave. Otherwise the host's addresses are published with the service. Registrations for the same host at the same time share one host probe; the host's addresses stay published until the last service using them is unregistered.
+
+<details><summary>Example</summary>
+<p>
+
+Publish a service on the local link; Close says goodbye.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/mdns"
+)
+
+func main() {
+	r, err := mdns.NewResponder()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer r.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	svc, err := r.RegisterService(ctx, mdns.Service{
+		Instance: "Kitchen notes",
+		Service:  "_notes._tcp",
+		Port:     8080,
+		Text:     []string{"version=2"},
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("registered as", svc.Instance) // "Kitchen notes (2)" if the name was taken
+}
+```
+
+</p>
+</details>
+
 <a name="Responder.Unregister"></a>
 ### func (\*Responder) Unregister
 
@@ -211,5 +413,64 @@ func (r *Responder) Unregister(name string)
 ```
 
 Unregister stops answering for name.
+
+<a name="Responder.UnregisterService"></a>
+### func (\*Responder) UnregisterService
+
+```go
+func (r *Responder) UnregisterService(svc Service) error
+```
+
+UnregisterService stops answering for svc, the value RegisterService returned, and sends goodbye packets so browsers remove it at once.
+
+<a name="Service"></a>
+## type Service
+
+Service is one DNS\-SD service instance (RFC 6763), such as a printer called "Office" of type "\_ipp.\_tcp" in domain "local".
+
+```go
+type Service struct {
+    // Instance is the user-visible instance name: any UTF-8 text of at
+    // most 63 bytes, dots included.
+    Instance string
+
+    // Service is the service type: an underscore name of at most 15
+    // characters after the underscore, then "_tcp" or "_udp", for
+    // example "_myapp._tcp".
+    Service string
+
+    // Domain is the domain; "" means "local".
+    Domain string
+
+    // Host is the host name the service runs on, for example
+    // "laptop.local". RegisterService uses the first label of
+    // os.Hostname plus ".local" when it is "".
+    Host string
+
+    // Port is the TCP or UDP port.
+    Port uint16
+
+    // Text holds the TXT record strings, usually "key=value" pairs
+    // (RFC 6763 6). Each is at most 255 bytes.
+    Text []string
+
+    // Addrs are the addresses of Host. When Host is already registered
+    // with Register (or by another service), RegisterService uses those
+    // addresses instead; when Addrs is empty and Host is not, it uses the
+    // addresses of the responder's interfaces. When another responder on
+    // the link answers for Host, RegisterService publishes no addresses
+    // and returns the ones that responder gave.
+    Addrs []netip.Addr
+}
+```
+
+<a name="ResolveService"></a>
+### func ResolveService
+
+```go
+func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error)
+```
+
+ResolveService looks up the host, port, TXT strings and addresses of one instance of service, as a BrowseEvent names it. It queries for the SRV and TXT records, then for the host's addresses, resending every second, and returns once it has the SRV record, at least one address and the TXT record (or a second after the first two, without TXT). Give ctx a deadline: if it passes first, ResolveService returns ErrNotFound; if ctx is cancelled, ctx.Err(). IPv6 link\-local addresses (fe80::/10) come without a zone, since the interface the answer arrived on is not known: add the zone of the interface to use (with [netip.Addr.WithZone]) before dialling one.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

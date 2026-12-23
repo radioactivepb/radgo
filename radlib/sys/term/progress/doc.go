@@ -1,0 +1,57 @@
+// Package progress shows progress bars and spinners that redraw in place
+// on a terminal, and prints a plain line now and then otherwise.
+//
+// Create a [Display] with [New], add bars with [Display.Bar] or
+// [Display.Spinner], update them from any goroutine, and call
+// [Display.Close] at the end:
+//
+//	d := progress.New(nil)
+//	b := d.Bar("download", size, &progress.BarOptions{Unit: progress.Bytes})
+//	io.Copy(f, b.Reader(resp.Body))
+//	b.Done()
+//	d.Close()
+//
+// # Live and plain output
+//
+// On a terminal (Mode Auto or Live) the bars sit at the bottom of the
+// screen and redraw every Interval. A bar that is done leaves the live
+// area and stays above it as a finished line. Lines written to
+// [Display.Writer] also appear above the bars. When the output is not a
+// terminal (Mode Plain, or Auto with a pipe or file), each bar prints a
+// line at most every PlainInterval and one when it ends, so logs stay
+// short.
+//
+// The live area starts on the cursor's line: end text written to Out
+// before [New] with a line break, or it is replaced. [Display.Writer] is
+// for whole lines: text without a line break waits for one (or for
+// Close, or 4 KiB). Do not prompt for input while a live display runs.
+//
+// A live display draws only what fits: bars wider than the terminal are
+// cut, and when there are more bars than rows, the rest are counted on
+// one line. It follows resizes: the bars are drawn again once the size
+// has stopped changing for 0.3 seconds, and until then they stand
+// still (Writer output and bars that end do not wait). A window made too
+// short, or so narrow that the bars wrap to more rows than it has,
+// scrolls the top bars off, where they cannot be drawn again. The bars
+// then stand still for up to three seconds, and are drawn again, all of
+// them once, if the window has room again by then. If it has not, or
+// Writer output or a bar that ends cannot wait, the bars are drawn in
+// the rows there are, and the rows that scrolled off stay in the
+// scrollback as a copy. The cursor is not hidden unless
+// [Options].HideCursor is set.
+//
+// Bars and spinners use block and braille characters, or ASCII when
+// [Options].ASCII is set, TERM is "linux" (the Linux console) or the
+// locale is not UTF-8.
+//
+// # Text
+//
+// Labels and failure messages lose escape sequences and controls.
+// [Bar.SetText] keeps SGR colour codes and drops the rest.
+//
+// # Status
+//
+// Experimental: new in 0.3 (radgo #15). Tested through a pseudo-terminal
+// and the [git.radon.win/radon/radgo/radlib/text/vt] screen on Linux and
+// macOS. The Windows console path builds but has not yet been run.
+package progress

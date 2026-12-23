@@ -99,14 +99,20 @@ const (
 
 // Extended window styles (WS_EX_*).
 const (
-	WS_EX_TOPMOST     = 0x00000008
-	WS_EX_ACCEPTFILES = 0x00000010
-	WS_EX_TRANSPARENT = 0x00000020
-	WS_EX_TOOLWINDOW  = 0x00000080
-	WS_EX_WINDOWEDGE  = 0x00000100
-	WS_EX_APPWINDOW   = 0x00040000
-	WS_EX_LAYERED     = 0x00080000
-	WS_EX_NOACTIVATE  = 0x08000000
+	WS_EX_DLGMODALFRAME = 0x00000001
+	WS_EX_TOPMOST       = 0x00000008
+	WS_EX_ACCEPTFILES   = 0x00000010
+	WS_EX_TRANSPARENT   = 0x00000020
+	WS_EX_TOOLWINDOW    = 0x00000080
+	WS_EX_WINDOWEDGE    = 0x00000100
+	WS_EX_APPWINDOW     = 0x00040000
+	WS_EX_LAYERED       = 0x00080000
+	WS_EX_NOACTIVATE    = 0x08000000
+)
+
+// GetWindow relations (GW_*).
+const (
+	GW_OWNER = 4
 )
 
 // Class styles (CS_*).
@@ -354,6 +360,16 @@ const (
 	TME_CANCEL    = 0x80000000
 )
 
+// FlashWindowEx flags (FLASHW_*).
+const (
+	FLASHW_STOP      = 0x0 // stop flashing and restore the window
+	FLASHW_CAPTION   = 0x1 // flash the caption
+	FLASHW_TRAY      = 0x2 // flash the task bar button
+	FLASHW_ALL       = 0x3 // FLASHW_CAPTION | FLASHW_TRAY
+	FLASHW_TIMER     = 0x4 // flash until FLASHW_STOP
+	FLASHW_TIMERNOFG = 0xC // flash until the window comes to the foreground
+)
+
 // DPI awareness contexts (DPI_AWARENESS_CONTEXT pseudo-handles).
 const (
 	DPI_AWARENESS_CONTEXT_UNAWARE              = ^uintptr(0)     // -1
@@ -458,6 +474,12 @@ const (
 
 	RRF_RT_REG_SZ    = 0x00000002
 	RRF_RT_REG_DWORD = 0x00000010
+)
+
+// SHChangeNotify events and flags.
+const (
+	SHCNE_ASSOCCHANGED = 0x08000000
+	SHCNF_IDLIST       = 0x0000
 )
 
 // Error codes that callers compare against.

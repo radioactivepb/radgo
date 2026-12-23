@@ -34,6 +34,9 @@
 # minisign, ...): apt on Linux, Homebrew on macOS, MSYS2 + Chocolatey on
 # Windows. A test whose tool is missing skips, so a failed install is a
 # warning and the skip count in the summary shows what did not run.
+# LibreOffice is installed on linux-amd64 only, when the radlib tree is
+# tested, and radlib/doc's office interop tests run with it in their own
+# step (radgo #9).
 #
 # Which jobs. The GitHub account is on the Free plan: 20 jobs at once, 5 of
 # them macOS, shared by every branch. So a newer push cancels the branch's
@@ -196,7 +199,7 @@ jobs:
           fi
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
           pkgs=
-          if [ "$RADLIB" = true ]; then pkgs="./radlib/..."; fi
+          if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
           if [ -n "$pkgs" ]; then run=true; else run=false; echo "no Go tree changed: nothing to test"; fi
           echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
@@ -212,7 +215,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Each old repository had 30 minutes for its own tree, tools included;
     # this runs both. go test's -timeout (20m) is per package binary.
-    timeout-minutes: 60
+    # linux-amd64 also installs LibreOffice and runs the office interop
+    # step (radgo #9), so the limit has room for it.
+    timeout-minutes: 75
     env:
       PKGS: ${{ needs.plan.outputs.pkgs }}
     steps:
@@ -240,11 +245,41 @@ jobs:
         # from source on macos-15-intel, Dec 20) must not use up the job.
         timeout-minutes: 25
         continue-on-error: true
+        env:
+          # LibreOffice for the office interop step below: Linux amd64
+          # only, when the radlib tree is tested (radgo #9).
+          RADGO_LIBREOFFICE: ${{ (matrix.name == 'linux-amd64' && contains(needs.plan.outputs.pkgs, 'radlib')) && '1' || '' }}
         run: scripts/ci-install-tools.sh "${{ steps.msys2.outputs.msys2-location }}"
       - name: environment
         env:
           GOARCH: ${{ matrix.goarch }}
         run: go version && go env GOOS GOARCH GOTOOLCHAIN && echo "packages=$PKGS"
+      - name: close the shell's full-screen windows
+        # The windows-11-arm image starts with the "Microsoft account" setup
+        # page over the whole desktop, above every topmost window, so no
+        # test's window can be seen (Dec 22). End the process that shows it.
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(long p);
+          [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+          '@
+          foreach ($try in 1..5) {
+            $h = [W.U]::GetAncestor([W.U]::WindowFromPoint((200L -shl 32) -bor 200L), 2)
+            $c = New-Object Text.StringBuilder 256; [void][W.U]::GetClassNameW($h, $c, 256)
+            $t = New-Object Text.StringBuilder 256; [void][W.U]::GetWindowTextW($h, $t, 256)
+            $id = 0; [void][W.U]::GetWindowThreadProcessId($h, [ref]$id)
+            $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+            "at (200,200): class $c, title '$t', process $($p.ProcessName)"
+            if ("$c" -notin 'Windows.UI.Core.CoreWindow', 'ApplicationFrameWindow') { break }
+            Stop-Process -Id $id -Force
+            Start-Sleep -Seconds 2
+          }
       - name: build (CGO_ENABLED=0)
         env:
           GOARCH: ${{ matrix.goarch }}
@@ -254,6 +289,11 @@ jobs:
         id: test
         env:
           GOARCH: ${{ matrix.goarch }}
+          # radlib/sys/screenshot's live tests (radgo #23); they skip
+          # without an interactive desktop.
+          RADLIB_SCREENSHOT_LIVE: "1"
+          # sys/nowplaying opens a real media session and reads it back.
+          RADLIB_NOWPLAYING_LIVE: "1"
         run: |
           set -o pipefail
           args=(-json -timeout 20m)
@@ -279,12 +319,183 @@ jobs:
           # reads these, since artifact downloads need a host the lead may not reach.
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+      - name: Windows end-to-end (RADUI_E2E=1)
+        # Real windows, popups, OLE and UI Automation on the runner's
+        # desktop (radgo #36). The tests skip with a reason when the
+        # session has no interactive desktop.
+        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADUI_E2E: "1"
+        # -p 1: one test binary at a time, so no other test's window
+        # takes activation from a popup under test.
+        run: |
+          rc=0
+          go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
+            ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
+          # The test output and build errors (build-output events), as -v shows them.
+          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/e2e.json" "${{ matrix.name }} e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
+      - name: macOS end-to-end (RADUI_E2E=1)
+        # Real Cocoa windows, popups, menus, file panels, text input and
+        # NSAccessibility in the runner's logged-in session (radgo #36). A
+        # test that cannot work there skips with a reason.
+        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADUI_E2E: "1"
+        # -p 1: one test binary at a time, so no other test's window takes
+        # the keyboard from the one under test.
+        run: |
+          rc=0
+          go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
+            ./radui/window ./radui/a11y ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
+          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/e2e.json" "${{ matrix.name }} e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
+          exit $rc
+      - name: service end-to-end (RADLIB_SERVICE_E2E=1)
+        # radlib/sys/service against the real service manager (radgo #14):
+        # systemd system units and socket activation on Linux, launchd
+        # daemons on macOS (both with sudo), the SCM on Windows (the
+        # runner is an administrator). Each test removes what it installed.
+        if: always() && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          pkg=git.radon.win/radon/radgo/radlib/sys/service
+          bin="$RUNNER_TEMP/service-e2e.test"
+          out="$RUNNER_TEMP/service-e2e.json"
+          [ "$RUNNER_OS" = Windows ] && bin="$bin.exe"
+          go test -c -o "$bin" ./radlib/sys/service
+          : > "$out"
+          rc=0
+          # run [sudo] REGEXP: the test binary's output, as go test -json.
+          run() {
+            local pre=(env) # never empty: bash would run VAR=1 as a command
+            if [ "$1" = sudo ]; then pre=(sudo env); shift; fi
+            "${pre[@]}" RADLIB_SERVICE_E2E=1 "$bin" -test.v=test2json -test.count=1 -test.timeout=5m -test.run "$1" 2>&1 |
+              go tool test2json -t -p "$pkg" >> "$out" || rc=1
+          }
+          case "$RUNNER_OS" in
+          Linux) run sudo '^TestE2ELinux(System|Socket)$'; run '^TestE2ELinuxUser$' ;;
+          macOS) run sudo '^TestE2EDarwin' ;;
+          Windows) run '^TestE2EWindows$' ;;
+          esac
+          rm -f "$bin"
+          jq -rj 'select(.Action=="output") | .Output' "$out" | tr -d '\r'
+          scripts/gotest-summary.sh "$out" "${{ matrix.name }} service e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
+          if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
+          exit $rc
+      - name: app install end-to-end (macOS)
+        # radlib/app/install with a real bundle, /Applications, Trash and
+        # Launch Services (radgo #106), through the smoke kit's helper: the
+        # app moves itself, the moved copy says where it is and that macOS
+        # opens its file type with it, and then uninstalls itself.
+        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          rc=0
+          fail() { echo "FAILED-TEST install-e2e $1"; rc=1; }
+          dir="$RUNNER_TEMP/install-e2e"; mkdir -p "$dir"
+          (cd testing/helpers/qa2sys && go build -o "$dir/qa2sys" .)
+          # step NAME PROGRAM ARGS: runs it, shows and keeps its output.
+          step() { local n="$1"; shift; echo "== $n"; "$@" > "$dir/$n.txt" 2>&1 || true; cat "$dir/$n.txt"; }
+          has() { grep -q "^$2" "$dir/$1.txt" || fail "$1: no line '$2'"; }
+          step make-bundle "$dir/qa2sys" install make-bundle "$dir"
+          has make-bundle 'RESULT PASS'
+          step install "$dir/qa2sys.app/Contents/MacOS/qa2sys" install
+          has install 'RESULT PASS'
+          app=$(sed -n 's/^installed in: //p' "$dir/install.txt")
+          exe="${app:-/Applications/qa2sys.app}/Contents/MacOS/qa2sys"
+          [ -x "$exe" ] || fail "install: no $exe"
+          [ ! -e "$dir/qa2sys.app" ] || fail "install: the bundle did not move"
+          step status "$exe" install status
+          has status 'partial: no'
+          has status 'running installed copy: yes'
+          has status 'opens .qa2 files: win.radon.qa2sys'
+          step uninstall "$exe" uninstall
+          has uninstall 'RESULT PASS'
+          [ ! -e "$exe" ] || fail "uninstall: $exe is still there"
+          step after "$dir/qa2sys" install status
+          has after 'not installed'
+          rm -rf "$dir"
+          exit $rc
+      - name: elevate end-to-end (RADLIB_ELEVATE_E2E=1)
+        # radlib/sys/elevate through real ShellExecuteEx runas (radgo #21).
+        # The runner is already elevated, so runas shows no prompt; the
+        # tests copy their binary under Program Files and remove it. One
+        # runs the caller as a new local standard user and deletes the
+        # account; the loop below deletes one that a killed run left.
+        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADLIB_ELEVATE_E2E: "1"
+        run: |
+          rc=0
+          go test -json -count=1 -timeout 5m -run '^TestE2EWindows' ./radlib/sys/elevate > "$RUNNER_TEMP/elevate-e2e.json" || rc=$?
+          export MSYS_NO_PATHCONV=1
+          { net user || true; } | tr -s ' \r' '\n\n' | { grep '^radlibe2e' || true; } | while read -r u; do
+            echo "::warning::deleting the leftover test account $u"
+            net user "$u" /delete </dev/null || true
+          done
+          unset MSYS_NO_PATHCONV
+          { grep -v '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/elevate-e2e.json" "${{ matrix.name }} elevate e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
+      - name: office interop (LibreOffice)
+        # radlib/doc's writers and readers against LibreOffice (radgo #9):
+        # our docx, xlsx, odt and ods files load, convert and read back,
+        # and LibreOffice's re-saves read back. Linux amd64 only; skips
+        # when the install step could not install soffice.
+        # The tests are named ...LibreOffice; the main step skips them
+        # (SOFFICE is not set there).
+        if: always() && matrix.name == 'linux-amd64' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        timeout-minutes: 12
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          if ! command -v soffice >/dev/null || ! soffice --version; then
+            echo "::warning::soffice not installed or not working: office interop tests skipped"
+            exit 0
+          fi
+          rc=0
+          SOFFICE=soffice go test -json -count=1 -p 2 -timeout 10m -run 'LibreOffice' ./radlib/doc/... > "$RUNNER_TEMP/office.json" || rc=$?
+          { grep -v '^{' "$RUNNER_TEMP/office.json" || true; }
+          scripts/gotest-summary.sh "$RUNNER_TEMP/office.json" "${{ matrix.name }} office interop" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/office.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: test-${{ matrix.name }}
-          path: ${{ runner.temp }}/test.json
+          path: |
+            ${{ runner.temp }}/test.json
+            ${{ runner.temp }}/e2e.json
+            ${{ runner.temp }}/office.json
           retention-days: 7
       - name: tests left no files behind (radlib-go #172)
         if: always() && steps.test.outcome != 'skipped'

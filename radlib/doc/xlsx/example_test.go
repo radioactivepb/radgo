@@ -3,6 +3,9 @@ package xlsx_test
 import (
 	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log"
 	"time"
 
@@ -91,4 +94,67 @@ func ExampleFormatNumber() {
 	//  3/4
 	// Tuesday, December 9, 2025 12:00 PM
 	// 36:00
+}
+
+// Highlight values and limit input to a list.
+func ExampleSheetWriter_AddConditionalFormat() {
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Scores")
+	for _, v := range []int{3, 8, -1, 6} {
+		s.WriteRow(v, "")
+	}
+	s.AddConditionalFormat(xlsx.ConditionalFormat{
+		Ranges: []xlsx.Range{{FromCol: 0, FromRow: 0, ToCol: 0, ToRow: 3}},
+		Rules: []xlsx.Rule{{
+			Type: xlsx.RuleCellIs, Operator: "greaterThan", Formulas: []string{"5"},
+			Style: &xlsx.Style{Bold: true, Fill: color.NRGBA{0xC6, 0xEF, 0xCE, 0xFF}},
+		}},
+	})
+	s.AddValidation(xlsx.Validation{
+		Ranges: []xlsx.Range{{FromCol: 1, FromRow: 0, ToCol: 1, ToRow: 3}},
+		Type:   "list", List: []string{"pass", "fail"},
+	})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	vals, _ := wb.Sheets[0].Validations()
+	fmt.Println(cfs[0].Ranges[0], cfs[0].Rules[0].Operator, cfs[0].Rules[0].Formulas[0])
+	fmt.Println(vals[0].Ranges[0], vals[0].List)
+	// Output:
+	// A1:A4 greaterThan 5
+	// B1:B4 [pass fail]
+}
+
+func ExampleSheetWriter_AddImage() {
+	// A 2x1 pixel PNG; usually os.ReadFile("logo.png").
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	var pic bytes.Buffer
+	png.Encode(&pic, img)
+
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Report")
+	s.WriteRow("Total", 42)
+	// At C2, 32 points wide; the height follows the aspect ratio.
+	s.AddImage(xlsx.Image{
+		Anchor:  xlsx.Anchor{From: xlsx.Marker{Col: 2, Row: 1}, Width: 32},
+		Data:    pic.Bytes(),
+		AltText: "Logo",
+	})
+	s.AddComment(xlsx.Comment{Col: 1, Row: 0, Author: "Ann", Text: "Checked"})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	imgs, _ := wb.Sheets[0].Images()
+	notes, _ := wb.Sheets[0].Comments()
+	a := imgs[0].Anchor
+	fmt.Println(xlsx.CellName(a.From.Col, a.From.Row), a.Width, a.Height, imgs[0].ContentType)
+	fmt.Println(xlsx.CellName(notes[0].Col, notes[0].Row), notes[0].Author, notes[0].Text)
+	// Output:
+	// C2 32 16 image/png
+	// B1 Ann Checked
 }

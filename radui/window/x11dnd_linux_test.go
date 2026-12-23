@@ -8,9 +8,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
-	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
+	"git.radon.win/radon/radgo/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 )
 
 // TestX11DropFakeLimits: a source lists 1000 types (more than it was
@@ -147,6 +148,94 @@ func TestX11DropFakeLimits(t *testing.T) {
 	})
 	if slices.ContainsFunc(a.queue, func(e Event) bool { _, ok := e.(DropEvent); return ok }) {
 		t.Error("a position from another source was reported")
+	}
+}
+
+// TestX11DropExpiredBacklog is N22 of #76 comment 6520: a deterministic
+// guard for S5 of comment 6486, which TestX11DropStalledE2E/flood
+// catches only part of the time. The source-gone deadline has passed,
+// and more packets than the connection's 512-packet channel holds are
+// in the socket, the last an XdndPosition from the source. dropExpired
+// must read them before it ends the drag.
+func TestX11DropExpiredBacklog(t *testing.T) {
+	// The socket buffer holds fewer packets than the flood, so it is
+	// written from another goroutine; the server answers dropExpired's
+	// round trip only once all of it is written, so it all comes first.
+	written := make(chan struct{})
+	var armed atomic.Bool
+	s, a, xb := x11Fake(t, x11test.Options{Handle: func(r *x11test.Request) bool {
+		if r.Major == x11test.OpGetInputFocus && armed.Load() {
+			select {
+			case <-written:
+			case <-time.After(3 * time.Second):
+			}
+		}
+		return false
+	}})
+	if !xb.dnd.ok {
+		t.Fatal("XDND not set up")
+	}
+	_, ww := x11FakeWindow(t, a)
+	cl := s.Requests()[0].C
+	as := &xb.dnd.atoms
+	const src, other = 0x900001, 0x900002
+	var dropped, left bool
+	x11Watchdog(t, s, func() {
+		xb.dnd.in = x11DropIn{win: ww, src: src, entered: true, goneAt: time.Now().Add(-time.Millisecond)}
+		defer func() { xb.dnd.in = x11DropIn{} }()
+		armed.Store(true)
+		go func() {
+			defer close(written)
+			for range 2000 {
+				// Another source's positions: ignored, and no sign
+				// that the drag's source is alive.
+				m := as.PositionMsg(ww.id, other, 10, 10, 0, as.ActionCopy)
+				cl.Event(0, m[:])
+			}
+			m := as.PositionMsg(ww.id, src, 10, 10, 0, as.ActionCopy)
+			cl.Event(0, m[:])
+		}()
+		xb.dropExpired()
+		armed.Store(false)
+		dropped = xb.dnd.in.win == nil
+		for e := range a.Poll() {
+			if de, ok := e.(DropEvent); ok && de.Kind == DropLeave {
+				left = true
+			}
+		}
+	})
+	if dropped || left {
+		t.Errorf("drag ended (%v) with DropLeave (%v) although the source's position was queued", dropped, left)
+	}
+}
+
+// TestX11DragPressGrabbedButton8 is N23 of #76 comment 6520: the core
+// state carries buttons 1 to 5 only, so a press of button 1 made while
+// button 8 is held must not be taken as the start of the implicit grab.
+// Button 8 was pressed while a popup held the pointer, so no implicit
+// grab began, and none ends at the drag's release.
+func TestX11DragPressGrabbedButton8(t *testing.T) {
+	s, a, xb := x11Fake(t, x11test.Options{})
+	_, ww := x11FakeWindow(t, a)
+	var dropped bool
+	x11Watchdog(t, s, func() {
+		defer func() { xb.ptrGrab = false; ww.held = ww.held[:0]; xb.dnd.out = nil }()
+		xb.ptrGrab = true
+		ww.held = append(ww.held, ButtonBack)
+		xb.dndPress(ww, x11.InputEvent{Detail: 8, RootX: 150, RootY: 150, X: 50, Y: 50})
+		xb.ptrGrab = false // the popup's grab ends while button 8 is held
+		ww.held = append(ww.held, ButtonLeft)
+		xb.dndPress(ww, x11.InputEvent{Detail: 1, RootX: 150, RootY: 150, X: 50, Y: 50})
+		xb.dnd.out = &x11Drag{win: ww, byButton: true}
+		rel := x11.InputEvent{Detail: 1, State: 0x100, RootX: 500, RootY: 500, X: 400, Y: 400}
+		if !xb.dragging(ww, x11.EvButtonRelease, rel) {
+			t.Fatal("release not taken by the drag")
+		}
+		ungrab := x11.InputEvent{Mode: 2, RootX: 500, RootY: 500, X: 400, Y: 400}
+		dropped = xb.dragging(ww, x11.EvEnterNotify, ungrab)
+	})
+	if dropped {
+		t.Error("ungrab crossing dropped, but no implicit grab began at the press of button 1")
 	}
 }
 

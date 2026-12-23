@@ -6,7 +6,14 @@
 // (KDE Plasma 5.27+, GNOME 48+, Hyprland and others). There the user is
 // in charge: the desktop may ask them to confirm or change each key, and
 // the key a program asks for is only a suggestion. On macOS it uses
-// Carbon's RegisterEventHotKey.
+// Carbon's RegisterEventHotKey. On Windows it uses RegisterHotKey on a
+// hidden window with its own thread: Windows reports only the press, so
+// the key is polled every 15 ms while held to report the release (push to
+// talk works; the release can come late while an elevated program or the
+// secure desktop has the keyboard). Holding the keys gives one press, not
+// repeats. A combination another program or Windows itself holds (many
+// Win+ keys, and F12 while a debugger is attached) gives ErrInUse.
+// Configure and HandleEvent do nothing there.
 //
 //	hk, err := hotkey.Register(ctx, hotkey.Options{AppID: "org.example.App"},
 //		hotkey.Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
@@ -21,13 +28,16 @@
 // (F20 on a Mac, where F21 to F24 give ErrBadKeys), and Space, Tab,
 // Return, Escape, Backspace, Delete, Insert, Home, End,
 // PageUp, PageDown, Up, Down, Left, Right, and punctuation such as
-// Minus, Equal, Comma, Period, Slash.
+// Minus, Equal, Comma, Period, Slash. On Windows punctuation names the
+// key at that place on a US keyboard, whatever it types on the user's
+// layout.
 //
 // # Status
 //
 // Experimental: the GlobalShortcuts portal path has been tested against a
 // fake portal on a private bus, not against xdg-desktop-portal or a real
 // compositor. The macOS Carbon path compiles but has never run on a Mac.
+// The Windows backend is new in 0.3 and untested on real machines.
 package hotkey
 
 import (
@@ -68,6 +78,10 @@ type Options struct {
 var (
 	ErrUnavailable = errors.New("hotkey: global shortcuts are not available")
 	ErrBadKeys     = errors.New("hotkey: cannot parse keys")
+	// ErrInUse means another program (or Windows itself, for many Win+
+	// keys) already holds the key combination. Register returns it
+	// wrapped with the keys, on Windows (ERROR_HOTKEY_ALREADY_REGISTERED).
+	ErrInUse = errors.New("hotkey: key combination already in use")
 )
 
 // Modifier bits.

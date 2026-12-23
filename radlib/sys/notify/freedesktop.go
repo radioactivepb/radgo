@@ -8,10 +8,10 @@ import (
 	"image"
 	"image/draw"
 	"net/url"
-	"os"
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
@@ -38,7 +38,7 @@ func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, e
 	default:
 		return nil, "", ErrUnavailable
 	}
-	if sandboxed() {
+	if sandbox.Any() { // the portal is the supported way there
 		if b, kind, err := try(openPortal); err == nil {
 			return b, kind, nil
 		}
@@ -51,15 +51,6 @@ func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, e
 		return b, kind, nil
 	}
 	return nil, "", err
-}
-
-// sandboxed reports whether the program runs inside Flatpak or Snap,
-// where the portal is the supported way to notify.
-func sandboxed() bool {
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return true
-	}
-	return os.Getenv("SNAP") != ""
 }
 
 type freedesktop struct {

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // The app's drags with lost releases, late or missing answers and
@@ -393,7 +393,8 @@ func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0, 0) }
 // before the source is taken as gone. The flood case (S5 of #76 comment
 // 6486) queues 2000 ignored XdndPositions from another window before the
 // XdndDrop, more than the connection's 512-packet channel holds, as a
-// fast mouse's motion would during the stall.
+// fast mouse's motion would during the stall. It catches the old bug only
+// part of the time; TestX11DropExpiredBacklog is the deterministic guard.
 func TestX11DropStalledE2E(t *testing.T) {
 	if x11DropGoneWait != time.Second {
 		t.Fatalf("x11DropGoneWait %v: the stall below assumes 1s", x11DropGoneWait)

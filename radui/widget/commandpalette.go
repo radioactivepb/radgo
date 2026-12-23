@@ -10,7 +10,11 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// Command is one entry of a CommandPalette.
+// Command is one entry of a CommandPalette. A Command made from an
+// Action (Action.Command, ActionCommands, or MenuCommands of an item
+// made by Action.MenuItem) follows the action: the palette sets its
+// Title, Shortcut, Disabled and Run from the action again before it
+// filters and while it shows.
 type Command struct {
 	// Title is the command's name, what the user types to find it and
 	// what screen readers read out ("Save File", "View: Zoom In").
@@ -25,6 +29,9 @@ type Command struct {
 	Run func()
 	// Disabled commands are listed muted and cannot be run.
 	Disabled bool
+
+	act       *Action // the action the command shows (Action.Command), or nil
+	actPrefix string  // put before the action's label in Title ("File: ")
 }
 
 // DefaultPaletteWidth is the width cap, in logical pixels, of a
@@ -81,16 +88,15 @@ type CommandPalette struct {
 	m     *fuzzy.Matcher
 }
 
-// NewCommandPalette returns a palette of cmds. placeholder in the search
-// field reads "Type a command".
+// NewCommandPalette returns a palette of cmds. The search field's
+// placeholder is the Root's Strings.CommandPlaceholder ("Type a
+// command" in English).
 func NewCommandPalette(cmds []Command) *CommandPalette {
 	p := &CommandPalette{Commands: cmds}
-	p.field = NewTextField("Type a command")
-	p.field.Label = "Command"
+	p.field = NewTextField("")
 	p.field.OnChange = func(string) { p.refilter() }
 	p.field.OnKey = p.key
 	p.list = NewList(0, p.rowText)
-	p.list.Label = "Commands"
 	p.list.SetFocusable(false) // the keyboard stays in the field
 	p.list.PaintRow = p.paintRow
 	p.list.accessHook = p.accessRow
@@ -100,11 +106,22 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 			p.run(i)
 		}
 	}
-	p.empty = NewLabel("No matching commands")
+	p.empty = NewLabel("")
 	p.empty.SetHidden(true)
 	p.SetChildren(Column(p.field, p.list, p.empty).WithPadding(Pad(8)).WithGap(6))
+	p.stringsChanged()
 	p.refilter()
 	return p
+}
+
+// stringsChanged takes the field's placeholder and the children's
+// names from the Root's Strings.
+func (p *CommandPalette) stringsChanged() {
+	str := stringsOf(p)
+	p.field.Placeholder = str.CommandPlaceholder
+	p.field.Label = str.Command
+	p.list.Label = str.Commands
+	p.empty.SetText(str.NoMatchingCommands)
 }
 
 // SetCommands replaces the commands and refreshes the results for the
@@ -181,6 +198,7 @@ func (r *Root) ShowCommandPalette(p *CommandPalette) {
 
 // refilter ranks the commands against the query and shows the result.
 func (p *CommandPalette) refilter() {
+	p.syncCommands()
 	q := p.field.Text()
 	p.query = q
 	p.hits = p.hits[:0]
@@ -467,6 +485,30 @@ func (p *CommandPalette) Event(e Event) bool {
 	return ok
 }
 
+// syncCommands brings the commands made from actions up to date, and
+// reports whether a title changed.
+func (p *CommandPalette) syncCommands() bool {
+	changed := false
+	for i := range p.Commands {
+		if p.Commands[i].syncAction() {
+			changed = true
+		}
+	}
+	return changed
+}
+
+// syncActions brings a showing palette up to date after an action
+// changed: a new title filters again, other changes repaint
+// (actionSyncer).
+func (p *CommandPalette) syncActions() {
+	if p.syncCommands() {
+		p.refilter()
+		return
+	}
+	p.announceSelection()
+	p.Invalidate()
+}
+
 // MenuCommands returns the commands for items, as a command palette's
 // source from an app's menus: every item that has an Action becomes a
 // Command titled "Menu: Item" (submenus add their titles, "File: Recent:
@@ -474,21 +516,27 @@ func (p *CommandPalette) Event(e Event) bool {
 // runs, and Checked and Role are not carried over, so call MenuCommands
 // (or MenuBar.Commands) again, and SetCommands, each time before showing
 // a palette built from menus whose state changes. Separators and items
-// without an Action are left out.
+// without an Action are left out. An item made by Action.MenuItem gives a
+// command that follows its action, in the palette, whatever changes
+// later (see Command).
 func MenuCommands(title string, items []*MenuItem) []Command {
 	var out []Command
 	for _, it := range items {
-		if it.Separator {
+		if it == nil || it.Separator {
 			continue
 		}
-		name := it.Label
+		it.syncAction()
+		prefix := ""
 		if title != "" {
-			name = title + ": " + it.Label
+			prefix = title + ": "
 		}
+		name := prefix + it.Label
 		if it.Submenu != nil {
 			out = append(out, MenuCommands(name, it.Submenu)...)
 		}
-		if it.Action != nil {
+		if it.act != nil {
+			out = append(out, Command{Title: name, Shortcut: it.Shortcut, Run: it.Action, Disabled: it.Disabled, act: it.act, actPrefix: prefix})
+		} else if it.Action != nil {
 			out = append(out, Command{Title: name, Shortcut: it.Shortcut, Run: it.Action, Disabled: it.Disabled})
 		}
 	}

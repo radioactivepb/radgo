@@ -10,6 +10,8 @@ Package keys turns Linux evdev keycodes into the bytes a terminal sends to the p
 
 Two key spaces are used, and each function says which it takes: Encode, KittyKey, IsModifier, USRune, USText, KeyForRune and KeyForRuneShifted use Linux evdev codes (the Key... constants); EncodeKeypad and KittyCodeForSym take X11 keysyms. Modes, passed by value, are the terminal modes in force at the key press.
 
+The other direction, from the bytes a terminal sends to keys, is [Decoder](<#Decoder>), for programs that read a terminal in raw mode (line editors, TUIs). Its results use the same Key... constants and [Mods](<#Mods>).
+
 ### Status
 
 Experimental: contributed from RadTerm (internal/keys) with package vt. Keys are Linux evdev codes and text assumes US QWERTY; a key type that fits Windows and macOS input too is not decided.
@@ -62,7 +64,15 @@ func main() {
 - [func KittyModifier(code rune) bool](<#KittyModifier>)
 - [func USRune(key uint32) rune](<#USRune>)
 - [func USText(key uint32, shift bool) string](<#USText>)
+- [type Decoder](<#Decoder>)
+  - [func (d \*Decoder) EndPaste(emit func(Input))](<#Decoder.EndPaste>)
+  - [func (d \*Decoder) Feed(p []byte, emit func(Input))](<#Decoder.Feed>)
+  - [func (d \*Decoder) Flush(emit func(Input))](<#Decoder.Flush>)
+  - [func (d \*Decoder) FlushPaste(emit func(Input))](<#Decoder.FlushPaste>)
+  - [func (d \*Decoder) InPaste() bool](<#Decoder.InPaste>)
+  - [func (d \*Decoder) Pending() bool](<#Decoder.Pending>)
 - [type Event](<#Event>)
+- [type Input](<#Input>)
 - [type Key](<#Key>)
   - [func KittyKey(key uint32, m Mods) Key](<#KittyKey>)
 - [type Modes](<#Modes>)
@@ -71,6 +81,18 @@ func main() {
 
 
 ## Constants
+
+<a name="DefaultMaxPaste"></a>Limits of the decoder.
+
+```go
+const (
+    // DefaultMaxPaste is the paste size kept when Decoder.MaxPaste is 0.
+    DefaultMaxPaste = 1 << 20
+    // MaxInputSequence is the longest CSI, SS3 or reply the decoder
+    // reads, in bytes; a longer one is dropped.
+    MaxInputSequence = 256
+)
+```
 
 <a name="KeyEsc"></a>evdev keycodes we care about (linux/input\-event\-codes.h).
 
@@ -466,6 +488,78 @@ func USText(key uint32, shift bool) string
 
 USText is the text key, an evdev code, types on a US layout, shifted or not, or "" for a key that types nothing. It stands in for a keymap that didn't parse.
 
+<a name="Decoder"></a>
+## type Decoder
+
+Decoder turns the bytes a terminal sends into [Input](<#Input>) values: UTF\-8 text, C0 controls (Ctrl\+letter), ESC\-prefixed Alt, CSI and SS3 keys with xterm modifiers, kitty's CSI u form, bracketed paste and replies to queries. It keeps an incomplete sequence between calls to Feed, so input may be split anywhere. An ESC alone is ambiguous (Esc, or the start of a sequence): it stays pending until more bytes come or the reader calls Flush after a quiet gap (50 ms is usual).
+
+Mouse reports and focus events are dropped. A cursor position report for row 1 reads as F3 with modifiers, as the bytes are the same. An OSC, DCS or APC longer than MaxInputSequence (such as a large OSC 52 clipboard reply) is dropped up to its BEL or ST, or up to the next ESC, even across quiet gaps, so none of it is read as typing; keys that send no ESC typed before its end are dropped with it. An ESC alone in that state is the Esc key after a second quiet gap. An over\-long CSI is dropped up to its final byte, the next ESC or a gap.
+
+The zero value is ready to use. A Decoder is not safe for concurrent use.
+
+```go
+type Decoder struct {
+    // MaxPaste is the most bytes of one paste kept; 0 means
+    // DefaultMaxPaste. The rest is dropped and Input.Truncated set.
+    MaxPaste int
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Decoder.EndPaste"></a>
+### func (\*Decoder) EndPaste
+
+```go
+func (d *Decoder) EndPaste(emit func(Input))
+```
+
+EndPaste ends a paste in progress whose end marker will not come, for example after a long quiet gap: it emits the text received so far as one paste. Bytes held because they may start the end marker are dropped. It does nothing when no paste is in progress.
+
+<a name="Decoder.Feed"></a>
+### func (\*Decoder) Feed
+
+```go
+func (d *Decoder) Feed(p []byte, emit func(Input))
+```
+
+Feed decodes p, calling emit for each complete input.
+
+<a name="Decoder.Flush"></a>
+### func (\*Decoder) Flush
+
+```go
+func (d *Decoder) Flush(emit func(Input))
+```
+
+Flush decodes what is pending as if no more bytes will follow it: an ESC alone becomes KeyEsc, ESC and one character become Alt with that character, and an incomplete sequence or character is dropped or replaced with U\+FFFD. A paste in progress stays pending.
+
+<a name="Decoder.FlushPaste"></a>
+### func (\*Decoder) FlushPaste
+
+```go
+func (d *Decoder) FlushPaste(emit func(Input))
+```
+
+FlushPaste emits the text of a paste in progress received so far, as one paste, and goes on with the paste: later text up to the end marker comes as another paste. Use it to show a paste that stalls. It does nothing when no paste is in progress or no text is waiting.
+
+<a name="Decoder.InPaste"></a>
+### func (\*Decoder) InPaste
+
+```go
+func (d *Decoder) InPaste() bool
+```
+
+InPaste reports whether a bracketed paste has started and not yet ended.
+
+<a name="Decoder.Pending"></a>
+### func (\*Decoder) Pending
+
+```go
+func (d *Decoder) Pending() bool
+```
+
+Pending reports whether an incomplete sequence, character or paste is buffered.
+
 <a name="Event"></a>
 ## type Event
 
@@ -483,6 +577,34 @@ const (
     Repeat
     Release
 )
+```
+
+<a name="Input"></a>
+## type Input
+
+Input is one decoded unit of terminal input, as [Decoder](<#Decoder>) reports it. Exactly one of these holds: Key is set (a key that is not a character, such as KeyUp or KeyEnter), Rune is set (a character, possibly with Ctrl or Alt), Paste or Truncated is set (bracketed paste), or Reply is set (an answer to a query).
+
+```go
+type Input struct {
+    // Key is a Key... evdev constant, or 0.
+    Key uint32
+    // Rune is the character typed, or for Ctrl and Alt combinations the
+    // character held with them: Ctrl+A is Rune 'a' with Mods.Ctrl.
+    Rune rune
+    // Mods are the modifiers held, as far as the bytes tell.
+    Mods Mods
+    // Pasted reports a bracketed paste, whose text is Paste (it may be
+    // empty).
+    Pasted bool
+    // Paste is the text of a bracketed paste.
+    Paste string
+    // Truncated reports that the paste was longer than MaxPaste and the
+    // rest was dropped.
+    Truncated bool
+    // Reply is a terminal's answer to a query (DA1, DECRPM, cursor
+    // position, OSC), as received. It aliases no input buffer.
+    Reply []byte
+}
 ```
 
 <a name="Key"></a>

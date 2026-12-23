@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>A</key>
+		<string>1 2</string>
+		<key>B</key>
+		<string>&#34;q&#34; \ $X %i</string>
+	</dict>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>Label</key>
+	<string>org.example.SyncD</string>
+	<key>Nice</key>
+	<integer>5</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/sync/bin/sync d</string>
+		<string>--flag=$HOME</string>
+		<string></string>
+		<string>a&#34;b\c</string>
+		<string>%h</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/var/log/sync.log</string>
+	<key>StandardOutPath</key>
+	<string>/var/log/sync.log</string>
+	<key>ThrottleInterval</key>
+	<integer>2</integer>
+	<key>UserName</key>
+	<string>sync</string>
+	<key>WorkingDirectory</key>
+	<string>/var/lib/sync 100%</string>
+</dict>
+</plist>

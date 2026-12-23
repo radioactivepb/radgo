@@ -44,21 +44,8 @@ func (f *Font) Name(id NameID) string {
 		if raw == nil {
 			continue
 		}
-		score, mac := 0, false
-		switch {
-		case pid == 3 && (eid == 0 || eid == 1 || eid == 10), pid == 0:
-			// Windows symbol fonts (encoding 0) name themselves in
-			// UTF-16 too, as HarfBuzz and fontconfig read them.
-			score = 2
-			if pid == 3 && lang == 0x409 || pid == 0 {
-				score = 4 // the best possible: stop looking
-			}
-		case pid == 1 && eid == 0:
-			score, mac = 1, true
-			if lang == 0 {
-				score = 3
-			}
-		default:
+		score, mac := nameScore(pid, eid, lang)
+		if score == 0 {
 			continue
 		}
 		if score > bestScore {
@@ -72,6 +59,73 @@ func (f *Font) Name(id NameID) string {
 		return macRoman(best)
 	}
 	return utf16BE(best)
+}
+
+// nameScore ranks a name record by the order Name documents: 0 for a
+// record Name never uses, 4 for the best possible. mac reports a Mac
+// Roman record.
+func nameScore(pid, eid, lang uint16) (score int, mac bool) {
+	switch {
+	case pid == 3 && (eid == 0 || eid == 1 || eid == 10), pid == 0:
+		// Windows symbol fonts (encoding 0) name themselves in
+		// UTF-16 too, as HarfBuzz and fontconfig read them.
+		if pid == 3 && lang == 0x409 || pid == 0 {
+			return 4, false
+		}
+		return 2, false
+	case pid == 1 && eid == 0:
+		if lang == 0 {
+			return 3, true
+		}
+		return 1, true
+	}
+	return 0, false
+}
+
+// namesCapped returns the strings Name would return for each ID in want,
+// each cut to at most maxRunes characters, from one pass over the name
+// table. Its cost is the record count plus maxRunes per ID, however many
+// IDs alias one long string.
+func (f *Font) namesCapped(want map[NameID]string, maxRunes int) {
+	type pick struct {
+		raw   data
+		score int
+		mac   bool
+	}
+	n := f.tables[tag("name")]
+	count := int(n.u16(2))
+	strs := n.from(int(n.u16(4)))
+	best := make(map[NameID]pick, len(want))
+	for i := 0; i < count; i++ {
+		r := 6 + 12*i
+		if r+12 > len(n) {
+			break // the records past the table's end read as ID 0 and are absent
+		}
+		nid := NameID(n.u16(r + 6))
+		if _, ok := want[nid]; !ok {
+			continue
+		}
+		score, mac := nameScore(n.u16(r), n.u16(r+2), n.u16(r+4))
+		if score <= best[nid].score {
+			continue
+		}
+		raw := strs.slice(int(n.u16(r+10)), int(n.u16(r+8)))
+		if raw == nil {
+			continue
+		}
+		best[nid] = pick{raw, score, mac}
+	}
+	for id, p := range best {
+		if p.mac {
+			want[id] = macRoman(p.raw[:min(len(p.raw), maxRunes)])
+			continue
+		}
+		u := p.raw[:min(len(p.raw), 2*maxRunes)]
+		if len(u) >= 2 && len(u) < len(p.raw) && utf16.IsSurrogate(rune(u.u16(len(u)-2))) {
+			u = u[:len(u)-2] // do not split a surrogate pair
+		}
+		want[id] = utf16BE(u)
+	}
 }
 
 func utf16BE(b data) string {

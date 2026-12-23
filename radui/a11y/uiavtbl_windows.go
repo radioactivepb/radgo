@@ -10,19 +10,27 @@ import "syscall"
 // 386 that is the number of stack words the stdcall callee pops.
 //
 // A method that receives a double in a floating-point register on amd64
-// or arm64 needs an assembly trampoline (section 10.1), which slice 3
-// adds. Until then its slot answers E_NOTIMPL and reads no argument: the
-// words where its out-parameter would be are not reliable without the
-// trampoline.
+// or arm64 gets an assembly trampoline (section 10.1, uiatramp_*): the
+// thunk goes into trampThunks and the vtable slot holds the trampoline,
+// which moves the double's bits into the integer register the thunk
+// reads and jumps to it. trampThunks is written before the vtable is
+// published (newObject runs this under vtablesOnce before any object
+// exists), so a trampoline never jumps through an empty word.
 func fillVtables() {
 	for i := range nIfaces {
 		for s := range comIfaces[i].methods {
 			m := &comIfaces[i].methods[s]
-			if needsTrampoline(hostABI, m.ps) {
-				vtables[i][s] = syscall.NewCallback(func(this uintptr) uintptr { return uintptr(eNotImpl) })
+			cb := syscall.NewCallback(thunk(i, s, wordsOf(m, hostABI)))
+			if !needsTrampoline(hostABI, m.ps) {
+				vtables[i][s] = cb
 				continue
 			}
-			vtables[i][s] = syscall.NewCallback(thunk(i, s, wordsOf(m, hostABI)))
+			k := trampIndex(hostABI, i, s)
+			if k < 0 || k >= len(trampThunks) {
+				panic("a11y: UIA method " + comIfaces[i].methods[s].name + " needs a trampoline this architecture lacks")
+			}
+			trampThunks[k] = cb
+			vtables[i][s] = trampEntry(k)
 		}
 	}
 }

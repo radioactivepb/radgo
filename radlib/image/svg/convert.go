@@ -31,12 +31,26 @@ type Options struct {
 	Languages []string
 	// MaxNodes bounds the size of the resolved tree, so that <use>
 	// chains cannot multiply a small document into a huge one; 0 means
-	// 100,000, which takes about two seconds to resolve. Raise it for
+	// 100,000, which takes about two seconds to resolve. An element that
+	// is referenced again also counts one node per 256 bytes of its
+	// attributes and text, since they are read again, and dashes and the
+	// segments of shared clip paths one node per 64. Raise it for
 	// very large documents such as detailed maps. A negative value means
 	// no limit, for trusted input only: a document of a few hundred bytes
 	// can then nest <use> references into billions of nodes and exhaust
 	// memory and time.
 	MaxNodes int
+	// Fonts supplies the fonts for <text>. Nil means text is not drawn,
+	// so that a program never reads the system's fonts unless it asks
+	// to. Use SystemFonts() for the installed fonts.
+	Fonts FontSource
+	// MaxTextChars bounds the characters of text laid out per document,
+	// SVG images it references included; 0 means 1<<17 (131,072). Text
+	// past the limit is left out. The glyph outline segments drawn are
+	// bounded at 32 per allowed character, which covers Latin text;
+	// complex glyphs, such as CJK ones, can reach that bound first. A
+	// negative value means neither limit, for trusted input only.
+	MaxTextChars int
 
 	nest *nesting // set for an SVG <image>'s document
 }
@@ -78,7 +92,17 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		// An SVG <image>: share the referencing document's budget.
 		c.budget = opts.nest.budget
 		c.img = opts.nest.img
+		c.textChars = opts.nest.chars
+		c.tcache = opts.nest.tc
 	} else {
+		t := opts.MaxTextChars
+		switch {
+		case t == 0:
+			t = defaultMaxTextChars
+		case t < 0:
+			t = math.MaxInt
+		}
+		c.textChars = &t
 		c.img = &imageBudget{pixels: maxImagePixels, bytes: maxImageBytes}
 		n := opts.MaxNodes
 		switch {
@@ -101,6 +125,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		}
 	}
 	index(root)
+	c.root = root
 
 	// The root's size: width and height, else the viewBox's, else 100.
 	vb, hasVB := parseViewBox(root)
@@ -171,11 +196,21 @@ type conv struct {
 	opts        *Options
 	st          *styler
 	ids         map[string]*Element
-	vp          []gfx.Rect   // viewport stack, for percentages
-	budget      *int         // nodes left, shared with nested SVG images
-	img         *imageBudget // <image> content left, shared likewise
+	vp          []gfx.Rect                  // viewport stack, for percentages
+	budget      *int                        // nodes left, shared with nested SVG images
+	img         *imageBudget                // <image> content left, shared likewise
+	textChars   *int                        // characters of text left, shared likewise
+	tcache      *textCache                  // fonts and glyph outlines used so far
+	anc         map[ancKey]ancVal           // inherited text attributes
+	decoMemo    map[*cascade.Style]uint8    // decorations in force per style
+	filterCosts map[*Element]int            // conversion cost of filter elements
+	read        map[*Element]bool           // big elements read once already, for spendRepeat
+	docStyles   map[*Element]*cascade.Style // styles in document position
+	root        *Element
+	order       map[*Element][2]int32 // pre-order number and last descendant's, for isAncestor
 	images      map[string]*loaded
-	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
+	bounds      map[*Group]gfx.Rect  // finished groups' bounding boxes
+	visual      map[*Group]visualBox // and the boxes they draw inside
 	clipMemo    map[fxKey]clipResult
 	maskMemo    map[fxKey]maskResult
 	patternMemo map[fxKey]paintResult
@@ -184,6 +219,9 @@ type conv struct {
 	// curColors remembers the color property of computed styles.
 	curColors map[*cascade.Style]gfx.Color
 	active    map[*Element]bool // elements being resolved, for reference cycles
+	// noFilter marks elements whose filter is dropped because an
+	// feImage of that filter draws them.
+	noFilter map[*Element]bool
 	// pending holds groups' unresolved clip paths, masks and filters.
 	pending map[*Group]pendingFX
 	// inClip is set while resolving a clipPath's content.
@@ -194,6 +232,9 @@ type conv struct {
 	// context-stroke.
 	ctxPath *Path
 	ctxUsed bool // set when context-fill or context-stroke is resolved
+	// listEntries counts the entries of position lists read, so that
+	// tests can bound them.
+	listEntries int
 }
 
 // axis says what a percentage length is relative to.
@@ -327,6 +368,56 @@ func (c *conv) spend() bool {
 	return *c.budget >= 0
 }
 
+// defaultMaxTextChars is the default of Options.MaxTextChars.
+const defaultMaxTextChars = 1 << 17
+
+// spendN takes n nodes from the budget.
+func (c *conv) spendN(n int) bool {
+	*c.budget -= n
+	return *c.budget >= 0
+}
+
+// spendRepeat charges the budget for reading an element's attributes
+// and character data again, at one node per repeatBytes bytes. The first
+// reading is free: it is linear in the size of the document. What a
+// reference repeats is not, so a big element that is referenced many
+// times costs as many nodes as the work it makes.
+func (c *conv) spendRepeat(e *Element) {
+	n := attrBytes(e)
+	if h, ok := e.href(); ok && e.Name == "image" {
+		// The image itself is decoded once: only its address is looked
+		// up again.
+		n -= len(h) - len(h)/16
+	}
+	for _, ct := range e.Content {
+		n += len(ct.Text)
+	}
+	if n < repeatBytes {
+		return
+	}
+	if !c.read[e] {
+		if c.read == nil {
+			c.read = map[*Element]bool{}
+		}
+		c.read[e] = true
+		return
+	}
+	c.spendN(n / repeatBytes)
+}
+
+// repeatBytes is how much source text read again counts as one node.
+const repeatBytes = 256
+
+// attrBytes is the size of an element's attributes, counting 16 bytes
+// more for each: every lookup scans them.
+func attrBytes(e *Element) int {
+	n := 0
+	for _, a := range e.Attr {
+		n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
+	}
+	return n
+}
+
 // children resolves e's child elements into g.
 func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
 	for _, ch := range e.Children {
@@ -342,6 +433,9 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 	switch e.Name {
 	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text":
 	default:
+		return
+	}
+	if c.spendRepeat(e); *c.budget < 0 {
 		return
 	}
 	if !c.conditionsPass(e) {
@@ -426,7 +520,7 @@ func (c *conv) conditionsPass(e *Element) bool {
 // attach adds a group to its parent, dropping empty groups and
 // flattening ones that do nothing.
 func (c *conv) attach(out *Group, g *Group) {
-	if len(g.Children) == 0 && len(g.Filters) == 0 {
+	if len(g.Children) == 0 && !c.hasFilter(g) {
 		delete(c.pending, g)
 		return
 	}
@@ -861,7 +955,7 @@ func (c *conv) viewportContent(e *Element, s *cascade.Style, g *Group, x, y, w, 
 func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	href, _ := e.href()
 	ref := c.lookup(href)
-	if ref == nil || c.active[ref] || ref == e || isAncestor(ref, e) {
+	if ref == nil || c.active[ref] || ref == e || c.isAncestor(ref, e) {
 		return
 	}
 	c.active[e] = true
@@ -874,6 +968,7 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	build := func(g *Group) {
 		switch {
 		case ref.is("symbol"):
+			c.spendRepeat(ref)
 			rs := c.st.style(ref, s)
 			w := c.length(e, "width", s, axisX, 0)
 			h := c.length(e, "height", s, axisY, 0)
@@ -893,6 +988,7 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 			c.symbol(ref, rs, g, sx, sy, w, h, gfx.Identity)
 		case ref.is("svg"):
 			// A referenced svg takes the use's width and height.
+			c.spendRepeat(ref)
 			rs := c.st.style(ref, s)
 			if ident(rs, "display") == "none" {
 				return
@@ -972,4 +1068,40 @@ func isAncestor(a, e *Element) bool {
 		}
 	}
 	return false
+}
+
+// isAncestor is the package function in constant time: the document's
+// elements are numbered in order once, on the first call.
+func (c *conv) isAncestor(a, e *Element) bool {
+	if c.order == nil {
+		c.order = map[*Element][2]int32{}
+		n := int32(0)
+		type frame struct {
+			e *Element
+			i int
+		}
+		stack := []frame{{c.root, 0}}
+		c.order[c.root] = [2]int32{n, 0}
+		for len(stack) > 0 {
+			f := &stack[len(stack)-1]
+			if f.i < len(f.e.Children) {
+				ch := f.e.Children[f.i]
+				f.i++
+				n++
+				c.order[ch] = [2]int32{n, 0}
+				stack = append(stack, frame{ch, 0})
+				continue
+			}
+			o := c.order[f.e]
+			o[1] = n
+			c.order[f.e] = o
+			stack = stack[:len(stack)-1]
+		}
+	}
+	oa, ok1 := c.order[a]
+	oe, ok2 := c.order[e]
+	if !ok1 || !ok2 {
+		return isAncestor(a, e)
+	}
+	return a != e && oa[0] < oe[0] && oe[0] <= oa[1]
 }

@@ -438,3 +438,53 @@ type lastTreeAdapter struct {
 }
 
 func (a *lastTreeAdapter) Update(_ uint32, t *a11y.Tree) { a.last = t }
+
+// A table moved to another window keeps nothing that clashes with that
+// window's own nodes, and leaves nothing behind in the old one.
+func TestAccessTableMovesToOtherRoot(t *testing.T) {
+	tb := testTable(20)
+	colA, colB := Column(tb), Column(testTable(20), testTable(20), NewButton("b", nil))
+	a, _ := newTestRoot(t, 300, 200, colA)
+	b, _ := newTestRoot(t, 300, 600, colB)
+	a.accCells, b.accCells = true, true
+	a.AccessTree("a")
+	b.AccessTree("b")
+	check := func(name string, r *Root) {
+		t.Helper()
+		inc := r.AccessTree(name)
+		reach := map[uint64]bool{}
+		var walk func(id uint64)
+		walk = func(id uint64) {
+			if reach[id] {
+				t.Fatalf("%s: node %x is in the tree twice", name, id)
+			}
+			reach[id] = true
+			if inc.Nodes[id] == nil {
+				t.Fatalf("%s: child %x has no node", name, id)
+			}
+			for _, c := range inc.Nodes[id].Children {
+				walk(c)
+			}
+		}
+		walk(inc.Root)
+		if len(reach) != len(inc.Nodes) {
+			t.Fatalf("%s: %d nodes, %d reachable", name, len(inc.Nodes), len(reach))
+		}
+		r.accTree = nil
+		if full := r.AccessTree(name); len(full.Nodes) != len(inc.Nodes) {
+			t.Fatalf("%s: %d nodes, full build %d", name, len(inc.Nodes), len(full.Nodes))
+		}
+	}
+	for range 3 { // there and back, with the new window built first
+		colA.Remove(tb)
+		colB.Add(tb)
+		b.Layout()
+		check("b", b)
+		check("a", a)
+		colB.Remove(tb)
+		colA.Add(tb)
+		a.Layout()
+		check("a", a)
+		check("b", b)
+	}
+}

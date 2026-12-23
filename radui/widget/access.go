@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -68,11 +69,15 @@ const accessWindowID = 1
 func (r *Root) accessIDOf(w Widget) uint64 {
 	b := w.WidgetBase()
 	if b.aid == 0 {
-		r.nextAID++
-		b.aid = r.nextAID
+		b.aid = lastAID.Add(1)
 	}
 	return uint64(b.aid) << 32
 }
+
+// lastAID is the last accessibility id given out. All roots share it: a
+// widget keeps its id when it moves to another window, where the id must
+// not be another widget's already.
+var lastAID atomic.Uint32
 
 // accCache is what the last accessibility build made for a widget, so
 // that a later build can reuse the subtree of a widget that has not
@@ -121,6 +126,13 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.accWinFocus = r.winFocus
 	r.accZoom = r.zoom()
 	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
+	for _, id := range r.accDetached {
+		if t.Nodes[id] != nil {
+			delete(t.Nodes, id)
+			r.accRemoved = append(r.accRemoved, id)
+		}
+	}
+	r.accDetached = nil
 
 	win := &a11y.Node{ID: accessWindowID, Role: a11y.RoleWindow, Name: title,
 		Bounds: r.windowRect()}
@@ -175,6 +187,30 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	return t
 }
 
+// accessDetach forgets what the last build made for a widget that leaves
+// the root: the next build may be another root's, and must not take it
+// for its own.
+func (r *Root) accessDetach(w Widget) {
+	b := w.WidgetBase()
+	if b.acc == nil {
+		return
+	}
+	r.accDetached = append(r.accDetached, b.acc.ids...)
+	r.accessForget(w)
+}
+
+// accessForget drops w's cache, and the ways a request finds w.
+func (r *Root) accessForget(w Widget) {
+	b := w.WidgetBase()
+	if r.accessWidgets[b.aid] == w {
+		delete(r.accessWidgets, b.aid)
+	}
+	if tw, ok := w.(interface{ accTable() *Table }); ok {
+		delete(r.accCellTables, tw.accTable().cellIDs.aid)
+	}
+	b.acc = nil
+}
+
 // accessDrop forgets a widget that is no longer in the tree, and its
 // subtree, unless this build walked it somewhere else.
 func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
@@ -189,13 +225,7 @@ func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 			r.accRemoved = append(r.accRemoved, id)
 		}
 	}
-	if r.accessWidgets[b.aid] == w {
-		delete(r.accessWidgets, b.aid)
-	}
-	if tw, ok := w.(interface{ accTable() *Table }); ok {
-		delete(r.accCellTables, tw.accTable().cellIDs.aid)
-	}
-	b.acc = nil
+	r.accessForget(w)
 	for _, k := range c.kids {
 		r.accessDrop(t, k)
 	}

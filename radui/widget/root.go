@@ -353,7 +353,6 @@ type Root struct {
 
 	dialogs map[int]func(window.FileDialogEvent)
 
-	nextAID       uint32
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
 	accTree     *a11y.Tree
@@ -365,6 +364,7 @@ type Root struct {
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
+	accDetached []uint64 // nodes of widgets that left since the last build
 
 	// Tables' cells (accessscroll.go).
 	accCells      bool              // make nodes for them (Windows)

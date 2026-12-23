@@ -135,6 +135,11 @@ func newNative(w *Watcher) (backend, error) {
 		wrote:   map[string]stamp{},
 	}
 	b.scanner.left = b.dirsLeft
+	b.scanner.eventOnly = func(p string) bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return !b.polled[p] // poll tries a polled root again
+	}
 	b.scanner.moved = func(d string) bool { return b.w.belowRecursive(d) && b.moved(d) }
 	w.wg.Add(1)
 	go b.loop()

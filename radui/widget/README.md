@@ -18427,7 +18427,7 @@ SetQuery puts s in the search field and filters the rows at once.
 <a name="ShortcutCapturer"></a>
 ## type ShortcutCapturer
 
-ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns it off while it records.
+ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns the capture on while it records.
 
 Experimental: this interface may change in a later release.
 

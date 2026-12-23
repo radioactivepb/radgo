@@ -80,7 +80,7 @@ type Dragger interface {
 
 // ShortcutCapturer is implemented by hosts whose system takes some key
 // presses before the app sees them, as the macOS menu bar does. A
-// ShortcutEditor turns it off while it records.
+// ShortcutEditor turns the capture on while it records.
 //
 // Experimental: this interface may change in a later release.
 type ShortcutCapturer interface {

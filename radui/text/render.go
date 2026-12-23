@@ -13,7 +13,8 @@ import (
 // Renderer is not safe for concurrent use; give each window or goroutine
 // its own.
 type Renderer struct {
-	// Budget caps the bytes of cached glyph masks (default 4 MiB). The
+	// Budget caps the bytes of cached glyph masks (default 4 MiB), or
+	// twice that while Subpixel is set, whose masks are larger. The
 	// least recently drawn glyphs are evicted first.
 	Budget int
 
@@ -37,6 +38,27 @@ type Renderer struct {
 	// the BSDs see NoGamma.
 	NoStemDarkening bool
 
+	// Hinting fits glyphs to the pixel grid. The default, HintingNone,
+	// draws outlines as they are. Layout does not depend on it, and it
+	// may change between draws: both kinds of mask stay cached. With
+	// HintingSlight, stem darkening widens hinted glyphs' vertical stems
+	// only. Experimental: new in 0.4.
+	Hinting Hinting
+	// Subpixel is the order of the screen's subpixels, for text drawn
+	// with subpixel antialiasing: three times the horizontal resolution,
+	// at the cost of faintly coloured edges. The default, SubpixelNone,
+	// is grey antialiasing. Set it only for a surface shown pixel for
+	// pixel on a screen with that order. Text on pixels that are not
+	// opaque, in a gradient or pattern, rotated or skewed, over 1024
+	// device pixels, or on a canvas other than a *gfx.Surface is grey all
+	// the same. Package widget sets it on Painter.Text for a window's
+	// frame: to draw into a surface that is then scaled or saved, use a
+	// Renderer of your own. Experimental: new in 0.4.
+	Subpixel Subpixel
+	// LCDFilter is how Subpixel text spreads colour over neighbouring
+	// subpixels. Experimental: new in 0.4.
+	LCDFilter LCDFilter
+
 	cache map[glyphKey]*list.Element
 	lru   list.List // front is most recent; values are *cacheEntry
 	bytes int
@@ -44,6 +66,7 @@ type Renderer struct {
 	path  gfx.Path
 	pts   []sfnt.Point // embolden scratch
 	idx   [][2]int
+	hint  hinter
 }
 
 type glyphKey struct {
@@ -57,7 +80,17 @@ type glyphKey struct {
 	// macOS's thickening, bits 0-3 are its level (macLevel) instead, and
 	// there is no gamma.
 	adj uint8
+	// How the mask is made: bit 0 slight hinting.
+	mode uint8
 }
+
+// Bits of glyphKey.mode.
+const (
+	modeHinted = 1 << 0
+	modeRGB    = 1 << 1 // subpixel mask in screen order red, green, blue
+	modeBGR    = 1 << 2 // or blue, green, red
+	modeLight  = 1 << 3 // LCDFilterLight
+)
 
 const (
 	adjDarken = 1 << 4 // stem darkening (darkenAmount)
@@ -145,7 +178,22 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if size == 0 {
 		return
 	}
-	adj := r.adjustment(fg, solid)
+	var mode uint8
+	if r.Hinting == HintingSlight {
+		mode = modeHinted
+	}
+	adj := r.adjustment(fg, solid, mode != 0)
+	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
+		switch r.Subpixel {
+		case SubpixelRGB:
+			mode |= modeRGB
+		case SubpixelBGR:
+			mode |= modeBGR
+		}
+		if mode&(modeRGB|modeBGR) != 0 && r.LCDFilter == LCDFilterLight {
+			mode |= modeLight
+		}
+	}
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
 		qx, qy := snapUnit(p.X), snapUnit(p.Y)
@@ -162,7 +210,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
-			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj}
+			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
 			e := r.entry(k, fg)
 			switch {
 			case e.col == nil:
@@ -184,7 +232,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			}
 			continue
 		}
-		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj}, fg).mask
+		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj, mode}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
@@ -228,6 +276,9 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 	if budget <= 0 {
 		budget = 4 << 20
 	}
+	if r.Subpixel != SubpixelNone {
+		budget *= 2 // three bytes a pixel
+	}
 	for r.bytes > budget && r.lru.Len() > 1 {
 		old := r.lru.Back()
 		oe := old.Value.(*cacheEntry)
@@ -250,8 +301,17 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	if k.adj&adjMac != 0 {
 		bold = macBold(ppem, k.adj&0xF) / scale
 	}
-	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
-	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	var size uint32
+	if k.mode&modeHinted != 0 {
+		size = k.size
+	}
+	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
+	var m *gfx.Mask
+	if k.mode&(modeRGB|modeBGR) != 0 {
+		m = subpixelMask(&r.path, k.mode&modeBGR != 0, k.mode&modeLight != 0)
+	} else {
+		m = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	}
 	if k.adj&adjMac == 0 {
 		applyGamma(m, k.adj)
 	}
@@ -275,21 +335,27 @@ func (r *Renderer) CacheSize() (glyphs, bytes int) { return r.lru.Len(), r.bytes
 // buildPath loads a glyph outline into r.path, scaled to pixels with y
 // down and offset by (dx, dy).
 func (r *Renderer) buildPath(f *Font, id sfnt.GlyphID, scale, dx, dy float64) {
-	r.buildPathBold(f, id, scale, dx, dy, 0)
+	r.buildPathBold(f, id, scale, dx, dy, 0, 0)
 }
 
 // buildPathBold is buildPath with the outline first grown by bold font
-// units (embolden).
-func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64) {
+// units (embolden) and, with hintSize not 0, its heights hinted for a
+// size of hintSize 1/64 pixels per em, which scale must match. A hinted
+// outline grows in width only.
+func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64, hintSize uint32) {
 	r.path.Reset()
 	r.out.Segments = r.out.Segments[:0]
 	if f.sf.LoadGlyph(id, &r.out) != nil {
 		return
 	}
+	hinted := hintSize != 0 && r.hint.hint(f, id, r.out.Segments, hintSize)
 	if bold > 0 {
-		embolden(r.out.Segments, bold, &r.pts, &r.idx)
+		embolden(r.out.Segments, bold, hinted, &r.pts, &r.idx)
 	}
 	pt := func(p sfnt.Point) (float64, float64) {
+		if hinted {
+			return float64(p.X)*scale + dx, -float64(r.hint.y(p.Y))/64 + dy
+		}
 		return float64(p.X)*scale + dx, -float64(p.Y)*scale + dy
 	}
 	open := false

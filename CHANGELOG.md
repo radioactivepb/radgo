@@ -143,6 +143,12 @@ Branch `v0.4`.
 
 ## Unreleased (0.3.3)
 
+### RadLib
+- cad/dwg (#1, #2): AutoCAD 2004 opens the files Write makes. Every file from 0.3.2 and before crashed it, because the code page in a TrueType text style's extended data had its bytes swapped; write those drawings again. Layers are no longer marked as off, which hid everything, and the multiline style, the DIMSTYLE control object, the type of HATCH and the second file header are as AutoCAD writes them, and drawings of more than about 700 objects (each polyline vertex counts) open too. Read no longer reads files of that size that 0.3.2 and before wrote. The lineweights stored are the ones AutoCAD uses and are no longer provisional.
+- cad/drawing, cad/dxf, cad/dwg: sheets. `Drawing.Layouts` holds pages of any paper size, each a window of the model; Write gives each one a layout tab that shows it at its scale through a locked viewport, and Read reads them back. With no layouts a file has the one empty tab it had.
+- cad/dxf: the objects in dictionaries name the dictionary as their reactor, so AUDIT in AutoCAD no longer reports "Dictionary Reactor Missing".
+- cad/dxf, cad/dwg: a layer named DEFPOINTS is written as one that does not plot. AutoCAD discarded a DXF file that had it as plotting.
+
 ### RadUI
 - window (macOS): after an Open or Save dialog the window that had the keyboard has it again. Keys did nothing until the user clicked the window (#225).
 

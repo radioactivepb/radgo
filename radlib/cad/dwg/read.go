@@ -100,10 +100,14 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // DXF of the same drawing, and reads back what Write stores: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
 // entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
-// LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header
-// variables. Paper space and the other objects of the file (block
-// records, layouts, dictionaries, the dimension and multiline styles)
-// are skipped.
+// LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
+// variables, and the sheets (Drawing.Layouts). A sheet is a layout with a
+// paper size and, besides the sheet's own, a viewport that looks straight
+// down on the model without a turn; of several the largest counts, and
+// its scale gives the window for the whole paper. Entities drawn on the
+// sheet itself are skipped, a sheet that is damaged or holds something
+// Write does not store is left out without an error, and so are the other objects of the file (the
+// dimension and multiline styles, for example).
 //
 // The result follows what cad/dxf's Read returns for the same drawing
 // written as DXF, so the two can be compared: Style.Layer is empty for
@@ -153,7 +157,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds); the object map and class section CRCs are not, because the
-// seeds Write uses for them are unverified (see PROVENANCE.md).
+// spec does not give theirs (see PROVENANCE.md).
 //
 // Read reads all of r into memory first. It is safe for concurrent
 // use.
@@ -300,6 +304,7 @@ type rdObj struct {
 	size   int        // bytes after the MS size, before the CRC
 	// Values Read does not use, kept for the strict test reader.
 	reactors int
+	reactor  uint64 // the last one
 	xdic     uint64
 	ltscale  float64
 	invis    int
@@ -496,9 +501,10 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 	b := f.b
 	maxN := len(b) / minObjectBytes
 	n := 0
-	var lastH uint64
-	lastLoc := int64(0)
 	for {
+		// The offsets start again from 0 in each section.
+		var lastH uint64
+		lastLoc := int64(0)
 		if len(om) < 4 {
 			return 0, formatErr("object map truncated")
 		}
@@ -511,8 +517,8 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 		}
 		data := om[2:size]
 		for len(data) > 0 {
-			dh, k, err := readMC(data)
-			if err != nil || dh <= 0 {
+			dh, k, err := readUMC(data)
+			if err != nil || dh == 0 {
 				return 0, formatErr("object map handle offset %d", dh)
 			}
 			data = data[k:]
@@ -521,7 +527,10 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 				return 0, formatErr("object map location: %v", err)
 			}
 			data = data[k:]
-			lastH += uint64(dh)
+			if lastH+dh < lastH {
+				return 0, formatErr("object map handle over 64 bits")
+			}
+			lastH += dh
 			if dl < -int64(len(b)) || dl > int64(len(b)) {
 				return 0, formatErr("object map location offset %d", dl)
 			}
@@ -537,6 +546,9 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 			}
 			n++
 			if omap != nil {
+				if _, dup := omap[lastH]; dup {
+					return 0, formatErr("object map lists object %X twice", lastH)
+				}
 				omap[lastH] = int(lastLoc)
 			}
 		}
@@ -661,8 +673,10 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 			return nil, err
 		}
 	}
-	if r.err != nil || o.hs.err != nil {
-		return nil, formatErr("object %X: %v", o.handle, errors.Join(r.err, o.hs.err))
+	if err := errors.Join(r.err, o.hs.err); errors.Is(err, ErrUnsupported) {
+		return nil, fmt.Errorf("object %X: %w", o.handle, err)
+	} else if err != nil {
+		return nil, formatErr("object %X: %v", o.handle, err)
 	}
 	if f.strict {
 		if err := o.strictCommon(); err != nil {
@@ -682,7 +696,7 @@ func (o *rdObj) common() error {
 		o.owner = o.ref(4).h
 	}
 	for i := 0; i < o.reactors; i++ {
-		o.ref(4)
+		o.reactor = o.ref(4).h
 	}
 	o.xdic = o.ref(3).h
 	return nil
@@ -690,9 +704,16 @@ func (o *rdObj) common() error {
 
 // strictCommon checks the common values Write fixes.
 func (o *rdObj) strictCommon() error {
+	// The dictionary an object is in is its one reactor.
+	want := 0
+	if o.owner != 0 && (o.typ == typeDictionary || o.typ == typeMlinestyle || o.typ >= 500) {
+		want = 1
+	}
 	switch {
-	case o.reactors != 0:
-		return fmt.Errorf("%d reactors", o.reactors)
+	case o.reactors != want:
+		return fmt.Errorf("%d reactors, want %d", o.reactors, want)
+	case want == 1 && o.reactor != o.owner:
+		return fmt.Errorf("reactor %X, want the owner %X", o.reactor, o.owner)
 	case o.xdic != 0:
 		return fmt.Errorf("xdictionary %X", o.xdic)
 	case o.entity && o.ltscale != 1:
@@ -813,7 +834,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	r.bl()
 	r.bl()
-	r.handle() // current viewport entity header
+	v["VPENT_CURRENT"] = r.handle().h
 	for i := 0; i < 20; i++ {
 		r.bit() // DIMASO .. PELLIPSE
 	}
@@ -837,9 +858,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		r.bd3r() // INSBASE
 		v[prefix+"EXTMIN"] = r.bd3r()
 		v[prefix+"EXTMAX"] = r.bd3r()
-		for i := 0; i < 4; i++ {
-			r.rd() // LIMMIN, LIMMAX
-		}
+		v[prefix+"LIMITS"] = [4]float64{r.rd(), r.rd(), r.rd(), r.rd()} // LIMMIN, LIMMAX
 		r.bd()
 		r.bd3r()
 		r.bd3r()
@@ -1203,6 +1222,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	if f.strict && (first == 0 && last != 0 || first != 0 && len(d.Entities) == 0) {
 		return nil, formatErr("first/last %X/%X", first, last)
 	}
+	if d.Layouts, err = f.layouts(); err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -1246,23 +1268,43 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 }
 
 // modelSpace returns the first and last entity of the model space
-// block record (§20.4.52 pp. 158-160).
+// block record.
 func (f *rdFile) modelSpace() (first, last uint64, err error) {
 	ms := f.hv("BR_MODEL")
-	bc := f.hv("BLOCK_CONTROL")
-	ents, hard, err := f.control(bc, typeBlockControl, 2)
+	_, hard, err := f.control(f.hv("BLOCK_CONTROL"), typeBlockControl, 2)
 	if err != nil {
 		return 0, 0, err
 	}
-	if f.strict && (len(ents) != 0 || hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
-		return 0, 0, formatErr("block control entries %X %X", ents, hard)
+	if f.strict && (hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
+		return 0, 0, formatErr("block control entries %X", hard)
 	}
-	br, err := f.obj(ms, typeBlockHeader)
+	br, err := f.blockRecord(ms)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf("model space record: %w", err)
+	}
+	if f.chk != nil {
+		if err := f.chk.modelSpace(f, br.name, br.blk, br.endblk, br.layout); err != nil {
+			return 0, 0, err
+		}
+	}
+	return br.first, br.last, nil
+}
+
+// rdBlock is a block record: its name and handles.
+type rdBlock struct {
+	name                             string
+	blk, first, last, endblk, layout uint64
+}
+
+// blockRecord reads the BLOCK HEADER h of model or paper space (§20.4.52
+// pp. 158-160).
+func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
+	br, err := f.obj(h, typeBlockHeader)
+	if err != nil {
+		return b, err
 	}
 	m := br.main
-	name := br.tableEntry(bc)
+	b.name = br.tableEntry(f.hv("BLOCK_CONTROL"))
 	for i := 0; i < 5; i++ {
 		m.bit()
 	}
@@ -1275,23 +1317,15 @@ func (f *rdFile) modelSpace() (first, last uint64, err error) {
 	m.text() // description
 	m.raw(int(m.bl()))
 	if inserts != 0 && m.err == nil {
-		return 0, 0, unsupported("model space record with insert count")
+		return b, unsupported("block record %X with insert count", h)
 	}
 	br.ref(5) // NULL
-	blk := br.ref(3).h
-	first = br.ref(4).h
-	last = br.ref(4).h
-	endblk := br.ref(3).h
-	layout := br.ref(5).h
-	if err := br.done(); err != nil {
-		return 0, 0, fmt.Errorf("model space record: %w", err)
-	}
-	if f.chk != nil {
-		if err := f.chk.modelSpace(f, name, blk, endblk, layout); err != nil {
-			return 0, 0, err
-		}
-	}
-	return first, last, nil
+	b.blk = br.ref(3).h
+	b.first = br.ref(4).h
+	b.last = br.ref(4).h
+	b.endblk = br.ref(3).h
+	b.layout = br.ref(5).h
+	return b, br.done()
 }
 
 // style fills a drawing.Style from the common entity data, as cad/dxf
@@ -1451,7 +1485,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 			return nil, err
 		}
 		e = p
-	case o.typ >= 500 && f.classes[o.typ].dxf == "HATCH":
+	case o.typ == typeHatch, o.typ >= 500 && f.classes[o.typ].dxf == "HATCH": // the class form is what Write made before 2026-12-23
 		h, err := f.hatch(o, st)
 		if err != nil {
 			return nil, err

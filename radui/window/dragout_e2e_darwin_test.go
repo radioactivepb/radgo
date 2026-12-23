@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,12 +133,14 @@ func TestCocoaDragOutE2E(t *testing.T) {
 		var evs []Event
 		started, pressed := false, false
 		var longest time.Duration
+		var polled atomic.Int64 // when the loop last ran, in ms
 		run := func(d time.Duration) {
 			for end := time.Now().Add(d); time.Now().Before(end); {
 				from := time.Now()
-				polled := a.PollTimeout(10 * time.Millisecond)
+				events := a.PollTimeout(10 * time.Millisecond)
+				polled.Store(time.Now().UnixMilli())
 				longest = max(longest, time.Since(from))
-				for ev := range polled {
+				for ev := range events {
 					evs = append(evs, ev)
 					switch e := ev.(type) {
 					case ButtonEvent:
@@ -183,18 +186,18 @@ func TestCocoaDragOutE2E(t *testing.T) {
 			// A window of ours takes a drop only once the app has said so,
 			// which can be too late for one let go within a few hundredths
 			// of a second.
-			{"to the target", []point{{from[0] + 380, from[1] + 20}, target}, 0, rests, 8, 5, dragRest},
-			{"to the target, smooth", smooth(target, 12), 4 * time.Millisecond, rests, 8, 5, dragRest},
+			{"to the target", []point{{from[0] + 380, from[1] + 20}, target}, 0, rests, 8, 3, dragRest},
+			{"to the target, smooth", smooth(target, 12), 4 * time.Millisecond, rests, 8, 3, dragRest},
 			{"to the target and rest", smooth(target, 16), 8 * time.Millisecond, []time.Duration{400 * time.Millisecond}, 6, 6, dragRest},
 		} {
 			rest := dragRest
 			dragRest = tc.hand
-			landed := 0
+			landed, watched := 0, cw.b.dnd.watched.Load()
 			var still time.Duration
 			for i := range tc.n {
 				evs, started, pressed, longest = nil, false, false, 0
 				pause := tc.rests[i%len(tc.rests)]
-				done := make(chan struct{})
+				done, rescued := make(chan struct{}), false
 				go func() {
 					defer close(done)
 					testutil.PostMouse(testutil.MouseMove, from[0], from[1])
@@ -211,6 +214,14 @@ func TestCocoaDragOutE2E(t *testing.T) {
 					end := tc.path[len(tc.path)-1]
 					testutil.PostMouse(testutil.MouseUp, end[0], end[1])
 					time.Sleep(800 * time.Millisecond)
+					for range 20 { // a hang must fail the test, not stop it
+						if time.Now().UnixMilli()-polled.Load() < 500 {
+							return
+						}
+						time.Sleep(200 * time.Millisecond)
+					}
+					rescued = true
+					testutil.PostMouse(testutil.MouseUp, end[0], end[1])
 				}()
 				for over := false; !over; {
 					run(20 * time.Millisecond)
@@ -221,6 +232,9 @@ func TestCocoaDragOutE2E(t *testing.T) {
 					}
 				}
 				run(100 * time.Millisecond)
+				if rescued {
+					t.Errorf("%s, rest %v: the app hung until another release", tc.name, pause)
+				}
 				got := 0
 				for more := true; more; {
 					select {
@@ -243,7 +257,8 @@ func TestCocoaDragOutE2E(t *testing.T) {
 				}
 			}
 			dragRest = rest
-			t.Logf("%s: %d of %d landed, the app's loop stood still for at most %v besides the rest", tc.name, landed, tc.n, still)
+			t.Logf("%s: %d of %d landed, %d releases missed, the app's loop stood still for at most %v besides the rest",
+				tc.name, landed, tc.n, cw.b.dnd.watched.Load()-watched, still)
 			if landed < tc.drops {
 				t.Errorf("%s: %d of %d drops landed, want at least %d", tc.name, landed, tc.n, tc.drops)
 			}

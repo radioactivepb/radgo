@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
@@ -94,6 +95,7 @@ type dndState struct {
 	session  darwin.ID    // retained: AppKit's session for it
 	escape   darwin.ID    // retained: the press that ends the session (armEscape)
 	unwatch  func()       // ends watchRelease for it
+	watched  atomic.Int32 // the mouse-ups watchRelease has posted, for tests
 	sessions int          // how many have started, for tests
 	inEvent  bool         // ownDragEvent looks for a drag that is back
 	lastSeq  darwin.ID    // the draggingSequenceNumber of the session before
@@ -578,6 +580,7 @@ func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	if d.unwatch != nil {
 		d.unwatch()
 		d.unwatch = nil
+		b.dropWatchedUps()
 	}
 	o, src := d.out, d.srcWin
 	d.lastSeq = d.session.Send("draggingSequenceNumber")

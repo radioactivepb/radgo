@@ -97,14 +97,14 @@ const (
 	// and a grey row under each baseline, and looked bold and blurred on
 	// a screen at scale 1.
 	lookLinux
-	// lookWindows draws text plain, except light text of darkenNone
-	// device pixels per em or more, which gets gamma correction. Ink of a
-	// test word in Segoe UI against WPF's grey text, at 14 px: light text
-	// 112 in WPF, 101 plain, 140 with gamma, 171 with both; dark text 114
-	// in WPF, 101 plain, 88 with gamma, 115 with both, but blurred by a
-	// grey row under the baseline. At 21 px dark text was closest plain
-	// too (256 native, 242 plain, 220 with gamma) and light text with
-	// gamma.
+	// lookWindows draws dark text plain and gives light text softGamma of
+	// the gamma correction, at every size. Nothing gets stem darkening:
+	// at scale 1 it puts a grey row under the baseline. Fitted to ink on
+	// screen, Segoe UI against WPF's grey text. Light text on dark, by
+	// device pixels per em (plain, all of the correction, WPF): 14 px
+	// 916, about 1270, 1152; 16.5 px 961, -, 1229; 21 px about 1420,
+	// 1776, 1592. Dark text on light, plain and WPF: 14 px 916 and 869,
+	// 21 px 1385 and 1289.
 	lookWindows
 )
 
@@ -125,9 +125,9 @@ func lookFor(goos string) textLook {
 func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
 
 // adjustment returns the coverage adjustments (glyphKey.adj) for text in
-// fg at size 1/64 device pixels per em. solid is false for a paint that
+// fg. solid is false for a paint that
 // is not one colour, which gets none.
-func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
+func (r *Renderer) adjustment(fg gfx.Color, solid bool) uint8 {
 	if !solid {
 		return 0
 	}
@@ -137,8 +137,8 @@ func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
 		case systemLook == lookLinux && lightLevel(lv):
 			return 0
 		case systemLook == lookWindows:
-			if lightLevel(lv) && size >= darkenNone*64 {
-				return lv
+			if lightLevel(lv) {
+				return lv | adjSoft
 			}
 			return 0
 		}
@@ -153,13 +153,22 @@ func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
 	return adj
 }
 
-// applyGamma adjusts m's coverage in place for luminance level lv (from
-// gammaLevel).
-func applyGamma(m *gfx.Mask, lv uint8) {
+// softGamma is the part of the gamma correction adjSoft leaves on.
+const softGamma = 0.6
+
+// applyGamma adjusts m's coverage in place for the luminance level in adj
+// (glyphKey.adj).
+func applyGamma(m *gfx.Mask, adj uint8) {
+	lv := adj & 0xF
 	if m == nil || lv == 0 {
 		return
 	}
-	t := &gammaTables()[lv-1]
+	t := gammaTables()[lv-1]
+	if adj&adjSoft != 0 {
+		for i, v := range t {
+			t[i] = uint8(math.Round(float64(i) + softGamma*(float64(v)-float64(i))))
+		}
+	}
 	for i, v := range m.Pix {
 		m.Pix[i] = t[v]
 	}

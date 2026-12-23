@@ -376,7 +376,9 @@ func (rd *Reader) parseTracks(p []byte) error {
 				// the budget.
 				t.CodecPrivate = d
 			case idCodecDelay:
-				t.CodecDelay = int64(readUint(d)) // ns for now
+				if v := readUint(d); v <= math.MaxInt64 {
+					t.CodecDelay = int64(v) // ns for now
+				}
 			case idSeekPreRoll:
 				t.SeekPreroll = int64(readUint(d))
 			case idVideo:
@@ -447,7 +449,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			t.CodecPrivate = aacConfig(t.SampleRate, t.Channels)
 		}
 		if t.CodecDelay > 0 && t.SampleRate > 0 {
-			t.CodecDelay = t.CodecDelay * int64(t.SampleRate) / 1e9
+			t.CodecDelay = rescale(t.CodecDelay, int64(t.SampleRate), 1e9)
 		}
 		if ti.defaultDur > 0 && t.Kind == media.KindVideo {
 			t.FrameRate = 1e9 / float64(ti.defaultDur)
@@ -747,8 +749,8 @@ func (rd *Reader) sortCues() {
 
 // Tracks returns the file's tracks. Timestamps are in units of
 // Track.Timescale (1000 per second for the usual TimestampScale).
-// CodecDelay is converted to samples at the track's sample rate and
-// SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
+// CodecDelay is converted to samples at the track's sample rate, to the
+// nearest one, and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
 // (ContentEncodings with scope 2 undone); it is nil for every track
 // whose TrackErr is non-nil, whatever the encodings' scope.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }

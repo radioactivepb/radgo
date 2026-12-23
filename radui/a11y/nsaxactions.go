@@ -89,6 +89,15 @@ func focusRequest(n *Node, arg uintptr) bool {
 	return n != nil && arg&0xff != 0 && canFocus(n)
 }
 
+// bareCells reports whether table n of t has cells of its own, in no rows,
+// as a calendar has. macOS knows no such table: it would be empty.
+func bareCells(t *Tree, n *Node) bool {
+	return slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleTableCell
+	})
+}
+
 // rowParents returns, for the rows of a tree with these levels, the index
 // of the row each is under, -1 for none: the nearest one before it of a
 // lower level. A row whose parent is scrolled out of view has none.

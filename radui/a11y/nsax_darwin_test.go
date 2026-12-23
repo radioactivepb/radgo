@@ -490,9 +490,30 @@ func TestRows(t *testing.T) {
 			t.Errorf("util.go is under %v at %d, want src, %v, at 2", by, i, src)
 		}
 
+		// Each row has one cell with its text, and keeps it.
+		cell := src.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		text := cell.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		if n, role, s := src.Send("accessibilityChildren").SendUint("count"), cell.Send("accessibilityRole").GoString(), text.Send("accessibilityValue").GoString(); n != 1 || role != "AXCell" || s != "src" {
+			t.Errorf("src has %d children, the first %q with the text %q; want one AXCell with src", n, role, s)
+		}
+		if r, c := src.SendRect("accessibilityFrame"), cell.SendRect("accessibilityFrame"); r != c {
+			t.Errorf("the cell is at %+v, its row at %+v", c, r)
+		}
+
+		// A row somebody keeps, once gone, leads nowhere.
+		util.Retain()
+		utilCell := util.Send("accessibilityChildren").Send("objectAtIndex:", 0).Retain()
 		ad.Update(1, tree(false))
 		check("closed again", files, "accessibilityRows", "src go.mod")
 		check("closed again", src, "accessibilityDisclosedRows", "")
+		if p, by, kids, up := util.Send("accessibilityParent"), util.Send("accessibilityDisclosedByRow"), util.Send("accessibilityChildren").SendUint("count"), utilCell.Send("accessibilityParent"); p != 0 || by != 0 || kids != 0 || up != 0 {
+			t.Errorf("the row that is gone has parent %v, is under %v and has %d children; its cell has parent %v", p, by, kids, up)
+		}
+		util.Release()
+		utilCell.Release()
+		if src.Send("accessibilityChildren").Send("objectAtIndex:", 0) != cell {
+			t.Error("src has another cell")
+		}
 		ad.Remove(1)
 	})
 }

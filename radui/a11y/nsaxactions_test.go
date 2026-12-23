@@ -57,6 +57,19 @@ func TestFocusRequest(t *testing.T) {
 	}
 }
 
+func TestBareCells(t *testing.T) {
+	tr := &Tree{Nodes: map[uint64]*Node{
+		1: {Role: RoleTable, Children: []uint64{3, 4}}, // a calendar
+		2: {Role: RoleTable, Children: []uint64{3, 5, 9}},
+		3: {Role: RoleButton},
+		4: {Role: RoleTableCell},
+		5: {Role: RoleTableRow, Children: []uint64{4}},
+	}}
+	if !bareCells(tr, tr.Nodes[1]) || bareCells(tr, tr.Nodes[2]) {
+		t.Error("want the table with a cell of its own only")
+	}
+}
+
 func TestRowParents(t *testing.T) {
 	for _, c := range []struct{ levels, want []int }{
 		{nil, []int{}},

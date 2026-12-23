@@ -48,7 +48,7 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 Cut from `v0.3` on Dec 22, 2026. Fixes for 0.3.x go on `main` first, then `main` is merged forward here.
 
-**Left before the release (Dec 22, evening):** #61, #75 (Windows toasts and setup), #50, #88 (macOS printing and admin prompt), #163 (hinting and subpixel text), #65 rest, #115, #170, #172 (Windows desktop), #116, #119, #120, #123, #124 (dragging on macOS and to browsers), #68, #142, #143, #150, #169 (RichEditor, tooltips), #125, #144, #149, #153 to #156, #164 (small library fixes), #151 (terminal resizing). Then, by the lead: #101 (which packages leave Experimental), a bug hunt of the new parts, the smoke kit and the release review. #47 (Windows arm64) does not hold the release; the notes say it is untested if no machine is free.
+**Left before the release (Dec 23):** the last full test run and Josh's yes. What was left on Dec 22 is merged; see [HANDOFF.md](HANDOFF.md).
 
 Written Dec 22, 2026 from the open issues; about 49k lines with tests. Rows in a phase touch different files and run at the same time.
 

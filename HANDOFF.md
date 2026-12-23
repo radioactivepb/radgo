@@ -70,10 +70,11 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.4 (`v0.4`)
 
-- In: phase 1 (PLAN.md on that branch), #65 pictures, #90, #92 colour glyphs, #7 and #20 sound, #24 folder sync, and the 0.4 fixes of the bug hunt. Sound and folder sync have not run on macOS or Windows yet.
-- Next: get a green GitHub run, then #61, #75, #50 and #88.
-- Other branches: `v0.4-105-cli-live-redraw` (a probe only, #118).
-- The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, small text compared with the system's own apps on all three (radui #192 asked for it; the 0.3 kit lacked it), answering No to the Windows administrator prompt, VoiceOver, listening to sound, and paste from the real Word and Google Docs.
+- All planned code is merged (Dec 23). Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand. Josh approved the text on Linux and Windows and the colours on macOS by eye. A Mac and a Windows 11 x64 laptop ran the tests of the 0.4 features.
+- The release review (Dec 23) found no blockers; its small leftovers are #222, #223 and #224.
+- Moved to 0.5: #37, #160, #185, #209, #212, #214, #216, #217, #218, #222 to #224, #227 (San Francisco as the UI font on macOS), #230 to #233.
+- Not merged on purpose: `v0.4-160-prompt-lt`, `v0.4-7-win-diag` (diagnosis only), `v0.4-105-cli-live-redraw` (a probe, #118).
+- Right after the v0.4.0 tag, GitHub gets a cleaned copy of the history through `.forgejo/workflows/mirror.yml` instead of Forgejo's push mirror (Josh, Dec 23). Hashes there differ then; `scripts/ci-status.sh` matches runs by the `Mirrored-from:` line. Turn the hourly schedule in that file on at the switch.
 
 ### Other open items
 

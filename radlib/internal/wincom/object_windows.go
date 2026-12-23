@@ -59,10 +59,11 @@ func (itf *Interface) vtable() ([]uintptr, error) {
 
 // NewObject makes a COM object that implements itf with Go functions and
 // carries state (ObjectState returns it). It answers QueryInterface for
-// IUnknown, IAgileObject (so WinRT may call it from any thread: its
-// methods must be safe for that) and itf.IID. It has one reference, the
-// caller's; when the last is released its memory is freed. Its address
-// is outside the Go heap, so Windows may keep it as long as it likes.
+// IUnknown, itf.IID and, unless itf.NotAgile, IAgileObject (so WinRT may
+// call it from any thread: its methods must be safe for that). It has one
+// reference, the caller's; when the last is released its memory is freed.
+// Its address is outside the Go heap, so Windows may keep it as long as it
+// likes.
 func NewObject(itf *Interface, state any) (uintptr, error) {
 	vtbl, err := itf.vtable()
 	if err != nil {
@@ -97,7 +98,7 @@ func objQueryInterface(this, riid, ppv uintptr) uintptr {
 		return hresult(eNoInterface)
 	}
 	g := *win32.FromLParam[GUID](riid)
-	if g != IIDIUnknown && g != IIDIAgileObject && g != e.itf.IID {
+	if g != IIDIUnknown && g != e.itf.IID && (g != IIDIAgileObject || e.itf.NotAgile) {
 		return hresult(eNoInterface)
 	}
 	if objects.addRef(this) == 0 {

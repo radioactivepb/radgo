@@ -18,6 +18,17 @@ import (
 // makeFont returns a TrueType font named family with one empty glyph for
 // each character of the ranges (pairs of first and last).
 func makeFont(family string, ranges ...uint16) []byte {
+	return makeNamedFont(family, nil, ranges...)
+}
+
+// nameRecord is one more name table record for makeNamedFont.
+type nameRecord struct {
+	id, lang uint16 // lang is a Windows language ID
+	s        string
+}
+
+// makeNamedFont is makeFont with more name records.
+func makeNamedFont(family string, extra []nameRecord, ranges ...uint16) []byte {
 	be := binary.BigEndian
 	u16 := func(v ...uint16) (b []byte) {
 		for _, x := range v {
@@ -40,13 +51,17 @@ func makeFont(family string, ranges ...uint16) []byte {
 	var recs, text []byte
 	names := []string{1: family, 2: "Regular", 4: family, 6: strings.ReplaceAll(family, " ", "")}
 	count := uint16(0)
+	var all []nameRecord
 	for id, s := range names {
 		if s != "" {
-			b := u16(utf16.Encode([]rune(s))...)
-			recs = append(recs, u16(3, 1, 0x409, uint16(id), uint16(len(b)), uint16(len(text)))...)
-			text = append(text, b...)
-			count++
+			all = append(all, nameRecord{uint16(id), 0x409, s})
 		}
+	}
+	for _, r := range append(all, extra...) {
+		b := u16(utf16.Encode([]rune(r.s))...)
+		recs = append(recs, u16(3, 1, r.lang, r.id, uint16(len(b)), uint16(len(text)))...)
+		text = append(text, b...)
+		count++
 	}
 	os2 := make([]byte, 96)
 	be.PutUint16(os2, 4)

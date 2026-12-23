@@ -31,7 +31,8 @@ type node struct {
 	// times, say after their folders were swapped.
 	id   uint64
 	perm fs.FileMode
-	ref  any // the tree's own handle for same
+	ref  any   // the tree's own handle for same
+	err  error // for a list entry of no kind: why it could not be looked at
 }
 
 // sameStamp reports whether the file looks untouched.
@@ -80,6 +81,10 @@ type tree interface {
 	// checkName returns an error matching ErrName for a name that this
 	// side cannot hold.
 	checkName(name string) error
+	// sidecars reports whether the system keeps what the file system has no
+	// place for, such as extended attributes, in files of its own: macOS
+	// makes a "._x" beside x, and moves and removes it with x.
+	sidecars() bool
 	close() error
 }
 

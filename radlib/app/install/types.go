@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -91,13 +92,18 @@ func planTypes(rec *assoc.Types, t assoc.Types) typesPlan {
 // forgets the old set once it is unregistered, so an install that stops
 // part way registers again next time, and one whose unregister failed
 // unregisters again. Uninstall unregisters whatever the record says.
+//
+// A list of defaults that cannot be written (assoc.ErrDefaults) stops
+// neither half: it goes to Installation.DefaultsErr.
 func unregisterOld(ctx context.Context, w *writer, p typesPlan, app assoc.App) error {
 	if !p.unregister {
 		return nil
 	}
-	if err := assocSys.unregister(ctx, app); err != nil {
+	err := assocSys.unregister(ctx, app)
+	if err != nil && !onlyDefaults(ctx, err) {
 		return err // the record keeps the old set: the next Install tries again
 	}
+	w.defaultsErr = err
 	w.rec.Types = nil
 	return w.save()
 }
@@ -108,10 +114,18 @@ func registerNew(ctx context.Context, w *writer, p typesPlan, app assoc.App, t a
 	if !p.register {
 		return nil
 	}
-	if err := assocSys.register(ctx, app, t); err != nil {
+	err := assocSys.register(ctx, app, t)
+	if err != nil && !onlyDefaults(ctx, err) {
 		return err
 	}
+	w.defaultsErr = err
 	n := normTypes(t)
 	w.rec.Types = &n
 	return w.save()
+}
+
+// onlyDefaults reports an error of sys/assoc that leaves everything done
+// but the change of the defaults. It may be joined with the end of ctx.
+func onlyDefaults(ctx context.Context, err error) bool {
+	return errors.Is(err, assoc.ErrDefaults) && ctx.Err() == nil
 }

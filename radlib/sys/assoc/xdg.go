@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
@@ -28,7 +29,16 @@ var env = dirs.Default
 // On Linux it writes (or updates) the program's desktop file under
 // ~/.local/share/applications, a shared-mime-info package for file types
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
-// refreshes the desktop's caches when the tools are installed.
+// refreshes the desktop's caches when the tools are installed. In
+// mimeapps.list the program goes first in each type's list, ahead of the
+// earlier choice, and nothing else changes; a group added for it carries
+// a comment, so that UnregisterContext can take it away again. That is
+// best effort: a program that rewrites the file may drop the comment, and
+// the empty group then stays. If mimeapps.list is a symbolic link, the
+// file it points to is edited, and the link stays. If that file cannot be
+// written, is marked read-only, or lies in a folder that does not exist,
+// nothing is changed there: the rest is still registered, and the error
+// matches ErrDefaults, unless the program is the default already.
 //
 // The ID must be usable as a file name, schemes must follow RFC 3986 and
 // MIME types be type/subtype: anything else is refused before a file is
@@ -74,16 +84,24 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 			return err
 		}
 	}
-	if err := setDefaults(d, app.ID+".desktop", mimes, true); err != nil {
-		return err
+	listErr := setDefaults(d, app.ID+".desktop", mimes, true)
+	if listErr != nil {
+		// A read-only list may name the program already.
+		if ok, err := IsDefault(app, t); ok && err == nil {
+			listErr = nil
+		}
 	}
-	return refresh(ctx, d)
+	return errors.Join(listErr, refresh(ctx, d))
 }
 
 // UnregisterContext removes what RegisterContext wrote: the defaults
 // pointing at the program, its MIME package, and the desktop file if
-// RegisterContext created it. ctx bounds the cache refresh, as for
-// RegisterContext.
+// RegisterContext created it. The other entries of mimeapps.list stay as
+// they are, byte for byte; an entry that named the program before it
+// registered is removed too. A symbolic link there is never removed or
+// replaced. If mimeapps.list names the program but cannot be written, the
+// rest is still removed and the error matches ErrDefaults. ctx bounds the
+// cache refresh, as for RegisterContext.
 func UnregisterContext(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
@@ -93,9 +111,9 @@ func UnregisterContext(ctx context.Context, app App) error {
 	}
 	d := env()
 	desktop := app.ID + ".desktop"
-	if err := setDefaults(d, desktop, nil, false); err != nil {
-		return err
-	}
+	// A mimeapps.list that cannot be written (a link into a read-only
+	// store) must not keep the program's own files from being removed.
+	listErr := setDefaults(d, desktop, nil, false)
 	os.Remove(filepath.Join(d.DataHome(), "mime", "packages", app.ID+".xml"))
 	path := filepath.Join(d.DataHome(), "applications", desktop)
 	if b, err := os.ReadFile(path); err == nil {
@@ -105,11 +123,14 @@ func UnregisterContext(ctx context.Context, app App) error {
 			}
 		}
 	}
-	return refresh(ctx, d)
+	return errors.Join(listErr, refresh(ctx, d))
 }
 
 // findDesktop finds an installed desktop file by name.
 func findDesktop(d *dirs.Dirs, name string) string {
+	if name == "" { // an empty item of a list
+		return ""
+	}
 	for _, dir := range append([]string{d.DataHome()}, d.DataDirs()...) {
 		p := filepath.Join(dir, "applications", name)
 		if _, err := os.Stat(p); err == nil {
@@ -183,7 +204,11 @@ func writeDesktop(d *dirs.Dirs, app App, mimes []string) error {
 // writeFile writes atomically, creating the directory. The temporary
 // file has a random name and is made new (O_EXCL), so a link or file
 // already there is never written through. A link at path itself is
-// replaced, not followed.
+// replaced, not followed (setDefaults follows it first). A file replaced
+// keeps its permissions; if they cannot be set, the write fails only
+// when the new file would be more open than the old one. It keeps its
+// owner and group too where the system allows it; root, which could lock
+// the owner out of a private file, fails if it cannot.
 func writeFile(path string, b []byte) error {
 	dir, base := filepath.Split(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -192,11 +217,29 @@ func writeFile(path string, b []byte) error {
 	var rnd [8]byte
 	rand.Read(rnd[:]) // never fails on Go 1.24 and later
 	tmp := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(rnd[:]))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	// Made with the old file's permissions (less the umask), so that a
+	// private file is at no time readable by others.
+	mode, keep := fs.FileMode(0o644), false
+	var owner *syscall.Stat_t
+	if fi, serr := os.Lstat(path); serr == nil && fi.Mode().IsRegular() {
+		mode, keep = fi.Mode().Perm(), true
+		owner, _ = fi.Sys().(*syscall.Stat_t)
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil && owner != nil {
+		err = keepOwner(f, owner)
+	}
+	if err == nil && keep {
+		if cerr := chmod(f, mode); cerr != nil {
+			if fi, serr := f.Stat(); serr != nil || fi.Mode().Perm()&^mode != 0 {
+				err = cerr
+			}
+		}
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -209,53 +252,142 @@ func writeFile(path string, b []byte) error {
 	return err
 }
 
+// keepOwner gives f the owner and group of old. Only root fails when it
+// cannot: another user has made f their own file, which they can use.
+func keepOwner(f *os.File, old *syscall.Stat_t) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid == old.Uid && st.Gid == old.Gid {
+		return nil
+	}
+	if err := chown(f, int(old.Uid), int(old.Gid)); err != nil && os.Geteuid() == 0 {
+		return err
+	}
+	return nil
+}
+
+// chmod and chown are replaced by tests: some file systems refuse them.
+var (
+	chmod = (*os.File).Chmod
+	chown = (*os.File).Chown
+)
+
+// followLink returns the file that path leads to through symbolic links,
+// and whether there was a link. The file need not exist.
+func followLink(path string) (target string, link bool, err error) {
+	target = path
+	for range 40 {
+		fi, err := os.Lstat(target)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && fi.Mode()&fs.ModeSymlink == 0 {
+			return target, link, nil
+		} else if err != nil {
+			return "", false, err
+		}
+		to, err := os.Readlink(target)
+		if err != nil {
+			return "", false, err
+		}
+		link = true
+		if !filepath.IsAbs(to) {
+			// ".." in to starts from the real folder of the link, so
+			// the two are not joined with filepath.Join.
+			dir, _ := filepath.Split(target)
+			if dir, err = filepath.EvalSymlinks(dir); err != nil {
+				return "", false, err
+			}
+			to = dir + string(filepath.Separator) + to
+		}
+		dir, base := filepath.Split(to)
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			to = filepath.Join(real, base)
+		}
+		target = to
+	}
+	return "", false, &fs.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
+}
+
 func writeMIME(d *dirs.Dirs, id string, types []FileType) error {
 	return writeFile(filepath.Join(d.DataHome(), "mime", "packages", id+".xml"), MIMEPackage(types))
 }
 
 // setDefaults adds (or, with add false, removes) desktop as the default
 // for mimes in the user's mimeapps.list. With add false and mimes nil,
-// every default naming desktop is removed.
+// every default naming desktop is removed. Only desktop's own entries
+// change; a file with nothing to change is not written. A link (dotfiles
+// kept elsewhere) is followed: its target is edited and the link stays.
+// Every error matches ErrDefaults.
 func setDefaults(d *dirs.Dirs, desktop string, mimes []string, add bool) error {
 	path := filepath.Join(d.ConfigHome(), "mimeapps.list")
-	f := &desktopentry.File{}
-	if b, err := os.ReadFile(path); err == nil {
-		if f, err = desktopentry.ParseBytes(b); err != nil {
-			return fmt.Errorf("assoc: %s: %v", path, err)
+	if err := editDefaults(path, desktop, mimes, add); err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrDefaults, path, err)
+	}
+	return nil
+}
+
+func editDefaults(path, desktop string, mimes []string, add bool) error {
+	target, link, err := followLink(path)
+	if err != nil {
+		return err
+	}
+	readOnly := false
+	// Writing renames over the target, so it must be a plain file.
+	if fi, err := os.Stat(target); err == nil && link {
+		if !fi.Mode().IsRegular() {
+			if !add && !fi.IsDir() {
+				return nil // nothing of ours is in a device
+			}
+			return fmt.Errorf("links to %s, which is not a file", target)
+		}
+		// The rename needs no permission for the file itself, and the
+		// folder may give its own: a user's own /nix/store does.
+		readOnly = fi.Mode().Perm()&0o222 == 0
+	}
+	old, err := os.ReadFile(target)
+	if err == nil {
+		if _, err := desktopentry.ParseBytes(old); err != nil {
+			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	} else if !add {
 		return nil
+	} else if link {
+		// Folders missing behind a link are not ours to make: a disk may
+		// not be mounted.
+		if _, err := os.Stat(filepath.Dir(target)); err != nil {
+			return err
+		}
 	}
-	def := f.AddGroup("Default Applications")
-	added := f.AddGroup("Added Associations")
+	f := splitText(string(old))
+	f.isNew, f.link = err != nil, link
 	if add {
 		for _, m := range mimes {
-			def.Set(m, desktop+";")
-			list := added.Strings(m)
-			list = slices.DeleteFunc(list, func(s string) bool { return s == desktop })
-			added.SetStrings(m, append([]string{desktop}, list...))
+			f.prepend("Default Applications", m, desktop)
+			f.prepend("Added Associations", m, desktop)
 		}
 		// A user's earlier "remove this association" would win; undo it.
-		if rm := f.Group("Removed Associations"); rm != nil {
-			for _, m := range mimes {
-				list := slices.DeleteFunc(rm.Strings(m), func(s string) bool { return s == desktop })
-				rm.SetStrings(m, list)
-			}
+		if len(mimes) > 0 {
+			f.drop("Removed Associations", desktop, mimes)
 		}
 	} else {
-		for _, g := range []*desktopentry.Group{def, added} {
-			for _, k := range g.Keys() {
-				if mimes != nil && !slices.Contains(mimes, k) {
-					continue
-				}
-				list := slices.DeleteFunc(g.Strings(k), func(s string) bool { return s == desktop })
-				g.SetStrings(k, list)
+		f.drop("Default Applications", desktop, mimes)
+		f.drop("Added Associations", desktop, mimes)
+		if f.prune() && !readOnly {
+			if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
+			return nil
 		}
 	}
-	return writeFile(path, f.Bytes())
+	if s := f.String(); s != string(old) {
+		if readOnly {
+			return &fs.PathError{Op: "write", Path: target, Err: fs.ErrPermission}
+		}
+		return writeFile(target, []byte(s))
+	}
+	return nil
 }
 
 // refresh updates the desktop database and MIME caches, when the tools

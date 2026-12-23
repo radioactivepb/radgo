@@ -14,6 +14,9 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
+// minRing is the smallest ring, across, that a legend may leave.
+const minRing = 64
+
 // MaxSlices is the most slices a Donut shows. With more, the largest
 // MaxSlices-1 are shown and the rest are folded into one "Other" slice.
 const MaxSlices = 8
@@ -33,9 +36,12 @@ type Slice struct {
 
 // Donut shows parts of a whole as a ring, with a legend beside it (or
 // under it when the donut is taller than wide) and optional text in the
-// middle. Slices are drawn clockwise from the top, in the order given,
-// with a 2 pixel gap between them. Its natural size is 280 by 160
-// logical pixels.
+// middle. In a small box the legend moves to where the ring stays at
+// least 64 pixels across, or is left out; tooltips and keys still name
+// every slice. Centre text too wide for the ring is left out, at the
+// natural size too. Slices are
+// drawn clockwise from the top, in the order given, with a 2 pixel gap
+// between them. Its natural size is 280 by 160 logical pixels.
 //
 // Hovering a slice shows its label, value and share. The donut is
 // focusable: Left and Right step through the slices, Home and End go
@@ -102,7 +108,8 @@ func (d *Donut) SetSlices(slices ...Slice) {
 }
 
 // SetCenterText sets the text in the middle of the ring, such as the
-// total. Empty, the default, means none.
+// total. Empty, the default, means none. Text too wide for the ring is not
+// drawn, at any size of the donut.
 func (d *Donut) SetCenterText(s string) { d.center = s; d.Invalidate() }
 
 // SetOtherLabel sets the label of the folded slice. Empty, the
@@ -279,9 +286,29 @@ func (d *Donut) layout() {
 	legendW := legendSw + 4 + lw
 	legendH := float64(len(d.shown)) * (lh + 4)
 	side := sz.W-legendW-3*framePad >= sz.H*0.6 || sz.W >= sz.H
+	// The ring each place for the legend leaves, and -1 where the
+	// legend does not fit there.
+	beside, under := -1.0, -1.0
+	if legendH <= sz.H && legendW+2*framePad <= sz.W {
+		beside = min(sz.W-legendW-3*framePad, sz.H-2*framePad)
+	}
+	if legendW+2*framePad <= sz.W {
+		under = min(sz.W-2*framePad, sz.H-legendH-3*framePad)
+	}
+	want := max(0, min(minRing, sz.W-2*framePad, sz.H-2*framePad))
+	switch {
+	case side && beside < want && under >= want:
+		side = false
+	case !side && under < want && beside >= want:
+		side = true
+	}
+	legend := side && beside >= want || !side && under >= want
 	var ring gfx.Rect
 	var lx, ly float64
-	if side {
+	if !legend {
+		ring = gfx.Rect{X: framePad, Y: framePad, W: max(0, sz.W-2*framePad), H: max(0, sz.H-2*framePad)}
+		lines = nil
+	} else if side {
 		ring = gfx.Rect{X: framePad, Y: framePad, W: max(0, sz.W-legendW-3*framePad), H: max(0, sz.H-2*framePad)}
 		lx, ly = ring.X+ring.W+framePad, max(framePad, (sz.H-legendH)/2)
 		if rtl {
@@ -355,8 +382,7 @@ func (d *Donut) Paint(p *widget.Painter) {
 			p.Canvas.Fill(&d.path, d.colorOf(i, pal, th.TextMuted))
 		}
 	}
-	if d.center != "" && d.ri > 4 {
-		l := th.Font(widget.TypeLabel).Layout(d.center, text.Options{MaxWidth: d.ri * 1.6, Truncate: true})
+	if l := d.centerLayout(th); l != nil {
 		p.DrawLayout(l, d.cx-l.Width/2, d.cy-l.Height/2, th.Text)
 	}
 	for i, l := range d.legend {
@@ -373,6 +399,21 @@ func (d *Donut) Paint(p *widget.Painter) {
 	}
 }
 
+// centerLayout lays the centre text out for the hole: in the small
+// type when the label type is too wide, and nil when that is too, as a
+// total cut short would read as another number.
+func (d *Donut) centerLayout(th *widget.Theme) *text.Layout {
+	if d.center == "" {
+		return nil
+	}
+	for _, t := range []widget.TypeRole{widget.TypeLabel, widget.TypeSmall} {
+		if l := th.Font(t).Layout(d.center, text.Options{}); l.Width <= d.ri*1.8 {
+			return l
+		}
+	}
+	return nil
+}
+
 // ready lays the donut out if its slices changed since the last
 // paint, so hit tests and keys see the slices shown. It reports false
 // when it cannot (no Root yet).
@@ -383,7 +424,7 @@ func (d *Donut) ready() bool {
 		}
 		d.layout()
 	}
-	return len(d.legend) == len(d.shown)
+	return true
 }
 
 // sliceAt returns the slice under pos (on the ring or its legend

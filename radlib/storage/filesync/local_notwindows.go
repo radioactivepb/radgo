@@ -23,6 +23,10 @@ func isTooManyOpen(err error) bool {
 	return errors.Is(err, errTooManyOpen) || errors.Is(err, syscall.ENFILE)
 }
 
+// isHeld reports whether a file could not be looked at for a reason that may
+// pass, not for its name.
+func isHeld(err error) bool { return errors.Is(err, fs.ErrPermission) }
+
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func isNotEmpty(err error) bool {

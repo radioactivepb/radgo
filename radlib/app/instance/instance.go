@@ -25,8 +25,18 @@
 // Messages can also carry arbitrary Data and get a reply, so the same
 // channel serves a command-line remote control (Call).
 //
-// The lock is an advisory flock on a file next to the socket, so a
-// crashed instance never leaves the program unable to start.
+// The lock is on a file next to the socket (flock, or LockFileEx on
+// Windows), and the system drops it when the process ends, so a crashed
+// instance never leaves the program unable to start.
+//
+// # Windows
+//
+// Windows is supported from 0.4 on; before, Lock and Start returned
+// errors.ErrUnsupported there. The files are in the user's %TMP% folder,
+// and the socket is a Unix socket too, which Windows has since version
+// 1803. Call and Send also give the running instance the right to bring
+// its window to the front, which Windows grants only to the program the
+// user started last.
 //
 // # Status
 //
@@ -49,6 +59,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,11 +111,8 @@ type Options struct {
 	// instance and read what later launches send it, so a directory you
 	// set here must be private to the user (dirs.EnsurePrivate checks).
 	//
-	// On Windows, where Lock is not supported yet, the fallback is the
-	// user's %TMP%; in releases before this change (v0.4.0 and earlier)
-	// it was \tmp\runtime-<uid>. Builds from before and after the
-	// change use different directories, so they would not find each
-	// other's instance.
+	// On Windows the fallback is a folder in the user's %TMP%, which
+	// other users cannot open.
 	Dir string
 }
 
@@ -149,7 +157,8 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 	name := id
 	// 100, not maxSockPath: the names v1.0 chose must stay the same, so
 	// that launches of older and newer builds still find each other.
-	if len(filepath.Join(dir, name+".sock")) > 100 || filepath.Base(name) != name {
+	if len(filepath.Join(dir, name+".sock")) > 100 || filepath.Base(name) != name ||
+		runtime.GOOS == "windows" && strings.ContainsAny(name, `<>:"/\|?*`) {
 		sum := sha256.Sum256([]byte(id))
 		name = "instance-" + hex.EncodeToString(sum[:12])
 	}
@@ -365,7 +374,7 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 	if err := privilege.RefuseHelper("instance"); err != nil {
 		return nil, err
 	}
-	_, sock, err := paths(id, o)
+	lockPath, sock, err := paths(id, o)
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +392,7 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 		time.Sleep(25 * time.Millisecond)
 	}
 	defer c.Close()
+	allowRaise(lockPath)
 	if dl, ok := ctx.Deadline(); ok {
 		c.SetDeadline(dl)
 	}

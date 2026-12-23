@@ -1,5 +1,3 @@
-//go:build unix
-
 package instance
 
 import (
@@ -110,6 +108,7 @@ func TestStartProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("TMP", dir) // Windows
 	t.Setenv("XDG_ACTIVATION_TOKEN", "tok")
 	inst, err := Start("org.example.Proc", nil)
 	if err != nil {
@@ -141,6 +140,9 @@ func TestStartProcesses(t *testing.T) {
 // the shared temporary directory. A directory another user could have
 // made there (here: one that is open to everyone) must be refused.
 func TestUnsafeFallbackDirRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the TMP folder is the user's own on Windows")
+	}
 	tmp := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", tmp)
@@ -323,10 +325,33 @@ func testDir(t *testing.T) string {
 	if len(dir) <= 60 {
 		return dir
 	}
-	short, err := os.MkdirTemp("/tmp", "inst")
+	tmp := "/tmp"
+	if runtime.GOOS == "windows" {
+		tmp = "" // the test's name is what makes t.TempDir too long
+	}
+	short, err := os.MkdirTemp(tmp, "inst")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(short) })
 	return short
+}
+
+// TestIDNeedsEscaping: characters a file name cannot have on Windows
+// (":" would name a stream of another file) do not reach it.
+func TestIDNeedsEscaping(t *testing.T) {
+	o := &Options{Dir: testDir(t)}
+	inst, err := Lock(`a:b?"c`, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	if _, err := Lock(`a:b?"c`, o); !errors.Is(err, ErrRunning) {
+		t.Errorf("second lock: %v", err)
+	}
+	other, err := Lock(`a:b?"d`, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
 }

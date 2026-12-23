@@ -89,14 +89,19 @@ func Example_startOnClick() {
 	}
 
 	// A copy that runs already gets the arguments, click included.
+	// app/instance does not support Windows yet: there, use a lock and a
+	// channel of your own in this place, or let several copies run.
+	var messages <-chan *instance.Message
 	inst, err := instance.Start(appID, args)
-	if errors.Is(err, instance.ErrRunning) {
+	switch {
+	case errors.Is(err, instance.ErrRunning):
 		return
-	}
-	if err != nil {
+	case err == nil:
+		defer inst.Close()
+		messages = inst.Messages()
+	case !errors.Is(err, errors.ErrUnsupported):
 		log.Fatal(err)
 	}
-	defer inst.Close()
 
 	n, err := notify.New(ctx, opts)
 	if err != nil {
@@ -107,7 +112,7 @@ func Example_startOnClick() {
 	show(args)
 	for {
 		select {
-		case m := <-inst.Messages():
+		case m := <-messages:
 			show(m.Args)
 			m.Reply(nil)
 		case ev := <-n.Events():

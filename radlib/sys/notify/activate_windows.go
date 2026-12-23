@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -123,11 +124,29 @@ func removeActivator(id string) error {
 	}
 	class := classKey + wincom.FormatGUID(activatorCLSID(id))
 	for _, k := range []string{class + `\LocalServer32`, class} {
-		if err := win32.RegDeleteKeyNoLink(win32.HKEY_CURRENT_USER, k, []string{""}); err != nil && !missing(err) {
+		if err := deleteClassKey(k); err != nil && !missing(err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// deleteClassKey removes the default value of a key under
+// Software\Classes and then the key, if nothing else is in it. In HKCU,
+// Software\Classes is itself a registry link, to
+// HKEY_USERS\<SID>_Classes, so the key is opened there:
+// RegDeleteKeyNoLink follows no link.
+func deleteClassKey(key string) error {
+	const hkeyUsers win32.HKEY = 0x80000003
+	sub, ok := strings.CutPrefix(key, `Software\Classes\`)
+	if !ok || sub == "" {
+		return syscall.EINVAL
+	}
+	u, err := user.Current()
+	if err != nil {
+		return err
+	}
+	return win32.RegDeleteKeyNoLink(hkeyUsers, u.Uid+`_Classes\`+sub, []string{""})
 }
 
 // serveActivator registers the class for this process. It runs on b.th,

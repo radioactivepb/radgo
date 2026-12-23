@@ -8,24 +8,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radgo/radlib/app/instance"
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 func init() { activationChild = coldStart }
-
-// handOverID starts the app IDs for which coldStart hands its click to a
-// running copy, in the order Example_startOnClick shows.
-const handOverID = "radlib.test.handover."
 
 // useTestProgram makes StartOnClick work from the test program, which is
 // in a temporary folder, and has Windows start it with the app ID and the
@@ -54,14 +48,6 @@ func coldStart() {
 		defer n.Close()
 		select {
 		case ev := <-n.Events():
-			if strings.HasPrefix(id, handOverID) {
-				n.Close()
-				inst, err := instance.Start(id, []string{"--notification", ev.ID, ev.Action})
-				if err == nil {
-					inst.Close()
-				}
-				return fmt.Sprintf("handed over: %v", errors.Is(err, instance.ErrRunning))
-			}
 			return fmt.Sprintf("%s|%s|%v|%s", ev.ID, ev.Action, ev.Closed, os.Args[len(os.Args)-1])
 		case <-ctx.Done():
 			return "no event"
@@ -159,7 +145,10 @@ func TestStartOnClick(t *testing.T) {
 		}
 	}
 
-	// After it has ended, Windows starts it.
+	// Without the class, Windows starts a second copy. This process still
+	// runs, so it is also the case of a program that is still starting and
+	// has not called New: the click reaches the second copy, which can hand
+	// it over (Example_startOnClick).
 	if err := n.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -191,68 +180,6 @@ func TestStartOnClick(t *testing.T) {
 	}
 	if _, err := win32.RegString(win32.HKEY_CURRENT_USER, aumidKey+id, "CustomActivator"); !errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
 		t.Errorf("CustomActivator left without StartOnClick: %v", err)
-	}
-}
-
-// TestStartOnClickHandOver: a click while the program runs but has not
-// called New yet (it is still starting) makes Windows start a second
-// copy. In the order Example_startOnClick shows, that copy hands the click
-// over, and it is not lost.
-func TestStartOnClickHandOver(t *testing.T) {
-	if privilege.Elevated() {
-		t.Skip("COM ignores a user's classes for a program with administrator rights")
-	}
-	id := fmt.Sprintf("%s%d", handOverID, os.Getpid())
-	out := filepath.Join(t.TempDir(), "answer")
-	t.Cleanup(useTestProgram(id, out))
-	t.Cleanup(func() {
-		if err := Unregister(id); err != nil {
-			t.Error(err)
-		}
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	// An earlier run registered the program.
-	n, err := New(ctx, &Options{AppName: "radlib test", DesktopEntry: id, Backend: WinRT, StartOnClick: true})
-	if errors.Is(err, ErrUnavailable) {
-		t.Skipf("toasts unavailable: %v", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.Close()
-	// This run has its lock and no notifier.
-	inst, err := instance.Start(id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer inst.Close()
-	if hr := click(t, id, toastArgs("mail-3", "open")); hr < 0 {
-		t.Fatal(hr)
-	}
-	select {
-	case m := <-inst.Messages():
-		m.Reply(nil)
-		if want := []string{"--notification", "mail-3", "open"}; !slices.Equal(m.Args, want) {
-			t.Errorf("got %q, want %q", m.Args, want)
-		}
-	case <-ctx.Done():
-		b, _ := os.ReadFile(out)
-		t.Fatalf("no message; the second copy said %q", b)
-	}
-	// The second copy writes its answer last; wait for it, so nothing writes to
-	// the temporary folder after the test.
-	for {
-		if b, err := os.ReadFile(out); err == nil {
-			if string(b) != "handed over: true" {
-				t.Errorf("second copy: %s", b)
-			}
-			return
-		}
-		if ctx.Err() != nil {
-			t.Fatal("the second copy did not answer")
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
 }
 

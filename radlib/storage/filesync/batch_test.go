@@ -256,6 +256,83 @@ func TestNewFileWithOldTime(t *testing.T) {
 	p.want("x", "one")
 }
 
+// A file that was saved again between the copy and the flush.
+func TestChangedBeforeFlush(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "y")
+	p.save(p.b, "y", "y")
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "flush" && p.hook != nil {
+			p.hook = nil
+			p.save(p.a, "x", "two")
+		}
+		return nil
+	}
+	p.sync()
+	p.want("y", "y")
+	if got := p.b.files(false)["x"]; got != "one" {
+		t.Errorf("B: x = %q", got)
+	}
+	p.sync()
+	p.want("x", "two")
+}
+
+// No file of the user's stays open while others are copied: on Windows that
+// would keep programs from saving it.
+func TestOriginalsNotKeptOpen(t *testing.T) {
+	p := newMemPair(t, 1)
+	for i := range 5 {
+		p.save(p.a, fmt.Sprint(i), "a")
+		p.save(p.a, fmt.Sprint("same", i), "s")
+		p.save(p.b, fmt.Sprint("same", i), "s")
+	}
+	wrap := p.s.wrap
+	open, most := 0, 0
+	p.s.wrap = func(side Side, tr tree) tree { return countOpen{wrap(side, tr), &open} }
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "create" || op == "read" {
+			most = max(most, open)
+		}
+		return nil
+	}
+	p.sync()
+	if most > 1 || open != 0 {
+		t.Errorf("%d files were open while others were copied, %d are now", most, open)
+	}
+}
+
+type countOpen struct {
+	tree
+	n *int
+}
+
+func (t countOpen) open(p string, want node) (source, error) {
+	s, err := t.tree.open(p, want)
+	if err != nil {
+		return nil, err
+	}
+	*t.n++
+	return countSource{s, t.n}, nil
+}
+
+func (t countOpen) flush(files []io.Closer) []error {
+	in := slices.Clone(files)
+	for i, f := range in {
+		if s, ok := f.(countSource); ok {
+			in[i] = s.source
+		}
+	}
+	return t.tree.flush(in)
+}
+
+type countSource struct {
+	source
+	n *int
+}
+
+func (s countSource) Close() error { *s.n--; return s.source.Close() }
+
 // Files that have long been there are not flushed.
 func TestOldFilesNotFlushed(t *testing.T) {
 	p := newMemPair(t, 1)

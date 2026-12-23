@@ -75,10 +75,17 @@ type volume struct {
 // pending is a step that waits to be flushed.
 type pending struct {
 	st *step
-	f  *fetched
-	// open are the files of a step that only records them, to be flushed
-	// because they are new.
-	open [2]source
+	f  *fetched // the copy, or nil for a step that only records files
+	// fresh are the files that the step reads or records and that may not
+	// be on disk yet.
+	fresh []freshFile
+	err   error
+}
+
+type freshFile struct {
+	side Side
+	path string
+	node node
 }
 
 func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
@@ -312,40 +319,12 @@ func (x *executor) wait(p *pending) error {
 		x.since = time.Now()
 	}
 	x.waiting = append(x.waiting, p)
-	for _, f := range p.handles() {
-		if f.file != nil {
-			x.files++
-		}
-	}
-	if !p.st.hidden {
-		x.bytes += p.st.Size
+	x.files += len(p.fresh)
+	if p.f != nil {
+		x.files++
+		x.bytes += p.f.size
 	}
 	return errWaits
-}
-
-// handle is an open file of a pending step.
-type handle struct {
-	side Side
-	file io.Closer
-}
-
-// handles returns the file that is written, if any, and then those that
-// are only read. A file is nil where there is none.
-func (p *pending) handles() [3]handle {
-	var h [3]handle
-	if p.f != nil {
-		h[0] = handle{p.f.to, p.f.out}
-		if p.f.in != nil {
-			h[1] = handle{p.f.to.other(), p.f.in}
-		}
-		return h
-	}
-	for i, f := range p.open {
-		if f != nil {
-			h[1+i] = handle{Side(i), f}
-		}
-	}
-	return h
 }
 
 // place finishes the steps that wait. A file gets its name only once its
@@ -363,11 +342,9 @@ func (x *executor) place() error {
 			x.discard()
 			return nil
 		}
-		var err error
+		err := p.err
 		switch {
-		case p.f == nil:
-		case p.f.err != nil:
-			err = p.f.err
+		case p.f == nil || err != nil:
 		case p.st.Op == Replace:
 			err = x.replaceWith(p.st, p.f)
 		default:
@@ -381,29 +358,42 @@ func (x *executor) place() error {
 	return nil
 }
 
-// flush makes the files of the steps durable and closes them.
+// flush makes the files of the steps durable and closes them. What is read
+// is opened only for that, because on some systems an open file cannot be
+// replaced by the program it belongs to.
 func (x *executor) flush(list []*pending) {
 	var files [2][]io.Closer
 	var done [2][]func(error)
-	add := func(h handle, fn func(error)) {
-		if h.file != nil {
-			files[h.side], done[h.side] = append(files[h.side], h.file), append(done[h.side], fn)
-		}
+	add := func(side Side, f io.Closer, fn func(error)) {
+		files[side], done[side] = append(files[side], f), append(done[side], fn)
 	}
 	for _, p := range list {
-		h := p.handles()
-		if p.f == nil {
-			for i := range p.open {
-				add(h[1+i], func(err error) {
-					for _, r := range p.st.files {
-						r.side[i].unsure = err != nil
-					}
-				})
-			}
-			continue
+		if p.f != nil {
+			add(p.f.to, p.f.out, func(err error) { p.err = err })
 		}
-		add(h[0], func(err error) { p.f.err = err })
-		add(h[1], func(err error) { p.f.src.unsure = err != nil })
+		for _, n := range p.fresh {
+			f, err := x.trees[n.side].open(n.path, n.node)
+			if err == nil {
+				defer f.Close()
+			}
+			if p.f != nil {
+				p.f.src.unsure = err != nil // also when it changed by now
+			} else if err != nil {
+				p.err = errLater
+			}
+			if err != nil {
+				continue
+			}
+			add(n.side, f, func(err error) {
+				if p.f != nil {
+					p.f.src.unsure = err != nil
+					return
+				}
+				for _, r := range p.st.files {
+					r.side[n.side].unsure = err != nil
+				}
+			})
+		}
 	}
 	for side, fs := range files {
 		if len(fs) == 0 {
@@ -414,30 +404,17 @@ func (x *executor) flush(list []*pending) {
 		}
 	}
 	for _, p := range list {
-		p.close()
 		if p.f == nil {
 			continue
 		}
-		if p.f.err == nil {
-			p.f.node, p.f.err = p.f.out.done()
+		if p.err == nil {
+			p.f.node, p.err = p.f.out.done()
 		} else {
 			p.f.out.Close()
 		}
-		if p.f.err != nil {
+		if p.err != nil {
 			x.trees[p.f.to].remove(p.f.tmp)
-			x.noRoom(p.f.to, p.f.tmp, p.f.size, p.f.err)
-		}
-	}
-}
-
-// close closes what is only read.
-func (p *pending) close() {
-	if p.f != nil && p.f.in != nil {
-		p.f.in.Close()
-	}
-	for _, f := range p.open {
-		if f != nil {
-			f.Close()
+			x.noRoom(p.f.to, p.f.tmp, p.f.size, p.err)
 		}
 	}
 }
@@ -445,15 +422,12 @@ func (p *pending) close() {
 // discard gives up the steps that wait.
 func (x *executor) discard() {
 	for _, p := range x.waiting {
-		if p.f != nil {
-			// After flush the file is closed, and closing it again does no
-			// harm.
+		// After flush the file is closed, and closing it again does no
+		// harm.
+		if p.f != nil && p.err == nil {
 			p.f.out.Close()
-			if p.f.err == nil {
-				x.trees[p.f.to].remove(p.f.tmp)
-			}
+			x.trees[p.f.to].remove(p.f.tmp)
 		}
-		p.close()
 	}
 	x.waiting = nil
 }
@@ -704,15 +678,10 @@ func (x *executor) record(st *step) error {
 				continue
 			}
 			// Written not long ago, so perhaps not on disk yet.
-			f, err := x.trees[i].open(p, it.node)
-			if err != nil {
-				w.close()
-				return errLater
-			}
-			w.open[i] = f
+			w.fresh = append(w.fresh, freshFile{Side(i), p, it.node})
 		}
 	}
-	if w.open == [2]source{} {
+	if len(w.fresh) == 0 {
 		return nil
 	}
 	return x.wait(w)
@@ -927,13 +896,8 @@ type fetched struct {
 	size int64
 	hash digest
 	src  stamp
-	// The copy, and the original if that may not be on disk yet either.
-	// They stay open until flush.
-	out sink
-	in  source
-	// Known after flush.
-	node node
-	err  error
+	out  sink // open until flush
+	node node // known after flush
 }
 
 // fetch copies the file p on side from into a temporary file in dir on side
@@ -948,11 +912,7 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 		return nil, err
 	}
 	out := &fetched{to: to, tmp: x.name(dir, "t"), size: src.size}
-	defer func() {
-		if out.in == nil {
-			f.Close()
-		}
-	}()
+	defer f.Close()
 	w, err := x.trees[to].create(out.tmp, perm, exact)
 	if err != nil {
 		x.noRoom(to, out.tmp, 0, err)
@@ -987,9 +947,6 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 	}
 	out.src = newStamp(src.node, seen)
 	out.out = w
-	if !x.onDisk(from, out.src) {
-		out.in = f
-	}
 	ok = true
 	return out, nil
 }
@@ -1019,7 +976,16 @@ func (x *executor) copy(st *step) error {
 	if err != nil {
 		return err
 	}
-	return x.wait(&pending{st: st, f: f})
+	return x.wait(x.copyOf(st, f))
+}
+
+// copyOf returns the pending step for a copy of st.src.
+func (x *executor) copyOf(st *step, f *fetched) *pending {
+	p := &pending{st: st, f: f}
+	if from := st.Side.other(); !x.onDisk(from, f.src) {
+		p.fresh = []freshFile{{from, st.Path, st.src.node}}
+	}
+	return p
 }
 
 func (x *executor) copied(st *step, f *fetched) error {
@@ -1055,7 +1021,7 @@ func (x *executor) replace(st *step) error {
 	if err != nil {
 		return err
 	}
-	return x.wait(&pending{st: st, f: f})
+	return x.wait(x.copyOf(st, f))
 }
 
 func (x *executor) replaceWith(st *step, f *fetched) error {
@@ -1203,8 +1169,9 @@ func (x *executor) keepOld(side Side, held, p string, hash digest, n node) error
 		if f, err = x.fetch(side, held, &item{node: n}, side, dirOf(to), n.perm, true); err != nil {
 			return err
 		}
-		if x.flush([]*pending{{f: f}}); f.err != nil {
-			return f.err
+		w := &pending{f: f}
+		if x.flush([]*pending{w}); w.err != nil {
+			return w.err
 		}
 		if err = t.move(f.tmp, to); err != nil {
 			t.remove(f.tmp)

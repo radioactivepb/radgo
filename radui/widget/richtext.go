@@ -25,7 +25,9 @@ type Span struct {
 	Size, Scale float64
 	// Color is the text colour; zero is the theme's text colour, or its
 	// muted colour when Muted is set, or the accent for links, lightened or
-	// darkened as far as it takes to read it (4.5 to 1).
+	// darkened as far as it takes to read it (4.5 to 1 on the theme's
+	// window, surface and field colours; a RichText does not know of
+	// another fill behind it).
 	Color gfx.Color
 	Muted bool
 	// Background fills behind the text (inline code, highlights).
@@ -181,6 +183,8 @@ type RichText struct {
 
 	onAttach func()   // DocView: runs when the paragraph joins a Root's tree
 	marks    [][2]int // a FindBar's matches in Text, filled with Theme.Highlight
+	// page, if set, is the background the paragraph is drawn on.
+	page func(*Theme) gfx.Color
 }
 
 // attachHook runs onAttach; see attach.
@@ -295,6 +299,9 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 			switch {
 			case s.Link != nil:
 				bg := th.pageColor()
+				if t.page != nil {
+					bg = t.page(th)
+				}
 				st.Color = th.linkColor(over(s.Background, bg))
 			case s.Muted || s.Image != nil:
 				st.Color = th.TextMuted

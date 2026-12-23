@@ -970,6 +970,7 @@ func (d *DocView) table(b *Block) Widget {
 			cell := &docCell{head: head, stripe: !head && (ri-b.HeaderRows)%2 == 1}
 			cell.Axis = Vertical
 			cell.SetChildren(t)
+			t.page = cell.fill
 			if cb != nil {
 				d.addBuilt(&docBuilt{cb, cell})
 			}
@@ -1224,16 +1225,17 @@ func (c *docCell) ThemeChanged() {
 }
 
 // Paint fills the cell with the header, stripe or plain window background.
-func (c *docCell) Paint(p *Painter) {
-	t := p.Theme
-	bg := t.Window
+func (c *docCell) Paint(p *Painter) { p.Fill(c.Bounds(), c.fill(p.Theme)) }
+
+// fill is the cell's background colour.
+func (c *docCell) fill(t *Theme) gfx.Color {
 	switch {
 	case c.head:
-		bg = Mix(t.Window, t.Text, 0.06)
+		return Mix(t.Window, t.Text, 0.06)
 	case c.stripe:
-		bg = Mix(t.Window, t.Text, 0.025)
+		return Mix(t.Window, t.Text, 0.025)
 	}
-	p.Fill(c.Bounds(), bg)
+	return t.Window
 }
 
 // docItem is a list item: a marker column and the item's blocks.

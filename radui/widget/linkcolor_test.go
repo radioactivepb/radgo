@@ -48,3 +48,37 @@ func TestLinkColorHue(t *testing.T) {
 		t.Errorf("hue %.1f became %.1f (%v)", want.H, have.H, got)
 	}
 }
+
+// Table cells are filled darker than the window; their links read there.
+func TestLinkColorTable(t *testing.T) {
+	const l = "[a](https://example.org)"
+	v := NewMarkdownView("| " + l + " |\n|---|\n| " + l + " |\n| " + l + " |\n")
+	r, _ := newTestRoot(t, 300, 200, v)
+	th := r.Theme().WithScheme(Light)
+	r.SetTheme(th)
+	n := 0
+	var walk func(w Widget)
+	walk = func(w Widget) {
+		if c, ok := w.(*docCell); ok {
+			p := c.Children()[0].(*RichText)
+			for _, sp := range p.layoutFor(200).Spans {
+				r := sp.Style
+				if r.Data == nil {
+					continue
+				}
+				n++
+				got := colorspace.Contrast(colorspace.FromColor(r.Color), colorspace.FromColor(c.fill(th)))
+				if got < linkContrast {
+					t.Errorf("cell filled %v: link %v has contrast %.2f", c.fill(th), r.Color, got)
+				}
+			}
+		}
+		for _, k := range w.WidgetBase().Children() {
+			walk(k)
+		}
+	}
+	walk(v)
+	if n != 3 {
+		t.Fatalf("found %d links in cells, want 3", n)
+	}
+}

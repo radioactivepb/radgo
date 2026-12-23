@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
@@ -129,7 +130,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // A layer reads with its colour index, lineweight, linetype and states
 // (see [drawing.Layer]). A layer's weight code that is not one of the
 // standard lineweights reads as the default weight, and a linetype handle
-// that names no linetype as Continuous.
+// that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in
+// any case) reads as NoPlot, whatever the file says.
 //
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a
@@ -1258,6 +1260,9 @@ func readLayer(name string, flags, aci int) drawing.Layer {
 	l.Color = drawing.ACIColor(aci)
 	if validACI(aci) {
 		l.ACI = aci
+	}
+	if strings.EqualFold(name, isheet.ViewportLayer) {
+		l.NoPlot = true // it never plots, whatever the file says
 	}
 	// Any code that is not a standard weight is the default one.
 	code := flags >> layerWeightShift & 31

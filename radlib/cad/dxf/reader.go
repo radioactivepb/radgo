@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
@@ -131,7 +132,8 @@ func recordLimit(maxVertices int) int {
 // A layer reads with its colour index, true colour, lineweight, linetype
 // and states (see [drawing.Layer]). A state or weight that is not a number
 // reads as if it were not there, and a linetype the file does not define
-// keeps its name, which [Write] writes as Continuous.
+// keeps its name, which [Write] writes as Continuous. DEFPOINTS (in any
+// case) reads as NoPlot, whatever the file says.
 //
 // ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the
 // entity's object coordinate system (OCS, set by its extrusion, groups
@@ -598,13 +600,13 @@ func (p *parser) table(kind string, rec []pair) error {
 		}
 		if hasTC {
 			l.Color, l.TrueColor = tc, true
-			if aci == 7 {
-				l.ACI = 0 // Write drops the true colour of index 7
-			}
 		}
-		switch strings.ToUpper(l.Linetype) {
+		switch strings.ToUpper(strings.TrimSpace(l.Linetype)) {
 		case "BYBLOCK", "BYLAYER", "CONTINUOUS":
 			l.Linetype = ""
+		}
+		if strings.EqualFold(l.Name, isheet.ViewportLayer) {
+			l.NoPlot = true // it never plots, whatever the file says
 		}
 		if l.Name != "" {
 			if ok, err := p.entry("L", l.Name); err != nil {

@@ -5,6 +5,7 @@ package window
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -102,6 +103,35 @@ document.querySelector("img").decode().then(() => setTimeout(() => post("/ready"
   x: screenX, y: screenY, outerW: outerWidth, outerH: outerHeight,
   innerW: innerWidth, innerH: innerHeight, scale: devicePixelRatio}), 500));
 </script>`
+
+var (
+	user32Browser  = win32.NewDLL("user32.dll")
+	procFindWindow = user32Browser.Proc("FindWindowW")
+	procClassName  = user32Browser.Proc("GetClassNameW")
+	procTitle      = user32Browser.Proc("InternalGetWindowText") // does not wait for the window's thread
+)
+
+// windowNameAt names the top-level window at screen point p by class and
+// title.
+func windowNameAt(p [2]float64) string {
+	x, y := uint32(int32(p[0])), uint32(int32(p[1]))
+	var h uintptr
+	if unsafe.Sizeof(uintptr(0)) == 4 { // POINT by value: two stack words
+		h, _, _ = procDropWindowAt.Call(uintptr(x), uintptr(y))
+	} else {
+		h, _, _ = procDropWindowAt.Call(uintptr(uint64(x) | uint64(y)<<32))
+	}
+	const gaRoot = 2
+	if top, _, _ := procDropWindowTop.Call(h, gaRoot); top != 0 {
+		h = top
+	}
+	text := func(p *win32.Proc) string {
+		var buf [256]uint16
+		n, _, _ := p.Call(h, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		return syscall.UTF16ToString(buf[:min(int(n), len(buf))])
+	}
+	return fmt.Sprintf("window class %q, title %q", text(procClassName), text(procTitle))
+}
 
 type browserWindow struct {
 	X, Y, OuterW, OuterH, InnerW, InnerH, Scale float64
@@ -257,11 +287,27 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 		testutil.PostMouse(testutil.MouseUp, at[0], at[1])
 		run(500 * time.Millisecond)
 	}
+	// Nothing may come over the two windows: on GitHub's machines a
+	// terminal does. The page's title is its window's.
+	title, err := syscall.UTF16PtrFromString("radui drag test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(title)))
+	if browser == 0 {
+		t.Error("the browser's window was not found")
+	}
+	for _, h := range []uintptr{browser, w.Native()} {
+		const asyncWindowPos = 0x4000 // SWP_ASYNCWINDOWPOS: our UI thread runs only while the app polls
+		win32.SetWindowPos(win32.HWND(h), win32.HWND_TOPMOST, 0, 0, 0, 0,
+			win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE|asyncWindowPos)
+	}
 	run(500 * time.Millisecond)
 	click(inW(150, 150))
 
 	out = true
-	testutil.DragMouse(run, inW(150, 150), inW(150, 190), page.at(page.InnerW/2, page.InnerH*3/4))
+	to, under := page.at(page.InnerW/2, page.InnerH*3/4), ""
+	testutil.DragMouseWatched(run, func() { under = windowNameAt(to) }, inW(150, 150), inW(150, 190), to)
 	out = false
 	select {
 	case d := <-drops:
@@ -279,7 +325,7 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 			t.Errorf("the page got %q, type %q, %d bytes; want image.png, %s, the %d bytes dragged", f.Name, f.Type, f.Size, MimePNG, len(pngData))
 		}
 	case <-time.After(20 * time.Second):
-		t.Errorf("the page got no drop (started %v, ended %+v)", started, ended)
+		t.Errorf("the page got no drop (started %v, ended %+v, over %s)", started, ended, under)
 	}
 	run(time.Second)
 	if ended == nil || ended.Action != DragCopy {
@@ -288,13 +334,14 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 
 	// The other way round: the page's picture into the window.
 	mimes, dropped = nil, nil
+	under = windowNameAt(page.at(100, 100))
 	testutil.DragMouse(run, page.at(100, 100), page.at(140, 140), inW(150, 150))
 	for end := time.Now().Add(10 * time.Second); dropped == nil && time.Now().Before(end); {
 		run(200 * time.Millisecond)
 	}
 	switch {
 	case dropped == nil:
-		t.Errorf("no drop from the page, offered %q", mimes)
+		t.Errorf("no drop from the page, offered %q, dragged from %s", mimes, under)
 	case !slices.Contains(mimes, MimePNG) || dropped.Mime != MimePNG:
 		t.Errorf("offered %q, dropped as %q, want %s", mimes, dropped.Mime, MimePNG)
 	default:

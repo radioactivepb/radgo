@@ -509,6 +509,36 @@ func TestLineWidthWithSeparator(t *testing.T) {
 	}
 }
 
+// TestFoldAfterShortLine: a folded line may be shorter than the field name
+// and still has to be folded before a long atom (#133).
+func TestFoldAfterShortLine(t *testing.T) {
+	full := strings.Repeat("d", lineWidth-1)
+	m := &Message{
+		From:    addr("", "me@example.com"),
+		To:      []*mail.Address{addr("", "you@example.com")},
+		Subject: "b " + full + " c " + full,
+		Text:    "x",
+		Header: map[string][]string{
+			"X-A-Rather-Long-Field-Name": {"b " + full + " a few words " + full},
+		},
+		Attachments: []*Part{{
+			ContentType: "application/x-" + strings.Repeat("a", 45) + "; a=vvvvv",
+			Filename:    strings.Repeat("é", 18), // one encoded word
+			Data:        []byte("x"),
+		}},
+	}
+	raw := write(t, m)
+	for _, l := range strings.Split(string(raw), "\r\n") {
+		if len(l) > lineWidth {
+			t.Errorf("line of %d characters, limit %d: %q", len(l), lineWidth, l)
+		}
+	}
+	h, leaves := parse(t, raw)
+	if h.Get("Subject") != m.Subject || leaves[1].filename != m.Attachments[0].Filename {
+		t.Errorf("read back subject %q, file name %q", h.Get("Subject"), leaves[1].filename)
+	}
+}
+
 func TestInvalid(t *testing.T) {
 	base := func() *Message {
 		return &Message{From: addr("", "a@b.example"), To: []*mail.Address{addr("", "c@d.example")}}

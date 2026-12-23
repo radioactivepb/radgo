@@ -9,7 +9,7 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | Old milestone (radlib-go, radui-go) | radgo milestone | Branch |
 |---|---|---|
 | v2.0.1 | v0.2.1 | `main` |
-| v2.1.0 | v0.3.0 | `v0.3` |
+| v2.1.0 | v0.3.0 | `main` |
 | v2.2.0 | v0.4.0 | `v0.4` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
@@ -32,20 +32,13 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
-## 0.2.x (branch `main`, bug fixes only)
+## 0.3.x (branch `main`, bug fixes only)
 
-- **v0.2.1** (old v2.0.1) is the first radgo tag. It ships right after the cutover with no re-smoke (Josh, Dec 20). It contains the fixes on main since 0.2.0: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 #325 #326 #330 #334.
-- Still open on the v0.2.1 milestone, marked untested on real machines in the release notes, and kept open after the tag: radlib #563 (fswatch on Windows, sharing violation during a rename), radlib #564 (fswatch kqueue on macOS, moved directory keeps its old path), radui #322 (no Windows fallback fonts for CJK), radui #324 (Windows 386 window test binary exits with failure), radui #326 (Notes on macOS keeps running after Quit from the menu-bar icon). When Josh runs his machines, check failures as test assumptions first.
-- 0.2.0 smoke runs not done yet: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. Josh runs them when he chooses; fixes go out as 0.2.x on his yes. The 0.2.0 kit and runners are history (in `testing/archive/`) and test the old repos. A future run uses a copy of `testing/v0.2.1-smoke-tests.md` and its runners (`run-smoke-0.2.1.*`) renamed for the version under test (see [testing/](testing/)).
-- Later 0.2.x fixes: small `fix/...` branches off `main`, gates in [HANDOFF.md](HANDOFF.md) section 6, merged with `--no-ff`, then `main` merged forward into `v0.3`.
-
-## 0.3 (branch `v0.3`, old 2.1.0)
-
-**State (Dec 22, 2026):** all five phases are built and merged. Only fixes go in now. The feature list is in [CHANGELOG.md](CHANGELOG.md) under "Unreleased (0.3)".
-
-**v0.3.0 gate:** every 0.3 issue is closed or moved, CI is green on Forgejo and GitHub, the smoke run ([testing/v0.3-smoke-tests.md](testing/v0.3-smoke-tests.md)) passes on Josh's Mac, Windows 11 arm64 and Fedora KDE machines, release notes are written, the one release review is done and its findings fixed, and Josh says yes to the tag and to the merge into `main`.
-
-**Release-note items:** the Root.Layout second pass, the input-method change (old radui #50), the storage/kv NextSequence format, `MaxLength` cutting only between whole characters, sys/dbus cleaning invalid UTF-8, `RenderMarkdown` leaving out white space at line ends, the svg limits, and new API marked "Experimental: new in 0.3".
+- **v0.3.0 was released Dec 22, 2026.** Features: [CHANGELOG.md](CHANGELOG.md). 0.2.x ended with it.
+- **0.3.1:** the open issues of that milestone. The tag needs Josh's yes.
+- Small `fix/...` branches off `main`, gates in [HANDOFF.md](HANDOFF.md) section 6, merged with `--no-ff`, then `main` merged forward into `v0.4`.
+- Not run on real machines: Fedora KDE Plasma Wayland and Windows 11 arm64 (both planned for the 0.4 smoke run), Raspberry Pi 5.
+- Still unconfirmed from 0.2.x, open in the old trackers: radlib #563, #564, radui #322, #324, #326. If they fail on Josh's machines, check the test's assumptions first.
 
 **Small items noted, not filed (Dec 19):** debouncer reports a temp-file save to a new path as Write (documented); #569 turns a swap via a temp name into two Creates; Unity backend: two Entries with one DesktopID; Windows launcher has no TaskbarButtonCreated re-send; Windows print: printer names of 32+ characters go into DEVMODE empty; media/tags: saio/iloc and Ogg Skeleton offsets are not updated when data moves, and the writer budget is separate from the read pass; sys/proc on Windows: CTRL_BREAK to a possibly reused head PID while cmd.Wait copies output (pre-existing).
 

@@ -33,7 +33,7 @@ const (
 type field struct {
 	b       strings.Builder
 	col     int  // characters on the current line
-	start   int  // col after "Name:", where no fold may come
+	start   int  // col where the line has no atom yet and no fold may come
 	encoded bool // the current line may hold an encoded word
 	tooBig  bool
 }
@@ -50,7 +50,7 @@ func newField(name string) *field {
 // fold starts a new line.
 func (f *field) fold() {
 	f.b.WriteString("\r\n")
-	f.col = 0
+	f.col, f.start = 0, 0
 	f.encoded = false
 }
 

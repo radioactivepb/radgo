@@ -1044,8 +1044,8 @@ libxkbcommon. Neither is needed to build or test.
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
   `go test ./...` from the radgo root before pushing. `-race` needs cgo and
   is not used.
-- Fixes go on a branch off `main` (the 0.2.x line). 0.3 work goes on a
-  branch off `v0.3` named `v0.3-<issue>-<slug>`; see
+- Fixes go on a branch off `main` (the 0.3.x line). 0.4 work goes on a
+  branch off `v0.4` named `v0.4-<issue>-<slug>`; see
   [HANDOFF.md](../HANDOFF.md) section 3.
 - New general-purpose code goes in `radlib/` in the same module. There is
   no go.mod bump or re-pin.

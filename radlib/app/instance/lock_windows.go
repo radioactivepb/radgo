@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"git.radon.win/radon/radgo/radlib/sys/flock"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -29,4 +30,18 @@ func allowRaise(lockPath string) {
 		return
 	}
 	procAllowSetForegroundWindow.Call(uintptr(pid))
+}
+
+// shortName is dir with 8.3 names, or dir when it has none.
+func shortName(dir string) string {
+	p, err := syscall.UTF16PtrFromString(dir)
+	if err != nil {
+		return dir
+	}
+	b := make([]uint16, syscall.MAX_LONG_PATH)
+	n, err := syscall.GetShortPathName(p, &b[0], uint32(len(b)))
+	if err != nil || n == 0 || int(n) > len(b) {
+		return dir
+	}
+	return syscall.UTF16ToString(b[:n])
 }

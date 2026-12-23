@@ -32,7 +32,7 @@ The lock is on a file next to the socket (flock, or LockFileEx on Windows), and 
 
 ### Windows
 
-Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in the user's %TMP% folder, and the socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last.
+Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in the user's %TMP% folder, and the socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
 
 ### Status
 

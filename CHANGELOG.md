@@ -19,7 +19,7 @@ Branch `v0.4`.
 
 ### RadLib
 - README (#221): the package catalogue lists the 22 Experimental packages that had no row, so they no longer read as Stable, and `go get` names the module path.
-- Release review (Dec 23): NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, points to the notices kept in sys/ffi/dynlink and text/textenc, and names the Noto Color Emoji test fonts and the FreeType numbers in radui/text's darken.go and subpixel.go. Programs that ship NOTICE should take the new copy.
+- Release review (Dec 23): NOTICE also names the Noto Color Emoji test fonts and the FreeType numbers in radui/text's darken.go and subpixel.go. Programs that ship NOTICE should take the new copy.
 - net/mailmsg: `ErrUnsupportedType` matches `errors.ErrUnsupported`, like the other packages' sentinels.
 - sys/assoc: mimeapps.list is flushed to disk before it replaces the old file, so a power cut cannot leave it empty.
 - storage/filesync, net/lsp, app/instance (docs): the folder ID in the quick start comes from the drive, not its mount point; replacements are not limited and old versions are counted by the computer's clock; a language server runs code the project chooses; on Windows a copy run as administrator gets messages from normal copies.
@@ -31,7 +31,7 @@ Branch `v0.4`.
 - app/install/setup (#75, new, Experimental): the setup program and its `uninstall.exe`: Windows' own task dialog, or `--silent` with exit codes; it asks before it replaces a newer version, and refuses to run with administrator rights.
 - net/lsp (#181, Experimental): `ServerConfig` says how to run a language server and for which files; it finds the program as the user's shell would, and starts it in the project root that `FindRoot` picks. The library ships no list of servers.
 - sys/launcher, sys/trash, text/ocr: share one COM helper on Windows; no change in behaviour (#61).
-- app/instance (#180, behaviour change on Windows): works on Windows, where `Lock` and `Start` returned `ErrUnsupported`. A later launch also lets the running one bring its window to the front. RadUI programs with `AppOptions.SingleInstance` therefore keep to one copy on Windows too.
+- app/instance (#180, behaviour change on Windows): works on Windows, where `Lock` and `Start` returned `ErrUnsupported`. A later launch also lets the running one bring its window to the front. RadUI programs with `AppOptions.SingleInstance` therefore keep to one copy on Windows too. The files are in `radgo\instance` in the user's LocalAppData folder, so there is one instance per user across sessions (#219).
 - sys/notify: `Options.StartOnClick` keeps notifications clickable after the program has ended, on Windows: they stay in Notification Center, and a click starts the program again and arrives in `Events` (#61, Experimental). `IsActivation` recognizes such a start.
 - sys/fswatch: on Windows, polling no longer reports an error for a file that is deleted while a virus scanner holds it; it is sent on Errors, once, only when it lasts 2 seconds (#170). Watches with a directory handle report it at once, as before.
 - sys/fswatch: documented that on Windows writes without Sync to an open file may be reported only at close, so a slow save of that kind is not folded into one change by Debounce; the atomic-save test no longer fails when a runner stalls (#188).
@@ -119,8 +119,10 @@ Branch `v0.4`.
 - window (macOS, #116): a drag inside the app ends when a file panel took its release, the first pen press after a pen drag arrives as a press, and a right press together with the release of a drag no longer cancels the drop.
 - widget/chart: a chart in a small box keeps its plot: a legend that would squeeze out a bar or line chart's plot is left out, `Donut` moves its legend or leaves it out to keep a ring of 64 pixels, and no legend or label runs past the edge. `Donut` also leaves out centre text that does not fit its ring, at default sizes too. The charts example wraps its row, so the bar chart no longer disappears and the donut is no longer cut off in a narrow window (#174).
 - window (#119, #120): on macOS an image dragged out of a window (`Window.StartDrag` with an `image/` type) follows the pointer as a small picture. If the drag has no `text/uri-list`, the image is also offered to other apps as a file, for copying only, so Finder and web pages take the drop. The file is in the temporary folder; it is deleted unless another app took the drag, and then macOS clears it.
+- examples/lspedit: the syntax and semantic token colours follow light and dark, also when the desktop changes while it runs; they were always the light ones, hard to read in dark mode (#179).
 - widget: a moving drag image no longer leaves faint pixels of its shadow behind (#124).
 - widget: links in `RichEditor`, `RichText` and Markdown views can be read with any accent colour: an accent too dark or light for its background keeps its hue and is made lighter or darker until it reaches a contrast of 4.5 to 1 on the page, in table cells and, in `RichEditor`, over find highlights (#175).
+- widget: links can be read under a text selection in `RichEditor`, `RichText` and Markdown views, and under a `FindBar` highlight in the last two: the part of a link that is filled keeps its hue and is made lighter or darker until it reaches a contrast of 4.5 to 1 on the fill (#176). New in package text for this: `Renderer.DrawRichColors` and `ColorRange`, which draw a rich layout with other colours for parts of its text (Experimental).
 - window: on Windows virtual files dropped on a window, such as Outlook attachments and messages or files in a zip folder, arrive as a `text/uri-list` of files (#65, Experimental). They are written on the drop to a temporary folder that is removed when the App closes, at most 1,000 entries and 1 GiB a drop, with names made safe and each file marked as from the Internet. A link, as from a browser, is still dropped as the link.
 - window: on Windows an image dragged out of a window (`Window.StartDrag` with an `image/` type and no `text/uri-list`) is offered as a file too, for copying only, so Explorer and web pages take the drop (#119). The app's own windows are still offered the image alone. The file is temporary: deleted when the drag is cancelled or the app itself takes it, else when the App closes.
 - window: on Windows a picture dragged from Edge or Chrome is offered as a picture, not only as its link and HTML (#65, Experimental). The browsers carry it as a virtual file (FileGroupDescriptorW and FileContents). A single virtual file with the name of a picture, from any source, is offered under the type its name stands for, such as `image/jpeg`, and a JPEG, GIF or WebP as `image/png` too, converted when the app takes that (up to 2^24 pixels). Files on disk are dropped as files, as before.
@@ -135,9 +137,12 @@ Branch `v0.4`.
 - widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).
 - window (Wayland): a drop that cannot be read is no longer reported to its source as done, after which the source of a move may delete the file (#207). A second drag ends an unfinished first one with a `DragEndEvent` (#208).
 
-## Unreleased (0.3.2)
+## 0.3.2 (2026-12-23)
+
+Fixes for 0.3.1. Release notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md).
 
 ### RadLib
+- NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, and points to the notices kept in sys/ffi/dynlink and text/textenc. Programs that ship NOTICE should take the new copy.
 - text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time). Rows whose text is one piece repeated exactly (dots, one line printed again and again) are never taken for such a copy, as they could be a job's output: a typed line like that keeps its copies.
 
 ### RadUI

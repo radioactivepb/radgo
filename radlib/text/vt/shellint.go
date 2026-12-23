@@ -185,6 +185,12 @@ type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
+	// guessed: at is where a shell that says nothing about its prompt
+	// turned bracketed paste on, as bash does. That is a bound for what
+	// it may have drawn, but not what it draws again: readline goes back
+	// to the last row of the prompt only. Resize rewraps the rows above
+	// that one like any other text (see reflow).
+	guessed bool
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int

@@ -163,7 +163,10 @@ func TestViewShortWindowKeepsJobOutput(t *testing.T) {
 		t.Run(fmt.Sprint(rows), func(t *testing.T) {
 			t.Parallel()
 			r, size := newTileRig(t, tilePrompt, 85, 26, false)
-			r.v.Send([]byte("(sleep 1.5; for i in $(seq 100 219); do echo job$i; echo jab$i; sleep 0.03; done; echo tock; sleep 3) &\r"))
+			// The job says in a file that it is done: a last line of its
+			// output can be erased with the row it shares with the prompt.
+			done := filepath.Join(t.TempDir(), "done")
+			r.v.Send([]byte("(sleep 1.5; for i in $(seq 100 219); do echo job$i; echo jab$i; sleep 0.03; done; : >" + done + "; sleep 3) &\r"))
 			r.frames(200 * time.Millisecond)
 			size(40, rows)
 			r.settle()
@@ -172,7 +175,13 @@ func TestViewShortWindowKeepsJobOutput(t *testing.T) {
 				size(30+i%20, rows)
 				r.frames(60 * time.Millisecond)
 			}
-			r.waitFor("tock")
+			for end := time.Now().Add(30 * time.Second); ; r.frames(10 * time.Millisecond) {
+				if _, err := os.Stat(done); err == nil {
+					break
+				} else if time.Now().After(end) {
+					t.Fatalf("the job does not end:\n%s", tail(r.text(), 12))
+				}
+			}
 			size(85, 26)
 			r.settle()
 			text, n := r.text(), 0

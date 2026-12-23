@@ -26,10 +26,10 @@ type Renderer struct {
 	//
 	// While neither NoGamma nor NoStemDarkening is set, the system
 	// decides who gets which: on Linux and the BSDs light text gets
-	// neither, and on Windows only light text of 18 device pixels per em
-	// or more gets gamma correction, and nothing stem darkening. Setting
-	// one of the two leaves the other on for every colour and size, so
-	// set both for plain text.
+	// neither, and on Windows light text gets a softer gamma correction
+	// and dark text none, and nothing stem darkening. Setting one of the
+	// two leaves the other on for every colour, so set both for plain
+	// text.
 	NoGamma bool
 	// NoStemDarkening turns off stem darkening, the slight emboldening
 	// of text under 18 device pixels per em that keeps thin stems from
@@ -43,6 +43,15 @@ type Renderer struct {
 	// HintingSlight, stem darkening widens hinted glyphs' vertical stems
 	// only.
 	Hinting Hinting
+	// Subpixel is the order of the screen's subpixels, for text drawn
+	// with subpixel antialiasing: three times the horizontal resolution,
+	// at the cost of faintly coloured edges. The default, SubpixelNone,
+	// is grey antialiasing. Set it only for a surface shown pixel for
+	// pixel on a screen with that order. Text on pixels that are not
+	// opaque, in a gradient or pattern, rotated or skewed, over 1024
+	// device pixels, or on a canvas other than a *gfx.Surface is grey all
+	// the same. Experimental: new in 0.4.
+	Subpixel Subpixel
 
 	cache map[glyphKey]*list.Element
 	lru   list.List // front is most recent; values are *cacheEntry
@@ -61,15 +70,23 @@ type glyphKey struct {
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
-	// none), bit 4 stem darkening.
+	// none), bit 4 stem darkening, bit 5 softened gamma.
 	adj uint8
 	// How the mask is made: bit 0 slight hinting.
 	mode uint8
 }
 
-const modeHinted = 1 << 0
+// Bits of glyphKey.mode.
+const (
+	modeHinted = 1 << 0
+	modeRGB    = 1 << 1 // subpixel mask in screen order red, green, blue
+	modeBGR    = 1 << 2 // or blue, green, red
+)
 
-const adjDarken = 1 << 4
+const (
+	adjDarken = 1 << 4
+	adjSoft   = 1 << 5 // softGamma of the gamma correction
+)
 
 type cacheEntry struct {
 	key  glyphKey
@@ -151,10 +168,22 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if size == 0 {
 		return
 	}
-	adj := r.adjustment(fg, solid, size)
 	var mode uint8
 	if r.Hinting == HintingSlight || protoHint {
 		mode = modeHinted
+	}
+	adj := r.adjustment(fg, solid, mode != 0)
+	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
+		sp := r.Subpixel
+		if protoSubpixel != SubpixelNone {
+			sp = protoSubpixel
+		}
+		switch sp {
+		case SubpixelRGB:
+			mode |= modeRGB
+		case SubpixelBGR:
+			mode |= modeBGR
+		}
 	}
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
@@ -262,8 +291,13 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 		size = k.size
 	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
-	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
-	applyGamma(m, k.adj&0xF)
+	var m *gfx.Mask
+	if k.mode&(modeRGB|modeBGR) != 0 {
+		m = subpixelMask(&r.path, k.mode&modeBGR != 0)
+	} else {
+		m = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	}
+	applyGamma(m, k.adj)
 	return m
 }
 

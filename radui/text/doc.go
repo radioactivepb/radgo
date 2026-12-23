@@ -55,8 +55,8 @@
 // what comes closest to the system's own:
 //
 //   - macOS: gamma-correct coverage.
-//   - Windows: gamma-correct coverage for light text of 18 device pixels
-//     per em or more; other text is drawn plain.
+//   - Windows: 60% of the gamma correction for light text; dark text is
+//     drawn plain.
 //   - Linux and the BSDs: both for dark text, neither for light text.
 //
 // Light text is text in a colour as bright as grey 144 or brighter; the
@@ -65,9 +65,9 @@
 // the effects off. Set both for plain text: with only one of them set,
 // the other applies to every colour (stem darkening never on macOS).
 // Text in a gradient or pattern, rotated or skewed text and text over
-// 1024 device pixels is drawn without either. Both depend only on the glyph and colour, never
-// on where the glyph lands, so a partial repaint still matches a full one
-// pixel for pixel.
+// 1024 device pixels is drawn without either. Both depend only on the
+// glyph and colour, never on where the glyph lands, so a partial repaint
+// still matches a full one pixel for pixel.
 //
 // Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like
 // the "slight" hinting of Linux desktops: a small autohinter moves the

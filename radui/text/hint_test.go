@@ -227,6 +227,7 @@ func TestHintSharper(t *testing.T) {
 // Hinting may be switched between draws of one Renderer, and leaves
 // widths, other scripts, symbols and colour glyphs alone.
 func TestHintingSwitch(t *testing.T) {
+	setLook(t, lookBoth) // on Linux hinted text has other coverage effects
 	dv, _ := testFonts(t)
 	black, white := gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255)
 	fresh := func(h Hinting, f *Font, s string) *gfx.Surface {

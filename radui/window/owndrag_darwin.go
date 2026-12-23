@@ -336,13 +336,14 @@ type dragPictureWindow struct {
 	w, h float64
 }
 
-// open shows the image in data, if there is one, at screen point sp.
+// open shows the picture of data's first item, if it has one, at screen
+// point sp.
 func (p *dragPictureWindow) open(data map[string][]byte, sp darwin.Point) {
-	mime := dragImage(data)
-	if mime == "" {
+	items := dragItems(data)
+	if len(items) == 0 {
 		return
 	}
-	img, w, h := dragPicture(data[mime])
+	img, w, h := itemPicture(items[0])
 	if img == 0 {
 		return
 	}

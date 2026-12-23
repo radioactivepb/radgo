@@ -1,6 +1,12 @@
 package window
 
-import "strings"
+import (
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // This file plans the pasteboard items of a drag out of a macOS window.
 // It has no build tag so its tests run everywhere; dnd_darwin.go builds
@@ -78,6 +84,35 @@ func dragImage(data map[string][]byte) string {
 		}
 	}
 	return best
+}
+
+// dragLine is the text shown under the pointer for an item with no
+// picture of its own: the first line of its plain text that is not blank,
+// or its link, cut short. "" when it has neither.
+func dragLine(it dragItem) string {
+	const most = 40 // characters
+	text := it.url
+	for _, mime := range slices.Sorted(maps.Keys(it.data)) {
+		base, _, _ := strings.Cut(strings.ToLower(mime), ";")
+		if strings.TrimSpace(base) == "text/plain" && utf8.Valid(it.data[mime]) {
+			text = string(it.data[mime])
+			break
+		}
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, line))
+	n := 0
+	for i := range line {
+		if n++; n > most {
+			return strings.TrimSpace(line[:i]) + "…"
+		}
+	}
+	return line
 }
 
 // dragPictureSize fits a picture of w by h points into the space a

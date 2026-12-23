@@ -74,6 +74,11 @@ var (
 	// ErrDiskFull: there was no room for the file. Smaller ones may have
 	// been synced all the same.
 	ErrDiskFull = errors.New("filesync: disk is full")
+	// ErrKept: a file, or its old version, that was to be deleted here stays
+	// for now, with what was to take its place. The other side may have moved
+	// it to a file or folder that cannot be read; Result.Failed names that
+	// too.
+	ErrKept = errors.New("filesync: kept, as it may have been moved to a file that cannot be read")
 	// ErrLeftover: a temporary file of another pair of folders, which may
 	// be syncing now or was interrupted. If that pair, or its state file,
 	// is gone, a file with "-h" in its name may be the only copy of a
@@ -242,7 +247,9 @@ type Plan struct {
 	journal []aside         // from earlier runs
 	found   map[heldAt]bool // files of ours moved aside, by the name without folder
 	dropped []string        // paths whose records go first
-	roots   [2]node
+	// Moves that the state is to remember, and those that are over.
+	addMoved, delMoved []moved
+	roots              [2]node
 }
 
 // Empty reports whether the plan changes no file or folder.
@@ -301,7 +308,11 @@ type Options struct {
 	// kept, in the folder ".filesync-old" on their side. Zero means
 	// DefaultKeepOld. Negative means that they are not kept; then what a
 	// program writes to a file it still has open after the file was
-	// replaced is lost.
+	// replaced is lost. As a file could have been moved to a folder that
+	// cannot be listed now, deletions then wait until it can, and so do
+	// replacements that may be such moves; see ErrKept.
+	// Leave out with Ignore what can never be listed. That does not concern
+	// "lost+found", trash folders and the like at the top of a drive.
 	KeepOld time.Duration
 	// Checksum reads every file on every sync, instead of only those whose
 	// size or times changed. A file that was damaged on disk then counts as

@@ -32,7 +32,7 @@ type node struct {
 	id   uint64
 	perm fs.FileMode
 	ref  any   // the tree's own handle for same
-	err  error // for a list entry of no kind: why it could not be looked at
+	err  error // for a list entry of no kind: why it could not be looked at; for a folder: why not listed
 }
 
 // sameStamp reports whether the file looks untouched.

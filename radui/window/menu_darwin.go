@@ -181,9 +181,10 @@ var editKeys = []struct {
 // panel runs, and takes them out after it. Cocoa's text fields have no
 // Command-C of their own: they rely on a menu item with the action copy:.
 // That holds for the panels macOS runs in another process (Save) too,
-// which ask the main menu for it. The app's own Edit items are no help, as
-// they go to the app and are disabled now. The items are hidden, and come
-// first, in the application menu, so that they win over the app's.
+// which ask the main menu for it.
+// The app's own Edit items are no help: they go to the app, and AppKit
+// prefers one with the same key to ours even when it is disabled. So
+// those have no keys meanwhile. Ours are hidden, in the application menu.
 //
 // They can't stay: a Command key goes to the bar before it goes to the
 // app's window, which has no use for these actions.
@@ -194,8 +195,14 @@ func (m *menuState) setEditKeys() {
 	}
 	if !on {
 		m.dropEditKeys()
+		m.clashing(func(it *nativeItem, ni darwin.ID) {
+			ni.Send("setKeyEquivalent:", darwin.String(it.key))
+		})
 		return
 	}
+	m.clashing(func(_ *nativeItem, ni darwin.ID) {
+		ni.Send("setKeyEquivalent:", darwin.String(""))
+	})
 	menu := m.bar.Send("itemAtIndex:", 0).Send("submenu")
 	for i, k := range editKeys {
 		ni := darwin.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
@@ -208,6 +215,21 @@ func (m *menuState) setEditKeys() {
 	}
 }
 
+// clashing calls f for the bar's items that have the key of one of
+// editKeys.
+func (m *menuState) clashing(f func(it *nativeItem, ni darwin.ID)) {
+	i := 0
+	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
+		for _, k := range editKeys {
+			if it.key == k.key && it.mask == k.mask {
+				f(it, ni)
+				return
+			}
+		}
+	})
+}
+
+// dropEditKeys takes the items of setEditKeys out of the bar.
 func (m *menuState) dropEditKeys() {
 	for _, ni := range m.edit {
 		ni.Send("menu").Send("removeItem:", ni)

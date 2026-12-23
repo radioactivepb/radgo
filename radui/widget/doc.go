@@ -41,9 +41,10 @@
 // The App that RunApp runs (Root.App) opens more windows in the same
 // loop, with the same theme, locale and accessibility connection
 // (App.OpenWindow), lists them (App.Roots, App.Active) and quits
-// (App.Quit); RunApp returns when the last window has closed. More than
-// one window in an app has been tested on X11 (Xvfb) and Wayland (sway
-// headless), not on Windows or macOS.
+// (App.Quit); RunApp returns when the last window has closed. Opening
+// more than one window is experimental: Root.App and App are new in 0.3,
+// tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or
+// macOS. RunApp with its one window is not experimental.
 //
 // For an app's navigation shell, NavView is a sidebar of destinations
 // (icons, labels, badges, sections) that shows each one's page and

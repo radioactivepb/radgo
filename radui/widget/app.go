@@ -96,6 +96,8 @@ type AppOptions struct {
 	// and raise the active one (App.Active), or, when no window is
 	// open, open a new one as RunApp opened the first, with Window and
 	// build. Other platforms do not report reopens.
+	//
+	// Experimental: it takes the App, which is experimental.
 	OnReopen func(a *App, visible bool)
 }
 

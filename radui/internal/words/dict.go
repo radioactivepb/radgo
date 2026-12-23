@@ -8,6 +8,6 @@ import (
 )
 
 // Options splits Thai, Lao, Khmer and Myanmar into the words of
-// linebreak/dict (Experimental). Build with the radui_nodict tag to leave
-// the word lists out; each character is then a word, as UAX #29 says.
+// linebreak/dict. Build with the radui_nodict tag to leave the word lists
+// out; each character is then a word, as UAX #29 says.
 var Options = segment.Options{Dictionary: dict.Default()}

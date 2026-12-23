@@ -16,6 +16,7 @@ func (m messageArrived) Target() *window.Window { return m.w }
 // the user works in another app.
 func ExampleWindow_RequestAttention() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
 	if err != nil {
 		log.Fatal(err)

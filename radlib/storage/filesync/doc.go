@@ -59,18 +59,27 @@
 //
 // # Deletions
 //
-// By default a sync may delete a tenth of the files the folders shared, but
-// at least 10 and at most 100; Options.MaxDeletes changes that. Files that
-// were only moved do not count. When the limit is passed, or when a folder
-// is empty, or lacks 3 or more files and has none of the others as they were,
-// as when a drive is not mounted, Sync and Apply return a *DeleteError. A
-// drive mounted somewhere below the top is guarded only by the limit: sync it
-// as a pair of its own. Ask the user, then:
+// By default a sync may delete a tenth of the files the folders shared, but at
+// least 10 and at most 100; Options.MaxDeletes changes that. Files that were
+// only moved do not count, also when a sync of the move was interrupted. When
+// the limit is passed, or when a folder is empty, or lacks 3 or more files and
+// has none of the others as they were, as when a drive is not mounted, Sync and
+// Apply return a *DeleteError. A drive mounted somewhere below the top is
+// guarded only by the limit: sync it as a pair of its own. Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
 //	p.AllowDeletes = true
 //	res, err := s.Apply(ctx, p)
+//
+// The old copy of a moved file goes only once the file is at its new place. If
+// it cannot be read or copied there, the old copy stays; Result.Failed has the
+// new place, or the old one with ErrKept, or both. The old copy does go when
+// the new place is one that is not synced, such as an ignored folder or a name
+// that the other side cannot hold; when it is in the way of the new one, as
+// when a file "x" was moved to "x/x"; and when the new place is in a folder
+// that cannot be listed. In the last case it stays if there are no old versions
+// (Options.KeepOld), unless another file was saved under the old name.
 //
 // The old versions in ".filesync-old" are removed after Options.KeepOld by a
 // later sync, and only those: it knows from the state file which files it
@@ -82,15 +91,17 @@
 // # What is synced
 //
 // Files with their content, modification time and, for new files, their
-// permissions, and folders, empty ones too. Not synced: owners, access
-// lists, extended attributes, and changes of the time or permissions alone.
-// A file that is replaced keeps its permissions, but not its owner, access
-// list and attributes: it is a new file. Symbolic
-// links, devices, named pipes and Windows junctions are left alone on both
-// sides and reported in Result.Skipped, as are names that a side cannot hold
-// or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case,
-// or in how an accent is written, cannot both exist on some systems; the
-// second one is then reported too. Hard links become separate files.
+// permissions, and folders, empty ones too. Not synced: owners, access lists,
+// extended attributes, and changes of the time or permissions alone. A file
+// that is replaced keeps its permissions, but not its owner, access list and
+// attributes: it is a new file. Symbolic links, devices, named pipes and
+// Windows junctions are left alone on both sides and reported in
+// Result.Skipped, as are names that a side cannot hold or, on Windows, cannot
+// open, such as "a:b" and "aux". Two names that differ only in case, or in how
+// an accent is written, cannot both exist on some systems; the second one is
+// then reported too. Hard links become separate files. If several of them are
+// deleted on the side where they are separate, each sync deletes one of the
+// links on the other side and reports the rest with ErrChanged.
 //
 // Names that start with ".filesync-" belong to this package. On drives that
 // cannot store extended attributes, such as USB sticks with FAT or exFAT,

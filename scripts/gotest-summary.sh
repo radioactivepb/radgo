@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Summarise a `go test -json` stream for CI: counts, then each failed test
-# with the tail of its output. Prints Markdown, for $GITHUB_STEP_SUMMARY.
+# with the start and the end of its output. Prints Markdown, for $GITHUB_STEP_SUMMARY.
 # Usage: scripts/gotest-summary.sh test.json "label"
 # Exit status is 0; the test step's own status says pass or fail.
 set -euo pipefail
@@ -29,11 +29,12 @@ if [ -n "$pkgfail" ]; then
 	while read -r p; do printf -- '- `%s`\n' "$p"; done <<<"$pkgfail"
 	printf '\n'
 fi
-# Each failed test (leaf or parent, first 50): last 30 lines of its output.
+# Each failed test (leaf or parent, first 50): first 15 and last 30 lines of its output.
 jq -r 'select(.Action=="fail" and .Test!=null) | "\(.Package)\t\(.Test)"' <<<"$json" | sort -u | head -n 50 |
 	while IFS=$'\t' read -r pkg test; do
 		out=$(jq -j --arg p "$pkg" --arg t "$test" \
-			'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json" | tail -n 30)
+			'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json" |
+			awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i <= 15 || i > NR-30) print l[i]; else if (i == 16) print "... (" NR-45 " lines left out)" }')
 		printf '<details><summary><code>%s</code> %s</summary>\n\n```\n%s\n```\n</details>\n\n' "$test" "$pkg" "$out"
 	done
 # A package that failed with no failed test either did not build, or hit

@@ -70,6 +70,12 @@ const (
 	uiSelection
 	uiText
 	uiTextRange
+	uiScroll
+	uiScrollItem
+	uiGrid
+	uiGridItem
+	uiTable
+	uiTableItem
 	nIfaces
 )
 
@@ -193,6 +199,40 @@ func init() {
 		m("RemoveFromSelection"),
 		m("ScrollIntoView", pWord),
 		m("GetChildren", oPtr),
+	)
+	def(uiScroll, "IScrollProvider", &iidIScrollProvider,
+		m("Scroll", pWord, pWord),
+		m("SetScrollPercent", pF64, pF64),
+		m("get_HorizontalScrollPercent", oF64),
+		m("get_VerticalScrollPercent", oF64),
+		m("get_HorizontalViewSize", oF64),
+		m("get_VerticalViewSize", oF64),
+		m("get_HorizontallyScrollable", oI4),
+		m("get_VerticallyScrollable", oI4),
+	)
+	def(uiScrollItem, "IScrollItemProvider", &iidIScrollItemProvider,
+		m("ScrollIntoView"),
+	)
+	def(uiGrid, "IGridProvider", &iidIGridProvider,
+		m("GetItem", pWord, pWord, oPtr),
+		m("get_RowCount", oI4),
+		m("get_ColumnCount", oI4),
+	)
+	def(uiGridItem, "IGridItemProvider", &iidIGridItemProvider,
+		m("get_Row", oI4),
+		m("get_Column", oI4),
+		m("get_RowSpan", oI4),
+		m("get_ColumnSpan", oI4),
+		m("get_ContainingGrid", oPtr),
+	)
+	def(uiTable, "ITableProvider", &iidITableProvider,
+		m("GetRowHeaders", oPtr),
+		m("GetColumnHeaders", oPtr),
+		m("get_RowOrColumnMajor", oI4),
+	)
+	def(uiTableItem, "ITableItemProvider", &iidITableItemProvider,
+		m("GetRowHeaderItems", oPtr),
+		m("GetColumnHeaderItems", oPtr),
 	)
 	bindMethods()
 }

@@ -1544,6 +1544,7 @@ func (d *DiffView) Access(c *AccessContext) {
 	if d.Theme() == nil || d.rect.Empty() || len(d.rows) == 0 {
 		return
 	}
+	n.Scroll = d.s.access(d.lineH())
 	str := stringsOf(d)
 	pw := d.paneW()
 	lh := d.lineH()

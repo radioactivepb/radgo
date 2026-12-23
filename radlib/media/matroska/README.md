@@ -413,7 +413,9 @@ func (rd *Reader) Seek(track int, t time.Duration) error
 
 Seek moves to the last key frame at or before t on the given track (0: the first video track, else the first track), found through the Cues or, without them, by scanning cluster headers. Of several key frames in a cluster with the same time it takes the first. For tracks with a seek pre\-roll (Opus), t is moved back by it first. A t less than 0 reaches packets from before the start, which a cut file can have; a t before the first packet means that one. The next packet is that key frame (packets of other tracks stored after it follow); callers that need an exact position decode from there and drop frames before t.
 
-Without Cues, when the last cluster at or before t starts between two key frames, Seek goes back over a limited number of clusters for a video track. If it finds none, the next packet is no key frame.
+Without Cues, when the last cluster at or before t starts between two key frames, Seek goes back over a limited number of clusters for a video track. If it finds none, the next packet is no key frame. The scan takes one cluster timed after t, between earlier ones, for a damaged time.
+
+Damage met after the key frame is not an error of Seek: ReadPacket returns it after the packets before it. Going back, Seek takes no key frame from before damage, as reading from there would not reach t.
 
 <details><summary>Example</summary>
 <p>

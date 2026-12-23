@@ -166,6 +166,13 @@
 // than MAX_PATH are opened in the \\?\ form, so they need no system
 // setting.
 //
+// A file that is deleted while a virus scanner or another program holds
+// it open cannot be read until that program closes it. Polling keeps the
+// old listing meanwhile and sends the error on Errors, once, only when
+// it has lasted 2 seconds. A watch with a directory handle is looked at
+// again only when Windows reports a change, so it sends such an error at
+// once.
+//
 // An open directory handle also stops the user ejecting the drive it is
 // on ("This device is currently in use"). So a watch on a drive Windows
 // calls removable (a USB stick, a memory card) or on an optical drive is

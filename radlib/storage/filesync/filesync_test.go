@@ -33,7 +33,7 @@ type pair struct {
 func newPair(t *testing.T, opt *Options) *pair {
 	t.Helper()
 	dir := tempDir(t)
-	p := &pair{t: t, dir: dir, a: realDisk{filepath.Join(dir, "a")}, b: realDisk{filepath.Join(dir, "b")}}
+	p := &pair{t: t, dir: dir, a: realDisk{dir: filepath.Join(dir, "a")}, b: realDisk{dir: filepath.Join(dir, "b")}}
 	for _, d := range []realDisk{p.a, p.b} {
 		if err := os.Mkdir(d.dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -180,6 +180,9 @@ func TestTimesAndModes(t *testing.T) {
 			t.Fatal(err)
 		}
 		return fi.Mode()
+	}
+	if mode(p.a.p("tool")) != 0o700 {
+		t.Skip("no permissions here")
 	}
 	if m := mode(p.b.p("tool")); m != 0o700 {
 		t.Errorf("mode of a new file is %v", m)
@@ -387,6 +390,19 @@ func TestIgnore(t *testing.T) {
 	p.want(p.b, "a=1", "cache=a file")
 }
 
+// symlink skips the test where links cannot be made, such as on a FAT drive.
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	err := os.Symlink(target, link)
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		testutil.SkipIfSymlinkPrivilege(t, err)
+		t.Fatal(err)
+	}
+}
+
 func TestLinks(t *testing.T) {
 	p := newPair(t, nil)
 	out := filepath.Join(p.dir, "outside")
@@ -397,9 +413,9 @@ func TestLinks(t *testing.T) {
 	// Files and folders that turned into links are not deleted ones.
 	p.a.removeAll("f")
 	p.a.removeAll("d")
-	testutil.SymlinkOrSkip(t, filepath.Join(out, "f"), p.a.p("f"))
-	testutil.SymlinkOrSkip(t, out, p.a.p("d"))
-	testutil.SymlinkOrSkip(t, "nowhere", p.a.p("dangling"))
+	symlink(t, filepath.Join(out, "f"), p.a.p("f"))
+	symlink(t, out, p.a.p("d"))
+	symlink(t, "nowhere", p.a.p("dangling"))
 	r := p.sync()
 	for _, l := range []string{"f", "d", "dangling"} {
 		if !has(r.Skipped, A, l, ErrLink) {
@@ -410,7 +426,7 @@ func TestLinks(t *testing.T) {
 	// Nor are they written through.
 	p.write(p.b, "f=2", "d/g=2", "d/new=2")
 	p.sync()
-	if got := (realDisk{out}).files(true); !reflect.DeepEqual(got, map[string]string{"f": "mine"}) {
+	if got := (realDisk{dir: out}).files(true); !reflect.DeepEqual(got, map[string]string{"f": "mine"}) {
 		t.Errorf("outside: %v", got)
 	}
 }
@@ -424,7 +440,7 @@ func TestLinkSwappedIn(t *testing.T) {
 			out := filepath.Join(p.dir, "outside")
 			os.Mkdir(out, 0o755)
 			os.WriteFile(filepath.Join(out, "x"), []byte("old"), 0o644)
-			testutil.SymlinkOrSkip(t, out, filepath.Join(p.dir, "probe"))
+			symlink(t, out, filepath.Join(p.dir, "probe"))
 			p.write(p.a, "d/x=old", "d/y=old")
 			p.sync()
 			p.write(p.a, "d/x=new", "d/z=new")
@@ -447,7 +463,7 @@ func TestLinkSwappedIn(t *testing.T) {
 			if err != nil && !errors.Is(err, ErrIncomplete) {
 				t.Errorf("Sync: %v", err)
 			}
-			if got := (realDisk{out}).files(true); !reflect.DeepEqual(got, map[string]string{"x": "old"}) {
+			if got := (realDisk{dir: out}).files(true); !reflect.DeepEqual(got, map[string]string{"x": "old"}) {
 				t.Errorf("outside: %v", got)
 			}
 		})
@@ -465,7 +481,7 @@ func TestOldVersions(t *testing.T) {
 	if len(dirs) != 1 {
 		t.Fatalf("old versions in %v", dirs)
 	}
-	old := realDisk{dirs[0]}
+	old := realDisk{dir: dirs[0]}
 	if got := old.files(true); !reflect.DeepEqual(got, map[string]string{"x": "1", "d/": "", "d/y": "1"}) {
 		t.Errorf("old versions: %v", got)
 	}
@@ -480,7 +496,7 @@ func TestOldVersions(t *testing.T) {
 	// edited, a folder that is a link now, and folders of other names.
 	os.WriteFile(old.p("d/mine"), []byte("mine"), 0o644)
 	os.WriteFile(old.p("x"), []byte("edited"), 0o644)
-	other := realDisk{filepath.Join(p.b.dir, oldName, "notes")}
+	other := realDisk{dir: filepath.Join(p.b.dir, oldName, "notes")}
 	os.Mkdir(other.dir, 0o755)
 	os.WriteFile(other.p("n"), []byte("mine"), 0o644)
 	p.clock = 31 * 24 * time.Hour
@@ -522,10 +538,10 @@ func TestOldVersionsLink(t *testing.T) {
 	if err := os.Rename(filepath.Join(dirs[0], "d"), out); err != nil {
 		t.Fatal(err)
 	}
-	testutil.SymlinkOrSkip(t, out, filepath.Join(dirs[0], "d"))
+	symlink(t, out, filepath.Join(dirs[0], "d"))
 	p.clock = 31 * 24 * time.Hour
 	p.sync()
-	if got := (realDisk{out}).files(true); got["x"] != "1" {
+	if got := (realDisk{dir: out}).files(true); got["x"] != "1" {
 		t.Errorf("outside: %v", got)
 	}
 }
@@ -599,7 +615,7 @@ func TestStateFile(t *testing.T) {
 	if _, err := p.s.Sync(ctx); !errors.Is(err, ErrClosed) {
 		t.Errorf("Sync after Close: %v", err)
 	}
-	c := realDisk{filepath.Join(p.dir, "c")}
+	c := realDisk{dir: filepath.Join(p.dir, "c")}
 	os.Mkdir(c.dir, 0o755)
 	if _, err := New(fa, p.folder(c), state, nil); !errors.Is(err, ErrOtherPair) {
 		t.Errorf("another folder: %v", err)
@@ -622,7 +638,7 @@ func TestStateFile(t *testing.T) {
 
 func TestFolderID(t *testing.T) {
 	dir := tempDir(t)
-	a, b, c := realDisk{filepath.Join(dir, "a")}, realDisk{filepath.Join(dir, "b")}, realDisk{filepath.Join(dir, "c")}
+	a, b, c := realDisk{dir: filepath.Join(dir, "a")}, realDisk{dir: filepath.Join(dir, "b")}, realDisk{dir: filepath.Join(dir, "c")}
 	os.Mkdir(a.dir, 0o755)
 	os.Mkdir(b.dir, 0o755)
 	open := func(d realDisk) *Syncer {
@@ -728,6 +744,9 @@ func TestNamesRefused(t *testing.T) {
 			return refuseTree{tr}
 		}
 		return tr
+	}
+	if err := os.WriteFile(p.a.p("a:b"), nil, 0o644); err != nil {
+		t.Skip(err)
 	}
 	p.write(p.a, "a:b=1", "con/x=1", "ok=1")
 	for range 2 {

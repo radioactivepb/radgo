@@ -330,6 +330,7 @@ type wlWindow struct {
 	sizeSet    bool
 	icons      []*wayland.ShmImage // buffers of the icon set last
 	mon        uint32              // output object id of Monitor, 0 none
+	subpix     Subpixel            // the last answer of subpixel
 	presents   uint64              // frames presented
 	age        int                 // of the current buffer's contents
 
@@ -566,6 +567,7 @@ func (ww *wlWindow) updateScale() {
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 		w.frameReady = true
 	}
+	ww.updateSubpixel() // outputs may have changed, at the same scale
 }
 
 // fitScale caps a content size so the whole buffer at scale s, title bar

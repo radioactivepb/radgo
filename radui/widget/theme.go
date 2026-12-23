@@ -118,8 +118,19 @@ type Theme struct {
 	// NoTextGamma and NoStemDarkening switch off the text renderer's
 	// gamma-correct coverage and stem darkening (text.Renderer's NoGamma
 	// and NoStemDarkening), for apps that need the exact pixels of radui
-	// 0.2. Both are on by default; stem darkening is always off on macOS.
+	// 0.2. Set both for that. With neither set, the system decides which
+	// text gets which (see "Text rendering" in package text).
 	NoTextGamma, NoStemDarkening bool
+	// NoTextHinting and NoSubpixelText switch off fitting letters to the
+	// screen's pixels, which windows do on Linux and the BSDs where the
+	// desktop's settings ask for it: hinting (text.Renderer.Hinting)
+	// keeps the tops and bottoms of letters on whole pixels, and subpixel
+	// antialiasing (text.Renderer.Subpixel) uses the red, green and blue
+	// stripes of the screen's pixels. Set NoSubpixelText in an app that
+	// draws text into surfaces of its own while painting and then scales
+	// or saves them. Screenshots, printing and export never have subpixel
+	// text. Experimental: new in 0.4.
+	NoTextHinting, NoSubpixelText bool
 
 	tokens              Tokens
 	regular, bold, mono []*text.Font

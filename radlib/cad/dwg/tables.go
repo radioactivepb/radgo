@@ -37,6 +37,11 @@ func tableEntry(w *bitWriter, name []byte) {
 func (b *builder) control(typ int, handle uint64, entries []uint64, hardOwned ...uint64) {
 	o := newPlainObject(typ, handle, nil)
 	o.main.bl(int32(len(entries)))
+	if typ == typeDimstyleCtl {
+		// One more byte, 0, which the spec does not list: AutoCAD
+		// 2004 writes it in every file (PROVENANCE.md, "Observed").
+		o.main.rc(0)
+	}
 	o.ownerAndXdict(0)
 	for _, e := range entries {
 		o.hs.handle(softOwner, e)

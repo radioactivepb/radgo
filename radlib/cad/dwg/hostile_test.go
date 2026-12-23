@@ -249,7 +249,7 @@ func hatchHandle(t *testing.T, b []byte) uint64 {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o.typ >= 500 && f.classes[o.typ].dxf == "HATCH" {
+		if o.typ == typeHatch {
 			return h
 		}
 		h = o.next

@@ -320,12 +320,13 @@ func TestLayoutSwitches(t *testing.T) {
 		t.Fatal("no second header")
 	}
 	size := int(binary.LittleEndian.Uint32(b[i+16:]))
-	body := b[i+16 : i+20+size-2]
-	if crc8(0xC0C1, body) != binary.LittleEndian.Uint16(b[i+20+size-2:]) || !bytes.Equal(b[i+20+size:i+36+size], sentSecondEnd[:]) {
+	end := i + 16 + size // the size counts itself, the CRC and eight bytes more
+	if crc8(0xC0C1, b[i+16:end-10]) != binary.LittleEndian.Uint16(b[end-10:]) || !bytes.Equal(b[end:end+16], sentSecondEnd[:]) {
 		t.Fatal("second header framing")
 	}
-	if int(binary.LittleEndian.Uint32(b[i+20:])) != i {
-		t.Fatal("second header location")
+	r := &bitReader{b: b[i+20 : end-10]}
+	if at := int(r.bl()); at != i {
+		t.Fatalf("second header location %d, want %d", at, i)
 	}
 
 	lay = defaultLayout

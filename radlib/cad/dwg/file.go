@@ -20,17 +20,6 @@ var (
 	sentImageEnd     = [16]byte{0xE0, 0xDA, 0x92, 0xF8, 0x2B, 0xC9, 0xD7, 0xD7, 0x62, 0xA8, 0x35, 0xC0, 0x62, 0xBB, 0xEF, 0xD4} // §14.2 p. 91
 )
 
-// unknownSectionData is the 45 bytes of "known to be valid data" of the
-// R13C3+ unknown section (§25 p. 255).
-var unknownSectionData = [45]byte{
-	0xA7, 0x62, 0x25, 0x00, 0xF6, 0xAF, 0x25, 0x02,
-	0x3B, 0x04, 0x00, 0x00, 0x04, 0x32, 0x00, 0x00,
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00,
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
-	0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
-	0xFF, 0x00, 0x00, 0x00, 0x00,
-}
-
 // codePage is the DWGCODEPAGE value written in the file header
 // (§3.2.5 p. 20). 30 is the value in the R14 header dump (§9 p. 80);
 // this package writes only ASCII strings (see str), which every ANSI
@@ -79,9 +68,10 @@ type fileLayout struct {
 var defaultLayout = fileLayout{
 	objMapSeed:   crcSeedSection,
 	imageSize:    1,
-	layerOnBits:  2,
+	layerOnBits:  0,
 	classesSeed:  crcSeedSection,
-	mlineLtIndex: 0,
+	mlineLtIndex: 32767,
+	secondHeader: true,
 }
 
 // Classes used by this package. DWG gives these object types numbers
@@ -90,7 +80,6 @@ const (
 	classDictWdflt = iota
 	classPlaceholder
 	classLayout
-	classHatch
 	numClasses
 )
 
@@ -107,7 +96,6 @@ var classDefs = [numClasses]classDef{
 	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault", false},
 	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder", false},
 	classLayout:      {"LAYOUT", "AcDbLayout", false},
-	classHatch:       {"HATCH", "AcDbHatch", true},
 }
 
 // builder collects the objects of one file.
@@ -481,8 +469,7 @@ func (b *builder) assemble() ([]byte, error) {
 	pos += len(header)
 	classesAt := pos
 	pos += len(classes)
-	pos += 0x200 // padding (§11 p. 86), zeros
-	objectsAt := pos
+	pos += 4 // the long 0x0DCA, see below
 
 	type loc struct {
 		handle uint64
@@ -532,23 +519,20 @@ func (b *builder) assemble() ([]byte, error) {
 	omapAt := pos
 	pos += len(omap)
 
-	// Unknown section (§25 p. 255): a zero long, the object map entry
-	// count + 3, the 45 known bytes, with the objects' start address
-	// poked in at offset 16.
-	unk := make([]byte, 53)
-	putLE32(unk[4:], uint32(len(locs)+3))
-	copy(unk[8:], unknownSectionData[:])
-	putLE32(unk[16:], uint32(objectsAt))
-	unkAt := pos
-	pos += len(unk)
-
+	// Second file header (§26). The first header's locators and the
+	// start of the file are needed for it, so both come first. Like
+	// AutoCAD 2004, leave locator 3 (the unknown section, §25) empty,
+	// and in the second header locator 4 (the template) too.
+	recs := [][2]int{{headerAt, len(header)}, {classesAt, len(classes)}, {omapAt, len(omap)}, {0, 0}, {0, 0}}
+	start := append([]byte("AC1015"), 0, 0, 0, 0, 0, 0, 1) // six zeros and a one (§3.2.1)
+	start = append(start, 0, 0, 0, 0)                      // image seeker, set below
+	start = append(start, 0, 0)                            // maintenance version
+	start = append(start, codePage&0xFF, codePage>>8)
 	var second []byte
 	if b.lay.secondHeader {
 		h := &b.h
-		second = secondHeader(pos, [4][2]int{
-			{headerAt, len(header)}, {classesAt, len(classes)}, {omapAt, len(omap)}, {unkAt, len(unk)},
-		}, [14]uint64{b.next + 1, h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl,
-			h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl, h.dictNamed, h.mlineStd, h.dictGroup})
+		second = secondHeader(pos, start, recs, [14]uint64{b.next + 1, h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl,
+			h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl, h.dictNamed, h.dictMline, h.dictGroup})
 		pos += len(second)
 	}
 
@@ -571,20 +555,11 @@ func (b *builder) assemble() ([]byte, error) {
 	}
 
 	// File header (§3.2 pp. 19-21).
-	out := make([]byte, 0, pos)
-	out = append(out, "AC1015"...)
-	out = append(out, 0, 0, 0, 0, 0, 0, 1) // six zeros and a one (§3.2.1)
-	out = binaryLE32(out, uint32(imageAt)) // image seeker at 0x0D
-	out = append(out, 0, 0)                // 0x11-0x12, not described; zero as in the R14 dump
-	out = append(out, codePage&0xFF, codePage>>8)
-	out = binaryLE32(out, 5)
-	for i, r := range [][2]int{
-		{headerAt, len(header)},
-		{classesAt, len(classes)},
-		{omapAt, len(omap)},
-		{unkAt, len(unk)},
-		{tmplAt, len(tmpl)},
-	} {
+	recs[4] = [2]int{tmplAt, len(tmpl)}
+	out := append(make([]byte, 0, pos), start...)
+	putLE32(out[0x0D:], uint32(imageAt)) // image seeker
+	out = binaryLE32(out, uint32(len(recs)))
+	for i, r := range recs {
 		out = append(out, byte(i))
 		out = binaryLE32(out, uint32(r[0]))
 		out = binaryLE32(out, uint32(r[1]))
@@ -597,12 +572,13 @@ func (b *builder) assemble() ([]byte, error) {
 	}
 	out = append(out, header...)
 	out = append(out, classes...)
-	out = append(out, make([]byte, 0x200)...)
+	// §11 p. 86 has 0x200 bytes of padding here; AutoCAD 2004 writes one
+	// long, 0x0DCA in every file seen (PROVENANCE.md, "Observed").
+	out = binaryLE32(out, 0x0DCA)
 	for _, o := range b.objs {
 		out = append(out, o.data...)
 	}
 	out = append(out, omap...)
-	out = append(out, unk...)
 	out = append(out, second...)
 	out = append(out, tmpl...)
 	out = append(out, image...)
@@ -637,41 +613,44 @@ var (
 	sentSecondEnd   = [16]byte{0x2B, 0x84, 0xDE, 0x31, 0xD7, 0x6C, 0x60, 0x40, 0xAC, 0xDB, 0xBF, 0xF6, 0xED, 0xC3, 0x55, 0xFE}
 )
 
-// secondHeader encodes the R13-R15 second file header (§26 pp.
-// 256-258) to be placed at file offset at. UNVERIFIED, off by default:
-// §26 gives the layout for R13 and R14 only. Assumptions: every field is
-// byte aligned (the "4 bits of 0" are written as one zero byte); the
-// four magic bytes take the R14 values; handle bytes are most
-// significant first, as in handle references (§2.13); the size counts
-// the bytes after the size field up to and including the CRC (the R14
-// junk after the CRC is "counted in the size"); the CRC is seeded
-// 0xC0C1 over the size field and the data, as the header section's.
-func secondHeader(at int, recs [4][2]int, handles [14]uint64) []byte {
-	var body []byte
-	body = binaryLE32(body, uint32(at))
-	body = append(body, "AC1015"...)
-	body = append(body, 0, 0, 0, 0, 0, 0)
-	body = append(body, 0)
-	body = append(body, 0x18, 0x78, 0x01, 0x05)
+// secondHeader encodes the second file header (§26 pp. 256-258) to be
+// placed at file offset at, in the form AutoCAD 2004 gives it in R2000
+// files (PROVENANCE.md, "Observed"): a bit stream holding the offset,
+// the first 13 bytes of the file, the maintenance version and code
+// page, the section locators, and the handles of the main objects. The
+// size counts everything between the sentinels, itself included. The
+// CRC is seeded 0xC0C1 and covers the size and the bit stream. The
+// eight bytes after it are written as zero: AutoCAD's differ from file
+// to file and what they hold is not known.
+func secondHeader(at int, start []byte, recs [][2]int, handles [14]uint64) []byte {
+	var w bitWriter
+	w.bl(int32(at))
+	w.rawBytes(start[:13])
+	w.bs(int16(start[0x11])) // maintenance version
+	w.rawBytes(start[0x13:0x15])
+	w.bl(int32(len(recs)))
 	for i, r := range recs {
-		body = append(body, byte(i))
-		body = binaryLE32(body, uint32(r[0]))
-		body = binaryLE32(body, uint32(r[1]))
+		w.rc(byte(i))
+		w.bl(int32(r[0]))
+		w.bl(int32(r[1]))
 	}
-	body = append(body, 14, 0)
+	w.bs(int16(len(handles)))
 	for i, h := range handles {
 		var hb []byte
 		for v := h; v != 0; v >>= 8 {
 			hb = append([]byte{byte(v)}, hb...)
 		}
-		body = append(body, byte(len(hb)), byte(i))
-		body = append(body, hb...)
+		w.rc(byte(len(hb)))
+		w.rc(byte(i))
+		w.rawBytes(hb)
 	}
-	sized := binaryLE32(nil, uint32(len(body)+2))
+	body := w.bytes()
+	sized := binaryLE32(nil, uint32(4+len(body)+2+8))
 	sized = append(sized, body...)
 	crc := crc8(crcSeedSection, sized)
 	out := append([]byte{}, sentSecondStart[:]...)
 	out = append(out, sized...)
 	out = append(out, byte(crc), byte(crc>>8))
+	out = append(out, make([]byte, 8)...)
 	return append(out, sentSecondEnd[:]...)
 }

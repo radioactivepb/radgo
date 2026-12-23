@@ -40,6 +40,7 @@ const (
 	typeDimstyle     = 0x45
 	typeVpEntCtl     = 0x46
 	typeMlinestyle   = 0x49
+	typeHatch        = 0x4E
 )
 
 // object assembles one object in the R2000 layout (ODA spec §20.1
@@ -193,12 +194,14 @@ func writeEED(w *bitWriter, apps []eedApp) {
 }
 
 // eedString appends a 1000-group string item: code 0, a length byte, a
-// code page short and the bytes (§28 p. 261, R13-R2004 form). The
+// code page short and the bytes (§28 p. 261, R13-R2004 form). The code
+// page is big-endian here, unlike every other short in the file:
+// AutoCAD 2004 writes 00 1E for page 30 (PROVENANCE.md, "Observed"). The
 // length is one byte, so s (already escaped, see escape) is cut to at
 // most 255 bytes, never inside a \U+XXXX escape or a surrogate pair.
 func eedString(dst []byte, s []byte, codepage uint16) []byte {
 	s = s[:eedCut(s, 255)]
-	dst = append(dst, 0, byte(len(s)), byte(codepage), byte(codepage>>8))
+	dst = append(dst, 0, byte(len(s)), byte(codepage>>8), byte(codepage))
 	return append(dst, s...)
 }
 

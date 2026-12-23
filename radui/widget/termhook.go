@@ -49,11 +49,13 @@ func (h *hookScroll) SetOffset(y float64) bool {
 // the offset goes with it. A glide that is under way aims at a place in
 // the content, so its target moves by as much: left where it was, the
 // glide would pull the view back, and with lines dropped off the top of
-// a full history at every frame it would never arrive.
+// a full history at every frame it would never arrive. A glide to the
+// end stays one to the end: that is not a place in the content.
 func (h *hookScroll) Move(y float64) bool {
 	before := h.s.off.Y
+	toEnd := h.s.target.Y >= h.s.max().Y-0.5
 	moved := h.s.setOffset(gfx.Point{Y: y})
-	if h.s.stopAnim != nil {
+	if h.s.stopAnim != nil && !toEnd {
 		h.s.target = h.s.snap(gfx.Point{X: h.s.target.X, Y: h.s.target.Y + h.s.off.Y - before})
 	}
 	return moved

@@ -158,44 +158,76 @@ func (s *Screen) redrawClears() bool {
 // corner by a shell at its prompt, with no size waiting: Ctrl+L, or
 // bash from 5.3 on before each drawing of a line taller than the
 // window, at every key. The shell draws its prompt and line again from
-// the top after it. What is not that drawing is output, and is kept:
-// rows of the screen above where the drawing started go into the
-// history. What is the drawing goes, also its rows that are in the
-// history, where a line taller than the window would leave its top
-// again each time. After output of something else it is not known
-// which rows are which, and the whole screen is kept. It reports
-// whether it has seen to what is kept.
+// the top after it. Rows of the screen above where its drawing started
+// are output and are kept: they go into the history. Rows of the
+// drawing that are in the history already, the top of a line taller
+// than the window, would stay there as a copy each time. They are
+// probably the drawing's, but output with no line break looks the
+// same, so they stay where they are until the new drawing shows their
+// text: see dropCopy. It reports whether it has seen to what is kept.
 //
-// A shell that has bracketed paste on is known to be at its prompt. One
-// that never had it on is taken to be only while no output has come
-// since it drew: what clears after that may be any program, over and
-// over.
+// After a line break that is not the drawing's the rows are not known
+// apart, and it is the clear it says. A shell that has bracketed paste
+// on is known to be at its prompt; so is one that never had it on, as
+// long as no such line break has come.
 func (s *Screen) promptClears() bool {
 	d := &s.prompt
-	if !d.set || d.partial || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+	if !d.set || d.partial || d.moved || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
-	if !s.modes.BracketedPaste && (s.pasteSeen || d.moved) {
+	if !s.modes.BracketedPaste && s.pasteSeen {
 		return false
 	}
-	if d.moved {
-		s.keepCleared()
-		return true
-	}
+	s.settleHeld(true)
 	bound, total := d.at.Line, s.hist.total
 	if d.at.Col > 0 {
 		bound++ // the row is shared with the end of a command's output
 	}
-	if lo := max(bound, s.FirstLine()); lo < total {
-		s.dropHistoryFrom(lo, nil)
-	} else if y := bound - total; y > 0 {
+	lo := max(bound, s.FirstLine())
+	if y := bound - total; y > 0 {
 		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
+		lo = s.hist.total
 	}
 	s.endHistoryLine()
 	own := d.own
 	s.promptStarts(false)
-	s.prompt.own, s.prompt.first = own, s.eraseStartsPrompt
+	d = &s.prompt
+	d.own, d.first = own, s.eraseStartsPrompt
+	if n := s.hist.total - lo; n > 0 && n <= heldMax {
+		d.copyFrom, d.copyTo = lo, s.hist.total
+	}
 	return true
+}
+
+// dropCopy removes the rows of the history that promptClears took for
+// the shell's last drawing, once the new drawing shows their text at
+// its start. Until then, and if it never does, they stay: a job's
+// output that came without a line break is not a copy of the prompt.
+func (s *Screen) dropCopy() {
+	d := &s.prompt
+	from, to := d.copyFrom, d.copyTo
+	if to <= from {
+		return
+	}
+	if d.moved || to != d.at.Line || to > s.hist.total+int64(s.cur.y) || from < s.FirstLine() {
+		d.copyFrom, d.copyTo = 0, 0 // no longer just above the drawing
+		return
+	}
+	var want, got []rune
+	for n := from; n < to; n++ {
+		want = squeezed(want, s.AbsLine(n))
+	}
+	for n := to; n <= s.hist.total+int64(s.cur.y); n++ {
+		got = squeezed(got, s.AbsLine(n))
+	}
+	if len(want) > 0 && !strings.HasPrefix(string(got), string(want)) {
+		return // not yet, or never
+	}
+	d.copyFrom, d.copyTo = 0, 0
+	if to > s.hist.total {
+		return // some of it is on the screen again: leave it
+	}
+	s.dropHistory(from, to, nil)
 }
 
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to

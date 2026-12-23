@@ -274,6 +274,41 @@ func TestDamageOverflowOfChildren(t *testing.T) {
 	})
 }
 
+// The focus ring of a button at the edge of a page or of an expander's
+// content goes along while a transition fades or moves that (#147).
+func TestDamageOverflowInTransitions(t *testing.T) {
+	step := func(t *testing.T, r *Root, host *agedHost, now *time.Time, do func()) {
+		r.Transitions = true
+		checkFullRepaint(t, r, host, "before")
+		do()
+		for i := range 40 {
+			*now = now.Add(16 * time.Millisecond)
+			checkFullRepaint(t, r, host, fmt.Sprintf("frame %d", i))
+			if t.Failed() {
+				return
+			}
+		}
+	}
+	t.Run("tabs", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		tabs := NewTabs().AddTab("A", NewLabel("a")).AddTab("B", Column(b))
+		r.SetContent(Column(tabs).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { tabs.Select(1); b.Focus() })
+	})
+	t.Run("expander", func(t *testing.T) {
+		host := newAgedHost(300, 200, 1)
+		r := NewRoot(host, testTheme(t, Light))
+		now := animTestClock(r)
+		b := NewButton("Button", nil)
+		x := NewExpander("Section", Column(b))
+		r.SetContent(Column(x, NewLabel("below")).WithPadding(Pad(20)))
+		step(t, r, host, now, func() { x.SetExpanded(true); b.Focus() })
+	})
+}
+
 // checkFullRepaint shows a frame and compares it with a full repaint.
 func checkFullRepaint(t *testing.T, r *Root, host *agedHost, what string) {
 	t.Helper()

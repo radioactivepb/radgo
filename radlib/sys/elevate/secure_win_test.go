@@ -108,8 +108,9 @@ func stdWindows() *fakeWin {
 			`C:\Users\pat\AppData\Local\Programs`:             dir(sidUser, userDir...),
 			`C:\Users\pat\AppData\Local\Programs\Pad`:         dir(sidUser, userDir...),
 			`C:\Users\pat\AppData\Local\Programs\Pad\pad.exe`: file(sidUser, userDir...),
-			`C:\Tools`:                                        dir(sidAdmins, toolsDir...),
-			`C:\Tools\x.exe`:                                  file(sidAdmins, toolsDir...),
+
+			`C:\Tools`:       dir(sidAdmins, toolsDir...),
+			`C:\Tools\x.exe`: file(sidAdmins, toolsDir...),
 		},
 	}
 }

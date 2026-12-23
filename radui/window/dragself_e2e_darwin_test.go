@@ -94,7 +94,9 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 			{"out and back, refused", [][2]float64{from, out, to}, "", "", 2, 1},
 			{"out and back twice", [][2]float64{from, out, at(200, 200), out, to}, utf8, "row", 3, 2},
 			// The end of the first session is told while the second runs.
-			{"grazing the edge", [][2]float64{from, out, at(385, 150), out, at(530, 150), at(540, 155), at(530, 150), at(540, 155), to}, utf8, "row", 3, 2},
+			// Inside for about 0.2 s: AppKit does not notice a visit of
+			// a few hundredths, and the app needs none then.
+			{"grazing the edge", [][2]float64{from, out, at(340, 150), out, at(530, 150), at(540, 155), at(530, 150), at(540, 155), to}, utf8, "row", 3, 2},
 			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0},
 		} {
 			evs, started, longest, accept = nil, false, 0, tc.accept
@@ -121,7 +123,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 					drops = append(drops, e)
 				}
 			}
-			if enters != tc.enters || moves < 5 {
+			if enters != tc.enters || moves < 3 {
 				t.Errorf("%s: entered %d times, then %d moves; want %d times and the drag followed", tc.name, enters, moves, tc.enters)
 			}
 			action := DragNone

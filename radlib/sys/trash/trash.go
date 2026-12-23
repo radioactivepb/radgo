@@ -67,7 +67,7 @@
 //
 // # Status
 //
-// Experimental. The freedesktop.org implementation is tested on Linux
+// Experimental: the freedesktop.org implementation is tested on Linux
 // (home trash, $topdir trash rules, collisions, encoding); the sandbox
 // route is tested against a fake portal only, not in a real Flatpak or
 // Snap. No test of this package runs the Windows or macOS implementation.

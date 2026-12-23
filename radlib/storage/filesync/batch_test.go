@@ -690,7 +690,7 @@ func TestTooManyOpen(t *testing.T) {
 		t.Errorf("%d files are still open", open)
 	}
 	p.want("f7", "7")
-	recs, _, err := p.s.st.load()
+	recs, _, _, err := p.s.st.load()
 	if err != nil || len(recs) != 2*files {
 		t.Errorf("%d records, %v", len(recs), err)
 	}

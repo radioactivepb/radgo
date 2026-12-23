@@ -48,6 +48,9 @@ type App struct {
 	// keep: the app keeps running with no window (AppOptions.LastWindow
 	// on this platform), so a second launch's message opens one.
 	keep bool
+	// ending reports, inside the loop, that this is its last turn:
+	// App.Quit was called or no window is left. Nil outside App.run.
+	ending func() bool
 }
 
 // reopen answers a window.ReopenEvent: OnReopen, or by default, when

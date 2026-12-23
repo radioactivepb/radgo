@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -67,7 +66,8 @@ func TestStartTakesOverFromEndingInstance(t *testing.T) {
 	}
 }
 
-// The other instance holds the lock but does not take the message: the
+// The other instance holds the lock but closes every connection without an
+// answer: the message is sent again until the time is over, and the
 // error must not match ErrRunning, on which programs exit as if it had.
 func TestStartNotDelivered(t *testing.T) {
 	const id = "org.example.Deaf"
@@ -77,8 +77,8 @@ func TestStartNotDelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	var n atomic.Int32
-	connections(t, first, func(c net.Conn) { n.Add(1); c.Close() })
+	connections(t, first, func(c net.Conn) { c.Close() })
+	shortStart(t, time.Second)
 	second, err := Start(id, []string{"report.txt"})
 	if second != nil {
 		second.Close()
@@ -86,8 +86,5 @@ func TestStartNotDelivered(t *testing.T) {
 	}
 	if err == nil || errors.Is(err, ErrRunning) {
 		t.Errorf("not delivered, but Start says %v", err)
-	}
-	if n := n.Load(); n != 1 {
-		t.Errorf("the message was sent %d times, want once", n)
 	}
 }

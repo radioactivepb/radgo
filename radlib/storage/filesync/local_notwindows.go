@@ -27,6 +27,10 @@ func isTooManyOpen(err error) bool {
 // pass, not for its name.
 func isHeld(err error) bool { return errors.Is(err, fs.ErrPermission) }
 
+// isBusy reports whether a file could not be opened or flushed because
+// somebody has it open.
+func isBusy(error, bool) bool { return false }
+
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func isNotEmpty(err error) bool {

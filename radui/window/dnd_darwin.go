@@ -4,6 +4,8 @@ package window
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"unsafe"
 
@@ -62,7 +64,7 @@ func setDnDDefaults() {
 	darwin.SetReply("prepareForDragOperation:", darwin.Reply{R0: 1})
 	darwin.SetReply("performDragOperation:", darwin.Reply{R0: 1, Record: true, Retain: 1 << 2})
 	darwin.SetReply("wantsPeriodicDraggingUpdates", darwin.Reply{R0: 1})
-	darwin.SetReply("draggingSession:sourceOperationMaskForDraggingContext:", darwin.Reply{R0: dragOpCopy | dragOpMove})
+	setSourceMask(false)
 	darwin.SetReply("draggingSession:endedAtPoint:operation:", darwin.Reply{Record: true})
 }
 
@@ -83,6 +85,7 @@ type dndState struct {
 	srcWin   *cocoaWindow // window a drag of ours started from
 	own      *ownDrag     // a drag inside the app, without AppKit
 	escHeld  bool         // the Escape press that cancelled own is held
+	imageDir string       // holds the image file of that drag, "" for none
 }
 
 func isDnDCall(sel darwin.SEL) bool {
@@ -113,6 +116,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				types := sender.Send("draggingPasteboard").Send("types")
 				for i := range int(types.SendUint("count")) {
 					t := types.Send("objectAtIndex:", i).GoString()
+					if t == utiFileURL && d.imageDir != "" {
+						continue // the file is for other apps; this one gets its image
+					}
 					if m := pasteboardMime(t); m != "" {
 						if _, dup := d.types[m]; !dup {
 							d.types[m] = t
@@ -152,6 +158,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				if cocoaDebug {
 					println("radui dnd: drop", d.accepted, d.types[d.accepted], ok, len(data))
 				}
+				d.removeImage() // dropped on this app, which took no file
 				d.win = nil
 				setDragReply(dragOpNone)
 			}
@@ -160,6 +167,10 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if cocoaDebug {
 				println("radui dnd: ended, operation", c.Ints[3])
 			}
+			if c.Ints[3] == dragOpNone {
+				d.removeImage()
+			}
+			d.imageDir = "" // a target may read the file later
 			if src := d.srcWin; src != nil {
 				d.srcWin = nil
 				action := DragNone
@@ -186,6 +197,18 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			}
 		}
 	}
+}
+
+// setSourceMask sets what a target may do with a drag of ours. A file made
+// for the drag may only be copied: Finder moves a file on the same volume
+// when it may, and the app would take the DragMove as leave to delete its
+// own image.
+func setSourceMask(copyOnly bool) {
+	mask := uintptr(dragOpCopy | dragOpMove)
+	if copyOnly {
+		mask = dragOpCopy
+	}
+	darwin.SetReply("draggingSession:sourceOperationMaskForDraggingContext:", darwin.Reply{R0: mask})
 }
 
 func setDragReply(op uintptr) {
@@ -231,23 +254,69 @@ func (cw *cocoaWindow) acceptDrop(mime string) {
 	}
 }
 
-// startDrag drags data out of the window, starting from the mouse event
-// that pressed or dragged last.
-func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
-	b := cw.b
-	ev := b.lastMouse
-	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(data) == 0 {
-		return false
+// dragPicture is what follows the pointer in a drag that offers the
+// image bs: the image itself, small. 0 when AppKit cannot read it.
+func dragPicture(bs []byte) (img darwin.ID, w, h float64) {
+	data := darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&bs[0]), len(bs))
+	img = darwin.Class("NSImage").Send("alloc").Send("initWithData:", data)
+	if img == 0 {
+		return 0, 0, 0
 	}
-	pool := darwin.PoolPush()
-	defer darwin.PoolPop(pool)
-	if onlyOurs(data) {
-		return b.startOwnDrag(cw, data)
+	img.Send("autorelease")
+	size := img.SendSize("size")
+	if !(size.W > 0 && size.H > 0) {
+		return 0, 0, 0
 	}
-	// One pasteboard item, and one dragging item, for each URI of a
-	// text/uri-list (dragItems); the other types ride on the first.
-	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
-	frame := darwin.Rect{Origin: darwin.Point{X: loc.X - 16, Y: loc.Y - 16}, Size: darwin.Size{W: 32, H: 32}}
+	w, h = dragPictureSize(size.W, size.H)
+	return img, w, h
+}
+
+// writeImage writes the image of a drag to a file of its own and returns
+// the file's URL, "" if that fails. Finder, browsers and mail apps take a
+// dropped file, and most of them no bare image data. The file stays when
+// the drag was dropped, since a web page may read it as late as when its
+// form is sent; macOS clears the temporary folder.
+func (d *dndState) writeImage(mime string, bs []byte) string {
+	base, _, _ := strings.Cut(mime, ";")
+	ext := ""
+	if ut := utType("typeWithMIMEType:", strings.TrimSpace(base)); ut != 0 {
+		ext = ut.Send("preferredFilenameExtension").GoString()
+	}
+	if ext == "" {
+		return ""
+	}
+	dir, err := os.MkdirTemp("", "radui-drag-")
+	if err != nil {
+		return ""
+	}
+	d.imageDir = dir
+	name := filepath.Join(dir, "image."+ext)
+	if os.WriteFile(name, bs, 0o600) != nil {
+		d.removeImage()
+		return ""
+	}
+	return darwin.Class("NSURL").Send("fileURLWithPath:", darwin.String(name)).Send("absoluteString").GoString()
+}
+
+// removeImage deletes the file writeImage wrote for a drag that nothing
+// took.
+func (d *dndState) removeImage() {
+	if d.imageDir != "" {
+		os.RemoveAll(d.imageDir)
+		d.imageDir = ""
+	}
+}
+
+// draggingItems makes an NSArray with one dragging item, and one
+// pasteboard item in it, for each URI of a text/uri-list (dragItems); the
+// other types ride on the first. loc is the pointer in the view. An image
+// is the picture that follows the pointer, and is offered as a file too
+// when the drag has no URI.
+func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwin.ID {
+	// frameOf is where a picture of w by h starts: around the pointer.
+	frameOf := func(w, h float64) darwin.Rect {
+		return darwin.Rect{Origin: darwin.Point{X: loc.X - w/2, Y: loc.Y - h/2}, Size: darwin.Size{W: w, H: h}}
+	}
 	items := darwin.Class("NSMutableArray").Send("array")
 	for _, it := range dragItems(data) {
 		item := darwin.Class("NSPasteboardItem").Send("alloc").Send("init").Send("autorelease")
@@ -270,21 +339,55 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 				n++
 			}
 		}
+		var picture darwin.ID
+		frame := frameOf(32, 32)
+		if mime := dragImage(it.data); mime != "" && n > 0 {
+			img, w, h := dragPicture(it.data[mime])
+			if img != 0 {
+				picture, frame = img, frameOf(w, h)
+			}
+			if it.url == "" {
+				if u := d.writeImage(mime, it.data[mime]); u != "" {
+					item.SendBool("setString:forType:", darwin.String(u), darwin.String(utiFileURL))
+				}
+			}
+		}
 		if n == 0 {
 			continue
 		}
 		di := darwin.Class("NSDraggingItem").Send("alloc").Send("initWithPasteboardWriter:", item).Send("autorelease")
-		di.Send("setDraggingFrame:contents:", frame, darwin.ID(0))
+		di.Send("setDraggingFrame:contents:", frame, picture)
 		items.Send("addObject:", di)
 	}
+	return items
+}
+
+// startDrag drags data out of the window, starting from the mouse event
+// that pressed or dragged last.
+func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
+	b := cw.b
+	ev := b.lastMouse
+	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(data) == 0 {
+		return false
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	if onlyOurs(data) {
+		return b.startOwnDrag(cw, data)
+	}
+	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
+	b.dnd.removeImage() // of a drag whose end never came
+	items := b.dnd.draggingItems(data, loc)
 	if items.SendUint("count") == 0 {
 		return false
 	}
+	setSourceMask(b.dnd.imageDir != "")
 	session := cw.view.Send("beginDraggingSessionWithItems:event:source:", items, ev, cw.view)
 	if cocoaDebug {
 		println("radui dnd: AppKit's drag started", session != 0)
 	}
 	if session == 0 {
+		b.dnd.removeImage()
 		return false
 	}
 	b.dnd.srcWin = cw

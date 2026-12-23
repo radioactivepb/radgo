@@ -37,8 +37,9 @@ type Slice struct {
 // Donut shows parts of a whole as a ring, with a legend beside it (or
 // under it when the donut is taller than wide) and optional text in the
 // middle. In a small box the legend moves to where the ring stays at
-// least 64 pixels across, or is left out, and so is centre text too wide
-// for the ring; tooltips and keys still name every slice. Slices are
+// least 64 pixels across, or is left out; tooltips and keys still name
+// every slice. Centre text too wide for the ring is left out, at the
+// natural size too. Slices are
 // drawn clockwise from the top, in the order given, with a 2 pixel gap
 // between them. Its natural size is 280 by 160 logical pixels.
 //
@@ -107,7 +108,8 @@ func (d *Donut) SetSlices(slices ...Slice) {
 }
 
 // SetCenterText sets the text in the middle of the ring, such as the
-// total. Empty, the default, means none.
+// total. Empty, the default, means none. Text too wide for the ring is not
+// drawn, at any size of the donut.
 func (d *Donut) SetCenterText(s string) { d.center = s; d.Invalidate() }
 
 // SetOtherLabel sets the label of the folded slice. Empty, the
@@ -293,7 +295,7 @@ func (d *Donut) layout() {
 	if legendW+2*framePad <= sz.W {
 		under = min(sz.W-2*framePad, sz.H-legendH-3*framePad)
 	}
-	want := min(minRing, sz.W-2*framePad, sz.H-2*framePad)
+	want := max(0, min(minRing, sz.W-2*framePad, sz.H-2*framePad))
 	switch {
 	case side && beside < want && under >= want:
 		side = false

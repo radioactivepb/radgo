@@ -3,6 +3,8 @@ package dwg
 import (
 	"encoding/binary"
 	"math"
+
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // bitWriter appends values to a bit stream. Bits fill each byte from the
@@ -10,7 +12,8 @@ import (
 // and 15); multi-byte raw values are little-endian (§2, p. 6).
 type bitWriter struct {
 	buf  []byte
-	nbit int // bits written
+	nbit int     // bits written
+	ver  Version // for the codes that depend on it; empty is R2000
 }
 
 // pos returns the number of bits written.
@@ -172,9 +175,43 @@ func (w *bitWriter) bd2(x, y float64) { w.bd(x); w.bd(y) }
 // rd2 writes a 2RD.
 func (w *bitWriter) rd2(x, y float64) { w.rd(x); w.rd(y) }
 
-// cmc writes a colour (CMC, §2.11 p. 13): a BS colour index for R15 and
-// earlier.
-func (w *bitWriter) cmc(aci int16) { w.bs(aci) }
+// cmc writes a colour (CMC, §2.11 p. 13) that is an index, 0 ByBlock, 256
+// ByLayer: a BS colour index for R15 and earlier.
+func (w *bitWriter) cmc(aci int16) {
+	if w.ver < R2004 {
+		w.bs(aci)
+		return
+	}
+	w.cmcValue(aciValue(aci))
+}
+
+// cmcValue writes a CMC for R2004 and later (§2.11 p. 13): BS 0, the value
+// and a byte that says no names follow.
+func (w *bitWriter) cmcValue(v uint32) {
+	w.bs(0)
+	w.bl(int32(v))
+	w.rc(0)
+}
+
+// Flags of an ENC (§2.11 p. 13), above the colour index.
+const (
+	encComplex      = 0x8000 // an RGB value follows
+	encReference    = 0x4000 // a handle in the handle stream too
+	encTransparency = 0x2000 // a transparency follows
+	encIndex        = 0x1FFF
+)
+
+// enc writes the colour of an entity for R2004 and later (ENC, §2.11
+// p. 13). The spec has the RGB value as a BS "containing the RGB value
+// (last 24 bits)"; it is a BL here, as in CMC, since a BS has 16.
+func (w *bitWriter) enc(aci int16, rgb *drawing.Color) {
+	if rgb == nil {
+		w.bs(aci)
+		return
+	}
+	w.bs(int16(uint16(aci) | encComplex))
+	w.bl(int32(rgbValue(*rgb)))
+}
 
 // handle writes a handle reference (H, §2.13 p. 14):
 // CODE (4 bits), COUNTER (4 bits), then COUNTER bytes of the handle,

@@ -41,7 +41,9 @@ func (b *builder) prepareSheets() {
 		s.own, s.model = b.alloc(), b.alloc()
 	}
 	if len(ls) > 0 {
-		b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
+		if b.ver < R2004 {
+			b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
+		}
 		b.layerFor(isheet.ViewportLayer)
 	}
 }
@@ -60,7 +62,7 @@ func (b *builder) writeSheets() {
 			c.mode, c.owner = entOwned, s.record
 			name = "*Paper_Space"
 		}
-		b.writeBlockRecord(s.record, s.blk, s.endblk, s.layout, name, s.block, c, s.own, s.model)
+		b.writeBlockRecord(s.record, s.blk, s.endblk, s.layout, name, s.block, c, s.viewports())
 		b.writeLayout(s.layout, s.record, s.name, 0, int32(i+1), s)
 		if s.l == nil {
 			continue
@@ -71,14 +73,24 @@ func (b *builder) writeSheets() {
 		cm.prev, cm.layer = s.own, b.layerFor(isheet.ViewportLayer)
 		b.writeViewport(s.own, &co, own, s.vpentOwn)
 		b.writeViewport(s.model, &cm, model, s.vpentM)
-		if i == 0 {
+		if i == 0 && b.ver < R2004 {
 			vpents = []uint64{s.vpentOff, s.vpentOwn, s.vpentM}
 			b.writeVpent(s.vpentOff, 0, 0)
 			b.writeVpent(s.vpentOwn, s.own, s.vpentM)
 			b.writeVpent(s.vpentM, s.model, 0)
 		}
 	}
-	b.control(typeVpEntCtl, b.h.vpentCtl, vpents)
+	if b.ver < R2004 { // later versions have no viewport headers (§9 p. 78)
+		b.control(typeVpEntCtl, b.h.vpentCtl, vpents)
+	}
+}
+
+// viewports returns the handles of the viewports of s.
+func (s *sheet) viewports() []uint64 {
+	if s.l == nil {
+		return nil
+	}
+	return []uint64{s.own, s.model}
 }
 
 // tabEntries are the entries of the layout dictionary, sorted by name as
@@ -95,7 +107,7 @@ func (b *builder) tabEntries() []dictEntry {
 // writeViewport writes a VIEWPORT (§20.4.38) seen from above. vpent is
 // its VP ENT HDR, or 0.
 func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewport, vpent uint64) {
-	o := newEntity(typeViewport, handle, c)
+	o := b.newEntity(typeViewport, handle, c)
 	m := &o.main
 	m.bd3(v.Center.X, v.Center.Y, 0)
 	m.bd(v.Width)
@@ -122,19 +134,24 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	m.bd3(0, 0, 0) // UCS origin
 	m.bd3(1, 0, 0)
 	m.bd3(0, 1, 0)
-	m.bd(0)                         // UCS elevation
-	m.bs(0)                         // UCS orthographic type
-	o.hs.handle(hardPointer, 0)     // clip boundary
-	o.hs.handle(hardPointer, vpent) // VP ENT HDR (R13-R2000)
-	o.hs.handle(hardPointer, 0)     // named UCS
-	o.hs.handle(hardPointer, 0)     // base UCS
+	m.bd(0) // UCS elevation
+	m.bs(0) // UCS orthographic type
+	if b.ver >= R2004 {
+		m.bs(0) // shade plot mode, as displayed
+	}
+	o.hs.handle(hardPointer, 0) // clip boundary
+	if b.ver < R2004 {
+		o.hs.handle(hardPointer, vpent) // VP ENT HDR
+	}
+	o.hs.handle(hardPointer, 0) // named UCS
+	o.hs.handle(hardPointer, 0) // base UCS
 	b.add(o)
 }
 
 // writeVpent writes a VP ENT HDR (§20.4.70) for a viewport, with the
 // next one of the list. Without a viewport it is off.
 func (b *builder) writeVpent(handle, viewport, next uint64) {
-	o := newPlainObject(typeVpEntHdr, handle, nil)
+	o := b.newPlainObject(typeVpEntHdr, handle, nil)
 	tableEntry(&o.main, nil)
 	o.main.bit(viewport != 0)
 	o.ownerAndXdict(b.h.vpentCtl)

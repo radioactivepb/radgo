@@ -250,7 +250,7 @@ func TestWriteErrors(t *testing.T) {
 			t.Errorf("%s: wrote %d bytes", name, buf.Len())
 		}
 	}
-	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1018"}); !errors.Is(err, ErrUnsupported) {
+	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1021"}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("version: %v", err)
 	}
 	if err := Write(&bytes.Buffer{}, nil, nil); !errors.Is(err, ErrInvalid) {
@@ -268,7 +268,7 @@ func TestParseVersion(t *testing.T) {
 			t.Errorf("%q: %v %v", s, v, err)
 		}
 	}
-	for _, s := range []string{"", "R2004", "AC1018", "R14"} {
+	for _, s := range []string{"", "R2007", "AC1021", "R14"} {
 		if _, err := ParseVersion(s); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: %v", s, err)
 		}

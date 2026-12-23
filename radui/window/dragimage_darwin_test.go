@@ -78,6 +78,9 @@ func TestDraggingItemsImage(t *testing.T) {
 		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); !picture || len(files()) != 0 {
 			t.Errorf("text: picture %v, files %q", picture, files())
 		}
+		if _, _, picture = frame(map[string][]byte{"text/html": []byte("<b>x</b>")}); !picture {
+			t.Error("no picture for HTML")
+		}
 	})
 }
 

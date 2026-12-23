@@ -846,6 +846,7 @@ func TestCocoaMenuE2E(t *testing.T) {
 			{Label: "New", ID: 1, Shortcut: cmd(KeyN)},
 			{Label: "Off", ID: 2, Shortcut: cmd(KeyD), Disabled: true},
 			{Label: "Wrap", ID: 4, Checked: true},
+			{Label: "Copy", ID: 5, Shortcut: cmd(KeyC)},
 			{Label: "Quit", ID: 3, Role: MenuRoleQuit},
 		}}}
 		if !w.SetMenu(menus) {
@@ -891,12 +892,17 @@ func TestCocoaMenuE2E(t *testing.T) {
 		if item(0).SendBool("isEnabled") || quit.SendBool("isEnabled") {
 			t.Error("modal: app item or Quit still enabled")
 		}
-		// The panel's text fields find the editing keys in the bar, ahead
-		// of the app's own items, also when the bar is built again.
+		// The panel's text fields find the editing keys in the bar, and no
+		// item of the app's with the same key, also when the bar is built
+		// again.
 		editing := func(when string, want bool) {
 			first := cw.b.nsapp.Send("mainMenu").Send("itemAtIndex:", 0).Send("submenu").Send("itemAtIndex:", 0)
 			if got := first.Send("keyEquivalent").GoString() == "z" && first.SendBool("isHidden"); got != want {
 				t.Errorf("%s: editing keys in the bar: %v, want %v", when, got, want)
+			}
+			own := cw.b.nsapp.Send("mainMenu").Send("itemAtIndex:", 1).Send("submenu").Send("itemAtIndex:", 3)
+			if got := own.Send("keyEquivalent").GoString(); (got == "") != want || (got != "" && got != "c") {
+				t.Errorf("%s: the app's Copy item has the key %q", when, got)
 			}
 		}
 		editing("modal", true)

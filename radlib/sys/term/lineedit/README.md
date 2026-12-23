@@ -46,7 +46,7 @@ A line holds at most [Options.MaxLine] bytes ([DefaultMaxLine](<#DefaultMaxLine>
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path has no such test; it was tried by hand on Windows 11 (0.3), where resizing the window could leave blank space and copies of the prompt.
+Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path has no such test; it was tried by hand on Windows 11 (0.3), where resizing the window, before the resize fix (\#105), could leave blank space and copies of the prompt.
 
 <details><summary>Example (Repl)</summary>
 <p>

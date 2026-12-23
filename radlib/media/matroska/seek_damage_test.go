@@ -389,3 +389,107 @@ func TestSeekStopsPastTarget(t *testing.T) {
 		t.Errorf("Seek to cluster 10 of %d read %d bytes", clusters, c.n)
 	}
 }
+
+// seekPastDamage seeks to 15 s in a file of 16 clusters, with cluster 2
+// damaged at its end and a key frame in cluster 7. body writes the blocks
+// of the clusters before that one.
+func seekPastDamage(t *testing.T, body func(i int, w *ElementWriter)) {
+	t.Helper()
+	const clusters, damaged, key = 16, 2, 7
+	b := videoClusters(clusters, second, func(i int, w *ElementWriter) {
+		switch {
+		case i < key:
+			body(i, w)
+		case i == key:
+			w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0x80, 'k'})
+		default:
+			w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0, 'x'})
+		}
+		if i == damaged {
+			w.Buf = append(w.Buf, 0, 0, 0, 0)
+		}
+	})
+	r, err := NewReaderOptions(bytes.NewReader(b), &ReaderOptions{MaxPacket: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Seek(1, (clusters-1)*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := r.ReadPacket(); err != nil || p.PTS != second64(key) || !p.Key {
+		t.Errorf("got %d ms, key %v, %v; want the key frame at %d ms", p.PTS, p.Key, err, second64(key))
+	}
+}
+
+// TestSeekBackDamageBytes: going back, the bytes of packets dropped at
+// damage do not count towards the bound of those held (#149).
+func TestSeekBackDamageBytes(t *testing.T) {
+	old := minAlign
+	minAlign = 1 << 20
+	defer func() { minAlign = old }()
+	seekPastDamage(t, func(i int, w *ElementWriter) {
+		// A block counts twice, as element and as packet: 900 KiB up to
+		// the damage and 400 KiB from there to the key frame.
+		size := 150 << 10
+		if i > 2 {
+			size = 50 << 10
+		}
+		p := make([]byte, size)
+		p[0] = 0x81
+		w.Bytes(idSimpleBlock, p)
+	})
+}
+
+// TestSeekBackDamagePackets: going back, packets dropped at damage do not
+// count towards the 1<<14 that alignKey takes (#149).
+func TestSeekBackDamagePackets(t *testing.T) {
+	seekPastDamage(t, func(i int, w *ElementWriter) {
+		n := 5400 // 16200 up to the damage
+		if i > 2 {
+			n = 100
+		}
+		for range n {
+			w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0, 'x'})
+		}
+	})
+}
+
+// TestSeekBackManyDamaged: with damage in every cluster of the longest
+// try, where the bounds of alignKey start anew each time, going back
+// still reads the file once at most (#149).
+func TestSeekBackManyDamaged(t *testing.T) {
+	old := minAlign
+	minAlign = 1 << 20
+	defer func() { minAlign = old }()
+	// The last try takes the clusters before 128; damage in a later one
+	// would end the search before it.
+	const clusters, key, size = 256, 127, 256 << 10
+	b := videoClusters(clusters, second, func(i int, w *ElementWriter) {
+		p := make([]byte, size)
+		p[0] = 0x81
+		if i == key {
+			p[3] = 0x80
+		}
+		w.Bytes(idSimpleBlock, p)
+		if i < key {
+			w.Buf = append(w.Buf, 0, 0, 0, 0)
+		}
+	})
+	c := &countReader{Reader: bytes.NewReader(b)}
+	r, err := NewReaderOptions(c, &ReaderOptions{MaxPacket: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.n = 0
+	if err := r.Seek(1, (clusters-1)*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	// As in TestSeekBackReadsOnce.
+	if limit := len(b) * 3 / 2; c.n > limit {
+		t.Errorf("Seek read %d bytes of a %d byte file, want at most %d", c.n, len(b), limit)
+	}
+	// The key frame after all the damage shows that it was all read.
+	if p, err := r.ReadPacket(); err != nil || p.PTS != second64(key) || !p.Key {
+		t.Errorf("got %d ms, key %v, %v; want the key frame at %d ms", p.PTS, p.Key, err, second64(key))
+	}
+}

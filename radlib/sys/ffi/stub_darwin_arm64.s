@@ -96,11 +96,14 @@ inc:
 	ADD	$1, R13, R14
 	STLXR	R14, (R12), R15
 	CBNZ	R15, inc
-	CMP	$1024, R13
+	// The low half of the count is the place, the high half the buffer.
+	MOVWU	R13, R14
+	CMP	$1024, R14
 	BGE	notify
+	LSR	$32, R13
+	ADD	R13<<10, R14, R13
 	MOVD	$·stubCalls(SB), R12
-	LSL	$7, R13
-	ADD	R13, R12
+	ADD	R13<<7, R12
 	ADD	$32, RSP, R15
 	MOVD	$0, R14
 copy:
@@ -109,6 +112,11 @@ copy:
 	ADD	$1, R14
 	CMP	$16, R14
 	BLT	copy
+	// Complete: StubCalls may read it.
+	MOVD	$·stubReady(SB), R12
+	ADD	R13<<3, R12
+	MOVD	$1, R14
+	STLR	R14, (R12)
 
 notify:
 	// Call the notify function, if set, unless it was called since the

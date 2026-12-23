@@ -45,8 +45,8 @@ var sys = hooks{
 // environment and sets a fixed one, checks the arguments after HelperArg
 // with s.CheckArgs (none allowed when nil), checks IsElevated
 // (ErrNotElevated), sets the working folder to /, the umask to 022 and
-// the resource limits (Linux; see the package doc),
-// opens the channel (stdin and stdout on Linux, then points stdout at
+// the resource limits (Linux and macOS; see the package doc),
+// opens the channel (stdin and stdout on Linux and macOS, then points stdout at
 // stderr, so a stray print cannot corrupt it; on Windows the pipe named
 // after HelperArg, which must have exactly the form Start makes), and
 // answers calls until
@@ -55,7 +55,8 @@ var sys = hooks{
 //
 // When the caller goes away while a handler runs, Serve cancels the
 // handler's ctx and exits the process with status 2 if the handler has
-// not returned 5 s later. Serve writes no files and no logs.
+// not returned 5 s later. Serve writes no files and no logs. On macOS it
+// first starts the program again in place (see the package doc).
 func Serve(ctx context.Context, s *Server) error {
 	// GODEBUG was read by the runtime before main and cannot be undone
 	// (SR0 B2). The program's own //go:debug lines are not in it.

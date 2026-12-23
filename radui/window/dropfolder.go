@@ -1,6 +1,8 @@
 package window
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,7 +26,14 @@ func (d *dropFolder) next() (string, error) {
 	}
 	d.n++
 	dir := filepath.Join(d.root, strconv.Itoa(d.n))
-	return dir, os.Mkdir(dir, 0o700)
+	err := os.Mkdir(dir, 0o700)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Something cleaned the temporary folder up while the app ran, as
+		// Windows' Storage Sense does.
+		d.root = ""
+		return d.next()
+	}
+	return dir, err
 }
 
 // remove deletes the folder and all in it, as far as no one holds it

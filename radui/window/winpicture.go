@@ -15,8 +15,9 @@ import (
 // FileContents. A drag of exactly one such file with the name of a
 // picture is offered under the type that name stands for, and as
 // image/png too when it can be converted. Mail apps and zip folders drag
-// their files this way as well. Other virtual files are not offered. No
-// Win32 calls, as in winformats.go.
+// their files this way as well. Virtual files are offered as files too,
+// unless there is a link (winfiles.go). No Win32 calls, as in
+// winformats.go.
 
 // Registered clipboard format names of virtual files (shlobj.h).
 const (

@@ -114,18 +114,8 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	}
 	ev := FileDialogEvent{Window: w, ID: id, Filter: -1, Err: ErrDialogCancelled}
 	const modalOK = 1
-	// pollState doesn't run during the panel's own loop, so secure input
-	// for a focused password field would stay on even after the user
-	// switches to another app. The next pollState turns it back on.
-	d.b.secure.set(false)
-	// The app's menu items stay disabled while the panel runs.
-	d.b.menus.setModal(true)
-	d.b.commitSize()
-	res := panel.SendUint("runModal")
-	d.b.menus.setModal(false)
-	// The panel's loop took the releases of the keys and buttons that
-	// were down when it opened (the shortcut's own).
-	d.b.modalEnded()
+	var res uint64
+	d.b.runModal(func() { res = panel.SendUint("runModal") })
 	if res == modalOK {
 		ev.Err = nil
 		if fd.Mode == SaveFile {
@@ -141,6 +131,25 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 		}
 	}
 	d.b.app.push(ev)
+}
+
+// runModal calls run, which shows a native panel and returns when the
+// user has answered it.
+func (b *cocoaBackend) runModal(run func()) {
+	// pollState doesn't run during the panel's own loop, so secure input
+	// for a focused password field would stay on even after the user
+	// switches to another app. The next pollState turns it back on.
+	b.secure.set(false)
+	// The app's menu items stay disabled while the panel runs.
+	b.menus.setModal(true)
+	b.commitSize()
+	key := b.nsapp.Send("keyWindow")
+	run()
+	b.menus.setModal(false)
+	b.keyBack(key)
+	// The panel's loop took the releases of the keys and buttons that
+	// were down when it opened (the shortcut's own).
+	b.modalEnded()
 }
 
 // extensions lists the file extensions a dialog allows: for saving,

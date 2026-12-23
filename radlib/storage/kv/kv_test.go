@@ -183,7 +183,7 @@ func TestNotADatabase(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string][]byte{
 		"text":  []byte("hello world, this is not a database at all"),
-		"zeros": make([]byte, 8192),
+		"zeros": make([]byte, 8193), // more than a crash can leave of a new file (#167)
 		"junk":  bytes.Repeat([]byte{0xAB}, 10000),
 	} {
 		p := filepath.Join(dir, name)

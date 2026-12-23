@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
 	"git.radon.win/radon/radgo/radui/widget"
 )
@@ -171,5 +172,49 @@ func TestOnlyWebLinksBecomeAnnotations(t *testing.T) {
 		if strings.Contains(s, bad) {
 			t.Errorf("link %q written", bad)
 		}
+	}
+}
+
+// A selection that crosses a link recolours a part of it and writes the
+// text once (#176).
+func TestSelectedLinkOnce(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	th.Selection = gfx.RGB(120, 120, 120)
+	const s = "Read the setup guide before you start."
+	rt := widget.NewRichText(widget.Plain("Read the "), widget.Link("setup guide", "https://example.org"), widget.Plain(" before you start."))
+	rt.Selectable = true
+	rt.Select(5, 17) // to inside "guide"
+	var buf bytes.Buffer
+	if err := Write(&buf, rt, &Options{Theme: th}); err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("RADUI_SNAP"); dir != "" {
+		os.WriteFile(dir+"/selected-link.pdf", buf.Bytes(), 0o644)
+	}
+	rd, err := pdf.Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt, err := rd.Pages()[0].Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(strings.Fields(txt), " "); got != s {
+		t.Errorf("text is %q, want %q", got, s)
+	}
+	// Text drops text written over itself; other readers do not.
+	raw, err := rd.Pages()[0].Contents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range regexp.MustCompile(`<([0-9A-Fa-f]+)>`).FindAllSubmatch(raw, -1) {
+		n += len(m[1]) / 4 // two bytes a glyph
+	}
+	if n != len(s) {
+		t.Errorf("%d glyphs written for %d characters:\n%s", n, len(s), raw)
 	}
 }

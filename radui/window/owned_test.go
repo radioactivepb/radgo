@@ -394,6 +394,60 @@ func TestModalMenuAndDrop(t *testing.T) {
 	}
 }
 
+// A native sheet (macOS) holds back its window's input as a modal window
+// does, without one of the app's own to raise.
+func TestSheetInputFilter(t *testing.T) {
+	a, _ := newFakeApp()
+	w, _ := a.NewWindow(Options{})
+	popup, _ := w.NewPopup(PopupOptions{Width: 10, Height: 10})
+	other, _ := a.NewWindow(Options{})
+	a.push(ButtonEvent{Window: w, Button: ButtonLeft, Pressed: true})
+	a.push(KeyEvent{Window: w, Code: 30, Pressed: true})
+	a.push(DropEvent{Window: w, Kind: DropEnter, X: 5, Y: 6})
+	pollAll(a)
+
+	w.sheet = true
+	for _, e := range []Event{
+		ButtonEvent{Window: w, Button: ButtonRight, Pressed: true},
+		ButtonEvent{Window: w, Button: ButtonRight},
+		ButtonEvent{Window: popup, Button: ButtonRight, Pressed: true},
+		TouchEvent{Window: w, ID: 1, Kind: TouchDown},
+		PenEvent{Window: w, Kind: PenDown},
+		KeyEvent{Window: w, Code: 36, Pressed: true},
+		KeyEvent{Window: w, Code: 36}, // Return, which closed the sheet
+		TextEvent{Window: w, Text: "x"},
+		ScrollEvent{Window: w, DY: 1},
+		MenuEvent{Window: w, ID: 1},
+		DropEvent{Window: w, Kind: DropMove, X: 50, Y: 60},
+	} {
+		a.push(e)
+	}
+	pass := []Event{
+		ButtonEvent{Window: w, Button: ButtonLeft},
+		KeyEvent{Window: w, Code: 30},
+		DropEvent{Window: w, Kind: DropDrop, X: 5, Y: 6},
+		ScrollEvent{Window: other, DY: 1},
+		FocusEvent{w, false},
+		CloseEvent{w},
+	}
+	for _, e := range pass {
+		if d, ok := e.(DropEvent); ok {
+			d.X, d.Y = 70, 80
+			e = d
+		}
+		a.push(e)
+	}
+	if got := pollAll(a); !reflect.DeepEqual(got, pass) {
+		t.Errorf("got %#v, want %#v", got, pass)
+	}
+
+	w.sheet = false
+	a.push(KeyEvent{Window: w, Code: 36, Pressed: true})
+	if got := pollAll(a); len(got) != 1 {
+		t.Errorf("after the sheet: got %#v, want the key press", got)
+	}
+}
+
 // inModal: a dialog, its owner, a tool window of either, but not a
 // window beside them, nor any once the dialog has closed.
 func TestInModal(t *testing.T) {

@@ -13,11 +13,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -353,6 +355,118 @@ func TestWindowsMoveRunning(t *testing.T) {
 	cmd.Wait()
 }
 
+// setupFiles is what a setup program carries: the program and an
+// uninstaller, both with the content b.
+func setupFiles(b []byte) fstest.MapFS {
+	return fstest.MapFS{
+		"app.exe":       &fstest.MapFile{Data: b},
+		"uninstall.exe": &fstest.MapFile{Data: b},
+		"data/a.txt":    &fstest.MapFile{Data: []byte("a")},
+	}
+}
+
+// TestWindowsProgramFromFiles: a setup program installs the program it
+// carries, wherever it runs from itself.
+func TestWindowsProgramFromFiles(t *testing.T) {
+	f := winSetup(t)
+	ctx := context.Background()
+	sys.managed = func() string { return "flatpak" }
+	sys.source = func() (string, bool, error) { return "", false, errors.New("not asked for") }
+	opt := &Options{App: testApp(), Files: setupFiles([]byte("MZ v1")), Program: "app.exe", Uninstaller: "uninstall.exe"}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.programs, "Pad")
+	un := filepath.Join(dir, "uninstall.exe")
+	if b, _ := os.ReadFile(inst.Target); string(b) != "MZ v1" || inst.Target != filepath.Join(dir, "Pad.exe") {
+		t.Errorf("%s = %q", inst.Target, b)
+	}
+	if exists(filepath.Join(dir, "app.exe")) || !exists(un) || !exists(filepath.Join(dir, "data", "a.txt")) {
+		t.Error("the program copied under its own name, or a file missing")
+	}
+	key := uninstallKey(testID)
+	for name, want := range map[string]string{
+		"UninstallString":      `"` + un + `" --radlib-uninstall`,
+		"QuietUninstallString": `"` + un + `" --radlib-uninstall --silent`,
+	} {
+		if v, err := win32.RegString(win32.HKEY_CURRENT_USER, key, name); err != nil || v != want {
+			t.Errorf("%s = %q, %v; want %q", name, v, err, want)
+		}
+	}
+	opt.Files = setupFiles([]byte("MZ v2"))
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if b, _ := os.ReadFile(inst.Target); string(b) != "MZ v2" {
+		t.Errorf("program after the upgrade = %q", b)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir) {
+		t.Error("install folder left")
+	}
+}
+
+// TestWindowsUninstallerRunning: Uninstall run by the installed
+// uninstaller moves it to Temp, but only with its recorded content.
+func TestWindowsUninstallerRunning(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tampered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tampered=%v", tampered), func(t *testing.T) {
+			f := winSetup(t)
+			ctx := context.Background()
+			inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Files: setupFiles(b), Program: "app.exe", Uninstaller: "uninstall.exe"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			un := filepath.Join(inst.Dir, "uninstall.exe")
+			cmd := exec.Command(un, "-test.run=^TestHelperSleep$")
+			cmd.Env = append(os.Environ(), "RADLIB_INSTALL_SLEEP=1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+			time.Sleep(500 * time.Millisecond)
+			old := runningExe
+			t.Cleanup(func() { runningExe = old })
+			runningExe = func() (string, error) { return un, nil }
+			if tampered {
+				d := sys.dirs()
+				r, err := readRecord(d, testID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.setEntry(entry{Path: un, SHA256: strings.Repeat("0", 64)})
+				if err := r.save(d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = Uninstall(ctx, testID, nil)
+			ents, _ := os.ReadDir(f.temp)
+			var le *LeftoverError
+			switch {
+			case tampered:
+				if !errors.As(err, &le) || !exists(un) || len(ents) != 0 {
+					t.Errorf("Uninstall = %v, %v in Temp; want the uninstaller left", err, ents)
+				}
+			case err != nil || exists(inst.Dir) || len(ents) != 1:
+				t.Errorf("Uninstall = %v, %v in Temp", err, ents)
+			}
+			cmd.Process.Kill()
+			cmd.Wait()
+		})
+	}
+}
+
 func TestHelperSleep(t *testing.T) {
 	if os.Getenv("RADLIB_INSTALL_SLEEP") != "1" {
 		t.Skip("helper process only")
@@ -431,22 +545,17 @@ func readShortcut(path string) (shortcut, error) {
 			return err
 		}
 		s.Args = syscall.UTF16ToString(buf)
-		ps, err := wincom.QueryInterface(link, &iidIPropertyStore)
+		ps, err := wincom.QueryInterface(link, &winshell.IIDPropertyStore)
 		if err != nil {
 			return err
 		}
 		defer wincom.Release(ps)
-		var pv propVariant
-		if err := hr("GetValue", wincom.Call(ps, psGetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&pv)))); err != nil {
+		var pv winshell.PropVariant
+		if err := hr("GetValue", wincom.Call(ps, winshell.SlotPropertyGetValue, uintptr(unsafe.Pointer(&winshell.PKEYAppUserModelID)), uintptr(unsafe.Pointer(&pv)))); err != nil {
 			return err
 		}
-		if pv.vt == vtLPWSTR && pv.ptr != 0 {
-			p := win32.FromLParam[uint16](pv.ptr)
-			n := 0
-			for *(*uint16)(unsafe.Add(unsafe.Pointer(p), 2*n)) != 0 {
-				n++
-			}
-			s.AUMID = syscall.UTF16ToString(unsafe.Slice(p, n))
+		if pv.VT == winshell.VTLPWSTR {
+			s.AUMID = win32.UTF16PtrToString(pv.Str)
 		}
 		propVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
 		return nil
@@ -486,5 +595,97 @@ func TestLocalPath(t *testing.T) {
 		if got := localPath(p); got != want {
 			t.Errorf("localPath(%q) = %v", p, got)
 		}
+	}
+}
+
+// TestWindowsOldFilesGo: an update drops what the new version does not
+// have, but for a file the user changed; the versions moved aside go at
+// the next install; and a Temp on another volume does not keep the
+// uninstaller in place.
+func TestWindowsOldFilesGo(t *testing.T) {
+	f := winSetup(t)
+	ctx := context.Background()
+	files := func(names ...string) fstest.MapFS {
+		m := fstest.MapFS{"app.exe": {Data: []byte("MZ")}}
+		for _, n := range names {
+			m[n] = &fstest.MapFile{Data: []byte(n)}
+		}
+		return m
+	}
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Files: files("old.dll", "sub/changed.txt", "both.txt"), Program: "app.exe"}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(n string) string { return filepath.Join(inst.Dir, filepath.FromSlash(n)) }
+	os.WriteFile(at("sub/changed.txt"), []byte("mine"), 0o600)
+	aside := at(".Pad.exe.old-0123456789ab")
+	os.WriteFile(aside, []byte("MZ"), 0o600)
+	other := at(".Pad.exe.old-notours")
+	os.WriteFile(other, nil, 0o600)
+	stale := filepath.Join(f.temp, "radlib-uninstall-0123456789abcdef.exe")
+	os.WriteFile(stale, nil, 0o600)
+	foreign := filepath.Join(f.temp, "radlib-uninstall-setup.exe")
+	os.WriteFile(foreign, nil, 0o600)
+	opt.Files = files("both.txt")
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{at("old.dll"): false, at("sub/changed.txt"): true, at("both.txt"): true,
+		aside: false, other: true, stale: false, foreign: true} {
+		if exists(p) != want {
+			t.Errorf("%s: there %v, want %v", p, exists(p), want)
+		}
+	}
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, at("sub/changed.txt")) {
+		t.Errorf("Uninstall: %v", err)
+	}
+}
+
+func TestWindowsMoveWithoutTemp(t *testing.T) {
+	f := winSetup(t)
+	winSys.tempDir = func() string { return filepath.Join(f.root, "no such folder") }
+	inst, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(inst.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := moveToTemp(root, inst.Dir, "Pad.exe"); err != nil {
+		t.Fatal(err)
+	}
+	away, _ := filepath.Glob(filepath.Join(recordDir(sys.dirs()), "radlib-uninstall-*.exe"))
+	if len(away) != 1 || exists(inst.Target) {
+		t.Fatalf("moved to %q", away)
+	}
+	sweepTemp(sys.dirs())
+	if exists(away[0]) {
+		t.Error("not swept")
+	}
+}
+
+// TestWindowsCaseRename: a file or folder whose name changes only in
+// case between versions stays.
+func TestWindowsCaseRename(t *testing.T) {
+	winSetup(t)
+	ctx := context.Background()
+	for i, c := range []struct{ file, lib, text string }{{"Readme.txt", "Lib/a.dll", "1"}, {"README.txt", "lib/a.dll", "1"}, {"readme.TXT", "LIB/A.dll", "2"}} {
+		files := fstest.MapFS{"app.exe": {Data: []byte("MZ")}, c.file: {Data: []byte(c.text)}, c.lib: {Data: []byte(c.text)}}
+		inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Files: files, Program: "app.exe"})
+		if err != nil {
+			t.Fatalf("version %d: %v", i, err)
+		}
+		for _, n := range []string{c.file, c.lib} {
+			if b, err := os.ReadFile(filepath.Join(inst.Dir, filepath.FromSlash(n))); err != nil || string(b) != c.text {
+				t.Errorf("version %d: %s: %q, %v", i, n, b, err)
+			}
+		}
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Error(err)
 	}
 }

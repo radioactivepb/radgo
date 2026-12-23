@@ -97,6 +97,9 @@ func describeScreen(scr darwin.ID, primaryH float64) Monitor {
 	return m
 }
 
+// subpixel is none: macOS has no subpixel antialiasing.
+func (cw *cocoaWindow) subpixel() Subpixel { return SubpixelNone }
+
 func (cw *cocoaWindow) monitor() (Monitor, bool) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)

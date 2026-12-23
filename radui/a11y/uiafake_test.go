@@ -442,6 +442,10 @@ func (u *fakeUIA) windowOrigin(hwnd uintptr) (x, y, scale float64) {
 }
 
 func (u *fakeUIA) notSupportedValue() uintptr { return 0 }
+func (u *fakeUIA) mixedValue() uintptr        { return fakeMixed }
+
+// fakeMixed stands for UIA's reserved "mixed value" object.
+const fakeMixed = 0x6d69
 
 // useFake installs u as the system for one test.
 func useFake(t *testing.T, u *fakeUIA) {

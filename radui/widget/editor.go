@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
@@ -19,6 +20,8 @@ import (
 // bindings. Offsets are bytes into the text and always fall on grapheme
 // cluster boundaries.
 type editor struct {
+	rev uint64 // counts the changes, for what is cached about the text
+
 	owner     *Base
 	multiline bool
 	text      string
@@ -79,6 +82,11 @@ type editor struct {
 	rich *richHook
 }
 
+// state is the editState of a widget that edits with e.
+func (e *editor) state() editState {
+	return editState{anchor: e.anchor, caret: e.caret, text: e.text, preedit: e.preedit}
+}
+
 type edit struct {
 	pos           int
 	del, ins      string
@@ -106,6 +114,10 @@ type richHook struct {
 	restore func(any)
 	// size is about how many bytes a state takes; nil means none.
 	size func(any) int
+	// access, if set, adds the text's attributes and links to the
+	// accessibility node, and follow carries out a request on a link.
+	access func(c *AccessContext)
+	follow func(key int, r a11y.Request) bool
 	// typed, if set, is told that the user typed s, which went in before
 	// the caret: not a paste or a drop, and not while an input method is
 	// composing.
@@ -340,6 +352,7 @@ func (ed *editor) textChanged(a, b int, s string) {
 }
 
 func (ed *editor) changed() {
+	ed.rev++
 	ed.layOK = false
 	ed.hasPrefer = false
 	ed.owner.Invalidate()
@@ -1021,9 +1034,11 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		return
 	}
 	focused := ed.owner.focused && ed.owner.root != nil && ed.owner.root.WindowFocused()
+	var da, db int // the selection, as displayed
+	var sel gfx.Color
 	if a, b := ed.selection(); a != b {
-		da, db := ed.toDisplay(a), ed.toDisplay(b)
-		sel := t.Selection
+		da, db = ed.toDisplay(a), ed.toDisplay(b)
+		sel = t.Selection
 		if !focused {
 			sel = t.SelectionInactive
 			if sel.A == 0 {
@@ -1048,7 +1063,19 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		}
 		p.DrawLayout(pl, px, y, t.TextMuted)
 	} else {
-		l.draw(p, x, y, col, top, bottom)
+		var draw func(*text.RichLayout, float64, float64, int)
+		if da < db {
+			// A RichEditor's links may not read on the selection.
+			draw = func(rich *text.RichLayout, x, y float64, start int) {
+				own := func(k int) bool {
+					st := &rich.Spans[k].Style
+					return st.Color == p.links.on(t, over(st.Background, t.Field))
+				}
+				f := textFills{page: t.Field, sel: sel, a: da - start, b: db - start}
+				t.drawFilledRich(p, rich, x, y, col, f, own)
+			}
+		}
+		l.draw(p, x, y, col, top, bottom, draw)
 	}
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)
@@ -1141,13 +1168,29 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 	if ln.End <= da || ln.Start >= db {
 		return
 	}
+	// One rectangle for all glyphs that touch: with one each, the shared
+	// pixel at every fractional edge would show as a faint line.
+	var x0, x1 float64
+	flush := func() {
+		if x1 > x0 {
+			p.Fill(gfx.Rect{X: x + ln.X + x0, Y: y + ln.Y - ln.Ascent, W: x1 - x0, H: ln.Ascent + ln.Descent}, sel)
+		}
+		x0, x1 = 0, 0
+	}
 	for _, run := range ln.Runs {
 		for _, g := range run.Glyphs {
-			if c := base + g.Cluster; c >= da && c < db {
-				p.Fill(gfx.Rect{X: x + ln.X + run.X + g.X, Y: y + ln.Y - ln.Ascent, W: g.Advance, H: ln.Ascent + ln.Descent}, sel)
+			if c := base + g.Cluster; c < da || c >= db || g.Advance <= 0 { // marks have no width
+				continue
 			}
+			l := run.X + g.X
+			if x1 <= x0 || absf(l-x1) > 1.0/64 {
+				flush()
+				x0 = l
+			}
+			x1 = l + g.Advance
 		}
 	}
+	flush()
 	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
 		// The newline itself: a sliver at the line end, past any
 		// trailing white space (issue #83).

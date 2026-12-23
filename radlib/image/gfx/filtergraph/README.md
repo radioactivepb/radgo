@@ -34,7 +34,7 @@ Apply checks [Options](<#Options>) before it allocates: the region's pixels (Max
 
 ### Status
 
-Experimental: new in 0.3. The types may still change before they move into image/gfx.
+Experimental: new in 0.3; the types may still change.
 
 <details><summary>Example</summary>
 <p>
@@ -293,7 +293,7 @@ type ConvolveMatrix struct {
 <a name="DiffuseLighting"></a>
 ## type DiffuseLighting
 
-DiffuseLighting lights the input's alpha channel taken as a height map with the Lambertian model. The result is opaque.
+DiffuseLighting lights the input's alpha channel taken as a height map with the Lambertian model. The result is opaque. SurfaceScale and the light positions are in user units, so the lighting is the same however large the picture is drawn. The slope is measured over one pixel (kernelUnitLength is not supported).
 
 ```go
 type DiffuseLighting struct {

@@ -140,7 +140,7 @@ type Config struct {
 func Load(opt *Options) (*Config, error)
 ```
 
-Load reads the configuration named by opt (nil for defaults), following \<include\> elements, including directories (conf.d: the files whose names start with an ASCII digit and end in ".conf", in byte order) and ignore\_missing, as fontconfig does. A relative include is looked up in the \$FONTCONFIG\_PATH directories and then in the top\-level file's directory; prefix="xdg" means \$XDG\_CONFIG\_HOME (default \~/.config), so the user's \~/.config/fontconfig/fonts.conf is read where the system configuration includes it. A file already read is not read again.
+Load reads the configuration named by opt (nil for defaults), following \<include\> elements, including directories (conf.d: the files whose names start with an ASCII digit and end in ".conf", in byte order) and ignore\_missing, as fontconfig does. A relative include is looked up in the $FONTCONFIG\_PATH directories, then in the system's configuration directory (such as /etc/fonts), and last in the top\-level file's directory, where fontconfig does not look; prefix="xdg" means $XDG\_CONFIG\_HOME (default \~/.config), so the user's \~/.config/fontconfig/fonts.conf is read where the system configuration includes it. A file already read is not read again.
 
 A missing included file is listed in Skipped (and is not an error); so is a malformed included file, which contributes nothing. A malformed top\-level file is an error wrapping ErrSyntax. A missing default top\-level file gives an empty Config and no error; a missing Options.File is an error wrapping fs.ErrNotExist. Files that are not regular files (FIFOs, devices) are skipped without being opened for blocking reads. Past a limit Load returns the Config read so far with an error wrapping ErrTooLarge. The returned Config is never nil.
 
@@ -239,7 +239,7 @@ Substitute runs the configuration's pattern rules (\<alias\> and \<match target=
 
 Edits supported: every mode (assign, assign\_replace, prepend, prepend\_first, append, append\_last, delete, delete\_all) with \<string\>, \<int\>, \<double\>, \<bool\> and \<const\> values. Tests supported: family, lang, weight, slant and the rendering properties, with every compare and qual. A rule with any other test (size, pixelsize, prgname, spacing, ...) is skipped and listed in Skipped.
 
-fontconfig's matcher also ranks weakly bound families (most alias targets) below language support, so \`fc\-match sans\-serif:lang=ja\` can pick a font that comes later in this list because it covers Japanese. Substitute returns the configuration's order; pick per character with font/sysfont.Index.Match to get the same effect.
+fontconfig's matcher also ranks weakly bound families (most alias targets) below language support, so \`fc\-match sans\-serif:lang=ja\` can pick a font that comes later in this list because it covers Japanese. Substitute returns the configuration's order; font/sysfont.Preferred returns the matcher's.
 
 <details><summary>Example</summary>
 <p>
@@ -318,7 +318,7 @@ type Desktop struct {
 func ReadDesktop(ctx context.Context, opt *DesktopOptions) (*Desktop, error)
 ```
 
-ReadDesktop reads the desktop's font settings. On KDE Plasma (XDG\_CURRENT\_DESKTOP names KDE) it reads the [General] group of kdeglobals (\$XDG\_CONFIG\_HOME, then the \$XDG\_CONFIG\_DIRS directories, as KDE cascades them; each file at most 1 MiB), and asks the settings portal only when those name no font. Elsewhere it asks the settings portal (org.freedesktop.portal.Settings) for the org.gnome.desktop.interface keys. It never runs a program and reads no dconf database. ctx bounds the whole read, which can take up to seven D\-Bus calls one after another; when ctx has no deadline the whole read is bounded by 25 seconds (not 25 seconds per call). Pass a short deadline at program start.
+ReadDesktop reads the desktop's font settings. On KDE Plasma (XDG\_CURRENT\_DESKTOP names KDE) it reads the [General] group of kdeglobals ($XDG\_CONFIG\_HOME, then the $XDG\_CONFIG\_DIRS directories, as KDE cascades them; each file at most 1 MiB), and asks the settings portal only when those name no font. Elsewhere it asks the settings portal (org.freedesktop.portal.Settings) for the org.gnome.desktop.interface keys. It never runs a program and reads no dconf database. ctx bounds the whole read, which can take up to seven D\-Bus calls one after another; when ctx has no deadline the whole read is bounded by 25 seconds (not 25 seconds per call). Pass a short deadline at program start.
 
 The org.freedesktop.appearance namespace has no font keys (it holds color\-scheme, accent\-color and contrast), so it is not read.
 

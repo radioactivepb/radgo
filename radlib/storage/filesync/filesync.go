@@ -61,14 +61,24 @@ var (
 	// ErrSpecial: neither a file nor a folder, such as a device, a named
 	// pipe or a Windows junction.
 	ErrSpecial = errors.New("filesync: not a file or folder")
-	// ErrName: the other side cannot hold a file of this name.
-	ErrName = errors.New("filesync: name not possible on the other side")
+	// ErrName: the other side cannot hold a file of this name, or this side
+	// cannot open it, as Windows with a file named "aux" that another system
+	// made. Also a "._" file where macOS uses such names for its own.
+	ErrName = errors.New("filesync: name not possible on one of the sides")
 	// ErrNameClash: the other side treats this name and that of a
 	// neighbour as the same ("Readme" and "README").
 	ErrNameClash = errors.New("filesync: name is the same as another one on the other side")
 	// ErrNotEmpty: a folder deleted on one side still holds something on
 	// the other that is not synced, such as ignored files.
 	ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
+	// ErrDiskFull: there was no room for the file. Smaller ones may have
+	// been synced all the same.
+	ErrDiskFull = errors.New("filesync: disk is full")
+	// ErrKept: a file, or its old version, that was to be deleted here stays
+	// for now, with what was to take its place. The other side may have moved
+	// it to a file or folder that cannot be read; Result.Failed names that
+	// too.
+	ErrKept = errors.New("filesync: kept, as it may have been moved to a file that cannot be read")
 	// ErrLeftover: a temporary file of another pair of folders, which may
 	// be syncing now or was interrupted. If that pair, or its state file,
 	// is gone, a file with "-h" in its name may be the only copy of a
@@ -237,7 +247,10 @@ type Plan struct {
 	journal []aside         // from earlier runs
 	found   map[heldAt]bool // files of ours moved aside, by the name without folder
 	dropped []string        // paths whose records go first
-	roots   [2]node
+	spared  []string        // the same, but not if the plan is refused
+	// Moves that the state is to remember, and those that are over.
+	addMoved, delMoved []moved
+	roots              [2]node
 }
 
 // Empty reports whether the plan changes no file or folder.
@@ -296,7 +309,11 @@ type Options struct {
 	// kept, in the folder ".filesync-old" on their side. Zero means
 	// DefaultKeepOld. Negative means that they are not kept; then what a
 	// program writes to a file it still has open after the file was
-	// replaced is lost.
+	// replaced is lost. As a file could have been moved to a folder that
+	// cannot be listed now, deletions then wait until it can, and so do
+	// replacements that may be such moves; see ErrKept.
+	// Leave out with Ignore what can never be listed. That does not concern
+	// "lost+found", trash folders and the like at the top of a drive.
 	KeepOld time.Duration
 	// Checksum reads every file on every sync, instead of only those whose
 	// size or times changed. A file that was damaged on disk then counts as
@@ -342,6 +359,8 @@ type Syncer struct {
 	now          func() time.Time      // for tests
 	wrap         func(Side, tree) tree // for tests
 	beforeCommit func() error          // for tests
+	onUnsure     func()                // for tests; see stamp.unsure
+	maxBatch     int                   // for tests; 0 is batchFiles
 }
 
 // New prepares to sync the folders a and b. statePath is a file where the
@@ -419,9 +438,9 @@ func (s *Syncer) Plan(ctx context.Context) (*Plan, error) {
 // Errors: *DeleteError when the plan has a Stop and AllowDeletes is not
 // set, and ErrStalePlan for a plan that was used, is older than the last
 // Apply, or came from another Syncer; both before anything was changed.
-// ErrIncomplete when some paths could not be synced. When ctx ends or the
-// disk is full, Apply stops with that error; the Result has what was done,
-// and the next sync goes on from there.
+// ErrIncomplete when some paths could not be synced; it matches ErrDiskFull
+// too if that was a reason. When ctx ends, Apply stops with its error; the
+// Result has what was done, and the next sync goes on from there.
 func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

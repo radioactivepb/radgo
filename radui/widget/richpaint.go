@@ -115,7 +115,7 @@ func (e *RichEditor) nextNumber(k int, f ParagraphFormat) (n int, joins bool) {
 	for q := k - 1; q >= 0; q-- {
 		g := e.doc.paras[q]
 		switch {
-		case g.Quote != f.Quote || g.Source:
+		case g.Quote != f.Quote || g.Source || f.Quote && e.doc.paras[q+1].qfirst: // another quote
 			return n, joins
 		case g.Kind == BlockItem && g.Indent > f.Indent, g.Continue && g.Indent >= f.Indent:
 			continue
@@ -326,7 +326,11 @@ func (e *RichEditor) tab(outdent bool) bool {
 			copy(e.doc.paras[ka:], saved)
 		})
 		if e.Text() == want { // OnChange may have changed it
-			e.area.ed.anchor, e.area.ed.caret = pa, pa+len(s)
+			ed := &e.area.ed
+			ed.anchor, ed.caret = pa, pa+len(s)
+			if n := len(ed.undo); n > 0 { // and redo selects them again
+				ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+			}
 		}
 	default:
 		return false

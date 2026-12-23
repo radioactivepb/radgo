@@ -108,3 +108,20 @@ func TestDarkSwitch(t *testing.T) {
 	click()
 	check("second click", widget.Dark)
 }
+
+// In a narrow window the row of "This week" wraps: the bar chart is
+// still there and no chart runs past the window's edge (#174).
+func TestNarrowWindow(t *testing.T) {
+	d := newData()
+	d.sample(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
+	t.Cleanup(func() { garbage = nil })
+	for _, w := range []int{240, 300, 362, 560, 700, 1000} {
+		h := widgettest.New(t, widget.NewScrollView(dashboard(d, true)), &widgettest.Options{Width: w, Height: 1400})
+		for _, name := range []string{"Heap and goroutines", "Builds this week", "Spending"} {
+			r := h.Find(a11y.RoleImage, name).Bounds()
+			if r.W < 150 || r.H < 100 || r.X < 0 || r.X+r.W > float64(w) {
+				t.Errorf("window %d wide: %q at %v", w, name, r)
+			}
+		}
+	}
+}

@@ -167,7 +167,9 @@ type winBackend struct {
 	ole      bool     // OLE is initialised on the UI thread
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	drops    dropFolder
 	dragging bool     // DoDragDrop is running
+	running  *winDrag // the drag it runs
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it
@@ -236,10 +238,6 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 	case msgWake:
 		m.b.modalTick() // App.Post during a live resize
 		return 0, true
-	case win32.WM_SETTINGCHANGE:
-		if m.b.desk != nil {
-			m.b.desk.refresh()
-		}
 	}
 	return 0, false
 }
@@ -256,6 +254,7 @@ func (b *winBackend) close() {
 	}
 	b.freeCustomCursors()
 	b.cancelDrag()
+	b.drops.remove() // the files of drops and drags out
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
@@ -369,6 +368,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
 
@@ -564,6 +564,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		b.checkMonitors()
 		ww.placeIME()
 		return 0, true
+	case win32.WM_SETTINGCHANGE:
+		// Every top-level window gets it, but not msgWin: broadcasts
+		// don't reach message-only windows.
+		if b.desk != nil {
+			b.desk.refresh()
+		}
 	case wmDisplayChange:
 		b.checkMonitors()
 	case win32.WM_MOVE:
@@ -644,6 +650,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 				btn := ww.held[len(ww.held)-1]
 				ww.held = ww.held[:len(ww.held)-1]
 				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
+				if len(ww.held) == 0 {
+					ww.ups.add(b.app, false, winRelease{})
+				}
 			}
 			if !ww.inContent {
 				b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
@@ -737,6 +746,9 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 		if ww.held[i] == btn {
 			ww.held = append(ww.held[:i], ww.held[i+1:]...)
 			b.app.push(ButtonEvent{w, btn, false, x, y, b.mods()})
+			if len(ww.held) == 0 {
+				ww.released(btn, lp)
+			}
 			break
 		}
 	}

@@ -103,11 +103,12 @@
 // macOS makes it a child window of the owner (addChildWindow:ordered:),
 // with no miniaturize button and centered over the owner, and holds
 // the owner's input back with the shared filter only (no
-// runModalForWindow:, which would block the loop, and no sheet).
-// Experimental: checked on Wayland against a fake compositor, on X11
-// against a fake server and Xvfb without a window manager, and on
-// Windows and macOS by tests built for the GitHub runners; real
-// desktops are untested.
+// runModalForWindow:, which would block the loop, and no sheet). The
+// same filter holds back a window that has a sheet of macOS's own, such
+// as widget/print's. Owned windows are experimental: checked on Wayland
+// against a fake compositor, on X11 against a fake server and Xvfb
+// without a window manager, and on Windows and macOS by tests built for
+// the GitHub runners; real desktops are untested.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -122,7 +123,8 @@
 // and where: X11 and Windows tell both, macOS tells the point and
 // guesses the kind from the last button release and key press, and
 // Wayland tells only a drop the compositor reports (dnd_drop_performed).
-// Experimental: new in 0.3, checked like owned windows.
+// Tool windows, positions and drag results are experimental too, checked
+// like owned windows.
 //
 // # Pointer lock and custom cursors
 //
@@ -208,8 +210,14 @@
 // Input methods, the Character Viewer (Edit > Emoji & Symbols,
 // Ctrl-Cmd-Space) and drag and drop work there as on Wayland. While the
 // user resizes a window by its border, the app gets each new size and
-// keeps running. PLAN.md phase 4 lists what the macOS backend does and
-// doesn't do yet.
+// keeps running. A drag started with StartDrag runs in the app while the
+// pointer is over its windows; outside them macOS runs it, and the app
+// stands still until the pointer comes back or the button is released. An
+// image, a file's icon or the text follows the pointer. In a drag without
+// a text/uri-list an image is offered to other apps as a temporary file
+// as well, which Finder and web pages take. The file stays after such a
+// drop until macOS clears the temporary folder. PLAN.md phase 4 lists
+// what the macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
 // Windows. Each App's windows live on an OS thread of their own, which
@@ -232,7 +240,9 @@
 // text/rtf ("Rich Text Format") and formats registered under a MIME
 // type's name. Only the accepted type is read. StartDrag drags text,
 // files and links out, and every other type in the formats
-// SetClipboardData writes it as. Explorer's drag image shows over the
+// SetClipboardData writes it as. An image/ type in a drag without a
+// text/uri-list is offered as a temporary file too, for copying only, so
+// Explorer and web pages take the drop. Explorer's drag image shows over the
 // window. A drop is always offered as a copy (files as a link where the
 // source allows no copy): Ctrl and Shift do not change the effect or the
 // cursor. Drop data is refused when it decodes to more than 64 MiB. A
@@ -242,7 +252,19 @@
 // stands for (image/png, image/jpeg, image/gif, image/webp, image/avif,
 // image/bmp, image/svg+xml or image/tiff), whatever its bytes are, and a
 // JPEG, GIF or WebP as image/png too, converted when the app takes that.
-// Not yet: other virtual files (attachments dragged from a mail app) and
-// a drag image for drags out.
+//
+// Other virtual files (attachments and messages from a mail app, files in
+// a zip folder) are offered as text/uri-list. A drop writes them to a
+// temporary folder, at most 1,000 files and folders and 1 GiB, marked as
+// from the Internet, and gives their file URIs; names that Windows cannot
+// keep are changed, and a drop that fails in part fails whole. They are
+// temporary: copy what you keep before the App closes, which removes
+// them. Not yet: a drag image for drags out.
 // PLAN.md "Windows backend" has the details.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package window

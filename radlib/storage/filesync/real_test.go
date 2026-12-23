@@ -2,17 +2,63 @@ package filesync
 
 import (
 	"context"
+	"errors"
+	"io"
 	"io/fs"
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // realDisk is a folder below the test's temporary folder.
-type realDisk struct{ dir string }
+type realDisk struct {
+	dir string
+	// saves gives each version that is saved a modification time of its own
+	// if it is not nil. See newRealWorld.
+	saves *atomic.Int64
+}
+
+// setTime is called for each version that is saved.
+func (d realDisk) setTime(path string) error {
+	if d.saves == nil {
+		return nil
+	}
+	t := time.Unix(1.6e9+2*d.saves.Add(1), 0)
+	return os.Chtimes(path, t, t)
+}
+
+// coarseTimes reports whether file times in dir have steps of a second or
+// more, as on HFS+ and FAT.
+func coarseTimes(t testing.TB, dir string) bool {
+	t.Helper()
+	p := filepath.Join(dir, "times")
+	defer os.Remove(p)
+	for range 3 {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.ModTime().Nanosecond() != 0 {
+			return false
+		}
+		time.Sleep(7 * time.Millisecond)
+	}
+	return true
+}
+
+// realChangeTimes reports whether this system tells a file's change time.
+func realChangeTimes(d any) bool {
+	fi, err := os.Stat(d.(realDisk).dir)
+	return err == nil && changeTime(fi) != 0
+}
 
 func (d realDisk) p(p string) string { return filepath.Join(d.dir, filepath.FromSlash(p)) }
 
@@ -22,13 +68,25 @@ func (d realDisk) write(p, data string, inPlace bool) error {
 		return fs.ErrExist
 	}
 	if inPlace {
-		return os.WriteFile(d.p(p), []byte(data), 0o644)
+		if err := os.WriteFile(d.p(p), []byte(data), 0o644); err != nil {
+			return err
+		}
+		return d.setTime(d.p(p))
 	}
 	tmp := d.p(p) + ".saving"
 	if err := os.WriteFile(tmp, []byte(data), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, d.p(p))
+	if err := d.setTime(tmp); err != nil {
+		return err
+	}
+	err = os.Rename(tmp, d.p(p))
+	if err != nil {
+		// On Windows a sync that reads p stops it. Programs take their
+		// temporary file away then.
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func (d realDisk) mkdir(p string) error     { return os.Mkdir(d.p(p), 0o755) }
@@ -54,6 +112,11 @@ func (d realDisk) files(all bool) map[string]string {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if owner, ok := strings.CutPrefix(e.Name(), "._"); ok && runtime.GOOS == "darwin" {
+			if _, err := os.Lstat(filepath.Join(filepath.Dir(path), owner)); err == nil {
+				return nil // the system's own, see tree.sidecars
+			}
 		}
 		switch {
 		case e.IsDir():
@@ -102,9 +165,16 @@ func newRealWorld(t testing.TB, seed int64) *world {
 	w.now = time.Now()
 	w.names = []string{"a", "b", "c.txt", "d", "e"} // the system may ignore case
 	dir := tempDir(t)
+	// The sync gets a clock that jumps ahead, so it may take the last step
+	// of the disk's clock for over when it is not. Where the steps are long,
+	// two saves of the same size would then look the same.
+	var saves *atomic.Int64
+	if coarseTimes(t, dir) {
+		saves = new(atomic.Int64)
+	}
 	var f [2]Folder
 	for i, name := range []string{"A", "B"} {
-		d := realDisk{filepath.Join(dir, name)}
+		d := realDisk{dir: filepath.Join(dir, name), saves: saves}
 		if err := os.Mkdir(d.dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -172,12 +242,41 @@ func TestRealEdits(t *testing.T) {
 	})
 }
 
+// unsureTree makes it happen that an original cannot be flushed, as on
+// Windows while its owner deletes it.
+type unsureTree struct {
+	tree
+	every int64 // fail each time after so many, 0 for never
+	n     *atomic.Int64
+}
+
+func (t unsureTree) flush(files []io.Closer) []error {
+	errs := t.tree.flush(files)
+	for i, f := range files {
+		if _, ok := f.(hookSource); !ok {
+			continue
+		}
+		if t.every > 0 && t.n.Add(1)%t.every == 0 {
+			errs[i] = errors.New("not flushed")
+		}
+	}
+	return errs
+}
+
 // TestRealParallel has users who really work at the same time.
 func TestRealParallel(t *testing.T) {
 	eachWorld(t, 6, func(t *testing.T, seed int64) {
 		w := newRealWorld(t, seed)
 		s := w.syncer()
 		s.now = time.Now
+		unsure, n, every, wrap := new(atomic.Bool), new(atomic.Int64), int64(0), s.wrap
+		if seed%3 == 0 {
+			every = 7
+		}
+		s.onUnsure = func() { unsure.Store(true) }
+		s.wrap = func(side Side, t tree) tree {
+			return unsureTree{wrap(side, t), every, n}
+		}
 		// Each user has files of their own, so that it is known who saved
 		// what last.
 		stop, done := make(chan bool), make(chan map[string]string, 2)
@@ -222,12 +321,22 @@ func TestRealParallel(t *testing.T) {
 		w.settle()
 		got := w.disks[A].files(false)
 		for p, c := range want {
-			if got[p] != c {
+			if got[p] == c {
+				continue
+			}
+			// What could not be flushed may be damaged by a power cut. So
+			// without old versions the sync then keeps both.
+			both := false
+			for q, d := range got {
+				both = both || d == c && strings.HasPrefix(q, p+" (conflict ")
+			}
+			if !both || !unsure.Load() || s.opt.KeepOld >= 0 {
 				w.fatalf("%s is %q, last saved as %q", p, got[p], c)
 			}
 		}
 		for p := range got {
-			if _, ok := want[p]; !ok && !strings.Contains(p, "conflict") {
+			// Nor does its absence count as a deletion at first.
+			if _, ok := want[p]; !ok && !strings.Contains(p, "conflict") && !unsure.Load() {
 				w.fatalf("%s came back", p)
 			}
 		}

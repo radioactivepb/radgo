@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"math/rand"
+	"path"
 	"sort"
 	"strings"
 	"syscall"
@@ -19,10 +20,12 @@ type memDisk struct {
 	fold   bool          // upper and lower case are one name
 	noSwap bool          // no exchange
 	tick   time.Duration // step of file times
-	skew   time.Duration // how far its clock is off
-	clock  func() time.Time
-	free   int64 // bytes left; <0 is unlimited
-	plain  bool  // no change times and file numbers, as on Windows
+	// sidecars makes a "._x" for every x, which is only to be seen.
+	sidecars bool
+	skew     time.Duration // how far its clock is off
+	clock    func() time.Time
+	free     int64 // bytes left; <0 is unlimited
+	plain    bool  // no change times and file numbers, as on Windows
 
 	root   *memNode
 	nextID int
@@ -175,6 +178,8 @@ func (t memTree) close() error           { return nil }
 func (t memTree) same(a, b node) bool    { return a.ref != nil && a.ref == b.ref }
 func (t memTree) checkName(string) error { return nil }
 
+func (t memTree) sidecars() bool { return t.d.sidecars }
+
 func (t memTree) list(p string) ([]node, error) {
 	n, err := t.d.walk(p)
 	if err != nil {
@@ -186,13 +191,27 @@ func (t memTree) list(p string) ([]node, error) {
 	var out []node
 	for name, k := range n.kids {
 		out = append(out, k.node(name))
+		if t.d.sidecars && !strings.HasPrefix(name, "._") && n.kids["._"+name] == nil {
+			out = append(out, t.d.sidecar(name))
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
 }
 
+// sidecar is what macOS shows beside the file name. It may change at any
+// time.
+func (d *memDisk) sidecar(name string) node {
+	return node{name: "._" + name, kind: kindFile, size: 4096, mtime: d.time(), ctime: d.time()}
+}
+
 func (t memTree) lstat(p string) (node, error) {
 	n, err := t.d.walk(p)
+	if name, ok := strings.CutPrefix(path.Base(p), "._"); ok && err != nil && t.d.sidecars {
+		if _, err := t.d.walk(join(dirOf(p), name)); err == nil {
+			return t.d.sidecar(name), nil
+		}
+	}
 	if err != nil {
 		return node{}, err
 	}
@@ -227,7 +246,6 @@ func (s *memSource) Read(b []byte) (int, error) {
 	return n, nil
 }
 func (s *memSource) Close() error { return nil }
-func (s *memSource) sync() error  { s.n.data.durable = true; return nil }
 func (s *memSource) unchanged() error {
 	n, err := s.t.d.walk(s.p)
 	if err != nil {
@@ -262,7 +280,7 @@ type memSink struct {
 func (s *memSink) Write(b []byte) (int, error) {
 	if s.t.d.free >= 0 {
 		if s.t.d.free < int64(len(b)) {
-			return 0, full(syscall.ENOSPC)
+			return 0, ErrDiskFull // each system has an error of its own for it
 		}
 		s.t.d.free -= int64(len(b))
 	}
@@ -270,12 +288,29 @@ func (s *memSink) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 func (s *memSink) Close() error { return nil }
-func (s *memSink) finish(mtime int64) (node, error) {
+func (s *memSink) finish(mtime int64) error {
 	s.n.mtime, s.n.ctime = mtime-mtime%int64(s.t.d.tick), s.t.d.time()
-	s.n.data.durable = true
 	s.t.d.changed()
-	return s.n.node(""), nil
+	return nil
 }
+func (s *memSink) done() (node, error) { return s.n.node(""), nil }
+
+func (t memTree) flush(files []io.Closer) []error {
+	for _, f := range files {
+		switch f := f.(type) {
+		case *memSink:
+			f.n.data.durable = true
+			f.t.d.changed()
+		case *memSource:
+			f.n.data.durable = true
+		default:
+			panic("flush of another tree's file")
+		}
+	}
+	return make([]error, len(files))
+}
+
+func (t memTree) volume(string) uint64 { return 0 }
 
 func (t memTree) move(from, to string) error {
 	d, a, n, err := t.d.at(from)
@@ -332,6 +367,9 @@ func (t memTree) remove(p string) error {
 		return syscall.EISDIR
 	}
 	delete(d.kids, name)
+	if t.d.free >= 0 {
+		t.d.free += int64(len(n.data.b))
+	}
 	t.d.changed()
 	return nil
 }
@@ -369,6 +407,14 @@ func (t memTree) rmdir(p string) error {
 }
 
 func (t memTree) clock(string) (int64, error) { return t.d.time(), nil }
+
+func (t memTree) syncDirs(dirs []string) []error {
+	errs := make([]error, len(dirs))
+	for i, p := range dirs {
+		errs[i] = t.syncDir(p)
+	}
+	return errs
+}
 
 func (t memTree) syncDir(p string) error {
 	n, err := t.d.walk(p)

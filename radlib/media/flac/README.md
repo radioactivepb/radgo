@@ -205,7 +205,7 @@ The Reader does not close r. It returns an error that matches ErrFormat, ErrUnsu
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for a FLAC track of a container opened with media/ogg, media/matroska or media/mp4. track is the Track.ID, or 0 for the first FLAC track. SeekFrame works when d is a media.Seeker that can seek. The Reader ends where the next stream of a chained Ogg file begins, such as the next song of a radio station.
+NewTrackReader returns a Reader for a FLAC track of a container opened with media/ogg, media/matroska or media/mp4. id is the Track.ID, or 0 for the first FLAC track. SeekFrame works when d is a media.Seeker that can seek. The Reader ends where the next stream of a chained Ogg file begins, such as the next song of a radio station.
 
 Samples that the container hides at the start (Track.CodecDelay, such as the edit list of an MP4 file that was cut without encoding it again) are left out: position 0 is the first one after them, and Length does not count them. The MD5 of such a track is not checked after a SeekFrame.
 

@@ -40,7 +40,15 @@ TEXT trampRangeFromPoint<>(SB),NOSPLIT|NOFRAME,$0
 	MOVD	(R16), R16
 	JMP	(R16)
 
-// func trampAddrs(t *[3]uintptr)
+// IScrollProvider::SetScrollPercent(this X0, h D0, v D1).
+TEXT trampScrollPercent<>(SB),NOSPLIT|NOFRAME,$0
+	FMOVD	F0, R1
+	FMOVD	F1, R2
+	MOVD	$·trampThunks+24(SB), R16
+	MOVD	(R16), R16
+	JMP	(R16)
+
+// func trampAddrs(t *[4]uintptr)
 TEXT ·trampAddrs(SB),NOSPLIT,$0-8
 	MOVD	t+0(FP), R0
 	MOVD	$trampFromPoint<>(SB), R1
@@ -49,4 +57,6 @@ TEXT ·trampAddrs(SB),NOSPLIT,$0-8
 	MOVD	R1, 8(R0)
 	MOVD	$trampRangeFromPoint<>(SB), R1
 	MOVD	R1, 16(R0)
+	MOVD	$trampScrollPercent<>(SB), R1
+	MOVD	R1, 24(R0)
 	RET

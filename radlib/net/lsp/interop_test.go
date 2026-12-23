@@ -289,7 +289,10 @@ func TestInteropClangdSemanticTokens(t *testing.T) {
 
 func TestInteropClangd(t *testing.T) {
 	clangd := interopServer(t, "clangd")
-	dir := interopDir(t, map[string]string{"a.c": "int twice(int x) { return 2 * x; }\nint main(void) { return twice(1) + y; }\n"})
+	// y has a function of its own: clangd 21 and later drop a whole
+	// statement that holds an undeclared name, so a definition asked for
+	// inside it answers [] (#121).
+	dir := interopDir(t, map[string]string{"a.c": "int twice(int x) { return 2 * x; }\nint main(void) { return twice(1); }\nint other(void) { return y; }\n"})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, err := Start(ctx, exec.Command(clangd), &Options{RootURI: FileURI(dir)})

@@ -821,6 +821,9 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 }
 
 func (s *Screen) eraseDisplay(mode int) {
+	if mode == 2 && s.pend.armed && s.redrawClears() {
+		return
+	}
 	if s.rep.in && mode >= 2 {
 		s.repaintErase(mode)
 		if mode == 3 {
@@ -865,7 +868,9 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.clearLine(y)
 		}
 	case 2:
-		if s.clearKeeps && s.buf == s.primary {
+		// (With SetClearKeeps all of the screen is kept, whoever clears.)
+		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
+		if !shell && s.clearKeeps && s.buf == s.primary {
 			s.keepCleared()
 		}
 		for y := 0; y < s.rows; y++ {
@@ -874,7 +879,11 @@ func (s *Screen) eraseDisplay(mode int) {
 		s.cur.wrapNext = false
 		s.clearImages(false)
 		if s.buf == s.primary {
+			d := s.prompt
 			s.dropMarks(s.hist.total, s.LastLine())
+			if shell {
+				s.prompt = d // where the shell draws again from: see promptClears
+			}
 		}
 	case 3:
 		s.dropMarks(0, s.hist.total-1)

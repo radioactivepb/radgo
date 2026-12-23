@@ -468,8 +468,6 @@ func (b *Buffer) Watch(f func(Change)) (cancel func()) {
 // server client uses it to send one batch of changes per edit. f must
 // not edit the buffer, and must not keep cs. The returned function
 // unregisters f.
-//
-// Experimental: new in 0.3.
 func (b *Buffer) WatchEdits(f func(cs []Change)) (cancel func()) {
 	b.nextID++
 	id := b.nextID

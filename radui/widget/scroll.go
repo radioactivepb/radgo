@@ -254,7 +254,7 @@ func (s *scrollState) thumb(axis int) (track, thumb gfx.Rect, ok bool) {
 			track.X = barGap
 		}
 		frac := s.view.H / s.content.H
-		th := max(24, track.H*frac)
+		th := thumbLen(track.H, frac)
 		y := track.Y + (track.H-th)*(s.off.Y/max(1, s.content.H-s.view.H))
 		return track, gfx.Rect{X: track.X, Y: y, W: wide, H: th}, true
 	}
@@ -263,10 +263,15 @@ func (s *scrollState) thumb(axis int) (track, thumb gfx.Rect, ok bool) {
 	}
 	track = gfx.Rect{X: barGap, Y: b.H - wide - barGap, W: b.W - 2*barGap, H: wide}
 	frac := s.view.W / s.content.W
-	tw := max(24, track.W*frac)
+	tw := thumbLen(track.W, frac)
 	x := track.X + (track.W-tw)*(s.physX()/max(1, s.content.W-s.view.W))
 	return track, gfx.Rect{X: x, Y: track.Y, W: tw, H: wide}, true
 }
+
+// thumbLen is how long the thumb of a track n long is that shows frac of
+// the content: at least 24, but never longer than the track, so that it
+// stays inside a view that is lower than that.
+func thumbLen(n, frac float64) float64 { return max(0, min(max(24, n*frac), n)) }
 
 // paintBars draws the scroll bars over the content.
 func (s *scrollState) paintBars(p *Painter) {
@@ -607,7 +612,12 @@ func (sv *ScrollView) ScrollIntoView(w Widget) {
 	if len(sv.children) == 0 {
 		return
 	}
-	wr := w.WidgetBase().WindowRect()
+	sv.showRect(w.WidgetBase().WindowRect())
+}
+
+// showRect scrolls so that wr, in window coordinates, is visible with a
+// little space around it.
+func (sv *ScrollView) showRect(wr gfx.Rect) {
 	cr := sv.children[0].WidgetBase().WindowRect()
 	sv.s.reveal(gfx.Rect{X: wr.X - cr.X - 8, Y: wr.Y - cr.Y - 8, W: wr.W + 16, H: wr.H + 16})
 }

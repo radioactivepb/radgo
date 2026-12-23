@@ -102,7 +102,7 @@ func TestSpelling(t *testing.T) {
 	p.sync()
 	for _, r := range [][2]string{{"readme", "README"}, {composed, decomposed}, {"Dir", "dir"}} {
 		if err := os.Rename(p.a.p(r[0]), p.a.p(r[1])); err != nil {
-			t.Fatal(err)
+			t.Skip(err) // not every driver can
 		}
 	}
 	want := p.a.files(false)
@@ -127,6 +127,15 @@ func TestLongNames(t *testing.T) {
 		t.Skip(err)
 	}
 	if err := os.WriteFile(p.a.p(deep+name), []byte("a"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	// HFS+ takes the accents apart, which makes the name longer.
+	list, err := os.ReadDir(p.a.p(deep))
+	if err != nil || len(list) == 0 {
+		t.Fatal(list, err)
+	}
+	name = list[0].Name()
+	if _, err := os.Lstat(p.a.p(deep + name)); err != nil {
 		t.Skip(err)
 	}
 	if err := os.MkdirAll(p.b.p(deep), 0o755); err != nil {

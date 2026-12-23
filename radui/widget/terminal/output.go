@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -228,6 +229,12 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 // Access describes the Output as a read-only terminal: its visible
 // rows, one line per row.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
+
+// AccessRequest carries out an assistive technology request
+// (widget.AccessActor): it scrolls through the scrollback.
+func (o *Output) AccessRequest(key int, r a11y.Request) bool {
+	return o.c.accessRequest(key, r)
+}
 
 // accessRows is the text of the visible rows, one line per row, with
 // trailing blanks dropped; trim also drops empty rows at the end.

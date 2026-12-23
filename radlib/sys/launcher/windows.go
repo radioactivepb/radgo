@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/internal/wincom"
 	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -19,17 +20,11 @@ var (
 	// CLSID_TaskbarList and IID_ITaskbarList3 (shobjidl_core.h).
 	clsidTaskbarList  = win32.GUID{Data1: 0x56FDF344, Data2: 0xFD6D, Data3: 0x11d0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
 	iidTaskbarList3   = win32.GUID{Data1: 0xEA1AFB91, Data2: 0x9E28, Data3: 0x4B86, Data4: [8]byte{0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}}
-	ole32             = win32.NewDLL("ole32.dll")
-	procCoCreateInst  = ole32.Proc("CoCreateInstance")
 	errNoTaskbarList3 = errors.New("launcher: ITaskbarList3 is not available")
 )
 
 const (
-	clsctxInprocServer = 0x1
-
-	// IUnknown, ITaskbarList, ITaskbarList2 and ITaskbarList3 vtable
-	// slots.
-	mRelease          = 2
+	// ITaskbarList, ITaskbarList2 and ITaskbarList3 vtable slots.
 	mHrInit           = 3
 	mSetProgressValue = 9
 	mSetProgressState = 10
@@ -65,7 +60,7 @@ func newBackend(ctx context.Context, o *Options) (backend, error) {
 	if o.Window == 0 {
 		return nil, errors.New("launcher: Options.Window is 0; Windows needs the window's HWND")
 	}
-	if procCoCreateInst.Find() != nil {
+	if wincom.FindCoCreateInstance() != nil {
 		return nil, ErrUnavailable
 	}
 	wake, err := win32.CreateEvent(false, false)
@@ -99,21 +94,6 @@ func newBackend(ctx context.Context, o *Options) (backend, error) {
 	}
 }
 
-// ptrFrom turns an address Windows gave into a pointer, through memory
-// so vet's unsafeptr check is satisfied (as sys/win32 does).
-func ptrFrom(addr uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&addr)) }
-
-// comCall calls method number m of the COM object obj and returns its
-// HRESULT.
-//
-//go:uintptrescapes
-func comCall(obj uintptr, m int, args ...uintptr) win32.HRESULT {
-	vtbl := *(*uintptr)(ptrFrom(obj))
-	fn := *(*uintptr)(ptrFrom(vtbl + uintptr(m)*unsafe.Sizeof(uintptr(0))))
-	r, _, _ := syscall.SyscallN(fn, append([]uintptr{obj}, args...)...)
-	return win32.HRESULT(int32(uint32(r)))
-}
-
 // u64 passes a ULONGLONG argument: one register on 64-bit Windows, two
 // stack slots (low word first) on 32-bit.
 func u64(v uint64) []uintptr {
@@ -130,14 +110,14 @@ func (t *taskbar) loop(started chan<- error) {
 	if err := win32.CoInitializeEx(win32.COINIT_APARTMENTTHREADED | win32.COINIT_DISABLE_OLE1DDE); err == nil {
 		defer win32.CoUninitialize()
 	}
-	hr, _, _ := procCoCreateInst.Call(uintptr(unsafe.Pointer(&clsidTaskbarList)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTaskbarList3)), uintptr(unsafe.Pointer(&t.list)))
-	if win32.HRESULT(int32(uint32(hr))).Failed() || t.list == 0 {
+	var err error
+	t.list, err = wincom.CoCreateInstanceInproc(&clsidTaskbarList, &iidTaskbarList3)
+	if err != nil {
 		started <- errors.Join(ErrUnavailable, errNoTaskbarList3)
 		return
 	}
-	defer comCall(t.list, mRelease)
-	if hr := comCall(t.list, mHrInit); hr.Failed() {
+	defer wincom.Release(t.list)
+	if hr := wincom.Call(t.list, mHrInit); hr.Failed() {
 		started <- errors.Join(ErrUnavailable, fmt.Errorf("launcher: ITaskbarList3.HrInit: %w", hr))
 		return
 	}
@@ -232,7 +212,7 @@ func (t *taskbar) flashWindow(on bool) {
 // the overlay away for 0. The task bar keeps a copy of the icon.
 func (t *taskbar) overlay(n int) error {
 	if n <= 0 {
-		return hrErr("SetOverlayIcon", comCall(t.list, mSetOverlayIcon, uintptr(t.hwnd), 0, 0))
+		return hrErr("SetOverlayIcon", wincom.Call(t.list, mSetOverlayIcon, uintptr(t.hwnd), 0, 0))
 	}
 	icon, err := winshell.CreateIcon(badgeImage(n, winshell.SmallIconSize()), winshell.SmallIconSize())
 	if err != nil {
@@ -240,7 +220,7 @@ func (t *taskbar) overlay(n int) error {
 	}
 	defer win32.DestroyIcon(icon)
 	desc, _ := syscall.UTF16PtrFromString(strconv.Itoa(n)) // read out by screen readers
-	hr := comCall(t.list, mSetOverlayIcon, uintptr(t.hwnd), uintptr(icon), uintptr(unsafe.Pointer(desc)))
+	hr := wincom.Call(t.list, mSetOverlayIcon, uintptr(t.hwnd), uintptr(icon), uintptr(unsafe.Pointer(desc)))
 	runtime.KeepAlive(desc)
 	return hrErr("SetOverlayIcon", hr)
 }
@@ -248,14 +228,14 @@ func (t *taskbar) overlay(n int) error {
 // progress shows a bar p full on the task bar button, or none for p < 0.
 func (t *taskbar) progress(p float64) error {
 	if p < 0 {
-		return hrErr("SetProgressState", comCall(t.list, mSetProgressState, uintptr(t.hwnd), tbpfNoProgress))
+		return hrErr("SetProgressState", wincom.Call(t.list, mSetProgressState, uintptr(t.hwnd), tbpfNoProgress))
 	}
-	if hr := comCall(t.list, mSetProgressState, uintptr(t.hwnd), tbpfNormal); hr.Failed() {
+	if hr := wincom.Call(t.list, mSetProgressState, uintptr(t.hwnd), tbpfNormal); hr.Failed() {
 		return hrErr("SetProgressState", hr)
 	}
 	args := append([]uintptr{uintptr(t.hwnd)}, u64(uint64(p*progressScale))...)
 	args = append(args, u64(progressScale)...)
-	return hrErr("SetProgressValue", comCall(t.list, mSetProgressValue, args...))
+	return hrErr("SetProgressValue", wincom.Call(t.list, mSetProgressValue, args...))
 }
 
 func hrErr(what string, hr win32.HRESULT) error {

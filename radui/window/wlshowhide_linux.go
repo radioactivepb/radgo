@@ -155,3 +155,6 @@ func (ww *wlWindow) sendActivate(token string) {
 
 // setKeepAbove reports false: Wayland has no protocol for it.
 func (ww *wlWindow) setKeepAbove(bool) bool { return false }
+
+// setShortcutCapture reports false: no menu bar takes keys first.
+func (ww *wlWindow) setShortcutCapture(bool) bool { return false }

@@ -34,6 +34,10 @@ case compose.Ignored:
 
 A Table is not changed by Feed and may be shared once loaded; a State is for one goroutine at a time.
 
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
 <details><summary>Example</summary>
 <p>
 

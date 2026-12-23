@@ -44,7 +44,7 @@ Temporary files are named ".name.tmp\-" plus random hex in the target's folder; 
 
 ### Status
 
-Experimental: tested on Linux. The Windows (MoveFileEx) and macOS code is compile\-checked for windows and darwin but has not yet been run on a real Windows or macOS machine.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested on Linux, and by CI on GitHub's Windows and macOS runners.
 
 ## Index
 

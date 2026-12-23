@@ -21,7 +21,7 @@ import (
 // owner into a full-screen Space reliably); the View menu's full-screen
 // command still works, a known gap. Modality is the
 // shared input filter only: runModalForWindow: would block the loop,
-// and AppKit cannot call back into Go. A sheet (beginSheet:) is not
+// and AppKit does not call back into Go. A sheet (beginSheet:) is not
 // used: it is fixed to the owner's title bar.
 //
 // A tool window (Options.ToolWindow) is not a child window, so it does
@@ -103,6 +103,24 @@ func (cw *cocoaWindow) keyToOwner() {
 	}
 	if oc := ownedCocoa(o); oc != nil && oc.win.SendBool("isVisible") {
 		oc.win.Send("makeKeyWindow")
+	}
+}
+
+// keyBack makes win, the key window before a native panel opened, the key
+// window again after it, or the dialog that holds its input back. AppKit
+// leaves the app with no key window then too, and the keyboard would do
+// nothing until the user clicks (#225). It takes the keyboard from no one:
+// neither from another app nor from another window of this one.
+func (b *cocoaBackend) keyBack(win darwin.ID) {
+	cw := b.windowFor(win)
+	if cw == nil || !b.nsapp.SendBool("isActive") || b.nsapp.Send("keyWindow") != 0 {
+		return
+	}
+	if m := cw.w.modalBlocker(); m != nil {
+		cw = ownedCocoa(m)
+	}
+	if cw != nil && cw.win.SendBool("isVisible") {
+		cw.win.Send("makeKeyWindow")
 	}
 }
 

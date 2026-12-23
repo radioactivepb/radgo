@@ -48,6 +48,7 @@ func main() {
 - [func Families(fonts []Font) []string](<#Families>)
 - [func Monospace() []string](<#Monospace>)
 - [func Preferred(family, lang string) []string](<#Preferred>)
+- [func Rendering(family string) fontconfig.Rendering](<#Rendering>)
 - [func SansSerif() []string](<#SansSerif>)
 - [type Font](<#Font>)
   - [func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)](<#Match>)
@@ -93,9 +94,11 @@ Monospace lists monospace families for the running platform, in order of prefere
 func Preferred(family, lang string) []string
 ```
 
-Preferred returns the font families to try, best first, for family (a generic family such as "sans\-serif", "serif", "monospace", "system\-ui" or "emoji", or any family name) and text in lang (a BCP 47 tag such as "ja" or "zh\-TW"; empty means the user's locale, from FC\_LANG, LC\_ALL, LC\_CTYPE or LANG). Pass it to Match for a default font, or to Index.Match for fallback per character. Generic names are not in the result, a family name given is (first, unless the configuration replaces it), and every list ends with the platform's built\-in names for a generic family.
+Preferred returns the font families to try, best first, for family (a generic family such as "sans\-serif", "serif", "monospace", "system\-ui" or "emoji", or any family name) and text in lang (a BCP 47 tag such as "ja" or "zh\-TW"; empty means the user's locale, from FC\_LANG, LC\_ALL, LC\_CTYPE or LANG, or English where that is C or not set). Pass it to Match for a default font, or to Index.Match for fallback per character. Generic names are not in the result, a family name given is (first, unless the configuration replaces it), and the platform's built\-in names for a generic family follow the user's.
 
-On Linux and the BSDs it follows the user's settings, read once per process on first use (font/fontconfig, no cgo and no programs run): for "system\-ui" and "monospace" the UI or monospace font chosen in the desktop's settings (GNOME through the settings portal, KDE from kdeglobals) comes first; then the families fontconfig's configuration (/etc/fonts/fonts.conf, its conf.d and the user's \~/.config/fontconfig) substitutes for the name and language, in its order. fontconfig's own matcher also ranks families the configuration binds weakly below language support, so for a CJK lang \`fc\-match\` may name a font that comes later here; Index.Match, which skips fonts lacking a character, picks those per character. The first call may wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists.
+On Linux and the BSDs it follows the user's settings, read once per process on first use (font/fontconfig, no cgo and no programs run): for "system\-ui" and "monospace" the UI or monospace font chosen in the desktop's settings (GNOME through the settings portal, KDE from kdeglobals) comes first, and after a UI font that is not installed its substitutes in fontconfig's order, as \`fc\-match\` picks them; then the families fontconfig's configuration (/etc/fonts/fonts.conf, its conf.d and the user's \~/.config/fontconfig) substitutes for the name and language, in the order fontconfig's own matcher (\`fc\-match\`) ranks them: strongly bound families, then weakly bound ones (most of them) and the built\-in names, and last those of these whose installed fonts lack the letters of lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the default for English text, and for "ja" a Japanese font comes before a Latin one. Whether a font has the letters is judged by the common letters of the language's script, not by every letter of the language.
+
+For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists.
 
 The result is a fresh slice.
 
@@ -127,6 +130,19 @@ func main() {
 </p>
 </details>
 
+<a name="Rendering"></a>
+## func Rendering
+
+```go
+func Rendering(family string) fontconfig.Rendering
+```
+
+Rendering returns the desktop's text rendering settings for family (a generic family such as "system\-ui" or "monospace", or any family name; empty means none in particular): antialiasing, hinting, hint style, subpixel order and LCD filter. Each is taken from the desktop environment's settings (GNOME through the settings portal, KDE from kdeglobals) and, where those do not set it, from fontconfig's configuration as it applies to family in the user's locale. A field neither sets is zero (see fontconfig.Rendering). Systems without fontconfig, such as macOS and Windows, get the zero Rendering.
+
+It uses the settings Preferred reads, once per process, so a change in the system's settings applies at the next start. Its first call in a process has the cost SansSerif's has, without the font scan.
+
+Experimental: new in 0.4.
+
 <a name="SansSerif"></a>
 ## func SansSerif
 
@@ -136,7 +152,7 @@ func SansSerif() []string
 
 SansSerif lists sans\-serif UI families for the running platform, in order of preference. Pass it to Match to pick a default UI font. It is Preferred("system\-ui", ""): on Linux and the BSDs the UI font chosen in the desktop's settings and fontconfig's choices come first, then common families; on macOS and Windows, common families.
 
-First\-call cost on Linux and the BSDs: the first call in a process reads the fontconfig configuration (bounded, see font/fontconfig) and connects to the D\-Bus session bus to ask the settings portal, which can wait up to 2 seconds when the bus or portal does not answer. Later calls use what was read. Call it off the UI thread at start if that matters.
+First\-call cost on Linux and the BSDs: the first call in a process reads the fontconfig configuration (bounded, see font/fontconfig) and connects to the D\-Bus session bus to ask the settings portal, which can wait up to 2 seconds when the bus or portal does not answer. Later calls use what was read. Where Scan has not run yet, the call scans the fonts too (see Preferred). Call it off the UI thread at start if that matters.
 
 <a name="Font"></a>
 ## type Font
@@ -148,6 +164,7 @@ type Font struct {
     Path  string // file holding the font
     Index int    // index within a collection (.ttc/.otc), else 0
     sfnt.Info
+    // contains filtered or unexported fields
 }
 ```
 
@@ -158,7 +175,7 @@ type Font struct {
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. Family names compare case\-insensitively.
+Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>
 ### func Scan
@@ -176,7 +193,7 @@ Index finds which installed fonts contain a character, for picking a fallback fo
 
 A font contains a character when its cmap maps it to a glyph other than glyph 0 (sfnt.Font.Coverage). An Index reads each font's cmap the first time a query needs it (sfnt.ReadCoverage: the table directory, maxp and cmap only) and keeps it as an sfnt.RangeSet, and it remembers the answers for up to 16,384 recently asked characters (each answer holds up to 4 bytes per font that contains the character, so the cache grows with the number of fonts; real text stays far below the worst case). A font that cannot be read again, or whose cmap is malformed or past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on disk after NewIndex are not noticed; make a new Index after a new Scan.
 
-Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts\(' '\)\` at startup.
+Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts(' ')\` at startup.
 
 An Index is safe for concurrent use.
 

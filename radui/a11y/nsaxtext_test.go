@@ -218,3 +218,22 @@ func TestAXPartialLines(t *testing.T) {
 		}
 	}
 }
+
+// TestAXStyles: the ranges are in the asked string's UTF-16 units.
+func TestAXStyles(t *testing.T) {
+	const s = "Title\né😀 bold and here now"
+	tx := &Text{Value: s, Runs: []TextRun{
+		{Start: 0, End: 5, Heading: 2},
+		{Start: 13, End: 17, Attrs: TextBold},
+		{Start: 22, End: 26, Link: 100},
+	}}
+	got := axStyles(tx, 6, len(s))
+	if len(got) != 2 || got[0].r != (axRange{4, 4}) || got[0].Attrs != TextBold ||
+		got[1].r != (axRange{13, 4}) || got[1].Link != 100 {
+		t.Errorf("styles %+v", got)
+	}
+	got = axStyles(tx, 15, 24) // cuts the bold run and the link
+	if len(got) != 2 || got[0].r != (axRange{0, 2}) || got[1].r != (axRange{7, 2}) {
+		t.Errorf("styles of a part %+v", got)
+	}
+}

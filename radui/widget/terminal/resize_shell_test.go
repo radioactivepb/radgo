@@ -46,6 +46,11 @@ var shellRC = map[string]string{
 	"dash": "PS1='rad@go $ '\n",
 }
 
+// noCompinit keeps Ubuntu's /etc/zsh/zshrc from running compinit, which
+// stops with a question where others can write to a folder of zsh's, as on
+// GitHub's runners.
+const noCompinit = "skip_global_compinit=1"
+
 // newShellRig starts the shell kind ("bash", "zsh", or either with "2"
 // for a prompt of two lines), prints forty numbered lines and leaves
 // typed at the prompt.
@@ -74,7 +79,7 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	h.Frame()
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8", noCompinit}
 	if err := v.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +134,7 @@ func (r *shellRig) frames(d time.Duration) {
 
 func (r *shellRig) waitFor(s string) {
 	r.t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 		// A typed line is looked for without its row breaks: a shell can
 		// put the cursor on the next row itself, where the screen sees
 		// no wrapped line.
@@ -147,12 +152,34 @@ func (r *shellRig) settle() {
 	last, since := r.text(), time.Now()
 	// Still for longer than the View waits before it has the screen
 	// decide about rows it holds back.
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < drawWait+100*time.Millisecond; {
+	// And not while a size still waits for the shell's answer: a shell
+	// that takes its time, or gives none because the last size is the
+	// one it has, leaves the grid at the old size until the View gives
+	// up (sizeWait), and the text does not change all that time.
+	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.c.scr.ResizePending()); {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()
 		}
 	}
+}
+
+// firstDiff says where two texts first differ, with the lines around
+// it, short enough to end a message that a log may cut at the front.
+func firstDiff(got, want string) string {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	i := 0
+	for i < len(g) && i < len(w) && g[i] == w[i] {
+		i++
+	}
+	part := func(l []string) string {
+		var b strings.Builder
+		for j := max(i-2, 0); j < min(i+4, len(l)); j++ {
+			fmt.Fprintf(&b, "  %d: %.100q\n", j, l[j])
+		}
+		return b.String()
+	}
+	return fmt.Sprintf("first difference at line %d (%d lines, were %d); now:\n%swas:\n%s", i, len(g), len(w), part(g), part(w))
 }
 
 // drag takes the window to w by h in steps, a frame and a pause of
@@ -257,7 +284,7 @@ func TestViewResizeShellJumps(t *testing.T) {
 					}
 					r.settle()
 					if got := r.text(); got != want {
-						t.Errorf("after the jumps:\n%s\n-- was:\n%s", tail(got, 30), tail(want, 30))
+						t.Errorf("after the jumps:\n%s\n-- was:\n%s\n%s", tail(got, 30), tail(want, 30), firstDiff(got, want))
 					}
 				})
 			}
@@ -511,7 +538,7 @@ func TestViewResizeKeepsRepeatedOutput(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			r := newShellRig(t, kind, "")
-			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo tock; sleep 3) &\r"))
+			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo to''ck; sleep 3) &\r"))
 			r.frames(200 * time.Millisecond)
 			r.drag(rigW, 24, 4, 4*time.Millisecond) // one row
 			r.frames(1500 * time.Millisecond)
@@ -550,6 +577,159 @@ func TestViewResizeKeyReadingFunction(t *testing.T) {
 			for i := 100; i < 125; i++ {
 				if w := fmt.Sprintf("out%d\n", i); !strings.Contains(all, w) {
 					t.Fatalf("%q is gone:\n%s", w, tail(all, 12))
+				}
+			}
+		})
+	}
+}
+
+// A typed line taller than the window at both sizes of a drag: all of
+// the window is the line's before and after, and its top rows are in
+// the history. No copy of them stays there. bash from 5.3 on clears the
+// screen before it draws such a line.
+func TestViewResizeLineTallerThanBoth(t *testing.T) {
+	for _, kind := range []string{"bash", "bash3", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			size := func(cols, rows int) {
+				r.h.Resize(int(float64(cols)*r.v.c.cw+2*pad+1), int(float64(rows)*r.v.c.ch+2*pad+1))
+				r.h.Frame()
+			}
+			r.v.Send([]byte("seq -f 'out%g' 1 40\r"))
+			// The prompt after the output, not just the output: a
+			// resize before it is another case.
+			r.waitFor("out40\nrad@go")
+			r.settle()
+			size(110, 15)
+			r.settle()
+			var line strings.Builder
+			line.WriteString("echo")
+			for i := range 400 {
+				fmt.Fprintf(&line, " word%02d", i)
+			}
+			r.v.Send([]byte(line.String()))
+			r.waitFor("word399")
+			r.settle()
+			before := strings.ReplaceAll(r.text(), "\n", "")
+			for range 2 {
+				size(48, 7)
+				r.frames(400 * time.Millisecond)
+				size(110, 15)
+				r.frames(400 * time.Millisecond)
+			}
+			r.settle()
+			after := strings.ReplaceAll(r.text(), "\n", "")
+			for _, w := range []string{"word00 ", "word07 ", "word150 ", "word399"} {
+				if a, b := strings.Count(after, w), strings.Count(before, w); a != b {
+					t.Errorf("%q is there %d times, was %d", w, a, b)
+				}
+			}
+			if a, b := strings.Count(after, "out"), strings.Count(before, "out"); a != b {
+				t.Errorf("%d output lines, were %d", a, b)
+			}
+			if t.Failed() {
+				for i, l := range strings.Split(r.text(), "\n") {
+					if strings.Contains(l, "word") {
+						t.Logf("line %d, %d long: %.50s ... %s", i, len(l), l, l[max(0, len(l)-30):])
+					}
+				}
+			}
+		})
+	}
+}
+
+// No resize at all: bash from 5.3 on clears the screen before every
+// drawing of a line taller than the window, also for a paste and at
+// each key. The output above the prompt is not the line's and stays,
+// in the history; the line's own top rows there do not pile up.
+func TestViewTallLineKeepsOutput(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		for _, how := range []string{"typed", "pasted"} {
+			t.Run(kind+"/"+how, func(t *testing.T) {
+				t.Parallel()
+				r := newShellRig(t, kind, "")
+				r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
+				r.waitFor("out60")
+				r.settle()
+				// bash before 5.1, as macOS's own 3.2, has no bracketed
+				// paste. It cannot take the paste below, and does not
+				// show that it is at its prompt: its Ctrl+L is a plain
+				// clear.
+				brackets := r.v.c.scr.Modes().BracketedPaste
+				if how == "pasted" && !brackets {
+					t.Skip(kind + " does not use bracketed paste")
+				}
+				if kind == "bash" && brackets {
+					// Ctrl+L at a new prompt clears the screen and loses
+					// none of the output. (zsh is only known to be at
+					// its prompt once a resize has looked: its Ctrl+L
+					// is a plain clear until then.)
+					r.v.Send([]byte("\x0c"))
+					r.settle()
+				}
+				line := longLine(400)
+				if how == "pasted" {
+					r.v.Send([]byte("\x1b[200~" + line + "\x1b[201~"))
+				} else {
+					r.v.Send([]byte(line))
+				}
+				r.waitFor("word399")
+				r.settle()
+				for _, k := range "xyz" {
+					r.v.Send([]byte(string(k)))
+					r.frames(100 * time.Millisecond)
+				}
+				r.waitFor("word399xyz")
+				r.settle()
+				text := strings.ReplaceAll(r.text(), "\n", "")
+				for i := 1; i <= 60; i++ {
+					if w := fmt.Sprintf("out%d", i); !strings.Contains(r.text(), w+"\n") {
+						t.Errorf("%s is gone", w)
+					}
+				}
+				for _, w := range []string{"word00 ", "word150 ", "word399"} {
+					if n := strings.Count(text, w); n != 1 {
+						t.Errorf("%q is there %d times", w, n)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A line typed key by key until it is taller than the window, with no
+// resize: bash from 5.3 on clears the screen and draws all of the line
+// again at each key from the one that fills the last row on. The top
+// of the line does not stay in the history once for every key.
+func TestViewTallLineTypedKeyByKey(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
+			r.waitFor("out60")
+			r.settle()
+			r.h.Resize(int(111*r.v.c.cw+2*pad+1), int(14*r.v.c.ch+2*pad+1))
+			r.h.Frame()
+			r.settle()
+			line := longLine(260)
+			for i := range len(line) {
+				r.v.Send([]byte(line[i : i+1]))
+				r.frames(4 * time.Millisecond)
+			}
+			r.waitFor("word259")
+			r.settle()
+			text := strings.ReplaceAll(r.text(), "\n", "")
+			for i := 1; i <= 60; i++ {
+				if w := fmt.Sprintf("out%d", i); !strings.Contains(r.text(), w+"\n") {
+					t.Errorf("%s is gone", w)
+				}
+			}
+			for _, w := range []string{"word00 ", "word07 ", "word150 ", "word259"} {
+				// zsh shows only the end of a line it has no room for.
+				if n := strings.Count(text, w); n > 1 || n == 0 && (kind != "zsh" || w == "word259") {
+					t.Errorf("%q is there %d times", w, n)
 				}
 			}
 		})

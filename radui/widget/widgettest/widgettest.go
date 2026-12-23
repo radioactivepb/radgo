@@ -32,12 +32,12 @@
 //
 // # Status
 //
-// Experimental (0.3): the API may change before it is marked stable.
-// Pixel output is pure Go and identical across operating systems in
-// practice; arm64 may differ from amd64 by a level or two in
-// anti-aliased edges, which is what Tolerance is for. Not exercised
-// yet: real app suites outside this module, and HiDPI scales other than
-// 1 and 2.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pixel output is pure Go
+// and identical across operating systems in practice; arm64 may differ
+// from amd64 by a level or two in anti-aliased edges, which is what
+// Tolerance is for. Not exercised yet: real app suites outside this
+// module, and HiDPI scales other than 1 and 2.
 package widgettest
 
 import (
@@ -99,9 +99,10 @@ type Harness struct {
 
 // Theme returns widget.NewTheme's theme for scheme s with the fonts
 // bundled with this package instead of the machine's, and with
-// NoStemDarkening set: the text renderer darkens stems by default on
-// every system but macOS, so golden images drawn with it would differ
-// between a Mac and other machines. Gamma-correct text stays on.
+// NoStemDarkening set. That gives text of every colour full gamma
+// correction and nothing else on every system, where the text renderer's
+// defaults differ between them (see package text), so golden images hold
+// everywhere; the app's own text can look a little lighter or heavier.
 func Theme(s widget.Scheme) (*widget.Theme, error) {
 	fs, err := testfont.Fonts()
 	if err != nil {

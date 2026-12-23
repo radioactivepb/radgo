@@ -37,7 +37,7 @@ Document.SemanticTokens asks what each name in the text is (a type, a parameter,
 
 ### Limits
 
-The server is untrusted. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
+The server is untrusted, but what it runs is not held back: a language server may run code that the project chooses (build scripts, plugins), so ask the user before ServerConfig.Start for a folder from a stranger. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
@@ -52,6 +52,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ApplyFile(path string, edits []TextEdit) error](<#ApplyFile>)
+- [func FindRoot(dir string, markers ...string) (root string, ok bool)](<#FindRoot>)
 - [type Client](<#Client>)
   - [func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt \*Options) (\*Client, error)](<#NewClient>)
   - [func Start(ctx context.Context, cmd \*exec.Cmd, opt \*Options) (\*Client, error)](<#Start>)
@@ -139,6 +140,10 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type SemanticToken](<#SemanticToken>)
 - [type SemanticTokens](<#SemanticTokens>)
 - [type ServerCapabilities](<#ServerCapabilities>)
+- [type ServerConfig](<#ServerConfig>)
+  - [func (s \*ServerConfig) Find(ctx context.Context) (string, error)](<#ServerConfig.Find>)
+  - [func (s \*ServerConfig) LanguageID(path string) (string, bool)](<#ServerConfig.LanguageID>)
+  - [func (s \*ServerConfig) Start(ctx context.Context, root string, opt \*Options) (\*Client, error)](<#ServerConfig.Start>)
 - [type ServerInfo](<#ServerInfo>)
 - [type SignatureHelp](<#SignatureHelp>)
 - [type SignatureHelpContext](<#SignatureHelpContext>)
@@ -221,6 +226,17 @@ func ApplyFile(path string, edits []TextEdit) error
 ApplyFile applies edits to the file at path, which no Document holds, and writes it back atomically (sys/atomicfile). It refuses what is not a regular file, and files over DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no version, so the caller decides whether to trust that it has not changed since the server read it.
 
 The path in a workspace edit comes from the server, which is not trusted: check that it is inside the workspace (after following symbolic links) before calling ApplyFile.
+
+<a name="FindRoot"></a>
+## func FindRoot
+
+```go
+func FindRoot(dir string, markers ...string) (root string, ok bool)
+```
+
+FindRoot returns the project root of the folder dir: the nearest folder at or above dir that holds markers[0] (a file or a folder), else the nearest one that holds markers[1], and so on. So the order of markers is their priority: with \{"go.work", "go.mod"\} a go.work further up wins over a nearer go.mod. When no folder holds any marker, it returns dir and false.
+
+Experimental: new in 0.4.
 
 <a name="Client"></a>
 ## type Client
@@ -307,7 +323,7 @@ func main() {
 func (c *Client) Call(ctx context.Context, method string, params, result any) error
 ```
 
-Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
+Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request ($/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
 
 <a name="Client.Capabilities"></a>
 ### func (\*Client) Capabilities
@@ -535,7 +551,7 @@ MarshalJSON sends the item as it was received, for resolve.
 func (it *CompletionItem) Text() string
 ```
 
-Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders (\$1, \$\{2:name\}) replaced by their default text.
+Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders ($1, $\{2:name\}) replaced by their default text.
 
 <a name="CompletionItem.UnmarshalJSON"></a>
 ### func (\*CompletionItem) UnmarshalJSON
@@ -1232,7 +1248,7 @@ Version returns the document version whose text the answer's Spans refer to. It 
 func (p *Pending[T]) Wait(ctx context.Context) (T, error)
 ```
 
-Wait waits for the answer. When ctx ends first it cancels the request (\$/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
+Wait waits for the answer. When ctx ends first it cancels the request ($/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
 
 <a name="Position"></a>
 ## type Position
@@ -1278,7 +1294,7 @@ UnmarshalJSON accepts a Range, \{range, placeholder\} or \{defaultBehavior\}.
 <a name="Progress"></a>
 ## type Progress
 
-Progress is one work\-done progress report (\$/progress).
+Progress is one work\-done progress report ($/progress).
 
 ```go
 type Progress struct {
@@ -1397,6 +1413,66 @@ type ServerCapabilities struct {
     Raw json.RawMessage
 }
 ```
+
+<a name="ServerConfig"></a>
+## type ServerConfig
+
+ServerConfig says how to run a language server and for which files. The package ships no list of servers: which one a program offers for a language is the program's choice. A program that supports several keeps a []ServerConfig (radui's lspedit.Servers runs one from such a table).
+
+Experimental: new in 0.4.
+
+```go
+type ServerConfig struct {
+    // Command is the server's program: a bare name such as "gopls", looked
+    // up as the user's shell would, or an absolute path. A relative path
+    // is refused, as it could name a program inside the project.
+    Command string
+    // Args are the program's arguments, such as "--stdio".
+    Args []string
+    // Languages maps the files the server takes to their LSP language IDs.
+    // A key is a file extension with its dot (".go"), in lower case, or a
+    // whole file name ("CMakeLists.txt").
+    Languages map[string]string
+    // RootMarkers are the names that mark a project's root folder, the
+    // most telling first: {"go.work", "go.mod", ".git"}. See FindRoot.
+    RootMarkers []string
+    // Dirs, if set, lists more folders to look in when Command is not on
+    // the PATH, such as GOPATH/bin. Relative folders are skipped. It may
+    // run on several goroutines at once.
+    Dirs func(ctx context.Context) []string
+}
+```
+
+<a name="ServerConfig.Find"></a>
+### func (\*ServerConfig) Find
+
+```go
+func (s *ServerConfig) Find(ctx context.Context) (string, error)
+```
+
+Find returns the path of the server's program. It looks on the PATH of the user's login shell (sys/shellenv), so that a program started from the macOS Dock finds it too, and then in Dirs. When the server is not installed the error is exec.ErrNotFound under errors.Is.
+
+It may start the user's shell, which takes a while: do not call it on a UI goroutine.
+
+<a name="ServerConfig.LanguageID"></a>
+### func (\*ServerConfig) LanguageID
+
+```go
+func (s *ServerConfig) LanguageID(path string) (string, bool)
+```
+
+LanguageID returns the language ID of the file at path, and whether the server takes it: the whole file name is looked up first, then the extension in lower case.
+
+<a name="ServerConfig.Start"></a>
+### func (\*ServerConfig) Start
+
+```go
+func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
+```
+
+Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
+
+A language server runs code that the project chooses (build scripts, plugins, a project's own compiler), so start one only for folders the user trusts.
 
 <a name="ServerInfo"></a>
 ## type ServerInfo

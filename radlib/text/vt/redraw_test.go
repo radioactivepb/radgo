@@ -1,0 +1,260 @@
+package vt
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// logicalLines is the history and the screen: one string for each logical
+// line, without the blanks at its end, and without the blank lines at
+// the end.
+func logicalLines(s *Screen) []string {
+	var out []string
+	var l strings.Builder
+	for n := s.FirstLine(); n <= s.LastLine(); n++ {
+		row := s.AbsLine(n)
+		for _, c := range row {
+			if c.Width != 0 {
+				l.WriteString(s.CellText(c))
+			}
+		}
+		if wrappedLine(row) && n < s.LastLine() {
+			continue
+		}
+		out = append(out, strings.TrimRight(l.String(), " "))
+		l.Reset()
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+// replayConsole feeds the screen what a Windows pseudo console wrote
+// for the section name of testdata/conpty-resize.txt (recorded on
+// Windows 11 build 26300), giving each new size as a front end does:
+// with ResizeAtRedraw, the screen taking it where the repaint starts.
+func replayConsole(t *testing.T, name string) *Screen {
+	t.Helper()
+	f, err := os.Open("testdata/conpty-resize.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	s := NewScreen(100, 30, &Options{Scrollback: 1000})
+	s.SetRepaintsOnResize(true)
+	in := false
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		l := sc.Text()
+		switch {
+		case strings.HasPrefix(l, "# "):
+			in = l == "# "+name
+		case !in:
+		case strings.HasPrefix(l, "size "):
+			var c, r int
+			fmt.Sscanf(l, "size %d %d", &c, &r)
+			if s.ResizePending() {
+				t.Fatalf("the size before %dx%d was never taken", c, r)
+			}
+			s.ResizeAtRedraw(c, r)
+		case strings.HasPrefix(l, "read "):
+			b, err := strconv.Unquote(l[len("read "):])
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Write([]byte(b))
+		}
+	}
+	if s.ResizePending() {
+		t.Fatal("the last size was never taken")
+	}
+	return s
+}
+
+// PowerShell with forty lines printed and a long line typed, resized to
+// 40x10, 100x30, 20x3 and 100x30: the console paints its screen again
+// each time, and every line it printed is still there once and in
+// order, in the history or on the screen (#105).
+func TestRepaintingConsoleKeepsOutputOnce(t *testing.T) {
+	s := replayConsole(t, "powershell.exe")
+	got := logicalLines(s)
+	n := 1
+	for _, l := range got {
+		if strings.HasPrefix(l, "output line ") {
+			if l != fmt.Sprint("output line ", n) {
+				t.Fatalf("got %q where line %d belongs:\n%s", l, n, strings.Join(got, "\n"))
+			}
+			n++
+		}
+	}
+	if n != 41 {
+		t.Fatalf("%d of 40 output lines:\n%s", n-1, strings.Join(got, "\n"))
+	}
+	if all := strings.Join(got, "\n"); strings.Count(all, "abcdefghix") != 1 {
+		t.Fatalf("the typed line is there %d times:\n%s", strings.Count(all, "abcdefghix"), all)
+	}
+}
+
+// A shell that answers late: the screen keeps its size while the shell
+// still writes for the old one, goes up and erases, and takes the new
+// size as the first character for it is printed.
+func TestResizeAtRedrawWaitsForTheShell(t *testing.T) {
+	s := NewScreen(20, 6, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.Write([]byte("one\r\ntwo\r\n$ echo a long command that wraps"))
+	s.ResizeAtRedraw(10, 6)
+	// Still drawing for 20 columns: a character typed, then the redraw's
+	// way up and its erase.
+	s.Write([]byte("!"))
+	s.Write([]byte("\r\x1b[K\x1b[A\x1b[K\r"))
+	if c, _ := s.Size(); c != 20 || !s.ResizePending() || s.TakeResized() {
+		t.Fatalf("resized before the redraw: %d columns, pending %v", c, s.ResizePending())
+	}
+	s.Write([]byte("$ echo a long command that wraps!"))
+	if c, _ := s.Size(); c != 10 || s.ResizePending() || !s.TakeResized() {
+		t.Fatalf("not resized at the redraw: %d columns, pending %v", c, s.ResizePending())
+	}
+	want := []string{"one", "two", "$ echo a long command that wraps!"}
+	if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A command line taller than the screen: each redraw starts at the top
+// row and scrolls the line's first rows into the history again. The
+// rows the last redraw left there are dropped, so the line is there
+// once.
+func TestResizeAtRedrawDropsWhatTheShellCannotReach(t *testing.T) {
+	s := NewScreen(10, 3, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	line := "$ " + strings.Repeat("0123456789", 4) + "end" // five rows of ten
+	// bash turns bracketed paste on before each prompt it draws.
+	s.Write([]byte("one\r\ntwo\r\n\x1b[?2004h" + line))
+	for _, cols := range []int{10, 9, 10} {
+		s.ResizeAtRedraw(cols, 2)
+		// bash: up to the top of what it drew, erasing each row.
+		s.Write([]byte("\r\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\r" + line))
+		want := []string{"one", "two", line}
+		if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("at %d columns: got %q, want %q", cols, got, want)
+		}
+	}
+}
+
+// CancelResize forgets the size, and a redraw then changes nothing.
+func TestResizeAtRedrawCancelled(t *testing.T) {
+	s := NewScreen(20, 4, nil)
+	s.SetShellEditing(true)
+	s.Write([]byte("$ ls"))
+	s.ResizeAtRedraw(10, 4)
+	s.CancelResize()
+	s.Write([]byte("\r\x1b[K$ ls"))
+	if c, _ := s.Size(); c != 20 || s.ResizePending() || s.TakeResized() {
+		t.Fatalf("%d columns, pending %v", c, s.ResizePending())
+	}
+}
+
+// A full-screen program that starts while a size waits has read that
+// size from the pty: the screen takes it at the switch.
+func TestResizeAtRedrawTakenAtScreenSwitch(t *testing.T) {
+	s := NewScreen(20, 5, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.Write([]byte("one\r\n$ vi"))
+	s.ResizeAtRedraw(30, 8)
+	s.Write([]byte("\r\n\x1b[?1049h\x1b[H"))
+	if c, r := s.Size(); c != 30 || r != 8 || s.ResizePending() || !s.TakeResized() {
+		t.Fatalf("%d by %d, pending %v", c, r, s.ResizePending())
+	}
+	s.Write([]byte("\x1b[8;1Hlast row"))
+	var got []rune
+	for _, c := range s.AbsLine(s.LastLine())[:8] {
+		got = append(got, c.Rune)
+	}
+	if string(got) != "last row" {
+		t.Errorf("the last row is %q", string(got))
+	}
+}
+
+// Where the shell started to draw is not trusted once something else
+// may have printed below it: output of a background job that scrolled
+// into the history is not dropped with the prompt. Only the rows the
+// shell itself could not reach are.
+func TestResizeAtRedrawKeepsWhatIsNotThePrompts(t *testing.T) {
+	s := NewScreen(20, 2, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(true)
+	s.SetRedrawSign(RedrawErasesScreen)
+	s.Write([]byte("one\r\n\r\x1b[J% \x1b[?2004h"))
+	// A job prints under the prompt, and zsh draws its prompt again
+	// below that.
+	s.Write([]byte("\r\nbg1\r\nbg2\r\nbg3\r\n\r\x1b[J% "))
+	s.ResizeAtRedraw(20, 6)
+	s.Write([]byte("\r\r\x1b[J% "))
+	want := []string{"one", "%", "bg1", "bg2", "bg3", "%"}
+	if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Rows between where the shell was seen to start and what it counts
+// are held back while its new drawing may still show them. A prompt of
+// three rows in a window of one: zsh counts two rows up, and three are
+// in the history when the window was narrower before.
+func TestResizeAtRedrawHeldRows(t *testing.T) {
+	prompt := "\r\ntop of the prompt\r\n> "
+	for _, c := range []struct {
+		name, between string
+		want          []string
+	}{
+		// The drawing shows the rows again: copies, gone.
+		{"copies", "", []string{"one", "", "top of the prompt", ">"}},
+		// Output came in between, and zsh drew its prompt again under
+		// it: the output stays, and with it the first prompt, which
+		// cannot be told from it. The two rows zsh counts go.
+		{"output", "\r\x1b[Kjob says hello\r\n" + prompt, []string{"one", "", "top of the prompt", "job says hello", "", "top of the prompt", "", "top of the prompt", ">"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(10, 1, &Options{Scrollback: 100})
+			s.SetShellEditing(true)
+			s.SetEraseStartsPrompt(true)
+			s.SetRedrawSign(RedrawErasesScreen)
+			s.Write([]byte("one\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
+			s.Write([]byte(c.between))
+			s.ResizeAtRedraw(40, 10)
+			s.Write([]byte("\r\r\x1b[A\x1b[A\x1b[J" + prompt))
+			s.SettleRedraw()
+			if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Output that comes in the same Write call as the shell's redraw is
+// still not the shell's: the line breaks it brings are more than the
+// drawing has. Its rows that scrolled into the history stay when the
+// shell draws again.
+func TestResizeAtRedrawKeepsOutputAfterTheRedraw(t *testing.T) {
+	s := NewScreen(10, 2, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	line := "$ " + strings.Repeat("0123456789", 4) + "end" // five rows of ten
+	redraw := "\r\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\x1b[A\x1b[K\r" + line
+	s.Write([]byte("one\r\n\x1b[?2004h" + line))
+	s.ResizeAtRedraw(10, 3)
+	s.Write([]byte(redraw + "\r\nout1\r\nout2\r\nout3\r\nout4\r\n"))
+	s.ResizeAtRedraw(10, 2)
+	s.Write([]byte(redraw))
+	s.SettleRedraw()
+	got := strings.Join(logicalLines(s), "\n")
+	for _, w := range []string{"one", "out1", "out2"} {
+		if !strings.Contains(got, w+"\n") {
+			t.Errorf("%q is gone:\n%s", w, got)
+		}
+	}
+}

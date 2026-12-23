@@ -5,6 +5,9 @@ package window
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -140,10 +143,83 @@ func TestInResizeBorder(t *testing.T) {
 	}
 }
 
+// macMajor returns the major version of the running macOS.
+func macMajor(t *testing.T) int {
+	t.Helper()
+	s, err := syscall.Sysctl("kern.osproductversion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	major, _, _ := strings.Cut(s, ".")
+	v, err := strconv.Atoi(major)
+	if err != nil {
+		t.Fatalf("macOS version %q: %v", s, err)
+	}
+	return v
+}
+
+// TestCocoaEdgePressLateReleaseE2E: the app goes on running between a press
+// on the resize border and its release, on every macOS. Before macOS 27
+// AppKit's resize loop starts at the press and used to keep the app until
+// the mouse-up, which comes here only after the app has run again
+// (startEdgeDrag). A click there stays AppKit's on those.
+func TestCocoaEdgePressLateReleaseE2E(t *testing.T) {
+	needE2E(t)
+	major := macMajor(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui e2e late release", Width: 400, Height: 300})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		num := int(cw.win.SendUint("windowNumber"))
+		pump(a, 200*time.Millisecond)
+		was := cw.win.SendRect("frame")
+		for _, end := range []uint64{evLeftUp, evMouseMoved} { // evMouseMoved: the mouse-up got lost
+			// Apart, or they make a double click.
+			pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+			postMouse(num, evLeftDown, 399, 150)
+			start := time.Now()
+			evs := pump(a, 100*time.Millisecond)
+			if d := time.Since(start); d > 2*time.Second {
+				t.Errorf("the press kept the app for %v", d)
+			}
+			if resizing := cw.b.sizing.win != nil; resizing != (major < 27) {
+				t.Errorf("after the press, resizing: %v on macOS %d", resizing, major)
+			}
+			postMouse(num, end, 399, 150)
+			got := buttonLog(append(evs, pump(a, 100*time.Millisecond)...))
+			if major < 27 && len(got) != 0 || end == evLeftUp && major >= 27 && !slices.Equal(got, []string{"down 1", "up 1"}) {
+				t.Errorf("the app saw %v on macOS %d", got, major)
+			}
+			if len(cw.held) != 0 || cw.b.sizing.win != nil || cw.b.hold.win != nil || cw.b.edge.win != nil {
+				t.Errorf("%v still held, resizing %v, waiting %v", cw.held, cw.b.sizing.win != nil, cw.b.hold.win != nil || cw.b.edge.win != nil)
+			}
+			if f := cw.win.SendRect("frame"); f != was {
+				t.Errorf("the frame is %v, was %v", f, was)
+			}
+		}
+		w.Close()
+		pump(a, 50*time.Millisecond)
+	})
+}
+
 // TestCocoaEdgePressE2E: a press on the resize border that resizes
-// nothing reaches the app, late but whole.
+// nothing reaches the app, late but whole. Only from macOS 27 on: before,
+// AppKit's resize loop starts at the press and keeps the whole click
+// (TestCocoaResizeBorderE2E, TestCocoaEdgePressLateReleaseE2E).
 func TestCocoaEdgePressE2E(t *testing.T) {
 	needE2E(t)
+	if v := macMajor(t); v < 27 {
+		t.Skipf("macOS %d: AppKit keeps every press on the resize border", v)
+	}
 	onMain(func() {
 		a := NewApp()
 		if a.Err() != nil {
@@ -228,7 +304,7 @@ func TestCocoaEdgePressE2E(t *testing.T) {
 			}
 		}
 		// AppKit leaves the drag of a window of one size alone, though it
-		// has a border: the press goes to the app at the drag.
+		// has a border: the press goes to the app.
 		pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
 		size := cw.win.Send("contentView").SendRect("bounds").Size
 		cw.win.Send("setContentMinSize:", size)

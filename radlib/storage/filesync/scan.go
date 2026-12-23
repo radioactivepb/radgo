@@ -86,9 +86,6 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			r.fail(side, j.it.path, err)
 			continue
 		}
-		if entries += len(list); entries > r.s.opt.MaxEntries {
-			return nil, fmt.Errorf("%w: %v holds more than %d files and folders", ErrTooLarge, side, r.s.opt.MaxEntries)
-		}
 		j.it.kids = make(map[string]*item, len(list))
 		names := make(map[string]bool) // such drives rarely tell case apart
 		if mine {
@@ -101,6 +98,9 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			owner, sidecar := strings.CutPrefix(n.name, "._")
 			if mine && sidecar && n.kind != kindDir && (names[strings.ToLower(owner)] || owner == ".") {
 				continue // "._." is for the drive's top folder
+			}
+			if entries++; entries > r.s.opt.MaxEntries {
+				return nil, fmt.Errorf("%w: %v holds more than %d files and folders", ErrTooLarge, side, r.s.opt.MaxEntries)
 			}
 			if isReserved(n.name) {
 				switch rest, ours := strings.CutPrefix(n.name, reserved+r.s.st.pair+"-"); {

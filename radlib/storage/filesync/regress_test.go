@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // Bugs that the random tests found, each in a small test of its own.
@@ -27,7 +29,11 @@ func newMemPair(t *testing.T, tick time.Duration) *memPair {
 	clock := func() time.Time { return p.now }
 	p.a, p.b = newMemDisk("A", clock), newMemDisk("B", clock)
 	p.a.tick, p.b.tick = tick, tick
+	// The disks lose power in some tests, the state file never does.
+	old := stateOptions
+	stateOptions = &kv.Options{NoSync: true}
 	s, err := New(memFolder{p.a}, memFolder{p.b}, filepath.Join(t.TempDir(), "state"), nil)
+	stateOptions = old
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +272,7 @@ func TestSidecars(t *testing.T) {
 	for _, both := range []bool{false, true} {
 		p := newMemPair(t, 1)
 		p.b.sidecars, p.a.sidecars = true, both
+		p.s.opt.MaxEntries = 4 // x, z, d, d/y
 		p.save(p.a, "x", "one")
 		p.mkdir(p.a, "d")
 		p.save(p.a, "d/y", "two")

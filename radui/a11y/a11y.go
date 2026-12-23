@@ -26,8 +26,9 @@
 // F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
-// and assistive technologies can set a text field's selection and text
-// but not values or focus; they press, increment and decrement. A
+// and assistive technologies can set the keyboard focus and a text
+// field's selection and text but not values; they press, increment and
+// decrement. A
 // password field gives none of its text, not even its length. A terminal
 // (RoleTerminal) takes no selection, so VoiceOver may not read the
 // letter its cursor moves to. A dialog's title and message are announced

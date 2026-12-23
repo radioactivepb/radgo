@@ -66,7 +66,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
 - **v0.3.1 released Dec 23, 2026** with Josh's yes (Dec 22, 9:17 PM and 9:46 PM CT). Notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md). Josh approved the text on all three systems beside native text; the final code was checked on the same machines by script.
-- 0.3.2: the rest of #158 (copies of a tall line while it is typed key by key in bash 5.3, when a drawing comes in more than one `Write`). Fixes for it go into `main` first and reach 0.4 with the forward merge; a release needs Josh's yes.
+- 0.3.2, on `main`: the rest of #158 (a tall line typed key by key in bash 5.3 leaves no copies; what stays open is in #151) and #186 (Windows: a running program follows a change of dark mode, accent colour or text size). Fixes for 0.3.x go into `main` first and reach 0.4 with the forward merge; a release needs Josh's yes.
 
 ### 0.4 (`v0.4`)
 

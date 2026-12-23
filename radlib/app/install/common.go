@@ -62,7 +62,7 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 	j := &job{
 		ctx: ctx, opt: opt, d: d, rec: rec, dir: dir, name: name,
 		target: filepath.Join(dir, name),
-		w:      &writer{d: d, rec: rec, roots: rs, approved: map[string]bool{}},
+		w:      &writer{d: d, rec: rec, roots: rs, approved: map[string]bool{}, adopt: opt.Program != "" && !custom},
 		types:  planTypes(rec.Types, a.Types),
 	}
 	rec.Target = j.target
@@ -91,7 +91,14 @@ func (j *job) checkFiles() error {
 			defer f.Close()
 			return hashReader(f)
 		}
-		return j.w.check(filepath.Join(j.dir, filepath.FromSlash(p)), sum)
+		full := filepath.Join(j.dir, filepath.FromSlash(p))
+		// A file where the new version has a folder.
+		for d := filepath.Dir(full); within(d, j.dir); d = filepath.Dir(d) {
+			if fi, err := os.Lstat(d); err == nil && !fi.IsDir() {
+				return fmt.Errorf("%w: %s", ErrExists, d)
+			}
+		}
+		return j.w.check(full, sum)
 	})
 }
 
@@ -182,11 +189,11 @@ func (j *job) removeOld(keep ...string) error {
 	}
 	have := map[string]bool{}
 	for _, k := range keep {
-		have[k] = true
+		have[pathKey(k)] = true
 	}
 	err := fs.WalkDir(j.opt.Files, ".", func(p string, de fs.DirEntry, err error) error {
 		if err == nil && !de.IsDir() && !j.placedAlone(p) {
-			have[filepath.Join(j.dir, filepath.FromSlash(p))] = true
+			have[pathKey(filepath.Join(j.dir, filepath.FromSlash(p)))] = true
 		}
 		return err
 	})
@@ -195,7 +202,7 @@ func (j *job) removeOld(keep ...string) error {
 	}
 	n := len(j.rec.Files)
 	j.rec.Files = slices.DeleteFunc(j.rec.Files, func(e entry) bool {
-		return !have[e.Path] && within(e.Path, j.dir) && j.w.roots.removeEntry(e)
+		return !have[pathKey(e.Path)] && within(e.Path, j.dir) && j.w.roots.removeEntry(e)
 	})
 	if len(j.rec.Files) == n {
 		return nil
@@ -203,8 +210,38 @@ func (j *job) removeOld(keep ...string) error {
 	return j.w.save()
 }
 
+// settle ends what stopped installs left open in the record: which
+// content a file has, and files that were planned and are not there, or
+// are not what was planned.
+func (r *record) settle() {
+	r.Files = slices.DeleteFunc(r.Files, func(e entry) bool {
+		if e.SHA256 != "" || e.Link != "" {
+			return false
+		}
+		if _, err := os.Lstat(e.Path); errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		if e.Next == "" {
+			return false
+		}
+		cur, err := hashFile(e.Path)
+		return err == nil && cur != e.Next
+	})
+	for i := range r.Files {
+		e := &r.Files[i]
+		if e.Next == "" {
+			continue
+		}
+		if cur, err := hashFile(e.Path); err == nil && cur == e.Next {
+			e.SHA256 = cur
+		}
+		e.Next = ""
+	}
+}
+
 // finish marks the record installed.
 func (j *job) finish() (*Installation, error) {
+	j.rec.settle()
 	j.rec.State = stateInstalled
 	j.rec.Installed = sys.now().UTC().Truncate(time.Second)
 	if err := j.w.save(); err != nil {

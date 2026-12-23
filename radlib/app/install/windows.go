@@ -236,9 +236,6 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err := j.step(); err != nil {
 		return nil, err
 	}
-	if err := j.removeOld(target); err != nil {
-		return nil, err
-	}
 	// The shell reads the program's details into the shortcut, so it is
 	// made once the program is in place.
 	lnk, err := winSys.shortcut(shortcutFor(a, d.Home(), target))
@@ -292,6 +289,10 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
 		}
 	}
+	// Now that the entry names the new uninstaller.
+	if err := j.removeOld(target); err != nil {
+		return nil, err
+	}
 	win32.SHChangeNotify(win32.SHCNE_ASSOCCHANGED, win32.SHCNF_IDLIST, 0, 0)
 	return j.finish()
 }
@@ -323,14 +324,15 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	// Always: the program may have registered types at run time. A
 	// failure here does not stop the removal of files.
 	assocErr := assocSys.unregister(ctx, assoc.App{ID: r.ID, Name: r.Name})
-	var left []string
+	// First: an old version that still runs is moved away, and its entry
+	// is then no leftover.
+	left := rs.removeUpdateFiles()
 	for i := len(r.Files) - 1; i >= 0; i-- {
 		if !rs.removeEntry(r.Files[i]) {
 			left = append(left, r.Files[i].Path)
 		}
 	}
 	left = append(left, rs.stranded...)
-	left = append(left, rs.removeUpdateFiles()...)
 	left = append(left, rs.removeDirs(r.Dirs)...)
 	// Only the entry for this ID, whatever the record lists (SR0 I9).
 	var regErr error

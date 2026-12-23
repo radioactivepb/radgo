@@ -294,7 +294,7 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	if err != nil {
 		return s.fail(exitFailed, m.Name+" cannot be installed", err), false
 	}
-	has := s.installedVersion(old)
+	has := s.installedVersion(old, m.FileVersion)
 	newer := old != nil && vercmp.Compare(has, m.Version) > 0
 	desktop := s.desktop || old != nil && old.DesktopShortcut
 	if s.silent {
@@ -324,7 +324,7 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 		DesktopShortcut: desktop,
 		Confirm: func(now *install.Installation) error {
 			if (old == nil) != (now == nil) || old != nil &&
-				(old.Version != now.Version || old.Partial != now.Partial || !old.Installed.Equal(now.Installed)) {
+				(old.Version != now.Version || old.Partial != now.Partial || !old.Installed.Equal(now.Installed) || s.installedVersion(now, m.FileVersion) != has) {
 				return errChanged
 			}
 			return nil
@@ -338,6 +338,9 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	case errors.Is(err, errChanged):
 		return 0, true
 	case errors.Is(err, install.ErrExists):
+		if old == nil {
+			s.undo(ctx, m.ID) // it can come up part way too
+		}
 		return s.failDetails(exitFailed, m.Name+" was not installed",
 			"A file is in the way that this program did not put there, or that was changed since. Move the file named below to another folder, then start setup again.", err), false
 	case err != nil && old != nil:
@@ -383,9 +386,12 @@ func (s *session) undo(ctx context.Context, id string) error {
 // installedVersion is the version of old: what the record says, or what
 // the program file says when that is newer, since app/update replaces the
 // program and not the record.
-func (s *session) installedVersion(old *install.Installation) string {
+func (s *session) installedVersion(old *install.Installation, fromFile bool) string {
 	if old == nil {
 		return ""
+	}
+	if !fromFile {
+		return old.Version
 	}
 	if v := s.version(old.Target); v != "" && vercmp.Compare(v, old.Version) > 0 {
 		return v

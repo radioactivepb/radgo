@@ -56,6 +56,10 @@ type Manifest struct {
 	// Uninstaller is the slash path of the file that "Installed apps"
 	// runs, or "" for the program itself.
 	Uninstaller string `json:"uninstaller"`
+	// FileVersion says that the program file states Version as its
+	// ProductVersion, so the setup program can compare with an installed
+	// one that updated itself.
+	FileVersion bool `json:"fileVersion,omitempty"`
 }
 
 // File is one file to pack.
@@ -90,8 +94,8 @@ const (
 	prefix      = "files/"
 	maxManifest = 1 << 20
 	// app/install records each file it writes, and its record holds this
-	// many (maxRecord there).
-	maxFiles = 10000
+	// many (maxRecord there): 10,000 and the two programs.
+	maxFiles = 10002
 	// Windows starts no program over 4 GiB, and signtool wants less.
 	maxSetup = 2 << 30
 )
@@ -259,6 +263,11 @@ func (m *Manifest) check(names map[string]bool) error {
 	}
 	if err := appid.Name(m.Name); err != nil {
 		return fmt.Errorf("the name %q: %w", m.Name, err)
+	}
+	for _, s := range []string{m.Name, m.Version, m.Publisher} {
+		if appid.Reorders(s) {
+			return fmt.Errorf("%q has a control character that reorders text", s)
+		}
 	}
 	for _, s := range []string{m.Version, m.Publisher, m.Summary, m.Homepage} {
 		if err := appid.Text(s); err != nil {

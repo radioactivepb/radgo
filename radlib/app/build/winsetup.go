@@ -179,6 +179,25 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 	return s
 }
 
+// statesVersion reports whether the version resource of the program at p,
+// which the project may have made itself, gives v as the ProductVersion.
+func statesVersion(p, v string) (bool, error) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return false, err
+	}
+	key := winUTF16Z("ProductVersion")
+	i := bytes.Index(b, key)
+	if i < 0 {
+		return false, nil
+	}
+	b = b[i+len(key):]
+	for len(b) >= 2 && b[0] == 0 && b[1] == 0 { // up to 4 bytes' alignment
+		b = b[2:]
+	}
+	return v != "" && bytes.HasPrefix(b, winUTF16Z(v)), nil
+}
+
 // checkSetup reads the finished setup program back, as it will on the
 // user's machine: Sign may have done something else to it than sign.
 func checkSetup(p string) error {
@@ -362,6 +381,9 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 	}
 	f, err := signedCopy("program", m.Program, program)
 	if err != nil {
+		return err
+	}
+	if m.FileVersion, err = statesVersion(f.Path, a.Version); err != nil {
 		return err
 	}
 	files := append(slices.Clone(extra), f)

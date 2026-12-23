@@ -25,6 +25,12 @@ type writer struct {
 	// approved are existing files Install may replace though the record
 	// does not list them (a desktop file radlib wrote, see checkDesktopFree).
 	approved map[string]bool
+	// adopt lets a file in the install folder that the record does not
+	// list be replaced by the same content, and recorded. Only for a setup
+	// program's files in the default folder. A program that installs
+	// Files from the folder it runs in could otherwise take the user's
+	// data there for its own.
+	adopt bool
 	// batch, while many files are written, lets saveSoon skip a save when
 	// the last one is recent: the record is rewritten whole each time.
 	batch bool
@@ -58,7 +64,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	e, listed := w.rec.entry(path)
 	if listed && fi.Mode().IsRegular() && e.Link == "" {
 		inDir := within(path, w.roots.dir)
-		if inDir && path == w.rec.Target || e.SHA256 == "" && w.roots.plannedOurs(path) {
+		if inDir && path == w.rec.Target || e.SHA256 == "" && e.Next == "" && w.roots.plannedOurs(path) {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {
@@ -70,10 +76,10 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	if fi.Mode().IsRegular() && w.ourShortcut(path) {
 		return nil
 	}
-	// The same bytes: nothing of the user's is lost. In the install folder
-	// that holds for a file the record does not list too: an uninstall
-	// left it there, or the record was lost.
-	if newSum != nil && fi.Mode().IsRegular() && (listed && e.Link == "" || within(path, w.roots.dir)) {
+	// The same bytes: nothing of the user's is lost. With adopt that holds
+	// for a file the record does not list too: an uninstall left it
+	// there, or the record was lost.
+	if newSum != nil && fi.Mode().IsRegular() && (listed && e.Link == "" || w.adopt && within(path, w.roots.dir)) {
 		if cur, err := hashFile(path); err == nil {
 			if want, err := newSum(); err == nil && want == cur {
 				return nil
@@ -127,22 +133,22 @@ func (w *writer) saveSoon() error {
 }
 
 // planAll is plan for many files at once, with one save: the folders
-// they need and the files. For a file whose old content the record holds
-// (or in an Options.Dir folder, where only content counts), it also
-// records the content to come, which sum returns: a stopped install then
-// leaves nothing that the record does not know.
+// they need and the files with the content to come, which sum returns. A
+// stopped install then leaves nothing that the record does not know, and
+// a file that somebody else makes at a planned place is not taken for
+// Install's.
 func (w *writer) planAll(paths []string, sum func(path string) (string, error)) error {
 	dirs := map[string]bool{}
 	for _, p := range w.rec.Dirs {
-		dirs[p] = true
+		dirs[pathKey(p)] = true
 	}
 	seen := map[string]bool{}
 	for _, p := range paths {
 		var add []string
 		for d := filepath.Dir(p); !seen[d] && within(d, w.roots.parent); d = filepath.Dir(d) {
 			seen[d] = true
-			if _, err := os.Lstat(d); errors.Is(err, fs.ErrNotExist) && !dirs[d] {
-				dirs[d] = true
+			if _, err := os.Lstat(d); errors.Is(err, fs.ErrNotExist) && !dirs[pathKey(d)] {
+				dirs[pathKey(d)] = true
 				add = append(add, d)
 			}
 		}
@@ -150,8 +156,12 @@ func (w *writer) planAll(paths []string, sum func(path string) (string, error)) 
 		w.rec.Dirs = append(w.rec.Dirs, add...)
 		e, listed := w.rec.entry(p)
 		if !listed {
-			e = entry{Path: p}
+			e = entry{}
 		}
+		e.Path = p
+		// Planned by an earlier radgo, which kept no hash: whatever is
+		// there counts as Install's until it is written.
+		open := listed && e.SHA256 == "" && e.Next == ""
 		if e.Next != "" {
 			// From an install that was stopped: which of the two is there?
 			if cur, err := hashFile(p); err == nil && cur == e.Next {
@@ -159,7 +169,7 @@ func (w *writer) planAll(paths []string, sum func(path string) (string, error)) 
 			}
 			e.Next = ""
 		}
-		if e.Link == "" && (e.SHA256 != "" || w.roots.custom) {
+		if e.Link == "" && !open {
 			next, err := sum(p)
 			if err != nil {
 				return err
@@ -218,7 +228,7 @@ func (w *writer) mkdirAll(dir string) error {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		if !slices.Contains(w.rec.Dirs, p) {
+		if !slices.ContainsFunc(w.rec.Dirs, func(d string) bool { return samePathName(d, p) }) {
 			w.rec.Dirs = append(w.rec.Dirs, p)
 			if err := w.save(); err != nil {
 				return err

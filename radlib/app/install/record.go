@@ -57,6 +57,11 @@ type record struct {
 	// Dirs are the folders Install created, each recorded before its mkdir.
 	Dirs  []string `json:"dirs,omitempty"`
 	Files []entry  `json:"files,omitempty"`
+
+	// index finds an entry by pathKey; indexed is len(Files) when it was
+	// made. An entry is looked at before it is trusted.
+	index   map[string]int
+	indexed int
 }
 
 // entry is one file or link Install wrote. An entry without SHA256 or
@@ -66,8 +71,10 @@ type entry struct {
 	SHA256 string `json:"sha256,omitempty"`
 	// Next is the hash of the content that is about to replace the file.
 	// It is there only while an install runs, or after one was stopped:
-	// the file may then have either content.
-	Next string `json:"next,omitempty"`
+	// the file may then have either content. The record keeps it behind a
+	// "|" in sha256: a program built with radgo 0.3 refuses fields it does
+	// not know, but such a hash only makes it leave the file.
+	Next string `json:"-"`
 	Link string `json:"link,omitempty"`
 }
 
@@ -129,6 +136,10 @@ func readRecord(d *dirs.Dirs, id string) (*record, error) {
 	}
 	if dec.More() {
 		return nil, fmt.Errorf("install: record %s: trailing data", p)
+	}
+	for i := range r.Files {
+		e := &r.Files[i]
+		e.SHA256, e.Next, _ = strings.Cut(e.SHA256, "|")
 	}
 	if err := r.check(id); err != nil {
 		return nil, fmt.Errorf("install: record %s: %v", p, err)
@@ -210,7 +221,14 @@ func (r *record) save(d *dirs.Dirs) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(r, "", "\t")
+	out := *r
+	out.Files = slices.Clone(r.Files)
+	for i := range out.Files {
+		if e := &out.Files[i]; e.Next != "" {
+			e.SHA256 += "|" + e.Next
+		}
+	}
+	b, err := json.MarshalIndent(&out, "", "\t")
 	if err != nil {
 		return err
 	}
@@ -228,22 +246,54 @@ func (r *record) remove(d *dirs.Dirs) error {
 	return os.Remove(p)
 }
 
-// setEntry adds e or replaces the entry with the same path.
-func (r *record) setEntry(e entry) {
-	for i := range r.Files {
-		if r.Files[i].Path == e.Path {
-			r.Files[i] = e
-			return
+// pathKey is the same for two paths that name one file: Windows does not
+// tell "Readme" from "README".
+func pathKey(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
+// find returns the index of path's entry, or -1.
+func (r *record) find(path string) int {
+	k := pathKey(path)
+	if i, ok := r.index[k]; r.index != nil && r.indexed == len(r.Files) && (!ok || pathKey(r.Files[i].Path) == k) {
+		if !ok {
+			return -1
+		}
+		return i
+	}
+	r.index = make(map[string]int, len(r.Files))
+	r.indexed = len(r.Files)
+	at := -1
+	for i, e := range r.Files {
+		ek := pathKey(e.Path)
+		if _, ok := r.index[ek]; !ok {
+			r.index[ek] = i
+			if ek == k {
+				at = i
+			}
 		}
 	}
+	return at
+}
+
+// setEntry adds e or replaces the entry with the same path, whose
+// spelling e's replaces.
+func (r *record) setEntry(e entry) {
+	if i := r.find(e.Path); i >= 0 {
+		r.Files[i] = e
+		return
+	}
 	r.Files = append(r.Files, e)
+	r.index[pathKey(e.Path)] = len(r.Files) - 1
+	r.indexed = len(r.Files)
 }
 
 func (r *record) entry(path string) (entry, bool) {
-	for _, e := range r.Files {
-		if e.Path == path {
-			return e, true
-		}
+	if i := r.find(path); i >= 0 {
+		return r.Files[i], true
 	}
 	return entry{}, false
 }
@@ -557,7 +607,7 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 			return false, nil
 		}
 	case rootDir == rs.dir && !rs.custom && e.Path == rs.target,
-		e.SHA256 == "" && rs.plannedOurs(e.Path):
+		e.SHA256 == "" && e.Next == "" && rs.plannedOurs(e.Path):
 		// The record's claim is enough for the program in the default
 		// install folder, which is named for the app's ID (app/update
 		// replaces it in place), and for a planned file (an install

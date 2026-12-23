@@ -78,7 +78,7 @@ func TestStoppedUpdateIsKnown(t *testing.T) {
 		if err := os.WriteFile(rec, saved, 0o600); err != nil { // as after a power cut
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(saved), `"next"`) {
+		if !strings.Contains(string(saved), "|") {
 			t.Fatal("the record does not name the new content")
 		}
 		if uninstall {
@@ -90,7 +90,7 @@ func TestStoppedUpdateIsKnown(t *testing.T) {
 		if _, err := Install(ctx, opt("three")); err != nil {
 			t.Error(err)
 		}
-		if b, _ := os.ReadFile(rec); strings.Contains(string(b), `"next"`) {
+		if b, _ := os.ReadFile(rec); strings.Contains(string(b), "|") {
 			t.Error("a finished record still names content to come")
 		}
 	}
@@ -137,5 +137,63 @@ func TestConfirm(t *testing.T) {
 	opt.Confirm, opt.App.Version = c, "2"
 	if _, err := Install(ctx, opt); err != no || got[1] == nil || got[1].Version != "1" || time.Since(got[1].Installed) > time.Hour {
 		t.Fatal(err, got)
+	}
+}
+
+// TestUserFileAtPlannedPlace: a file that the user makes where a stopped
+// update would have put one stays the user's.
+func TestUserFileAtPlannedPlace(t *testing.T) {
+	f := setup(t, false)
+	ctx, app := context.Background(), App{ID: testID, Name: "Pad"}
+	if _, err := Install(ctx, &Options{App: app, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	stop, cancel := context.WithCancel(ctx)
+	v2 := &Options{App: app, KeepSource: true, Files: &stopFS{MapFS: fstest.MapFS{"a.txt": {Data: []byte("a")}, "settings.txt": {Data: []byte("new")}}, after: 3, stop: cancel}}
+	if _, err := Install(stop, v2); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	mine := filepath.Join(f.data, testID, "settings.txt")
+	if exists(mine) {
+		t.Fatal("the update was to stop before settings.txt")
+	}
+	if err := os.WriteFile(mine, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(ctx, v2); !errors.Is(err, ErrExists) {
+		t.Errorf("update over the user's file: %v", err)
+	}
+	if _, err := Install(ctx, &Options{App: app, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	var le *LeftoverError // the folder that holds it
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(mine); string(b) != "mine" {
+		t.Errorf("the user's file is %q", b)
+	}
+}
+
+// TestSameContentIsNotOurs: a program that installs again from its own
+// install folder does not take the data in it for its files.
+func TestSameContentIsNotOurs(t *testing.T) {
+	f := setup(t, false)
+	ctx, app := context.Background(), App{ID: testID, Name: "Pad"}
+	if _, err := Install(ctx, &Options{App: app, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.data, testID)
+	notes := filepath.Join(dir, "notes.db")
+	os.WriteFile(notes, []byte("x"), 0o600)
+	if _, err := Install(ctx, &Options{App: app, KeepSource: true, Files: os.DirFS(dir)}); !errors.Is(err, ErrExists) {
+		t.Errorf("Install: %v", err)
+	}
+	var le *LeftoverError // the folder that holds it
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) {
+		t.Error(err)
+	}
+	if !exists(notes) {
+		t.Error("the user's data is gone")
 	}
 }

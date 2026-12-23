@@ -1232,7 +1232,7 @@ func TestRefusedRecordRecoveryFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(moved)
-	if !slices.Equal(moved, []string{"pad"}) { // lib.dat has the same content
+	if !slices.Equal(moved, []string{"lib.dat", "pad"}) {
 		t.Errorf("moved away: %q", moved)
 	}
 	for _, n := range []string{"lib.dat", "pad", "notes.db"} {

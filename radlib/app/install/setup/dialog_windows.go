@@ -30,6 +30,7 @@ type taskDialog struct {
 	checked atomic.Bool
 	closing atomic.Bool
 	clicks  chan click
+	moved   chan struct{} // a page is there
 	ready   chan struct{} // closed when the dialog is made or has failed
 	done    chan struct{} // closed when it is gone
 }
@@ -96,7 +97,7 @@ func (d *taskDialog) show(p page) *rawPage {
 	d.checked.Store(p.checked)
 	if !d.opened {
 		d.opened = true
-		d.clicks = make(chan click, 16)
+		d.clicks, d.moved = make(chan click, 16), make(chan struct{}, 16)
 		d.ready, d.done = make(chan struct{}), make(chan struct{})
 		theDialog = d
 		go d.loop(raw)
@@ -104,18 +105,33 @@ func (d *taskDialog) show(p page) *rawPage {
 		return raw
 	}
 	if d.failed {
+		d.plainBox(raw)
 		return raw
 	}
-	// SendMessage runs in the dialog's thread and returns when the page
-	// is there.
+	// Windows says that the page is there (TDN_NAVIGATED) some time after
+	// SendMessage returns. When it cannot show the page, it closes the
+	// dialog.
 	win32.SendMessage(win32.HWND(d.h), tdmNavigatePage, 0, raw.config())
-	if d.shown.Load() != raw { // Windows refused the page
-		d.failed = true
-		if raw.plain != "" {
-			win32.MessageBox(0, raw.plain, "Setup", 0x10) // MB_ICONERROR
+	timeout := time.After(10 * time.Second)
+	for d.shown.Load() != raw {
+		select {
+		case <-d.moved:
+			continue
+		case <-d.done:
+		case <-timeout:
 		}
+		d.failed = true
+		d.plainBox(raw)
+		break
 	}
 	return raw
+}
+
+// plainBox shows a page that asks nothing without the dialog.
+func (d *taskDialog) plainBox(raw *rawPage) {
+	if raw.plain != "" {
+		win32.MessageBox(0, raw.plain, "Setup", 0x40) // MB_ICONINFORMATION
+	}
 }
 
 func (d *taskDialog) loop(raw *rawPage) {
@@ -159,6 +175,10 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 		if msg == tdnCreated {
 			d.h = h
 			close(d.ready)
+		}
+		select {
+		case d.moved <- struct{}{}:
+		default: // nobody waits; shown says it
 		}
 	case tdnVerification:
 		d.checked.Store(wp != 0)
@@ -221,7 +241,7 @@ func (r *rawPage) label(s string) uintptr { return r.str(strings.ReplaceAll(s, "
 
 func newRawPage(p page) *rawPage {
 	r := &rawPage{busy: p.busy}
-	if p.yes == "" {
+	if p.yes == "" && !p.busy {
 		r.plain = strings.TrimSpace(p.heading + "\n\n" + p.text)
 	}
 	flags := uint32(tdfAllowCancel | tdfCanMinimize | tdfSizeToContent)

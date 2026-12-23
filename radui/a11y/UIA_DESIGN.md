@@ -480,7 +480,10 @@ valid.
   error). A range with more than one value answers
   `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
   of nothing else. `FindAttribute` searches the same attributes.
-- Every other attribute, and any text without runs: the not-supported
+- `IsReadOnly` is served for every text, with or without runs, and says
+  what `IValueProvider::get_IsReadOnly` says. Narrator called a field
+  without it "read-only" (Windows 11, Dec 23, 2026).
+- Every other attribute, and all but IsReadOnly without runs: the not-supported
   value from `UiaGetReservedNotSupportedValue`
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiagetreservednotsupportedvalue).
   Both functions return the object through an out-parameter, so we

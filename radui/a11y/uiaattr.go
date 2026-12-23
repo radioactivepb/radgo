@@ -18,6 +18,7 @@ const (
 	uiaFontNameAttributeID           = 40005
 	uiaFontWeightAttributeID         = 40007
 	uiaIsItalicAttributeID           = 40014
+	uiaIsReadOnlyAttributeID         = 40015
 	uiaStrikethroughStyleAttributeID = 40026
 	uiaAnnotationTypesAttributeID    = 40031
 	uiaStyleIDAttributeID            = 40034
@@ -221,6 +222,17 @@ func setReserved(out *variant, name string, get func(uiaOS) uintptr) hresult {
 	return sOK
 }
 
+// readOnlyAttr is the IsReadOnly attribute of n's text: one value for all
+// of it, with or without Runs. Narrator reads "not supported" as
+// read-only.
+func readOnlyAttr(n *Node) attrValue {
+	v := attrValue{vt: vtBool}
+	if valueReadOnly(n) {
+		v.n = 1
+	}
+	return v
+}
+
 func rangeAttribute(o *comObject, a *callArgs) uintptr {
 	r, hr := rangeOf(o)
 	if hr != sOK {
@@ -234,7 +246,9 @@ func rangeAttribute(o *comObject, a *callArgs) uintptr {
 	}
 	out := (*variant)(ptrAt(a.out(1)))
 	var v attrValue
-	if rc.tx.Runs != nil {
+	if a.i32(0) == uiaIsReadOnlyAttributeID {
+		v = readOnlyAttr(rc.c.n)
+	} else if rc.tx.Runs != nil {
 		w, mixed, ok := rangeValue(rc.tx, a.i32(0), rc.bs, rc.be)
 		if mixed {
 			return uintptr(setReserved(out, "UiaGetReservedMixedAttributeValue", uiaOS.mixedValue))
@@ -279,10 +293,15 @@ func rangeFindAttribute(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
-	if !ok || rc.tx.Runs == nil {
+	if !ok {
 		return uintptr(sOK) // NULL: not found
 	}
-	s, e, found := findAttr(rc.tx, a.i32(0), rc.bs, rc.be, a.i32(2) != 0, match)
+	s, e, found := rc.bs, rc.be, false
+	if a.i32(0) == uiaIsReadOnlyAttributeID {
+		found = match(readOnlyAttr(rc.c.n))
+	} else if rc.tx.Runs != nil {
+		s, e, found = findAttr(rc.tx, a.i32(0), rc.bs, rc.be, a.i32(2) != 0, match)
+	}
 	if !found {
 		return uintptr(sOK)
 	}

@@ -1063,18 +1063,20 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		}
 		p.DrawLayout(pl, px, y, t.TextMuted)
 	} else {
-		var after func(*text.RichLayout, float64, float64, int)
+		var draw func(*text.RichLayout, float64, float64, int)
 		if da < db {
 			// A RichEditor's links may not read on the selection.
-			after = func(rich *text.RichLayout, x, y float64, start int) {
+			colors := &linkColors{}
+			draw = func(rich *text.RichLayout, x, y float64, start int) {
 				own := func(k int) bool {
 					st := &rich.Spans[k].Style
-					return st.Color == t.linkColor(over(st.Background, t.Field))
+					return st.Color == colors.on(t, over(st.Background, t.Field))
 				}
-				t.relink(p, rich, x, y, col, da-start, db-start, sel, t.Field, own)
+				f := textFills{page: t.Field, sel: sel, a: da - start, b: db - start}
+				t.drawFilledRich(p, rich, x, y, col, f, colors, own)
 			}
 		}
-		l.draw(p, x, y, col, top, bottom, after)
+		l.draw(p, x, y, col, top, bottom, draw)
 	}
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)

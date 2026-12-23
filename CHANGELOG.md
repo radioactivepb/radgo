@@ -18,7 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.4`.
 
 ### RadLib
-- Release review (Dec 23): NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, points to the notices kept in sys/ffi/dynlink and text/textenc, and names the Noto Color Emoji test fonts and the FreeType numbers in radui/text's darken.go and subpixel.go. Programs that ship NOTICE should take the new copy.
+- Release review (Dec 23): NOTICE also names the Noto Color Emoji test fonts and the FreeType numbers in radui/text's darken.go and subpixel.go. Programs that ship NOTICE should take the new copy.
 - net/mailmsg: `ErrUnsupportedType` matches `errors.ErrUnsupported`, like the other packages' sentinels.
 - sys/assoc: mimeapps.list is flushed to disk before it replaces the old file, so a power cut cannot leave it empty.
 - storage/filesync, net/lsp, app/instance (docs): the folder ID in the quick start comes from the drive, not its mount point; replacements are not limited and old versions are counted by the computer's clock; a language server runs code the project chooses; on Windows a copy run as administrator gets messages from normal copies.
@@ -137,6 +137,7 @@ Branch `v0.4`.
 ## Unreleased (0.3.2)
 
 ### RadLib
+- NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, and points to the notices kept in sys/ffi/dynlink and text/textenc. Programs that ship NOTICE should take the new copy.
 - text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time). Rows whose text is one piece repeated exactly (dots, one line printed again and again) are never taken for such a copy, as they could be a job's output: a typed line like that keeps its copies.
 
 ### RadUI

@@ -853,7 +853,7 @@ func TestLocalFlush(t *testing.T) {
 	}
 	dirs[70] = "none"
 	for i, err := range l.syncDirs(dirs) {
-		if (err != nil) != (i == 70) && foldersNeedSync {
+		if (err != nil) != (i == 70) {
 			t.Errorf("syncDirs %d: %v", i, err)
 		}
 	}

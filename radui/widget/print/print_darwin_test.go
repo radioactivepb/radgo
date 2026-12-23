@@ -164,8 +164,32 @@ func (a *testApp) sheet() darwin.ID {
 			return s
 		}
 	}
+	a.do(func() {
+		name := func(w darwin.ID) string {
+			return fmt.Sprintf("%q (%d)", w.Send("className").GoString(), w.SendUint("windowNumber"))
+		}
+		a.t.Logf("app active: %v, key window: %s", nsApp().SendBool("isActive"), name(nsApp().Send("keyWindow")))
+		for w := windowNumbered(a.parent); w != 0; w = w.Send("attachedSheet") {
+			a.t.Logf("window %s, visible: %v", name(w), w.SendBool("isVisible"))
+		}
+	})
 	a.t.Fatal("no sheet came up as the key window")
 	return 0
+}
+
+// needPrinter skips a test that presses the panel's Print button: AppKit
+// turns it off when the system has no printer. The document goes to a
+// file all the same.
+func needPrinter(t *testing.T) {
+	t.Helper()
+	if os.Getenv("RADUI_E2E") == "" {
+		return // startApp skips
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	if darwin.Class("NSPrinter").Send("printerNames").SendUint("count") == 0 {
+		t.Skip("no printer is set up, so the panel's Print button is off")
+	}
 }
 
 type result struct {
@@ -355,6 +379,7 @@ func TestPrintWindowClosedE2E(t *testing.T) {
 
 // Closing the window while the document prints waits for it.
 func TestPrintWindowClosedPrintingE2E(t *testing.T) {
+	needPrinter(t)
 	a := startApp(t)
 	name := toFile(t)
 	running := make(chan bool, 1)
@@ -431,6 +456,7 @@ func TestPrintQuitE2E(t *testing.T) {
 
 // Return in the panel is its Print button.
 func TestPrintWidgetToFileE2E(t *testing.T) {
+	needPrinter(t)
 	a := startApp(t)
 	name := toFile(t)
 	first := macPrefs{copies: 1, orient: 2, paperW: pdf.A5.Width, paperH: pdf.A5.Height}.setup()
@@ -456,6 +482,7 @@ func TestPrintWidgetToFileE2E(t *testing.T) {
 
 // A long document must not stop the app for long.
 func TestPrintLongPDFToFileE2E(t *testing.T) {
+	needPrinter(t)
 	a := startApp(t)
 	name := toFile(t)
 	// What prints is the operation's own copy of the settings.

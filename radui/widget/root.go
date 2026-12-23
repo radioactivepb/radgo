@@ -847,11 +847,13 @@ func (r *Root) keyLayer() *Layer {
 func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
 
 // editState is what typing changes in a text widget: the selection (its
-// fixed end and the caret), the length of the text and the text that an
-// input method composes.
+// fixed end and the caret), the text (or the version of its buffer) and
+// the text that an input method composes.
 type editState struct {
-	anchor, caret, length int
-	preedit               string
+	anchor, caret int
+	text          string
+	version       uint64
+	preedit       string
 }
 
 // showTyping returns a function to call once the focused widget has

@@ -309,6 +309,7 @@ func TestTypingWithStillCaretShowsIt(t *testing.T) {
 		{"Backspace in a long field", field(false), window.KeyEnd, key(window.KeyBackspace)},
 		{"letter in a long password", field(true), window.KeyEnd, window.TextEvent{Text: "W"}},
 		{"Delete", field(false), window.KeyHome, key(window.KeyDelete)},
+		{"replacing by an input method", field(false), window.KeyEnd, window.IMEEvent{DeleteBefore: 1, Commit: "M"}},
 		{"composing in a field", NewTextField(""), 0, preedit},
 		{"composing in an area", NewTextArea(), 0, preedit},
 		{"composing in a code editor", NewCodeEditor(), 0, preedit},

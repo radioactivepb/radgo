@@ -80,7 +80,7 @@ type editor struct {
 
 // state is the editState of a widget that edits with e.
 func (e *editor) state() editState {
-	return editState{e.anchor, e.caret, len(e.text), e.preedit}
+	return editState{anchor: e.anchor, caret: e.caret, text: e.text, preedit: e.preedit}
 }
 
 type edit struct {

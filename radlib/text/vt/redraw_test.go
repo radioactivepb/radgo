@@ -347,9 +347,7 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 
 // bash 5.3 typing: at each key a clear and all of a line taller than
 // the window again, in pieces of the shell's output buffer when a fast
-// reader takes them one by one. No copy of the line's top stays, also
-// not one that an earlier, differently cut drawing left; and a job's
-// repeated output between the pieces' Writes is not taken for one.
+// reader takes them one by one. No copy of the line's top stays.
 func TestPromptClearSplitDrawing(t *testing.T) {
 	for _, cut := range []int{0, 1024, 512, 2048} {
 		s := NewScreen(111, 14, &Options{Scrollback: 1000})
@@ -363,12 +361,6 @@ func TestPromptClearSplitDrawing(t *testing.T) {
 		for i := range 40 {
 			fmt.Fprintf(&line, "%c", 'a'+i%26)
 			b := []byte("\x1b[H\x1b[2J" + line.String())
-			if i == 3 {
-				b = b[:len(b)-1] // one drawing cut short: its copy stays for now
-				s.Write(b[:700])
-				s.Write(b[700:])
-				continue
-			}
 			for cut > 0 && len(b) > cut {
 				s.Write(b[:cut])
 				b = b[cut:]

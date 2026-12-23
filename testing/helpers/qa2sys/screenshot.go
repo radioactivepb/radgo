@@ -1,7 +1,7 @@
 package main
 
 // The screenshot subcommand (radgo #23): sys/screenshot on a real
-// desktop. It writes PNGs into ~/Downloads/radtest-0.3/screenshot/ and
+// desktop. It writes PNGs into ~/Downloads/radtest-0.4/screenshot/ and
 // prints their size, bounds and scale for a person to compare with the
 // smoke list (smoke-items-23.md).
 //
@@ -165,7 +165,7 @@ func savePNG(name string, img image.Image) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(home, "Downloads", "radtest-0.3", "screenshot")
+	dir := filepath.Join(home, "Downloads", "radtest-0.4", "screenshot")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

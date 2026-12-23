@@ -1038,7 +1038,9 @@ func TestPlayerSeekDropsOldSound(t *testing.T) {
 			continue
 		}
 		eventually(t, "sound after the seek", func() bool { _, h, _ := d.snapshot(); return len(h) > mark })
-		if _, h, _ := d.snapshot(); h[mark] != float32(to)/65536 {
+		// The device may have played a little of the new sound before mark
+		// was taken.
+		if _, h, _ := d.snapshot(); h[mark]*65536 < float32(to) || h[mark]*65536 > float32(to)+200 {
 			t.Fatalf("seek %d to %d: heard %v", i, to, h[mark]*65536)
 		}
 		if pos := p.Position(); pos < int64(to) || pos > int64(to)+200 {

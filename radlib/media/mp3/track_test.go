@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -105,8 +106,6 @@ func (c *container) reader(t testing.TB, in io.Reader) *Reader {
 // TestContainers compares tracks with the same frames in a plain file.
 func TestContainers(t *testing.T) {
 	for i, c := range containers {
-		// Matroska has times in ms and the delay in ns, so these delays are
-		// a whole number of them.
 		for j, v := range []struct {
 			version, rate int
 			mono, free    bool
@@ -118,6 +117,7 @@ func TestContainers(t *testing.T) {
 			{2, 0, false, false, 1, 0, 882},
 			{3, 2, true, true, 0, 0, 3000},
 			{1, 1, false, false, 0, 200000, 0},
+			{1, 0, false, false, 9, 0, 1105}, // no whole number of ns
 		} {
 			frames := few(400)
 			s := newSynth(uint64(800+10*i+j), v.version, v.rate, frames)
@@ -195,6 +195,46 @@ func TestTrackInfo(t *testing.T) {
 		same(t, "track", got, want)
 		for _, pos := range []int64{0, 50, 20000, 60000} {
 			checkSeek(t, r, want, pos)
+		}
+	}
+}
+
+// TestLongDelay has tracks that hide more than they hold, by a delay that
+// may not fit in 32 bits.
+func TestLongDelay(t *testing.T) {
+	s := newSynth(852, 1, 0, 100)
+	check := func(name string, delay int64, r *Reader) {
+		t.Helper()
+		name = fmt.Sprintf("%s, delay %d", name, delay)
+		want, _ := decodeAll(t, open(t, bytes.NewReader(s.out)))
+		want = want[min(2*delay, int64(len(want))):]
+		got, damaged := decodeAll(t, r)
+		if damaged != 0 {
+			t.Errorf("%s: %d errors", name, damaged)
+		}
+		same(t, name, got, want)
+		for _, pos := range []int64{0, 100, 5000, 1 << 40} {
+			checkSeek(t, r, want, pos)
+		}
+		if err := r.SeekFrame(math.MaxInt64); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, delay := range []int64{99 * 1152, 100 * 1152, 1 << 31, 1<<32 + 1105, 2999999999, 3e9, 1 << 40, math.MaxInt64 / 2} {
+		p := &seekPackets{packets: *packetsOf(s)}
+		p.all = p.list
+		p.track.CodecDelay = delay
+		if delay == math.MaxInt64/2 {
+			p.track.CodecDelay = math.MaxInt64
+		}
+		r, err := NewTrackReader(p, 0, nil)
+		if err != nil {
+			t.Fatalf("delay %d: %v", delay, err)
+		}
+		check("packets", delay, r)
+		if delay <= 1<<40 {
+			b := containers[0].file(t, s, nil, 0, delay)
+			check("matroska", delay, containers[0].reader(t, bytes.NewReader(b)))
 		}
 	}
 }
@@ -479,7 +519,7 @@ func fuzzOne(t *testing.T, b []byte, pos int64) {
 		t.Fatalf("%d errors and %d samples from %d bytes", damaged, len(x), len(b))
 	}
 	for i, v := range x {
-		if v != v || v > 1e9 || v < -1e9 {
+		if v != v || v > maxLevel || v < -maxLevel {
 			t.Fatalf("sample %d is %v", i, v)
 		}
 	}

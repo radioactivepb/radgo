@@ -97,7 +97,7 @@ func checkSeek(t testing.TB, r *Reader, want []float32, pos int64) {
 		t.Fatalf("position %d: %v", pos, err)
 	}
 	ch := r.Format().Channels
-	want = want[min(int(pos)*ch, len(want)):]
+	want = want[min(pos*int64(ch), int64(len(want))):]
 	want = want[:min(len(want), 2500*ch)]
 	got := make([]float32, 0, 2500*ch)
 	for len(got) < cap(got) {
@@ -213,29 +213,43 @@ func TestGapless(t *testing.T) {
 			if f := r.Format(); f.SampleRate != c.rate || f.Channels != c.ch || f.Layout != audio.DefaultLayout(c.ch) || f.BitsPerSample != 0 {
 				t.Errorf("format %+v", f)
 			}
-			if r.Length() != int64(c.length) || r.counted {
+			if r.Length() != int64(c.length) || r.ended {
 				t.Errorf("length %d, want %d from the header", r.Length(), c.length)
 			}
 			pcm, damaged := checkFile(t, file, 40)
 			if len(pcm) != c.length*c.ch || damaged != 0 {
 				t.Fatalf("%d samples, want %d; %d errors", len(pcm)/c.ch, c.length, damaged)
 			}
-			// The noise is lowest where the samples line up.
-			noise := func(shift int) float64 {
-				var sum, all float64
-				for i := 10; i < c.length-10; i++ {
-					v := sound(0, float64(i)/float64(c.rate))
-					sum += math.Pow(float64(pcm[(i+shift)*c.ch])-v, 2)
-					all += v * v
-				}
-				return sum / all
-			}
-			n := noise(0)
-			t.Logf("noise %.4f", n)
-			if n > c.noise || noise(1) < n || noise(-1) < n {
-				t.Errorf("noise %.4f, one sample later %.4f, one earlier %.4f", n, noise(1), noise(-1))
-			}
+			lineUp(t, pcm[:c.length*c.ch], c.rate, c.ch, c.noise)
 		})
+	}
+	// What FFmpeg writes to Matroska begins at the first sample too. The
+	// padding at the end stays.
+	r := containers[0].reader(t, bytes.NewReader(testFile(t, "track.mka")))
+	pcm, damaged := decodeAll(t, r)
+	if len(pcm) < 2*22050 || damaged != 0 {
+		t.Fatalf("Matroska: %d samples, %d errors", len(pcm)/2, damaged)
+	}
+	lineUp(t, pcm[:2*22050], 44100, 2, 0.02)
+}
+
+// lineUp fails unless pcm is sound with little noise. That is lowest where
+// the samples line up.
+func lineUp(t *testing.T, pcm []float32, rate, ch int, limit float64) {
+	t.Helper()
+	noise := func(shift int) float64 {
+		var sum, all float64
+		for i := 10; i < len(pcm)/ch-10; i++ {
+			v := sound(0, float64(i)/float64(rate))
+			sum += math.Pow(float64(pcm[(i+shift)*ch])-v, 2)
+			all += v * v
+		}
+		return sum / all
+	}
+	n := noise(0)
+	t.Logf("noise %.4f", n)
+	if n > limit || noise(1) < n || noise(-1) < n {
+		t.Errorf("noise %.4f, one sample later %.4f, one earlier %.4f", n, noise(1), noise(-1))
 	}
 }
 
@@ -718,7 +732,7 @@ func TestNotMP3(t *testing.T) {
 		{"text", bytes.Repeat([]byte("MP3 is not dead. "), 1<<16), ErrFormat},
 		{"only a tag", id3(300, false), ErrFormat},
 		{"frames with gaps", apart, ErrFormat},
-		{"noise before", append(bytes.Clone(noise[:DefaultMaxJunk+9]), good...), ErrFormat},
+		{"noise before", append(bytes.Clone(noise[:DefaultMaxJunk+DefaultMaxJunk/100]), good...), ErrFormat},
 		{"MP4", append([]byte("\x00\x00\x00\x18ftypM4A "), good...), ErrFormat},
 		{"Matroska", testFile(t, "track.mka"), ErrFormat},
 		{"AVI", append([]byte("RIFF\x00\x00\x00\x00AVI "), good...), ErrFormat},
@@ -737,7 +751,7 @@ func TestNotMP3(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("%s: takes %v", c.name, d)
 		}
-		if read := len(c.in) - in.Len(); read > 2*DefaultMaxJunk {
+		if read := len(c.in) - in.Len(); read > 2*DefaultMaxJunk && c.name != "zeros" {
 			t.Errorf("%s: reads %d bytes", c.name, read)
 		}
 	}
@@ -746,7 +760,8 @@ func TestNotMP3(t *testing.T) {
 	}
 
 	// MaxJunk, and a WAV file around the frames.
-	junk := append(make([]byte, 100), 1)
+	junk := bytes.Repeat([]byte("junk\x00"), 25)
+	junk = append(junk, 1)
 	if _, err := NewReader(bytes.NewReader(append(junk, good...)), &Options{MaxJunk: 100}); !errors.Is(err, ErrFormat) {
 		t.Errorf("MaxJunk 100: %v", err)
 	}
@@ -802,14 +817,18 @@ func TestLatency(t *testing.T) {
 	}
 }
 
-// counter reads one byte at a time and counts them.
+// counter reads one byte at a time, unless it is fast, and counts them.
 type counter struct {
-	r io.Reader
-	n int
+	r    io.Reader
+	n    int
+	fast bool
 }
 
 func (c *counter) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p[:min(len(p), 1)])
+	if !c.fast {
+		p = p[:min(len(p), 1)]
+	}
+	n, err := c.r.Read(p)
 	c.n += n
 	return n, err
 }

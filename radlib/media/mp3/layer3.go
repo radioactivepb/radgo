@@ -148,7 +148,7 @@ func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
 	d.push(frame[h.mainOffset:])
 	clear(d.main[d.have : d.have+slack])
 	from := d.have - (len(frame) - h.mainOffset) - begin
-	joined := false
+	joined, loud := false, false
 	if ok && from < 0 {
 		// At the start of a stream cut from a longer one this is no damage.
 		ok, joined = false, !d.torn
@@ -198,13 +198,43 @@ func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
 				out[i+1] = out[i]
 			}
 		}
+		loud = d.mute(g) || loud
 	}
-	return ok || joined
+	return (ok || joined) && !loud
+}
+
+// maxLevel is the highest sample that is given out. Damaged data that still
+// looks right can come out hundreds of thousands of times over full scale.
+// Sound at full scale is at most about 2 behind LAME, the loudest stream of
+// the ISO comes to 8, and what LAME makes of floating-point samples that go
+// up to 8 to 16.
+const maxLevel = 64
+
+// mute clears a granule of pcm, and returns true, when it is too loud. The
+// state of the decoder stays as it is, so that a granule still depends only
+// on itself and the two before.
+func (d *decoder) mute(g int) bool {
+	pcm := (*[2 * granule]float32)(d.pcm[g*2*granule:])
+	const abs = 1<<31 - 1
+	var a, b, c, e uint32 // the largest ones as bits, which are in the same order
+	for i := 0; i < len(pcm); i += 4 {
+		x := (*[4]float32)(pcm[i:])
+		a = max(a, math.Float32bits(x[0])&abs)
+		b = max(b, math.Float32bits(x[1])&abs)
+		c = max(c, math.Float32bits(x[2])&abs)
+		e = max(e, math.Float32bits(x[3])&abs)
+	}
+	if max(a, b, c, e) <= math.Float32bits(maxLevel) {
+		return false
+	}
+	clear(pcm[:])
+	return true
 }
 
 // silence puts a frame without sound in pcm, in which what was before
-// fades out.
-func (d *decoder) silence(h *header) {
+// fades out. It returns false if that is too loud.
+func (d *decoder) silence(h *header) bool {
+	good := true
 	d.top = [2]int{}
 	for g := range h.samples / granule {
 		for ch := range 2 {
@@ -212,7 +242,9 @@ func (d *decoder) silence(h *header) {
 			d.transform(h, &channelInfo{}, ch)
 			d.synth(ch, g)
 		}
+		good = !d.mute(g) && good
 	}
+	return good
 }
 
 // sideInfo reads the side information, 2.4.1.7 of the standard, and

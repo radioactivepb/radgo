@@ -2,6 +2,7 @@ package mp3
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 )
@@ -9,7 +10,8 @@ import (
 const (
 	// firstRun is how many frames in a row make the start of a stream, and
 	// longRun how many it takes behind other data. A frame header has only
-	// about 17 bits that can tell it from noise.
+	// about 17 bits that can tell it from noise, and sound or pictures
+	// without compression often repeat themselves.
 	firstRun = 3
 	longRun  = 6
 	// resumeRun is how many frames in a row are needed to go on after
@@ -22,6 +24,11 @@ const (
 	maxGap = 1 << 20
 	// maxLost is how many bytes without a frame end the stream.
 	maxLost = 1 << 28
+	// maxLead is how much junk may be behind an ID3 tag at the start, and
+	// how many zeros in front of the first frame do not count as junk.
+	maxLead = 16 << 20
+	// meanOver is how many frames the mean size is about.
+	meanOver = 32
 )
 
 // place is a point between two frames with all that is needed to go on
@@ -31,14 +38,15 @@ type place struct {
 	unit int64 // frames so far, lost ones included
 	pos  int64 // samples per channel given out so far
 
-	skip int   // samples per channel to leave out from here on
+	skip int64 // samples per channel to leave out from here on
 	left int64 // frames up to the end of this file as its Info frame says, -1 if unknown
 	pad  int   // samples to leave out at the end; less than 0 if as many are missing
 	sure bool  // the frames do end there
 	over bool  // the end that was known has been passed
 
 	gap  int // lost frames still to come
-	size int // length of the last frame in bytes, 0 at the start
+	mean int // the mean length of the last frames, in 1/256 byte
+	seen int // how many frames that is, up to meanOver, and 0 at the start
 }
 
 // step is what walker.next found.
@@ -100,7 +108,7 @@ func (w *walker) next() (step, error) {
 				}
 				return step{last: true, lost: true}, nil // cut off
 			}
-			if isInfoFrame(&h, data, w.size == 0) {
+			if isInfoFrame(&h, data, w.seen == 0) {
 				w.in.at += size
 				w.begin(&h, data)
 				continue
@@ -113,13 +121,14 @@ func (w *walker) next() (step, error) {
 			}
 			w.in.at += size
 			w.off += int64(size)
-			w.size = size
+			w.seen = min(w.seen+1, meanOver)
+			w.mean += (size<<8 - w.mean) / w.seen
 			return w.emit(step{h: h, data: data, lost: lost}), nil
 		}
 		if w.skipTag(b) {
 			continue
 		}
-		if ok && !h.matches(&w.h) && w.changes(&h) {
+		if ok && !h.matches(&w.h) && w.behind(&h) {
 			return step{}, errChange
 		}
 
@@ -129,16 +138,16 @@ func (w *walker) next() (step, error) {
 		if err != nil {
 			return step{}, err
 		}
-		if !found {
+		if found == nothing {
 			return step{last: true, lost: lost || !quiet && !zeros}, nil
 		}
-		if quiet {
+		if quiet || found == aTag {
 			continue
 		}
 		lost = true
 		// How much time has been lost can only be guessed from the bytes.
-		if w.size > 0 {
-			n := (w.in.offset() - w.off + int64(w.size/2)) / int64(w.size)
+		if w.seen > 0 {
+			n := ((w.in.offset()-w.off)<<8 + int64(w.mean/2)) / int64(w.mean)
 			if n > 0 && n <= int64(maxGap/w.h.samples) {
 				w.off = w.in.offset()
 				w.gap = int(n) - 1
@@ -159,48 +168,98 @@ func (w *walker) skipTag(b []byte) bool {
 	return true
 }
 
-// search moves to the next frame of the stream. It reports whether there
-// is one, and whether everything before it, or before the end, is zero.
-func (w *walker) search() (found, zeros bool, err error) {
-	zeros = true
-	for start := w.in.offset(); w.in.offset()-start < maxLost; {
-		rest := w.in.buf[w.in.at:]
-		i := bytes.IndexByte(rest, 0xff)
-		if i < 0 {
-			i = len(rest)
+// What walker.search finds.
+const (
+	nothing = iota
+	aFrame
+	aTag // and it is skipped
+)
+
+// search moves to the next frame of the stream, or behind the end of a tag
+// that began here. It also reports whether everything before that, or
+// before the end, is zero.
+func (w *walker) search() (found int, zeros bool, err error) {
+	start := w.in.offset()
+	loud := int64(-1) // the first place that is not zero
+	// There is no 0xff before sync, and no A before ape.
+	sync, ape := start-1, start-1
+	for {
+		at := w.in.offset()
+		if at-start >= maxLost {
+			return nothing, false, nil
 		}
-		zeros = zeros && len(bytes.TrimLeft(rest[:i], "\x00")) == 0
-		w.in.at += i
-		if i == len(rest) {
+		rest := w.in.buf[w.in.at:]
+		if sync < at {
+			sync = at + int64(indexOf(rest, 0xff))
+		}
+		if ape < at {
+			ape = at + int64(indexOf(rest, 'A'))
+		}
+		i := int(min(sync, ape) - at)
+		if loud < 0 {
+			if n := len(bytes.TrimLeft(rest[:i], "\x00")); n > 0 {
+				loud = at + int64(i-n)
+			}
+		}
+		if i > 0 {
+			w.in.at += i
+			continue
+		}
+		if len(rest) == 0 {
 			if w.in.fill() {
 				continue
 			}
 			if w.in.err != io.EOF {
-				return false, false, w.in.err
+				return nothing, false, w.in.err
 			}
-			return false, zeros, nil
+			return nothing, loud < 0, nil
 		}
+		c := rest[0] // the buffer may move
 		if h, ok := parseHeader(w.in.ahead(0, headerSize)); ok {
 			if !h.matches(&w.h) {
-				if w.changes(&h) {
-					return false, false, errChange
+				if w.behind(&h) {
+					return nothing, false, errChange
 				}
-			} else if n, end := w.run(0, w.free, resumeRun); n >= resumeRun || n > 0 && end {
-				return true, zeros, nil
+			} else if n, end := w.run(0, w.free, resumeRun); n >= resumeRun || n > 1 && end == padded || n > 0 && end == ends {
+				return aFrame, loud < 0, nil
 			}
 		}
-		zeros = false
+		if c == 'A' {
+			// Many APE tags have no header, and only the footer tells how
+			// long they are.
+			if n := apeFooter(w.in.ahead(0, 32)); n > 0 {
+				if from := at + 32 - n; from >= start && (loud < 0 || from <= loud) {
+					w.in.at += 32
+					return aTag, false, nil
+				}
+			}
+		}
+		if loud < 0 && c != 0 {
+			loud = at
+		}
 		w.in.at++
 	}
-	return false, false, nil
 }
 
-// changes reports whether a stream of another format begins here, with a
-// frame that has the header h. The free format is left out: to look for
-// its frame size at every place would take too long.
-func (w *walker) changes(h *header) bool {
+// indexOf is bytes.IndexByte, but returns len(b) if there is no c.
+func indexOf(b []byte, c byte) int {
+	if i := bytes.IndexByte(b, c); i >= 0 {
+		return i
+	}
+	return len(b)
+}
+
+// behind reports whether a stream begins here, behind other data, with a
+// frame that has the header h. The free format is left out: other data
+// often looks like it, and to look for the frame size at every place would
+// take too long. So is Layer I: nobody uses it, but programs and tables of
+// numbers are full of what looks like its short frames.
+func (w *walker) behind(h *header) bool {
+	if h.layer == 1 {
+		return false
+	}
 	n, end := w.run(0, 0, longRun)
-	return n >= longRun || n >= firstRun && end
+	return n >= longRun || n >= firstRun && end == ends
 }
 
 // begin is called for an Info frame.
@@ -209,7 +268,7 @@ func (w *walker) begin(h *header, data []byte) {
 	i := &w.info
 	w.skip, w.left, w.pad, w.sure, w.over = 0, -1, 0, false, false
 	if i.gapless {
-		w.skip = i.delay + decoderDelay
+		w.skip = int64(i.delay + decoderDelay)
 		if i.frames > 0 {
 			w.left = i.frames
 			w.pad = i.pad - decoderDelay
@@ -220,8 +279,8 @@ func (w *walker) begin(h *header, data []byte) {
 // emit counts a frame and says which part of it to give out.
 func (w *walker) emit(s step) step {
 	n := w.h.samples
-	s.lo, s.hi = min(w.skip, n), n
-	w.skip -= s.lo
+	s.lo, s.hi = int(min(w.skip, int64(n))), n
+	w.skip -= int64(s.lo)
 	if w.left > 0 {
 		if w.sure && w.pad > 0 {
 			s.hi = int(min(max(w.left*int64(n)-int64(w.pad), int64(s.lo)), int64(n)))
@@ -257,38 +316,51 @@ func (w *walker) endsAfter(n int) bool {
 	}
 }
 
+// What comes behind the frames that walker.run counts.
+const (
+	goesOn = iota // more frames, or something else
+	padded        // four zeros, which are common in other data as well
+	ends          // the end of the input, a tag, or a frame that is cut off
+)
+
 // run counts the frames of one stream that follow each other from rel
-// bytes ahead on, up to want. end tells that the last of them is followed
-// by the end of the input, a tag, zeros, or a frame that is cut off.
-func (w *walker) run(rel, free, want int) (n int, end bool) {
+// bytes ahead on, up to want, and tells what comes behind them. With
+// longRun the side information has to make sense too.
+func (w *walker) run(rel, free, want int) (n, end int) {
 	var first header
 	for ; n < want; n++ {
 		b := w.in.ahead(rel, 32)
 		h, ok := parseHeader(b)
 		if !ok || n > 0 && !h.matches(&first) {
-			return n, len(b) < headerSize || tagSize(b) > 0 || string(b[:headerSize]) == "\x00\x00\x00\x00"
+			switch {
+			case len(b) < headerSize || tagSize(b) > 0 && apeFooter(b) == 0:
+				return n, ends
+			case string(b[:headerSize]) == "\x00\x00\x00\x00":
+				return n, padded
+			}
+			return n, goesOn
 		}
 		if n == 0 {
 			first = h
 		}
 		size := h.frameSize(free)
 		if size == 0 {
-			return n, false
+			return n, goesOn
 		}
 		if b = w.in.ahead(rel, size); len(b) < size {
-			return n, true
+			return n, ends
 		}
-		if h.free {
-			// Nothing but the distance vouches for these, and other data
-			// can repeat itself as well.
+		if h.layer == 3 && (h.free || want == longRun) {
+			// Other data can repeat itself as well, and in the free format
+			// nothing but the distance vouches for the frames.
 			var side [2][2]channelInfo
 			if _, ok := sideInfo(&h, b, &side); !ok {
-				return n, false
+				return n, goesOn
 			}
 		}
 		rel += size
 	}
-	return n, false
+	return n, goesOn
 }
 
 // freeSize finds how long the frames of a free format stream are, without
@@ -310,7 +382,7 @@ func (w *walker) freeSize(rel int, h *header) int {
 		}
 		tries--
 		size := i - h.size // h.size is the padding
-		if n, end := w.run(rel, size, firstRun); n >= firstRun || n > 1 && end {
+		if n, end := w.run(rel, size, firstRun); n >= firstRun || n > 1 && end != goesOn {
 			return size
 		}
 		b = w.in.ahead(rel, maxFree+headerSize)
@@ -322,48 +394,122 @@ func (w *walker) freeSize(rel int, h *header) int {
 // them but are something else.
 var foreign = []string{"\x1aE\xdf\xa3", "OggS", "fLaC", "PK\x03\x04", "Rar!", "7z\xbc\xaf", "FLV\x01"}
 
-// start finds the first frame and sets h and free from it. Nothing has
-// been read yet.
-func (w *walker) start(maxJunk int) error {
-	var b []byte
-	for {
-		b = w.in.ahead(0, 32)
-		if !w.skipTag(b) {
-			break
-		}
-	}
+// isForeign reports whether b, the first 32 bytes, are those of a file of
+// another kind.
+func isForeign(b []byte) bool {
 	for _, s := range foreign {
 		if bytes.HasPrefix(b, []byte(s)) {
-			return ErrFormat
+			return true
 		}
 	}
-	if len(b) >= 12 && (string(b[4:8]) == "ftyp" || string(b[:4]) == "RIFF" && string(b[8:12]) != "WAVE") {
+	if len(b) < 12 {
+		return false
+	}
+	if string(b[4:8]) == "ftyp" {
+		return true
+	}
+	if string(b[:4]) != "RIFF" {
+		return false
+	}
+	if string(b[8:12]) != "WAVE" {
+		return true
+	}
+	if len(b) >= 22 && string(b[12:16]) == "fmt " && binary.LittleEndian.Uint32(b[16:]) < 1<<16 {
+		// WAVE files can hold MPEG audio, and then say so.
+		format := binary.LittleEndian.Uint16(b[20:])
+		return format != 0x50 && format != 0x55
+	}
+	return false
+}
+
+// start finds the first frame and sets h and free from it. Nothing has
+// been read yet. maxJunk is Options.MaxJunk.
+//
+// At the very start, or behind a tag, little is needed to believe that the
+// input is MP3. Behind other bytes it takes more, since those can be
+// anything. Recordings and bitmaps have repeating bytes in them that look
+// like frames of the free format, so that does not count there.
+func (w *walker) start(maxJunk int) error {
+	b := w.in.ahead(0, 32)
+	if maxJunk <= 0 {
+		maxJunk = DefaultMaxJunk
+		if bytes.HasPrefix(b, []byte("ID3")) {
+			maxJunk = maxLead
+		}
+	}
+	for w.skipTag(b) {
+		b = w.in.ahead(0, 32)
+	}
+	if isForeign(b) {
 		return ErrFormat
 	}
-	for i := 0; ; i++ {
-		if h, ok := parseHeader(w.in.ahead(0, headerSize)); ok {
-			free := w.freeSize(0, &h)
-			want, least := longRun, 2
-			if i == 0 {
-				want, least = firstRun, 1
+	other := false // Layer I or II has been seen
+	zeros := maxLead
+	for first := true; ; first = false {
+		h, ok := parseHeader(w.in.ahead(0, headerSize))
+		switch {
+		case !ok || h.free && (!first || h.layer != 3):
+		case h.layer != 3 && first:
+			n, end := w.run(0, 0, longRun)
+			if n >= longRun {
+				return errLayer
 			}
-			if n, end := w.run(0, free, want); n >= want || end && n >= least {
-				if h.layer != 3 {
-					return errLayer
-				}
+			other = n >= firstRun || n > 1 && end == ends
+		case h.layer != 3:
+			other = other || w.behind(&h)
+		default:
+			free := w.freeSize(0, &h)
+			if first {
+				n, end := w.run(0, free, firstRun)
+				ok = n >= firstRun || n > 1 && end == padded || n > 0 && end == ends
+			} else {
+				ok = w.behind(&h)
+			}
+			if ok {
 				w.h, w.free = h, free
 				w.place = place{off: w.in.offset(), left: -1}
 				return nil
 			}
 		}
-		if w.in.at++; w.in.at > len(w.in.buf) || i >= maxJunk {
+		if !w.toSync(&maxJunk, &zeros) {
 			break
 		}
 	}
 	if w.in.err != nil && w.in.err != io.EOF {
 		return w.in.err
 	}
+	if other {
+		return errLayer
+	}
 	return ErrFormat
+}
+
+// toSync moves over at least one byte, up to the next 0xff. It takes the
+// bytes from junk, but as many zeros as zeros says from that. It returns
+// false at the end of the input and when junk is used up.
+func (w *walker) toSync(junk, zeros *int) bool {
+	n := 1
+	for {
+		rest := w.in.buf[w.in.at:]
+		n = min(n, len(rest))
+		z := min(bytes.Count(rest[:n], []byte{0}), *zeros)
+		*zeros -= z
+		*junk -= n - z
+		w.in.at += n
+		if *junk < 0 {
+			return false
+		}
+		if n == len(rest) {
+			if !w.in.fill() {
+				return false
+			}
+			n = 0
+			continue
+		}
+		if n = indexOf(rest[n:], 0xff); n == 0 {
+			return true
+		}
+	}
 }
 
 // moveTo goes to a place found before.

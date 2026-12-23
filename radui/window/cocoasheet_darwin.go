@@ -2,11 +2,7 @@
 
 package window
 
-import (
-	"strings"
-
-	"git.radon.win/radon/radgo/radui/platform/darwin"
-)
+import "git.radon.win/radon/radgo/radui/platform/darwin"
 
 // Native sheets: panels of AppKit's own that hang on a window's title
 // bar, such as the print panel widget/print opens. The loop goes on
@@ -35,7 +31,7 @@ func (b *cocoaBackend) pollSheets() {
 // nativeKeys gives a key event for a window that is not the app's, such
 // as a sheet, to AppKit, and reports whether it was one. Its key
 // equivalents (Return, Escape) work as in any Mac app, and so do Command-Q
-// and, in its text fields, the editing shortcuts.
+// and, in its text fields, the editing shortcuts (menuState.setEditKeys).
 func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 	switch typ {
 	case evKeyDown, evKeyUp, evFlagsChanged:
@@ -61,40 +57,9 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 			}
 			return true
 		}
-		if sel := editAction(chars, plain, flags); sel != "" &&
-			b.nsapp.SendBool("sendAction:to:from:", darwin.Sel(sel), darwin.ID(0), darwin.ID(0)) {
-			return true
-		}
 	}
 	b.nsapp.Send("sendEvent:", ev)
 	return true
-}
-
-// editAction is the text editing action of a Command key. Cocoa's text
-// fields leave these keys to an Edit menu with such items, which the
-// app's own menus do not have.
-func editAction(chars, plain string, flags uint64) string {
-	letter := strings.ToLower(commandLetter(chars, plain))
-	switch flags & (nsShift | nsControl | nsOption | nsCommand) {
-	case nsCommand:
-		switch letter {
-		case "x":
-			return "cut:"
-		case "c":
-			return "copy:"
-		case "v":
-			return "paste:"
-		case "a":
-			return "selectAll:"
-		case "z":
-			return "undo:"
-		}
-	case nsCommand | nsShift:
-		if letter == "z" {
-			return "redo:"
-		}
-	}
-	return ""
 }
 
 // endSheets closes the sheets on the window, the innermost first, as if

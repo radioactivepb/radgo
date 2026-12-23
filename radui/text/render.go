@@ -27,8 +27,8 @@ type Renderer struct {
 	//
 	// While neither NoGamma nor NoStemDarkening is set, the system
 	// decides who gets which: on Linux and the BSDs light text gets
-	// neither, on Windows light text gets a softer gamma correction and
-	// dark text none, and nothing stem darkening, and on macOS strokes
+	// neither, on Windows text gets Windows' own correction and no stem
+	// darkening, and on macOS strokes
 	// are widened as AppKit does instead of both. Setting one of the two
 	// leaves the other on for every colour, so set both for plain text.
 	NoGamma bool
@@ -76,7 +76,7 @@ type glyphKey struct {
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
-	// none), bit 4 stem darkening, bit 5 softened gamma. With bit 6,
+	// none), bit 4 stem darkening, bit 5 Windows' own gamma. With bit 6,
 	// macOS's thickening, bits 0-3 are its level (macLevel) instead, and
 	// there is no gamma.
 	adj uint8
@@ -86,16 +86,17 @@ type glyphKey struct {
 
 // Bits of glyphKey.mode.
 const (
-	modeHinted = 1 << 0
-	modeRGB    = 1 << 1 // subpixel mask in screen order red, green, blue
-	modeBGR    = 1 << 2 // or blue, green, red
-	modeLight  = 1 << 3 // LCDFilterLight
+	modeHinted    = 1 << 0
+	modeRGB       = 1 << 1 // subpixel mask in screen order red, green, blue
+	modeBGR       = 1 << 2 // or blue, green, red
+	modeLight     = 1 << 3 // LCDFilterLight
+	modeFullStems = 1 << 4 // hinter.fullStems
 )
 
 const (
-	adjDarken = 1 << 4 // stem darkening (darkenAmount)
-	adjSoft   = 1 << 5 // softGamma of the gamma correction
-	adjMac    = 1 << 6 // macOS's thickening (macBold)
+	adjDarken  = 1 << 4 // stem darkening (darkenAmount)
+	adjWindows = 1 << 5 // windowsTables instead of the gamma correction
+	adjMac     = 1 << 6 // macOS's thickening (macBold)
 )
 
 type cacheEntry struct {
@@ -181,6 +182,9 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	var mode uint8
 	if r.Hinting == HintingSlight {
 		mode = modeHinted
+		if systemLook == lookWindows && !r.NoGamma && !r.NoStemDarkening {
+			mode |= modeFullStems
+		}
 	}
 	adj := r.adjustment(fg, solid, mode != 0)
 	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
@@ -304,6 +308,7 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	var size uint32
 	if k.mode&modeHinted != 0 {
 		size = k.size
+		r.hint.fullStems = k.mode&modeFullStems != 0
 	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
 	var m *gfx.Mask

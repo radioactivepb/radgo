@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -423,8 +424,6 @@ func TestSystemLook(t *testing.T) {
 		{"Linux light", lookLinux, 14, light, black, plain},
 		{"Linux large light", lookLinux, 20, light, black, plain},
 		{"Linux dark", lookLinux, 14, dark, white, opts{}},
-		{"Windows small dark", lookWindows, 14, dark, white, plain},
-		{"Windows large dark", lookWindows, 21, dark, white, plain},
 	} {
 		for _, fg := range tc.fg {
 			got := draw(opts{}, tc.look, tc.size, fg, tc.bg)
@@ -443,25 +442,38 @@ func TestSystemLook(t *testing.T) {
 			}
 		}
 	}
-	// Windows' light text lies between plain and gamma-corrected text at
-	// every size, without a jump, and nothing else changes.
-	ink := func(s *gfx.Surface) (n float64) {
-		for i := 1; i < len(s.Pix); i += 4 {
-			n += float64(s.Pix[i])
+	// Windows' text has the coverages measured there, without darkening.
+	grey := func(v uint8) gfx.Color { return gfx.RGB(v, v, v) }
+	for _, tc := range []struct {
+		fg   gfx.Color
+		want [5]int // of 1/6, 1/3, 1/2, 2/3 and 5/6
+		near int    // more for greys between two levels
+	}{
+		{black, [5]int{37, 69, 106, 149, 199}, 2},
+		{grey(64), [5]int{52, 91, 127, 166, 208}, 2},
+		{grey(102), [5]int{62, 103, 140, 177, 213}, 5},
+		{grey(128), [5]int{68, 112, 149, 183, 219}, 2},
+		{grey(160), [5]int{75, 123, 158, 191, 223}, 3},
+		{grey(204), [5]int{85, 140, 175, 205, 230}, 6},
+		{white, [5]int{98, 155, 191, 216, 237}, 2},
+	} {
+		setLook(t, lookWindows)
+		m := &gfx.Mask{W: 5, H: 1, Stride: 5, Pix: []uint8{43, 85, 128, 170, 213}}
+		adj := NewRenderer().adjustment(tc.fg, true, true)
+		applyGamma(m, adj)
+		for i, w := range tc.want {
+			if d := int(m.Pix[i]) - w; d < -tc.near || d > tc.near {
+				t.Errorf("Windows %v: coverage %d/6 is %d, want about %d", tc.fg, i+1, m.Pix[i], w)
+			}
 		}
-		return n
+		if adj&adjDarken != 0 {
+			t.Errorf("Windows %v: stem darkening is on", tc.fg)
+		}
 	}
-	for _, size := range []float64{9, 11, 14, 17.9, 18, 21, 24} {
-		for _, fg := range light {
-			p, w, g := draw(plain, lookBoth, size, fg, black), draw(opts{}, lookWindows, size, fg, black), draw(gamma, lookBoth, size, fg, black)
-			if part := (ink(w) - ink(p)) / (ink(g) - ink(p)); math.Abs(part-softGamma) > 0.03 {
-				t.Errorf("Windows light %v, %v px: %.2f of the gamma correction, want %v", fg, size, part, softGamma)
-			}
-			for x := range w.W { // y 24 is the first row below the baseline
-				if v := w.Pix[24*w.Stride+x*4+1]; v != 0 {
-					t.Fatalf("Windows light %v, %v px: pixel (%d, 24) under the baseline is %d", fg, size, x, v)
-				}
-			}
+	tb := windowsTables()
+	for lv := range tb {
+		if tb[lv][0] != 0 || tb[lv][255] != 255 || !slices.IsSorted(tb[lv][:]) || lv > 0 && tb[lv][128] <= tb[lv-1][128] {
+			t.Errorf("Windows level %d: not a coverage curve above the darker one", lv)
 		}
 	}
 	// With one effect switched off macOS still has no stem darkening.

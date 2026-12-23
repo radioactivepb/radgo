@@ -140,8 +140,8 @@ const (
 )
 
 // otherFamilies returns the family names in the name table, of IDs 1 and
-// 16 in every language Name can decode, but for primary and repeats, in
-// the table's order.
+// 16 in every language Name can decode, but for primary, blank ones and
+// repeats, in the table's order.
 func (f *Font) otherFamilies(primary string) []string {
 	n := f.tables[tag("name")]
 	count := int(n.u16(2))
@@ -172,7 +172,7 @@ func (f *Font) otherFamilies(primary string) []string {
 		} else {
 			s = utf16BE(raw)
 		}
-		if s == "" || strings.ContainsRune(s, 0) || strings.EqualFold(s, primary) ||
+		if strings.TrimSpace(s) == "" || strings.ContainsRune(s, 0) || strings.EqualFold(s, primary) ||
 			size+len(s) > maxFamilyBytes || slices.Contains(out, s) {
 			continue
 		}

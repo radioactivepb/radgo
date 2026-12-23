@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // Windows lists names that it does not open. They are reported as such
@@ -125,5 +126,38 @@ func TestHeldDeviceName(t *testing.T) {
 	}
 	if b, err := os.ReadFile(full(p.b)); string(b) != "2 is longer" {
 		t.Errorf("nul.txt on B: %q, %v", b, err)
+	}
+}
+
+// A program that holds a file for a moment, as when it replaces it, does not
+// keep the sync from flushing it.
+func TestFlushOfHeldFile(t *testing.T) {
+	for _, hook := range []string{"open", "flush"} {
+		p := newPair(t, nil)
+		p.write(p.a, "f=1")
+		seen, unsure := 0, false
+		p.s.onUnsure = func() { unsure = true }
+		p.s.wrap = func(side Side, tr tree) tree {
+			return hookTree{tr, func(op string, paths ...string) error {
+				if side != A || op != "open" && op != "flush" {
+					return nil
+				}
+				// The file is opened to be copied, and again to be flushed.
+				if seen++; op == hook && seen >= 2 {
+					hook = ""
+					if op == "flush" {
+						return errorSharingViolation
+					}
+					h := hold(t, p.a.p("f"))
+					time.AfterFunc(12*time.Millisecond, func() { syscall.CloseHandle(h) })
+				}
+				return nil
+			}}
+		}
+		p.sync()
+		if hook != "" || unsure {
+			t.Errorf("hook %q left, unsure %v", hook, unsure)
+		}
+		p.want(p.b, "f=1")
 	}
 }

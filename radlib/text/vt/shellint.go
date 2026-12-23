@@ -197,13 +197,39 @@ type promptDraw struct {
 	// to be the shell's.
 	lfs, own int
 	moved    bool
+	// first: nothing of the drawing has shown yet. zsh starts one that
+	// has no room for its prompt with "<" and what fits of the typed
+	// line, and that one has no line break of its own: see
+	// drawingBegins.
+	first bool
 	// held are rows taken out of the history just above at, until the
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
 	heldTrack []*Pos
 }
 
+// drawingBegins sees the first character of zsh's drawing. A window
+// with no room for the prompt gets only the end of the typed line,
+// after a "<", and none of the prompt's line breaks: one that comes
+// then is something else's. (A prompt that starts with "<" itself only
+// has its rows kept where they could have gone.)
+func (s *Screen) drawingBegins(r rune) {
+	s.prompt.first = false
+	if r == '<' {
+		s.prompt.own = 0
+	}
+}
+
 func (s *Screen) promptStarts(partial bool) {
+	if d := &s.prompt; d.set && !d.moved && d.lfs == 0 && d.at == (Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}) {
+		// Seen already, by the erase or the new size that came just
+		// before a mark in the prompt: what is known and held stays.
+		d.partial, d.cols, d.forCols = partial, s.cols, s.cols
+		if s.ptyCols > 0 {
+			d.forCols = s.ptyCols
+		}
+		return
+	}
 	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,

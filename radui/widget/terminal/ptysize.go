@@ -193,9 +193,8 @@ func (v *View) shellEditing() bool {
 		}
 	}
 	if kind != notShell && pg != v.sz.shell {
-		if v.sz.shell != 0 {
-			v.c.scr.ShellChanged() // a shell started from the shell, or back
-		}
+		// The first one seen, one started from the shell, or back.
+		v.c.scr.ShellChanged()
 		v.sz.shell = pg
 	}
 	on, s := kind != notShell, v.c.scr

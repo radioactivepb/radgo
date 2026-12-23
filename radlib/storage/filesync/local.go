@@ -3,10 +3,12 @@ package filesync
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -327,8 +329,6 @@ func (s *localSource) unchanged() error {
 	return nil
 }
 
-func (s *localSource) sync() error { return syncRead(s.File) }
-
 func (l *local) create(p string, perm fs.FileMode, exact bool) (sink, error) {
 	d, name, err := l.in(p)
 	if err != nil {
@@ -358,21 +358,76 @@ func (s *localSink) Write(b []byte) (int, error) {
 	return n, full(err)
 }
 
-func (s *localSink) finish(mtime int64) (node, error) {
+func (s *localSink) finish(mtime int64) error {
 	if s.exact {
 		if err := s.Chmod(s.perm); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, fs.ErrPermission) {
-			return node{}, err
+			return err
 		}
 	}
 	setModTime(s.File, time.Unix(0, mtime)) // where the file system can
-	if err := s.Sync(); err != nil {
-		return node{}, full(err)
-	}
+	return nil
+}
+
+func (s *localSink) done() (node, error) {
 	fi, err := s.Stat()
 	if err != nil {
+		s.Close()
 		return node{}, err
 	}
 	return s.l.nodeOf("", fi, nil, s.File), full(s.Close())
+}
+
+func (l *local) flush(files []io.Closer) []error {
+	list := make([]flushFile, len(files))
+	for i, f := range files {
+		switch f := f.(type) {
+		case *localSink:
+			list[i] = flushFile{f.File, f.Sync}
+		case *localSource:
+			list[i] = flushFile{f.File, func() error { return syncRead(f.File) }}
+		}
+	}
+	errs := flushAll(list)
+	for i := range errs {
+		errs[i] = full(errs[i])
+	}
+	return errs
+}
+
+// flushFile is an open file or folder, and what makes it durable.
+type flushFile struct {
+	*os.File
+	sync func() error
+}
+
+// maxFlush is how many folders are open at once to be flushed, and how
+// many flushes run at once where that is what helps.
+const (
+	maxFlush = 64
+	flushers = 8
+)
+
+// flushEach flushes the files at the same time. Systems do much of the work
+// of flushes that wait for each other only once.
+func flushEach(list []flushFile) []error {
+	errs := make([]error, len(list))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(flushers, len(list)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				errs[i] = list[i].sync()
+			}
+		}()
+	}
+	for i := range list {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return errs
 }
 
 // two opens the folders of two paths.
@@ -452,13 +507,62 @@ func (l *local) rmdir(p string) error {
 	return &fs.PathError{Op: "rmdir", Path: filepath.Join(d.path, name), Err: err}
 }
 
-func (l *local) syncDir(p string) error {
+func (l *local) syncDirs(dirs []string) []error {
+	errs := make([]error, len(dirs))
+	if !foldersNeedSync {
+		return errs
+	}
+	var open []flushFile
+	var at []int // their places in dirs
+	flush := func() {
+		for k, err := range flushAll(open) {
+			errs[at[k]] = err
+			open[k].Close()
+		}
+		open, at = nil, nil
+	}
+	for i, p := range dirs {
+		f, err := l.openFolder(p)
+		if isTooManyOpen(err) {
+			flush()
+			f, err = l.openFolder(p)
+		}
+		if err != nil {
+			// A folder that may not be opened is not an error.
+			if !errors.Is(err, fs.ErrPermission) {
+				errs[i] = err
+			}
+			continue
+		}
+		open, at = append(open, flushFile{f, func() error { return syncFolder(f) }}), append(at, i)
+		if len(open) == maxFlush {
+			flush()
+		}
+	}
+	flush()
+	return errs
+}
+
+func (l *local) openFolder(p string) (*os.File, error) {
 	d, err := l.folder(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer d.close()
-	return syncFolder(d.root)
+	return d.root.Open(".")
+}
+
+func (l *local) volume(dir string) uint64 {
+	n, err := l.lstat(dir)
+	if err != nil {
+		return 0
+	}
+	fi, ok := n.ref.(fs.FileInfo)
+	if !ok {
+		return 0
+	}
+	dev, _ := fileNumber(fi)
+	return dev
 }
 
 func (l *local) clock(name string) (int64, error) {
@@ -482,7 +586,7 @@ func (l *local) checkName(name string) error { return checkName(name) }
 // full marks an error that means that the disk is full.
 func full(err error) error {
 	if err != nil && isFull(err) {
-		return fmt.Errorf("%w: %w", errFull, err)
+		return fmt.Errorf("%w: %w", ErrDiskFull, err)
 	}
 	return err
 }

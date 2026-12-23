@@ -144,14 +144,15 @@ type Layer struct {
 	follow func() gfx.Rect
 
 	// Shown in a popup window:
-	native  bool             // asked for one
-	win     popupWindow      // the popup, once open
-	grab    bool             // it grabbed the pointer and keyboard
-	origin  gfx.Point        // its top left, margin included, in window coordinates
-	pw, ph  int              // its requested content size
-	pside   window.PopupSide // the side it was placed on
-	pdirty  bool             // its content needs painting
-	focused bool             // it has the keyboard
+	native   bool             // asked for one
+	win      popupWindow      // the popup, once open
+	textLook textLook         // popupTextLook at the last Frame
+	grab     bool             // it grabbed the pointer and keyboard
+	origin   gfx.Point        // its top left, margin included, in window coordinates
+	pw, ph   int              // its requested content size
+	pside    window.PopupSide // the side it was placed on
+	pdirty   bool             // its content needs painting
+	focused  bool             // it has the keyboard
 
 	// prevFocus is the focused widget when the layer was pushed; Pop
 	// gives the keyboard back to it if the layer took it. Popping a
@@ -261,7 +262,9 @@ type Root struct {
 	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
 	// is set, and whether or not FollowSystem is on. See ReducedMotion.
 	ReduceMotion bool
-	reducedLast  bool // ReducedMotion at the last Frame
+	reducedLast  bool         // ReducedMotion at the last Frame
+	textLook     textLook     // hostTextLook at the last Frame
+	screen       *gfx.Surface // the framebuffer being painted, in Frame only
 
 	host      Host
 	toasts    *toastStack
@@ -330,6 +333,12 @@ type Root struct {
 	// means time.Now. Tests set it to step frames at a fixed rate, so
 	// what they count does not depend on how fast the machine runs.
 	clock func() time.Time
+
+	// pressing is set while a press of a button or finger is handled.
+	pressing bool
+	// unshown is the focused widget when a press gave it the focus
+	// without scrolling to it, until the user types (showTyping).
+	unshown Widget
 
 	tipTimer func()
 	tipLayer *Layer
@@ -773,7 +782,8 @@ func (r *Root) Pop(l *Layer) {
 	r.dirty = true
 	if p := l.prevFocus; p != nil && (focusIn || (r.focus == nil && !l.cleared)) &&
 		canFocus(p, r) && r.inScope(p) {
-		r.setFocus(p)
+		// A press outside a popup closes it: that must not scroll.
+		r.setFocusReveal(p, !r.pressing)
 	}
 	l.prevFocus, l.cleared = nil, false
 	r.publishTitleBar()
@@ -796,15 +806,36 @@ func (r *Root) Focus() Widget { return r.focus }
 // inside an event handler (see Handle) that happens when the handler
 // returns instead. Clearing the focus while a layer has the keyboard is
 // on purpose: Pop of that layer then leaves the focus cleared.
-func (r *Root) SetFocus(w Widget) {
+//
+// Every ScrollView around w scrolls to show it. A press of a pointer
+// button or finger moves the focus without scrolling.
+func (r *Root) SetFocus(w Widget) { r.userFocus(w, true) }
+
+// pressFocus is SetFocus for the moves a press makes, by the Root or by
+// a widget's own handling of it. Scrolling then would move the content
+// under the pointer before the release, which would miss what was
+// pressed (#168). Outside a press it scrolls as SetFocus does, so a
+// method reached both ways (an editor opened by a double click or F2)
+// can call it.
+func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
+
+// userFocus is SetFocus; reveal as for setFocusReveal.
+func (r *Root) userFocus(w Widget, reveal bool) {
+	if !reveal && w != nil && w != r.focus {
+		defer func() {
+			if r.focus == w {
+				r.unshown = w
+			}
+		}()
+	}
 	if c := r.dialogRootOf(w); c != nil {
-		c.SetFocus(w) // a widget in one of r's dialog windows
+		c.userFocus(w, reveal) // a widget in one of r's dialog windows
 		return
 	}
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
 	}
-	r.setFocus(w)
+	r.setFocusReveal(w, reveal)
 }
 
 // keyLayer returns the top layer that takes the keyboard, or nil.
@@ -821,9 +852,55 @@ func (r *Root) keyLayer() *Layer {
 // what the user wants.
 func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
 
+// editState is what typing changes in a text widget: the selection (its
+// fixed end and the caret), the text (or the version of its buffer) and
+// the text that an input method composes.
+type editState struct {
+	anchor, caret int
+	text          string
+	version       uint64
+	preedit       string
+}
+
+// showTyping returns a function to call once the focused widget has
+// handled a key or typed text: if that edited a text widget or moved its
+// caret, and a press had focused it without scrolling, the ScrollViews
+// around it scroll to the caret, so that nobody types out of sight. That
+// happens once, as the user may scroll away afterwards. Other keys
+// (Ctrl+C) and empty input method updates change nothing in the widget.
+func (r *Root) showTyping() func() {
+	w := r.unshown
+	c, ok := w.(interface{ CaretRect() gfx.Rect })
+	if !ok || w != r.focus {
+		return func() {}
+	}
+	// Not the caret's place alone: that stays the same while a long line
+	// scrolls under it, or while an input method composes.
+	state := func() any {
+		if e, ok := w.(interface{ editState() editState }); ok {
+			return e.editState()
+		}
+		cr, wr := c.CaretRect(), w.WidgetBase().WindowRect()
+		return gfx.Point{X: cr.X - wr.X, Y: cr.Y - wr.Y}
+	}
+	was := state()
+	return func() {
+		if r.unshown != w || w != r.focus || state() == was {
+			return
+		}
+		r.unshown = nil
+		for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+			if sv, ok := p.(*ScrollView); ok {
+				sv.showRect(c.CaretRect())
+			}
+		}
+	}
+}
+
 // setFocusReveal is setFocus; reveal says whether the scrolling ancestors
-// scroll to show w. A focus move the user did not ask for (a List
-// taking it from a row that scrolled away) passes false.
+// scroll to show w. A press (see pressFocus) and a focus move the user
+// did not ask for (a List taking it from a row that scrolled away) pass
+// false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w == r.focus {
 		return
@@ -850,6 +927,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 			return
 		}
 	}
+	r.unshown = nil
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
@@ -1076,6 +1154,9 @@ func (r *Root) forget(w Widget) {
 	}
 	if r.tipFor == w {
 		r.hideTooltip()
+	}
+	if r.unshown == w {
+		r.unshown = nil
 	}
 	if r.tipMute == w {
 		r.tipMute = nil
@@ -1830,6 +1911,7 @@ func (r *Root) Frame() error {
 		r.reducedLast = red
 		r.damageAll()
 	}
+	r.syncTextLook()
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
@@ -1912,9 +1994,11 @@ func (r *Root) Frame() error {
 	for _, b := range blits {
 		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
-	for _, rect := range paint {
-		r.paintRegion(fb, rect)
-	}
+	r.onScreen(fb, func() {
+		for _, rect := range paint {
+			r.paintRegion(fb, rect)
+		}
+	})
 	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = changed
@@ -2000,7 +2084,8 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 	}
 	// r.scale(), as the tree was laid out (and its scroll offsets
 	// aligned) at the zoomed scale.
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
+	// The pages are not shown on the host's screen: no fitting to pixels.
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, textLook{}), Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
 	c.Save()
 	c.ClipRect(view)
 	paintTree(p, r.content, view)
@@ -2039,20 +2124,12 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	r.paintLayers(c, region, m, len(r.layers), false)
 }
 
-// textRenderer returns the Root's text renderer set up as the theme
-// asks (Theme.NoTextGamma, NoStemDarkening). The glyph cache keys on the
-// settings, so switching them needs no flush.
-func (r *Root) textRenderer() *text.Renderer {
-	r.text.NoGamma, r.text.NoStemDarkening = r.theme.NoTextGamma, r.theme.NoStemDarkening
-	return r.text
-}
-
 // paintLayers paints the part of the window inside region (logical
 // units, aligned to device pixels): the content when withContent is
 // set, then layers[from:to] (those drawn in the window).
 func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
 	scale := r.scale()
-	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(c, r.textLook), Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -2278,8 +2355,10 @@ func (r *Root) Handle(ev window.Event) {
 			break
 		}
 		if c, ok := r.focus.(TextInputClient); ok {
+			typed := r.showTyping()
 			r.tiPreedit = e.Preedit
 			c.IME(e)
+			typed()
 		}
 	case window.AppearanceEvent:
 		r.look, r.hasLook = e, true
@@ -2702,6 +2781,8 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		return
 	}
 	if pressed {
+		defer func(was bool) { r.pressing = was }(r.pressing)
+		r.pressing = true
 		first := r.buttons == 0
 		r.buttons |= bit
 		lc := &r.lastClick
@@ -2738,7 +2819,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		// purpose, so Pop of the layer still restores the saved focus.
 		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) {
 			if f != nil {
-				r.SetFocus(f)
+				r.pressFocus(f)
 			} else {
 				r.setFocus(nil)
 			}
@@ -2909,6 +2990,7 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 func (r *Root) key(e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
+		defer r.showTyping()()
 	}
 	if d := r.drag; d != nil && !d.out {
 		// Keys steer the drag: Escape cancels it, the copy key
@@ -3003,6 +3085,7 @@ func (r *Root) keyContextMenu() {
 }
 
 func (r *Root) textInput(s string) {
+	defer r.showTyping()()
 	e := &TextEvent{Text: s}
 	for w := r.focus; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {

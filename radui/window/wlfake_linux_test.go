@@ -72,6 +72,8 @@ type wlFakeOutput struct {
 	lw, lh        int32 // logical size
 	refresh       int32 // mHz
 	model, output string
+	// The panel's wl_output.subpixel and the output's transform.
+	subpixel, transform int32
 }
 
 var wle = binary.LittleEndian
@@ -328,7 +330,7 @@ func (s *wlFake) sendOutput(id uint32, o wlFakeOutput) {
 	}
 	s.boundOut[id] = o
 	s.mu.Unlock()
-	s.send(id, 0, int32(0), int32(0), int32(600), int32(340), int32(0), "Fake", o.model, int32(0))
+	s.send(id, 0, int32(0), int32(0), int32(600), int32(340), o.subpixel, "Fake", o.model, o.transform)
 	s.send(id, 1, uint32(3), o.w, o.h, o.refresh) // current | preferred
 	s.send(id, 3, o.scale)
 	s.send(id, 4, o.output)

@@ -17,7 +17,8 @@ type unixStat struct {
 type unixMount struct {
 	NoSUID bool // mounted nosuid: udisks loop and FUSE user mounts
 	FUSE   bool
-	// macOS (slice 3): MNT_IGNORE_OWNERSHIP, and the mount's owner.
+	Remote bool // macOS: not MNT_LOCAL, a network volume
+	// macOS: MNT_IGNORE_OWNERSHIP, and the mount's owner.
 	IgnoreOwnership bool
 	OwnerUID        int
 }
@@ -26,6 +27,10 @@ type unixMount struct {
 type unixFS interface {
 	lstat(p string) (unixStat, error)
 	statfs(p string) (unixMount, error)
+	// acl reads p's access list on macOS, of p itself if it is a link.
+	// It is nil on Linux, where the mode's group bits cap every entry
+	// of a POSIX ACL.
+	acl(p string) ([]macACE, error)
 }
 
 // checkUnix is the secure-location rule for Linux and macOS (design
@@ -34,7 +39,9 @@ type unixFS interface {
 // writable by group or others, on a file system that is not nosuid,
 // FUSE or ownership-ignoring; and every folder up to / must be a real
 // folder (not a link) owned by root and not writable by group or others
-// (a world-writable folder is refused even with the sticky bit).
+// (a world-writable folder is refused even with the sticky bit). On
+// macOS no access list on the way may let anyone but root change
+// anything, and the file must not be on a network volume.
 // setuidOK allows setuid and setgid on the file itself: pkexec's own
 // binary is checked with it.
 func checkUnix(fsys unixFS, p string, setuidOK bool) error {
@@ -53,7 +60,7 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 	case st.Mode&(fs.ModeSetuid|fs.ModeSetgid) != 0 && !setuidOK:
 		return &PathError{p, "has setuid or setgid set"}
 	}
-	if err := checkOwner(p, st); err != nil {
+	if err := checkOwner(fsys, p, st); err != nil {
 		return err
 	}
 	m, err := fsys.statfs(p)
@@ -65,6 +72,8 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 		return &PathError{p, "on a nosuid mount (a user mount)"}
 	case m.FUSE:
 		return &PathError{p, "on a FUSE mount"}
+	case m.Remote:
+		return &PathError{p, "on a network volume"}
 	case m.IgnoreOwnership:
 		return &PathError{p, "on a mount that ignores ownership"}
 	case m.OwnerUID != 0:
@@ -81,7 +90,7 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 		if !st.Mode.IsDir() {
 			return &PathError{dir, "not a folder"}
 		}
-		if err := checkOwner(dir, st); err != nil {
+		if err := checkOwner(fsys, dir, st); err != nil {
 			return err
 		}
 		if dir == "/" {
@@ -90,7 +99,7 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 	}
 }
 
-func checkOwner(p string, st unixStat) error {
+func checkOwner(fsys unixFS, p string, st unixStat) error {
 	if st.UID != 0 {
 		return &PathError{p, fmt.Sprintf("owned by uid %d", st.UID)}
 	}
@@ -99,6 +108,13 @@ func checkOwner(p string, st unixStat) error {
 	}
 	if st.Mode.Perm()&0o002 != 0 {
 		return &PathError{p, "writable by everyone"}
+	}
+	aces, err := fsys.acl(p)
+	if err != nil {
+		return &PathError{p, "access list: " + err.Error()}
+	}
+	if reason := checkMacACL(aces); reason != "" {
+		return &PathError{p, reason}
 	}
 	return nil
 }

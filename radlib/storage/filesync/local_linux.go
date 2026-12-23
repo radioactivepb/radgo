@@ -94,3 +94,53 @@ func setModTime(f *os.File, t time.Time) error {
 	}
 	return nil
 }
+
+// flushAll first has the file systems write everything at once, which costs
+// little more than a single file. Then each file is synced all the same:
+// that finds nothing left to do, but it reports errors on every kernel, and
+// does the work where syncfs did not.
+func flushAll(list []flushFile) []error {
+	const worthIt = 4 // syncfs also writes what other programs changed
+	if num := syncfsNum(); num != 0 && len(list) >= worthIt {
+		done := make(map[uint64]bool)
+		for _, f := range list {
+			fi, err := f.Stat()
+			if err != nil {
+				continue
+			}
+			if dev, _ := fileNumber(fi); !done[dev] {
+				done[dev] = true
+				syscall.Syscall(num, f.Fd(), 0, 0)
+			}
+		}
+	}
+	errs := make([]error, len(list))
+	for i, f := range list {
+		errs[i] = f.sync()
+	}
+	return errs
+}
+
+// syncfsNum returns the number of the system call syncfs, from the kernel's
+// tables, or 0 when it is not known.
+func syncfsNum() uintptr {
+	switch runtime.GOARCH {
+	case "amd64":
+		return 306
+	case "386":
+		return 344
+	case "arm":
+		return 373
+	case "arm64", "riscv64", "loong64":
+		return 267
+	case "ppc64", "ppc64le":
+		return 348
+	case "s390x":
+		return 338
+	case "mips", "mipsle":
+		return 4342
+	case "mips64", "mips64le":
+		return 5301
+	}
+	return 0
+}

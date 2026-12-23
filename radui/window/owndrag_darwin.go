@@ -237,14 +237,15 @@ const watchNumber = -226
 
 // watchRelease posts a left mouse-up when the button has been up for a
 // moment and AppKit's session goes on: it missed the release (#226). A
-// session that did not miss it has it in the queue ahead of this one,
-// which ownDragEvent then drops. stop ends the watch; nothing is posted
+// session that did not miss it leaves this one in the queue, where
+// dropWatchedUps takes it out. stop ends the watch; nothing is posted
 // after it returned.
 func (b *cocoaBackend) watchRelease() (stop func()) {
 	const (
 		tick  = 20 * time.Millisecond
 		wait  = 8  // ticks until the first one
 		again = 50 // and until the next, should that be missed too
+		most  = 4  // the end of the session may be known here only later
 	)
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -253,25 +254,32 @@ func (b *cocoaBackend) watchRelease() (stop func()) {
 		defer runtime.UnlockOSThread()
 		t := time.NewTicker(tick)
 		defer t.Stop()
-		for left := wait; ; {
+		var at darwin.Point // of the release
+		up := false
+		for left, posts := wait, 0; posts < most; {
 			select {
 			case <-quit:
 				return
 			case <-t.C:
 			}
 			if leftDown() {
-				left = wait
+				left, up = wait, false
 				continue
+			}
+			if !up {
+				up, at = true, darwin.Class("NSEvent").SendPoint("mouseLocation")
 			}
 			if left--; left > 0 {
 				continue
 			}
 			left = again
+			posts++
+			b.dnd.watched.Add(1)
 			if cocoaDebug {
 				println("radui dnd: AppKit missed the release")
 			}
 			pool := darwin.PoolPush()
-			b.nsapp.Send("postEvent:atStart:", watchedUp(), false)
+			b.nsapp.Send("postEvent:atStart:", watchedUp(at), false)
 			darwin.PoolPop(pool)
 		}
 	}()
@@ -281,11 +289,25 @@ func (b *cocoaBackend) watchRelease() (stop func()) {
 	}
 }
 
-// watchedUp returns a left mouse-up where the pointer is.
-func watchedUp() darwin.ID {
-	ns := darwin.Class("NSEvent")
-	return ns.Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
-		uint64(evLeftUp), ns.SendPoint("mouseLocation"), uint64(0),
+// dropWatchedUps takes the mouse-ups of watchRelease out of the queue: they
+// would count as a release to come (buttonsDown).
+func (b *cocoaBackend) dropWatchedUps() {
+	for {
+		up := b.nextLeftUp()
+		if up == 0 {
+			return
+		}
+		if int(up.SendUint("eventNumber")) != watchNumber {
+			b.nsapp.Send("postEvent:atStart:", up, true)
+			return // ownDragEvent drops one behind it
+		}
+	}
+}
+
+// watchedUp returns a left mouse-up at screen point at.
+func watchedUp(at darwin.Point) darwin.ID {
+	return darwin.Class("NSEvent").Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+		uint64(evLeftUp), at, uint64(0),
 		darwin.Class("NSProcessInfo").Send("processInfo").SendFloat("systemUptime"), 0, darwin.ID(0), watchNumber, 1, 0.0)
 }
 

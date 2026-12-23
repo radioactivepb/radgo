@@ -355,6 +355,16 @@ func patternsOf(n *Node) ifaceSet {
 	if selectionContainerRole(n.Role) {
 		s |= setOf(uiSelection)
 	}
+	if n.Scroll != nil {
+		s |= setOf(uiScroll)
+	}
+	if n.Grid != nil {
+		s |= setOf(uiGrid, uiTable)
+	}
+	// A cell; patternsAt also wants a grid above it.
+	if n.Cell != nil && n.Cell.Row >= 0 && n.Cell.Col >= 0 {
+		s |= setOf(uiGridItem, uiTableItem)
+	}
 	if int(n.Role) < len(rolePatterns) {
 		return s & rolePatterns[n.Role]
 	}
@@ -380,6 +390,18 @@ func patternIface(id int32) (ifaceIndex, bool) {
 		return uiSelection, true
 	case uiaTextPatternID:
 		return uiText, true
+	case uiaScrollPatternID:
+		return uiScroll, true
+	case uiaScrollItemPatternID:
+		return uiScrollItem, true
+	case uiaGridPatternID:
+		return uiGrid, true
+	case uiaGridItemPatternID:
+		return uiGridItem, true
+	case uiaTablePatternID:
+		return uiTable, true
+	case uiaTableItemPatternID:
+		return uiTableItem, true
 	}
 	return 0, false
 }
@@ -474,8 +496,12 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 		case n.States&Vertical != 0:
 			return pI4(orientationVertical)
 		}
-	case uiaIsControlElementPropertyID, uiaIsContentElementPropertyID:
+	case uiaIsControlElementPropertyID:
 		return pBool(!unnamedGroup)
+	case uiaIsContentElementPropertyID:
+		// A header item is not content (its control type's rules): the
+		// Table pattern is how a cell's headers are read.
+		return pBool(!unnamedGroup && n.Role != RoleColumnHeader)
 	case uiaAutomationIDPropertyID:
 		return pStr(strconv.FormatUint(n.ID, 10))
 	case uiaFrameworkIDPropertyID:

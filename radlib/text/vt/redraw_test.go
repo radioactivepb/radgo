@@ -285,3 +285,37 @@ func TestResizeAtRedrawBash53Clears(t *testing.T) {
 		t.Errorf("second: got %q, want %q", got, want)
 	}
 }
+
+// A shell at its prompt clears the screen with no size waiting: the
+// output above the prompt goes into the history, the prompt's own rows
+// do not, and a line taller than the window leaves no copy of its top
+// each time bash 5.3 clears before it draws it again.
+func TestPromptClearKeepsOutput(t *testing.T) {
+	s := NewScreen(20, 4, &Options{Scrollback: 100})
+	s.Write([]byte("1\r\n2\r\n\x1b[?2004h$ echo hi"))
+	s.Write([]byte("\x1b[H\x1b[2J$ echo hi"))
+	if got, want := logicalLines(s), []string{"1", "2", "$ echo hi"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if s.FirstLine() != 0 || s.hist.total != 2 {
+		t.Errorf("history has %d lines, want the 2 of the output", s.hist.total)
+	}
+	line := "$ echo " + strings.Repeat("word ", 30)
+	for range 3 {
+		s.Write([]byte("\r\x1b[H\x1b[2J" + line))
+	}
+	if got, want := logicalLines(s), []string{"1", "2", strings.TrimRight(line, " ")}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// After a command's output the rows are not known to be the
+	// prompt's: all of the screen is kept.
+	s.Write([]byte("\r\njob\r\n\x1b[H\x1b[2J$ "))
+	if got := strings.Join(logicalLines(s), "\n"); !strings.Contains(got, "job") || !strings.Contains(got, "word word") {
+		t.Errorf("after other output: %q", got)
+	}
+	// A program that is not at a prompt clears as it says.
+	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))
+	if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "run") {
+		t.Errorf("a program's clear kept its screen: %q", got)
+	}
+}

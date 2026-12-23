@@ -1,0 +1,90 @@
+package a11y
+
+import (
+	"slices"
+	"unicode/utf8"
+)
+
+// attrs are the AT-SPI text attributes of a run, by ATK's names. Heading
+// levels and list and quote blocks have no attribute there.
+func (r TextRun) attrs() map[string]any {
+	m := map[string]any{}
+	if r.Attrs&TextBold != 0 {
+		m["weight"] = "700"
+	}
+	if r.Attrs&TextItalic != 0 {
+		m["style"] = "italic"
+	}
+	if r.Attrs&TextStrikethrough != 0 {
+		m["strikethrough"] = "true"
+	}
+	if r.Attrs&TextCode != 0 {
+		m["family-name"] = "monospace"
+	}
+	if r.Attrs&TextMisspelled != 0 {
+		m["invalid"] = "spelling"
+	}
+	return m
+}
+
+// attributeRun returns the attributes at character offset at of tx, and
+// the characters they cover.
+func attributeRun(tx *Text, at int) (map[string]any, int32, int32) {
+	s := tx.Value
+	r := textSpan(tx, bytesAt(s, at))
+	start := runes(s, r.Start)
+	return r.attrs(), int32(start), int32(start + utf8.RuneCountInString(s[r.Start:max(r.Start, r.End)]))
+}
+
+// hypertext answers the Hypertext interface of a text with links.
+func (a *Adapter) hypertext(t target, member string, vs []any) (string, []any, bool) {
+	tx := t.n.Text
+	links := textLinks(tx)
+	switch member {
+	case "GetNLinks":
+		return "i", []any{int32(len(links))}, true
+	case "GetLink":
+		i := int(arg[int32](vs, 0))
+		if i < 0 || i >= len(links) {
+			return "(so)", []any{nullRef()}, true
+		}
+		return "(so)", []any{a.ref(t.win, links[i].id)}, true
+	case "GetLinkIndex":
+		at := bytesAt(tx.Value, max(0, int(arg[int32](vs, 0))))
+		return "i", []any{int32(slices.IndexFunc(links, func(l textLink) bool { return l.start <= at && at < l.end }))}, true
+	}
+	return "", nil, false
+}
+
+// linkOf returns the link that node t is, in its parent's text.
+func (a *Adapter) linkOf(t target) (tx *Text, l textLink, ok bool) {
+	if t.root || t.n.Role != RoleLink {
+		return nil, l, false
+	}
+	_, p, found := t.parent()
+	if !found || p == nil || p.Text == nil {
+		return nil, l, false
+	}
+	for _, l := range textLinks(p.Text) {
+		if l.id == t.n.ID {
+			return p.Text, l, true
+		}
+	}
+	return nil, l, false
+}
+
+// hyperlink answers the Hyperlink interface of a link in a text.
+func (a *Adapter) hyperlink(t target, member string, vs []any) (string, []any, bool) {
+	switch member {
+	case "GetObject":
+		if arg[int32](vs, 0) != 0 {
+			return "(so)", []any{nullRef()}, true
+		}
+		return "(so)", []any{a.ref(t.win, t.n.ID)}, true
+	case "GetURI":
+		return "s", []any{t.n.Description}, true
+	case "IsValid":
+		return "b", []any{true}, true
+	}
+	return "", nil, false
+}

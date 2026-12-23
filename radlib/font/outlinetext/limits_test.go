@@ -72,3 +72,23 @@ func TestTooManyPairs(t *testing.T) {
 		}
 	}
 }
+
+// A row that very many outlines cross is not sorted in quadratic time.
+func TestManyCrossingsBounded(t *testing.T) {
+	const n = 40000
+	var edges []edge
+	for i := range n {
+		d := 10 * float64(i) / n
+		edges = appendEdge(edges, drawing.Point{X: d}, drawing.Point{X: d, Y: 40})
+		edges = appendEdge(edges, drawing.Point{X: 40 - d, Y: 40}, drawing.Point{X: 40 - d})
+	}
+	b := newBitmap(0, 0, 40, 40, 1)
+	start := time.Now()
+	b.fillEdges(edges, nil, false)
+	if d := time.Since(start); d > testutil.Scale(5*time.Second) {
+		t.Errorf("took %v", d)
+	}
+	if !b.bits[20*b.w+20] {
+		t.Error("the middle is not filled")
+	}
+}

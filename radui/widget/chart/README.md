@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/widget/chart"
 
 Package chart draws charts for dashboards, monitors and reports with the radui Painter: lines and areas over numbers or time, bars, sparklines, gauges and donuts.
 
-Data lives in a Series, a bounded buffer of \(x, y\) points in x order that one or more charts show at once. Appending a point repaints every chart that shows the series. A Series keeps at most its capacity \(DefaultCapacity unless SeriesOptions says otherwise\); the oldest points go first, so a live chart runs for days in a fixed amount of memory.
+Data lives in a Series, a bounded buffer of (x, y) points in x order that one or more charts show at once. Appending a point repaints every chart that shows the series. A Series keeps at most its capacity (DefaultCapacity unless SeriesOptions says otherwise); the oldest points go first, so a live chart runs for days in a fixed amount of memory.
 
 ```
 cpu := chart.NewSeries("CPU", nil)
@@ -17,7 +17,7 @@ cpu.AppendTime(time.Now(), 42)
 
 Times are x values in seconds since the Unix epoch: TimeX and XTime convert. An Axis with Time set puts ticks on calendar steps and labels them in the Root's locale with intl/datetime; numeric axes use intl/number.
 
-Series without a colour of their own take one of eight palette colours \(LightPalette or DarkPalette, by the theme's scheme\), in a fixed order, and keep it, so a series has the same colour in every chart. Axis labels and grid lines use the theme's text and border colours.
+Series without a colour of their own take one of eight palette colours (LightPalette or DarkPalette, by the theme's scheme), in a fixed order, and keep it, so a series has the same colour in every chart. Axis labels and grid lines use the theme's text and border colours.
 
 ### Bad numbers
 
@@ -27,11 +27,11 @@ Data often comes from outside the program. A NaN or infinite y value is a gap in
 
 Everything in this package is for the UI goroutine, like package widget. A sampler on another goroutine hands values over with widget.Root.Post.
 
-A chart watches its series while it has a Root. A Root that is never taken down, such as the one widget/pdfexport lays the content out in, keeps such a chart, and repaints it, for as long as the series lives. To export charts over live data, draw them over copies of the series \(SetPoints\).
+A chart watches its series while it has a Root. A Root that is never taken down, such as the one widget/pdfexport lays the content out in, keeps such a chart, and repaints it, for as long as the series lives. To export charts over live data, draw them over copies of the series (SetPoints).
 
 ### Words
 
-The few words charts make up themselves \(the spoken summary, the "Other" slice, the "Copy data" menu item\) are English. Apps that show another language replace them: see the SetDescription, SetOtherLabel and PointLabel members, and Base.ContextMenu.
+The few words charts make up themselves (the spoken summary, the "Other" slice, the "Copy data" menu item) are English. Apps that show another language replace them: see the SetDescription, SetOtherLabel and PointLabel members, and Base.ContextMenu.
 
 ### Status
 
@@ -41,114 +41,114 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func TimeX\(t time.Time\) float64](<#TimeX>)
-- [func XTime\(x float64\) time.Time](<#XTime>)
+- [func TimeX(t time.Time) float64](<#TimeX>)
+- [func XTime(x float64) time.Time](<#XTime>)
 - [type Axis](<#Axis>)
 - [type BarChart](<#BarChart>)
-  - [func NewBarChart\(categories \[\]string, series ...BarSeries\) \*BarChart](<#NewBarChart>)
-  - [func \(b \*BarChart\) Access\(ac \*widget.AccessContext\)](<#BarChart.Access>)
-  - [func \(b \*BarChart\) CopyText\(\) string](<#BarChart.CopyText>)
-  - [func \(b \*BarChart\) Event\(e widget.Event\) bool](<#BarChart.Event>)
-  - [func \(b \*BarChart\) Measure\(c widget.Constraints\) widget.Size](<#BarChart.Measure>)
-  - [func \(b \*BarChart\) Paint\(p \*widget.Painter\)](<#BarChart.Paint>)
-  - [func \(b \*BarChart\) SetData\(categories \[\]string, series ...BarSeries\)](<#BarChart.SetData>)
-  - [func \(b \*BarChart\) SetDescription\(text string\)](<#BarChart.SetDescription>)
-  - [func \(b \*BarChart\) SetHorizontal\(on bool\)](<#BarChart.SetHorizontal>)
-  - [func \(b \*BarChart\) SetLegend\(l Legend\)](<#BarChart.SetLegend>)
-  - [func \(b \*BarChart\) SetPalette\(p \*Palette\)](<#BarChart.SetPalette>)
-  - [func \(b \*BarChart\) SetStacked\(on bool\)](<#BarChart.SetStacked>)
-  - [func \(b \*BarChart\) SetValue\(series, category int, v float64\)](<#BarChart.SetValue>)
-  - [func \(b \*BarChart\) SetValueAxis\(a Axis\)](<#BarChart.SetValueAxis>)
-  - [func \(b \*BarChart\) Summary\(\) string](<#BarChart.Summary>)
-  - [func \(b \*BarChart\) Value\(series, category int\) float64](<#BarChart.Value>)
-  - [func \(b \*BarChart\) ValueAxis\(\) Axis](<#BarChart.ValueAxis>)
+  - [func NewBarChart(categories []string, series ...BarSeries) \*BarChart](<#NewBarChart>)
+  - [func (b \*BarChart) Access(ac \*widget.AccessContext)](<#BarChart.Access>)
+  - [func (b \*BarChart) CopyText() string](<#BarChart.CopyText>)
+  - [func (b \*BarChart) Event(e widget.Event) bool](<#BarChart.Event>)
+  - [func (b \*BarChart) Measure(c widget.Constraints) widget.Size](<#BarChart.Measure>)
+  - [func (b \*BarChart) Paint(p \*widget.Painter)](<#BarChart.Paint>)
+  - [func (b \*BarChart) SetData(categories []string, series ...BarSeries)](<#BarChart.SetData>)
+  - [func (b \*BarChart) SetDescription(text string)](<#BarChart.SetDescription>)
+  - [func (b \*BarChart) SetHorizontal(on bool)](<#BarChart.SetHorizontal>)
+  - [func (b \*BarChart) SetLegend(l Legend)](<#BarChart.SetLegend>)
+  - [func (b \*BarChart) SetPalette(p \*Palette)](<#BarChart.SetPalette>)
+  - [func (b \*BarChart) SetStacked(on bool)](<#BarChart.SetStacked>)
+  - [func (b \*BarChart) SetValue(series, category int, v float64)](<#BarChart.SetValue>)
+  - [func (b \*BarChart) SetValueAxis(a Axis)](<#BarChart.SetValueAxis>)
+  - [func (b \*BarChart) Summary() string](<#BarChart.Summary>)
+  - [func (b \*BarChart) Value(series, category int) float64](<#BarChart.Value>)
+  - [func (b \*BarChart) ValueAxis() Axis](<#BarChart.ValueAxis>)
 - [type BarSeries](<#BarSeries>)
 - [type Donut](<#Donut>)
-  - [func NewDonut\(slices ...Slice\) \*Donut](<#NewDonut>)
-  - [func \(d \*Donut\) Access\(ac \*widget.AccessContext\)](<#Donut.Access>)
-  - [func \(d \*Donut\) CopyText\(\) string](<#Donut.CopyText>)
-  - [func \(d \*Donut\) Event\(e widget.Event\) bool](<#Donut.Event>)
-  - [func \(d \*Donut\) Measure\(c widget.Constraints\) widget.Size](<#Donut.Measure>)
-  - [func \(d \*Donut\) Paint\(p \*widget.Painter\)](<#Donut.Paint>)
-  - [func \(d \*Donut\) SetCenterText\(s string\)](<#Donut.SetCenterText>)
-  - [func \(d \*Donut\) SetDescription\(text string\)](<#Donut.SetDescription>)
-  - [func \(d \*Donut\) SetNumber\(o \*number.Options\)](<#Donut.SetNumber>)
-  - [func \(d \*Donut\) SetOtherLabel\(s string\)](<#Donut.SetOtherLabel>)
-  - [func \(d \*Donut\) SetPalette\(p \*Palette\)](<#Donut.SetPalette>)
-  - [func \(d \*Donut\) SetSlices\(slices ...Slice\)](<#Donut.SetSlices>)
-  - [func \(d \*Donut\) Shown\(\) \[\]Slice](<#Donut.Shown>)
-  - [func \(d \*Donut\) Summary\(\) string](<#Donut.Summary>)
+  - [func NewDonut(slices ...Slice) \*Donut](<#NewDonut>)
+  - [func (d \*Donut) Access(ac \*widget.AccessContext)](<#Donut.Access>)
+  - [func (d \*Donut) CopyText() string](<#Donut.CopyText>)
+  - [func (d \*Donut) Event(e widget.Event) bool](<#Donut.Event>)
+  - [func (d \*Donut) Measure(c widget.Constraints) widget.Size](<#Donut.Measure>)
+  - [func (d \*Donut) Paint(p \*widget.Painter)](<#Donut.Paint>)
+  - [func (d \*Donut) SetCenterText(s string)](<#Donut.SetCenterText>)
+  - [func (d \*Donut) SetDescription(text string)](<#Donut.SetDescription>)
+  - [func (d \*Donut) SetNumber(o \*number.Options)](<#Donut.SetNumber>)
+  - [func (d \*Donut) SetOtherLabel(s string)](<#Donut.SetOtherLabel>)
+  - [func (d \*Donut) SetPalette(p \*Palette)](<#Donut.SetPalette>)
+  - [func (d \*Donut) SetSlices(slices ...Slice)](<#Donut.SetSlices>)
+  - [func (d \*Donut) Shown() []Slice](<#Donut.Shown>)
+  - [func (d \*Donut) Summary() string](<#Donut.Summary>)
 - [type Gauge](<#Gauge>)
-  - [func NewGauge\(min, max, value float64\) \*Gauge](<#NewGauge>)
-  - [func \(g \*Gauge\) Access\(ac \*widget.AccessContext\)](<#Gauge.Access>)
-  - [func \(g \*Gauge\) Attached\(\)](<#Gauge.Attached>)
-  - [func \(g \*Gauge\) BindValue\(v \*widget.Value\[float64\]\) \(unbind func\(\)\)](<#Gauge.BindValue>)
-  - [func \(g \*Gauge\) Measure\(c widget.Constraints\) widget.Size](<#Gauge.Measure>)
-  - [func \(g \*Gauge\) Paint\(p \*widget.Painter\)](<#Gauge.Paint>)
-  - [func \(g \*Gauge\) Range\(\) \(min, max float64\)](<#Gauge.Range>)
-  - [func \(g \*Gauge\) SetFormat\(f func\(v float64\) string\)](<#Gauge.SetFormat>)
-  - [func \(g \*Gauge\) SetNumber\(o \*number.Options\)](<#Gauge.SetNumber>)
-  - [func \(g \*Gauge\) SetRange\(min, max float64\)](<#Gauge.SetRange>)
-  - [func \(g \*Gauge\) SetStyle\(s GaugeStyle\)](<#Gauge.SetStyle>)
-  - [func \(g \*Gauge\) SetThresholds\(t \[\]Threshold\)](<#Gauge.SetThresholds>)
-  - [func \(g \*Gauge\) SetValue\(v float64\)](<#Gauge.SetValue>)
-  - [func \(g \*Gauge\) Value\(\) float64](<#Gauge.Value>)
+  - [func NewGauge(min, max, value float64) \*Gauge](<#NewGauge>)
+  - [func (g \*Gauge) Access(ac \*widget.AccessContext)](<#Gauge.Access>)
+  - [func (g \*Gauge) Attached()](<#Gauge.Attached>)
+  - [func (g \*Gauge) BindValue(v \*widget.Value[float64]) (unbind func())](<#Gauge.BindValue>)
+  - [func (g \*Gauge) Measure(c widget.Constraints) widget.Size](<#Gauge.Measure>)
+  - [func (g \*Gauge) Paint(p \*widget.Painter)](<#Gauge.Paint>)
+  - [func (g \*Gauge) Range() (min, max float64)](<#Gauge.Range>)
+  - [func (g \*Gauge) SetFormat(f func(v float64) string)](<#Gauge.SetFormat>)
+  - [func (g \*Gauge) SetNumber(o \*number.Options)](<#Gauge.SetNumber>)
+  - [func (g \*Gauge) SetRange(min, max float64)](<#Gauge.SetRange>)
+  - [func (g \*Gauge) SetStyle(s GaugeStyle)](<#Gauge.SetStyle>)
+  - [func (g \*Gauge) SetThresholds(t []Threshold)](<#Gauge.SetThresholds>)
+  - [func (g \*Gauge) SetValue(v float64)](<#Gauge.SetValue>)
+  - [func (g \*Gauge) Value() float64](<#Gauge.Value>)
 - [type GaugeStyle](<#GaugeStyle>)
 - [type Hover](<#Hover>)
 - [type HoverPoint](<#HoverPoint>)
 - [type Legend](<#Legend>)
 - [type Level](<#Level>)
 - [type LineChart](<#LineChart>)
-  - [func NewLineChart\(series ...\*Series\) \*LineChart](<#NewLineChart>)
-  - [func \(c \*LineChart\) Access\(ac \*widget.AccessContext\)](<#LineChart.Access>)
-  - [func \(c \*LineChart\) Add\(s \*Series\)](<#LineChart.Add>)
-  - [func \(c \*LineChart\) Attached\(\)](<#LineChart.Attached>)
-  - [func \(c \*LineChart\) CopyText\(\) string](<#LineChart.CopyText>)
-  - [func \(c \*LineChart\) Detached\(\)](<#LineChart.Detached>)
-  - [func \(c \*LineChart\) Event\(e widget.Event\) bool](<#LineChart.Event>)
-  - [func \(c \*LineChart\) Measure\(cs widget.Constraints\) widget.Size](<#LineChart.Measure>)
-  - [func \(c \*LineChart\) Paint\(p \*widget.Painter\)](<#LineChart.Paint>)
-  - [func \(c \*LineChart\) Remove\(s \*Series\)](<#LineChart.Remove>)
-  - [func \(c \*LineChart\) Series\(\) \[\]\*Series](<#LineChart.Series>)
-  - [func \(c \*LineChart\) SetArea\(on bool\)](<#LineChart.SetArea>)
-  - [func \(c \*LineChart\) SetDescription\(text string\)](<#LineChart.SetDescription>)
-  - [func \(c \*LineChart\) SetLegend\(l Legend\)](<#LineChart.SetLegend>)
-  - [func \(c \*LineChart\) SetPalette\(p \*Palette\)](<#LineChart.SetPalette>)
-  - [func \(c \*LineChart\) SetTooltip\(on bool\)](<#LineChart.SetTooltip>)
-  - [func \(c \*LineChart\) SetXAxis\(a Axis\)](<#LineChart.SetXAxis>)
-  - [func \(c \*LineChart\) SetYAxis\(a Axis\)](<#LineChart.SetYAxis>)
-  - [func \(c \*LineChart\) Summary\(\) string](<#LineChart.Summary>)
-  - [func \(c \*LineChart\) XAxis\(\) Axis](<#LineChart.XAxis>)
-  - [func \(c \*LineChart\) YAxis\(\) Axis](<#LineChart.YAxis>)
+  - [func NewLineChart(series ...\*Series) \*LineChart](<#NewLineChart>)
+  - [func (c \*LineChart) Access(ac \*widget.AccessContext)](<#LineChart.Access>)
+  - [func (c \*LineChart) Add(s \*Series)](<#LineChart.Add>)
+  - [func (c \*LineChart) Attached()](<#LineChart.Attached>)
+  - [func (c \*LineChart) CopyText() string](<#LineChart.CopyText>)
+  - [func (c \*LineChart) Detached()](<#LineChart.Detached>)
+  - [func (c \*LineChart) Event(e widget.Event) bool](<#LineChart.Event>)
+  - [func (c \*LineChart) Measure(cs widget.Constraints) widget.Size](<#LineChart.Measure>)
+  - [func (c \*LineChart) Paint(p \*widget.Painter)](<#LineChart.Paint>)
+  - [func (c \*LineChart) Remove(s \*Series)](<#LineChart.Remove>)
+  - [func (c \*LineChart) Series() []\*Series](<#LineChart.Series>)
+  - [func (c \*LineChart) SetArea(on bool)](<#LineChart.SetArea>)
+  - [func (c \*LineChart) SetDescription(text string)](<#LineChart.SetDescription>)
+  - [func (c \*LineChart) SetLegend(l Legend)](<#LineChart.SetLegend>)
+  - [func (c \*LineChart) SetPalette(p \*Palette)](<#LineChart.SetPalette>)
+  - [func (c \*LineChart) SetTooltip(on bool)](<#LineChart.SetTooltip>)
+  - [func (c \*LineChart) SetXAxis(a Axis)](<#LineChart.SetXAxis>)
+  - [func (c \*LineChart) SetYAxis(a Axis)](<#LineChart.SetYAxis>)
+  - [func (c \*LineChart) Summary() string](<#LineChart.Summary>)
+  - [func (c \*LineChart) XAxis() Axis](<#LineChart.XAxis>)
+  - [func (c \*LineChart) YAxis() Axis](<#LineChart.YAxis>)
 - [type Palette](<#Palette>)
 - [type Series](<#Series>)
-  - [func NewSeries\(name string, opt \*SeriesOptions\) \*Series](<#NewSeries>)
-  - [func \(s \*Series\) Append\(x, y float64\) bool](<#Series.Append>)
-  - [func \(s \*Series\) AppendTime\(t time.Time, y float64\) bool](<#Series.AppendTime>)
-  - [func \(s \*Series\) At\(i int\) \(x, y float64\)](<#Series.At>)
-  - [func \(s \*Series\) Capacity\(\) int](<#Series.Capacity>)
-  - [func \(s \*Series\) Clear\(\)](<#Series.Clear>)
-  - [func \(s \*Series\) Last\(\) \(x, y float64, ok bool\)](<#Series.Last>)
-  - [func \(s \*Series\) Len\(\) int](<#Series.Len>)
-  - [func \(s \*Series\) Name\(\) string](<#Series.Name>)
-  - [func \(s \*Series\) SetName\(name string\)](<#Series.SetName>)
-  - [func \(s \*Series\) SetPoints\(xs, ys \[\]float64\) error](<#Series.SetPoints>)
+  - [func NewSeries(name string, opt \*SeriesOptions) \*Series](<#NewSeries>)
+  - [func (s \*Series) Append(x, y float64) bool](<#Series.Append>)
+  - [func (s \*Series) AppendTime(t time.Time, y float64) bool](<#Series.AppendTime>)
+  - [func (s \*Series) At(i int) (x, y float64)](<#Series.At>)
+  - [func (s \*Series) Capacity() int](<#Series.Capacity>)
+  - [func (s \*Series) Clear()](<#Series.Clear>)
+  - [func (s \*Series) Last() (x, y float64, ok bool)](<#Series.Last>)
+  - [func (s \*Series) Len() int](<#Series.Len>)
+  - [func (s \*Series) Name() string](<#Series.Name>)
+  - [func (s \*Series) SetName(name string)](<#Series.SetName>)
+  - [func (s \*Series) SetPoints(xs, ys []float64) error](<#Series.SetPoints>)
 - [type SeriesOptions](<#SeriesOptions>)
 - [type Slice](<#Slice>)
 - [type Sparkline](<#Sparkline>)
-  - [func NewSparkline\(s \*Series\) \*Sparkline](<#NewSparkline>)
-  - [func \(l \*Sparkline\) Access\(ac \*widget.AccessContext\)](<#Sparkline.Access>)
-  - [func \(l \*Sparkline\) Attached\(\)](<#Sparkline.Attached>)
-  - [func \(l \*Sparkline\) Detached\(\)](<#Sparkline.Detached>)
-  - [func \(l \*Sparkline\) Measure\(c widget.Constraints\) widget.Size](<#Sparkline.Measure>)
-  - [func \(l \*Sparkline\) Paint\(p \*widget.Painter\)](<#Sparkline.Paint>)
-  - [func \(l \*Sparkline\) Series\(\) \*Series](<#Sparkline.Series>)
-  - [func \(l \*Sparkline\) SetArea\(on bool\)](<#Sparkline.SetArea>)
-  - [func \(l \*Sparkline\) SetAutoRange\(\)](<#Sparkline.SetAutoRange>)
-  - [func \(l \*Sparkline\) SetColor\(c gfx.Color\)](<#Sparkline.SetColor>)
-  - [func \(l \*Sparkline\) SetRange\(min, max float64\)](<#Sparkline.SetRange>)
-  - [func \(l \*Sparkline\) SetSeries\(s \*Series\)](<#Sparkline.SetSeries>)
-  - [func \(l \*Sparkline\) SetSpan\(x float64\)](<#Sparkline.SetSpan>)
+  - [func NewSparkline(s \*Series) \*Sparkline](<#NewSparkline>)
+  - [func (l \*Sparkline) Access(ac \*widget.AccessContext)](<#Sparkline.Access>)
+  - [func (l \*Sparkline) Attached()](<#Sparkline.Attached>)
+  - [func (l \*Sparkline) Detached()](<#Sparkline.Detached>)
+  - [func (l \*Sparkline) Measure(c widget.Constraints) widget.Size](<#Sparkline.Measure>)
+  - [func (l \*Sparkline) Paint(p \*widget.Painter)](<#Sparkline.Paint>)
+  - [func (l \*Sparkline) Series() \*Series](<#Sparkline.Series>)
+  - [func (l \*Sparkline) SetArea(on bool)](<#Sparkline.SetArea>)
+  - [func (l \*Sparkline) SetAutoRange()](<#Sparkline.SetAutoRange>)
+  - [func (l \*Sparkline) SetColor(c gfx.Color)](<#Sparkline.SetColor>)
+  - [func (l \*Sparkline) SetRange(min, max float64)](<#Sparkline.SetRange>)
+  - [func (l \*Sparkline) SetSeries(s \*Series)](<#Sparkline.SetSeries>)
+  - [func (l \*Sparkline) SetSpan(x float64)](<#Sparkline.SetSpan>)
 - [type Threshold](<#Threshold>)
 
 
@@ -175,7 +175,7 @@ const MaxSlices = 8
 
 ## Variables
 
-<a name="LightPalette"></a>LightPalette and DarkPalette are the default palettes, picked by the theme's Scheme: blue, orange, aqua, yellow, magenta, green, violet and red, in separate steps for light and dark backgrounds \(not one set inverted\). Each colour has a contrast of at least 3:1 against the theme's window and field colours, and neighbouring slots stay apart for red\-green colour blindness too \(the package tests check both\). Copy them to change a colour; do not modify them.
+<a name="LightPalette"></a>LightPalette and DarkPalette are the default palettes, picked by the theme's Scheme: blue, orange, aqua, yellow, magenta, green, violet and red, in separate steps for light and dark backgrounds (not one set inverted). Each colour has a contrast of at least 3:1 against the theme's window and field colours, and neighbouring slots stay apart for red\-green colour blindness too (the package tests check both). Copy them to change a colour; do not modify them.
 
 ```go
 var (
@@ -230,14 +230,14 @@ TimeX returns t as an x value: seconds since the Unix epoch, to the microsecond.
 func XTime(x float64) time.Time
 ```
 
-XTime returns the time of x value x \(seconds since the Unix epoch\), rounded to the microsecond. It is the inverse of TimeX. An x that is not finite gives the zero Time.
+XTime returns the time of x value x (seconds since the Unix epoch), rounded to the microsecond. It is the inverse of TimeX. An x that is not finite gives the zero Time.
 
 <a name="Axis"></a>
 ## type Axis
 
 Axis describes one axis of a chart. The zero Axis is a numeric axis whose range comes from the data, with labels and grid lines.
 
-Charts copy an Axis when it is set \(LineChart.SetXAxis and the like\), including the number.Options that Number points to, so changing the value afterwards changes nothing until it is set again.
+Charts copy an Axis when it is set (LineChart.SetXAxis and the like), including the number.Options that Number points to, so changing the value afterwards changes nothing until it is set again.
 
 ```go
 type Axis struct {
@@ -283,9 +283,9 @@ type Axis struct {
 <a name="BarChart"></a>
 ## type BarChart
 
-BarChart draws bars for categories: one bar per series in each category, side by side, or stacked into one bar \(positive values up from zero, negative ones down\). Bars are vertical, or horizontal with SetHorizontal. The value axis always includes 0. Its natural size is 400 by 240 logical pixels.
+BarChart draws bars for categories: one bar per series in each category, side by side, or stacked into one bar (positive values up from zero, negative ones down). Bars are vertical, or horizontal with SetHorizontal. The value axis always includes 0. Its natural size is 400 by 240 logical pixels.
 
-Category labels that do not fit are thinned \(every second one, every third, ...\) and cut with an ellipsis. Hovering a bar shows a tooltip with its category, series and value. The chart is focusable: Left and Right \(Up and Down for horizontal bars\) step through the bars, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
+Category labels that do not fit are thinned (every second one, every third, ...) and cut with an ellipsis. Hovering a bar shows a tooltip with its category, series and value. The chart is focusable: Left and Right (Up and Down for horizontal bars) step through the bars, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" (CopyText). To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
 
 Use NewBarChart. Use it from the UI goroutine.
 
@@ -347,25 +347,25 @@ func NewBarChart(categories []string, series ...BarSeries) *BarChart
 NewBarChart returns a chart of categories and series, copied.
 
 <a name="BarChart.Access"></a>
-### func \(\*BarChart\) Access
+### func (\*BarChart) Access
 
 ```go
 func (b *BarChart) Access(ac *widget.AccessContext)
 ```
 
-Access describes the chart as an image \(widget.Accessible\).
+Access describes the chart as an image (widget.Accessible).
 
 <a name="BarChart.CopyText"></a>
-### func \(\*BarChart\) CopyText
+### func (\*BarChart) CopyText
 
 ```go
 func (b *BarChart) CopyText() string
 ```
 
-CopyText returns the data as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "category" and the series names, then a row per category, with an empty field for a bar with no value. Numbers are in Go's shortest form \('g'\), not the locale's.
+CopyText returns the data as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "category" and the series names, then a row per category, with an empty field for a bar with no value. Numbers are in Go's shortest form ('g'), not the locale's.
 
 <a name="BarChart.Event"></a>
-### func \(\*BarChart\) Event
+### func (\*BarChart) Event
 
 ```go
 func (b *BarChart) Event(e widget.Event) bool
@@ -374,7 +374,7 @@ func (b *BarChart) Event(e widget.Event) bool
 Event handles hovering, the arrow keys, and losing the pointer or the focus.
 
 <a name="BarChart.Measure"></a>
-### func \(\*BarChart\) Measure
+### func (\*BarChart) Measure
 
 ```go
 func (b *BarChart) Measure(c widget.Constraints) widget.Size
@@ -383,7 +383,7 @@ func (b *BarChart) Measure(c widget.Constraints) widget.Size
 Measure returns the natural size, 400 by 240, within c.
 
 <a name="BarChart.Paint"></a>
-### func \(\*BarChart\) Paint
+### func (\*BarChart) Paint
 
 ```go
 func (b *BarChart) Paint(p *widget.Painter)
@@ -392,7 +392,7 @@ func (b *BarChart) Paint(p *widget.Painter)
 Paint draws the grid, the bars and the axes.
 
 <a name="BarChart.SetData"></a>
-### func \(\*BarChart\) SetData
+### func (\*BarChart) SetData
 
 ```go
 func (b *BarChart) SetData(categories []string, series ...BarSeries)
@@ -401,16 +401,16 @@ func (b *BarChart) SetData(categories []string, series ...BarSeries)
 SetData replaces the categories and series with copies.
 
 <a name="BarChart.SetDescription"></a>
-### func \(\*BarChart\) SetDescription
+### func (\*BarChart) SetDescription
 
 ```go
 func (b *BarChart) SetDescription(text string)
 ```
 
-SetDescription sets what screen readers read as the chart's description. Empty, the default, means a generated summary in English \(see Summary\).
+SetDescription sets what screen readers read as the chart's description. Empty, the default, means a generated summary in English (see Summary).
 
 <a name="BarChart.SetHorizontal"></a>
-### func \(\*BarChart\) SetHorizontal
+### func (\*BarChart) SetHorizontal
 
 ```go
 func (b *BarChart) SetHorizontal(on bool)
@@ -419,16 +419,16 @@ func (b *BarChart) SetHorizontal(on bool)
 SetHorizontal says whether bars run sideways, with the categories down the side.
 
 <a name="BarChart.SetLegend"></a>
-### func \(\*BarChart\) SetLegend
+### func (\*BarChart) SetLegend
 
 ```go
 func (b *BarChart) SetLegend(l Legend)
 ```
 
-SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend \(see Legend\).
+SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend (see Legend).
 
 <a name="BarChart.SetPalette"></a>
-### func \(\*BarChart\) SetPalette
+### func (\*BarChart) SetPalette
 
 ```go
 func (b *BarChart) SetPalette(p *Palette)
@@ -437,7 +437,7 @@ func (b *BarChart) SetPalette(p *Palette)
 SetPalette sets the colours of series without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
 
 <a name="BarChart.SetStacked"></a>
-### func \(\*BarChart\) SetStacked
+### func (\*BarChart) SetStacked
 
 ```go
 func (b *BarChart) SetStacked(on bool)
@@ -446,7 +446,7 @@ func (b *BarChart) SetStacked(on bool)
 SetStacked says whether to stack each category's bars into one.
 
 <a name="BarChart.SetValue"></a>
-### func \(\*BarChart\) SetValue
+### func (\*BarChart) SetValue
 
 ```go
 func (b *BarChart) SetValue(series, category int, v float64)
@@ -455,7 +455,7 @@ func (b *BarChart) SetValue(series, category int, v float64)
 SetValue changes the value of one bar, for live updates. It panics if series or category is out of range.
 
 <a name="BarChart.SetValueAxis"></a>
-### func \(\*BarChart\) SetValueAxis
+### func (\*BarChart) SetValueAxis
 
 ```go
 func (b *BarChart) SetValueAxis(a Axis)
@@ -464,7 +464,7 @@ func (b *BarChart) SetValueAxis(a Axis)
 SetValueAxis sets the value axis. a is copied; its Time field is ignored, and its range always includes 0.
 
 <a name="BarChart.Summary"></a>
-### func \(\*BarChart\) Summary
+### func (\*BarChart) Summary
 
 ```go
 func (b *BarChart) Summary() string
@@ -473,7 +473,7 @@ func (b *BarChart) Summary() string
 Summary returns the generated description: "Bar chart, 12 categories, 2 series. Sales: highest Mar, 88; lowest Jan, 12. ...", with the value axis's number format. It is English; SetDescription replaces it.
 
 <a name="BarChart.Value"></a>
-### func \(\*BarChart\) Value
+### func (\*BarChart) Value
 
 ```go
 func (b *BarChart) Value(series, category int) float64
@@ -482,7 +482,7 @@ func (b *BarChart) Value(series, category int) float64
 Value returns the value of one bar: NaN when it has none. It panics if series or category is out of range.
 
 <a name="BarChart.ValueAxis"></a>
-### func \(\*BarChart\) ValueAxis
+### func (\*BarChart) ValueAxis
 
 ```go
 func (b *BarChart) ValueAxis() Axis
@@ -512,9 +512,9 @@ type BarSeries struct {
 <a name="Donut"></a>
 ## type Donut
 
-Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. In a small box the legend moves to where the ring stays at least 64 pixels across, or is left out; tooltips and keys still name every slice. Centre text too wide for the ring is left out, at the natural size too. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
+Donut shows parts of a whole as a ring, with a legend beside it (or under it when the donut is taller than wide) and optional text in the middle. In a small box the legend moves to where the ring stays at least 64 pixels across, or is left out; tooltips and keys still name every slice. Centre text too wide for the ring is left out, at the natural size too. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
 
-Hovering a slice shows its label, value and share. The donut is focusable: Left and Right step through the slices, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers it is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
+Hovering a slice shows its label, value and share. The donut is focusable: Left and Right step through the slices, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" (CopyText). To screen readers it is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
 
 Use NewDonut. Use it from the UI goroutine.
 
@@ -578,25 +578,25 @@ func NewDonut(slices ...Slice) *Donut
 NewDonut returns a donut of slices, copied.
 
 <a name="Donut.Access"></a>
-### func \(\*Donut\) Access
+### func (\*Donut) Access
 
 ```go
 func (d *Donut) Access(ac *widget.AccessContext)
 ```
 
-Access describes the donut as an image \(widget.Accessible\).
+Access describes the donut as an image (widget.Accessible).
 
 <a name="Donut.CopyText"></a>
-### func \(\*Donut\) CopyText
+### func (\*Donut) CopyText
 
 ```go
 func (d *Donut) CopyText() string
 ```
 
-CopyText returns the slices as tab\-separated text, as "Copy data" puts it on the clipboard: a header row "label", "value", then every slice given that has a positive finite value, unfolded, in order. Numbers are in Go's shortest form \('g'\).
+CopyText returns the slices as tab\-separated text, as "Copy data" puts it on the clipboard: a header row "label", "value", then every slice given that has a positive finite value, unfolded, in order. Numbers are in Go's shortest form ('g').
 
 <a name="Donut.Event"></a>
-### func \(\*Donut\) Event
+### func (\*Donut) Event
 
 ```go
 func (d *Donut) Event(e widget.Event) bool
@@ -605,7 +605,7 @@ func (d *Donut) Event(e widget.Event) bool
 Event handles hovering, the arrow keys, and losing the pointer or the focus.
 
 <a name="Donut.Measure"></a>
-### func \(\*Donut\) Measure
+### func (\*Donut) Measure
 
 ```go
 func (d *Donut) Measure(c widget.Constraints) widget.Size
@@ -614,7 +614,7 @@ func (d *Donut) Measure(c widget.Constraints) widget.Size
 Measure returns the natural size, 280 by 160, within c.
 
 <a name="Donut.Paint"></a>
-### func \(\*Donut\) Paint
+### func (\*Donut) Paint
 
 ```go
 func (d *Donut) Paint(p *widget.Painter)
@@ -623,7 +623,7 @@ func (d *Donut) Paint(p *widget.Painter)
 Paint draws the ring, the centre text and the legend.
 
 <a name="Donut.SetCenterText"></a>
-### func \(\*Donut\) SetCenterText
+### func (\*Donut) SetCenterText
 
 ```go
 func (d *Donut) SetCenterText(s string)
@@ -632,16 +632,16 @@ func (d *Donut) SetCenterText(s string)
 SetCenterText sets the text in the middle of the ring, such as the total. Empty, the default, means none. Text too wide for the ring is not drawn, at any size of the donut.
 
 <a name="Donut.SetDescription"></a>
-### func \(\*Donut\) SetDescription
+### func (\*Donut) SetDescription
 
 ```go
 func (d *Donut) SetDescription(text string)
 ```
 
-SetDescription sets what screen readers read as the description. Empty, the default, means a generated summary in English \(Summary\).
+SetDescription sets what screen readers read as the description. Empty, the default, means a generated summary in English (Summary).
 
 <a name="Donut.SetNumber"></a>
-### func \(\*Donut\) SetNumber
+### func (\*Donut) SetNumber
 
 ```go
 func (d *Donut) SetNumber(o *number.Options)
@@ -650,7 +650,7 @@ func (d *Donut) SetNumber(o *number.Options)
 SetNumber sets how values are shown in the legend, tooltips and speech, with intl/number in the Root's locale. o is copied. Nil, the default, means each slice's share of the total as a percent.
 
 <a name="Donut.SetOtherLabel"></a>
-### func \(\*Donut\) SetOtherLabel
+### func (\*Donut) SetOtherLabel
 
 ```go
 func (d *Donut) SetOtherLabel(s string)
@@ -659,7 +659,7 @@ func (d *Donut) SetOtherLabel(s string)
 SetOtherLabel sets the label of the folded slice. Empty, the default, means "Other".
 
 <a name="Donut.SetPalette"></a>
-### func \(\*Donut\) SetPalette
+### func (\*Donut) SetPalette
 
 ```go
 func (d *Donut) SetPalette(p *Palette)
@@ -668,7 +668,7 @@ func (d *Donut) SetPalette(p *Palette)
 SetPalette sets the colours of slices without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
 
 <a name="Donut.SetSlices"></a>
-### func \(\*Donut\) SetSlices
+### func (\*Donut) SetSlices
 
 ```go
 func (d *Donut) SetSlices(slices ...Slice)
@@ -677,16 +677,16 @@ func (d *Donut) SetSlices(slices ...Slice)
 SetSlices replaces the slices with copies.
 
 <a name="Donut.Shown"></a>
-### func \(\*Donut\) Shown
+### func (\*Donut) Shown
 
 ```go
 func (d *Donut) Shown() []Slice
 ```
 
-Shown returns the slices drawn: those with a positive finite value, in order, with any past MaxSlices\-1 folded into a last "Other" slice \(the largest are kept\). The slice is a copy.
+Shown returns the slices drawn: those with a positive finite value, in order, with any past MaxSlices\-1 folded into a last "Other" slice (the largest are kept). The slice is a copy.
 
 <a name="Donut.Summary"></a>
-### func \(\*Donut\) Summary
+### func (\*Donut) Summary
 
 ```go
 func (d *Donut) Summary() string
@@ -699,7 +699,7 @@ Summary returns the generated description: "Donut chart, 3 slices. Rent: 50%. Fo
 
 Gauge shows one value on a range as a dial or ring, with the value as text in the middle and the word of the threshold reached under it. A change of value eases over 200 ms, or jumps when the Root asks for reduced motion. Its natural size is 120 by 120 logical pixels; it keeps its shape round in any size.
 
-It is not focusable. To screen readers it is a progress bar with the range and value \(as a ProgressBar reads\), the value's text, and the threshold's word as its description.
+It is not focusable. To screen readers it is a progress bar with the range and value (as a ProgressBar reads), the value's text, and the threshold's word as its description.
 
 Use NewGauge. Use it from the UI goroutine.
 
@@ -755,25 +755,25 @@ func NewGauge(min, max, value float64) *Gauge
 NewGauge returns a gauge over min to max showing value. It panics if min \>= max or either is not finite.
 
 <a name="Gauge.Access"></a>
-### func \(\*Gauge\) Access
+### func (\*Gauge) Access
 
 ```go
 func (g *Gauge) Access(ac *widget.AccessContext)
 ```
 
-Access describes the gauge as a progress bar \(widget.Accessible\).
+Access describes the gauge as a progress bar (widget.Accessible).
 
 <a name="Gauge.Attached"></a>
-### func \(\*Gauge\) Attached
+### func (\*Gauge) Attached
 
 ```go
 func (g *Gauge) Attached()
 ```
 
-Attached finishes an ease that was running on a Root the gauge has left \(widget.Attacher\): that Root may no longer draw frames.
+Attached finishes an ease that was running on a Root the gauge has left (widget.Attacher): that Root may no longer draw frames.
 
 <a name="Gauge.BindValue"></a>
-### func \(\*Gauge\) BindValue
+### func (\*Gauge) BindValue
 
 ```go
 func (g *Gauge) BindValue(v *widget.Value[float64]) (unbind func())
@@ -782,7 +782,7 @@ func (g *Gauge) BindValue(v *widget.Value[float64]) (unbind func())
 BindValue shows v's value now and after each change, until unbind is called. The gauge does not change v.
 
 <a name="Gauge.Measure"></a>
-### func \(\*Gauge\) Measure
+### func (\*Gauge) Measure
 
 ```go
 func (g *Gauge) Measure(c widget.Constraints) widget.Size
@@ -791,7 +791,7 @@ func (g *Gauge) Measure(c widget.Constraints) widget.Size
 Measure returns the natural size, 120 by 120, within c.
 
 <a name="Gauge.Paint"></a>
-### func \(\*Gauge\) Paint
+### func (\*Gauge) Paint
 
 ```go
 func (g *Gauge) Paint(p *widget.Painter)
@@ -800,7 +800,7 @@ func (g *Gauge) Paint(p *widget.Painter)
 Paint draws the track, the filled part, the value and the word.
 
 <a name="Gauge.Range"></a>
-### func \(\*Gauge\) Range
+### func (\*Gauge) Range
 
 ```go
 func (g *Gauge) Range() (min, max float64)
@@ -809,7 +809,7 @@ func (g *Gauge) Range() (min, max float64)
 Range returns the gauge's range.
 
 <a name="Gauge.SetFormat"></a>
-### func \(\*Gauge\) SetFormat
+### func (\*Gauge) SetFormat
 
 ```go
 func (g *Gauge) SetFormat(f func(v float64) string)
@@ -818,7 +818,7 @@ func (g *Gauge) SetFormat(f func(v float64) string)
 SetFormat sets a function that makes the value text, in place of SetNumber's format. Nil removes it.
 
 <a name="Gauge.SetNumber"></a>
-### func \(\*Gauge\) SetNumber
+### func (\*Gauge) SetNumber
 
 ```go
 func (g *Gauge) SetNumber(o *number.Options)
@@ -827,7 +827,7 @@ func (g *Gauge) SetNumber(o *number.Options)
 SetNumber sets how the value text is formatted, with intl/number in the Root's locale. o is copied. Nil, the default, means decimal with up to 1 fraction digit.
 
 <a name="Gauge.SetRange"></a>
-### func \(\*Gauge\) SetRange
+### func (\*Gauge) SetRange
 
 ```go
 func (g *Gauge) SetRange(min, max float64)
@@ -836,7 +836,7 @@ func (g *Gauge) SetRange(min, max float64)
 SetRange changes the range and clamps the value to it. It panics if min \>= max or either is not finite.
 
 <a name="Gauge.SetStyle"></a>
-### func \(\*Gauge\) SetStyle
+### func (\*Gauge) SetStyle
 
 ```go
 func (g *Gauge) SetStyle(s GaugeStyle)
@@ -845,7 +845,7 @@ func (g *Gauge) SetStyle(s GaugeStyle)
 SetStyle sets the shape. The default is GaugeArc.
 
 <a name="Gauge.SetThresholds"></a>
-### func \(\*Gauge\) SetThresholds
+### func (\*Gauge) SetThresholds
 
 ```go
 func (g *Gauge) SetThresholds(t []Threshold)
@@ -854,7 +854,7 @@ func (g *Gauge) SetThresholds(t []Threshold)
 SetThresholds sets the levels, copied and sorted by From. Below the lowest threshold the level is LevelNormal with no word.
 
 <a name="Gauge.SetValue"></a>
-### func \(\*Gauge\) SetValue
+### func (\*Gauge) SetValue
 
 ```go
 func (g *Gauge) SetValue(v float64)
@@ -863,13 +863,13 @@ func (g *Gauge) SetValue(v float64)
 SetValue changes the value, clamped to the range. NaN shows "\-" and no fill. The arc eases to it.
 
 <a name="Gauge.Value"></a>
-### func \(\*Gauge\) Value
+### func (\*Gauge) Value
 
 ```go
 func (g *Gauge) Value() float64
 ```
 
-Value returns the value shown, after clamping \(NaN for none\).
+Value returns the value shown, after clamping (NaN for none).
 
 <a name="GaugeStyle"></a>
 ## type GaugeStyle
@@ -943,7 +943,7 @@ const (
 <a name="Level"></a>
 ## type Level
 
-Level is how a value reads against thresholds. Each level has a colour and may have a word \(Threshold.Label\), so the state never rests on colour alone.
+Level is how a value reads against thresholds. Each level has a colour and may have a word (Threshold.Label), so the state never rests on colour alone.
 
 ```go
 type Level uint8
@@ -963,11 +963,11 @@ const (
 <a name="LineChart"></a>
 ## type LineChart
 
-LineChart draws series as lines, or as areas filled down to zero \(or to the edge of the range when 0 is outside it\), over a numeric or time x axis and one y axis, with grid lines, a legend and a crosshair tooltip. Its natural size is 400 by 240 logical pixels.
+LineChart draws series as lines, or as areas filled down to zero (or to the edge of the range when 0 is outside it), over a numeric or time x axis and one y axis, with grid lines, a legend and a crosshair tooltip. Its natural size is 400 by 240 logical pixels.
 
-Lines are drawn from at most four points per device pixel column \(the first, lowest, highest and last\), so a paint costs about the same for a thousand points as for a million, and the peaks are where they are. A NaN or infinite y is a gap.
+Lines are drawn from at most four points per device pixel column (the first, lowest, highest and last), so a paint costs about the same for a thousand points as for a million, and the peaks are where they are. A NaN or infinite y is a gap.
 
-The chart is focusable: Left and Right step through the x values of the points shown, Home and End go to the first and last, and Escape clears. Each step shows the tooltip and is spoken by screen readers \(widget.Root.Announce\). The context menu has "Copy data", which puts CopyText on the clipboard. To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary of each series.
+The chart is focusable: Left and Right step through the x values of the points shown, Home and End go to the first and last, and Escape clears. Each step shows the tooltip and is spoken by screen readers (widget.Root.Announce). The context menu has "Copy data", which puts CopyText on the clipboard. To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary of each series.
 
 Use NewLineChart. Use it from the UI goroutine.
 
@@ -1040,16 +1040,16 @@ func NewLineChart(series ...*Series) *LineChart
 NewLineChart returns a chart of series. More can be added with Add.
 
 <a name="LineChart.Access"></a>
-### func \(\*LineChart\) Access
+### func (\*LineChart) Access
 
 ```go
 func (c *LineChart) Access(ac *widget.AccessContext)
 ```
 
-Access describes the chart to assistive technology as an image with a description \(widget.Accessible\).
+Access describes the chart to assistive technology as an image with a description (widget.Accessible).
 
 <a name="LineChart.Add"></a>
-### func \(\*LineChart\) Add
+### func (\*LineChart) Add
 
 ```go
 func (c *LineChart) Add(s *Series)
@@ -1058,36 +1058,36 @@ func (c *LineChart) Add(s *Series)
 Add adds s to the chart, after the others, unless it is there. A series without a colour takes the first palette slot that no other series of the chart holds, if it has none yet.
 
 <a name="LineChart.Attached"></a>
-### func \(\*LineChart\) Attached
+### func (\*LineChart) Attached
 
 ```go
 func (c *LineChart) Attached()
 ```
 
-Attached starts watching the series, so the chart repaints when they change \(widget.Attacher\).
+Attached starts watching the series, so the chart repaints when they change (widget.Attacher).
 
 <a name="LineChart.CopyText"></a>
-### func \(\*LineChart\) CopyText
+### func (\*LineChart) CopyText
 
 ```go
 func (c *LineChart) CopyText() string
 ```
 
-CopyText returns the data shown as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "x" and the series names, then one row per x value of any series shown, oldest first, with an empty field where a series has no point at that x. x values on a time axis are RFC 3339 times in the axis's location; numbers are written in Go's shortest form \('g'\), not in the locale's.
+CopyText returns the data shown as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "x" and the series names, then one row per x value of any series shown, oldest first, with an empty field where a series has no point at that x. x values on a time axis are RFC 3339 times in the axis's location; numbers are written in Go's shortest form ('g'), not in the locale's.
 
 <a name="LineChart.Detached"></a>
-### func \(\*LineChart\) Detached
+### func (\*LineChart) Detached
 
 ```go
 func (c *LineChart) Detached()
 ```
 
-Detached stops watching the series, so a series that outlives the chart does not keep it, and ends the hover \(widget.Detacher\).
+Detached stops watching the series, so a series that outlives the chart does not keep it, and ends the hover (widget.Detacher).
 
 Experimental: new in 0.3.
 
 <a name="LineChart.Event"></a>
-### func \(\*LineChart\) Event
+### func (\*LineChart) Event
 
 ```go
 func (c *LineChart) Event(e widget.Event) bool
@@ -1096,7 +1096,7 @@ func (c *LineChart) Event(e widget.Event) bool
 Event handles hovering, the arrow keys, and losing the pointer or the focus.
 
 <a name="LineChart.Measure"></a>
-### func \(\*LineChart\) Measure
+### func (\*LineChart) Measure
 
 ```go
 func (c *LineChart) Measure(cs widget.Constraints) widget.Size
@@ -1105,7 +1105,7 @@ func (c *LineChart) Measure(cs widget.Constraints) widget.Size
 Measure returns the natural size, 400 by 240, within c.
 
 <a name="LineChart.Paint"></a>
-### func \(\*LineChart\) Paint
+### func (\*LineChart) Paint
 
 ```go
 func (c *LineChart) Paint(p *widget.Painter)
@@ -1114,7 +1114,7 @@ func (c *LineChart) Paint(p *widget.Painter)
 Paint draws the grid, the lines or areas, the crosshair and the axes.
 
 <a name="LineChart.Remove"></a>
-### func \(\*LineChart\) Remove
+### func (\*LineChart) Remove
 
 ```go
 func (c *LineChart) Remove(s *Series)
@@ -1123,7 +1123,7 @@ func (c *LineChart) Remove(s *Series)
 Remove removes s from the chart. The series keeps its colour.
 
 <a name="LineChart.Series"></a>
-### func \(\*LineChart\) Series
+### func (\*LineChart) Series
 
 ```go
 func (c *LineChart) Series() []*Series
@@ -1132,7 +1132,7 @@ func (c *LineChart) Series() []*Series
 Series returns the chart's series, in drawing order. The slice is a copy.
 
 <a name="LineChart.SetArea"></a>
-### func \(\*LineChart\) SetArea
+### func (\*LineChart) SetArea
 
 ```go
 func (c *LineChart) SetArea(on bool)
@@ -1141,7 +1141,7 @@ func (c *LineChart) SetArea(on bool)
 SetArea says whether to fill under each line with a fading colour.
 
 <a name="LineChart.SetDescription"></a>
-### func \(\*LineChart\) SetDescription
+### func (\*LineChart) SetDescription
 
 ```go
 func (c *LineChart) SetDescription(text string)
@@ -1150,16 +1150,16 @@ func (c *LineChart) SetDescription(text string)
 SetDescription sets what screen readers read as the chart's description. Empty, the default, means a generated summary in English: the kind of chart and, for each series, its name, smallest and largest values shown and its latest value.
 
 <a name="LineChart.SetLegend"></a>
-### func \(\*LineChart\) SetLegend
+### func (\*LineChart) SetLegend
 
 ```go
 func (c *LineChart) SetLegend(l Legend)
 ```
 
-SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend \(see Legend\).
+SetLegend says where the legend goes. The default is LegendAuto. A chart too short for both the legend and its plot drops the legend (see Legend).
 
 <a name="LineChart.SetPalette"></a>
-### func \(\*LineChart\) SetPalette
+### func (\*LineChart) SetPalette
 
 ```go
 func (c *LineChart) SetPalette(p *Palette)
@@ -1168,7 +1168,7 @@ func (c *LineChart) SetPalette(p *Palette)
 SetPalette sets the colours of series without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
 
 <a name="LineChart.SetTooltip"></a>
-### func \(\*LineChart\) SetTooltip
+### func (\*LineChart) SetTooltip
 
 ```go
 func (c *LineChart) SetTooltip(on bool)
@@ -1177,7 +1177,7 @@ func (c *LineChart) SetTooltip(on bool)
 SetTooltip says whether hovering shows a tooltip. It is on by default. The crosshair, OnHover and keyboard stepping work either way; a step with the tooltip off is still spoken.
 
 <a name="LineChart.SetXAxis"></a>
-### func \(\*LineChart\) SetXAxis
+### func (\*LineChart) SetXAxis
 
 ```go
 func (c *LineChart) SetXAxis(a Axis)
@@ -1186,7 +1186,7 @@ func (c *LineChart) SetXAxis(a Axis)
 SetXAxis sets the x axis. a is copied.
 
 <a name="LineChart.SetYAxis"></a>
-### func \(\*LineChart\) SetYAxis
+### func (\*LineChart) SetYAxis
 
 ```go
 func (c *LineChart) SetYAxis(a Axis)
@@ -1195,7 +1195,7 @@ func (c *LineChart) SetYAxis(a Axis)
 SetYAxis sets the y axis. a is copied.
 
 <a name="LineChart.Summary"></a>
-### func \(\*LineChart\) Summary
+### func (\*LineChart) Summary
 
 ```go
 func (c *LineChart) Summary() string
@@ -1204,7 +1204,7 @@ func (c *LineChart) Summary() string
 Summary returns the generated description: "Line chart, 2 series. CPU: 12 to 88, latest 45. Memory: ..." over the points shown, with the y axis's number format. It is English; SetDescription replaces it.
 
 <a name="LineChart.XAxis"></a>
-### func \(\*LineChart\) XAxis
+### func (\*LineChart) XAxis
 
 ```go
 func (c *LineChart) XAxis() Axis
@@ -1213,7 +1213,7 @@ func (c *LineChart) XAxis() Axis
 XAxis returns the x axis.
 
 <a name="LineChart.YAxis"></a>
-### func \(\*LineChart\) YAxis
+### func (\*LineChart) YAxis
 
 ```go
 func (c *LineChart) YAxis() Axis
@@ -1233,9 +1233,9 @@ type Palette [8]gfx.Color
 <a name="Series"></a>
 ## type Series
 
-Series is a named, bounded sequence of \(x, y\) points in non\-decreasing x order. One Series may be shown by several charts at once; each repaints when it changes. Memory grows with the points held, up to the capacity.
+Series is a named, bounded sequence of (x, y) points in non\-decreasing x order. One Series may be shown by several charts at once; each repaints when it changes. Memory grows with the points held, up to the capacity.
 
-Use NewSeries. A Series is not safe for concurrent use: change it on the UI goroutine \(widget.Root.Post hands values over\).
+Use NewSeries. A Series is not safe for concurrent use: change it on the UI goroutine (widget.Root.Post hands values over).
 
 ```go
 type Series struct {
@@ -1294,25 +1294,25 @@ func NewSeries(name string, opt *SeriesOptions) *Series
 NewSeries returns an empty series called name. opt may be nil.
 
 <a name="Series.Append"></a>
-### func \(\*Series\) Append
+### func (\*Series) Append
 
 ```go
 func (s *Series) Append(x, y float64) bool
 ```
 
-Append adds a point after the newest, dropping the oldest when the series is full. It returns false, and adds nothing, when x is not finite or is less than the newest x \(a clock that stepped back\). A NaN or infinite y is kept, and drawn as a gap.
+Append adds a point after the newest, dropping the oldest when the series is full. It returns false, and adds nothing, when x is not finite or is less than the newest x (a clock that stepped back). A NaN or infinite y is kept, and drawn as a gap.
 
 <a name="Series.AppendTime"></a>
-### func \(\*Series\) AppendTime
+### func (\*Series) AppendTime
 
 ```go
 func (s *Series) AppendTime(t time.Time, y float64) bool
 ```
 
-AppendTime is Append\(TimeX\(t\), y\).
+AppendTime is Append(TimeX(t), y).
 
 <a name="Series.At"></a>
-### func \(\*Series\) At
+### func (\*Series) At
 
 ```go
 func (s *Series) At(i int) (x, y float64)
@@ -1321,7 +1321,7 @@ func (s *Series) At(i int) (x, y float64)
 At returns point i, counting from 0 at the oldest. It panics if i is out of range.
 
 <a name="Series.Capacity"></a>
-### func \(\*Series\) Capacity
+### func (\*Series) Capacity
 
 ```go
 func (s *Series) Capacity() int
@@ -1330,7 +1330,7 @@ func (s *Series) Capacity() int
 Capacity returns how many points the series keeps.
 
 <a name="Series.Clear"></a>
-### func \(\*Series\) Clear
+### func (\*Series) Clear
 
 ```go
 func (s *Series) Clear()
@@ -1339,7 +1339,7 @@ func (s *Series) Clear()
 Clear removes every point.
 
 <a name="Series.Last"></a>
-### func \(\*Series\) Last
+### func (\*Series) Last
 
 ```go
 func (s *Series) Last() (x, y float64, ok bool)
@@ -1348,7 +1348,7 @@ func (s *Series) Last() (x, y float64, ok bool)
 Last returns the newest point, and false when the series is empty.
 
 <a name="Series.Len"></a>
-### func \(\*Series\) Len
+### func (\*Series) Len
 
 ```go
 func (s *Series) Len() int
@@ -1357,7 +1357,7 @@ func (s *Series) Len() int
 Len returns the number of points held.
 
 <a name="Series.Name"></a>
-### func \(\*Series\) Name
+### func (\*Series) Name
 
 ```go
 func (s *Series) Name() string
@@ -1366,7 +1366,7 @@ func (s *Series) Name() string
 Name returns the series' name, as legends, tooltips and screen readers show it.
 
 <a name="Series.SetName"></a>
-### func \(\*Series\) SetName
+### func (\*Series) SetName
 
 ```go
 func (s *Series) SetName(name string)
@@ -1375,7 +1375,7 @@ func (s *Series) SetName(name string)
 SetName changes the series' name.
 
 <a name="Series.SetPoints"></a>
-### func \(\*Series\) SetPoints
+### func (\*Series) SetPoints
 
 ```go
 func (s *Series) SetPoints(xs, ys []float64) error
@@ -1471,36 +1471,36 @@ func NewSparkline(s *Series) *Sparkline
 NewSparkline returns a sparkline of s, which may be nil.
 
 <a name="Sparkline.Access"></a>
-### func \(\*Sparkline\) Access
+### func (\*Sparkline) Access
 
 ```go
 func (l *Sparkline) Access(ac *widget.AccessContext)
 ```
 
-Access describes the sparkline as an image \(widget.Accessible\): "CPU: 12 to 88, latest 45".
+Access describes the sparkline as an image (widget.Accessible): "CPU: 12 to 88, latest 45".
 
 <a name="Sparkline.Attached"></a>
-### func \(\*Sparkline\) Attached
+### func (\*Sparkline) Attached
 
 ```go
 func (l *Sparkline) Attached()
 ```
 
-Attached starts watching the series \(widget.Attacher\).
+Attached starts watching the series (widget.Attacher).
 
 <a name="Sparkline.Detached"></a>
-### func \(\*Sparkline\) Detached
+### func (\*Sparkline) Detached
 
 ```go
 func (l *Sparkline) Detached()
 ```
 
-Detached stops watching the series, so a series that outlives the sparkline does not keep it \(widget.Detacher\).
+Detached stops watching the series, so a series that outlives the sparkline does not keep it (widget.Detacher).
 
 Experimental: new in 0.3.
 
 <a name="Sparkline.Measure"></a>
-### func \(\*Sparkline\) Measure
+### func (\*Sparkline) Measure
 
 ```go
 func (l *Sparkline) Measure(c widget.Constraints) widget.Size
@@ -1509,7 +1509,7 @@ func (l *Sparkline) Measure(c widget.Constraints) widget.Size
 Measure returns the natural size, 80 by 24, within c.
 
 <a name="Sparkline.Paint"></a>
-### func \(\*Sparkline\) Paint
+### func (\*Sparkline) Paint
 
 ```go
 func (l *Sparkline) Paint(p *widget.Painter)
@@ -1518,7 +1518,7 @@ func (l *Sparkline) Paint(p *widget.Painter)
 Paint draws the line, the area under it if set, and the dot.
 
 <a name="Sparkline.Series"></a>
-### func \(\*Sparkline\) Series
+### func (\*Sparkline) Series
 
 ```go
 func (l *Sparkline) Series() *Series
@@ -1527,7 +1527,7 @@ func (l *Sparkline) Series() *Series
 Series returns the series shown, or nil.
 
 <a name="Sparkline.SetArea"></a>
-### func \(\*Sparkline\) SetArea
+### func (\*Sparkline) SetArea
 
 ```go
 func (l *Sparkline) SetArea(on bool)
@@ -1536,7 +1536,7 @@ func (l *Sparkline) SetArea(on bool)
 SetArea says whether to fill under the line with a fading colour.
 
 <a name="Sparkline.SetAutoRange"></a>
-### func \(\*Sparkline\) SetAutoRange
+### func (\*Sparkline) SetAutoRange
 
 ```go
 func (l *Sparkline) SetAutoRange()
@@ -1545,7 +1545,7 @@ func (l *Sparkline) SetAutoRange()
 SetAutoRange makes the y range that of the points shown, the default.
 
 <a name="Sparkline.SetColor"></a>
-### func \(\*Sparkline\) SetColor
+### func (\*Sparkline) SetColor
 
 ```go
 func (l *Sparkline) SetColor(c gfx.Color)
@@ -1554,7 +1554,7 @@ func (l *Sparkline) SetColor(c gfx.Color)
 SetColor sets the line's colour. Zero, the default, means the theme's Accent.
 
 <a name="Sparkline.SetRange"></a>
-### func \(\*Sparkline\) SetRange
+### func (\*Sparkline) SetRange
 
 ```go
 func (l *Sparkline) SetRange(min, max float64)
@@ -1563,7 +1563,7 @@ func (l *Sparkline) SetRange(min, max float64)
 SetRange fixes the y range to min to max. It is ignored while min \>= max or either is not finite.
 
 <a name="Sparkline.SetSeries"></a>
-### func \(\*Sparkline\) SetSeries
+### func (\*Sparkline) SetSeries
 
 ```go
 func (l *Sparkline) SetSeries(s *Series)
@@ -1572,18 +1572,18 @@ func (l *Sparkline) SetSeries(s *Series)
 SetSeries changes the series shown. Nil shows nothing.
 
 <a name="Sparkline.SetSpan"></a>
-### func \(\*Sparkline\) SetSpan
+### func (\*Sparkline) SetSpan
 
 ```go
 func (l *Sparkline) SetSpan(x float64)
 ```
 
-SetSpan shows only the newest x units of the series \(seconds for times\), as Axis.Span does. Zero, the default, shows all points.
+SetSpan shows only the newest x units of the series (seconds for times), as Axis.Span does. Zero, the default, shows all points.
 
 <a name="Threshold"></a>
 ## type Threshold
 
-Threshold switches a Gauge to Level from value From up \(inclusive\). Label is shown under the value and spoken, for example "High"; empty means no word.
+Threshold switches a Gauge to Level from value From up (inclusive). Label is shown under the value and spoken, for example "High"; empty means no word.
 
 ```go
 type Threshold struct {

@@ -231,7 +231,9 @@ func (x *executor) all(p *Plan) error {
 			x.report()
 		}
 		err := x.do(st)
-		if isTooManyOpen(err) && len(x.waiting) > 0 {
+		if len(x.waiting) > 0 && (isTooManyOpen(err) || errors.Is(err, ErrDiskFull) && err != errNoRoom) {
+			// What waits has files open, and may make room: without
+			// KeepOld, the versions that it replaces are removed.
 			if err := x.place(); err != nil {
 				return err
 			}
@@ -292,7 +294,9 @@ func (x *executor) ended(st *step, err error) error {
 		}
 		x.fail(st.Side, st.Path, err)
 	}
-	if x.steps++; x.steps >= commitSteps || time.Since(x.last) >= commitEvery {
+	x.steps++
+	// Not while files are open that wait: commit has to open some too.
+	if len(x.waiting) == 0 && (x.steps >= commitSteps || time.Since(x.last) >= commitEvery) {
 		return x.commit()
 	}
 	return nil
@@ -344,7 +348,7 @@ func (x *executor) place() error {
 	list := x.waiting
 	x.waiting, x.files, x.bytes = nil, 0, 0
 	x.flush(list)
-	x.refill(list)
+	var again []*pending
 	for i, p := range list {
 		if x.ctx.Err() != nil {
 			x.cut = true
@@ -352,48 +356,52 @@ func (x *executor) place() error {
 			x.discard()
 			return nil
 		}
-		err := p.err
-		switch {
-		case p.f == nil || err != nil:
-		case p.st.Op == Replace:
-			err = x.replaceWith(p.st, p.f)
-		default:
-			err = x.copied(p.st, p.f)
+		if p.f != nil && errors.Is(p.err, ErrDiskFull) && len(list) > 1 {
+			again = append(again, p)
+			continue
 		}
-		if err := x.ended(p.st, err); err != nil {
+		if err := x.finish(p); err != nil {
 			x.waiting = list[i+1:]
+			return err
+		}
+	}
+	// Some file systems, mostly those of file servers, say only on a flush
+	// that the disk is full, and about every file of the batch, also if all
+	// but one have room. So these are copied again one by one, the smallest
+	// first.
+	sort.SliceStable(again, func(i, j int) bool { return again[i].f.size < again[j].f.size })
+	for _, p := range again {
+		if x.ctx.Err() != nil {
+			x.cut = true
+			return nil
+		}
+		x.count(-p.f.size)
+		n, err := x.load(p.st)
+		if err != nil {
+			n = &pending{st: p.st, err: err}
+		} else {
+			x.flush([]*pending{n})
+		}
+		if err := x.finish(n); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// refill copies files again whose flush said that the disk is full. Some
-// file systems, mostly those of file servers, say so only then, and about
-// every file of the batch, also if all but one have room. So it goes one by
-// one, the smallest first.
-func (x *executor) refill(list []*pending) {
-	if len(list) < 2 {
-		return
+// finish does what is left of a step after the flush.
+func (x *executor) finish(p *pending) error {
+	err := p.err
+	switch {
+	case p.f == nil:
+	case err != nil:
+		x.count(-p.f.size) // the copy is gone
+	case p.st.Op == Replace:
+		err = x.replaceWith(p.st, p.f)
+	default:
+		err = x.copied(p.st, p.f)
 	}
-	var again []*pending
-	for _, p := range list {
-		if p.f != nil && errors.Is(p.err, ErrDiskFull) {
-			again = append(again, p)
-		}
-	}
-	sort.SliceStable(again, func(i, j int) bool { return again[i].f.size < again[j].f.size })
-	for _, p := range again {
-		x.res.Bytes -= p.f.size
-		x.prog.Bytes -= p.f.size
-		n, err := x.load(p.st)
-		if err != nil {
-			p.err = err
-			continue
-		}
-		x.flush([]*pending{n})
-		*p = *n
-	}
+	return x.ended(p.st, err)
 }
 
 // flush makes the files of the steps durable and closes them.
@@ -526,6 +534,9 @@ func (x *executor) noRoom(side Side, p string, size int64, err error) {
 	if !errors.Is(err, ErrDiskFull) {
 		return
 	}
+	if len(x.waiting) > 0 {
+		return // it is tried again once that is done
+	}
 	v := volume{side, x.trees[side].volume(dirOf(p))}
 	if x.room == nil {
 		x.room = make(map[volume]int64)
@@ -535,6 +546,20 @@ func (x *executor) noRoom(side Side, p string, size int64, err error) {
 	}
 }
 
+// freed takes note that size bytes were freed next to p.
+func (x *executor) freed(side Side, p string, size int64) {
+	if len(x.room) == 0 {
+		return
+	}
+	v := volume{side, x.trees[side].volume(dirOf(p))}
+	if room, ok := x.room[v]; ok {
+		x.room[v] = room + size
+	}
+}
+
+// errNoRoom is for a file that is not even tried.
+var errNoRoom = fmt.Errorf("%w: the file is larger than what is left", ErrDiskFull)
+
 // fits returns an error for a file that is larger than what did not fit
 // before. Without this, each large file would be copied until the disk is
 // full.
@@ -543,7 +568,7 @@ func (x *executor) fits(side Side, dir string, size int64) error {
 		return nil
 	}
 	if room, ok := x.room[volume{side, x.trees[side].volume(dir)}]; ok && size > room {
-		return ErrDiskFull
+		return errNoRoom
 	}
 	return nil
 }
@@ -670,7 +695,8 @@ func (x *executor) commit() error {
 		for k, err := range x.trees[i].syncDirs(list) {
 			d := list[k]
 			if err != nil {
-				if n, lerr := x.trees[i].lstat(d); lerr == nil && n.kind == kindDir {
+				n, lerr := x.trees[i].lstat(d)
+				if lerr == nil && n.kind == kindDir || lerr != nil && x.gone(Side(i), d, kindDir) != nil {
 					return fmt.Errorf("filesync: %w", err)
 				}
 				// The folder is not there any more, by our doing or the
@@ -966,6 +992,12 @@ type fetched struct {
 	node node // known after flush
 }
 
+// count adds to the number of bytes copied.
+func (x *executor) count(n int64) {
+	x.res.Bytes += n
+	x.prog.Bytes += n
+}
+
 // fetch copies the file p on side from into a temporary file in dir on side
 // to. The copy is complete when it returns, but not on disk before flush.
 func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, perm fs.FileMode, exact bool) (*fetched, error) {
@@ -984,16 +1016,18 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 		return nil, err // no word about the disk: perhaps the folder is full
 	}
 	ok := false
+	var copied int64
 	defer func() {
 		if !ok {
 			w.Close()
 			x.trees[to].remove(out.tmp)
+			x.count(-copied)
 		}
 	}()
 	h := sha256.New()
 	if n, err := x.pour(io.MultiWriter(w, h), f, src.size, func(n int64) {
-		x.res.Bytes += n
-		x.prog.Bytes += n
+		copied += n
+		x.count(n)
 		x.report()
 	}); err != nil {
 		x.noRoom(to, out.tmp, n, err)
@@ -1209,7 +1243,11 @@ func (x *executor) keepOld(side Side, held, p string, hash digest, n node) error
 		if now, err := t.lstat(held); err != nil || !now.sameStamp(n) {
 			return ErrChanged
 		}
-		return t.remove(held)
+		err := t.remove(held)
+		if err == nil {
+			x.freed(side, held, n.size)
+		}
+		return err
 	}
 	if err := x.oldPlace(side, p); err != nil {
 		return err

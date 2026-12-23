@@ -508,24 +508,25 @@ func (l *local) rmdir(p string) error {
 }
 
 func (l *local) syncDirs(dirs []string) []error {
-	errs := make([]error, 0, len(dirs))
-	for len(dirs) > 0 {
-		n := min(len(dirs), maxFlush)
-		errs = append(errs, l.syncSome(dirs[:n])...)
-		dirs = dirs[n:]
-	}
-	return errs
-}
-
-func (l *local) syncSome(dirs []string) []error {
 	errs := make([]error, len(dirs))
 	if !foldersNeedSync {
 		return errs
 	}
-	var list []flushFile
-	var at []int
+	var open []flushFile
+	var at []int // their places in dirs
+	flush := func() {
+		for k, err := range flushAll(open) {
+			errs[at[k]] = err
+			open[k].Close()
+		}
+		open, at = nil, nil
+	}
 	for i, p := range dirs {
 		f, err := l.openFolder(p)
+		if isTooManyOpen(err) {
+			flush()
+			f, err = l.openFolder(p)
+		}
 		if err != nil {
 			// A folder that may not be opened is not an error.
 			if !errors.Is(err, fs.ErrPermission) {
@@ -533,12 +534,12 @@ func (l *local) syncSome(dirs []string) []error {
 			}
 			continue
 		}
-		defer f.Close()
-		list, at = append(list, flushFile{f, func() error { return syncFolder(f) }}), append(at, i)
+		open, at = append(open, flushFile{f, func() error { return syncFolder(f) }}), append(at, i)
+		if len(open) == maxFlush {
+			flush()
+		}
 	}
-	for k, err := range flushAll(list) {
-		errs[at[k]] = err
-	}
+	flush()
 	return errs
 }
 

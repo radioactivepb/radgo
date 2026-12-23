@@ -135,8 +135,9 @@ type stamp struct {
 	// content had not begun; for a file we wrote, when it was in place.
 	seen int64
 	// unsure means that the file could not be made durable, so a power cut
-	// may still take it away. Until it is settled, its absence is then not
-	// taken for a deletion.
+	// may still take it away or damage it. Until it is settled, its absence
+	// is then not taken for a deletion, nor a change for an edit that may
+	// replace the only good copy.
 	unsure bool
 }
 

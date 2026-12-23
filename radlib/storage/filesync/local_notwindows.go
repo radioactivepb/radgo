@@ -47,6 +47,8 @@ func syncRead(f *os.File) error {
 // syncDirs.
 func movesWait(*folder) bool { return true }
 
+func openForSync(d *folder) (*os.File, error) { return d.root.Open(".") }
+
 // needNotSync reports whether an error that keeps a folder from being
 // opened for syncDirs is none: if we have no right to.
 func (l *local) needNotSync(_ string, err error) bool { return errors.Is(err, fs.ErrPermission) }

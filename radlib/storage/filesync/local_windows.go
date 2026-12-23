@@ -225,16 +225,25 @@ func (l *local) needNotSync(p string, err error) bool {
 	return !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))] && !errors.Is(err, fs.ErrNotExist)
 }
 
-// syncFolder makes the names in a folder durable, and all that happened on
-// the drive before: NTFS has one log for all of it.
-func syncFolder(f *os.File) error {
-	h, err := forWriting(f, syscall.FILE_FLAG_BACKUP_SEMANTICS)
-	if err != nil {
+// openForSync opens a folder for writing, which its flush asks for.
+func openForSync(d *folder) (f *os.File, err error) {
+	err = retry(d, func() error {
+		r, err := d.root.Open(".")
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		h, err := forWriting(r, syscall.FILE_FLAG_BACKUP_SEMANTICS)
+		if err == nil {
+			f = os.NewFile(uintptr(h), d.path)
+		}
 		return err
-	}
-	defer syscall.CloseHandle(h)
-	return syscall.FlushFileBuffers(h)
+	})
+	return f, err
 }
+
+// syncFolder makes the names in a folder durable.
+func syncFolder(f *os.File) error { return f.Sync() }
 
 func flushAll(list []flushFile) []error { return flushEach(list) }
 

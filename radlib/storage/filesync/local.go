@@ -557,7 +557,7 @@ func (l *local) openFolder(p string) (*os.File, error) {
 	if !movesWait(d) {
 		return nil, nil
 	}
-	return d.root.Open(".")
+	return openForSync(d)
 }
 
 func (l *local) volume(dir string) uint64 {

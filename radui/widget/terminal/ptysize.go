@@ -193,8 +193,11 @@ func (v *View) shellEditing() bool {
 		}
 	}
 	if kind != notShell && pg != v.sz.shell {
-		// The first one seen, one started from the shell, or back.
-		v.c.scr.ShellChanged()
+		// Not for the first one seen: it may be in a function of its
+		// own that reads keys, with bracketed paste off for that.
+		if v.sz.shell != 0 {
+			v.c.scr.ShellChanged() // a shell started from the shell, or back
+		}
 		v.sz.shell = pg
 	}
 	on, s := kind != notShell, v.c.scr

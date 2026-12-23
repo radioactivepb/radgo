@@ -49,11 +49,14 @@
 // once a UI Automation client asked for a window or listens for events,
 // or when RADUI_A11Y forces it. Served: names, control types, states,
 // bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
-// ExpandCollapse, Selection and SelectionItem; a basic Text pattern
-// (document and selection ranges, reading by character, word, line and
-// paragraph); focus, property, structure, selection, text and alert
-// events. Not served: scrolling, tables' row and column positions, and
-// text attributes. A password field's value is never read. A menu,
+// ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem;
+// Grid, GridItem, Table and TableItem on tables; a Text pattern
+// (document and selection ranges, reading by character, word, format,
+// line and paragraph, and the attributes and links of Text.Runs);
+// focus, property, structure, selection, text and alert events. Not
+// served: row headers, and a cell of a row that is scrolled out of view
+// (GetItem gives none; scroll to it first).
+// A password field's value is never read. A menu,
 // dropdown list or tooltip that package widget shows in a native popup
 // window is served from that window, as a fragment root of its own whose
 // element is the menu or list: pointing at an open menu finds its items,
@@ -64,6 +67,30 @@
 // Those runners have no screen reader and no real user input:
 // NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
 // yet.
+//
+// # Formatted text
+//
+// Experimental, new in 0.4: Text.Runs says how a text is formatted and
+// where its links are, and each link is also a child node (RoleLink) of
+// the text's node. Linux serves bold, italic, strikethrough, code and
+// spelling errors as AT-SPI text attributes, and the links through
+// Hypertext; it says nothing about headings, lists or quotes, for which
+// AT-SPI has no attribute. Windows serves the same attributes, headings,
+// lists and quotes as styles, and the links. macOS serves bold, italic,
+// code, strikethrough, spelling errors and links in attributed strings,
+// and nothing about headings, lists or quotes. None of this has been
+// heard with Orca, Narrator or VoiceOver yet. Package widget's
+// RichEditor gives its text this way.
+//
+// # Scrolling and tables
+//
+// Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
+// far a node is scrolled and where a cell is in its table, and the
+// ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The
+// Windows adapter serves them. The Linux and macOS adapters ignore them: they
+// send no scroll or table positions and never make those requests.
+// Package widget adds table cell nodes only while the Windows adapter is
+// attached, so Linux and macOS trees have rows without cells, as before.
 //
 // # Opening and the context
 //
@@ -349,6 +376,57 @@ type Text struct {
 	// navigation. They are in text order (by Start) and may be only
 	// the lines on screen.
 	Lines []TextLine
+	// Runs are the stretches of Value that look or act differently from
+	// plain text: in order, not overlapping, and plain between them.
+	// Adapters clamp offsets that are out of range. Leave it nil for a
+	// text that has no formatting at all; an empty slice that is not nil
+	// says the text can have it and has none now.
+	//
+	// Experimental: new in 0.4.
+	Runs []TextRun
+}
+
+// TextAttr is the set of attributes of a TextRun.
+//
+// Experimental: new in 0.4.
+type TextAttr uint16
+
+// TextAttr values.
+const (
+	TextBold TextAttr = 1 << iota
+	TextItalic
+	TextStrikethrough
+	TextCode       // a monospace font
+	TextMisspelled // marked as misspelled or wrong
+)
+
+// TextBlock is the kind of block a TextRun is part of.
+//
+// Experimental: new in 0.4.
+type TextBlock uint8
+
+// TextBlock values.
+const (
+	TextBlockNone TextBlock = iota
+	TextBlockBulleted
+	TextBlockNumbered
+	TextBlockQuote
+	TextBlockCode
+)
+
+// TextRun is a stretch of a Text's Value with the same attributes. Start
+// and End are byte offsets.
+//
+// Experimental: new in 0.4.
+type TextRun struct {
+	Start, End int
+	Attrs      TextAttr
+	// Heading is the heading level, 1 to 6, or 0.
+	Heading int
+	Block   TextBlock
+	// Link is the ID of the RoleLink node, a child of the text's node,
+	// that the run is part of, or 0.
+	Link uint64
 }
 
 // TextLine is one visual line of a Text. Offsets are bytes of Value.
@@ -370,6 +448,46 @@ type TextLine struct {
 	XStart int
 }
 
+// Scroll is the scroll state of a node whose content can be larger than
+// what shows. All in logical pixels. An axis scrolls only when the
+// content is larger than the view on it.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Scroll struct {
+	// X and Y are how far the content is scrolled, from its left and top
+	// edge, also when RightToLeft is set.
+	X, Y float64
+	// ViewW and ViewH are what shows, ContentW and ContentH all there is
+	// to scroll through.
+	ViewW, ViewH, ContentW, ContentH float64
+	// Step is one line; 0 for a default.
+	Step float64
+	// RightToLeft says that the content starts at its right edge, so a
+	// client is told 0 percent there and 100 percent at the left edge.
+	RightToLeft bool
+}
+
+// Grid makes a node with rows and columns known by number. Rows counts
+// every row, also those with no node because they are out of view.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Grid struct{ Rows, Cols int }
+
+// Cell places a table cell or column header in its Grid. Row and Col
+// count from 0; Row is -1 for a column header. Spans of 0 mean 1.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Cell struct{ Row, Col, RowSpan, ColSpan int }
+
 // Node is one element of the interface.
 type Node struct {
 	ID          uint64 // unique within the tree and stable across trees
@@ -385,6 +503,11 @@ type Node struct {
 	Value    *Value // sliders and progress bars
 	Text     *Text  // editable text (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
+	// Scroll, Grid and Cell are Experimental, new in 0.4; see their
+	// types. The Linux and macOS adapters ignore them.
+	Scroll *Scroll // set on a node that scrolls
+	Grid   *Grid   // set on a table
+	Cell   *Cell   // set on a table's cells and column headers
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is
@@ -419,6 +542,19 @@ const (
 	InsertText                          // insert Str at Start
 	DeleteText                          // delete Start to End
 	SetSelection                        // select Start to End (a caret when equal)
+	// ScrollTo scrolls a node that has Scroll to the offsets X and Y,
+	// which the receiver clamps. NaN leaves that axis where it is.
+	// Experimental: new in 0.4; only the Windows adapter sends it.
+	ScrollTo
+	// ScrollBy scrolls a node that has Scroll by X to the right and Y
+	// down (negative: to the left and up) from where it is when the
+	// request arrives; the receiver clamps. Experimental: new in 0.4;
+	// only the Windows adapter sends it.
+	ScrollBy
+	// ScrollIntoView scrolls whatever holds the node until it shows,
+	// without moving focus or selection. Experimental: new in 0.4; only
+	// the Windows adapter sends it.
+	ScrollIntoView
 )
 
 // Request is an assistive technology's request for a node. Text offsets
@@ -434,6 +570,9 @@ type Request struct {
 	Number     float64
 	Str        string
 	Start, End int
+	// X and Y are the new scroll offsets for ScrollTo and the distances
+	// for ScrollBy, in logical pixels. Experimental: new in 0.4.
+	X, Y float64
 }
 
 // Options configures Open. A nil *Options means the zero Options; Open

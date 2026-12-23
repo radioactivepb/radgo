@@ -1184,6 +1184,7 @@ func (g *GridView) Access(c *AccessContext) {
 		c.Node.States |= a11y.MultiSelect
 	}
 	g.accessSections(c)
+	c.Node.Scroll = g.s.access(g.tileH() + g.gap())
 	if g.Tile != nil {
 		return
 	}

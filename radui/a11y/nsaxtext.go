@@ -264,3 +264,27 @@ func axBounds(t *Text, r axRange) (gfx.Rect, bool) {
 	}
 	return out, true
 }
+
+// axStyle is a stretch of an attributed string that has one run: its
+// range in the string's own UTF-16 units.
+type axStyle struct {
+	r axRange
+	TextRun
+}
+
+// axStyles are the runs that the bytes from lo to hi of t touch, plain
+// stretches and runs of line breaks left out.
+func axStyles(t *Text, lo, hi int) (out []axStyle) {
+	at, from := 0, lo // the UTF-16 offset of byte from in the string
+	attrPieces(t, lo, hi, func(r TextRun, start, end int, breaks bool) bool {
+		if breaks || r.Attrs == 0 && r.Link == 0 {
+			return true
+		}
+		at += utf16Len(t.Value[from:], start-from)
+		n := utf16Len(t.Value[start:], end-start)
+		out = append(out, axStyle{axRange{at, n}, r})
+		at, from = at+n, end
+		return true
+	})
+	return out
+}

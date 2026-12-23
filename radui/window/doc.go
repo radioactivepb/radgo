@@ -237,7 +237,9 @@
 // text/rtf ("Rich Text Format") and formats registered under a MIME
 // type's name. Only the accepted type is read. StartDrag drags text,
 // files and links out, and every other type in the formats
-// SetClipboardData writes it as. Explorer's drag image shows over the
+// SetClipboardData writes it as. An image/ type in a drag without a
+// text/uri-list is offered as a temporary file too, for copying only, so
+// Explorer and web pages take the drop. Explorer's drag image shows over the
 // window. A drop is always offered as a copy (files as a link where the
 // source allows no copy): Ctrl and Shift do not change the effect or the
 // cursor. Drop data is refused when it decodes to more than 64 MiB. A
@@ -247,7 +249,13 @@
 // stands for (image/png, image/jpeg, image/gif, image/webp, image/avif,
 // image/bmp, image/svg+xml or image/tiff), whatever its bytes are, and a
 // JPEG, GIF or WebP as image/png too, converted when the app takes that.
-// Not yet: other virtual files (attachments dragged from a mail app) and
-// a drag image for drags out.
+//
+// Other virtual files (attachments and messages from a mail app, files in
+// a zip folder) are offered as text/uri-list. A drop writes them to a
+// temporary folder, at most 1,000 files and folders and 1 GiB, marked as
+// from the Internet, and gives their file URIs; names that Windows cannot
+// keep are changed, and a drop that fails in part fails whole. They are
+// temporary: copy what you keep before the App closes, which removes
+// them. Not yet: a drag image for drags out.
 // PLAN.md "Windows backend" has the details.
 package window

@@ -858,8 +858,12 @@ useful under a headless compositor.
   MIME-named formats) and shows Explorer's drag image; it is untested on
   real Windows (issues #52, #36). A picture dragged from Edge or Chrome
   arrives as a picture (#65), and so should a single picture attached to a
-  mail, which is untested. Not yet: other virtual files dropped from a
-  mail app or a zip folder, and a drag image for drags out. Input methods
+  mail, which is untested. Other virtual files, dropped from a mail app
+  or a zip folder, arrive as a `text/uri-list` of files written to a
+  temporary folder (#65, untested with Outlook and Explorer): copy what
+  you keep before the App closes, which removes them. An image dragged
+  out is offered as a file too (#119), in the same folder. Not yet: a
+  drag image for drags out. Input methods
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
@@ -927,7 +931,13 @@ useful under a headless compositor.
   shown should call `Invalidate`. On macOS, Expand and Collapse reach
   tree rows only, through VoiceOver's disclosure command (VO-\, which
   sets the row's AXDisclosing); an expander's header is pressed. Not
-  yet tried with VoiceOver on a Mac (issue #9).
+  yet tried with VoiceOver on a Mac (issue #9). Scroll positions and
+  table row and column numbers are served on Windows only (Experimental,
+  new in 0.4, untried with Narrator and NVDA): AT-SPI and
+  NSAccessibility ignore them. On Windows a table cell scrolled out of
+  view is not offered until it is scrolled into view, rows drawn with
+  their own widgets (`List.Row`) get no cells, and there are no row
+  headers.
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as

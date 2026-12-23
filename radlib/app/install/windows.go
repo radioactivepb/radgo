@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"syscall"
 	"unicode/utf8"
@@ -130,12 +132,17 @@ func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
 
 func install(ctx context.Context, opt *Options) (*Installation, error) {
 	a := &opt.App
-	src, _, err := sys.source()
-	if err != nil {
-		return nil, fmt.Errorf("install: finding the running program: %w", err)
-	}
-	if managedWindows(src, []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramW6432")}) {
-		return nil, fmt.Errorf("%w (runs from %s)", ErrManaged, src)
+	// The program comes from Options.Files (a setup program) or is the
+	// running one.
+	var src string
+	if opt.Program == "" {
+		var err error
+		if src, _, err = sys.source(); err != nil {
+			return nil, fmt.Errorf("install: finding the running program: %w", err)
+		}
+		if managedWindows(src, []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramW6432")}) {
+			return nil, fmt.Errorf("%w (runs from %s)", ErrManaged, src)
+		}
 	}
 	d := sys.dirs()
 	pf, err := platformRoots(d, a.ID, a.Name)
@@ -154,9 +161,26 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	startLnk := filepath.Join(pf.others[0], shortcutName(a))
 	deskLnk := filepath.Join(pf.others[1], shortcutName(a))
 
+	openProgram := func() (io.ReadCloser, error) {
+		if opt.Program != "" {
+			return opt.Files.Open(opt.Program)
+		}
+		return os.Open(src)
+	}
+	// The running program may be in its place already.
+	inPlace := opt.Program == "" && samePath(src, target)
+
 	// Refuse before writing anything (SR0 M3). Each write checks again.
-	if !samePath(src, target) {
-		if err := w.check(target, func() (string, error) { return hashFile(src) }); err != nil {
+	if !inPlace {
+		sum := func() (string, error) {
+			f, err := openProgram()
+			if err != nil {
+				return "", err
+			}
+			defer f.Close()
+			return hashReader(f)
+		}
+		if err := w.check(target, sum); err != nil {
 			return nil, err
 		}
 	}
@@ -171,6 +195,8 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err := j.checkFiles(); err != nil {
 		return nil, err
 	}
+	sweepTemp(d)
+	j.sweepAside()
 	if _, err := uninstallValues(a, opt, dir, target, 0, sys.now()); err != nil {
 		return nil, err
 	}
@@ -189,8 +215,8 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 	// The program last, so a stopped install leaves no program that
 	// looks installed. Windows always copies: the downloaded copy runs.
-	if !samePath(src, target) {
-		f, err := os.Open(src)
+	if !inPlace {
+		f, err := openProgram()
 		if err != nil {
 			return nil, fmt.Errorf("install: copying the program: %w", err)
 		}
@@ -263,6 +289,16 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
 		}
 	}
+	// Now that the entry names the new uninstaller.
+	before := installedSize(rec)
+	if err := j.removeOld(target); err != nil {
+		return nil, err
+	}
+	if size := installedSize(rec); size != before {
+		if err := winSys.setDWORD(key, "EstimatedSize", sizeKB(size)); err != nil {
+			return nil, fmt.Errorf(`install: registry HKCU\%s: %w`, key, err)
+		}
+	}
 	win32.SHChangeNotify(win32.SHCNE_ASSOCCHANGED, win32.SHCNF_IDLIST, 0, 0)
 	return j.finish()
 }
@@ -281,6 +317,7 @@ func installedSize(r *record) int64 {
 }
 
 func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
+	sweepTemp(d)
 	rs, err := r.roots(d)
 	if err != nil {
 		return err
@@ -293,14 +330,15 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	// Always: the program may have registered types at run time. A
 	// failure here does not stop the removal of files.
 	assocErr := assocSys.unregister(ctx, assoc.App{ID: r.ID, Name: r.Name})
-	var left []string
+	// First: an old version that still runs is moved away, and its entry
+	// is then no leftover.
+	left := rs.removeUpdateFiles()
 	for i := len(r.Files) - 1; i >= 0; i-- {
 		if !rs.removeEntry(r.Files[i]) {
 			left = append(left, r.Files[i].Path)
 		}
 	}
 	left = append(left, rs.stranded...)
-	left = append(left, rs.removeUpdateFiles()...)
 	left = append(left, rs.removeDirs(r.Dirs)...)
 	// Only the entry for this ID, whatever the record lists (SR0 I9).
 	var regErr error
@@ -370,20 +408,88 @@ func replaceAside(w *writer, tmp, path string) error {
 	return nil
 }
 
+// tempName matches the names moveToTemp gives.
+var tempName = regexp.MustCompile(`^radlib-uninstall-[0-9a-f]{16}\.exe$`)
+
+// asideName matches the names replaceAside gives.
+var asideName = regexp.MustCompile(`^\..+\.old-[0-9a-f]{12}$`)
+
+// awayDirs are the folders moveToTemp uses: Temp and, when that is on
+// another volume, the records folder.
+func awayDirs(d *dirs.Dirs) []string {
+	var out []string
+	for _, p := range []string{winSys.tempDir(), recordDir(d)} {
+		if p != "" && filepath.IsAbs(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// sweepTemp removes the programs that earlier uninstalls, of any app
+// that uses this package, left in Temp or the records folder: regular
+// files with a name moveToTemp gives, never through a link. One that
+// still runs cannot be removed and stays for the next time.
+func sweepTemp(d *dirs.Dirs) {
+	for _, dir := range awayDirs(d) {
+		sweepDir(dir, tempName.MatchString)
+	}
+}
+
+// sweepAside removes the old versions that updates over a running program
+// moved aside in the default install folder (see replaceAside), and
+// forgets them.
+func (j *job) sweepAside() {
+	if j.w.roots.custom {
+		return
+	}
+	if fi, err := os.Lstat(j.dir); err != nil || !fi.IsDir() {
+		return
+	}
+	sweepDir(j.dir, asideName.MatchString)
+	j.rec.Files = slices.DeleteFunc(j.rec.Files, func(e entry) bool {
+		if !within(e.Path, j.dir) || !asideName.MatchString(filepath.Base(e.Path)) {
+			return false
+		}
+		_, err := os.Lstat(e.Path)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func sweepDir(tmp string, ours func(name string) bool) {
+	root, err := os.OpenRoot(tmp)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	f, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	names, _ := f.Readdirnames(-1)
+	for _, n := range names {
+		if !ours(n) {
+			continue
+		}
+		if fi, err := root.Lstat(n); err == nil && fi.Mode().IsRegular() {
+			root.Remove(n)
+		}
+	}
+}
+
 // moveToTemp moves the running program out of its folder during an
 // uninstall (SR0 M4): Windows does not let a running program be
 // deleted, but a rename on the same volume works. It goes to
 // %TEMP%\radlib-uninstall-<hex>.exe and stays there until Temp is
-// cleaned. When Temp is on another volume the rename fails and the
-// program stays (LeftoverError).
+// cleaned or this package installs or uninstalls something (sweepTemp).
+// When Temp is on another volume it goes to the records folder in
+// %LOCALAPPDATA% instead, under the same kind of name; when that fails
+// too, the program stays (LeftoverError).
 func moveToTemp(root *os.Root, dir, rel string) error {
 	fi, err := root.Lstat(rel)
 	if err != nil || !fi.Mode().IsRegular() {
 		return errors.New("install: not a file")
-	}
-	tmp := winSys.tempDir()
-	if tmp == "" || !filepath.IsAbs(tmp) {
-		return errors.New("install: no temporary folder")
 	}
 	// os.Root cannot move a file out of its folder, so the rename goes by
 	// path. If a folder on that path was swapped in the meantime (a
@@ -396,8 +502,15 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 	if err != nil || !os.SameFile(fi, pre) {
 		return errors.New("install: the program changed while moving it")
 	}
-	dst := filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe")
-	if err := os.Rename(src, dst); err != nil {
+	var dst string
+	err = errors.New("install: no temporary folder")
+	for _, tmp := range awayDirs(sys.dirs()) {
+		dst = filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe")
+		if err = os.Rename(src, dst); err == nil {
+			break
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if moved, err := os.Lstat(dst); err != nil || !os.SameFile(pre, moved) {

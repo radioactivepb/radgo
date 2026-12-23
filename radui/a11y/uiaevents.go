@@ -219,11 +219,7 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 		if e == nil {
 			continue
 		}
-		props := []struct {
-			changed bool
-			id      int32
-			val     propValue
-		}{
+		props := []propChange{
 			{n.Name != o.Name, uiaNamePropertyID, pStr(n.Name)},
 			{n.Description != o.Description, uiaHelpTextPropertyID, pStr(n.Description)},
 			{n.States&Disabled != o.States&Disabled, uiaIsEnabledPropertyID, pBool(n.States&Disabled == 0)},
@@ -235,13 +231,34 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			{n.Value != nil && o.Value != nil && !sameFloat(n.Value.Now, o.Value.Now), uiaRangeValueValuePropertyID, propNow(n.Value)},
 			{n.Text != nil && o.Text != nil && n.Text.Value != o.Text.Value && n.Role != RolePassword, uiaValueValuePropertyID, pStr(eventText(textOf(n)))},
 		}
+		h, v := axes(n.Scroll)
+		oh, ov := axes(o.Scroll)
+		if n.Scroll != nil && o.Scroll != nil {
+			for _, ax := range []struct {
+				now, was            scrollAxis
+				percent, scrollable int32
+			}{
+				{h, oh, uiaScrollHorizontalScrollPercentPropertyID, uiaScrollHorizontallyScrollablePropertyID},
+				{v, ov, uiaScrollVerticalScrollPercentPropertyID, uiaScrollVerticallyScrollablePropertyID},
+			} {
+				p, can := ax.now.percent(), ax.now.can()
+				props = append(props,
+					propChange{p != ax.was.percent(), ax.percent, pR8(p)},
+					propChange{can != ax.was.can(), ax.scrollable, pBool(can)})
+			}
+		}
+		if n.Grid != nil && o.Grid != nil {
+			props = append(props,
+				propChange{count32(n.Grid.Rows) != count32(o.Grid.Rows), uiaGridRowCountPropertyID, pI4(count32(n.Grid.Rows))},
+				propChange{count32(n.Grid.Cols) != count32(o.Grid.Cols), uiaGridColumnCountPropertyID, pI4(count32(n.Grid.Cols))})
+		}
 		for _, p := range props {
 			if p.changed && e.addRef() {
 				evs = append(evs, uiaEv{kind: evProperty, o: e, id: p.id, val: p.val})
 			}
 		}
 		if n.Text != nil && o.Text != nil && n.Role != RolePassword {
-			if n.Text.Value != o.Text.Value && e.addRef() {
+			if (n.Text.Value != o.Text.Value || !slices.Equal(n.Text.Runs, o.Text.Runs)) && e.addRef() {
 				evs = append(evs, uiaEv{kind: evAutomation, o: e, id: uiaTextTextChangedEventID})
 			}
 			if (n.Text.Caret != o.Text.Caret || n.Text.SelStart != o.Text.SelStart || n.Text.SelEnd != o.Text.SelEnd) && e.addRef() {
@@ -272,6 +289,13 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 	}
 	focus()
 	return evs
+}
+
+// propChange is one property that may have changed.
+type propChange struct {
+	changed bool
+	id      int32
+	val     propValue
 }
 
 // firstExposed is id itself, for walking up from a node to its exposed

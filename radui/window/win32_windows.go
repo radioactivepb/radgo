@@ -167,7 +167,9 @@ type winBackend struct {
 	ole      bool     // OLE is initialised on the UI thread
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	drops    dropFolder
 	dragging bool     // DoDragDrop is running
+	running  *winDrag // the drag it runs
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it
@@ -256,6 +258,7 @@ func (b *winBackend) close() {
 	}
 	b.freeCustomCursors()
 	b.cancelDrag()
+	b.drops.remove() // the files of drops and drags out
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
@@ -369,6 +372,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	up         winRelease // the last release, for a late StartDrag (dnd_windows.go)
 	lastX      float64
 	lastY      float64
 
@@ -730,6 +734,7 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 			win32.SetCapture(ww.hwnd)
 		}
 		ww.held = append(ww.held, btn)
+		ww.up = winRelease{}
 		b.app.push(ButtonEvent{w, btn, true, x, y, b.mods()})
 		return
 	}
@@ -737,6 +742,9 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 		if ww.held[i] == btn {
 			ww.held = append(ww.held[:i], ww.held[i+1:]...)
 			b.app.push(ButtonEvent{w, btn, false, x, y, b.mods()})
+			if len(ww.held) == 0 {
+				ww.released(btn, lp)
+			}
 			break
 		}
 	}

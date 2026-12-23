@@ -16,21 +16,22 @@ import (
 // CF_HDROP, but GetData gives it only between StartOperation and
 // EndOperation of the source's IDataObjectAsyncCapability, and returns
 // when the download is done. The UI thread, and with it the app, can't
-// wait that long, so a thread of its own asks, and the app gets its
-// DropDrop (or DropLeave) when the files are there. Until then the app
+// wait that long, so a thread of its own asks, after Drop has returned,
+// and the app gets its DropDrop (or DropLeave) then. Until that the app
 // knows of a drag over the window that was let go (DropEvent.Released).
 //
-// The source has to be asked before Drop returns: the drag ends for it
-// then, and the new Outlook has no file to give after that. A browser that
-// was asked in time runs the download inside its drag, which so ends only
-// when the file is there. The price is that a source that answers no other
-// calls while it downloads holds the UI thread, as OLE lets go of the data
-// object after Drop, a call to the source; Chromium answers them.
+// Only after Drop has returned, because OLE then releases the data object,
+// a call to the source that the UI thread waits for: a source that takes
+// no calls while it downloads would hold the app up until it is done. And
+// a browser that is asked during Drop downloads inside its drag, and its
+// page takes no clicks until the file is there.
+//
+// The new Outlook fails the first drag of a mail that was not selected
+// before, onto Explorer too, however early or often it is asked.
 
 var (
 	procMarshalToStream     = ole32DnD.Proc("CoMarshalInterThreadInterfaceInStream")
 	procUnmarshalFromStream = ole32DnD.Proc("CoGetInterfaceAndReleaseStream")
-	procCoWait              = ole32DnD.Proc("CoWaitForMultipleHandles")
 	procReleaseMarshal      = ole32DnD.Proc("CoReleaseMarshalData")
 
 	iidIAsyncCapability = comGUID{0x3D8B0590, 0xF691, 0x11D2, [8]byte{0x8E, 0xA9, 0x00, 0x60, 0x97, 0xDF, 0x5B, 0xD4}}
@@ -58,8 +59,7 @@ type lateDrop struct {
 	// is set.
 	list []byte
 	ok   bool
-	// asked is set as the source is asked for the files.
-	asked, done atomic.Bool
+	done atomic.Bool
 }
 
 // queryInterface asks obj for iid; 0 if it has none.
@@ -85,58 +85,35 @@ func (t *dropTarget) fetchLate(data uintptr, effect uint32, list []byte, ok bool
 		return false
 	}
 	stream := startFetch(data, async)
-	// Before the source is asked: until it answers, it may take no other
-	// call, and this one waits for it.
 	comCall(async, dataObjRelease)
 	if stream == 0 {
 		return false
 	}
 	l := &lateDrop{since: time.Now(), list: list, ok: ok}
 	t.late = l
-	msgWin := t.ww.b.msgWin
-	go func() {
-		if files, ok := fetchFiles(stream, effect, &l.asked); ok {
+	b := t.ww.b
+	msgWin := b.msgWin
+	b.fetches = append(b.fetches, func() {
+		if files, ok := fetchFiles(stream, effect); ok {
 			l.list, l.ok = files, true
 		}
 		l.done.Store(true)
 		_ = win32.PostMessage(msgWin, msgLateDrop, 0, 0) // fails once the App is closed
-	}()
-	l.waitAsked()
+	})
+	if b.closed || win32.PostMessage(msgWin, msgLateDrop, 0, 0) != nil {
+		b.startFetches()
+	}
 	return true
 }
 
-// How long Drop waits for the thread to ask the source, and then for the
-// question to reach it. The files often come within the second.
-const (
-	lateDropAsk   = 2 * time.Second
-	lateDropReach = 500 * time.Millisecond
-)
-
-// waitAsked waits until the source has been asked for its files, or has
-// given them. Nothing says when a call has reached another process, so it
-// allows some time for that. COM calls to this thread are answered
-// meanwhile. UI thread.
-func (l *lateDrop) waitAsked() {
-	never, err := win32.CreateEvent(true, false)
-	if err == nil {
-		defer win32.CloseHandle(never)
+// startFetches starts the threads of the drops fetchLate prepared: once
+// Drop has returned, or as the App closes, since a source that was told
+// of an operation has to be told of its end. UI thread.
+func (b *winBackend) startFetches() {
+	for _, f := range b.fetches {
+		go f()
 	}
-	index := new(uint32)
-	pause := func() {
-		const ms = 5
-		if err != nil || procCoWait.Find() != nil {
-			time.Sleep(ms * time.Millisecond)
-			return
-		}
-		procCoWait.Call(0, ms, 1, uintptr(unsafe.Pointer(&never)), uintptr(unsafe.Pointer(index)))
-	}
-	wait := func(limit time.Duration, until *atomic.Bool) {
-		for end := time.Now().Add(limit); !until.Load() && !l.done.Load() && time.Now().Before(end); {
-			pause()
-		}
-	}
-	wait(lateDropAsk, &l.asked)
-	wait(lateDropReach, &l.done)
+	b.fetches = nil
 }
 
 // startFetch starts the operation of a data object whose
@@ -160,10 +137,9 @@ func startFetch(data, async uintptr) uintptr {
 }
 
 // fetchFiles gets CF_HDROP from the data object marshaled into stream, as
-// a text/uri-list, and ends the source's operation. It sets asked just
-// before it asks, and takes as long as the source does. Not on the UI
-// thread.
-func fetchFiles(stream uintptr, effect uint32, asked *atomic.Bool) ([]byte, bool) {
+// a text/uri-list, and ends the source's operation. It takes as long as
+// the source does. Not on the UI thread.
+func fetchFiles(stream uintptr, effect uint32) ([]byte, bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if comInit() {
@@ -177,7 +153,6 @@ func fetchFiles(stream uintptr, effect uint32, asked *atomic.Bool) ([]byte, bool
 		return nil, false
 	}
 	defer comCall(*data, dataObjRelease)
-	asked.Store(true)
 	list, ok := readFiles(*data)
 	if async := queryInterface(*data, &iidIAsyncCapability); async != 0 {
 		hr := uintptr(hrOK)

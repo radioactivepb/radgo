@@ -183,7 +183,10 @@ const (
 // files don't come, follows once they are there, at the point of the
 // release. A DropMove with Released set says that this wait began. For
 // its first 30 seconds the window takes no other drag; after that a new
-// drag ends the wait with DropLeave.
+// drag ends the wait with DropLeave. The new Outlook gives nothing on the
+// first drag of a mail that was not selected before, nor to Explorer then:
+// the user can select the mail first, or drag it again. An attachment
+// tried with it was not offered to other programs at all.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.

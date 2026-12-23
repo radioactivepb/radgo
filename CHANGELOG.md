@@ -16,7 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.4.1)
 
 ### RadUI
-- window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. The new Outlook offers attachments to no other program, so those still can't be dropped.
+- window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. Limits of the new Outlook: the first drag of a mail that was not selected before gives nothing, in Explorer neither (select it first, or drag it again), and an attachment that was tried was not offered to other programs.
 
 ## 0.4.0 (2026-12-23)
 

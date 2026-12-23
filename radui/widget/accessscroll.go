@@ -186,8 +186,7 @@ func (t *Table) accTable() *Table { return t }
 func (t *Table) accessCells(c *AccessContext) func(i int, row *a11y.Node, box gfx.Rect) {
 	ids, r := &t.cellIDs, c.root
 	if ids.aid == 0 {
-		r.nextAID++
-		ids.aid = r.nextAID
+		ids.aid = lastAID.Add(1)
 	}
 	if r.accCellTables == nil {
 		r.accCellTables = map[uint32]*Table{}

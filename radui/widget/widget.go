@@ -452,8 +452,6 @@ func detach(w Widget, r *Root) {
 // after the widget's descendants are detached; Root is nil in it. A
 // widget moved within its tree leaves it and joins it again, so
 // Detached is followed by Attacher's Attached.
-//
-// Experimental: new in 0.3.
 type Detacher interface {
 	Detached()
 }

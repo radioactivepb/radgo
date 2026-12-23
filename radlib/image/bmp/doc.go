@@ -71,8 +71,9 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 (#342). Checked against files written by
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against files written by
 // Pillow and ImageMagick and against hand-built headers for each browser
 // rule, not yet against bmpsuite or a browser oracle (DESIGN.md section
-// 8); awaiting its review pass.
+// 8).
 package bmp

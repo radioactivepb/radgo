@@ -32,13 +32,12 @@
 //
 // # Status
 //
-// Experimental: new in 0.3; the API may change before it is marked
-// stable.
-// Pixel output is pure Go and identical across operating systems in
-// practice; arm64 may differ from amd64 by a level or two in
-// anti-aliased edges, which is what Tolerance is for. Not exercised
-// yet: real app suites outside this module, and HiDPI scales other than
-// 1 and 2.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pixel output is pure Go
+// and identical across operating systems in practice; arm64 may differ
+// from amd64 by a level or two in anti-aliased edges, which is what
+// Tolerance is for. Not exercised yet: real app suites outside this
+// module, and HiDPI scales other than 1 and 2.
 package widgettest
 
 import (

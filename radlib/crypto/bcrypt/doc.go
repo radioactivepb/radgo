@@ -57,7 +57,7 @@
 //
 // # Status
 //
-// Experimental: checked against the OpenBSD/Openwall test vectors,
-// golang.org/x/crypto's vectors and PHP's crypt(), awaiting its review
-// pass (radlib #341).
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against the OpenBSD/Openwall
+// test vectors, golang.org/x/crypto's vectors and PHP's crypt().
 package bcrypt

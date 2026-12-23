@@ -39,7 +39,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
-The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. More than one window in an app has been tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS.
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
@@ -162,6 +162,10 @@ A nil callback means nobody is listening: OnClick, OnChange and the other On... 
 ### Errors
 
 Few calls return errors. NewTheme fails when no UI font is installed (MustTheme panics then). Root.Frame, and so Root.Step(nil), Run and RunWith, return the error of presenting a frame; with a window.Window host that error is fatal (the connection to the display is gone) and window.App.Err reports it too. Run otherwise returns the app's error once it stops. File dialogs answer through window.FileDialogEvent.Err: window.ErrDialogCancelled when the user dismissed the dialog, window.ErrNoFileDialogs where the desktop has no file dialog service.
+
+### Status
+
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 ## Index
 
@@ -2222,8 +2226,6 @@ InsertText inserts s into w at its caret, as the user's own edit, and reports wh
 For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty (for a RichEditor also when it is only U\+FFFC, which stands for a picture), the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus. A disabled widget, or one inside a disabled widget, takes no text and reports false.
 
 The widget does not need the keyboard focus, and the focus does not move. A nil w reports false. Call it from the UI goroutine.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 <details><summary>Example</summary>
 <p>
@@ -6154,23 +6156,17 @@ type CodeEditor struct {
     // (600 ms), such as to ask a language server for hover text and show
     // it with ShowInfo. Not over the gutter, past the end of a line or
     // while a button is held.
-    //
-    // Experimental: new in 0.3.
     OnRest func(offset int)
     // OnTyped, if set, is called after the user typed text at the caret:
     // keys and input-method commits, not paste, drop or a program's
     // edits. A language-server client asks for signature help on its
     // trigger characters here.
-    //
-    // Experimental: new in 0.3.
     OnTyped func(text string)
     // OnTextClick, if set, sees a press of the primary button over the
     // text, with the offset nearest the pointer and the modifiers, before
     // the editor does; returning true consumes it. A language-server
     // client goes to a definition on Ctrl+click (Command+click on macOS)
     // here.
-    //
-    // Experimental: new in 0.3.
     OnTextClick func(offset int, mods window.Mods) bool
     // contains filtered or unexported fields
 }
@@ -6312,8 +6308,6 @@ func (c *CodeEditor) CloseInfo(name string)
 
 CloseInfo closes the info of the given name, if it shows.
 
-Experimental: new in 0.3.
-
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6331,8 +6325,6 @@ func (c *CodeEditor) CompletionsShown() bool
 ```
 
 CompletionsShown reports whether the completion list shows.
-
-Experimental: new in 0.3.
 
 <a name="CodeEditor.Copy"></a>
 ### func (\*CodeEditor) Copy
@@ -6504,8 +6496,6 @@ func (c *CodeEditor) InfoShown(name string) bool
 
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
-Experimental: new in 0.3.
-
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6523,8 +6513,6 @@ func (c *CodeEditor) InsertText(s string)
 ```
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become the document's own. Nothing changes when the editor is read\-only (the InsertText function reports which). The editor does not need the keyboard focus. Call it from the UI goroutine.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 <a name="CodeEditor.LineHeight"></a>
 ### func (\*CodeEditor) LineHeight
@@ -6571,8 +6559,6 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int
 
 OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them).
 
-Experimental: new in 0.3.
-
 <a name="CodeEditor.OffsetRect"></a>
 ### func (\*CodeEditor) OffsetRect
 
@@ -6581,8 +6567,6 @@ func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
 OffsetRect returns the rectangle of the character at off, in window coordinates, one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
-
-Experimental: new in 0.3.
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6654,7 +6638,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -6933,8 +6917,6 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 ```
 
 ShowInfo shows w in a small layer above the text at offset (below it when above is false, or where there is no room above), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (hover true), shown for the text under a resting pointer (OnRest), also closes when the pointer moves away from where it rested and does not go onto the info, and it takes pointer input (to scroll or select its text); other infos, such as a signature shown while typing, never take input. A hover info that comes after the pointer moved on (an answer from a slow server) is not shown; a caller that asks a server drops answers to an earlier OnRest itself.
-
-Experimental: new in 0.3.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7943,8 +7925,6 @@ type DayState struct {
 ## type Detacher
 
 Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
-
-Experimental: new in 0.3.
 
 ```go
 type Detacher interface {
@@ -9958,7 +9938,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10286,7 +10266,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -21542,8 +21522,6 @@ func (a *TextArea) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -22240,8 +22218,6 @@ func (f *TextField) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become spaces. Nothing changes when the field is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s: s goes in whole or not at all (the InsertText function reports which). The field does not need the keyboard focus. Call it from the UI goroutine.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="TextField.MaxLength"></a>
 ### func (\*TextField) MaxLength
 
@@ -22607,8 +22583,6 @@ type TextInputHost interface {
 ## type TextInserter
 
 TextInserter is implemented by widgets that take text at the caret: TextField, TextArea, CodeEditor and RichEditor. Pickers, symbol palettes and snippet menus use it, usually through the InsertText function, which also reports whether the text went in.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 ```go
 type TextInserter interface {

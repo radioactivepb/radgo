@@ -40,7 +40,7 @@
 // spaces and punctuation; a dictionary-based breaker is out of scope.
 // To break inside them at word boundaries, pass [Options] with a
 // [Dictionary] to [NewBreakerOptions], [SegmentsOptions] or
-// [BreaksOptions] (experimental, new in 0.3);
+// [BreaksOptions];
 // [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict] has one for
 // Thai, Lao, Khmer and Myanmar.
 // Nothing else is tailored: there is no hyphenation and no locale option.
@@ -468,8 +468,6 @@ func NewBreaker[T Text](s T) *Breaker[T] {
 
 // NewBreakerOptions is [NewBreaker] with options. A nil o is the same as
 // NewBreaker.
-//
-// Experimental: new in 0.3.
 func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T] {
 	b := &Breaker[T]{s: s}
 	if o != nil {
@@ -565,8 +563,6 @@ func Segments[T Text](s T) iter.Seq[Segment[T]] {
 
 // SegmentsOptions is [Segments] with options. A nil o is the same as
 // Segments.
-//
-// Experimental: new in 0.3.
 func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]] {
 	return func(yield func(Segment[T]) bool) {
 		b := NewBreakerOptions(s, o)
@@ -592,8 +588,6 @@ func Breaks[T Text](s T) []int {
 }
 
 // BreaksOptions is [Breaks] with options. A nil o is the same as Breaks.
-//
-// Experimental: new in 0.3.
 func BreaksOptions[T Text](s T, o *Options) []int {
 	var out []int
 	b := NewBreakerOptions(s, o)

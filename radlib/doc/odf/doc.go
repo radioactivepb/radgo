@@ -26,7 +26,7 @@
 //	err = ss.Write(f)
 //
 // Both write the parts ReadText and ReadSpreadsheet read, so a written
-// file reads back to the same model. (Experimental: new in 0.3.)
+// file reads back to the same model.
 //
 // Not supported: presentations and drawings, encrypted files, writing
 // flat XML files, and recalculating formulas.

@@ -114,8 +114,8 @@
 //
 // # Status
 //
-// Experimental: new in v0.3, outside the compatibility promise until it
-// graduates. Pure Go and platform independent.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pure Go and platform independent.
 //
 // Checked against JSONTestSuite's test_parsing files (Strict accepts every
 // y_ file and rejects every n_ file; JSONC also accepts exactly six n_

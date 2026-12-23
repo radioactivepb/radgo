@@ -54,8 +54,9 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 (#342). Checked against icons written by
-// Pillow 13 and ImageMagick 6.9 (decoded by Pillow) and Chromium's
-// favicon scoring rules, not yet against real-world icon sets or a browser
-// oracle (DESIGN.md section 8); awaiting its review pass.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against icons written by
+// Pillow 13 and ImageMagick 6.9 (decoded by Pillow) and Chromium's favicon
+// scoring rules, not yet against real-world icon sets or a browser oracle
+// (DESIGN.md section 8).
 package ico

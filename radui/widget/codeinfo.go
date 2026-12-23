@@ -68,8 +68,6 @@ func (b *codeInfoBox) Event(e Event) bool {
 
 // OffsetAt returns the text offset nearest p, a point in the editor's
 // coordinates (as PointerEvent.Pos gives them).
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 	if c.Theme() == nil {
 		return 0
@@ -81,8 +79,6 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 // OffsetRect returns the rectangle of the character at off, in window
 // coordinates, one line high; at the end of a line it is one cell wide.
 // It is empty while the editor has no theme (is not in a Root).
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	if c.Theme() == nil {
 		return gfx.Rect{}
@@ -176,8 +172,6 @@ func (c *CodeEditor) restStop() {
 // that comes after the pointer moved on (an answer from a slow server)
 // is not shown; a caller that asks a server drops answers to an earlier
 // OnRest itself.
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool) {
 	r := c.root
 	if r == nil || w == nil {
@@ -211,8 +205,6 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 }
 
 // CloseInfo closes the info of the given name, if it shows.
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) CloseInfo(name string) {
 	for i, in := range c.infos {
 		if in.name == name {
@@ -226,8 +218,6 @@ func (c *CodeEditor) CloseInfo(name string) {
 // InfoShown reports whether the info of the given name shows: the
 // editor closes infos on its own (Escape, scrolling, a click), so a
 // caller that refreshes one asks here first.
-//
-// Experimental: new in 0.3.
 func (c *CodeEditor) InfoShown(name string) bool {
 	return slices.ContainsFunc(c.infos, func(in *codeInfo) bool { return in.name == name })
 }

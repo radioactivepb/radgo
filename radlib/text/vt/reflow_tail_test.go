@@ -200,3 +200,24 @@ func BenchmarkResizeTaller(b *testing.B) {
 		})
 	}
 }
+
+// The newest history row comes back to the screen when what it goes on in
+// has changed, and can change with it. Once it is in the history again it
+// is shown as it is then, not as it was decoded before.
+func TestReflowTailRowShownAnew(t *testing.T) {
+	s := NewScreen(3, 3, &Options{Scrollback: 100})
+	s.Write([]byte("1\r\n2\r\nab漢\r\n3\r\n4"))
+	last := s.HistoryLen() - 1
+	if got := s.hist.get(last); !isSpacer(got[2]) {
+		t.Fatalf("the newest history row is %v, want one that ends in a spacer", got)
+	}
+	s.Write([]byte("\x1b[Hxy\x1b[K\x1b[J")) // over the wide character, and nothing below
+	s.Resize(3, 5)
+	if got := s.Text(Pos{Line: int64(last)}, Pos{Line: int64(last) + 1, Col: 2}); got != "abxy" {
+		t.Errorf("got %q, want %q", got, "abxy")
+	}
+	s.Write([]byte("\x1b[5;1H\n\n")) // the row is in the history again
+	if got := s.hist.get(last); got[2].Rune != 'x' {
+		t.Errorf("the row is shown as %v", got)
+	}
+}

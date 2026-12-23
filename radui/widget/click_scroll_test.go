@@ -283,3 +283,60 @@ func TestPressOnCutComboArrowKeepsContent(t *testing.T) {
 	}
 	unmoved(t, sv, was)
 }
+
+// Typing shows the caret also where it does not move in the window: at
+// the end of a long line or text, and while an input method composes.
+func TestTypingWithStillCaretShowsIt(t *testing.T) {
+	key := func(k window.Key) window.Event { return window.KeyEvent{Key: k, Pressed: true} }
+	field := func(password bool) Widget {
+		f := NewTextField("")
+		if password {
+			f = NewPasswordField("")
+		}
+		f.SetText(strings.Repeat("W", 150))
+		return f
+	}
+	code := NewCodeEditor()
+	code.SetText(strings.Repeat("\n", 300))
+	preedit := window.IMEEvent{Preedit: "ni", CursorBegin: 2, CursorEnd: 2}
+	for _, tc := range []struct {
+		name string
+		w    Widget
+		end  window.Key // moves the caret there first
+		ev   window.Event
+	}{
+		{"letter in a long field", field(false), window.KeyEnd, window.TextEvent{Text: "W"}},
+		{"Backspace in a long field", field(false), window.KeyEnd, key(window.KeyBackspace)},
+		{"letter in a long password", field(true), window.KeyEnd, window.TextEvent{Text: "W"}},
+		{"Delete", field(false), window.KeyHome, key(window.KeyDelete)},
+		{"composing in a field", NewTextField(""), 0, preedit},
+		{"composing in an area", NewTextArea(), 0, preedit},
+		{"composing in a code editor", NewCodeEditor(), 0, preedit},
+		{"Enter in a code editor", code, window.KeyEnd, key(window.KeyEnter)},
+	} {
+		box := WithSize(tc.w, 250, 0)
+		if tc.w == Widget(code) {
+			box = WithSize(tc.w, 250, 120)
+		}
+		r, sv := cutView(t, box, 6, false)
+		at := visible(box)
+		click(r, at.X, at.Y)
+		if tc.end != 0 {
+			ev := window.KeyEvent{Key: tc.end, Pressed: true}
+			if tc.w == Widget(code) {
+				ev.Mods = window.ModCtrl
+			}
+			r.Handle(ev)
+			cut := gfx.Point{Y: sv.Offset().Y - 60}
+			sv.ScrollTo(cut)
+			r.unshown = tc.w // as after a press at the caret
+		}
+		r.Frame()
+		was := sv.Offset()
+		r.Handle(tc.ev)
+		r.Layout()
+		if c := tc.w.(interface{ CaretRect() gfx.Rect }).CaretRect(); sv.Offset() == was || c.Y < 0 || c.Y+c.H > 200 {
+			t.Errorf("%s: caret at %v, out of the window", tc.name, c)
+		}
+	}
+}

@@ -846,26 +846,38 @@ func (r *Root) keyLayer() *Layer {
 // what the user wants.
 func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
 
+// editState is what typing changes in a text widget: the selection (its
+// fixed end and the caret), the length of the text and the text that an
+// input method composes.
+type editState struct {
+	anchor, caret, length int
+	preedit               string
+}
+
 // showTyping returns a function to call once the focused widget has
-// handled a key or typed text: if that moved the caret of a text widget
-// that a press focused without scrolling, the ScrollViews around it
-// scroll to the caret, so that nobody types out of sight. That happens
-// once, as the user may scroll away afterwards. Keys that do not type
-// (Ctrl+C) and empty input method updates leave the caret where it is.
+// handled a key or typed text: if that edited a text widget or moved its
+// caret, and a press had focused it without scrolling, the ScrollViews
+// around it scroll to the caret, so that nobody types out of sight. That
+// happens once, as the user may scroll away afterwards. Other keys
+// (Ctrl+C) and empty input method updates change nothing in the widget.
 func (r *Root) showTyping() func() {
 	w := r.unshown
 	c, ok := w.(interface{ CaretRect() gfx.Rect })
 	if !ok || w != r.focus {
 		return func() {}
 	}
-	caret := func() gfx.Rect { // in w, which may scroll its own text
+	// Not the caret's place alone: that stays the same while a long line
+	// scrolls under it, or while an input method composes.
+	state := func() any {
+		if e, ok := w.(interface{ editState() editState }); ok {
+			return e.editState()
+		}
 		cr, wr := c.CaretRect(), w.WidgetBase().WindowRect()
-		cr.X, cr.Y = cr.X-wr.X, cr.Y-wr.Y
-		return cr
+		return gfx.Point{X: cr.X - wr.X, Y: cr.Y - wr.Y}
 	}
-	was := caret()
+	was := state()
 	return func() {
-		if r.unshown != w || w != r.focus || caret() == was {
+		if r.unshown != w || w != r.focus || state() == was {
 			return
 		}
 		r.unshown = nil

@@ -46,7 +46,7 @@ The package\-level functions and the [Point](<#Point>), [Color](<#Color>) and [U
 
 ### Status
 
-Experimental: the model covers what cad/dxf writes. Blocks, inserts, MTEXT, dimensions and 3D entities are missing.
+Experimental: the model covers what cad/dxf writes. Blocks, inserts, MTEXT, dimensions, 3D entities, and layers frozen in only some viewports are missing.
 
 <details><summary>Example</summary>
 <p>
@@ -623,7 +623,7 @@ type Drawing struct {
 func (d *Drawing) EnsureLayer(name string, c Color)
 ```
 
-EnsureLayer appends a layer named name with colour c to d.Layers unless a layer with exactly that name (case\-sensitive) exists; an existing layer keeps its colour. It takes linear time in the number of layers. d must not be nil.
+EnsureLayer appends a layer named name with colour c to d.Layers unless a layer with exactly that name (case\-sensitive) exists; an existing layer keeps its colour. It takes linear time in the number of layers. To give a layer other settings, append a [Layer](<#Layer>) to d.Layers, or change the entry. d must not be nil.
 
 <details><summary>Example</summary>
 <p>
@@ -644,14 +644,17 @@ func main() {
 	d.EnsureLayer("TEXT", drawing.Color{G: 255})
 	d.EnsureLayer("TEXT", drawing.Color{B: 255}) // exists: kept as it was
 	d.EnsureLayer("text", drawing.Color{B: 255}) // names are compared exactly
-	fmt.Println(d.Layers)
+	for _, l := range d.Layers {
+		fmt.Println(l.Name, l.Color)
+	}
 }
 ```
 
 #### Output
 
 ```
-[{TEXT {0 255 0}} {text {0 0 255}}]
+TEXT {0 255 0}
+text {0 0 255}
 ```
 
 </p>
@@ -767,14 +770,116 @@ EntityStyle implements [Entity](<#Entity>).
 <a name="Layer"></a>
 ## type Layer
 
-Layer is a layer table entry. Entities refer to it by Name through [Style](<#Style>).Layer. DXF layer names are case\-insensitive. cad/dxf keeps the first of names that differ only in case, always has a layer "0" (white; an entry here named "0" does not change it), and writes Color as its nearest colour index ([NearestACI](<#NearestACI>)), not as a true colour.
+Layer is a layer table entry. Entities refer to it by Name through [Style](<#Style>).Layer, and take its colour, lineweight and linetype where theirs are ByLayer ([ACIByLayer](<#ACIByBlock>), [LineweightByLayer](<#ACIByBlock>), an empty linetype). The fields after Color are zero for a plain layer: the default lineweight, a solid line, and on, thawed, unlocked and plotted.
+
+Layer names are case\-insensitive in CAD files, and the writers keep the first of names that differ only in case. Two layers are special:
+
+- Every file has a layer "0". Without an entry of that name it is white and plain. The first entry named "0" gives its settings, and its colour if ACI or TrueColor is set. If neither is, cad/dxf leaves the layer white, and cad/dwg takes Color from the last entry named "0". Layer 0 is the current layer of the files, which CAD programs do not let anyone freeze, so Frozen is written as Off for it.
+- DEFPOINTS (in any case) never plots, whatever NoPlot is: AutoCAD refuses a DXF file where it does. The readers report it as NoPlot.
+
+The readers set ACI, so to give a layer that was read another colour, set ACI to zero (or to the new index) as well as changing Color.
 
 ```go
 type Layer struct {
-    Name  string
+    // Name is what [Style].Layer refers to.
+    Name string
+    // Color is the layer's RGB colour. It is used when ACI is zero (to
+    // choose the index) and when TrueColor is set. The readers give the
+    // palette colour of the index ([ACIColor]), or the true colour of a
+    // DXF layer that has one.
     Color Color
+    // ACI is the AutoCAD Color Index of the layer, 1 to 255. Zero, and any
+    // other value outside that range (ACIByLayer and ACIByBlock, too),
+    // means the index nearest to Color ([NearestACI]). The readers leave it
+    // zero for index 7 with a true colour, since a writer would drop the
+    // true colour.
+    ACI int
+    // TrueColor also writes Color as a 24-bit colour, in DXF files of
+    // R2004 and later. As in Style, it is ignored when the index is 7. DWG
+    // files (R2000) hold only the index.
+    TrueColor bool
+    // Lineweight is the plotted line weight in 1/100 mm of the entities
+    // whose weight is LineweightByLayer. Values that are not one of
+    // [Lineweights] are written as the nearest standard one
+    // ([NearestLineweight]). Zero means the default weight, or 0.00 mm when
+    // Hairline is set. Negative values mean the default weight:
+    // LineweightByLayer and LineweightByBlock have no sense on a layer.
+    Lineweight int
+    // Hairline makes a zero Lineweight the 0.00 mm weight instead of the
+    // default. It has no effect on other values.
+    Hairline bool
+    // Linetype is a linetype name from [Drawing.Linetypes] (any case) for
+    // the entities whose linetype is ByLayer. Empty, "ByLayer", "ByBlock"
+    // and a name with no table entry mean Continuous, a solid line, which
+    // the readers give as empty.
+    Linetype string
+    // Off hides the layer's entities and keeps them out of plots.
+    Off bool
+    // Frozen hides the layer's entities as Off does, and also takes them
+    // out of regeneration, so CAD programs skip them.
+    Frozen bool
+    // Locked keeps the entities visible but guards them against editing.
+    Locked bool
+    // NoPlot keeps the entities visible on screen but out of plots.
+    NoPlot bool
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+A layer that gives its entities a 0.50 mm weight and a dashed line, in a file and back. The entity takes all three from its layer.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/dxf"
+)
+
+func main() {
+	d := &drawing.Drawing{
+		Linetypes: []drawing.Linetype{{Name: "DASHED", Pattern: []float64{5, -3}}},
+		Layers: []drawing.Layer{
+			{Name: "WALLS", ACI: 1, Lineweight: 50, Linetype: "DASHED"},
+			{Name: "NOTES", ACI: 3, NoPlot: true},
+		},
+	}
+	byLayer := drawing.Style{Layer: "WALLS", ACI: drawing.ACIByLayer, Lineweight: drawing.LineweightByLayer}
+	d.Entities = append(d.Entities, &drawing.Line{Style: byLayer, P2: drawing.Point{X: 100}})
+
+	var buf bytes.Buffer
+	if err := dxf.Write(&buf, d, nil); err != nil {
+		fmt.Println(err)
+		return
+	}
+	back, err := dxf.Read(&buf, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, l := range back.Layers {
+		fmt.Printf("%s: ACI %d, weight %d, linetype %q, plots %v\n", l.Name, l.ACI, l.Lineweight, l.Linetype, !l.NoPlot)
+	}
+	fmt.Println(back.Entities[0].EntityStyle().Lineweight == drawing.LineweightByLayer)
+}
+```
+
+#### Output
+
+```
+0: ACI 7, weight 0, linetype "", plots true
+WALLS: ACI 1, weight 50, linetype "DASHED", plots true
+NOTES: ACI 3, weight 0, linetype "", plots false
+true
+```
+
+</p>
+</details>
 
 <a name="Layout"></a>
 ## type Layout

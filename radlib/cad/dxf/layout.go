@@ -29,7 +29,7 @@ func (w *writer) prepareSheets() {
 	if len(w.sheets) == 0 {
 		w.sheets = []sheet{{name: "Layout1"}}
 	} else {
-		w.addLayer(isheet.ViewportLayer, drawing.Color{R: 255, G: 255, B: 255})
+		w.useLayer(isheet.ViewportLayer)
 		// Block record, layout, block, its end and two viewports each.
 		w.extra += 6 * uint64(len(w.sheets))
 	}

@@ -207,8 +207,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 	}
 	for {
 		pool := darwin.PoolPush()
-		// Wait for the first event, no longer than the timeout or the
-		// next frame a window is waiting for; then drain the queue.
+		// Wait for the first event, no longer than the timeout, the next
+		// frame a window is waiting for or the end of a drag's rest; then
+		// drain the queue.
 		limit := timeout
 		if timeout > 0 {
 			limit = max(time.Until(deadline), 0)
@@ -218,6 +219,11 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 				if d := max(time.Until(cw.nextFrame), 0); limit < 0 || d < limit {
 					limit = d
 				}
+			}
+		}
+		if o := b.dnd.own; o != nil && !o.restAt.IsZero() {
+			if d := max(time.Until(o.restAt), 0); limit < 0 || d < limit {
+				limit = d
 			}
 		}
 		if b.loop.Pending() {
@@ -231,6 +237,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			date = darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", limit.Seconds())
 		}
 		b.drain(date)
+		b.shareAtRest()
 		b.loop.Run()
 		held := b.sizing.win != nil && b.sizing.win.frameWait
 		b.pollState()

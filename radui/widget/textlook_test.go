@@ -132,3 +132,42 @@ func TestTextRenderingHost(t *testing.T) {
 		t.Error("NoTextHinting: not plain text")
 	}
 }
+
+type lookPopHost struct{ *popupHost }
+
+func (h *lookPopHost) TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter) {
+	return text.HintingSlight, text.SubpixelRGB, 0
+}
+
+// A popup opened by a frame's own layout has the look from its first frame.
+func TestPopupFirstFrameLook(t *testing.T) {
+	r, host, _ := newPopupRoot(t)
+	r.host = &lookPopHost{host}
+	r.newPopup = func(parent popupWindow, o window.PopupOptions) (popupWindow, error) {
+		p := &popupHost{testHost: newTestHost(1, 1), margin: o.Margin, parent: host, log: &[]string{}, name: "menu"}
+		p.place(o.Anchor, o.Side, o.Width, o.Height)
+		return p, nil
+	}
+	r.SetContent(NewLabel("content"))
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	r.PopupMenuAt([]*MenuItem{{Label: "Illumine"}, {Label: "More"}}, gfx.Rect{X: 40, Y: 180, W: 60, H: 20}, window.PopupBelow, nil)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	l := r.layers[0]
+	pop := l.win.(*popupHost)
+	first := gfx.NewSurface(pop.fb.W, pop.fb.H)
+	copy(first.Pix, pop.fb.Pix)
+	l.pdirty = true
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if n, at := diffPixels(first, pop.fb); n > 0 || pop.presents != 2 {
+		t.Errorf("the second frame (%d presents) differs in %d pixels, first %s", pop.presents, n, at)
+	}
+	if l.textLook != r.textLook || l.textLook.subpixel != text.SubpixelRGB {
+		t.Errorf("popup look %+v, window %+v", l.textLook, r.textLook)
+	}
+}

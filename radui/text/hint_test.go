@@ -366,6 +366,7 @@ func TestGdefMarks(t *testing.T) {
 		{table(1, 5, 4, 1, 3, 3, 2), []int{6, 7}},
 		{table(2, 3, 1, 4, 1, 6, 8, 3, 9, 9, 3), []int{6, 7, 8, 9}},
 		{table(2, 2, 6, 8, 3, 8, 20, 3), []int{6, 7, 8}}, // overlapping ranges
+		{table(2, 2, 9, 0, 1, 1, 8, 3), nil},             // backwards
 		{table(1, 5, 4000), nil},                         // cut short
 	} {
 		var got []int

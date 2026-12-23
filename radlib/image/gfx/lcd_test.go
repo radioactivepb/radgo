@@ -1,6 +1,7 @@
 package gfx
 
 import (
+	"bytes"
 	"math/rand/v2"
 	"testing"
 )
@@ -129,5 +130,75 @@ func BenchmarkLCDMask(b *testing.B) {
 				s.DrawMask(m, 6, 3, RGB(0, 0, 0))
 			}
 		})
+	}
+}
+
+// Random masks, half off the surface, clipped, faded, on any alpha: a
+// clipped draw is part of the full one, and colours stay premultiplied.
+func TestLCDMaskRandom(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(3, 4))
+	for it := range 3000 {
+		w, h := 1+rnd.IntN(9), 1+rnd.IntN(6)
+		m := &Mask{LCD: true, W: w, H: h, Stride: 3*w + rnd.IntN(3), X: rnd.IntN(5) - 2, Y: rnd.IntN(5) - 2}
+		m.Pix = make([]uint8, m.Stride*h)
+		for i := range m.Pix {
+			m.Pix[i] = uint8(rnd.IntN(256))
+			if rnd.IntN(3) == 0 {
+				m.Pix[i] = []uint8{0, 255}[rnd.IntN(2)]
+			}
+		}
+		col := Color{uint8(rnd.IntN(256)), uint8(rnd.IntN(256)), uint8(rnd.IntN(256)), uint8([]int{255, 255, 128, 3}[rnd.IntN(4)])}
+		bgA := uint8([]int{255, 255, 200, 0}[rnd.IntN(4)])
+		setup := func() *Surface {
+			s := NewSurface(24, 16)
+			s.FillRect(Rect{X: 0, Y: 0, W: 14, H: 16}, Color{200, 30, 90, bgA})
+			s.FillRect(Rect{X: 14, Y: 0, W: 10, H: 16}, Color{10, 220, 40, 255})
+			return s
+		}
+		alpha := []float64{1, 1, 0.5}[rnd.IntN(3)]
+		x, y := rnd.IntN(28)-3, rnd.IntN(20)-3
+		full := setup()
+		full.SetAlpha(alpha)
+		full.DrawMask(m, x, y, col)
+		part := setup()
+		cr := Rect{X: float64(rnd.IntN(20)), Y: float64(rnd.IntN(12)), W: float64(1 + rnd.IntN(12)), H: float64(1 + rnd.IntN(8))}
+		part.Save()
+		part.ClipRect(cr)
+		part.SetAlpha(alpha)
+		part.DrawMask(m, x, y, col)
+		part.Restore()
+		base := setup()
+		for py := range 16 {
+			for px := range 24 {
+				in := float64(px) >= cr.X && float64(px) < cr.X+cr.W && float64(py) >= cr.Y && float64(py) < cr.Y+cr.H
+				want := base.Pix[py*base.Stride+px*4:][:4]
+				if in {
+					want = full.Pix[py*full.Stride+px*4:][:4]
+				}
+				got := part.Pix[py*part.Stride+px*4:][:4]
+				if !bytes.Equal(got, want) {
+					t.Fatalf("it %d px %d,%d in=%v got %v want %v", it, px, py, in, got, want)
+				}
+				f := full.Pix[py*full.Stride+px*4:][:4]
+				if f[0] > f[3] || f[1] > f[3] || f[2] > f[3] {
+					t.Fatalf("it %d: not premultiplied %v", it, f)
+				}
+			}
+		}
+		// Equal channels give what the grey mask gives.
+		g := &Mask{W: w, H: h, Stride: w, X: m.X, Y: m.Y, Pix: make([]uint8, w*h)}
+		m2 := &Mask{LCD: true, W: w, H: h, Stride: 3 * w, X: m.X, Y: m.Y, Pix: make([]uint8, 3*w*h)}
+		for i := range g.Pix {
+			g.Pix[i] = uint8(rnd.IntN(256))
+			m2.Pix[3*i], m2.Pix[3*i+1], m2.Pix[3*i+2] = g.Pix[i], g.Pix[i], g.Pix[i]
+		}
+		a, b := setup(), setup()
+		a.SetAlpha(alpha)
+		b.SetAlpha(alpha)
+		a.DrawMask(g, x, y, col)
+		b.DrawMask(m2, x, y, col)
+		if !bytes.Equal(a.Pix, b.Pix) {
+			t.Fatalf("it %d: grey != lcd(r=g=b) col %v alpha %v bgA %d", it, col, alpha, bgA)
+		}
 	}
 }

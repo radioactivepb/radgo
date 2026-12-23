@@ -13,7 +13,8 @@ import (
 // Renderer is not safe for concurrent use; give each window or goroutine
 // its own.
 type Renderer struct {
-	// Budget caps the bytes of cached glyph masks (default 4 MiB). The
+	// Budget caps the bytes of cached glyph masks (default 4 MiB), or
+	// twice that while Subpixel is set, whose masks are larger. The
 	// least recently drawn glyphs are evicted first.
 	Budget int
 
@@ -41,7 +42,7 @@ type Renderer struct {
 	// draws outlines as they are. Layout does not depend on it, and it
 	// may change between draws: both kinds of mask stay cached. With
 	// HintingSlight, stem darkening widens hinted glyphs' vertical stems
-	// only.
+	// only. Experimental: new in 0.4.
 	Hinting Hinting
 	// Subpixel is the order of the screen's subpixels, for text drawn
 	// with subpixel antialiasing: three times the horizontal resolution,
@@ -50,7 +51,9 @@ type Renderer struct {
 	// pixel on a screen with that order. Text on pixels that are not
 	// opaque, in a gradient or pattern, rotated or skewed, over 1024
 	// device pixels, or on a canvas other than a *gfx.Surface is grey all
-	// the same. Experimental: new in 0.4.
+	// the same. Package widget sets it on Painter.Text for a window's
+	// frame: to draw into a surface that is then scaled or saved, use a
+	// Renderer of your own. Experimental: new in 0.4.
 	Subpixel Subpixel
 	// LCDFilter is how Subpixel text spreads colour over neighbouring
 	// subpixels. Experimental: new in 0.4.
@@ -272,6 +275,9 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 	budget := r.Budget
 	if budget <= 0 {
 		budget = 4 << 20
+	}
+	if r.Subpixel != SubpixelNone {
+		budget *= 2 // three bytes a pixel
 	}
 	for r.bytes > budget && r.lru.Len() > 1 {
 		old := r.lru.Back()

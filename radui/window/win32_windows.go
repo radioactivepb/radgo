@@ -236,13 +236,6 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 	case msgWake:
 		m.b.modalTick() // App.Post during a live resize
 		return 0, true
-	case win32.WM_SETTINGCHANGE:
-		if m.b.desk != nil {
-			m.b.desk.refresh()
-		}
-		for _, ww := range m.b.windows {
-			ww.updateSubpixel() // ClearType switched on or off
-		}
 	}
 	return 0, false
 }
@@ -568,6 +561,13 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		b.checkMonitors()
 		ww.placeIME()
 		return 0, true
+	case win32.WM_SETTINGCHANGE:
+		// Every top-level window gets it, but not msgWin: broadcasts
+		// don't reach message-only windows.
+		if b.desk != nil {
+			b.desk.refresh()
+		}
+		ww.updateSubpixel() // ClearType switched on or off
 	case wmDisplayChange:
 		b.checkMonitors()
 		ww.updateSubpixel() // the screen may be turned

@@ -90,7 +90,7 @@ Every function is safe to call from several goroutines at once and keeps no stat
 
 ### Status
 
-Experimental: new in v0.3, outside the compatibility promise until it graduates. Pure Go; it does no I/O, so it behaves the same on every platform.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Pure Go; it does no I/O, so it behaves the same on every platform.
 
 Conformance, checked with the tools as black boxes (their source was not read): Myers scripts are minimal (the same edit distance as diff \-\-minimal, and against an O(N\*M) table in the tests), and Unified output is byte\-identical to diff \-u \-\-minimal (GNU diffutils 3.10) and git diff \-\-no\-index \-\-minimal \-\-no\-indent\-heuristic (git 2.43) in about 97% of random small\-alphabet cases; the rest pick a different one of several shortest scripts. Apply agrees with GNU patch 2.7.6 (patched text, applied and rejected hunks, the printed line, offset and fuzz, .rej contents, \-R and \-N) on 20,000 random cases. A golden set of these answers in testdata runs with the default tests.
 
@@ -353,10 +353,12 @@ String returns "myers", or "Algorithm(n)" for other values.
 
 ApplyOptions control Apply. A nil \*ApplyOptions or the zero ApplyOptions means patch's defaults: a hunk may apply some lines away from where its header says (offset) and may ignore up to DefaultFuzz unchanged lines at each end (fuzz). Apply copies what it needs.
 
+A limit (MaxElements, MaxWork) of zero means its default, a negative one no limit, for trusted input only; a negative Fuzz, which is not a limit, means DefaultFuzz, as zero does.
+
 ```go
 type ApplyOptions struct {
     // Fuzz is the most context lines a hunk may ignore at each end when
-    // it fits nowhere with all of them (patch -F). Zero means
+    // it fits nowhere with all of them (patch -F). Zero or negative means
     // DefaultFuzz; set NoFuzz to require every context line.
     Fuzz int
 
@@ -825,7 +827,7 @@ A LimitError reports that an input went over a limit. It matches ErrTooLarge wit
 ```go
 type LimitError struct {
     // Limit is the name of the option field that was exceeded, such as
-    // "Options.MaxElements" or "ParseOptions.MaxSize".
+    // "MaxElements" or "MaxSize", without the name of its options type.
     Limit string
 
     // Max is the limit's value in effect (after defaults were applied),
@@ -841,7 +843,7 @@ type LimitError struct {
 func (e *LimitError) Error() string
 ```
 
-Error returns a message such as "diff: input exceeds Options.MaxElements (2097152)".
+Error returns a message such as "diff: input exceeds MaxElements (2097152)".
 
 <a name="LimitError.Is"></a>
 ### func (\*LimitError) Is
@@ -921,6 +923,8 @@ String returns "equal", "delete" or "insert", or "Op(n)" for other values.
 
 Options control Slices, Text and Unified. A nil \*Options or the zero Options means all defaults: Myers, the default limits, exact comparison. The functions copy what they need; changing the Options afterwards has no effect, and one Options may be shared by goroutines that do not change it.
 
+A limit (MaxElements, MaxCost, MaxWork) of zero means its default, a negative one no limit, for trusted input only.
+
 ```go
 type Options struct {
     // Algorithm chooses the diff algorithm. Zero means Myers. A value
@@ -974,6 +978,8 @@ type Options struct {
 ## type ParseOptions
 
 ParseOptions control Parse. A nil \*ParseOptions or the zero ParseOptions means the defaults.
+
+A MaxSize of zero means DefaultMaxPatchSize, a negative one no limit, for trusted input only.
 
 ```go
 type ParseOptions struct {
@@ -1419,6 +1425,8 @@ Error returns "diff: line N: msg".
 
 UnifiedOptions control Unified. A nil \*UnifiedOptions or the zero UnifiedOptions means the defaults: Myers, three lines of context, a plain (non\-git) header without timestamps. Unified copies what it needs; changing the options afterwards has no effect.
 
+The limits are those of Options, where a negative value means no limit; a negative Context or Abbrev, which are not limits, means the default, as zero does.
+
 ```go
 type UnifiedOptions struct {
     // Options choose the algorithm, the limits and how lines compare.
@@ -1427,8 +1435,8 @@ type UnifiedOptions struct {
 
     // Context is the number of unchanged lines shown before and after
     // each change, which lets Apply find the place even when the file
-    // has changed elsewhere (diff -U). Zero means DefaultContext; set
-    // NoContext for none.
+    // has changed elsewhere (diff -U). Zero or negative means
+    // DefaultContext; set NoContext for none.
     Context int
 
     // NoContext shows no unchanged lines, whatever Context says
@@ -1474,7 +1482,8 @@ type UnifiedOptions struct {
     OldHash, NewHash string
 
     // Abbrev is the number of hex digits of each object name on the
-    // "index" line. Zero means 7, as git diff --no-index writes.
+    // "index" line. Zero or negative means 7, as git diff --no-index
+    // writes.
     Abbrev int
 }
 ```

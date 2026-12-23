@@ -96,11 +96,14 @@ inc:
 	ADD	$1, R13, R14
 	STLXR	R14, (R12), R15
 	CBNZ	R15, inc
-	CMP	$1024, R13
+	// The low half of the count is the place, the high half the buffer.
+	MOVWU	R13, R14
+	CMP	$1024, R14
 	BGE	notify
+	LSR	$32, R13
+	ADD	R13<<10, R14, R13
 	MOVD	$·stubCalls(SB), R12
-	LSL	$7, R13
-	ADD	R13, R12
+	ADD	R13<<7, R12
 	ADD	$32, RSP, R15
 	MOVD	$0, R14
 copy:
@@ -109,8 +112,34 @@ copy:
 	ADD	$1, R14
 	CMP	$16, R14
 	BLT	copy
+	// Complete: StubCalls may read it.
+	MOVD	$·stubReady(SB), R12
+	ADD	R13<<3, R12
+	MOVD	$1, R14
+	STLR	R14, (R12)
 
 notify:
+	// If this selector is the one SetStubTrigger names, take the name
+	// away and call its function.
+	MOVD	$·stubTriggerSel(SB), R12
+	LDAR	(R12), R11
+	MOVD	(R19), R13
+	CMP	R11, R13
+	BNE	wake
+disarm:
+	LDAXR	(R12), R13
+	STLXR	ZR, (R12), R15
+	CBNZ	R15, disarm
+	CBZ	R13, wake
+	MOVD	$·stubTriggerCall(SB), R12
+	MOVD	0(R12), R16
+	MOVD	8(R12), R0
+	MOVD	16(R12), R1
+	MOVD	24(R12), R2
+	MOVD	32(R12), R3
+	BL	(R16)
+
+wake:
 	// Call the notify function, if set, unless it was called since the
 	// last StubCalls.
 	MOVD	$·stubNotifyFn(SB), R12

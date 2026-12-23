@@ -1,6 +1,6 @@
 # text/semver design (API sketch, revision 2, 2026-12-09)
 
-Status: implemented in `text/semver` (Experimental, radlib #343). This
+Status: implemented in `text/semver` (Stable since radgo 0.4, radlib #343). This
 file is the design record (revision 2, after the review of 4ba7a9b);
 where the code and this file differ, the package doc (`doc.go`) and
 DECISIONS.md are right.
@@ -301,8 +301,8 @@ have none (finding 6), since their inputs are the program's own.
 | desugared bounds (`^MaxUint64.0.0`, IncludePrerelease hyphen upper end) | `math.MaxUint64` | `ErrOverflow` |
 | Inc past MaxUint64 | | `ErrOverflow` |
 
-Zero or negative option fields mean the default; an unknown `Dialect`
-fails every parse with `ErrUnsupported` (fail closed). Parsing is one
+A zero option field means the default and a negative one no limit; an
+unknown `Dialect` fails every parse with `ErrUnsupported` (fail closed). Parsing is one
 pass, O(n), no recursion. `Contains` is O(comparators).
 
 ## 6. Error model

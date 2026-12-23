@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/widget/lspedit"
 ```
 
-Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes.
+Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, colours by meaning (semantic tokens), completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes.
 
 A Workspace runs one server for many editors and starts it again after a crash:
 
@@ -20,11 +20,31 @@ if err != nil { ... }
 root.AddActions(b.Actions()...)
 ```
 
+A program that supports several languages gives Servers a table of lsp.ServerConfig instead. It picks the server by file name, finds the program and the project root, and runs one Workspace for each:
+
+```
+servers := lspedit.NewServers(root, []lsp.ServerConfig{
+	{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.work", "go.mod", ".git"}},
+	{Command: "clangd", Languages: map[string]string{".c": "c", ".h": "c", ".cpp": "cpp"}, RootMarkers: []string{"compile_commands.json", ".git"}},
+}, &lspedit.ServersOptions{OnStatus: showStatus})
+b, err := servers.Open(editor, path, nil)
+if errors.Is(err, lspedit.ErrNoServer) { ... } // the editor works without
+defer servers.Close(ctx)
+```
+
+A language server runs code that the project chooses, such as build scripts and plugins. A program that opens folders from strangers should set ServersOptions.Allow and ask the user before a project's server starts; with Allow nil every project's server is started.
+
+Syntax colours come from the editor's styler (widget/syntax), so they are there with no server.
+
 Attach binds one editor to a Client the program runs itself.
 
 Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
 
-Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). Semantic tokens are not supported yet.
+Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders).
+
+### Semantic tokens
+
+Names get the colour of what the server says they are (a parameter, a constant, a type) over the syntax highlighter's colours, which show at once and stay where the server says nothing. The Binding asks when the document opens, a quarter of a second after the last edit and when the server wants it, one request at a time; it gets only what changed from servers that can give that, and only the lines in view from those that give no more, when the server refuses the whole (gopls does for files over 100,000 bytes) or takes too long over it, or when that is over lsp.Options.MaxSemanticTokens. Until the answer the colours move along with the text. They come from the highlighter's theme; when that changes, call the editor's Restyle, as for the highlighter. Options.SemanticStyle gives other looks, and Options.NoSemanticTokens turns this off. Older versions of gopls give tokens only with lsp.Options.InitializationOptions set to map[string]any\{"semanticTokens": true\}.
 
 ### Status
 
@@ -33,13 +53,21 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
 ## Index
 
 - [Constants](<#constants>)
+- [Variables](<#variables>)
+- [func ThemeStyle(th \*highlight.Theme) func(typ string, mods []string) widget.TextStyle](<#ThemeStyle>)
 - [type Binding](<#Binding>)
   - [func Attach(r \*widget.Root, ed \*widget.CodeEditor, c \*lsp.Client, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Attach>)
   - [func (b \*Binding) Actions() []\*widget.Action](<#Binding.Actions>)
   - [func (b \*Binding) Detach()](<#Binding.Detach>)
   - [func (b \*Binding) Document() \*lsp.Document](<#Binding.Document>)
   - [func (b \*Binding) Editor() \*widget.CodeEditor](<#Binding.Editor>)
+  - [func (b \*Binding) Workspace() \*Workspace](<#Binding.Workspace>)
 - [type Options](<#Options>)
+- [type Servers](<#Servers>)
+  - [func NewServers(r \*widget.Root, table []lsp.ServerConfig, opt \*ServersOptions) \*Servers](<#NewServers>)
+  - [func (s \*Servers) Close(ctx context.Context) error](<#Servers.Close>)
+  - [func (s \*Servers) Open(ed \*widget.CodeEditor, path string, opt \*Options) (\*Binding, error)](<#Servers.Open>)
+- [type ServersOptions](<#ServersOptions>)
 - [type Status](<#Status>)
   - [func (s Status) String() string](<#Status.String>)
 - [type Workspace](<#Workspace>)
@@ -47,6 +75,8 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
   - [func (w \*Workspace) Attach(ed \*widget.CodeEditor, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Workspace.Attach>)
   - [func (w \*Workspace) Client() \*lsp.Client](<#Workspace.Client>)
   - [func (w \*Workspace) Close(ctx context.Context) error](<#Workspace.Close>)
+  - [func (w \*Workspace) Restart()](<#Workspace.Restart>)
+  - [func (w \*Workspace) Status() (Status, string)](<#Workspace.Status>)
 - [type WorkspaceOptions](<#WorkspaceOptions>)
 
 
@@ -62,6 +92,33 @@ const (
 
 )
 ```
+
+## Variables
+
+<a name="ErrNoServer"></a>
+
+```go
+var (
+    // ErrNoServer is Servers.Open's error for a file that no config takes.
+    ErrNoServer = errors.New("lspedit: no language server for this file")
+    // ErrNotAllowed is Servers.Open's error when ServersOptions.Allow
+    // said no.
+    ErrNotAllowed = errors.New("lspedit: the language server was not allowed to start")
+)
+```
+
+<a name="ThemeStyle"></a>
+## func ThemeStyle
+
+```go
+func ThemeStyle(th *highlight.Theme) func(typ string, mods []string) widget.TextStyle
+```
+
+ThemeStyle returns a function for Options.SemanticStyle that gives a token the colour th has for the like in a grammar: a "function" that of the scope "entity.name.function", a "variable" with the modifier "readonly" that of "variable.other.constant", and so on, as VS Code does. A type it does not know, or that th gives only its default colour, gets the zero style, which leaves the syntax highlighter's. th must not be nil.
+
+A Binding without a SemanticStyle uses it with the theme of the editor's styler. Use it for a styler the Binding cannot ask, such as one from widget.CombineStylers.
+
+Experimental: new in 0.4.
 
 <a name="Binding"></a>
 ## type Binding
@@ -81,7 +138,7 @@ type Binding struct {
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
 ```
 
-Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
+Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, semantic tokens its tokens (CodeEditor.SetTokens), completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
 
 Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
 
@@ -121,6 +178,17 @@ func (b *Binding) Editor() *widget.CodeEditor
 
 Editor returns the bound editor.
 
+<a name="Binding.Workspace"></a>
+### func (\*Binding) Workspace
+
+```go
+func (b *Binding) Workspace() *Workspace
+```
+
+Workspace returns the workspace the binding is in, or nil for one that Attach made.
+
+Experimental: new in 0.4.
+
 <a name="Options"></a>
 ## type Options
 
@@ -143,6 +211,105 @@ type Options struct {
     // NoHover turns off hover text; diagnostics still show when the
     // pointer rests on them. NoSignatureHelp turns off signature help.
     NoHover, NoSignatureHelp bool
+    // NoSemanticTokens turns off colours from the server's semantic
+    // tokens.
+    //
+    // Experimental: new in 0.4.
+    NoSemanticTokens bool
+    // SemanticStyle gives the look of a semantic token of a type, such
+    // as "parameter", with modifiers, such as "readonly" (do not modify
+    // mods). A zero field keeps the syntax highlighter's look; Bold and
+    // Italic do nothing. It runs on the UI goroutine when a line is laid
+    // out, so it should be quick; call the editor's Restyle when its
+    // colours change. Nil means ThemeStyle with the theme of the
+    // editor's styler when that is a syntax.Highlighter, or else with a
+    // theme for the editor's light or dark colours, and leaves types
+    // that a highlighter knows as well (keywords, strings, numbers,
+    // operators) to the editor's styler if it has one.
+    //
+    // Experimental: new in 0.4.
+    SemanticStyle func(typ string, mods []string) widget.TextStyle
+}
+```
+
+<a name="Servers"></a>
+## type Servers
+
+Servers runs the language servers of a program from a table: one Workspace for each server and project root, started when the first file needs it. Its methods must be called on the UI goroutine.
+
+Workspaces run until Close, also after their last editor detaches, as servers are slow to start.
+
+Experimental: new in 0.4.
+
+```go
+type Servers struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewServers"></a>
+### func NewServers
+
+```go
+func NewServers(r *widget.Root, table []lsp.ServerConfig, opt *ServersOptions) *Servers
+```
+
+NewServers returns Servers for table. Where two configs take a file, the first one in the table gets it. No server starts yet.
+
+Experimental: new in 0.4.
+
+<a name="Servers.Close"></a>
+### func (\*Servers) Close
+
+```go
+func (s *Servers) Close(ctx context.Context) error
+```
+
+Close stops every server, all at the same time, as Workspace.Close does. It blocks until they have stopped or ctx ends.
+
+<a name="Servers.Open"></a>
+### func (\*Servers) Open
+
+```go
+func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Binding, error)
+```
+
+Open binds ed, whose buffer holds the file at path, to the language server for that file, starting it if needed. The file need not exist yet. A binding of ed to one of these servers, from Open or Workspace.Attach, is detached first, whatever Open then returns. A file can be in one editor at a time: a second one gets an error. Use the binding's Workspace for the server's state.
+
+On an error the Binding is nil: ErrNoServer when no config takes the file, ErrNotAllowed when ServersOptions.Allow refused. A server that is not installed is not an error here: its workspace reports StatusNotInstalled, and the next Open looks for it again.
+
+The project root is found with lsp.FindRoot from the config's RootMarkers. Files outside any project share one server per config. The server's edits (rename, quick fixes) may change files under the root that no editor holds; with no project, or a root that is or holds the home folder, or is a file system root, only open files change.
+
+To follow Go to Definition into another file, attach that editor to this binding's Workspace (Workspace.Attach) rather than calling Open: a dependency has a project root of its own and would get a second server.
+
+Each binding has its own Actions; a program with tabs adds those of the shown editor (Root.AddActions) and removes the others (Root.RemoveActions).
+
+Open reads the file system on the UI goroutine, which can take a while on a network drive.
+
+<a name="ServersOptions"></a>
+## type ServersOptions
+
+ServersOptions configures Servers. The zero value (or nil) is valid.
+
+```go
+type ServersOptions struct {
+    // OnStatus, if set, is told on the UI goroutine when a server's state
+    // changes, as WorkspaceOptions.OnStatus is. command and root say which
+    // server; root is "" for files outside a project. It is also called
+    // from inside Open, before Open returns.
+    OnStatus func(command, root string, s Status, detail string)
+    // Allow, if set, is asked on the UI goroutine before a server is
+    // started for a project. A server runs code that the project chooses
+    // (build scripts, plugins), so a program that opens files from
+    // strangers should not allow every one. It cannot wait for a dialog:
+    // to ask the user, return false, and when they agree (Root.Confirm)
+    // call Open again with Allow saying true. Nil allows every project.
+    Allow func(command, root string) bool
+    // Configure, if set, changes a server's options before each start:
+    // InitializationOptions, Settings, ClientName, OnMessage and so on.
+    // Leave OnApplyEdit alone. It runs off the UI goroutine, and for
+    // several servers at once.
+    Configure func(command, root string, opt *lsp.Options)
 }
 ```
 
@@ -164,6 +331,11 @@ const (
     StatusCrashed                  // the server stopped or failed to start; detail has why
     StatusRestarting               // the server starts again after a pause
     StatusStopped                  // the server stopped for good: Close, or too many crashes
+    // StatusNotInstalled is a start that failed with exec.ErrNotFound.
+    // It is not tried again until Restart.
+    //
+    // Experimental: new in 0.4.
+    StatusNotInstalled
 )
 ```
 
@@ -221,7 +393,29 @@ Client returns the running server's client, or nil.
 func (w *Workspace) Close(ctx context.Context) error
 ```
 
-Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped.
+Close stops the server (shutdown and exit, then by force after lsp.Options.ShutdownTimeout or when ctx ends) and detaches every binding. It blocks until the server has stopped, also one that is still starting.
+
+<a name="Workspace.Restart"></a>
+### func (\*Workspace) Restart
+
+```go
+func (w *Workspace) Restart()
+```
+
+Restart starts the server again: after it was not installed or stopped for good, or to apply new settings to a running one. It forgets earlier crashes. It does nothing after Close.
+
+Experimental: new in 0.4.
+
+<a name="Workspace.Status"></a>
+### func (\*Workspace) Status
+
+```go
+func (w *Workspace) Status() (Status, string)
+```
+
+Status returns the server's state, and the reason of the last failure: it is kept while the server is restarting or stopped, and cleared when a start begins.
+
+Experimental: new in 0.4.
 
 <a name="WorkspaceOptions"></a>
 ## type WorkspaceOptions
@@ -232,7 +426,8 @@ WorkspaceOptions configures a Workspace. The zero value (or nil) is valid.
 type WorkspaceOptions struct {
     // OnStatus, if set, is told on the UI goroutine when the server's
     // state changes. detail is the reason for StatusCrashed (an error,
-    // and the end of the server's standard error) and StatusStopped.
+    // and the end of the server's standard error), StatusStopped and
+    // StatusNotInstalled.
     OnStatus func(s Status, detail string)
     // EditFolders are the folders in which rename, code actions and the
     // server's own edits (workspace/applyEdit) may change files that no

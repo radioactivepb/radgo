@@ -61,8 +61,29 @@ func NewSurface(w, h int) (*Surface, error) {
 	if ref == 0 {
 		return nil, errors.New("darwin: IOSurfaceCreate failed")
 	}
+	setSRGB(ref)
 	stride := int(ffi.Call(Func("IOSurfaceGetBytesPerRow"), ref))
 	return &Surface{Ref: ref, W: w, H: h, Stride: stride}, nil
+}
+
+// setSRGB marks the pixels of the IOSurface ref as sRGB. Without a colour
+// space the window server shows them in the display's own, which on the
+// wide-gamut displays of Macs makes every colour too strong.
+func setSRGB(ref uintptr) {
+	key, name := Global("kIOSurfaceColorSpace"), Global("kCGColorSpaceSRGB")
+	create, list, set := Func("CGColorSpaceCreateWithName"), Func("CGColorSpaceCopyPropertyList"), Func("IOSurfaceSetValue")
+	if key == 0 || name == 0 || create == 0 || list == 0 || set == 0 {
+		return
+	}
+	cs := ffi.Call(create, uintptr(name))
+	if cs == 0 {
+		return
+	}
+	defer CFRelease(cs)
+	if pl := ffi.Call(list, cs); pl != 0 {
+		ffi.Call(set, ref, uintptr(key), pl)
+		CFRelease(pl)
+	}
 }
 
 // Lock maps the surface for CPU access and returns its pixels, valid

@@ -20,7 +20,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/internal/winhook"
+	"git.radon.win/radon/radgo/radui/internal/words"
 )
 
 type uiaRig struct {
@@ -974,6 +976,10 @@ func TestUIAUnits(t *testing.T) {
 // O(line length) per step (review 2, U1). A screen reader picks the
 // count, up to maxMoves.
 func TestUIAMoveLongLine(t *testing.T) {
+	slack := time.Duration(1)
+	if testutil.RaceEnabled {
+		slack = 10 // slower, and CI runs several race jobs on one machine
+	}
 	big := strings.Repeat("word é ", 1<<20/8) // about 1 MB, one line
 	tx := &Text{Value: big}
 	start := time.Now()
@@ -983,7 +989,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 		}
 		enclosing(tx, unit, len(big)/2)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > slack*5*time.Second {
 		t.Fatalf("moves on a 1 MB line took %v", d)
 	}
 	// 200 KB, 2000 Character steps from the middle (the review's shape).
@@ -992,7 +998,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 	if b, n := moveBy(tx, textUnitCharacter, 100<<10, 2000); n != 2000 || b != 100<<10+2000 {
 		t.Errorf("moveBy: %d moved %d", b, n)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > slack*time.Second {
 		t.Fatalf("2000 steps on a 200 KB line took %v", d)
 	}
 }
@@ -1012,7 +1018,12 @@ func TestUIASegIndex(t *testing.T) {
 		ls := strings.LastIndexByte(s[:b], '\n') + 1
 		first := segment.FirstGrapheme[string]
 		if unit == textUnitWord {
-			first = segment.FirstWord[string]
+			first = func(s string) int {
+				for w := range segment.WordsOptions(s, &words.Options) {
+					return len(w)
+				}
+				return 0
+			}
 		}
 		for p := ls; p < len(s); {
 			n := max(first(s[p:]), 1)
@@ -1029,6 +1040,7 @@ func TestUIASegIndex(t *testing.T) {
 		"can't stop 3.14 \U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7 x",
 		"\U0001F469\u200d\U0001F469\u200d\U0001F467 family\u00a0nbsp",
 		"日本語のテキスト。한국어 text",
+		"ภาษาไทย ภาษาไทย\nภาษาไทย",
 		"\n",
 		"x",
 	} {

@@ -340,6 +340,7 @@ var systemdReserved = map[string]bool{
 	"Group": true, "WorkingDirectory": true, "Environment": true,
 	"EnvironmentFile": true, "PassEnvironment": true, "UnsetEnvironment": true,
 	"NotifyAccess": true, "Sockets": true,
+	"ReloadSignal":  true, // Run listens for SIGHUP, the default
 	"RootDirectory": true, "RootImage": true, "RootImageOptions": true,
 	"RootHash": true, "RootHashSignature": true, "RootVerity": true,
 	"MountImages": true, "ExtensionImages": true, "ExtensionDirectories": true,

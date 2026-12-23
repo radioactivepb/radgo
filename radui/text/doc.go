@@ -37,7 +37,7 @@
 // strike, at any size and position through the canvas transform.
 // Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
 // gives the box to fit into a cell. A colour glyph is painted on a
-// surface of its own size and has a fixed work budget, so a hostile font
+// surface of its own size (by radlib's image/gfx/colorglyph) and has a fixed work budget, so a hostile font
 // cannot stall or exhaust memory on any canvas. A glyph over budget (a
 // very large and complex real one can be) is not painted:
 // DrawColorGlyph reports it and the Renderer fills its outline.
@@ -58,8 +58,9 @@
 //   - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35%
 //     for white text, at most 0.69 device pixels, as AppKit does, and
 //     no gamma correction.
-//   - Windows: 60% of the gamma correction for light text; dark text is
-//     drawn plain.
+//   - Windows: a gamma correction measured from Windows' own text, which
+//     makes light text heavier and dark text slightly lighter.
+//     Hinted letters have no horizontal stroke thinner than a pixel.
 //   - Linux and the BSDs: both for dark text, neither for light text.
 //
 // Light text is text in a colour as bright as grey 144 or brighter; the
@@ -73,21 +74,31 @@
 // where the glyph lands, so a partial repaint still matches a full one
 // pixel for pixel.
 //
+// Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like
+// the "slight" hinting of Linux desktops: a small autohinter moves the
+// tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels
+// and their crossbars to where they are sharpest. It ignores the font's
+// own hints and never changes a width or an advance, so layouts are the
+// same with and without. Its rules are based in part on the work of the
+// FreeType Team (https://freetype.org, see NOTICE).
+//
 // # Line breaking
 //
 // Lines wrap at the break opportunities of UAX #14
 // (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces
 // between words, so for them Layout asks radlib/unicode/linebreak/dict,
-// which finds word boundaries with ICU's word lists and algorithm. That
-// package is Experimental: where these scripts wrap may change in any
-// release. It adds about 580 KB to a program (word lists and code). Each
+// which finds word boundaries with ICU's word lists and algorithm. Where
+// these scripts wrap may change in any release, as the lists and the
+// algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each
 // script's list is built the first time text in that script is laid out
 // (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then
 // kept.
 // Text with none of these scripts never loads a list. Build with
 // -tags radui_nodict to leave the word lists out; these scripts then
 // break only at spaces and punctuation, and a word too long for the line
-// is broken between characters.
+// is broken between characters. The widgets and the accessibility tree find
+// words with the same lists, and the tag leaves them out there too: a double
+// click then selects one character.
 //
 // # Units and concurrency
 //
@@ -99,4 +110,9 @@
 // fonts can serve every window and goroutine. Faces and Layouts are plain
 // values: share them read-only, or give each goroutine its own. A Renderer
 // (its glyph cache) and a Catalog are for one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package text

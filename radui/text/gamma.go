@@ -96,14 +96,10 @@ const (
 	// and a grey row under each baseline, and looked bold and blurred on
 	// a screen at scale 1.
 	lookLinux
-	// lookWindows draws dark text plain and gives light text softGamma of
-	// the gamma correction, at every size. Nothing gets stem darkening:
-	// at scale 1 it puts a grey row under the baseline. Fitted to ink on
-	// screen, Segoe UI against WPF's grey text. Light text on dark, by
-	// device pixels per em (plain, all of the correction, WPF): 14 px
-	// 916, about 1270, 1152; 16.5 px 961, -, 1229; 21 px about 1420,
-	// 1776, 1592. Dark text on light, plain and WPF: 14 px 916 and 869,
-	// 21 px 1385 and 1289.
+	// lookWindows changes coverage as Windows' own text does
+	// (windowsTables): dark text on light a little lighter than plain,
+	// light text on dark clearly heavier. Nothing gets stem darkening: at
+	// scale 1 it puts a grey row under the baseline.
 	lookWindows
 	// lookMac draws strokes wider, as macOS does, by an amount that
 	// depends on the size and the lightness of the text (macBold), and
@@ -130,22 +126,20 @@ func lookFor(goos string) textLook {
 func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
 
 // adjustment returns the coverage adjustments (glyphKey.adj) for text in
-// fg. solid is false for a paint that
-// is not one colour, which gets none.
-func (r *Renderer) adjustment(fg gfx.Color, solid bool) uint8 {
+// fg. Hinted text on Linux and the BSDs gets none, as native text there.
+// solid is false for a paint that is not one colour, which gets none
+// either.
+func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 	if !solid {
 		return 0
 	}
 	lv := gammaLevel(fg, true)
 	if !r.NoGamma && !r.NoStemDarkening {
 		switch {
-		case systemLook == lookLinux && lightLevel(lv):
+		case systemLook == lookLinux && (hinted || lightLevel(lv)):
 			return 0
 		case systemLook == lookWindows:
-			if lightLevel(lv) {
-				return lv | adjSoft
-			}
-			return 0
+			return lv | adjWindows
 		case systemLook == lookMac:
 			return adjMac | macLevel(fg)
 		}
@@ -160,8 +154,45 @@ func (r *Renderer) adjustment(fg gfx.Color, solid bool) uint8 {
 	return adj
 }
 
-// softGamma is the part of the gamma correction adjSoft leaves on.
-const softGamma = 0.6
+// windowsTables are DirectWrite's correction of coverage a for text of
+// encoded lightness f: a contrast boost,
+//
+//	b = a(k+1)/(ak+1)
+//
+// then its approximation of blending in linear light,
+//
+//	b + b(1-b)((g0·f + g1)b + g2·f + g3)
+//
+// The five numbers are fitted to pictures of WPF text, Segoe UI with
+// ClearType, on stems that cover 1/6 to 5/6 of a pixel, and give all 35
+// measured values within 2 of 255. The background makes no difference there:
+//
+//	covered  1/6  1/3  1/2  2/3  5/6
+//	black     37   69  106  149  199
+//	grey 64   52   91  127  166  208
+//	grey 102  62  103  140  177  213
+//	grey 128  68  112  149  183  219
+//	grey 160  75  123  158  191  223
+//	grey 204  85  140  175  205  230
+//	white     98  155  191  216  237
+//
+// DirectWrite does this for red, green and blue apart; here one level
+// serves all three.
+var windowsTables = sync.OnceValue(func() *[gammaLevels + 1][256]uint8 {
+	const k, g0, g1, g2, g3 = 0.534, 0.1839, -0.8011, 1.2896, -0.3123
+	t := new([gammaLevels + 1][256]uint8)
+	for lv := range t {
+		f := float64(lv) / gammaLevels
+		slope, base := float64(g0*f)+g1, float64(g2*f)+g3
+		for i := range t[lv] {
+			a := float64(i) / 255
+			b := float64(a*(k+1)) / (float64(a*k) + 1)
+			b += float64(float64(b*(1-b)) * (float64(slope*b) + base))
+			t[lv][i] = uint8(math.Round(float64(255 * b)))
+		}
+	}
+	return t
+})
 
 // applyGamma adjusts m's coverage in place for the luminance level in adj
 // (glyphKey.adj).
@@ -170,11 +201,9 @@ func applyGamma(m *gfx.Mask, adj uint8) {
 	if m == nil || lv == 0 {
 		return
 	}
-	t := gammaTables()[lv-1]
-	if adj&adjSoft != 0 {
-		for i, v := range t {
-			t[i] = uint8(math.Round(float64(i) + softGamma*(float64(v)-float64(i))))
-		}
+	t := &gammaTables()[lv-1]
+	if adj&adjWindows != 0 {
+		t = &windowsTables()[lv-1]
 	}
 	for i, v := range m.Pix {
 		m.Pix[i] = t[v]

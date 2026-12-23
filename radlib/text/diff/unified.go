@@ -12,6 +12,10 @@ import (
 // UnifiedOptions means the defaults: Myers, three lines of context, a
 // plain (non-git) header without timestamps. Unified copies what it
 // needs; changing the options afterwards has no effect.
+//
+// The limits are those of Options, where a negative value means no
+// limit; a negative Context or Abbrev, which are not limits, means the
+// default, as zero does.
 type UnifiedOptions struct {
 	// Options choose the algorithm, the limits and how lines compare.
 	// See Unified for what the comparison options do to the patch.
@@ -19,8 +23,8 @@ type UnifiedOptions struct {
 
 	// Context is the number of unchanged lines shown before and after
 	// each change, which lets Apply find the place even when the file
-	// has changed elsewhere (diff -U). Zero means DefaultContext; set
-	// NoContext for none.
+	// has changed elsewhere (diff -U). Zero or negative means
+	// DefaultContext; set NoContext for none.
 	Context int
 
 	// NoContext shows no unchanged lines, whatever Context says
@@ -66,7 +70,8 @@ type UnifiedOptions struct {
 	OldHash, NewHash string
 
 	// Abbrev is the number of hex digits of each object name on the
-	// "index" line. Zero means 7, as git diff --no-index writes.
+	// "index" line. Zero or negative means 7, as git diff --no-index
+	// writes.
 	Abbrev int
 }
 
@@ -95,7 +100,7 @@ func Unified(oldName, newName string, a, b []byte, opt *UnifiedOptions) (*FilePa
 		return nil, err
 	}
 	if count(a, Lines) > o.MaxElements || count(b, Lines) > o.MaxElements {
-		return nil, &LimitError{Limit: "Options.MaxElements", Max: int64(o.MaxElements)}
+		return nil, &LimitError{Limit: "MaxElements", Max: int64(o.MaxElements)}
 	}
 	context := uo.Context
 	if context <= 0 {

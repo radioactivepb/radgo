@@ -40,7 +40,7 @@ Elsewhere, Open returns ErrUnavailable where there is no Secret Service.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Windows backend is new in 0.3 and untested on real machines.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Windows backend is new in 0.3; saving and deleting a secret was checked by a script on a real Windows 11 PC.
 
 <details><summary>Example</summary>
 <p>

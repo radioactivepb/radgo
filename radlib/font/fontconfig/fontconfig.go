@@ -19,7 +19,7 @@ var (
 	ErrTooLarge = errors.New("fontconfig: configuration too large")
 )
 
-// Default limits, used when the Options field is zero.
+// Default limits, used when the Options field is zero or negative.
 const (
 	DefaultMaxFiles = 1024    // files read, includes counted
 	DefaultMaxBytes = 8 << 20 // bytes read, summed over all files
@@ -63,9 +63,9 @@ type Options struct {
 	Getenv func(string) string
 
 	// MaxFiles caps the number of files read, includes counted
-	// (DefaultMaxFiles when zero). MaxBytes caps their total size, so
-	// also the size of any one file (DefaultMaxBytes). MaxDepth caps
-	// <include> nesting (DefaultMaxDepth). Past a limit Load returns
+	// (DefaultMaxFiles when zero or negative). MaxBytes caps their total
+	// size, so also the size of any one file (DefaultMaxBytes). MaxDepth
+	// caps <include> nesting (DefaultMaxDepth). Past a limit Load returns
 	// what it has read with an error wrapping ErrTooLarge.
 	MaxFiles int
 	MaxBytes int64 // bytes, summed over all files

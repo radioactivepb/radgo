@@ -20,8 +20,21 @@
 // and drag for a block), copy, OSC 8 links opened by Primary+click
 // through Options.OnLink, and search with a widget.FindBar.
 //
+// Box drawing characters, block elements, Braille patterns (U+2500 to
+// U+259F, U+2800 to U+28FF) and the Powerline separators (U+E0B0 to
+// U+E0B3) are drawn by the widget to the exact cell, so lines join
+// across cells and rows at any scale; Options.FontBoxDrawing uses the
+// font's glyphs instead. Printing and PDF output always use the font's.
+//
 // Images (kitty graphics, sixel) are not drawn; their cells show as
-// blanks. Box-drawing characters come from the font.
+// blanks.
+//
+// # Repainting
+//
+// After a change the widgets repaint only the rows that look different,
+// and rows that scrolled are copied rather than drawn again. To keep rows
+// apart, a glyph taller than its row is cut at the row's edge, and one
+// much wider than its cell a cell's width past it.
 //
 // # Security
 //
@@ -37,9 +50,11 @@
 //
 // # Platforms
 //
-// View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its
-// tests run once on a Mac), ConPTY on Windows (run only on CI runners,
-// with an open bug, radgo #56). Attach takes any stream, so a View works
+// View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (tested
+// on GitHub's Macs), ConPTY on Windows (tested on CI runners). The view
+// was also tried by hand on Windows 11 and macOS (0.3); resizing left
+// copies of lines on Windows; fixed since, and resizing passed on the
+// final 0.3 code, apart from the leftovers in #151. Attach takes any stream, so a View works
 // without a pty too (an ssh session, a serial port).
 //
 // # Status

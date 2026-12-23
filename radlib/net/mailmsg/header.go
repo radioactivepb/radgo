@@ -15,6 +15,9 @@ const (
 	// lineWidth is the line length a header aims for (RFC 5322 section
 	// 2.1.1: 78 characters, without the CRLF).
 	lineWidth = 78
+	// encodedLineWidth is the limit for a header line that holds an
+	// encoded word (RFC 2047 section 2).
+	encodedLineWidth = 76
 	// maxLine is the hard line limit of RFC 5322, without the CRLF.
 	maxLine = 998
 	// maxWord is the longest encoded word RFC 2047 allows.
@@ -25,12 +28,14 @@ const (
 )
 
 // field builds one header field, folding it at the spaces between atoms
-// so lines stay within lineWidth where the atoms allow.
+// so lines stay within lineWidth, or encodedLineWidth for lines with an
+// encoded word, where the atoms allow.
 type field struct {
-	b      strings.Builder
-	col    int // characters on the current line
-	start  int // col where the line has no atom yet and no fold may come
-	tooBig bool
+	b       strings.Builder
+	col     int  // characters on the current line
+	start   int  // col where the line has no atom yet and no fold may come
+	encoded bool // the current line may hold an encoded word
+	tooBig  bool
 }
 
 func newField(name string) *field {
@@ -42,13 +47,26 @@ func newField(name string) *field {
 	return f
 }
 
+// fold starts a new line.
+func (f *field) fold() {
+	f.b.WriteString("\r\n")
+	f.col, f.start = 0, 0
+	f.encoded = false
+}
+
 // atom adds s, which must not be split, after a space; it folds first
 // when s does not fit on the current line.
 func (f *field) atom(s string) {
-	if f.col > f.start && f.col+1+len(s) > lineWidth {
-		f.b.WriteString("\r\n")
-		f.col, f.start = 0, 0
+	// Text that only looks like an encoded word counts as one.
+	encoded := strings.Contains(s, "=?")
+	limit := lineWidth
+	if f.encoded || encoded {
+		limit = encodedLineWidth
 	}
+	if f.col > f.start && f.col+1+len(s) > limit {
+		f.fold()
+	}
+	f.encoded = f.encoded || encoded
 	f.b.WriteByte(' ')
 	f.b.WriteString(s)
 	f.col += 1 + len(s)
@@ -57,9 +75,9 @@ func (f *field) atom(s string) {
 	}
 }
 
-// room returns how many characters fit after a space on the current
-// line.
-func (f *field) room() int { return lineWidth - f.col - 1 }
+// room returns how many characters of an encoded word fit after a space
+// on the current line.
+func (f *field) room() int { return encodedLineWidth - f.col - 1 }
 
 // words adds s as RFC 2047 encoded words, each sized to fit its line.
 func (f *field) words(s string) {
@@ -67,8 +85,7 @@ func (f *field) words(s string) {
 	for s != "" {
 		n := f.room()
 		if n < minWord && f.col > f.start {
-			f.b.WriteString("\r\n")
-			f.col, f.start = 0, 0
+			f.fold()
 			n = f.room()
 		}
 		n = min(max(n, minWord), maxWord)

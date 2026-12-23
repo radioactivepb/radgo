@@ -77,7 +77,7 @@
 // standard (version 0.9.0) and GLib's code, and are tested in a temporary
 // cache only; sharing with Nautilus, Dolphin and Thunar has not yet been
 // checked on a real desktop. The macOS and Windows private cache is
-// compile-checked only.
+// tested on GitHub's machines only.
 package thumbnail
 
 import (

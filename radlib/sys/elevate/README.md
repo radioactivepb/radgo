@@ -16,7 +16,7 @@ Your helper's commands can be called by any program the user runs, once the user
 
 ### Where the helper must live
 
-Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount; on Windows it must be an .exe \(with a PE header\) on a fixed drive, named by its own final path \(no short names, links or junctions\), whose file, folder and every folder above it only SYSTEM, Administrators and TrustedInstaller can change or own, such as Program Files; an existing \<name\>.exe.manifest or .config beside it must be admin\-only too, and a \<name\>.exe.local is refused. DLLs the program loads from its own folder must also be admin\-only: the rule checks the folder, not each file in it. On Windows, Start holds the program and its folders open, sharing read only, from the check until the helper has answered, so nothing on the path can be replaced in between. An external USB hard disk counts as a fixed drive on Windows, and its owners and access lists may have been written on another PC, so they prove little there: never point Path at a drive the user can plug in, and install the helper under Program Files. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
+Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount \(on macOS also no network volume, and no access list on the way that lets anyone but root change something; see "macOS" for where that leaves\); on Windows it must be an .exe \(with a PE header\) on a fixed drive, named by its own final path \(no short names, links or junctions\), whose file, folder and every folder above it only SYSTEM, Administrators and TrustedInstaller can change or own, such as Program Files; an existing \<name\>.exe.manifest or .config beside it must be admin\-only too, and a \<name\>.exe.local is refused. DLLs the program loads from its own folder must also be admin\-only: the rule checks the folder, not each file in it. On Windows, Start holds the program and its folders open, sharing read only, from the check until the helper has answered, so nothing on the path can be replaced in between. An external USB hard disk counts as a fixed drive on Windows, and its owners and access lists may have been written on another PC, so they prove little there: never point Path at a drive the user can plug in, and install the helper under Program Files. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
 
 ### Writing a helper
 
@@ -50,11 +50,21 @@ The rules for commands:
 - Package init functions and package\-level variables run before main, so before Serve resets the environment. Nothing they do in the helper program, or in a package it imports, may depend on the environment, start a program or open a file.
 - Bound every count, size and loop, and respect ctx: when the caller goes away, Serve cancels it and exits 5 s later regardless.
 
-Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. On Linux it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off \(and refuses to start where root may not do that\); the limit on open files stays the caller's, so an open can fail. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
+Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. On Linux and macOS it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off \(and refuses to start where root may not do that\); the limit on open files stays the caller's, so an open can fail. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
 
 ### Windows
 
 Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. When an administrator approves the prompt with their own account, the helper runs as that account; if Windows does not let it open the user's process, the closed pipes end it. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
+
+### macOS
+
+Start asks for the right system.privilege.admin and then runs the helper with AuthorizationExecuteWithPrivileges. Apple has deprecated that function since macOS 10.7 but offers nothing else that works without a signed, installed helper tool. It is looked up when Start runs: on a macOS release without it Start returns ErrUnsupported. It does not work in an app that uses the App Sandbox.
+
+Members of the admin group, which is what most Mac users are, may change /Applications without a password, so Start refuses a helper anywhere in it, an app's own executable included. Put the helper, by an installer package, in a folder of its own that root owns, such as "/Library/Application Support/\<app\>" or /Library/PrivilegedHelperTools, and name it in Options.Path.
+
+macOS keeps nothing of the approval: every Start asks again. It has no way to take the dialog down, so when ctx ends first the dialog stays until the user answers it, and the answer then starts nothing. A failed start \(a helper that ends before its first frame, or a system tool that cannot run it\) leaves an entry in the process table until this program exits. While macOS starts the helper, for a moment once the dialog is answered, C code in this program sees a short environment and starting other programs waits.
+
+The system starts the helper as root with the caller's environment, real user ID and terminal. Start hands over a short environment, but another program could start the helper through a dialog of its own. So Serve, still first in main, starts the program again in place: as root in every respect, in a session of its own, with a fixed environment, signals at their defaults and only stdin, stdout and stderr open. Until then package variables and init functions have run with the caller's environment, twice in all.
 
 ### The channel
 
@@ -62,7 +72,7 @@ Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxM
 
 ### Status
 
-Experimental: new in 0.3, not yet run on real machines \(0.3 smoke list\). This build supports Linux \(pkexec\) and Windows \(UAC\); macOS returns ErrUnsupported.
+Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved and cancelled the real dialog; on Windows a person has approved the real prompt but not cancelled it; the prompts of Linux have not been tried that way.
 
 <details><summary>Example</summary>
 <p>
@@ -248,9 +258,9 @@ IsHelper reports whether args \(os.Args\) start a helper: args\[1\] is HelperArg
 func Serve(ctx context.Context, s *Server) error
 ```
 
-Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to /, the umask to 022 and the resource limits \(Linux; see the package doc\), opens the channel \(stdin and stdout on Linux, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
+Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to /, the umask to 022 and the resource limits \(Linux and macOS; see the package doc\), opens the channel \(stdin and stdout on Linux and macOS, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
 
-When the caller goes away while a handler runs, Serve cancels the handler's ctx and exits the process with status 2 if the handler has not returned 5 s later. Serve writes no files and no logs.
+When the caller goes away while a handler runs, Serve cancels the handler's ctx and exits the process with status 2 if the handler has not returned 5 s later. Serve writes no files and no logs. On macOS it first starts the program again in place \(see the package doc\).
 
 <a name="Caller"></a>
 ## type Caller
@@ -470,14 +480,14 @@ type Server struct {
     // Commands are the only commands; any other ends the session. There
     // are no built-in commands.
     Commands map[string]Handler
-    // MaxMessage caps a frame either way, in bytes. Zero means
+    // MaxMessage caps a frame either way, in bytes. Zero or negative means
     // DefaultMaxMessage; at most 64 MiB.
     MaxMessage int
     // IdleTimeout ends the helper after this long without a call. Zero
-    // means DefaultIdleTimeout.
+    // or negative means DefaultIdleTimeout.
     IdleTimeout time.Duration
     // MaxLifetime: after this long the helper takes no new call. Zero
-    // means DefaultMaxLifetime.
+    // or negative means DefaultMaxLifetime.
     MaxLifetime time.Duration
     // CheckArgs checks the helper's arguments after HelperArg
     // (Options.Args), which any program the user runs can choose. Nil

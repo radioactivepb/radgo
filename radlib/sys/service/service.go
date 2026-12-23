@@ -131,6 +131,29 @@ type Config struct {
 	// kills a Type=notify service that never reports ready when its start
 	// timeout (90 s by default) runs out.
 	Notify bool
+	// Reload says the program takes reload requests: it calls Run with
+	// RunOptions.OnReload, or handles SIGHUP (Unix) or a parameter
+	// change (Windows) itself. Reload, "systemctl reload" and the like
+	// then ask it to read its settings again. Leave it false for other
+	// programs: SIGHUP ends a program that does not handle it.
+	//
+	// On systemd 253 and later a service that also sets Notify is
+	// Type=notify-reload, so a reload is finished when OnReload has
+	// returned (a program that does not use Run must send RELOADING=1
+	// with MONOTONIC_USEC, and READY=1). It counts as failed after the
+	// start timeout (TimeoutStartSec, 90 s by default), though OnReload
+	// goes on; Notifier.ExtendTimeout asks for more time. Otherwise the
+	// unit sends SIGHUP with an ExecReload line, and a reload can count
+	// as finished as soon as the signal is sent. Set Notify too, so that
+	// systemd sends no request before the program is ready for it.
+	//
+	// launchd has no reload command: on macOS the setting is noted in
+	// the plist, and Reload sends the signal. Windows has no such
+	// setting: a program that calls Run with OnReload tells the SCM that
+	// it takes the request.
+	//
+	// Experimental: new in 0.4.
+	Reload bool
 	// Listen asks systemd to open sockets and start the service on the
 	// first connection (a .socket unit). Linux only; Install returns
 	// ErrUnsupported elsewhere when it is set. The service reads the
@@ -239,6 +262,16 @@ var (
 	// ErrNeedsElevation is returned when the call needs root or an
 	// administrator. It matches fs.ErrPermission.
 	ErrNeedsElevation = fmt.Errorf("service: needs root or administrator rights: %w", fs.ErrPermission)
+	// ErrNoReload is returned by Reload for a service that does not take
+	// reload requests.
+	//
+	// Experimental: new in 0.4.
+	ErrNoReload = errors.New("service: does not take reload requests")
+	// ErrNotRunning is returned by Reload for a service that is not
+	// running, or is stopping. It reads its settings at the next start.
+	//
+	// Experimental: new in 0.4.
+	ErrNotRunning = errors.New("service: not running")
 	// ErrUnsafeExec is returned by Install for a System service whose
 	// program could be changed by users other than root or administrators.
 	ErrUnsafeExec = errors.New("service: program can be changed by users other than root or administrators")

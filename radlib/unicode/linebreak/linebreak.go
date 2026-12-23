@@ -40,7 +40,7 @@
 // spaces and punctuation; a dictionary-based breaker is out of scope.
 // To break inside them at word boundaries, pass [Options] with a
 // [Dictionary] to [NewBreakerOptions], [SegmentsOptions] or
-// [BreaksOptions] (experimental, new in 0.3);
+// [BreaksOptions];
 // [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict] has one for
 // Thai, Lao, Khmer and Myanmar.
 // Nothing else is tailored: there is no hyphenation and no locale option.
@@ -66,6 +66,7 @@ package linebreak
 import (
 	"iter"
 
+	"git.radon.win/radon/radgo/radlib/internal/sarun"
 	"git.radon.win/radon/radgo/radlib/internal/utf8g"
 )
 
@@ -457,7 +458,7 @@ type Breaker[T Text] struct {
 	st   state
 	done bool
 	dict Dictionary // nil: SA runs follow LB1
-	sa   *saRun     // scratch for dict, allocated at the first SA run
+	sa   *sarun.Run // scratch for dict, allocated at the first SA run
 }
 
 // NewBreaker returns a Breaker positioned at the start of s.
@@ -467,8 +468,6 @@ func NewBreaker[T Text](s T) *Breaker[T] {
 
 // NewBreakerOptions is [NewBreaker] with options. A nil o is the same as
 // NewBreaker.
-//
-// Experimental: new in 0.3.
 func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T] {
 	b := &Breaker[T]{s: s}
 	if o != nil {
@@ -523,11 +522,11 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 			// window starts here, which clears the queue.
 			// Only a break between two SA units can be queued, so
 			// only LB28 (AL × AL) and LB9 are overridden.
-			if queued(b.sa, pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
+			if b.sa != nil && b.sa.At(pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
 				res = allowBreak
 			}
-			if b.sa == nil || pos >= b.sa.end {
-				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saStart(cur, b.st.prev.cl) {
+			if b.sa == nil || pos >= b.sa.End {
+				if (b.sa != nil && b.sa.Cont && pos == b.sa.End) || saStart(cur, b.st.prev.cl) {
 					startRun(b, pos)
 				}
 			}
@@ -564,8 +563,6 @@ func Segments[T Text](s T) iter.Seq[Segment[T]] {
 
 // SegmentsOptions is [Segments] with options. A nil o is the same as
 // Segments.
-//
-// Experimental: new in 0.3.
 func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]] {
 	return func(yield func(Segment[T]) bool) {
 		b := NewBreakerOptions(s, o)
@@ -591,8 +588,6 @@ func Breaks[T Text](s T) []int {
 }
 
 // BreaksOptions is [Breaks] with options. A nil o is the same as Breaks.
-//
-// Experimental: new in 0.3.
 func BreaksOptions[T Text](s T, o *Options) []int {
 	var out []int
 	b := NewBreakerOptions(s, o)

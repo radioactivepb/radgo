@@ -147,8 +147,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 (#343) and not yet reviewed; the API may
-// still change before it graduates to Stable (API.md). Pattern
-// matching and Ignore are checked against git 2.43.0 (check-ignore)
-// and brace expansion against bash 5.2 on the corpus in testdata.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Pattern matching and Ignore are checked
+// against git 2.43.0 (check-ignore) and brace expansion against bash 5.2
+// on the corpus in testdata.
 package glob

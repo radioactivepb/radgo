@@ -441,3 +441,80 @@ func TestQuitChord(t *testing.T) {
 		}
 	}
 }
+
+// TestModalQuit: what Command-Q does while a modal window is open
+// (#116).
+func TestModalQuit(t *testing.T) {
+	cmdQ := Shortcut{Mods: ModSuper, Key: KeyQ}
+	cmdShiftQ := Shortcut{Mods: ModSuper | ModShift, Key: KeyQ}
+	file := func(it MenuItem) []MenuItem {
+		return []MenuItem{{Label: "File", Submenu: []MenuItem{it}}}
+	}
+	quit := func(sc Shortcut, disabled bool) []MenuItem {
+		return file(MenuItem{Label: "Quit", ID: 1, Role: MenuRoleQuit, Shortcut: sc, Disabled: disabled})
+	}
+	tests := []struct {
+		name  string
+		menus []MenuItem
+		want  quitAnswer
+	}{
+		{"no menus", nil, quitNow},
+		{"standard Quit", file(MenuItem{Label: "Open", ID: 1}), quitNow},
+		{"role Quit", quit(Shortcut{}, false), quitNow},
+		{"role Quit, own Cmd+Q", quit(cmdQ, false), quitNow},
+		{"role Quit disabled", quit(Shortcut{}, true), quitNothing},
+		{"role Quit disabled, own Cmd+Q", quit(cmdQ, true), quitNothing},
+		{"role Quit on other keys", quit(cmdShiftQ, false), quitNow},
+		{"Quit without the role", file(MenuItem{Label: "Quit", ID: 1, Shortcut: cmdQ}), quitNow},
+		{"Exit Notes without the role", file(MenuItem{Label: "Exit Notes", ID: 1, Shortcut: cmdQ}), quitNow},
+		{"Quit without the role, disabled", file(MenuItem{Label: "Quit", ID: 1, Shortcut: cmdQ, Disabled: true}), quitNothing},
+		{"role Quit disabled for the dialog", file(MenuItem{Label: "Beenden", ID: 1, Role: MenuRoleQuit, Disabled: true, ForModal: true}), quitNow},
+		{"Quit without the role, disabled for the dialog", file(MenuItem{Label: "Quit", ID: 1, Shortcut: cmdQ, Disabled: true, ForModal: true}), quitNow},
+		{"app item disabled for the dialog", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdQ, Disabled: true, ForModal: true}), quitToApp},
+		{"app item", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdQ}), quitToApp},
+		{"app item disabled", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdQ, Disabled: true}), quitToApp},
+		{"app item, deeper", file(MenuItem{Label: "More", Submenu: []MenuItem{{Label: "Queue", ID: 1, Shortcut: cmdQ}}}), quitToApp},
+		{"app item Cmd+Shift+Q", file(MenuItem{Label: "Queue", ID: 1, Shortcut: cmdShiftQ}), quitNow},
+		{"settings item", file(MenuItem{Label: "Settings", ID: 1, Role: MenuRoleSettings, Shortcut: cmdQ}), quitToApp},
+		{"app item beside role Quit", []MenuItem{{Label: "File", Submenu: []MenuItem{
+			{Label: "Queue", ID: 1, Shortcut: cmdQ},
+			{Label: "Quit", ID: 2, Role: MenuRoleQuit, Disabled: true},
+		}}}, quitToApp},
+	}
+	for _, tt := range tests {
+		if got := modalQuit(planMenuBar("Feed", tt.menus)); got != tt.want {
+			t.Errorf("%s: modalQuit = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+	// A dialog inside the window is known by the item alone.
+	for _, forModal := range []bool{false, true} {
+		plan := planMenuBar("Feed", file(MenuItem{Label: "Quit", ID: 1, Role: MenuRoleQuit, Disabled: true, ForModal: forModal}))
+		if got := quitForModal(plan); got != forModal {
+			t.Errorf("ForModal %v: quitForModal = %v", forModal, got)
+		}
+	}
+	if got := modalQuit(nil); got != quitNow {
+		t.Errorf("no bar: modalQuit = %d", got)
+	}
+}
+
+// The app's own Quit item is known as such: it works while a native
+// sheet is open, as the standard one does.
+func TestPlanQuitItem(t *testing.T) {
+	var quits []nativeItem
+	var walk func(items []nativeItem)
+	walk = func(items []nativeItem) {
+		for _, it := range items {
+			if it.quit {
+				quits = append(quits, it)
+			}
+			walk(it.sub)
+		}
+	}
+	walk(planMenuBar("App", []MenuItem{{Label: "File", Submenu: []MenuItem{
+		{Label: "New", ID: 1}, {Label: "Leave", ID: 2, Role: MenuRoleQuit},
+	}}}))
+	if len(quits) != 1 || quits[0].act != actApp || quits[0].id != 2 {
+		t.Errorf("quit items %+v, want the app's item 2", quits)
+	}
+}

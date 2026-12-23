@@ -11,21 +11,30 @@ import (
 // DecOptions configure decoding. The zero value is the default used by
 // Unmarshal: strict and bounded for untrusted input.
 //
-// Every limit's zero (or negative) value means its Default constant;
-// there is no unlimited setting. Exceeding a limit returns an error
+// Every limit's zero (or negative) value means its Default constant. The
+// data is untrusted, so no setting removes a limit: a program that needs
+// more sets a large number. Exceeding a limit returns an error
 // wrapping [ErrTooLarge].
 //
 // A DecOptions is a plain value; its methods are safe for concurrent use
 // as long as ExtTypes is not modified meanwhile.
 type DecOptions struct {
-	// MaxDepth limits nesting of arrays and maps. Zero means
-	// DefaultMaxDepth (512). Exceeding it returns ErrTooDeep.
+	// MaxDepth limits nesting of arrays and maps. Zero or a negative value
+	// means DefaultMaxDepth (512); no setting removes the limit on
+	// untrusted data, so set a larger number for deeper data. Keep it
+	// modest: decoding is recursive, and a few hundred thousand levels or
+	// more can overflow the stack, which crashes the program. Exceeding it
+	// returns ErrTooDeep.
 	MaxDepth int
 	// MaxArrayElements limits the declared length of any one array.
-	// Zero means DefaultMaxArrayElements.
+	// Zero or a negative value means DefaultMaxArrayElements; no setting
+	// removes the limit on untrusted data, so set a large number for longer
+	// arrays.
 	MaxArrayElements int
 	// MaxMapPairs limits the declared length of any one map, in
-	// key/value pairs. Zero means DefaultMaxMapPairs.
+	// key/value pairs. Zero or a negative value means DefaultMaxMapPairs;
+	// no setting removes the limit on untrusted data, so set a large number
+	// for larger maps.
 	MaxMapPairs int
 	// MaxAlloc is the budget, in bytes, for the Go memory one Unmarshal
 	// or Decode allocates: slice and array backing stores (length times
@@ -33,8 +42,9 @@ type DecOptions struct {
 	// []byte copies, and the key sets of the duplicate-key check while
 	// they are live. It is checked before each allocation, so a header
 	// declaring four billion elements fails without allocating them.
-	// The count is an estimate, not the garbage collector's figure. Zero
-	// means DefaultMaxAlloc (256 MiB).
+	// The count is an estimate, not the garbage collector's figure. Zero or
+	// a negative value means DefaultMaxAlloc (256 MiB); no setting removes
+	// the budget for untrusted data, so set a large number for more.
 	MaxAlloc int64
 	// AllowDuplicateKeys keeps the last value for a repeated map key
 	// instead of failing with ErrDuplicateKey. Keys are equal when they
@@ -150,9 +160,11 @@ type Decoder struct {
 	err  error
 	eof  bool
 	opts DecOptions
-	// MaxItemSize bounds the bytes buffered for one item. Zero means
-	// DefaultMaxItemSize (64 MiB). Exceeding it returns an error
-	// wrapping ErrTooLarge.
+	// MaxItemSize bounds the bytes buffered for one item. Zero or a
+	// negative value means DefaultMaxItemSize (64 MiB): the stream is
+	// untrusted, so no setting removes the limit, and a program that needs
+	// more sets a large number. Exceeding it returns an error wrapping
+	// ErrTooLarge.
 	MaxItemSize int
 }
 

@@ -2,6 +2,7 @@ package svg
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
@@ -66,6 +68,7 @@ type textCache struct {
 	shapers   map[*sfnt.Font]*shape.Font
 	metrics   map[*sfnt.Font]*faceMetrics
 	outlines  map[glyphKey][]sfnt.Segment
+	colors    map[*sfnt.Font]*colorglyph.Font
 	fallback  map[fallbackKey]*sfnt.Font
 	primary   map[string]*sfnt.Font   // by request
 	used      map[string][]*sfnt.Font // fallback faces found, by request
@@ -153,8 +156,9 @@ type glyphKey struct {
 }
 
 type fallbackKey struct {
-	req string
-	r   rune
+	req  string
+	r    rune
+	pres emojiPres
 }
 
 func (c *conv) textCache() *textCache {
@@ -164,6 +168,7 @@ func (c *conv) textCache() *textCache {
 			shapers:    map[*sfnt.Font]*shape.Font{},
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
+			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
 			primary:    map[string]*sfnt.Font{},
 			used:       map[string][]*sfnt.Font{},
@@ -685,19 +690,20 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 //
 // prev is the previous character's face, or nil: a character common to
 // many scripts (punctuation, digits, spaces) that the span's face lacks
-// stays in it when it can, so that it matches the text around it.
+// stays in it when it can, so that it matches the text around it. It
+// does not where that would draw a symbol in colour: see fallbackFace.
 func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 	if st.face != nil && st.face.GlyphIndex(r) != 0 {
 		return st.face
 	}
-	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 {
+	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 && !c.isColor(prev, r) {
 		switch shape.ScriptOf(r) {
 		case "Zyyy", "Zinh":
 			return prev
 		}
 	}
 	tc := c.textCache()
-	k := fallbackKey{st.reqKey, r}
+	k := fallbackKey{st.reqKey, r, presNone}
 	raw, ok := tc.fallback[k]
 	if !ok {
 		raw = c.fallbackFace(st, r)
@@ -731,6 +737,17 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 			}
 		}
 		return nil
+	}
+	if c.isColor(f, r) {
+		// As in Chrome, a symbol that is not an emoji by default is drawn
+		// in colour only from a family listed, or when no other font has
+		// it. The colour font is not kept for the characters after it.
+		if !listed(f, st.req.Families) {
+			if g := c.emojiFallback(st, r, presText); g != nil {
+				return g
+			}
+		}
+		return f
 	}
 	if f != st.raw {
 		tc.used[uk] = append(tc.used[uk], f)
@@ -852,6 +869,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 	type spanOut struct {
 		st      *spanStyle
 		glyphs  *gfx.Path
+		colors  []Glyph
 		deco    [3]*gfx.Path
 		visible bool
 	}
@@ -947,7 +965,16 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				}
 				box.addRect(gfx.Rect{X: 0, Y: -k.ascent, W: adv, H: k.ascent - k.descent}, k.xf.Then(spanXf))
 				for _, gl := range k.glyphs {
-					c.appendGlyph(o.glyphs, gl, k.xf.Then(spanXf))
+					xf := k.xf.Then(spanXf)
+					if cf := c.colorFont(gl.face); cf.IsColorGlyph(gl.id) {
+						m := gfx.Translate(gl.x, gl.y)
+						if gl.oblique {
+							m.C = -syntheticSlant
+						}
+						o.colors = append(o.colors, Glyph{Font: cf, ID: gl.id, Size: st.size, Transform: m.Then(xf)})
+						continue
+					}
+					c.appendGlyph(o.glyphs, gl, xf)
 				}
 			}
 			k := st.size / m.upem
@@ -967,6 +994,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				// Path for both.
 				last := &outs[n-1]
 				appendPath(last.glyphs, o.glyphs)
+				last.colors = append(last.colors, o.colors...)
 				for di := range o.deco {
 					if o.deco[di] != nil {
 						if last.deco[di] == nil {
@@ -989,9 +1017,9 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 		if !o.visible {
 			continue
 		}
-		add := func(data *gfx.Path, s *cascade.Style) {
+		add := func(data *gfx.Path, s *cascade.Style) *Path {
 			if data == nil || data.Empty() || !c.spend() {
-				return
+				return nil
 			}
 			p := &Path{Data: data}
 			c.paintBox(p, nil, s, bbox)
@@ -1003,10 +1031,17 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				p.Aliased = true
 			}
 			g.Children = append(g.Children, p)
+			return p
 		}
 		add(o.deco[0], o.st.deco[0])
 		add(o.deco[1], o.st.deco[1])
-		add(o.glyphs, o.st.s)
+		p := add(o.glyphs, o.st.s)
+		if len(o.colors) > 0 {
+			if p == nil {
+				p = c.spanPaint(o.st.s, bbox)
+			}
+			c.colorGlyphNodes(g, o.colors, p)
+		}
 		add(o.deco[2], o.st.deco[2])
 	}
 	return bbox, true
@@ -1171,14 +1206,19 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 		}
 	}
 	faces := make([]*sfnt.Font, n)
+	c.emojiFaces(ch, rs, spanOf, faces)
+	emoji := slices.Clone(faces) // nil for the other characters
 	for i, r := range rs {
+		if emoji[i] != nil {
+			continue
+		}
 		st := ch.spans[spanOf[i]].st
 		if i > 0 && spanOf[i-1] == spanOf[i] && faces[i-1] != nil && joinsPrevious(r) {
 			faces[i] = faces[i-1]
 			continue
 		}
 		var prev *sfnt.Font
-		if i > 0 && spanOf[i-1] == spanOf[i] {
+		if i > 0 && spanOf[i-1] == spanOf[i] && emoji[i-1] == nil {
 			prev = faces[i-1]
 		}
 		faces[i] = c.runeFace(st, r, prev)
@@ -1301,17 +1341,23 @@ func joinsPrevious(r rune) bool {
 		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }
 
+// shaper returns f prepared for shaping, once per document.
+func (c *conv) shaper(f *sfnt.Font) *shape.Font {
+	tc := c.textCache()
+	sf, ok := tc.shapers[f]
+	if !ok {
+		sf = shape.NewFont(f)
+		tc.shapers[f] = sf
+	}
+	return sf
+}
+
 // shapeRange shapes characters [lo, hi) with an item's settings.
 func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []shape.Glyph {
 	if it.face == nil {
 		return nil
 	}
-	tc := c.textCache()
-	sf, ok := tc.shapers[it.face]
-	if !ok {
-		sf = shape.NewFont(it.face)
-		tc.shapers[it.face] = sf
-	}
+	sf := c.shaper(it.face)
 	st := ch.spans[it.span].st
 	opt := &shape.Options{
 		Direction: shape.LTR,

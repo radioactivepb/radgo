@@ -258,3 +258,56 @@ func TestTwoAxisScrollRepaint(t *testing.T) {
 		}
 	}
 }
+
+// checkShown compares what the window shows with a full repaint.
+func checkShown(t *testing.T, r *Root, h *agedHost, what string) {
+	t.Helper()
+	want := gfx.NewSurface(h.shown.W, h.shown.H)
+	r.Paint(want)
+	if n, at := diffPixels(h.shown, want); n > 0 {
+		t.Fatalf("%s: %d pixels differ from a full repaint, first at %s", what, n, at)
+	}
+}
+
+// Scrolling under the image of a drag held still does not copy the image
+// with the rows.
+func TestScrollUnderDragImage(t *testing.T) {
+	h := newAgedHost(300, 200, 1)
+	r := NewRoot(h, testTheme(t, Light))
+	list := NewList(100, func(i int) string { return fmt.Sprint("row ", i) })
+	r.SetContent(list)
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 60, Y: 90})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 60, Y: 90})
+	r.Frame()
+	if !r.BeginDrag(&Drag{Label: "a dragged thing"}) {
+		t.Fatal("no drag")
+	}
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 62, Y: 92})
+	r.Invalidate()
+	r.Frame()
+	checkShown(t, r, h, "drag")
+	list.s.scrollBy(gfx.Point{Y: 30}, false)
+	r.Frame()
+	checkShown(t, r, h, "scroll")
+}
+
+// A part of the content that is scrolled out, changed and scrolled back
+// in before a frame is painted again.
+func TestScrollBackInFrame(t *testing.T) {
+	h := newAgedHost(300, 200, 1)
+	r := NewRoot(h, testTheme(t, Light))
+	var ws []Widget
+	for i := range 40 {
+		ws = append(ws, NewLabel(fmt.Sprint("label ", i)))
+	}
+	sv := NewScrollView(Column(ws...))
+	r.SetContent(sv)
+	r.Frame()
+	sv.ScrollTo(gfx.Point{Y: 150})
+	ws[1].(*Label).Color = gfx.RGB(255, 0, 0)
+	ws[1].WidgetBase().Invalidate()
+	sv.ScrollTo(gfx.Point{Y: 20})
+	sv.ScrollTo(gfx.Point{})
+	r.Frame()
+	checkShown(t, r, h, "back")
+}

@@ -440,10 +440,11 @@ Options bound what ReadPO and ReadMO accept. A nil \*Options means all defaults.
 
 ```go
 type Options struct {
-    // MaxSize is the largest input, in bytes. Zero means DefaultMaxSize.
+    // MaxSize is the largest input, in bytes. Zero or negative means
+    // DefaultMaxSize.
     MaxSize int64
     // MaxItems is the most entries, comment lines, references, flags and
-    // msgstr forms together. Zero means DefaultMaxItems.
+    // msgstr forms together. Zero or negative means DefaultMaxItems.
     MaxItems int
 }
 ```

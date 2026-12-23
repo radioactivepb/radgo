@@ -19,6 +19,7 @@ const (
 	typeArc          = 0x11
 	typeCircle       = 0x12
 	typeLine         = 0x13
+	typeViewport     = 0x22
 	typeEllipse      = 0x23
 	typeSpline       = 0x24
 	typeDictionary   = 0x2A
@@ -39,7 +40,9 @@ const (
 	typeDimstyleCtl  = 0x44
 	typeDimstyle     = 0x45
 	typeVpEntCtl     = 0x46
+	typeVpEntHdr     = 0x47
 	typeMlinestyle   = 0x49
+	typeHatch        = 0x4E
 )
 
 // object assembles one object in the R2000 layout (ODA spec §20.1
@@ -68,12 +71,37 @@ func newObject(typ int, handle uint64, eed []eedApp) *object {
 }
 
 // newPlainObject starts a non-entity object (§20.1): after the common
-// header comes BL numreactors (0 here: this package attaches no
-// reactors).
+// header comes BL numreactors, 0 here. Objects in a dictionary start with
+// newDictObject instead.
 func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
 	o := newObject(typ, handle, eed)
 	o.main.bl(0) // numreactors
 	return o
+}
+
+// newDictObject starts a non-entity object that is an entry of the
+// dictionary dict, or the root dictionary when dict is 0. The dictionary
+// is a reactor of its entries: AUDIT in AutoCAD 2004 reports "Dictionary
+// Reactor Missing" otherwise (PROVENANCE.md, "Observed").
+// Write the handles with dictHandles.
+func newDictObject(typ int, handle, dict uint64) *object {
+	o := newObject(typ, handle, nil)
+	if dict != 0 {
+		o.main.bl(1) // numreactors
+	} else {
+		o.main.bl(0)
+	}
+	return o
+}
+
+// dictHandles writes the common handles of an object started with
+// newDictObject: the parent, the reactor, and a null xdictionary.
+func (o *object) dictHandles(dict uint64) {
+	o.hs.handle(softPointer, dict)
+	if dict != 0 {
+		o.hs.handle(softPointer, dict)
+	}
+	o.hs.handle(hardOwner, 0)
 }
 
 // ownerAndXdict writes the common handles of a non-entity object: the
@@ -193,12 +221,14 @@ func writeEED(w *bitWriter, apps []eedApp) {
 }
 
 // eedString appends a 1000-group string item: code 0, a length byte, a
-// code page short and the bytes (§28 p. 261, R13-R2004 form). The
+// code page short and the bytes (§28 p. 261, R13-R2004 form). The code
+// page is big-endian here, unlike every other short in the file:
+// AutoCAD 2004 writes 00 1E for page 30 (PROVENANCE.md, "Observed"). The
 // length is one byte, so s (already escaped, see escape) is cut to at
 // most 255 bytes, never inside a \U+XXXX escape or a surrogate pair.
 func eedString(dst []byte, s []byte, codepage uint16) []byte {
 	s = s[:eedCut(s, 255)]
-	dst = append(dst, 0, byte(len(s)), byte(codepage), byte(codepage>>8))
+	dst = append(dst, 0, byte(len(s)), byte(codepage>>8), byte(codepage))
 	return append(dst, s...)
 }
 

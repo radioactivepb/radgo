@@ -32,7 +32,7 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. (Experimental: new in 0.3.)
+Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model.
 
 Not supported: presentations and drawings, encrypted files, writing flat XML files, and recalculating formulas.
 
@@ -150,8 +150,6 @@ WriteText writes d as an OpenDocument text file (.odt): paragraphs with their st
 Left out, as ReadText does not read them: headers and footers, sections after the first (the last section's page is used, as Document.Write does), comments, and table styles. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it, as Document.Write does. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
 
 Images whose size is 0 are shown at their pixel size at 96 dpi; those that are not PNG, JPEG or GIF and have no size are 1 inch square.
-
-Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -380,8 +378,6 @@ func (s *Spreadsheet) Write(w io.Writer) error
 Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
 Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
-
-Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>

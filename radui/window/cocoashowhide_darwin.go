@@ -4,8 +4,9 @@ package window
 
 import "git.radon.win/radon/radgo/radui/platform/darwin"
 
-// Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Untested on a real
-// Mac.
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Hide
+// and Show run in the owned-window tests, on GitHub's runners and a real
+// Mac; the others are untested.
 
 func (cw *cocoaWindow) hide() {
 	wasKey := cw.win.SendBool("isKeyWindow")
@@ -44,5 +45,10 @@ func (cw *cocoaWindow) setKeepAbove(on bool) bool {
 	cw.keepAbove = on
 	cw.win.Send("setLevel:", int64(cw.level())) // a tool window floats anyway
 	cw.relevelTools()                           // they may follow this one's level
+	return true
+}
+
+func (cw *cocoaWindow) setShortcutCapture(on bool) bool {
+	cw.shortcutCapture = on // handle reads it
 	return true
 }

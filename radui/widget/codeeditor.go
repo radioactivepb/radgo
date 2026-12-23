@@ -81,7 +81,8 @@ type LazyStyler interface {
 // breakpoints, diagnostics and change bars; decorations
 // (SetDecorations) underline or colour ranges and fill whole lines;
 // both follow edits and show their tips when the pointer rests on
-// them. OnComplete and ShowCompletions show a completion list, which
+// them. SetTokens colours names by their meaning, over the styler's
+// colours. OnComplete and ShowCompletions show a completion list, which
 // can be filled later by an asynchronous server. The bracket next to the
 // caret and its match are boxed (MatchingBracket), and GoToLine and
 // ShowGoToLine move to a line. Offsets convert to a language server's
@@ -201,23 +202,17 @@ type CodeEditor struct {
 	// (600 ms), such as to ask a language server for hover text and show
 	// it with ShowInfo. Not over the gutter, past the end of a line or
 	// while a button is held.
-	//
-	// Experimental: new in 0.3.
 	OnRest func(offset int)
 	// OnTyped, if set, is called after the user typed text at the caret:
 	// keys and input-method commits, not paste, drop or a program's
 	// edits. A language-server client asks for signature help on its
 	// trigger characters here.
-	//
-	// Experimental: new in 0.3.
 	OnTyped func(text string)
 	// OnTextClick, if set, sees a press of the primary button over the
 	// text, with the offset nearest the pointer and the modifiers, before
 	// the editor does; returning true consumes it. A language-server
 	// client goes to a definition on Ctrl+click (Command+click on macOS)
 	// here.
-	//
-	// Experimental: new in 0.3.
 	OnTextClick func(offset int, mods window.Mods) bool
 
 	buf           *buffer.Buffer
@@ -280,8 +275,10 @@ type CodeEditor struct {
 	// field's close function and the completion list (codecomplete.go).
 	markSets []*codeMarkSet
 	decoSets []*codeDecoSet
+	tokens   *codeTokens // SetTokens (codetokens.go), nil for none
 	brk      codeBracketCache
 	tipText  string
+	tipMuted string // the mark tip kept away, as after a press
 	goClose  func()
 	comp     *codeComp
 	compAsk  codeAsk // where Complete last asked (ShowCompletions)
@@ -792,7 +789,7 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 		return // laid out whole when it comes into view
 	}
 	var styles []TextStyle
-	if c.styler != nil || c.findMarks != nil || len(c.decoSets) > 0 {
+	if c.styler != nil || c.findMarks != nil || len(c.decoSets) > 0 || c.tokens != nil {
 		st, lazy := c.lineStyles(ln, c.lineText(ln))
 		if lazy {
 			return
@@ -1361,14 +1358,22 @@ func (c *CodeEditor) row(i int) *codeRow {
 }
 
 // lineStyles returns the styler's styles for line i, whose text is src,
-// or reports that the line is to show plain for now (lazy) as a
-// LazyStyler has not got that far.
+// with the tokens', decorations' and FindBar's over them, or reports that
+// the line is to show plain for now (lazy) as a LazyStyler has not got
+// that far.
 func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy bool) {
 	if c.styler != nil {
 		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
 			lazy = true
 		} else {
 			styles = c.styler.StyleLine(i, src)
+		}
+	}
+	if ts := c.tokens.styles(c.buf.LineStart(i), src); len(ts) > 0 {
+		if len(styles) == 0 {
+			styles = ts
+		} else {
+			styles = layerStyles(src, [][]TextStyle{styles, ts})
 		}
 	}
 	return withFindMarks(c.findMarks, i, src, c.decoStyles(i, src, styles)), lazy
@@ -1465,6 +1470,19 @@ func (r *codeRow) fromDisp(d int) int {
 	return d - shift
 }
 
+// holder maps an offset of the displayed line to the source character that
+// it is part of: any place in a tab is the tab.
+func (r *codeRow) holder(d int) int {
+	shift := 0
+	for _, t := range r.tabs {
+		if d <= t.src+shift+t.extra {
+			return min(d-shift, t.src)
+		}
+		shift += t.extra
+	}
+	return d - shift
+}
+
 // mapStyles moves styles of a source line onto its displayed line.
 func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
 	if len(tabs) == 0 {
@@ -1511,11 +1529,28 @@ func (c *CodeEditor) offsetAt(p gfx.Point) int {
 	r := c.row(ln)
 	ox, _ := c.origin()
 	d := r.indexAt(p.X-ox, c.lineH()/2)
-	i := r.fromDisp(d)
+	return c.rowOffset(r, ln, r.fromDisp(d))
+}
+
+// rowOffset returns the text offset of byte i of line ln as it is shown,
+// with the text being composed in it.
+func (c *CodeEditor) rowOffset(r *codeRow, ln, i int) int {
 	if r.shift > 0 && i > r.at {
 		i = max(r.at, i-r.shift)
 	}
 	return c.snapOff(c.buf.LineStart(ln) + i)
+}
+
+// wordUnder returns the word at the point p of the editor's coordinates:
+// that of the character drawn there, or else of the nearest caret position.
+func (c *CodeEditor) wordUnder(p gfx.Point) (int, int) {
+	ln := c.lineAtY(p.Y)
+	r := c.row(ln)
+	ox, _ := c.origin()
+	if d, ok := r.clusterAt(p.X-ox, c.lineH()/2); ok {
+		return c.wordAt(c.rowOffset(r, ln, r.holder(d)))
+	}
+	return c.wordAt(c.offsetAt(p))
 }
 
 // --- painting ---
@@ -1964,7 +1999,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := c.wordAt(i)
+			a, b := c.wordUnder(e.Pos)
 			c.dragWord, c.dragUnit = [2]int{a, b}, 2
 			c.anchor.Set(a)
 			c.caret.Set(b)
@@ -1989,11 +2024,11 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch c.dragUnit {
 		case 2, 3:
-			a, b := c.wordAt(i)
+			a, b := c.wordUnder(e.Pos)
 			if c.dragUnit == 3 {
 				a, b = c.lineBounds(i)
 			}
-			if i < c.dragWord[0] {
+			if a < c.dragWord[0] {
 				c.anchor.Set(c.dragWord[1])
 				c.caret.Set(a)
 			} else {
@@ -2194,6 +2229,7 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	wr := c.WindowRect()
 	ox, oy := c.origin()
 	lh := c.lineH()
+	n.Scroll = c.s.access(lh)
 	for ln := c.lineAtY(0); ln <= c.lineAtY(c.rect.H); ln++ {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
@@ -2232,8 +2268,8 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 // AccessRequest carries out an assistive technology request on part key
 // of the CodeEditor (AccessActor).
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
-	if key != -1 || c.Disabled() {
-		return false
+	if key != -1 || c.Disabled() || isScroll(r.Kind) {
+		return false // the Root scrolls
 	}
 	c.flush()
 	clampB := func(i int) int {

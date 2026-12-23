@@ -195,9 +195,22 @@ func FuzzRead(f *testing.F) {
 	var buf bytes.Buffer
 	Write(&buf, sample(), &WriteOptions{Version: R2000})
 	f.Add(buf.Bytes())
+	var sheets bytes.Buffer
+	Write(&sheets, sheetDrawing(drawing.Inches), &WriteOptions{Version: R2000})
+	f.Add(sheets.Bytes())
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nHATCH\n 91\n2\n 92\n2\n 93\n5\n  0\nEOF\n"))
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nARC\n 10\n1\n 40\n2\n 50\n30\n 51\n10\n210\n0.3\n220\n-0.2\n230\n0.9\n  0\nELLIPSE\n 11\n4\n 40\n0.5\n 42\n1\n230\n-1\n  0\nEOF\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		Read(bytes.NewReader(b), &ReadOptions{MaxEntities: 1000, MaxVertices: 10000})
+		d, err := Read(bytes.NewReader(b), &ReadOptions{MaxEntities: 1000, MaxVertices: 10000})
+		if err != nil || len(d.Layouts) == 0 {
+			return
+		}
+		var buf bytes.Buffer
+		if err := Write(&buf, &drawing.Drawing{Units: d.Units, Layouts: d.Layouts}, &WriteOptions{Version: R2000}); err != nil {
+			t.Fatal(err)
+		}
+		if g, err := Read(&buf, nil); err != nil || len(g.Layouts) != len(d.Layouts) {
+			t.Fatalf("%d sheets, want %d: %v", len(g.Layouts), len(d.Layouts), err)
+		}
 	})
 }

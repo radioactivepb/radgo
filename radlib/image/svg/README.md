@@ -21,13 +21,15 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Experimental: the renderer passes 1,740 of the 1,845 resvg tests, and most of the others match Chrome instead or need features listed under Conformance as not supported. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and horizontal text are in, and the API may still change.
+Experimental: the renderer passes 1,743 of the 1,845 resvg tests, and most of the others match Chrome instead or need features listed under Conformance as not supported. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and horizontal text are in, and the API may still change.
 
 ### Conformance
 
 Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. SMIL animation is not planned.
 
-Text: \<text\>, \<tspan\> and \<a\> inside text, with fonts from [Options](<#Options>).Fonts ([SystemFonts](<#SystemFonts>) for the installed fonts, or a [FontSet](<#FontSet>) over chosen files; without it no text is drawn, so a program never reads the system's fonts unless it asks to). Text becomes glyph outlines when the tree is built: a \<text\> element turns into a [Group](<#Group>) with Text set holding a [Path](<#Path>) per span and per decoration, so renderers need nothing special. Supported: xml:space, x, y, dx, dy and rotate lists (one entry per code point, as resvg counts; Chrome counts UTF\-16 units, which differs for characters outside the Basic Multilingual Plane; as in resvg, characters of display: none spans take list entries but are skipped when the lists are read), text chunks, bidi reordering (unicode/bidi), per\-character font fallback, shaping with font/shape (kerning, ligatures, font\-feature\-settings, font\-variant\-caps and font\-variant\-numeric), variable fonts (font\-weight, font\-stretch, font\-style and the optical size set their axes, and font\-variation\-settings), synthetic oblique for italic text in a face that has none, text\-anchor, dominant\-baseline, alignment\-baseline, baseline\-shift, letter\-spacing, word\-spacing, text\-decoration, textLength and lengthAdjust (applied, as resvg does, to the element's own character data and not its children's), and \<textPath\> (href to a shape, or the SVG 2 path attribute; startOffset, with the shape's pathLength). Characters past either end of a text path are hidden; side is ignored, as in Chrome and resvg. A text element's objectBoundingBox is its box from the font metrics, as in browsers. Not supported: vertical text (writing\-mode tb and the vertical modes; such text is left out), colour glyphs (an emoji with an outline draws it in the fill colour, a bitmap\-only glyph is left out), @font\-face, synthetic bold, \<tref\>, \<altGlyph\> and SVG fonts. The font shorthand, font\-kerning and font\-feature\-settings work in style sheets and style attributes but, as in SVG 2, not as attributes.
+Text: \<text\>, \<tspan\> and \<a\> inside text, with fonts from [Options](<#Options>).Fonts ([SystemFonts](<#SystemFonts>) for the installed fonts, or a [FontSet](<#FontSet>) over chosen files; without it no text is drawn, so a program never reads the system's fonts unless it asks to). Text becomes glyph outlines when the tree is built: a \<text\> element turns into a [Group](<#Group>) with Text set holding a [Path](<#Path>) per span and per decoration, so renderers need nothing special but for colour glyphs (see Emoji below). Supported: xml:space, x, y, dx, dy and rotate lists (one entry per code point, as resvg counts; Chrome counts UTF\-16 units, which differs for characters outside the Basic Multilingual Plane; as in resvg, characters of display: none spans take list entries but are skipped when the lists are read), text chunks, bidi reordering (unicode/bidi), per\-character font fallback, shaping with font/shape (kerning, ligatures, font\-feature\-settings, font\-variant\-caps and font\-variant\-numeric), variable fonts (font\-weight, font\-stretch, font\-style and the optical size set their axes, and font\-variation\-settings), synthetic oblique for italic text in a face that has none, text\-anchor, dominant\-baseline, alignment\-baseline, baseline\-shift, letter\-spacing, word\-spacing, text\-decoration, textLength and lengthAdjust (applied, as resvg does, to the element's own character data and not its children's), and \<textPath\> (href to a shape, or the SVG 2 path attribute; startOffset, with the shape's pathLength). Characters past either end of a text path are hidden; side is ignored, as in Chrome and resvg. A text element's objectBoundingBox is its box from the font metrics, as in browsers. Not supported: vertical text (writing\-mode tb and the vertical modes; such text is left out), SVG\-in\-OpenType colour glyphs (such an emoji draws its plain outline in the fill colour), @font\-face, synthetic bold, \<tref\>, \<altGlyph\> and SVG fonts. The font shorthand, font\-kerning and font\-feature\-settings work in style sheets and style attributes but, as in SVG 2, not as attributes.
+
+Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps) becomes a [Glyph](<#Glyph>) node, after the span's outlines, and is painted by image/gfx/colorglyph at the resolution it is drawn at. As in Chrome it keeps its own colours and takes only the opacity of the fill, and is drawn once more for a stroke; fill="none" without a stroke hides it; it slants with synthetic oblique; and in a clip path it clips to its shape. Emoji characters take the first family listed by name that has them, then the platform's emoji font (the generic family "emoji"). U\+FE0F, skin tones and ZWJ sequences ask for a colour font whatever the families, and U\+FE0E for a plain one.
 
 Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with filter and primitive units, regions and subregions, named results, color\-interpolation\-filters, href inheritance between \<filter\> elements, and the CSS filter functions (blur(), drop\-shadow(), brightness() and the rest), alone or chained with url() references. As in browsers, filter functions have no filter region: they never clip strokes, blurs or shadows. Filters run at device resolution in an axis\-aligned space; under a rotation or skew the group is filtered in its own space scaled to the device and then drawn rotated, as Chrome does (resvg filters in device space, so its complex\-transform cases differ). Like resvg, a reference to a missing element draws the element unfiltered, while a filter that cannot be used (no primitives, an empty region, a negative subregion size, objectBoundingBox units on content with an empty bounding box) leaves the element out. BackgroundImage, BackgroundAlpha, FillPaint and StrokePaint read as SourceGraphic, as in resvg; kernelUnitLength and filterRes are ignored, as in Chrome. An feImage that draws an element whose own filter leads back to it drops that filter, as resvg does.
 
@@ -39,7 +41,7 @@ Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with fi
 
 [Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. An element that is referenced again also counts one node per 256 bytes of its attributes and text, because they are read again. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers, filtered groups or clip masks (at least 2^25 pixels) further groups that need one are left out.
 
-One budget covers the work of all the filters and offscreen content of a rendering together: 1024 units for each pixel of the output grown by 256 pixels on every side, that is 1024 \* (w\+512) \* (h\+512). A unit is about a nanosecond, so whatever the document holds, that part of the work takes about a microsecond per pixel of the grown output. The worst documents found in tests take 0.5 s at 16x16, 0.8 s at 300x300, 2.6 s at 1000x1000 and 23 s at 4000x4000 on one 2020s server core. A program that renders untrusted files bounds the time by choosing the output size. A drop shadow of the whole output costs about 80 units a pixel. Shapes and opacity layers drawn straight on the canvas are outside this budget: they cost what drawing them with gfx costs, and MaxNodes bounds their number, counting an SVG image again each time it is shown.
+One budget covers the work of all the filters, offscreen content and colour glyphs of a rendering together: 1024 units for each pixel of the output grown by 256 pixels on every side, that is 1024 \* (w\+512) \* (h\+512). A unit is about a nanosecond, so whatever the document holds, that part of the work takes about a microsecond per pixel of the grown output. The worst documents found in tests take 0.5 s at 16x16, 0.8 s at 300x300, 2.6 s at 1000x1000 and 23 s at 4000x4000 on one 2020s server core. A program that renders untrusted files bounds the time by choosing the output size. A drop shadow of the whole output costs about 80 units a pixel. Shapes and opacity layers drawn straight on the canvas are outside this budget: they cost what drawing them with gfx costs (colour glyphs are in the budget wherever they are drawn; an ordinary emoji of 16 px takes about 200,000 units, and one too large or complex to paint at full size is painted at a lower resolution and scaled up), and MaxNodes bounds their number, counting an SVG image again each time it is shown.
 
 A \<filter\> may have 256 primitives. A filtered group is worked on as far around the canvas as its filters bring content in from, up to 8 times the canvas's larger side, and on at most 2^24 pixels (less on small canvases). Past that it is filtered at a lower resolution and scaled up, which softens it but leaves its shape the same at every output size. feImage content nests at most 4 deep. A filter past a limit leaves its element out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
 
@@ -235,6 +237,7 @@ func main() {
   - [func (s \*FontSet) Face(req FontRequest, r rune) \*sfnt.Font](<#FontSet.Face>)
 - [type FontSetOptions](<#FontSetOptions>)
 - [type FontSource](<#FontSource>)
+- [type Glyph](<#Glyph>)
 - [type Group](<#Group>)
 - [type Image](<#Image>)
 - [type LinearGradient](<#LinearGradient>)
@@ -317,7 +320,8 @@ type ClipPath struct {
     Transform gfx.Affine
     // ClipPath, when set, clips the clip path itself.
     ClipPath *ClipPath
-    // Root holds paths (filled with their clip-rule) and groups.
+    // Root holds paths (filled with their clip-rule), glyphs (which
+    // clip to their coverage) and groups.
     Root *Group
 }
 ```
@@ -597,7 +601,8 @@ Experimental: new in 0.3.
 type FontRequest struct {
     // Families lists the font-family names as written, generic names
     // ("serif", "sans-serif", "monospace", "cursive", "fantasy",
-    // "system-ui") included.
+    // "system-ui") included. For an emoji the renderer adds or asks for
+    // "emoji", for the platform's colour emoji font.
     Families []string
     // Weight is 1 to 1000; 400 is normal and 700 bold.
     Weight int
@@ -669,13 +674,13 @@ Experimental: new in 0.3.
 ```go
 type FontSetOptions struct {
     // Generic maps generic family names ("serif", "sans-serif",
-    // "monospace", "cursive", "fantasy", "system-ui") to the families
+    // "monospace", "cursive", "fantasy", "system-ui", "emoji") to the families
     // to use for them, best first. Nil uses font/sysfont.Preferred,
     // which follows the platform's and the user's settings and ranks
     // families by the installed fonts. Names
     // compare in lower case.
     Generic map[string][]string
-    // MaxOpen is the number of faces kept open; 0 means 32.
+    // MaxOpen is the number of faces kept open; 0 or negative means 32.
     MaxOpen int
 }
 ```
@@ -695,6 +700,32 @@ type FontSource interface {
     // The renderer uses the r = 0 face for a span's metrics and asks
     // again with r set for characters that face lacks.
     Face(req FontRequest, r rune) *sfnt.Font
+}
+```
+
+<a name="Glyph"></a>
+## type Glyph
+
+A Glyph is one colour glyph of a text element, such as an emoji: a COLR paint or a bitmap from the font, painted at the resolution it is drawn at.
+
+Experimental: new in 0.4.
+
+```go
+type Glyph struct {
+    // Font and ID name the glyph. Font.Draw paints it; Font.Color and
+    // Font.Sfnt give a renderer of its own what it needs.
+    Font *colorglyph.Font
+    ID   sfnt.GlyphID
+    // Size is the em size of the glyph in its own coordinates, where the
+    // pen is at the origin on the baseline and y points down.
+    Size float64
+    // Transform maps the glyph's coordinates to the parent group's.
+    Transform gfx.Affine
+    // Foreground is the text colour, which a font can use in a colour
+    // glyph; most emoji do not.
+    Foreground gfx.Color
+    // Opacity, from 0 to 1, is that of the text's fill or stroke.
+    Opacity float64
 }
 ```
 
@@ -723,7 +754,8 @@ type Group struct {
     // Text holds, for a group made from a <text> element, its
     // characters in logical order, after white space handling, for
     // search and accessibility; "" for other groups. The group's
-    // children draw the text as outlines.
+    // children draw the text as outlines, and colour glyphs (emoji) as
+    // Glyph nodes.
     Text string
 }
 ```
@@ -794,7 +826,7 @@ type Mask struct {
 <a name="Node"></a>
 ## type Node
 
-A Node is a \*Group, \*Path or \*Image.
+A Node is a \*Group, \*Path, \*Image or \*Glyph.
 
 ```go
 type Node interface {

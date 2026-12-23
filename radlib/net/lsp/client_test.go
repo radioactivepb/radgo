@@ -526,6 +526,21 @@ func TestClientCallAbandoned(t *testing.T) {
 	}
 }
 
+// Unlike jsonrpc's, a negative MaxMessageSize keeps the default limit.
+func TestClientNegativeMaxMessageSize(t *testing.T) {
+	c, s := testPair(t, testCaps, &Options{MaxMessageSize: -1})
+	// The client stops reading at the header, so Notify may fail.
+	go s.Conn.Notify(testCtx(t), "window/logMessage", Message{Message: strings.Repeat("x", jsonrpc.DefaultMaxMessageSize)})
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("client did not end")
+	}
+	if !errors.Is(c.Err(), ErrTooLarge) {
+		t.Errorf("Err = %v", c.Err())
+	}
+}
+
 // A message over MaxMessageSize ends the client with ErrTooLarge.
 func TestClientTooLarge(t *testing.T) {
 	c, s := testPair(t, testCaps, &Options{MaxMessageSize: 4096})

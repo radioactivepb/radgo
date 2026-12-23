@@ -65,6 +65,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/bits"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
@@ -206,6 +207,32 @@ type ElementReader struct {
 	rs  io.ReadSeeker // nil if not seekable
 	br  *bufio.Reader
 	pos int64
+
+	// The bytes just before pos that br still holds unread, at most
+	// keepBack and none for a stream, so that SeekTo can step back
+	// without seeking: br is kept bytes behind pos.
+	kept int
+	// watch is what br reads from when the source is seekable.
+	watch errWatch
+}
+
+// keepBack bounds ElementReader.kept. Seek steps back over an element
+// header and a Timestamp at most.
+const keepBack = 64
+
+// errWatch notes a read error of the source, after which SeekTo does not
+// trust the buffer for going back.
+type errWatch struct {
+	r      io.Reader
+	failed bool
+}
+
+func (w *errWatch) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	if err != nil && err != io.EOF {
+		w.failed = true
+	}
+	return n, err
 }
 
 // NewElementReader returns a reader for r. If r is an io.ReadSeeker,
@@ -216,6 +243,8 @@ func NewElementReader(r io.Reader) *ElementReader {
 		if p, err := rs.Seek(0, io.SeekCurrent); err == nil {
 			er.rs = rs
 			er.pos = p
+			er.watch.r = rs
+			er.br.Reset(&er.watch)
 		}
 	}
 	return er
@@ -232,6 +261,14 @@ func (er *ElementReader) SeekTo(off int64) error {
 	if off == er.pos {
 		return nil
 	}
+	// Short backward moves stay within the buffer too, so that stepping
+	// back does not read it again. A stream cannot go back all the same.
+	if d := er.pos - off; d > 0 && d <= int64(er.kept) && !er.watch.failed {
+		er.kept -= int(d)
+		er.pos = off
+		return nil
+	}
+	er.drop()
 	// Short forward moves stay within the buffer.
 	if d := off - er.pos; d > 0 && d <= int64(er.br.Buffered()) {
 		er.br.Discard(int(d))
@@ -247,13 +284,15 @@ func (er *ElementReader) SeekTo(off int64) error {
 	if _, err := er.rs.Seek(off, io.SeekStart); err != nil {
 		return err
 	}
-	er.br.Reset(er.rs)
+	er.watch.failed = false
+	er.br.Reset(&er.watch)
 	er.pos = off
 	return nil
 }
 
 // Skip discards n bytes.
 func (er *ElementReader) Skip(n int64) error {
+	er.drop()
 	if n <= int64(er.br.Buffered()) || er.rs == nil {
 		m, err := er.br.Discard(int(min(n, math.MaxInt32)))
 		er.pos += int64(m)
@@ -269,15 +308,49 @@ func (er *ElementReader) Skip(n int64) error {
 }
 
 func (er *ElementReader) byte() (byte, error) {
-	b, err := er.br.ReadByte()
-	if err == nil {
-		er.pos++
+	p, err := er.br.Peek(er.kept + 1)
+	if len(p) <= er.kept {
+		return 0, err
 	}
-	return b, err
+	b := p[er.kept]
+	er.keep(1)
+	return b, nil
+}
+
+// keep moves past n bytes that br holds, keeping them for SeekTo.
+func (er *ElementReader) keep(n int) {
+	er.pos += int64(n)
+	er.kept += n
+	back := keepBack
+	if er.rs == nil {
+		// br can be the caller's own bufio.Reader: take all that is read.
+		back = 0
+	}
+	if over := er.kept - back; over > 0 {
+		er.br.Discard(over) // buffered, so it cannot fail
+		er.kept = back
+	}
+}
+
+// drop discards the bytes kept, leaving br at pos.
+func (er *ElementReader) drop() {
+	er.br.Discard(er.kept) // buffered, so it cannot fail
+	er.kept = 0
 }
 
 // ReadFull reads exactly len(p) bytes.
 func (er *ElementReader) ReadFull(p []byte) error {
+	// A short read, as of a Timestamp, is kept for SeekTo.
+	if len(p) <= keepBack {
+		q, err := er.br.Peek(er.kept + len(p))
+		n := copy(p, q[min(er.kept, len(q)):])
+		er.keep(n)
+		if err == io.EOF && n > 0 {
+			err = io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	er.drop()
 	n, err := io.ReadFull(er.br, p)
 	er.pos += int64(n)
 	return err
@@ -375,6 +448,19 @@ func readUint(p []byte) uint64 {
 		v = v<<8 | uint64(b)
 	}
 	return v
+}
+
+// rescale returns v*num/den, rounded to the nearest integer and at most
+// math.MaxInt64. None may be negative, and den not 0.
+func rescale(v, num, den int64) int64 {
+	hi, lo := bits.Mul64(uint64(v), uint64(num))
+	lo, carry := bits.Add64(lo, uint64(den)/2, 0)
+	hi += carry
+	if hi >= uint64(den) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(den))
+	return int64(min(q, math.MaxInt64))
 }
 
 func readInt(p []byte) int64 {

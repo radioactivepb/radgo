@@ -7,7 +7,8 @@ import (
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
-// Custom title bars on macOS (#282). Untested on a real Mac.
+// Custom title bars on macOS (#282). Only a press on a title bar button
+// is tested, on GitHub's runners; not tried by hand.
 //
 // The window gets NSWindowStyleMaskFullSizeContentView with a
 // transparent title bar and a hidden title, so the content view (and

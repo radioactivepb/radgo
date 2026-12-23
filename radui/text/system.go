@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
+	"git.radon.win/radon/radgo/internal/deskfont"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
@@ -60,8 +62,48 @@ func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
 
 // Monospace returns the default monospace font closest to weight, then
 // the same fallbacks as UI. Errors are as for UI.
+//
+// Text in columns needs a fixed-width font, and a system may name a
+// proportional one as its monospace default (Fedora does in an Arabic
+// locale). Such a default is passed over for the next fixed-width
+// family and kept as the first fallback, for the letters that one lacks.
+// The font chosen in the desktop's settings is not passed over.
 func (c *Catalog) Monospace(weight int) ([]*Font, error) {
-	return c.load(append(sysfont.Monospace(), "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"), weight)
+	fams := append(sysfont.Monospace(), "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono")
+	return c.monospace(fams, deskfont.Monospace(), weight)
+}
+
+// monospace is Monospace for the families fams, best first, and the
+// family chosen in the desktop's settings ("" for none).
+func (c *Catalog) monospace(fams []string, chosen string, weight int) ([]*Font, error) {
+	match := func(fam string) (sysfont.Font, bool) {
+		return sysfont.Match(c.all, []string{fam}, weight, false)
+	}
+	fixed := func(f sysfont.Font) bool {
+		fo, err := c.open(f.Path, f.Index, weight)
+		return err == nil && fo.fixedWidth()
+	}
+	def, ok := sysfont.Match(c.all, fams, weight, false)
+	var own sysfont.Font
+	hasOwn := false
+	if chosen != "" {
+		own, hasOwn = match(chosen)
+	}
+	if !ok || hasOwn && own.Family == def.Family || fixed(def) {
+		return c.load(fams, weight)
+	}
+	// The chosen font may be further down the list, where it lacks the
+	// locale's letters. It comes first, fixed-width or not.
+	// One that cannot be opened is as if none were chosen.
+	if _, err := c.open(own.Path, own.Index, weight); hasOwn && err == nil {
+		return c.loadStyle([]string{chosen}, weight, false, def.Family)
+	}
+	for _, fam := range fams {
+		if f, ok := match(fam); ok && fixed(f) {
+			return c.loadStyle([]string{fam}, weight, false, def.Family)
+		}
+	}
+	return c.load(fams, weight)
 }
 
 // open returns font i of the file at path, at weight when it is a
@@ -108,7 +150,9 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 	return c.loadStyle(primary, weight, false)
 }
 
-func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font, error) {
+// loadStyle loads the first installed family of primary, then those of
+// first and fallbackFamilies as its fallbacks.
+func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
 		return nil, errors.New("text: no fonts installed")
@@ -133,7 +177,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 		out = append(out, fo)
 	}
 	load(primary)
-	for _, fam := range fallbackFamilies {
+	for _, fam := range slices.Concat(first, fallbackFamilies) {
 		load([]string{fam})
 	}
 	// Last resort: the first installed family whose font opens. A file
@@ -161,14 +205,17 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 // Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
 // SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
 var fallbackFamilies = []string{
-	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue", "Arial Unicode MS", "Arial",
+	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue",
+	// Arial Unicode MS has many scripts, but its Lao marks stand beside
+	// their letters, so macOS's Lao font comes first.
+	"Lao Sangam MN", "Arial Unicode MS", "Arial",
 	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
 	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
 	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
 	"Apple SD Gothic Neo", "Malgun Gothic",
 	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
 	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
-	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
+	"Noto Sans Lao", "Lao UI",
 	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
 	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",

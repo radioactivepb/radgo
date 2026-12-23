@@ -13,7 +13,13 @@ Package terminal shows a terminal screen (package text/vt) in a radui window. It
 
 Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
 
-Images (kitty graphics, sixel) are not drawn; their cells show as blanks. Box\-drawing characters come from the font.
+Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\+2800 to U\+28FF) and the Powerline separators (U\+E0B0 to U\+E0B3) are drawn by the widget to the exact cell, so lines join across cells and rows at any scale; Options.FontBoxDrawing uses the font's glyphs instead. Printing and PDF output always use the font's.
+
+Images (kitty graphics, sixel) are not drawn; their cells show as blanks.
+
+### Repainting
+
+After a change the widgets repaint only the rows that look different, and rows that scrolled are copied rather than drawn again. To keep rows apart, a glyph taller than its row is cut at the row's edge, and one much wider than its cell a cell's width past it.
 
 ### Security
 
@@ -21,7 +27,7 @@ Everything a program prints is untrusted, and over ssh it comes from another mac
 
 ### Platforms
 
-View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its tests run once on a Mac), ConPTY on Windows (run only on CI runners, with an open bug, radgo \#56). Attach takes any stream, so a View works without a pty too (an ssh session, a serial port).
+View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (tested on GitHub's Macs), ConPTY on Windows (tested on CI runners). The view was also tried by hand on Windows 11 and macOS (0.3); resizing left copies of lines on Windows; fixed since, and resizing passed on the final 0.3 code, apart from the leftovers in \#151. Attach takes any stream, so a View works without a pty too (an ssh session, a serial port).
 
 ### Status
 
@@ -35,6 +41,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 - [type Output](<#Output>)
   - [func NewOutput(opt \*Options) \*Output](<#NewOutput>)
   - [func (o \*Output) Access(ac \*widget.AccessContext)](<#Output.Access>)
+  - [func (o \*Output) AccessRequest(key int, r a11y.Request) bool](<#Output.AccessRequest>)
   - [func (o \*Output) Arrange()](<#Output.Arrange>)
   - [func (o \*Output) Attached()](<#Output.Attached>)
   - [func (o \*Output) Clear()](<#Output.Clear>)
@@ -56,6 +63,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 - [type View](<#View>)
   - [func NewView(opt \*Options) \*View](<#NewView>)
   - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
+  - [func (v \*View) AccessRequest(key int, r a11y.Request) bool](<#View.AccessRequest>)
   - [func (v \*View) Arrange()](<#View.Arrange>)
   - [func (v \*View) Attach(rw io.ReadWriteCloser)](<#View.Attach>)
   - [func (v \*View) Attached()](<#View.Attached>)
@@ -79,7 +87,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 
 ## Constants
 
-<a name="DefaultMaxPending"></a>DefaultMaxPending is how many bytes Output.Writer queues before it blocks, when Options.MaxPending is zero.
+<a name="DefaultMaxPending"></a>DefaultMaxPending is how many bytes Output.Writer queues before it blocks, when Options.MaxPending is zero or negative.
 
 ```go
 const DefaultMaxPending = 4 << 20
@@ -146,6 +154,13 @@ type Options struct {
     // with Fonts, and the 8 basic colours turn bright, as xterm does by
     // default.
     BoldFonts []*text.Font
+    // FontBoxDrawing draws box drawing characters, block elements,
+    // Braille patterns and the Powerline separators with the font's
+    // glyphs. By default the widget draws them itself, to the exact
+    // cell, so that lines join across cells and rows.
+    //
+    // Experimental: new in 0.4.
+    FontBoxDrawing bool
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette
@@ -153,7 +168,7 @@ type Options struct {
     // for double-click selection; "" means vt.DefaultWordSeparators.
     WordSeparators string
     // MaxPending bounds the bytes Output.Writer queues, as for
-    // DefaultMaxPending; 0 means DefaultMaxPending.
+    // DefaultMaxPending; 0 or negative means DefaultMaxPending.
     MaxPending int
     // OnLink is called with an OSC 8 link's URI when the user clicks it
     // with Primary held. The URI comes from the program's output: treat
@@ -237,6 +252,15 @@ func (o *Output) Access(ac *widget.AccessContext)
 ```
 
 Access describes the Output as a read\-only terminal: its visible rows, one line per row.
+
+<a name="Output.AccessRequest"></a>
+### func (\*Output) AccessRequest
+
+```go
+func (o *Output) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request (widget.AccessActor): it scrolls through the scrollback.
 
 <a name="Output.Arrange"></a>
 ### func (\*Output) Arrange
@@ -419,6 +443,8 @@ Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V co
 
 Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
 
+The cursor has the shape the program asks for (DECSCUSR), and blinks when it asks for that and the View has the focus.
+
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
 Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block.
@@ -483,6 +509,15 @@ func (v *View) Access(ac *widget.AccessContext)
 ```
 
 Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor.
+
+<a name="View.AccessRequest"></a>
+### func (\*View) AccessRequest
+
+```go
+func (v *View) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request (widget.AccessActor): it scrolls through the scrollback.
 
 <a name="View.Arrange"></a>
 ### func (\*View) Arrange
@@ -601,7 +636,7 @@ Experimental: new in 0.3.
 func (v *View) Screen() *vt.Screen
 ```
 
-Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not Write to it or Resize it.
+Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not call its Write, Resize or ClearDirty: the View repaints the rows that Dirty reports.
 
 <a name="View.SelectedText"></a>
 ### func (\*View) SelectedText

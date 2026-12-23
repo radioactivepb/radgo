@@ -27,7 +27,7 @@ The word lists are ICU's (see SOURCES.md): 26,383 Thai, 30,550 Lao, 81,028 Khmer
 
 ### Status
 
-Experimental: results may change in any release, as the word lists and the algorithm follow ICU.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Where a line may break inside a word of these scripts may change in any release, as the word lists and the algorithm follow ICU.
 
 <details><summary>Example</summary>
 <p>

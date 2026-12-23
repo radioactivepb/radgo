@@ -139,7 +139,11 @@
 // whose listing did not change still gives Write when its own size or
 // last-write time moved, because NTFS updates them in a directory entry
 // only later while the writer keeps the file open. A change of other
-// attributes (hidden, archive) gives no event. When
+// attributes (hidden, archive) gives no event. Writes to a file that is
+// held open and not flushed (Sync) may not be reported until it is closed,
+// so with Options.Debounce a save that writes that way for longer than
+// Debounce arrives in parts: the temporary file's Create, then its Rename
+// and a Create of the final name with From set. When
 // more changes come at once than the 64 KB notification buffer holds,
 // every listing of that handle is compared again, so nothing is lost
 // beyond what comparing always merges; ErrOverflow is not sent.
@@ -166,6 +170,13 @@
 // than MAX_PATH are opened in the \\?\ form, so they need no system
 // setting.
 //
+// A file that is deleted while a virus scanner or another program holds
+// it open cannot be read until that program closes it. Polling keeps the
+// old listing meanwhile and sends the error on Errors, once, only when
+// it has lasted 2 seconds. A watch with a directory handle is looked at
+// again only when Windows reports a change, so it sends such an error at
+// once.
+//
 // An open directory handle also stops the user ejecting the drive it is
 // on ("This device is currently in use"). So a watch on a drive Windows
 // calls removable (a USB stick, a memory card) or on an optical drive is
@@ -180,12 +191,13 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). The Windows backend (ReadDirectoryChangesW) is
-// new in 0.3 and untested on real machines; Options.PollInterval selects
-// polling, as before, if it misbehaves.
+// new in 0.3; the package's tests pass on GitHub's Windows machines and
+// passed on a real Windows 11 PC. Options.PollInterval selects polling,
+// as before, if it misbehaves.
 //
-// Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 0.3) work on the
-// events of any backend, but have been run only on Linux, with inotify and
-// with polling; on macOS, the BSDs and Windows they are untested.
+// Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 0.3) work
+// on the events of any backend. They are tested on Linux, macOS and
+// Windows, and not on the BSDs.
 package fswatch
 
 import (

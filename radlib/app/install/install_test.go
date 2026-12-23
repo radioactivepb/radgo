@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,22 @@ func TestManaged(t *testing.T) {
 	sys.managed = func() string { return "flatpak" }
 	if _, err := Install(context.Background(), &Options{App: App{ID: "org.example.Pad", Name: "Pad"}}); !errors.Is(err, ErrManaged) {
 		t.Errorf("Install under Flatpak: %v", err)
+	}
+}
+
+// TestProgramOption: Options.Program and Uninstaller are Windows' only.
+func TestProgramOption(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("supported here (windows_test.go)")
+	}
+	old := sys
+	t.Cleanup(func() { sys = old })
+	sys.elevated = func() bool { return false }
+	app := App{ID: "org.example.Pad", Name: "Pad"}
+	for _, opt := range []*Options{{App: app, Program: "a.exe"}, {App: app, Uninstaller: "u.exe"}} {
+		if _, err := Install(context.Background(), opt); !errors.Is(err, ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+			t.Errorf("Install with Program %q, Uninstaller %q: %v", opt.Program, opt.Uninstaller, err)
+		}
 	}
 }
 

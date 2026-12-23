@@ -1,0 +1,75 @@
+# Upgrading from radgo 0.2.1 to 0.4
+
+For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4](#04) applies. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+
+## Steps
+
+Import paths do not change.
+
+```bash
+go get git.radon.win/radon/radgo@v0.4.0 && go mod tidy
+go vet ./...
+```
+
+Then run your tests and use the app. Most of what changed is behaviour.
+
+**Credit FreeType.** From 0.4, `radui/text` hints text by rules and constants taken from FreeType, under the FreeType License. A program built with RadUI has to mention the FreeType Project in its documentation or its About window, for example: "This software is based in part on the work of the FreeType Team (https://freetype.org)." The full text is in [NOTICE](../NOTICE), section U6.
+
+## What can stop compiling
+
+Only Experimental packages broke:
+
+- `radlib/image/svg`: `Filter.Primitives` and `Primitive` are removed. A filter is now a typed `filtergraph.Graph`.
+- `radlib/sys/hotkey`, Windows only: `Manager` is no longer comparable (no `==`, no map key).
+
+And if you were on 0.3, because these did not exist in 0.2.1:
+
+- `radlib/text/linkify`: `DefaultSchemes` is a function. Write `linkify.DefaultSchemes()`; to link other schemes, set `Options.Schemes`.
+- `radlib/app/undo`: `Stack.BeginGroup`, `EndGroup`, `SetClean` and `Clear` return an `error`. A plain call still compiles; a use as a `func()` value (such as `t.Cleanup(s.Clear)`) or through an interface of your own does not.
+- `radlib/doc/xlsx`: `Rule.Operator` and `Validation.Operator` are an `Operator`, `Validation.Type` a `ValidationType`, `Validation.ErrorStyle` an `ErrorStyle` and `Threshold.Type` a `ThresholdType`. String literals still compile; a `string` variable needs a conversion, such as `xlsx.Operator(s)`.
+- `radui/widget`: `CodeEditor.ShowInfo` takes options instead of two bools. `ShowInfo(name, off, w, true, false)` is `ShowInfo(name, off, w, &widget.InfoOptions{Above: true})`, the second bool is `Hover`, and `false, false` is `nil`.
+- `radlib/text/glob`: `SyntaxError.Pos` is now `Offset`.
+
+## 0.3
+
+The [0.3.0 release notes](../release/v0.3.0-notes.md#upgrading-from-021) have the full list. Check these first:
+
+- **Text looks different.** It is drawn with gamma-correct coverage, and small text has slightly darker stems (not on macOS). Tests that compare pixels need new images, or `Theme.NoTextGamma` and `NoStemDarkening`.
+- **Built-in text follows the system language.** Pin it in tests that compare it, or call `Root.SetStrings` with `widget.StringsFor` of an English tag.
+- **Windows input methods** need text input enabled. A custom widget that never calls `Window.EnableTextInput` gets no IME text.
+- **Windows** has native popups (`Root.NativePopups = false` turns them off) and drag and drop.
+- **Windows system packages now work:** `sys/keyring`, `autostart`, `idle`, `power`, `hotkey`, `notify`, `tray`, `pty` and `assoc` no longer return `ErrUnsupported` or `ErrUnavailable` (`power.Read` returned an empty status).
+- **Windows secrets:** if your app fell back to its own file when the keyring was unsupported, it now asks an empty Credential Manager and saved logins look lost. Read the old file once, store it in the keyring, check it reads back, then remove the file.
+- `TextField.Replace` that would pass the maximum length is refused whole.
+- On Linux the default UI font is the desktop's setting.
+- If you use `app/build`, add `zz_appbuild_windows_*.syso` to `.gitignore`.
+- A `storage/kv` bucket that has used `NextSequence` cannot be read by kv before 0.2.1.
+- Programs grow by about 580 KB for Thai, Lao, Khmer and Myanmar word lists; `-tags radui_nodict` leaves them out.
+
+## 0.4
+
+This includes the 0.3.1 and 0.3.2 fixes. [CHANGELOG.md](../CHANGELOG.md) has everything.
+
+- Double click and Ctrl+arrows work on real words in Thai, Lao, Khmer and Myanmar, and a double click on the right half of a word's last letter now selects that word.
+- On Windows, pictures dragged from Edge or Chrome arrive as pictures. On macOS, dragged images follow the pointer and can be dropped in Finder.
+- `media/matroska` `Track.Duration` no longer counts the samples hidden at the start, and `CodecDelay` is rounded correctly.
+- `media/ogg`: in a cut file, packets from before the start now have times below zero.
+- A renderer of your own for `image/svg` trees has to draw the new `Glyph` nodes (colour emoji).
+- `storage/kv` can reopen a database that a crash left half created.
+- **Text on Linux and the BSDs looks different.** It follows the desktop's settings for hinting and subpixel order, so tests that compare pixels of a window need new images, or `Theme.NoTextHinting` and `Theme.NoSubpixelText` for the 0.3 look. Layouts, printing and export do not change; a picture made with `Root.Paint` is hinted but has no subpixel colours.
+- **Text on Windows looks different too:** whole pixel rows and ClearType, as Windows draws its own. The same two switches turn it off.
+- **Colours on Macs** are exact now; on their wide-colour displays they were a little too strong.
+- **`cad/dwg`:** AutoCAD crashed on every DWG written before 0.4. Write those drawings again from their source; `Read` no longer reads old files of more than about 700 objects.
+- **One running copy on Windows.** `app/instance` and `AppOptions.SingleInstance` work on Windows now; they returned `ErrUnsupported` there, so such an app ran as many copies as were started.
+- `app/instance`: when a copy holds the lock but cannot be reached, `Start` no longer returns an error that matches `ErrRunning` and may take over instead. `Call` and `Send` can return a wrapped `ErrNotRunning`; test with `errors.Is`.
+- `widget/print` and `sys/elevate` work on macOS, where they returned an error.
+
+Only if you were on 0.3, because these did not exist in 0.2.1:
+
+- **`RichEditor` formats Markdown as you type, and this is on by default.** Set `Autoformat = false` if your app should keep the typed characters.
+- Pasting from Word and Google Docs into `RichEditor` keeps formatting and lists.
+- `net/mailmsg` header lines with encoded words are at most 76 characters.
+- `sys/service`: `Config.Systemd` no longer accepts `ReloadSignal`. Use `Config.Reload`.
+- `app/undo`: `AbortGroup` ends only the innermost group. An `EndGroup` without a group returns `ErrNoGroup` where it panicked. `Options.MaxBytes` 0 means `DefaultMaxBytes` (256 MiB) instead of no limit; a negative value means no limit.
+- A negative limit in the options of `text/diff`, `text/glob`, `net/jsonrpc` and `text/semver` means no limit; it meant the default. Use 0 for the default. `text/glob` still caps a negative `MaxBraceDepth` at 1,000 levels and `MaxBraceExpansions` at `math.MaxInt32`. A negative `bcrypt.CompareOptions.MaxCost` means 31; it refused every hash.
+- `text/diff`: `LimitError.Limit` is the bare field name, such as `MaxElements`, not `Options.MaxElements`.

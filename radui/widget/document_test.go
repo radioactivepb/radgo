@@ -344,6 +344,104 @@ func TestDocumentOpenNewUndo(t *testing.T) {
 	}
 }
 
+// A save while the undo stack runs a command cannot be marked there, so
+// the document stays modified instead of looking saved.
+func TestDocumentSaveInUndoCommand(t *testing.T) {
+	_, _, doc, _ := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	st := undo.New(nil)
+	doc.SetUndoStack(st)
+	nop := func() error { return nil }
+	st.Do(undo.Func("type", nop, nop))
+	p := filepath.Join(t.TempDir(), "a.txt")
+	fail := errors.New("fail") // so that the stack reports no change after it
+	st.Do(undo.Func("save", func() error { doc.saved(p, false); return fail }, nil))
+	if doc.Path() != p || !doc.Modified() || st.IsClean() {
+		t.Fatalf("path %q modified %v clean %v", doc.Path(), doc.Modified(), st.IsClean())
+	}
+	// In a group it can be marked.
+	st.BeginGroup("G")
+	st.Do(undo.Func("type", nop, nop))
+	doc.saved(p, false)
+	st.EndGroup()
+	if doc.Modified() {
+		t.Fatal("modified after a save in a group")
+	}
+	st.Undo()
+	if !doc.Modified() {
+		t.Fatal("not modified after undoing past the save")
+	}
+}
+
+// Saved from inside a command, then undone: the file holds what the
+// command wrote, not the document, so closing has to ask.
+func TestDocumentSaveInCommandThenUndo(t *testing.T) {
+	r, _, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	st := undo.New(nil)
+	p := filepath.Join(t.TempDir(), "a.txt")
+	app.text = "old"
+	doc.saved(p, false)
+	doc.SetUndoStack(st)
+	if doc.Modified() {
+		t.Fatal("modified at the start")
+	}
+	if err := st.Do(undo.Func("type", func() error {
+		app.text = "new"
+		doc.Save(nil)
+		return nil
+	}, func() error { app.text = "old"; return nil })); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.saves) != 1 || app.text != "old" {
+		t.Fatalf("saves %v, text %q", app.saves, app.text)
+	}
+	if !doc.Modified() || doc.MayClose() {
+		t.Fatal("the document counts as saved, but the file holds other content")
+	}
+	documentDialogButton(t, r, "Save")
+	if doc.Modified() || !doc.MayClose() || !st.IsClean() {
+		t.Fatal("still modified after a save")
+	}
+}
+
+// New and opening a file from a running command panic before they touch
+// the document.
+func TestDocumentReplaceInUndoCommand(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(p, []byte("from disk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, replace := range map[string]func(*DocumentController){
+		"New":      (*DocumentController).New,
+		"OpenPath": func(c *DocumentController) { c.OpenPath(p) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+			st := undo.New(nil)
+			doc.SetUndoStack(st)
+			app.text = "mine"
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Error("no panic")
+					}
+				}()
+				st.Do(undo.Func("x", func() error { replace(doc); return nil }, nil))
+			}()
+			if app.text != "mine" || app.news != 0 || len(app.loads) != 0 || doc.Path() != "" {
+				t.Errorf("document touched: %q, %d News, loads %v, path %q", app.text, app.news, app.loads, doc.Path())
+			}
+			doc.SetModified(false)
+			replace(doc) // and works afterwards
+			if app.news+len(app.loads) != 1 || doc.Modified() {
+				t.Errorf("after the panic: %d News, loads %v, modified %v", app.news, app.loads, doc.Modified())
+			}
+		})
+	}
+}
+
 func TestDocumentActionsStringsTitle(t *testing.T) {
 	r, h, doc, _ := documentSetup(t, func(o *DocumentOptions) {
 		o.NoSystemRecent = true
@@ -439,6 +537,17 @@ func TestDocumentDialogErrorTitles(t *testing.T) {
 func TestDocumentSystemRecentQueue(t *testing.T) {
 	dir := t.TempDir()
 	_, _, doc, _ := documentSetup(t, nil)
+	// Files of earlier tests may still be on their way to the list.
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		documentRecent.mu.Lock()
+		running := documentRecent.running
+		documentRecent.mu.Unlock()
+		if !running {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("the queue does not end")
+		}
+	}
 	documentSystemRecent.Lock()
 	documentSystemRecent.paths = nil
 	documentSystemRecent.Unlock()

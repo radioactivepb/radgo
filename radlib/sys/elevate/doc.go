@@ -26,7 +26,9 @@
 // could change (ErrInsecurePath): on Linux and macOS the file and every
 // folder above it must be owned by root and not writable by group or
 // others, the file must not be setuid or setgid, and it must not be on a
-// nosuid, FUSE or user-owned mount; on Windows it must be an .exe (with
+// nosuid, FUSE or user-owned mount (on macOS also no network volume, and
+// no access list on the way that lets anyone but root change something;
+// see "macOS" for where that leaves); on Windows it must be an .exe (with
 // a PE header) on a fixed drive, named by its own final path (no short
 // names, links or junctions), whose file, folder and every folder above
 // it only SYSTEM, Administrators and TrustedInstaller can change or own,
@@ -97,7 +99,7 @@
 //
 // Serve refuses to start with GODEBUG set, clears the environment and
 // sets a fixed one, sets the working folder to / (System32 on Windows)
-// and the umask to 022. On Linux it also lifts the caller's limits on
+// and the umask to 022. On Linux and macOS it also lifts the caller's limits on
 // file size, CPU time and memory, sets the default stack limit and turns
 // core dumps off (and refuses to start where root may not do that); the
 // limit on open files stays the caller's, so an open can fail. Its stdout
@@ -125,6 +127,39 @@
 // helper there is refused: use Program Files. The Windows backend needs
 // Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 //
+// # macOS
+//
+// Start asks for the right system.privilege.admin and then runs the
+// helper with AuthorizationExecuteWithPrivileges. Apple has deprecated
+// that function since macOS 10.7 but offers nothing else that works
+// without a signed, installed helper tool. It is looked up when Start
+// runs: on a macOS release without it Start returns ErrUnsupported. It
+// does not work in an app that uses the App Sandbox.
+//
+// Members of the admin group, which is what most Mac users are, may
+// change /Applications without a password, so Start refuses a helper
+// anywhere in it, an app's own executable included. Put the helper, by
+// an installer package, in a folder of its own that root owns, such as
+// "/Library/Application Support/<app>" or /Library/PrivilegedHelperTools,
+// and name it in Options.Path.
+//
+// macOS keeps nothing of the approval: every Start asks again. It has no
+// way to take the dialog down, so when ctx ends first the dialog stays
+// until the user answers it, and the answer then starts nothing. A
+// failed start (a helper that ends before its first frame, or a system
+// tool that cannot run it) leaves an entry in the process table until
+// this program exits. While macOS starts the helper, for a moment once
+// the dialog is answered, C code in this program sees a short
+// environment and starting other programs waits.
+//
+// The system starts the helper as root with the caller's environment,
+// real user ID and terminal. Start hands over a short environment, but
+// another program could start the helper through a dialog of its own. So
+// Serve, still first in main, starts the program again in place: as root
+// in every respect, in a session of its own, with a fixed environment,
+// signals at their defaults and only stdin, stdout and stderr open. Until then package variables and
+// init functions have run with the caller's environment, twice in all.
+//
 // # The channel
 //
 // Frames are a 4-byte big-endian length and a JSON object of at most
@@ -141,7 +176,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3, not yet run on real machines (0.3 smoke
-// list). This build supports Linux (pkexec) and Windows (UAC); macOS
-// returns ErrUnsupported.
+// Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved
+// and cancelled the real dialog; on Windows a person has approved the
+// real prompt but not cancelled it; the prompts of Linux have not been
+// tried that way.
 package elevate

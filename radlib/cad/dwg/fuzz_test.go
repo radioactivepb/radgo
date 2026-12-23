@@ -117,6 +117,10 @@ func fuzzDrawing(b []byte) *drawing.Drawing {
 		}
 		d.Entities = append(d.Entities, e)
 	}
+	s = &fuzzSource{b} // sheets take the same bytes again
+	for n := len(b) % 4; n > 0; n-- {
+		d.Layouts = append(d.Layouts, drawing.Layout{Name: s.str(), Width: s.f64(), Height: s.f64(), Min: s.pt(), Max: s.pt()})
+	}
 	return d
 }
 
@@ -158,6 +162,9 @@ func FuzzWrite(f *testing.F) {
 		}
 		if err := rf.verifyAll(); err != nil {
 			t.Fatal(err)
+		}
+		if len(got.Layouts) > len(d.Layouts) {
+			t.Fatalf("%d layouts, want %d", len(got.Layouts), len(d.Layouts))
 		}
 		want := fuzzDrawing(b)
 		normalize(want)

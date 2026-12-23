@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 )
 
 // fixedHandles are the handles of the objects every file has.
@@ -37,6 +38,11 @@ func tableEntry(w *bitWriter, name []byte) {
 func (b *builder) control(typ int, handle uint64, entries []uint64, hardOwned ...uint64) {
 	o := newPlainObject(typ, handle, nil)
 	o.main.bl(int32(len(entries)))
+	if typ == typeDimstyleCtl {
+		// One more byte, 0, which the spec does not list: AutoCAD
+		// 2004 writes it in every file (PROVENANCE.md, "Observed").
+		o.main.rc(0)
+	}
 	o.ownerAndXdict(0)
 	for _, e := range entries {
 		o.hs.handle(softOwner, e)
@@ -58,25 +64,20 @@ type layerRec struct {
 func (b *builder) writeLayer(l *layerRec) {
 	o := newPlainObject(typeLayer, l.handle, nil)
 	tableEntry(&o.main, l.name)
-	// Values (R2000+): frozen 1, on 2, frozen in new viewports 4,
-	// locked 8, plotting 16, lineweight 0x03E0. The layer is thawed,
-	// unlocked and plotted; see PROVENANCE for the on bit and the
-	// lineweight code.
-	lw := lwCodeDefault
-	if b.lay.layerLw != nil {
-		if code, ok := b.lay.layerLw(string(l.name)); ok {
-			lw = code
-		}
+	// Values (R2000+): frozen 1, off 2, frozen in new viewports 4,
+	// locked 8, plotting 16, lineweight 0x03E0. The spec calls bit 2
+	// "on", but AutoCAD sets it for a layer that is off (PROVENANCE.md,
+	// "Observed").
+	flags := int16(16 | lwCodeDefault<<5)
+	if key(string(l.name)) == key(isheet.ViewportLayer) {
+		flags &^= 16 // never plots; AutoCAD refuses a DXF that says otherwise
 	}
-	o.main.bs(int16(b.lay.layerOnBits | 16 | (lw<<5)&0x3E0))
+	o.main.bs(flags)
 	o.main.cmc(l.aci)
 	o.ownerAndXdict(b.h.layerCtl)
 	o.hs.handle(hardPointer, 0)               // external reference block
 	o.hs.handle(hardPointer, b.h.placeholder) // plot style
 	o.hs.handle(hardPointer, b.h.ltContinuous)
-	if b.lay.layerUnknownHandle {
-		o.hs.handle(hardPointer, 0)
-	}
 	b.add(o)
 }
 
@@ -291,9 +292,9 @@ func (b *builder) writeDimstyle() {
 }
 
 // writeBlockRecord writes a BLOCK HEADER (§20.4.52 pp. 158-160) for
-// *Model_Space or *Paper_Space, with its BLOCK and ENDBLK entities
-// (§20.4.6-7 p. 111).
-func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name string, mode int, first, last uint64) {
+// *Model_Space or a sheet, with its BLOCK, called block, and ENDBLK
+// entities (§20.4.6-7 p. 111), which have the common data c.
+func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name, block string, c entityCommon, first, last uint64) {
 	o := newPlainObject(typeBlockHeader, rec, nil)
 	m := &o.main
 	tableEntry(m, []byte(name))
@@ -316,14 +317,13 @@ func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name string,
 	o.hs.handle(hardPointer, layout)
 	b.add(o)
 
-	// BLOCK and ENDBLK of model and paper space carry no owner handle:
-	// entity mode 2 (model space) or 1 (paper space) as for the ENDBLK
-	// example of §20.4.7.1 p. 111; see PROVENANCE.
-	c := &entityCommon{mode: mode, color: 256, layer: b.h.layer0, lweight: lwCodeByLayer}
-	bo := newEntity(typeBlock, blk, c)
-	bo.main.text([]byte(name))
+	// BLOCK and ENDBLK of model space and the first sheet carry no owner
+	// handle: entity mode 2 (model space) or 1 (paper space) as for the
+	// ENDBLK example of §20.4.7.1 p. 111; see PROVENANCE.
+	bo := newEntity(typeBlock, blk, &c)
+	bo.main.text([]byte(block))
 	b.add(bo)
-	b.add(newEntity(typeEndblk, endblk, c))
+	b.add(newEntity(typeEndblk, endblk, &c))
 }
 
 // dictEntry is one dictionary entry.
@@ -337,7 +337,7 @@ type dictEntry struct {
 // hard owner flag 0, the names, then the parent, xdictionary and the
 // entries (soft owner).
 func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry, def uint64) {
-	o := newPlainObject(typ, handle, nil)
+	o := newDictObject(typ, handle, parent)
 	m := &o.main
 	m.bl(int32(len(entries)))
 	m.bs(1)
@@ -345,7 +345,7 @@ func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry,
 	for _, e := range entries {
 		m.text([]byte(e.name))
 	}
-	o.ownerAndXdict(parent)
+	o.dictHandles(parent)
 	for _, e := range entries {
 		o.hs.handle(softOwner, e.handle)
 	}
@@ -359,8 +359,8 @@ func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry,
 // writePlaceholder writes the plot style placeholder: an object with
 // only the common fields.
 func (b *builder) writePlaceholder() {
-	o := newPlainObject(b.classType(classPlaceholder), b.h.placeholder, nil)
-	o.ownerAndXdict(b.h.dictPlotStyles)
+	o := newDictObject(b.classType(classPlaceholder), b.h.placeholder, b.h.dictPlotStyles)
+	o.dictHandles(b.h.dictPlotStyles)
 	b.add(o)
 }
 
@@ -368,7 +368,7 @@ func (b *builder) writePlaceholder() {
 // with two BYLAYER elements at offsets 0.5 and -0.5, as cad/dxf writes
 // it. Angles are in radians (π/2 in the R14 example, p. 186).
 func (b *builder) writeMlinestyle() {
-	o := newPlainObject(typeMlinestyle, b.h.mlineStd, nil)
+	o := newDictObject(typeMlinestyle, b.h.mlineStd, b.h.dictMline)
 	m := &o.main
 	m.text([]byte("Standard"))
 	m.text(nil) // description
@@ -380,56 +380,66 @@ func (b *builder) writeMlinestyle() {
 	for _, off := range []float64{0.5, -0.5} {
 		m.bd(off)
 		m.cmc(256)
-		m.bs(int16(b.lay.mlineLtIndex)) // linetype index (see PROVENANCE)
+		m.bs(32767) // linetype index: BYLAYER (PROVENANCE.md, "Observed")
 	}
-	o.ownerAndXdict(b.h.dictMline)
+	o.dictHandles(b.h.dictMline)
 	b.add(o)
 }
 
 // writeLayout writes a LAYOUT (§20.4.84) with the plot settings and
 // layout values cad/dxf writes (plot layout flags 1024 for the model
-// layout and 0 for paper space, layout flags 1).
-func (b *builder) writeLayout(handle, record uint64, name string, plotFlags int16, tab int32) {
-	d := b.d
-	o := newPlainObject(b.classType(classLayout), handle, nil)
+// layout and 0 for paper space, layout flags 1). s is the sheet, or nil for the model; one that shows
+// the model has a paper size, at a scale of 1 to 1.
+func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int16, tab int32, s *sheet) {
+	paper := isheet.Paper{Units: 1, Num: 1, Den: 1}
+	device, lo, hi, limits, last := "", b.d.Min, b.d.Max, drawing.Point{X: 420, Y: 297}, uint64(0)
+	if s != nil && s.l != nil {
+		paper = isheet.PaperOf(s.l, b.d.Units)
+		device, last = isheet.Device, s.model
+		lo, hi = drawing.Point{}, drawing.Point{X: s.l.Width, Y: s.l.Height}
+		limits = hi
+	}
+	o := newDictObject(b.classType(classLayout), handle, b.h.dictLayouts)
 	m := &o.main
 	m.text(nil) // page setup name
-	m.text(nil) // printer / config
+	m.text([]byte(device))
 	m.bs(plotFlags)
-	for i := 0; i < 6; i++ {
-		m.bd(0) // margins, paper width and height
+	for i := 0; i < 4; i++ {
+		m.bd(0) // margins
 	}
-	m.text(nil) // paper size
-	m.bd2(0, 0) // plot origin
-	m.bs(1)     // paper units: millimetres
-	m.bs(0)     // plot rotation
-	m.bs(5)     // plot type: layout
-	m.bd2(0, 0) // window min
-	m.bd2(0, 0) // window max
-	m.text(nil) // plot view name (R13-R2000: T)
-	m.bd(1)     // real world units
-	m.bd(1)     // drawing units
-	m.text(nil) // current style sheet
-	m.bs(16)    // scale type
-	m.bd(1)     // scale factor
+	m.bd(paper.Width)
+	m.bd(paper.Height)
+	m.text([]byte(paper.Name))
+	m.bd2(0, 0)              // plot origin
+	m.bs(int16(paper.Units)) // 0 inches, 1 millimetres
+	m.bs(0)                  // plot rotation
+	m.bs(5)                  // plot type: layout
+	m.bd2(0, 0)              // window min
+	m.bd2(0, 0)              // window max
+	m.text(nil)              // plot view name (R13-R2000: T)
+	m.bd(paper.Num)          // real world units
+	m.bd(paper.Den)          // drawing units
+	m.text(nil)              // current style sheet
+	m.bs(16)                 // scale type
+	m.bd(paper.Num / paper.Den)
 	m.bd2(0, 0) // paper image origin
-	m.text([]byte(name))
+	m.text(name)
 	m.bl(tab)
 	m.bs(1)        // layout flags
 	m.bd3(0, 0, 0) // UCS origin
 	m.rd2(0, 0)    // limits min
-	m.rd2(420, 297)
+	m.rd2(limits.X, limits.Y)
 	m.bd3(0, 0, 0) // insertion base
 	m.bd3(1, 0, 0) // UCS x axis
 	m.bd3(0, 1, 0) // UCS y axis
 	m.bd(0)        // elevation
 	m.bs(0)        // orthographic view type
-	m.bd3(d.Min.X, d.Min.Y, 0)
-	m.bd3(d.Max.X, d.Max.Y, 0)
-	o.ownerAndXdict(b.h.dictLayouts)
+	m.bd3(lo.X, lo.Y, 0)
+	m.bd3(hi.X, hi.Y, 0)
+	o.dictHandles(b.h.dictLayouts)
 	o.hs.handle(softPointer, record)
-	o.hs.handle(softPointer, 0) // last active viewport
-	o.hs.handle(hardPointer, 0) // base UCS
-	o.hs.handle(hardPointer, 0) // named UCS
+	o.hs.handle(softPointer, last) // last active viewport
+	o.hs.handle(hardPointer, 0)    // base UCS
+	o.hs.handle(hardPointer, 0)    // named UCS
 	b.add(o)
 }

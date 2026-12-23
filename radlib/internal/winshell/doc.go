@@ -6,4 +6,7 @@
 // window too, without icons, for the messages Windows sends only to a
 // window: session lock changes, power broadcasts and hotkeys. Because it
 // is top-level, it gets broadcasts such as WM_POWERBROADCAST.
+//
+// It also holds the AppUserModelID rules and property that sys/notify,
+// sys/nowplaying and app/install share.
 package winshell

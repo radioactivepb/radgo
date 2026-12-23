@@ -31,15 +31,15 @@ Keys in raw and cbreak mode arrive as the bytes the terminal sends, escape seque
 Systems:
 
 - Linux (386, amd64, arm, arm64, riscv64, loong64, s390x: the architectures that share the generic termios layout): termios through TCGETS and TCSETS, TIOCGWINSZ and SIGWINCH. Tested on ptys.
-- macOS: termios through TIOCGETA and TIOCSETA, TIOCGWINSZ and SIGWINCH. Builds; not yet run on a Mac.
-- Windows: console modes (GetConsoleMode, SetConsoleMode) and GetConsoleScreenBufferInfo, through kernel32 loaded by sys/win32. WatchSize polls the size four times a second. Builds; not yet run on Windows.
+- macOS: termios through TIOCGETA and TIOCSETA, TIOCGWINSZ and SIGWINCH. Tested on ptys, on GitHub's Macs.
+- Windows: console modes (GetConsoleMode, SetConsoleMode) and GetConsoleScreenBufferInfo, through kernel32 loaded by sys/win32. WatchSize polls the size four times a second. Its console calls have no test on a real console; line editing and progress bars were tried by hand on Windows 11.
 - Every other system: IsTerminal is false, DetectColor works from the environment, and the other functions return ErrUnsupported.
 
 The functions are safe for concurrent use, though two goroutines changing one terminal's mode at once leave whichever wrote last.
 
 ### Status
 
-Experimental: the Linux code is tested on ptys from sys/pty, never on a real terminal by the tests; macOS and Windows build but have not run (the Windows console modes follow Microsoft's documentation and what golang.org/x/term does). DetectColor's rules are this package's own reading of NO\_COLOR (no\-color.org), the FORCE\_COLOR and CLICOLOR\_FORCE conventions, COLORTERM and terminfo; no other library's choices were checked against them. Linux on the ppc64, mips and sparc families of architectures, whose termios layouts differ from the generic one, is not supported: there the functions return ErrUnsupported as on other systems.
+Experimental: the Linux and macOS code is tested on ptys from sys/pty, never on a real terminal by the tests. The Windows console code has been tried by hand only, through lineedit and progress (the console modes follow Microsoft's documentation and what golang.org/x/term does). DetectColor's rules are this package's own reading of NO\_COLOR (no\-color.org), the FORCE\_COLOR and CLICOLOR\_FORCE conventions, COLORTERM and terminfo; no other library's choices were checked against them. Linux on the ppc64, mips and sparc families of architectures, whose termios layouts differ from the generic one, is not supported: there the functions return ErrUnsupported as on other systems.
 
 ## Index
 

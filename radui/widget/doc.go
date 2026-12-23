@@ -17,6 +17,7 @@
 // only when something changed:
 //
 //	app := window.NewApp()
+//	defer app.Close()
 //	w, _ := app.NewWindow(window.Options{Title: "hello"})
 //	th, _ := widget.NewTheme(widget.Light)
 //	root := widget.NewRoot(w, th)
@@ -41,9 +42,10 @@
 // The App that RunApp runs (Root.App) opens more windows in the same
 // loop, with the same theme, locale and accessibility connection
 // (App.OpenWindow), lists them (App.Roots, App.Active) and quits
-// (App.Quit); RunApp returns when the last window has closed.
-// Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway
-// headless), untested on Windows and macOS.
+// (App.Quit); RunApp returns when the last window has closed. Opening
+// more than one window is experimental: Root.App and App are new in 0.3,
+// tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or
+// macOS. RunApp with its one window is not experimental.
 //
 // For an app's navigation shell, NavView is a sidebar of destinations
 // (icons, labels, badges, sections) that shows each one's page and
@@ -260,8 +262,10 @@
 // Escape and the window's close button run the dialog's OnCancel;
 // closing the owner closes its dialog windows without it. Screen readers
 // are told it is a dialog. Experimental: checked with fake hosts and
-// window tests only; real desktops are untested (see window's "Owned and
-// modal windows").
+// window tests, and tried by hand on Windows 11 and macOS (0.3), which
+// found faults; Cmd+Q and keyboard return on macOS are fixed since
+// (#111). Real Linux desktops are untested (see window's "Owned and modal
+// windows").
 //
 // Known gaps: GNOME by default attaches a modal dialog to its owner, so
 // there it cannot be moved off the window. On Wayland the desktop decides
@@ -281,7 +285,8 @@
 // its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd,
 // whether it ended outside every window of the app and where. Package
 // widget/dock builds its floating panels on these. Experimental: new in
-// 0.3; real desktops are untested.
+// 0.3; dock's floating panels were tried by hand on Windows 11, macOS and
+// Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested.
 //
 // # Remembering window and layout state
 //
@@ -316,7 +321,9 @@
 // mail (HTML). FormatActions gives its commands as Actions with shortcuts,
 // for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the
 // clipboard; Paste takes them back in that order, then a picture
-// (OnPasteImage), then plain text. Markdown it cannot show as formats, such
+// (OnPasteImage), then plain text. Markdown typed in it is formatted as it
+// is typed (Autoformat), and package spellcheck marks its misspelled words.
+// Markdown it cannot show as formats, such
 // as a table or raw HTML, is kept as source and written back unchanged. This
 // is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 //
@@ -488,4 +495,10 @@
 // window.FileDialogEvent.Err: window.ErrDialogCancelled when the user
 // dismissed the dialog, window.ErrNoFileDialogs where the desktop has no
 // file dialog service.
+//
+// # Status
+//
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package widget

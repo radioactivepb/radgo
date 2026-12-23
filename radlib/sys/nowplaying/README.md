@@ -40,10 +40,16 @@ Every callback runs on one goroutine of the Session, one at a time and in the or
 ### Platforms
 
 - Linux and the BSDs: MPRIS 2.2 on the D\-Bus session bus, through sys/mpris. The bus name is org.mpris.MediaPlayer2.\<Name\>; when a second copy of the program runs, it gets the ".instance\<pid\>" suffix that MPRIS allows.
-- Windows 10 and later: SystemMediaTransportControls, through WinRT. The system shows the program's own name and icon.
+- Windows 10 and later: SystemMediaTransportControls, through WinRT. See "The program's name on Windows" below.
 - macOS 10.13.2 and later: MPNowPlayingInfoCenter and MPRemoteCommandCenter in the MediaPlayer framework. Commands arrive through the main thread's run loop, so the program must run one (any AppKit program does, radui's window package included). A command\-line program without one shows its track but gets no commands.
 
 Other systems return ErrUnavailable from New.
+
+### The program's name on Windows
+
+The media controls name a session by an AppUserModelID. They show the name and icon of the Start Menu shortcut that carries that ID, and "Unknown app" when there is none, as for a program that was only downloaded and started. Options.Identity plays no part.
+
+Set Options.DesktopEntry to the program's ID and install the program with such a shortcut: app/install writes one with App.ID, so use the same value (sys/notify takes it too), and any other installer that sets the shortcut's AppUserModelID will do. The Session puts the ID on its hidden window and leaves the process's ID, and so the program's taskbar buttons, as they are. With Options.Window it sets nothing; a program that wants the DesktopEntry name leaves Window zero, and then a click on the media flyout does not bring its window forward.
 
 ### Cover art
 
@@ -53,7 +59,7 @@ On Windows and macOS the Session reads a file:// cover itself, at most DefaultMa
 
 ### Status
 
-Experimental: the Linux backend is tested against an MPRIS client on a private D\-Bus daemon, not yet against GNOME Shell or KDE Plasma themselves. The Windows and macOS backends have not run on a real machine.
+Experimental: the Linux backend is tested against an MPRIS client on a private D\-Bus daemon, not yet against GNOME Shell or KDE Plasma themselves. The Windows and macOS backends were tried by hand (0.3, on Windows 11 and macOS): the track showed and the media keys arrived. Windows called the app "Unknown app"; the change to Options.DesktopEntry made for that has not been seen on a real machine.
 
 <details><summary>Example</summary>
 <p>
@@ -306,16 +312,28 @@ type Options struct {
     // '_'. Linux and the BSDs only.
     Name string
     // Identity is the program's name as the desktop shows it. Empty
-    // means Name. Linux and the BSDs only: Windows and macOS show the
-    // program's own name and icon.
+    // means Name. Linux and the BSDs only: macOS shows the program's own
+    // name and icon, and Windows takes both from a Start Menu shortcut
+    // (see DesktopEntry).
     Identity string
     // DesktopEntry is the program's desktop file name without .desktop
     // ("org.example.Player"), which desktops use for the icon. Empty
-    // leaves it out. Linux and the BSDs only.
+    // leaves it out.
+    //
+    // On Windows it is the session's AppUserModelID, as in sys/notify:
+    // the media controls show the name and icon of the Start Menu
+    // shortcut with this ID (app/install writes one when App.ID is the
+    // same), and "Unknown app" without such a shortcut. It may hold 1 to
+    // 128 ASCII letters, digits, '.', '-' and '_'; any other value is
+    // not used. It goes on the Session's hidden window only, so it has
+    // no effect when Window is set. Ignored on macOS.
     DesktopEntry string
     // Window is the program's main window, as an HWND, on Windows: a
     // click on the media flyout brings it forward. Zero means a hidden
-    // window of the Session's own. Ignored elsewhere.
+    // window of the Session's own. The Session does not change the
+    // window's AppUserModelID, so the media controls name the program by
+    // the ID the window or process already has, not by DesktopEntry.
+    // Ignored elsewhere.
     Window uintptr
     // SkipInterval is how far the skip buttons move, through OnSeek
     // (macOS's skip commands, Windows's fast forward and rewind). Zero

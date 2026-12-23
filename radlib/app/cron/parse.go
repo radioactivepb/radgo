@@ -37,8 +37,8 @@ type ParseOptions struct {
 	// in. Nil means time.Local. "@every" schedules do not use it.
 	Location *time.Location
 
-	// MaxLength is the longest spec accepted, in bytes. Zero means
-	// DefaultMaxLength.
+	// MaxLength is the longest spec accepted, in bytes. Zero or negative
+	// means DefaultMaxLength.
 	MaxLength int
 }
 

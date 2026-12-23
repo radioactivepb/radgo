@@ -7,9 +7,9 @@ import (
 	"os"
 	"sync"
 
-	fontcolor "git.radon.win/radon/radgo/radlib/font/color"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/shape"
+	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 )
 
 // Font is a parsed font file. It is immutable and safe to share between
@@ -32,11 +32,15 @@ type Font struct {
 	shapeOnce sync.Once
 	shaper    *shape.Font // OpenType shaping plans, made on first use
 
-	col     *fontcolor.Font // colour glyphs, nil for a font without any
-	bitmaps bitmapCache     // decoded bitmap colour glyphs
+	col *colorglyph.Font // colour glyphs, nil for a font without any
 
 	stemOnce sync.Once
 	stem     float64 // vertical stem width in font units, for stem darkening
+
+	hintOnce       sync.Once
+	hint           [hintScripts]hintMetrics // slight hinting's zones, by script
+	hintScriptOnce sync.Once
+	hintScript     []uint8 // script by glyph, on the default instance only
 
 	// Variable fonts: def is the default instance this Font is an
 	// Instance of (nil when it is the default itself), and the default's
@@ -122,6 +126,18 @@ func (f *Font) shapeFont() *shape.Font {
 }
 
 const asciiLo, asciiN = 32, 95
+
+// fixedWidth reports whether f has letters, digits, a space and a full
+// stop all equally wide. The post table's isFixedPitch is not asked:
+// not every fixed-width font sets it.
+func (f *Font) fixedWidth() bool {
+	for _, r := range "ilW0. " {
+		if f.ascii[r] == 0 || f.asciiAdv[r] != f.asciiAdv['W'] {
+			return false
+		}
+	}
+	return true
+}
 
 // glyph maps r to a glyph.
 func (f *Font) glyph(r rune) sfnt.GlyphID {
@@ -221,9 +237,7 @@ func newFont(sf *sfnt.Font) *Font {
 	}
 	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
 	f.script = newScriptMetrics(sf.Table("OS/2"), upem)
-	if c := fontcolor.New(sf); c.HasBitmaps() {
-		f.col = c
-	} else if _, ok := c.HasCOLR(); ok {
+	if c := colorglyph.New(sf); c.HasColor() {
 		f.col = c
 	}
 	for r := range f.ascii {

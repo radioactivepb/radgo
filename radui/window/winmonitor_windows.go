@@ -55,6 +55,7 @@ const (
 	monitorPrimary    = 1
 	enumCurrentConfig = 0xFFFFFFFF // ENUM_CURRENT_SETTINGS
 	devModeSize       = 220        // sizeof(DEVMODEW)
+	devModeRotation   = 84         // offsetof(DEVMODEW, dmDisplayOrientation)
 	devModeFreq       = 184        // offsetof(DEVMODEW, dmDisplayFrequency)
 )
 
@@ -158,14 +159,20 @@ func describeMonitor(m win32.HMONITOR) (Monitor, bool) {
 		Scale:    s,
 		Primary:  mi.Flags&monitorPrimary != 0,
 	}
-	var dm [devModeSize]byte
-	*(*uint16)(unsafe.Pointer(&dm[68])) = devModeSize // dmSize
-	if r, _, _ := procEnumDisplaySettingsW.Call(uintptr(unsafe.Pointer(&mi.Device[0])), enumCurrentConfig, uintptr(unsafe.Pointer(&dm[0]))); r != 0 {
+	if dm, ok := displayMode(&mi.Device[0]); ok {
 		if hz := *(*uint32)(unsafe.Pointer(&dm[devModeFreq])); hz > 1 { // 0 and 1 mean the hardware default
 			mon.RefreshHz = float64(hz)
 		}
 	}
 	return mon, true
+}
+
+// displayMode returns the DEVMODEW of the current mode of a display device.
+func displayMode(device *uint16) (dm *[devModeSize]byte, ok bool) {
+	dm = new([devModeSize]byte)
+	*(*uint16)(unsafe.Pointer(&dm[68])) = devModeSize // dmSize
+	r, _, _ := procEnumDisplaySettingsW.Call(uintptr(unsafe.Pointer(device)), enumCurrentConfig, uintptr(unsafe.Pointer(dm)))
+	return dm, r != 0
 }
 
 func (b *winBackend) monitorList() []Monitor {
@@ -201,6 +208,7 @@ func (ww *winWindow) checkMonitor() {
 	if m != ww.hmon {
 		first := ww.hmon == 0
 		ww.hmon = m
+		ww.updateSubpixel()
 		if !first {
 			ww.b.app.push(MonitorEvent{ww.w})
 		}

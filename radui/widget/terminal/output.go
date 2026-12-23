@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -136,6 +137,7 @@ func (o *Output) Following() bool { return o.c.follow }
 func (o *Output) SetFollowing(on bool) {
 	o.c.setFollow(on)
 	o.c.syncBar()
+	o.c.refresh()
 }
 
 // Text returns all the text, history first, as plain text: soft-wrapped
@@ -160,7 +162,7 @@ func (o *Output) Arrange() { o.c.arrange() }
 
 // Paint draws the text.
 func (o *Output) Paint(p *widget.Painter) {
-	o.c.paint(p, false, o.Focused())
+	o.c.paint(p)
 	if o.Focused() {
 		p.FocusRing(o.Bounds().Inset(p.Theme.FocusWidth), 0)
 	}
@@ -213,6 +215,7 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 		c.setFollow(false)
 		c.top, c.frac = vt.Pos{Line: c.scr.FirstLine()}, 0
 		c.syncBar()
+		c.refresh()
 	case e.Shortcut(0, window.KeyEnd), e.Shortcut(window.ModPrimary, window.KeyEnd):
 		o.SetFollowing(true)
 	case e.Shortcut(0, window.KeyEscape) && !c.sel.empty():
@@ -226,6 +229,12 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 // Access describes the Output as a read-only terminal: its visible
 // rows, one line per row.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
+
+// AccessRequest carries out an assistive technology request
+// (widget.AccessActor): it scrolls through the scrollback.
+func (o *Output) AccessRequest(key int, r a11y.Request) bool {
+	return o.c.accessRequest(key, r)
+}
 
 // accessRows is the text of the visible rows, one line per row, with
 // trailing blanks dropped; trim also drops empty rows at the end.

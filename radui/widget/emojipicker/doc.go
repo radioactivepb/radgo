@@ -3,13 +3,14 @@
 // line, a skin tone choice and a list of recently used emoji. It inserts
 // into the focused text widget or reports the user's pick to the app.
 //
-// Experimental: new in 0.3; built on unicode/emoji, which is
-// Experimental. Checked with headless tests; font coverage is checked on
-// the CI runners' system fonts only. Everything in it may change in 0.4.
+// Experimental: new in 0.3. Checked with headless tests; font coverage is
+// checked on the CI runners' system fonts and a real Mac's. Tried by hand
+// on Windows 11 and macOS (0.3), which found faults; the blank emoji on
+// macOS are fixed since (#108). Everything in it may
+// change in 0.4.
 //
 // It is a separate package, opt-in, because the emoji data it needs adds
-// about 100 KB to a program, and because package widget is Stable while
-// unicode/emoji is not.
+// about 100 KB to a program.
 //
 // The picker hides emoji that the fonts it draws with cannot show as one
 // colour glyph (see CanDraw), as the system pickers do: emoji data is
@@ -47,8 +48,10 @@
 //
 // The recent list read back is checked: entries that are not an emoji
 // are dropped. Other locales come from the unicode/emoji/annotations
-// package: pass annotations.Load's result as Options.Annotations, and
-// translate the labels with Options.Strings.
+// package: pass annotations.Load's result as Options.Annotations. The
+// group names on the category bar then come from CLDR in the same
+// language. Translate the other texts with Options.Strings, where the app
+// can also give its own group names.
 //
 // The picker has no shortcut of its own, as it cannot know the app's
 // keys. Ctrl+. is a common choice on Linux and Windows. On macOS

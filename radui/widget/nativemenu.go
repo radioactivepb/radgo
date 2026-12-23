@@ -64,6 +64,15 @@ func (r *Root) nativeCandidate() (bar *MenuBar, disabled bool) {
 	return nil, false
 }
 
+// menuOffState is why every item of the native menus is disabled.
+type menuOffState uint8
+
+const (
+	menuOn    menuOffState = iota // it isn't
+	menuOff                       // the menu bar is disabled
+	menuModal                     // a modal dialog is open (MenuItem.ForModal)
+)
+
 // syncMenu gives the host the native menus of the bar to show, when
 // they changed since it last did, and moves bars between the window and
 // the system menu bar. Frame calls it, so changes to the items made in
@@ -89,7 +98,13 @@ func (r *Root) syncMenu() {
 		}
 		return
 	}
-	off := disabled || r.modalOpen()
+	off := menuOn
+	switch {
+	case disabled:
+		off = menuOff
+	case r.modalOpen():
+		off = menuModal
+	}
 	for _, items := range bar.menus {
 		syncActionItems(items)
 	}
@@ -146,9 +161,9 @@ func (m *nativeMenuState) shortcut(s string) window.Shortcut {
 }
 
 // same reports whether nativeMenus would describe bar's menus (with
-// every item disabled when off) as m.sent, with the same items behind
+// every item disabled unless off is menuOn) as m.sent, with the same items behind
 // the IDs in m.ids, without building the description.
-func (m *nativeMenuState) same(bar *MenuBar, off bool) bool {
+func (m *nativeMenuState) same(bar *MenuBar, off menuOffState) bool {
 	n, ids := 0, 0
 	for i, title := range bar.titles {
 		if i >= len(bar.menus) {
@@ -177,7 +192,7 @@ func (m *nativeMenuState) same(bar *MenuBar, off bool) bool {
 // sameItems is same for one menu's items; id counts the IDs so far
 // (nativeMenus numbers them depth first across the whole bar, so it
 // continues from the menus before).
-func (m *nativeMenuState) sameItems(items []*MenuItem, sent []window.MenuItem, off bool, id *int) bool {
+func (m *nativeMenuState) sameItems(items []*MenuItem, sent []window.MenuItem, off menuOffState, id *int) bool {
 	k := 0
 	for _, it := range items {
 		if it == nil {
@@ -194,7 +209,8 @@ func (m *nativeMenuState) sameItems(items []*MenuItem, sent []window.MenuItem, o
 			}
 			continue
 		}
-		if n.Separator || n.Label != it.Label || n.Disabled != (it.Disabled || off) || n.Role != it.Role {
+		if n.Separator || n.Label != it.Label || n.Disabled != (it.Disabled || off != menuOn) ||
+			n.ForModal != (!it.Disabled && off == menuModal) || n.Role != it.Role {
 			return false
 		}
 		if len(it.Submenu) > 0 {
@@ -236,8 +252,8 @@ func (r *Root) menuChosen(e window.MenuEvent) bool {
 // nativeMenus describes a menu bar's menus (titles[i] opening menus[i],
 // with roles[i] if there is one) as native menus. Every item that can be
 // chosen gets the next MenuEvent ID, from 1; ids[ID-1] is the item. off
-// disables every item. parse turns Shortcut strings into Shortcuts.
-func nativeMenus(titles []string, roles []window.MenuRole, menus [][]*MenuItem, off bool,
+// disables every item unless it is menuOn. parse turns Shortcut strings into Shortcuts.
+func nativeMenus(titles []string, roles []window.MenuRole, menus [][]*MenuItem, off menuOffState,
 	parse func(string) window.Shortcut) (desc []window.MenuItem, ids []*MenuItem) {
 	var conv func(items []*MenuItem) []window.MenuItem
 	conv = func(items []*MenuItem) []window.MenuItem {
@@ -250,7 +266,8 @@ func nativeMenus(titles []string, roles []window.MenuRole, menus [][]*MenuItem, 
 				out = append(out, window.MenuItem{Separator: true})
 				continue
 			}
-			n := window.MenuItem{Label: it.Label, Disabled: it.Disabled || off, Role: it.Role}
+			n := window.MenuItem{Label: it.Label, Disabled: it.Disabled || off != menuOn,
+				ForModal: !it.Disabled && off == menuModal, Role: it.Role}
 			if len(it.Submenu) > 0 {
 				n.Submenu = conv(it.Submenu)
 				out = append(out, n)

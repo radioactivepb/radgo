@@ -3,6 +3,7 @@ package ffi
 import (
 	"fmt"
 	"runtime"
+	"sync"
 	"testing"
 	"unsafe"
 )
@@ -210,6 +211,31 @@ func TestStubAsMethod(t *testing.T) {
 		t.Errorf("notified with notification off")
 	}
 	StubCalls()
+
+	// A trigger calls its function at the first recorded call of its
+	// selector only, also when others came before it.
+	SetStubTrigger(o.sel("take:range:at:"), o.msgSend, arr, o.sel("addObject:"), o.class("NSObject"), 0)
+	Call(o.msgSend, obj, o.sel("answer"))
+	if n := count(); n != 2 {
+		t.Errorf("triggered by another selector")
+	}
+	for range 2 {
+		f = send("take:range:at:")
+		f.Int(0).Int(0).Int(0)
+		f.Call(o.msgSend)
+	}
+	if n := count(); n != 3 {
+		t.Errorf("triggered %d times, want once", int(n)-2)
+	}
+	SetStubTrigger(o.sel("take:range:at:"), o.msgSend, arr, o.sel("addObject:"), o.class("NSObject"), 0)
+	SetStubTrigger(0, 0, 0, 0, 0, 0)
+	f = send("take:range:at:")
+	f.Int(0).Int(0).Int(0)
+	f.Call(o.msgSend)
+	if n := count(); n != 3 {
+		t.Errorf("triggered after the trigger was taken away")
+	}
+	StubCalls()
 	Call(o.release, arr)
 
 	// Overflow is counted, not written past the end.
@@ -220,6 +246,57 @@ func TestStubAsMethod(t *testing.T) {
 	}
 	if calls, lost := StubCalls(); len(calls) != maxStubCalls || lost != 5 {
 		t.Errorf("after overflow: %d calls, %d lost", len(calls), lost)
+	}
+}
+
+// Calls on other threads while StubCalls reads arrive whole and once.
+func TestStubCallsThreads(t *testing.T) {
+	imp, err := Stub()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := loadObjC(t)
+	sel := o.sel("radlibStubThreads:")
+	if err := SetStubReply(sel, StubReply{Record: true}); err != nil {
+		t.Fatal(err)
+	}
+	StubCalls()
+	const threads, each = 4, 20000
+	var wg sync.WaitGroup
+	for id := range uintptr(threads) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range uintptr(each) {
+				Call(imp, id, sel, i, i^id, ^i, id)
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	got, dropped := 0, 0
+	var next [threads]uintptr
+	for last := false; !last; {
+		select {
+		case <-done:
+			last = true
+		default:
+		}
+		calls, lost := StubCalls()
+		got, dropped = got+len(calls), dropped+lost
+		for _, c := range calls {
+			id, i := c.Ints[0], c.Ints[2]
+			if c.Ints[1] != sel || id >= threads || c.Ints[3] != i^id || c.Ints[4] != ^i || c.Ints[5] != id {
+				t.Fatalf("torn call %x", c.Ints)
+			}
+			if i < next[id] {
+				t.Fatalf("thread %d: call %d after %d", id, i, next[id])
+			}
+			next[id] = i + 1
+		}
+	}
+	if got+dropped != threads*each {
+		t.Errorf("%d calls read and %d lost, want %d", got, dropped, threads*each)
 	}
 }
 

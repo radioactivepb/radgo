@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/sys/service"
 
 Package service runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services.
 
-It has two sides. The run side is used inside the service process: Run gives the program a context that is cancelled when the manager asks it to stop, and a Notifier to report readiness, status text, watchdog pings and longer start or stop times. NewLogHandler returns a slog.Handler that writes to the manager's log. The manage side (Install, Uninstall, Start, Stop, Query) writes and drives service definitions.
+It has two sides. The run side is used inside the service process: Run gives the program a context that is cancelled when the manager asks it to stop, and a Notifier to report readiness, status text, watchdog pings and longer start or stop times. NewLogHandler returns a slog.Handler that writes to the manager's log. The manage side (Install, Uninstall, Start, Stop, Reload, Query) writes and drives service definitions.
 
 Use sys/autostart instead to open an interactive program once at login: it has no supervision, restart, stop or status. On macOS both write to \~/Library/LaunchAgents, so give the service its own name, such as the app ID plus a suffix ("org.example.Sync.agent").
 
@@ -41,6 +41,14 @@ info, err := service.Query(ctx, service.User, "org.example.SyncD")
 err = service.Uninstall(ctx, service.User, "org.example.SyncD")
 ```
 
+### Reload
+
+A service can read its settings again without a restart. Set RunOptions.OnReload in the program and Config.Reload when installing it; Reload then makes the request, as "systemctl reload" does:
+
+- systemd sends SIGHUP and, with Config.Notify, waits until OnReload has returned (Type=notify\-reload, systemd 253 and later; with an earlier one, or without Notify, an ExecReload line that sends the signal).
+- launchd has no such command: Reload sends SIGHUP with "launchctl kill".
+- Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does.
+
 The package never asks for rights it does not have. It never prompts, never runs pkexec, sudo or UAC, and never asks polkit for interactive authorization. A call that needs root or an administrator returns ErrNeedsElevation. Getting the rights is the job of a separate helper process (see sys/elevate when it exists); that helper should build the Config from constants in the program, not from data it was sent.
 
 It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key). Any other definition with the same name makes Install return ErrExists.
@@ -70,7 +78,7 @@ Other systems return ErrUnsupported from Install and friends; Run and NewLogHand
 
 ### Status
 
-Experimental: not yet run on real machines; macOS socket activation and Windows user services are not supported.
+Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. macOS socket activation and Windows user services are not supported.
 
 <details><summary>Example (Install)</summary>
 <p>
@@ -96,6 +104,7 @@ func main() {
 		Description: "Keeps Example folders in sync",
 		Args:        []string{"--service"},
 		Notify:      true, // the program calls service.Run
+		Reload:      true, // with RunOptions.OnReload set
 	})
 	switch {
 	case errors.Is(err, service.ErrUnsupported):
@@ -209,6 +218,7 @@ func main() {
 - [Variables](<#variables>)
 - [func Install(ctx context.Context, c Config) error](<#Install>)
 - [func NewLogHandler(name string, opt \*LogOptions) slog.Handler](<#NewLogHandler>)
+- [func Reload(ctx context.Context, scope Scope, name string) error](<#Reload>)
 - [func Run(main func(ctx context.Context, n \*Notifier) error, opt \*RunOptions) error](<#Run>)
 - [func Start(ctx context.Context, scope Scope, name string) error](<#Start>)
 - [func Stop(ctx context.Context, scope Scope, name string) error](<#Stop>)
@@ -283,6 +293,16 @@ var (
     // ErrNeedsElevation is returned when the call needs root or an
     // administrator. It matches fs.ErrPermission.
     ErrNeedsElevation = fmt.Errorf("service: needs root or administrator rights: %w", fs.ErrPermission)
+    // ErrNoReload is returned by Reload for a service that does not take
+    // reload requests.
+    //
+    // Experimental: new in 0.4.
+    ErrNoReload = errors.New("service: does not take reload requests")
+    // ErrNotRunning is returned by Reload for a service that is not
+    // running, or is stopping. It reads its settings at the next start.
+    //
+    // Experimental: new in 0.4.
+    ErrNotRunning = errors.New("service: not running")
     // ErrUnsafeExec is returned by Install for a System service whose
     // program could be changed by users other than root or administrators.
     ErrUnsafeExec = errors.New("service: program can be changed by users other than root or administrators")
@@ -331,6 +351,53 @@ func main() {
 	h := service.NewLogHandler("org.example.SyncD", &service.LogOptions{Level: slog.LevelDebug})
 	logger := slog.New(h).WithGroup("myapp")
 	logger.Info("signed in", "user", "ada")
+}
+```
+
+</p>
+</details>
+
+<a name="Reload"></a>
+## func Reload
+
+```go
+func Reload(ctx context.Context, scope Scope, name string) error
+```
+
+Reload asks the running service to read its settings again, which calls RunOptions.OnReload: SIGHUP on Linux and macOS, a parameter change request on Windows. The process keeps running.
+
+On systemd it waits until the reload is finished or failed, or ctx ends; see Config.Reload for when systemd knows that. On macOS and Windows it returns once the request is sent.
+
+A service that is still starting may have read its settings already, so on systemd (with Config.Notify) and Windows Reload waits until it is ready, then asks. launchd does not know when a program is ready: on macOS (and on Linux without Config.Notify) a request that arrives before the program has called Run ends it, so do not call Reload right after Start there. After an Install that turns Config.Reload on, restart the service before the first Reload, since the program that still runs may not handle the signal.
+
+It returns ErrNotInstalled when there is no such service, ErrNotRunning when the service does not run, and ErrNoReload when it does not take reload requests: it was installed without Config.Reload (Linux, macOS), or the running program did not set OnReload (Windows).
+
+Experimental: new in 0.4.
+
+<details><summary>Example</summary>
+<p>
+
+After changing a settings file that the service reads: ask it to read the file again, if it is running.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	err := service.Reload(context.Background(), service.User, "org.example.SyncD")
+	switch {
+	case errors.Is(err, service.ErrNotRunning), errors.Is(err, service.ErrNotInstalled):
+		// It will read the new settings when it starts.
+	case err != nil:
+		log.Print(err)
+	}
 }
 ```
 
@@ -438,6 +505,29 @@ type Config struct {
     // kills a Type=notify service that never reports ready when its start
     // timeout (90 s by default) runs out.
     Notify bool
+    // Reload says the program takes reload requests: it calls Run with
+    // RunOptions.OnReload, or handles SIGHUP (Unix) or a parameter
+    // change (Windows) itself. Reload, "systemctl reload" and the like
+    // then ask it to read its settings again. Leave it false for other
+    // programs: SIGHUP ends a program that does not handle it.
+    //
+    // On systemd 253 and later a service that also sets Notify is
+    // Type=notify-reload, so a reload is finished when OnReload has
+    // returned (a program that does not use Run must send RELOADING=1
+    // with MONOTONIC_USEC, and READY=1). It counts as failed after the
+    // start timeout (TimeoutStartSec, 90 s by default), though OnReload
+    // goes on; Notifier.ExtendTimeout asks for more time. Otherwise the
+    // unit sends SIGHUP with an ExecReload line, and a reload can count
+    // as finished as soon as the signal is sent. Set Notify too, so that
+    // systemd sends no request before the program is ready for it.
+    //
+    // launchd has no reload command: on macOS the setting is noted in
+    // the plist, and Reload sends the signal. Windows has no such
+    // setting: a program that calls Run with OnReload tells the SCM that
+    // it takes the request.
+    //
+    // Experimental: new in 0.4.
+    Reload bool
     // Listen asks systemd to open sockets and start the service on the
     // first connection (a .socket unit). Linux only; Install returns
     // ErrUnsupported elsewhere when it is set. The service reads the
@@ -582,7 +672,7 @@ type Notifier struct {
 func (n *Notifier) ExtendTimeout(d time.Duration) error
 ```
 
-ExtendTimeout asks for d more time to finish starting or stopping (systemd EXTEND\_TIMEOUT\_USEC; on Windows a new checkpoint and wait hint). A d of zero or less does nothing.
+ExtendTimeout asks for d more time to finish starting, stopping or, on systemd with Config.Notify and Config.Reload, reloading (systemd EXTEND\_TIMEOUT\_USEC; on Windows a new checkpoint and wait hint). A d of zero or less does nothing.
 
 <a name="Notifier.Managed"></a>
 ### func (\*Notifier) Managed
@@ -671,15 +761,14 @@ type RunOptions struct {
     // to systemd. Nil means reload requests are not accepted (SIGHUP then
     // keeps its default action, which ends the program).
     //
-    // Install does not set up a reload command, because it cannot know
-    // whether the program sets OnReload: "systemctl reload" says the unit
-    // cannot reload. Send the request directly instead: "systemctl kill
-    // -s HUP --kill-who=main <Name>" (add --user for User scope),
-    // "launchctl kill HUP <domain>/<Name>", or "sc control <Name>
-    // paramchange".
+    // Set Config.Reload as well when installing the service, so that
+    // Reload and "systemctl reload" send the request. Without it, send it
+    // directly: "systemctl kill -s HUP --kill-who=main <Name>" (add
+    // --user for User scope) or "launchctl kill HUP <domain>/<Name>". On
+    // Windows Reload and "sc control <Name> paramchange" work either way.
     OnReload func()
     // StopTimeout is how long Run tells the manager a stop may take.
-    // Zero means DefaultStopTimeout.
+    // Zero or negative means DefaultStopTimeout.
     StopTimeout time.Duration
 }
 ```

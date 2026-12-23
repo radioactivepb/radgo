@@ -52,7 +52,7 @@
 //     second copy of the program runs, it gets the ".instance<pid>"
 //     suffix that MPRIS allows.
 //   - Windows 10 and later: SystemMediaTransportControls, through WinRT.
-//     The system shows the program's own name and icon.
+//     See "The program's name on Windows" below.
 //   - macOS 10.13.2 and later: MPNowPlayingInfoCenter and
 //     MPRemoteCommandCenter in the MediaPlayer framework. Commands arrive
 //     through the main thread's run loop, so the program must run one
@@ -61,6 +61,22 @@
 //     commands.
 //
 // Other systems return ErrUnavailable from New.
+//
+// # The program's name on Windows
+//
+// The media controls name a session by an AppUserModelID. They show the
+// name and icon of the Start Menu shortcut that carries that ID, and
+// "Unknown app" when there is none, as for a program that was only
+// downloaded and started. Options.Identity plays no part.
+//
+// Set Options.DesktopEntry to the program's ID and install the program
+// with such a shortcut: app/install writes one with App.ID, so use the
+// same value (sys/notify takes it too), and any other installer that
+// sets the shortcut's AppUserModelID will do. The Session puts the ID on
+// its hidden window and leaves the process's ID, and so the program's
+// taskbar buttons, as they are. With Options.Window it sets nothing; a
+// program that wants the DesktopEntry name leaves Window zero, and then
+// a click on the media flyout does not bring its window forward.
 //
 // # Cover art
 //
@@ -84,6 +100,8 @@
 //
 // Experimental: the Linux backend is tested against an MPRIS client on a
 // private D-Bus daemon, not yet against GNOME Shell or KDE Plasma
-// themselves. The Windows and macOS backends have not run on a real
-// machine.
+// themselves. The Windows and macOS backends were tried by hand (0.3, on
+// Windows 11 and macOS): the track showed and the media keys arrived.
+// Windows called the app "Unknown app"; the change to
+// Options.DesktopEntry made for that has not been seen on a real machine.
 package nowplaying

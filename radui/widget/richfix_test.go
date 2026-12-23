@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -310,6 +311,12 @@ func TestRichEditorEditedDefinitions(t *testing.T) {
 		{"a\n\n[^n]: b\n", "[^n", "[^x\\]n", "a\n\n\\[^x\\]n\\]: b\n"},
 		// The document's definition above text, for a link in a table.
 		{"[x]: /u\ntext\n\n| [a][x] |\n| --- |\n", "| [a", "| [ab", "text\n\n| [ab](/u) |\n| --- |\n"},
+		// One that is used does not keep the unused ones (#150).
+		{"a [m]\n\n[^n]: b\n\n[m]: /u\n", "[^n", "[n", "a [m](/u)\n\n\\[n\\]: b\n"},
+		{"> > x\n", "x", "see [m]\n> > \n> > [m]: /u\n> > [n]: b", "> > see [m](/u)\n> >\n> > \\[n\\]: b\n"},
+		// A label in a code span or a title is no use of it.
+		{"a `[n]`\n\n[^n]: b\n", "[^n", "[n", "a `[n]`\n\n\\[n\\]: b\n"},
+		{"a\n\n[^n]: b '[n]'\n", "[^n", "[n", "a\n\n\\[n\\]: b '\\[n\\]'\n"},
 	} {
 		e, _ := richEditorRoot(t, c.src)
 		i := strings.Index(e.Text(), c.old)
@@ -542,5 +549,259 @@ func TestRichEditorRandomEdits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRichListNumbers(t *testing.T) {
+	numbers := func(e *RichEditor) (ns []int) {
+		for k, f := range e.doc.paras {
+			if f.Kind == BlockItem && f.Ordered {
+				ns = append(ns, e.number(k))
+			}
+		}
+		return ns
+	}
+	for _, src := range []string{
+		"1. a\n\n7) x\n8) y\n",
+		"1. a\n2. b\n\n7) x\n8) y\n",
+		"1. a\n\n3) x\n",
+		"3. a\n\n3) b\n",
+		"3. a\n\n3) b\n\n3. c\n",
+		"1. a\n   1. b\n\n   5) c\n2. d\n",
+		"- z\n\n  4. a\n\n  9) b\n",
+		"> 2. a\n>\n> 2) b\n",
+		"1. a\n\n0) b\n",
+		"1. [ ] a\n\n4) [x] b\n",
+	} {
+		e := NewRichEditor(nil)
+		e.SetMarkdown(src)
+		want := numbers(e)
+		out := e.Markdown()
+		f := NewRichEditor(nil)
+		f.SetMarkdown(out)
+		if got := numbers(f); !slices.Equal(got, want) || f.Markdown() != out {
+			t.Errorf("%q: shows %v, wrote %q, which shows %v (%q)", src, want, out, got, f.Markdown())
+		}
+	}
+}
+
+// Redo of Tab over several code lines selects them again (#143).
+func TestRichEditorRedoTabSelection(t *testing.T) {
+	e, r := richEditorRoot(t, "```\nab\ncd\n```\n")
+	e.SelectAll()
+	press(r, window.KeyTab, 0)
+	want := e.Text()
+	a, b := e.Selection()
+	if a == b {
+		t.Fatalf("Tab left no selection (%q)", want)
+	}
+	e.Undo()
+	e.Redo()
+	if x, y := e.Selection(); e.Text() != want || x != a || y != b {
+		t.Errorf("redo gives %q with %d,%d; want %q with %d,%d", e.Text(), x, y, want, a, b)
+	}
+}
+
+// A second footnote definition of a label is not read, so an edit that
+// makes one keeps it as text (#150).
+func TestRichEditorSecondNoteDefinition(t *testing.T) {
+	e, _ := richEditorRoot(t, "a[^n]\n\n[^n]: b\n[^m]: c\n")
+	i := strings.Index(e.Text(), "[^m")
+	e.Select(i, i+3)
+	e.InsertText("[^n")
+	for range 2 { // as written, and read and written again
+		md := e.Markdown()
+		if !strings.Contains(md, "[^n]: b") || !strings.Contains(md, "\\[^n\\]: c") {
+			t.Fatalf("Markdown %q", md)
+		}
+		e, _ = richEditorRoot(t, md)
+	}
+}
+
+// What is left of unused definitions among used and second ones (#150).
+func TestRichEditorDefinitionsStacked(t *testing.T) {
+	many := "see [d0]"
+	for i := range 70 {
+		many += "\n> > \n> > [d" + strconv.Itoa(i) + "]: /u" + strconv.Itoa(i)
+	}
+	for _, c := range []struct {
+		src, new string
+		want     []string
+	}{
+		{"> > x\n", "see [b]\n> > \n> > [a]: /1\n> > [b]: /2", []string{"see [b](/2)", "\\[a\\]: "}},
+		{"> > x\n", "[^m]: b\n> > [^m]: c", []string{"[^m]: b", "\\[^m\\]: c"}},
+		{"p[^n]\n\n> > x\n\n[^n]: b\n", "[^n]: c", []string{"[^n]: b", "\\[^n\\]: c"}},
+		{"> > x\n", many, []string{"see [d0](/u0)", "\\[d1\\]: ", "\\[d69\\]: "}},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		i := strings.Index(e.Text(), "x")
+		e.Select(i, i+1)
+		e.InsertText(c.new)
+		md := e.Markdown()
+		for _, w := range c.want {
+			if !strings.Contains(md, w) {
+				t.Errorf("Markdown %q lacks %q", md, w)
+			}
+		}
+		if f, _ := richEditorRoot(t, md); f.Markdown() != md {
+			t.Errorf("%q read back and written as %q", md, f.Markdown())
+		}
+	}
+}
+
+// The footnote definition that is read stays the one that is when it is
+// edited, wherever unchanged source has a second one (#150).
+func TestRichEditorEditedNoteWithSecond(t *testing.T) {
+	for _, c := range []struct{ src, old, new, want string }{
+		{"a[^n]\n\n[^n]: one\n\n[^m]: see\n\n    [^n]: two\n", "one", "uno", "uno"},
+		// The second one is written first.
+		{"b[^m] a[^n]\n\n[^n]: one\n\n[^m]: see\n\n    [^n]: two\n", "one", "uno", "uno"},
+		// The nested one is read, and the edited one is another's.
+		{"b[^m] a[^n]\n\n[^m]: see\n\n    [^n]: two\n\n[^k]: one\n", "[^k", "[^n", "two"},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		i := strings.Index(e.Text(), c.old)
+		e.Select(i, i+len(c.old))
+		e.InsertText(c.new)
+		md := e.Markdown()
+		read := ""
+		tree := markdown.Parse([]byte(md), nil)
+		for b := tree.FirstChild; b != nil; b = b.Next {
+			if b.Kind == markdown.FootnoteDefinition && b.Label == "n" {
+				read = strings.TrimSpace(b.Text())
+			}
+		}
+		if read != c.want {
+			t.Errorf("%q: [^n] reads %q, want %q", md, read, c.want)
+		}
+		for _, w := range []string{"see", "two", strings.TrimPrefix(c.new, "[^n")} {
+			if !strings.Contains(md, w) {
+				t.Errorf("%q lacks %q", md, w)
+			}
+		}
+		// Footnotes are read back behind the text.
+		sorted := func(s string) []string { return slices.Sorted(strings.SplitSeq(s, "\n")) }
+		if f, _ := richEditorRoot(t, md); !slices.Equal(sorted(f.Markdown()), sorted(md)) {
+			t.Errorf("%q read back and written as %q", md, f.Markdown())
+		}
+	}
+}
+
+// Definitions nothing refers to stay as text next to used ones, however
+// many there are and whatever their lines start with (#150).
+func TestRichEditorDefinitionsMixed(t *testing.T) {
+	many, wantMany := "", []string{}
+	for i := range 100 {
+		n := strconv.Itoa(i)
+		many += "[t" + n + "][u" + n + "] "
+		wantMany = append(wantMany, "[t"+n+"](/u"+n+")", "\\[x"+n+"\\]: /x"+n)
+	}
+	for i := range 100 {
+		n := strconv.Itoa(i)
+		many += "\n> > \n> > [x" + n + "]: /x" + n + "\n> > [u" + n + "]: /u" + n
+	}
+	for _, c := range []struct {
+		new  string
+		want []string
+	}{
+		{many, wantMany},
+		{"see [b]\n> > \n> > [a]: /1\n> >     [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > [a]: /1\n> > > [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > > [a]: /1\n> > [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > - [a]: /1\n> >   [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		// Destinations, titles and labels that need escapes.
+		{"see [b]\n> > \n> > [a]: /1\n> > [b]: <a b\\>&amp;amp;> 'q\"\\\\'", []string{"see [b](<a b\\>\\&amp;> \"q\\\"\\\\\")", "\\[a\\]: /1"}},
+		{"see ![p][b\n> > c] [d][]\n> > \n> > [a]: /1\n> > [b c]: /2\n> > [d]: /3", []string{"![p](/2)", "[d](/3)", "\\[a\\]: /1"}},
+		{"| [t][b\\|c] |\n> > | - |\n> > \n> > [a]: /1\n> > [b\\|c]: /2", []string{"\\[a\\]: /1"}},
+		// Escaping [a] would make a code span that takes in the link.
+		{"[a]: `\n> > [t][b] `\n> > \n> > [b]: /2\n> > [c]: /3", []string{"[t](/2)", "\\[c\\]: /3"}},
+	} {
+		e, _ := richEditorRoot(t, "> > x\n")
+		i := strings.Index(e.Text(), "x")
+		e.Select(i, i+1)
+		e.InsertText(c.new)
+		md := e.Markdown()
+		for _, w := range c.want {
+			if !strings.Contains(md, w) {
+				t.Errorf("%.200q written as %.200q, without %q", c.new, md, w)
+			}
+		}
+		if f, _ := richEditorRoot(t, md); f.Markdown() != md {
+			t.Errorf("%.200q read back and written as %.200q", md, f.Markdown())
+		}
+	}
+}
+
+// Random definitions and references lose no text (#150).
+func TestRichEditorRandomDefinitions(t *testing.T) {
+	n := 600
+	if smallRuns() {
+		n = 100
+	}
+	for _, c := range []struct{ src, br string }{
+		{"p[^b] [m]\n\n> > x\n\n[m]: /doc\n\n[^b]: bee\n", "\n> > "},
+		{"p[^b]\n\n[^k]: x\n\n[^b]: bee\n\n    [^c]: cee\n", "\n    "},
+		{"a[^c] z[^b]\n\n[^b]: one\n\n[^c]: see\n\n    [^b]: two\n\n> > x\n", "\n> > "},
+	} {
+		rng := rand.New(rand.NewSource(150))
+		for range n {
+			words := 0
+			word := func() string { words++; return "w" + strconv.Itoa(words) + "q" }
+			var lines []string
+			for range 1 + rng.Intn(6) {
+				l := []string{"", "", "", " ", "    ", "> ", "- "}[rng.Intn(7)]
+				label := "[" + []string{"a", "b", "d e", "^b", "^c", "m"}[rng.Intn(6)] + "]"
+				switch rng.Intn(6) {
+				case 0, 1:
+					l += label + ": /" + word()
+				case 2:
+					l += label + ": /" + word() + " '" + word() + "'"
+				case 3:
+					l += "[" + word() + "]" + label
+				case 4:
+					l += "`" + label + "` " + word() + " " + label
+				}
+				lines = append(lines, l)
+			}
+			e, _ := richEditorRoot(t, c.src)
+			i := strings.LastIndex(e.Text(), "x")
+			e.Select(i, i+1)
+			e.InsertText(strings.Join(lines, c.br))
+			md := e.Markdown()
+			for k := range words {
+				if w := "w" + strconv.Itoa(k+1) + "q"; !strings.Contains(md, w) {
+					t.Fatalf("%q written as %q, without %q", e.Text(), md, w)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkRichMarkdownDefinitions(b *testing.B) {
+	s, defs := "see", ""
+	for i := range 63 {
+		n := strconv.Itoa(i)
+		if i > 0 {
+			s += " [link number " + n + "][d" + n + "]"
+		}
+		defs += "\n> > \n> > [d" + n + "]: https://example.com/a/longer/path/to/page/" + n + " 'the title of page " + n + "'"
+	}
+	e, _ := richEditorRoot(b, "> > x\n")
+	i := strings.Index(e.Text(), "x")
+	e.Select(i, i+1)
+	e.InsertText(s + defs)
+	for b.Loop() {
+		e.doc.markdown(e.Text())
+	}
+}
+
+// Editing a footnote that has a second definition keeps it working.
+func TestRichEditorEditNoteDefinedTwice(t *testing.T) {
+	e, _ := richEditorRoot(t, "p[^a]\n\n[^a]: ay\n\n[^a]: two\n")
+	i := strings.Index(e.Text(), "ay")
+	e.Select(i+2, i+2)
+	e.InsertText(" more")
+	if md := e.Markdown(); md != "p[^a]\n\n[^a]: ay more\n" {
+		t.Errorf("Markdown %q", md)
 	}
 }

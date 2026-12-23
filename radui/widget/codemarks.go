@@ -144,8 +144,8 @@ func codeCutTip(s string) string {
 	return s[:n] + "…"
 }
 
-// adjustMarks moves the marks and decorations through a change to the
-// buffer.
+// adjustMarks moves the marks, decorations and tokens through a change to
+// the buffer.
 func (c *CodeEditor) adjustMarks(ch buffer.Change) {
 	for _, s := range c.markSets {
 		for i := range s.marks {
@@ -160,11 +160,12 @@ func (c *CodeEditor) adjustMarks(ch buffer.Change) {
 		}
 		s.maxEnd = nil
 	}
+	c.tokens.change(c.buf, ch)
 }
 
-// clearMarks drops every mark and decoration (SetText).
+// clearMarks drops every mark, decoration and token (SetText).
 func (c *CodeEditor) clearMarks() {
-	c.markSets, c.decoSets = nil, nil
+	c.markSets, c.decoSets, c.tokens = nil, nil, nil
 }
 
 // SetGutterMarks replaces the gutter marks of the set called set with
@@ -274,22 +275,28 @@ func (c *CodeEditor) SetDecorations(set string, decos []CodeDecoration) {
 				x.each(ls, le, func(*codeDeco) { hit = true })
 			}
 		}
-		if !hit {
-			continue
+		if hit {
+			c.restyleRow(ln)
 		}
-		// A line laid out in chunks takes its new styles chunk by chunk
-		// (as an edit in it does), so new diagnostics in a long line do
-		// not lay the whole line out again.
-		if r := c.rows[ln]; r != nil && r.pieces != nil && r.tabs == nil && r.shift == 0 && c.rowFace == c.face() {
-			if st, lazy := c.lineStyles(ln, c.lineText(ln)); !lazy {
-				c.restyleLong(r, st, le-ls, c.rowFace)
-				r.marks, r.styled = codeMarks(st, le-ls), len(st) > 0
-				continue
-			}
-		}
-		c.dropRow(ln)
 	}
 	c.Invalidate()
+}
+
+// restyleRow lays line ln out again if it is cached, after its styles but
+// not its text changed.
+func (c *CodeEditor) restyleRow(ln int) {
+	// A line laid out in chunks takes its new styles chunk by chunk (as
+	// an edit in it does), so new diagnostics in a long line do not lay
+	// the whole line out again.
+	if r := c.rows[ln]; r != nil && r.pieces != nil && r.tabs == nil && r.shift == 0 && c.rowFace == c.face() {
+		if st, lazy := c.lineStyles(ln, c.lineText(ln)); !lazy {
+			n := c.buf.LineEnd(ln) - c.buf.LineStart(ln)
+			c.restyleLong(r, st, n, c.rowFace)
+			r.marks, r.styled = codeMarks(st, n), len(st) > 0
+			return
+		}
+	}
+	c.dropRow(ln)
 }
 
 // Decorations returns the decorations of set with their ranges where
@@ -570,6 +577,15 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 	if len(c.markSets) > 0 || len(c.decoSets) > 0 {
 		s = c.tipAt(p)
 	}
+	// No tip over a popup of the editor's, the completion list included.
+	// The tip under a press or an opening popup stays away until the
+	// pointer has been off it.
+	if s != c.tipMuted {
+		c.tipMuted = ""
+	}
+	if s == c.tipMuted || c.comp != nil && c.comp.layer != nil || r.tipHeld(c) {
+		s = ""
+	}
 	mine := r.tipFor == Widget(c)
 	if s == c.tipText && (mine || s == "") {
 		return
@@ -589,7 +605,7 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 	r.tipFor = c
 	r.tipTimer = r.After(600*time.Millisecond, func() {
 		r.tipTimer = nil
-		if r.tipFor != Widget(c) || c.root != r || c.tipText != s {
+		if r.tipFor != Widget(c) || c.root != r || c.tipText != s || r.tipHeld(c) {
 			return
 		}
 		r.tipLayer = &Layer{Widget: newTooltip(s), Anchor: anchor, passive: true, Owner: c}

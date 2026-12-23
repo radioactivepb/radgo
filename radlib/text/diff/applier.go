@@ -211,7 +211,7 @@ func (a *applier) apply(text []byte, f *FilePatch) (*ApplyResult, error) {
 				var exhausted bool
 				pl, ok, exhausted = a.search(p, expected, pos, fuzz, fuzz)
 				if exhausted {
-					return nil, &LimitError{Limit: "ApplyOptions.MaxWork", Max: a.o.MaxWork}
+					return nil, &LimitError{Limit: "MaxWork", Max: a.o.MaxWork}
 				}
 				if ok {
 					break
@@ -222,7 +222,7 @@ func (a *applier) apply(text []byte, f *FilePatch) (*ApplyResult, error) {
 				}
 				_, rok, exhausted := a.search(*rp, h.newBegin(), 0, fuzz, fuzz)
 				if exhausted {
-					return nil, &LimitError{Limit: "ApplyOptions.MaxWork", Max: a.o.MaxWork}
+					return nil, &LimitError{Limit: "MaxWork", Max: a.o.MaxWork}
 				}
 				if rok {
 					return rejectAll("patch appears to be already applied", true)
@@ -232,7 +232,7 @@ func (a *applier) apply(text []byte, f *FilePatch) (*ApplyResult, error) {
 			var exhausted bool
 			pl, ok, exhausted = a.search(p, expected, pos, 0, a.o.Fuzz)
 			if exhausted {
-				return nil, &LimitError{Limit: "ApplyOptions.MaxWork", Max: a.o.MaxWork}
+				return nil, &LimitError{Limit: "MaxWork", Max: a.o.MaxWork}
 			}
 		}
 		if !ok {

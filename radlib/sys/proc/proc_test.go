@@ -153,11 +153,16 @@ func procAlive(pid int) bool {
 func procStartGroup(t *testing.T, mode string) (*Group, []int) {
 	t.Helper()
 	c := procHelperCmd(mode)
-	out, err := c.StdoutPipe()
+	// Not StdoutPipe: Start's wait for a helper that exits at once may
+	// close that before it is read.
+	out, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer out.Close()
+	c.Stdout = w
 	g, err := Start(c)
+	w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,10 +321,16 @@ func TestProcCwdAndArgs(t *testing.T) {
 		t.Errorf("Cwd = %q, want %q", got, dir)
 	}
 	p, err := Find(g.PID())
+	// Linux tells Start that the program runs a moment before
+	// /proc/PID/cmdline has its arguments.
+	for end := time.Now().Add(10 * time.Second); err == nil && len(p.Args) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+		p, err = Find(g.PID())
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.Args[1:], c.Args[1:]) {
+	if len(p.Args) == 0 || !reflect.DeepEqual(p.Args[1:], c.Args[1:]) {
 		t.Errorf("Args = %q, want %q", p.Args, c.Args)
 	}
 	if p.PPID != os.Getpid() {

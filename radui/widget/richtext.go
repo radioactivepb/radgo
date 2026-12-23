@@ -3,12 +3,12 @@ package widget
 import (
 	"image"
 	"math"
+	"sort"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -25,7 +25,10 @@ type Span struct {
 	// if not 0, multiplies the theme's size instead (headings).
 	Size, Scale float64
 	// Color is the text colour; zero is the theme's text colour, or its
-	// muted colour when Muted is set, or the accent for links.
+	// muted colour when Muted is set, or the accent for links, lightened or
+	// darkened as far as it takes to read it (4.5 to 1 on the theme's
+	// window, surface and field colours; a RichText does not know of
+	// another fill behind it).
 	Color gfx.Color
 	Muted bool
 	// Background fills behind the text (inline code, highlights).
@@ -181,6 +184,8 @@ type RichText struct {
 
 	onAttach func()   // DocView: runs when the paragraph joins a Root's tree
 	marks    [][2]int // a FindBar's matches in Text, filled with Theme.Highlight
+	// page, if set, is the background the paragraph is drawn on.
+	page func(*Theme) gfx.Color
 }
 
 // attachHook runs onAttach; see attach.
@@ -294,7 +299,11 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 		if st.Color.A == 0 {
 			switch {
 			case s.Link != nil:
-				st.Color = th.Accent
+				bg := th.pageColor()
+				if t.page != nil {
+					bg = t.page(th)
+				}
+				st.Color = th.linkColor(over(s.Background, bg))
 			case s.Muted || s.Image != nil:
 				st.Color = th.TextMuted
 			}
@@ -339,38 +348,75 @@ func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
+	f := textFills{hl: matchBackground(th), marks: t.marks}
 	if len(t.marks) > 0 {
-		hl := matchBackground(th)
+		carets := caretCache{}
+		var rects []gfx.Rect
 		for _, m := range t.marks {
-			fillTextRange(p, l, m[0], m[1], hl)
+			rects = appendTextRects(rects[:0], l, m[0], m[1], carets)
+			for _, r := range rects {
+				p.Fill(r, f.hl)
+			}
 		}
 	}
-	if a, b := t.Selection(); a < b {
-		sel := th.Selection
+	f.a, f.b = t.Selection()
+	if f.a < f.b {
+		f.sel = th.Selection
 		if !t.focused {
-			sel = Mix(th.Selection, th.Window, 0.4)
+			f.sel = Mix(th.Selection, th.Window, 0.4)
 		}
-		fillTextRange(p, l, a, b, sel)
+		fillTextRange(p, l, f.a, f.b, f.sel)
 	}
 	color := th.Text
 	if t.Disabled() {
 		color = th.TextDisabled
 	}
-	p.Text.DrawRich(p.Canvas, l, 0, 0, color)
+	if len(t.marks) > 0 || f.a < f.b {
+		f.page = th.pageColor()
+		if t.page != nil {
+			f.page = t.page(th)
+		}
+		own := func(k int) bool { return k < len(t.spans) && t.spans[k].Color.A == 0 }
+		th.drawFilledRich(p, l, 0, 0, color, f, own)
+	} else {
+		p.Text.DrawRich(p.Canvas, l, 0, 0, color)
+	}
 	t.paintPictures(p, l)
 }
 
-// fillTextRange fills behind bytes [a, b) of l's text, a piece per
-// cluster, as right-to-left runs make a range several pieces.
+// fillTextRange fills behind bytes [a, b) of l's text.
 func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
-	for k := range l.Lines {
+	for _, r := range appendTextRects(nil, l, a, b, nil) {
+		p.Fill(r, c)
+	}
+}
+
+// caretCache holds the LineCarets of a layout's lines, by line, for
+// callers that ask for many ranges of one layout.
+type caretCache map[int][]float64
+
+// appendTextRects appends to out the boxes of bytes [a, b) of l's text:
+// a piece per cluster, as right-to-left runs make a range several
+// pieces, with pieces that meet joined. carets may be nil.
+func appendTextRects(out []gfx.Rect, l *text.RichLayout, a, b int, carets caretCache) []gfx.Rect {
+	for k := sort.Search(len(l.Lines), func(k int) bool { return l.Lines[k].End > a }); k < len(l.Lines); k++ {
 		ln := &l.Lines[k]
+		if ln.Start >= b {
+			break
+		}
 		lo, hi := max(a, ln.Start), min(b, ln.End)
 		if lo >= hi {
 			continue
 		}
-		xs := l.LineCarets(k)
+		xs := carets[k]
+		if xs == nil {
+			xs = l.LineCarets(k)
+			if carets != nil {
+				carets[k] = xs
+			}
+		}
 		top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
+		first := len(out)
 		prev := math.NaN()
 		for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
 			x := xs[i-ln.Start]
@@ -378,11 +424,22 @@ func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
 				continue
 			}
 			if !math.IsNaN(prev) && i > lo {
-				p.Fill(gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}, c)
+				r := gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}
+				// Right-to-left text goes on at the left of the last piece.
+				switch n := len(out); {
+				case n > first && math.Abs(out[n-1].X+out[n-1].W-r.X) < 1.0/64:
+					out[n-1].W = r.X + r.W - out[n-1].X
+				case n > first && math.Abs(r.X+r.W-out[n-1].X) < 1.0/64:
+					out[n-1].W += out[n-1].X - r.X
+					out[n-1].X = r.X
+				default:
+					out = append(out, r)
+				}
 			}
 			prev = x
 		}
 	}
+	return out
 }
 
 // paintPictures draws the shown pictures in their boxes, tinted with
@@ -444,31 +501,6 @@ func (t *RichText) spanAt(p gfx.Point) int {
 	return t.lay.SpanAt(p.X, p.Y)
 }
 
-// wordAt returns the word (letters, digits) around byte i.
-func wordAt(s string, i int) (int, int) {
-	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
-	a, b := i, i
-	for a > 0 {
-		r, n := utf8.DecodeLastRuneInString(s[:a])
-		if !isWord(r) {
-			break
-		}
-		a -= n
-	}
-	for b < len(s) {
-		r, n := utf8.DecodeRuneInString(s[b:])
-		if !isWord(r) {
-			break
-		}
-		b += n
-	}
-	if a == b && b < len(s) {
-		_, n := utf8.DecodeRuneInString(s[b:])
-		b += n
-	}
-	return a, b
-}
-
 // Event handles an input event for the RichText and reports whether it used it (Widget).
 func (t *RichText) Event(e Event) bool {
 	switch e := e.(type) {
@@ -494,7 +526,11 @@ func (t *RichText) Event(e Event) bool {
 			i := t.lay.Index(e.Pos.X, e.Pos.Y)
 			switch {
 			case e.Clicks == 2:
-				t.anchor, t.caret = wordAt(t.lay.Text, i)
+				if k, _, ok := t.lay.ClusterAt(e.Pos.X, e.Pos.Y); ok {
+					t.anchor, t.caret = words.At(t.lay.Text, k)
+				} else {
+					t.anchor, t.caret = words.Around(t.lay.Text, lineLast(t.lay, t.lay.Text, i, e.Pos.Y))
+				}
 			case e.Clicks >= 3:
 				t.anchor, t.caret = 0, len(t.lay.Text)
 			case e.Mods.Has(window.ModShift):

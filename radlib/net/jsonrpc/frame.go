@@ -32,7 +32,7 @@ func (f *frameReader) readLine(limit int) ([]byte, error) {
 	var buf []byte
 	for {
 		chunk, err := f.br.ReadSlice('\n')
-		if len(buf)+len(chunk) > limit+2 { // room for "\r\n"
+		if len(buf)+len(chunk)-2 > limit { // room for "\r\n"
 			return nil, ErrTooLarge
 		}
 		buf = append(buf, chunk...)

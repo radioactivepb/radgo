@@ -34,7 +34,7 @@ repeats a few steps with the 386 build (x86 emulation).
 
    ```powershell
    $env:RADUI_E2E = "1"
-   .\a11y-arm64.exe -test.v -test.run "TestUIAGateA0$|TestUIAAdapterE2E|TestWinUIAPopupE2E" 2>&1 | Tee-Object a11y-e2e.log
+   .\a11y-arm64.exe -test.v -test.run "TestUIAGateA0$|TestUIAAdapterE2E|TestWinUIAPopupE2E|TestWinUIATableE2E" 2>&1 | Tee-Object a11y-e2e.log
    ```
 
    Expected: PASS for each. Send `a11y-e2e.log` whatever the result:
@@ -108,3 +108,22 @@ repeats a few steps with the 386 build (x86 emulation).
 26. Paste `a11y-e2e.log` and the step numbers that failed, with what was
     said, into the radgo issue for #36.
 27. With `widgets-386.exe`: repeat steps 6 and 12. y/n
+
+## G. Tables and scrolling (radgo #65, Narrator and NVDA)
+
+Use the Data tab of the gallery, which has a table of 500 files. Report
+with F.
+
+28. Tab into the table and arrow down a few rows. Then move by cell with
+    Ctrl+Alt+Right, Left, Down and Up (the same keys in Narrator and
+    NVDA). Each move says the cell's text with its row number, column
+    number or column name. y/n
+29. Ctrl+Alt+Down past the last row in view. Note whether it stops there
+    or the table scrolls on: rows out of view have no cells until
+    scrolled to.
+30. In Accessibility Insights (or Inspect), select the table. It has the
+    Scroll, Grid and Table patterns; RowCount is 500 and ColumnCount 3.
+    Call SetScrollPercent(-1, 50): the table scrolls to the middle and
+    the scroll bar follows. y/n
+31. Select a row that is partly out of view and call ScrollIntoView. The
+    row comes into view, and the selection and focus stay. y/n

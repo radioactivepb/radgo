@@ -27,7 +27,7 @@ type Writer struct {
 	Fragmented bool
 	// FragmentDuration is the length a fragment reaches before it is
 	// cut at the next video key frame (any packet for audio-only files).
-	// 0 means one second.
+	// 0 or negative means one second.
 	FragmentDuration time.Duration
 
 	tracks  []*wtrack

@@ -2,6 +2,7 @@ package emojipicker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
@@ -483,6 +484,32 @@ func TestSetAnnotationsAndStrings(t *testing.T) {
 	p.SetAnnotations(nil)
 	if p.ann != emoji.English() {
 		t.Fatal("nil annotations")
+	}
+}
+
+// The group labels follow the locale of the annotations, while a label
+// from Options.Strings stays.
+func TestGroupLabelsFollowAnnotations(t *testing.T) {
+	de, err := emoji.ReadAnnotations(strings.NewReader("@locale de\n"), &emoji.ReadOptions{Parent: emoji.English()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, area, p := setup(t, &Options{Annotations: de, Strings: Strings{Objects: "Dinge"}})
+	p.ShowFor(area)
+	h.Frame()
+	labels := func() string {
+		var l []string
+		for _, s := range p.secs {
+			l = append(l, s.title)
+		}
+		return strings.Join(l, "|")
+	}
+	if got, want := labels(), "Smiley|Person|Flora und Fauna|Essen & Trinken|Reisen und Orte|Aktivitäten|Dinge|Zeichen|Flaggen"; got != want {
+		t.Errorf("de: %s\nwant %s", got, want)
+	}
+	p.SetAnnotations(nil)
+	if got, want := labels(), "Smileys & emotion|People & body|Animals & nature|Food & drink|Travel & places|Activities|Dinge|Symbols|Flags"; got != want {
+		t.Errorf("en: %s\nwant %s", got, want)
 	}
 }
 

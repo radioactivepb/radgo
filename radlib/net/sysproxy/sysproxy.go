@@ -85,7 +85,8 @@ const DefaultTimeout = 2 * time.Second
 // Options configure a Resolver. A nil *Options means all defaults.
 type Options struct {
 	// Timeout bounds one look-up of the desktop's answer for a request,
-	// on top of the request's own context. Zero means DefaultTimeout.
+	// on top of the request's own context. Zero or negative means
+	// DefaultTimeout.
 	Timeout time.Duration
 }
 

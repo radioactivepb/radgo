@@ -90,8 +90,8 @@ const maxGapSpaces = 32
 // with [ErrBadOption]; an infinity is allowed and means what the field's
 // comparison makes of it (for example, no limit).
 type Options struct {
-	// MinScore is the match score, 0 to 1, a glyph needs. Zero means
-	// DefaultMinScore.
+	// MinScore is the match score, 0 to 1, a glyph needs. Zero or negative
+	// means DefaultMinScore.
 	MinScore float64
 	// MaxCapH: blobs taller than this are never text. Zero means no limit.
 	MaxCapH float64
@@ -117,7 +117,7 @@ type Options struct {
 	// it and lose it.
 	MaxGapEm float64
 	// SpaceRatio is the gap, in space widths, that counts as a space.
-	// Zero means 0.5.
+	// Zero or negative means 0.5.
 	SpaceRatio float64
 
 	// Regular and Bold are TrueType or OpenType font files of the text's

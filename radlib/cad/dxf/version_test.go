@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -131,6 +132,11 @@ func stripClasses(b []byte) []byte {
 	return append(append([]byte(nil), b[:i]...), b[i+j:]...)
 }
 
+// stripReactors takes the dictionary reactors out of the objects.
+func stripReactors(b []byte) []byte {
+	return regexp.MustCompile(`102\n\{ACAD_REACTORS\n330\n[0-9A-F]+\n102\n\}\n`).ReplaceAll(b, nil)
+}
+
 // pinned is a small drawing whose output TestPinnedOutput pins. Do not
 // change it without updating the hashes there.
 func pinned() *drawing.Drawing {
@@ -152,8 +158,8 @@ func pinned() *drawing.Drawing {
 // TestPinnedOutput pins Write's output of pinned() byte for byte, by
 // SHA-256. For R2007 and later, "before" is the output of radlib main
 // d8c393e, before CLASSES declared the OBJECTS classes; with the CLASSES
-// section emptied, today's output must still match it exactly, so the
-// only change there is the class list. "after" is today's full output.
+// section emptied and the dictionary reactors taken out, today's output
+// must still match it exactly, so those are the only changes there. "after" is today's full output.
 // R2000 and R2004 lost BLOCK_RECORD groups 70, 280 and 281 (R2007 only),
 // so only "after" applies to them.
 func TestPinnedOutput(t *testing.T) {
@@ -161,11 +167,11 @@ func TestPinnedOutput(t *testing.T) {
 		v             Version
 		before, after string
 	}{
-		{R2000, "", "5b14654bbc9a8b24570469f096a86cb894c92dc732e3cb30a5d38ad8c2208be7"},
-		{R2004, "", "87d6c0b918932a61ec2930c149e8e4c7f8c2ebbaa1bbfc6d102c8374bcd1dced"},
-		{R2007, "471b4db83a1a644232ad37fa2a18272283a6771cda59b243be78e0081ab6b2d5", "025d549e392d09cf84840a41fd2770bc46d527719a02ee6bba14ad1c8e557d94"},
-		{R2013, "8250c80f878bebb791df9db7262ec2a73fbe57e9cef28014ebac6496c0c51570", "c7835ab4fb2a070ae41021c02ad4b1d9a375b2c41161ac30f51e124638e4b6c7"},
-		{R2018, "56a85b8f9eab46d234b2b96b4edc4e85b6e2b3a951b4e4bc5f83ddb35ae28799", "916cfb68cc3a54cd4db85adc5652e9fa9e7ee93f26a813e643ff908d6167a4bd"},
+		{R2000, "", "cdd1dff92e805b4357fbd9de2059dc3f5b61b6692c1852de73a75cc9ec7bdf85"},
+		{R2004, "", "aeea0f79289811b130bef7e16560eca6b6dd7dfa25c6c4e287b0e4286bffe2cf"},
+		{R2007, "471b4db83a1a644232ad37fa2a18272283a6771cda59b243be78e0081ab6b2d5", "de8d2789916ce33f2a37433f7601595cf499d5c0889a4ca2649a5752b650800d"},
+		{R2013, "8250c80f878bebb791df9db7262ec2a73fbe57e9cef28014ebac6496c0c51570", "d087efb440101311261ee28308afb87a8f8622d27c6c012bf5940d5f8ea7db40"},
+		{R2018, "56a85b8f9eab46d234b2b96b4edc4e85b6e2b3a951b4e4bc5f83ddb35ae28799", "9b7b55af7a446af11df176381d6efa182148d21a5e4ab13a324f7174c63b219c"},
 	} {
 		var buf bytes.Buffer
 		if err := Write(&buf, pinned(), &WriteOptions{Version: c.v}); err != nil {
@@ -176,8 +182,8 @@ func TestPinnedOutput(t *testing.T) {
 			t.Errorf("%s: output sha256 %s, pinned %s", c.v, got, c.after)
 		}
 		if c.before != "" {
-			if got := sum(stripClasses(buf.Bytes())); got != c.before {
-				t.Errorf("%s: output without CLASSES sha256 %s, want the pre-CLASSES output %s", c.v, got, c.before)
+			if got := sum(stripReactors(stripClasses(buf.Bytes()))); got != c.before {
+				t.Errorf("%s: output without CLASSES and reactors sha256 %s, want the output before both %s", c.v, got, c.before)
 			}
 		}
 	}

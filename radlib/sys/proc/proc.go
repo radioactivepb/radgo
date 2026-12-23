@@ -62,12 +62,11 @@
 //     kill) so that a signal never reaches a recycled PID. Tested.
 //   - macOS: libproc (proc_listallpids, proc_pidinfo, proc_pidpath) and
 //     sysctl KERN_PROCARGS2 through sys/ffi, and kill. Group waits use
-//     kqueue NOTE_EXIT. Builds; the libproc and kqueue paths are not yet
-//     run on a Mac.
+//     kqueue NOTE_EXIT. Tested on GitHub's Macs.
 //   - Windows: Toolhelp snapshots, NtQueryInformationProcess for the
-//     command line (Windows 8.1 and later), the process environment
-//     block for the working directory, and job objects. Builds; not yet
-//     run on Windows.
+//     command line (Windows 8.1 and later), the process environment block
+//     for the working directory, and job objects. Tested on GitHub's
+//     Windows machines.
 //   - Every other system: every function returns an error matching
 //     errors.ErrUnsupported.
 //
@@ -75,11 +74,11 @@
 //
 // # Status
 //
-// Experimental: the Linux code is tested; the macOS and Windows code
-// builds and vets but has not run on a real machine, and the structure
-// offsets it reads (proc_taskallinfo, PROCESS_MEMORY_COUNTERS, the
-// process environment block) are taken from the system headers, not
-// checked against a running system.
+// Experimental: tested on Linux, macOS and Windows, the last two on
+// GitHub's machines only. The structure offsets the package reads
+// (proc_taskallinfo, PROCESS_MEMORY_COUNTERS, the process environment
+// block) are taken from the system headers. Stopping a console program
+// gracefully is not tested on Windows.
 package proc
 
 import (
@@ -500,8 +499,12 @@ type Group struct {
 // Start collects cmd's exit status itself: call Group.Wait, not
 // cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's
 // output copying to finish too; set cmd.WaitDelay when the group's
-// processes may hold cmd's pipes open after the head exits. Call Close
-// when done with the group.
+// processes may hold cmd's pipes open after the head exits. The wait
+// begins at once, and it closes the pipes of cmd.StdoutPipe and
+// cmd.StderrPipe when the head exits, read to the end or not: to read
+// all of the output, set cmd.Stdout and cmd.Stderr to a writer or to
+// the write end of an os.Pipe instead. Call Close when done with the
+// group.
 func Start(cmd *exec.Cmd) (*Group, error) {
 	if cmd.Process != nil {
 		return nil, errors.New("proc: start: command already started")

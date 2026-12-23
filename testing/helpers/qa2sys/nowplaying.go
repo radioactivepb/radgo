@@ -46,6 +46,10 @@ const npLength = 200 * time.Second // 3:20
 // doNowPlaying runs the fake player until Ctrl+C or -wait.
 //
 //	qa2sys nowplaying [-art FILE] [-window] [-no-runloop] [-wait D]
+//
+// On Windows the media controls say "Unknown app" unless qa2sys is
+// installed ("qa2sys install", removed by "qa2sys uninstall"). With
+// -window the window gets no ID, so the name stays unknown.
 func doNowPlaying(args []string) {
 	fs := flag.NewFlagSet("nowplaying", flag.ExitOnError)
 	artFile := fs.String("art", "", "cover for Track One (PNG or JPEG); default a red square")
@@ -78,11 +82,14 @@ func doNowPlaying(args []string) {
 	s, err := nowplaying.New(ctx, &nowplaying.Options{
 		Name:     "qa2sys",
 		Identity: "qa2sys",
-		Window:   hwnd,
-		OnPlay:   func() { say("play"); p.setPlaying(true) },
-		OnPause:  func() { say("pause"); p.setPlaying(false) },
-		OnStop:   func() { say("stop"); p.stop() },
-		OnNext:   func() { say("next"); p.skip(1) },
+		// Windows names the program by the shortcut with this ID, which
+		// "qa2sys install" writes (radgo #115).
+		DesktopEntry: appID,
+		Window:       hwnd,
+		OnPlay:       func() { say("play"); p.setPlaying(true) },
+		OnPause:      func() { say("pause"); p.setPlaying(false) },
+		OnStop:       func() { say("stop"); p.stop() },
+		OnNext:       func() { say("next"); p.skip(1) },
 		OnPrevious: func() {
 			say("previous")
 			p.skip(-1)

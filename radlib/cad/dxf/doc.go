@@ -5,7 +5,8 @@
 // BricsCAD, LibreCAD and ezdxf open without a recovery prompt: LINE,
 // CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities
 // in model space, with the layer, linetype and text style tables they
-// use.
+// use, and a layout tab for each [drawing.Layout] that shows its window
+// of the model.
 //
 //	var d drawing.Drawing
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
@@ -13,8 +14,8 @@
 //
 // [Read] reads the same entity types back from any ASCII DXF file, along
 // with the layer, linetype and text style tables and the drawing units
-// and extents, and skips what it does not model (blocks, inserts,
-// dimensions, paper space, objects). It is bounded by [ReadOptions]
+// and extents, and the sheets, and skips what it does not model (blocks,
+// inserts, dimensions, what is drawn on a sheet itself, other objects). It is bounded by [ReadOptions]
 // limits, so with its default limits it is safe on untrusted input; a
 // negative limit, which means no limit, is not.
 //

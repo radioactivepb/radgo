@@ -9,6 +9,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
 | [`app/cron`](../app/cron) | parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads. |
 | [`app/install`](../app/install) | installs a program for the current user, without administrator rights, and uninstalls it. |
+| [`app/install/setup`](../app/install/setup) | is the program inside the Windows setup programs that app/build's Builder.WindowsInstaller makes; a program does not import it. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/logging`](../app/logging) | gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
@@ -90,6 +91,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/docscan`](../image/docscan) | turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black-and-white ink image, ready for vectorizing or text recognition. |
 | [`image/exif`](../image/exif) | reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image-orientation: from-image. |
 | [`image/gfx`](../image/gfx) | is a CPU rasterizer that draws into a 32-bit framebuffer. |
+| [`image/gfx/colorglyph`](../image/gfx/colorglyph) | draws the colour glyphs of a font (emoji, colour icons) onto a gfx canvas. |
 | [`image/gfx/filtergraph`](../image/gfx/filtergraph) | runs SVG and CSS filter graphs on gfx surfaces. |
 | [`image/gifanim`](../image/gifanim) | decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. |
 | [`image/icc`](../image/icc) | reads ICC colour profiles (versions 2 and 4) and converts colours between them. |
@@ -117,12 +119,17 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`intl/plural`](../intl/plural) | selects CLDR plural categories (UTS #35 Part 3 "Language Plural Rules"), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. |
 | [`intl/po`](../intl/po) | reads and writes GNU gettext catalogs: PO files, the text format translators and platforms such as Weblate work in, and the compiled MO files, and loads them into intl/message catalogs. |
 | [`intl/reltime`](../intl/reltime) | formats relative times for a locale as ECMA-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields. |
-| [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening) and an R-tree spatial index for hit testing and culling over many shapes. |
+| [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums, triangulation and an R-tree spatial index for hit testing and culling over many shapes. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
+| [`media/audio`](../media/audio) | holds what the audio decoders (media/wav, media/flac, media/mp3) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
+| [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
+| [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
+| [`media/mp3`](../media/mp3) | decodes MP3 audio: Layer III of MPEG-1 (ISO 11172-3), MPEG-2 (ISO 13818-3) and the unofficial MPEG-2.5, from .mp3 files and from tracks of Matroska and MP4 files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
+| [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav). |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
 | [`net/cookiejar`](../net/cookiejar) | is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/__Secure-/__Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk. |
@@ -166,6 +173,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/webdav/carddav`](../net/webdav/carddav) | is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync-collection. |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
+| [`storage/filesync`](../storage/filesync) | keeps two folders in step, in both directions: what is new, changed, renamed or deleted in one is brought to the other. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
 | [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
@@ -174,7 +182,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |
 | [`sys/dirs`](../sys/dirs) | finds the standard places for an application's files and the user's own folders. |
-| [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux and User Account Control on Windows (macOS is planned for 0.4). |
+| [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux, User Account Control on Windows and Authorization Services on macOS. |
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |
 | [`sys/ffi/dynlink`](../sys/ffi/dynlink) | gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. |
 | [`sys/fileop`](../sys/fileop) | copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists. |
@@ -201,6 +209,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
+| [`sys/sound`](../sys/sound) | plays sound on the computer's output device, with no C code: the samples of any audio.Source, such as an MP3, FLAC or WAV decoder, or samples the program writes itself. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/term/lineedit`](../sys/term/lineedit) | reads a line from a terminal with editing, history and completion, as GNU readline does. |
@@ -212,6 +221,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
 | [`text/ansi`](../text/ansi) | measures and cuts text that may hold terminal escape sequences, such as SGR colour codes and OSC 8 links. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
+| [`text/columns`](../text/columns) | lines up tab-separated cells into columns by display width, for the output of command-line programs. |
 | [`text/diff`](../text/diff) | finds the differences between two versions of a text or of any sequence, writes them as a unified diff (the patch format of diff -u and git diff), reads such patches back, and applies them to a text, the way the patch tool does, even when the text has changed a little since the patch was made. |
 | [`text/editorconfig`](../text/editorconfig) | finds the .editorconfig files that apply to a file and returns its EditorConfig settings (https://editorconfig.org): indent style and size, tab width, end of line, charset, trimming of trailing white space, final newline and maximum line length. |
 | [`text/fts`](../text/fts) | is a full-text search index: add documents with named fields, search them with the query syntax people type into search boxes, get results ranked by relevance, and highlight what matched. |

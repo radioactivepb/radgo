@@ -18,23 +18,41 @@
 // terminal inherits that terminal's $APPIMAGE, which Install ignores.
 // The downloaded AppImage is moved unless Options.KeepSource is set.
 // File types and URL schemes are registered through sys/assoc with the
-// installed path.
+// installed path. If the user's mimeapps.list cannot be written (on NixOS
+// it may be a link into the read-only store), the install completes and
+// Installation.DefaultsErr says so.
 //
 // On Windows the program is copied (the downloaded copy is running) to
 // %LOCALAPPDATA%\Programs\<Name>\<Name>.exe, with Options.Files beside
 // it. A Start Menu shortcut, and with Options.DesktopShortcut one on the
 // Desktop, is written by the shell's own IShellLinkW and carries the
-// App.ID as its AppUserModelID, so it matches sys/notify's toasts. The
-// "Installed apps" entry is a key under
+// App.ID as its AppUserModelID, so it matches sys/notify's toasts and
+// gives sys/nowplaying's media controls the program's name, when they
+// get App.ID as their DesktopEntry. The "Installed apps" entry is a key under
 // HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\<ID>
 // whose Uninstall runs the program with UninstallArg (Options.UninstallArgs
 // changes them); the program checks IsUninstall early in main and calls
 // Uninstall. The icon shown is the program's own icon resource (app/build);
 // App.Icon is not used. A running program cannot be deleted, so Uninstall
 // renames the running copy to %TEMP%\radlib-uninstall-<hex>.exe, where
-// it stays until Temp is cleaned. Reinstalling over a running copy moves
+// it stays until Temp is cleaned or a later Install or Uninstall, of any
+// program that uses this package, removes it. Reinstalling over a running copy moves
 // it aside as app/update does. Programs under Program Files or
 // WindowsApps are left alone (ErrManaged).
+//
+// A setup program installs the program it carries instead of itself:
+// Options.Files holds the files, Options.Program names the program among
+// them, and Options.Uninstaller the program that "Installed apps" runs
+// to uninstall, which calls Uninstall. Both are for Windows only, and
+// experimental: new in 0.4. An uninstaller that runs Uninstall is moved
+// to %TEMP% as a running program is.
+//
+// On Windows Install first checks the names in Options.Files and refuses
+// those Windows would not keep as written: with \ : * ? " < > | or a
+// control character, ending in a dot or space, a device name (CON, NUL,
+// COM1, ...), longer than 255 characters (1024 bytes for the whole
+// path), and two that differ only in case, also from the program's
+// <Name>.exe.
 //
 // On macOS the running .app bundle moves to /Applications/<Name>.app,
 // or to ~/Applications/<Name>.app when /Applications is not writable
@@ -124,13 +142,17 @@
 //     hold the only copy of the program (a downloaded AppImage is moved
 //     there), and on Linux ~/.local/share/<ID> is also where sys/dirs
 //     puts the app's data.
+//     A program that a setup program installed (app/install/setup) is
+//     installed again with that setup program.
 //  3. Without the record Install takes the other files of the old install
 //     for the user's own and stops at each with ErrExists: move the file
-//     it names to another folder and install again. These are the icons
+//     it names to another folder and install again. (A setup program takes
+//     over files with the content it would write, so the version that was
+//     installed goes in at once.) These are the icons
 //     ~/.local/share/icons/hicolor/*/apps/<ID>.png and the command link in
-//     ~/.local/bin on Linux, the Start Menu and Desktop shortcuts on
-//     Windows, and in the install folder what Options.Files put there and
-//     the program, when the download was started.
+//     ~/.local/bin on Linux, and in the install folder what another
+//     version of Options.Files put there and the program, when the
+//     download was started.
 //
 // The program should show the user that error rather than delete the
 // record itself: the record is all that says which files are the
@@ -141,7 +163,10 @@
 // Experimental: new in 0.3. Linux is tested in temporary folders only;
 // not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows
 // is tested on CI runners in temporary folders and under a test registry
-// key, not yet on a real machine. macOS is tested on CI runners in
-// temporary folders and with a real bundle, without translocation; on a
-// real Mac only an earlier build has run, whose registration failed.
+// key. It was tried by hand once on Windows 11 with 0.3: installing
+// worked, and uninstalling left the Desktop shortcut and the file type's
+// key; both are fixed since and not tried by hand again. macOS is tested
+// on CI runners in temporary folders and with a real bundle, without
+// translocation; on a real Mac only an earlier build has run, whose
+// registration failed.
 package install

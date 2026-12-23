@@ -508,6 +508,24 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 // without a colour use paint. Backgrounds and lines of superscript and
 // subscript spans follow the raised or lowered text.
 func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint) {
+	r.DrawRichColors(c, l, x, y, paint, nil)
+}
+
+// ColorRange is a colour for bytes [Start, End) of a layout's text, for
+// [Renderer.DrawRichColors]. Experimental: new in 0.4.
+type ColorRange struct {
+	Start, End int
+	Color      gfx.Color
+}
+
+// DrawRichColors is DrawRich with the text in ranges, and its underlines
+// and strikethroughs, in the ranges' colours in place of the spans' own,
+// as for links on a selection. The layout stays as it is and each glyph
+// is drawn once, so text in a PDF stays whole. A glyph has one colour,
+// that of the first byte it shows: a range that ends inside a ligature
+// does not cut it. ranges must be in order and not overlap; a zero
+// colour changes nothing. Experimental: new in 0.4.
+func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange) {
 	style := func(run Run) *Style {
 		if run.Span >= 0 && run.Span < len(l.Spans) {
 			return &l.Spans[run.Span].Style
@@ -546,18 +564,131 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 				p = st.Color
 			}
 			rx, by := x+ln.X+run.X, y+ln.Y
-			r.drawRun(c, run, l.Text, rx, by, p)
+			up := 0.0 // of the run's own baseline
 			if st.Underline || st.Strikethrough {
-				_, up := spanFace(run)
-				by -= up // the run's own baseline
-				thick := max(1, run.Size/14)
-				if st.Underline {
-					c.FillRect(gfx.Rect{X: rx, Y: by + run.Size*0.12, W: run.Advance, H: thick}, p)
-				}
-				if st.Strikethrough {
-					c.FillRect(gfx.Rect{X: rx, Y: by - run.Size*0.3, W: run.Advance, H: thick}, p)
-				}
+				_, up = spanFace(run)
+			}
+			parts, one := colorParts(run, p, ranges)
+			if parts == nil {
+				r.drawRun(c, run, l.Text, rx, by, one)
+				drawLines(c, st, run.Size, rx, by-up, run.Advance, one)
+				continue
+			}
+			for _, pt := range parts {
+				r.drawRun(c, pt.run, l.Text, rx, by, pt.paint)
+			}
+			if st.Underline || st.Strikethrough {
+				drawPartLines(c, st, parts, rx, by-up, run.Advance)
 			}
 		}
 	}
+}
+
+// drawLines draws st's underline and strikethrough, w wide, for text of
+// the given size with its baseline at (x, y).
+func drawLines(c gfx.Canvas, st *Style, size, x, y, w float64, p gfx.Paint) {
+	thick := max(1, size/14)
+	if st.Underline {
+		c.FillRect(gfx.Rect{X: x, Y: y + size*0.12, W: w, H: thick}, p)
+	}
+	if st.Strikethrough {
+		c.FillRect(gfx.Rect{X: x, Y: y - size*0.3, W: w, H: thick}, p)
+	}
+}
+
+// drawPartLines is drawLines for a run in parts, w wide in all.
+func drawPartLines(c gfx.Canvas, st *Style, parts []colorPart, x, y, w float64) {
+	// Two edges that share a pixel would let the background through, so
+	// parts meet on whole device pixels. On a rotated canvas they
+	// cannot, and a part reaches a pixel under the next one instead.
+	m := c.Transform()
+	straight := m.B == 0 && m.C == 0 && m.A != 0
+	_, vector := c.(GlyphDrawer) // has no pixels
+	under := 0.0
+	if d := math.Hypot(m.A, m.B); !straight && d > 0 {
+		under = 1 / d
+	}
+	from, end := x, x+w
+	for i, pt := range parts {
+		to, over := end, 0.0
+		if i+1 < len(parts) {
+			to = x + parts[i+1].x
+			if straight && !vector {
+				to = (math.Round(to*m.A+m.E) - m.E) / m.A
+			}
+			to = min(max(to, from), end)
+			if fg, ok := pt.paint.(gfx.Color); ok && fg.A == 255 {
+				over = min(under, end-to)
+			}
+		}
+		if to > from {
+			drawLines(c, st, pt.run.Size, from, y, to-from+over, pt.paint)
+		}
+		from = to
+	}
+}
+
+// colorPart is the part of a run in one paint. Its glyphs keep their
+// places relative to the whole run; x is where its first one starts.
+type colorPart struct {
+	run   Run
+	x     float64
+	paint gfx.Paint
+}
+
+// colorParts cuts run where ranges change its paint p. A run in one
+// paint gives no parts but that paint.
+func colorParts(run Run, p gfx.Paint, ranges []ColorRange) ([]colorPart, gfx.Paint) {
+	k := sort.Search(len(ranges), func(k int) bool { return ranges[k].End > run.Start })
+	ranges = ranges[k:]
+	ranges = ranges[:sort.Search(len(ranges), func(k int) bool { return ranges[k].Start >= run.End })]
+	if len(ranges) == 0 || len(run.Glyphs) == 0 {
+		return nil, p
+	}
+	at := func(g *Glyph) gfx.Paint {
+		k := sort.Search(len(ranges), func(k int) bool { return ranges[k].End > g.Cluster })
+		if k < len(ranges) && ranges[k].Start <= g.Cluster && ranges[k].Color != (gfx.Color{}) {
+			return ranges[k].Color
+		}
+		return nil // p, which may not be comparable
+	}
+	var parts []colorPart
+	add := func(i, j int, x float64, c gfx.Paint) {
+		if c == nil {
+			c = p
+		}
+		pt := colorPart{run: run, x: x, paint: c}
+		pt.run.Glyphs = run.Glyphs[i:j]
+		parts = append(parts, pt)
+	}
+	first, x, pen := 0, 0.0, 0.0
+	cur := at(&run.Glyphs[0])
+	for i := range run.Glyphs {
+		if c := at(&run.Glyphs[i]); c != cur {
+			add(first, i, x, cur)
+			first, x, cur = i, pen, c
+		}
+		pen += run.Glyphs[i].Advance
+	}
+	if parts == nil {
+		if cur == nil {
+			cur = p
+		}
+		return nil, cur
+	}
+	add(first, len(run.Glyphs), x, cur)
+	// Each part shows the bytes from its first cluster to the next part's.
+	for i := range parts {
+		pt := &parts[i].run
+		lo, hi := pt.Glyphs[0].Cluster, pt.Glyphs[len(pt.Glyphs)-1].Cluster
+		pt.Start = min(lo, hi)
+		if run.RTL {
+			if i > 0 {
+				pt.End = parts[i-1].run.Start
+			}
+		} else if i > 0 {
+			parts[i-1].run.End = pt.Start
+		}
+	}
+	return parts, nil
 }

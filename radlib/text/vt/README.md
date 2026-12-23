@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and sixel images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -33,10 +33,10 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (the largest image payload in base64), is dropped whole. The parser lets go of a big string's buffer once the string ends.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most the smaller of DefaultMaxImageBytes and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn), and kitty frame commands (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte written, after a 256 MiB allowance; past it they get EBUSY.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most the smaller of DefaultMaxImageBytes and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn), and kitty frame commands (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte written, after a 256 MiB allowance; past it they get EBUSY.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
-Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
@@ -145,6 +145,7 @@ func main() {
   - [func (s \*Screen) FindIn(m \*Matcher, a, b int64, buf []Match) []Match](<#Screen.FindIn>)
   - [func (s \*Screen) FinishResize() bool](<#Screen.FinishResize>)
   - [func (s \*Screen) FirstLine() int64](<#Screen.FirstLine>)
+  - [func (s \*Screen) HistoryEdits() int](<#Screen.HistoryEdits>)
   - [func (s \*Screen) HistoryLen() int](<#Screen.HistoryLen>)
   - [func (s \*Screen) Images(offset int) []ImageView](<#Screen.Images>)
   - [func (s \*Screen) InputStart() (Pos, bool)](<#Screen.InputStart>)
@@ -1051,6 +1052,17 @@ func (s *Screen) FirstLine() int64
 ```
 
 FirstLine and LastLine are the stable numbers (see Pos) of the oldest line that can be searched and of the bottom screen row.
+
+<a name="Screen.HistoryEdits"></a>
+### func (\*Screen) HistoryEdits
+
+```go
+func (s *Screen) HistoryEdits() int
+```
+
+HistoryEdits counts the changes to lines that were in the history already: a reflow, or rows of a shell's prompt taken out of it or put back (see ResizeAtRedraw). As long as it stays the same, the line of a number (see Pos) never changes, so a drawing of it can be kept. Lines that come in at the end or are dropped at the start do not count.
+
+Experimental: new in 0.4.
 
 <a name="Screen.HistoryLen"></a>
 ### func (\*Screen) HistoryLen

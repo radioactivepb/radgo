@@ -49,10 +49,12 @@
 //
 // Experimental: the StatusNotifierItem and dbusmenu backend has been tested
 // against a fake StatusNotifierWatcher and host on a private bus, not
-// against a real panel. The macOS backend compiles but has never run on a
-// Mac. The Windows backend's message handling is tested with a fake
-// shell; it compiles for 386, amd64 and arm64 but has not yet run on
-// Windows.
+// against a real panel. On macOS a menu-bar icon with New Note and Quit was
+// tried by hand through the Notes app (0.2). The Windows backend's message
+// handling is tested with a fake shell; it compiles for 386, amd64 and
+// arm64. The icon, its tooltip and its menu were tried by hand on Windows
+// 11 (0.3), where the menu opened at the bottom right of the screen instead
+// of at the pointer; that is fixed since (#113), not tried by hand again.
 //
 // # Windows limits
 //

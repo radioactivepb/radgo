@@ -89,7 +89,6 @@ func TestDraggingItemsImage(t *testing.T) {
 // drag, also when the window it came from is closed, and stays when one
 // did. The app's own windows are not offered the file.
 func TestDragImageFileEnd(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
 	left := func() int {
 		m, _ := filepath.Glob(filepath.Join(os.TempDir(), "radui-drag-*"))
 		return len(m)
@@ -116,6 +115,7 @@ func TestDragImageFileEnd(t *testing.T) {
 			{"dropped on our window, the end told first", dragOpCopy, false, []string{"draggingEntered:"}, 0, true},
 			{"copied after a visit", dragOpCopy, false, []string{"draggingEntered:", "draggingExited:"}, 1, false},
 		} {
+			t.Setenv("TMPDIR", t.TempDir()) // a file kept in one case is not the next one's
 			b := &cocoaBackend{app: &App{}}
 			b.dnd.out = &ownDrag{}
 			if !c.closed {

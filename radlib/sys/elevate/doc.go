@@ -176,6 +176,7 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (macOS in 0.4), not yet run on real machines
-// with a person at the prompt.
+// Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved
+// and cancelled the real dialog; the prompts of Linux and Windows have
+// not yet been tried that way.
 package elevate

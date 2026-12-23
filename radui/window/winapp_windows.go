@@ -124,7 +124,10 @@ func (h winWin) monitor() (m Monitor, ok bool) {
 	h.call(func() { m, ok = h.ww.monitor() })
 	return m, ok
 }
-func (h winWin) minimize() { h.call(h.ww.minimize) }
+
+// subpixel is none on Windows; it needs no call to the UI thread.
+func (h winWin) subpixel() Subpixel { return SubpixelNone }
+func (h winWin) minimize()          { h.call(h.ww.minimize) }
 func (h winWin) reposition(o PopupOptions) (ok bool) {
 	h.call(func() { ok = h.ww.reposition(o) })
 	return ok

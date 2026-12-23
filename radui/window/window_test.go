@@ -47,6 +47,7 @@ type fakeWindow struct {
 	limits   [4]int
 	icons    []*image.NRGBA
 	mon      *Monitor
+	subpix   Subpixel
 	// shown records hide (false) and show (true) calls, activated the
 	// tokens of activate calls, above the last setKeepAbove.
 	shown     []bool
@@ -63,6 +64,7 @@ func (f *fakeWindow) setSize(w, h int) error {
 }
 func (f *fakeWindow) setSizeLimits(a, b, c, d int) error { f.limits = [4]int{a, b, c, d}; return nil }
 func (f *fakeWindow) setIcon(icons []*image.NRGBA) error { f.icons = icons; return nil }
+func (f *fakeWindow) subpixel() Subpixel                 { return f.subpix }
 func (f *fakeWindow) monitor() (Monitor, bool) {
 	if f.mon == nil {
 		return Monitor{}, false

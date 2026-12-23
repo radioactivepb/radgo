@@ -28,8 +28,9 @@ type track struct {
 	other int    // frames of another format in a row
 
 	// head holds the frames before the one with the first sample that is
-	// not hidden: media/mp4 cannot go back to those. Up to end, the frames
-	// from at on are given out before those of the packets, then err.
+	// not hidden, since a container may not go back to those. Up to end,
+	// the frames from at on are given out before those of the packets, then
+	// err.
 	head    []step
 	at, end int64
 	err     error
@@ -254,14 +255,18 @@ func (d *Reader) seekTrack(frame int64) error {
 			if early > time.Minute && early > want/8 {
 				when = floor
 			}
-			if err := sk.Seek(t.id, when); err != nil {
+			err := sk.Seek(t.id, when)
+			if err != nil && when < 0 && !cannotSeek(err) {
+				err = sk.Seek(t.id, 0) // it may refuse a time below 0
+			}
+			if err != nil {
 				if cannotSeek(err) {
 					return errNotSeekable
 				}
 				return fmt.Errorf("mp3: %w", err)
 			}
 			t.at, t.end, t.err = 0, 0, nil
-			err := t.packet()
+			err = t.packet()
 			for err == nil && t.frames(t.time-t.zero, h) < 0 {
 				err = t.packet() // d was not at its start for NewTrackReader
 			}

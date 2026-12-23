@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -334,6 +335,43 @@ func seekShortOgg(t *testing.T, s *synth, b []byte, total, cut int64) {
 		}
 		if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, total):]) {
 			t.Errorf("cut %d, position %d: %d errors, %d samples", cut, pos, errs, len(got)/2)
+		}
+	}
+}
+
+// noNegative is a Seeker that refuses a time below 0.
+type noNegative struct{ *matroska.Reader }
+
+func (n noNegative) Seek(id int, at time.Duration) error {
+	if at < 0 {
+		return errors.New("a time below 0")
+	}
+	return n.Reader.Seek(id, at)
+}
+
+func TestSeekerRefusesNegative(t *testing.T) {
+	const total = 40000
+	s := newSynth(96, 16, 2, total)
+	s.block = 576
+	for _, delay := range []int64{0, -300} { // the first packet still holds time 0
+		m := &memFile{}
+		mux(t, matroska.NewWriter(m), s, delay)
+		d, err := matroska.NewReader(bytes.NewReader(m.b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := NewTrackReader(noNegative{d}, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := s.interleaved()
+		for _, pos := range []int64{0, 1, 5000, 0, total - 1} {
+			if err := r.SeekFrame(pos); err != nil {
+				t.Fatalf("SeekFrame(%d): %v", pos, err)
+			}
+			if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*pos:]) {
+				t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+			}
 		}
 	}
 }

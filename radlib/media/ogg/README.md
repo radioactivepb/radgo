@@ -250,7 +250,7 @@ Reader demultiplexes an Ogg file. It implements media.Demuxer, and media.Seeker 
 
 Tracks are found from the beginning\-of\-stream pages. Chained files (a new group of streams after the previous ones end, as written by internet radio) add tracks as they appear; Tracks returns the ones seen so far.
 
-In a file that was cut, the first packets of an Opus, Vorbis or FLAC track can be from before its start: their times are less than 0.
+In a file that was cut, the first packets of a track can be from before its start: their times are less than 0.
 
 ```go
 type Reader struct {
@@ -364,7 +364,7 @@ ReadPacket returns the next data packet. Header packets are not returned; they a
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
+Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page. In a chained file whose groups use the same serial number, a Seek can go to a group that was not read yet.
 
 <a name="Reader.Serial"></a>
 ### func (\*Reader) Serial

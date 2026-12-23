@@ -574,8 +574,17 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 		return
 	}
 	s := ""
-	if !r.tipHeld(c) && (len(c.markSets) > 0 || len(c.decoSets) > 0) {
+	if len(c.markSets) > 0 || len(c.decoSets) > 0 {
 		s = c.tipAt(p)
+	}
+	// No tip over a popup of the editor's, the completion list included.
+	// The tip under a press or an opening popup stays away until the
+	// pointer has been off it.
+	if s != c.tipMuted {
+		c.tipMuted = ""
+	}
+	if s == c.tipMuted || c.comp != nil && c.comp.layer != nil || r.tipHeld(c) {
+		s = ""
 	}
 	mine := r.tipFor == Widget(c)
 	if s == c.tipText && (mine || s == "") {

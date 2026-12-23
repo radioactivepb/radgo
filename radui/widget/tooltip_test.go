@@ -183,3 +183,35 @@ func TestCodeTipStaysAwayAfterPress(t *testing.T) {
 		t.Errorf("tip after a right click: %q", got)
 	}
 }
+
+// A press mutes only the tip that was under it: other marks of the
+// editor, and other children of a row with a tooltip, keep theirs.
+func TestTooltipMuteIsNarrow(t *testing.T) {
+	b := NewButton("Go", nil)
+	b.Tooltip = "go"
+	row := Row(newHoverBox(60, 30), b)
+	row.Tooltip = "row"
+	r, _ := newTestRoot(t, 300, 300, Column(row))
+	at := middle(b)
+	bg := gfx.Point{X: row.WindowRect().X + 10, Y: at.Y}
+	move(r, bg.X, bg.Y)
+	click(r, bg.X, bg.Y)
+	move(r, at.X, at.Y)
+	if got := shownTip(r); got != "go" {
+		t.Errorf("child's tooltip after a press on its row: %q", got)
+	}
+
+	c, cr, _ := newTestCode(t, "alpha beta gamma\nsecond line\nthird")
+	c.SetDecorations("diag", []CodeDecoration{{Start: 0, End: 5, Style: TextStyle{Underline: true}, Tip: "tip"}})
+	cr.Frame()
+	wr := c.WindowRect()
+	empty := gfx.Point{X: wr.X + 100, Y: wr.Y + wr.H - 5}
+	move(cr, empty.X, empty.Y)
+	click(cr, empty.X, empty.Y)
+	for x := wr.X + 2; x < wr.X+200; x += 4 {
+		if move(cr, x, wr.Y+10); shownTip(cr) == "tip" {
+			return
+		}
+	}
+	t.Error("no mark tip after a click elsewhere in the editor")
+}

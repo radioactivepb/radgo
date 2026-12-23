@@ -272,6 +272,9 @@ func window(t *testing.T, want int, exe, title string, steps []step) {
 		for !ok() {
 			select {
 			case <-done:
+				if ok() {
+					return
+				}
 				t.Fatalf("setup ended with code %d while waiting for %s: %s", cmd.ProcessState.ExitCode(), what, &stderr)
 			case <-timeout:
 				t.Fatalf("time limit while waiting for %s; on the screen:%s", what, onScreen(pid))
@@ -311,12 +314,10 @@ func window(t *testing.T, want int, exe, title string, steps []step) {
 }
 
 // onScreen lists the visible windows of the process pid and the controls
-// in them, with their text, and the state of each check box.
+// in them, with their text. The check box and the page's text are no
+// windows, so they are not among them.
 func onScreen(pid uint32) string {
-	const (
-		wmGetText  = 0x000D
-		bmGetCheck = 0x00F0
-	)
+	const wmGetText = 0x000D
 	user32 := win32.NewDLL("user32.dll")
 	send := func(h, msg, wp, lp uintptr) uintptr {
 		var res uintptr
@@ -336,9 +337,6 @@ func onScreen(pid uint32) string {
 			return
 		}
 		fmt.Fprintf(&out, "\n%s%s %q", indent, c, s)
-		if c == "Button" {
-			fmt.Fprintf(&out, " check=%d", send(h, bmGetCheck, 0, 0))
-		}
 	}
 	child := syscall.NewCallback(func(h, _ uintptr) uintptr { line("    ", h); return 1 })
 	top := syscall.NewCallback(func(h, _ uintptr) uintptr {

@@ -33,8 +33,8 @@ func (d realDisk) setTime(path string) error {
 	return os.Chtimes(path, t, t)
 }
 
-// coarseTimes reports whether file times in dir have steps of a second or
-// more, as on HFS+ and FAT.
+// coarseTimes reports whether file times in dir have steps of 10 ms, as on
+// exFAT, or more, as on HFS+ and FAT.
 func coarseTimes(t testing.TB, dir string) bool {
 	t.Helper()
 	p := filepath.Join(dir, "times")
@@ -47,7 +47,7 @@ func coarseTimes(t testing.TB, dir string) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.ModTime().Nanosecond() != 0 {
+		if fi.ModTime().Nanosecond()%1e7 != 0 {
 			return false
 		}
 		time.Sleep(7 * time.Millisecond)
@@ -187,7 +187,9 @@ func newRealWorld(t testing.TB, seed int64) *world {
 	dir := tempDir(t)
 	// The sync gets a clock that jumps ahead, so it may take the last step
 	// of the disk's clock for over when it is not. Where the steps are long,
-	// two saves of the same size would then look the same.
+	// two saves of the same size would then look the same. And where nothing
+	// but the size and that time is known of a file, as on exFAT and FAT, one
+	// file moved over another would too, which is among the known limits.
 	var saves *atomic.Int64
 	if coarseTimes(t, dir) {
 		saves = new(atomic.Int64)

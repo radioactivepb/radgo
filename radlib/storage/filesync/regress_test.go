@@ -298,6 +298,30 @@ func TestSidecars(t *testing.T) {
 	}
 }
 
+// macOS leaves the "._" file of one of our unfinished copies behind now and
+// then. The next sync removes it, so that its folder can go too.
+func TestLeftSidecar(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.b.sidecars = true
+	p.save(p.a, "x", "one")
+	p.mkdir(p.a, "d")
+	p.save(p.a, "d/y", "two")
+	p.sync()
+	pre := "._" + reserved + p.s.st.pair
+	for _, name := range []string{pre + "-t0-1", pre + "-h0-2", "d/" + pre + "-t0-3"} {
+		p.save(p.b, name, "attributes")
+	}
+	p.save(p.b, "._"+reserved+"0123456789ab-t0-1", "of another pair")
+	p.a.removeAll("d")
+	r, err := p.later()
+	if err != nil || len(r.Skipped) != 1 || !has(r.Skipped, B, "._"+reserved+"0123456789ab-t0-1", ErrName) {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.b.files(true); len(got) != 2+4 { // and the old version of d/y with its folders
+		t.Errorf("left on B:\n%s", show(got))
+	}
+}
+
 // A user's own file with such a name cannot be on such a drive. It is
 // reported, and never deleted for its absence there.
 func TestOwnSidecarName(t *testing.T) {

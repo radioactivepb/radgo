@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.4`.
 
 ### RadLib
+- app/build (#75, new, Experimental): `Builder.WindowsInstaller` and `AppSpec.WindowsInstaller` write a setup program for Windows, `Name-VERSION-windows-ARCH-setup.exe`, which installs the program for one user without administrator rights. `WindowsInstallerOptions` adds files, lets the program uninstall itself, and has a `Sign` hook for Authenticode.
 - app/install (#75, Experimental): `Options.Program` installs a file of `Options.Files` instead of the running program, and `Options.Uninstaller` names the one that "Installed apps" runs (Windows only; for setup programs). Install on Windows now refuses, before it writes anything, file names that Windows would not keep as written and two that differ only in case.
 - net/mailmsg: a header line that holds encoded words is at most 76 characters long, the limit of RFC 2047, not 78 (#85).
 - app/cron: `Schedule.Prev` no longer loops forever for a time before 1970 in a time zone that consists only of a rule, such as one made by hand (#117).

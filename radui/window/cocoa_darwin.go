@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/mainloop"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -60,22 +61,24 @@ type cocoaBackend struct {
 	flags        uint64
 	mods         Mods
 	keysDown     []uint16
+	sheetKey     uint16 // code + 1 of the key last pressed in a native sheet, until its release
 	kbFocus      *cocoaWindow
 	cursorHidden bool
 	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
-	edge         edgePress   // a press on the resize border, not reported yet
-	hold         edgeDrag    // a press on the resize border, for the drags after it
-	sizing       edgeDrag    // a resize by the border
-	sizeTx       bool        // a CATransaction is open since a step of it
-	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
-	wakeEv       darwin.ID   // retained: the wake event the stub posts
-	secure       secureInput // secure event input for password fields (ime_darwin.go)
-	screenNote   darwin.ID   // the screen-change notification's name (cocoamonitor_darwin.go)
-	pen          macPen      // pen and trackpad pinch (cocoatouch_darwin.go)
-	delegate     appDelegate // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
+	edge         edgePress      // a press on the resize border, not reported yet
+	hold         edgeDrag       // a press on the resize border, for the drags after it
+	sizing       edgeDrag       // a resize by the border
+	sizeTx       bool           // a CATransaction is open since a step of it
+	lastMouse    darwin.ID      // retained: the last press or drag, for StartDrag
+	wakeEv       darwin.ID      // retained: the wake event the stub posts
+	secure       secureInput    // secure event input for password fields (ime_darwin.go)
+	screenNote   darwin.ID      // the screen-change notification's name (cocoamonitor_darwin.go)
+	pen          macPen         // pen and trackpad pinch (cocoatouch_darwin.go)
+	delegate     appDelegate    // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
+	loop         *mainloop.Loop // work for this thread from other goroutines (widget/print)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -107,6 +110,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
+	b.loop = mainloop.Open(b.wake, b.runModal)
 	return b, nil
 }
 
@@ -128,6 +132,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 }
 
 func (b *cocoaBackend) close() {
+	b.loop.Close()
 	b.commitSize()
 	b.secure.set(false)
 	b.closePointerLock()
@@ -212,6 +217,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 				}
 			}
 		}
+		if b.loop.Pending() {
+			limit = 0 // its wake may have gone by in the last drain
+		}
 		date := darwin.Class("NSDate").Send("distantPast")
 		switch {
 		case limit < 0:
@@ -220,6 +228,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			date = darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", limit.Seconds())
 		}
 		b.drain(date)
+		b.loop.Run()
 		held := b.sizing.win != nil && b.sizing.win.frameWait
 		b.pollState()
 		if held && b.sizing.win != nil && !b.sizing.win.frameWait {
@@ -253,6 +262,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 func (b *cocoaBackend) pollState() {
 	now := time.Now()
 	var key *cocoaWindow
+	b.pollSheets()
 	for _, cw := range b.windows {
 		cw.sync()
 		if cw.frameWait && !now.Before(cw.nextFrame) {
@@ -372,6 +382,12 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		return // only there to end the wait
 	}
 	cw := b.windowFor(ev.Send("window"))
+	if cw == nil && b.nativeKeys(ev, typ) {
+		return
+	}
+	if cw != nil && typ == evKeyDown {
+		b.menus.setNative(false) // pollState may not have seen it close yet
+	}
 	if b.ownDragEvent(ev, typ) || b.edgeDragEvent(ev, typ) {
 		return
 	}
@@ -385,6 +401,14 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	}
 	switch typ {
 	case evKeyDown, evKeyUp:
+		if b.sheetKey != 0 && b.sheetKey == uint16(ev.SendUint("keyCode"))+1 {
+			// The key that closed a sheet, still held, is not for the
+			// window behind it.
+			if typ == evKeyDown && ev.SendBool("isARepeat") {
+				return
+			}
+			b.sheetKey = 0
+		}
 		b.flags = ev.SendUint("modifierFlags")
 		b.mods = modsFromFlags(b.flags)
 		// Command-W goes to the app, not the Close menu item, when the
@@ -1072,10 +1096,13 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 			return cw
 		}
 	}
+	if cw == nil && ev.Send("window").Send("sheetParent") != 0 {
+		return nil // over a native sheet, whatever lies below it
+	}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
-		if w == cw || len(w.held) > 0 {
+		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet {
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {
@@ -1106,7 +1133,7 @@ func (cw *cocoaWindow) mouseMovedTo(x, y float64, inside bool) {
 		b.app.push(PointerEvent{cw.w, PointerMove, x, y, b.mods})
 		return
 	}
-	if inside {
+	if inside && !cw.w.Toplevel().sheet { // else a native sheet has the pointer
 		kind := PointerMove
 		if !cw.inContent {
 			kind = PointerEnter
@@ -1348,6 +1375,7 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 
 func (cw *cocoaWindow) close() {
 	b := cw.b
+	cw.endSheets()
 	cw.dropLock()
 	b.menus.windowClosed(cw.w)
 	if b.edge.win == cw {

@@ -8,8 +8,9 @@ import (
 )
 
 // Theme.NoTextGamma and NoStemDarkening reach the Root's text renderer
-// (#192): switching both off draws other pixels, and switching them back
-// draws the first frame again (the glyph cache keys on the settings).
+// (#192): setting only one leaves the other's effect on on every system, setting
+// both gives plain text, and switching them back draws the first frame
+// again (the glyph cache keys on the settings).
 func TestThemeTextRendering(t *testing.T) {
 	r, _ := newTestRoot(t, 200, 40, NewLabel("Illuminating text"))
 	frame := func() []byte {
@@ -18,10 +19,13 @@ func TestThemeTextRendering(t *testing.T) {
 		return s.Pix
 	}
 	def := frame()
-	r.theme.NoTextGamma, r.theme.NoStemDarkening = true, true
-	plain := frame()
-	if bytes.Equal(def, plain) {
-		t.Error("NoTextGamma and NoStemDarkening changed nothing")
+	// With only NoStemDarkening set text has gamma correction on every
+	// system, whatever its defaults.
+	r.theme.NoStemDarkening = true
+	gamma := frame()
+	r.theme.NoTextGamma = true
+	if bytes.Equal(gamma, frame()) {
+		t.Error("NoTextGamma changed nothing")
 	}
 	if !r.text.NoGamma || !r.text.NoStemDarkening {
 		t.Error("renderer settings not taken from the theme")

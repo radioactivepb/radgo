@@ -30,7 +30,7 @@ func appInstanceDir(t *testing.T) *instance.Options {
 }
 
 // instanceLock is instance.Lock, skipping the test where the instance
-// lock is not supported (Windows, for now).
+// lock is not supported.
 func instanceLock(t *testing.T, id string, o *instance.Options) (*instance.Instance, error) {
 	t.Helper()
 	inst, err := instance.Lock(id, o)

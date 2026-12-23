@@ -351,7 +351,9 @@ func (s *SpinBox) Event(e Event) bool {
 		if a == 0 || pe.Button != window.ButtonLeft {
 			return false
 		}
-		s.field.Focus()
+		if r := s.Root(); r != nil {
+			r.pressFocus(s.field) // not Focus: no scroll under the pointer
+		}
 		s.press = a
 		s.stepBy(float64(a))
 		s.startRepeat(400 * time.Millisecond)

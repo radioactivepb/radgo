@@ -22,11 +22,20 @@ TEXT trampSetValue<>(SB),NOSPLIT|NOFRAME,$0
 	MOVQ	·trampThunks+8(SB), AX
 	JMP	AX
 
-// func trampAddrs(t *[2]uintptr)
+// IScrollProvider::SetScrollPercent(this RCX, h XMM1, v XMM2).
+TEXT trampScrollPercent<>(SB),NOSPLIT|NOFRAME,$0
+	MOVQ	X1, DX
+	MOVQ	X2, R8
+	MOVQ	·trampThunks+16(SB), AX
+	JMP	AX
+
+// func trampAddrs(t *[3]uintptr)
 TEXT ·trampAddrs(SB),NOSPLIT,$0-8
 	MOVQ	t+0(FP), DI
 	LEAQ	trampFromPoint<>(SB), AX
 	MOVQ	AX, 0(DI)
 	LEAQ	trampSetValue<>(SB), AX
 	MOVQ	AX, 8(DI)
+	LEAQ	trampScrollPercent<>(SB), AX
+	MOVQ	AX, 16(DI)
 	RET

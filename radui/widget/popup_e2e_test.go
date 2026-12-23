@@ -150,6 +150,7 @@ func TestPopupMenusE2E(t *testing.T) {
 	move(gfx.Point{X: 400, Y: 280}) // the cursor out of the way
 	pw, ph := ls[0].win.Size()
 	want := gfx.NewSurface(pw, ph)
+	r.screen = want // with the subpixel text of the real framebuffer
 	r.paintPopup(ls[0], want)
 	inner := ls[0].Widget.WidgetBase().WindowRect().Inset(6) // skip the rounded corners
 	bad := -1

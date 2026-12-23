@@ -10,7 +10,11 @@ import (
 type fakeFS struct {
 	files  map[string]unixStat
 	mounts map[string]unixMount
+	acls   map[string][]macACE
+	aclErr map[string]error
 }
+
+func (f fakeFS) acl(p string) ([]macACE, error) { return f.acls[p], f.aclErr[p] }
 
 func (f fakeFS) lstat(p string) (unixStat, error) {
 	if st, ok := f.files[p]; ok {
@@ -29,7 +33,7 @@ func goodTree() fakeFS {
 		"/usr/lib":         {Mode: dir},
 		"/usr/lib/pad":     {Mode: dir},
 		"/usr/lib/pad/pad": {Mode: 0o755},
-	}, mounts: map[string]unixMount{}}
+	}, mounts: map[string]unixMount{}, acls: map[string][]macACE{}, aclErr: map[string]error{}}
 }
 
 func TestCheckUnix(t *testing.T) {
@@ -59,6 +63,12 @@ func TestCheckUnix(t *testing.T) {
 		{"FUSE", func(f fakeFS) { f.mounts[p] = unixMount{FUSE: true} }, "FUSE"},
 		{"ignore ownership (macOS)", func(f fakeFS) { f.mounts[p] = unixMount{IgnoreOwnership: true} }, "ignores ownership"},
 		{"mount owned by user (macOS)", func(f fakeFS) { f.mounts[p] = unixMount{OwnerUID: 501} }, "owned by uid 501"},
+		{"network volume (macOS)", func(f fakeFS) { f.mounts[p] = unixMount{Remote: true} }, "network volume"},
+		{"access list on the file", func(f fakeFS) { f.acls[p] = []macACE{{macUser, 1, 1 << 2}} }, "access list lets"},
+		{"access list on a parent", func(f fakeFS) { f.acls["/usr/lib"] = []macACE{{macUser, 1, 1 << 2}} }, "access list lets"},
+		{"access list on /", func(f fakeFS) { f.acls["/"] = []macACE{{macEveryone, 1, 1 << 6}} }, "access list lets"},
+		{"file access list unreadable", func(f fakeFS) { f.aclErr[p] = errors.New("cannot be read") }, "access list: cannot be read"},
+		{"parent access list unreadable", func(f fakeFS) { f.aclErr["/usr"] = errors.New("cannot be read") }, "access list: cannot be read"},
 	}
 	for _, tt := range tests {
 		f := goodTree()

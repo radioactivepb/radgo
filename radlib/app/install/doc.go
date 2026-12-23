@@ -18,14 +18,17 @@
 // terminal inherits that terminal's $APPIMAGE, which Install ignores.
 // The downloaded AppImage is moved unless Options.KeepSource is set.
 // File types and URL schemes are registered through sys/assoc with the
-// installed path.
+// installed path. If the user's mimeapps.list cannot be written (on NixOS
+// it may be a link into the read-only store), the install completes and
+// Installation.DefaultsErr says so.
 //
 // On Windows the program is copied (the downloaded copy is running) to
 // %LOCALAPPDATA%\Programs\<Name>\<Name>.exe, with Options.Files beside
 // it. A Start Menu shortcut, and with Options.DesktopShortcut one on the
 // Desktop, is written by the shell's own IShellLinkW and carries the
-// App.ID as its AppUserModelID, so it matches sys/notify's toasts. The
-// "Installed apps" entry is a key under
+// App.ID as its AppUserModelID, so it matches sys/notify's toasts and
+// gives sys/nowplaying's media controls the program's name, when they
+// get App.ID as their DesktopEntry. The "Installed apps" entry is a key under
 // HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\<ID>
 // whose Uninstall runs the program with UninstallArg (Options.UninstallArgs
 // changes them); the program checks IsUninstall early in main and calls

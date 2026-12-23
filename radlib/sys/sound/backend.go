@@ -16,7 +16,8 @@ type backend interface {
 	write(p []float32) error
 	// queued estimates how many frames are written and not heard yet.
 	queued() int
-	// run starts or pauses the playing. A new backend is paused.
+	// run starts or pauses the playing. A new backend is paused. Where
+	// starting a device can take long, run does not wait for it.
 	run(on bool) error
 	// flush drops what is queued. The backend is paused.
 	flush() error

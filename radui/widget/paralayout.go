@@ -405,11 +405,16 @@ func (l *paraLayout) visible(top, bottom float64, fn func(p int)) {
 
 // draw paints the paragraphs in the band [top, bottom) with the
 // layout's top left at (x, y).
-func (l *paraLayout) draw(pt *Painter, x, y float64, c gfx.Color, top, bottom float64) {
+// after, if not nil, is called once a rich paragraph's text is drawn at
+// (x, y), before its wavy underlines; start is the paragraph's offset.
+func (l *paraLayout) draw(pt *Painter, x, y float64, c gfx.Color, top, bottom float64, after func(rich *text.RichLayout, x, y float64, start int)) {
 	l.visible(top, bottom, func(p int) {
 		b := l.paras[p]
 		if b.rich != nil {
 			pt.Text.DrawRich(pt.Canvas, b.rich, x+b.x, y+b.y, c)
+			if after != nil {
+				after(b.rich, x+b.x, y+b.y, b.start)
+			}
 			l.drawWavy(pt, x+b.x, y, p)
 		} else {
 			pt.DrawLayout(b.lay, x+b.x, y+b.y, c)

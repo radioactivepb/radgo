@@ -1034,9 +1034,11 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		return
 	}
 	focused := ed.owner.focused && ed.owner.root != nil && ed.owner.root.WindowFocused()
+	var da, db int // the selection, as displayed
+	var sel gfx.Color
 	if a, b := ed.selection(); a != b {
-		da, db := ed.toDisplay(a), ed.toDisplay(b)
-		sel := t.Selection
+		da, db = ed.toDisplay(a), ed.toDisplay(b)
+		sel = t.Selection
 		if !focused {
 			sel = t.SelectionInactive
 			if sel.A == 0 {
@@ -1061,7 +1063,18 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		}
 		p.DrawLayout(pl, px, y, t.TextMuted)
 	} else {
-		l.draw(p, x, y, col, top, bottom)
+		var after func(*text.RichLayout, float64, float64, int)
+		if da < db {
+			// A RichEditor's links may not read on the selection.
+			after = func(rich *text.RichLayout, x, y float64, start int) {
+				own := func(k int) bool {
+					st := &rich.Spans[k].Style
+					return st.Color == t.linkColor(over(st.Background, t.Field))
+				}
+				t.relink(p, rich, x, y, col, da-start, db-start, sel, t.Field, own)
+			}
+		}
+		l.draw(p, x, y, col, top, bottom, after)
 	}
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)

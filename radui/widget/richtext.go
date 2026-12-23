@@ -347,14 +347,14 @@ func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
-	if len(t.marks) > 0 {
-		hl := matchBackground(th)
-		for _, m := range t.marks {
-			fillTextRange(p, l, m[0], m[1], hl)
-		}
+	hl := matchBackground(th)
+	for _, m := range t.marks {
+		fillTextRange(p, l, m[0], m[1], hl)
 	}
-	if a, b := t.Selection(); a < b {
-		sel := th.Selection
+	a, b := t.Selection()
+	var sel gfx.Color
+	if a < b {
+		sel = th.Selection
 		if !t.focused {
 			sel = Mix(th.Selection, th.Window, 0.4)
 		}
@@ -365,12 +365,38 @@ func (t *RichText) Paint(p *Painter) {
 		color = th.TextDisabled
 	}
 	p.Text.DrawRich(p.Canvas, l, 0, 0, color)
+	if len(t.marks) > 0 || a < b {
+		page := th.pageColor()
+		if t.page != nil {
+			page = t.page(th)
+		}
+		own := func(k int) bool { return k < len(t.spans) && t.spans[k].Color.A == 0 }
+		for _, m := range t.marks {
+			// The selected part of a match is filled as selected.
+			end := m[1]
+			if a < b {
+				end = min(end, a)
+				th.relink(p, l, 0, 0, color, max(m[0], b), m[1], hl, page, own)
+			}
+			th.relink(p, l, 0, 0, color, m[0], end, hl, page, own)
+		}
+		th.relink(p, l, 0, 0, color, a, b, sel, page, own)
+	}
 	t.paintPictures(p, l)
 }
 
-// fillTextRange fills behind bytes [a, b) of l's text, a piece per
-// cluster, as right-to-left runs make a range several pieces.
+// fillTextRange fills behind bytes [a, b) of l's text.
 func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
+	for _, r := range textRects(l, a, b) {
+		p.Fill(r, c)
+	}
+}
+
+// textRects returns the boxes of bytes [a, b) of l's text: a piece per
+// cluster, as right-to-left runs make a range several pieces, with
+// pieces that meet joined.
+func textRects(l *text.RichLayout, a, b int) []gfx.Rect {
+	var out []gfx.Rect
 	for k := range l.Lines {
 		ln := &l.Lines[k]
 		lo, hi := max(a, ln.Start), min(b, ln.End)
@@ -379,6 +405,7 @@ func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
 		}
 		xs := l.LineCarets(k)
 		top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
+		first := len(out)
 		prev := math.NaN()
 		for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
 			x := xs[i-ln.Start]
@@ -386,11 +413,17 @@ func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
 				continue
 			}
 			if !math.IsNaN(prev) && i > lo {
-				p.Fill(gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}, c)
+				r := gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}
+				if n := len(out); n > first && math.Abs(out[n-1].X+out[n-1].W-r.X) < 1.0/64 {
+					out[n-1].W = r.X + r.W - out[n-1].X
+				} else {
+					out = append(out, r)
+				}
 			}
 			prev = x
 		}
 	}
+	return out
 }
 
 // paintPictures draws the shown pictures in their boxes, tinted with

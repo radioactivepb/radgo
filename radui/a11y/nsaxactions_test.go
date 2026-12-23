@@ -1,6 +1,9 @@
 package a11y
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A tree item that offers Expand or Collapse takes VoiceOver's
 // disclosure command (setAccessibilityDisclosed:) on macOS; the bit is
@@ -51,6 +54,19 @@ func TestFocusRequest(t *testing.T) {
 	}
 	if got, want := settableOf(&Node{Role: RoleButton, States: Focusable}), (settable{focus: true}); got != want {
 		t.Errorf("button: %+v, want %+v", got, want)
+	}
+}
+
+func TestRowParents(t *testing.T) {
+	for _, c := range []struct{ levels, want []int }{
+		{nil, []int{}},
+		{[]int{0, 0}, []int{-1, -1}}, // a table
+		{[]int{1, 2, 3, 2, 1, 2}, []int{-1, 0, 1, 0, -1, 4}},
+		{[]int{3, 3, 2, 3, 1, 2}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+	} {
+		if got := rowParents(c.levels); !slices.Equal(got, c.want) {
+			t.Errorf("rowParents(%v) = %v, want %v", c.levels, got, c.want)
+		}
 	}
 }
 

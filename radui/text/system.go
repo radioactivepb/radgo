@@ -84,14 +84,19 @@ func (c *Catalog) monospace(fams []string, chosen string, weight int) ([]*Font, 
 		return err == nil && fo.fixedWidth()
 	}
 	def, ok := sysfont.Match(c.all, fams, weight, false)
-	own, hasOwn := match(chosen)
+	var own sysfont.Font
+	hasOwn := false
+	if chosen != "" {
+		own, hasOwn = match(chosen)
+	}
 	if !ok || hasOwn && own.Family == def.Family || fixed(def) {
 		return c.load(fams, weight)
 	}
 	// The chosen font may be further down the list, where it lacks the
-	// locale's letters. It still comes before other fixed-width ones.
-	if hasOwn {
-		fams = slices.Concat([]string{chosen}, fams)
+	// locale's letters. It comes first, fixed-width or not.
+	// One that cannot be opened is as if none were chosen.
+	if _, err := c.open(own.Path, own.Index, weight); hasOwn && err == nil {
+		return c.loadStyle([]string{chosen}, weight, false, def.Family)
 	}
 	for _, fam := range fams {
 		if f, ok := match(fam); ok && fixed(f) {

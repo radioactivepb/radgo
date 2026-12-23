@@ -148,7 +148,6 @@ func (r *Root) layoutPopup(l *Layer, s Size) bool {
 			return false
 		}
 		l.win, l.grab, l.pw, l.ph, l.pside, l.pdirty = win, grab, w, h, side, true
-		l.textLook = r.popupTextLook(l) // Frame has asked before this layout
 	}
 	x, y := l.win.Position()
 	m := float64(l.win.Margin()) / z

@@ -270,8 +270,7 @@ func (d *Dirs) list(env string, def ...string) []string {
 // used \tmp\runtime-<uid> there, so a program built with an older version
 // and one built with a newer one use different directories: during an
 // upgrade the two don't see each other's sockets or locks (app/instance
-// would not find a running instance of the other version, once it
-// supports Windows).
+// would not find a running instance of the other version).
 func (d *Dirs) TempRuntimeDir(app string) string {
 	var tmp string
 	if d.goos == "windows" {

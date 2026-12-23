@@ -582,3 +582,115 @@ func TestViewResizeKeyReadingFunction(t *testing.T) {
 		})
 	}
 }
+
+// A typed line taller than the window at both sizes of a drag: all of
+// the window is the line's before and after, and its top rows are in
+// the history. No copy of them stays there. bash from 5.3 on clears the
+// screen before it draws such a line.
+func TestViewResizeLineTallerThanBoth(t *testing.T) {
+	for _, kind := range []string{"bash", "bash3", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			size := func(cols, rows int) {
+				r.h.Resize(int(float64(cols)*r.v.c.cw+2*pad+1), int(float64(rows)*r.v.c.ch+2*pad+1))
+				r.h.Frame()
+			}
+			r.v.Send([]byte("seq -f 'out%g' 1 40\r"))
+			r.waitFor("out40")
+			size(110, 15)
+			r.settle()
+			var line strings.Builder
+			line.WriteString("echo")
+			for i := range 400 {
+				fmt.Fprintf(&line, " word%02d", i)
+			}
+			r.v.Send([]byte(line.String()))
+			r.waitFor("word399")
+			r.settle()
+			before := strings.ReplaceAll(r.text(), "\n", "")
+			for range 2 {
+				size(48, 7)
+				r.frames(400 * time.Millisecond)
+				size(110, 15)
+				r.frames(400 * time.Millisecond)
+			}
+			r.settle()
+			after := strings.ReplaceAll(r.text(), "\n", "")
+			for _, w := range []string{"word00 ", "word07 ", "word150 ", "word399"} {
+				if a, b := strings.Count(after, w), strings.Count(before, w); a != b {
+					t.Errorf("%q is there %d times, was %d", w, a, b)
+				}
+			}
+			if a, b := strings.Count(after, "out"), strings.Count(before, "out"); a != b {
+				t.Errorf("%d output lines, were %d", a, b)
+			}
+			if t.Failed() {
+				for i, l := range strings.Split(r.text(), "\n") {
+					if strings.Contains(l, "word") {
+						t.Logf("line %d, %d long: %.50s ... %s", i, len(l), l, l[max(0, len(l)-30):])
+					}
+				}
+			}
+		})
+	}
+}
+
+// No resize at all: bash from 5.3 on clears the screen before every
+// drawing of a line taller than the window, also for a paste and at
+// each key. The output above the prompt is not the line's and stays,
+// in the history; the line's own top rows there do not pile up.
+func TestViewTallLineKeepsOutput(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		for _, how := range []string{"typed", "pasted"} {
+			t.Run(kind+"/"+how, func(t *testing.T) {
+				t.Parallel()
+				r := newShellRig(t, kind, "")
+				r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
+				r.waitFor("out60")
+				r.settle()
+				// bash before 5.1, as macOS's own 3.2, has no bracketed
+				// paste. It cannot take the paste below, and does not
+				// show that it is at its prompt: its Ctrl+L is a plain
+				// clear.
+				brackets := r.v.c.scr.Modes().BracketedPaste
+				if how == "pasted" && !brackets {
+					t.Skip(kind + " does not use bracketed paste")
+				}
+				if kind == "bash" && brackets {
+					// Ctrl+L at a new prompt clears the screen and loses
+					// none of the output. (zsh is only known to be at
+					// its prompt once a resize has looked: its Ctrl+L
+					// is a plain clear until then.)
+					r.v.Send([]byte("\x0c"))
+					r.settle()
+				}
+				line := longLine(400)
+				if how == "pasted" {
+					r.v.Send([]byte("\x1b[200~" + line + "\x1b[201~"))
+				} else {
+					r.v.Send([]byte(line))
+				}
+				r.waitFor("word399")
+				r.settle()
+				for _, k := range "xyz" {
+					r.v.Send([]byte(string(k)))
+					r.frames(100 * time.Millisecond)
+				}
+				r.waitFor("word399xyz")
+				r.settle()
+				text := strings.ReplaceAll(r.text(), "\n", "")
+				for i := 1; i <= 60; i++ {
+					if w := fmt.Sprintf("out%d", i); !strings.Contains(r.text(), w+"\n") {
+						t.Errorf("%s is gone", w)
+					}
+				}
+				for _, w := range []string{"word00 ", "word150 ", "word399"} {
+					if n := strings.Count(text, w); n != 1 {
+						t.Errorf("%q is there %d times", w, n)
+					}
+				}
+			})
+		}
+	}
+}

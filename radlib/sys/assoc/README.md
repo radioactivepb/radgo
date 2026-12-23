@@ -121,6 +121,12 @@ func main() {
 var (
     ErrUnsupported = errs.Unsupported("assoc: not supported on this system")
     ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
+    // ErrDefaults (Linux, BSD) means that everything was done except the
+    // change to the user's mimeapps.list, which could not be written: it
+    // may be a link into a read-only place, as on NixOS. After
+    // RegisterContext the program is in the "Open with" lists but is not
+    // the default of every type; the user has to choose it.
+    ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
 ```
 
@@ -256,7 +262,7 @@ Deprecated: use RegisterContext.
 func RegisterContext(ctx context.Context, app App, t Types) error
 ```
 
-RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed.
+RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, and nothing else changes; a group added for it carries a comment, so that UnregisterContext can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
@@ -397,7 +403,7 @@ func main() {
 func UnregisterContext(ctx context.Context, app App) error
 ```
 
-UnregisterContext removes what RegisterContext wrote: the defaults pointing at the program, its MIME package, and the desktop file if RegisterContext created it. ctx bounds the cache refresh, as for RegisterContext.
+UnregisterContext removes what RegisterContext wrote: the defaults pointing at the program, its MIME package, and the desktop file if RegisterContext created it. The other entries of mimeapps.list stay as they are, byte for byte; an entry that named the program before it registered is removed too. A symbolic link there is never removed or replaced. If mimeapps.list names the program but cannot be written, the rest is still removed and the error matches ErrDefaults. ctx bounds the cache refresh, as for RegisterContext.
 
 <a name="App"></a>
 ## type App

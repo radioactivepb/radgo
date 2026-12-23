@@ -3,7 +3,7 @@
 # v0.*, and weekly. One job runs the RadLib and the RadUI benchmarks one
 # after the other, so they never compete for the runner with each other.
 #
-# Baseline: one per branch (main and v0.3 hold different code, so they must
+# Baseline: one per branch (main and v0.4 hold different code, so they must
 # not share one), kept as bench-<branch>-linux-amd64.txt on the
 # `bench-data` branch of this repository (a branch holding only results,
 # one commit per stored baseline; delete a file or the branch to start

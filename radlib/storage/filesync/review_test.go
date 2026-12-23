@@ -3,6 +3,7 @@ package filesync
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -316,17 +317,15 @@ type noFlush struct {
 	err error
 }
 
-func (t noFlush) open(p string, want node) (source, error) {
-	s, err := t.tree.open(p, want)
-	return noFlushSource{s, t.err}, err
+func (t noFlush) flush(files []io.Closer) []error {
+	errs := t.tree.flush(files)
+	for i, f := range files {
+		if _, ok := f.(source); ok {
+			errs[i] = t.err
+		}
+	}
+	return errs
 }
-
-type noFlushSource struct {
-	source
-	err error
-}
-
-func (s noFlushSource) sync() error { return s.err }
 
 // Old versions whose time is up make room on a full disk.
 func TestFullOfOldVersions(t *testing.T) {
@@ -338,7 +337,7 @@ func TestFullOfOldVersions(t *testing.T) {
 	p.now = p.now.Add(200 * 24 * time.Hour)
 	p.b.free = 0
 	p.save(p.a, "y", "three")
-	if _, err := p.later(); !errors.Is(err, errFull) {
+	if _, err := p.later(); !errors.Is(err, ErrDiskFull) {
 		t.Errorf("Sync: %v", err)
 	}
 	for q := range p.b.files(true) {
@@ -739,7 +738,7 @@ func TestIgnoredOnFullDisk(t *testing.T) {
 	p.s.opt.Ignore = ig
 	p.b.free = 0
 	p.save(p.a, "new", "new")
-	if _, err := p.later(); !errors.Is(err, errFull) {
+	if _, err := p.later(); !errors.Is(err, ErrDiskFull) {
 		t.Fatal(err)
 	}
 	p.b.removeAll("Videos")

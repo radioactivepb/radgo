@@ -35,6 +35,8 @@ type writer struct {
 	// the last one is recent: the record is rewritten whole each time.
 	batch bool
 	saved time.Time
+	// defaultsErr is for Installation.DefaultsErr.
+	defaultsErr error
 }
 
 // check reports whether Install may write path (SR0 M3: never replace

@@ -81,6 +81,10 @@ func (t *objTable) len() int {
 type Interface struct {
 	IID     GUID
 	Methods []any
+	// NotAgile leaves IAgileObject out of what the objects answer, for
+	// methods that must run in the apartment that made the object, so COM
+	// does not call them from another.
+	NotAgile bool
 
 	once sync.Once
 	vtbl []uintptr

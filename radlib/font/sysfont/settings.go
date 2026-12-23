@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/deskfont"
 	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 	"git.radon.win/radon/radgo/radlib/font/internal/fchook"
 )
@@ -76,6 +77,15 @@ func userDesktop() *fontconfig.Desktop {
 	return desk
 }
 
+func init() {
+	deskfont.Monospace = func() string {
+		if d := userDesktop(); d != nil {
+			return d.Monospace.Family
+		}
+		return ""
+	}
+}
+
 // generic maps the names of generic families to their canonical form
 // ("sans" and "sans serif" are "sans-serif"); other names give "".
 func generic(name string) string {
@@ -139,7 +149,8 @@ func builtin(goos, gen string) []string {
 // process on first use (font/fontconfig, no cgo and no programs run):
 // for "system-ui" and "monospace" the UI or monospace font chosen in the
 // desktop's settings (GNOME through the settings portal, KDE from
-// kdeglobals) comes first; then the families fontconfig's configuration
+// kdeglobals) comes first, and after a UI font that is not installed its
+// substitutes in fontconfig's order, as `fc-match` picks them; then the families fontconfig's configuration
 // (/etc/fonts/fonts.conf, its conf.d and the user's
 // ~/.config/fontconfig) substitutes for the name and language, in the
 // order fontconfig's own matcher (`fc-match`) ranks them: strongly bound
@@ -220,6 +231,12 @@ func preferred(goos, family, lang string) []string {
 					base[foldKey(n)] = true
 				}
 				strong, weak := fchook.Substitute(c, []string{chosen}, lang)
+				if gen == "system-ui" && !installedFonts().has(chosen) {
+					// Qt and fc-match draw a font that is not installed in
+					// its best substitute, so the fallback chain counts too.
+					// (A monospace font's would lead to proportional ones.)
+					clear(base)
+				}
 				other := func(n string) bool { return !strings.EqualFold(n, chosen) && base[foldKey(n)] }
 				add(slices.DeleteFunc(strong, other)...)
 				addRanked(slices.DeleteFunc(weak, other))
@@ -241,4 +258,42 @@ func preferred(goos, family, lang string) []string {
 	add(latin...)
 	add(last...)
 	return out
+}
+
+// Rendering returns the desktop's text rendering settings for family (a
+// generic family such as "system-ui" or "monospace", or any family
+// name; empty means none in particular): antialiasing, hinting, hint
+// style, subpixel order and LCD filter. Each is taken from the desktop
+// environment's settings (GNOME through the settings portal, KDE from
+// kdeglobals) and, where those do not set it, from fontconfig's
+// configuration as it applies to family in the user's locale. A field
+// neither sets is zero (see fontconfig.Rendering). Systems without
+// fontconfig, such as macOS and Windows, get the zero Rendering.
+//
+// It uses the settings Preferred reads, once per process, so a change in
+// the system's settings applies at the next start. Its first call in a
+// process has the cost SansSerif's has, without the font scan.
+//
+// Experimental: new in 0.4.
+func Rendering(family string) fontconfig.Rendering {
+	return rendering(runtime.GOOS, family)
+}
+
+func rendering(goos, family string) fontconfig.Rendering {
+	if !usesFontconfig(goos) {
+		return fontconfig.Rendering{}
+	}
+	var r fontconfig.Rendering
+	if d := userDesktop(); d != nil {
+		r = d.Rendering
+	}
+	if c := userConfig(); c != nil {
+		lang := localeLang()
+		p := fontconfig.Pattern{Lang: cmp.Or(configLang(lang), lang)}
+		if family != "" {
+			p.Families = []string{family}
+		}
+		r = r.Or(c.Rendering(p, family))
+	}
+	return r
 }

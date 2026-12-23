@@ -61,11 +61,11 @@ func (c *evalCtx) light(n *nodeCtx, surfaceScale float64, col gfx.Color, lt Ligh
 		}
 		lc := colorIn(col, n.node.LinearRGB)
 		lr, lg, lb := float64(lc.R), float64(lc.G), float64(lc.B)
+		// Everything is worked out in user space, where the light
+		// positions and surfaceScale are given, so that the lighting
+		// does not depend on how large the picture is drawn (#173).
 		xf := c.xf
-		zs := math.Sqrt(c.sx * c.sy)
-		// Light positions in region-local pixels.
-		var dl [3]float64
-		var pos, at [3]float64
+		var dl, pos, at [3]float64
 		var spotExp, cosCone float64
 		hasCone := false
 		switch l := lt.(type) {
@@ -73,10 +73,10 @@ func (c *evalCtx) light(n *nodeCtx, surfaceScale float64, col gfx.Color, lt Ligh
 			az, el := l.Azimuth*math.Pi/180, l.Elevation*math.Pi/180
 			dl = [3]float64{math.Cos(az) * math.Cos(el), math.Sin(az) * math.Cos(el), math.Sin(el)}
 		case PointLight:
-			pos = [3]float64{xf.A*l.X + xf.E, xf.D*l.Y + xf.F, l.Z * zs}
+			pos = [3]float64{l.X, l.Y, l.Z}
 		case SpotLight:
-			pos = [3]float64{xf.A*l.X + xf.E, xf.D*l.Y + xf.F, l.Z * zs}
-			at = [3]float64{xf.A*l.AtX + xf.E, xf.D*l.AtY + xf.F, l.AtZ * zs}
+			pos = [3]float64{l.X, l.Y, l.Z}
+			at = [3]float64{l.AtX, l.AtY, l.AtZ}
 			spotExp = l.Exponent
 			if !math.IsNaN(l.Cone) {
 				hasCone = true
@@ -97,13 +97,19 @@ func (c *evalCtx) light(n *nodeCtx, surfaceScale float64, col gfx.Color, lt Ligh
 		for y := n.sub.Min.Y; y < n.sub.Max.Y; y++ {
 			for x := n.sub.Min.X; x < n.sub.Max.X; x++ {
 				nx, ny := surfaceNormal(alpha, x, y, w, h)
-				nx, ny = -surfaceScale*nx, -surfaceScale*ny
+				// The slope per pixel, times the pixels in a user unit.
+				// The signed scale also turns it the right way round
+				// under a mirroring transform. This is a
+				// kernelUnitLength of one pixel.
+				nx, ny = -surfaceScale*nx*xf.A, -surfaceScale*ny*xf.D
 				nl := math.Sqrt(nx*nx + ny*ny + 1)
 				nx, ny, nz := nx/nl, ny/nl, 1/nl
 				l := dl
 				if _, ok := lt.(DistantLight); !ok {
 					z := surfaceScale * alpha(x, y)
-					l = [3]float64{pos[0] - float64(x), pos[1] - float64(y), pos[2] - z}
+					// The pixel's centre in user units.
+					ux, uy := (float64(x)+0.5-xf.E)/xf.A, (float64(y)+0.5-xf.F)/xf.D
+					l = [3]float64{pos[0] - ux, pos[1] - uy, pos[2] - z}
 					if ll := math.Sqrt(l[0]*l[0] + l[1]*l[1] + l[2]*l[2]); ll > 0 {
 						l = [3]float64{l[0] / ll, l[1] / ll, l[2] / ll}
 					}

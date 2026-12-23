@@ -83,7 +83,7 @@ func decodeMeta(b []byte) (meta, bool) {
 	m.freeStart = pgid(binary.LittleEndian.Uint64(b[32:]))
 	m.freePages = binary.LittleEndian.Uint64(b[40:])
 	m.high = pgid(binary.LittleEndian.Uint64(b[48:]))
-	ok := m.pageSize >= 512 && m.pageSize <= 65536 && m.pageSize&(m.pageSize-1) == 0 &&
+	ok := validPageSize(m.pageSize) &&
 		m.high >= 2 && m.high < 1<<40 && m.freePages < uint64(m.high) &&
 		(m.freePages == 0 || (m.freeStart >= 2 && m.freeStart < m.high)) &&
 		(m.catalog == 0 || (m.catalog >= 2 && m.catalog < m.high))
@@ -142,7 +142,12 @@ type centry struct {
 	n  *node
 }
 
-// Open opens or creates the database at path.
+// Open opens or creates the database at path. A file that a crash left
+// while it was being created is created again: an empty one, or one of at
+// most two pages that holds only the start of a new database, or nothing
+// but zero bytes. Any other file that is not a database is left as it is,
+// and Open returns a *CorruptError. With ReadOnly, Open creates nothing
+// and returns an error for an unfinished file.
 func Open(path string, o *Options) (*DB, error) {
 	if o == nil {
 		o = &Options{}
@@ -167,14 +172,24 @@ func Open(path string, o *Options) (*DB, error) {
 		f.Close()
 		return nil, err
 	}
-	db, err := open(f, st.Size() == 0, o)
+	create := st.Size() == 0
+	if !create {
+		var ps int
+		// The lock is held, so no other process is creating it now.
+		if ps, create = unfinished(f, st.Size(), o); create {
+			co := *o
+			co.PageSize = ps
+			o = &co
+		}
+	}
+	db, err := open(f, create, o)
 	if err != nil {
 		unlockFile(f)
 		f.Close()
 		return nil, err
 	}
 	db.closer = lockedFile{f}
-	if st.Size() == 0 {
+	if create {
 		syncDir(filepath.Dir(path))
 	}
 	return db, nil
@@ -194,6 +209,62 @@ func syncDir(dir string) {
 	}
 }
 
+// newFile is what a new database's file holds: the meta page of
+// transaction 0 and the other meta page, still empty.
+func newFile(ps int) []byte {
+	m := meta{pageSize: ps, txid: 0, high: 2}
+	return append(m.encode(ps), make([]byte, ps)...)
+}
+
+func validPageSize(ps int) bool { return ps >= 512 && ps <= 65536 && ps&(ps-1) == 0 }
+
+// unfinished reports whether f, which holds size bytes, was left by a
+// crash while open was creating it, and the page size to create it with
+// again (#167). Nothing committed is left in such a file: the first commit
+// writes the second page, and every commit with data a page after it. (A
+// database or backup cut off in its first page can look the same.)
+//
+// The crash can have cut the file off, and a power cut can also have lost
+// what was written but not its length, which leaves zero bytes. So the
+// file must be the first bytes of newFile (none, or at least the magic
+// number) and then only zero bytes, and no longer than newFile. A whole
+// newFile is a finished database.
+func unfinished(f file, size int64, o *Options) (ps int, ok bool) {
+	if size > 2*65536 {
+		return 0, false
+	}
+	b := make([]byte, size)
+	if n, _ := f.ReadAt(b, 0); n < len(b) {
+		return 0, false // open reports what it cannot read, if it needs it
+	}
+	m, haveMeta := decodeMeta(b)
+	switch {
+	case haveMeta:
+		ps = m.pageSize
+	case o.PageSize == 0:
+		ps = defaultPage
+	default:
+		ps = o.PageSize
+	}
+	if !validPageSize(ps) || len(b) > 2*ps || haveMeta && len(b) == 2*ps {
+		return 0, false
+	}
+	img := newFile(ps)
+	same := 0
+	for same < len(b) && b[same] == img[same] {
+		same++
+	}
+	for _, c := range b[same:] {
+		if c != 0 {
+			return 0, false
+		}
+	}
+	if same > 0 && same < len(magic) {
+		return 0, false
+	}
+	return ps, true
+}
+
 func open(f file, create bool, o *Options) (*DB, error) {
 	db := &DB{f: f, readOnly: o.ReadOnly, noSync: o.NoSync,
 		readers: map[uint64]int{}, pending: map[uint64][]pgid{}, flOld: map[uint64][]pgid{},
@@ -209,14 +280,11 @@ func open(f file, create bool, o *Options) (*DB, error) {
 		if ps == 0 {
 			ps = defaultPage
 		}
-		if ps < 512 || ps > 65536 || ps&(ps-1) != 0 {
+		if !validPageSize(ps) {
 			return nil, fmt.Errorf("kv: invalid page size %d", ps)
 		}
-		m := meta{pageSize: ps, txid: 0, high: 2}
-		if _, err := f.WriteAt(m.encode(ps), 0); err != nil {
-			return nil, err
-		}
-		if _, err := f.WriteAt(make([]byte, ps), int64(ps)); err != nil {
+		// In one write, so that a killed process rarely leaves a part.
+		if _, err := f.WriteAt(newFile(ps), 0); err != nil {
 			return nil, err
 		}
 		if err := db.sync(); err != nil {
@@ -226,6 +294,10 @@ func open(f file, create bool, o *Options) (*DB, error) {
 	m, err := readMetas(f)
 	if err != nil {
 		return nil, err
+	}
+	var last [1]byte
+	if n, _ := f.ReadAt(last[:], int64(m.high)*int64(m.pageSize)-1); n != 1 {
+		return nil, corruptf("the file is shorter than its %d pages", m.high)
 	}
 	if !create && !o.ReadOnly && !o.NoSync {
 		// A process that died between writing its meta page and the sync
@@ -242,10 +314,6 @@ func open(f file, create bool, o *Options) (*DB, error) {
 		}
 	}
 	db.m, db.ps = m, m.pageSize
-	var last [1]byte
-	if n, _ := f.ReadAt(last[:], int64(m.high)*int64(m.pageSize)-1); n != 1 {
-		return nil, corruptf("the file is shorter than its %d pages", m.high)
-	}
 	if err := db.loadFree(); err != nil {
 		return nil, err
 	}

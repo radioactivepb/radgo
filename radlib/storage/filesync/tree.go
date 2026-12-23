@@ -31,7 +31,8 @@ type node struct {
 	// times, say after their folders were swapped.
 	id   uint64
 	perm fs.FileMode
-	ref  any // the tree's own handle for same
+	ref  any   // the tree's own handle for same
+	err  error // for a list entry of no kind: why it could not be looked at
 }
 
 // sameStamp reports whether the file looks untouched.
@@ -66,14 +67,24 @@ type tree interface {
 	mkdir(p string, perm fs.FileMode) error
 	// rmdir removes an empty folder, never a file.
 	rmdir(p string) error
-	// syncDir makes the names in a folder durable.
-	syncDir(dir string) error
+	// flush makes the content of open files durable: of sinks after their
+	// finish, and of sources. The errors are in the order of the files. For
+	// a source, an error means that it may not be durable.
+	flush(files []io.Closer) []error
+	// syncDirs makes the names in folders durable.
+	syncDirs(dirs []string) []error
+	// volume tells the file systems of folders apart, where it can.
+	volume(dir string) uint64
 	// clock returns the file system's time in Unix nanoseconds, which may be
 	// far from ours. It makes and removes the file name to find out.
 	clock(name string) (int64, error)
 	// checkName returns an error matching ErrName for a name that this
 	// side cannot hold.
 	checkName(name string) error
+	// sidecars reports whether the system keeps what the file system has no
+	// place for, such as extended attributes, in files of its own: macOS
+	// makes a "._x" beside x, and moves and removes it with x.
+	sidecars() bool
 	close() error
 }
 
@@ -83,16 +94,15 @@ type source interface {
 	// unchanged returns ErrChanged unless the open file still has the size
 	// and times it was opened with and is still the file at its path.
 	unchanged() error
-	// sync makes the content durable. An error means that it may not be.
-	sync() error
 }
 
 // sink is a file being written.
 type sink interface {
 	io.WriteCloser
-	// finish sets the time, makes the content durable, closes the file and
-	// returns its node.
-	finish(mtime int64) (node, error)
+	// finish sets the permissions and the time.
+	finish(mtime int64) error
+	// done closes the file and returns its node. It comes after flush.
+	done() (node, error)
 }
 
 // Names of our own files. Everything that starts with reserved is left out
@@ -130,8 +140,9 @@ type stamp struct {
 	// content had not begun; for a file we wrote, when it was in place.
 	seen int64
 	// unsure means that the file could not be made durable, so a power cut
-	// may still take it away. Until it is settled, its absence is then not
-	// taken for a deletion.
+	// may still take it away or damage it. Until it is settled, its absence
+	// is then not taken for a deletion, nor a change for an edit that may
+	// replace the only good copy.
 	unsure bool
 }
 

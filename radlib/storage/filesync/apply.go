@@ -56,7 +56,7 @@ type executor struct {
 	// room is what a disk had left when a file did not fit: a larger one
 	// is not tried any more. The key is the side and its volume.
 	room   map[volume]int64
-	dirs   [2]map[string]bool // folders whose names changed since the last commit
+	dirs   [2]map[string]bool // folders whose names changed since the last commit; false if we removed them
 	held   map[*step]*aside
 	clocks [2]struct {
 		asked, known bool
@@ -171,11 +171,18 @@ func (x *executor) all(p *Plan) error {
 	// The journal of what will be moved aside goes to disk before anything
 	// is. Entries of earlier runs stay while their files do.
 	x.batch.files = dropped(p)
+	// What is gone may have gone in a run that was killed. A power cut must
+	// not bring it back once nothing is known of it any more.
+	for _, q := range p.dropped {
+		x.dirty(A, dirOf(q))
+		x.dirty(B, dirOf(q))
+	}
 	for _, a := range p.journal {
 		if p.found[heldAt{a.side, path.Base(a.held)}] {
 			continue // perhaps in a folder that was renamed
 		}
 		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}
 	}
@@ -688,8 +695,13 @@ func (x *executor) commit() error {
 			continue
 		}
 		list := make([]string, 0, len(dirs))
-		for d := range dirs {
-			list = append(list, d)
+		for d, there := range dirs {
+			if there {
+				list = append(list, d)
+				continue
+			}
+			x.unsay(d)
+			delete(dirs, d)
 		}
 		sort.Strings(list)
 		for k, err := range x.trees[i].syncDirs(list) {
@@ -699,14 +711,7 @@ func (x *executor) commit() error {
 				if lerr == nil && n.kind == kindDir || lerr != nil && x.gone(Side(i), d, kindDir) != nil {
 					return fmt.Errorf("filesync: %w", err)
 				}
-				// The folder is not there any more, by our doing or the
-				// user's. Then say nothing new about its files: the next
-				// run finds out how they are.
-				for p, r := range x.batch.files {
-					if r != nil && dirOf(p) == d {
-						delete(x.batch.files, p)
-					}
-				}
+				x.unsay(d)
 			}
 			delete(dirs, d)
 		}
@@ -719,6 +724,17 @@ func (x *executor) commit() error {
 	err := x.s.st.write(&x.batch)
 	x.batch = batch{}
 	return err
+}
+
+// unsay is for a folder that is not there any more, by our doing or the
+// user's: the state gets nothing new about its files. The next run finds
+// out how they are.
+func (x *executor) unsay(dir string) {
+	for p, r := range x.batch.files {
+		if r != nil && dirOf(p) == dir {
+			delete(x.batch.files, p)
+		}
+	}
 }
 
 // name returns a new name for a temporary file in dir: use "t" for an
@@ -810,10 +826,15 @@ func (x *executor) rmdir(st *step) error {
 	}
 	x.dirty(st.Side, dirOf(st.Path))
 	err := x.trees[st.Side].rmdir(st.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return err
+	if dirs := x.dirs[st.Side]; dirs[st.Path] {
+		// On Windows it may not go before others close it, and cannot be
+		// opened until then.
+		dirs[st.Path] = false
+	}
+	return nil
 }
 
 // gone returns nil only if the side certainly has nothing of kind k at p:

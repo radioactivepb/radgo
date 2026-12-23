@@ -3,6 +3,7 @@ package filesync
 import (
 	"errors"
 	"io/fs"
+	"math/rand"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -357,5 +358,45 @@ func TestHeldBadName(t *testing.T) {
 	hold(errors.New("no such device"))
 	if r, err := p.later(); err != nil || !has(r.Skipped, A, "nul.txt", ErrName) {
 		t.Errorf("a device: %+v, %v", r, err)
+	}
+}
+
+// A run is killed after it deleted a file, and the power fails during the
+// next one, once that has forgotten the file. It must not come back.
+func TestKilledThenPowerCut(t *testing.T) {
+	cut := errors.New("cut")
+	for seed := range int64(200) {
+		p := newMemPair(t, 1)
+		p.save(p.a, "other", "o")
+		p.mkdir(p.a, "d")
+		p.save(p.a, "d/x", "one")
+		p.sync()
+		p.a.settle()
+		p.b.settle()
+		p.now = p.now.Add(time.Hour)
+		p.a.removeAll("d/x")
+		p.a.settle()
+		killed := false
+		p.hook = func(_ Side, op string, paths ...string) error {
+			if killed {
+				return cut
+			}
+			killed = op == "move" && strings.Contains(paths[0], "-h")
+			return nil
+		}
+		if _, err := p.s.Sync(ctx); err == nil || !killed {
+			t.Fatalf("Sync: %v", err)
+		}
+		p.hook = nil
+		p.sync()
+		p.b.powerCut(rand.New(rand.NewSource(seed)))
+		p.sync()
+		for _, d := range []*memDisk{p.a, p.b} {
+			for f := range d.files(false) {
+				if f != "other" && f != "d/" && !strings.HasPrefix(f, oldName+"/") {
+					t.Fatalf("seed %d: %s came back", seed, f)
+				}
+			}
+		}
 	}
 }

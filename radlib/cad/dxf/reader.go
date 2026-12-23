@@ -128,6 +128,11 @@ func recordLimit(maxVertices int) int {
 // positive; otherwise, for a style with no fixed height or one the file
 // does not define, the height stays 0.
 //
+// A layer reads with its colour index, true colour, lineweight, linetype
+// and states (see [drawing.Layer]). A state or weight that is not a number
+// reads as if it were not there, and a linetype the file does not define
+// keeps its name, which [Write] writes as Continuous.
+//
 // ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the
 // entity's object coordinate system (OCS, set by its extrusion, groups
 // 210/220/230) to the world by the DXF arbitrary axis algorithm, and
@@ -574,14 +579,32 @@ func (p *parser) table(kind string, rec []pair) error {
 					return err
 				}
 				tc, hasTC = drawing.Color{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}, true
+			case 6:
+				l.Linetype = p.text(g.val)
+			case 70, 290, 370:
+				// A bad number reads as if the group were not there, as
+				// before Read looked at these.
+				if n, err := strconv.Atoi(strings.TrimSpace(g.val)); err == nil {
+					layerNumber(&l, g.code, n)
+				}
 			}
 		}
 		if aci < 0 {
-			aci = -aci // a negative colour means the layer is off
+			aci, l.Off = -aci, true
 		}
 		l.Color = drawing.ACIColor(aci)
+		if validACI(aci) {
+			l.ACI = aci
+		}
 		if hasTC {
-			l.Color = tc
+			l.Color, l.TrueColor = tc, true
+			if aci == 7 {
+				l.ACI = 0 // Write drops the true colour of index 7
+			}
+		}
+		switch strings.ToUpper(l.Linetype) {
+		case "BYBLOCK", "BYLAYER", "CONTINUOUS":
+			l.Linetype = ""
 		}
 		if l.Name != "" {
 			if ok, err := p.entry("L", l.Name); err != nil {
@@ -675,6 +698,20 @@ func (p *parser) table(kind string, rec []pair) error {
 		}
 	}
 	return nil
+}
+
+// layerNumber sets the fields of l that group code of a LAYER gives.
+func layerNumber(l *drawing.Layer, code, n int) {
+	switch code {
+	case 70:
+		l.Frozen, l.Locked = n&layerFrozen != 0, n&layerLocked != 0
+	case 290:
+		l.NoPlot = n == 0
+	case 370:
+		// Negative codes mean the default: a layer has no ByLayer or
+		// ByBlock. Other values are kept, as for an entity.
+		l.Lineweight, l.Hairline = max(n, 0), n == 0
+	}
 }
 
 // style reads the common entity groups; it reports false for an entity

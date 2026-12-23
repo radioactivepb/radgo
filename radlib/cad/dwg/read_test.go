@@ -40,6 +40,7 @@ func writerDrawings() map[string]*drawing.Drawing {
 			&drawing.Arc{Radius: 1, StartAngle: 0, EndAngle: -1e-15},
 		}},
 	}
+	m["layers"] = layerDrawing()
 	m["sheets"] = sheetDrawing(drawing.Inches)
 	big := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
 	for i := 0; i < 5000; i++ {
@@ -78,24 +79,26 @@ func TestReadRoundTrip(t *testing.T) {
 					want.TextStyles[i].Family = strings.TrimSuffix(s.FontFile, ".ttf")
 				}
 			}
-			wantLayers := []drawing.Layer{{Name: "0", Color: drawing.ACIColor(7)}}
-			seen := map[string]bool{"0": true}
+			wantLayers := []drawing.Layer{{Name: "0", Color: drawing.ACIColor(7), ACI: 7}}
+			seen, zero := map[string]bool{"0": true}, false
 			for _, l := range want.Layers {
 				if l.Name == "0" {
-					wantLayers[0].Color = l.Color
+					if !zero {
+						wantLayers[0], zero = l, true
+					}
 				} else if !seen[strings.ToUpper(l.Name)] {
 					wantLayers = append(wantLayers, l)
 					seen[strings.ToUpper(l.Name)] = true
 				}
 			}
 			if name == "sheets" {
-				wantLayers = append(wantLayers, drawing.Layer{Name: "Defpoints", Color: drawing.ACIColor(7)})
+				wantLayers = append(wantLayers, drawing.Layer{Name: "Defpoints", Color: drawing.ACIColor(7), ACI: 7, NoPlot: true})
 			}
 			for _, e := range want.Entities {
 				// Layers an entity names but the drawing does not list
 				// are added, white.
 				if l := e.EntityStyle().Layer; l != "" && !seen[strings.ToUpper(l)] {
-					wantLayers = append(wantLayers, drawing.Layer{Name: l, Color: drawing.ACIColor(7)})
+					wantLayers = append(wantLayers, drawing.Layer{Name: l, Color: drawing.ACIColor(7), ACI: 7})
 					seen[strings.ToUpper(l)] = true
 				}
 			}
@@ -428,6 +431,7 @@ func FuzzRead(f *testing.F) {
 func FuzzReadObject(f *testing.F) {
 	d := sample()
 	d.Layouts = sheetDrawing(d.Units).Layouts
+	d.Layers[0].Linetype, d.Layers[1].Lineweight = d.Linetypes[0].Name, 50
 	file := mustWrite(f, d)
 	rf, err := readDWG(file)
 	if err != nil {

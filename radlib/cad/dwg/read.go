@@ -126,6 +126,11 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
 // cad/dxf and Write store them.
 //
+// A layer reads with its colour index, lineweight, linetype and states
+// (see [drawing.Layer]). A layer's weight code that is not one of the
+// standard lineweights reads as the default weight, and a linetype handle
+// that names no linetype as Continuous.
+//
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a
 // lineweight code that is not one of the standard lineweights or
@@ -1033,6 +1038,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	}
 
 	// Layers (§20.4.54 pp. 161-162).
+	var layerLT []uint64 // the linetype handles of d.Layers
 	lc := f.hv("LAYER_CONTROL")
 	ents, _, err := f.control(lc, typeLayerControl, 0)
 	if err != nil {
@@ -1057,9 +1063,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 				return nil, err
 			}
 		}
-		if aci < 0 {
-			aci = -aci // a negative colour means the layer is off
-		}
+		l := readLayer(name, flags, aci)
 		t.layers[h] = name
 		if name == "" {
 			continue
@@ -1067,7 +1071,8 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		if ok, err := entry("L", name); err != nil {
 			return nil, err
 		} else if ok {
-			d.Layers = append(d.Layers, drawing.Layer{Name: name, Color: drawing.ACIColor(aci)})
+			d.Layers = append(d.Layers, l)
+			layerLT = append(layerLT, lt.h)
 		}
 	}
 
@@ -1175,6 +1180,15 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 			d.Linetypes = append(d.Linetypes, lt)
 		}
 	}
+	for i, h := range layerLT {
+		// A handle that names no linetype reads as Continuous: it was
+		// ignored before Read looked at it.
+		switch lt := t.ltypes[h]; strings.ToUpper(lt) {
+		case "BYLAYER", "BYBLOCK", "CONTINUOUS":
+		default:
+			d.Layers[i].Linetype = lt
+		}
+	}
 
 	first, last, err := f.modelSpace()
 	if err != nil {
@@ -1226,6 +1240,31 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// readLayer returns the layer of a LAYER's name, flags (see layerFlags)
+// and colour, without its linetype.
+func readLayer(name string, flags, aci int) drawing.Layer {
+	l := drawing.Layer{
+		Name:   name,
+		Off:    flags&layerOff != 0,
+		Frozen: flags&layerFrozen != 0,
+		Locked: flags&layerLocked != 0,
+		NoPlot: flags&layerPlots == 0,
+	}
+	if aci < 0 {
+		aci, l.Off = -aci, true // as the colour of a DXF layer that is off
+	}
+	l.Color = drawing.ACIColor(aci)
+	if validACI(aci) {
+		l.ACI = aci
+	}
+	// Any code that is not a standard weight is the default one.
+	code := flags >> layerWeightShift & 31
+	if ws := drawing.Lineweights(); code < len(ws) {
+		l.Lineweight, l.Hairline = ws[code], code == 0
+	}
+	return l
 }
 
 // styleEED reads the TrueType descriptor of a text style from its

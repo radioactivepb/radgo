@@ -56,9 +56,10 @@
 // Experimental. AutoCAD 2004 opens the files Write makes: one line,
 // a drawing with every entity and lineweight, and one of 3,060 entities.
 // It opens a file of 12 sheets too, each on its tab, and its AUDIT finds
-// no errors.
-// No other AutoCAD version and no other program has been tried. What the spec leaves open or gets
-// wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000
+// no errors. It has not opened a file yet whose layers have a weight, a
+// linetype or a state of their own. No other AutoCAD version and no other
+// program has been tried. What the spec leaves open or gets wrong follows
+// drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2
 // and before crash AutoCAD 2004: write them again. Only R2000 is written
 // and read; R2004 and later are not implemented. Read is tested on files
@@ -70,8 +71,13 @@
 // (Lineweight in 1/100 mm, [drawing.LineweightByLayer],
 // [drawing.LineweightByBlock], zero for the default weight, Hairline
 // for 0.00 mm), the same values cad/dxf reads and writes. The codes DWG
-// stores for them are the ones AutoCAD 2004 stores. Layers always get
-// the default weight, and are on, thawed, unlocked and plotted: a
-// [drawing.Layer] holds only a name and a colour, so other layer weights
-// and states of a drawing read from DXF are lost.
+// stores for them are the ones AutoCAD 2004 stores. A [drawing.Layer]
+// has a lineweight too, which entities with ByLayer take, but no ByLayer
+// or ByBlock.
+//
+// # Layers
+//
+// Layers keep their colour index, lineweight, linetype, and whether they
+// are off, frozen, locked or not plotted. A layer's true colour is not
+// stored, since R2000 has none, nor is that it is frozen in new viewports.
 package dwg

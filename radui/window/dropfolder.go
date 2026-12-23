@@ -70,7 +70,9 @@ func sweepDrops(tmp string, alive func(pid int) bool) {
 			continue
 		}
 		num, _, ok := strings.Cut(name, "-")
-		if pid, err := strconv.Atoi(num); ok && err == nil && pid > 0 && !alive(pid) {
+		// Not over 31 bits: cut to Windows' 32, a longer number would ask
+		// about another process.
+		if pid, err := strconv.ParseUint(num, 10, 31); ok && err == nil && pid > 0 && !alive(int(pid)) {
 			os.RemoveAll(filepath.Join(tmp, e.Name()))
 		}
 	}

@@ -36,7 +36,9 @@
 // and the socket is a Unix socket too, which Windows has since version
 // 1803. Call and Send also give the running instance the right to bring
 // its window to the front, which Windows grants only to the program the
-// user started last.
+// user started last. When the profile folder's path is too long for a
+// socket (103 bytes in UTF-8, name included), its 8.3 name is used; where
+// the drive has none, Lock and Call return an error that says so.
 //
 // # Status
 //
@@ -162,7 +164,15 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 		sum := sha256.Sum256([]byte(id))
 		name = "instance-" + hex.EncodeToString(sum[:12])
 	}
-	if len(filepath.Join(dir, name+".sock")) > maxSockPath && runtime.GOOS != "windows" {
+	if runtime.GOOS == "windows" && len(filepath.Join(dir, name+".sock")) > maxSockPath {
+		// A long user name, or one whose letters take several bytes each.
+		// The folder's 8.3 name is plain ASCII, but a drive may have none.
+		dir = shortName(dir)
+		if p := filepath.Join(dir, name+".sock"); len(p) > maxSockPath {
+			return "", "", fmt.Errorf("instance: socket path %q is longer than the %d bytes sockets allow; set Options.Dir to a shorter folder", p, maxSockPath)
+		}
+	}
+	if len(filepath.Join(dir, name+".sock")) > maxSockPath {
 		// The directory itself is too long (on macOS TMPDIR is
 		// /var/folders/xx/<28 characters>/T/, and a test or app may add
 		// more). Move both files to a short directory that only this

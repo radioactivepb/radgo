@@ -1,9 +1,11 @@
 package instance
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -354,4 +356,132 @@ func TestIDNeedsEscaping(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.Close()
+}
+
+// startHelper starts this test program as a copy of the program: it
+// prints "first" and waits, or hands over and ends with code 3.
+func startHelper(t *testing.T, dir string) (*exec.Cmd, *bufio.Reader) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperCopy$")
+	cmd.Env = append(os.Environ(), "INSTANCE_COPY="+dir)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	return cmd, bufio.NewReader(out)
+}
+
+func TestHelperCopy(t *testing.T) {
+	dir := os.Getenv("INSTANCE_COPY")
+	if dir == "" {
+		t.Skip("helper process only")
+	}
+	o := &Options{Dir: dir}
+	const id = "org.example.Copies"
+	inst, err := Lock(id, o)
+	if errors.Is(err, ErrRunning) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if r, err := Call(ctx, id, o, Message{}); err == nil && string(r) == "taken" {
+			os.Exit(3)
+		} else {
+			fmt.Println("call:", string(r), err)
+			os.Exit(4)
+		}
+	}
+	if err != nil {
+		fmt.Println("lock:", err)
+		os.Exit(5)
+	}
+	fmt.Println("first")
+	for m := range inst.Messages() {
+		m.Reply([]byte("taken"))
+	}
+}
+
+// TestCopiesTogether: of several copies started at the same moment one
+// runs and all the others reach it; and after it was killed, with its
+// socket file left behind, the next start is the first again.
+func TestCopiesTogether(t *testing.T) {
+	dir := testDir(t)
+	for range 3 {
+		const n = 4
+		type result struct {
+			cmd  *exec.Cmd
+			line string
+		}
+		results := make(chan result, n)
+		for range n {
+			cmd, out := startHelper(t, dir)
+			go func() {
+				line, _ := out.ReadString('\n')
+				results <- result{cmd, strings.TrimSpace(line)}
+			}()
+		}
+		var first *exec.Cmd
+		for range n {
+			r := <-results
+			switch {
+			case r.line == "first" && first == nil:
+				first = r.cmd
+			case r.line == "first":
+				t.Fatal("two copies run")
+			default:
+				if err := r.cmd.Wait(); r.cmd.ProcessState.ExitCode() != 3 {
+					t.Fatalf("a later copy: %v %q", err, r.line)
+				}
+			}
+		}
+		if first == nil {
+			t.Fatal("no copy runs")
+		}
+		first.Process.Kill()
+		first.Wait()
+		if _, sock, _ := paths("org.example.Copies", &Options{Dir: dir}); sock != "" {
+			if _, err := os.Lstat(sock); err != nil {
+				t.Errorf("a killed copy leaves its socket file, which is what this tests: %v", err)
+			}
+		}
+	}
+}
+
+// TestWindowsLongFolder: a user name outside ASCII, and a folder too long
+// for a socket: its 8.3 name serves, or the error says what is wrong. No
+// second copy runs unnoticed.
+func TestWindowsLongFolder(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	for _, name := range []string{"Jörg Ünal", "Александра Константинова-Ярославская-Преображенская", strings.Repeat("long name ", 9) + "x"} {
+		dir := filepath.Join(testDir(t), name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		o := &Options{Dir: dir}
+		inst, err := Lock("org.example.Long", o)
+		if err != nil {
+			if !strings.Contains(err.Error(), "longer than") {
+				t.Errorf("%s: %v", name, err)
+			}
+			t.Logf("%s: %v", name, err)
+			continue
+		}
+		go func() {
+			for m := range inst.Messages() {
+				m.Reply([]byte("ok"))
+			}
+		}()
+		if _, err := Lock("org.example.Long", o); !errors.Is(err, ErrRunning) {
+			t.Errorf("%s: second copy: %v", name, err)
+		}
+		if r, err := Call(context.Background(), "org.example.Long", o, Message{}); err != nil || string(r) != "ok" {
+			t.Errorf("%s: call: %q, %v", name, r, err)
+		}
+		t.Logf("%s: works with %s", name, inst.sock)
+		inst.Close()
+	}
 }

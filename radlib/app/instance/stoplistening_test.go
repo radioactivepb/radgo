@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"sync"
 	"testing"
@@ -405,4 +406,34 @@ func TestStartCutAnswer(t *testing.T) {
 		t.Fatalf("Start: %v", r.err)
 	}
 	r.inst.Close()
+}
+
+// missedClose is a connection whose first read does not notice that the
+// other end has closed it, as on Windows.
+type missedClose struct {
+	net.Conn
+	deadline time.Time
+	reads    int
+}
+
+func (c *missedClose) SetReadDeadline(t time.Time) error { c.deadline = t; return nil }
+
+func (c *missedClose) Read([]byte) (int, error) {
+	if c.reads++; c.reads > 1 {
+		return 0, io.EOF
+	}
+	time.Sleep(time.Until(c.deadline))
+	return 0, os.ErrDeadlineExceeded
+}
+
+func TestCloseReaderMissedClose(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
+	defer cancel()
+	if _, err := (&closeReader{ctx, &missedClose{}}).Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("Read: %v, want EOF", err)
+	}
+	cancel()
+	if _, err := (&closeReader{ctx, &missedClose{}}).Read(make([]byte, 1)); err != context.Canceled {
+		t.Errorf("Read after cancel: %v", err)
+	}
 }

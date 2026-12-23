@@ -350,8 +350,8 @@ func (in *Instance) accept() {
 // maxFrame bounds one message.
 const maxFrame = 16 << 20
 
-// connTimeout is how long a connection may take until its message is
-// read and taken, and writeTimeout how long sending the reply may.
+// connTimeout is how long reading a connection's message may take, and
+// writeTimeout how long sending the reply may.
 // connTimeout is a variable for tests.
 var connTimeout = 30 * time.Second
 
@@ -608,7 +608,7 @@ var startTimeout = 30 * time.Second
 // since nobody may have the arguments (before 0.4 it did). An instance
 // that has taken them counts as having answered when it then calls Close
 // without a Reply, and also after 25 seconds without one (see Reply), so
-// one that hangs after taking them gives ErrRunning.
+// one that hangs just after taking them gives ErrRunning.
 func Start(id string, args []string) (*Instance, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()

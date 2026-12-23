@@ -200,7 +200,7 @@ func Start(id string, args []string) (*Instance, error)
 
 Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
 
-When the other instance ends, or stops listening \(StopListening\), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments \(before 0.4 it did\). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs after taking them gives ErrRunning.
+When the other instance ends, or stops listening \(StopListening\), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments \(before 0.4 it did\). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning.
 
 <a name="Instance.Close"></a>
 ### func (\*Instance) Close

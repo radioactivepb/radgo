@@ -5,6 +5,8 @@ package window
 import (
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -32,12 +34,14 @@ import (
 // (IDataObject::EnumFormatEtc, at most maxDropFormats), mapped through
 // the table in winformats.go: text/uri-list (CF_HDROP files, or a link),
 // text/plain;charset=utf-8, text/html, image/png, text/rtf and
-// registered formats named by a MIME type, and one picture that is a
-// virtual file (winpicture.go). A drag with none of them
-// never reaches the app and shows the no-drop cursor. Only the accepted
-// type is read, in Drop, from global memory or a stream, at most
-// maxDropMem bytes. An IDropTargetHelper shows the source's drag image
-// (Explorer's) over the window, as over Explorer's own. OLE wants the effect
+// registered formats named by a MIME type, one picture that is a
+// virtual file (winpicture.go), and virtual files as text/uri-list
+// (winfiles.go; dnd_files_windows.go writes them to disk). A drag with
+// none of them never reaches the app and shows the no-drop cursor. Only
+// the accepted type is read, in Drop, from global memory or a stream, at
+// most maxDropMem bytes (virtual files have their own bounds). An
+// IDropTargetHelper shows the source's drag image (Explorer's) over the
+// window, as over Explorer's own. OLE wants the effect
 // from DragEnter and DragOver at once, while the app says what it takes
 // in AcceptDrop after it has seen the event, so the target pushes the
 // DropEnter or DropMove and, when the app is waiting in Poll, lets it run
@@ -52,7 +56,10 @@ import (
 // Drag source: StartDrag builds a shell data object (SHCreateDataObject,
 // which takes any format through SetData) with CF_UNICODETEXT and
 // CF_HDROP from the app's text and text/uri-list, and every other type
-// in the formats the clipboard writes it as (writeFormats). DoDragDrop runs a modal
+// in the formats the clipboard writes it as (writeFormats). An image
+// with no text/uri-list is written to a file too, and offered as
+// CF_HDROP, since Explorer and web pages take no bare bitmap; the app's
+// own windows are offered the image alone. DoDragDrop runs a modal
 // loop until the drop, so it does not run inside StartDrag: it starts
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
@@ -263,6 +270,8 @@ func (b *winBackend) oleDone() {
 	if !b.closed || b.oleDepth > 0 {
 		return
 	}
+	// Again: close could not remove what a drop then had open.
+	b.drops.remove()
 	if b.ole {
 		b.ole = false
 		b.releaseDropHelper()
@@ -284,6 +293,7 @@ type dropTarget struct {
 	mimes    []string    // what it offers
 	accepted string      // what the app takes, "" for nothing
 	picture  virtualFile // a picture offered as a virtual file; its name is "" for none
+	files    []dropNode  // virtual files offered as text/uri-list; nil for none
 	x, y     float64
 	helperIn bool // the drop helper was told of a drag over the window
 }
@@ -365,8 +375,22 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
+	offered := offeredFormats(data)
+	if d := ww.b.running; d != nil && d.dir != "" {
+		// The file is for other apps; this one gets its image.
+		offered = slices.DeleteFunc(offered, func(f winFmt) bool { return f.id == cfHDrop })
+	}
+	mimes := dropTypes(offered)
 	t.picture = virtualPicture(data)
-	t.mimes = addPictureTypes(dropTypes(offeredFormats(data)), t.picture.mime())
+	t.files = virtualFiles(data, offered)
+	if t.files != nil {
+		// A CF_HDROP that gives nothing may have listed it already.
+		mimes = slices.DeleteFunc(mimes, func(m string) bool { return m == mimeURIList })
+	}
+	t.mimes = addPictureTypes(mimes, t.picture.mime())
+	if t.files != nil {
+		t.mimes = addFileList(t.mimes, t.picture.mime())
+	}
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
 	if !t.active {
@@ -469,7 +493,22 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	t.helperDrop(data, x, y, *eff)
 	ww := t.ww
 	if *eff != dropEffectNone && data != 0 {
-		if b, ok := readDrop(data, t.accepted, t.picture); ok {
+		var b []byte
+		var ok bool
+		// Held as across a yield: reading may run OLE's message loop.
+		comAddRef(this)
+		ww.b.oleEnter()
+		if t.accepted == mimeURIList && t.files != nil {
+			b, ok = ww.b.saveDrop(data, t.files, newDropBudget())
+		} else {
+			b, ok = readDrop(data, t.accepted, t.picture)
+		}
+		ww.b.oleExit()
+		comRelease(this)
+		if d := ww.b.running; d != nil {
+			d.discard() // dropped on this app, which took no file
+		}
+		if ok {
 			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})
 			return hrOK
 		}
@@ -563,7 +602,7 @@ func probeFormats(data uintptr) []winFmt {
 // describes its files in both ways, and they are dropped as files.
 func virtualPicture(data uintptr) virtualFile {
 	group := registerFormat(fmtFileGroup)
-	if !dataHas(data, group) || dataHas(data, cfHDrop) {
+	if !dataHas(data, group) || givesFiles(data) {
 		return virtualFile{}
 	}
 	fe := contentsFormat()
@@ -579,6 +618,41 @@ func virtualPicture(data uintptr) virtualFile {
 		return nil, ok
 	})
 	return f
+}
+
+// givesFiles reports whether a data object has files on disk. The shell's
+// zip folders say they have CF_HDROP and then give none, so it is asked
+// for, as Chromium does.
+func givesFiles(data uintptr) bool {
+	if !dataHas(data, cfHDrop) {
+		return false
+	}
+	_, ok := readMedium(data, hglobalFormat(cfHDrop), func([]byte) ([]byte, bool) { return nil, true })
+	return ok
+}
+
+// virtualFiles is what to write for the virtual files a data object
+// offers as text/uri-list, or nil: none, files that are on disk, or a
+// link, which gives the list itself (a browser's picture). FileContents is
+// not asked about here: classic Outlook does not answer for it before it
+// is read.
+func virtualFiles(data uintptr, offered []winFmt) []dropNode {
+	group := registerFormat(fmtFileGroup)
+	if !dataHas(data, group) || givesFiles(data) {
+		return nil
+	}
+	for _, f := range offered {
+		if f.id != cfHDrop && formatMime(f.id, f.name) == mimeURIList {
+			return nil
+		}
+	}
+	var nodes []dropNode
+	readMedium(data, hglobalFormat(group), func(mem []byte) ([]byte, bool) {
+		v, ok := planDrop(mem)
+		nodes = v
+		return nil, ok
+	})
+	return nodes
 }
 
 // contentsFormat is the FORMATETC of the first virtual file's bytes.
@@ -654,27 +728,16 @@ func readMedium(data uintptr, fe formatEtc, parse func([]byte) ([]byte, bool)) (
 // it takes more than maxStreamReads reads (a hostile source handing
 // out a byte at a time would hold the UI thread for minutes).
 func readStream(stream uintptr) ([]byte, bool) {
-	// A data object may hand out one stream to every reader, wherever
-	// the last one left it. Seek's 64-bit offset (0) goes by value: two
-	// stack words on 386, one register elsewhere.
-	if unsafe.Sizeof(uintptr(0)) == 4 {
-		comCall(stream, streamSeek, 0, 0, streamSeekSet, 0)
-	} else {
-		comCall(stream, streamSeek, 0, streamSeekSet, 0)
-	}
+	seekStart(stream)
 	var out []byte
 	buf := make([]byte, streamChunk)
 	for range maxStreamReads {
-		var n uint32
-		hr := comCall(stream, streamRead, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
-		if int32(hr) < 0 || n > uint32(len(buf)) {
-			return nil, false
-		}
-		if len(out)+int(n) > maxDropMem {
+		n, end, err := readChunk(stream, buf)
+		if err != nil || len(out)+n > maxDropMem {
 			return nil, false
 		}
 		out = append(out, buf[:n]...)
-		if hr != hrOK || n == 0 { // S_FALSE or nothing read: the end
+		if end || n == 0 { // S_FALSE or nothing read: the end
 			if out == nil {
 				out = []byte{} // empty, as an empty global block reads
 			}
@@ -707,6 +770,7 @@ type winDrag struct {
 	data    uintptr // IDataObject, one reference
 	allowed uint32
 	buttons uint32
+	dir     string // holds the image written for the drag, "" for none
 
 	// late: the button was up before StartDrag. over is the App's window
 	// at pt, where it went up, or nil, and effect is what it did.
@@ -763,6 +827,15 @@ func (b *winBackend) windowAt(p win32.Point) *winWindow {
 	return nil
 }
 
+// discard removes the image file of a drag that no other app can have
+// taken.
+func (d *winDrag) discard() {
+	if d.dir != "" {
+		os.RemoveAll(d.dir)
+		d.dir = ""
+	}
+}
+
 // dropSource is IDropSource's state.
 type dropSource struct {
 	b       *winBackend
@@ -805,6 +878,20 @@ func (s *dropSource) endEvent(a DragAction) DragEndEvent {
 	return e
 }
 
+// writeImage writes the image of a drag to a file in a folder of its own.
+func (b *winBackend) writeImage(name string, data []byte) (dir, path string, ok bool) {
+	dir, err := b.drops.next()
+	if err != nil {
+		return "", "", false
+	}
+	path = filepath.Join(dir, name)
+	if os.WriteFile(path, data, 0o600) != nil {
+		os.RemoveAll(dir)
+		return "", "", false
+	}
+	return dir, path, true
+}
+
 // startDrag prepares a drag of data from a press in this window; pump
 // runs it. UI thread.
 func (ww *winWindow) startDrag(data map[string][]byte) bool {
@@ -829,6 +916,15 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	if hr, _, _ := procSHCreateDataObject.Call(0, 0, 0, 0,
 		uintptr(unsafe.Pointer(&iidIDataObject)), uintptr(unsafe.Pointer(&obj))); int32(hr) < 0 || obj == 0 {
 		return false
+	}
+	drag := &winDrag{ww: ww, data: obj, buttons: buttons}
+	if mime, ext := dragImageFile(data); mime != "" {
+		// Without the file, the drag goes on with the image alone.
+		if dir, path, ok := b.writeImage("image."+ext, data[mime]); ok {
+			drag.dir = dir
+			// Copy only, as for any files (dragSourceData).
+			offer.paths, offer.allowed = []string{path}, dropEffectCopy
+		}
 	}
 	ok := true
 	if offer.hasText {
@@ -856,9 +952,11 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	}
 	if !ok || allowed == 0 {
 		comCall(obj, dataObjRelease)
+		drag.discard()
 		return false
 	}
-	b.drag = &winDrag{ww: ww, data: obj, allowed: allowed, buttons: buttons}
+	drag.allowed = allowed
+	b.drag = drag
 	if late {
 		b.drag.late, b.drag.pt, b.drag.over = true, ww.up.pt, b.windowAt(ww.up.pt)
 		ww.up = winRelease{} // one drag for one press
@@ -897,6 +995,7 @@ func (b *winBackend) runDrag() {
 	b.drag = nil
 	if d.ww.destroyed {
 		comCall(d.data, dataObjRelease)
+		d.discard()
 		return
 	}
 	if d.late {
@@ -907,11 +1006,12 @@ func (b *winBackend) runDrag() {
 	src, err := newCOMObject(&dropSourceVtbl[0], &comObject{source: ds})
 	if err != nil {
 		comCall(d.data, dataObjRelease)
+		d.discard()
 		b.app.push(DragEndEvent{Window: d.ww.w, Action: DragNone})
 		return
 	}
 	b.oleEnter()
-	b.dragging = true
+	b.dragging, b.running = true, d
 	b.modal++
 	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.interval.Milliseconds(), 1)))
 	var effect uint32
@@ -920,10 +1020,16 @@ func (b *winBackend) runDrag() {
 		_ = win32.KillTimer(d.ww.hwnd, dragTimer)
 	}
 	b.modal--
-	b.dragging = false
+	b.dragging, b.running = false, nil
 	comRelease(src)
 	comCall(d.data, dataObjRelease)
 	b.oleExit()
+	// Once dropped, the file stays until the App closes, whatever effect
+	// was reported: a target may read it after DoDragDrop returned, and
+	// some take it and report none.
+	if uint32(hr) != hrDragDropSDrop {
+		d.discard()
+	}
 	if !b.closed && !d.ww.destroyed {
 		// Some targets report effects that were not offered.
 		b.app.push(ds.endEvent(dragAction(uint32(hr), effect&d.allowed)))
@@ -937,7 +1043,7 @@ func (b *winBackend) runDrag() {
 // between, and may close any window or itself then.
 func (b *winBackend) dropLate(d *winDrag) {
 	b.oleEnter()
-	b.dragging = true
+	b.dragging, b.running = true, d
 	if o := d.over; o != nil && !o.destroyed && o.drop != nil {
 		obj := o.drop.obj
 		comAddRef(obj)
@@ -953,8 +1059,9 @@ func (b *winBackend) dropLate(d *winDrag) {
 		runtime.KeepAlive(d)
 		comRelease(obj)
 	}
-	b.dragging = false
+	b.dragging, b.running = false, nil
 	comCall(d.data, dataObjRelease)
+	d.discard() // only a window of this App can have taken it
 	b.oleExit()
 	if !b.closed && !d.ww.destroyed {
 		ds := &dropSource{b: b, ww: d.ww, kind: DragEndDropped, pt: d.pt, ptOK: true}
@@ -967,6 +1074,7 @@ func (b *winBackend) cancelDrag() {
 	if d := b.drag; d != nil {
 		b.drag = nil
 		comCall(d.data, dataObjRelease)
+		d.discard()
 	}
 }
 

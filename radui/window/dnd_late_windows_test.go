@@ -3,6 +3,7 @@
 package window
 
 import (
+	"slices"
 	"testing"
 	"time"
 	"unsafe"
@@ -68,13 +69,17 @@ func TestWindowsLateDrag(t *testing.T) {
 				case PointerEvent:
 					if !asked && (ev.Kind == PointerMove || ev.Kind == PointerEnter) && ev.X == float64(from.X)/e.w.Scale() {
 						asked = true
-						started = e.w.StartDrag(map[string][]byte{MimeText: []byte("late")})
+						started = e.w.StartDrag(map[string][]byte{MimeText: []byte("late"), MimePNG: testPNG(t)})
 					}
 				case DropEvent:
 					if ev.Window != e.to {
 						t.Errorf("%+v, want only the target's", ev)
 					}
 					if ev.Kind == DropEnter {
+						// The image's file is for other apps (#119).
+						if slices.Contains(ev.Mimes, MimeURIList) || !slices.Contains(ev.Mimes, MimePNG) {
+							t.Errorf("offered %q, want the image and no file", ev.Mimes)
+						}
 						ev.Window.AcceptDrop(c.accept)
 						if c.enter != nil {
 							c.enter(e)

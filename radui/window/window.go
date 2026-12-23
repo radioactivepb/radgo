@@ -637,6 +637,11 @@ func (w *Window) AcceptDrop(mime string) {
 // a DragEndEvent follows. On Windows and X11 a button that went up while
 // the app was busy, so that its ButtonEvent is still to come, counts as
 // held: the drag is dropped where it went up.
+//
+// On Windows, an image/ type in a drag without a text/uri-list is also
+// written to a temporary file and offered as that file, for copying only.
+// The file is deleted when the drag is cancelled or a window of this App
+// takes it (they are offered the image alone), else when the App closes.
 func (w *Window) StartDrag(data map[string][]byte) bool {
 	return !w.closed && w.be.startDrag(data)
 }

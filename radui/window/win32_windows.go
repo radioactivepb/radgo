@@ -167,7 +167,9 @@ type winBackend struct {
 	ole      bool     // OLE is initialised on the UI thread
 	oleDepth int      // inside DoDragDrop or an OLE callback that yields
 	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	drops    dropFolder
 	dragging bool     // DoDragDrop is running
+	running  *winDrag // the drag it runs
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it
@@ -256,6 +258,7 @@ func (b *winBackend) close() {
 	}
 	b.freeCustomCursors()
 	b.cancelDrag()
+	b.drops.remove() // the files of drops and drags out
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns

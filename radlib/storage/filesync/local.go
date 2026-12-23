@@ -455,7 +455,7 @@ func (l *local) two(p, q string, fn func(d *folder, a string, e *folder, b strin
 
 func (l *local) move(from, to string) error {
 	return l.two(from, to, func(d *folder, a string, e *folder, b string) error {
-		err := moveNoReplace(d, a, e, b)
+		err := respelled(d, a, func(a string) error { return moveNoReplace(d, a, e, b) })
 		if isCrossDevice(err) {
 			err = fmt.Errorf("%w: %w", errCrossDevice, err)
 		}
@@ -482,7 +482,7 @@ func (l *local) remove(p string) error {
 		return err
 	}
 	defer d.close()
-	if err := unlink(d, name); err != nil {
+	if err := respelled(d, name, func(name string) error { return unlink(d, name) }); err != nil {
 		return &fs.PathError{Op: "remove", Path: filepath.Join(d.path, name), Err: err}
 	}
 	return nil
@@ -503,7 +503,7 @@ func (l *local) rmdir(p string) error {
 		return err
 	}
 	defer d.close()
-	err = removeDir(d, name)
+	err = respelled(d, name, func(name string) error { return removeDir(d, name) })
 	if err == nil {
 		return nil
 	}

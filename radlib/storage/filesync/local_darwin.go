@@ -1,11 +1,14 @@
 package filesync
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // System call numbers from xnu's bsd/kern/syscalls.master.
@@ -22,6 +25,35 @@ const (
 func renameFlagsNum() uintptr { return 488 } // renameatx_np
 
 func exchangeWorks(*folder) bool { return true }
+
+// respelled calls fn, which renames or removes name, and calls it again with
+// the other spelling of accents if the file is there but fn did not find it.
+// On FAT and exFAT, macOS lists "é" as "e" and an accent. It opens a file by
+// either spelling, but until the drive is mounted again it may rename or
+// remove it only by the one that the file was last written or renamed under.
+func respelled(d *folder, name string, fn func(name string) error) error {
+	err := fn(name)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	was, lerr := d.root.Lstat(name)
+	if lerr != nil {
+		return err
+	}
+	for _, form := range []norm.Form{norm.NFC, norm.NFD} {
+		c := form.String(name)
+		if c == name {
+			continue
+		}
+		if is, lerr := d.root.Lstat(c); lerr != nil || !os.SameFile(was, is) {
+			continue
+		}
+		if again := fn(c); !errors.Is(again, fs.ErrNotExist) {
+			return again
+		}
+	}
+	return err
+}
 
 func changeTime(fi fs.FileInfo) int64 {
 	st, ok := fi.Sys().(*syscall.Stat_t)

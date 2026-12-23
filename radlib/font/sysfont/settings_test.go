@@ -21,16 +21,18 @@ import (
 func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
 
 // useSettings makes the package see c, d and lang as the user's
-// settings for the rest of the test.
+// settings, and no installed fonts to rank families by, for the rest of
+// the test.
 func useSettings(t *testing.T, c *fontconfig.Config, d *fontconfig.Desktop, lang string) {
 	t.Helper()
-	oc, od, ol := loadConfig, loadDesktop, localeLang
+	oc, od, ol, oi := loadConfig, loadDesktop, localeLang, installedFonts
 	loadConfig = func() *fontconfig.Config { return c }
 	loadDesktop = func() *fontconfig.Desktop { return d }
 	localeLang = func() string { return lang }
+	installedFonts = func() *Index { return NewIndex(nil, nil) }
 	cfgOnce, deskOnce = sync.Once{}, sync.Once{}
 	t.Cleanup(func() {
-		loadConfig, loadDesktop, localeLang = oc, od, ol
+		loadConfig, loadDesktop, localeLang, installedFonts = oc, od, ol, oi
 		cfgOnce, deskOnce = sync.Once{}, sync.Once{}
 	})
 }

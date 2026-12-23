@@ -213,3 +213,73 @@ func TestTypingAfterPressShowsCaret(t *testing.T) {
 		}
 	}
 }
+
+// Before the text widget has handled what was typed, its caret can be far
+// outside it, where its own text is scrolled away.
+func TestTypingAfterPressKeepsScrolledEditor(t *testing.T) {
+	area, code := NewTextArea(), NewCodeEditor()
+	text := strings.Repeat("line\n", 300)
+	area.SetText(text)
+	code.SetText(text)
+	for name, e := range map[string]struct {
+		w Widget
+		s *scrollState
+	}{"area": {area, &area.s}, "code": {code, &code.s}} {
+		box := WithSize(e.w, 250, 120)
+		r, sv := cutView(t, box, 110, false)
+		at := visible(box)
+		click(r, at.X, at.Y)
+		c := e.w.(interface{ CaretRect() gfx.Rect })
+		if e.s.off.Y < 1000 { // the text's other end
+			e.s.setOffset(gfx.Point{Y: 3000})
+		} else {
+			e.s.setOffset(gfx.Point{})
+		}
+		if y := c.CaretRect().Y; y > -1000 && y < 1000 {
+			t.Fatalf("%s: the text did not scroll, caret at %v", name, y)
+		}
+		r.Handle(window.TextEvent{Text: "x"})
+		r.Layout()
+		if cr := c.CaretRect(); cr.Y < 0 || cr.Y+cr.H > 200 {
+			t.Errorf("%s: caret at %v, out of the window, offset %v", name, cr, sv.Offset())
+		}
+	}
+}
+
+// What does not type does not scroll, and leaves the scroll to the caret
+// for the typing after it.
+func TestOnlyTypingAfterPressScrolls(t *testing.T) {
+	f := NewTextField("")
+	f.SetText("abc")
+	r, sv := cutView(t, f, 6, false)
+	was := sv.Offset()
+	at := visible(f)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: at.X, Y: at.Y})
+	r.Frame()
+	r.Handle(window.IMEEvent{CursorBegin: -1, CursorEnd: -1}) // as Wayland may answer the focus
+	unmoved(t, sv, was)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: at.X, Y: at.Y})
+	for _, k := range []window.KeyEvent{
+		{Key: window.KeyC, Mods: window.ModCtrl}, {Key: window.KeyEscape}, {Key: window.KeyF5}, {Key: window.KeyLeftShift},
+	} {
+		k.Pressed = true
+		r.Handle(k)
+		unmoved(t, sv, was)
+	}
+	r.Handle(window.KeyEvent{Key: window.KeyBackspace, Pressed: true})
+	if f.Text() == "abc" || sv.Offset() == was {
+		t.Errorf("Backspace: text %q, offset still %v", f.Text(), was)
+	}
+}
+
+func TestPressOnCutComboArrowKeepsContent(t *testing.T) {
+	c := NewComboBox([]string{"a", "b"}, nil)
+	r, sv := cutView(t, c, 10, false)
+	was := sv.Offset()
+	rc := c.WindowRect()
+	click(r, rc.X+c.arrow().X+c.arrow().W/2, 195)
+	if !c.IsOpen() {
+		t.Error("the list did not open")
+	}
+	unmoved(t, sv, was)
+}

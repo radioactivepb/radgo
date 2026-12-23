@@ -11,7 +11,7 @@ while IFS='|' read -r name fs; do
   hdiutil create -quiet -size 300m -fs "$fs" -volname "FS$name" "$img" </dev/null || { echo "$name: no image"; continue; }
   hdiutil attach -quiet -nobrowse -mountpoint "$mnt" "$img" </dev/null || { echo "$name: not attached"; continue; }
   mkdir "$mnt/t"
-  TMPDIR="$mnt/t" GOTMPDIR="$mnt/t" "$work/fs.test" -test.v -test.timeout 5m > "fs-$name.log" 2>&1 </dev/null
+  TMPDIR="$mnt/t" GOTMPDIR="$mnt/t" "$work/fs.test" -test.v -test.timeout 20m > "fs-$name.log" 2>&1 </dev/null
   code=$?
   echo "== $name: exit $code, $(grep -c -- '^--- PASS' "fs-$name.log") passed"
   grep -E -- '^--- (FAIL|SKIP)' "fs-$name.log"

@@ -328,7 +328,7 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 		for it := b.FirstChild; it != nil; it = it.Next {
 			itf := ParagraphFormat{Kind: BlockItem, Indent: depth, Quote: f.Quote,
 				Ordered: b.List.Ordered, Task: it.Task, Checked: it.Checked}
-			if it == b.FirstChild && b.List.Ordered && b.List.Start != 1 {
+			if it == b.FirstChild && b.List.Ordered && (b.List.Start != 1 || afterOrdered(b)) {
 				itf.start = b.List.Start + 1 // 0 means none
 			}
 			c := it.FirstChild
@@ -346,6 +346,13 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 			}
 		}
 	}
+}
+
+// afterOrdered reports whether ordered list b comes right after another
+// one ("1." and then "1)"): without a number of its own its first item
+// would go on with the numbers of that one.
+func afterOrdered(b *markdown.Node) bool {
+	return b.Prev != nil && b.Prev.Kind == markdown.List && b.Prev.List.Ordered
 }
 
 // refLines returns the source lines no top-level block covers: the

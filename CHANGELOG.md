@@ -54,6 +54,7 @@ Branch `v0.4`.
 - image/tiff: reads CCITT fax pages, compressions 2, 3 and 4 (#91).
 - doc/pdf: `Reader.DecodeImage` turns an image in a PDF into an `image.Image`: bit depths 1 to 16, grey, RGB, CMYK, Indexed, CalGray, CalRGB and ICCBased colours, Decode arrays, stencil masks, soft masks and colour keys, from Flate, LZW, CCITT fax and JPEG data (#91, Experimental). ICC profiles are not applied; `Reader.ImageICC` returns them. JPEG 2000 and JBIG2 give an error that matches `errors.ErrUnsupported`.
 - doc/pdf: fixed the PNG predictors for pixels that do not fill whole bytes, such as three samples of 4 bits; `ReadStream` returned wrong data for them (#91).
+- text/regex: the test that scans count against the default budgets counts steps instead of comparing two timings, which failed on a slow 386 runner (#125).
 
 ### RadUI
 - widget/lspedit (#181, Experimental): `Servers` runs the language servers of an app from a table, one per server and project root. A server that is not installed is reported as such (`StatusNotInstalled`) and not restarted; `Workspace` gains `Status` and `Restart`, `Binding` gains `Workspace`, and `Close` now waits for a server that is still starting. With no server running, the editor keeps its own completion. The `lspedit` example holds such a table and opens any file.

@@ -372,6 +372,11 @@ jobs:
         # the keyboard from the one under test.
         run: |
           rc=0
+          # The print panel's Print button is off without a printer. This
+          # one leads nowhere, and the tests print to files.
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            scripts/ci-mac-printer.sh || echo "::warning::no printer added: the tests that press Print skip"
+          fi
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
             ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }

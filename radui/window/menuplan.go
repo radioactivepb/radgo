@@ -54,6 +54,7 @@ type nativeItem struct {
 	act       menuAction
 	id        int // MenuEvent ID, for actApp
 	disabled  bool
+	forModal  bool // disabled only while a dialog is open (MenuItem.ForModal)
 	checked   bool
 	separator bool
 	special   menuSpecial // of the submenu
@@ -279,7 +280,8 @@ func appItem(it MenuItem) nativeItem {
 	if it.Separator {
 		return nativeItem{separator: true}
 	}
-	n := nativeItem{title: it.Label, disabled: it.Disabled, checked: it.Checked, app: true}
+	n := nativeItem{title: it.Label, disabled: it.Disabled, forModal: it.Disabled && it.ForModal,
+		checked: it.Checked, app: true}
 	if len(it.Submenu) > 0 {
 		n.hasSub = true
 		n.sub = appItems(it.Submenu)
@@ -339,7 +341,7 @@ type quitAnswer uint8
 
 const (
 	quitNow     quitAnswer = iota // as the standard Quit item
-	quitNothing                   // the Quit item is disabled
+	quitNothing                   // the app disabled its Quit item
 	quitToApp                     // an app item's key: a KeyEvent
 )
 
@@ -355,7 +357,7 @@ func modalQuit(plan []nativeItem) quitAnswer {
 		return quitNow
 	case it.act == actApp && !it.quit && !quitTitle(it.title):
 		return quitToApp
-	case it.disabled:
+	case it.disabled && !it.forModal:
 		return quitNothing
 	}
 	return quitNow

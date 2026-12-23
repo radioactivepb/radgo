@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
@@ -193,12 +194,34 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 	}
+	if j.types.unregister && !j.types.register {
+		// unregisterOld refreshed while the old entry still named the
+		// types; a registration would have refreshed again.
+		refreshDesktopDatabase(ctx, data)
+	}
 	if link != "" {
 		if err := w.symlink(target, link); err != nil {
 			return nil, err
 		}
 	}
 	return j.finish()
+}
+
+// refreshDesktopDatabase rebuilds mimeinfo.cache from the desktop files
+// there are now, when the tool is installed. A failure is not an error:
+// desktops skip entries whose file is gone.
+func refreshDesktopDatabase(ctx context.Context, data string) {
+	p, err := exec.LookPath("update-desktop-database")
+	if err != nil {
+		return
+	}
+	apps := filepath.Join(data, "applications")
+	if _, err := os.Stat(apps); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	exec.CommandContext(ctx, p, apps).Run()
 }
 
 // keptTypes returns the MimeType list of the desktop file Install is
@@ -311,6 +334,9 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	if data := d.DataHome(); data != "" {
 		now := sys.now()
 		os.Chtimes(filepath.Join(data, "icons", "hicolor"), now, now)
+		// Unregistering refreshed the database while the menu entry was
+		// still there (#178).
+		refreshDesktopDatabase(ctx, data)
 	}
 	if err := r.remove(d); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

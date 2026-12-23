@@ -60,6 +60,8 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 		it    *item
 		depth int
 	}
+	mine := t.sidecars()
+	noSidecars := mine || r.trees[side.other()].sidecars()
 	entries := 0
 	todo := []job{{out.root, 0}}
 	for len(todo) > 0 {
@@ -88,8 +90,18 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			return nil, fmt.Errorf("%w: %v holds more than %d files and folders", ErrTooLarge, side, r.s.opt.MaxEntries)
 		}
 		j.it.kids = make(map[string]*item, len(list))
+		names := make(map[string]bool) // such drives rarely tell case apart
+		if mine {
+			for _, n := range list {
+				names[strings.ToLower(n.name)] = true
+			}
+		}
 		for _, n := range list {
 			p := join(j.it.path, n.name)
+			owner, sidecar := strings.CutPrefix(n.name, "._")
+			if mine && sidecar && n.kind != kindDir && (names[strings.ToLower(owner)] || owner == ".") {
+				continue // "._." is for the drive's top folder
+			}
 			if isReserved(n.name) {
 				switch rest, ours := strings.CutPrefix(n.name, reserved+r.s.st.pair+"-"); {
 				case ours && strings.HasPrefix(rest, "t") && n.kind == kindFile:
@@ -115,6 +127,12 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				it.blocked, it.rule = true, true
 				continue
 			}
+			if noSidecars && sidecar {
+				// A copy of it would become part of the file x.
+				it.blocked, it.rule = true, true
+				r.skip(side, p, fmt.Errorf("%w: macOS uses such names for its own files on this drive", ErrName))
+				continue
+			}
 			switch n.kind {
 			case kindFile:
 				out.files++
@@ -129,9 +147,19 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			case kindSpecial:
 				it.blocked, it.rule = true, true
 				r.skip(side, p, ErrSpecial)
-			default: // gone or unreadable since it was listed
+			default: // gone since it was listed, or unreadable
 				it.blocked = true
-				r.fail(side, p, ErrChanged)
+				if err := t.checkName(n.name); err != nil && !isHeld(n.err) {
+					// Windows lists files named "aux" or "a." that other
+					// systems or programs made, but does not open them. It
+					// does open "nul.txt", unless somebody holds it.
+					it.rule = true
+					r.skip(side, p, err)
+				} else if n.err != nil && !errors.Is(n.err, fs.ErrNotExist) {
+					r.fail(side, p, n.err)
+				} else {
+					r.fail(side, p, ErrChanged)
+				}
 			}
 		}
 	}

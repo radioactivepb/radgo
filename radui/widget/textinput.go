@@ -302,6 +302,8 @@ func (f *TextField) SetPreedit(s string, cursor int) {
 	f.reveal()
 }
 
+func (f *TextField) editState() editState { return f.ed.state() }
+
 // CaretRect returns the caret in window coordinates, for placing an IME
 // candidate window.
 func (f *TextField) CaretRect() gfx.Rect {
@@ -986,6 +988,8 @@ func (a *TextArea) SetPreedit(s string, cursor int) {
 	a.ed.layOK = false
 	a.sync(true)
 }
+
+func (a *TextArea) editState() editState { return a.ed.state() }
 
 // CaretRect returns the caret in window coordinates.
 func (a *TextArea) CaretRect() gfx.Rect {

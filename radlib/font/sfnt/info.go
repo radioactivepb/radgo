@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+
+	"git.radon.win/radon/radgo/radlib/font/internal/sfnthook"
 )
 
 // Info describes a font without loading its glyphs.
@@ -46,19 +48,35 @@ var infoTables = map[uint32]int64{
 // opened (a font whose glyph data is corrupt can still fail Parse). If r
 // has a Size() int64 method, its result is taken as the file size.
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
+	_, info, n, err := readInfo(r, i)
+	return info, n, err
+}
+
+func init() {
+	sfnthook.ReadInfo = func(r io.ReaderAt, i int) (any, []string, int, error) {
+		f, info, n, err := readInfo(r, i)
+		if err != nil {
+			return info, nil, n, err
+		}
+		return info, f.otherFamilies(info.Family), n, nil
+	}
+}
+
+// readInfo is ReadInfo, also returning the font it read the tables into.
+func readInfo(r io.ReaderAt, i int) (*Font, Info, int, error) {
 	f, n, end, err := readDirectory(r, i, infoTables)
 	if err != nil {
-		return Info{}, n, err
+		return nil, Info{}, n, err
 	}
 	// Parse refuses a font with a table that starts past the end of the
 	// file.
 	if end > 0 {
 		if _, err := readAt(r, end-1, 1); err != nil {
-			return Info{}, n, fmt.Errorf("%w: table out of range", ErrMalformed)
+			return nil, Info{}, n, fmt.Errorf("%w: table out of range", ErrMalformed)
 		}
 	}
 	if err := f.usable(); err != nil {
-		return Info{}, n, err
+		return nil, Info{}, n, err
 	}
 	if head := f.tables[tag("head")]; len(head) >= 54 {
 		f.macStyle = head.u16(44)
@@ -81,7 +99,7 @@ func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 	if info.Subfamily == "" {
 		info.Subfamily = f.Name(NameSubfamily)
 	}
-	return info, n, nil
+	return f, info, n, nil
 }
 
 // readDirectory reads the table directory of font i in a font file or

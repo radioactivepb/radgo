@@ -544,18 +544,27 @@ func (r *Root) dragImageRect(d *Drag) gfx.Rect {
 	return gfx.Rect{X: d.pos.X + 12, Y: d.pos.Y + 6, W: w + t.Padding, H: h}
 }
 
+// dragShadowBlur is the blur of the drag image's shadow.
+const dragShadowBlur = 6
+
+// dragImageReach returns all that the image at b draws on: its shadow
+// reaches further than the box and the copy sign at its corner.
+func (r *Root) dragImageReach(b gfx.Rect) gfx.Rect {
+	return shadowBounds(b, dragShadowBlur, r.scale())
+}
+
 func (r *Root) damageDragImage(d *Drag) {
 	if d == nil {
 		return
 	}
 	if !d.imgRect.Empty() {
-		r.damage(d.imgRect.Inset(-8))
+		r.damage(r.dragImageReach(d.imgRect))
 	}
 	d.imgRect = gfx.Rect{}
 	if r.drag == d && !d.out {
 		d.imgRect = r.dragImageRect(d)
 		if !d.imgRect.Empty() {
-			r.damage(d.imgRect.Inset(-8))
+			r.damage(r.dragImageReach(d.imgRect))
 		}
 	}
 }
@@ -568,7 +577,7 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 		return
 	}
 	b := r.dragImageRect(d)
-	if b.Intersect(region.Inset(-8)).Empty() {
+	if r.dragImageReach(b).Intersect(region).Empty() {
 		return
 	}
 	scale := r.scale()
@@ -579,7 +588,7 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 	c.ClipRect(region)
 	defer c.Restore()
 	t := r.theme
-	p.Shadow(b, t.Radius, 6, gfx.Color{A: 60})
+	p.Shadow(b, t.Radius, dragShadowBlur, gfx.Color{A: 60})
 	p.FillRound(b, t.Radius, t.Field.WithAlpha(235))
 	p.StrokeRound(b, t.Radius, 1, t.Border)
 	x := b.X + t.Padding

@@ -103,7 +103,9 @@
 // macOS makes it a child window of the owner (addChildWindow:ordered:),
 // with no miniaturize button and centered over the owner, and holds
 // the owner's input back with the shared filter only (no
-// runModalForWindow:, which would block the loop, and no sheet).
+// runModalForWindow:, which would block the loop, and no sheet). The
+// same filter holds back a window that has a sheet of macOS's own, such
+// as widget/print's.
 // Experimental: checked on Wayland against a fake compositor, on X11
 // against a fake server and Xvfb without a window manager, and on
 // Windows and macOS by tests built for the GitHub runners; real

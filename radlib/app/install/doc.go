@@ -18,7 +18,9 @@
 // terminal inherits that terminal's $APPIMAGE, which Install ignores.
 // The downloaded AppImage is moved unless Options.KeepSource is set.
 // File types and URL schemes are registered through sys/assoc with the
-// installed path.
+// installed path. If the user's mimeapps.list cannot be written (on NixOS
+// it may be a link into the read-only store), the install completes and
+// Installation.DefaultsErr says so.
 //
 // On Windows the program is copied (the downloaded copy is running) to
 // %LOCALAPPDATA%\Programs\<Name>\<Name>.exe, with Options.Files beside

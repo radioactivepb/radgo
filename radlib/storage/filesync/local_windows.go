@@ -1,0 +1,170 @@
+package filesync
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	kernel32        = syscall.NewLazyDLL("kernel32.dll")
+	procMoveFileExW = kernel32.NewProc("MoveFileExW")
+	procReOpenFile  = kernel32.NewProc("ReOpenFile")
+)
+
+const (
+	movefileWriteThrough = 0x8
+
+	errorAccessDenied     syscall.Errno = 5
+	errorNotSameDevice    syscall.Errno = 17
+	errorSharingViolation syscall.Errno = 32
+	errorHandleDiskFull   syscall.Errno = 39
+	errorDiskFull         syscall.Errno = 112
+	errorDirNotEmpty      syscall.Errno = 145
+)
+
+// createPerm keeps the mode from making a new file read-only.
+func createPerm(fs.FileMode) fs.FileMode { return 0o666 }
+
+func checkName(name string) error { return windowsName(name) }
+
+func isFull(err error) bool {
+	return errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleDiskFull)
+}
+
+func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
+
+func isNotEmpty(err error) bool { return errors.Is(err, errorDirNotEmpty) }
+
+// retry calls fn again for up to a second while a virus scanner or the
+// search indexer holds the file, as long as d.wait lasts.
+func retry(d *folder, fn func() error) error {
+	start := time.Now()
+	deadline := start.Add(min(time.Second, *d.wait))
+	delay := 5 * time.Millisecond
+	for {
+		err := fn()
+		if !errors.Is(err, errorAccessDenied) && !errors.Is(err, errorSharingViolation) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			*d.wait -= time.Since(start) // it was in vain
+			return err
+		}
+		time.Sleep(delay)
+		if delay < 100*time.Millisecond {
+			delay *= 2
+		}
+	}
+}
+
+// moveNoReplace uses MoveFileEx without MOVEFILE_REPLACE_EXISTING, which
+// fails when there is something, and with MOVEFILE_WRITE_THROUGH, which
+// returns only once the move is on disk.
+func moveNoReplace(d *folder, a string, e *folder, b string) error {
+	from, err := syscall.UTF16PtrFromString(longPath(filepath.Join(d.path, a)))
+	if err != nil {
+		return err
+	}
+	to, err := syscall.UTF16PtrFromString(longPath(filepath.Join(e.path, b)))
+	if err != nil {
+		return err
+	}
+	return retry(d, func() error {
+		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), movefileWriteThrough)
+		if r != 0 {
+			return nil
+		}
+		if en == syscall.Errno(0) {
+			return syscall.EINVAL
+		}
+		return en
+	})
+}
+
+func link(d *folder, a string, e *folder, b string) error {
+	return os.Link(filepath.Join(d.path, a), filepath.Join(e.path, b))
+}
+
+func rename(d *folder, a string, e *folder, b string) error { return moveNoReplace(d, a, e, b) }
+
+func exchange(d *folder, a string, e *folder, b string) error { return errors.ErrUnsupported }
+
+func unlink(d *folder, name string) error {
+	p, err := syscall.UTF16PtrFromString(longPath(filepath.Join(d.path, name)))
+	if err != nil {
+		return err
+	}
+	clearReadOnly(p)
+	return retry(d, func() error { return syscall.DeleteFile(p) })
+}
+
+// clearReadOnly is for DeleteFile and RemoveDirectory, which refuse what is
+// marked read-only. Explorer marks folders with a custom look like that.
+func clearReadOnly(p *uint16) {
+	if at, err := syscall.GetFileAttributes(p); err == nil && at&syscall.FILE_ATTRIBUTE_READONLY != 0 {
+		syscall.SetFileAttributes(p, at&^syscall.FILE_ATTRIBUTE_READONLY)
+	}
+}
+
+func removeDir(d *folder, name string) error {
+	p, err := syscall.UTF16PtrFromString(longPath(filepath.Join(d.path, name)))
+	if err != nil {
+		return err
+	}
+	err = syscall.RemoveDirectory(p)
+	if errors.Is(err, errorAccessDenied) || errors.Is(err, errorSharingViolation) {
+		clearReadOnly(p)
+		err = retry(d, func() error { return syscall.RemoveDirectory(p) })
+	}
+	return err
+}
+
+// changeTime is 0: Go's FileInfo does not have it on Windows.
+func changeTime(fs.FileInfo) int64 { return 0 }
+
+func fileNumber(fs.FileInfo) (dev, ino uint64) { return 0, 0 }
+
+func stableNumbers(*os.File) bool { return false }
+
+func setModTime(f *os.File, t time.Time) error {
+	ft := syscall.NsecToFiletime(t.UnixNano())
+	return syscall.SetFileTime(syscall.Handle(f.Fd()), nil, nil, &ft)
+}
+
+// syncRead flushes a file that is open for reading. That needs a handle for
+// writing, which ReOpenFile makes without a path. It fails while a program
+// that does not share the file has it open, and for read-only files.
+func syncRead(f *os.File) error {
+	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, 0)
+	h := syscall.Handle(r)
+	if h == syscall.InvalidHandle {
+		if en == syscall.Errno(0) {
+			return syscall.EINVAL
+		}
+		return en
+	}
+	defer syscall.CloseHandle(h)
+	return syscall.FlushFileBuffers(h)
+}
+
+// syncFolder does nothing: MOVEFILE_WRITE_THROUGH has seen to it.
+func syncFolder(*os.Root) error { return nil }
+
+// longPath gives an absolute path the \\?\ prefix. That lifts the old limit
+// of 260 characters, and keeps Windows from dropping dots and spaces at the
+// end of a name, which would make it that of another file.
+func longPath(p string) string {
+	if strings.HasPrefix(p, `\\?\`) || strings.HasPrefix(p, `\\.\`) {
+		return p
+	}
+	if strings.HasPrefix(p, `\\`) {
+		return `\\?\UNC\` + p[2:]
+	}
+	return `\\?\` + p
+}

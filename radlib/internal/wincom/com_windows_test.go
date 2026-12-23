@@ -57,6 +57,28 @@ func TestObjectThroughCOM(t *testing.T) {
 	}
 }
 
+// TestObjectNotAgile: an Interface that is NotAgile answers for itself
+// and IUnknown, not IAgileObject.
+func TestObjectNotAgile(t *testing.T) {
+	itf := &Interface{IID: testItf.IID, NotAgile: true}
+	obj, err := NewObject(itf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Release(obj)
+	for _, iid := range []GUID{IIDIUnknown, itf.IID} {
+		p, err := QueryInterface(obj, &iid)
+		if err != nil || p != obj {
+			t.Errorf("QueryInterface(%s) = %#x, %v", FormatGUID(iid), p, err)
+			continue
+		}
+		Release(p)
+	}
+	if _, err := QueryInterface(obj, &IIDIAgileObject); !errors.Is(err, eNoInterface) {
+		t.Errorf("QueryInterface(IAgileObject) = %v, want E_NOINTERFACE", err)
+	}
+}
+
 func TestThread(t *testing.T) {
 	for _, winrt := range []bool{false, true} {
 		th, err := StartThread(winrt)

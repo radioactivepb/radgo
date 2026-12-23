@@ -63,8 +63,8 @@
 // and variant of NewV4 output. The package has no platform-specific code; it has been run
 // only on Linux (amd64 and 386).
 //
-// If the Go standard library gains a UUID package, this one will be
-// deprecated in its favour.
+// Go 1.27 has a uuid package in the standard library. This one will be
+// deprecated in its favour once radgo needs Go 1.27.
 package uuid
 
 import (

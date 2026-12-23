@@ -35,7 +35,7 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 ## 0.3.x (branch `main`, bug fixes only)
 
 - **v0.3.0 was released Dec 22, 2026.** Features: [CHANGELOG.md](CHANGELOG.md). 0.2.x ended with it.
-- **0.3.1:** the open issues of that milestone; fixes are on `v0.3.1-hunt-fixes`. The tag needs Josh's yes.
+- **0.3.1:** the open issues of that milestone. The tag needs Josh's yes.
 - Small `fix/...` branches off `main`, gates in [HANDOFF.md](HANDOFF.md) section 6, merged with `--no-ff`, then `main` merged forward into `v0.4`.
 - Not run on real machines: Fedora KDE Plasma Wayland and Windows 11 arm64 (both planned for the 0.4 smoke run), Raspberry Pi 5.
 - Still unconfirmed from 0.2.x, open in the old trackers: radlib #563, #564, radui #322, #324, #326. If they fail on Josh's machines, check the test's assumptions first.

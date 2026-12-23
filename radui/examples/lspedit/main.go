@@ -182,7 +182,7 @@ func main() {
 			cancel()
 			return true
 		}
-		ed.Focus()
+		r.Post(ed.Focus) // once it is in the window
 		return widget.Column(widget.Grow(ed, 1), status)
 	})
 	if ls != nil {

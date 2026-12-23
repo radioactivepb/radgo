@@ -38,6 +38,17 @@ func TestComposerSend(t *testing.T) {
 	}
 }
 
+// Typing works from the start, without a click (#245).
+func TestComposerStartFocus(t *testing.T) {
+	h := widgettest.New(t, widget.NewLabel(""), &widgettest.Options{Width: 560, Height: 480})
+	h.Root().SetContent(build(h.Root(), nil))
+	h.Frame()
+	h.Type("hi")
+	if got := h.Find(a11y.RoleTextArea, "").Text(); got != "hi" {
+		t.Errorf("typed at the start: %q, want hi", got)
+	}
+}
+
 // The menu over a misspelled word fixes it, and Markdown is formatted as
 // it is typed.
 func TestComposerSpelling(t *testing.T) {

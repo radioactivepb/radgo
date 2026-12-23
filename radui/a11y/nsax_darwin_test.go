@@ -404,6 +404,101 @@ func TestTreeRowDisclose(t *testing.T) {
 	})
 }
 
+// TestSetFocus checks that an assistive technology can move the keyboard
+// focus to an element that takes it, a text area or not, and that the
+// adapter's own updates of the focus make no request (#244).
+func TestSetFocus(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 100})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		tree := func(focus uint64, button a11y.State) *a11y.Tree {
+			t := &a11y.Tree{Root: 1, Focus: focus, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 3, 4}},
+				2: {ID: 2, Role: a11y.RoleTextArea, Name: "Message", States: a11y.Focusable | a11y.Editable | a11y.Multiline,
+					Bounds: gfx.Rect{W: 200, H: 40}, Text: &a11y.Text{}},
+				3: {ID: 3, Role: a11y.RoleButton, Name: "Send", States: button, Bounds: gfx.Rect{Y: 40, W: 80, H: 20}},
+				4: {ID: 4, Role: a11y.RoleLabel, Name: "Hint", Bounds: gfx.Rect{Y: 60, W: 80, H: 20}},
+			}}
+			if n := t.Nodes[focus]; n != nil {
+				n.States |= a11y.Focused
+			}
+			return t
+		}
+		ad.Update(1, tree(0, a11y.Disabled))
+		kids := darwin.ID(w.Native()).Send("accessibilityChildren")
+		area, button, label := kids.Send("objectAtIndex:", 0), kids.Send("objectAtIndex:", 1), kids.Send("objectAtIndex:", 2)
+		const set = "setAccessibilityFocused:"
+		allowed := func(e darwin.ID) bool { return e.SendBool("isAccessibilitySelectorAllowed:", darwin.Sel(set)) }
+		if !allowed(area) || allowed(button) || allowed(label) {
+			t.Errorf("focus settable: area %v, disabled button %v, label %v; want only the area", allowed(area), allowed(button), allowed(label))
+		}
+		ask := func(what string, e darwin.ID, on bool, want ...uint64) {
+			t.Helper()
+			reqs = nil
+			e.Send(set, on)
+			pump(app, 50*time.Millisecond)
+			ok := len(reqs) == len(want)
+			for i := range min(len(reqs), len(want)) {
+				ok = ok && reqs[i] == a11y.Request{Window: 1, Node: want[i], Kind: a11y.DoAction, Action: a11y.Focus}
+			}
+			if !ok {
+				t.Errorf("%s: requests %+v, want Focus of %v", what, reqs, want)
+			}
+		}
+		ask("area", area, true, 2)
+		ask("area, off", area, false)
+		ask("disabled button", button, true)
+		ask("label", label, true)
+
+		// The app moves the focus: no requests of the adapter's own.
+		reqs = nil
+		ad.Update(1, tree(2, a11y.Focusable))
+		pump(app, 50*time.Millisecond)
+		if !area.SendBool("isAccessibilityFocused") {
+			t.Error("the focused area does not say so")
+		}
+		if darwin.ID(w.Native()).Send("accessibilityChildren").Send("objectAtIndex:", 1) != button || !allowed(button) {
+			t.Error("the button, enabled, is another element or takes no focus")
+		}
+		ad.Update(1, tree(3, a11y.Focusable))
+		pump(app, 50*time.Millisecond)
+		if area.SendBool("isAccessibilityFocused") || !button.SendBool("isAccessibilityFocused") {
+			t.Error("the focus did not move from the area to the button")
+		}
+		if len(reqs) != 0 {
+			t.Errorf("updates made requests %+v", reqs)
+		}
+		ad.Remove(1)
+	})
+}
+
 // TestDialogWindowSubrole checks that a window whose tree root has the
 // Modal state gets the AXDialog subrole and the modal flag on its
 // NSWindow, and the standard subrole back when the state goes.

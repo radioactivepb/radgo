@@ -43,10 +43,7 @@ func syncRead(f *os.File) error {
 	return err
 }
 
-// movesWait reports whether moves in a folder are durable only after
-// syncDirs.
-func movesWait(*folder) bool { return true }
-
+// openForSync opens a folder for its flush, or returns nil if that has no use.
 func openForSync(d *folder) (*os.File, error) { return d.root.Open(".") }
 
 // needNotSync reports whether an error that keeps a folder from being

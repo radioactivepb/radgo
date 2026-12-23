@@ -175,20 +175,30 @@ func syncRead(f *os.File) error {
 // the drive. Other file systems take the flush of a folder and do nothing
 // (MS-FSA 2.1.5.7, note 80), so there each move writes through.
 func movesWait(d *folder) bool {
-	wait, ok := d.lazy[d.path]
-	if !ok {
-		wait = flushesFolders(d)
-		d.lazy[d.path] = wait
+	if wait, ok := d.lazy[d.path]; ok {
+		return wait
 	}
-	return wait
-}
-
-func flushesFolders(d *folder) bool {
-	f, err := openWritable(d)
+	r, err := d.root.Open(".")
 	if err != nil {
+		return false // for now
+	}
+	defer r.Close()
+	if !localNTFS(r) {
+		d.lazy[d.path] = false
 		return false
 	}
-	defer f.Close()
+	f, err := openWritable(d)
+	if err != nil && !errors.Is(err, fs.ErrPermission) {
+		return false // for now: perhaps somebody else has it open
+	}
+	if err == nil {
+		f.Close()
+	}
+	d.lazy[d.path] = err == nil
+	return err == nil
+}
+
+func localNTFS(f *os.File) bool {
 	var name [32]uint16
 	if r, _, _ := procGetVolumeInformationByHandle.Call(f.Fd(), 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&name)), uintptr(len(name))); r == 0 || syscall.UTF16ToString(name[:]) != "NTFS" {
 		return false
@@ -229,12 +239,20 @@ func openWritable(d *folder) (*os.File, error) {
 }
 
 // needNotSync reports whether an error that keeps a folder from being
-// opened for syncDirs is none: if no move there relies on it.
+// opened for syncDirs is none: if we have no right to, and no move there
+// relied on it.
 func (l *local) needNotSync(p string, err error) bool {
-	return !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))] && !errors.Is(err, fs.ErrNotExist)
+	return errors.Is(err, fs.ErrPermission) && !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))]
 }
 
+// openForSync opens a folder for its flush, or returns nil if that has no
+// use: on other drives, and in folders that we may not write to.
 func openForSync(d *folder) (f *os.File, err error) {
+	if !movesWait(d) {
+		if _, sure := d.lazy[d.path]; sure {
+			return nil, nil
+		}
+	}
 	err = retry(d, func() error {
 		f, err = openWritable(d)
 		return err

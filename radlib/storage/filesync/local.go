@@ -554,9 +554,6 @@ func (l *local) openFolder(p string) (*os.File, error) {
 		return nil, err
 	}
 	defer d.close()
-	if !movesWait(d) {
-		return nil, nil
-	}
 	return openForSync(d)
 }
 

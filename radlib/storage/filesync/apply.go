@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -691,29 +692,33 @@ func (x *executor) dirty(side Side, dir string) { x.dirs[side][dir] = true }
 func (x *executor) commit() error {
 	x.steps, x.last = 0, time.Now()
 	for i, dirs := range x.dirs {
-		if len(dirs) == 0 {
-			continue
-		}
-		list := make([]string, 0, len(dirs))
-		for d, there := range dirs {
-			if there {
-				list = append(list, d)
-				continue
+		for len(dirs) > 0 {
+			var list, missing []string
+			for d, there := range dirs {
+				if there {
+					list = append(list, d)
+				} else {
+					missing = append(missing, d)
+				}
 			}
-			x.unsay(d)
-			delete(dirs, d)
-		}
-		sort.Strings(list)
-		for k, err := range x.trees[i].syncDirs(list) {
-			d := list[k]
-			if err != nil {
-				n, lerr := x.trees[i].lstat(d)
-				if lerr == nil && n.kind == kindDir || lerr != nil && x.gone(Side(i), d, kindDir) != nil {
+			sort.Strings(list)
+			for k, err := range x.trees[i].syncDirs(list) {
+				if err == nil {
+					continue
+				}
+				if !x.noFolder(Side(i), list[k]) {
 					return fmt.Errorf("filesync: %w", err)
 				}
-				x.unsay(d)
+				missing = append(missing, list[k])
 			}
-			delete(dirs, d)
+			clear(dirs)
+			for _, d := range missing {
+				x.unsay(d)
+				// That it is gone must last, too.
+				if d != "" {
+					dirs[dirOf(d)] = true
+				}
+			}
 		}
 	}
 	if x.s.beforeCommit != nil {
@@ -724,6 +729,16 @@ func (x *executor) commit() error {
 	err := x.s.st.write(&x.batch)
 	x.batch = batch{}
 	return err
+}
+
+// noFolder reports whether there certainly is no folder at d. A link on the
+// way there will do: this decides only what is flushed.
+func (x *executor) noFolder(side Side, d string) bool {
+	n, err := x.trees[side].lstat(d)
+	if err == nil {
+		return n.kind != kindDir
+	}
+	return errors.Is(err, syscall.ENOTDIR) || x.gone(side, d, kindDir) == nil
 }
 
 // unsay is for a folder that is not there any more, by our doing or the
@@ -774,7 +789,7 @@ func (x *executor) do(st *step) error {
 // record prepares a change of the state alone.
 func (x *executor) record(st *step) error {
 	for p, r := range st.files {
-		if r != nil && r.kind == kindDir {
+		if r == nil || r.kind == kindDir {
 			x.dirty(A, dirOf(p))
 			x.dirty(B, dirOf(p))
 		}

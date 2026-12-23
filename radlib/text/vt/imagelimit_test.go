@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/png"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
@@ -119,5 +120,68 @@ func TestParserReleasesBigStrings(t *testing.T) {
 		if c := cap(s.parser.osc); c > keepOSC {
 			t.Errorf("%s: OSC buffer of %d bytes kept", tc.name, c)
 		}
+	}
+}
+
+// A MaxImageBytes over the default is the limit for one image too (#253),
+// and what is over it is refused before it is decoded.
+func TestLargeImageBudgetPerImage(t *testing.T) {
+	photo := func(w, h int) string {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return "\x1b_Ga=T,f=100,i=1;" + base64.StdEncoding.EncodeToString(b.Bytes()) + "\x1b\\"
+	}
+	for _, tc := range []struct {
+		name   string
+		budget int
+		w, h   int
+		want   string
+	}{
+		{"24 megapixels", 128 << 20, 6000, 4000, "OK"},
+		{"over the budget", 80 << 20, 6000, 4000, "EFBIG"},
+		{"over the default", 0, 6000, 4000, "EFBIG"},
+		{"too wide", 1 << 30, 10001, 10, "EFBIG"},
+	} {
+		var reply []byte
+		s := NewScreen(80, 24, &Options{MaxImageBytes: tc.budget, OnReply: func(b []byte) { reply = append(reply, b...) }})
+		in := []byte(photo(tc.w, tc.h))
+		alloc := allocDuring(func() { s.Write(in) })
+		if !strings.Contains(string(reply), tc.want) {
+			t.Errorf("%s: reply %q, want %s", tc.name, reply, tc.want)
+		}
+		if tc.want == "EFBIG" && (alloc > 1<<20 || s.gfx.bytes != 0) {
+			t.Errorf("%s: refused, but %d bytes were allocated and %d kept", tc.name, alloc, s.gfx.bytes)
+		}
+	}
+}
+
+// The room for an image as it is sent grows with the budget, to what the
+// largest image takes without compression, and never under the default.
+func TestPayloadLimit(t *testing.T) {
+	for _, tc := range []struct {
+		budget int
+		want   int64
+	}{
+		{1 << 10, maxPayload},
+		{0, maxPayload},
+		{320 << 20, 320 << 20},
+		{math.MaxInt, maxImageSide * maxImageSide * 4},
+	} {
+		s := NewScreen(10, 5, &Options{MaxImageBytes: tc.budget})
+		if got := s.payloadLimit(); got != tc.want {
+			t.Errorf("budget %d: payload limit %d, want %d", tc.budget, got, tc.want)
+		}
+		enc := int64(base64.StdEncoding.EncodedLen(int(tc.want)))
+		if got := int64(s.parser.maxStr); got < enc || s.base64Limit() < enc {
+			t.Errorf("budget %d: %d bytes of string, %d in chunks, too few for %d in base64", tc.budget, got, s.base64Limit(), enc)
+		}
+		if !s.chargeFrameWork(maxPayload) {
+			t.Errorf("budget %d: no frame work allowed", tc.budget)
+		}
+	}
+	if s := NewScreen(10, 5, nil); s.parser.maxStr != maxStr {
+		t.Errorf("default string limit %d, want %d", s.parser.maxStr, maxStr)
 	}
 }

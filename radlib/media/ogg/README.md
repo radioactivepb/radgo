@@ -250,6 +250,8 @@ Reader demultiplexes an Ogg file. It implements media.Demuxer, and media.Seeker 
 
 Tracks are found from the beginning\-of\-stream pages. Chained files (a new group of streams after the previous ones end, as written by internet radio) add tracks as they appear; Tracks returns the ones seen so far.
 
+In a file that was cut, the first packets of an Opus, Vorbis or FLAC track can be from before its start: their times are less than 0.
+
 ```go
 type Reader struct {
 
@@ -262,6 +264,7 @@ type Reader struct {
     // a change applies only to later packets; NewReaderOptions sets it
     // from ReaderOptions.MaxPacket before reading anything.
     MaxPacket int
+
     // Duration is the length of the longest track NewReader found, from
     // the last granule position of each stream (Track.Duration), or 0
     // when unknown: r is not an io.ReadSeeker, or no stream's last page
@@ -361,7 +364,7 @@ ReadPacket returns the next data packet. Header packets are not returned; they a
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. Other tracks resume at their next page.
+Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
 
 <a name="Reader.Serial"></a>
 ### func (\*Reader) Serial
@@ -386,7 +389,7 @@ Tracks returns the tracks found so far.
 
 ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit, for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
 
-The header packets and unfinished packets of all streams that play together are also bounded together, at 16 times MaxPacket or 16 MiB, whichever is more \(256 MiB by default\).
+The header packets and unfinished packets of all streams that play together are also bounded together, at 16 times MaxPacket or 16 MiB, whichever is more (256 MiB by default).
 
 ```go
 type ReaderOptions struct {

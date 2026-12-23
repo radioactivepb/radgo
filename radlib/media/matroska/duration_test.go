@@ -1,6 +1,7 @@
 package matroska
 
 import (
+	"bytes"
 	"math"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestDurationTimebase(t *testing.T) {
 		{1000000, -5, 0},          // negative
 		{1, 1e15, 0},              // over the tick bound
 	} {
-		rd := &Reader{tsScale: c.scale, duration: c.duration, tracks: make([]media.Track, 1)}
+		rd := &Reader{tsScale: c.scale, duration: c.duration, tracks: make([]media.Track, 1), tinfo: map[uint64]*trackInfo{1: {}}}
 		rd.timebase()
 		tr := rd.tracks[0]
 		if rd.Duration != c.want {
@@ -48,5 +49,63 @@ func TestDurationTimebase(t *testing.T) {
 		if d := media.ToDuration(tr.Duration, tr.Timescale); d != c.want || tr.Duration < 0 {
 			t.Errorf("scale %d duration %v: Track.Duration %d ticks (%v), want %v", c.scale, c.duration, tr.Duration, d, c.want)
 		}
+	}
+}
+
+// TestDurationDelay (#148): the samples that are hidden at the start are in
+// the segment's duration, but not in that of the track.
+func TestDurationDelay(t *testing.T) {
+	const ms = 1000000
+	for _, c := range []struct {
+		scale    int64
+		duration float64
+		delay    int64 // ns
+		want     time.Duration
+	}{
+		{ms, 1006.5, 6500000, time.Second},
+		{ms, 1007, 6500000, time.Second}, // rounded down to a tick
+		{11111, 90000, 22222, 89998 * 11111},
+		{ms, 5, 5 * ms, 0},
+		{ms, 5, 6 * ms, 0},
+		{ms, 5, math.MaxInt64, 0},
+		{1, 100, 1, 99},
+		{1e12, 1000, 1, 999 * 1000 * time.Second},
+	} {
+		rd := &Reader{tsScale: c.scale, duration: c.duration, tracks: make([]media.Track, 2),
+			tinfo: map[uint64]*trackInfo{1: {delay: c.delay}, 7: {idx: 1}}}
+		rd.timebase()
+		all := time.Duration(c.duration * float64(c.scale))
+		if rd.Duration != all {
+			t.Errorf("%v: Duration %v, want %v", c, rd.Duration, all)
+		}
+		tr := rd.tracks[0]
+		if d := media.ToDuration(tr.Duration, tr.Timescale); d != c.want && !(c.scale == 1e12 && d > c.want && d < all) {
+			t.Errorf("%v: Track.Duration %v, want %v", c, d, c.want)
+		}
+		if tr := rd.tracks[1]; media.ToDuration(tr.Duration, tr.Timescale) > all {
+			t.Errorf("%v: the other track has %d ticks", c, tr.Duration)
+		}
+	}
+	// Through a file.
+	f := &memWS{}
+	w := NewWriter(f)
+	id, err := w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, Timescale: 48000, CodecDelay: 960})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range int64(51) {
+		if err := w.WritePacket(media.Packet{Track: id, PTS: i * 960, Duration: 960, Key: true, Data: []byte{0xf8, 0, 0}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rd, err := NewReader(bytes.NewReader(f.b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr := rd.Tracks()[0]; rd.Duration != 1020*time.Millisecond || tr.Duration != 1000 || tr.Timescale != 1000 {
+		t.Errorf("Duration %v, track %d of %d", rd.Duration, tr.Duration, tr.Timescale)
 	}
 }

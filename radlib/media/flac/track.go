@@ -231,10 +231,11 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	floor := min(t.zero, 0) // the first packets can be from before the start
 	if !d.varied && d.fixed == 0 {
 		// Two frames tell what the numbers mean.
 		t.gate.reset()
-		if err := sk.Seek(t.id, max(t.zero, 0)); err != nil {
+		if err := sk.Seek(t.id, t.zero); err != nil {
 			return !cannotSeek(err), fmt.Errorf("flac: %w", err)
 		}
 		t.held = false
@@ -269,9 +270,9 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 	for back := time.Duration(0); ; back = back*4 + time.Second {
 		// Times in a container may be rounded, or wrong, so the place it
 		// goes to is checked, and an earlier one tried if need be.
-		at := max(want-back, 0)
+		at := max(want-back, floor)
 		if back > want/8 && back > time.Minute {
-			at = 0
+			at = floor
 		}
 		t.gate.reset()
 		if err := sk.Seek(t.id, at); err != nil {
@@ -280,14 +281,14 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 		t.held = false
 		for first := true; ; first = false {
 			h, err := t.header(&d.in)
-			if err == io.EOF && first && at > 0 {
+			if err == io.EOF && first && at > floor {
 				break // the end by the container's times, maybe not by the frames
 			}
 			if err != nil {
 				return true, err
 			}
 			num := d.number(&h) - d.origin
-			if num > pos && first && at > 0 {
+			if num > pos && first && at > floor {
 				break
 			}
 			if num+int64(h.block) > pos {

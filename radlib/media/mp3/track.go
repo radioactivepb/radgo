@@ -245,13 +245,14 @@ func (d *Reader) seekTrack(frame int64) error {
 	for _, back := range [2]int64{usualBack, maxBack} {
 		goal := max(unit-preroll-back, 0)
 		want := media.ToDuration(t.zero, t.scale) + media.ToDuration(goal*samples, int64(h.rate))
+		floor := min(media.ToDuration(t.zero, t.scale), 0)
 		at := int64(0)
 		for early := time.Duration(0); ; early = early*4 + time.Second {
 			// Containers round times, and one may count the hidden samples
 			// or not, so go back until the place is right.
-			when := max(want-early, 0)
+			when := max(want-early, floor)
 			if early > time.Minute && early > want/8 {
-				when = 0
+				when = floor
 			}
 			if err := sk.Seek(t.id, when); err != nil {
 				if cannotSeek(err) {
@@ -273,7 +274,7 @@ func (d *Reader) seekTrack(frame int64) error {
 			if err == nil && at <= goal {
 				break
 			}
-			if when == 0 {
+			if when == floor {
 				if err == io.EOF {
 					return err
 				}

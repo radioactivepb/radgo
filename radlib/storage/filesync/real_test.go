@@ -171,6 +171,26 @@ func tempDir(t testing.TB) string {
 	if !strings.HasPrefix(real, tmp+string(filepath.Separator)) {
 		t.Fatalf("%s is not below %s", real, tmp)
 	}
+	if runtime.GOOS == "darwin" {
+		// On an exFAT disk, the deepest folder of TestLongNames was once "not
+		// empty" when Go removed it after the test. It is not known what was
+		// in it; macOS makes files of its own there. So this tries again, and
+		// says what it was.
+		t.Cleanup(func() {
+			for range 10 {
+				err := os.RemoveAll(real)
+				if err == nil {
+					return
+				}
+				var pe *fs.PathError
+				if errors.As(err, &pe) {
+					left, _ := os.ReadDir(pe.Path)
+					t.Logf("%v; there are %v", err, left)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		})
+	}
 	return real
 }
 

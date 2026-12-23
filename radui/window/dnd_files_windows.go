@@ -81,7 +81,7 @@ func writeContents(data uintptr, dir string, root *os.Root, n dropNode, budget *
 	case tymedIStream:
 		err = writeStream(root, n.path, m.handle, budget)
 	case tymedIStorage:
-		err = writeStorage(path, m.handle, budget)
+		err = writeStorage(path, dir+".tmp", m.handle, budget)
 	default:
 		err = errNoContents
 	}
@@ -158,21 +158,24 @@ func writeStream(root *os.Root, name string, stream uintptr, budget *dropBudget)
 }
 
 // writeStorage saves a storage (an Outlook message, .msg) as a compound
-// file. The source writes it, so its size counts against the bounds only
-// afterwards.
-func writeStorage(path string, storage uintptr, budget *dropBudget) error {
-	// STGM_CREATE would replace a file, as when NTFS takes two names for
+// file. The storage's own CopyTo writes it, so its size counts against the
+// bounds only afterwards; a compound file of this kind cannot pass 2 GiB.
+// It is written at tmp first, a short path, since OLE may refuse one over
+// MAX_PATH, which a long subject makes.
+func writeStorage(path, tmp string, storage uintptr, budget *dropBudget) error {
+	// The rename would replace a file, as when NTFS takes two names for
 	// one.
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return fs.ErrExist
 	}
-	name, err := syscall.UTF16PtrFromString(path)
+	name, err := syscall.UTF16PtrFromString(tmp)
 	if err != nil {
 		return err
 	}
 	if err := procStgCreateDocfile.Find(); err != nil {
 		return err
 	}
+	defer os.Remove(tmp) // when it was not renamed
 	out := new(uintptr)
 	if hr, _, _ := procStgCreateDocfile.Call(uintptr(unsafe.Pointer(name)), stgmNewDocfile, 0, uintptr(unsafe.Pointer(out))); int32(hr) < 0 {
 		return syscall.Errno(hr)
@@ -185,9 +188,12 @@ func writeStorage(path string, storage uintptr, budget *dropBudget) error {
 	if int32(hr) < 0 {
 		return syscall.Errno(hr)
 	}
-	fi, err := os.Stat(path)
+	fi, err := os.Stat(tmp)
 	if err != nil {
 		return err
 	}
-	return budget.take(fi.Size())
+	if err := budget.take(fi.Size()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

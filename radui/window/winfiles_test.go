@@ -207,6 +207,15 @@ func TestWriteDrop(t *testing.T) {
 	if _, err := os.Stat(dir2); !os.IsNotExist(err) {
 		t.Errorf("the folder of a failed drop is left: %v", err)
 	}
+	// Cleaned up by the system while the app runs: a new folder.
+	if err := os.RemoveAll(d.root); err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := d.next(); err != nil {
+		t.Error("after the folder was cleaned up:", err)
+	} else if _, err := os.Stat(dir); err != nil {
+		t.Error(err)
+	}
 	root := d.root
 	d.remove()
 	if _, err := os.Stat(root); !os.IsNotExist(err) || d.root != "" {

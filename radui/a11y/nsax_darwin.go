@@ -611,6 +611,8 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	p := propsOf(n, pb)
 	if n.Role == RoleTable && bareCells(w.tree, n) {
 		p.role = "AXGroup"
+	} else if in := w.tree.Nodes[a.elems[parent].id]; n.Role == RoleTableCell && in != nil && in.Role == RoleTable {
+		p.role = "AXButton" // VoiceOver does not say that a cell is selected
 	}
 	var old *axProps
 	if !created {

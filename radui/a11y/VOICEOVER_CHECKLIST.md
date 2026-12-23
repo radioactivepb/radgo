@@ -125,7 +125,7 @@ is that the role, name, value and state are all there and right.
     menu is open, the pop up button's AXExpanded is 1; after it closes,
     0.
 35. "Pickers, heading". "Due:" then the date picker: "<today's date>,
-    pop up button". VO-Space. Expected: a calendar opens (a table named
+    pop up button". VO-Space. Expected: a calendar opens (a group named
     by month and year, "Previous month" / "Next month" buttons, day
     cells named by full date like "Wednesday, December 9, 2026",
     today's cell "selected"). Escape closes it.
@@ -212,8 +212,8 @@ is that the role, name, value and state are all there and right.
 
 ## J. More tab
 
-57. "More" tab: "Pickers" heading, an inline calendar (table named
-    "December 2026" with day cells) and an inline colour picker.
+57. "More" tab: "Pickers" heading, an inline calendar (group named
+    "December 2026" with the days as buttons) and an inline colour picker.
     VO-Space on a day: status "Calendar: <date>"; it becomes
     "selected".
 58. Image: "image" (unnamed; a finding if VoiceOver says nothing

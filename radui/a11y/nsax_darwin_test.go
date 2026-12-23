@@ -442,7 +442,7 @@ func TestRows(t *testing.T) {
 				return &a11y.Node{ID: id, Role: a11y.RoleTreeItem, Name: name, Level: level, Bounds: box}
 			}
 			nodes := map[uint64]*a11y.Node{
-				1:  {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 10}},
+				1:  {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 10, 20}},
 				2:  {ID: 2, Role: a11y.RoleTree, Name: "Files", Children: []uint64{3, 6}, Bounds: gfx.Rect{W: 200, H: 100}},
 				3:  row(3, "src", 1),
 				6:  row(6, "go.mod", 1),
@@ -451,6 +451,8 @@ func TestRows(t *testing.T) {
 				12: {ID: 12, Role: a11y.RoleNone, Children: []uint64{13, 14}, Bounds: box},
 				13: {ID: 13, Role: a11y.RoleTableRow, Name: "one", Bounds: box},
 				14: {ID: 14, Role: a11y.RoleTableRow, Name: "two", Bounds: box, States: a11y.Selected},
+				20: {ID: 20, Role: a11y.RoleTable, Name: "December", Children: []uint64{21}, Bounds: box},
+				21: {ID: 21, Role: a11y.RoleTableCell, Name: "December 23", Bounds: box, States: a11y.Selected},
 			}
 			if open {
 				nodes[2].Children = []uint64{3, 4, 5, 6}
@@ -475,6 +477,11 @@ func TestRows(t *testing.T) {
 		kids := darwin.ID(w.Native()).Send("accessibilityChildren")
 		files, sizes := kids.Send("objectAtIndex:", 0), kids.Send("objectAtIndex:", 1)
 		src := files.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		month := kids.Send("objectAtIndex:", 2)
+		day := month.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		if m, d := month.Send("accessibilityRole").GoString(), day.Send("accessibilityRole").GoString(); m != "AXGroup" || d != "AXButton" || !day.SendBool("isAccessibilitySelected") {
+			t.Errorf("a calendar is %q of %q, want a group of buttons, the day selected", m, d)
+		}
 		check("closed", files, "accessibilityRows", "src go.mod")
 		check("closed", src, "accessibilityDisclosedRows", "")
 		check("table", sizes, "accessibilityRows", "one two")

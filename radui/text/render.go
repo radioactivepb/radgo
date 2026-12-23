@@ -37,6 +37,13 @@ type Renderer struct {
 	// the BSDs see NoGamma.
 	NoStemDarkening bool
 
+	// Hinting fits glyphs to the pixel grid. The default, HintingNone,
+	// draws outlines as they are. Layout does not depend on it, and it
+	// may change between draws: both kinds of mask stay cached. With
+	// HintingSlight, stem darkening widens hinted glyphs' vertical stems
+	// only.
+	Hinting Hinting
+
 	cache map[glyphKey]*list.Element
 	lru   list.List // front is most recent; values are *cacheEntry
 	bytes int
@@ -44,6 +51,7 @@ type Renderer struct {
 	path  gfx.Path
 	pts   []sfnt.Point // embolden scratch
 	idx   [][2]int
+	hint  hinter
 }
 
 type glyphKey struct {
@@ -55,7 +63,11 @@ type glyphKey struct {
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
 	// none), bit 4 stem darkening.
 	adj uint8
+	// How the mask is made: bit 0 slight hinting.
+	mode uint8
 }
+
+const modeHinted = 1 << 0
 
 const adjDarken = 1 << 4
 
@@ -140,6 +152,10 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		return
 	}
 	adj := r.adjustment(fg, solid, size)
+	var mode uint8
+	if r.Hinting == HintingSlight {
+		mode = modeHinted
+	}
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
 		qx, qy := snapUnit(p.X), snapUnit(p.Y)
@@ -156,7 +172,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
-			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj}
+			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
 			e := r.entry(k, fg)
 			switch {
 			case e.col == nil:
@@ -178,7 +194,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			}
 			continue
 		}
-		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj}, fg).mask
+		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj, mode}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
@@ -241,7 +257,11 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	if k.adj&adjDarken != 0 {
 		bold = darkenAmount(k.font, ppem) / scale // font units
 	}
-	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
+	var size uint32
+	if k.mode&modeHinted != 0 {
+		size = k.size
+	}
+	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
 	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
 	applyGamma(m, k.adj&0xF)
 	return m
@@ -264,21 +284,27 @@ func (r *Renderer) CacheSize() (glyphs, bytes int) { return r.lru.Len(), r.bytes
 // buildPath loads a glyph outline into r.path, scaled to pixels with y
 // down and offset by (dx, dy).
 func (r *Renderer) buildPath(f *Font, id sfnt.GlyphID, scale, dx, dy float64) {
-	r.buildPathBold(f, id, scale, dx, dy, 0)
+	r.buildPathBold(f, id, scale, dx, dy, 0, 0)
 }
 
 // buildPathBold is buildPath with the outline first grown by bold font
-// units (embolden).
-func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64) {
+// units (embolden) and, with hintSize not 0, its heights hinted for a
+// size of hintSize 1/64 pixels per em, which scale must match. A hinted
+// outline grows in width only.
+func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64, hintSize uint32) {
 	r.path.Reset()
 	r.out.Segments = r.out.Segments[:0]
 	if f.sf.LoadGlyph(id, &r.out) != nil {
 		return
 	}
+	hinted := hintSize != 0 && r.hint.hint(f, id, r.out.Segments, hintSize)
 	if bold > 0 {
-		embolden(r.out.Segments, bold, &r.pts, &r.idx)
+		embolden(r.out.Segments, bold, hinted, &r.pts, &r.idx)
 	}
 	pt := func(p sfnt.Point) (float64, float64) {
+		if hinted {
+			return float64(p.X)*scale + dx, -float64(r.hint.y(p.Y))/64 + dy
+		}
 		return float64(p.X)*scale + dx, -float64(p.Y)*scale + dy
 	}
 	open := false

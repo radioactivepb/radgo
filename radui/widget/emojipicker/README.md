@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/widget/emojipicker"
 
 Package emojipicker is an emoji picker for radui: a panel with a search field, a category bar, a scrolling grid of emoji, a preview line, a skin tone choice and a list of recently used emoji. It inserts into the focused text widget or reports the user's pick to the app.
 
-Experimental: new in 0.3. Checked with headless tests; font coverage is checked on the CI runners' system fonts only. Everything in it may change in 0.4.
+Experimental: new in 0.3. Checked with headless tests; font coverage is checked on the CI runners' system fonts and a real Mac's. Tried by hand on Windows 11 and macOS (0.3), which found faults. Everything in it may change in 0.4.
 
 It is a separate package, opt\-in, because the emoji data it needs adds about 100 KB to a program.
 

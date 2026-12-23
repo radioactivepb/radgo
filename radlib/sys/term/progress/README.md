@@ -34,7 +34,7 @@ Labels and failure messages lose escape sequences and controls. [Bar.SetText](<#
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path builds but has not yet been run.
+Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path has no such test; it was tried by hand on Windows 11 (0.3), where resizing the window could leave blank space and copies of the prompt.
 
 <details><summary>Example</summary>
 <p>
@@ -270,10 +270,11 @@ type Options struct {
     Out io.Writer
     // Mode is how to draw; Auto chooses.
     Mode Mode
-    // Interval is how often a live display redraws; 0 means 100 ms.
+    // Interval is how often a live display redraws; 0 or negative means 100
+    // ms.
     Interval time.Duration
     // PlainInterval is the shortest time between two plain lines for one
-    // bar; 0 means 10 s.
+    // bar; 0 or negative means 10 s.
     PlainInterval time.Duration
     // ASCII draws bars and spinners with ASCII only. It is also chosen
     // for TERM=linux and for a locale that is not UTF-8.

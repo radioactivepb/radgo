@@ -35,8 +35,9 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). The Windows backend is new in 0.3 and untested
-// on real machines.
+// experimental packages"). The Windows backend is new in 0.3; turning a
+// login item on and off was tried by hand on Windows 11, starting it at
+// sign-in was not.
 package autostart
 
 import (

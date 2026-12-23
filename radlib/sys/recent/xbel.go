@@ -52,8 +52,8 @@ type XBEL struct {
 	// Path is the file. Zero means DefaultXBELPath().
 	Path string
 
-	// MaxFileSize is the largest file read, in bytes. Zero means
-	// DefaultMaxFileSize.
+	// MaxFileSize is the largest file read, in bytes. Zero or negative
+	// means DefaultMaxFileSize.
 	MaxFileSize int64
 
 	// MaxItems is how many entries writing keeps, the most recently

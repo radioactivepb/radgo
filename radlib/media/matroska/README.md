@@ -529,8 +529,8 @@ Packet timestamps are in each track's Timescale (Track.Timescale; 0 means 1000, 
 type Writer struct {
 
     // ClusterDuration is the target length of a cluster in milliseconds:
-    // 0 means 2000 with video and 5000 for audio-only files. Set it
-    // before the first packet.
+    // 0 or negative means 2000 with video and 5000 for audio-only files.
+    // Set it before the first packet.
     ClusterDuration int64
     // WritingApp is stored in the segment info.
     WritingApp string

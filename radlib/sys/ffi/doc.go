@@ -85,9 +85,9 @@
 // linux/arm64 and linux/386, glibc 2.34 or later, the Go releases in
 // dynlink.Verified. It has been live-tested only on linux/amd64 with Mesa's
 // software drivers (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU
-// hardware; linux/arm64 has run only under qemu-aarch64 user-mode
-// emulation, never on an arm64 machine. Other Linux architectures have
-// no backend.
+// hardware; linux/arm64 has run under qemu-aarch64 user-mode emulation and,
+// with cgo only, on GitHub's arm64 Linux machines; never with a GPU driver.
+// Other Linux architectures have no backend.
 //
 // On linux/arm64 calls follow the generic AAPCS64 (not Apple's variant):
 // x0-x7 and d0-d7 as on darwin/arm64, every stack argument in its own
@@ -119,22 +119,20 @@
 // # Status
 //
 // Experimental: a low-level binding for the packages built on it. Live
-// tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta, except the 32-bit arguments and results
-// (Float32, Int32, Uint32 and their results): those are live-tested on
-// linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin
-// they are built and vetted, and the darwin/arm64 stack packing is
-// checked only at frame level. Those live tests predate callbacks:
-// callbacks (NewCallback) on darwin are built and vetted only, not yet
-// run on macOS (CALLBACKS.md).
+// tests (live_darwin_test.go and callback_darwin_test.go), with callbacks
+// (NewCallback) and 32-bit float and integer arguments and results, run
+// on GitHub's Macs, arm64 and amd64; the live tests without them have
+// also passed on macOS 27. The darwin/arm64 packing of arguments on the
+// stack is checked only at frame level.
 // The Linux backend (linux/amd64, linux/arm64 and linux/386) is
 // experimental and is live-tested by sys/ffi/dynlink's tests: glibc's
 // libc and libm on all three; on linux/amd64 and linux/arm64 also a
 // hand-assembled register recorder; on linux/amd64 also Vulkan on
 // lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform,
 // pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and
-// real cgo. linux/arm64 runs under qemu-aarch64 user-mode emulation only
-// (glibc 2.39), with fake cgo and real cgo. These need the libraries
-// installed and skip without them.
+// real cgo. linux/arm64 runs under qemu-aarch64 user-mode emulation
+// (glibc 2.39), with fake cgo and real cgo, and on GitHub's arm64
+// machines with real cgo only. These need the libraries installed and
+// skip without them.
 // On other systems the package is empty, so nothing runs there.
 package ffi

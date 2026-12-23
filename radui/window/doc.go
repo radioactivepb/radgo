@@ -51,9 +51,10 @@
 // are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the
 // monitor calls are checked on Wayland against a fake compositor and on
 // X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11
-// (Xvfb without a window manager) only; the Windows and macOS code is
-// built and vetted but untested on real machines, as are real
-// compositors and window managers.
+// (Xvfb without a window manager). On Windows and macOS the owned-window
+// tests read positions, on GitHub's runners and on a real Windows 11 PC
+// and Mac; the rest of that code has no test of its own and has not been
+// tried by hand, nor have real compositors and window managers.
 //
 // # Show, hide, activate and keep-above
 //
@@ -67,8 +68,10 @@
 // on Wayland, which has no protocol for it). These are experimental:
 // they are checked on Wayland (headless sway and Weston, and a fake
 // compositor) and X11 (Xvfb without a window manager, and a fake
-// server), so the window managers' side of X11 activation and
-// keep-above, and the Windows and macOS code, are untested.
+// server), so the window managers' side of X11 activation and keep-above
+// is untested. On Windows and macOS, Hide and Show run in the
+// owned-window tests (GitHub's runners and a real PC and Mac); Activate
+// and SetKeepAbove are untested there.
 //
 // RequestAttention marks a window as wanting the user's attention
 // without taking the focus: a highlighted task bar entry, a flashing
@@ -107,8 +110,10 @@
 // same filter holds back a window that has a sheet of macOS's own, such
 // as widget/print's. Owned windows are experimental: checked on Wayland
 // against a fake compositor, on X11 against a fake server and Xvfb
-// without a window manager, and on Windows and macOS by tests built for
-// the GitHub runners; real desktops are untested.
+// without a window manager, and on Windows and macOS by tests that run on
+// GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog
+// windows and dock panels were also tried by hand there (0.3), which
+// found faults with dialogs; real Linux desktops are untested.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -149,7 +154,8 @@
 // which is its maximize button (Snap Layouts on Windows 11), and
 // SystemButtons where macOS keeps its traffic lights. Package widget's
 // TitleBar does all of this. Experimental: checked on Wayland against a
-// fake compositor and on X11 against Xvfb only.
+// fake compositor and on X11 against Xvfb; on macOS only a press on a
+// title bar button is tested, on GitHub's runners.
 //
 // # Clipboard
 //
@@ -167,8 +173,9 @@
 // listed as image/tiff, not converted to PNG. The rich clipboard is
 // experimental: checked on Wayland against a fake compositor and on X11
 // against Xvfb; on Windows the format conversions ("HTML Format",
-// CF_HDROP, CF_DIBV5) are unit-tested, and the Win32 and NSPasteboard
-// calls are built and vetted only, untested on real machines.
+// CF_HDROP, CF_DIBV5) are unit-tested. Copying rich text, and pasting it
+// and pictures, were tried by hand on Windows 11 and macOS (0.3); other
+// types, files among them, were not.
 //
 // # Touch, pens and gestures
 //
@@ -233,11 +240,14 @@
 // macOS, only in windows that called EnableTextInput and never in
 // password fields; this is untested on real Windows. Not yet: a primary
 // selection (it is kept inside the app).
-// Drag and drop uses OLE (dnd_windows.go; untested on real Windows). A
-// drop lists every type the source offers that maps to a MIME type,
-// through the same table as the clipboard: files and web links as
-// text/uri-list, text as text/plain;charset=utf-8, text/html, image/png,
-// text/rtf ("Rich Text Format") and formats registered under a MIME
+// Drag and drop uses OLE (dnd_windows.go; tested on GitHub's Windows
+// machines and tried by hand on Windows 11 with 0.3, where dropping a
+// picture from a web browser failed; that is fixed since and tested with
+// stand-in data, not tried by hand again). A drop lists every type the
+// source offers that maps to a MIME type, through the same table as the
+// clipboard: files and web links as text/uri-list, text as
+// text/plain;charset=utf-8, text/html, image/png, text/rtf ("Rich Text
+// Format") and formats registered under a MIME
 // type's name. Only the accepted type is read. StartDrag drags text,
 // files and links out, and every other type in the formats
 // SetClipboardData writes it as. An image/ type in a drag without a

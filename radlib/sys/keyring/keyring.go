@@ -82,8 +82,8 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). The Windows backend is new in 0.3 and
-// untested on real machines.
+// experimental packages"). The Windows backend is new in 0.3; saving and
+// deleting a secret was tried by hand on Windows 11.
 package keyring
 
 import (

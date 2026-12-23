@@ -91,13 +91,13 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 
 Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In\-window dialogs stay the default.
 
-The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests only; real desktops are untested (see window's "Owned and modal windows").
+The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; real Linux desktops are untested (see window's "Owned and modal windows").
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
 
 ### Tool windows
 
-Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; real desktops are untested.
+Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; dock's floating panels were tried by hand on Windows 11 and macOS (0.3); real Linux desktops are untested.
 
 ### Remembering window and layout state
 
@@ -1845,7 +1845,7 @@ const DefaultCodeUndoLimit = 10000
 const DefaultDialogWidth = 560
 ```
 
-<a name="DefaultMaxAnimationBytes"></a>DefaultMaxAnimationBytes is the decoded size DecodeAnimation allows when AnimationOptions.MaxBytes is zero: 128 MiB, at 4 bytes per pixel.
+<a name="DefaultMaxAnimationBytes"></a>DefaultMaxAnimationBytes is the decoded size DecodeAnimation allows when AnimationOptions.MaxBytes is zero or negative: 128 MiB, at 4 bytes per pixel.
 
 ```go
 const DefaultMaxAnimationBytes = 128 << 20
@@ -3292,9 +3292,9 @@ AnimationOptions holds the limits of DecodeAnimation. The zero value (or a nil p
 type AnimationOptions struct {
     // MaxBytes bounds the decoded bytes of all frames together, at 4
     // bytes per pixel, and the canvas size: the canvas may hold at most
-    // MaxBytes/4 pixels. Zero means DefaultMaxAnimationBytes. An Image
-    // showing the animation holds two more canvas-sized buffers (the
-    // composited canvas and the surface it paints).
+    // MaxBytes/4 pixels. Zero or negative means DefaultMaxAnimationBytes.
+    // An Image showing the animation holds two more canvas-sized buffers
+    // (the composited canvas and the surface it paints).
     MaxBytes int64
 }
 ```
@@ -7543,10 +7543,11 @@ type CommandPalette struct {
     // are stale until the next refresh.)
     Commands []Command
     // MaxWidth is the widest the palette may be, in logical pixels. Zero
-    // means DefaultPaletteWidth. It shrinks to fit a smaller window.
+    // or negative means DefaultPaletteWidth. It shrinks to fit a smaller
+    // window.
     MaxWidth float64
     // MaxRows is how many results show before the list scrolls. Zero
-    // means DefaultPaletteRows.
+    // or negative means DefaultPaletteRows.
     MaxRows int
     // OnClose, if set, is called when the palette closes, however it
     // closed (a command ran, Escape, a click outside, Close), before the
@@ -7983,8 +7984,8 @@ type Dialog struct {
     // AddButton sets it to the first ButtonPrimary button added.
     Default *Button
     // MaxWidth is the widest the dialog's content may be, in
-    // logical pixels. Zero means DefaultDialogWidth. The dialog still
-    // shrinks to fit a smaller window.
+    // logical pixels. Zero or negative means DefaultDialogWidth. The dialog
+    // still shrinks to fit a smaller window.
     MaxWidth float64
     // contains filtered or unexported fields
 }
@@ -11965,17 +11966,17 @@ type ImageCacheOptions struct {
     // net/http out of apps that show only local pictures; an Open that
     // fetches with http.NewRequestWithContext is a few lines.
     Open func(ctx context.Context, src any) (io.ReadCloser, error)
-    // MaxBytes bounds the encoded bytes read from one source; 0 means
-    // DefaultImageMaxBytes. A longer source fails with an error
+    // MaxBytes bounds the encoded bytes read from one source; 0 or negative
+    // means DefaultImageMaxBytes. A longer source fails with an error
     // wrapping ErrTooLarge.
     MaxBytes int64
     // MaxPixels bounds a picture's width times height, checked before
-    // it is decoded; 0 means DefaultImageMaxPixels. A larger picture
-    // fails with an error wrapping ErrTooLarge.
+    // it is decoded; 0 or negative means DefaultImageMaxPixels. A larger
+    // picture fails with an error wrapping ErrTooLarge.
     MaxPixels int64
     // MaxCacheBytes bounds the decoded pictures kept, at 4 bytes a
-    // pixel; 0 means DefaultImageCacheBytes. The least recently used
-    // go first. A picture larger than the whole bound is returned but
+    // pixel; 0 or negative means DefaultImageCacheBytes. The least recently
+    // used go first. A picture larger than the whole bound is returned but
     // not kept.
     MaxCacheBytes int64
 }
@@ -16808,7 +16809,7 @@ ShowDialogWindow shows d in a window of its own, owned by r's window and modal t
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
 
-Experimental: dialog windows are new in 0.3 and untested on real desktops; see "Dialog windows" in the package doc.
+Experimental: dialog windows are new in 0.3, tried by hand only on Windows 11 and macOS; see "Dialog windows" in the package doc.
 
 <details><summary>Example</summary>
 <p>

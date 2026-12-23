@@ -107,8 +107,8 @@
 // Experimental: see API.md, "Stability and experimental packages". Tested on
 // Linux, including two stores on one file and reloads through fswatch.
 // The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and
-// FSEvents/kqueue through sys/flock and sys/fswatch) compile but are
-// untested on a real machine.
+// FSEvents/kqueue through sys/flock and sys/fswatch) are tested on GitHub's
+// machines, not on a real one.
 package settings
 
 import (

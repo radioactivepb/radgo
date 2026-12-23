@@ -53,8 +53,8 @@ type Options struct {
 	NoPage bool
 
 	// Aspect is the sheet's width divided by its height (for example
-	// 17.0/11 for a landscape tabloid print). Zero means estimate it
-	// from the perspective.
+	// 17.0/11 for a landscape tabloid print). Zero or negative means
+	// estimate it from the perspective.
 	Aspect float64
 
 	// FocalLength35mm is the camera's 35 mm-equivalent focal length in
@@ -63,14 +63,15 @@ type Options struct {
 	// when the sheet is turned about both axes, but a sheet tilted
 	// about one axis only (the usual photo from the edge of a desk)
 	// cannot fix it, and this value is used instead. It assumes the
-	// photo is not cropped. Zero means DefaultFocalLength35mm.
+	// photo is not cropped. Zero or negative means DefaultFocalLength35mm.
 	FocalLength35mm float64
 
 	// NoDeskew keeps any small rotation left after perspective removal.
 	NoDeskew bool
 
 	// MaxSkew is the largest rotation, in degrees, that deskewing
-	// corrects. Zero means 5; values above 45 are treated as 45.
+	// corrects. Zero or negative means 5; values above 45 are treated as
+	// 45.
 	MaxSkew float64
 
 	// Threshold, when above zero, is one global threshold for the
@@ -81,7 +82,7 @@ type Options struct {
 	Threshold float64
 
 	// Despeckle removes ink specks of at most this many pixels. Zero
-	// means 4; set NoDespeckle to keep every speck.
+	// or negative means 4; set NoDespeckle to keep every speck.
 	Despeckle   int
 	NoDespeckle bool
 }

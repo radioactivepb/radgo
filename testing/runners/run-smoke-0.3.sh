@@ -119,6 +119,7 @@ R_ID=(); R_RES=(); R_NOTE=(); R_LOG=()
 CUR=""; LOG=/dev/null; OUT=""; RC=0; TIMED_OUT=0; res=PASS; notes=""
 APP_PIDS=""; APP_PID=""; APP_LOG=""
 SCALE_OUT=""; SCALE_WAS=""; SUDO_COPY=0; INSTALLED=0; SVC_ON=0; SCREENSHOT_MADE=0; HANDS_STARTED=0
+MIMEAPPS_KEPT=0; MIMEAPPS_WAS=""; KEEP_TMP=0
 START_TS=$(date '+%Y-%m-%d %H:%M'); STAMP="$LOGS/.start"
 REPORT="$BASE/smoke-report-$OS-$(date '+%Y-%m-%d').md"
 
@@ -408,17 +409,23 @@ cleanup() {
   stop_apps
   scale_back
   [ "$SVC_ON" = 1 ] && remove_service
-  [ "$INSTALLED" = 1 ] && "$BIN/qa2sys" uninstall >/dev/null 2>&1
+  undo_install
   remove_root_copy
   [ "$HANDS_STARTED" = 1 ] && remove_app_files
   [ "$SCREENSHOT_MADE" = 1 ] && rm -rf "${SHOTS:?}"
-  rm -rf "${BASE:?}/files" "${BASE:?}/tmp"
+  rm -rf "${BASE:?}/files"
+  [ "$KEEP_TMP" = 1 ] || rm -rf "${BASE:?}/tmp"
   rm -f "${BASE:?}/running"
 }
 on_int() {
   trap - INT
   echo; echo "Stopped. Cleaning up and writing the report of what was done."
-  [ -n "$CUR" ] && ! in_list "$CUR" "${R_ID[*]:-}" && record "$CUR" "NOT RUN" "stopped here" "$LOG"
+  # Uninstall and compare now, so that the report has the result.
+  undo_install
+  if [ -n "$CUR" ] && ! in_list "$CUR" "${R_ID[*]:-}"; then
+    if [ "$CUR" = install ] && [ "$res" = FAIL ]; then record "$CUR" FAIL "stopped here; $notes" "$LOG"
+    else record "$CUR" "NOT RUN" "stopped here" "$LOG"; fi
+  fi
   write_report
   echo "Report: $REPORT"
   exit 130
@@ -730,9 +737,9 @@ do_install() {
   for f in "$HOME/.local/bin/qa2sys" "$HOME/.local/share/$APPID"; do
     [ -e "$f" ] && { skip "$f is there already"; return; }
   done
-  keep_mimeapps
+  keep_mimeapps || { skip "could not copy your mimeapps.list, so nothing was installed"; return; }
   INSTALLED=1
-  helper 120 install -command qa2sys || return
+  helper 120 install -command qa2sys || { undo_install; return; }
   limit 60 "$HOME/.local/bin/qa2sys" install status
   has '^running installed copy: yes' || bad "install status does not say it runs from the installed copy"
   mkdir -p "$WORK/qa2"; echo test > "$WORK/qa2/test.qa2"
@@ -746,28 +753,51 @@ do_install() {
 }
 # The install items also look inside the files other programs share.
 # keep_mimeapps copies your mimeapps.list before the install (and only
-# reads it); check_desktop_lists compares it, byte for byte, afterwards.
-keep_mimeapps() {
+# reads it); check_mimeapps compares it afterwards. The file is private:
+# neither its lines nor a diff go into the log or the report.
+mimeapps_state() { # FILE: what it is, apart from its contents
+  if [ -L "$1" ]; then printf 'a link to %s, ending at %s' "$(readlink "$1")" "$(readlink -f "$1")"
+  elif [ -e "$1" ]; then printf 'a file'
+  else printf 'absent'; fi
+  [ ! -e "$1" ] || printf ', mode %s' "$(stat -Lc %a "$1")"
+}
+keep_mimeapps() { # fails when there is no copy to compare with
   local f
   rm -f "${TMP:?}/mimeapps.before"
   f="$(config_dir)/mimeapps.list"
-  [ ! -e "$f" ] || cp "$f" "$TMP/mimeapps.before" || bad "could not copy $f to compare it later"
+  MIMEAPPS_WAS=$(mimeapps_state "$f")
+  [ ! -e "$f" ] || cp "$f" "$TMP/mimeapps.before" 2>>"$LOG" || return 1
+  MIMEAPPS_KEPT=1
+}
+check_mimeapps() {
+  local list now kept same=1
+  [ "$MIMEAPPS_KEPT" = 1 ] || return 0
+  MIMEAPPS_KEPT=0
+  list="$(config_dir)/mimeapps.list"
+  now=$(mimeapps_state "$list")
+  if [ "$now" != "$MIMEAPPS_WAS" ]; then
+    same=0; bad "$list was $MIMEAPPS_WAS before the install and is now $now"
+  fi
+  [ -e "$TMP/mimeapps.before" ] || { [ "$same" = 0 ] || note "mimeapps.list is as before"; return 0; }
+  cmp -s "$TMP/mimeapps.before" "$list" || { same=0; bad "the contents of $list differ from before the install"; }
+  if [ "$same" = 1 ]; then note "mimeapps.list is as before"; return 0; fi
+  # The copy in the work folder goes away with the run: keep one.
+  kept="$LOGS/mimeapps.before-$(date '+%Y-%m-%d-%H%M%S')"
+  cp -p "$TMP/mimeapps.before" "$kept" 2>>"$LOG" || { kept="$TMP/mimeapps.before"; KEEP_TMP=1; }
+  note "the earlier file is saved in $kept"
+  echo "Your mimeapps.list changed. Before the install: $kept  Now: $list"
 }
 check_desktop_lists() {
-  local list cache
-  list="$(config_dir)/mimeapps.list"
+  local cache
   cache="${XDG_DATA_HOME:-${HOME:?}/.local/share}/applications/mimeinfo.cache"
-  if [ -e "$TMP/mimeapps.before" ]; then
-    if cmp -s "$TMP/mimeapps.before" "$list"; then note "mimeapps.list is as before"
-    else
-      bad "$list is not as before the install"
-      diff "$TMP/mimeapps.before" "$list" >> "$LOG" 2>&1
-    fi
-  elif [ -e "$list" ]; then
-    bad "$list was not there before the install and is left"
-    cat "$list" >> "$LOG"
-  fi
+  check_mimeapps
   if grep -qF -- "$APPID.desktop" "$cache" 2>/dev/null; then bad "$cache still lists $APPID.desktop"; fi
+}
+# undo_install: for an install that did not reach its own uninstall.
+undo_install() {
+  [ "$INSTALLED" = 1 ] && "$BIN/qa2sys" uninstall >/dev/null 2>&1
+  INSTALLED=0
+  check_mimeapps
 }
 
 root_process() { [ -n "$1" ] && [ "$(ps -o user= -p "$1" 2>/dev/null | tr -d ' ')" = root ]; }

@@ -486,6 +486,13 @@ func TestModalQuit(t *testing.T) {
 			t.Errorf("%s: modalQuit = %d, want %d", tt.name, got, tt.want)
 		}
 	}
+	// A dialog inside the window is known by the item alone.
+	for _, forModal := range []bool{false, true} {
+		plan := planMenuBar("Feed", file(MenuItem{Label: "Quit", ID: 1, Role: MenuRoleQuit, Disabled: true, ForModal: forModal}))
+		if got := quitForModal(plan); got != forModal {
+			t.Errorf("ForModal %v: quitForModal = %v", forModal, got)
+		}
+	}
 	if got := modalQuit(nil); got != quitNow {
 		t.Errorf("no bar: modalQuit = %d", got)
 	}

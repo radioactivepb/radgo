@@ -58,8 +58,9 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 		chars, plain := ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString()
 		if win.Send("sheetParent") != 0 && quitChord(chars, plain, flags) {
 			// The app may have its own item for it, whose key goes to
-			// the window behind the sheet (#111).
-			if !ev.SendBool("isARepeat") {
+			// the window behind the sheet (#111). One it disabled does
+			// nothing, as in a modal window.
+			if modalQuit(b.menus.plan) != quitNothing && !ev.SendBool("isARepeat") {
 				b.menus.quit()
 			}
 			return true

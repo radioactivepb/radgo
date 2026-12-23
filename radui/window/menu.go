@@ -28,7 +28,7 @@ type MenuItem struct {
 	// ForModal says that the item is Disabled only because a modal dialog
 	// is open, not because the app disabled it. It changes nothing
 	// unless Disabled is set. The Quit item then still answers its keys
-	// in the dialog's window on macOS (see MenuRole). widget.MenuBar sets
+	// while the dialog is open on macOS (see MenuRole). widget.MenuBar sets
 	// it.
 	//
 	// Experimental: new in 0.4.
@@ -54,7 +54,8 @@ type MenuItem struct {
 // window. A Settings or Quit item without a Shortcut gets Command-Comma
 // or Command-Q, and those keys choose it like a click (a MenuEvent);
 // a Shortcut of the app's own is a KeyEvent, as everywhere. While a modal
-// window (Options.Modal) is open, Command-Q asks every window to close,
+// window (Options.Modal) or a dialog inside the window (MenuItem.ForModal)
+// is open, Command-Q asks every window to close,
 // as the standard Quit item does; but it does nothing when the Quit item
 // that has the key is disabled (other than for the dialog's sake, see
 // MenuItem.ForModal), and when another of the app's items has

@@ -109,8 +109,9 @@
 // open, such as "a:b" and "aux". Two names that differ only in case, or in how
 // an accent is written, cannot both exist on some systems; the second one is
 // then reported too. Hard links become separate files. If several of them are
-// deleted on the side where they are separate, each sync deletes one of the
-// links on the other side and reports the rest with ErrChanged.
+// deleted on the side where they are separate, a sync may delete only one of
+// the links on the other side and report the rest with ErrChanged, for the
+// next ones.
 //
 // Names that start with ".filesync-" belong to this package. On drives that
 // cannot store extended attributes, such as USB sticks with FAT or exFAT,

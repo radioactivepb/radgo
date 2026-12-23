@@ -18,6 +18,9 @@ func (b *cocoaBackend) pollSheets() {
 	top := darwin.ID(0) // a window with a sheet
 	for _, cw := range b.windows {
 		sheet := cw.win.Send("attachedSheet") != 0
+		if cw.w.sheet && !sheet {
+			b.keyBack(cw.win) // the sheet had the keyboard
+		}
 		cw.w.sheet = sheet
 		if sheet && cw.inContent && len(cw.held) == 0 {
 			cw.leave() // the pointer is the sheet's now, its shape too

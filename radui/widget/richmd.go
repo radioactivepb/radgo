@@ -620,6 +620,11 @@ func (t *mdOut) place(n *markdown.Node, f ParagraphFormat) {
 }
 
 func (t *mdOut) item(f ParagraphFormat, a, b int) {
+	// The item's text, or nil: line breaks alone have no Markdown form.
+	p := &markdown.Node{Kind: markdown.Paragraph}
+	if t.inlines(p, a, b); p.FirstChild == nil {
+		p = nil
+	}
 	depth := min(f.Indent, len(t.stack))
 	t.stack = t.stack[:min(len(t.stack), depth+1)]
 	if len(t.stack) == depth+1 && t.stack[depth].list.List.Ordered != f.Ordered {
@@ -644,7 +649,7 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 			start = f.start - 1
 		}
 		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: start, Tight: true, BulletChar: '-', Delimiter: '.'}}
-		if depth > 0 && (a == b || f.Ordered && start != 1) {
+		if depth > 0 && (p == nil || f.Ordered && start != 1) {
 			// A nested list starting with an empty item, or numbered
 			// from other than 1, cannot follow a paragraph line in a
 			// tight list: it would make a heading or run on.
@@ -658,17 +663,13 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 		t.stack = append(t.stack, mdLevel{list: l})
 	}
 	it := &markdown.Node{Kind: markdown.Item, Task: f.Task, Checked: f.Checked}
-	if a == b && f.Task {
+	switch {
+	case p != nil:
+		it.AppendChild(p)
+	case f.Task:
 		// A task box needs a paragraph to sit before; without one it
 		// would land on a nested item's line.
 		it.AppendChild(&markdown.Node{Kind: markdown.Paragraph})
-	}
-	if a < b {
-		p := &markdown.Node{Kind: markdown.Paragraph}
-		t.inlines(p, a, b)
-		if p.FirstChild != nil {
-			it.AppendChild(p)
-		}
 	}
 	t.stack[depth].list.AppendChild(it)
 	t.stack[depth].item = it

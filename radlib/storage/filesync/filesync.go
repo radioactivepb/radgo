@@ -247,6 +247,7 @@ type Plan struct {
 	journal []aside         // from earlier runs
 	found   map[heldAt]bool // files of ours moved aside, by the name without folder
 	dropped []string        // paths whose records go first
+	spared  []string        // the same, but not if the plan is refused
 	// Moves that the state is to remember, and those that are over.
 	addMoved, delMoved []moved
 	roots              [2]node

@@ -63,12 +63,18 @@ func fileNumber(fi fs.FileInfo) (dev, ino uint64) {
 
 const fuseMagic = 0x65735546
 
-// renameFlagsWork reports whether the file system of the open folder fd can
-// be trusted with the flags of a rename. Some FUSE drivers, such as that for
-// exFAT, take them and rename all the same, which replaces a file.
-func renameFlagsWork(fd uintptr) bool {
+// exchangeWorks reports whether the file system of d can be trusted with
+// RENAME_EXCHANGE. Some FUSE drivers, such as that for exFAT, take the flag
+// and rename all the same, which replaces a file. RENAME_NOREPLACE is safe
+// everywhere: the kernel itself looks first, with the folders locked.
+func exchangeWorks(d *folder) bool {
+	f, err := d.root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
 	var st syscall.Statfs_t
-	return syscall.Fstatfs(int(fd), &st) == nil && uint32(st.Type) != fuseMagic
+	return syscall.Fstatfs(int(f.Fd()), &st) == nil && uint32(st.Type) != fuseMagic
 }
 
 // stableNumbers reports whether files on the file system of f keep their

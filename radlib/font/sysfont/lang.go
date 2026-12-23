@@ -131,6 +131,9 @@ var installedFonts = func() *Index {
 	return NewIndex(nil, nil) // not a platform with fontconfig
 }
 
+// has reports whether family is installed.
+func (x *Index) has(family string) bool { return len(x.byFamily[foldKey(family)]) > 0 }
+
 // lacks reports whether family is installed and none of its fonts has
 // all of letters.
 func (x *Index) lacks(family, letters string) bool {

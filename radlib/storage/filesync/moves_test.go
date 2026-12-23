@@ -575,6 +575,14 @@ func TestOneOfTwoDeleted(t *testing.T) {
 			move(p, "d", "e")
 			p.rename(p.b, "e", "f")
 		}},
+		{"new moved on, that sync cut off early, deleted", func(p *memPair) {
+			move(p, "d", "e")
+			p.rename(p.b, "e", "f")
+			if !p.cutAt(66, "killed") { // the state is written, no copy is done
+				p.t.Fatal("not cut off")
+			}
+			p.b.removeAll("f")
+		}},
 		{"two moves, new deleted", func(p *memPair) {
 			move(p, "d", "e")
 			move(p, "e", "f")
@@ -1014,7 +1022,8 @@ func TestOneOfTwoWithErrors(t *testing.T) {
 
 // TestDuplicatesKeepContent moves files and folders on A and interrupts the
 // syncs. Wherever B then has files twice, its user may delete or move one of
-// the two. No content is lost.
+// the two. No content is lost. Each is deleted once only, and not after it was
+// moved on: the package docs have among their limits what can happen then.
 func TestDuplicatesKeepContent(t *testing.T) {
 	deleted := 0
 	eachWorld(t, 200, func(t *testing.T, seed int64) {
@@ -1031,6 +1040,7 @@ func TestDuplicatesKeepContent(t *testing.T) {
 		}
 		w.settle()
 		all := contents(w.mem[A])
+		once := map[string]bool{} // what was deleted, or moved on B
 		names := 0
 		move := func(side Side) {
 			w.pass()
@@ -1040,6 +1050,11 @@ func TestDuplicatesKeepContent(t *testing.T) {
 			}
 			names++
 			q := join(d, fmt.Sprint("new", names))
+			for f, c := range w.mem[side].files(false) {
+				if side == B && (f == p || strings.HasPrefix(f, p+"/")) {
+					once[c] = true
+				}
+			}
 			w.logf("user %v: rename %s to %s: %v", side, p, q, w.mem[side].rename(p, q))
 		}
 		for range 8 {
@@ -1061,9 +1076,16 @@ func TestDuplicatesKeepContent(t *testing.T) {
 					left[c] = true
 				}
 				for q, c := range w.mem[B].files(false) {
-					twice = twice && (rest[q] == c || left[c] || strings.HasSuffix(q, "/"))
+					if rest[q] != c && !strings.HasSuffix(q, "/") {
+						twice = twice && left[c] && !once[c]
+					}
 				}
 				if twice {
+					for q, c := range w.mem[B].files(false) {
+						if rest[q] != c && !strings.HasSuffix(q, "/") {
+							once[c] = true
+						}
+					}
 					w.pass()
 					deleted++
 					w.logf("user B: delete %s", p)

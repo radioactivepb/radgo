@@ -65,7 +65,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
 - Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). The last changes for #105 have run on GitHub's machines only; #151 lists what they leave and what to try by hand.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
-- 0.3.1: open are #153 and #154 (both low). The tag needs Josh's yes.
+- 0.3.1: open are #153, #154 (both low), #157 (ready on `v0.3.1-appimage-env`), #158, #160 (test fix ready on `v0.3.1-resize-test-settle`) and #159. The tag needs Josh's yes.
 
 ### 0.4 (`v0.4`)
 

@@ -426,6 +426,18 @@ func TestRepeats(t *testing.T) {
 		{"a repeated line", "$ " + strings.Repeat("Downloading package 12 of 40 ", 30), true},
 		{"a repeated line with a counter", "$ " + strings.Repeat("progress: 100% of the file  ", 9) + strings.Repeat("progress: 101% of the file  ", 9), true},
 		{"the same word typed again and again", "$ echo " + strings.Repeat("word ", 60), true},
+		{"numbered paths", "$ ls " + func() (l string) {
+			for i := range 60 {
+				l += fmt.Sprintf("/home/user/projects/photos/2026/december/img_%04d.jpeg ", i)
+			}
+			return l
+		}(), false},
+		{"long numbered paths", "$ ls " + func() (l string) {
+			for i := range 30 {
+				l += fmt.Sprintf("/srv/data/archive/backups/weekly/%s/snapshot-%05d.tar.zst ", strings.Repeat("x", 90), i)
+			}
+			return l
+		}(), false},
 		{"prose", "$ git commit -m 'the quick brown fox jumps over the lazy dog and then " +
 			"runs back home before the rain starts falling on the old tin roof again'", false},
 	} {

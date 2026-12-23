@@ -293,7 +293,10 @@ func (s *Screen) dropCopy(size int) {
 //
 // The start is left out, where a prompt would be. The rest counts as
 // repeating when, moved by some period of up to repeatMax characters,
-// nearly all of it falls on itself.
+// it falls on itself but for fewer than one character in two rounds
+// (and in 64 characters):
+// a counter that changes once does not hide the repeating, and a list
+// of numbered names, which differ in every round, is not one.
 func repeats(text []rune) bool {
 	const lead, window, repeatMax = 64, 2048, 256
 	t := text
@@ -312,7 +315,7 @@ func repeats(text []rune) bool {
 				same++
 			}
 		}
-		if n := len(t) - p; same*100 >= n*97 {
+		if n := len(t) - p; (n-same)*max(2*p, 64) < n {
 			return true
 		}
 	}

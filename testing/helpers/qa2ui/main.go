@@ -22,6 +22,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "qa2", AppID: "win.radon.radui.qa2", Width: 1000, Height: 480})
 	if err != nil {
 		log.Fatal(err)

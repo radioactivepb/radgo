@@ -18,6 +18,7 @@ The loop is explicit: the app polls for events, draws into the window's framebuf
 
 ```
 app := window.NewApp()
+defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "demo", Width: 800, Height: 600})
 for app.Running() {
 	for ev := range app.Poll() {

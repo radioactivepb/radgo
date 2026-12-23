@@ -23,6 +23,7 @@ func main() {
 	flag.Parse()
 
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "demo", Width: 800, Height: 600, AppID: "radui-demo"})
 	if err != nil {
 		log.Fatal(err)

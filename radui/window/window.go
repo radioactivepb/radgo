@@ -364,7 +364,9 @@ func (a *App) PrimarySelection() (text string, ok bool) {
 // errAppClosed is NewWindow's error after App.Close.
 var errAppClosed = errors.New("window: app is closed")
 
-// Close closes every window and the connection.
+// Close closes every window and the connection, and removes the temporary
+// files of drops and drags. Call it when the loop has ended, also when all
+// windows are closed already.
 func (a *App) Close() {
 	for len(a.windows) > 0 {
 		a.windows[0].Close()

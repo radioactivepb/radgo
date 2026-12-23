@@ -152,6 +152,7 @@ import (
 
 func main() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "demo", Width: 800, Height: 600, AppID: "demo"})
 	if err != nil {
 		log.Fatal(err)
@@ -292,6 +293,7 @@ GNOME apply them.
 
 ```go
 app := window.NewApp()
+defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "hello", Width: 400, Height: 200})
 theme, _ := widget.NewTheme(widget.Light) // loads the system UI fonts
 root := widget.NewRoot(w, theme)

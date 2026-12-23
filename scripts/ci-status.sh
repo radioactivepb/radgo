@@ -17,6 +17,9 @@
 # GitHub owner (default radioactivepb). Tokens are passed to curl on stdin,
 # never on the command line, and never printed.
 #
+# GitHub is searched by the commit's own hash and, in the newest 100 runs,
+# by the "Mirrored-from:" line of the cleaned mirror (its hashes differ).
+#
 # The mirror syncs a few seconds to minutes after a Forgejo push, so right
 # after a push the GitHub side may show no runs yet.
 #
@@ -66,7 +69,13 @@ if [ -z "$gh_via" ]; then
 	echo "GitHub not read: set RADON_GH_TOKEN or sign in with gh" >&2
 	rows+=("github	(not read: no RADON_GH_TOKEN and gh not signed in)	missing	-")
 	: > "$tmp/gh-runs"
-elif gh_ "actions/runs?head_sha=$sha&per_page=100" > "$tmp/gh-list"; then
+elif gh_ "actions/runs?head_sha=$sha&per_page=100" > "$tmp/gh-exact" &&
+	gh_ "actions/runs?per_page=100" > "$tmp/gh-recent"; then
+	# The cleaned mirror has its own hashes; scripts/mirror-github.sh ends
+	# each commit message with the Forgejo commit it came from.
+	jq -s --arg s "$sha" '{workflow_runs: (.[0].workflow_runs + [.[1].workflow_runs[]
+		| select((.head_commit.message // "") | contains("Mirrored-from: " + $s))] | unique_by(.id))}' \
+		"$tmp/gh-exact" "$tmp/gh-recent" > "$tmp/gh-list"
 	jq -c '[.workflow_runs[]] | sort_by(.run_number) | reverse | unique_by(.name)[]' "$tmp/gh-list" > "$tmp/gh-runs"
 else
 	rows+=("github	(mirror $RADON_GH_OWNER/$repo not reachable: token or repository missing)	missing	-")

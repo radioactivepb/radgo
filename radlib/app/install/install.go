@@ -13,13 +13,12 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/internal/appid"
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
-	"git.radon.win/radon/radgo/radlib/internal/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
@@ -335,53 +334,16 @@ func Relaunch(inst *Installation, args ...string) error {
 
 // checkID applies SR0 M1 to an app ID.
 func checkID(id string) error {
-	bad := func(why string) error { return fmt.Errorf("install: App.ID %q is not a reverse-DNS ID: %s", id, why) }
-	if id == "" || len(id) > 128 {
-		return bad("1 to 128 bytes")
-	}
-	labels := strings.Split(id, ".")
-	if len(labels) < 2 {
-		return bad("needs at least one dot")
-	}
-	for _, l := range labels {
-		if l == "" {
-			return bad("empty label")
-		}
-		if l[0] == '-' {
-			return bad("label starts with -")
-		}
-		for i := 0; i < len(l); i++ {
-			c := l[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
-				return bad("only letters, digits, '.', '_' and '-'")
-			}
-		}
+	if err := appid.ID(id); err != nil {
+		return fmt.Errorf("install: App.ID %q is not a reverse-DNS ID: %w", id, err)
 	}
 	return nil
 }
 
 // checkComponent applies SR0 M1 to a name used as one path component.
 func checkComponent(what, s string) error {
-	bad := func(why string) error { return fmt.Errorf("install: %s %q: %s", what, s, why) }
-	switch {
-	case s == "" || len(s) > 64:
-		return bad("must be 1 to 64 bytes")
-	case !utf8.ValidString(s):
-		return bad("not valid UTF-8")
-	case s == "." || s == "..":
-		return bad("not a name")
-	case strings.ContainsAny(s, `/\:*?"<>|`):
-		return bad(`contains one of / \ : * ? " < > |`)
-	case strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.HasPrefix(s, " "):
-		return bad("starts with a space or ends with a dot or space")
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
-			return bad("contains a control character")
-		}
-	}
-	if winname.Reserved(s) {
-		return bad("is a Windows device name")
+	if err := appid.Name(s); err != nil {
+		return fmt.Errorf("install: %s %q: %w", what, s, err)
 	}
 	return nil
 }
@@ -394,8 +356,8 @@ func checkApp(a *App) error {
 		return err
 	}
 	for what, s := range map[string]string{"App.Version": a.Version, "App.Publisher": a.Publisher, "App.Summary": a.Summary, "App.Homepage": a.Homepage} {
-		if len(s) > 1024 || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
-			return fmt.Errorf("install: %s must be valid UTF-8 of at most 1024 bytes without control characters", what)
+		if err := appid.Text(s); err != nil {
+			return fmt.Errorf("install: %s %w", what, err)
 		}
 	}
 	for _, c := range a.Categories {

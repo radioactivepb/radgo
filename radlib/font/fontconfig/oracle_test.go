@@ -3,6 +3,8 @@ package fontconfig
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -68,6 +70,68 @@ func TestOracleFcPattern(t *testing.T) {
 			r := renderingOf(q)
 			if gotR, wantR := renderLine(r), strings.TrimSpace(rendLine); gotR != wantR {
 				t.Errorf("%s:lang=%s rendering\n got %s\nwant %s", g, lang, gotR, wantR)
+			}
+		}
+	}
+}
+
+// TestOracleBindings compares the bindings of the resulting families with
+// those fc-pattern prints without a format, as "Name"(s) or "Name"(w).
+func TestOracleBindings(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if err := os.WriteFile(file, []byte(bindingConf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name := regexp.MustCompile(`"([^"]*)"\((.)\)`)
+	for _, conf := range []string{"", file} { // the system's, the test's
+		if conf != "" {
+			t.Setenv("FONTCONFIG_FILE", conf)
+		}
+		cfg, err := Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Files()) == 0 {
+			continue
+		}
+		for _, g := range []string{"sans-serif", "monospace", "emoji", "Helvetica", "Arial", "Courier New", "Unknown Family", "One", "Two", "Three"} {
+			for _, lang := range []string{"en", "ja", "ar"} {
+				cmd := exec.Command(bin, "-c", strings.ReplaceAll(g, "-", `\-`)+":lang="+lang)
+				cmd.Env = append(os.Environ(), "FC_LANG="+lang)
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("fc-pattern %s:lang=%s: %v", g, lang, err)
+				}
+				var strong, weak []string
+				for _, line := range strings.Split(string(out), "\n") {
+					if !strings.HasPrefix(line, "\tfamily:") {
+						continue
+					}
+					found := name.FindAllStringSubmatch(line, -1)
+					for _, b := range []string{"s", "w"} {
+						list := &strong
+						if b == "w" {
+							list = &weak
+						}
+						for _, m := range found {
+							same := func(s string) bool { return strings.EqualFold(s, m[1]) }
+							if m[2] == b && !slices.ContainsFunc(strong, same) && !slices.ContainsFunc(weak, same) {
+								*list = append(*list, m[1])
+							}
+						}
+					}
+				}
+				gs, gw := cfg.substituteBound(Pattern{Families: []string{g}, Lang: lang})
+				if !slices.Equal(gs, strong) || !slices.Equal(gw, weak) {
+					t.Errorf("%q %s:lang=%s\n got %q, %q\nwant %q, %q", conf, g, lang, gs, gw, strong, weak)
+				}
 			}
 		}
 	}

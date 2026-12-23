@@ -665,7 +665,11 @@ func (e *RichEditor) spanStyle(th *Theme, r richRun, size float64, style FontSty
 	}
 	st.Strikethrough = r.f&FormatStrikethrough != 0
 	if r.link != nil {
-		st.Color, st.Underline, st.Data = th.Accent, true, r.link
+		bg := th.Field
+		if st.Background.A != 0 {
+			bg = over(st.Background, bg)
+		}
+		st.Color, st.Underline, st.Data = th.linkColor(bg), true, r.link
 	}
 	if r.img != nil {
 		e.loadImage(r.img)

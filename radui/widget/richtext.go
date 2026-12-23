@@ -24,7 +24,8 @@ type Span struct {
 	// if not 0, multiplies the theme's size instead (headings).
 	Size, Scale float64
 	// Color is the text colour; zero is the theme's text colour, or its
-	// muted colour when Muted is set, or the accent for links.
+	// muted colour when Muted is set, or the accent for links, lightened or
+	// darkened as far as it takes to read it (4.5 to 1).
 	Color gfx.Color
 	Muted bool
 	// Background fills behind the text (inline code, highlights).
@@ -293,7 +294,8 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 		if st.Color.A == 0 {
 			switch {
 			case s.Link != nil:
-				st.Color = th.Accent
+				bg := th.pageColor()
+				st.Color = th.linkColor(over(s.Background, bg))
 			case s.Muted || s.Image != nil:
 				st.Color = th.TextMuted
 			}

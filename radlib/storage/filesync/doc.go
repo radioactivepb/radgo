@@ -131,9 +131,9 @@
 // file in both places. If one of the two is then deleted there, the other one
 // stays and is copied back in the sync after the next. In a few cases both
 // go: when the old place cannot be read in the next sync, when it got a new
-// file on the side of the move, or when the file was moved again on the other
-// side and that sync was stopped too. The old versions have the file then,
-// unless Options.KeepOld is negative.
+// file on the side of the move, or when the file was moved again, that sync
+// was stopped too, and then the newest copy or two of the three are deleted.
+// The old versions have the file then, unless Options.KeepOld is negative.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

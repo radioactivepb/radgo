@@ -672,7 +672,7 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
 		}
 		if n.Text != nil && o.Text != nil {
-			a.textEvents(path, o.Text, n.Text)
+			a.textEvents(path, o.Text, n.Text, n.Role == RoleTerminal)
 		}
 	}
 	// A new notification (a toast) says it is showing, which is what
@@ -687,13 +687,21 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 	}
 }
 
-// textEvents reports the changed middle of the text, in characters.
-func (a *Adapter) textEvents(path string, o, n *Text) {
+// textEvents reports the changed middle of the text, in characters. In
+// a terminal, the lines that scrolled off the top are reported first.
+func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 	if o.Value == n.Value && !slices.Equal(o.Runs, n.Runs) {
 		a.emit(path, evObject, "TextAttributesChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 	if o.Value != n.Value {
-		at, del, ins := textChange(o.Value, n.Value)
+		ov := o.Value
+		if terminal {
+			if gone := scrolledOff(ov, n.Value); gone != "" {
+				a.emit(path, evObject, "TextChanged", "delete", 0, int32(utf8.RuneCountInString(gone)), dbus.Variant{Sig: "s", Value: eventText(gone)})
+				ov = ov[len(gone):]
+			}
+		}
+		at, del, ins := textChange(ov, n.Value)
 		if del != "" {
 			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
 		}
@@ -783,6 +791,9 @@ func (a *Adapter) serve(m *dbus.Message) {
 	if !ok {
 		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
 		return
+	}
+	if req != nil && a.o.OnRequest == nil && sig == "b" {
+		out = []any{false} // nobody will do it
 	}
 	out, _ = cleanList(out, cleanValue)
 	if err := a.bus.c.ReplyValues(m, sig, out...); err != nil {

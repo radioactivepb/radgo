@@ -262,7 +262,7 @@ type memSink struct {
 func (s *memSink) Write(b []byte) (int, error) {
 	if s.t.d.free >= 0 {
 		if s.t.d.free < int64(len(b)) {
-			return 0, full(syscall.ENOSPC)
+			return 0, errFull // each system has an error of its own for it
 		}
 		s.t.d.free -= int64(len(b))
 	}

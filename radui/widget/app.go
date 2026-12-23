@@ -59,15 +59,20 @@ type AppOptions struct {
 	//		return // the running copy has our arguments
 	//	}
 	//
-	// When that copy is quitting (its loop has ended and it may still
-	// be saving), or ends before it has given them to OnOpen, this one
-	// waits for it to release the lock and runs in its place, or hands
-	// them to the launch that got there first. This takes at most 30
-	// seconds. When the copy still holds the lock then, or sending to
-	// it fails in another way, RunApp returns an error that does not
-	// match instance.ErrRunning (and wraps the sending error), so main
-	// reports it rather than exiting as if the running copy had the
-	// arguments.
+	// When that copy is quitting (its loop has ended), or ends before it
+	// has given them to OnOpen, this one waits for it to release the
+	// lock and runs in its place, or hands them to the launch that got
+	// there first. This takes at most 30 seconds. When the copy still
+	// holds the lock then, or sending to it fails in another way, RunApp
+	// returns an error that does not match instance.ErrRunning (and
+	// wraps the sending error), so main reports it rather than exiting
+	// as if the running copy had the arguments. A copy whose UI
+	// goroutine hangs for 25 seconds with the arguments in hand counts
+	// as having them.
+	//
+	// The lock ends when RunApp returns. Save in Root.OnClose what
+	// the next copy reads, not after RunApp, or use a loop of your own
+	// (app/instance, "Programs with a loop of their own").
 	//
 	// In the running copy each message goes to OnOpen on the UI
 	// goroutine, and then, unless OnOpen returns false, the window is
@@ -289,17 +294,21 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 // first window's, when r has no App), raises that Root's window when
 // onOpen asks (or is nil), and replies. It returns when inst stops
 // listening or closes. A message whose function never runs, because the
-// loop ended first, or runs in the loop's last turn, gets no reply: none
-// at all after StopListening (App.run), so the sender tries again. A
+// loop ended first, gets no reply: none at all after StopListening
+// (App.run), so the sender tries again. In what looks like the loop's
+// last turn it waits for the next, which comes only when something else
+// has opened a window. A
 // function posted to r still runs after r's window has closed
 // (Root.Post), while the loop runs.
 func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instance.Message) bool) {
 	for m := range inst.Messages() {
-		r.Post(func() {
+		var open func()
+		open = func() {
 			to := r
 			a := r.App()
 			if a != nil && a.ending != nil && a.ending() {
-				return // nothing would show what onOpen opens
+				r.Post(open) // nothing would show what onOpen opens now
+				return
 			}
 			defer m.Reply(nil)
 			if a != nil {
@@ -319,6 +328,7 @@ func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instanc
 			if w := to.Window(); raise && w != nil {
 				w.Activate(m.ActivationToken)
 			}
-		})
+		}
+		r.Post(open)
 	}
 }

@@ -350,9 +350,16 @@ func (in *Instance) accept() {
 // maxFrame bounds one message.
 const maxFrame = 16 << 20
 
+// connTimeout is how long a connection may take until its message is
+// read and taken, and writeTimeout how long sending the reply may.
+// connTimeout is a variable for tests.
+var connTimeout = 30 * time.Second
+
+const writeTimeout = 10 * time.Second
+
 func (in *Instance) serve(c net.Conn) {
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(30 * time.Second))
+	c.SetDeadline(time.Now().Add(connTimeout))
 	// Close and StopListening must not wait for a peer that is silent.
 	stop := make(chan struct{})
 	defer close(stop)
@@ -400,6 +407,9 @@ func (in *Instance) serve(c net.Conn) {
 		}
 	case <-time.After(25 * time.Second):
 	}
+	// The time for reading may be up when the message was taken late; a
+	// connection closed without the reply would look like quitting.
+	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	writeFrame(c, data)
 }
 
@@ -569,8 +579,9 @@ var startTimeout = 30 * time.Second
 // When the instance that holds the lock can't be reached or doesn't
 // answer in that time, the error says why and does not match ErrRunning,
 // since nobody may have the arguments (before 0.4 it did). An instance
-// that has taken them and then calls Close without a Reply counts as
-// having answered.
+// that has taken them counts as having answered when it then calls Close
+// without a Reply, and also after 25 seconds without one (see Reply), so
+// one that hangs after taking them gives ErrRunning.
 func Start(id string, args []string) (*Instance, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()

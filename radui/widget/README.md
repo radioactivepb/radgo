@@ -3529,15 +3529,20 @@ type AppOptions struct {
     //		return // the running copy has our arguments
     //	}
     //
-    // When that copy is quitting (its loop has ended and it may still
-    // be saving), or ends before it has given them to OnOpen, this one
-    // waits for it to release the lock and runs in its place, or hands
-    // them to the launch that got there first. This takes at most 30
-    // seconds. When the copy still holds the lock then, or sending to
-    // it fails in another way, RunApp returns an error that does not
-    // match instance.ErrRunning (and wraps the sending error), so main
-    // reports it rather than exiting as if the running copy had the
-    // arguments.
+    // When that copy is quitting (its loop has ended), or ends before it
+    // has given them to OnOpen, this one waits for it to release the
+    // lock and runs in its place, or hands them to the launch that got
+    // there first. This takes at most 30 seconds. When the copy still
+    // holds the lock then, or sending to it fails in another way, RunApp
+    // returns an error that does not match instance.ErrRunning (and
+    // wraps the sending error), so main reports it rather than exiting
+    // as if the running copy had the arguments. A copy whose UI
+    // goroutine hangs for 25 seconds with the arguments in hand counts
+    // as having them.
+    //
+    // The lock ends when RunApp returns. Save in Root.OnClose what
+    // the next copy reads, not after RunApp, or use a loop of your own
+    // (app/instance, "Programs with a loop of their own").
     //
     // In the running copy each message goes to OnOpen on the UI
     // goroutine, and then, unless OnOpen returns false, the window is

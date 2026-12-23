@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -132,5 +133,75 @@ func TestRunAppMessageAtQuit(t *testing.T) {
 			t.Errorf("last turn %v: the sender still waits", lastTurn)
 		}
 		inst.Close()
+	}
+}
+
+// openWindowsApp runs while one of its windows is open, as window.App.
+type openWindowsApp struct {
+	*fakeApp
+	hosts []*closableHost
+}
+
+func (o *openWindowsApp) Running() bool {
+	return slices.ContainsFunc(o.hosts, func(h *closableHost) bool { return !h.closed.Load() })
+}
+
+// A message that runs while no window is open is not lost when a function
+// posted after it opens one, so that the loop goes on.
+func TestRunAppMessageBetweenWindows(t *testing.T) {
+	o := appInstanceDir(t)
+	const id = "win.radon.radui.TestRunAppMessageBetweenWindows"
+	inst, err := instanceLock(t, id, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	app := &openWindowsApp{fakeApp: newFakeApp()}
+	a := lastWindowApp(t, app.fakeApp)
+	a.newHost = func(window.Options) (Host, error) {
+		h := &closableHost{testHost: newTestHost(10, 10), app: app.fakeApp}
+		app.hosts = append(app.hosts, h)
+		return h, nil
+	}
+	build := func(*Root) Widget { return nil }
+	root, err := a.OpenWindow(window.Options{}, build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Post(func() { app.hosts[0].closed.Store(true) })
+	opened := 0
+	go serveInstance(inst, root, func(*Root, *instance.Message) bool {
+		opened++
+		a.Quit()
+		return false
+	})
+	res := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res <- instance.Send(ctx, id, o, instance.NewMessage([]string{"report.txt"}))
+	}()
+	posted := func() int {
+		root.postMu.Lock()
+		defer root.postMu.Unlock()
+		return len(root.posted)
+	}
+	for end := time.Now().Add(10 * time.Second); posted() < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no message")
+		}
+	}
+	root.Post(func() {
+		if _, err := a.OpenWindow(window.Options{}, build); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := a.run(ctx, app, &RunOptions{NoAccess: true}, inst); err != nil {
+		t.Errorf("run: %v", err)
+	}
+	if err := <-res; err != nil || opened != 1 {
+		t.Errorf("Send: %v, OnOpen called %d times", err, opened)
 	}
 }

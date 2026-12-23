@@ -154,6 +154,50 @@ func (s *Screen) redrawClears() bool {
 	return true
 }
 
+// promptClears is an erase of the whole screen from its top-left
+// corner by a shell at its prompt, with no size waiting: Ctrl+L, or
+// bash from 5.3 on before each drawing of a line taller than the
+// window, at every key. The shell draws its prompt and line again from
+// the top after it. What is not that drawing is output, and is kept:
+// rows of the screen above where the drawing started go into the
+// history. What is the drawing goes, also its rows that are in the
+// history, where a line taller than the window would leave its top
+// again each time. After output of something else it is not known
+// which rows are which, and the whole screen is kept. It reports
+// whether it has seen to what is kept.
+//
+// A shell that has bracketed paste on is known to be at its prompt. One
+// that never had it on is taken to be only while no output has come
+// since it drew: what clears after that may be any program, over and
+// over.
+func (s *Screen) promptClears() bool {
+	d := &s.prompt
+	if !d.set || d.partial || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	if !s.modes.BracketedPaste && (s.pasteSeen || d.moved) {
+		return false
+	}
+	if d.moved {
+		s.keepCleared()
+		return true
+	}
+	bound, total := d.at.Line, s.hist.total
+	if d.at.Col > 0 {
+		bound++ // the row is shared with the end of a command's output
+	}
+	if lo := max(bound, s.FirstLine()); lo < total {
+		s.dropHistoryFrom(lo, nil)
+	} else if y := bound - total; y > 0 {
+		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
+	}
+	s.endHistoryLine()
+	own := d.own
+	s.promptStarts(false)
+	s.prompt.own, s.prompt.first = own, s.eraseStartsPrompt
+	return true
+}
+
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to
 // print the first character of its new drawing.
 func (s *Screen) redrawResize() {

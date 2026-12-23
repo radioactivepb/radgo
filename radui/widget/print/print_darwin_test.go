@@ -272,20 +272,21 @@ func TestPrintContextE2E(t *testing.T) {
 	a := startApp(t)
 	for _, parent := range []string{a.parent, ""} {
 		a.do(func() { a.gap = 0 })
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithCancel(context.Background())
 		c := start(func() (*Setup, error) { return PDF(ctx, testPDF(t, 1), &Options{Parent: parent}) })
 		if parent != "" {
 			a.sheet()
+			a.do(func() { a.gap = 0 }) // the first panel takes a while to make
 		}
+		time.AfterFunc(3*time.Second, cancel)
 		r := a.result(c)
-		cancel()
 		a.do(func() {
 			// Without a parent the panel's own loop runs.
 			if stood := a.gap > time.Second; stood != (parent == "") {
 				t.Errorf("parent %q: the app stood still for %v", parent, a.gap)
 			}
 		})
-		if !errors.Is(r.err, context.DeadlineExceeded) {
+		if !errors.Is(r.err, context.Canceled) {
 			t.Errorf("parent %q: err %v, want the context's", parent, r.err)
 		}
 		time.Sleep(700 * time.Millisecond) // the sheet slides out
@@ -332,6 +333,8 @@ func TestPrintWindowClosedPrintingE2E(t *testing.T) {
 		}
 	case r := <-c:
 		t.Fatalf("print returned %v before the job ran", r.err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("Return in the panel did not start the job")
 	}
 	a.do(func() { a.win.Close() })
 	if r := a.result(c); r.err != nil {

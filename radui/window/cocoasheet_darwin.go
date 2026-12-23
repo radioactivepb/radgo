@@ -52,8 +52,8 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 	if typ == evKeyDown {
 		b.sheetKey = uint16(ev.SendUint("keyCode")) + 1
 		flags := ev.SendUint("modifierFlags")
-		plain := ev.Send("charactersIgnoringModifiers").GoString()
-		if quitChord(ev.Send("characters").GoString(), plain, flags) {
+		chars, plain := ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString()
+		if win.Send("sheetParent") != 0 && quitChord(chars, plain, flags) {
 			// The app may have its own item for it, whose key goes to
 			// the window behind the sheet (#111).
 			if !ev.SendBool("isARepeat") {
@@ -61,7 +61,7 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 			}
 			return true
 		}
-		if sel := editAction(plain, flags); sel != "" &&
+		if sel := editAction(chars, plain, flags); sel != "" &&
 			b.nsapp.SendBool("sendAction:to:from:", darwin.Sel(sel), darwin.ID(0), darwin.ID(0)) {
 			return true
 		}
@@ -73,10 +73,11 @@ func (b *cocoaBackend) nativeKeys(ev darwin.ID, typ uint64) bool {
 // editAction is the text editing action of a Command key. Cocoa's text
 // fields leave these keys to an Edit menu with such items, which the
 // app's own menus do not have.
-func editAction(plain string, flags uint64) string {
+func editAction(chars, plain string, flags uint64) string {
+	letter := strings.ToLower(commandLetter(chars, plain))
 	switch flags & (nsShift | nsControl | nsOption | nsCommand) {
 	case nsCommand:
-		switch strings.ToLower(plain) {
+		switch letter {
 		case "x":
 			return "cut:"
 		case "c":
@@ -89,7 +90,7 @@ func editAction(plain string, flags uint64) string {
 			return "undo:"
 		}
 	case nsCommand | nsShift:
-		if strings.ToLower(plain) == "z" {
+		if letter == "z" {
 			return "redo:"
 		}
 	}
@@ -107,12 +108,16 @@ func (cw *cocoaWindow) endSheets() {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	b := cw.b
+	if b.loop.Held(uintptr(cw.win)) {
+		// The loop below takes the key-ups the other windows wait for.
+		defer b.modalEnded()
+	}
 	for b.loop.Held(uintptr(cw.win)) {
 		pool := darwin.PoolPush()
 		date := darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", 0.05)
 		ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:", ^uint64(0), date, b.mode, true)
-		// Only the sheet gets its events: the app is not reading any.
-		if ev != 0 && b.windowFor(ev.Send("window")) == nil {
+		// The app is not reading any input: only the sheet gets some.
+		if ev != 0 && (b.windowFor(ev.Send("window")) == nil || !isInput(ev.SendUint("type"))) {
 			b.nsapp.Send("sendEvent:", ev)
 		}
 		b.drainStub() // tells the sheet's owner when it is over
@@ -120,6 +125,13 @@ func (cw *cocoaWindow) endSheets() {
 	}
 	endSheetsOf(cw.win, 0)
 	cw.w.sheet = false
+}
+
+// isInput reports whether events of type typ come from the keyboard or
+// the pointer.
+func isInput(typ uint64) bool {
+	const kitDefined, periodic = 13, 16 // and between them system and app events
+	return typ < kitDefined || typ > periodic
 }
 
 func endSheetsOf(win darwin.ID, depth int) {

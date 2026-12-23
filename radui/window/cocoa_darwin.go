@@ -1079,6 +1079,9 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 			return cw
 		}
 	}
+	if cw == nil && ev.Send("window").Send("sheetParent") != 0 {
+		return nil // over a native sheet, whatever lies below it
+	}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]

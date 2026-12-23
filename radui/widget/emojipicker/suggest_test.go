@@ -1,6 +1,7 @@
 package emojipicker
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,31 @@ func TestSuggest(t *testing.T) {
 	}
 	if sug("12:30", 5) != nil {
 		t.Fatal("a time completed")
+	}
+}
+
+func TestSuggestOrder(t *testing.T) {
+	sug := Suggest(nil)
+	codes := func(text string) []string {
+		var out []string
+		for _, s := range sug(text, len(text)) {
+			_, code, _ := strings.Cut(s.Text, "  :")
+			out = append(out, strings.TrimSuffix(code, ":"))
+		}
+		return out
+	}
+	// Byte order would offer thumbs down first (#165).
+	if got := codes(":thu"); !slices.Equal(got, []string{"thumbsup", "thumbsdown"}) {
+		t.Errorf(":thu: %v", got)
+	}
+	// What was typed comes first, though smiley's emoji stands before it.
+	if got := codes(":smile"); len(got) < 2 || got[0] != "smile" || got[1] != "smiley" {
+		t.Errorf(":smile: %v", got)
+	}
+	// The cut to maxSuggest comes after the sort: smiley is the first
+	// ":sm" in the picker and far down in byte order.
+	if got := codes(":sm"); len(got) != maxSuggest || got[0] != "smiley" || got[1] != "smile" {
+		t.Errorf(":sm: %v", got)
 	}
 }
 

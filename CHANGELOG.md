@@ -16,7 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.3.1)
 
 ### RadUI
-- widget: a click on a control that the edge of a ScrollView partly cuts off is no longer lost: a press moves the focus without scrolling the content under the pointer. Tab, SetFocus and accessibility still scroll (#168).
+- widget: a click on a control that the edge of a ScrollView partly cuts off is no longer lost: a press moves the focus without scrolling the content under the pointer. A text widget scrolls to its caret when the user then starts to type. Tab, SetFocus and accessibility still scroll at once (#168).
 
 ## 0.3.0 (2026-12-22)
 

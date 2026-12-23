@@ -110,7 +110,8 @@
 // move inside it. A click gives the focus to the nearest focusable
 // widget under the pointer, except on a menu bar, whose menus hand it
 // back. Focus moved with Tab or by SetFocus scrolls the ScrollViews
-// around the widget to show it; a press does not. Root.Push remembers
+// around the widget to show it; a press does not, but
+// typing then scrolls to the caret. Root.Push remembers
 // where the focus was, and a modal layer takes it away from anything
 // below; Root.Pop gives it back if the layer had it (or nobody does and
 // it was not cleared on purpose with SetFocus(nil)) and that widget can

@@ -118,6 +118,8 @@ func open() (ptm, tty *os.File, err error) {
 	return nil, nil, unsupported("pty: Open is not supported on Windows: a pseudo console has no terminal side; use Start")
 }
 
+func canonical(*os.File) (bool, error) { return false, ErrUnsupported }
+
 func foregroundPgrp(*os.File) (int, error) {
 	return 0, unsupported("pty: ForegroundPgrp is not supported on Windows")
 }

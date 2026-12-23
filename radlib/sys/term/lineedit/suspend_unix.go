@@ -7,7 +7,6 @@ import (
 	"syscall"
 
 	"git.radon.win/radon/radgo/radlib/sys/term"
-	"git.radon.win/radon/radgo/radlib/sys/term/internal/live"
 )
 
 // suspend stops the program as Ctrl+Z does in a shell, with the terminal
@@ -31,9 +30,9 @@ func (e *Editor) suspend() {
 		mode += "\x1b[?2027h"
 	}
 	io.WriteString(e.out, mode)
-	cols := e.region.Cols()
+	cols, rows := e.region.Cols(), e.region.Height()
 	if ws, err := term.Size(e.out); err == nil && ws.Col > 0 {
-		cols = int(ws.Col)
+		cols, rows = int(ws.Col), int(ws.Row)
 	}
-	e.region = live.New(e.out, cols, e.model)
+	e.region = e.newRegion(cols, rows)
 }

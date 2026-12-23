@@ -1,6 +1,9 @@
 package a11y
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The actions a macOS element offers. They are the platform-independent
 // part of nsax_darwin.go, kept without a build tag so that they are
@@ -17,6 +20,8 @@ const (
 	// expand or collapse it. NSAccessibility has no Expand or Collapse
 	// action; this attribute is how a row asks for them (issue #9).
 	axDisclose
+	// axText: the element answers for its text (nsaxtext.go).
+	axText
 )
 
 // actionMask returns the action bits of n's element. Expand and Collapse
@@ -25,6 +30,9 @@ const (
 // disclosure triangle, which VoiceOver presses (Click).
 func actionMask(n *Node) uint8 {
 	var m uint8
+	if hasAXText(n) {
+		m |= axText
+	}
 	for _, act := range n.Actions {
 		switch act {
 		case Click:
@@ -69,4 +77,64 @@ func invalidHelp(desc string) string {
 		return "invalid entry"
 	}
 	return desc + ", invalid entry"
+}
+
+// dialogText is what is said when dialog d of t opens: its name and
+// kind ("dialog", in the user's language), and its message, as AppKit's
+// own alerts are read. VoiceOver itself says only which button has the
+// focus. The message is d's labels; a dialog with anything but buttons
+// to use is a form, whose labels are read as the focus reaches each
+// field, so it is only named.
+func dialogText(t *Tree, d *Node, kind string) string {
+	out := strings.TrimSpace(d.Name + " " + kind)
+	if d.Description != "" {
+		out += ". " + d.Description
+	}
+	var labels []string
+	form := false
+	seen := map[uint64]bool{}
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		for _, id := range n.Children {
+			c := t.Nodes[id]
+			if c == nil || seen[id] {
+				continue
+			}
+			seen[id] = true
+			if c.Role == RoleLabel && c.Name != "" {
+				labels = append(labels, c.Name)
+			}
+			form = form || c.States&Focusable != 0 && c.Role != RoleButton
+			walk(c)
+		}
+	}
+	walk(d)
+	if form {
+		labels = nil
+	}
+	if d.Name == "" && d.Description == "" && labels == nil {
+		return "" // only "dialog" helps nobody
+	}
+	if labels != nil {
+		out += ". " + strings.Join(labels, " ")
+	}
+	return announceText(out)
+}
+
+// pickedItem is the list holding t's focused item, and the item, which
+// the list is to call its selected child. It returns 0, 0 when no item
+// of a list has the focus, and for a list that selects several items:
+// the one the arrow keys are on may not be among them, and those out of
+// view are not in the tree. parent is the ID of the node that n's
+// element is in.
+func pickedItem(t *Tree, parent func(n *Node) uint64) (list, item uint64) {
+	n := t.Nodes[t.Focus]
+	if n == nil || n.Role != RoleListItem {
+		return 0, 0
+	}
+	l := t.Nodes[parent(n)]
+	if l == nil || l.Role != RoleList || l.States&MultiSelect != 0 {
+		return 0, 0
+	}
+	return l.ID, n.ID
 }

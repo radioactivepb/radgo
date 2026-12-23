@@ -132,6 +132,7 @@ type View struct {
 	kitty    *keys.Key
 	kittyFlg uint8
 	lastCell [2]int // the last cell a motion report was sent for
+	sz       ptySizer
 }
 
 // NewView returns a View with no program. opt may be nil.
@@ -141,6 +142,8 @@ func NewView(opt *Options) *View {
 	v.c.sendsKeys, v.c.showCursor = true, true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
+	v.c.hold = v.holdSize
+	v.c.onWrote = v.sizeAnswered
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
@@ -191,6 +194,8 @@ func (v *View) Start(cmd *exec.Cmd) error {
 		return err
 	}
 	v.ptyF, v.cmd = f, cmd
+	v.sz.given = v.winsize()
+	v.c.scr.SetRepaintsOnResize(conPTY)
 	v.connect(f)
 	return nil
 }
@@ -367,22 +372,25 @@ func px(v float64) uint16 { return uint16(min(math.Round(v), math.MaxUint16)) }
 
 // winsize is the grid's size for the pty, its pixel sizes in device
 // pixels (the Root's UI scale included).
-func (v *View) winsize() pty.Winsize {
+func (v *View) winsize() pty.Winsize { return v.winsizeOf(v.c.cols, v.c.rows) }
+
+// winsizeOf is winsize for a grid of cols by rows.
+func (v *View) winsizeOf(cols, rows int) pty.Winsize {
 	s := v.c.mScale
 	if s <= 0 {
 		s = 1
 	}
 	return pty.Winsize{
-		Col: uint16(v.c.cols), Row: uint16(v.c.rows),
-		Xpixel: px(float64(v.c.cols) * v.c.cw * s), Ypixel: px(float64(v.c.rows) * v.c.ch * s),
+		Col: uint16(cols), Row: uint16(rows),
+		Xpixel: px(float64(cols) * v.c.cw * s), Ypixel: px(float64(rows) * v.c.ch * s),
 	}
 }
 
 // pixelsChanged tells the program the grid's new size in pixels when
 // a zoom changed the cells' device pixels but not the columns and rows.
 func (v *View) pixelsChanged() {
-	if v.ptyF != nil && !v.exitd {
-		pty.SetSize(v.ptyF, v.winsize())
+	if !v.sz.awaiting { // else the pty has a newer size than the grid
+		v.givePtySize()
 	}
 	v.c.scr.ReportSize()
 	if v.OnPixels != nil {
@@ -391,9 +399,7 @@ func (v *View) pixelsChanged() {
 }
 
 func (v *View) resized(cols, rows int) {
-	if v.ptyF != nil && !v.exitd {
-		pty.SetSize(v.ptyF, v.winsize())
-	}
+	v.givePtySize()
 	v.c.scr.ReportSize()
 	if v.OnResize != nil {
 		v.OnResize(cols, rows)
@@ -466,6 +472,7 @@ func (v *View) input() {
 // window.
 func (v *View) Attached() {
 	v.c.attached()
+	v.sizeAttached()
 	v.q.attached(v.Root())
 }
 

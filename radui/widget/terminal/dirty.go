@@ -27,8 +27,9 @@ import (
 // rowKey is what a row in view shows. Rows with equal keys look the same.
 type rowKey struct {
 	// text identifies the row's cells: a number given to a screen row
-	// each time it changes, or for a line of the history, which never
-	// changes, its stable number with the top bit set.
+	// each time it changes, or for a line of the history its stable
+	// number with the top bit set. shownKey.edits says when such a line
+	// changed.
 	text uint64
 	// selA and selB are the selected columns, both 0 for none.
 	selA, selB int
@@ -51,6 +52,7 @@ type shownKey struct {
 	colors                    uint64 // the 256 colours: programs' changes
 	look                      uint64 // core.lookGen
 	cols, rows                int
+	edits                     int // vt.Screen.HistoryEdits
 }
 
 // barKey is what the scroll bar looks like.
@@ -82,7 +84,7 @@ func (c *core) refresh() {
 	}
 	old := &c.shown
 	now := shown{ok: true, rows: c.shownNext[:0], frac: c.fracPx()}
-	now.all = shownKey{size: c.base.Size(), look: c.lookGen, cols: c.cols, rows: c.rows}
+	now.all = shownKey{size: c.base.Size(), look: c.lookGen, cols: c.cols, rows: c.rows, edits: c.scr.HistoryEdits()}
 	a := &now.all
 	a.fg, a.bg, a.cur, a.selFG, a.selBG = c.shownColors()
 	a.colors = c.ovVer

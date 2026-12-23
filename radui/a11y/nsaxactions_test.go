@@ -51,3 +51,80 @@ func TestDiscloseAction(t *testing.T) {
 		}
 	}
 }
+
+// What is said when a dialog opens (issue #110): its title, that it is a
+// dialog, and its message, as AppKit's alerts are read. A form is only
+// named.
+func TestDialogText(t *testing.T) {
+	nodes := func(d *Node, kids ...*Node) *Tree {
+		tr := &Tree{Root: 1, Nodes: map[uint64]*Node{1: {ID: 1, Role: RoleWindow, Children: []uint64{2}}, 2: d}}
+		d.ID = 2
+		for i, k := range kids {
+			k.ID = uint64(i + 3)
+			tr.Nodes[k.ID] = k
+			d.Children = append(d.Children, k.ID)
+		}
+		return tr
+	}
+	label := func(s string) *Node { return &Node{Role: RoleLabel, Name: s} }
+	button := func(s string) *Node { return &Node{Role: RoleButton, Name: s, States: Focusable} }
+	for _, c := range []struct {
+		name string
+		d    *Node
+		kids []*Node
+		want string
+	}{
+		{"confirm", &Node{Name: "Delete note?"}, []*Node{{Role: RoleHeading, Name: "Delete note?"}, label("This cannot be undone."), button("Cancel"), button("Delete")},
+			"Delete note? dialog. This cannot be undone."},
+		{"form", &Node{Name: "Sign in"}, []*Node{label("Password"), {Role: RolePassword, States: Focusable, Text: &Text{Value: "hunter2"}}, button("OK")},
+			"Sign in dialog"},
+		{"described", &Node{Name: "Sign in", Description: "To the test server"}, []*Node{{Role: RoleTextField, States: Focusable}}, "Sign in dialog. To the test server"},
+		{"no name", &Node{}, []*Node{label("Really?"), button("Yes")}, "dialog. Really?"},
+		{"nothing to say", &Node{}, []*Node{button("Yes")}, ""},
+	} {
+		c.d.Role = RoleDialog
+		if got := dialogText(nodes(c.d, c.kids...), c.d, "dialog"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	// A tree that goes round is walked once.
+	d := &Node{Name: "Loop"}
+	l := label("x")
+	tr := nodes(d, l)
+	l.Children = []uint64{2, 3}
+	if got := dialogText(tr, d, "dialog"); got != "Loop dialog. x" {
+		t.Errorf("loop: %q", got)
+	}
+}
+
+// A list's selected child is the item the arrow keys are on, selected or
+// not. A list that selects several says nothing.
+func TestPickedItem(t *testing.T) {
+	tree := func(focus uint64, s State) *Tree {
+		return &Tree{Root: 1, Focus: focus, Nodes: map[uint64]*Node{
+			1: {ID: 1, Role: RoleWindow, Children: []uint64{2, 5}},
+			2: {ID: 2, Role: RoleList, States: s, Children: []uint64{3, 4}},
+			3: {ID: 3, Role: RoleListItem, States: Selected},
+			4: {ID: 4, Role: RoleListItem},
+			5: {ID: 5, Role: RoleGroup, Children: []uint64{6}},
+			6: {ID: 6, Role: RoleListItem},
+		}}
+	}
+	parent := func(n *Node) uint64 { return map[uint64]uint64{3: 2, 4: 2, 6: 5}[n.ID] }
+	for _, c := range []struct {
+		name       string
+		t          *Tree
+		list, item uint64
+	}{
+		{"selected", tree(3, 0), 2, 3},
+		{"cursor off the selection", tree(4, 0), 2, 4},
+		{"several", tree(4, MultiSelect), 0, 0},
+		{"the list itself", tree(2, 0), 0, 0},
+		{"no focus", tree(0, 0), 0, 0},
+		{"not in a list", tree(6, 0), 0, 0},
+	} {
+		if list, item := pickedItem(c.t, parent); list != c.list || item != c.item {
+			t.Errorf("%s: %d %d, want %d %d", c.name, list, item, c.list, c.item)
+		}
+	}
+}

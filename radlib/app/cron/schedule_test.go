@@ -1,8 +1,10 @@
 package cron
 
 import (
+	"encoding/binary"
 	"errors"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -333,9 +335,23 @@ func cronShort(ts []time.Time) []string {
 	return out
 }
 
+// cronMustEnd stops the test run with every goroutine's stack if the test
+// is not done in a minute: a search that never ends would otherwise hold
+// up the package until go test's own limit.
+func cronMustEnd(t *testing.T) {
+	t.Helper()
+	name := t.Name()
+	timer := time.AfterFunc(time.Minute, func() {
+		debug.SetTraceback("all")
+		panic(name + ": Next or Prev does not end")
+	})
+	t.Cleanup(func() { timer.Stop() })
+}
+
 // TestNextPrevProperties checks, at random times in zones with DST,
 // that no run lies between t and Next(t) or between Prev(t) and t.
 func TestNextPrevProperties(t *testing.T) {
+	cronMustEnd(t)
 	rng := rand.New(rand.NewPCG(1, 2))
 	locs := []*time.Location{cronLoc(t, "America/New_York"), cronLoc(t, "Australia/Lord_Howe"), cronLoc(t, "Europe/Berlin"), time.UTC}
 	specs := []string{"30 2 * * *", "*/7 * * * * *", "0 0 29 2 *", "0 9 * * MON-FRI", "@hourly", "15 1 1 * *", "@every 45m", "0 0 13 * 5"}
@@ -360,6 +376,45 @@ func TestNextPrevProperties(t *testing.T) {
 		}
 		if nn := s.Next(pv); nn.Before(at) {
 			t.Fatalf("%q in %v: Next(Prev(%s)) = %s, before it (prev %s)", s, loc, at, nn, pv)
+		}
+	}
+}
+
+// TestLeapYearEnd checks Next and Prev around the last UTC day of a leap
+// year, where Time.ZoneBounds of many Go releases gives an end that is not
+// after the time (golang.org/issue/81583) and Next looped forever. 2048
+// lies past the changes any zone database lists one by one, so the zone's
+// rule for later years, which has the bug, gives them.
+func TestLeapYearEnd(t *testing.T) {
+	cronMustEnd(t)
+	for _, name := range []string{"America/New_York", "Europe/Berlin", "Australia/Lord_Howe", "Pacific/Auckland", "UTC", "Asia/Kolkata"} {
+		loc := cronLoc(t, name)
+		for _, year := range []int{2028, 2047, 2048} {
+			from := time.Date(year, 12, 29, 12, 0, 0, 0, time.UTC).In(loc)
+			to := from.AddDate(0, 0, 5)
+			for _, spec := range []string{"* * * * *", "*/15 * * * *", "30 2 * * *", "0 0 * * *", "0 19 31 12 *", "0 0 1 1 *", "0 9 * * 1-5"} {
+				s := cronParse(t, spec, loc)
+				want := cronRefRuns(s, from, to)
+				var got, back []time.Time
+				for n := s.Next(from.Add(-1)); n.Before(to); n = s.Next(n) {
+					got = append(got, n)
+				}
+				if !cronSameTimes(got, want) {
+					t.Errorf("%s %d %q: Next gives %v, model %v", name, year, spec, cronShort(got), cronShort(want))
+				}
+				for p := s.Prev(to); !p.Before(from); p = s.Prev(p) {
+					back = append(back, p)
+				}
+				slices.Reverse(back)
+				if !cronSameTimes(back, want) {
+					t.Errorf("%s %d %q: Prev gives %v, model %v", name, year, spec, cronShort(back), cronShort(want))
+				}
+			}
+			// A search that goes past the year's end.
+			s := cronParse(t, "30 2 29 2 *", loc)
+			if n, w := s.Next(from), time.Date(year/4*4+4, 2, 29, 2, 30, 0, 0, loc); !n.Equal(w) {
+				t.Errorf("%s: next 29 February after %s = %s, want %s", name, from, n, w)
+			}
 		}
 	}
 }
@@ -393,5 +448,71 @@ func BenchmarkNext(b *testing.B) {
 	t := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for b.Loop() {
 		t = s.Next(t)
+	}
+}
+
+// cronRuleZone is a zone with one change, at trans, whose times after that
+// all come from the rule footer. No zone in Go's data is like it.
+func cronRuleZone(t *testing.T, footer string, trans int64, off int32) *time.Location {
+	t.Helper()
+	var b []byte
+	block := func(trans []byte) {
+		b = append(b, "TZif2"...)
+		b = append(b, make([]byte, 15)...)
+		for _, n := range []uint32{0, 0, 0, 1, 1, 4} {
+			b = binary.BigEndian.AppendUint32(b, n)
+		}
+		b = append(b, trans...)
+		b = append(b, 0)
+		b = binary.BigEndian.AppendUint32(b, uint32(off))
+		b = append(b, 0, 0, 'S', 'T', 'D', 0)
+	}
+	block(binary.BigEndian.AppendUint32(nil, 1<<31))
+	block(binary.BigEndian.AppendUint64(nil, uint64(trans)))
+	b = append(b, "\n"+footer+"\n"...)
+	loc, err := time.LoadLocationFromTZData("Test/Rule", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
+// TestPrevRuleZoneBefore1970 checks Prev where Time.ZoneBounds gives a
+// start after the time, around each new year before 1970 (#117): it looped
+// forever.
+func TestPrevRuleZoneBefore1970(t *testing.T) {
+	cronMustEnd(t)
+	for _, z := range []struct {
+		footer string
+		off    int32
+	}{
+		{"EST5EDT,M3.2.0,M11.1.0", -5 * 3600},
+		{"CET-1CEST,M3.5.0,M10.5.0/3", 3600},
+		{"NZST-12NZDT,M9.5.0,M4.1.0/3", 12 * 3600},
+	} {
+		loc := cronRuleZone(t, z.footer, -5e9, z.off)
+		for _, year := range []int{1960, 1961, 1969, 1970, 1971} {
+			from := time.Date(year-1, 12, 30, 0, 0, 0, 0, loc)
+			to := time.Date(year, 1, 4, 0, 0, 0, 0, loc)
+			for _, spec := range []string{"*/15 * * * *", "30 2 * * *", "0 0 1 1 *"} {
+				s := cronParse(t, spec, loc)
+				var back []time.Time
+				for p := s.Prev(to); !p.Before(from); p = s.Prev(p) {
+					back = append(back, p)
+				}
+				slices.Reverse(back)
+				if want := cronRefRuns(s, from, to); !cronSameTimes(back, want) {
+					t.Errorf("%s %d %q: Prev gives %v, model %v", z.footer, year, spec, cronShort(back), cronShort(want))
+				}
+			}
+		}
+		// Across several years.
+		s := cronParse(t, "30 2 29 2 *", loc)
+		p := time.Date(1970, 1, 1, 0, 0, 0, 0, loc)
+		for _, year := range []int{1968, 1964, 1960, 1956} {
+			if p = s.Prev(p); p.Year() != year || p.Month() != 2 || p.Day() != 29 {
+				t.Errorf("%s: 29 February before that of %d = %s", z.footer, year+4, p)
+			}
+		}
 	}
 }

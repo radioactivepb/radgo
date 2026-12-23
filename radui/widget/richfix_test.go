@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -595,5 +596,151 @@ func TestRichEditorDefinitionsStacked(t *testing.T) {
 		if f, _ := richEditorRoot(t, md); f.Markdown() != md {
 			t.Errorf("%q read back and written as %q", md, f.Markdown())
 		}
+	}
+}
+
+// The footnote definition that is read stays the one that is when it is
+// edited, wherever unchanged source has a second one (#150).
+func TestRichEditorEditedNoteWithSecond(t *testing.T) {
+	for _, c := range []struct{ src, old, new, want string }{
+		{"a[^n]\n\n[^n]: one\n\n[^m]: see\n\n    [^n]: two\n", "one", "uno", "uno"},
+		// The second one is written first.
+		{"b[^m] a[^n]\n\n[^n]: one\n\n[^m]: see\n\n    [^n]: two\n", "one", "uno", "uno"},
+		// The nested one is read, and the edited one is another's.
+		{"b[^m] a[^n]\n\n[^m]: see\n\n    [^n]: two\n\n[^k]: one\n", "[^k", "[^n", "two"},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		i := strings.Index(e.Text(), c.old)
+		e.Select(i, i+len(c.old))
+		e.InsertText(c.new)
+		md := e.Markdown()
+		read := ""
+		tree := markdown.Parse([]byte(md), nil)
+		for b := tree.FirstChild; b != nil; b = b.Next {
+			if b.Kind == markdown.FootnoteDefinition && b.Label == "n" {
+				read = strings.TrimSpace(b.Text())
+			}
+		}
+		if read != c.want {
+			t.Errorf("%q: [^n] reads %q, want %q", md, read, c.want)
+		}
+		for _, w := range []string{"see", "two", strings.TrimPrefix(c.new, "[^n")} {
+			if !strings.Contains(md, w) {
+				t.Errorf("%q lacks %q", md, w)
+			}
+		}
+		// Footnotes are read back behind the text.
+		sorted := func(s string) []string { return slices.Sorted(strings.SplitSeq(s, "\n")) }
+		if f, _ := richEditorRoot(t, md); !slices.Equal(sorted(f.Markdown()), sorted(md)) {
+			t.Errorf("%q read back and written as %q", md, f.Markdown())
+		}
+	}
+}
+
+// Definitions nothing refers to stay as text next to used ones, however
+// many there are and whatever their lines start with (#150).
+func TestRichEditorDefinitionsMixed(t *testing.T) {
+	many, wantMany := "", []string{}
+	for i := range 100 {
+		n := strconv.Itoa(i)
+		many += "[t" + n + "][u" + n + "] "
+		wantMany = append(wantMany, "[t"+n+"](/u"+n+")", "\\[x"+n+"\\]: /x"+n)
+	}
+	for i := range 100 {
+		n := strconv.Itoa(i)
+		many += "\n> > \n> > [x" + n + "]: /x" + n + "\n> > [u" + n + "]: /u" + n
+	}
+	for _, c := range []struct {
+		new  string
+		want []string
+	}{
+		{many, wantMany},
+		{"see [b]\n> > \n> > [a]: /1\n> >     [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > [a]: /1\n> > > [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > > [a]: /1\n> > [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		{"see [b]\n> > \n> > - [a]: /1\n> >   [b]: /2", []string{"see [b](/2)", "\\[a\\]: /1"}},
+		// Destinations, titles and labels that need escapes.
+		{"see [b]\n> > \n> > [a]: /1\n> > [b]: <a b\\>&amp;amp;> 'q\"\\\\'", []string{"see [b](<a b\\>\\&amp;> \"q\\\"\\\\\")", "\\[a\\]: /1"}},
+		{"see ![p][b\n> > c] [d][]\n> > \n> > [a]: /1\n> > [b c]: /2\n> > [d]: /3", []string{"![p](/2)", "[d](/3)", "\\[a\\]: /1"}},
+		{"| [t][b\\|c] |\n> > | - |\n> > \n> > [a]: /1\n> > [b\\|c]: /2", []string{"\\[a\\]: /1"}},
+		// Escaping [a] would make a code span that takes in the link.
+		{"[a]: `\n> > [t][b] `\n> > \n> > [b]: /2\n> > [c]: /3", []string{"[t](/2)", "\\[c\\]: /3"}},
+	} {
+		e, _ := richEditorRoot(t, "> > x\n")
+		i := strings.Index(e.Text(), "x")
+		e.Select(i, i+1)
+		e.InsertText(c.new)
+		md := e.Markdown()
+		for _, w := range c.want {
+			if !strings.Contains(md, w) {
+				t.Errorf("%.200q written as %.200q, without %q", c.new, md, w)
+			}
+		}
+		if f, _ := richEditorRoot(t, md); f.Markdown() != md {
+			t.Errorf("%.200q read back and written as %.200q", md, f.Markdown())
+		}
+	}
+}
+
+// Random definitions and references lose no text (#150).
+func TestRichEditorRandomDefinitions(t *testing.T) {
+	n := 600
+	if testing.Short() {
+		n = 100
+	}
+	for _, c := range []struct{ src, br string }{
+		{"p[^b] [m]\n\n> > x\n\n[m]: /doc\n\n[^b]: bee\n", "\n> > "},
+		{"p[^b]\n\n[^k]: x\n\n[^b]: bee\n\n    [^c]: cee\n", "\n    "},
+		{"a[^c] z[^b]\n\n[^b]: one\n\n[^c]: see\n\n    [^b]: two\n\n> > x\n", "\n> > "},
+	} {
+		rng := rand.New(rand.NewSource(150))
+		for range n {
+			words := 0
+			word := func() string { words++; return "w" + strconv.Itoa(words) + "q" }
+			var lines []string
+			for range 1 + rng.Intn(6) {
+				l := []string{"", "", "", " ", "    ", "> ", "- "}[rng.Intn(7)]
+				label := "[" + []string{"a", "b", "d e", "^b", "^c", "m"}[rng.Intn(6)] + "]"
+				switch rng.Intn(6) {
+				case 0, 1:
+					l += label + ": /" + word()
+				case 2:
+					l += label + ": /" + word() + " '" + word() + "'"
+				case 3:
+					l += "[" + word() + "]" + label
+				case 4:
+					l += "`" + label + "` " + word() + " " + label
+				}
+				lines = append(lines, l)
+			}
+			e, _ := richEditorRoot(t, c.src)
+			i := strings.LastIndex(e.Text(), "x")
+			e.Select(i, i+1)
+			e.InsertText(strings.Join(lines, c.br))
+			md := e.Markdown()
+			for k := range words {
+				if w := "w" + strconv.Itoa(k+1) + "q"; !strings.Contains(md, w) {
+					t.Fatalf("%q written as %q, without %q", e.Text(), md, w)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkRichMarkdownDefinitions(b *testing.B) {
+	s, defs := "see", ""
+	for i := range 63 {
+		n := strconv.Itoa(i)
+		if i > 0 {
+			s += " [link number " + n + "][d" + n + "]"
+		}
+		defs += "\n> > \n> > [d" + n + "]: https://example.com/a/longer/path/to/page/" + n + " 'the title of page " + n + "'"
+	}
+	e, _ := richEditorRoot(b, "> > x\n")
+	i := strings.Index(e.Text(), "x")
+	e.Select(i, i+1)
+	e.InsertText(s + defs)
+	for b.Loop() {
+		e.doc.markdown(e.Text())
 	}
 }

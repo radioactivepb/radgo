@@ -270,6 +270,7 @@ func TestReadOddSheets(t *testing.T) {
 	i = strings.LastIndex(s[:i+1], "\n  0\n")
 	end := i + 1 + strings.Index(s[i+5:], "\n  0\n") + 5
 	vp := s[i+1 : end]
+	own := strings.LastIndex(s[:i], "\n  0\nVIEWPORT\n") // number 1, just before it
 	sub := func(s, old, new string) string {
 		t.Helper()
 		if !strings.Contains(s, old) {
@@ -288,6 +289,7 @@ func TestReadOddSheets(t *testing.T) {
 		"a smaller viewport": {s[:end] + small + s[end:], 3},
 		"inactive tabs":      {strings.ReplaceAll(strings.ReplaceAll(s, " 68\n2\n", " 68\n0\n"), " 69\n2\n", " 69\n0\n"), 3},
 		"with reactors":      {s[:i+1] + sub(vp, owner, reactors+owner) + s[end:], 3},
+		"number 1 last":      {s[:own+1] + vp + s[own+1:i+1] + s[end:], 3},
 		"bad view height":    {s[:i+1] + sub(vp, "\n 45\n", "\n 45\n1.#INF") + s[end:], 2},
 		"bad paper":          {sub(s, "\n 44\n17", "\n 44\nx17"), 2},
 	} {

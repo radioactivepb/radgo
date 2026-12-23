@@ -395,7 +395,7 @@ func TestReadLargestViewport(t *testing.T) {
 func TestLayoutNames(t *testing.T) {
 	one := drawing.Point{X: 1, Y: 1}
 	d := &drawing.Drawing{}
-	for _, n := range []string{strings.Repeat("a", 300), strings.Repeat("a", 301), strings.Repeat("é", 60), strings.Repeat("é", 61), "Ä", "ä", "Model"} {
+	for _, n := range []string{strings.Repeat("a", 300), strings.Repeat("a", 301), strings.Repeat("é", 60), strings.Repeat("é", 61), strings.Repeat("É", 60) + "x", strings.Repeat("é", 130), strings.Repeat("É", 130), "Ä", "ä", "Model"} {
 		d.Layouts = append(d.Layouts, drawing.Layout{Name: n, Width: 1, Height: 1, Max: one})
 	}
 	g, err := Read(bytes.NewReader(mustWrite(t, d)), nil)

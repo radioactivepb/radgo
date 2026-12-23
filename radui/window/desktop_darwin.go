@@ -121,8 +121,10 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	// The app's menu items stay disabled while the panel runs.
 	d.b.menus.setModal(true)
 	d.b.commitSize()
+	key := d.b.nsapp.Send("keyWindow")
 	res := panel.SendUint("runModal")
 	d.b.menus.setModal(false)
+	d.b.keyBack(key)
 	// The panel's loop took the releases of the keys and buttons that
 	// were down when it opened (the shortcut's own).
 	d.b.modalEnded()

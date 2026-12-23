@@ -153,8 +153,12 @@ func syncRead(f *os.File) error {
 	return syscall.FlushFileBuffers(h)
 }
 
-// syncFolder does nothing: MOVEFILE_WRITE_THROUGH has seen to it.
-func syncFolder(*os.Root) error { return nil }
+// foldersNeedSync is false: MOVEFILE_WRITE_THROUGH has seen to it.
+const foldersNeedSync = false
+
+func syncFolder(*os.File) error { return nil }
+
+func flushAll(list []flushFile) []error { return flushEach(list) }
 
 // longPath gives an absolute path the \\?\ prefix. That lifts the old limit
 // of 260 characters, and keeps Windows from dropping dots and spaces at the

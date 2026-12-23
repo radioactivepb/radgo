@@ -28,7 +28,10 @@ var env = dirs.Default
 // On Linux it writes (or updates) the program's desktop file under
 // ~/.local/share/applications, a shared-mime-info package for file types
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
-// refreshes the desktop's caches when the tools are installed.
+// refreshes the desktop's caches when the tools are installed. In
+// mimeapps.list the program goes first in each type's list, ahead of the
+// earlier choice, and nothing else changes; a group added for it carries
+// a comment, so that UnregisterContext can take it away again.
 //
 // The ID must be usable as a file name, schemes must follow RFC 3986 and
 // MIME types be type/subtype: anything else is refused before a file is
@@ -82,7 +85,8 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 
 // UnregisterContext removes what RegisterContext wrote: the defaults
 // pointing at the program, its MIME package, and the desktop file if
-// RegisterContext created it. ctx bounds the cache refresh, as for
+// RegisterContext created it. The rest of mimeapps.list stays as it is,
+// byte for byte. ctx bounds the cache refresh, as for
 // RegisterContext.
 func UnregisterContext(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
@@ -183,7 +187,7 @@ func writeDesktop(d *dirs.Dirs, app App, mimes []string) error {
 // writeFile writes atomically, creating the directory. The temporary
 // file has a random name and is made new (O_EXCL), so a link or file
 // already there is never written through. A link at path itself is
-// replaced, not followed.
+// replaced, not followed. A file replaced keeps its permissions.
 func writeFile(path string, b []byte) error {
 	dir, base := filepath.Split(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -197,6 +201,9 @@ func writeFile(path string, b []byte) error {
 		return err
 	}
 	_, err = f.Write(b)
+	if fi, serr := os.Lstat(path); err == nil && serr == nil && fi.Mode().IsRegular() {
+		err = f.Chmod(fi.Mode().Perm())
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -215,12 +222,13 @@ func writeMIME(d *dirs.Dirs, id string, types []FileType) error {
 
 // setDefaults adds (or, with add false, removes) desktop as the default
 // for mimes in the user's mimeapps.list. With add false and mimes nil,
-// every default naming desktop is removed.
+// every default naming desktop is removed. Only desktop's own entries
+// change; a file with nothing to change is not written.
 func setDefaults(d *dirs.Dirs, desktop string, mimes []string, add bool) error {
 	path := filepath.Join(d.ConfigHome(), "mimeapps.list")
-	f := &desktopentry.File{}
-	if b, err := os.ReadFile(path); err == nil {
-		if f, err = desktopentry.ParseBytes(b); err != nil {
+	old, err := os.ReadFile(path)
+	if err == nil {
+		if _, err := desktopentry.ParseBytes(old); err != nil {
 			return fmt.Errorf("assoc: %s: %v", path, err)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -228,34 +236,31 @@ func setDefaults(d *dirs.Dirs, desktop string, mimes []string, add bool) error {
 	} else if !add {
 		return nil
 	}
-	def := f.AddGroup("Default Applications")
-	added := f.AddGroup("Added Associations")
+	f := splitText(string(old))
+	f.isNew = err != nil
 	if add {
 		for _, m := range mimes {
-			def.Set(m, desktop+";")
-			list := added.Strings(m)
-			list = slices.DeleteFunc(list, func(s string) bool { return s == desktop })
-			added.SetStrings(m, append([]string{desktop}, list...))
+			f.prepend("Default Applications", m, desktop)
+			f.prepend("Added Associations", m, desktop)
 		}
 		// A user's earlier "remove this association" would win; undo it.
-		if rm := f.Group("Removed Associations"); rm != nil {
-			for _, m := range mimes {
-				list := slices.DeleteFunc(rm.Strings(m), func(s string) bool { return s == desktop })
-				rm.SetStrings(m, list)
-			}
+		if len(mimes) > 0 {
+			f.drop("Removed Associations", desktop, mimes)
 		}
 	} else {
-		for _, g := range []*desktopentry.Group{def, added} {
-			for _, k := range g.Keys() {
-				if mimes != nil && !slices.Contains(mimes, k) {
-					continue
-				}
-				list := slices.DeleteFunc(g.Strings(k), func(s string) bool { return s == desktop })
-				g.SetStrings(k, list)
+		f.drop("Default Applications", desktop, mimes)
+		f.drop("Added Associations", desktop, mimes)
+		if f.prune() {
+			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
+			return nil
 		}
 	}
-	return writeFile(path, f.Bytes())
+	if s := f.String(); s != string(old) {
+		return writeFile(path, []byte(s))
+	}
+	return nil
 }
 
 // refresh updates the desktop database and MIME caches, when the tools

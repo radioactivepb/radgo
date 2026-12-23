@@ -1241,3 +1241,27 @@ func TestRefusedRecordRecoveryFiles(t *testing.T) {
 		}
 	}
 }
+
+// Install and Uninstall leave the user's mimeapps.list as it was, byte
+// for byte (#177).
+func TestUninstallKeepsMimeappsList(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	p := filepath.Join(f.home, ".config", "mimeapps.list")
+	const before = "# mine\r\n[Default Applications]\r\napplication/x-pad=other.desktop\r\nimage/png = a.desktop\r\n\r\n\r\n[Added Associations]\r\ntext/plain=ed.desktop\r\n[Mine]\r\nk=v"
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(ctx, &Options{App: f.app()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != before {
+		t.Errorf("mimeapps.list: %v\n got %q\nwant %q", err, b, before)
+	}
+}

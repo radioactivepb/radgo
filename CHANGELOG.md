@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.1)
+
+### RadLib
+- sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157).
+
 ## 0.3.0 (2026-12-22)
 
 The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.

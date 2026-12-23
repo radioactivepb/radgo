@@ -74,6 +74,7 @@ import (
 	"runtime"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -254,13 +255,10 @@ func (a App) exec() []string {
 	if len(a.Exec) > 0 {
 		return a.Exec
 	}
-	exe, err := os.Executable()
+	// Inside an AppImage, register the image, not the mounted binary.
+	exe, err := appimage.Executable()
 	if err != nil {
 		return []string{filepath.Base(os.Args[0])}
-	}
-	if p := os.Getenv("APPIMAGE"); p != "" {
-		// Inside an AppImage, register the image, not the mounted binary.
-		exe = p
 	}
 	return []string{exe}
 }

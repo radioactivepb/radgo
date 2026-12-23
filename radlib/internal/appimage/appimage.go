@@ -46,6 +46,17 @@ var real = sys{
 // Only Linux is checked; elsewhere it always returns false.
 func Path() (string, bool) { return real.path() }
 
+// Executable returns the file that starts this program again: the
+// AppImage it runs from, else os.Executable. Use it for a command that
+// is kept (a service, a login item, a file type): the executable inside
+// an AppImage is gone when the program ends.
+func Executable() (string, error) {
+	if p, ok := Path(); ok {
+		return p, nil
+	}
+	return os.Executable()
+}
+
 func (s sys) path() (string, bool) {
 	if s.goos != "linux" {
 		return "", false

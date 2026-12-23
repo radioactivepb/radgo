@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"math"
 	"slices"
 	"strings"
 )
@@ -41,27 +42,27 @@ type virtualFile struct {
 	size int64 // -1 when the source does not say
 }
 
+// parseFileDesc reads one FILEDESCRIPTORW, which is fileDescSize bytes.
+func parseFileDesc(d []byte) (f virtualFile, dir bool) {
+	le := binary.LittleEndian
+	flags := le.Uint32(d)
+	dir = flags&fdAttributes != 0 && le.Uint32(d[fileDescAttrs:])&fileAttrDir != 0
+	f = virtualFile{name: utf16Text(d[fileDescName:fileDescSize]), size: -1}
+	if flags&fdFileSize != 0 {
+		n := uint64(le.Uint32(d[fileDescSizeHi:]))<<32 | uint64(le.Uint32(d[fileDescSizeHi+4:]))
+		f.size = int64(min(n, math.MaxInt64))
+	}
+	return f, dir
+}
+
 // parseVirtualFile reads a FILEGROUPDESCRIPTORW that describes exactly
 // one file, and reports false for any other, a folder or malformed data.
 func parseVirtualFile(mem []byte) (virtualFile, bool) {
-	le := binary.LittleEndian
-	if len(mem) < 4+fileDescSize || le.Uint32(mem) != 1 {
+	if len(mem) < 4+fileDescSize || binary.LittleEndian.Uint32(mem) != 1 {
 		return virtualFile{}, false
 	}
-	d := mem[4 : 4+fileDescSize]
-	flags := le.Uint32(d)
-	if flags&fdAttributes != 0 && le.Uint32(d[fileDescAttrs:])&fileAttrDir != 0 {
-		return virtualFile{}, false
-	}
-	f := virtualFile{name: utf16Text(d[fileDescName:]), size: -1}
-	if flags&fdFileSize != 0 {
-		n := uint64(le.Uint32(d[fileDescSizeHi:]))<<32 | uint64(le.Uint32(d[fileDescSizeHi+4:]))
-		if n > maxDropMem {
-			return virtualFile{}, false
-		}
-		f.size = int64(n)
-	}
-	if f.name == "" {
+	f, dir := parseFileDesc(mem[4:])
+	if dir || f.name == "" || f.size > maxDropMem {
 		return virtualFile{}, false
 	}
 	return f, true

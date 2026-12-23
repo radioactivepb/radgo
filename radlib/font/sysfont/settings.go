@@ -139,7 +139,8 @@ func builtin(goos, gen string) []string {
 // process on first use (font/fontconfig, no cgo and no programs run):
 // for "system-ui" and "monospace" the UI or monospace font chosen in the
 // desktop's settings (GNOME through the settings portal, KDE from
-// kdeglobals) comes first; then the families fontconfig's configuration
+// kdeglobals) comes first, and after a UI font that is not installed its
+// substitutes in fontconfig's order, as `fc-match` picks them; then the families fontconfig's configuration
 // (/etc/fonts/fonts.conf, its conf.d and the user's
 // ~/.config/fontconfig) substitutes for the name and language, in the
 // order fontconfig's own matcher (`fc-match`) ranks them: strongly bound
@@ -220,6 +221,12 @@ func preferred(goos, family, lang string) []string {
 					base[foldKey(n)] = true
 				}
 				strong, weak := fchook.Substitute(c, []string{chosen}, lang)
+				if gen == "system-ui" && !installedFonts().has(chosen) {
+					// Qt and fc-match draw a font that is not installed in
+					// its best substitute, so the fallback chain counts too.
+					// (A monospace font's would lead to proportional ones.)
+					clear(base)
+				}
 				other := func(n string) bool { return !strings.EqualFold(n, chosen) && base[foldKey(n)] }
 				add(slices.DeleteFunc(strong, other)...)
 				addRanked(slices.DeleteFunc(weak, other))

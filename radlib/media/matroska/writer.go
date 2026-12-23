@@ -232,7 +232,7 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 		if t.Codec == media.CodecOpus {
 			rate = 48000
 		}
-		e.Uint(idCodecDelay, uint64(t.CodecDelay*1e9/rate))
+		e.Uint(idCodecDelay, uint64(rescale(t.CodecDelay, 1e9, rate)))
 	}
 	if t.SeekPreroll > 0 {
 		e.Uint(idSeekPreRoll, uint64(t.SeekPreroll))

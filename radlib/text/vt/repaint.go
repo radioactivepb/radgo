@@ -915,6 +915,7 @@ const promptEnds = ">$#%:"
 // cutHistory blanks a history line from p on.
 func (s *Screen) cutHistory(p Pos) {
 	h := &s.hist
+	s.histEdits++
 	var after [][]Cell
 	for h.total > p.Line {
 		after = append(after, h.pop())

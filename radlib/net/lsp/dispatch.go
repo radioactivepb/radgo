@@ -61,9 +61,16 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 			f = []WorkspaceFolder{{URI: c.opt.RootURI, Name: baseName(c.opt.RootURI)}}
 		}
 		return f, nil
+	case "workspace/semanticTokens/refresh":
+		for _, d := range c.Documents() {
+			if f := d.opt.OnSemanticTokensRefresh; f != nil {
+				f()
+			}
+		}
+		return nil, nil
 	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability",
 		"workspace/diagnostic/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh",
-		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh", "workspace/semanticTokens/refresh":
+		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh":
 		return nil, nil
 	case "window/showDocument":
 		return map[string]bool{"success": false}, nil

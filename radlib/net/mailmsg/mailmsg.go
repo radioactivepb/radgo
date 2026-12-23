@@ -655,10 +655,11 @@ func (c *countWriter) Write(p []byte) (int, error) {
 }
 
 // WriteTo writes the message to w with CRLF line ends. Header lines are
-// at most 78 characters where the content allows and never over 998;
-// bodies are 7-bit (quoted-printable text, base64 parts), so the message
-// needs no 8BITMIME. Only a non-ASCII local part in an address leaves
-// 8-bit text in the header (see NeedsSMTPUTF8).
+// at most 78 characters, or 76 with encoded words, where the content
+// allows and never over 998; bodies are 7-bit (quoted-printable text,
+// base64 parts), so the message needs no 8BITMIME. Only a non-ASCII
+// local part in an address leaves 8-bit text in the header (see
+// NeedsSMTPUTF8).
 //
 // Everything but the parts' content is checked before the first byte is
 // written. Errors wrap ErrInvalidAddress, ErrInvalidHeader,

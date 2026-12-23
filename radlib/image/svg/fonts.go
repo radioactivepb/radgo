@@ -28,7 +28,8 @@ type FontSource interface {
 type FontRequest struct {
 	// Families lists the font-family names as written, generic names
 	// ("serif", "sans-serif", "monospace", "cursive", "fantasy",
-	// "system-ui") included.
+	// "system-ui") included. For an emoji the renderer adds or asks for
+	// "emoji", for the platform's colour emoji font.
 	Families []string
 	// Weight is 1 to 1000; 400 is normal and 700 bold.
 	Weight int
@@ -78,7 +79,7 @@ type FontSet struct {
 // Experimental: new in 0.3.
 type FontSetOptions struct {
 	// Generic maps generic family names ("serif", "sans-serif",
-	// "monospace", "cursive", "fantasy", "system-ui") to the families
+	// "monospace", "cursive", "fantasy", "system-ui", "emoji") to the families
 	// to use for them, best first. Nil uses font/sysfont.Preferred,
 	// which follows the platform's and the user's settings and ranks
 	// families by the installed fonts. Names
@@ -320,7 +321,7 @@ func (s *FontSet) loadLocked(k fontKey) *sfnt.Font {
 	}
 	var face *sfnt.Font
 	if file != nil {
-		if f, err := file.coll.Font(k.index); err == nil && f.HasOutlines() {
+		if f, err := file.coll.Font(k.index); err == nil && (f.HasOutlines() || f.Table("CBDT") != nil || f.Table("sbix") != nil) {
 			face = f
 		}
 	}

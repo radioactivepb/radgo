@@ -4,8 +4,9 @@
 // algorithms built on them (exact orientation and in-circle predicates,
 // segment and curve-line intersection, point-in-polygon, area and centroid,
 // convex hull, simplification, flattening), polygon boolean operations,
-// offsets and Minkowski sums with a validity check, and an R-tree spatial
-// index for hit testing and culling over many shapes.
+// offsets and Minkowski sums with a validity check, triangulation of
+// polygons with holes, and an R-tree spatial index for hit testing and
+// culling over many shapes.
 //
 // # When to use it
 //
@@ -93,7 +94,8 @@
 //
 //  1. Predicates are exact. [Orient2D], [Orient], [InCircle] and every
 //     decision built only on them ([Ring.Locate], [Ring.Winding],
-//     [ConvexHull], [Segment.Contains], the Kind of [Segment.Intersect])
+//     [ConvexHull], [Segment.Contains], the Kind of [Segment.Intersect],
+//     [Polygon.Validate], [Polygon.Triangulate])
 //     give the answer exact arithmetic on the float64 inputs would give,
 //     for every finite input. A floating-point filter with Shewchuk's
 //     error bounds decides the common case; math/big decides the rest.
@@ -165,8 +167,10 @@
 // against exact point-in-polygon tests, offsets against exact distances
 // and Minkowski sums against an exact overlap test, all on random and
 // fuzzed input, and all three against recorded outputs of Clipper2
-// 1.5.4 (by area and point samples, not vertex by vertex). A hash of a
-// fixed corpus of results is compared across platforms.
+// 1.5.4 (by area and point samples, not vertex by vertex).
+// [Polygon.Triangulate] is checked for an exact cover of the polygon on
+// random and fuzzed input. Hashes of fixed sets of results are compared
+// across platforms.
 // The predicates are not yet compared with Shewchuk's predicates.c.
-// Cubic-cubic intersection and triangulation are planned and not in the API yet; see DESIGN.md.
+// Cubic-cubic intersection is planned and not in the API yet; see DESIGN.md.
 package geom

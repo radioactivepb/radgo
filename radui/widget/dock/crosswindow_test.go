@@ -68,12 +68,15 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 		at   gfx.Point // in the main window, 800 by 600
 		pad  string    // after the dropped data
 		want string
+		side float64 // pulled straight out to the left (-1) or right (1), not down first
 	}{
-		{"left edge", gfx.Point{X: 4, Y: 300}, "", "H([b] [a] C [d])"},
-		{"bottom edge", gfx.Point{X: 400, Y: 597}, "", "V(H([a] C [d]) [b])"},
+		{"left edge", gfx.Point{X: 4, Y: 300}, "", "H([b] [a] C [d])", 0},
+		{"bottom edge", gfx.Point{X: 400, Y: 597}, "", "V(H([a] C [d]) [b])", 0},
+		{"out at the left", gfx.Point{X: 4, Y: 300}, "", "H([b] [a] C [d])", -1}, // #159
+		{"out at the right", gfx.Point{X: 4, Y: 300}, "", "H([b] [a] C [d])", 1},
 		// Windows gives a private format's whole memory block, which may
 		// be larger than the data (GlobalSize).
-		{"padded data", gfx.Point{X: 4, Y: 300}, "\x00\x00\x00", "H([b] [a] C [d])"},
+		{"padded data", gfx.Point{X: 4, Y: 300}, "\x00\x00\x00", "H([b] [a] C [d])", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			old := openTool
@@ -110,17 +113,23 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			}
 			move(p.X, p.Y)
 			fr.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: p.X, Y: p.Y})
-			for y := p.Y; y <= 150; y += 10 {
-				move(p.X, y)
-			}
-			if fr.Dragging() == nil {
-				t.Fatal("no drag started from the float's only tab")
-			}
-			if fh.started != nil {
-				t.Fatal("handed to the desktop inside the window")
-			}
-			for x := p.X; x >= -20; x -= 10 {
-				move(x, 150)
+			if tc.side != 0 {
+				for x := p.X; x >= -60 && x <= 360; x += 10 * tc.side {
+					move(x, p.Y)
+				}
+			} else {
+				for y := p.Y; y <= 150; y += 10 {
+					move(p.X, y)
+				}
+				if fr.Dragging() == nil {
+					t.Fatal("no drag started from the float's only tab")
+				}
+				if fh.started != nil {
+					t.Fatal("handed to the desktop inside the window")
+				}
+				for x := p.X; x >= -20; x -= 10 {
+					move(x, 150)
+				}
 			}
 			if fh.started == nil {
 				t.Fatal("not handed to the desktop outside the window")

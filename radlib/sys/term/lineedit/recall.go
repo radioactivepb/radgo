@@ -2,10 +2,12 @@ package lineedit
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/text/ansi"
+	"git.radon.win/radon/radgo/radlib/text/columns"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
@@ -241,8 +243,13 @@ func (e *Editor) replaceWord(start int, v string) {
 
 // listCompletions shows the candidates above the prompt.
 func (e *Editor) listCompletions(cs []Completion) {
-	cols := e.region.Cols()
-	m := e.model
+	e.region.WriteAbove([]byte(completionList(cs, e.region.Cols(), e.model)))
+}
+
+// completionList lays cs out for a terminal cols cells wide: a column of
+// values and one of descriptions, or without descriptions as many equal
+// columns of values as fit, read downwards.
+func completionList(cs []Completion, cols int, m ansi.Model) string {
 	more := 0
 	if len(cs) > maxListed {
 		cs, more = cs[:maxListed], len(cs)-maxListed
@@ -257,42 +264,36 @@ func (e *Editor) listCompletions(cs []Completion) {
 		described = described || descs[i] != ""
 	}
 	var b strings.Builder
+	opt := &columns.Options{Padding: 2, Model: m}
 	if described {
 		vw = min(vw, cols/2)
+		opt.MinWidth, opt.MaxWidth, opt.Truncate = vw, max(cols-1, 1), true
+		w := columns.NewWriter(&b, opt)
 		for i := range vals {
-			v := ansi.Truncate(vals[i], vw, "", m)
-			line := v
-			if descs[i] != "" {
-				line += strings.Repeat(" ", vw-ansi.Width(v, m)) + "  " + descs[i]
-			}
-			b.WriteString(ansi.Truncate(line, cols-1, "…", m))
-			b.WriteByte('\n')
+			// Cutting to the screen first keeps the table small.
+			fmt.Fprintf(w, "%s\t%s\n", ansi.Truncate(vals[i], vw, "", m), ansi.Truncate(descs[i], cols, "…", m))
 		}
+		w.Flush() // the table is within the limits, and b takes any text
 	} else {
 		cw := min(vw+2, cols)
-		ncol := max(1, cols/cw)
+		ncol := min(max(1, cols/cw), columns.MaxColumns)
 		rows := (len(vals) + ncol - 1) / ncol
+		opt.MinWidth = cw - 2
+		w := columns.NewWriter(&b, opt)
 		for r := range rows {
-			var line strings.Builder
-			for c := range ncol {
-				i := c*rows + r
-				if i >= len(vals) {
-					break
-				}
-				v := ansi.Truncate(vals[i], cw-2, "…", m)
-				line.WriteString(v)
-				if (c+1)*rows+r < len(vals) {
-					line.WriteString(strings.Repeat(" ", cw-ansi.Width(v, m)))
-				}
+			sep := ""
+			for i := r; i < len(vals); i += rows {
+				io.WriteString(w, sep+ansi.Truncate(vals[i], cw-2, "…", m))
+				sep = "\t"
 			}
-			b.WriteString(line.String())
-			b.WriteByte('\n')
+			io.WriteString(w, "\n")
 		}
+		w.Flush()
 	}
 	if more > 0 {
 		fmt.Fprintf(&b, "(%d more)\n", more)
 	}
-	e.region.WriteAbove([]byte(b.String()))
+	return b.String()
 }
 
 // oneLine makes s safe to show on one line: escape sequences and

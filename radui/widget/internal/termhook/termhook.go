@@ -1,16 +1,21 @@
 // Package termhook lets package widget/terminal reach parts of package
 // widget that are not exported API: the FindBar's target list, the
-// scroll bar every scrolling widget shares, and the scale a Root paints
-// at. Package widget fills NewScrollBar and Scale when it is
-// initialised; package terminal appends to
-// FindTargets in its own init. Nothing else may set them.
+// scroll bar every scrolling widget shares, the scale a Root paints at,
+// and repainting less than a whole widget. Package widget fills
+// NewScrollBar, Scale, Invalidate and Scrolled when it is initialised;
+// package terminal appends to FindTargets in its own init. Nothing else
+// may set them.
 //
 // The hooks exist because package widget is Stable and package terminal
 // is Experimental (API.md): widget must not import terminal, and new
 // exported API in widget would be inside the compatibility promise.
 package termhook
 
-import "regexp"
+import (
+	"regexp"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+)
 
 // FindTarget is what a FindBar searches when its target is not one of
 // package widget's own types. Its text is a sequence of lines joined by
@@ -80,6 +85,14 @@ type ScrollBar interface {
 	Paint(p any)
 	// OnScroll sets the function called after the offset changes.
 	OnScroll(f func())
+	// OnRepaint sets a function called, instead of invalidating the
+	// owner, when the offset or the bar's look changed. The owner must
+	// then repaint what changed, the bar included (see Look).
+	OnRepaint(f func())
+	// Look returns what Paint draws, in the owner's coordinates: the
+	// strip the bar always stays in, the thumb, whether the bar is hot
+	// (hovered or dragged), and ok false when there is no bar to show.
+	Look() (strip, thumb gfx.Rect, hot, ok bool)
 }
 
 // NewScrollBar returns a ScrollBar for owner, a *widget.Base (the
@@ -91,3 +104,14 @@ var NewScrollBar func(owner any) ScrollBar
 // (Root.SetUIScale, ZoomKeys, FollowTextScale). It is 1 for a Root with
 // no host.
 var Scale func(root any) float64
+
+// Invalidate asks for the part r (its coordinates) of the widget with
+// the given *widget.Base to be painted again. The widget must paint the
+// rest of itself as before.
+var Invalidate func(base any, r gfx.Rect)
+
+// Scrolled tells the Root that the pixels in area (the coordinates of
+// the widget with the given *widget.Base) moved by -d, so that it copies
+// them and repaints only the strip scrolled into view. It returns false
+// when they can't be copied; the widget must then be repainted whole.
+var Scrolled func(base any, area gfx.Rect, d gfx.Point) bool

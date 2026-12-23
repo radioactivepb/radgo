@@ -3,6 +3,7 @@ package widget
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -721,8 +722,11 @@ func (t *mdOut) source(id int, s string) {
 		// of that label may then take over. Better lose the line of a
 		// definition than a link.
 		if b := markdown.Parse([]byte(pre.String()+e), t.d.opt); keepsRefs(back, b) {
-			back = b
+			s, back = e, b
 		}
+	}
+	if e := escapeExtraCells(pre.String()+s, back, pre.Len()); e != s {
+		back = markdown.Parse([]byte(pre.String()+e), t.d.opt)
 	}
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
@@ -838,6 +842,53 @@ func escapeUnusedRefs(src string, tree *markdown.Node, skip int, opt *markdown.O
 		pos = open
 	}
 	sb.WriteString(s[pos:])
+	return sb.String()
+}
+
+// escapeExtraCells returns src[skip:], source the user edited, with the
+// "|" escaped that start more cells than a table in tree, src's parse,
+// has columns: Markdown drops such cells, so their text would be on
+// screen but not in the output. It stays in the row's last cell.
+func escapeExtraCells(src string, tree *markdown.Node, skip int) string {
+	var at []int // the bars to escape
+	tree.Walk(func(n *markdown.Node, entering bool) bool {
+		if !entering || n.Kind != markdown.TableRow || n.Start < skip || n.Prev == nil {
+			return true
+		}
+		line, _, _ := strings.Cut(src[min(n.Start, len(src)):], "\n")
+		body := strings.TrimRight(line, " \t")
+		i := len(body) - len(strings.TrimLeft(body, " \t"))
+		if strings.HasPrefix(body[i:], "|") {
+			i++
+		}
+		if strings.HasSuffix(body, "|") && len(body) > i && !strings.HasSuffix(body, `\|`) {
+			body = body[:len(body)-1]
+		}
+		cells := 1
+		for ; i < len(body); i++ {
+			switch {
+			case body[i] == '\\' && i+1 < len(body) && body[i+1] == '|':
+				i++
+			case body[i] == '|':
+				if cells++; cells > len(n.Parent.Align) {
+					at = append(at, n.Start+i)
+				}
+			}
+		}
+		return true
+	})
+	if len(at) == 0 {
+		return src[skip:]
+	}
+	slices.Sort(at)
+	var sb strings.Builder
+	pos := skip
+	for _, i := range at {
+		sb.WriteString(src[pos:i])
+		sb.WriteByte('\\')
+		pos = i
+	}
+	sb.WriteString(src[pos:])
 	return sb.String()
 }
 

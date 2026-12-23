@@ -12,6 +12,8 @@ import (
 	"io"
 	"math"
 	"math/bits"
+
+	"git.radon.win/radon/radgo/radlib/internal/ccitt"
 )
 
 func init() {
@@ -32,6 +34,13 @@ func (p *Page) check(maxPixels int64) error {
 	}
 	switch p.Compression {
 	case CompressionNone, CompressionLZW, CompressionDeflate, CompressionPackBits, CompressionJPEG:
+	case CompressionCCITTRLE, CompressionCCITTGroup3, CompressionCCITTGroup4:
+		if p.BitsPerSample != 1 || p.SamplesPerPixel != 1 {
+			return fmt.Errorf("%w: CCITT compression with %d samples of %d bits", ErrUnsupported, p.SamplesPerPixel, p.BitsPerSample)
+		}
+		if p.TileWidth > ccitt.MaxColumns {
+			return fmt.Errorf("%w: CCITT rows of %d pixels, limit %d", ErrTooLarge, p.TileWidth, ccitt.MaxColumns)
+		}
 	default:
 		return fmt.Errorf("%w: compression %d", ErrUnsupported, p.Compression)
 	}
@@ -194,7 +203,13 @@ func (f *File) layout(p *Page) (layout, error) {
 	// a page at the pixel limit would cost.
 	pixelBytes := (int64(p.SamplesPerPixel)*int64(p.BitsPerSample) + 7) / 8
 	l.workBound = satAdd(satMul(4*f.d.maxPixels(), pixelBytes), 1<<20)
-	if satMul(n, l.chunkBytes) > l.workBound {
+	work := l.chunkBytes
+	if p.isCCITT() {
+		// The work is in the pixels, not in the packed bytes: a row can
+		// change colour at each one.
+		work = satMul(work, 8)
+	}
+	if satMul(n, work) > l.workBound {
 		return l, fmt.Errorf("%w: %d strips or tiles of %d bytes", ErrTooLarge, n, l.chunkBytes)
 	}
 	// Setting up the decoder costs the same for a strip or tile of one
@@ -270,7 +285,13 @@ func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64, zr *in
 	// Compressed data never needs much more than the output (LZW at
 	// worst 1.5 times); read no more than that, so a byte count cannot
 	// make us read the file.
-	src, err := f.raw(l, n, 2*int64(len(dst))+chunkSlack, budget)
+	limit := 2*int64(len(dst)) + chunkSlack
+	if p.isCCITT() {
+		// At worst a pixel costs 6 bits (horizontal mode for runs of
+		// one pixel) and a row two EOLs with their fill and tag bits.
+		limit = 6*int64(len(dst)) + 8*int64(p.TileHeight) + chunkSlack
+	}
+	src, err := f.raw(l, n, limit, budget)
 	if err != nil {
 		return err
 	}
@@ -286,6 +307,8 @@ func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64, zr *in
 		copy(dst, src)
 	case CompressionPackBits:
 		unpackBits(dst, src)
+	case CompressionCCITTRLE, CompressionCCITTGroup3, CompressionCCITTGroup4:
+		return p.unfax(dst, src, l, n)
 	case CompressionLZW:
 		if _, err := lzwDecode(dst, src); err != nil {
 			return err
@@ -303,6 +326,45 @@ func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64, zr *in
 			spp = 1
 		}
 		undoPredictor(dst, l.rowBytes, spp, p.BitsPerSample, f)
+	}
+	return nil
+}
+
+func (p *Page) isCCITT() bool {
+	return p.Compression >= CompressionCCITTRLE && p.Compression <= CompressionCCITTGroup4
+}
+
+// unfax decodes the CCITT data of chunk n into dst. White is 0 whatever
+// the page's Photometric says, as in libtiff. Rows that the data does not
+// have stay 0.
+func (p *Page) unfax(dst, src []byte, l layout, n int) error {
+	// The last strip holds only the rows the page still has, and a tile's
+	// rows below the page are not needed.
+	y0 := n / l.across * p.TileHeight
+	c := ccitt.Params{Columns: p.TileWidth, Rows: min(p.TileHeight, p.Height-y0), BlackIs1: true}
+	switch p.Compression {
+	case CompressionCCITTRLE:
+		c.ByteAlign = true
+	case CompressionCCITTGroup3:
+		c.EndOfLine = true
+		if p.t4Options&1 != 0 { // rows may be 2D
+			c.K = 1
+		}
+		// Bit 1 says that uncompressed mode may be used. Bit 2, fill bits
+		// before each EOL, needs nothing: they are skipped anyway.
+		c.NoUncompressed = p.t4Options&2 == 0
+		// A row damaged on the phone line repeats the row above it.
+		c.DamagedRowsBeforeError = c.Rows
+	case CompressionCCITTGroup4:
+		c.K = -1
+	}
+	out, err := ccitt.Decode(src, c, int64(len(dst)))
+	copy(dst, out)
+	switch {
+	case errors.Is(err, ccitt.ErrUncompressed):
+		return fmt.Errorf("%w: CCITT uncompressed mode", ErrUnsupported)
+	case err != nil:
+		return formatErr("strip or tile %d: %v", n, err)
 	}
 	return nil
 }

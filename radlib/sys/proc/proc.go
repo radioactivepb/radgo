@@ -500,8 +500,12 @@ type Group struct {
 // Start collects cmd's exit status itself: call Group.Wait, not
 // cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's
 // output copying to finish too; set cmd.WaitDelay when the group's
-// processes may hold cmd's pipes open after the head exits. Call Close
-// when done with the group.
+// processes may hold cmd's pipes open after the head exits. The wait
+// begins at once, and it closes the pipes of cmd.StdoutPipe and
+// cmd.StderrPipe when the head exits, read to the end or not: to read
+// all of the output, set cmd.Stdout and cmd.Stderr to a writer or to
+// the write end of an os.Pipe instead. Call Close when done with the
+// group.
 func Start(cmd *exec.Cmd) (*Group, error) {
 	if cmd.Process != nil {
 		return nil, errors.New("proc: start: command already started")

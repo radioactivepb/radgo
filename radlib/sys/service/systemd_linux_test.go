@@ -25,11 +25,15 @@ type fakeSystemd struct {
 	units   map[string]*fakeUnit
 	nextJob int
 	deny    bool   // answer every Manager call with AccessDenied
-	fail    string // job result for StartUnit, "" means "done"
+	fail    string // job result for StartUnit and ReloadUnit, "" means "done"
+	version string
+	queries int // LoadUnit calls until then runs
+	then    func()
 }
 
 type fakeUnit struct {
 	active  string
+	sub     string
 	file    string // UnitFileState
 	pid     uint32
 	code    int32
@@ -53,7 +57,7 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	f := &fakeSystemd{c: c, units: map[string]*fakeUnit{}}
+	f := &fakeSystemd{c: c, units: map[string]*fakeUnit{}, version: "255.4-1ubuntu8.18"}
 	m := func(in, out string, fn func(args []any) ([]any, error)) dbus.Method {
 		return dbus.Method{In: in, Out: out, Call: func(_ *dbus.Message, args []any) ([]any, error) {
 			f.mu.Lock()
@@ -72,7 +76,7 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 		f.nextJob++
 		path := "/org/freedesktop/systemd1/job/" + strconv.Itoa(f.nextJob)
 		result := "done"
-		if name == "StartUnit" && f.fail != "" {
+		if (name == "StartUnit" || name == "ReloadUnit") && f.fail != "" {
 			result = f.fail
 		} else {
 			apply(u)
@@ -82,7 +86,13 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 		go c.Emit(sdPath, sdManager, "JobRemoved", "uoss", id, path, unit, result)
 		return []any{path}, nil
 	}
-	f.c.Export(sdPath, sdManager, &dbus.Interface{Methods: map[string]dbus.Method{
+	f.c.Export(sdPath, sdManager, &dbus.Interface{Props: map[string]dbus.Prop{
+		"Version": {Sig: "s", Get: func() any {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.version
+		}},
+	}, Methods: map[string]dbus.Method{
 		"Subscribe":       m("", "", func([]any) ([]any, error) { return nil, nil }),
 		"Reload":          m("", "", func([]any) ([]any, error) { f.log("Reload"); return nil, nil }),
 		"ResetFailedUnit": m("s", "", func(a []any) ([]any, error) { f.log("ResetFailedUnit " + a[0].(string)); return nil, nil }),
@@ -107,6 +117,9 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 		"StartUnit": m("ss", "o", func(a []any) ([]any, error) {
 			return job("StartUnit", a[0].(string), func(u *fakeUnit) { u.active, u.pid = "active", 4242 })
 		}),
+		"ReloadUnit": m("ss", "o", func(a []any) ([]any, error) {
+			return job("ReloadUnit", a[0].(string), func(*fakeUnit) {})
+		}),
 		"RestartUnit": m("ss", "o", func(a []any) ([]any, error) {
 			return job("RestartUnit", a[0].(string), func(u *fakeUnit) { u.active = "active" })
 		}),
@@ -117,6 +130,9 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 			name := a[0].(string)
 			p := "/org/freedesktop/systemd1/unit/" + strings.NewReplacer(".", "_2e", "-", "_2d").Replace(name)
 			f.mu.Lock()
+			if f.queries--; f.queries == 0 {
+				f.then()
+			}
 			f.unit(name)
 			f.mu.Unlock()
 			prop := func(sig string, get func(u *fakeUnit) any) dbus.Prop {
@@ -133,11 +149,22 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 					}
 					return "not-found"
 				}),
+				"CanReload": prop("b", func(u *fakeUnit) any {
+					b, _ := os.ReadFile(u.frag)
+					return strings.Contains(string(b), "\nExecReload=") || strings.Contains(string(b), "\nType=notify-reload\n")
+				}),
 				"ActiveState":   prop("s", func(u *fakeUnit) any { return u.active }),
+				"SubState":      prop("s", func(u *fakeUnit) any { return u.sub }),
 				"FragmentPath":  prop("s", func(u *fakeUnit) any { return u.frag }),
 				"UnitFileState": prop("s", func(u *fakeUnit) any { return u.file }),
 			}})
 			f.c.Export(p, sdService, &dbus.Interface{Props: map[string]dbus.Prop{
+				"Type": prop("s", func(u *fakeUnit) any {
+					b, _ := os.ReadFile(u.frag)
+					_, v, _ := strings.Cut(string(b), "\nType=")
+					v, _, _ = strings.Cut(v, "\n")
+					return v
+				}),
 				"MainPID":        prop("u", func(u *fakeUnit) any { return u.pid }),
 				"ExecMainCode":   prop("i", func(u *fakeUnit) any { return u.code }),
 				"ExecMainStatus": prop("i", func(u *fakeUnit) any { return u.status }),
@@ -170,6 +197,13 @@ func (f *fakeSystemd) unit(name string) *fakeUnit {
 		u.present = true
 	}
 	return u
+}
+
+// onQuery runs fn, with f.mu held, at the nth query of a unit from now.
+func (f *fakeSystemd) onQuery(n int, fn func()) {
+	f.mu.Lock()
+	f.queries, f.then = n, fn
+	f.mu.Unlock()
 }
 
 func (f *fakeSystemd) log(s string) {
@@ -266,6 +300,95 @@ func TestSystemdUserLifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, name+".service")); !os.IsNotExist(err) {
 		t.Errorf("unit file left: %v", err)
+	}
+}
+
+func TestSystemdReload(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	const name = "org.radgo.test"
+	want := func(what string, want error) {
+		t.Helper()
+		if err := Reload(ctx, User, name); !errors.Is(err, want) {
+			t.Errorf("%s: Reload = %v, want %v", what, err, want)
+		}
+	}
+	setState := func(s string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.unit(name + ".service").active = s
+	}
+	want("not installed", ErrNotInstalled)
+	c := Config{Name: name, Exec: []string{"/usr/bin/true"}, Notify: true, Reload: true}
+	for _, tt := range []struct{ version, line string }{
+		{"252.17-1~deb12u1", "Type=notify\n"},
+		{"252.17-1~deb12u1", "ExecReload=/bin/sh -c"},
+		{"255.4-1ubuntu8.18", "Type=notify-reload\n"},
+	} {
+		f.mu.Lock()
+		f.version = tt.version
+		f.mu.Unlock()
+		if err := Install(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		dir, _ := userUnitDirEnv()
+		b, err := os.ReadFile(filepath.Join(dir, name+".service"))
+		if err != nil || !strings.Contains(string(b), tt.line) {
+			t.Errorf("systemd %s: %v, no %q in\n%s", tt.version, err, tt.line, b)
+		}
+	}
+	want("stopped", ErrNotRunning)
+	setState("deactivating")
+	want("stopping", ErrNotRunning)
+	f.mu.Lock()
+	f.unit(name + ".service").sub = "auto-restart"
+	f.mu.Unlock()
+	setState("activating")
+	want("between restarts", ErrNotRunning)
+	f.takeCalls()
+	// A service that is starting may have read its settings already:
+	// Reload waits until it runs.
+	f.mu.Lock()
+	f.unit(name + ".service").sub = "start"
+	f.mu.Unlock()
+	short, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := Reload(short, User, name); !errors.Is(err, context.Canceled) {
+		t.Errorf("starting: Reload with a cancelled ctx = %v", err)
+	}
+	f.onQuery(3, func() { f.unit(name + ".service").active = "active" })
+	want("starting", nil)
+	if got := f.takeCalls(); got != "ReloadUnit "+name+".service" {
+		t.Errorf("starting: Reload calls: %s", got)
+	}
+	for _, s := range []string{"active", "reloading"} {
+		setState(s)
+		want(s, nil)
+	}
+	if got := f.takeCalls(); got != "ReloadUnit "+name+".service, ReloadUnit "+name+".service" {
+		t.Errorf("Reload calls: %s", got)
+	}
+	f.mu.Lock()
+	f.fail = "failed"
+	f.mu.Unlock()
+	if err := Reload(ctx, User, name); err == nil || !strings.Contains(err.Error(), "job failed") {
+		t.Errorf("Reload = %v, want the job result", err)
+	}
+	c.Notify = false
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	setState("activating")
+	want("starting without Notify", ErrNotRunning)
+	setState("active")
+	c.Reload = false
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	f.takeCalls()
+	want("without Config.Reload", ErrNoReload)
+	if got := f.takeCalls(); got != "" {
+		t.Errorf("Reload without Config.Reload calls: %s", got)
 	}
 }
 

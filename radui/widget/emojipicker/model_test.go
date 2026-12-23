@@ -11,7 +11,7 @@ import (
 func all(*emoji.Emoji) bool { return true }
 
 func TestStringsFilled(t *testing.T) {
-	s := Strings{Search: "Suchen"}.filled()
+	s := Strings{Search: "Suchen"}.filled("en")
 	if s.Search != "Suchen" || s.Recent != "Recently used" || s.Flags != "Flags" {
 		t.Fatalf("%+v", s)
 	}
@@ -38,6 +38,19 @@ func TestStringsFilled(t *testing.T) {
 	}
 }
 
+func TestGroupLabelsByLocale(t *testing.T) {
+	s := Strings{Food: "Essen"}.filled("de-CH")
+	if s.Food != "Essen" || s.Flags != "Flaggen" || s.Travel != "Reisen und Orte" || s.Recent != "Recently used" {
+		t.Errorf("de-CH: %+v", s)
+	}
+	en := Strings{}.filled("en")
+	for _, loc := range []string{"", "en-GB", "xx", "not a tag!"} {
+		if got := (Strings{}).filled(loc); got != en {
+			t.Errorf("%q: %+v", loc, got)
+		}
+	}
+}
+
 func TestOptionsDefaults(t *testing.T) {
 	var o *Options
 	if o.maxRecent() != DefaultMaxRecent || o.annotations() != emoji.English() {
@@ -51,7 +64,7 @@ func TestOptionsDefaults(t *testing.T) {
 }
 
 func TestBuildSections(t *testing.T) {
-	str := Strings{}.filled()
+	str := Strings{}.filled("en")
 	secs := buildSections(&str, newFilter(all), nil)
 	if len(secs) != 9 {
 		t.Fatalf("%d sections, want the 9 groups", len(secs))
@@ -158,7 +171,7 @@ func TestToned(t *testing.T) {
 }
 
 func TestToneNamesAndSwatches(t *testing.T) {
-	a, str := emoji.English(), Strings{}.filled()
+	a, str := emoji.English(), Strings{}.filled("en")
 	if toneName(a, &str, 0) != "Default" || toneName(a, &str, 9) != "Default" {
 		t.Fatal("no tone")
 	}

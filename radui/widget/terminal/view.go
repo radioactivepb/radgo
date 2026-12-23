@@ -18,7 +18,6 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/pty"
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
-	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -54,6 +53,9 @@ var isMac = runtime.GOOS == "darwin"
 // Keys are encoded through package vt/keys from the logical key: a
 // layout whose letters are not Latin may send nothing for Ctrl+letter
 // on macOS and Windows. Kitty's "report alternate keys" is not sent.
+//
+// The cursor has the shape the program asks for (DECSCUSR), and blinks
+// when it asks for that and the View has the focus.
 //
 // Copied text includes concealed text (SGR 8) that is not drawn, as in
 // other terminals.
@@ -113,7 +115,6 @@ type View struct {
 
 	title    string
 	dropText bool    // drop the next TextEvent: its key was encoded
-	preedit  string  // the input method's text being composed
 	mouseBtn int     // the button held for mouse reports, -1 none
 	wheelAcc float64 // touchpad scrolling not yet a whole line
 	clipData string  // the last OSC 52 text decided in this write
@@ -138,7 +139,7 @@ type View struct {
 func NewView(opt *Options) *View {
 	v := &View{mouseBtn: -1}
 	v.c = newCore(v, &v.Base, opt, &vt.Options{OnReply: func(b []byte) { v.Send(b) }})
-	v.c.sendsKeys = true
+	v.c.sendsKeys, v.c.showCursor = true, true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
 	v.c.hold = v.holdSize
@@ -152,7 +153,8 @@ func NewView(opt *Options) *View {
 
 // Screen returns the screen model, for what the View does not wrap
 // (prompt marks, user variables, the working directory). Use it on the
-// UI goroutine only, and do not Write to it or Resize it.
+// UI goroutine only, and do not call its Write, Resize or ClearDirty:
+// the View repaints the rows that Dirty reports.
 func (v *View) Screen() *vt.Screen { return v.c.scr }
 
 // Size returns the grid's columns and rows.
@@ -485,19 +487,7 @@ func (v *View) Measure(c widget.Constraints) widget.Size { return v.c.measure(c)
 func (v *View) Arrange() { v.c.arrange() }
 
 // Paint draws the screen, the cursor and the input method's preedit.
-func (v *View) Paint(p *widget.Painter) {
-	v.c.paint(p, true, v.Focused() && v.preedit == "")
-	if v.preedit != "" {
-		cx, cy := v.c.scr.Cursor()
-		r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1+int64(cy), cx)
-		face := v.c.face
-		w := face.Advance(v.preedit)
-		fg, bg, _, _, _ := v.c.themeColors()
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, bg)
-		p.DrawText(face, v.preedit, r.X, r.Y+(r.H-face.Metrics().LineHeight())/2, fg)
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y + r.H - 1, W: w, H: 1}, fg)
-	}
-}
+func (v *View) Paint(p *widget.Painter) { v.c.paint(p) }
 
 // Cursor is an I-beam over text, a hand over a link with Primary held,
 // and the arrow while the program takes the mouse.
@@ -527,9 +517,9 @@ func (v *View) IME(e window.IMEEvent) {
 		v.input()
 		v.Send([]byte(e.Commit))
 	}
-	if e.Preedit != v.preedit {
-		v.preedit = e.Preedit
-		v.Invalidate()
+	if e.Preedit != v.c.preedit {
+		v.c.preedit = e.Preedit
+		v.c.refresh()
 	}
 }
 
@@ -569,7 +559,7 @@ func (v *View) Event(e widget.Event) bool {
 				v.Send([]byte("\x1b[O"))
 			}
 		}
-		v.Invalidate()
+		v.c.refresh()
 		return false
 	case *widget.PointerEvent:
 		return v.pointer(e)

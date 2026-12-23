@@ -3,6 +3,7 @@ package segment_test
 import (
 	"fmt"
 
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak/dict"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -78,4 +79,17 @@ func ExampleGraphemeState() {
 	// Output:
 	// | U+0065 U+0301 | U+1F1FA U+1F1F8 | U+1F469 U+200D U+1F467 | U+0021 |
 	// 4 clusters
+}
+
+// With a dictionary, Thai text splits into words.
+func ExampleWordsOptions() {
+	o := &segment.Options{Dictionary: dict.Default()}
+	for w := range segment.WordsOptions("ภาษาไทย 101", o) {
+		fmt.Printf("%q\n", w)
+	}
+	// Output:
+	// "ภาษา"
+	// "ไทย"
+	// " "
+	// "101"
 }

@@ -14,6 +14,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 )
 
 // textChange returns the middle of ov that nv replaces: the character
@@ -91,7 +92,9 @@ func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 	var segs func(string) func(func(string) bool)
 	switch g {
 	case 1:
-		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Words(s)(y) } }
+		segs = func(s string) func(func(string) bool) {
+			return func(y func(string) bool) { segment.WordsOptions(s, &words.Options)(y) }
+		}
 	case 2:
 		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Sentences(s)(y) } }
 	default:

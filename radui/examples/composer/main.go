@@ -2,31 +2,57 @@
 // toolbar of format actions, an editor that grows with its text and
 // sends on Enter, and the sent messages shown in a DocView. Primary+B,
 // Primary+I, Primary+K and the other format keys work in the editor;
-// Shift+Enter starts a new paragraph.
+// Shift+Enter starts a new paragraph, and Markdown such as **bold** or
+// "- " is formatted as it is typed. Primary+F finds and replaces in the
+// message. Misspelled words are underlined when a Hunspell dictionary is
+// found: the installed en_US, or the .aff and .dic files -dict names.
 package main
 
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"log"
+	"strings"
 
+	"git.radon.win/radon/radgo/radlib/text/spell"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/spellcheck"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
-	err := widget.RunApp(context.Background(), &widget.AppOptions{
+	dict := flag.String("dict", "", "Hunspell dictionary, such as folder/en_US.dic (default: the installed en_US)")
+	flag.Parse()
+	d, err := openDict(*dict)
+	if err != nil {
+		log.Printf("no spell checking: %v", err)
+	}
+	err = widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Composer", Width: 560, Height: 480},
 	}, func(*widget.Root) widget.Widget {
-		return newView().root
+		v := newView()
+		if d != nil {
+			v.checkSpelling(d)
+		}
+		return v.root
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// openDict opens a dictionary by the name of its .dic file, or the
+// installed one for US English.
+func openDict(dic string) (*spell.Dictionary, error) {
+	if dic == "" {
+		return spell.OpenLang("en_US")
+	}
+	return spell.Open(strings.TrimSuffix(dic, ".dic")+".aff", dic)
 }
 
 // view is the composer's widgets.
@@ -71,9 +97,19 @@ func newView() *view {
 	v.root = widget.Column(
 		widget.Grow(widget.NewScrollView(v.history), 1),
 		widget.NewToolbar(tools...),
-		widget.Row(widget.Grow(ed, 1), send),
+		widget.Row(widget.Grow(widget.NewFindBar(ed, nil), 1), send),
 	)
 	return v
+}
+
+// checkSpelling underlines misspelled words and puts suggestions in the
+// editor's menu.
+func (v *view) checkSpelling(d *spell.Dictionary) {
+	c := spellcheck.New(d)
+	v.editor.SetStyler(c)
+	v.editor.ContextMenu = func() []*widget.MenuItem {
+		return append(c.MenuFor(v.editor, nil), v.editor.EditMenu()...)
+	}
 }
 
 // picture decodes a pasted picture; other sources (from pasted HTML)

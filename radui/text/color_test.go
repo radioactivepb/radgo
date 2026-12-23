@@ -214,6 +214,23 @@ func TestDrawColorGlyphNotColor(t *testing.T) {
 	}
 }
 
+// reduce shrinks s by a whole factor k, averaging k×k blocks.
+func reduce(s *gfx.Surface, k int) *gfx.Surface {
+	out := gfx.NewSurface(s.W/k, s.H/k)
+	for y := range out.H {
+		for x := range out.W {
+			for c := range 4 {
+				sum := 0
+				for i := range k * k {
+					sum += int(s.Pix[(y*k+i/k)*s.Stride+(x*k+i%k)*4+c])
+				}
+				out.Pix[y*out.Stride+x*4+c] = uint8((sum + k*k/2) / (k * k))
+			}
+		}
+	}
+	return out
+}
+
 func TestColorGlyphPaths(t *testing.T) {
 	fo, err := Open("testdata/colr.ttf", 0)
 	if err != nil {

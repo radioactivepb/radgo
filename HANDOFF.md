@@ -63,16 +63,16 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.3.x (`main`)
 
 - **v0.3.0 released Dec 22, 2026** with Josh's yes (Dec 22, 11:11 AM CT). Notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md).
-- Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). The last changes for #105 have run on GitHub's machines only; #151 lists what they leave and what to try by hand.
+- Josh ran the smoke kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before the last fixes. Fedora, Windows arm64 and a second look at the fixed Mac items moved to 0.4 (Josh). Terminal and dock drags passed on the final code on Fedora, the Mac and the Windows PC; #151 lists what the resize work leaves.
 - Josh likes the 0.3 s wait before a command-line prompt is drawn again. Redrawing during the drag is only an idea (#118).
-- 0.3.1: open are #153 and #154 (both low). The tag needs Josh's yes.
+- 0.3.1: `main` holds #157, #159, #160, #162 and the clangd test for Apple's clangd. Josh said yes to the release (Dec 22, 9:17 PM CT). It waits for `v0.3.1-fuzzy-text` (sharper small text, seen by Josh on Linux), the storage/kv creation fix, #158 and #161, and a green GitHub run. #153 and #154 (both low) can move on.
 
 ### 0.4 (`v0.4`)
 
 - In: phase 1 (PLAN.md on that branch), #65 pictures, #90, #92 colour glyphs, #7 and #20 sound, #24 folder sync, and the 0.4 fixes of the bug hunt. Sound and folder sync have not run on macOS or Windows yet.
-- Next: merge `main` forward, merge `v0.4-117-cron-prev`, get a green GitHub run, then #61, #75, #50 and #88.
-- Other branches: `v0.4-mac-widget-e2e`, `v0.4-105-cli-live-redraw` (a probe only, #118).
-- The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, terminal resizing by hand (#151), answering No to the Windows administrator prompt, VoiceOver, listening to sound, and paste from the real Word and Google Docs.
+- Next: get a green GitHub run, then #61, #75, #50 and #88.
+- Other branches: `v0.4-105-cli-live-redraw` (a probe only, #118).
+- The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, small text compared with the system's own apps on all three (radui #192 asked for it; the 0.3 kit lacked it), answering No to the Windows administrator prompt, VoiceOver, listening to sound, and paste from the real Word and Google Docs.
 
 ### Other open items
 

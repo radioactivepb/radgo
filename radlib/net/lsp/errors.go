@@ -21,7 +21,8 @@ var (
 	// ContentModified (-32801): the text changed while it worked.
 	ErrContentModified = errors.New("lsp: content modified")
 	// ErrCancelled is returned when a request was cancelled, by its ctx
-	// or by the server (RequestCancelled, -32800).
+	// or by the server (RequestCancelled, -32800, or ServerCancelled,
+	// -32802).
 	ErrCancelled = errors.New("lsp: request cancelled")
 	// ErrTooLarge is returned when a message or an answer is over a
 	// limit (Options.MaxMessageSize, Options.MaxItems). It wraps
@@ -33,6 +34,7 @@ var (
 const (
 	codeRequestCancelled = -32800
 	codeContentModified  = -32801
+	codeServerCancelled  = -32802
 )
 
 // ExitError is the client's error when the server process ended on its
@@ -73,7 +75,7 @@ func mapErr(err error) error {
 	switch {
 	case errors.As(err, &je) && je.Code == codeContentModified:
 		return fmt.Errorf("%w: %w", ErrContentModified, err)
-	case errors.As(err, &je) && je.Code == codeRequestCancelled,
+	case errors.As(err, &je) && (je.Code == codeRequestCancelled || je.Code == codeServerCancelled),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("%w: %w", ErrCancelled, err)
 	case errors.Is(err, jsonrpc.ErrClosed):

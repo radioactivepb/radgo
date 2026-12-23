@@ -109,7 +109,7 @@ A Table draws plain text cells unless Table.PaintCell draws them: TableCell's Pa
 
 ### Rich text editing
 
-RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 
 ### Built\\\-in text
 
@@ -476,6 +476,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
+  - [func (c \*CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)](<#CodeEditor.SetTokens>)
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)](<#CodeEditor.ShowInfo>)
@@ -484,8 +485,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
   - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
+  - [func (c \*CodeEditor) Tokens() []CodeToken](<#CodeEditor.Tokens>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
+- [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
   - [func (b \*ColorButton) Access(c \*AccessContext)](<#ColorButton.Access>)
@@ -1052,6 +1055,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) InsertImage(alt string, im InlineImage)](<#RichEditor.InsertImage>)
   - [func (e \*RichEditor) InsertLink(label string, target any)](<#RichEditor.InsertLink>)
   - [func (e \*RichEditor) InsertText(s string)](<#RichEditor.InsertText>)
+  - [func (e \*RichEditor) IsCode(start, end int) bool](<#RichEditor.IsCode>)
   - [func (e \*RichEditor) IsEmpty() bool](<#RichEditor.IsEmpty>)
   - [func (e \*RichEditor) LinkAt(i int) (target any, start, end int, ok bool)](<#RichEditor.LinkAt>)
   - [func (e \*RichEditor) Markdown() string](<#RichEditor.Markdown>)
@@ -1065,6 +1069,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) PlainText() string](<#RichEditor.PlainText>)
   - [func (e \*RichEditor) ReadOnly() bool](<#RichEditor.ReadOnly>)
   - [func (e \*RichEditor) Redo()](<#RichEditor.Redo>)
+  - [func (e \*RichEditor) Replace(start, end int, s string)](<#RichEditor.Replace>)
+  - [func (e \*RichEditor) Restyle()](<#RichEditor.Restyle>)
   - [func (e \*RichEditor) Select(anchor, caret int)](<#RichEditor.Select>)
   - [func (e \*RichEditor) SelectAll()](<#RichEditor.SelectAll>)
   - [func (e \*RichEditor) Selection() (start, end int)](<#RichEditor.Selection>)
@@ -1074,7 +1080,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) SetMaxLength(n int)](<#RichEditor.SetMaxLength>)
   - [func (e \*RichEditor) SetParagraphFormat(f ParagraphFormat)](<#RichEditor.SetParagraphFormat>)
   - [func (e \*RichEditor) SetReadOnly(ro bool)](<#RichEditor.SetReadOnly>)
+  - [func (e \*RichEditor) SetStyler(s TextStyler)](<#RichEditor.SetStyler>)
   - [func (e \*RichEditor) ShowLinkEditor()](<#RichEditor.ShowLinkEditor>)
+  - [func (e \*RichEditor) Styler() TextStyler](<#RichEditor.Styler>)
   - [func (e \*RichEditor) Text() string](<#RichEditor.Text>)
   - [func (e \*RichEditor) TextAt(p gfx.Point) int](<#RichEditor.TextAt>)
   - [func (e \*RichEditor) TextRect(i int) gfx.Rect](<#RichEditor.TextRect>)
@@ -6060,7 +6068,7 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
 Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6832,6 +6840,23 @@ func (c *CodeEditor) SetText(s string)
 
 SetText replaces the text, puts the caret at the start, scrolls to the top and clears the undo history. OnChange is called.
 
+<a name="CodeEditor.SetTokens"></a>
+### func (\*CodeEditor) SetTokens
+
+```go
+func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)
+```
+
+SetTokens colours tokens, over the styler's colours and under every decoration (SetDecorations) and a FindBar's matches; none removes them. It is for semantic highlighting: a language server's knowledge of what each name is, which comes later than the styler's colours and for the whole text at once.
+
+style gives a kind's look; a zero field keeps what the styler gave. It is called when a line is laid out, so it should be quick and always give the same look for a kind until Restyle, which a program calls when its colours change. Start and End of the style are ignored, and Bold and Italic do nothing in the monospace text.
+
+tokens must be in order of their Start and not overlap: what overlaps the token before is left out. Tokens past the 100 000th are dropped, and none show in a line of more than 20 000 bytes. The slice is not kept. Only the lines that look different are laid out again, so tokens can be replaced often.
+
+Until the next SetTokens the tokens follow edits, so that colours do not flicker while the user types: a word typed on at either end stays one token, and other text inserted next to a token stays out of it. A line break ends a token it is inserted into. SetText removes the tokens.
+
+Experimental: new in 0.4.
+
 <a name="CodeEditor.ShowCompletions"></a>
 ### func (\*CodeEditor) ShowCompletions
 
@@ -6954,6 +6979,17 @@ func (c *CodeEditor) ToggleLinePrefix(prefix string)
 
 ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
 
+<a name="CodeEditor.Tokens"></a>
+### func (\*CodeEditor) Tokens
+
+```go
+func (c *CodeEditor) Tokens() []CodeToken
+```
+
+Tokens returns the tokens of SetTokens where they are now, moved by the edits since, in order. Tokens whose text was deleted are left out.
+
+Experimental: new in 0.4.
+
 <a name="CodeEditor.Undo"></a>
 ### func (\*CodeEditor) Undo
 
@@ -6971,6 +7007,23 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
 WrapSelection is TextArea.WrapSelection for a code editor.
+
+<a name="CodeToken"></a>
+## type CodeToken
+
+CodeToken is a piece of a CodeEditor's text that another program, such as a language server, knows the meaning of (SetTokens).
+
+Experimental: new in 0.4.
+
+```go
+type CodeToken struct {
+    // Start and End are byte offsets: the range [Start, End).
+    Start, End int
+    // Kind is any number; SetTokens' style function turns it into a
+    // look.
+    Kind int
+}
+```
 
 <a name="ColorButton"></a>
 ## type ColorButton
@@ -9891,7 +9944,7 @@ type FileDialoger interface {
 <a name="FindBar"></a>
 ## type FindBar
 
-FindBar is a find and replace bar over a CodeEditor, TextArea, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
+FindBar is a find and replace bar over a CodeEditor, TextArea, RichEditor, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
 
 A FindBar is a container: it shows the bar, while open, above content, the widget that holds the target (the target itself, or a ScrollView around a DocView). Put the FindBar where content would have gone. Keys pressed anywhere inside it work as in most editors:
 
@@ -9901,7 +9954,9 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 - Alt\+C, Alt\+W and Alt\+R (macOS: Primary\+Alt\+C, W, R) toggle match case, whole word and regular expression.
 - Escape closes the bar and gives the keyboard back to the widget that had it when the bar opened (else the target).
 
-Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, any DocView) gets no replacement field.
+Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
+
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -9927,7 +9982,7 @@ type FindBar struct {
 func NewFindBar(target, content Widget) *FindBar
 ```
 
-NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
+NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*RichEditor, \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
 
 <details><summary>Example</summary>
 <p>
@@ -9999,6 +10054,42 @@ func main() {
 
 ```
 2
+```
+
+</p>
+</details>
+
+<details><summary>Example (Rich Editor)</summary>
+<p>
+
+In a RichEditor a replacement keeps the formats of the text it replaces.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	ed := widget.NewRichEditor(nil)
+	ed.SetMarkdown("Meet on **Monday**, not on [Monday](https://example.com).")
+	find := widget.NewFindBar(ed, nil)
+	find.OpenReplace()
+	find.SetQuery("Monday")
+	find.SetReplacement("Friday")
+	fmt.Println(find.ReplaceAll())
+	fmt.Print(ed.Markdown())
+}
+```
+
+#### Output
+
+```
+2
+Meet on **Friday**, not on [Friday](https://example.com).
 ```
 
 </p>
@@ -10110,7 +10201,7 @@ Query returns the text searched for.
 func (f *FindBar) Replace()
 ```
 
-Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass a TextArea's SetMaxLength (the match stays selected).
+Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass the SetMaxLength of a TextArea or RichEditor (the match stays selected).
 
 <a name="FindBar.ReplaceAll"></a>
 ### func (\*FindBar) ReplaceAll
@@ -10119,7 +10210,7 @@ Replace replaces the selected match with the replacement and selects the next ma
 func (f *FindBar) ReplaceAll() int
 ```
 
-ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target, nor on a TextArea whose SetMaxLength the result would pass (it then replaces none and returns 0).
+ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target, nor on a TextArea or RichEditor whose SetMaxLength the result would pass (it then replaces none and returns 0).
 
 <details><summary>Example</summary>
 <p>
@@ -14952,7 +15043,9 @@ The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks a
 
 Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary+click follows a link; clicking a task box ticks it.
 
-Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text.
+Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
+
+Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
 
 Experimental: new in 0.3; its API may grow or change before it is declared stable.
 
@@ -14996,6 +15089,22 @@ type RichEditor struct {
     OnPasteImage func(mime string, data []byte) (InlineImage, bool)
     // PasteMarkdown makes a plain-text paste read as Markdown.
     PasteMarkdown bool
+    // Autoformat turns Markdown into formats as it is typed: "**bold**",
+    // "*italic*" or "_italic_", "~~struck~~" and "`code`" when the
+    // closing mark is typed, and at a paragraph's start "# " to
+    // "###### " (a heading), "- " (a bulleted list), "1. " (a numbered
+    // one, from any number to 999), "[ ] " or "[x] " (a checklist),
+    // "> " (a quote), and "```" or "```go" with a space or Enter (a code
+    // block). It is an undo step of its own: Undo right after gives the
+    // text back as it was typed. It leaves alone code, pasted and dropped
+    // text, text an input method is still composing, a mark after a
+    // backslash, marks in an address, and marks inside words ("2*3*4",
+    // "snake_case"): a closing mark that turns out to be in one goes back
+    // to text at the next key.
+    // NewRichEditor turns it on; set false to turn it off.
+    //
+    // Experimental: new in 0.4.
+    Autoformat bool
     // contains filtered or unexported fields
 }
 ```
@@ -15081,7 +15190,7 @@ Cut moves the selection to the clipboard, as Primary+X does.
 func (e *RichEditor) EditMenu() []*MenuItem
 ```
 
-EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link.
+EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link. Set Base.ContextMenu to a function that adds items of its own (spelling suggestions, say) to these.
 
 <a name="RichEditor.Focus"></a>
 ### func (\*RichEditor) Focus
@@ -15154,6 +15263,17 @@ func (e *RichEditor) InsertText(s string)
 ```
 
 InsertText inserts s at the caret, over the selection, in the typing format.
+
+<a name="RichEditor.IsCode"></a>
+### func (\*RichEditor) IsCode
+
+```go
+func (e *RichEditor) IsCode(start, end int) bool
+```
+
+IsCode reports whether any of bytes \[start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
+
+Experimental: new in 0.4.
 
 <a name="RichEditor.IsEmpty"></a>
 ### func (\*RichEditor) IsEmpty
@@ -15272,6 +15392,28 @@ func (e *RichEditor) Redo()
 
 Redo does again what Undo took back.
 
+<a name="RichEditor.Replace"></a>
+### func (\*RichEditor) Replace
+
+```go
+func (e *RichEditor) Replace(start, end int, s string)
+```
+
+Replace replaces bytes \[start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
+
+Experimental: new in 0.4.
+
+<a name="RichEditor.Restyle"></a>
+### func (\*RichEditor) Restyle
+
+```go
+func (e *RichEditor) Restyle()
+```
+
+Restyle asks the styler for every paragraph's styles again, after they changed without an edit.
+
+Experimental: new in 0.4.
+
 <a name="RichEditor.Select"></a>
 ### func (\*RichEditor) Select
 
@@ -15353,6 +15495,17 @@ func (e *RichEditor) SetReadOnly(ro bool)
 
 SetReadOnly makes the editor read\-only, or editable again.
 
+<a name="RichEditor.SetStyler"></a>
+### func (\*RichEditor) SetStyler
+
+```go
+func (e *RichEditor) SetStyler(s TextStyler)
+```
+
+SetStyler sets the styler that marks the text, such as a spellcheck.Checker, or nil for none. Its lines are the paragraphs of Text. Colours, backgrounds, lines and wavy underlines are drawn over the text's formats; Bold and Italic are ignored. Nothing is drawn in code, kept source and raw HTML (IsCode), and a wavy underline that reaches into them is left out whole. The styler is told the current text at once, as TextArea.SetStyler tells it.
+
+Experimental: new in 0.4.
+
 <a name="RichEditor.ShowLinkEditor"></a>
 ### func (\*RichEditor) ShowLinkEditor
 
@@ -15361,6 +15514,17 @@ func (e *RichEditor) ShowLinkEditor()
 ```
 
 ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
+
+<a name="RichEditor.Styler"></a>
+### func (\*RichEditor) Styler
+
+```go
+func (e *RichEditor) Styler() TextStyler
+```
+
+Styler returns the styler set with SetStyler.
+
+Experimental: new in 0.4.
 
 <a name="RichEditor.Text"></a>
 ### func (\*RichEditor) Text
@@ -19766,11 +19930,12 @@ type TabBar struct {
     OnDrop     func(d *Drag, i int, action window.DragAction)
     // OnDragOut, if set, lets the user drag a tab out of a Reorderable
     // bar, as docking panels do: when a reordering drag of tab i moves
-    // more than one bar height above or below the bar, OnDragOut(i) is
-    // called, and a Drag it returns is started with Root.BeginDrag in
-    // place of the reorder (OnReorder is not called). Returning nil
-    // keeps reordering, and OnDragOut is asked again when the pointer
-    // next moves out that far.
+    // more than one bar height above or below the bar, or that far past
+    // one of its ends and out of the window, OnDragOut(i) is called, and
+    // a Drag it returns is started with Root.BeginDrag in place of the
+    // reorder (OnReorder is not called). Returning nil keeps reordering,
+    // and OnDragOut is asked again when the pointer next moves out that
+    // far.
     //
     // Experimental: new in 0.3.
     OnDragOut func(i int) *Drag

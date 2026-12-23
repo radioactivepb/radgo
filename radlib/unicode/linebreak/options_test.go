@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/internal/sarun"
 )
 
 // everyN breaks an SA run every n runes, whatever the text.
@@ -240,7 +242,7 @@ func FuzzBreaksOptions(f *testing.F) {
 }
 
 // TestDictionaryLongRun checks the windows on a long SA run: no window
-// over maxWindow runes, breaks the same as for one big window, and
+// over sarun.MaxWindow runes, breaks the same as for one big window, and
 // memory that does not grow with the text.
 func TestDictionaryLongRun(t *testing.T) {
 	size := 10 << 20
@@ -264,11 +266,11 @@ func TestDictionaryLongRun(t *testing.T) {
 		t.Fatalf("%d breaks, want %d", n, len(s)/6)
 	}
 	for _, l := range runs {
-		if l > maxWindow {
+		if l > sarun.MaxWindow {
 			t.Fatalf("window of %d runes", l)
 		}
 	}
-	if w, min := len(runs), len(s)/3/maxWindow; w < min || w > 3*min {
+	if w, min := len(runs), len(s)/3/sarun.MaxWindow; w < min || w > 3*min {
 		t.Errorf("%d windows for %d runes", w, len(s)/3)
 	}
 

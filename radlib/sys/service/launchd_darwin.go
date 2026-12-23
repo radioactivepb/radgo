@@ -326,15 +326,33 @@ func stop(ctx context.Context, scope Scope, name string) error {
 	return bootout(ctx, domain(ctx, scope), name)
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+func reload(ctx context.Context, scope Scope, name string) error {
+	if err := notOnUserAsRoot(scope); err != nil {
+		return err
 	}
+	path, err := plistPath(scope, name)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
+	}
+	if err != nil {
+		return fileErr(err)
+	}
+	if !hasPlistReload(b) {
+		return ErrNoReload
+	}
+	if scope == System && os.Geteuid() != 0 {
+		return fmt.Errorf("%w (only root can signal a system job)", ErrNeedsElevation)
+	}
+	_, _, err = runLaunchctl(ctx, "kill", "SIGHUP", domain(ctx, scope)+"/"+name)
+	var le *launchctlError
+	if errors.As(err, &le) && notFound(le.code) {
+		return ErrNotRunning // not loaded, or loaded with no process
+	}
+	return err
 }
 
 func query(ctx context.Context, scope Scope, name string) (Info, error) {

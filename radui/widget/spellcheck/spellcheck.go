@@ -1,5 +1,5 @@
-// Package spellcheck marks misspelled words in a radui TextArea with a
-// wavy underline and offers corrections, using radlib-go's text/spell
+// Package spellcheck marks misspelled words in a radui TextArea or
+// RichEditor with a wavy underline and offers corrections, using radlib-go's text/spell
 // (Hunspell dictionaries, as LibreOffice, Firefox and most Linux
 // desktops install them).
 //
@@ -13,6 +13,16 @@
 //	editor.ContextMenu = func() []*widget.MenuItem {
 //		return append(c.Menu(editor, nil), editor.EditMenu()...)
 //	}
+//
+// A RichEditor takes the same Checker with its SetStyler; its menu comes
+// from MenuFor:
+//
+//	rich.SetStyler(c)
+//	rich.ContextMenu = func() []*widget.MenuItem {
+//		return append(c.MenuFor(rich, nil), rich.EditMenu()...)
+//	}
+//
+// Code in it is not checked.
 //
 // Lines are checked as they are laid out and the results kept by line
 // text, so typing re-checks only the line being edited. URLs and email
@@ -216,15 +226,48 @@ func (c *Checker) WordAt(text string, i int) (start, end int, word string, ok bo
 	return 0, 0, "", false
 }
 
+// Target is an editor whose text a Checker checks: a *widget.TextArea,
+// a *widget.RichEditor or a *widget.CodeEditor. Offsets are bytes into
+// Text. When it also has the method IsCode(start, end int) bool, as
+// RichEditor does, MenuFor offers nothing for words that are code.
+//
+// Experimental: new in 0.4; it may get more methods.
+type Target interface {
+	// Text returns the text.
+	Text() string
+	// Selection returns the selected range, start = end = the caret when
+	// nothing is selected.
+	Selection() (start, end int)
+	// Select selects from anchor to caret.
+	Select(anchor, caret int)
+	// Replace replaces [start, end) with s as one undo step.
+	Replace(start, end int, s string)
+	// ReadOnly reports whether the user may not edit the text.
+	ReadOnly() bool
+	// Restyle has the text marked again.
+	Restyle()
+}
+
 // AddWord adds word to the dictionary for this run, forgets cached
 // results and restyles area. Keep a personal word list yourself to add
 // the words again at the next start. area may be nil. The checker must
 // have a dictionary.
 func (c *Checker) AddWord(area *widget.TextArea, word string) {
+	if area == nil {
+		c.AddWordTo(nil, word)
+		return
+	}
+	c.AddWordTo(area, word)
+}
+
+// AddWordTo is AddWord for any Target, or none when t is nil.
+//
+// Experimental: new in 0.4.
+func (c *Checker) AddWordTo(t Target, word string) {
 	c.dict.Add(word)
 	c.Forget()
-	if area != nil {
-		area.Restyle()
+	if t != nil {
+		t.Restyle()
 	}
 }
 
@@ -232,33 +275,45 @@ func (c *Checker) AddWord(area *widget.TextArea, word string) {
 // caret: up to five suggestions that replace it, and "Add to
 // Dictionary", which calls onAdd (to save the word) after AddWord. It
 // returns nil, so the menu shows only what else it holds, when the
-// caret is not on a misspelled word.
+// caret is not on a misspelled word. In a read-only area the
+// suggestions are disabled.
 func (c *Checker) Menu(area *widget.TextArea, onAdd func(word string)) []*widget.MenuItem {
+	return c.MenuFor(area, onAdd)
+}
+
+// MenuFor is Menu for any Target.
+//
+// Experimental: new in 0.4.
+func (c *Checker) MenuFor(t Target, onAdd func(word string)) []*widget.MenuItem {
 	if c.off {
 		return nil
 	}
-	text := area.Text()
-	caret, _ := area.Selection()
+	text := t.Text()
+	caret, _ := t.Selection()
 	start, end, word, ok := c.WordAt(text, caret)
 	if !ok {
 		return nil
 	}
+	if code, has := t.(interface{ IsCode(start, end int) bool }); has && code.IsCode(start, end) {
+		return nil
+	}
+	readOnly := t.ReadOnly()
 	var items []*widget.MenuItem
 	sugg := c.dict.Suggest(word)
 	if len(sugg) > 5 {
 		sugg = sugg[:5]
 	}
 	for _, s := range sugg {
-		items = append(items, &widget.MenuItem{Label: s, Action: func() {
-			area.Replace(start, end, s)
-			area.Select(start+len(s), start+len(s))
+		items = append(items, &widget.MenuItem{Label: s, Disabled: readOnly, Action: func() {
+			t.Replace(start, end, s)
+			t.Select(start+len(s), start+len(s))
 		}})
 	}
 	if len(sugg) == 0 {
 		items = append(items, &widget.MenuItem{Label: "No suggestions", Disabled: true})
 	}
 	items = append(items, &widget.MenuItem{Label: "Add “" + word + "” to Dictionary", Action: func() {
-		c.AddWord(area, word)
+		c.AddWordTo(t, word)
 		if onAdd != nil {
 			onAdd(word)
 		}

@@ -145,6 +145,8 @@ type richPara struct {
 	// indent is the start-side indent and above the extra space above
 	// the paragraph (not the first), in logical pixels.
 	indent, above float64
+	// marks are the wavy underlines, in offsets of the paragraph.
+	marks []wavyMark
 }
 
 // richKey encodes a rich paragraph for the cache, apart from every
@@ -228,6 +230,9 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			// text) is cached apart from the styled one.
 			var fell bool
 			spans, fell = richSpans(para, rp.spans, f)
+			if fell {
+				rp.marks = nil
+			}
 			key = richKey(para, rp, fell)
 		}
 		e, ok := next[key]
@@ -244,6 +249,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 					}
 					e.rich = text.LayoutRich(spans, po)
 					e.lay = e.rich.Layout
+					e.marks = rp.marks
 				} else if len(styles) > 0 {
 					spans, marks := styledSpans(para, styles, f, st.faceFor)
 					e.rich = text.LayoutRich(spans, po)
@@ -315,6 +321,13 @@ func (l *paraLayout) Caret(i int) (x, top, bottom float64) {
 func (l *paraLayout) Index(x, y float64) int {
 	p := l.paras[l.paraAtY(y)]
 	return p.start + p.lay.Index(x-p.x, y-p.y)
+}
+
+// ClusterAt is text.Layout.ClusterAt for the whole text.
+func (l *paraLayout) ClusterAt(x, y float64) (start, end int, ok bool) {
+	p := l.paras[l.paraAtY(y)]
+	start, end, ok = p.lay.ClusterAt(x-p.x, y-p.y)
+	return p.start + start, p.start + end, ok
 }
 
 // line returns paragraph p's line k in whole-text terms: offsets and

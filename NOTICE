@@ -44,6 +44,8 @@ Package map
   radlib/image/gfx/filtergraph  feTurbulence reference code in the SVG 1.1
                and Filter Effects 1 specifications (turbulence.go)
                W3C Software and Document License (section 18)
+  radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
+               the transforms)  CC0 1.0, no notice required
   radlib/image/svg  resvg test files and a Noto Sans subset in
                testdata/resvg (tests only)  MIT or Apache-2.0 (resvg);
                SIL Open Font License 1.1 (Noto Sans) (section 19)

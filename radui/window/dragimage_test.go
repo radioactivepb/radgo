@@ -1,6 +1,10 @@
 package window
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestDragImage(t *testing.T) {
 	one := []byte{1}
@@ -25,5 +29,35 @@ func TestDragPictureSize(t *testing.T) {
 		if w, h := dragPictureSize(c[0], c[1]); w != c[2] || h != c[3] {
 			t.Errorf("%v by %v: %v by %v, want %v by %v", c[0], c[1], w, h, c[2], c[3])
 		}
+	}
+}
+
+func TestDragLine(t *testing.T) {
+	text := func(s string) map[string][]byte { return map[string][]byte{"text/plain;charset=utf-8": []byte(s)} }
+	for _, c := range []struct {
+		it   dragItem
+		want string
+	}{
+		{dragItem{}, ""},
+		{dragItem{data: text(" \r\n\t")}, ""},
+		{dragItem{data: text("\n  a\tb\r\nc")}, "a b"},
+		{dragItem{data: text(strings.Repeat("é", 40))}, strings.Repeat("é", 40)},
+		{dragItem{data: text(strings.Repeat("é", 41))}, strings.Repeat("é", 40) + "…"},
+		{dragItem{data: text("\xff")}, ""},
+		{dragItem{url: "https://example.com/"}, "https://example.com/"},
+		{dragItem{url: "https://example.com/", data: text("Example")}, "Example"},
+		{dragItem{data: map[string][]byte{"text/html": []byte("x")}}, ""},
+	} {
+		if got := dragLine(c.it); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.it, got, c.want)
+		}
+	}
+}
+
+func TestByCanonicalName(t *testing.T) {
+	data := map[string][]byte{"STRING": nil, "UTF8_STRING": nil, "text/plain": nil, "image/png": nil, "text/plain;charset=utf-8": nil}
+	want := []string{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "image/png"}
+	if got := byCanonicalName(data); !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
 	}
 }

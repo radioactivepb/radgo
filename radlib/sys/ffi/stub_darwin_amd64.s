@@ -137,6 +137,24 @@ copyf:
 	MOVQ	$1, 0(R11)(R12*8)
 
 notify:
+	// If this selector is the one SetStubTrigger names, take the name
+	// away and call its function.
+	MOVQ	0(BX), R13
+	CMPQ	R13, ·stubTriggerSel(SB)
+	JNE	wake
+	XORQ	R13, R13
+	XCHGQ	R13, ·stubTriggerSel(SB)
+	TESTQ	R13, R13
+	JZ	wake
+	LEAQ	·stubTriggerCall(SB), R13
+	MOVQ	0(R13), R11
+	MOVQ	8(R13), DI
+	MOVQ	16(R13), SI
+	MOVQ	24(R13), DX
+	MOVQ	32(R13), CX
+	CALL	R11
+
+wake:
 	// Call the notify function, if set, unless it was called since the
 	// last StubCalls.
 	MOVQ	·stubNotifyFn(SB), R11

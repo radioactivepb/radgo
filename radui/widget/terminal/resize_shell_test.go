@@ -156,7 +156,10 @@ func (r *shellRig) settle() {
 	// that takes its time, or gives none because the last size is the
 	// one it has, leaves the grid at the old size until the View gives
 	// up (sizeWait), and the text does not change all that time.
-	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.c.scr.ResizePending()); {
+	// Nor before the View has had the screen decide about the rows it
+	// holds back, which are not in the text until then: on a machine that
+	// stands still for a moment its timer can run later than drawWait.
+	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.sz.settled != r.v.sz.draws || r.v.c.scr.ResizePending()); {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()

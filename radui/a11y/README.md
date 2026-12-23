@@ -12,7 +12,11 @@ The toolkit describes each window as a Tree of Nodes and hands a new tree to the
 
 On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set a text field's selection and text but not values or focus; they press, increment and decrement. A password field gives none of its text, not even its length. A terminal (RoleTerminal) takes no selection, so VoiceOver may not read the letter its cursor moves to. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. The disclosure command is untested on a Mac with VoiceOver (issue \#9).
 
-On Windows the adapter is a UI Automation provider, written in Go without cgo, and is Experimental until its checks with Narrator and Accessibility Insights on a Windows PC pass (issue \#51). It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter on its own threads, which answer from the latest tree; requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a basic Text pattern (document and selection ranges, reading by character, word, line and paragraph); focus, property, structure, selection, text and alert events. Not served: text attributes, row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input: NARRATOR\_CHECKLIST.md, the check with Narrator and NVDA, has not run yet.
+On Windows the adapter is a UI Automation provider, written in Go without cgo, and is Experimental until its checks with Narrator and Accessibility Insights on a Windows PC pass (issue \#51). It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter on its own threads, which answer from the latest tree; requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input: NARRATOR\_CHECKLIST.md, the check with Narrator and NVDA, has not run yet.
+
+### Formatted text
+
+Experimental, new in 0.4: Text.Runs says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. None of this has been heard with Orca, Narrator or VoiceOver yet. Package widget's RichEditor gives its text this way.
 
 ### Scrolling and tables
 
@@ -118,7 +122,10 @@ func main() {
 - [type Scroll](<#Scroll>)
 - [type State](<#State>)
 - [type Text](<#Text>)
+- [type TextAttr](<#TextAttr>)
+- [type TextBlock](<#TextBlock>)
 - [type TextLine](<#TextLine>)
+- [type TextRun](<#TextRun>)
 - [type Tree](<#Tree>)
 - [type Value](<#Value>)
 
@@ -639,7 +646,61 @@ type Text struct {
     // navigation. They are in text order (by Start) and may be only
     // the lines on screen.
     Lines []TextLine
+    // Runs are the stretches of Value that look or act differently from
+    // plain text: in order, not overlapping, and plain between them.
+    // Adapters clamp offsets that are out of range. Leave it nil for a
+    // text that has no formatting at all; an empty slice that is not nil
+    // says the text can have it and has none now.
+    //
+    // Experimental: new in 0.4.
+    Runs []TextRun
 }
+```
+
+<a name="TextAttr"></a>
+## type TextAttr
+
+TextAttr is the set of attributes of a TextRun.
+
+Experimental: new in 0.4.
+
+```go
+type TextAttr uint16
+```
+
+<a name="TextBold"></a>TextAttr values.
+
+```go
+const (
+    TextBold TextAttr = 1 << iota
+    TextItalic
+    TextStrikethrough
+    TextCode       // a monospace font
+    TextMisspelled // marked as misspelled or wrong
+)
+```
+
+<a name="TextBlock"></a>
+## type TextBlock
+
+TextBlock is the kind of block a TextRun is part of.
+
+Experimental: new in 0.4.
+
+```go
+type TextBlock uint8
+```
+
+<a name="TextBlockNone"></a>TextBlock values.
+
+```go
+const (
+    TextBlockNone TextBlock = iota
+    TextBlockBulleted
+    TextBlockNumbered
+    TextBlockQuote
+    TextBlockCode
+)
 ```
 
 <a name="TextLine"></a>
@@ -664,6 +725,26 @@ type TextLine struct {
     // box of the part X covers. Zero (or Start) means X starts at
     // Start.
     XStart int
+}
+```
+
+<a name="TextRun"></a>
+## type TextRun
+
+TextRun is a stretch of a Text's Value with the same attributes. Start and End are byte offsets.
+
+Experimental: new in 0.4.
+
+```go
+type TextRun struct {
+    Start, End int
+    Attrs      TextAttr
+    // Heading is the heading level, 1 to 6, or 0.
+    Heading int
+    Block   TextBlock
+    // Link is the ID of the RoleLink node, a child of the text's node,
+    // that the run is part of, or 0.
+    Link uint64
 }
 ```
 

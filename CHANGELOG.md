@@ -68,6 +68,7 @@ Branch `v0.4`.
 - app/install (Linux): after Uninstall, or a reinstall without file types, the desktop database (mimeinfo.cache) no longer lists the program: it was rebuilt before the menu entry was removed or rewritten (#178).
 
 ### RadUI
+- a11y, widget (#68, Experimental): screen readers can tell bold, italic, strikethrough, code, spelling errors and links in a RichEditor, on Linux, Windows and macOS, and headings and lists on Windows. New `Text.Runs`, `TextRun`, `TextAttr` and `TextBlock`; each link is a child node that can be followed.
 - widget/lspedit (#181, Experimental): `Servers` runs the language servers of an app from a table, one per server and project root. A server that is not installed is reported as such (`StatusNotInstalled`) and not restarted; `Workspace` gains `Status` and `Restart`, `Binding` gains `Workspace`, and `Close` now waits for a server that is still starting. With no server running, the editor keeps its own completion. The `lspedit` example holds such a table and opens any file.
 - widget/print (#50, Experimental): `Widget` and `PDF` print on macOS, through the system's print panel as a sheet on the window and PDFKit. `ParentOf` names the window there too. The app goes on while the panel is open and the job runs.
 - window: on macOS a window with a sheet of the system's own gets no input, as with a modal window, and keys reach the sheet. Keys for other native windows of the app (such as the About panel) reach those too; they were dropped.

@@ -198,14 +198,14 @@ no other DWG reader, its code or its documentation.
 On 2026-12-23 Josh opened two DXF files made with cad/dxf in AutoCAD
 2004 and saved each as an AutoCAD 2000 (R2000) drawing: one line, and
 a drawing with every lineweight, layer state, entity type and a TrueType
-style. The bytes AutoCAD wrote were decoded with this package's own test
-reader and compared with what `Write` makes of the same drawings. Every
+style. The bytes AutoCAD wrote were decoded with a field dump built on this
+package's reader (not kept in the repository) and compared with what `Write` makes of the same drawings. Every
 object in both files decodes to the exact end its RL gives. No other
 program's code or output was used. The two files are not in the
 repository; observed_test.go holds the short byte strings.
 
-Before this, every file `Write` made crashed AutoCAD 2004 (access
-violation on open). The files made after it open in AutoCAD 2004 without
+Before this, every file of `Write` that was tried crashed AutoCAD 2004
+(access violation on open); the default text style alone is enough. The files made after it open in AutoCAD 2004 without
 a message (Josh, 2026-12-23: one line, and the drawing with every
 entity). With only the code page corrected the crash was gone, but
 AutoCAD reported one error on opening and showed no line.
@@ -223,6 +223,7 @@ AutoCAD reported one error on opening and showed no line.
 | Lineweight codes (entity RC, layer 0x03E0) | Index into the standard list, 0 to 23; 29 ByLayer, 30 ByBlock, 31 Default | lineweight.go |
 | CRC seed of the object map sections and the classes section | 0xC0C1 over size and data | file.go `assemble`, `sizedSection` |
 | Size in a preview area without images | The bytes after the size up to the end sentinel, so 1 | file.go `assemble` |
+| Handle offsets in the object map (§23.1) | Modular chars without a sign: 107 is the one byte 6B, whose 0x40 bit §2.6 calls a sign. `Read` takes them so; `Write` never sets that bit in the last byte, which reads the same both ways | bitread.go `readUMC`; `TestReadUMC` |
 | Between classes and objects | One long, 0x0DCA | file.go `assemble` |
 | Locator 3, the unknown section (§25) | 0, 0; no such section | file.go `assemble` |
 | Second file header (§26) | Present: a bit stream; the size counts itself, the CRC and eight bytes after it; CRC seed 0xC0C1 over size and data; locators 3 and 4 are 0, 0; 14 handles | file.go `secondHeader`; `TestSecondHeaderObserved` |

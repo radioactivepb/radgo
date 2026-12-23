@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -181,12 +182,16 @@ func (s *Screen) promptClears() bool {
 	s.settleHeld(true)
 	total := s.hist.total
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
-	if to > from && (to != d.at.Line || to != total || s.drawn(to) > 0) {
-		// The drawing since the last clear decides about the rows
-		// that one left. With nothing drawn, as between the two
-		// clears bash sends for Ctrl+L, they are still to decide.
-		s.dropCopy()
+	switch {
+	case to > from && to == d.at.Line && to == total && s.drawn(to, 1) == 0:
+		// Nothing drawn since the last clear, as between the two
+		// that bash sends for Ctrl+L: its rows are still to decide.
+	case d.copyBurst:
+		// The drawing after the last clear is all there by now.
+		s.dropCopy(0)
 		d, total = &s.prompt, s.hist.total
+		fallthrough
+	default:
 		from, to, length = 0, 0, 0
 	}
 	bound := d.at.Line
@@ -196,10 +201,7 @@ func (s *Screen) promptClears() bool {
 	lo := max(bound, s.FirstLine())
 	if to == 0 && lo < total && total-lo <= heldMax {
 		// All of the old drawing, for dropCopy to compare with.
-		from, to = lo, total
-		for n := lo; n < total+int64(s.rows); n++ {
-			length += len(squeezed(nil, s.AbsLine(n)))
-		}
+		from, to, length = lo, total, s.drawn(lo, math.MaxInt)
 	}
 	if y := bound - total; y > 0 {
 		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
@@ -209,49 +211,115 @@ func (s *Screen) promptClears() bool {
 	s.promptStarts(false)
 	d = &s.prompt
 	d.own, d.first = own, s.eraseStartsPrompt
-	d.copyFrom, d.copyTo, d.copyLen = from, to, length
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
 }
 
-// drawn is how many characters there are from line n on.
-func (s *Screen) drawn(n int64) (k int) {
-	for ; n < s.hist.total+int64(s.rows); n++ {
+// drawn is how many characters there are from line n on. It stops
+// counting at limit.
+func (s *Screen) drawn(n int64, limit int) (k int) {
+	for ; n < s.hist.total+int64(s.rows) && k < limit; n++ {
 		k += len(squeezed(nil, s.AbsLine(n)))
 	}
 	return k
 }
 
+// stdioBuf is the size of the buffer a C program's standard output has
+// for a terminal, or a divisor of it: a shell's drawing that is larger
+// reaches the terminal in pieces of a multiple of this size, all but
+// the last. (bash 5.3 on Linux: 1024.)
+const stdioBuf = 1024
+
 // dropCopy decides about the rows of the history that promptClears took
-// for the top of the shell's last drawing. It is called at the end of
-// the Write that brought the clear, when the shell has drawn again, as
-// it does at once: if the new drawing starts with the text of those
+// for the top of the shell's last drawing. It is called at the end of a
+// Write of size bytes while the drawing that followed the clear may
+// still be coming. If the new drawing starts with the text of those
 // rows and is as long as the old one was, but for a few characters
 // typed or deleted, it is the old drawing again and they were its
-// copy. In every other case they stay: a job's output that came
-// without a line break is not a copy of the prompt, also when the job
-// goes on printing the same characters. A drawing that takes more than
-// one Write leaves its copy, too; it is not waited for, as what comes
-// later may be anyone's.
-func (s *Screen) dropCopy() {
+// copy: they go. In every other case they stay.
+//
+// The drawing is the shell's own burst of output after its clear, and
+// nothing later: what comes afterwards may be a job's, which is not a
+// copy of the prompt even where it repeats what it printed before. A
+// burst larger than the shell's output buffer comes in pieces that a
+// fast reader gets one by one. Each piece but the last fills the
+// buffer, so after a Write of a multiple of that size with less than
+// the old drawing there, the decision waits for the next. Any other
+// size ends the burst, and so does more text than the old drawing had.
+func (s *Screen) dropCopy(size int) {
 	d := &s.prompt
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
-	d.copyFrom, d.copyTo, d.copyLen = 0, 0, 0
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = 0, 0, 0, false
 	if to <= from || d.moved || to != d.at.Line || to > s.hist.total || from < s.FirstLine() {
+		return
+	}
+	// The same drawing scrolls as many rows into the history as the
+	// old one had there. With more, and be they blank, it is something
+	// else, and the burst is over.
+	if s.hist.total-to > to-from+1 {
+		return
+	}
+	// To the end of the screen: at a second clear the cursor is in the
+	// corner again.
+	n := s.drawn(to, length+heldSlack+1)
+	switch {
+	case n > length+heldSlack:
+		return
+	case n < length-heldSlack:
+		if size > 0 && size%stdioBuf == 0 {
+			d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, true
+		}
 		return
 	}
 	var want, got []rune
 	for n := from; n < to; n++ {
 		want = squeezed(want, s.AbsLine(n))
 	}
-	// To the end of the screen: at a second clear the cursor is in the
-	// corner again.
 	for n := to; n < s.hist.total+int64(s.rows); n++ {
 		got = squeezed(got, s.AbsLine(n))
 	}
-	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || len(got) < length-heldSlack || len(got) > length+heldSlack {
+	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || repeats(want) {
 		return
 	}
 	s.dropHistory(from, to, nil)
+}
+
+// repeats reports whether text is the same few characters over and
+// over, as the dots of a progress display or a line a job prints again
+// and again without a line break. Such rows could be that job's output
+// as well as the shell's drawing, which the same output after the
+// clear would then look like: they are not taken for a copy. A typed
+// line that reads so leaves its copy.
+//
+// The start is left out, where a prompt would be. The rest counts as
+// repeating when, moved by some period of up to repeatMax characters,
+// it falls on itself but for fewer than one character in two rounds
+// (and in 64 characters):
+// a counter that changes once does not hide the repeating, and a list
+// of numbered names, which differ in every round, is not one.
+func repeats(text []rune) bool {
+	const lead, window, repeatMax = 64, 2048, 256
+	t := text
+	if len(t) > 2*lead {
+		t = t[lead:]
+	} else {
+		t = t[len(t)/2:]
+	}
+	if len(t) > window {
+		t = t[:window]
+	}
+	for p := 1; p <= repeatMax && 2*p <= len(t); p++ {
+		same := 0
+		for i := p; i < len(t); i++ {
+			if t[i] == t[i-p] {
+				same++
+			}
+		}
+		if n := len(t) - p; (n-same)*max(2*p, 64) < n {
+			return true
+		}
+	}
+	return false
 }
 
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to

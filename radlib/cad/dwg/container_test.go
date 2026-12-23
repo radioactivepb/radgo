@@ -393,6 +393,27 @@ func TestReadExpansion(t *testing.T) {
 	}
 }
 
+// What follows the end sentinel of the classes is not known (§10.1 p. 84
+// says eight bytes), so a file with more, fewer or other bytes reads.
+func TestReadClassesTail(t *testing.T) {
+	b := mustWriteAs(t, sample(), R2004)
+	for _, tail := range [][]byte{nil, {1, 2, 3}, make([]byte, 8), bytes.Repeat([]byte{0xA5}, 8), make([]byte, 100)} {
+		secs := r2004Sections(t, b)
+		for _, s := range secs {
+			if s.name == secClasses {
+				s.data = append(s.data[:len(s.data)-8:len(s.data)-8], tail...)
+			}
+		}
+		p := mustContainer(t, secs)
+		if _, err := Read(bytes.NewReader(p), nil); err != nil {
+			t.Errorf("%d bytes after the classes: %v", len(tail), err)
+		}
+		if _, err := readDWG(p); (err == nil) != bytes.Equal(tail, make([]byte, 8)) {
+			t.Errorf("strict reader, % x after the classes: %v", tail, err)
+		}
+	}
+}
+
 // Read's memory for an honest R2004 file.
 func TestReadR2004Alloc(t *testing.T) {
 	d := &drawing.Drawing{}

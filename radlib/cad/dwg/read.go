@@ -658,8 +658,14 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 // and a CRC seeded 0xC0C1 over size and data (§9 pp. 70, 80; §10.1
 // p. 84), and returns the data. The CRC is checked when checkCRC is set.
 func (f *rdFile) sentinelSection(s []byte, start, end [16]byte, checkCRC bool) ([]byte, error) {
-	if f.ver >= R2004 && start == sentClassesStart && len(s) > 8 {
-		s = s[:len(s)-8] // eight unknown bytes (§10.1 p. 84)
+	if f.strict && f.ver >= R2004 && start == sentClassesStart {
+		// Eight unknown bytes follow, zeros from Write (§10.1 p. 84). Read
+		// goes by the size alone.
+		end := max(0, len(s)-8)
+		if !bytes.Equal(s[end:], make([]byte, 8)) {
+			return nil, formatErr("after the end sentinel: % x", s[end:])
+		}
+		s = s[:end]
 	}
 	if len(s) < 38 || !bytes.Equal(s[:16], start[:]) {
 		return nil, formatErr("start sentinel")

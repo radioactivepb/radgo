@@ -130,11 +130,11 @@ func TestLongNames(t *testing.T) {
 		t.Skip(err)
 	}
 	// HFS+ takes the accents apart, which makes the name longer.
-	list, err := os.ReadDir(p.a.p(deep))
-	if err != nil || len(list) == 0 {
-		t.Fatal(list, err)
+	list := matches(t, p.a.p(deep), "*.txt")
+	if len(list) != 1 {
+		t.Fatal(list)
 	}
-	name = list[0].Name()
+	name = filepath.Base(list[0])
 	if _, err := os.Lstat(p.a.p(deep + name)); err != nil {
 		t.Skip(err)
 	}
@@ -255,13 +255,9 @@ func TestOnlyBelowTemp(t *testing.T) {
 	p := newPair(t, nil)
 	p.write(p.a, "x=1")
 	p.sync()
-	list, err := os.ReadDir(p.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var names []string
-	for _, e := range list {
-		names = append(names, e.Name())
+	for _, path := range matches(t, p.dir, "*") {
+		names = append(names, filepath.Base(path))
 	}
 	if fmt.Sprint(names) != "[a b state]" {
 		t.Errorf("%v in %s", names, filepath.Base(p.dir))

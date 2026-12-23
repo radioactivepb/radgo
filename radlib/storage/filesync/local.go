@@ -242,7 +242,7 @@ func (l *local) list(p string) ([]node, error) {
 		if err != nil {
 			// Gone again, or unreadable. The caller must know that there
 			// was something.
-			out = append(out, node{name: name})
+			out = append(out, node{name: name, err: err})
 			continue
 		}
 		out = append(out, l.nodeOf(name, fi, d.root, nil))
@@ -582,6 +582,15 @@ func (l *local) clock(name string) (int64, error) {
 }
 
 func (l *local) checkName(name string) error { return checkName(name) }
+
+func (l *local) sidecars() bool {
+	f, err := l.root.Open(".")
+	if err != nil {
+		return false // the scan will say so
+	}
+	defer f.Close()
+	return makesSidecars(f)
+}
 
 // full marks an error that means that the disk is full.
 func full(err error) error {

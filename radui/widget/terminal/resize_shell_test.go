@@ -152,12 +152,34 @@ func (r *shellRig) settle() {
 	last, since := r.text(), time.Now()
 	// Still for longer than the View waits before it has the screen
 	// decide about rows it holds back.
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < drawWait+100*time.Millisecond; {
+	// And not while a size still waits for the shell's answer: a shell
+	// that takes its time, or gives none because the last size is the
+	// one it has, leaves the grid at the old size until the View gives
+	// up (sizeWait), and the text does not change all that time.
+	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.c.scr.ResizePending()); {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()
 		}
 	}
+}
+
+// firstDiff says where two texts first differ, with the lines around
+// it, short enough to end a message that a log may cut at the front.
+func firstDiff(got, want string) string {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	i := 0
+	for i < len(g) && i < len(w) && g[i] == w[i] {
+		i++
+	}
+	part := func(l []string) string {
+		var b strings.Builder
+		for j := max(i-2, 0); j < min(i+4, len(l)); j++ {
+			fmt.Fprintf(&b, "  %d: %.100q\n", j, l[j])
+		}
+		return b.String()
+	}
+	return fmt.Sprintf("first difference at line %d (%d lines, were %d); now:\n%swas:\n%s", i, len(g), len(w), part(g), part(w))
 }
 
 // drag takes the window to w by h in steps, a frame and a pause of
@@ -262,7 +284,7 @@ func TestViewResizeShellJumps(t *testing.T) {
 					}
 					r.settle()
 					if got := r.text(); got != want {
-						t.Errorf("after the jumps:\n%s\n-- was:\n%s", tail(got, 30), tail(want, 30))
+						t.Errorf("after the jumps:\n%s\n-- was:\n%s\n%s", tail(got, 30), tail(want, 30), firstDiff(got, want))
 					}
 				})
 			}

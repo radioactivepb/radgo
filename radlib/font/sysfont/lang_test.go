@@ -185,6 +185,69 @@ func TestPreferredLang(t *testing.T) {
 	}
 }
 
+// A desktop font that is not installed is drawn in the substitute that
+// fontconfig ranks first, also when that is one of the generic sans-serif
+// fonts too, as Adwaita Sans is on Fedora 45 (#162).
+func TestPreferredMissingUIFont(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Test Adwaita", "Test Cantarell", "Test Sans"} {
+		if err := os.WriteFile(filepath.Join(dir, name+".ttf"), makeFont(name, ' ', '~'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fonts := Scan(dir)
+	conf := `<fontconfig>
+<dir>` + dir + `</dir>
+<cachedir>` + t.TempDir() + `</cachedir>
+<alias binding="same"><family>system-ui</family><prefer><family>Test Cantarell</family></prefer></alias>
+<alias><family>Test Segoe</family><default><family>system-ui</family></default></alias>
+<match><test qual="all" name="family" compare="not_eq"><string>sans-serif</string></test>
+  <test qual="all" name="family" compare="not_eq"><string>monospace</string></test>
+  <edit name="family" mode="append_last"><string>sans-serif</string></edit></match>
+<alias><family>sans-serif</family><prefer><family>Test Sans</family><family>Test Adwaita</family></prefer></alias>
+<alias><family>system-ui</family><prefer><family>Test Adwaita</family><family>Test Cantarell</family></prefer></alias>
+</fontconfig>`
+	cfg, err := fontconfig.Parse("/etc/fonts/fonts.conf", []byte(conf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fcMatch := ""
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	if usesFontconfig(runtime.GOOS) {
+		fcMatch, _ = exec.LookPath("fc-match")
+		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ chosen, want string }{
+		{"Test Segoe", "Test Adwaita"},
+		{"Unknown", "Test Sans"},
+		{"Test Cantarell", "Test Cantarell"}, // installed
+		{"system-ui", "Test Cantarell"},
+	} {
+		useSettings(t, cfg, &fontconfig.Desktop{UI: fontconfig.DesktopFont{Family: tc.chosen}}, "en-us")
+		installedFonts = func() *Index { return NewIndex(fonts, nil) }
+		p := preferred("linux", "system-ui", "")
+		if f, _ := Match(fonts, p, 400, false); f.Family != tc.want {
+			t.Errorf("%s: %q, want %q; Preferred gives %q", tc.chosen, f.Family, tc.want, p)
+		}
+		if fcMatch == "" {
+			continue
+		}
+		cmd := exec.Command(fcMatch, "--format", "%{family[0]}", strings.ReplaceAll(tc.chosen, "-", `\-`)+":lang=en")
+		cmd.Env = append(os.Environ(), "FC_LANG=en", "FONTCONFIG_FILE="+file)
+		if out, err := cmd.Output(); err != nil || string(out) != tc.want {
+			t.Errorf("%s: fc-match gives %q, want %q; %v", tc.chosen, out, tc.want, err)
+		}
+	}
+	// A missing monospace font does not lead to a proportional one.
+	useSettings(t, cfg, &fontconfig.Desktop{Monospace: fontconfig.DesktopFont{Family: "Unknown"}}, "en-us")
+	installedFonts = func() *Index { return NewIndex(fonts, nil) }
+	if p := preferred("linux", "monospace", ""); slices.Contains(p, "Test Sans") {
+		t.Errorf("monospace: %q", p)
+	}
+}
+
 // fontconfig takes English where the locale is C or not set (#152).
 func TestLocaleLang(t *testing.T) {
 	for _, tc := range []struct{ all, lang, want string }{

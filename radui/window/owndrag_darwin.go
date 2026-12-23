@@ -74,9 +74,9 @@ func ownOffer(data map[string][]byte) map[string][]byte {
 	return offer
 }
 
-// leftRelease is a release of the left button that left none held: the
-// number of its ButtonEvent (App.unseen), 0 for none, and where it was, in
-// AppKit's screen coordinates.
+// leftRelease is a release of the left button: the number of its
+// ButtonEvent (App.unseen) and where it was, in AppKit's screen
+// coordinates.
 type leftRelease struct {
 	seq uint64
 	at  darwin.Point
@@ -97,21 +97,10 @@ func eventPoint(ev darwin.ID) darwin.Point {
 // A busy app gets a drag's move and its release together. When it answers
 // the move with StartDrag the button is up, though the app does not know
 // it: such a drag is dropped where the button went up, on a window of this
-// app or on nothing. AppKit cannot take it any more (#172).
+// app or on nothing (startLateDrag). AppKit cannot take it any more (#172).
 func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) bool {
 	if b.dnd.out != nil {
 		return false // AppKit has one of ours
-	}
-	if up := cw.up; len(cw.held) == 0 && up.seq != 0 && b.app.unseen(up.seq) {
-		cw.up = leftRelease{} // one drag for one press
-		b.dropOwnDrag()
-		if cocoaDebug {
-			println("radui dnd: drag started after its release")
-		}
-		b.dnd.own = &ownDrag{src: cw, data: data, offer: ownOffer(data)}
-		b.moveOwnDrag(up.at)
-		b.endOwnDrag(DragEndDropped)
-		return true
 	}
 	if !slices.Contains(cw.held, ButtonLeft) && b.buttonsDown(0)&1 == 0 {
 		return false // released already
@@ -139,6 +128,27 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 	b.dnd.own = o
 	b.moveOwnDrag(sp)
 	b.shareOwnDrag()
+	return true
+}
+
+// startLateDrag starts and drops a drag from cw whose release the app has
+// not been given yet, and reports whether there is one. It is the first
+// such release that counts: a click after the drag, which can wait
+// behind it, has its own.
+func (b *cocoaBackend) startLateDrag(cw *cocoaWindow, data map[string][]byte) bool {
+	i := slices.IndexFunc(cw.ups, func(up leftRelease) bool { return b.app.unseen(up.seq) })
+	if i < 0 || b.dnd.out != nil {
+		return false
+	}
+	at := cw.ups[i].at
+	cw.ups = slices.Delete(cw.ups, 0, i+1) // one drag for one press
+	b.dropOwnDrag()
+	if cocoaDebug {
+		println("radui dnd: drag started after its release")
+	}
+	b.dnd.own = &ownDrag{src: cw, data: data, offer: ownOffer(data)}
+	b.moveOwnDrag(at)
+	b.endOwnDrag(DragEndDropped)
 	return true
 }
 

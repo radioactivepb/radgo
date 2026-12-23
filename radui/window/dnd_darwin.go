@@ -486,12 +486,17 @@ func (d *dndState) draggingItems(data map[string][]byte, loc darwin.Point) darwi
 // is held.
 func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	b := cw.b
-	ev := b.lastMouse
-	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(dragItems(data)) == 0 {
+	if len(dragItems(data)) == 0 {
 		return false
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
+	if b.startLateDrag(cw, data) {
+		return true
+	}
+	if ev := b.lastMouse; ev == 0 || b.windowFor(ev.Send("window")) != cw {
+		return false
+	}
 	return b.startOwnDrag(cw, data)
 }
 

@@ -115,7 +115,7 @@ func (e *RichEditor) nextNumber(k int, f ParagraphFormat) (n int, joins bool) {
 	for q := k - 1; q >= 0; q-- {
 		g := e.doc.paras[q]
 		switch {
-		case g.Quote != f.Quote || g.Source:
+		case g.Quote != f.Quote || g.Source || f.Quote && e.doc.paras[q+1].qfirst: // another quote
 			return n, joins
 		case g.Kind == BlockItem && g.Indent > f.Indent, g.Continue && g.Indent >= f.Indent:
 			continue

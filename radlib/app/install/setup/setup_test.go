@@ -55,6 +55,7 @@ type fake struct {
 	fileVer   string // what the installed program file says
 	gone      bool   // the record is gone though uninstall failed
 	others    bool   // another setup program finished an install
+	partial   bool   // the install stopped part way
 	removed   bool
 	running   int // how many times the program is found running
 	opt       *install.Options
@@ -118,6 +119,11 @@ func (f *fake) run(args ...string) int {
 			f.add("install desktop=%v", o.DesktopShortcut)
 			if f.others {
 				f.old = installed("1.2")
+			}
+			if f.partial {
+				now := *f.old
+				now.Partial = true
+				f.old = &now
 			}
 			return &install.Installation{ID: o.App.ID}, f.instErr
 		},
@@ -248,5 +254,19 @@ func TestDowngradePage(t *testing.T) {
 	p := askInstall(&setuppack.Manifest{Name: "Pad", Version: "1.0"}, installed("2.0"), "2.0", true)
 	if p.icon != iconWarning || p.yes != "Replace" || !strings.Contains(p.text, "newer version is installed") {
 		t.Errorf("%+v", p)
+	}
+}
+
+// TestFailedUpdate: only an update that stopped part way asks for another
+// one. A refused one changed nothing.
+func TestFailedUpdate(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		f := &fake{t: t, old: installed("1.0"), instErr: errors.New("boom"), partial: partial}
+		if code := f.run("--silent"); code != 1 {
+			t.Errorf("code %d", code)
+		}
+		if got := f.stderr.String(); strings.Contains(got, "Start setup again") != partial || strings.Contains(got, "as it was") == partial || !strings.Contains(got, "boom") {
+			t.Errorf("stopped part way %v: %q", partial, got)
+		}
 	}
 }

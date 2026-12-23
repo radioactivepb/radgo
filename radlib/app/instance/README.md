@@ -98,8 +98,8 @@ func main() {
 
 ```go
 var (
-    // ErrRunning is returned by Lock and Start when another instance
-    // holds the lock.
+    // ErrRunning is returned by Lock when another instance holds the
+    // lock, and by Start when that instance has the arguments.
     ErrRunning = errors.New("instance: another instance is running")
     // ErrNotRunning is returned by Send and Call when no instance runs.
     ErrNotRunning = errors.New("instance: no instance is running")
@@ -190,6 +190,8 @@ func Start(id string, args []string) (*Instance, error)
 ```
 
 Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
+
+When the other instance ends before it has taken the arguments, Start takes its place and returns the new Instance. When it holds the lock but can't be reached or doesn't answer within 30 seconds, the error says why and does not match ErrRunning, since nobody may have the arguments \(before 0.4 it did\). An instance that has taken them and then calls Close without a Reply counts as having answered.
 
 <a name="Instance.Close"></a>
 ### func (\*Instance) Close

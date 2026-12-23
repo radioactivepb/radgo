@@ -42,7 +42,7 @@
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
 # linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
-# there. main, v0.3, v0.4, ci/* branches, pull requests, the nightly run and a
+# there. main, v0.4, ci/* branches, pull requests, the nightly run and a
 # dispatch run every job.
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
@@ -193,7 +193,7 @@ jobs:
           # Work branches: linux-amd64 is the only Linux job (see the header).
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             case "$GITHUB_REF" in
-            refs/heads/main | refs/heads/v0.3 | refs/heads/v0.4 | refs/heads/ci/*) ;;
+            refs/heads/main | refs/heads/v0.4 | refs/heads/ci/*) ;;
             *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
             esac
           fi
@@ -359,7 +359,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
-            ./radui/window ./radui/a11y ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'

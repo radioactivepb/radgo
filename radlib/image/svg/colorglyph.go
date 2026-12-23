@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 	graphemes "git.radon.win/radon/radgo/radlib/unicode/segment"
@@ -41,11 +42,15 @@ const (
 	presDefault                  // emoji by default (U+1F600): in colour unless a family named has it
 	presColor                    // as an emoji: U+FE0F, a skin tone, a ZWJ sequence
 	presText                     // as text: U+FE0E
+	presKeycap                   // as an emoji whose first character is not one: a digit, U+FE0F, U+20E3
 )
 
 // emojiPresOf returns the presentation of a grapheme cluster.
 func emojiPresOf(rs []rune) emojiPres {
 	base := rs[0]
+	if len(rs) == 3 && isKeycap(base) && rs[1] == 0xFE0F && rs[2] == 0x20E3 {
+		return presKeycap
+	}
 	zwj, tone := false, false
 	for _, r := range rs[1:] {
 		switch {
@@ -69,6 +74,23 @@ func emojiPresOf(rs []rune) emojiPres {
 		return presDefault
 	}
 	return presNone
+}
+
+// isKeycap reports whether r starts a keycap emoji.
+func isKeycap(r rune) bool { return r >= '0' && r <= '9' || r == '#' || r == '*' }
+
+// drawsColor reports whether f draws a sequence that starts with r and
+// has presentation p in colour. A font may have no colour glyph for the
+// digit of a keycap, only for the whole, so that one is shaped.
+func (c *conv) drawsColor(f *sfnt.Font, r rune, p emojiPres) bool {
+	if p != presKeycap || f == nil {
+		return c.isColor(f, r)
+	}
+	if !c.colorFont(f).HasColor() || f.GlyphIndex(r) == 0 {
+		return false
+	}
+	gs := shape.Shape(c.shaper(f), []rune{r, 0xFE0F, 0x20E3}, nil)
+	return len(gs) > 0 && c.colorFont(f).IsColorGlyph(sfnt.GlyphID(gs[0].ID))
 }
 
 // maybeEmoji reports characters that can make a cluster's presentation
@@ -139,7 +161,7 @@ func listed(f *sfnt.Font, fams []string) bool {
 // emojiFace picks the face of a sequence that starts with r and has
 // presentation p, or nil to pick it as for any other character.
 func (c *conv) emojiFace(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
-	if st.face != nil && st.face.GlyphIndex(r) != 0 && (p == presText) != c.isColor(st.face, r) {
+	if st.face != nil && st.face.GlyphIndex(r) != 0 && (p == presText) != c.drawsColor(st.face, r, p) {
 		return st.face
 	}
 	tc := c.textCache()
@@ -165,7 +187,7 @@ func (c *conv) emojiFace(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	tc := c.textCache()
 	good := func(f *sfnt.Font) bool {
-		return f != nil && f.GlyphIndex(r) != 0 && (p == presDefault || (p == presColor) == c.isColor(f, r))
+		return f != nil && f.GlyphIndex(r) != 0 && (p == presDefault || (p != presText) == c.drawsColor(f, r, p))
 	}
 	var named []string
 	for _, f := range st.req.Families {
@@ -180,7 +202,7 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 			return st.raw
 		}
 		lists = [][]string{append(named, "emoji")}
-	case presColor:
+	case presColor, presKeycap:
 		lists = [][]string{append(slices.Clone(st.req.Families), "emoji"), {"emoji"}}
 	case presText:
 		lists = [][]string{st.req.Families, {"sans-serif", "serif", "monospace"}}
@@ -192,7 +214,7 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	reuse := p != presText && len(named) <= 1
 	if reuse {
 		for _, f := range tc.used[uk] {
-			if f.GlyphIndex(r) != 0 && c.isColor(f, r) {
+			if f.GlyphIndex(r) != 0 && c.drawsColor(f, r, p) {
 				return f
 			}
 		}
@@ -201,7 +223,7 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 		req := st.req
 		req.Families = l
 		if f := c.askFace(req, r); good(f) {
-			if reuse && c.isColor(f, r) {
+			if reuse && c.drawsColor(f, r, p) {
 				tc.used[uk] = append(tc.used[uk], f)
 			}
 			return f

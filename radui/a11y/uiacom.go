@@ -691,6 +691,9 @@ type uiaOS interface {
 	// notSupportedValue is UiaGetReservedNotSupportedValue: the reserved
 	// IUnknown, whose reference moves to our caller.
 	notSupportedValue() uintptr
+	// mixedValue is UiaGetReservedMixedAttributeValue: what a text
+	// attribute with more than one value in a range answers.
+	mixedValue() uintptr
 }
 
 // outside is the system the provider calls. Slice 3 sets the real one on

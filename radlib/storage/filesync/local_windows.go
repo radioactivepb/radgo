@@ -43,7 +43,7 @@ func isTooManyOpen(err error) bool { return errors.Is(err, errTooManyOpen) }
 // isHeld reports whether a file could not be looked at for a reason that may
 // pass, not for its name.
 func isHeld(err error) bool {
-	return errors.Is(err, errorSharingViolation) || errors.Is(err, errorAccessDenied)
+	return errors.Is(err, errorSharingViolation) || errors.Is(err, fs.ErrPermission) // ERROR_ACCESS_DENIED is one
 }
 
 func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }

@@ -18,7 +18,11 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 
 On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's $APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path. If the user's mimeapps.list cannot be written (on NixOS it may be a link into the read\-only store), the install completes and Installation.DefaultsErr says so.
 
-On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts and gives sys/nowplaying's media controls the program's name, when they get App.ID as their DesktopEntry. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
+On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts and gives sys/nowplaying's media controls the program's name, when they get App.ID as their DesktopEntry. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned or a later Install or Uninstall, of any program that uses this package, removes it. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
+
+A setup program installs the program it carries instead of itself: Options.Files holds the files, Options.Program names the program among them, and Options.Uninstaller the program that "Installed apps" runs to uninstall, which calls Uninstall. Both are for Windows only, and experimental: new in 0.4. An uninstaller that runs Uninstall is moved to %TEMP% as a running program is.
+
+On Windows Install first checks the names in Options.Files and refuses those Windows would not keep as written: with \\ : \* ? " \< \> | or a control character, ending in a dot or space, a device name (CON, NUL, COM1, ...), longer than 255 characters (1024 bytes for the whole path), and two that differ only in case, also from the program's \<Name\>.exe.
 
 On macOS the running .app bundle moves to /Applications/\<Name\>.app, or to \~/Applications/\<Name\>.app when /Applications is not writable (Options.KeepSource copies it instead; Options.Dir is not supported). A bundle that macOS runs from a translocated copy (a quarantined app opened where it was downloaded) is found where it was opened from. Its CFBundleIdentifier must be App.ID. A bundle of the same app at the destination goes to the Trash first; one of another app gives ErrExists. The quarantine attribute stays: Install does not bypass Gatekeeper. Uninstall moves the bundle, and what app/update kept beside it, to the Trash, when its identifier is still the record's. When registering the file types fails, the app is already in its new place and stays there: Find says Partial, and Uninstall or a second Install from there work.
 
@@ -37,8 +41,8 @@ These rules limit what a changed record can do, but a program that can change th
 Find, Install and Uninstall return an error that names the record's file when it is damaged, or when it names a folder that these rules do not allow, such as the default folder of a home that has since moved. They change nothing then, and will not until that file is gone:
 
 1. Delete the record the error names, radlib\-install/\<ID\>.json in \~/.local/share (Linux), %LOCALAPPDATA% (Windows) or \~/Library/Application Support (macOS).
-2. Start the installed program itself, from its install folder, and install again: it takes over the copy that is there. A program that fills Options.Files from the folder it runs in is started from its unpacked download instead. Do not delete the install folder. It may hold the only copy of the program (a downloaded AppImage is moved there), and on Linux \~/.local/share/\<ID\> is also where sys/dirs puts the app's data.
-3. Without the record Install takes the other files of the old install for the user's own and stops at each with ErrExists: move the file it names to another folder and install again. These are the icons \~/.local/share/icons/hicolor/\*/apps/\<ID\>.png and the command link in \~/.local/bin on Linux, the Start Menu and Desktop shortcuts on Windows, and in the install folder what Options.Files put there and the program, when the download was started.
+2. Start the installed program itself, from its install folder, and install again: it takes over the copy that is there. A program that fills Options.Files from the folder it runs in is started from its unpacked download instead. Do not delete the install folder. It may hold the only copy of the program (a downloaded AppImage is moved there), and on Linux \~/.local/share/\<ID\> is also where sys/dirs puts the app's data. A program that a setup program installed (app/install/setup) is installed again with that setup program.
+3. Without the record Install takes the other files of the old install for the user's own and stops at each with ErrExists: move the file it names to another folder and install again. (A setup program takes over files with the content it would write, so the version that was installed goes in at once.) These are the icons \~/.local/share/icons/hicolor/\*/apps/\<ID\>.png and the command link in \~/.local/bin on Linux, and in the install folder what another version of Options.Files put there and the program, when the download was started.
 
 The program should show the user that error rather than delete the record itself: the record is all that says which files are the program's.
 
@@ -244,6 +248,13 @@ type Installation struct {
     Partial bool
     // Running means the running program is this installed copy.
     Running bool
+    // DesktopShortcut means the Desktop shortcut Install made is still
+    // there (Windows). An update that should keep it passes it on as
+    // Options.DesktopShortcut, since Install removes one it is not asked
+    // for.
+    //
+    // Experimental: new in 0.4.
+    DesktopShortcut bool
     // DefaultsErr is set by Install (Linux) when the program is installed
     // and its types are registered, but the user's mimeapps.list could not
     // be changed, so that it may not be their default program. It matches
@@ -312,6 +323,26 @@ type Options struct {
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
     Files fs.FS
+    // Program is the slash path of a file in Files to install, instead of
+    // the running program: a setup program installs the program it
+    // carries. It is installed as <Name>.exe, last, and is not also copied
+    // under its own name. Empty means the running program. It must satisfy
+    // fs.ValidPath and name a regular file in Files. ErrManaged then does
+    // not look at where the running program is. Windows only: elsewhere
+    // Install returns an error that matches ErrUnsupported.
+    //
+    // Experimental: new in 0.4.
+    Program string
+    // Uninstaller is the slash path of a file in Files that the
+    // "Installed apps" entry runs instead of the installed program, with
+    // UninstallArgs; its quiet command adds "--silent". It is copied as
+    // the other Files are, and it must call Uninstall. Empty means the
+    // installed program. It must name a regular file in Files that is not
+    // Program. Windows only: elsewhere Install returns an error that
+    // matches ErrUnsupported.
+    //
+    // Experimental: new in 0.4.
+    Uninstaller string
     // KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
     // where it was. False moves it, as people expect from an installer.
     KeepSource bool
@@ -320,6 +351,14 @@ type Options struct {
     // Command also makes ~/.local/bin/<Command> a link to the installed
     // program (Linux); empty means none. One path component.
     Command string
+    // Confirm, when not nil, is called with what is installed now, or nil,
+    // once no other Install or Uninstall can change it and before
+    // anything is written. Its error stops Install, which returns it. A
+    // program that asked the user first checks here that its question
+    // still holds.
+    //
+    // Experimental: new in 0.4.
+    Confirm func(old *Installation) error
     // UninstallArgs are the arguments of the uninstall command (Windows);
     // nil means [UninstallArg]. IsUninstall knows only UninstallArg.
     UninstallArgs []string

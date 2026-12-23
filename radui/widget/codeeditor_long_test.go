@@ -256,6 +256,10 @@ func TestCodeEditorLongLinePaint(t *testing.T) {
 // selection and columns in long lines against the buffer's own
 // methods, which read the whole line.
 func TestCodeEditorLongLineNav(t *testing.T) {
+	steps := 3000
+	if smallRuns() {
+		steps = 600
+	}
 	for seed := int64(1); seed <= 3; seed++ {
 		src := mixedLine(3*codeNavReach, seed, true) + "\n" + mixedLine(100, seed, true) + "\n" +
 			strings.Repeat("abc", 3000) + "\n" + strings.Repeat("語", 3000)
@@ -263,7 +267,7 @@ func TestCodeEditorLongLineNav(t *testing.T) {
 		c.SetText(src)
 		snap := c.buf.Snapshot()
 		rnd := rand.New(rand.NewSource(seed))
-		for k := 0; k < 3000; k++ {
+		for k := 0; k < steps; k++ {
 			p := rnd.Intn(len(src) + 1)
 			if k < 200 { // around the window's edges too
 				p = codeNavReach + k - 100

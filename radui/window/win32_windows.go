@@ -238,10 +238,6 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 	case msgWake:
 		m.b.modalTick() // App.Post during a live resize
 		return 0, true
-	case win32.WM_SETTINGCHANGE:
-		if m.b.desk != nil {
-			m.b.desk.refresh()
-		}
 	}
 	return 0, false
 }
@@ -372,7 +368,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
-	up         winRelease // the last release, for a late StartDrag (dnd_windows.go)
+	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
 
@@ -568,6 +564,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		b.checkMonitors()
 		ww.placeIME()
 		return 0, true
+	case win32.WM_SETTINGCHANGE:
+		// Every top-level window gets it, but not msgWin: broadcasts
+		// don't reach message-only windows.
+		if b.desk != nil {
+			b.desk.refresh()
+		}
 	case wmDisplayChange:
 		b.checkMonitors()
 	case win32.WM_MOVE:
@@ -648,6 +650,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 				btn := ww.held[len(ww.held)-1]
 				ww.held = ww.held[:len(ww.held)-1]
 				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
+				if len(ww.held) == 0 {
+					ww.ups.add(b.app, false, winRelease{})
+				}
 			}
 			if !ww.inContent {
 				b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
@@ -734,7 +739,6 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 			win32.SetCapture(ww.hwnd)
 		}
 		ww.held = append(ww.held, btn)
-		ww.up = winRelease{}
 		b.app.push(ButtonEvent{w, btn, true, x, y, b.mods()})
 		return
 	}

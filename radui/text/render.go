@@ -57,7 +57,10 @@ type glyphKey struct {
 	adj uint8
 }
 
-const adjDarken = 1 << 4
+const (
+	adjDarken = 1 << 4 // stem darkening (darkenAmount)
+	adjMac    = 1 << 5 // macOS's thickening (macBold)
+)
 
 type cacheEntry struct {
 	key  glyphKey
@@ -240,6 +243,9 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	var bold float64
 	if k.adj&adjDarken != 0 {
 		bold = darkenAmount(k.font, ppem) / scale // font units
+	}
+	if k.adj&adjMac != 0 {
+		bold = macBold(ppem, k.adj&0xF != 0) / scale
 	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
 	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)

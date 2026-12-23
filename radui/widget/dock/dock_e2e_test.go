@@ -3,12 +3,15 @@
 package dock
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/testhook"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -18,6 +21,11 @@ import (
 // tab of a floating panel onto the main window's left edge. It docks
 // there and the floating window closes. The CI job picks the test by
 // "Win" in its name on Windows and by "E2E" on macOS.
+//
+// A failure logs what the windows were sent (dragTrace). On Windows it
+// skips, naming the window, when another process's window was under the
+// pointer at the release: the drop went there. -count=N works; each run
+// takes about 4 s, so raise -timeout with it.
 func TestWinDockFloatTabDragE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows and move the pointer")
@@ -28,6 +36,7 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := lay(t, "H([a] C)")
+	foreign := "" // another process's window under the pointer at the drop
 	onMain(func() {
 		app := window.NewApp()
 		if app.Err() != nil {
@@ -49,10 +58,17 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 			Window: widget.SavedWindow{Width: 260, Height: 180, Positioned: true, X: 680, Y: 140}}}},
 			&Options{Center: widget.NewTextField("")})
 		r.SetContent(d)
+		trace := newDragTrace(w, r)
+		defer func() {
+			if t.Failed() {
+				t.Log(trace.String())
+			}
+		}()
 		pump := func(dur time.Duration) {
 			for end := time.Now().Add(dur); time.Now().Before(end); {
 				for ev := range app.PollTimeout(10 * time.Millisecond) {
 					r.Step(ev)
+					trace.add(ev)
 				}
 				if err := r.Step(nil); err != nil {
 					t.Error(err)
@@ -69,6 +85,7 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 			return
 		}
 		float := fv.win()
+		trace.float, trace.floatRoot = float, fv.root
 		click := contentAt(w, 400, 300)
 		testutil.PostMouse(testutil.MouseMove, click[0], click[1])
 		testutil.PostMouse(testutil.MouseDown, click[0], click[1])
@@ -80,7 +97,14 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 		tab.X = fv.g.tabs.WindowRect().X + fv.g.tabs.TabRect(0).W/2
 		from, down := contentAt(float, tab.X, tab.Y), contentAt(float, tab.X, tab.Y+100)
 		to := contentAt(w, 6, 200)
-		testutil.DragMouse(pump, from, down, to)
+		trace.note("drag from %v by %v to %v", from, down, to)
+		var release, other string
+		testutil.DragMouseWatched(pump, func() { release, other = underPointer() }, from, down, to)
+		trace.note("at the release: %s", release)
+		if other != "" {
+			foreign = other
+			return
+		}
 		for end := time.Now().Add(3 * time.Second); d.Floating("b") && time.Now().Before(end); {
 			pump(50 * time.Millisecond)
 		}
@@ -95,4 +119,65 @@ func TestWinDockFloatTabDragE2E(t *testing.T) {
 			t.Error("a drag is still running")
 		}
 	})
+	if foreign != "" && !t.Failed() {
+		t.Skipf("the drop went to another process's %s, over the drop point", foreign)
+	}
 }
+
+// dragTrace is what the test's windows were sent, for the log of a
+// failure: it tells a drag that never reached the desktop (no drop
+// events, no DragEndEvent) from a drop that was refused or went
+// elsewhere.
+type dragTrace struct {
+	start           time.Time
+	main, float     *window.Window
+	root, floatRoot *widget.Root
+	lines           []string
+}
+
+func newDragTrace(main *window.Window, root *widget.Root) *dragTrace {
+	return &dragTrace{start: time.Now(), main: main, root: root}
+}
+
+func (d *dragTrace) note(format string, args ...any) {
+	d.lines = append(d.lines, fmt.Sprintf("%6dms ", time.Since(d.start).Milliseconds())+fmt.Sprintf(format, args...))
+}
+
+// add notes ev, after the Root has taken it, so the accepted type is its
+// answer to ev.
+func (d *dragTrace) add(ev window.Event) {
+	actions := map[window.DragAction]string{window.DragNone: "none", window.DragCopy: "copy", window.DragMove: "move"}
+	switch e := ev.(type) {
+	case window.DropEvent:
+		kinds := map[window.DropKind]string{window.DropEnter: "DropEnter", window.DropMove: "DropMove",
+			window.DropLeave: "DropLeave", window.DropDrop: "DropDrop"}
+		r := d.root
+		if e.Window == d.float {
+			r = d.floatRoot
+		}
+		accepted := e.Mime
+		if e.Kind != window.DropDrop && r != nil {
+			accepted = testhook.DropMime(r)
+		}
+		d.note("%s %s at %.1f,%.1f, accepted %q", kinds[e.Kind], d.name(e.Window), e.X, e.Y, accepted)
+	case window.DragEndEvent:
+		d.note("DragEnd %s: %v, action %s, screen %d,%d (known %t)", d.name(e.Window),
+			e.Kind, actions[e.Action], e.ScreenX, e.ScreenY, e.ScreenKnown)
+	case window.ButtonEvent:
+		d.note("Button %s: pressed %t at %.1f,%.1f", d.name(e.Window), e.Pressed, e.X, e.Y)
+	case window.FocusEvent:
+		d.note("Focus %s: %t", d.name(e.Window), e.Focused)
+	}
+}
+
+func (d *dragTrace) name(w *window.Window) string {
+	switch w {
+	case d.main:
+		return "main"
+	case d.float:
+		return "float"
+	}
+	return "another window"
+}
+
+func (d *dragTrace) String() string { return "the drag:\n" + strings.Join(d.lines, "\n") }

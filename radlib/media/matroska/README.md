@@ -415,7 +415,7 @@ Seek moves to the last key frame at or before t on the given track (0: the first
 
 Without Cues, when the last cluster at or before t starts between two key frames, Seek goes back over a limited number of clusters for a video track. If it finds none, the next packet is no key frame. The scan takes one cluster timed after t, between earlier ones, for a damaged time.
 
-Damage met after the key frame is not an error of Seek: ReadPacket returns it after the packets before it.
+Damage met after the key frame is not an error of Seek: ReadPacket returns it after the packets before it. Going back, Seek takes no key frame from before damage, as reading from there would not reach t.
 
 <details><summary>Example</summary>
 <p>

@@ -3,7 +3,9 @@ package matroska
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"testing"
 	"time"
 )
@@ -76,39 +78,137 @@ func TestSeekBackReadsOnce(t *testing.T) {
 	}
 }
 
-// TestSeekKeyBeforeDamage: Seek keeps a key frame it found before damage,
-// and ReadPacket reports the damage after the packets before it (#149).
+// damagedVideo builds a file of videoClusters with two packets in each
+// cluster, at its time and 100 ms later. key tells which clusters begin
+// with a key frame, and the clusters in damaged end in junk.
+func damagedVideo(n int, key func(i int) bool, junk []byte, damaged ...int) []byte {
+	return videoClusters(n, second, func(i int, w *ElementWriter) {
+		flags := byte(0)
+		if key(i) {
+			flags = 0x80
+		}
+		w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, flags, 'x'})
+		w.Bytes(idSimpleBlock, []byte{0x81, 0, 100, 0, 'y'})
+		if slices.Contains(damaged, i) {
+			w.Buf = append(w.Buf, junk...)
+		}
+	})
+}
+
+// readFrom reads the packets of the clusters from first to n-1 of a
+// damagedVideo file.
+func readFrom(t *testing.T, r *Reader, first, n int) error {
+	t.Helper()
+	for i := first; i < n; i++ {
+		for _, want := range []int64{second64(i), second64(i) + 100} {
+			p, err := r.ReadPacket()
+			if err != nil || p.PTS != want {
+				return fmt.Errorf("got %d ms, %v; want %d ms", p.PTS, err, want)
+			}
+		}
+	}
+	return nil
+}
+
+func second64(i int) int64 { return int64(second(i)) }
+
+// TestSeekKeyBeforeDamage: Seek keeps a key frame it found before damage
+// in the target's cluster, and ReadPacket reports the damage after the
+// packets before it (#149).
 func TestSeekKeyBeforeDamage(t *testing.T) {
-	for name, tc := range map[string]struct {
-		damaged  int // the cluster that ends in damage
-		clusters int
-	}{
-		"in the target cluster": {0, 1},
-		"going back":            {0, 3},
+	b := damagedVideo(1, func(int) bool { return true }, []byte{0, 0, 0, 0}, 0)
+	r := openMKV(t, b)
+	if err := r.Seek(1, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := readFrom(t, r, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadPacket(); !errors.Is(err, ErrFormat) {
+		t.Errorf("after the packets: %v, want ErrFormat", err)
+	}
+}
+
+// TestSeekBackAtDamage: going back, Seek takes no key frame from before
+// damage, so the target stays reachable, but takes one from after it, as
+// with key frames at 0 and 7 s, cluster 6 damaged and a Seek to 9 s (#149).
+func TestSeekBackAtDamage(t *testing.T) {
+	const clusters = 12
+	for name, junk := range map[string][]byte{
+		"no element ID":   {0, 0, 0, 0},
+		"unknown size":    {0xEC, 0xFF},
+		"past the file":   {0xEC, 0x01, 0, 0, 0, 0x10, 0, 0, 0},
+		"past the blocks": {0xA3, 0x01, 0, 0, 0, 0x10, 0, 0, 0},
 	} {
-		b := videoClusters(tc.clusters, second, func(i int, w *ElementWriter) {
-			flags := byte(0)
-			if i == 0 {
-				flags = 0x80
+		// k is a second key frame besides the first, d and e are damaged.
+		for k := range clusters {
+			for d := range clusters {
+				for e := d; e < clusters; e++ {
+					b := damagedVideo(clusters, func(i int) bool { return i == 0 || i == k }, junk, d, e)
+					r := openMKV(t, b)
+					for s := e + 1; s < clusters; s++ {
+						want := 0 // the cluster Seek lands on
+						if k <= s {
+							want = k
+						}
+						if want <= e {
+							want = s // no key frame after the damage
+						}
+						if err := r.Seek(1, time.Duration(s)*time.Second); err != nil {
+							t.Fatalf("%s, key %d, damage %d and %d: Seek to %d s: %v", name, k, d, e, s, err)
+						}
+						if err := readFrom(t, r, want, clusters); err != nil {
+							t.Fatalf("%s, key %d, damage %d and %d: Seek to %d s: %v", name, k, d, e, s, err)
+						}
+					}
+				}
 			}
-			w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, flags, 'x'})
-			w.Bytes(idSimpleBlock, []byte{0x81, 0, 100, 0, 'y'})
-			if i == tc.damaged {
-				w.Buf = append(w.Buf, 0, 0, 0, 0) // not an element ID
-			}
-		})
-		r := openMKV(t, b)
-		if err := r.Seek(1, time.Duration(tc.clusters)*time.Second); err != nil {
-			t.Errorf("%s: Seek: %v", name, err)
-			continue
 		}
-		for _, want := range []int64{0, 100} {
-			if p, err := r.ReadPacket(); err != nil || p.PTS != want {
-				t.Fatalf("%s: got %d ms, %v; want %d ms", name, p.PTS, err, want)
+	}
+}
+
+// TestSeekSkippingDamage: junk that makes reading skip into the next
+// cluster, with or without an error, never keeps the target from being
+// reached (#149).
+func TestSeekSkippingDamage(t *testing.T) {
+	const clusters = 12
+	for size := range byte(100) {
+		for d := range clusters {
+			// A Void element of size bytes.
+			b := damagedVideo(clusters, func(i int) bool { return i == 0 || i == 7 }, []byte{0xEC, 0x80 | size}, d)
+			r := openMKV(t, b)
+			for s := d + 1; s < clusters; s++ {
+				if err := r.Seek(1, time.Duration(s)*time.Second); err != nil {
+					continue // damage that Seek meets before the target
+				}
+				for {
+					p, err := r.ReadPacket()
+					if err != nil || p.PTS > second64(s) {
+						// The skip may swallow the target itself.
+						if readsTo(t, b, second64(s)) {
+							t.Errorf("Void of %d in cluster %d: Seek to %d s: got %d ms, %v", size, d, s, p.PTS, err)
+						}
+						break
+					}
+					if p.PTS == second64(s) {
+						break
+					}
+				}
 			}
 		}
-		if _, err := r.ReadPacket(); !errors.Is(err, ErrFormat) {
-			t.Errorf("%s: after the packets: %v, want ErrFormat", name, err)
+	}
+}
+
+// readsTo reports whether reading b from the start gets to the packet at ms.
+func readsTo(t *testing.T, b []byte, ms int64) bool {
+	r := openMKV(t, b)
+	for {
+		p, err := r.ReadPacket()
+		if err != nil {
+			return false
+		}
+		if p.PTS == ms {
+			return true
 		}
 	}
 }

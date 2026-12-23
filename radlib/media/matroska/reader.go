@@ -1101,7 +1101,8 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 // one cluster timed after t, between earlier ones, for a damaged time.
 //
 // Damage met after the key frame is not an error of Seek: ReadPacket
-// returns it after the packets before it.
+// returns it after the packets before it. Going back, Seek takes no key
+// frame from before damage, as reading from there would not reach t.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if !rd.er.Seekable() {
 		return errors.New("matroska: Seek needs an io.ReadSeeker")
@@ -1134,28 +1135,47 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		return errors.New("matroska: no clusters")
 	}
 	at := try[last] // the cluster of the target
-	found, err := rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
+	found, _, err := rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
 	if found || err != nil || last == 0 || tr.Kind != media.KindVideo {
 		return err
 	}
 	// A cluster can start between two key frames, and in a file without
 	// Cues only reading it tells: then go back, by more each time.
 	for back := 0; back < last; {
-		tried := try[last-back] // no key frame from here on
+		end := last - back // no key frame from try[end] on
 		back = min(2*back+1, last)
-		if found, _ := rd.seekCluster(try[last-back], at, tried, tr.ID, target*rd.mult); found {
-			return nil
+		found, damage, _ := rd.seekCluster(try[last-back], at, try[end], tr.ID, target*rd.mult)
+		if damage < 0 {
+			if found {
+				return nil
+			}
+			continue
 		}
+		// Only a key frame after the damage will do: look in the
+		// clusters there, which no try has read.
+		for i := last - back + 1; i < end; i++ {
+			if try[i] <= damage {
+				continue
+			}
+			found, damage, _ = rd.seekCluster(try[i], at, try[end], tr.ID, target*rd.mult)
+			if damage < 0 {
+				if found {
+					return nil
+				}
+				break
+			}
+		}
+		break
 	}
-	_, err = rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
+	_, _, err = rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
 	return err
 }
 
 // seekCluster moves to the cluster at pos and there to the key frame
-// alignKey finds; at and stop are those of alignKey.
-func (rd *Reader) seekCluster(pos, at, stop int64, track int, target int64) (found bool, err error) {
+// alignKey finds; at, stop and the results are those of alignKey.
+func (rd *Reader) seekCluster(pos, at, stop int64, track int, target int64) (found bool, damage int64, err error) {
 	if err := rd.er.SeekTo(pos); err != nil {
-		return false, err
+		return false, -1, err
 	}
 	rd.queue = rd.queue[:0]
 	for _, ti := range rd.tinfo {
@@ -1182,7 +1202,12 @@ var minAlign int64 = 64 << 20
 // before it is damage, and does not end the read. It also stops at offset
 // stop, from where an earlier call read and found no key frame. After a key
 // frame, damage ends the read, and the reader is left to meet it again.
-func (rd *Reader) alignKey(at, stop int64, track int, target int64) (found bool, err error) {
+//
+// damage is -1, or with a stop the offset of the element that kept the
+// read from getting there: one with an error, or one that ends the file or
+// reaches past stop.
+func (rd *Reader) alignKey(at, stop int64, track int, target int64) (found bool, damage int64, err error) {
+	damage = -1
 	var buf []media.Packet
 	limit := max(rd.maxBlock, minAlign)
 	held := int64(0)
@@ -1200,16 +1225,22 @@ read:
 				if errors.As(err, &te) {
 					continue // a block of an undecodable track: skip it
 				}
+				if stop != math.MaxInt64 {
+					damage = pos
+				}
 				if err != io.EOF {
 					if !found {
-						return false, err
+						return false, damage, err
 					}
 					if err := rd.er.SeekTo(pos); err != nil {
-						return false, err
+						return false, damage, err
 					}
 					break read
 				}
 				rd.eof = true
+			}
+			if rd.er.Pos() > stop {
+				damage = pos
 			}
 		}
 		if len(rd.queue) == 0 {
@@ -1231,7 +1262,7 @@ read:
 		}
 	}
 	rd.queue = append(buf, rd.queue...)
-	return found, nil
+	return found, damage, nil
 }
 
 func (rd *Reader) seekTrack(id int) *media.Track {

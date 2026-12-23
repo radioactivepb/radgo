@@ -49,7 +49,7 @@ Branch `v0.4`.
 - image/tiff: reads CCITT fax pages, compressions 2, 3 and 4 (#91).
 - doc/pdf: `Reader.DecodeImage` turns an image in a PDF into an `image.Image`: bit depths 1 to 16, grey, RGB, CMYK, Indexed, CalGray, CalRGB and ICCBased colours, Decode arrays, stencil masks, soft masks and colour keys, from Flate, LZW, CCITT fax and JPEG data (#91, Experimental). ICC profiles are not applied; `Reader.ImageICC` returns them. JPEG 2000 and JBIG2 give an error that matches `errors.ErrUnsupported`.
 - doc/pdf: fixed the PNG predictors for pixels that do not fill whole bytes, such as three samples of 4 bits; `ReadStream` returned wrong data for them (#91).
-- media/matroska: without Cues, `Seek` no longer reads clusters twice while going back for a key frame or stops its search at one damaged, too large Timestamp, and a `Seek` that found a key frame before damage no longer fails or gives it up: `ReadPacket` reports the damage after the packets before it (#149).
+- media/matroska: without Cues, `Seek` no longer reads clusters twice while going back for a key frame or stops its search at one damaged, too large Timestamp, and a `Seek` that found a key frame before damage in the target's cluster no longer fails: `ReadPacket` reports the damage after the packets before it (#149).
 
 ### RadUI
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.

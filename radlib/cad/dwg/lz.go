@@ -31,16 +31,21 @@ func (r *lzReader) next() int {
 }
 
 // run continues a length whose first byte was 0: each further 0 adds 0xFF
-// and the first other byte ends it.
+// and the first other byte ends it. total is what the length has already,
+// with all that its form adds, so nothing is added to a result near max.
 func (r *lzReader) run(total int) int {
 	for {
 		c := r.next()
-		if c != 0 {
-			return total + c
+		add := c
+		if c == 0 {
+			add = 0xFF
 		}
-		if total += 0xFF; total > r.max {
+		if total > r.max-add { // before adding: int may have 32 bits
 			r.bad = true
 			return 0
+		}
+		if total += add; c != 0 {
+			return total
 		}
 	}
 }
@@ -56,17 +61,17 @@ func (r *lzReader) literals() int {
 		r.p--
 		return 0
 	case c == 0:
-		return r.run(0x0F) + 3
+		return r.run(0x0F + 3)
 	}
 	return c + 3
 }
 
-// long reads a Long Compression Offset.
-func (r *lzReader) long() int {
+// long reads a Long Compression Offset and adds add to it.
+func (r *lzReader) long(add int) int {
 	if c := r.next(); c != 0 {
-		return c
+		return c + add
 	}
-	return r.run(0xFF)
+	return r.run(0xFF + add)
 }
 
 // lzDecompress appends the data that src holds to dst. It fails, with
@@ -106,11 +111,11 @@ func lzDecompress(dst, src []byte, max, bias int) ([]byte, error) {
 		case op >= 0x10:
 			switch {
 			case op == 0x10:
-				length = r.long() + 9
+				length = r.long(9)
 			case op < 0x20:
 				length = op&0x0F + 2
 			case op == 0x20:
-				length = r.long() + 0x21
+				length = r.long(0x21)
 			default:
 				length = op - 0x1E
 			}

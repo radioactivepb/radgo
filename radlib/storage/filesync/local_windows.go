@@ -15,6 +15,9 @@ var (
 	kernel32        = syscall.NewLazyDLL("kernel32.dll")
 	procMoveFileExW = kernel32.NewProc("MoveFileExW")
 	procReOpenFile  = kernel32.NewProc("ReOpenFile")
+
+	procGetVolumeInformationByHandle = kernel32.NewProc("GetVolumeInformationByHandleW")
+	procGetFileInformationByHandleEx = kernel32.NewProc("GetFileInformationByHandleEx")
 )
 
 const (
@@ -24,6 +27,7 @@ const (
 	errorAccessDenied     syscall.Errno = 5
 	errorNotSameDevice    syscall.Errno = 17
 	errorSharingViolation syscall.Errno = 32
+	errorInvalidParameter syscall.Errno = 87
 	errorHandleDiskFull   syscall.Errno = 39
 	errorDiskFull         syscall.Errno = 112
 	errorDirNotEmpty      syscall.Errno = 145
@@ -73,8 +77,8 @@ func retry(d *folder, fn func() error) error {
 }
 
 // moveNoReplace uses MoveFileEx without MOVEFILE_REPLACE_EXISTING, which
-// fails when there is something, and with MOVEFILE_WRITE_THROUGH, which
-// returns only once the move is on disk.
+// fails when there is something. Unless syncDirs sees to it later, it also
+// has MOVEFILE_WRITE_THROUGH, which returns only once the move is on disk.
 func moveNoReplace(d *folder, a string, e *folder, b string) error {
 	from, err := syscall.UTF16PtrFromString(longPath(filepath.Join(d.path, a)))
 	if err != nil {
@@ -84,8 +88,12 @@ func moveNoReplace(d *folder, a string, e *folder, b string) error {
 	if err != nil {
 		return err
 	}
+	flags := uintptr(movefileWriteThrough)
+	if movesWait(d) && movesWait(e) {
+		flags = 0
+	}
 	return retry(d, func() error {
-		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), movefileWriteThrough)
+		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), flags)
 		if r != 0 {
 			return nil
 		}
@@ -150,22 +158,83 @@ func setModTime(f *os.File, t time.Time) error {
 // writing, which ReOpenFile makes without a path. It fails while a program
 // that does not share the file has it open, and for read-only files.
 func syncRead(f *os.File) error {
-	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, 0)
-	h := syscall.Handle(r)
-	if h == syscall.InvalidHandle {
-		if en == syscall.Errno(0) {
-			return syscall.EINVAL
-		}
-		return en
+	h, err := forWriting(f, 0)
+	if err != nil {
+		return err
 	}
 	defer syscall.CloseHandle(h)
 	return syscall.FlushFileBuffers(h)
 }
 
-// foldersNeedSync is false: MOVEFILE_WRITE_THROUGH has seen to it.
-const foldersNeedSync = false
+// forWriting opens an open file or folder once more, for writing.
+func forWriting(f *os.File, flags uintptr) (syscall.Handle, error) {
+	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, flags)
+	h := syscall.Handle(r)
+	if h == syscall.InvalidHandle {
+		if en == syscall.Errno(0) {
+			return h, syscall.EINVAL
+		}
+		return h, en
+	}
+	return h, nil
+}
 
-func syncFolder(*os.File) error { return nil }
+// movesWait reports whether moves in a folder are durable only after
+// syncDirs. That is so on local NTFS drives, where one flush of the folder
+// does for all of them, and each move that writes through costs a flush of
+// the drive. Other file systems take the flush of a folder and do nothing
+// (MS-FSA 2.1.5.7, note 80), so there each move writes through.
+func movesWait(d *folder) bool {
+	wait, ok := d.lazy[d.path]
+	if !ok {
+		wait = flushesFolders(d)
+		d.lazy[d.path] = wait
+	}
+	return wait
+}
+
+func flushesFolders(d *folder) bool {
+	f, err := d.root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var name [32]uint16
+	if r, _, _ := procGetVolumeInformationByHandle.Call(f.Fd(), 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&name)), uintptr(len(name))); r == 0 || syscall.UTF16ToString(name[:]) != "NTFS" {
+		return false
+	}
+	// A server's drive has the name of the file system there. This fails for
+	// local files, and only for them with this error.
+	const fileRemoteProtocolInfo = 13
+	var info [64]uint32 // larger than FILE_REMOTE_PROTOCOL_INFO in any version
+	r, _, en := procGetFileInformationByHandleEx.Call(f.Fd(), fileRemoteProtocolInfo, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
+	if r != 0 || en != errorInvalidParameter {
+		return false
+	}
+	h, err := forWriting(f, syscall.FILE_FLAG_BACKUP_SEMANTICS)
+	if err != nil {
+		return false
+	}
+	syscall.CloseHandle(h)
+	return true
+}
+
+// needNotSync reports whether an error that keeps a folder from being
+// opened for syncDirs is none: if no move there relies on it.
+func (l *local) needNotSync(p string, err error) bool {
+	return !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))] && !errors.Is(err, fs.ErrNotExist)
+}
+
+// syncFolder makes the names in a folder durable, and all that happened on
+// the drive before: NTFS has one log for all of it.
+func syncFolder(f *os.File) error {
+	h, err := forWriting(f, syscall.FILE_FLAG_BACKUP_SEMANTICS)
+	if err != nil {
+		return err
+	}
+	defer syscall.CloseHandle(h)
+	return syscall.FlushFileBuffers(h)
+}
 
 func flushAll(list []flushFile) []error { return flushEach(list) }
 

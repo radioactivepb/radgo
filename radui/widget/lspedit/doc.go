@@ -27,6 +27,11 @@
 //	if errors.Is(err, lspedit.ErrNoServer) { ... } // the editor works without
 //	defer servers.Close(ctx)
 //
+// A language server runs code that the project chooses, such as build
+// scripts and plugins. A program that opens folders from strangers should
+// set ServersOptions.Allow and ask the user before a project's server
+// starts; with Allow nil every project's server is started.
+//
 // Syntax colours come from the editor's styler (widget/syntax), so they are
 // there with no server.
 //

@@ -28,7 +28,7 @@ type track struct {
 }
 
 // NewTrackReader returns a Reader for a FLAC track of a container opened
-// with media/ogg, media/matroska or media/mp4. track is the Track.ID, or
+// with media/ogg, media/matroska or media/mp4. id is the Track.ID, or
 // 0 for the first FLAC track. SeekFrame works when d is a media.Seeker
 // that can seek. The Reader ends where the next stream of a chained Ogg
 // file begins, such as the next song of a radio station.

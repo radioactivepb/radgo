@@ -240,6 +240,11 @@ func writeFile(path string, b []byte) error {
 			}
 		}
 	}
+	if err == nil {
+		// On disk before it takes the name: after a power cut some file
+		// systems would otherwise leave an empty mimeapps.list.
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

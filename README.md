@@ -67,4 +67,4 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE); the Hunspell and libhyphen ports are MPL-2.0 per file (see [LICENSES/](LICENSES/)).
+MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE); the Hunspell and libhyphen ports are MPL-2.0 per file (see [LICENSES/](LICENSES/)). A program with a RadUI window must credit the FreeType Project in its documentation or About window (NOTICE, section U6).

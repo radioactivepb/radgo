@@ -10,7 +10,9 @@
 //   - A file is replaced or deleted only after it was moved aside, read
 //     again, and found to be what both sides had at the last sync.
 //   - Replaced and deleted versions are kept for 30 days (Options.KeepOld)
-//     in a folder ".filesync-old" on their side.
+//     in a folder ".filesync-old" on their side. The days are counted by
+//     this computer's clock: if it was far off at a sync, or jumps, old
+//     versions go sooner or later than that.
 //   - A file changed on both sides is kept in both versions. Folder A's
 //     keeps the name, B's becomes "name (conflict 2026-12-22).txt", and both
 //     go to both sides. A change beats a deletion.
@@ -31,7 +33,10 @@
 //	if err != nil {
 //		return err
 //	}
-//	b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: "ann's stick"})
+//	// stickID is something read from the drive itself, such as its volume
+//	// ID or a file the app once put there: never a fixed name for whatever
+//	// is mounted at the path (see DirOptions.ID).
+//	b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: stickID})
 //	if err != nil {
 //		return err
 //	}
@@ -65,7 +70,11 @@
 // the limit is passed, or when a folder is empty, or lacks 3 or more files and
 // has none of the others as they were, as when a drive is not mounted, Sync and
 // Apply return a *DeleteError. A drive mounted somewhere below the top is
-// guarded only by the limit: sync it as a pair of its own. Ask the user, then:
+// guarded only by the limit: sync it as a pair of its own. Replacements are
+// not limited: where an older copy of a folder can turn up under the same ID,
+// as with a second drive at the same path, its files replace the newer ones
+// (which are kept as old versions), so show the Plan first if that can
+// happen. Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions

@@ -780,3 +780,9 @@ func TestEncodeWordLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsupportedTypeMatchesErrUnsupported(t *testing.T) {
+	if !errors.Is(ErrUnsupportedType, errors.ErrUnsupported) {
+		t.Error("ErrUnsupportedType does not match errors.ErrUnsupported")
+	}
+}

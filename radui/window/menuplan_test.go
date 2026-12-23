@@ -441,3 +441,24 @@ func TestQuitChord(t *testing.T) {
 		}
 	}
 }
+
+// The app's own Quit item is known as such: it works while a native
+// sheet is open, as the standard one does.
+func TestPlanQuitItem(t *testing.T) {
+	var quits []nativeItem
+	var walk func(items []nativeItem)
+	walk = func(items []nativeItem) {
+		for _, it := range items {
+			if it.quit {
+				quits = append(quits, it)
+			}
+			walk(it.sub)
+		}
+	}
+	walk(planMenuBar("App", []MenuItem{{Label: "File", Submenu: []MenuItem{
+		{Label: "New", ID: 1}, {Label: "Leave", ID: 2, Role: MenuRoleQuit},
+	}}}))
+	if len(quits) != 1 || quits[0].act != actApp || quits[0].id != 2 {
+		t.Errorf("quit items %+v, want the app's item 2", quits)
+	}
+}

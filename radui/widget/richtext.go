@@ -348,12 +348,15 @@ func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
-	f := textFills{hl: matchBackground(th), marks: t.marks, carets: caretCache{}}
-	for _, m := range t.marks {
-		n := len(f.hlRects)
-		f.hlRects = appendTextRects(f.hlRects, l, m[0], m[1], f.carets)
-		for _, r := range f.hlRects[n:] {
-			p.Fill(r, f.hl)
+	f := textFills{hl: matchBackground(th), marks: t.marks}
+	if len(t.marks) > 0 {
+		carets := caretCache{}
+		var rects []gfx.Rect
+		for _, m := range t.marks {
+			rects = appendTextRects(rects[:0], l, m[0], m[1], carets)
+			for _, r := range rects {
+				p.Fill(r, f.hl)
+			}
 		}
 	}
 	f.a, f.b = t.Selection()
@@ -374,7 +377,7 @@ func (t *RichText) Paint(p *Painter) {
 			f.page = t.page(th)
 		}
 		own := func(k int) bool { return k < len(t.spans) && t.spans[k].Color.A == 0 }
-		th.drawFilledRich(p, l, 0, 0, color, f, &linkColors{}, own)
+		th.drawFilledRich(p, l, 0, 0, color, f, own)
 	} else {
 		p.Text.DrawRich(p.Canvas, l, 0, 0, color)
 	}

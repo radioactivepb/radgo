@@ -96,6 +96,7 @@ func main() {
   - [func (c \*Catalog) Monospace(weight int) ([]\*Font, error)](<#Catalog.Monospace>)
   - [func (c \*Catalog) UI(weight int) ([]\*Font, error)](<#Catalog.UI>)
   - [func (c \*Catalog) UIItalic(weight int) ([]\*Font, error)](<#Catalog.UIItalic>)
+- [type ColorRange](<#ColorRange>)
 - [type Face](<#Face>)
   - [func NewFace(size float64, fonts ...\*Font) \*Face](<#NewFace>)
   - [func (f \*Face) Advance(s string) float64](<#Face.Advance>)
@@ -136,6 +137,7 @@ func main() {
   - [func (r \*Renderer) CacheSize() (glyphs, bytes int)](<#Renderer.CacheSize>)
   - [func (r \*Renderer) DrawLayout(c gfx.Canvas, l \*Layout, x, y float64, paint gfx.Paint)](<#Renderer.DrawLayout>)
   - [func (r \*Renderer) DrawRich(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint)](<#Renderer.DrawRich>)
+  - [func (r \*Renderer) DrawRichColors(c gfx.Canvas, l \*RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)](<#Renderer.DrawRichColors>)
   - [func (r \*Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)](<#Renderer.DrawRun>)
   - [func (r \*Renderer) DrawString(c gfx.Canvas, f \*Face, s string, x, y float64, paint gfx.Paint)](<#Renderer.DrawString>)
 - [type RichLayout](<#RichLayout>)
@@ -236,6 +238,18 @@ func (c *Catalog) UIItalic(weight int) ([]*Font, error)
 ```
 
 UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic, its upright style comes first. Errors are as for UI.
+
+<a name="ColorRange"></a>
+## type ColorRange
+
+ColorRange is a colour for bytes \[Start, End\) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
+
+```go
+type ColorRange struct {
+    Start, End int
+    Color      gfx.Color
+}
+```
 
 <a name="Face"></a>
 ## type Face
@@ -931,6 +945,15 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 ```
 
 DrawRich draws a rich layout with its top left at (x, y): span backgrounds, then the text, then underlines and strikethroughs. Spans without a colour use paint. Backgrounds and lines of superscript and subscript spans follow the raised or lowered text.
+
+<a name="Renderer.DrawRichColors"></a>
+### func (\*Renderer) DrawRichColors
+
+```go
+func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)
+```
+
+DrawRichColors is DrawRich with the text in ranges, and its underlines and strikethroughs, in the ranges' colours in place of the spans' own, as for links on a selection. The layout stays as it is and each glyph is drawn once, so text in a PDF stays whole. A glyph has one colour, that of the first byte it shows: a range that ends inside a ligature does not cut it. ranges must be in order and not overlap; a zero colour changes nothing. Experimental: new in 0.4.
 
 <a name="Renderer.DrawRun"></a>
 ### func (\*Renderer) DrawRun

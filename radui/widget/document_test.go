@@ -344,6 +344,34 @@ func TestDocumentOpenNewUndo(t *testing.T) {
 	}
 }
 
+// A save while the undo stack runs a command cannot be marked there, so
+// the document stays modified instead of looking saved.
+func TestDocumentSaveInUndoCommand(t *testing.T) {
+	_, _, doc, _ := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	st := undo.New(nil)
+	doc.SetUndoStack(st)
+	nop := func() error { return nil }
+	st.Do(undo.Func("type", nop, nop))
+	p := filepath.Join(t.TempDir(), "a.txt")
+	fail := errors.New("fail") // so that the stack reports no change after it
+	st.Do(undo.Func("save", func() error { doc.saved(p, false); return fail }, nil))
+	if doc.Path() != p || !doc.Modified() || st.IsClean() {
+		t.Fatalf("path %q modified %v clean %v", doc.Path(), doc.Modified(), st.IsClean())
+	}
+	// In a group it can be marked.
+	st.BeginGroup("G")
+	st.Do(undo.Func("type", nop, nop))
+	doc.saved(p, false)
+	st.EndGroup()
+	if doc.Modified() {
+		t.Fatal("modified after a save in a group")
+	}
+	st.Undo()
+	if !doc.Modified() {
+		t.Fatal("not modified after undoing past the save")
+	}
+}
+
 func TestDocumentActionsStringsTitle(t *testing.T) {
 	r, h, doc, _ := documentSetup(t, func(o *DocumentOptions) {
 		o.NoSystemRecent = true

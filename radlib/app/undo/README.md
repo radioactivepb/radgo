@@ -23,12 +23,14 @@ undoItem.SetText("Undo " + hist.UndoLabel()) // "Undo Rename"
 The stack also covers what Edit menus need beyond a plain list:
 
 - Merging: a command that implements [Merger](<#Merger>) can absorb the next one, so a run of keystrokes becomes one "Typing" step. Undo, Redo, [Stack.SetClean](<#Stack.SetClean>) and [Stack.BreakMerge](<#Stack.BreakMerge>) end a run.
-- Grouping: commands between [Stack.BeginGroup](<#Stack.BeginGroup>) and [Stack.EndGroup](<#Stack.EndGroup>) become one step ("Undo Move 12 Files"). [Stack.AbortGroup](<#Stack.AbortGroup>) reverts a group that failed half way.
+- Grouping: commands between [Stack.BeginGroup](<#Stack.BeginGroup>) and [Stack.EndGroup](<#Stack.EndGroup>) become one step ("Undo Move 12 Files"). [Stack.AbortGroup](<#Stack.AbortGroup>) reverts a group that failed half way. [Stack.Group](<#Stack.Group>) does both around a function. Groups nest.
 - The clean mark: [Stack.SetClean](<#Stack.SetClean>) after a save, and [Stack.IsClean](<#Stack.IsClean>) reports whether the document matches what was saved, even after undoing past the save and redoing back to it.
-- Limits: [Options.MaxSteps](<#Options>) and [Options.MaxBytes](<#Options>) (for commands that implement [Sizer](<#Sizer>)) drop the oldest steps.
+- Limits: [Options.MaxSteps](<#Options>) and [Options.MaxBytes](<#Options>) (for commands that implement [Sizer](<#Sizer>)) drop the oldest steps. Both have defaults.
 - Change notification: [Stack.OnChange](<#Stack.OnChange>) calls a function after every change, so menu items can be enabled and relabelled.
 
-A Stack is not safe for concurrent use; use it from one goroutine, usually the UI's. Commands run on the caller's goroutine. While a command runs, the stack refuses to record or run another one ([ErrBusy](<#ErrEmpty>)), so a document's own change hook that records edits does not record the stack's undo and redo as new edits.
+A Stack is not safe for concurrent use; use it from one goroutine, usually the UI's. Commands run on the caller's goroutine. While a command runs, every method that would change the stack does nothing and returns [ErrBusy](<#ErrEmpty>), so a document's own change hook that records edits, in groups or not, does not record the stack's undo and redo as new edits. CanUndo, IsClean and the like still describe the state before that command.
+
+When the document may no longer match any recorded step, because taking back a half\-done group failed or a command panicked, the stack drops the whole history rather than offer steps that would damage the document; see [ErrHistoryLost](<#ErrEmpty>).
 
 Text widgets keep their own undo history; this package is for everything else.
 
@@ -116,24 +118,31 @@ func main() {
 - [type Stack](<#Stack>)
   - [func New(opts \*Options) \*Stack](<#New>)
   - [func (s \*Stack) AbortGroup() error](<#Stack.AbortGroup>)
-  - [func (s \*Stack) BeginGroup(label string)](<#Stack.BeginGroup>)
+  - [func (s \*Stack) BeginGroup(label string) error](<#Stack.BeginGroup>)
   - [func (s \*Stack) BreakMerge()](<#Stack.BreakMerge>)
   - [func (s \*Stack) CanRedo() bool](<#Stack.CanRedo>)
   - [func (s \*Stack) CanUndo() bool](<#Stack.CanUndo>)
-  - [func (s \*Stack) Clear()](<#Stack.Clear>)
+  - [func (s \*Stack) Clear() error](<#Stack.Clear>)
   - [func (s \*Stack) Do(c Command) error](<#Stack.Do>)
-  - [func (s \*Stack) EndGroup()](<#Stack.EndGroup>)
+  - [func (s \*Stack) EndGroup() error](<#Stack.EndGroup>)
+  - [func (s \*Stack) Group(label string, f func() error) (err error)](<#Stack.Group>)
   - [func (s \*Stack) IsClean() bool](<#Stack.IsClean>)
   - [func (s \*Stack) OnChange(f func()) (remove func())](<#Stack.OnChange>)
   - [func (s \*Stack) Push(c Command) error](<#Stack.Push>)
   - [func (s \*Stack) Redo() error](<#Stack.Redo>)
   - [func (s \*Stack) RedoLabel() string](<#Stack.RedoLabel>)
-  - [func (s \*Stack) SetClean()](<#Stack.SetClean>)
+  - [func (s \*Stack) SetClean() error](<#Stack.SetClean>)
   - [func (s \*Stack) Undo() error](<#Stack.Undo>)
   - [func (s \*Stack) UndoLabel() string](<#Stack.UndoLabel>)
 
 
 ## Constants
+
+<a name="DefaultMaxBytes"></a>DefaultMaxBytes is the number of bytes kept when [Options.MaxBytes](<#Options>) is 0: 256 MiB.
+
+```go
+const DefaultMaxBytes = 256 << 20
+```
 
 <a name="DefaultMaxSteps"></a>DefaultMaxSteps is the number of undo steps kept when [Options.MaxSteps](<#Options>) is 0.
 
@@ -151,17 +160,25 @@ var (
     // undo or redo.
     ErrEmpty = errors.New("undo: nothing to undo or redo")
 
-    // ErrBusy is returned when the stack is asked to record or run a
-    // command while it is already running one (from a command's Do or
-    // Undo, or from code they call).
+    // ErrBusy is returned by every method that would change the stack
+    // while the stack is running a command (when called from a command's
+    // Do, Undo or Merge, or from code they call). The call did nothing.
     ErrBusy = errors.New("undo: stack is running a command")
 
     // ErrGroupOpen is returned by Undo and Redo between BeginGroup and
     // EndGroup.
     ErrGroupOpen = errors.New("undo: group is open")
 
-    // ErrNoGroup is returned by AbortGroup when no group is open.
+    // ErrNoGroup is returned by EndGroup and AbortGroup when no group
+    // is open.
     ErrNoGroup = errors.New("undo: no group is open")
+
+    // ErrHistoryLost is wrapped by the error of Undo, Redo, AbortGroup
+    // or Group when a command failed and the document could not be
+    // brought back to a recorded state. The whole undo and redo history
+    // has been dropped and IsClean is false until the next SetClean. The
+    // error also wraps the commands' own errors.
+    ErrHistoryLost = errors.New("undo: document matches no step, history dropped")
 )
 ```
 
@@ -207,7 +224,9 @@ type Merger interface {
 <a name="Options"></a>
 ## type Options
 
-Options configure a [Stack](<#Stack>). The zero value (or a nil \*Options) keeps [DefaultMaxSteps](<#DefaultMaxSteps>) steps and has no byte limit.
+Options configure a [Stack](<#Stack>). The zero value (or a nil \*Options) means [DefaultMaxSteps](<#DefaultMaxSteps>) and [DefaultMaxBytes](<#DefaultMaxBytes>).
+
+The limits apply to whole steps. A group is one step, counted when its outermost EndGroup records it: while it is open its commands count towards neither limit, and nothing is dropped.
 
 ```go
 type Options struct {
@@ -217,9 +236,11 @@ type Options struct {
     MaxSteps int
 
     // MaxBytes is the most memory, in bytes as the commands' [Sizer]
-    // reports it, kept for undo steps; when there is more the oldest steps
-    // are dropped. The newest step is always kept, however large. 0 or
-    // a negative value means no limit.
+    // reports it, kept for undo and redo steps together; when there is
+    // more the oldest undo steps are dropped. The newest undo step and
+    // the redo steps are always kept, however large. Commands that are
+    // not Sizers count as 0, so only MaxSteps limits those. 0 means
+    // DefaultMaxBytes; a negative value means no limit.
     MaxBytes int64
 }
 ```
@@ -227,7 +248,7 @@ type Options struct {
 <a name="Sizer"></a>
 ## type Sizer
 
-A Sizer is a [Command](<#Command>) that reports roughly how much memory it holds, in bytes, for [Options.MaxBytes](<#Options>). A command that is not a Sizer counts as 0 bytes. After a merge the stack asks again.
+A Sizer is a [Command](<#Command>) that reports roughly how much memory it holds, in bytes, for [Options.MaxBytes](<#Options>). A command that is not a Sizer counts as 0 bytes. The stack asks when it records the command, and again after each merge, Undo and Redo, so the size may change with them.
 
 ```go
 type Sizer interface {
@@ -262,18 +283,26 @@ New returns an empty Stack that is clean (an unmodified document). opts may be n
 func (s *Stack) AbortGroup() error
 ```
 
-AbortGroup ends every open group and undoes the commands recorded in it, newest first, recording nothing: use it when an operation fails half way. If one of those Undo calls fails, AbortGroup still undoes the rest, drops the whole history (the document now matches no step in it) and returns the errors joined. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open.
+AbortGroup ends the innermost open group and undoes the commands recorded since its BeginGroup, newest first: use it instead of EndGroup when an operation fails half way. The document is then as it was at the BeginGroup. Groups around it stay open with their commands, so a helper can abort its own group whatever its caller has open.
+
+Do not defer AbortGroup to run after an EndGroup too: it would abort the caller's group, if there is one. Use [Stack.Group](<#Stack.Group>) for that.
+
+If one of the Undo calls fails, AbortGroup still undoes the rest of the group, drops the whole history, with what the groups around it hold, and returns an error that wraps [ErrHistoryLost](<#ErrEmpty>) and the failures. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs.
 
 <a name="Stack.BeginGroup"></a>
 ### func (\*Stack) BeginGroup
 
 ```go
-func (s *Stack) BeginGroup(label string)
+func (s *Stack) BeginGroup(label string) error
 ```
 
 BeginGroup starts a group: the commands recorded until the matching EndGroup become one undo step labelled label. An empty label uses the label of the group's first command. Groups nest; only the outermost one makes a step, with the outermost label.
 
-Inside a group, commands are applied as they are recorded, may merge with each other, and Undo and Redo return [ErrGroupOpen](<#ErrEmpty>).
+Every BeginGroup needs exactly one EndGroup or AbortGroup, which closes the innermost open group. When the whole group is made in one function, [Stack.Group](<#Stack.Group>) sees to that.
+
+Inside a group, commands are applied as they are recorded and may merge with each other, but not with one from before the BeginGroup. Undo and Redo return [ErrGroupOpen](<#ErrEmpty>).
+
+BeginGroup returns [ErrBusy](<#ErrEmpty>), and opens no group, while a command runs. It has no other error.
 
 <details><summary>Example</summary>
 <p>
@@ -330,7 +359,7 @@ func main() {
 func (s *Stack) BreakMerge()
 ```
 
-BreakMerge stops the next recorded command from merging with the one before it: call it when the user moves the cursor, changes tool or pauses, so that the next edit undoes on its own.
+BreakMerge stops the next recorded command from merging with the one before it: call it when the user moves the cursor, changes tool or pauses, so that the next edit undoes on its own. It does nothing while a command runs, so a cursor that the command itself moves does not end the run.
 
 <a name="Stack.CanRedo"></a>
 ### func (\*Stack) CanRedo
@@ -354,10 +383,12 @@ CanUndo reports whether there is a step to undo. It is false while a group is op
 ### func (\*Stack) Clear
 
 ```go
-func (s *Stack) Clear()
+func (s *Stack) Clear() error
 ```
 
-Clear drops the whole undo and redo history and closes any open group without undoing it. The document keeps its clean state: if it was clean it stays clean; if it was modified it stays modified until the next SetClean.
+Clear drops the whole undo and redo history without undoing anything: call it when the program replaces the document. The clean state stays: a clean document stays clean, and a modified one stays modified until the next SetClean. An open group stays open, now empty, so its EndGroup or AbortGroup still matches.
+
+Clear returns [ErrBusy](<#ErrEmpty>), and drops nothing, while a command runs. It has no other error.
 
 <a name="Stack.Do"></a>
 ### func (\*Stack) Do
@@ -366,16 +397,27 @@ Clear drops the whole undo and redo history and closes any open group without un
 func (s *Stack) Do(c Command) error
 ```
 
-Do runs c and records it as the newest undo step (or, inside a group, as part of the group), discarding the redo history. If c.Do fails, nothing is recorded and the error is returned.
+Do runs c and records it as the newest undo step (or, inside a group, as part of the group), discarding the redo history. If c.Do fails, nothing is recorded and the error is returned. If it panics, the document may be half changed, so the history is dropped as well, and the panic continues.
 
 <a name="Stack.EndGroup"></a>
 ### func (\*Stack) EndGroup
 
 ```go
-func (s *Stack) EndGroup()
+func (s *Stack) EndGroup() error
 ```
 
-EndGroup ends the group begun by the matching BeginGroup. The outermost EndGroup records the group as one undo step, or nothing if no command was recorded in it. It panics if no group is open.
+EndGroup ends the innermost open group, keeping its commands. The outermost EndGroup records the group as one undo step, or nothing if no command was recorded in it. It returns [ErrNoGroup](<#ErrEmpty>) when no group is open and [ErrBusy](<#ErrEmpty>) while a command runs.
+
+<a name="Stack.Group"></a>
+### func (\*Stack) Group
+
+```go
+func (s *Stack) Group(label string, f func() error) (err error)
+```
+
+Group calls f between BeginGroup(label) and EndGroup, so that what f records becomes one undo step. If f returns an error or panics, the group is aborted as by [Stack.AbortGroup](<#Stack.AbortGroup>), and Group returns f's error, joined with AbortGroup's if that fails as well, or lets the panic continue. Groups nest, so f may call helpers that use Group themselves; an error that f handles reverts only the helper's part. Groups that f leaves open are closed in the same way as f's; f must not end more groups than it begins.
+
+Group returns [ErrBusy](<#ErrEmpty>) without calling f while a command runs.
 
 <a name="Stack.IsClean"></a>
 ### func (\*Stack) IsClean
@@ -426,10 +468,12 @@ RedoLabel returns the label of the step Redo would apply, or "" when there is no
 ### func (\*Stack) SetClean
 
 ```go
-func (s *Stack) SetClean()
+func (s *Stack) SetClean() error
 ```
 
-SetClean marks the current state as the saved one: call it after saving the document. IsClean then reports true until the document changes and again whenever undo or redo returns to this state. Commands recorded later do not merge into the one before the mark.
+SetClean marks the current state as the saved one: call it after saving the document. IsClean then reports true until the document changes and again whenever undo or redo returns to this state. Commands recorded later do not merge into the one before the mark. Inside a group it marks the state half way through the group, which stays reachable only if nothing more is recorded in the group, or what is gets aborted.
+
+It returns [ErrBusy](<#ErrEmpty>), and marks nothing, while a command runs: the document is then between two states.
 
 <details><summary>Example</summary>
 <p>
@@ -481,7 +525,7 @@ func (s *Stack) Undo() error
 
 Undo reverses the newest undo step and moves it to the redo history.
 
-If the step's Undo fails, the step stays where it was and the error is returned. For a group, the commands already undone are redone first so that the document is back where it was; if that fails as well the document matches no step, so the whole history is cleared, and the error returned joins both failures.
+If the step's Undo fails, the step stays where it was and the error is returned. For a group, the commands already undone are redone first so that the document is back where it was; if that fails as well the history is dropped and the error wraps [ErrHistoryLost](<#ErrEmpty>) and both failures. If a command panics the history is dropped too, and the panic continues.
 
 <a name="Stack.UndoLabel"></a>
 ### func (\*Stack) UndoLabel

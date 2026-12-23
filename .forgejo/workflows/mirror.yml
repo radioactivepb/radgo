@@ -1,0 +1,50 @@
+# Pushes a cleaned copy of every branch and tag to the public GitHub
+# repository, where .github/workflows/ci-desktop.yml runs. It replaces
+# Forgejo's own push mirror, which would send the original history.
+# scripts/mirror-github.sh does the work and explains the cleaning.
+#
+# Secrets (repository settings, Actions):
+#   MIRROR_RULES, MIRROR_MAILMAP  what to replace; private, never in the repo
+#   MIRROR_GH_TOKEN               GitHub token with Contents and Workflows write
+# Without MIRROR_RULES the job does nothing; without MIRROR_GH_TOKEN it is a
+# dry run that pushes nothing.
+#
+# Every run mirrors all branches, so a push to a branch without this file is
+# picked up by the next push elsewhere or by the hourly run.
+name: mirror
+on:
+  push:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-github
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: push the cleaned copy to GitHub
+        env:
+          GIT_TOKEN: ${{ github.token }}
+          MIRROR_RULES: ${{ secrets.MIRROR_RULES }}
+          MIRROR_MAILMAP: ${{ secrets.MIRROR_MAILMAP }}
+          MIRROR_GH_TOKEN: ${{ secrets.MIRROR_GH_TOKEN }}
+        run: |
+          if [ -z "$MIRROR_RULES" ]; then echo "MIRROR_RULES is not set: nothing to do"; exit 0; fi
+          apt-get update -q >/dev/null && apt-get install -y -q git-filter-repo >/dev/null
+          git config --global --add safe.directory '*'
+          git config --global credential.https://git.radon.win.helper '!f(){ echo username=x; echo "password=$GIT_TOKEN"; };f'
+          git config --global credential.https://github.com.helper '!f(){ echo username=x-access-token; echo "password=$MIRROR_GH_TOKEN"; };f'
+          src="${{ github.server_url }}/${{ github.repository }}.git"
+          git init -q .
+          git fetch -q --depth 1 "$src" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          target=
+          if [ -n "$MIRROR_GH_TOKEN" ]; then target=https://github.com/radioactivepb/radgo.git; fi
+          scripts/mirror-github.sh "$src" $target

@@ -861,10 +861,16 @@ func (a *TextArea) Access(c *AccessContext) {
 		c.Node.Scroll = a.s.access(l.Height / float64(max(1, len(l.Lines()))))
 	}
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
+	if h := a.ed.rich; h != nil && h.access != nil {
+		h.access(c)
+	}
 }
 
 // AccessRequest carries out an assistive technology request on part key of the TextArea (AccessActor).
 func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
+	if h := a.ed.rich; key >= 0 && h != nil && h.follow != nil && !a.Disabled() {
+		return h.follow(key, r)
+	}
 	if key != -1 || a.Disabled() {
 		return false
 	}

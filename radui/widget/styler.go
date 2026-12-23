@@ -86,6 +86,7 @@ func (a *TextArea) Styler() TextStyler { return a.ed.styler }
 // Restyle asks the styler for every line's styles again, after they
 // changed without an edit.
 func (a *TextArea) Restyle() {
+	a.ed.rev++
 	a.ed.layOK = false
 	a.ed.pcache.m = nil
 	a.Invalidate()

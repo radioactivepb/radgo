@@ -498,7 +498,7 @@ func TestUIScaleScrollCopy(t *testing.T) {
 	for ci, c := range contents {
 		for hi, hs := range hostScales {
 			for zi, z := range zooms {
-				if testing.Short() && (ci+hi+zi)%2 != 0 {
+				if smallRuns() && (ci+hi+zi)%2 != 0 {
 					continue // half the combinations, each scale and zoom still covered
 				}
 				t.Run(fmt.Sprint(c.name, " at ", hs, "x", z), func(t *testing.T) {

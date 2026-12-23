@@ -32,6 +32,8 @@ const (
 	ifValue    = "org.a11y.atspi.Value"
 	ifText     = "org.a11y.atspi.Text"
 	ifEdit     = "org.a11y.atspi.EditableText"
+	ifHyper    = "org.a11y.atspi.Hypertext"
+	ifLink     = "org.a11y.atspi.Hyperlink"
 	ifProps    = "org.freedesktop.DBus.Properties"
 	evObject   = "org.a11y.atspi.Event.Object"
 	evWindow   = "org.a11y.atspi.Event.Window"
@@ -687,6 +689,9 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 
 // textEvents reports the changed middle of the text, in characters.
 func (a *Adapter) textEvents(path string, o, n *Text) {
+	if o.Value == n.Value && !slices.Equal(o.Runs, n.Runs) {
+		a.emit(path, evObject, "TextAttributesChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+	}
 	if o.Value != n.Value {
 		at, del, ins := textChange(o.Value, n.Value)
 		if del != "" {
@@ -814,6 +819,13 @@ func (a *Adapter) interfaces(t target) []string {
 		if t.n.States&Editable != 0 {
 			out = append(out, ifEdit)
 		}
+		// Offered before the first link: clients keep the list.
+		if t.n.Text.Runs != nil {
+			out = append(out, ifHyper)
+		}
+	}
+	if _, _, ok := a.linkOf(t); ok {
+		out = append(out, ifLink)
 	}
 	return out
 }
@@ -885,6 +897,12 @@ func (a *Adapter) answer(t target, iface, member string, vs []any) (sig string, 
 		return a.text(t, member, vs)
 	case ifEdit:
 		return a.editable(t, member, vs)
+	case ifHyper:
+		sig, out, ok := a.hypertext(t, member, vs)
+		return sig, out, nil, ok
+	case ifLink:
+		sig, out, ok := a.hyperlink(t, member, vs)
+		return sig, out, nil, ok
 	}
 	return "", nil, nil, false
 }
@@ -893,6 +911,7 @@ var propertyNames = map[string][]string{
 	ifAcc:    {"Name", "Description", "Parent", "ChildCount", "Locale", "AccessibleId", "HelpText"},
 	ifApp:    {"ToolkitName", "Version", "AtspiVersion", "Id"},
 	ifAction: {"NActions"},
+	ifLink:   {"NAnchors", "StartIndex", "EndIndex"},
 	ifValue:  {"MinimumValue", "MaximumValue", "MinimumIncrement", "CurrentValue", "Text"},
 	ifText:   {"CharacterCount", "CaretOffset"},
 }
@@ -925,6 +944,20 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 			return "", true
 		}
 		return strconv.FormatUint(t.n.ID, 10), true
+	case ifLink + ".NAnchors":
+		if _, _, ok := a.linkOf(t); !ok {
+			return nil, false
+		}
+		return int32(1), true // libatspi reads "i", whatever the XML says
+	case ifLink + ".StartIndex", ifLink + ".EndIndex":
+		tx, l, ok := a.linkOf(t)
+		if !ok {
+			return nil, false
+		}
+		if name == "StartIndex" {
+			return int32(runes(tx.Value, l.start)), true
+		}
+		return int32(runes(tx.Value, l.end)), true
 	case ifApp + ".ToolkitName":
 		return a.o.Toolkit, true
 	case ifApp + ".Version":
@@ -1398,11 +1431,14 @@ func (a *Adapter) text(t target, member string, vs []any) (string, []any, *Reque
 		c := tx.Caret
 		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: SetSelection, Start: c, End: c}, true
 	case "GetAttributes", "GetAttributeRun":
-		return "a{ss}ii", []any{map[string]any{}, int32(0), int32(n)}, nil, true
+		m, start, end := attributeRun(tx, clamp(arg[int32](vs, 0)))
+		return "a{ss}ii", []any{m, start, end}, nil, true
 	case "GetDefaultAttributes", "GetDefaultAttributeSet":
 		return "a{ss}", []any{map[string]any{}}, nil, true
 	case "GetAttributeValue":
-		return "s", []any{""}, nil, true
+		m, _, _ := attributeRun(tx, clamp(arg[int32](vs, 0)))
+		v, _ := m[arg[string](vs, 1)].(string)
+		return "s", []any{v}, nil, true
 	case "GetCharacterExtents", "GetRangeExtents":
 		ct := arg[uint32](vs, 1)
 		st := clamp(arg[int32](vs, 0))

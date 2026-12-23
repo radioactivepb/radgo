@@ -170,6 +170,7 @@ type x11Window struct {
 	cursor    Cursor
 	inside    bool
 	held      []Button
+	ups       releases[x11Release] // for a late StartDrag (dnd_late.go)
 	maximized bool
 	fullscr   bool
 	hidden    bool
@@ -1228,6 +1229,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if ie.Mode == 1 { // another client grabbed the pointer: end the drag
 				for j := len(ww.held) - 1; j >= 0; j-- {
 					b.app.push(ButtonEvent{ww.w, ww.held[j], false, x, y, mods})
+				}
+				if len(ww.held) > 0 {
+					ww.ups.add(b.app, false, x11Release{})
 				}
 				ww.held = ww.held[:0]
 			}

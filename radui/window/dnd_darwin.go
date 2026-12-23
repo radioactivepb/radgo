@@ -491,8 +491,8 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	if b.startLateDrag(cw, data) {
-		return true
+	if up := cw.ups.next(b.app); up != nil {
+		return up.drag && b.startLateDrag(cw, data, up)
 	}
 	if ev := b.lastMouse; ev == 0 || b.windowFor(ev.Send("window")) != cw {
 		return false

@@ -30,6 +30,7 @@ var (
 	procUiaDisconnectProvider         = uiaCoreDLL.Proc("UiaDisconnectProvider") // Windows 8 and later
 	procUiaRaisePropertyChangedEvent  = uiaCoreDLL.Proc("UiaRaiseAutomationPropertyChangedEvent")
 	procUiaGetReservedNotSupported    = uiaCoreDLL.Proc("UiaGetReservedNotSupportedValue")
+	procUiaGetReservedMixed           = uiaCoreDLL.Proc("UiaGetReservedMixedAttributeValue")
 	procUiaRaiseNotificationEvent     = uiaCoreDLL.Proc("UiaRaiseNotificationEvent") // Windows 10 1709; optional
 	procSysAllocStringLen             = oleAutDLL.Proc("SysAllocStringLen")
 	procSysFreeString                 = oleAutDLL.Proc("SysFreeString")
@@ -42,7 +43,7 @@ var (
 		procUiaRaiseStructureChangedEvent, procUiaClientsAreListening, procUiaDisconnectProvider,
 		procSysAllocStringLen, procSysFreeString, procSafeArrayCreateVector,
 		procSafeArrayPutElement, procSafeArrayDestroy, procVariantClear,
-		procUiaRaisePropertyChangedEvent, procUiaGetReservedNotSupported,
+		procUiaRaisePropertyChangedEvent, procUiaGetReservedNotSupported, procUiaGetReservedMixed,
 	}
 
 	loadOnce sync.Once
@@ -228,6 +229,14 @@ func (winUIA) windowOrigin(hwnd uintptr) (x, y, scale float64) {
 func (winUIA) notSupportedValue() uintptr {
 	var p uintptr
 	if r, _, _ := procUiaGetReservedNotSupported.Call(uintptr(unsafe.Pointer(&p))); hresultOf(r) != sOK {
+		return 0
+	}
+	return p
+}
+
+func (winUIA) mixedValue() uintptr {
+	var p uintptr
+	if r, _, _ := procUiaGetReservedMixed.Call(uintptr(unsafe.Pointer(&p))); hresultOf(r) != sOK {
 		return 0
 	}
 	return p

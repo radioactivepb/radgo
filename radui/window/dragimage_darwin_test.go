@@ -70,13 +70,17 @@ func TestDraggingItemsImage(t *testing.T) {
 		if got := item.Send("stringForType:", darwin.String(utiFileURL)).GoString(); got != "file:///a/b.png" || !picture || len(files()) != 0 {
 			t.Errorf("URL %q, picture %v, files %q", got, picture, files())
 		}
-		// Bytes that are no image, and no image at all.
-		if _, _, picture = frame(map[string][]byte{"image/png": []byte("not a PNG")}); picture {
-			t.Error("a picture of bytes that are no image")
+		// Bytes that are no image get the icon of their type, 32 by 32;
+		// and no image at all.
+		if _, f, picture = frame(map[string][]byte{"image/png": []byte("not a PNG")}); !picture || f.Size != (darwin.Size{W: 32, H: 32}) {
+			t.Errorf("bytes that are no image: picture %v at %v, want the type's icon", picture, f)
 		}
 		d.removeImage()
-		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); picture || len(files()) != 0 {
+		if _, _, picture = frame(map[string][]byte{"text/plain": []byte("x")}); !picture || len(files()) != 0 {
 			t.Errorf("text: picture %v, files %q", picture, files())
+		}
+		if _, _, picture = frame(map[string][]byte{"text/html": []byte("<b>x</b>")}); !picture {
+			t.Error("no picture for HTML")
 		}
 	})
 }
@@ -85,7 +89,6 @@ func TestDraggingItemsImage(t *testing.T) {
 // drag, also when the window it came from is closed, and stays when one
 // did. The app's own windows are not offered the file.
 func TestDragImageFileEnd(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
 	left := func() int {
 		m, _ := filepath.Glob(filepath.Join(os.TempDir(), "radui-drag-*"))
 		return len(m)
@@ -102,21 +105,36 @@ func TestDragImageFileEnd(t *testing.T) {
 			name   string
 			op     uintptr
 			closed bool
+			before []string // calls on a window of ours before the end
 			files  int
+			ours   bool // the app has the drop
 		}{
-			{"nothing took it", dragOpNone, false, 0},
-			{"nothing took it, window closed", dragOpNone, true, 0},
-			{"copied", dragOpCopy, false, 1},
+			{"nothing took it", dragOpNone, false, nil, 0, false},
+			{"nothing took it, window closed", dragOpNone, true, nil, 0, false},
+			{"copied", dragOpCopy, false, nil, 1, false},
+			{"dropped on our window, the end told first", dragOpCopy, false, []string{"draggingEntered:"}, 0, true},
+			{"copied after a visit", dragOpCopy, false, []string{"draggingEntered:", "draggingExited:"}, 1, false},
 		} {
+			t.Setenv("TMPDIR", t.TempDir()) // a file kept in one case is not the next one's
 			b := &cocoaBackend{app: &App{}}
+			b.dnd.out = &ownDrag{}
 			if !c.closed {
 				b.dnd.srcWin = &cocoaWindow{w: &Window{}}
 			}
 			b.dnd.draggingItems(data, darwin.Point{})
 			before := left()
-			call := darwin.Call{Sel: darwin.Sel("draggingSession:endedAtPoint:operation:")}
-			call.Ints[3] = c.op
-			b.dndCalls([]darwin.Call{call})
+			cw := &cocoaWindow{b: b, w: &Window{}, view: darwin.Class("NSObject")}
+			b.windows = append(b.windows, cw)
+			var calls []darwin.Call
+			for _, sel := range c.before {
+				calls = append(calls, darwin.Call{Self: cw.view, Sel: darwin.Sel(sel)})
+			}
+			end := darwin.Call{Sel: darwin.Sel("draggingSession:endedAtPoint:operation:")}
+			end.Ints[3] = c.op
+			b.dndCalls(append(calls, end))
+			if got := b.dnd.own != nil && b.dnd.own.over == cw; got != c.ours {
+				t.Errorf("%s: the app has the drop: %v, want %v", c.name, got, c.ours)
+			}
 			if before != 1 || left() != c.files || b.dnd.imageDir != "" {
 				t.Errorf("%s: %d files before the end, %d after, want 1 and %d", c.name, before, left(), c.files)
 			}

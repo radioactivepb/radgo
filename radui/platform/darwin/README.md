@@ -80,6 +80,7 @@ func main() {
 - [func SelName(s SEL) string](<#SelName>)
 - [func SetReply(sel string, r Reply) error](<#SetReply>)
 - [func Symbol(name string) uintptr](<#Symbol>)
+- [func TriggerRecorded(sel string, target ID, msg string, arg ID)](<#TriggerRecorded>)
 - [type Call](<#Call>)
   - [func Dispatch(calls []Call) []Call](<#Dispatch>)
   - [func Recorded() ([]Call, int)](<#Recorded>)
@@ -248,6 +249,17 @@ func Symbol(name string) uintptr
 ```
 
 Symbol returns the address of an exported C symbol (a function or a global's storage) in one of the loaded frameworks, or 0.
+
+<a name="TriggerRecorded"></a>
+## func TriggerRecorded
+
+```go
+func TriggerRecorded(sel string, target ID, msg string, arg ID)
+```
+
+TriggerRecorded makes the next recorded call of the stub\-implemented method sel also send \[target msg:arg\], once, before the message of NotifyRecorded: for an answer that cannot wait until the app's loop runs again. The message is sent on the thread that called the method. A zero target takes it away.
+
+Experimental: this function may change in a later release.
 
 <a name="Call"></a>
 ## type Call

@@ -117,7 +117,8 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // which fonts are found depends on the order the system lists entries in.
 func Scan(dirs ...string) []Font {
 	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
-	if len(dirs) == 0 {
+	all := len(dirs) == 0
+	if all {
 		dirs = Dirs()
 		if usesFontconfig(runtime.GOOS) {
 			s.reject = userConfig().Rejected
@@ -137,6 +138,10 @@ func Scan(dirs ...string) []Font {
 			cmp.Compare(a.Index, b.Index),
 		)
 	})
+	if all && usesFontconfig(runtime.GOOS) {
+		// For Preferred. The caller may change out.
+		installed.Store(NewIndex(slices.Clone(out), nil))
+	}
 	return out
 }
 
@@ -330,7 +335,8 @@ func abs(v int) int {
 // reads the fontconfig configuration (bounded, see font/fontconfig) and
 // connects to the D-Bus session bus to ask the settings portal, which
 // can wait up to 2 seconds when the bus or portal does not answer. Later
-// calls use what was read. Call it off the UI thread at start if that
+// calls use what was read. Where Scan has not run yet, the call scans the
+// fonts too (see Preferred). Call it off the UI thread at start if that
 // matters.
 func SansSerif() []string { return Preferred("system-ui", "") }
 

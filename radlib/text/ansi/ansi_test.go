@@ -262,6 +262,25 @@ func FuzzAnsi(f *testing.F) {
 	})
 }
 
+// TestWrapMalformedColor: terminals differ in where they read on after a
+// colour that is not whole or of a kind they do not know, so what follows
+// may be in force and the line must end with a reset (#140).
+func TestWrapMalformedColor(t *testing.T) {
+	for _, seq := range []string{
+		"\x1b[38;1;31m", "\x1b[38;7;4m", "\x1b[48;5m", "\x1b[38;2;1;31m",
+		"\x1b[1;38;05;0m", "\x1b[38;02;1;2;3m", // whole: "05" is 5
+	} {
+		for i, l := range Wrap(seq+"ab cd", 2, Runes) {
+			if !strings.HasSuffix(l, reset) {
+				t.Errorf("Wrap of %q: line %d is %q, which leaves styling on", seq, i, l)
+			}
+		}
+	}
+	if got := Wrap("\x1b[38;05;196mab cd", 2, Runes); len(got) != 2 || got[1] != "\x1b[38;05;196mcd"+reset {
+		t.Errorf("a colour of kind 05 is not opened again: %q", got)
+	}
+}
+
 func TestCut(t *testing.T) {
 	tests := []struct {
 		s     string

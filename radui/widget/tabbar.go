@@ -70,11 +70,12 @@ type TabBar struct {
 	OnDrop     func(d *Drag, i int, action window.DragAction)
 	// OnDragOut, if set, lets the user drag a tab out of a Reorderable
 	// bar, as docking panels do: when a reordering drag of tab i moves
-	// more than one bar height above or below the bar, OnDragOut(i) is
-	// called, and a Drag it returns is started with Root.BeginDrag in
-	// place of the reorder (OnReorder is not called). Returning nil
-	// keeps reordering, and OnDragOut is asked again when the pointer
-	// next moves out that far.
+	// more than one bar height above or below the bar, or that far past
+	// one of its ends and out of the window, OnDragOut(i) is called, and
+	// a Drag it returns is started with Root.BeginDrag in place of the
+	// reorder (OnReorder is not called). Returning nil keeps reordering,
+	// and OnDragOut is asked again when the pointer next moves out that
+	// far.
 	//
 	// Experimental: new in 0.3.
 	OnDragOut func(i int) *Drag
@@ -615,11 +616,10 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 // Drag cancels the bar's press (Root.BeginDrag), which ends the
 // reorder without moving the tab.
 func (t *TabBar) dragOut(pos gfx.Point) bool {
-	h := t.rect.H
-	if t.OnDragOut == nil || t.pressTab < 0 || (pos.Y >= -h && pos.Y <= 2*h) {
+	r := t.Root()
+	if t.OnDragOut == nil || t.pressTab < 0 || !t.farOut(pos) {
 		return false
 	}
-	r := t.Root()
 	d := t.OnDragOut(t.pressTab)
 	if d == nil || r == nil {
 		return false
@@ -630,6 +630,23 @@ func (t *TabBar) dragOut(pos gfx.Point) bool {
 	t.finishDrag(false) // in case the bar did not hold the capture
 	t.pressTab = -1
 	return true
+}
+
+// farOut reports whether pos is more than the bar's height above or
+// below it, or that far past an end and outside the window. Past an end
+// inside the window the drag stays a reorder: it is how a tab is moved
+// to the first or last place, and it scrolls the bar (see dragTo).
+func (t *TabBar) farOut(pos gfx.Point) bool {
+	h := t.rect.H
+	if pos.Y < -h || pos.Y > 2*h {
+		return true
+	}
+	r := t.Root()
+	if r == nil || pos.X >= -h && pos.X <= t.rect.W+h {
+		return false
+	}
+	wr := t.WindowRect()
+	return !r.windowRect().Contains(gfx.Point{X: wr.X + pos.X, Y: wr.Y + pos.Y})
 }
 
 // finishDrag ends a reorder drag, moving the tab if apply is set.

@@ -19930,11 +19930,12 @@ type TabBar struct {
     OnDrop     func(d *Drag, i int, action window.DragAction)
     // OnDragOut, if set, lets the user drag a tab out of a Reorderable
     // bar, as docking panels do: when a reordering drag of tab i moves
-    // more than one bar height above or below the bar, OnDragOut(i) is
-    // called, and a Drag it returns is started with Root.BeginDrag in
-    // place of the reorder (OnReorder is not called). Returning nil
-    // keeps reordering, and OnDragOut is asked again when the pointer
-    // next moves out that far.
+    // more than one bar height above or below the bar, or that far past
+    // one of its ends and out of the window, OnDragOut(i) is called, and
+    // a Drag it returns is started with Root.BeginDrag in place of the
+    // reorder (OnReorder is not called). Returning nil keeps reordering,
+    // and OnDragOut is asked again when the pointer next moves out that
+    // far.
     //
     // Experimental: new in 0.3.
     OnDragOut func(i int) *Drag

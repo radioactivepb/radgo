@@ -43,7 +43,13 @@ func syncRead(f *os.File) error {
 	return err
 }
 
-const foldersNeedSync = true
+// movesWait reports whether moves in a folder are durable only after
+// syncDirs.
+func movesWait(*folder) bool { return true }
+
+// needNotSync reports whether an error that keeps a folder from being
+// opened for syncDirs is none: if we have no right to.
+func (l *local) needNotSync(_ string, err error) bool { return errors.Is(err, fs.ErrPermission) }
 
 // syncFolder makes the names in a folder durable. A file system that cannot
 // do that is not an error.

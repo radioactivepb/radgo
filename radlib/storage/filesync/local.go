@@ -110,7 +110,7 @@ func (f *localFolder) open() (tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &local{root: r, path: f.path, stable: make(map[uint64]bool), wait: 20 * time.Second}, nil
+	return &local{root: r, path: f.path, stable: make(map[uint64]bool), lazy: make(map[string]bool), wait: 20 * time.Second}, nil
 }
 
 // local is the tree of a local folder. Every call walks down from the open
@@ -121,6 +121,9 @@ type local struct {
 	path string
 	// stable says, by device, whether file numbers there can be relied on.
 	stable map[uint64]bool
+	// lazy says, by the folder's path, whether moves in it wait for
+	// syncDirs to become durable, on Windows. See movesWait.
+	lazy map[string]bool
 	// wait is how long this run may still wait for files that other
 	// programs hold, on Windows.
 	wait time.Duration
@@ -135,6 +138,7 @@ type folder struct {
 	path string
 	top  bool
 	wait *time.Duration // see local
+	lazy map[string]bool
 }
 
 func (d *folder) close() {
@@ -144,7 +148,7 @@ func (d *folder) close() {
 }
 
 func (l *local) folder(p string) (*folder, error) {
-	d := &folder{root: l.root, path: l.path, top: true, wait: &l.wait}
+	d := &folder{root: l.root, path: l.path, top: true, wait: &l.wait, lazy: l.lazy}
 	if p == "" {
 		return d, nil
 	}
@@ -180,7 +184,7 @@ func (d *folder) sub(name string) (*folder, error) {
 		r.Close()
 		return nil, err
 	}
-	return &folder{root: r, path: path, wait: d.wait}, nil
+	return &folder{root: r, path: path, wait: d.wait, lazy: d.lazy}, nil
 }
 
 // in opens the folder of p and returns it with p's name in it.
@@ -509,9 +513,6 @@ func (l *local) rmdir(p string) error {
 
 func (l *local) syncDirs(dirs []string) []error {
 	errs := make([]error, len(dirs))
-	if !foldersNeedSync {
-		return errs
-	}
 	var open []flushFile
 	var at []int // their places in dirs
 	flush := func() {
@@ -528,10 +529,12 @@ func (l *local) syncDirs(dirs []string) []error {
 			f, err = l.openFolder(p)
 		}
 		if err != nil {
-			// A folder that may not be opened is not an error.
-			if !errors.Is(err, fs.ErrPermission) {
+			if !l.needNotSync(p, err) {
 				errs[i] = err
 			}
+			continue
+		}
+		if f == nil {
 			continue
 		}
 		open, at = append(open, flushFile{f, func() error { return syncFolder(f) }}), append(at, i)
@@ -543,12 +546,17 @@ func (l *local) syncDirs(dirs []string) []error {
 	return errs
 }
 
+// openFolder opens a folder for syncDirs, or returns nil if what happened in
+// it is durable already.
 func (l *local) openFolder(p string) (*os.File, error) {
 	d, err := l.folder(p)
 	if err != nil {
 		return nil, err
 	}
 	defer d.close()
+	if !movesWait(d) {
+		return nil, nil
+	}
 	return d.root.Open(".")
 }
 

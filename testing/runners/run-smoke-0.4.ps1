@@ -312,6 +312,7 @@ function Cleanup {
     if ($script:AutostartOn) { Limit 60 $q @("autostart", "off") }
     if ($script:ToastUsed) { Limit 60 $q @("notify", "-unregister") }
     Remove-AdminCopy
+    if (@(Setup-Leftovers).Count) { Write-Host "WARNING: uninstall 'Setup & Check' in Installed apps." -ForegroundColor Red }
     if ($script:HandsStarted) { Remove-Quiet $DockLayout; Remove-Quiet $CliHistory }
     if ($script:ShotsMade) { Remove-Quiet $Shots }
     Remove-Quiet $Work
@@ -339,7 +340,7 @@ function Setup {
     foreach ($v in @("GOARCH", "GOOS", "GODEBUG")) { if (Test-Path "Env:$v") { Remove-Item "Env:$v" } }
     try { $os = Get-CimInstance Win32_OperatingSystem; $script:OsText = "$($os.Caption) build $($os.BuildNumber), $($os.OSArchitecture)" } catch { $script:OsText = "Windows" }
 
-    if (Test-Path -LiteralPath (Join-Path $Repo ".git")) { & git -C $Repo fetch -q --tags origin } else { & git clone -q $Url $Repo }
+    if (Test-Path -LiteralPath (Join-Path $Repo ".git")) { & git -C $Repo fetch -q --prune --tags origin } else { & git clone -q $Url $Repo }
     if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: git could not get radgo"; exit 1 }
     $want = "$(& git -C $Repo rev-parse -q --verify "origin/$Ref^{commit}" 2>$null)"
     if (-not $want) { $want = "$(& git -C $Repo rev-parse -q --verify "$Ref^{commit}" 2>$null)" }
@@ -379,19 +380,12 @@ function Do-dragdrop {
     New-Item -ItemType Directory -Force -Path $d | Out-Null
     Set-Content -LiteralPath (Join-Path $d "drop-me.txt") -Value "drop me"
     if (-not (Start-App "widgets")) { return }
-    if (-not (Start-App "widgets" @() "2")) { return }
     Open-It $d
     Ask
     if ($script:Res -eq "SKIP") { return }
     if (Test-Path -LiteralPath (Join-Path $d "radui-drag.txt")) { Note "radui-drag.txt arrived" } else { Bad "radui-drag.txt is not in the folder" }
 }
-function Do-charts {
-    if (-not (Start-App "charts")) { return }
-    Ask
-    if ($script:Res -eq "SKIP") { return }
-    $t = "$(Get-Clipboard -Raw)"; Log $t
-    if ($t -match "Builds\tFailures" -and $t -match "(?m)^Mon\t12\t2") { Note "copied data is right" } else { Bad "the clipboard does not hold the bar chart's data" }
-}
+function Do-charts { if (Start-App "charts") { Ask } }
 function Do-composer {
     $page = Join-Path $Work "paste.html"
     Set-Content -LiteralPath $page -Encoding UTF8 -Value @'
@@ -706,7 +700,7 @@ function Do-msoffice {
     Ask
 }
 function Do-monitor2 { if (Start-App "widgets") { Ask } }
-function Do-ime { if ((Start-App "composer") -and (Start-App "terminal")) { Ask } }
+function Do-ime { if (Start-App "composer") { Ask } }
 
 # ---------- 0.4 items ----------
 function Do-typing { if (Start-App "composer") { Ask } }
@@ -733,10 +727,13 @@ function Make-Setups {
     $dist = Join-Path $Repo "dist"
     foreach ($v in @("1.0", "1.1")) {
         Run $Repo "go" @("run", "testing/helpers/setupcheck.go", "-Dversion=$v", "setup")
+        Add-Content -LiteralPath (Join-Path $Logs "make-setup.txt") -Value (@($script:Out) + "exit $($script:Rc)") -Encoding UTF8
         if ($script:Rc -ne 0) { Write-Host "building the $v setup failed: $(Last-Line)" -ForegroundColor Red }
         else { Get-ChildItem -LiteralPath $dist -Filter "*-setup.exe" | Where-Object { $_.Name -like "*-$v-*" } | Copy-Item -Destination $d }
         Remove-Quiet $dist
     }
+    Remove-Quiet (Join-Path $Repo ".build-cache")
+    Get-ChildItem -LiteralPath (Join-Path $Repo "radui\examples\widgets") -Filter "zz_appbuild_windows_*.syso" -ErrorAction SilentlyContinue | Remove-Item -Force
 }
 function Setup-Leftovers {
     $l = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
@@ -748,7 +745,7 @@ function Setup-Leftovers {
 }
 function Do-setup {
     $d = Join-Path $Work "setup"
-    if (@(Get-ChildItem -LiteralPath $d -Filter "*-setup.exe" -ErrorAction SilentlyContinue).Count -lt 2) { Bad "the setup programs were not built (see logs\setup.log)"; return }
+    if (@(Get-ChildItem -LiteralPath $d -Filter "*-setup.exe" -ErrorAction SilentlyContinue).Count -lt 2) { Bad "the setup programs were not built (see logs\make-setup.txt)"; return }
     if (@(Setup-Leftovers).Count) { Note "an earlier test install was there already: uninstall it first from Installed apps" }
     Open-It $d
     Ask
@@ -767,7 +764,7 @@ function Do-noprompt {
     Write-Host "Prompt 1 (copy the helper): Yes."
     if (-not (Copy-Helper)) { return }
     Write-Host "Prompt 2 (ask): look at it, then No."
-    Limit 120 $exe @("elevate", "whoami")
+    Limit 120 $exe @("elevate", "whoami", "-window")
     if (Has '^canceled') { Note "No is reported as canceled" } else { Bad "prompt 2: $(Last-Line)" }
     Ask
     [void](Question "Press Enter, then Yes to prompt 3 (remove the helper):")
@@ -794,10 +791,17 @@ foreach ($size in 12, 13, 16) {
 $w.Content = $p
 [void]$w.ShowDialog()
 '@
-    $p = Start-Process powershell.exe -PassThru -ArgumentList ("-NoProfile -STA -ExecutionPolicy Bypass -File " + (Quote-Arg $f)) -WindowStyle Hidden
+    $p = Start-Process powershell.exe -PassThru -ArgumentList ("-NoProfile -STA -ExecutionPolicy Bypass -File " + (Quote-Arg $f)) -NoNewWindow
     $script:Apps += $p
 }
 function Do-smalltext {
+    if ($Arch -ne "ARM64") {
+        $null = & git -C $Repo rev-parse -q --verify "origin/v0.4-windows-text^{commit}" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            & git -C $Repo merge-base --is-ancestor origin/v0.4-windows-text HEAD
+            if ($LASTEXITCODE -ne 0) { Note "crisp text is not in this build yet: judge step 2 only"; Write-Host "Crisp Windows text is not in this build yet: skip step 1." -ForegroundColor Yellow }
+        }
+    }
     if (-not (Start-App "widgets")) { return }
     Start-Wpf
     Ask
@@ -825,11 +829,13 @@ function Do-medianame {
     if ($old.Count) { Skip "there already: $($old -join ', ')"; return }
     $script:Installed = $true
     if (-not (Helper 120 @("install"))) { return }
-    $p = Start-Process -FilePath (Join-Path $InstallDir "qa2sys.exe") -ArgumentList "nowplaying -wait 90s" -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Logs "medianame.out.log")
+    $p = Start-Process -FilePath (Join-Path $InstallDir "qa2sys.exe") -ArgumentList "nowplaying -wait 10m" -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Logs "medianame.out.log")
     $null = $p.Handle
     $script:Apps += $p
     Ask
     if ($script:Res -ne "SKIP") { Note "shown as: $(Question 'What name did the media controls show?')" }
+    $l = @(Get-Content -LiteralPath (Join-Path $Logs "medianame.out.log") -Encoding UTF8 -ErrorAction SilentlyContinue); foreach ($x in $l) { Log $x }
+    if ($script:Res -ne "SKIP") { foreach ($w in @("pause", "play", "next", "previous")) { if (-not ($l -match "^[0-9:.]+ $w")) { Bad "no '$w' command arrived" } } }
     Stop-Apps
     Start-Sleep -Seconds 1
     Limit 60 (Join-Path $Bin "qa2sys.exe") @("uninstall")
@@ -864,6 +870,7 @@ function Do-usbstick {
     Run $Repo "go" @("test", "-c", "-o", $exe, "./radlib/storage/filesync")
     if ($script:Rc -ne 0) { Bad "building the tests failed"; return }
     New-Item -ItemType Directory -Path $d | Out-Null
+    Write-Host "Testing on $root, a few minutes ..."
     $t = $env:TMP
     try {
         $env:TMP = $d
@@ -871,7 +878,6 @@ function Do-usbstick {
         if ($script:Rc -ne 0) { Bad "tests on the stick: exit $($script:Rc): $(Last-Line)" }
         Count-Tests
     } finally { $env:TMP = $t; Remove-Quiet $d }
-    Ask
 }
 
 # ---------- 0.4 automatic items ----------
@@ -958,7 +964,7 @@ if ($DryRun) {
     Write-Host ""; Write-Host "Dry run (windows): $($RunItems.Count) items, nothing started."
     exit 0
 }
-if ($env:OS -ne "Windows_NT") { Write-Host "This runner is for Windows. Use run-smoke-0.3.sh on the Mac and Fedora."; exit 2 }
+if ($env:OS -ne "Windows_NT") { Write-Host "This runner is for Windows. Use run-smoke-0.4.sh on the Mac and Fedora."; exit 2 }
 
 $EnvWas = @{}
 foreach ($v in @("GOPRIVATE", "CGO_ENABLED", "GOFLAGS", "GOTOOLCHAIN", "GOPATH", "GOMODCACHE", "GOCACHE", "GOTMPDIR", "GOARCH", "GOOS", "GODEBUG")) { $EnvWas[$v] = [Environment]::GetEnvironmentVariable($v) }

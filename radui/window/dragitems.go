@@ -58,6 +58,36 @@ func dragItems(data map[string][]byte) []dragItem {
 	return items
 }
 
+// dragImage picks the image among the types a drag offers: the one shown
+// under the pointer, and written to a file when the drag has no file of
+// its own. PNG goes first, then the other types in alphabetical order.
+// "" when there is none.
+func dragImage(data map[string][]byte) string {
+	best := ""
+	for mime, bs := range data {
+		base, _, _ := strings.Cut(strings.ToLower(mime), ";")
+		base = strings.TrimSpace(base)
+		if len(bs) == 0 || !strings.HasPrefix(base, "image/") {
+			continue
+		}
+		if base == "image/png" {
+			return mime
+		}
+		if best == "" || mime < best {
+			best = mime
+		}
+	}
+	return best
+}
+
+// dragPictureSize fits a picture of w by h points into the space a
+// picture under the pointer may take. It never makes one larger.
+func dragPictureSize(w, h float64) (float64, float64) {
+	const most = 160
+	k := min(1, most/max(w, h))
+	return max(1, w*k), max(1, h*k)
+}
+
 // isURIList reports whether mime is text/uri-list, with or without
 // parameters.
 func isURIList(mime string) bool {

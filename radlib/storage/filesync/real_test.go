@@ -28,7 +28,13 @@ func (d realDisk) write(p, data string, inPlace bool) error {
 	if err := os.WriteFile(tmp, []byte(data), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, d.p(p))
+	err = os.Rename(tmp, d.p(p))
+	if err != nil {
+		// On Windows a sync that reads p stops it. Programs take their
+		// temporary file away then.
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func (d realDisk) mkdir(p string) error     { return os.Mkdir(d.p(p), 0o755) }

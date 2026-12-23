@@ -55,6 +55,10 @@
 // UTF-8, name included), its 8.3 name is used; where the drive has none,
 // Lock and Call return an error that says so.
 //
+// Windows gives a copy installed as a package (MSIX) folders of its own
+// for new files, so it and a normal copy may not find each other: use two
+// IDs when both can be installed.
+//
 // A copy started with "Run as administrator" and a normal copy of the same
 // user share the lock and the socket. So a message may come from a program
 // with fewer rights than the one that reads it: treat Args, Dir and Data as

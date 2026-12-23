@@ -27,6 +27,12 @@ func init() { activationChild = coldStart }
 // running copy, in the order Example_startOnClick shows.
 const handOverID = "radlib.test.handover."
 
+// handOverDir keeps the lock beside the answer: instance.Start, which the
+// example uses, would leave its lock file in the user's own folder.
+func handOverDir(out string) *instance.Options {
+	return &instance.Options{Dir: filepath.Dir(out)}
+}
+
 // useTestProgram makes StartOnClick work from the test program, which is
 // in a temporary folder, and has Windows start it with the app ID and the
 // file to answer in.
@@ -56,11 +62,8 @@ func coldStart() {
 		case ev := <-n.Events():
 			if strings.HasPrefix(id, handOverID) {
 				n.Close()
-				inst, err := instance.Start(id, []string{"--notification", ev.ID, ev.Action})
-				if err == nil {
-					inst.Close()
-				}
-				return fmt.Sprintf("handed over: %v", errors.Is(err, instance.ErrRunning))
+				err := instance.Send(ctx, id, handOverDir(out), instance.NewMessage([]string{"--notification", ev.ID, ev.Action}))
+				return fmt.Sprintf("handed over: %v", err == nil)
 			}
 			return fmt.Sprintf("%s|%s|%v|%s", ev.ID, ev.Action, ev.Closed, os.Args[len(os.Args)-1])
 		case <-ctx.Done():
@@ -222,7 +225,7 @@ func TestStartOnClickHandOver(t *testing.T) {
 	}
 	n.Close()
 	// This run has its lock and no notifier.
-	inst, err := instance.Start(id, nil)
+	inst, err := instance.Lock(id, handOverDir(out))
 	if err != nil {
 		t.Fatal(err)
 	}

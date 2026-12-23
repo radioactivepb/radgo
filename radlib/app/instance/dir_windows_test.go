@@ -38,11 +38,15 @@ func TestWindowsUserDir(t *testing.T) {
 		}
 	}
 	shared := t.TempDir()
-	for _, v := range []string{"TMP", "TEMP", "LOCALAPPDATA", "XDG_RUNTIME_DIR"} {
+	for _, v := range []string{"TMP", "TEMP", "LOCALAPPDATA", "USERPROFILE", "XDG_RUNTIME_DIR"} {
 		t.Setenv(v, shared)
 	}
 	if got, err := userDir(); err != nil || got != want {
 		t.Fatalf("%q, %v; want %q", got, err, want)
+	}
+	os.Unsetenv("USERPROFILE")
+	if got, err := userDir(); err != nil || got != want {
+		t.Fatalf("without USERPROFILE: %q, %v; want %q", got, err, want)
 	}
 	lock, sock, err := paths("org.example.UserDir", nil)
 	if err != nil {

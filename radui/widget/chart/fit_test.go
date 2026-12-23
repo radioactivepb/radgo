@@ -21,7 +21,7 @@ func TestDonutFits(t *testing.T) {
 		slices = append(slices, Slice{Label: fmt.Sprint("A long slice name ", i), Value: float64(i + 1)})
 	}
 	for _, n := range []int{5, 8} {
-		for w := 40; w <= 400; w += 30 {
+		for _, w := range []int{5, 40, 70, 100, 130, 160, 190, 220, 250, 280, 310, 340, 370, 400} {
 			for h := 40; h <= 300; h += 20 {
 				d := NewDonut(slices[:n]...)
 				widgettest.New(t, d, &widgettest.Options{Width: w, Height: h})

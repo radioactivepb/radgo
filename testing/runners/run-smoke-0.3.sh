@@ -15,7 +15,7 @@
 # "name" is run by the function do_name below.
 #
 # Environment (for work on the runner itself, except the first):
-#   RADTEST_REF     branch, tag or commit to test instead of v0.3
+#   RADTEST_REF     branch, tag or commit to test instead of main
 #   RADTEST_SRC     clone from this local repo instead of git.radon.win
 #   RADTEST_DIR     work folder instead of ~/Downloads/radtest-0.3
 #   RADTEST_OS      with --dry-run: mac or fedora
@@ -57,7 +57,7 @@ esac
 if [ "$OS" = mac ]; then SECTION="## Mac"; else SECTION="## Fedora"; fi
 
 KIT_NAME=v0.3-smoke-tests.md
-REF="${RADTEST_REF:-v0.3}"
+REF="${RADTEST_REF:-main}"
 URL="${RADTEST_SRC:-https://git.radon.win/radon/radgo.git}"
 BASE="${RADTEST_DIR:-${HOME:?}/Downloads/radtest-0.3}"
 case "$BASE" in

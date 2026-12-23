@@ -8,7 +8,10 @@ import (
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
-// Legend says where a chart's legend goes.
+// Legend says where a chart's legend goes. A bar or line chart too short
+// to keep its plot 40 pixels high with the legend, as when many entries
+// wrap into rows in a narrow chart, leaves the legend out, also with
+// LegendTop and LegendBottom.
 type Legend uint8
 
 // Legend values.

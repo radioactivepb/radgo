@@ -46,7 +46,9 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 ## 0.4 (branch `v0.4`, old 2.2.0)
 
-Cut from `v0.3` on Dec 22, 2026. Fixes for 0.3 go on `v0.3` first, then `v0.3` is merged forward here. #101 (which 0.3 packages leave Experimental) comes after the 0.3 smoke run.
+Cut from `v0.3` on Dec 22, 2026. Fixes for 0.3.x go on `main` first, then `main` is merged forward here.
+
+**Left before the release (Dec 22, evening):** #61, #75 (Windows toasts and setup), #50, #88 (macOS printing and admin prompt), #163 (hinting and subpixel text), #65 rest, #115, #170, #172 (Windows desktop), #116, #119, #120, #123, #124 (dragging on macOS and to browsers), #68, #142, #143, #150, #169 (RichEditor, tooltips), #125, #144, #149, #153 to #156, #164 (small library fixes), #151 (terminal resizing). Then, by the lead: #101 (which packages leave Experimental), a bug hunt of the new parts, the smoke kit and the release review. #47 (Windows arm64) does not hold the release; the notes say it is untested if no machine is free.
 
 Written Dec 22, 2026 from the open issues; about 49k lines with tests. Rows in a phase touch different files and run at the same time.
 
@@ -56,7 +58,7 @@ Written Dec 22, 2026 from the open issues; about 49k lines with tests. Rows in a
 
 **Phase 3, sync and macOS:** #24 folder sync (a design note is accepted before any code), #50 macOS printing, #88 elevate on macOS, #90 dictionary word boundaries for double-click, #92 colour glyphs in SVG. Vorbis fills gaps. First to cut: #88, colour glyphs, Vorbis, #75.
 
-**Not in 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
+**Not in 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #92's vertical text, synthetic bold and @font-face, #126, #127 and #128 (also 0.5); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
 
 **How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the 0.3 smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
 

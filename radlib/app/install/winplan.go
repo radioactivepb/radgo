@@ -148,6 +148,18 @@ func uninstallValues(a *App, opt *Options, dir, target string, size int64, now t
 	return vals, nil
 }
 
+// emptyValues names the values that uninstallValues left out of vals. An
+// earlier version may have written them.
+func emptyValues(vals []regValue) []string {
+	var out []string
+	for _, n := range uninstallValueNames {
+		if !slices.ContainsFunc(vals, func(v regValue) bool { return v.name == n }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // sizeKB is size in the unit of EstimatedSize.
 func sizeKB(size int64) uint32 { return uint32(min((size+1023)/1024, 1<<32-1)) }
 

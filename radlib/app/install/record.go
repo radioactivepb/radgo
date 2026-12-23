@@ -249,7 +249,7 @@ func (r *record) remove(d *dirs.Dirs) error {
 // pathKey is the same for two paths that name one file: Windows does not
 // tell "Readme" from "README".
 func pathKey(p string) string {
-	if runtime.GOOS == "windows" {
+	if foldCase {
 		return strings.ToLower(p)
 	}
 	return p
@@ -343,8 +343,13 @@ func resolved(dir string) (string, error) {
 // samePathName reports whether two clean paths name the same place,
 // ignoring case on Windows as its file systems do.
 func samePathName(a, b string) bool {
-	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+	return a == b || foldCase && strings.EqualFold(a, b)
 }
+
+// foldCase is whether paths that differ only in case name one file. A
+// variable so that tests on other systems can look at the decisions made
+// for Windows.
+var foldCase = runtime.GOOS == "windows"
 
 // within reports whether p lies strictly inside dir (both clean).
 func within(p, dir string) bool {
@@ -754,15 +759,16 @@ var moveRunning func(root *os.Root, dir, rel string) error
 // ".<name>.new-<hex>" and a program moved aside ".<name>.old-<hex>"
 // (see update.PreviousPath).
 func updateFiles(names []string, target string) []string {
-	base := "." + target
+	base := pathKey("." + target)
 	var out []string
 	for _, n := range names {
-		if n == base+".previous" {
+		k := pathKey(n)
+		if k == base+".previous" {
 			out = append(out, n)
 			continue
 		}
 		for _, tag := range []string{".new-", ".old-"} {
-			if rest, ok := strings.CutPrefix(n, base+tag); ok && len(rest) == 12 {
+			if rest, ok := strings.CutPrefix(k, base+tag); ok && len(rest) == 12 {
 				if _, err := hex.DecodeString(rest); err == nil {
 					out = append(out, n)
 				}

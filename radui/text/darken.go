@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Stem darkening (#192).
@@ -20,10 +21,9 @@ import (
 // pixel get 0.4 px, of 1 to 1.667 px 0.275 px, of 2.333 px or more
 // none), so heavy weights and big sizes are left alone. On top of the
 // curve, darkening is full up to 14 device pixels per em and fades out
-// by 18, so it only touches small text. It is off by default on macOS,
-// whose own text rendering already darkens, so radui text matches the
-// native apps there, on Windows, and for light text on Linux and the BSDs
-// (textLook).
+// by 18, so it only touches small text. On macOS (macBold), on Windows and
+// for light text on Linux and the BSDs text is drawn as the native apps
+// there do instead (textLook).
 
 // stemDarkenDefault is whether stem darkening is on when
 // Renderer.NoStemDarkening is false.
@@ -34,19 +34,35 @@ const (
 	darkenNone = 18 // and from which there is none
 )
 
-// macBold returns how much wider macOS draws strokes than their outlines,
-// in device pixels, at ppem device pixels per em. It is a fit to the ink of
-// AppKit's text at 22 to 40 ppem in Helvetica Neue and the system font
-// (lookMac): a fixed part of the em, less for light text, which gets gamma
-// correction too. From macBoldMax ppem it stays the same.
-func macBold(ppem float64, light bool) float64 {
-	if light {
-		return 0.007 * min(ppem, macBoldMax)
+// macLevels is how much wider macOS draws strokes than their outlines, as
+// a share of the em, for each macLevel, and macBoldMax is the most it adds
+// in device pixels. Measured from the ink of AppKit's text (macOS 27.3) in
+// Helvetica Neue and its bold at 11 to 192 pixels per em: the widening
+// that gives the same ink grows with the em up to macBoldMax and is the
+// same for both weights.
+var macLevels = [5]float64{0.013, 0.019, 0.024, 0.0285, 0.0335}
+
+const macBoldMax = 0.69
+
+// macLevel returns the index in macLevels for text in fg: its luminance in
+// linear light, in quarters. AppKit changes the weight at exactly these
+// colours: greys 100, 165, 208 and 241, red 202, green 117, 192 and 241.
+func macLevel(fg gfx.Color) uint8 {
+	lin := func(c uint8) float64 {
+		v := float64(c) / 255
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
 	}
-	return 0.013 * min(ppem, macBoldMax)
+	return uint8(math.Round(4 * (0.2126*lin(fg.R) + 0.7152*lin(fg.G) + 0.0722*lin(fg.B))))
 }
 
-const macBoldMax = 40
+// macBold returns the widening in device pixels at ppem device pixels per
+// em for a macLevel.
+func macBold(ppem float64, level uint8) float64 {
+	return min(macLevels[level]*ppem, macBoldMax)
+}
 
 // darkenCurve is FreeType's default darkening curve: stem width to
 // emboldening, both in device pixels.

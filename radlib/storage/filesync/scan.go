@@ -129,9 +129,18 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			case kindSpecial:
 				it.blocked, it.rule = true, true
 				r.skip(side, p, ErrSpecial)
-			default: // gone or unreadable since it was listed
+			default: // gone since it was listed, or unreadable
 				it.blocked = true
-				r.fail(side, p, ErrChanged)
+				if err := t.checkName(n.name); err != nil {
+					// Windows lists files named "aux" or "a." that other
+					// systems or programs made, but does not open them.
+					it.rule = true
+					r.skip(side, p, err)
+				} else if n.err != nil && !errors.Is(n.err, fs.ErrNotExist) {
+					r.fail(side, p, n.err)
+				} else {
+					r.fail(side, p, ErrChanged)
+				}
 			}
 		}
 	}

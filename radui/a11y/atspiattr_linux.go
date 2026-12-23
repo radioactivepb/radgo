@@ -81,6 +81,12 @@ func (a *Adapter) hyperlink(t target, member string, vs []any) (string, []any, b
 			return "(so)", []any{nullRef()}, true
 		}
 		return "(so)", []any{a.ref(t.win, t.n.ID)}, true
+	case "GetIndexRange": // what libatspi calls for the two properties
+		tx, l, ok := a.linkOf(t)
+		if !ok {
+			return "", nil, false
+		}
+		return "ii", []any{int32(runes(tx.Value, l.start)), int32(runes(tx.Value, l.end))}, true
 	case "GetURI":
 		return "s", []any{t.n.Description}, true
 	case "IsValid":

@@ -206,8 +206,15 @@ func (r *returnedStrings) attributed(s *axShown, str string, lo, hi int) darwin.
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	id := darwin.Class("NSMutableAttributedString").Send("alloc").Send("initWithString:", darwin.String(str))
+	// A range past the end raises an exception nothing catches, and the
+	// count of a string with invalid UTF-8 is not ours.
+	length := int(id.SendUint("length"))
 	for _, st := range axStyles(s.text, lo, hi) {
-		at := darwin.Range{Loc: uint64(st.r.loc), Len: uint64(st.r.n)}
+		n := min(st.r.n, length-st.r.loc)
+		if st.r.loc < 0 || n <= 0 {
+			continue
+		}
+		at := darwin.Range{Loc: uint64(st.r.loc), Len: uint64(n)}
 		add := func(key string, value darwin.ID) {
 			id.Send("addAttribute:value:range:", axKey(key), value, at)
 		}

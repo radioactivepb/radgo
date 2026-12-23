@@ -125,3 +125,34 @@ func BenchmarkRichEditorAccess(b *testing.B) {
 		root.AccessTree("t")
 	}
 }
+
+// A link keeps its node when the text around it goes with it in one
+// edit, as Replace All and autoformat make, and when that is undone. A
+// deleted link's node does not pass to the next.
+func TestRichEditorAccessLinkIDsReplaced(t *testing.T) {
+	e, r := richEditorRoot(t, "aa [one](/1) aa [two](/2) aa\n")
+	links := func() (ids []uint64) {
+		_, n := richNode(t, r)
+		return slices.Clone(n.Children)
+	}
+	ids := links()
+	var edits []richEdit
+	for _, i := range []int{0, strings.Index(e.Text(), " aa ") + 1, strings.LastIndex(e.Text(), "aa")} {
+		edits = append(edits, richEdit{a: i, b: i + 2, s: "b", lo: i, hi: i + 2})
+	}
+	e.replaceMany(edits, nil)
+	if got := links(); !slices.Equal(got, ids) {
+		t.Errorf("after replacing all: %v, want %v", got, ids)
+	}
+	e.Undo()
+	if got := links(); !slices.Equal(got, ids) {
+		t.Errorf("after undo: %v, want %v", got, ids)
+	}
+	// Delete the first link and the space after it.
+	i := strings.Index(e.Text(), "one")
+	e.Select(i, i+4)
+	e.InsertText("")
+	if got := links(); !slices.Equal(got, ids[1:]) {
+		t.Errorf("after delete: %v, want %v", got, ids[1:])
+	}
+}

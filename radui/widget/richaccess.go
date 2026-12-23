@@ -14,7 +14,11 @@ type richAccess struct {
 	// An edit moves them with the text, so that a link keeps its node,
 	// and with it a screen reader's place, while others are typed.
 	links []axLink
-	next  int // the next key
+	// gone are the links whose start an edit replaced: a link to the
+	// same target that turns up again takes its node back, so that
+	// Replace All, autoformat and Undo keep the links they only moved.
+	gone []axLink
+	next int // the next key
 
 	// runs and spans are built once for each revision of the text.
 	built bool
@@ -23,7 +27,13 @@ type richAccess struct {
 	spans []axSpan
 }
 
-type axLink struct{ at, key int }
+type axLink struct {
+	at, key int
+	target  any
+}
+
+// maxGone bounds the links remembered after an edit took them away.
+const maxGone = 1 << 16
 
 // axSpan is one link: its text, its node's key and its target.
 type axSpan struct {
@@ -32,31 +42,42 @@ type axSpan struct {
 }
 
 // shift moves the links for an edit of text[a:b] into n bytes. A link
-// that started in the text replaced is a new one.
+// that started in the text replaced is set aside.
 func (ax *richAccess) shift(a, b, n int) {
 	out := ax.links[:0]
+	var gone []axLink
 	for _, l := range ax.links {
 		switch {
 		case l.at >= b:
 			l.at += n - (b - a)
-		case l.at > a:
+		case l.at >= a:
+			gone = append(gone, l)
 			continue
 		}
 		out = append(out, l)
 	}
 	ax.links = out
+	if len(gone) > 0 {
+		ax.gone = append(gone, ax.gone[:min(len(ax.gone), max(0, maxGone-len(gone)))]...)
+	}
 }
 
-// key returns the node key of the link that starts at byte at.
-func (ax *richAccess) key(at int) int {
+// key returns the node key of the link to target that starts at byte at.
+func (ax *richAccess) key(at int, target any) int {
 	i, ok := slices.BinarySearchFunc(ax.links, at, func(l axLink, at int) int { return l.at - at })
 	if ok {
+		ax.links[i].target = target
 		return ax.links[i].key
 	}
-	k := ax.next
-	ax.next++
-	ax.links = slices.Insert(ax.links, i, axLink{at, k})
-	return k
+	l := axLink{at, ax.next, target}
+	if k := slices.IndexFunc(ax.gone, func(g axLink) bool { return linkEq(g.target, target) }); k >= 0 {
+		l.key = ax.gone[k].key
+		ax.gone = slices.Delete(ax.gone, k, k+1)
+	} else {
+		ax.next++
+	}
+	ax.links = slices.Insert(ax.links, i, l)
+	return l.key
 }
 
 // buildAccess makes the runs of the current text.
@@ -100,14 +121,19 @@ func (e *RichEditor) buildAccess() {
 				}
 			}
 		}
+		next := 0 // the first mark that may still matter
 		add := func(from, to int, attrs a11y.TextAttr, link int) {
 			// Split where the marks start and end.
 			for from < to {
 				end, marked := to, a11y.TextAttr(0)
-				for _, m := range bad {
-					if m[0] <= from && from < m[1] {
+				// The marks are in order and do not overlap.
+				for next < len(bad) && bad[next][1] <= from {
+					next++
+				}
+				if next < len(bad) {
+					if m := bad[next]; m[0] <= from {
 						end, marked = min(end, m[1]), a11y.TextMisspelled
-					} else if from < m[0] {
+					} else {
 						end = min(end, m[0])
 					}
 				}
@@ -146,8 +172,8 @@ func (e *RichEditor) buildAccess() {
 					ax.spans[n-1].end = to
 					link = n
 				} else {
-					key := ax.key(from)
-					kept = append(kept, axLink{from, key})
+					key := ax.key(from, r.link)
+					kept = append(kept, axLink{from, key, r.link})
 					ax.spans = append(ax.spans, axSpan{from, to, key, r.link})
 					link = n + 1
 				}
@@ -174,7 +200,8 @@ func (e *RichEditor) access(c *AccessContext) {
 	}
 	e.buildAccess()
 	ax := &e.ax
-	runs := slices.Clone(ax.runs)
+	// Never nil: it says the formatting is known, if there is none.
+	runs := append([]a11y.TextRun{}, ax.runs...)
 	ids := make([]uint64, len(ax.spans))
 	t := e.area.ed.text
 	wr := e.area.WindowRect()

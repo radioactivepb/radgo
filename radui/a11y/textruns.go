@@ -1,13 +1,29 @@
 package a11y
 
-import "slices"
+import (
+	"slices"
+	"sync"
+	"unicode/utf8"
+)
 
-// textSpan returns the run of t that holds byte offset at, with its range
-// clamped to the text; between runs it returns a plain run for the gap.
-// An offset outside the text is taken as the nearest one inside.
+// charStart is p as an offset into s: inside it, at the start of a
+// character. A widget or a client may give any number.
+func charStart(s string, p int) int {
+	p = max(0, min(p, len(s)))
+	for p > 0 && p < len(s) && !utf8.RuneStart(s[p]) {
+		p--
+	}
+	return p
+}
+
+// textSpan returns the run of t that holds byte offset at; between runs
+// it returns a plain run for the gap. The range is in whole characters,
+// inside the text and, unless the text is empty, past at. An offset
+// outside the text is taken as the nearest one inside.
 func textSpan(t *Text, at int) TextRun {
-	n := len(t.Value)
-	at = max(0, min(at, n-1))
+	s := t.Value
+	n := len(s)
+	at = charStart(s, min(at, n-1))
 	i, _ := slices.BinarySearchFunc(t.Runs, at, func(r TextRun, at int) int {
 		if r.End <= at {
 			return -1
@@ -16,16 +32,21 @@ func textSpan(t *Text, at int) TextRun {
 	})
 	start := 0
 	if i > 0 {
-		start = max(0, min(t.Runs[i-1].End, n))
+		start = charStart(s, t.Runs[i-1].End)
 	}
-	if i == len(t.Runs) {
-		return TextRun{Start: start, End: n}
+	r := TextRun{Start: start, End: n}
+	if i < len(t.Runs) {
+		if next := t.Runs[i]; charStart(s, next.Start) > at {
+			r.End = charStart(s, next.Start)
+		} else {
+			r = next
+			r.Start, r.End = charStart(s, r.Start), charStart(s, r.End)
+		}
 	}
-	r := t.Runs[i]
-	if r.Start > at {
-		return TextRun{Start: start, End: max(start, min(r.Start, n))}
+	if r.End <= at && at < n { // a run that ends inside this character
+		_, size := utf8.DecodeRuneInString(s[at:])
+		r.End = at + size
 	}
-	r.Start, r.End = max(0, r.Start), max(0, min(r.End, n))
 	return r
 }
 
@@ -35,20 +56,38 @@ type textLink struct {
 	start, end int
 }
 
+// lastLinks keeps the links of the last text asked for: a client walking
+// them asks about one text many times. A Text in a tree does not change.
+var lastLinks struct {
+	sync.Mutex
+	t     *Text
+	value string
+	runs  int
+	links []textLink
+}
+
 // textLinks returns t's links in order, each with the range of all its
-// runs, clamped to the text.
-func textLinks(t *Text) (out []textLink) {
-	n := len(t.Value)
+// runs, in whole characters of the text. The caller must not change
+// them.
+func textLinks(t *Text) []textLink {
+	c := &lastLinks
+	c.Lock()
+	defer c.Unlock()
+	if c.t == t && c.value == t.Value && c.runs == len(t.Runs) {
+		return c.links
+	}
+	var out []textLink
 	for _, r := range t.Runs {
 		if r.Link == 0 {
 			continue
 		}
-		s, e := max(0, min(r.Start, n)), max(0, min(r.End, n))
+		s, e := charStart(t.Value, r.Start), charStart(t.Value, r.End)
 		if k := len(out) - 1; k >= 0 && out[k].id == r.Link {
 			out[k].end = max(out[k].end, e)
 			continue
 		}
 		out = append(out, textLink{r.Link, s, max(s, e)})
 	}
+	c.t, c.value, c.runs, c.links = t, t.Value, len(t.Runs), out
 	return out
 }

@@ -76,6 +76,12 @@ func TestTextAttributesAndLinks(t *testing.T) {
 	if s, e := cl.prop(app, link, ifLink, "StartIndex"), cl.prop(app, link, ifLink, "EndIndex"); s != int32(10) || e != int32(14) {
 		t.Errorf("link range %v to %v", s, e)
 	}
+	if r := cl.call(app, link, ifLink, "GetIndexRange", ""); len(r) != 2 || r[0] != int32(10) || r[1] != int32(14) {
+		t.Errorf("index range %v", r)
+	}
+	if n := cl.prop(app, link, ifLink, "NAnchors"); n != int32(1) {
+		t.Errorf("NAnchors %T %v", n, n)
+	}
 	if u := cl.call(app, link, ifLink, "GetURI", "i", int32(0))[0]; u != "https://x.org" {
 		t.Errorf("URI %v", u)
 	}

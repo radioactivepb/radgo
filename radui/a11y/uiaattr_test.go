@@ -203,3 +203,24 @@ func TestFormatSpan(t *testing.T) {
 		}
 	}
 }
+
+// TestTextSpanWholeCharacters: a run that starts or ends inside a
+// character gives spans and links of whole characters.
+func TestTextSpanWholeCharacters(t *testing.T) {
+	tx := &Text{Value: "a\U0001F600b", Runs: []TextRun{{Start: 1, End: 3, Attrs: TextBold}, {Start: 3, End: 6, Link: 9}}}
+	for at := -1; at <= len(tx.Value)+1; at++ {
+		r := textSpan(tx, at)
+		want := charStart(tx.Value, min(at, len(tx.Value)-1))
+		if r.Start > want || r.End <= want || charStart(tx.Value, r.Start) != r.Start || charStart(tx.Value, r.End) != r.End {
+			t.Errorf("textSpan(%d) = %d, %d", at, r.Start, r.End)
+		}
+	}
+	if l := textLinks(tx); len(l) != 1 || l[0].start != 1 || l[0].end != 6 {
+		t.Errorf("links %+v", l)
+	}
+	for _, st := range axStyles(tx, 0, len(tx.Value)) {
+		if st.r.loc < 0 || st.r.loc+st.r.n > 4 {
+			t.Errorf("style %+v past the 4 units", st)
+		}
+	}
+}

@@ -116,6 +116,7 @@ type Reader struct {
 	queue      []media.Packet
 	blockSize  int64 // bytes of the last block element read
 	eof        bool
+	bound      int64 // offset no element but a Cluster or Segment may pass, or 0
 
 	entries      int      // TrackEntry elements seen, across all Tracks
 	inf          inflater // zlib reader reused across frames
@@ -844,6 +845,9 @@ func (rd *Reader) step() error {
 		}
 		return err
 	}
+	if rd.bound > 0 && (e.Data > rd.bound || e.End() > rd.bound && e.ID != idCluster && e.ID != idSegment) {
+		return ErrFormat
+	}
 	switch e.ID {
 	case idCluster:
 		rd.enterCluster(e)
@@ -1134,48 +1138,34 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if try[last] < 0 {
 		return errors.New("matroska: no clusters")
 	}
-	at := try[last] // the cluster of the target
-	found, _, err := rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
+	found, _, err := rd.seekCluster(try[last:], tr.ID, target*rd.mult)
 	if found || err != nil || last == 0 || tr.Kind != media.KindVideo {
 		return err
 	}
 	// A cluster can start between two key frames, and in a file without
-	// Cues only reading it tells: then go back, by more each time.
+	// Cues only reading it tells: then go back, by more each time, up to
+	// where the try before began. Damage without a key frame after it ends
+	// this, as reading from before it would not reach t.
 	for back := 0; back < last; {
-		end := last - back // no key frame from try[end] on
+		end := last - back
 		back = min(2*back+1, last)
-		found, damage, _ := rd.seekCluster(try[last-back], at, try[end], tr.ID, target*rd.mult)
-		if damage < 0 {
-			if found {
-				return nil
-			}
-			continue
+		found, damaged, _ := rd.seekCluster(try[last-back:end+1], tr.ID, target*rd.mult)
+		if found {
+			return nil
 		}
-		// Only a key frame after the damage will do: look in the
-		// clusters there, which no try has read.
-		for i := last - back + 1; i < end; i++ {
-			if try[i] <= damage {
-				continue
-			}
-			found, damage, _ = rd.seekCluster(try[i], at, try[end], tr.ID, target*rd.mult)
-			if damage < 0 {
-				if found {
-					return nil
-				}
-				break
-			}
+		if damaged {
+			break
 		}
-		break
 	}
-	_, _, err = rd.seekCluster(at, at, math.MaxInt64, tr.ID, target*rd.mult)
+	_, _, err = rd.seekCluster(try[last:], tr.ID, target*rd.mult)
 	return err
 }
 
-// seekCluster moves to the cluster at pos and there to the key frame
-// alignKey finds; at, stop and the results are those of alignKey.
-func (rd *Reader) seekCluster(pos, at, stop int64, track int, target int64) (found bool, damage int64, err error) {
-	if err := rd.er.SeekTo(pos); err != nil {
-		return false, -1, err
+// seekCluster moves to the cluster at clu[0] and there to the key frame
+// alignKey finds; clu and the results are those of alignKey.
+func (rd *Reader) seekCluster(clu []int64, track int, target int64) (found, damaged bool, err error) {
+	if err := rd.er.SeekTo(clu[0]); err != nil {
+		return false, true, err
 	}
 	rd.queue = rd.queue[:0]
 	for _, ti := range rd.tinfo {
@@ -1183,7 +1173,7 @@ func (rd *Reader) seekCluster(pos, at, stop int64, track int, target int64) (fou
 	}
 	rd.inCluster = false
 	rd.eof = false
-	return rd.alignKey(at, stop, track, target)
+	return rd.alignKey(clu, track, target)
 }
 
 // minAlign is the least bound of alignKey, in bytes: with a small
@@ -1198,16 +1188,23 @@ var minAlign int64 = 64 << 20
 // many large blocks (or small ones that inflate) cannot fill memory. found
 // is false when it met no such key frame.
 //
-// at is the offset of the cluster of the target: a time past the target
-// before it is damage, and does not end the read. It also stops at offset
-// stop, from where an earlier call read and found no key frame. After a key
-// frame, damage ends the read, and the reader is left to meet it again.
+// clu holds the offset of the cluster to begin at. With just that one, the
+// read ends after target; damage after a key frame ends it too, and the
+// reader is left to meet it again.
 //
-// damage is -1, or with a stop the offset of the element that kept the
-// read from getting there: one with an error, or one that ends the file or
-// reaches past stop.
-func (rd *Reader) alignKey(at, stop int64, track int, target int64) (found bool, damage int64, err error) {
-	damage = -1
+// With more, those are the clusters that follow, and the read ends at the
+// last one, from where an earlier call found no key frame. After damage it
+// drops what it holds and goes on at the next cluster, so that a key frame
+// found has none after it; damaged reports whether it met any. An element
+// that reaches past the last cluster is damage and is not read, so that no
+// call reads what another one did.
+func (rd *Reader) alignKey(clu []int64, track int, target int64) (found, damaged bool, err error) {
+	back := len(clu) > 1
+	segEnd := rd.segEnd
+	if back {
+		rd.bound = clu[len(clu)-1]
+		defer func() { rd.bound = 0 }()
+	}
 	var buf []media.Packet
 	limit := max(rd.maxBlock, minAlign)
 	held := int64(0)
@@ -1217,30 +1214,39 @@ read:
 		rd.blockSize = 0
 		for len(rd.queue) == 0 && !rd.eof {
 			pos := rd.er.Pos()
-			if pos >= stop {
-				break
+			if back {
+				for len(clu) > 0 && clu[0] <= pos {
+					clu = clu[1:]
+				}
+				if len(clu) == 0 {
+					break
+				}
 			}
-			if err := rd.step(); err != nil {
-				var te *TrackError
-				if errors.As(err, &te) {
-					continue // a block of an undecodable track: skip it
+			err := rd.step()
+			var te *TrackError
+			if err == nil || errors.As(err, &te) {
+				continue // te: a block of an undecodable track, skip it
+			}
+			switch {
+			case back:
+				if err != io.EOF && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrTooLarge) {
+					return false, true, err // the file cannot be read
 				}
-				if stop != math.MaxInt64 {
-					damage = pos
+				clear(buf)
+				buf, keyAt, found, damaged = buf[:0], math.MinInt64, false, true
+				rd.segEnd = segEnd // damage can look like a Segment
+				if err := rd.er.SeekTo(clu[0]); err != nil {
+					return false, true, err
 				}
-				if err != io.EOF {
-					if !found {
-						return false, damage, err
-					}
-					if err := rd.er.SeekTo(pos); err != nil {
-						return false, damage, err
-					}
-					break read
-				}
+			case err == io.EOF:
 				rd.eof = true
-			}
-			if rd.er.Pos() > stop {
-				damage = pos
+			case !found:
+				return false, true, err
+			default:
+				if err := rd.er.SeekTo(pos); err != nil {
+					return false, true, err
+				}
+				break read
 			}
 		}
 		if len(rd.queue) == 0 {
@@ -1257,12 +1263,15 @@ read:
 		buf = append(buf, p)
 		// A frame may share its block's bytes or have inflated from them.
 		held += rd.blockSize + int64(len(p.Data))
-		if p.Track == track && p.PTS > target && p.Pos >= at {
-			break
+		if p.Track == track && p.PTS > target && !back {
+			break // going back, a time past the target is damage
 		}
 	}
+	if back && !found {
+		rd.segEnd = segEnd
+	}
 	rd.queue = append(buf, rd.queue...)
-	return found, damage, nil
+	return found, damaged, nil
 }
 
 func (rd *Reader) seekTrack(id int) *media.Track {

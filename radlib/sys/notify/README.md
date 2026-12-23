@@ -53,7 +53,19 @@ How a Notification maps to a toast:
 - Withdraw hides the toast and removes it from Notification Center.
 - Close hides the Notifier's toasts and removes them from Notification Center, because nothing could answer a click on them after the program exits.
 
-Clicks are reported only while the program runs and its Notifier is open. Windows does not start the program for a click on a toast.
+Clicks are reported only while the program runs and its Notifier is open, unless Options.StartOnClick is set.
+
+### Clicks that start the program
+
+With Options.StartOnClick, Close leaves the toasts in Notification Center (but for Transient ones), and a click on one of them after the program has ended starts it again. IsActivation tells such a start from others. The program then calls New with the same options within 30 seconds, the time Windows waits, and reads the click from Events like any other: Event.ID is the ID of the notification and Event.Action the button. The program that sent the notification is gone, so choose IDs that say what to open ("mail\-1234") rather than let Send make them up. No Closed event follows a click on a notification of an earlier run.
+
+Any program the user runs can make such a call, so treat Event.ID and Event.Action as input: look the ID up, never run or open what it says.
+
+A program that keeps to one copy with app/instance must take the click before it looks for a running copy. If it exits first because a copy runs, which has not called New yet, the click is lost. The example "startOnClick" shows the order: a start by a click opens a Notifier, reads the click, closes it, and goes on with the click as its arguments, which app/instance hands to a running copy.
+
+For this New writes, under HKEY\_CURRENT\_USER only, the class Software\\Classes\\CLSID\\\{...\}\\LocalServer32 with this program's path, and its ID as CustomActivator beside DisplayName. When several copies of a program use one ID, a click starts the copy that called New last. New without the option removes what the same program registered; Unregister removes it too. Pictures of toasts are kept in %LOCALAPPDATA%\\radlib\-notify\\\<DesktopEntry\> for 4 days, longer than Windows keeps the toasts. Withdraw also removes a notification of an earlier run, and returns nil for an ID it does not know.
+
+The option has no effect in a program that runs with administrator rights, since Windows does not start such programs this way, or from a temporary folder (go run, go test, a program opened inside a zip file), since the program would be gone when the click comes. Clicks are then reported only while the program runs, as without the option.
 
 The Balloon backend needs no AppUserModelID, Start\-menu shortcut or installer: for each notification it adds a notification area icon (the program's icon, with AppName as its tooltip) and gives it a balloon (Shell\_NotifyIconW with NIF\_INFO), which Windows 10 and 11 show as a toast. The icon goes away with the balloon. Its limits:
 
@@ -119,10 +131,87 @@ func main() {
 </p>
 </details>
 
+<details><summary>Example (Start On Click)</summary>
+<p>
+
+Keep notifications clickable after the program has ended (Windows), in a program that runs only one copy at a time.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/app/instance"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
+)
+
+func main() {
+	const appID = "org.example.Mail"
+	ctx := context.Background()
+	opts := &notify.Options{AppName: "Mail", DesktopEntry: appID, StartOnClick: true}
+	args := os.Args[1:]
+
+	// First, before flags and before looking for a running copy: take the
+	// click and turn it into ordinary arguments.
+	if notify.IsActivation(os.Args) {
+		args = nil
+		n, err := notify.New(ctx, opts)
+		if err != nil {
+			log.Fatal(err)
+		}
+		select {
+		case ev := <-n.Events():
+			args = []string{"--notification", ev.ID, ev.Action}
+		case <-time.After(30 * time.Second):
+		}
+		n.Close()
+	}
+
+	// A copy that runs already gets the arguments, click included.
+	inst, err := instance.Start(appID, args)
+	if errors.Is(err, instance.ErrRunning) {
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer inst.Close()
+
+	n, err := notify.New(ctx, opts)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer n.Close()
+	show := func(args []string) { fmt.Println("open", args) }
+	show(args)
+	for {
+		select {
+		case m := <-inst.Messages():
+			show(m.Args)
+			m.Reply(nil)
+		case ev := <-n.Events():
+			if ev.Action != "" {
+				show([]string{"--notification", ev.ID, ev.Action})
+			}
+		}
+	}
+}
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func IsActivation(args []string) bool](<#IsActivation>)
 - [func Unregister(appID string) error](<#Unregister>)
 - [type Action](<#Action>)
 - [type Backend](<#Backend>)
@@ -142,6 +231,14 @@ func main() {
 
 
 ## Constants
+
+<a name="ActivationArg"></a>ActivationArg is the first argument Windows gives the program when a click on one of its notifications starts it (Options.StartOnClick). COM adds "\-Embedding" after it. See IsActivation.
+
+Experimental: new in 0.4.
+
+```go
+const ActivationArg = "--radlib-notification"
+```
 
 <a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks; macOS and the portal always report them.
 
@@ -166,6 +263,17 @@ var (
     ErrUnknownID   = errors.New("notify: no such notification")
 )
 ```
+
+<a name="IsActivation"></a>
+## func IsActivation
+
+```go
+func IsActivation(args []string) bool
+```
+
+IsActivation reports whether args (os.Args) are those of a program that a click on a notification started (Options.StartOnClick). Check it before parsing flags: the click itself then arrives in Events. It is always false on systems other than Windows.
+
+Experimental: new in 0.4.
 
 <a name="Unregister"></a>
 ## func Unregister
@@ -355,7 +463,7 @@ Capabilities lists the optional features the server supports, using the freedesk
 func (n *Notifier) Close() error
 ```
 
-Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits), and the Notifier's toasts are hidden and removed from Notification Center.
+Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits), and the Notifier's toasts are hidden and removed from Notification Center unless Options.StartOnClick is set.
 
 <a name="Notifier.Events"></a>
 ### func (\*Notifier) Events
@@ -440,6 +548,15 @@ type Options struct {
     DesktopEntry string
     // Backend forces a backend; empty picks one (see the package doc).
     Backend Backend
+    // StartOnClick keeps the program's notifications clickable after it
+    // has ended, on Windows with the WinRT backend: they stay in
+    // Notification Center, and a click there starts the program again,
+    // with ActivationArg as its first argument. See "Clicks that start
+    // the program" in the package doc. Other systems and backends ignore
+    // it.
+    //
+    // Experimental: new in 0.4.
+    StartOnClick bool
     // CallTimeout bounds Send, Withdraw and Capabilities, and each of
     // New's setup requests, when the context they were given has no
     // deadline, so a call with context.Background() cannot hang on a

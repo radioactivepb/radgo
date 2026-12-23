@@ -3535,8 +3535,8 @@ type AppOptions struct {
     // In the running copy each message goes to OnOpen on the UI
     // goroutine, and then, unless OnOpen returns false, the window is
     // shown and raised with the message's activation token
-    // (Window.Activate). Where app/instance
-    // cannot lock (Windows, for now), the app runs without it.
+    // (Window.Activate). Where app/instance is not supported, the app
+    // runs without it; Windows is supported from 0.4 on.
     SingleInstance bool
     // OnOpen receives what a later launch sent (SingleInstance), on the
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote

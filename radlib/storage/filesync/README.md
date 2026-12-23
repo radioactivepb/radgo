@@ -64,9 +64,9 @@ The old versions in ".filesync\-old" are removed after Options.KeepOld by a late
 
 ### What is synced
 
-Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that the other side cannot hold, such as "a:b" on Windows. Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
+Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that a side cannot hold or, on Windows, cannot open, such as "a:b" and "aux". Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
 
-Names that start with ".filesync\-" belong to this package.
+Names that start with ".filesync\-" belong to this package. On drives that cannot store extended attributes, such as USB sticks with FAT or exFAT, macOS keeps them in a file ".\_x" beside each x. On a Mac those are left out. A ".\_x" with no x beside it is reported in Result.Skipped, and so is one on the other side. Do not use such names for files of your own there: macOS replaces or removes ".\_x" whenever a program, or a sync, puts an x beside it. Other systems take what a Mac left there for ordinary files; Options.Ignore can leave them out.
 
 ### Limits
 
@@ -261,8 +261,10 @@ var (
     // ErrSpecial: neither a file nor a folder, such as a device, a named
     // pipe or a Windows junction.
     ErrSpecial = errors.New("filesync: not a file or folder")
-    // ErrName: the other side cannot hold a file of this name.
-    ErrName = errors.New("filesync: name not possible on the other side")
+    // ErrName: the other side cannot hold a file of this name, or this side
+    // cannot open it, as Windows with a file named "aux" that another system
+    // made. Also a "._" file where macOS uses such names for its own.
+    ErrName = errors.New("filesync: name not possible on one of the sides")
     // ErrNameClash: the other side treats this name and that of a
     // neighbour as the same ("Readme" and "README").
     ErrNameClash = errors.New("filesync: name is the same as another one on the other side")

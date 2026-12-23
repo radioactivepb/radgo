@@ -40,6 +40,12 @@ func isFull(err error) bool {
 
 func isTooManyOpen(err error) bool { return errors.Is(err, errTooManyOpen) }
 
+// isHeld reports whether a file could not be looked at for a reason that may
+// pass, not for its name.
+func isHeld(err error) bool {
+	return errors.Is(err, errorSharingViolation) || errors.Is(err, errorAccessDenied)
+}
+
 func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
 
 func isNotEmpty(err error) bool { return errors.Is(err, errorDirNotEmpty) }

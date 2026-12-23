@@ -70,6 +70,7 @@ func newWorld(t testing.TB, seed int64) *world {
 		d.skew = []time.Duration{0, 0, 61*time.Minute + 17*time.Second, -7*time.Hour + 23*time.Second, 400*24*time.Hour + time.Minute}[w.r.Intn(5)]
 		d.noSwap = w.r.Intn(2) == 0
 		d.plain = w.r.Intn(4) == 0
+		d.sidecars = seed%int64(4+i) == 0
 		w.mem[i], w.disks[i] = d, d
 	}
 	path := filepath.Join(t.TempDir(), "state")

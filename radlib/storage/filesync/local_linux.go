@@ -61,6 +61,22 @@ func fileNumber(fi fs.FileInfo) (dev, ino uint64) {
 	return uint64(st.Dev), uint64(st.Ino)
 }
 
+const fuseMagic = 0x65735546
+
+// exchangeWorks reports whether the file system of d can be trusted with
+// RENAME_EXCHANGE. Some FUSE drivers, such as that for exFAT, take the flag
+// and rename all the same, which replaces a file. RENAME_NOREPLACE is safe
+// everywhere: the kernel itself looks first, with the folders locked.
+func exchangeWorks(d *folder) bool {
+	f, err := d.root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var st syscall.Statfs_t
+	return syscall.Fstatfs(int(f.Fd()), &st) == nil && uint32(st.Type) != fuseMagic
+}
+
 // stableNumbers reports whether files on the file system of f keep their
 // inode numbers. Some file systems have none and make them up as they go.
 func stableNumbers(f *os.File) bool {
@@ -71,7 +87,7 @@ func stableNumbers(f *os.File) bool {
 	switch uint32(st.Type) {
 	case 0x4d44, // FAT
 		0x2011bab0, // exFAT
-		0x65735546, // FUSE
+		fuseMagic,
 		0xff534d42, // CIFS
 		0xfe534d42, // SMB2
 		0x517b,     // SMB

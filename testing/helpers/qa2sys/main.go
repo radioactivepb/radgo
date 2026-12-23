@@ -45,6 +45,7 @@ import (
 	"image/color"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -91,6 +92,10 @@ func main() {
 	// administrator rights.
 	if elevate.IsHelper(os.Args) {
 		elevateHelper()
+	}
+	if notify.IsActivation(os.Args) {
+		startedByClick()
+		return
 	}
 	if len(os.Args) < 2 {
 		usage()
@@ -140,6 +145,31 @@ func doTrash(paths []string) {
 	}
 }
 
+// startedByClick runs when Windows started qa2sys for a click on a
+// notification (notify -startonclick): it writes the click to
+// %TEMP%\qa2sys-click.log.
+func startedByClick() {
+	line := fmt.Sprintf("%s started with %q", time.Now().Format("15:04:05"), os.Args[1:])
+	n, err := notify.New(context.Background(), &notify.Options{AppName: "qa2sys", DesktopEntry: appID, StartOnClick: true})
+	if err != nil {
+		line += " New: " + err.Error()
+	} else {
+		select {
+		case ev := <-n.Events():
+			line += fmt.Sprintf(" event: %+v", ev)
+		case <-time.After(30 * time.Second):
+			line += " no event in 30 s"
+		}
+		n.Close()
+	}
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "qa2sys-click.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		fmt.Fprintln(f, line)
+		f.Close()
+	}
+	fmt.Println(line)
+}
+
 func doNotify(args []string) {
 	fs := flag.NewFlagSet("notify", flag.ExitOnError)
 	icon := fs.String("icon", "", "icon file")
@@ -153,6 +183,8 @@ func doNotify(args []string) {
 	urgency := fs.String("urgency", "normal", "low, normal or critical")
 	stay := fs.Bool("stay", false, "keep waiting after a close event (clicks in Notification Center)")
 	unreg := fs.Bool("unregister", false, "remove the "+appID+" toast registration and exit")
+	startOnClick := fs.Bool("startonclick", false, "set Options.StartOnClick (implies -app); a click after qa2sys has ended is written to %TEMP%\\qa2sys-click.log")
+	sendID := fs.String("id", "", "the notification's ID")
 	fs.Parse(args)
 	timeoutSet := false
 	fs.Visit(func(f *flag.Flag) { timeoutSet = timeoutSet || f.Name == "timeout" })
@@ -169,7 +201,8 @@ func doNotify(args []string) {
 		result("PASS", "unregistered %s", appID)
 		return
 	}
-	o := notify.Options{AppName: "qa2sys"}
+	o := notify.Options{AppName: "qa2sys", StartOnClick: *startOnClick}
+	*app = *app || *startOnClick
 	switch *backend {
 	case "":
 	case "auto":
@@ -211,6 +244,7 @@ func doNotify(args []string) {
 	defer n.Close()
 	fmt.Println("backend:", n.Backend())
 	id, err := n.Send(ctx, notify.Notification{
+		ID:      *sendID,
 		Title:   *title,
 		Body:    *body,
 		Icon:    *icon,

@@ -49,11 +49,13 @@
 // once a UI Automation client asked for a window or listens for events,
 // or when RADUI_A11Y forces it. Served: names, control types, states,
 // bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
-// ExpandCollapse, Selection and SelectionItem; a basic Text pattern
+// ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem;
+// Grid, GridItem, Table and TableItem on tables; a basic Text pattern
 // (document and selection ranges, reading by character, word, line and
 // paragraph); focus, property, structure, selection, text and alert
-// events. Not served: scrolling, tables' row and column positions, and
-// text attributes. A password field's value is never read. A menu,
+// events. Not served: text attributes, row headers, and a cell of a row
+// that is scrolled out of view (GetItem gives none; scroll to it first).
+// A password field's value is never read. A menu,
 // dropdown list or tooltip that package widget shows in a native popup
 // window is served from that window, as a fragment root of its own whose
 // element is the menu or list: pointing at an open menu finds its items,
@@ -64,6 +66,16 @@
 // Those runners have no screen reader and no real user input:
 // NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
 // yet.
+//
+// # Scrolling and tables
+//
+// Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
+// far a node is scrolled and where a cell is in its table, and the
+// ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The
+// Windows adapter serves them. The Linux and macOS adapters ignore them: they
+// send no scroll or table positions and never make those requests.
+// Package widget adds table cell nodes only while the Windows adapter is
+// attached, so Linux and macOS trees have rows without cells, as before.
 //
 // # Opening and the context
 //
@@ -370,6 +382,46 @@ type TextLine struct {
 	XStart int
 }
 
+// Scroll is the scroll state of a node whose content can be larger than
+// what shows. All in logical pixels. An axis scrolls only when the
+// content is larger than the view on it.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Scroll struct {
+	// X and Y are how far the content is scrolled, from its left and top
+	// edge, also when RightToLeft is set.
+	X, Y float64
+	// ViewW and ViewH are what shows, ContentW and ContentH all there is
+	// to scroll through.
+	ViewW, ViewH, ContentW, ContentH float64
+	// Step is one line; 0 for a default.
+	Step float64
+	// RightToLeft says that the content starts at its right edge, so a
+	// client is told 0 percent there and 100 percent at the left edge.
+	RightToLeft bool
+}
+
+// Grid makes a node with rows and columns known by number. Rows counts
+// every row, also those with no node because they are out of view.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Grid struct{ Rows, Cols int }
+
+// Cell places a table cell or column header in its Grid. Row and Col
+// count from 0; Row is -1 for a column header. Spans of 0 mean 1.
+//
+// Only the Windows adapter serves it; the Linux and macOS adapters
+// ignore it for now.
+//
+// Experimental: new in 0.4.
+type Cell struct{ Row, Col, RowSpan, ColSpan int }
+
 // Node is one element of the interface.
 type Node struct {
 	ID          uint64 // unique within the tree and stable across trees
@@ -385,6 +437,11 @@ type Node struct {
 	Value    *Value // sliders and progress bars
 	Text     *Text  // editable text (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
+	// Scroll, Grid and Cell are Experimental, new in 0.4; see their
+	// types. The Linux and macOS adapters ignore them.
+	Scroll *Scroll // set on a node that scrolls
+	Grid   *Grid   // set on a table
+	Cell   *Cell   // set on a table's cells and column headers
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is
@@ -419,6 +476,19 @@ const (
 	InsertText                          // insert Str at Start
 	DeleteText                          // delete Start to End
 	SetSelection                        // select Start to End (a caret when equal)
+	// ScrollTo scrolls a node that has Scroll to the offsets X and Y,
+	// which the receiver clamps. NaN leaves that axis where it is.
+	// Experimental: new in 0.4; only the Windows adapter sends it.
+	ScrollTo
+	// ScrollBy scrolls a node that has Scroll by X to the right and Y
+	// down (negative: to the left and up) from where it is when the
+	// request arrives; the receiver clamps. Experimental: new in 0.4;
+	// only the Windows adapter sends it.
+	ScrollBy
+	// ScrollIntoView scrolls whatever holds the node until it shows,
+	// without moving focus or selection. Experimental: new in 0.4; only
+	// the Windows adapter sends it.
+	ScrollIntoView
 )
 
 // Request is an assistive technology's request for a node. Text offsets
@@ -434,6 +504,9 @@ type Request struct {
 	Number     float64
 	Str        string
 	Start, End int
+	// X and Y are the new scroll offsets for ScrollTo and the distances
+	// for ScrollBy, in logical pixels. Experimental: new in 0.4.
+	X, Y float64
 }
 
 // Options configures Open. A nil *Options means the zero Options; Open

@@ -38,7 +38,8 @@ const (
 	ePointer       win32.HRESULT = -0x7FFFBFFD // 0x80004003 E_POINTER
 	rpcEChangedMod win32.HRESULT = -0x7FFEFEFA // 0x80010106 RPC_E_CHANGED_MODE
 
-	clsctxAll = 0x17 // CLSCTX_ALL
+	clsctxInprocServer = 0x1  // CLSCTX_INPROC_SERVER
+	clsctxAll          = 0x17 // CLSCTX_ALL
 )
 
 // Well-known interface IDs.
@@ -98,11 +99,22 @@ func QueryInterface(obj uintptr, iid *GUID) (uintptr, error) {
 
 // CoCreateInstance creates a COM object (CLSCTX_ALL); release it.
 func CoCreateInstance(clsid, iid *GUID) (uintptr, error) {
+	return coCreateInstance(clsid, iid, clsctxAll)
+}
+
+// CoCreateInstanceInproc is CoCreateInstance for a class that must be a
+// DLL loaded into this process (CLSCTX_INPROC_SERVER), never one served
+// by another process.
+func CoCreateInstanceInproc(clsid, iid *GUID) (uintptr, error) {
+	return coCreateInstance(clsid, iid, clsctxInprocServer)
+}
+
+func coCreateInstance(clsid, iid *GUID, clsctx uintptr) (uintptr, error) {
 	if err := procCoCreateInstance.Find(); err != nil {
 		return 0, err
 	}
 	var out uintptr
-	r, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(clsid)), 0, clsctxAll,
+	r, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(clsid)), 0, clsctx,
 		uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out)))
 	if hr := win32.HRESULT(int32(uint32(r))); hr < 0 {
 		return 0, hr
@@ -111,6 +123,23 @@ func CoCreateInstance(clsid, iid *GUID) (uintptr, error) {
 		return 0, eNoInterface
 	}
 	return out, nil
+}
+
+// FindCoCreateInstance reports why CoCreateInstance cannot be called, or
+// nil, for a caller that must know before it starts a thread.
+func FindCoCreateInstance() error { return procCoCreateInstance.Find() }
+
+// RoInitialize puts the calling OS thread, which the caller has locked,
+// in the multithreaded apartment for WinRT, and returns RoInitialize's
+// HRESULT; the error says that it cannot be called at all. Thread does
+// this for a thread of its own; this is for code that runs on its
+// caller's goroutine.
+func RoInitialize() (win32.HRESULT, error) {
+	if err := procRoInitialize.Find(); err != nil {
+		return 0, err
+	}
+	r, _, _ := procRoInitialize.Call(1) // RO_INIT_MULTITHREADED
+	return win32.HRESULT(int32(uint32(r))), nil
 }
 
 // ErrClosed is returned by Thread.Run after Close.

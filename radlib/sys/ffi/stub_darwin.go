@@ -92,8 +92,15 @@ var (
 	stubMu      sync.Mutex
 	stubEntries [maxStubReplies]stubEntry
 	stubN       uintptr // entries in use
-	stubCalls   [maxStubCalls]StubCall
-	stubCount   uintptr // calls recorded since the last StubCalls; may pass maxStubCalls
+
+	// Recorded calls go to one of two buffers, which StubCalls swaps: the
+	// one it reads gets no new calls, whatever thread they come from.
+	stubCalls [2][maxStubCalls]StubCall
+	stubReady [2][maxStubCalls]uintptr // 1 once the call is written
+	// stubCount is the buffer in use (the upper 32 bits) and the calls
+	// recorded since the last StubCalls, which may pass maxStubCalls.
+	stubCount uintptr
+
 	stubRetain  uintptr // objc_retain, looked up on first use
 	stubMsgSend uintptr // objc_msgSend
 	stubCopySel uintptr // @selector(copy)
@@ -213,16 +220,24 @@ func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {
 
 // StubCalls returns the calls recorded since the last call to StubCalls,
 // oldest first, and how many were lost because more than 1024 arrived in
-// between. Call it from the thread whose C calls produce the callbacks,
-// between those calls.
+// between. Call it from one thread, such as the one whose C calls produce
+// the callbacks, between those calls. The callbacks may come on others.
 func StubCalls() (calls []StubCall, lost int) {
 	atomic.StoreUintptr(&stubNotified, 0)
-	n := atomic.SwapUintptr(&stubCount, 0)
+	buf := atomic.LoadUintptr(&stubCount) >> 32 // only changed here
+	n := atomic.SwapUintptr(&stubCount, (buf^1)<<32) & (1<<32 - 1)
 	if n > maxStubCalls {
 		lost = int(n - maxStubCalls)
 		n = maxStubCalls
 	}
 	calls = make([]StubCall, n)
-	copy(calls, stubCalls[:n])
+	for i := range calls {
+		// Another thread may be writing it still.
+		for atomic.LoadUintptr(&stubReady[buf][i]) == 0 {
+			runtime.Gosched()
+		}
+		calls[i] = stubCalls[buf][i]
+		atomic.StoreUintptr(&stubReady[buf][i], 0)
+	}
 	return calls, lost
 }

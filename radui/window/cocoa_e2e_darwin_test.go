@@ -846,6 +846,7 @@ func TestCocoaMenuE2E(t *testing.T) {
 			{Label: "New", ID: 1, Shortcut: cmd(KeyN)},
 			{Label: "Off", ID: 2, Shortcut: cmd(KeyD), Disabled: true},
 			{Label: "Wrap", ID: 4, Checked: true},
+			{Label: "Copy", ID: 5, Shortcut: cmd(KeyC)},
 			{Label: "Quit", ID: 3, Role: MenuRoleQuit},
 		}}}
 		if !w.SetMenu(menus) {
@@ -891,12 +892,38 @@ func TestCocoaMenuE2E(t *testing.T) {
 		if item(0).SendBool("isEnabled") || quit.SendBool("isEnabled") {
 			t.Error("modal: app item or Quit still enabled")
 		}
+		// The panel's text fields find the editing keys in the bar, and no
+		// item of the app's with the same key, also when the bar is built
+		// again.
+		editing := func(when string, want bool) {
+			first := cw.b.nsapp.Send("mainMenu").Send("itemAtIndex:", 0).Send("submenu").Send("itemAtIndex:", 0)
+			if got := first.Send("keyEquivalent").GoString() == "z" && first.SendBool("isHidden"); got != want {
+				t.Errorf("%s: editing keys in the bar: %v, want %v", when, got, want)
+			}
+			own := cw.b.nsapp.Send("mainMenu").Send("itemAtIndex:", 1).Send("submenu").Send("itemAtIndex:", 3)
+			if got := own.Send("keyEquivalent").GoString(); (got == "") != want || (got != "" && got != "c") {
+				t.Errorf("%s: the app's Copy item has the key %q", when, got)
+			}
+		}
+		editing("modal", true)
+		w.SetMenu(append(menus, MenuItem{Label: "More", Submenu: []MenuItem{{Label: "X", ID: 9}}}))
+		editing("modal, menus changed", true)
+		cw.b.menus.setModal(false)
+		editing("after modal", false)
+		w.SetMenu(menus)
+		// The bar is a new one: look its items up again.
+		cw.b.menus.setModal(true)
+		bar = cw.b.nsapp.Send("mainMenu")
+		file = bar.Send("itemAtIndex:", 1).Send("submenu")
+		appMenu = bar.Send("itemAtIndex:", 0).Send("submenu")
+		quit = appMenu.Send("itemAtIndex:", appMenu.SendUint("numberOfItems")-1)
 		menus[0].Submenu[1].Disabled = true
 		w.SetMenu(menus)
 		cw.b.menus.setModal(false)
 		if !item(0).SendBool("isEnabled") || item(1).SendBool("isEnabled") || !quit.SendBool("isEnabled") {
 			t.Error("after modal: states not restored")
 		}
+		editing("after the second modal", false)
 
 		num := int(cw.win.SendUint("windowNumber"))
 		if w.Focused() {
@@ -941,4 +968,69 @@ func TestCocoaMenuE2E(t *testing.T) {
 		w.Close()
 		pump(a, 100*time.Millisecond)
 	})
+}
+
+// Command-A reaches a text field in a native window, whether or not the app
+// has an item with that key, and the app's own window again after it.
+func TestCocoaEditKeysE2E(t *testing.T) {
+	needE2E(t)
+	for _, own := range []bool{false, true} {
+		onMain(func() {
+			a := NewApp()
+			if a.Err() != nil {
+				t.Error(a.Err())
+				return
+			}
+			defer a.Close()
+			w, err := a.NewWindow(Options{Title: "radui edit keys e2e", Width: 320, Height: 240})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if own {
+				w.SetMenu([]MenuItem{{Label: "Edit", Submenu: []MenuItem{
+					{Label: "Select All", ID: 1, Shortcut: Shortcut{Mods: ModSuper, Key: KeyA}}}}})
+			}
+			cw := w.be.(*cocoaWindow)
+			pump(a, 300*time.Millisecond)
+
+			const codeA = 0
+			rect := darwin.Rect{Size: darwin.Size{W: 200, H: 100}}
+			native := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+				rect, uint64(1), uint64(2), false)
+			native.Send("setReleasedWhenClosed:", false)
+			defer native.Release()
+			text := darwin.Alloc("NSTextView")
+			defer text.Release()
+			text.Send("setString:", darwin.String("some text"))
+			native.Send("setContentView:", text)
+			native.Send("makeKeyAndOrderFront:", darwin.ID(0))
+			native.Send("makeFirstResponder:", text)
+			pump(a, 300*time.Millisecond)
+			if !native.SendBool("isKeyWindow") {
+				t.Error("the native window did not become key")
+				return
+			}
+			n := int(native.SendUint("windowNumber"))
+			postKey(n, true, codeA, darwin.FlagCommand, "a")
+			postKey(n, false, codeA, darwin.FlagCommand, "a")
+			if e, ok := find[KeyEvent](pump(a, 200*time.Millisecond)); ok {
+				t.Errorf("own item %v: the app got %+v, meant for the native window", own, e)
+			}
+			text.Send("delete:", darwin.ID(0)) // what is selected
+			if got := text.Send("string").GoString(); got != "" {
+				t.Errorf("own item %v: Command-A did not select all: %q is left", own, got)
+			}
+
+			native.Send("orderOut:", darwin.ID(0))
+			cw.win.Send("makeKeyAndOrderFront:", darwin.ID(0))
+			pump(a, 300*time.Millisecond)
+			n = int(cw.win.SendUint("windowNumber"))
+			postKey(n, true, codeA, darwin.FlagCommand, "a")
+			postKey(n, false, codeA, darwin.FlagCommand, "a")
+			if e, ok := find[KeyEvent](pump(a, 200*time.Millisecond)); !ok || e.Key != KeyA {
+				t.Errorf("own item %v: Command-A in the app's window: %+v, %v", own, e, ok)
+			}
+		})
+	}
 }

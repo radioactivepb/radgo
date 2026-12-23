@@ -24,8 +24,9 @@
 // %LOCALAPPDATA%\Programs\<Name>\<Name>.exe, with Options.Files beside
 // it. A Start Menu shortcut, and with Options.DesktopShortcut one on the
 // Desktop, is written by the shell's own IShellLinkW and carries the
-// App.ID as its AppUserModelID, so it matches sys/notify's toasts. The
-// "Installed apps" entry is a key under
+// App.ID as its AppUserModelID, so it matches sys/notify's toasts and
+// gives sys/nowplaying's media controls the program's name, when they
+// get App.ID as their DesktopEntry. The "Installed apps" entry is a key under
 // HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\<ID>
 // whose Uninstall runs the program with UninstallArg (Options.UninstallArgs
 // changes them); the program checks IsUninstall early in main and calls

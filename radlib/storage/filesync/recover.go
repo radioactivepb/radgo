@@ -147,6 +147,28 @@ func (x *executor) superseded(st *step) (bool, error) {
 	return h == st.restore.hash, err
 }
 
+// forgetHeld drops the record of st.Path if it is about the file that st is
+// to put back, which has the content hash h, while another file has the name
+// by now. That one may be the user's. With the record it would pass for the
+// file of the last sync, and be deleted if the other side has none.
+//
+// The state is written at once: after a power cut there may be no trace of
+// the file moved aside.
+//
+// What is aside may also be a new version that was on its way in. Then n,
+// what has the name, still is the file of the last sync.
+func (x *executor) forgetHeld(st *step, h digest, n node) error {
+	rec, err := x.recorded(st.Path)
+	if err != nil || rec == nil || rec.kind != kindFile || rec.hash != h && rec.hash != st.restore.hash {
+		return err
+	}
+	if h != rec.hash && n.kind == kindFile && rec.side[st.Side].looksLike(n) {
+		return nil
+	}
+	x.remember(st.Path, nil)
+	return x.commit()
+}
+
 // restore puts back what an interrupted sync moved aside: under its old
 // name if that is free. Otherwise the new version is in place already, and
 // the file is kept as an old version if it is the one that was replaced,
@@ -170,7 +192,7 @@ func (x *executor) restore(st *step) error {
 		return err
 	}
 	x.dirty(st.Side, dirOf(st.Path))
-	_, err := t.lstat(st.Path)
+	n, err := t.lstat(st.Path)
 	if errors.Is(err, fs.ErrNotExist) && st.restore != nil {
 		if old, err := x.superseded(st); err != nil {
 			return err
@@ -191,6 +213,9 @@ func (x *executor) restore(st *step) error {
 	if st.restore != nil && st.src.kind == kindFile {
 		h, err := x.readHash(st.Side, held, st.src.node)
 		if err != nil {
+			return err
+		}
+		if err := x.forgetHeld(st, h, n); err != nil {
 			return err
 		}
 		known := h == st.restore.hash

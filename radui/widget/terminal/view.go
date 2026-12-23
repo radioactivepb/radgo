@@ -18,6 +18,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/pty"
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -501,6 +502,12 @@ func (v *View) Cursor() window.Cursor {
 // Access describes the View as an editable terminal: its visible rows,
 // one line per row, with the caret at the cursor.
 func (v *View) Access(ac *widget.AccessContext) { v.c.access(ac, true) }
+
+// AccessRequest carries out an assistive technology request
+// (widget.AccessActor): it scrolls through the scrollback.
+func (v *View) AccessRequest(key int, r a11y.Request) bool {
+	return v.c.accessRequest(key, r)
+}
 
 // TextInputSpec puts the input method's window at the cursor.
 func (v *View) TextInputSpec() window.TextInputSpec {

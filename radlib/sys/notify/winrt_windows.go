@@ -108,7 +108,13 @@ type winrt struct {
 	group string
 	emit  func(Event)
 
+	// activator: clicks come through the COM class of activate_windows.go
+	// (Options.StartOnClick), and toasts outlive the Notifier.
+	activator bool
+
 	// Used on th only.
+	classCookie                        uint32
+	serving                            bool
 	notifier, history, factory, values uintptr
 
 	mu     sync.Mutex
@@ -131,6 +137,7 @@ type toastEntry struct {
 	added     [3]bool
 	image     string // temporary picture file, or ""
 	transient bool
+	keep      bool // the picture outlives the entry: the toast may stay without it
 
 	// Under b.mu.
 	reported bool // its close was reported; it may still be in Notification Center
@@ -177,6 +184,10 @@ func openWinRT(ctx context.Context, o Options, emit func(Event)) (*winrt, error)
 	if err := registerAppID(id, name, icon); err != nil {
 		return nil, fmt.Errorf("notify: registering %s: %w", id, err)
 	}
+	activator, err := prepareActivator(&o)
+	if err != nil {
+		return nil, fmt.Errorf("notify: registering the activator of %s: %w", id, err)
+	}
 	var g [8]byte
 	_, _ = rand.Read(g[:])
 	th, err := wincom.StartThread(true)
@@ -184,6 +195,9 @@ func openWinRT(ctx context.Context, o Options, emit func(Event)) (*winrt, error)
 		return nil, fmt.Errorf("notify: %w: %w", ErrUnavailable, err)
 	}
 	b := &winrt{th: th, appID: id, group: "radlib-" + hex.EncodeToString(g[:]), emit: emit, live: map[string]*toastEntry{}}
+	if activator {
+		b.activator, b.group = true, activatorGroup
+	}
 	actx, cancel := attempt(ctx, o)
 	defer cancel()
 	var setting int32
@@ -238,11 +252,16 @@ func (b *winrt) openOn(setting *int32) error {
 	}
 	// Only for ExpirationTime; toasts work without it.
 	b.values, _ = wincom.ActivationFactory("Windows.Foundation.PropertyValue", &iidPropertyValueStatics)
+	if b.activator {
+		// Last: a click that started the program is waiting for this.
+		return b.serveActivator()
+	}
 	return nil
 }
 
 // releaseOn releases what openOn made.
 func (b *winrt) releaseOn() {
+	b.revokeActivator()
 	for _, p := range []*uintptr{&b.notifier, &b.history, &b.factory, &b.values} {
 		wincom.Release(*p)
 		*p = 0
@@ -277,7 +296,13 @@ func (b *winrt) writePicture(img image.Image) (string, error) {
 		return "", ErrClosed
 	}
 	if b.dir == "" {
-		d, err := os.MkdirTemp("", "radlib-notify-")
+		var d string
+		var err error
+		if b.activator {
+			d, err = openPictures(b.appID)
+		} else {
+			d, err = os.MkdirTemp("", "radlib-notify-")
+		}
 		if err != nil {
 			return "", err
 		}
@@ -335,6 +360,7 @@ func (b *winrt) sendOn(e *toastEntry, doc string, timeout time.Duration, critica
 		}
 		return fmt.Errorf("notify: showing the toast: %w", hr)
 	}
+	e.keep = b.activator
 	b.mu.Lock()
 	if old != nil {
 		old.replacing, old.missed = false, nil
@@ -414,6 +440,9 @@ func (b *winrt) setupOn(e *toastEntry, timeout time.Duration, critical bool) err
 		}
 	}
 	for i, itf := range []*wincom.Interface{activatedHandler, dismissedHandler, failedHandler} {
+		if itf == activatedHandler && b.activator {
+			continue // the class reports the click; one report is enough
+		}
 		h, err := wincom.NewObject(itf, e)
 		if err != nil {
 			return err
@@ -485,7 +514,9 @@ func (b *winrt) releaseEntryOn(e *toastEntry) {
 		wincom.Release(e.obj)
 		e.obj = 0
 	}
-	removeFile(e.image)
+	if !e.keep || e.forget {
+		removeFile(e.image)
+	}
 	e.image = ""
 }
 
@@ -690,7 +721,12 @@ func (b *winrt) withdraw(ctx context.Context, id string) error {
 		b.mu.Lock()
 		e := b.live[id]
 		if e == nil || b.closed {
+			earlier := b.activator && !b.closed
 			b.mu.Unlock()
+			if earlier {
+				b.removeTagOn(id) // perhaps a toast of an earlier run
+				return nil
+			}
 			return ErrUnknownID
 		}
 		report := !e.reported
@@ -727,7 +763,7 @@ func (b *winrt) close() error {
 	b.filesClosed = true
 	dir := b.dir
 	b.fileMu.Unlock()
-	if dir != "" {
+	if dir != "" && !b.activator {
 		return os.RemoveAll(dir)
 	}
 	return nil
@@ -735,8 +771,10 @@ func (b *winrt) close() error {
 
 // closeOn hides the toasts, removes the Notifier's group from
 // Notification Center (nothing would answer a click there once the
-// program exits) and releases everything.
+// program exits) and releases everything. With the activator a click does
+// get an answer, so only transient toasts go.
 func (b *winrt) closeOn() {
+	b.revokeActivator() // first: a later click starts the program again
 	b.mu.Lock()
 	b.closed = true
 	all := b.dead
@@ -746,11 +784,14 @@ func (b *winrt) closeOn() {
 	b.live, b.kept, b.dead = nil, nil, nil
 	b.mu.Unlock()
 	for _, e := range all {
-		if e.obj != 0 && b.notifier != 0 {
+		if e.obj != 0 && b.notifier != 0 && (!b.activator || e.transient && !e.done) {
 			wincom.Call(b.notifier, slotHide, e.obj)
+			if b.activator {
+				b.removeTagOn(e.id)
+			}
 		}
 	}
-	if b.history != 0 {
+	if b.history != 0 && !b.activator {
 		if g, err := wincom.NewHString(b.group); err == nil {
 			if a, err := wincom.NewHString(b.appID); err == nil {
 				wincom.Call(b.history, slotRemoveGroupWithID, uintptr(g), uintptr(a))
@@ -804,10 +845,25 @@ func registerAppID(id, name, icon string) error {
 	return nil
 }
 
-// unregister removes the key registerAppID wrote, with all its values.
+// idPrefix starts the IDs Send makes up. With the activator a toast can
+// outlive the program, so the next run must not make up the same ID.
+func (b *winrt) idPrefix() string {
+	if !b.activator {
+		return "n"
+	}
+	var r [6]byte
+	_, _ = rand.Read(r[:])
+	return "n" + hex.EncodeToString(r[:]) + "-"
+}
+
+// unregister removes the key registerAppID wrote, with all its values,
+// and what StartOnClick left.
 func unregister(id string) error {
 	if !validAppID(id) {
 		return fmt.Errorf("notify: %q is not an AppUserModelID", id)
+	}
+	if err := errors.Join(removeActivator(id), removePictureFolder(id)); err != nil {
+		return fmt.Errorf("notify: unregistering %s: %w", id, err)
 	}
 	err := win32.RegDeleteTree(win32.HKEY_CURRENT_USER, aumidKey+id)
 	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {

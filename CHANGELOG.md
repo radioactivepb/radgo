@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.4`.
 
 ### RadLib
+- sys/nowplaying (Windows): `Options.DesktopEntry` is now the AppUserModelID of the media session, so a program installed with a Start Menu shortcut that carries it (app/install with the same `App.ID`) can be named in the media controls instead of "Unknown app". Without `Options.Window` only; not yet seen on a real machine (#115).
 - net/mailmsg: a header line that holds encoded words is at most 76 characters long, the limit of RFC 2047, not 78 (#85).
 - app/cron: `Schedule.Prev` no longer loops forever for a time before 1970 in a time zone that consists only of a rule, such as one made by hand (#117).
 - text/vt: `Screen.HistoryEdits` counts the changes to lines that are in the history already, for programs that keep a drawing of them (Experimental).

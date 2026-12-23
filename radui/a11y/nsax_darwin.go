@@ -127,6 +127,7 @@ func (c *axCell) show(row darwin.ID, str string, size darwin.Size) {
 func (c *axCell) drop() {
 	for _, o := range []darwin.ID{c.text, c.obj} {
 		if o != 0 {
+			post(o, "AXUIElementDestroyed")
 			o.Send("setAccessibilityParent:", darwin.ID(0)) // see destroy
 			o.Release()
 		}
@@ -552,9 +553,8 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 		e.obj.Send("setAccessibilityChildren:", darwin.ID(0))
 		e.cell.drop()
 	}
-	// AppKit or an assistive technology may keep the element. It does not
-	// keep its parent, whose memory another element, even one inside this
-	// one, may get.
+	// AppKit or an assistive technology may keep the element, which leads
+	// nowhere now.
 	e.obj.Send("setAccessibilityParent:", darwin.ID(0))
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
@@ -643,6 +643,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	if n.Role == RoleTreeItem || n.Role == RoleTableRow {
 		if len(kids) == 0 {
+			if e.cell.obj == 0 {
+				e.index = -1 // setRows tells the new cell too
+			}
 			e.cell.show(e.obj, p.label, p.frame.Size)
 			kids = []darwin.ID{e.cell.obj}
 		} else if e.cell.obj != 0 {
@@ -669,7 +672,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 // are its rows and column headers, and the rows how they are nested. An
 // outline or table that names no rows is "empty" to VoiceOver, whatever
 // its children are (#246). Only the rows in view are in the tree, so
-// they are all there are.
+// they are all there are, and the first in view is row 1.
 func (a *Adapter) setRows(w *axWindow, e *axElem) {
 	var rows, selected, heads []darwin.ID
 	var elems []*axElem
@@ -680,7 +683,11 @@ func (a *Adapter) setRows(w *axWindow, e *axElem) {
 		case RoleColumnHeader:
 			heads = append(heads, k)
 		case RoleTreeItem, RoleTableRow:
-			rows, elems, levels = append(rows, k), append(elems, w.elems[id]), append(levels, n.Level)
+			level := n.Level
+			if n.Role == RoleTableRow {
+				level = 0 // a TreeTable's: they take no disclosing yet
+			}
+			rows, elems, levels = append(rows, k), append(elems, w.elems[id]), append(levels, level)
 			if n.States&Selected != 0 {
 				selected = append(selected, k)
 			}
@@ -1044,9 +1051,17 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	if valueChanged && !isNew {
 		post(obj, "AXValueChanged")
 	}
-	if p.level >= 0 && p.expanded != old.expanded && !isNew {
+	if !isNew && toggled(old, p) {
 		post(obj, map[bool]string{true: "AXRowExpanded", false: "AXRowCollapsed"}[p.expanded])
 	}
+}
+
+// toggled reports whether a row of a tree was expanded or collapsed. A row
+// above it that opens or closes moves other rows of the tree into its
+// element (package widget numbers them by place), which is no such thing.
+func toggled(old, p *axProps) bool {
+	return p.level >= 0 && p.expanded != old.expanded &&
+		p.expandable && old.expandable && p.level == old.level && p.label == old.label
 }
 
 // setOwn sends obj one of the setters that its class may implement by

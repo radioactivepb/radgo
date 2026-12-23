@@ -378,7 +378,9 @@ type Text struct {
 	Lines []TextLine
 	// Runs are the stretches of Value that look or act differently from
 	// plain text: in order, not overlapping, and plain between them.
-	// Adapters clamp offsets that are out of range.
+	// Adapters clamp offsets that are out of range. Leave it nil for a
+	// text that has no formatting at all; an empty slice that is not nil
+	// says the text can have it and has none now.
 	//
 	// Experimental: new in 0.4.
 	Runs []TextRun

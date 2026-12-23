@@ -540,7 +540,8 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		// The links' elements exist only now.
 		links := map[uint64]darwin.ID{}
 		for _, l := range textLinks(n.Text) {
-			if c := w.elems[l.id]; c != nil {
+			// Only a child of this tree: another may be released soon.
+			if c := w.elems[l.id]; c != nil && seen[l.id] && c.parent == e.obj {
 				links[l.id] = c.obj
 			}
 		}

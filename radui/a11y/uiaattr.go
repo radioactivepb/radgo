@@ -234,7 +234,7 @@ func rangeAttribute(o *comObject, a *callArgs) uintptr {
 	}
 	out := (*variant)(ptrAt(a.out(1)))
 	var v attrValue
-	if len(rc.tx.Runs) > 0 {
+	if rc.tx.Runs != nil {
 		w, mixed, ok := rangeValue(rc.tx, a.i32(0), rc.bs, rc.be)
 		if mixed {
 			return uintptr(setReserved(out, "UiaGetReservedMixedAttributeValue", uiaOS.mixedValue))
@@ -279,7 +279,7 @@ func rangeFindAttribute(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
-	if !ok || len(rc.tx.Runs) == 0 {
+	if !ok || rc.tx.Runs == nil {
 		return uintptr(sOK) // NULL: not found
 	}
 	s, e, found := findAttr(rc.tx, a.i32(0), rc.bs, rc.be, a.i32(2) != 0, match)

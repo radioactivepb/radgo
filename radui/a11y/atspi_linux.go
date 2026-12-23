@@ -819,7 +819,8 @@ func (a *Adapter) interfaces(t target) []string {
 		if t.n.States&Editable != 0 {
 			out = append(out, ifEdit)
 		}
-		if len(textLinks(t.n.Text)) > 0 {
+		// Offered before the first link: clients keep the list.
+		if t.n.Text.Runs != nil {
 			out = append(out, ifHyper)
 		}
 	}
@@ -944,7 +945,10 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 		}
 		return strconv.FormatUint(t.n.ID, 10), true
 	case ifLink + ".NAnchors":
-		return int16(1), true
+		if _, _, ok := a.linkOf(t); !ok {
+			return nil, false
+		}
+		return int32(1), true // libatspi reads "i", whatever the XML says
 	case ifLink + ".StartIndex", ifLink + ".EndIndex":
 		tx, l, ok := a.linkOf(t)
 		if !ok {

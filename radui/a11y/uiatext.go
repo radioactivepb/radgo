@@ -154,7 +154,7 @@ func enclosing(tx *Text, unit int32, b int) (int, int) {
 	for b > 0 && !utf8.RuneStart(s[b]) {
 		b--
 	}
-	if unit == textUnitFormat && len(tx.Runs) > 0 {
+	if unit == textUnitFormat && tx.Runs != nil {
 		return formatSpan(tx, b)
 	}
 	switch unitOf(unit) {

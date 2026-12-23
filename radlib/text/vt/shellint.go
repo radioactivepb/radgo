@@ -221,15 +221,6 @@ func (s *Screen) drawingBegins(r rune) {
 }
 
 func (s *Screen) promptStarts(partial bool) {
-	if d := &s.prompt; d.set && !d.moved && d.lfs == 0 && d.at == (Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}) {
-		// Seen already, by the erase or the new size that came just
-		// before a mark in the prompt: what is known and held stays.
-		d.partial, d.cols, d.forCols = partial, s.cols, s.cols
-		if s.ptyCols > 0 {
-			d.forCols = s.ptyCols
-		}
-		return
-	}
 	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,

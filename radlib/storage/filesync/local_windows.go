@@ -17,7 +17,7 @@ var (
 	procReOpenFile  = kernel32.NewProc("ReOpenFile")
 
 	procGetVolumeInformationByHandle = kernel32.NewProc("GetVolumeInformationByHandleW")
-	procGetFileInformationByHandleEx = kernel32.NewProc("GetFileInformationByHandleEx")
+	procGetFinalPathNameByHandle     = kernel32.NewProc("GetFinalPathNameByHandleW")
 )
 
 const (
@@ -27,7 +27,6 @@ const (
 	errorAccessDenied     syscall.Errno = 5
 	errorNotSameDevice    syscall.Errno = 17
 	errorSharingViolation syscall.Errno = 32
-	errorInvalidParameter syscall.Errno = 87
 	errorHandleDiskFull   syscall.Errno = 39
 	errorDiskFull         syscall.Errno = 112
 	errorDirNotEmpty      syscall.Errno = 145
@@ -158,25 +157,16 @@ func setModTime(f *os.File, t time.Time) error {
 // writing, which ReOpenFile makes without a path. It fails while a program
 // that does not share the file has it open, and for read-only files.
 func syncRead(f *os.File) error {
-	h, err := forWriting(f, 0)
-	if err != nil {
-		return err
-	}
-	defer syscall.CloseHandle(h)
-	return syscall.FlushFileBuffers(h)
-}
-
-// forWriting opens an open file or folder once more, for writing.
-func forWriting(f *os.File, flags uintptr) (syscall.Handle, error) {
-	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, flags)
+	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, 0)
 	h := syscall.Handle(r)
 	if h == syscall.InvalidHandle {
 		if en == syscall.Errno(0) {
-			return h, syscall.EINVAL
+			return syscall.EINVAL
 		}
-		return h, en
+		return en
 	}
-	return h, nil
+	defer syscall.CloseHandle(h)
+	return syscall.FlushFileBuffers(h)
 }
 
 // movesWait reports whether moves in a folder are durable only after
@@ -194,7 +184,7 @@ func movesWait(d *folder) bool {
 }
 
 func flushesFolders(d *folder) bool {
-	f, err := d.root.Open(".")
+	f, err := openWritable(d)
 	if err != nil {
 		return false
 	}
@@ -203,20 +193,39 @@ func flushesFolders(d *folder) bool {
 	if r, _, _ := procGetVolumeInformationByHandle.Call(f.Fd(), 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&name)), uintptr(len(name))); r == 0 || syscall.UTF16ToString(name[:]) != "NTFS" {
 		return false
 	}
-	// A server's drive has the name of the file system there. This fails for
-	// local files, and only for them with this error.
-	const fileRemoteProtocolInfo = 13
-	var info [64]uint32 // larger than FILE_REMOTE_PROTOCOL_INFO in any version
-	r, _, en := procGetFileInformationByHandleEx.Call(f.Fd(), fileRemoteProtocolInfo, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
-	if r != 0 || en != errorInvalidParameter {
-		return false
-	}
-	h, err := forWriting(f, syscall.FILE_FLAG_BACKUP_SEMANTICS)
+	// A server's drive has the name of the file system there. Only a volume
+	// of this machine has a GUID.
+	const volumeNameGUID = 1
+	r, _, _ := procGetFinalPathNameByHandle.Call(f.Fd(), 0, 0, volumeNameGUID)
+	return r != 0
+}
+
+// openWritable opens a folder for writing, which its flush asks for.
+// ReOpenFile and os.Root do not do that with folders.
+func openWritable(d *folder) (*os.File, error) {
+	p, err := syscall.UTF16PtrFromString(longPath(d.path))
 	if err != nil {
-		return false
+		return nil, err
 	}
-	syscall.CloseHandle(h)
-	return true
+	h, err := syscall.CreateFile(p, syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
+		syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(h), d.path)
+	// Moves go by the path too, and it may lead to another one by now.
+	was, err := d.root.Stat(".")
+	if err == nil {
+		var is fs.FileInfo
+		if is, err = f.Stat(); err == nil && !os.SameFile(was, is) {
+			err = ErrChanged
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // needNotSync reports whether an error that keeps a folder from being
@@ -225,18 +234,9 @@ func (l *local) needNotSync(p string, err error) bool {
 	return !l.lazy[filepath.Join(l.path, filepath.FromSlash(p))] && !errors.Is(err, fs.ErrNotExist)
 }
 
-// openForSync opens a folder for writing, which its flush asks for.
 func openForSync(d *folder) (f *os.File, err error) {
 	err = retry(d, func() error {
-		r, err := d.root.Open(".")
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		h, err := forWriting(r, syscall.FILE_FLAG_BACKUP_SEMANTICS)
-		if err == nil {
-			f = os.NewFile(uintptr(h), d.path)
-		}
+		f, err = openWritable(d)
 		return err
 	})
 	return f, err

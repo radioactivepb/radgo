@@ -557,7 +557,8 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 		return
 	}
 	// A taller screen goes through the reflow too when there is history
-	// for it to take rows back from.
+	// for it to take rows back from. With the width unchanged that leaves
+	// the history alone but for its newest rows.
 	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	if reflowed {
 		s.reflow(cols, rows, track, nil, nil)

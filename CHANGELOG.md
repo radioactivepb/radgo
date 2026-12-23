@@ -18,6 +18,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time). Rows whose text is one piece repeated exactly (dots, one line printed again and again) are never taken for such a copy, as they could be a job's output: a typed line like that keeps its copies.
 
+### RadUI
+- window (Windows): changing light or dark mode, the accent colour, text size, contrast or animations in the system's settings reaches a running app. The message was awaited in a window that never gets it (#186).
+
 ## 0.3.1 (2026-12-23)
 
 Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).

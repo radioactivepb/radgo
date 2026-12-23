@@ -421,7 +421,7 @@ type DB struct {
 func Open(path string, o *Options) (*DB, error)
 ```
 
-Open opens or creates the database at path. A file that a crash left while it was being created is created again: an empty one, or one of at most two pages that holds only the start of a new database, or nothing but zero bytes. Any other file that is not a database is left as it is, and Open returns a \*CorruptError.
+Open opens or creates the database at path. A file that a crash left while it was being created is created again: an empty one, or one of at most two pages that holds only the start of a new database, or nothing but zero bytes. Any other file that is not a database is left as it is, and Open returns a \*CorruptError. With ReadOnly, Open creates nothing and returns an error for an unfinished file.
 
 <details><summary>Example</summary>
 <p>

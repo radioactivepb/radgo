@@ -34,7 +34,7 @@ Text widgets keep their own undo history; this package is for everything else.
 
 ### Status
 
-Experimental: new in 0.3 and not yet used by an app; the API may change before it is marked stable. It is pure logic with no platform code.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). It is pure logic with no platform code.
 
 <details><summary>Example</summary>
 <p>

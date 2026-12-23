@@ -22,7 +22,8 @@
 //	fromDXF, err := dxf.ReadFile("a.dxf", nil)
 //
 // Read is for the files Write produces. Files from other programs read
-// where they hold only what Write stores; anything else in model space
+// where they hold only what Write stores, and polylines as LWPOLYLINE, the
+// form AutoCAD gives them; anything else in model space
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
 // error wrapping ErrUnsupported. Its default limits ([ReadOptions]) are
 // safe for untrusted input; a negative limit, which means no limit, is
@@ -30,7 +31,7 @@
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
 // entities, which DWG gives fixed type codes, rather than as
-// LWPOLYLINE. Colours are colour indexes in R2000; R2004 has true colours
+// LWPOLYLINE; Read takes both. Colours are colour indexes in R2000; R2004 has true colours
 // too ([drawing.Style] and [drawing.Layer], TrueColor). In both,
 // strings are ASCII, with other characters written as \U+XXXX escapes
 // (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000.

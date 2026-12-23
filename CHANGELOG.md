@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.3.2)
 
 ### RadLib
+- NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, and points to the notices kept in sys/ffi/dynlink and text/textenc. Programs that ship NOTICE should take the new copy.
 - text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time). Rows whose text is one piece repeated exactly (dots, one line printed again and again) are never taken for such a copy, as they could be a job's output: a typed line like that keeps its copies.
 
 ### RadUI

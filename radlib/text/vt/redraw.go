@@ -43,6 +43,9 @@ type pendingSize struct {
 	bound int64
 	// moved is promptDraw.moved then.
 	moved bool
+	// top is the topmost line the shell has erased from column 0 since
+	// the sign: where it went up to before it draws. See redrawClears.
+	top int64
 }
 
 // RedrawSign is how a shell's output shows that it starts to draw its
@@ -101,10 +104,15 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 		return
 	}
 	p := &s.pend
-	if !p.set || p.armed || s.repaints || s.buf != s.primary {
+	if !p.set || s.repaints || s.buf != s.primary {
 		return
 	}
-	p.armed = true
+	here := s.hist.total + int64(s.cur.y)
+	if p.armed {
+		p.top = min(p.top, here)
+		return
+	}
+	p.armed, p.top = true, here
 	p.bound, p.moved = -1, true
 	// A shell that uses bracketed paste has it on at its prompt. With it
 	// off, what draws is a command of the shell's own that reads keys,
@@ -116,6 +124,29 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 			p.bound++ // the row is shared with the end of a command's output
 		}
 	}
+}
+
+// redrawClears is an erase of the whole screen with the cursor in its
+// top-left corner, after the sign of a redraw and before anything is
+// printed. bash from 5.3 on sends that, after it has gone up over its
+// old drawing and erased it row by row, when the line will be taller
+// than the window at the new size: all of such a window is the line's.
+// That is said of the window the shell knows, though, not of this grid,
+// which still has the old size and may show output above the line. So
+// the erase is not done: the drawing starts where the shell went up to,
+// as it does for a shell that draws from there without clearing, and
+// the size is taken now.
+func (s *Screen) redrawClears() bool {
+	p := &s.pend
+	if !p.armed || s.redrawSign != RedrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	if y := p.top - s.hist.total; y >= 0 && y < int64(s.rows) {
+		s.cur.y = int(y)
+	}
+	s.cur.wrapNext = false
+	s.redrawResize()
+	return true
 }
 
 // redrawResize does the resize of ResizeAtRedraw: the shell is about to

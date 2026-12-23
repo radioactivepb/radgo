@@ -189,7 +189,10 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 		t.Skip(err)
 	}
 	t.Cleanup(a.Close)
+	// A profile of its own keeps it apart from a browser that is open, and
+	// it signs in to and fetches nothing.
 	startTree(t, exec.Command(exe, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
+		"--disable-sync", "--disable-extensions", "--disable-background-networking",
 		"--new-window", "--window-position=0,0", "--window-size=600,600", "--app=http://"+l.Addr().String()+"/"))
 	var page browserWindow
 	select {

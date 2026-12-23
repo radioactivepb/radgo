@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestCommand checks how an App becomes a command line: Exec wins over the
@@ -30,7 +31,7 @@ func TestCommand(t *testing.T) {
 		{"exec only", App{Exec: []string{"/bin/x"}}, "", []string{"/bin/x"}},
 		{"default is this executable", App{}, "", []string{self}},
 		{"default with args", App{Args: []string{"--min"}}, "", []string{self, "--min"}},
-		{"AppImage replaces the executable", App{Args: []string{"--min"}}, "/tmp/App.AppImage", []string{"/tmp/App.AppImage", "--min"}},
+		{"another program's AppImage", App{Args: []string{"--min"}}, "/tmp/App.AppImage", []string{self, "--min"}},
 		{"AppImage does not override Exec", App{Exec: []string{"/bin/x"}}, "/tmp/App.AppImage", []string{"/bin/x"}},
 	}
 	for _, tt := range tests {
@@ -54,6 +55,16 @@ func TestCommand(t *testing.T) {
 		if exec[0] != "/bin/x" || exec[:2][1] != "" {
 			t.Errorf("command() wrote into App.Exec: %q", exec[:2])
 		}
+	})
+}
+
+func TestCommandAppImage(t *testing.T) {
+	testutil.CheckAppImageSelf(t, func() (string, error) {
+		c, err := App{}.command()
+		if err != nil {
+			return "", err
+		}
+		return c[0], nil
 	})
 }
 

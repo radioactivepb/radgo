@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,10 +29,11 @@ func TestProbe188(t *testing.T) {
 			}
 			start := time.Now()
 			var mu sync.Mutex
+			var lines []string
 			log := func(who, what string) {
 				mu.Lock()
 				defer mu.Unlock()
-				t.Logf("PROBE188 %6dms %s %s", time.Since(start).Milliseconds(), who, what)
+				lines = append(lines, fmt.Sprintf("%dms %s %s", time.Since(start).Milliseconds(), who, what))
 			}
 			done, stopped := make(chan struct{}), make(chan struct{})
 			go func() {
@@ -71,6 +73,8 @@ func TestProbe188(t *testing.T) {
 			time.Sleep(3 * time.Second)
 			close(done)
 			<-stopped
+			// Fails so that CI prints it in the job log.
+			t.Error("PROBE188 " + strings.Join(lines, " | "))
 		})
 	}
 }

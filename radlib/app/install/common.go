@@ -142,5 +142,5 @@ func (j *job) finish() (*Installation, error) {
 		return nil, err
 	}
 	a := &j.opt.App
-	return &Installation{ID: a.ID, Version: a.Version, Dir: j.dir, Target: j.target, Installed: j.rec.Installed}, nil
+	return &Installation{ID: a.ID, Version: a.Version, Dir: j.dir, Target: j.target, Installed: j.rec.Installed, DefaultsErr: j.w.defaultsErr}, nil
 }

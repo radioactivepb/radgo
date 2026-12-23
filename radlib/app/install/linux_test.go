@@ -660,13 +660,15 @@ func TestRecordNotRegular(t *testing.T) {
 func TestAssocFailureKeepsDesktopOurs(t *testing.T) {
 	f := setup(t, true)
 	ctx := context.Background()
-	notDir := filepath.Join(f.home, "config-file")
-	os.WriteFile(notDir, nil, 0o644)
-	t.Setenv("XDG_CONFIG_HOME", notDir) // mimeapps.list cannot be written
-	if _, err := Install(ctx, &Options{App: f.app(), KeepSource: true}); err == nil {
-		t.Skip("sys/assoc did not fail with an unwritable config folder")
+	old := assocSys
+	t.Cleanup(func() { assocSys = old })
+	fail := errors.New("no")
+	assocSys.register = func(ctx context.Context, a assoc.App, ty assoc.Types) error {
+		return errors.Join(old.register(ctx, a, ty), fail)
 	}
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	if _, err := Install(ctx, &Options{App: f.app(), KeepSource: true}); !errors.Is(err, fail) {
+		t.Fatalf("Install = %v", err)
+	}
 	desktop := filepath.Join(f.data, "applications", testID+".desktop")
 	if err := Uninstall(ctx, testID, nil); err != nil {
 		t.Fatalf("Uninstall: %v", err)
@@ -1239,5 +1241,114 @@ func TestRefusedRecordRecoveryFiles(t *testing.T) {
 		if !exists(filepath.Join(dir, n)) {
 			t.Errorf("%s is missing after the recovery", n)
 		}
+	}
+}
+
+// Install and Uninstall leave the user's mimeapps.list as it was, byte
+// for byte (#177).
+func TestUninstallKeepsMimeappsList(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	p := filepath.Join(f.home, ".config", "mimeapps.list")
+	const before = "# mine\r\n[Default Applications]\r\napplication/x-pad=other.desktop\r\nimage/png = a.desktop\r\n\r\n\r\n[Added Associations]\r\ntext/plain=ed.desktop\r\n[Mine]\r\nk=v"
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(ctx, &Options{App: f.app()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != before {
+		t.Errorf("mimeapps.list: %v\n got %q\nwant %q", err, b, before)
+	}
+}
+
+// TestInstallReadOnlyDefaults: a mimeapps.list that is a link to where
+// Install cannot write (NixOS, /dev/null, a disk not mounted) stays as it
+// is, and everything else is installed, also by an update with other
+// types (#177).
+func TestInstallReadOnlyDefaults(t *testing.T) {
+	const other, ours = "[Default Applications]\ntext/plain=ed.desktop\n", "[Default Applications]\nx-scheme-handler/old=" + testID + ".desktop\n"
+	for name, c := range map[string]struct {
+		to         string // the link's target; empty: a file in a read-only folder
+		list       string
+		mode       os.FileMode
+		rootWrites bool
+	}{
+		"store":            {"", other, 0o444, false},
+		"store names us":   {"", ours, 0o444, false},
+		"read-only folder": {"", other, 0o644, true},
+		"device":           {os.DevNull, "", 0, false},
+		"folder not there": {"missing", "", 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.rootWrites && os.Geteuid() == 0 {
+				t.Skip("root may write there")
+			}
+			f := setup(t, true)
+			ctx := context.Background()
+			to := c.to
+			if to == "missing" {
+				to = filepath.Join(f.home, "not-there", "dot", "mimeapps.list")
+			} else if to == "" {
+				store := filepath.Join(f.home, "store")
+				to = filepath.Join(store, "list")
+				os.Mkdir(store, 0o755)
+				if err := os.WriteFile(to, []byte(c.list), c.mode); err != nil {
+					t.Fatal(err)
+				}
+				os.Chmod(store, 0o555)
+				t.Cleanup(func() { os.Chmod(store, 0o755) })
+			}
+			list := filepath.Join(f.home, ".config", "mimeapps.list")
+			os.MkdirAll(filepath.Dir(list), 0o755)
+			if err := os.Symlink(to, list); err != nil {
+				t.Fatal(err)
+			}
+			opt := &Options{App: f.app(), Command: "pad"}
+			for i := range 2 {
+				if i == 1 { // an update that drops a type
+					opt.App.Types.Files = nil
+					opt.KeepSource = true
+				}
+				inst, err := Install(ctx, opt)
+				if err != nil {
+					t.Fatalf("Install %d: %v", i, err)
+				}
+				if !errors.Is(inst.DefaultsErr, assoc.ErrDefaults) {
+					t.Errorf("Install %d: DefaultsErr = %v", i, inst.DefaultsErr)
+				}
+				if got, err := os.Readlink(filepath.Join(f.bin, "pad")); err != nil || got != inst.Target {
+					t.Errorf("command link: %q %v", got, err)
+				}
+				if found, err := Find(testID); err != nil || found == nil || found.Partial {
+					t.Errorf("Find = %+v, %v", found, err)
+				}
+				f.src = inst.Target
+			}
+			b, err := os.ReadFile(filepath.Join(f.data, "applications", testID+".desktop"))
+			if err != nil || !strings.Contains(string(b), "MimeType=x-scheme-handler/pad;\n") {
+				t.Errorf("desktop file: %q %v", b, err)
+			}
+			if err := Uninstall(ctx, testID, nil); err != nil && !(c.list == ours && errors.Is(err, assoc.ErrDefaults)) {
+				t.Errorf("Uninstall = %v", err)
+			}
+			if exists(f.src) || exists(filepath.Join(f.bin, "pad")) {
+				t.Error("files left")
+			}
+			if got, err := os.Readlink(list); err != nil || got != to {
+				t.Errorf("link: %q %v", got, err)
+			}
+			if c.to == "" {
+				if b, err := os.ReadFile(to); err != nil || string(b) != c.list {
+					t.Errorf("list: %q %v", b, err)
+				}
+			}
+		})
 	}
 }

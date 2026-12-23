@@ -694,7 +694,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 		}
 		fi, err := root.Lstat(rel)
 		if err == nil && fi.IsDir() {
-			if p == rs.dir && !rs.custom {
+			if !rs.custom && (p == rs.dir || rootDir == rs.dir) {
 				removeTemps(root, rel)
 			}
 			if err := root.Remove(rel); err != nil && p == rs.dir {
@@ -707,7 +707,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 }
 
 // removeTemps removes the temporary files an install that was stopped
-// left in the default install folder, which is named for the app's ID
+// left in rel, which is or is in the default install folder, which is named for the app's ID
 // (writeFile's ".radlib-install-*"): they are never recorded.
 func removeTemps(root *os.Root, rel string) {
 	sub, err := root.OpenRoot(rel)

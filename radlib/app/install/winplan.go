@@ -138,7 +138,7 @@ func uninstallValues(a *App, opt *Options, dir, target string, size int64, now t
 		{name: "InstallDate", str: now.Format("20060102")},
 		{name: "NoModify", dword: 1, isDW: true},
 		{name: "NoRepair", dword: 1, isDW: true},
-		{name: "EstimatedSize", dword: uint32(min((size+1023)/1024, 1<<32-1)), isDW: true},
+		{name: "EstimatedSize", dword: sizeKB(size), isDW: true},
 	}
 	for _, v := range []regValue{{name: "DisplayVersion", str: a.Version}, {name: "Publisher", str: a.Publisher}, {name: "URLInfoAbout", str: a.Homepage}} {
 		if v.str != "" {
@@ -147,6 +147,9 @@ func uninstallValues(a *App, opt *Options, dir, target string, size int64, now t
 	}
 	return vals, nil
 }
+
+// sizeKB is size in the unit of EstimatedSize.
+func sizeKB(size int64) uint32 { return uint32(min((size+1023)/1024, 1<<32-1)) }
 
 // checkWindowsFiles refuses, before anything is written, what in
 // Options.Files Windows would not keep as written: a name it reads as

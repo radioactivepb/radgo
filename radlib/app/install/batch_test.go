@@ -197,3 +197,79 @@ func TestSameContentIsNotOurs(t *testing.T) {
 		t.Error("the user's data is gone")
 	}
 }
+
+// TestUnreadableAtPlannedPlace: the same when the file could not be read
+// by the install in between.
+func TestUnreadableAtPlannedPlace(t *testing.T) {
+	r := &record{}
+	mine := filepath.Join(t.TempDir(), "settings.txt")
+	if err := os.WriteFile(mine, []byte("mine"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(mine); err == nil {
+		t.Skip("this user can read every file")
+	}
+	r.setEntry(entry{Path: mine, Next: "planned"})
+	r.settle()
+	if e, ok := r.entry(mine); ok && e.SHA256 == "" && e.Next == "" {
+		t.Error("any content at the place now counts as Install's")
+	}
+}
+
+// TestKilledLeavesNoTemp: Uninstall also removes what a killed install
+// left in the folders below the install folder.
+func TestKilledLeavesNoTemp(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true, Files: fstest.MapFS{"data/x/a.txt": {Data: []byte("a")}}}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.data, testID)
+	for _, d := range []string{"", "data", "data/x"} {
+		if err := os.WriteFile(filepath.Join(dir, d, ".radlib-install-123"), []byte("half"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Error(err)
+	}
+	if exists(dir) {
+		t.Error("the install folder is still there")
+	}
+}
+
+// TestFileBecomesFolder: a new version may have a folder where the old
+// one had a file, but not where the user changed that file.
+func TestFileBecomesFolder(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	put := func(name string) error {
+		_, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true, Files: fstest.MapFS{name: {Data: []byte("1")}}})
+		return err
+	}
+	lib := filepath.Join(f.data, testID, "lib")
+	if err := put("lib"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(lib, []byte("changed"), 0o600)
+	if err := put("lib/a"); !errors.Is(err, ErrExists) {
+		t.Errorf("over a changed file: %v", err)
+	}
+	os.WriteFile(lib, []byte("1"), 0o600)
+	if err := put("lib/a"); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(lib, "a")) {
+		t.Error("lib/a is not there")
+	}
+	if err := put("lib"); !errors.Is(err, ErrExists) {
+		t.Errorf("a file over a folder: %v", err)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Error(err)
+	}
+	if exists(filepath.Dir(lib)) {
+		t.Error("the install folder is still there")
+	}
+}

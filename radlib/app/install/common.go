@@ -26,6 +26,9 @@ type job struct {
 	name   string // the program's file name in dir
 	target string // dir/name
 	types  typesPlan
+	// oldFiles are files of the earlier version where this one has a
+	// folder; checkFiles finds them.
+	oldFiles []string
 }
 
 // newJob reads the old record, if any, and plans the install of the
@@ -94,9 +97,15 @@ func (j *job) checkFiles() error {
 		full := filepath.Join(j.dir, filepath.FromSlash(p))
 		// A file where the new version has a folder.
 		for d := filepath.Dir(full); within(d, j.dir); d = filepath.Dir(d) {
-			if fi, err := os.Lstat(d); err == nil && !fi.IsDir() {
-				return fmt.Errorf("%w: %s", ErrExists, d)
+			if fi, err := os.Lstat(d); err == nil && !fi.IsDir() && !slices.Contains(j.oldFiles, d) {
+				if e, ok := j.rec.entry(d); !ok || samePathName(d, j.target) || !fi.Mode().IsRegular() || e.Link != "" || j.w.check(d, nil) != nil {
+					return fmt.Errorf("%w: %s", ErrExists, d)
+				}
+				j.oldFiles = append(j.oldFiles, d)
 			}
+		}
+		if slices.ContainsFunc(j.oldFiles, func(d string) bool { return within(full, d) }) {
+			return nil
 		}
 		return j.w.check(full, sum)
 	})
@@ -138,6 +147,12 @@ func (j *job) copyFiles() error {
 	}
 	if err != nil {
 		return fmt.Errorf("install: copying files: %w", err)
+	}
+	for _, p := range j.oldFiles {
+		if e, ok := j.rec.entry(p); !ok || !j.w.roots.removeEntry(e) {
+			return fmt.Errorf("install: copying files: %w: %s", ErrExists, p)
+		}
+		j.rec.Files = slices.DeleteFunc(j.rec.Files, func(e entry) bool { return samePathName(e.Path, p) })
 	}
 	j.w.batch = true
 	defer func() { j.w.batch = false }()
@@ -215,10 +230,12 @@ func (j *job) removeOld(keep ...string) error {
 // are not what was planned.
 func (r *record) settle() {
 	r.Files = slices.DeleteFunc(r.Files, func(e entry) bool {
-		if e.SHA256 != "" || e.Link != "" {
+		// A folder is where an earlier version had this file.
+		if fi, err := os.Lstat(e.Path); err == nil && fi.IsDir() {
+			return true
+		} else if e.SHA256 != "" || e.Link != "" {
 			return false
-		}
-		if _, err := os.Lstat(e.Path); errors.Is(err, fs.ErrNotExist) {
+		} else if errors.Is(err, fs.ErrNotExist) {
 			return true
 		}
 		if e.Next == "" {
@@ -232,10 +249,14 @@ func (r *record) settle() {
 		if e.Next == "" {
 			continue
 		}
-		if cur, err := hashFile(e.Path); err == nil && cur == e.Next {
-			e.SHA256 = cur
+		// A file that cannot be read now keeps both: without a hash, any
+		// content would count as Install's.
+		if cur, err := hashFile(e.Path); err == nil {
+			if cur == e.Next {
+				e.SHA256 = cur
+			}
+			e.Next = ""
 		}
-		e.Next = ""
 	}
 }
 

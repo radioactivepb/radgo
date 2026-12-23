@@ -56,7 +56,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 		return err
 	}
 	if fi.IsDir() {
-		return fmt.Errorf("install: %s is in the way (a folder)", path)
+		return fmt.Errorf("%w: %s (a folder)", ErrExists, path)
 	}
 	if w.approved[path] && fi.Mode().IsRegular() {
 		return nil

@@ -130,7 +130,7 @@ func (d *taskDialog) show(p page) *rawPage {
 // plainBox shows a page that asks nothing without the dialog.
 func (d *taskDialog) plainBox(raw *rawPage) {
 	if raw.plain != "" {
-		win32.MessageBox(0, raw.plain, "Setup", 0x40) // MB_ICONINFORMATION
+		win32.MessageBox(0, raw.plain, "Setup", raw.plainIcon)
 	}
 }
 
@@ -211,6 +211,8 @@ type rawPage struct {
 	keep  []any
 	busy  bool
 	plain string // for a message box when there is no task dialog; "" if p asks something
+	// plainIcon is the icon of that box.
+	plainIcon uint32
 }
 
 func (r *rawPage) config() uintptr { return uintptr(unsafe.Pointer(&r.cfg[0])) }
@@ -241,8 +243,12 @@ func (r *rawPage) label(s string) uintptr { return r.str(strings.ReplaceAll(s, "
 
 func newRawPage(p page) *rawPage {
 	r := &rawPage{busy: p.busy}
-	if p.yes == "" && !p.busy {
-		r.plain = strings.TrimSpace(p.heading + "\n\n" + p.text)
+	if !p.busy && (p.yes == "" || p.cancel == "") { // with only "Close" to say no, it tells
+		r.plain = strings.TrimSpace(strings.TrimSpace(p.heading+"\n\n"+p.text) + "\n\n" + p.details)
+		r.plainIcon = 0x40 // MB_ICONINFORMATION
+		if p.icon == iconError {
+			r.plainIcon = 0x10 // MB_ICONERROR
+		}
 	}
 	flags := uint32(tdfAllowCancel | tdfCanMinimize | tdfSizeToContent)
 	if p.busy {

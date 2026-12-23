@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,7 @@ func screenState(s *Screen, track []*Pos) map[string]any {
 	}
 	for i := range s.hist.n {
 		m[fmt.Sprint("history row ", i)] = s.hist.at(i)
+		m[fmt.Sprint("history row shown ", i)] = append([]Cell(nil), s.hist.get(i)...)
 	}
 	for y, l := range s.primary.lines {
 		m[fmt.Sprint("row ", y)] = append([]Cell(nil), l...)
@@ -125,6 +127,11 @@ func TestReflowTailIsFullReflow(t *testing.T) {
 				reflowAll = true
 				if more != "" {
 					s[i].Write([]byte(more))
+					for n := range s[i].hist.n { // no row decoded before the last resize is left
+						if g, w := s[i].hist.get(n), s[i].hist.at(n); !slices.Equal(g, w) {
+							t.Fatalf("seed %d, step %d: history row %d is shown as\n%v\nand is\n%v", seed, step, n, g, w)
+						}
+					}
 					s[i].reflow(s[i].cols, s[i].rows, track[i], nil, nil)
 				}
 				reflowAll = i == 1

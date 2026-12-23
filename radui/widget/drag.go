@@ -91,6 +91,9 @@ type Drag struct {
 	// of our windows that nothing took from one outside them.
 	overOwn bool
 	leftAt  time.Time
+	// released: a drag from outside was let go and its data is still to
+	// come (window.DropEvent.Released).
+	released bool
 }
 
 // DroppedOutside reports, from OnEnd, that the user let go of the drag
@@ -322,10 +325,15 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	return true
 }
 
-// Dragging returns the drag running in or over the window, or nil.
+// Dragging returns the drag running in or over the window, or nil. A drag
+// that was let go is no longer one, also while its files are still to come
+// (window.DropEvent.Released).
 func (r *Root) Dragging() *Drag {
 	if r.drag != nil && !r.drag.out {
 		return r.drag
+	}
+	if r.over != nil && r.over.released {
+		return nil
 	}
 	return r.over
 }
@@ -350,7 +358,7 @@ func (r *Root) refreshDrag() {
 	switch {
 	case r.drag != nil && !r.drag.out:
 		r.dragMove(r.drag.pos)
-	case r.over != nil:
+	case r.over != nil && !r.over.released:
 		r.dropMove(r.over.pos)
 	}
 }

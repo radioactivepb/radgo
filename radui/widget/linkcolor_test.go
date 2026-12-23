@@ -24,10 +24,7 @@ func TestLinkColor(t *testing.T) {
 		return colorspace.Contrast(colorspace.FromColor(a), colorspace.FromColor(b))
 	}
 	for _, s := range []Scheme{Light, Dark} {
-		base, err := NewTheme(s)
-		if err != nil {
-			t.Fatal(err)
-		}
+		base := testTheme(t, s)
 		for _, a := range accents {
 			th := base.WithAccent(a)
 			for _, bg := range []gfx.Color{th.Field, th.Window, th.Surface, codeTint(th), th.pageColor()} {
@@ -45,10 +42,7 @@ func TestLinkColor(t *testing.T) {
 
 // A link keeps the hue of the accent.
 func TestLinkColorHue(t *testing.T) {
-	th, err := NewTheme(Dark)
-	if err != nil {
-		t.Fatal(err)
-	}
+	th := testTheme(t, Dark)
 	a := gfx.RGB(90, 30, 120)
 	got := th.WithAccent(a).linkColor(th.Field)
 	want, have := colorspace.FromColor(a).OKLCH(), colorspace.FromColor(got).OKLCH()

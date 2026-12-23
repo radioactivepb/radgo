@@ -333,7 +333,7 @@ func (b *builder) hatch(i int, e *drawing.Hatch, c *entityCommon, handle uint64)
 			return fmt.Errorf("%w: entity %d: hatch loop with %d vertices", ErrInvalid, i, len(l))
 		}
 	}
-	o := newEntity(b.classType(classHatch), handle, c)
+	o := newEntity(typeHatch, handle, c)
 	m := &o.main
 	m.bd(0)        // Z
 	m.bd3(0, 0, 1) // extrusion

@@ -65,8 +65,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 	case typeBlockControl, typeLtypeControl:
 		ctrl(2)
 	case typeLayerControl, typeStyleControl, typeViewControl, typeUCSControl,
-		typeVportControl, typeAppidControl, typeDimstyleCtl, typeVpEntCtl:
+		typeVportControl, typeAppidControl, typeVpEntCtl:
 		ctrl(0)
+	case typeDimstyleCtl:
+		ctrl(0)
+		if x := m.rc(); x != 0 {
+			return fmt.Errorf("DIMSTYLE control byte %d", x)
+		}
 	case typeLayer, typeStyle, typeLtype:
 		return nil // decoded by toDrawing
 	case typeBlockHeader:

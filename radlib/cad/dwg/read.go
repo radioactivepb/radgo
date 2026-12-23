@@ -1451,7 +1451,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 			return nil, err
 		}
 		e = p
-	case o.typ >= 500 && f.classes[o.typ].dxf == "HATCH":
+	case o.typ == typeHatch, o.typ >= 500 && f.classes[o.typ].dxf == "HATCH": // the class form is what Write made before 2026-12-23
 		h, err := f.hatch(o, st)
 		if err != nil {
 			return nil, err

@@ -103,7 +103,9 @@ type Installation struct {
 	// and its types are registered, but the user's mimeapps.list could not
 	// be changed, so that it may not be their default program. It matches
 	// assoc.ErrDefaults. A later Install of the same types does not try
-	// again: tell the user, who can choose the default.
+	// again, so nil then does not mean the program is the default (see
+	// assoc.IsDefault): tell the user, who can choose it. An update that
+	// drops types may leave the list still naming the program for them.
 	DefaultsErr error
 }
 
@@ -252,7 +254,10 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 // file type registrations, menu entries, icons, links, files and the
 // folders Install created, then the record. It runs opt.OnUninstall
 // first. Files it leaves (see the package doc) are listed in a
-// *LeftoverError; the record is removed even then.
+// *LeftoverError; the record is removed even then. On Linux it can
+// return an error matching assoc.ErrDefaults after everything else was
+// removed, when mimeapps.list still names the program and could not be
+// changed.
 func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
 	if sys.elevated() {
 		return ErrElevated

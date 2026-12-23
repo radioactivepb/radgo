@@ -1284,7 +1284,7 @@ func TestInstallReadOnlyDefaults(t *testing.T) {
 		"store names us":   {"", ours, 0o444, false},
 		"read-only folder": {"", other, 0o644, true},
 		"device":           {os.DevNull, "", 0, false},
-		"folder not there": {"/nonexistent/dot/mimeapps.list", "", 0, false},
+		"folder not there": {"missing", "", 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if c.rootWrites && os.Geteuid() == 0 {
@@ -1293,7 +1293,9 @@ func TestInstallReadOnlyDefaults(t *testing.T) {
 			f := setup(t, true)
 			ctx := context.Background()
 			to := c.to
-			if to == "" {
+			if to == "missing" {
+				to = filepath.Join(f.home, "not-there", "dot", "mimeapps.list")
+			} else if to == "" {
 				store := filepath.Join(f.home, "store")
 				to = filepath.Join(store, "list")
 				os.Mkdir(store, 0o755)

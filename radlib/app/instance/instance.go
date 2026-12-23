@@ -535,7 +535,7 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 	if err := writeFrame(c, b); err != nil {
 		return nil, noAnswer(ctx, err)
 	}
-	r := bufio.NewReader(c)
+	r := bufio.NewReader(&closeReader{ctx, c})
 	if _, err := r.Peek(1); err != nil {
 		return nil, noAnswer(ctx, err)
 	}
@@ -544,6 +544,33 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 		return nil, ctx.Err()
 	}
 	return reply, err
+}
+
+// closeReader reads from c until ctx is done, in short waits. Windows
+// sometimes never completes a read of a Unix socket that waits when the
+// other end closes it (1 in 1,700 on GitHub's arm64 runners); the next
+// read then gets the EOF. A wait that is cut short loses no data.
+type closeReader struct {
+	ctx context.Context
+	c   net.Conn
+}
+
+func (r *closeReader) Read(p []byte) (int, error) {
+	for {
+		t := time.Now().Add(250 * time.Millisecond)
+		if dl, ok := r.ctx.Deadline(); ok && dl.Before(t) {
+			t = dl
+		}
+		r.c.SetReadDeadline(t)
+		// After setting it, as Call sets one too when ctx ends.
+		if err := r.ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, err := r.c.Read(p)
+		if n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+	}
 }
 
 // noAnswer is Call's error for a connection that failed with err before
@@ -600,8 +627,12 @@ func Start(id string, args []string) (*Instance, error) {
 			return nil, ErrRunning
 		}
 		// Without an answer the message has not been acted on, so it
-		// is sent again.
+		// is sent again. After any other error only the lock is tried
+		// once more: the instance may have ended meanwhile.
 		if !errors.Is(sendErr, ErrNotRunning) {
+			if inst, err := Lock(id, nil); !errors.Is(err, ErrRunning) {
+				return inst, err
+			}
 			break
 		}
 		select {

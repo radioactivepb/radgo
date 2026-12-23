@@ -14,9 +14,8 @@
 name: mirror
 on:
   push:
-  # Turn on when GitHub gets the cleaned copy; until then it is only a dry run.
-  # schedule:
-  #   - cron: "41 * * * *"
+  schedule:
+    - cron: "41 * * * *"
   workflow_dispatch:
 
 concurrency:

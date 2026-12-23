@@ -49,6 +49,7 @@ Branch `v0.4`.
 - image/tiff: reads CCITT fax pages, compressions 2, 3 and 4 (#91).
 - doc/pdf: `Reader.DecodeImage` turns an image in a PDF into an `image.Image`: bit depths 1 to 16, grey, RGB, CMYK, Indexed, CalGray, CalRGB and ICCBased colours, Decode arrays, stencil masks, soft masks and colour keys, from Flate, LZW, CCITT fax and JPEG data (#91, Experimental). ICC profiles are not applied; `Reader.ImageICC` returns them. JPEG 2000 and JBIG2 give an error that matches `errors.ErrUnsupported`.
 - doc/pdf: fixed the PNG predictors for pixels that do not fill whole bytes, such as three samples of 4 bits; `ReadStream` returned wrong data for them (#91).
+- image/gfx/filtergraph, image/svg: `feDiffuseLighting` and `feSpecularLighting` no longer get weaker the larger the picture is drawn: the surface slope, `surfaceScale` and the light positions are all taken in user units, and lit points are pixel centres, as in Chrome (#173). At scale 1 point and spot lights change by half a pixel.
 
 ### RadUI
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.

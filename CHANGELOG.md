@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.2)
+
+### RadLib
+- text/vt (#158): with bash from 5.3 on, typing a line taller than the window key by key no longer leaves a copy of its first rows in the scrollback at each key where the shell's drawing reaches the terminal in more than one piece (it writes 1024 bytes at a time), and copies an earlier drawing left are removed with the next one.
+
 ## 0.3.1 (2026-12-22)
 
 Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).

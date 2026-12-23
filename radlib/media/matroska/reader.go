@@ -1194,10 +1194,10 @@ var minAlign int64 = 64 << 20
 //
 // With more, those are the clusters that follow, and the read ends at the
 // last one, from where an earlier call found no key frame. After damage it
-// drops what it holds and goes on at the next cluster, so that a key frame
-// found has none after it; damaged reports whether it met any. An element
-// that reaches past the last cluster is damage and is not read, so that no
-// call reads what another one did.
+// drops what it holds, counts both bounds anew and goes on at the next
+// cluster, so that a key frame found has none after it; damaged reports
+// whether it met any. An element that reaches past the last cluster is
+// damage and is not read, so that no call reads what another one did.
 func (rd *Reader) alignKey(clu []int64, track int, target int64) (found, damaged bool, err error) {
 	back := len(clu) > 1
 	segEnd := rd.segEnd
@@ -1233,7 +1233,7 @@ read:
 					return false, true, err // the file cannot be read
 				}
 				clear(buf)
-				buf, keyAt, found, damaged = buf[:0], math.MinInt64, false, true
+				buf, n, held, keyAt, found, damaged = buf[:0], 0, 0, math.MinInt64, false, true
 				rd.segEnd = segEnd // damage can look like a Segment
 				if err := rd.er.SeekTo(clu[0]); err != nil {
 					return false, true, err

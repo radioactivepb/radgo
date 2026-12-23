@@ -224,3 +224,61 @@ func TestTextSpanWholeCharacters(t *testing.T) {
 		}
 	}
 }
+
+// TestUIATextReadOnly: IsReadOnly is served with and without runs, and is
+// what the Value pattern says.
+func TestUIATextReadOnly(t *testing.T) {
+	r := newRig(t)
+	runs := []TextRun{{Start: 0, End: 1, Attrs: TextBold}}
+	for _, c := range []struct {
+		name   string
+		states State
+		runs   []TextRun
+		want   bool
+	}{
+		{"editable", Editable, nil, false},
+		{"editable with runs", Editable, runs, false},
+		{"read-only", Editable | ReadOnly, nil, true},
+		{"read-only with runs", Editable | ReadOnly, runs, true},
+		{"not editable", 0, nil, true},
+		{"disabled", Editable | Disabled, nil, true},
+	} {
+		for _, s := range []string{"some text", ""} {
+			tr := testTree()
+			n := tr.Nodes[7]
+			n.States = n.States&^(Editable|ReadOnly|Disabled) | c.states
+			n.Text = &Text{Value: s, Runs: c.runs}
+			r.ad.Update(1, tr)
+			r.flush()
+			el := r.element(r.root(rigHWND), 7)
+			out := testMem.alloc(ptrSize)
+			if hr := hresult(comCall(r.pattern(el, uiaValuePatternID), 5, out)); hr != sOK || (*(*int32)(ptrAt(out)) != 0) != c.want {
+				t.Errorf("%s: IValueProvider says %d, %#x", c.name, *(*int32)(ptrAt(out)), hr)
+			}
+			comCall(r.pattern(el, uiaTextPatternID), 7, out)
+			doc := r.keep(readWord(out))
+			p := testMem.alloc(unsafe.Sizeof(variant{}))
+			if hr := hresult(comCall(doc, 9, uiaIsReadOnlyAttributeID, p)); hr != sOK {
+				t.Fatalf("GetAttributeValue: %#x", hr)
+			}
+			if v := *(*variant)(ptrAt(p)); v.vt != vtBool || v.boolean() != c.want {
+				t.Errorf("%s, %q: attribute %+v, want %v", c.name, s, v, c.want)
+			}
+			for _, want := range []bool{false, true} {
+				var v variant
+				v.setBool(want)
+				args := append([]uintptr{uiaIsReadOnlyAttributeID}, variantArgs(v)...)
+				if hr := hresult(comCall(doc, 7, append(args, 0, out)...)); hr != sOK {
+					t.Fatalf("FindAttribute: %#x", hr)
+				}
+				q := readWord(out)
+				if q != 0 {
+					r.keep(q)
+				}
+				if (q != 0) != (want == c.want) {
+					t.Errorf("%s, %q: FindAttribute(%v) found %v", c.name, s, want, q != 0)
+				}
+			}
+		}
+	}
+}

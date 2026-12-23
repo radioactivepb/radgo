@@ -607,9 +607,10 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 	if d.Count > 1 {
 		s := b.H * 0.8
 		cx, cy := b.X+b.W-t.Padding-s/2, b.Y+b.H/2
-		p.FillCircle(cx, cy, s/2, t.Accent)
+		bg, on := accentLabel(t)
+		p.FillCircle(cx, cy, s/2, bg)
 		n := t.Face(Bold, t.FontSize*0.8).Layout(strconv.Itoa(d.Count), text.Options{})
-		p.DrawLayout(n, cx-n.Width/2, cy-n.Height/2, t.AccentText)
+		p.DrawLayout(n, cx-n.Width/2, cy-n.Height/2, on)
 	}
 }
 

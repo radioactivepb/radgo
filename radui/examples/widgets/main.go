@@ -33,6 +33,7 @@ func main() {
 	dir := flag.String("dir", "ltr", "layout direction: ltr, rtl, or locale (right to left for an Arabic, Hebrew, Persian or Urdu locale)")
 	flag.Parse()
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "radui-go widgets", AppID: "win.radon.radui.widgets", Width: 820, Height: 600, MinWidth: 480, MinHeight: 360})
 	if err != nil {
 		log.Fatal(err)

@@ -16,6 +16,7 @@ A Root binds a widget tree to a window. Feed it the window's events and call Fra
 
 ```
 app := window.NewApp()
+defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "hello"})
 th, _ := widget.NewTheme(widget.Light)
 root := widget.NewRoot(w, th)
@@ -2426,7 +2427,7 @@ func Run(app *window.App, roots ...*Root) error
 
 Run drives roots until the app has no windows left: it polls events, hands each to the Root of its window (events for no window, such as the app's own posted events, to every root), closes a window on a close request when its Root's OnClose allows it, and calls Frame on every root. It also connects the roots to the platform's accessibility service, in the background, and serves their trees while an assistive technology listens.
 
-Run must be called on the goroutine that made the app (see Threading in the package doc) and returns when the app stops: nil once the last window is closed, the app's error (window.App.Err) when it failed, or the first error a Root's Frame returned. Before it returns, it cancels every running task of the roots (Root.Go); their OnDone is not called unless the roots' loop runs again.
+Run must be called on the goroutine that made the app (see Threading in the package doc) and returns when the app stops: nil once the last window is closed, the app's error (window.App.Err) when it failed, or the first error a Root's Frame returned. Before it returns, it cancels every running task of the roots (Root.Go); their OnDone is not called unless the roots' loop runs again. It does not close the app: call App.Close after it, which also removes the temporary files of drops.
 
 Run is RunWith(context.Background(), app, nil, roots...). An app that needs its own loop can do the same with Root.Step, Root.Deadline and an Access.
 

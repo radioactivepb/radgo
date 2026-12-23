@@ -13,6 +13,7 @@ import (
 // lock ending on its own) stops it.
 func ExampleWindow_LockPointer() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Viewer"})
 	if err != nil {
 		log.Fatal(err)
@@ -42,6 +43,7 @@ func ExampleWindow_LockPointer() {
 // with its hot spot in the middle, made again when the size changes.
 func ExampleApp_NewCursor() {
 	app := window.NewApp()
+	defer app.Close()
 	w, err := app.NewWindow(window.Options{Title: "Paint"})
 	if err != nil {
 		log.Fatal(err)

@@ -17,6 +17,7 @@
 // only when something changed:
 //
 //	app := window.NewApp()
+//	defer app.Close()
 //	w, _ := app.NewWindow(window.Options{Title: "hello"})
 //	th, _ := widget.NewTheme(widget.Light)
 //	root := widget.NewRoot(w, th)

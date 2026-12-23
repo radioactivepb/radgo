@@ -96,6 +96,9 @@ func NewIndex(fonts []Font, opts *IndexOptions) *Index {
 // package-level Match has it.
 func (x *Index) named(family string) []int {
 	k := foldKey(family)
+	if k == "" {
+		return nil // a blank name names no font, as for sameName
+	}
 	if at := x.byFamily[k]; len(at) > 0 {
 		return at
 	}
@@ -103,7 +106,8 @@ func (x *Index) named(family string) []int {
 }
 
 // foldKey maps s to a key that is equal for two names exactly when
-// sameName reports them equal (the package-level Match's comparison):
+// sameName reports them equal (the package-level Match's comparison),
+// and "" for a blank name, which sameName matches with nothing:
 // spaces are left out and each rune becomes the smallest rune of its
 // simple case folding orbit.
 func foldKey(s string) string {

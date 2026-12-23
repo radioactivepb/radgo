@@ -333,8 +333,12 @@ func (f *Font) hasOther(name string) bool {
 }
 
 // sameName reports whether two family names are the same but for case
-// and spaces: whether foldKey gives them one key, without allocating.
+// and spaces: whether foldKey gives them one key, without allocating. A
+// name of only spaces, or "", is the same as none.
 func sameName(a, b string) bool {
+	if strings.TrimLeft(a, " ") == "" {
+		return false
+	}
 	for {
 		a, b = strings.TrimLeft(a, " "), strings.TrimLeft(b, " ")
 		if a == "" || b == "" {

@@ -1,8 +1,11 @@
 package widget
 
 import (
+	"slices"
+
 	"git.radon.win/radon/radgo/radlib/image/colorspace"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // linkContrast is the least contrast ratio a link's colour has with the
@@ -50,6 +53,51 @@ func (t *Theme) linkColor(bg gfx.Color) gfx.Color {
 		}
 	}
 	return best
+}
+
+// relink draws the parts of links in bytes [a, b) of l again, where fill
+// (a selection or a find highlight, over page) has been drawn behind the
+// text and a link's colour cannot be read on it. l was drawn with its
+// top left at (x, y) and c for text without a colour. own reports
+// whether the colour of link span k is the theme's choice; a colour the
+// app chose is left as it is.
+func (t *Theme) relink(p *Painter, l *text.RichLayout, x, y float64, c gfx.Color, a, b int, fill, page gfx.Color, own func(k int) bool) {
+	for k := range l.Spans {
+		st := &l.Spans[k].Style
+		if st.Data == nil || st.Inline != nil {
+			continue
+		}
+		start := l.SpanStart(k)
+		lo, hi := max(a, start), min(b, start+len(l.Spans[k].Text))
+		if lo >= hi || !own(k) {
+			continue
+		}
+		bg := over(st.Background, over(fill, page))
+		if colorspace.Contrast(colorspace.FromColor(st.Color), colorspace.FromColor(bg)) >= linkContrast {
+			continue
+		}
+		// Only the colour differs, so the layout stands.
+		again := *l
+		again.Spans = slices.Clone(l.Spans)
+		again.Spans[k].Style.Color = t.linkColor(bg)
+		for _, r := range textRects(l, lo, hi) {
+			// Draw only the line the piece is on.
+			i := slices.IndexFunc(l.Lines, func(ln text.Line) bool { return ln.Y-ln.Ascent == r.Y })
+			line := *l.Layout
+			line.Lines = l.Lines[i : i+1]
+			again.Layout = &line
+			r.X, r.Y = r.X+x, r.Y+y
+			p.Save()
+			p.Clip(r)
+			// Without the old colour showing at the letters' edges. A
+			// translucent fill would add up, so it is not repeated.
+			if fill.A == 255 {
+				p.Fill(r, fill)
+			}
+			p.Text.DrawRich(p.Canvas, &again, x, y, c)
+			p.Restore()
+		}
+	}
 }
 
 // over returns c painted over the opaque colour bg.

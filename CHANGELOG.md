@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- cad/dwg (#11, Experimental): `Write` can make R2004 (AC1018) files, with the true colours of entities and layers, when `Options.Version` is the new `R2004`; `Read` finds the version itself, and `MaxFileSize` also limits what a file's compressed pages hold. R2004 is written from the ODA specification alone: **no AutoCAD has opened such a file yet**, and the points the specification leaves open are listed in the package's PROVENANCE.md. R2000 stays the default, and its files are the same byte for byte.
 - cad/drawing, cad/dxf, cad/dwg (#236, Experimental): a `Layer` can have a colour index, a true colour (DXF R2004 and later), a lineweight, a linetype, and be off, frozen, locked or not plotted; both formats write and read them. A layer that sets none of them is written as before. Read fills them in, so to give a layer that was read another colour, changing `Color` is not enough: reset its `ACI` too (to zero or the new index). Both readers report a DEFPOINTS layer as not plotted. Code that makes a `Layer` without field names, or prints one, must change.
 
 ## 0.4.0 (2026-12-23)

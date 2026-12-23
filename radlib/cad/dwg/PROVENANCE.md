@@ -134,8 +134,8 @@ used by the code, where the code uses it, and where it comes from.
 | DICTIONARYWDFLT adds the default entry (hard pointer) | tables.go `writeDict` | §20.4.45 p. 148 |
 | MLINESTYLE: name, description, BS flags, CMC fill, BD angles (radians), RC count, per element BD offset, CMC colour, BS linetype index | tables.go `writeMlinestyle` | §20.4.73 pp. 185-186; radians from the decoded R14 example (π/2) |
 | LAYOUT: plot settings fields (R2000: plot view name as T), layout fields; handles parent, xdic, block record, last viewport, base UCS, named UCS | tables.go `writeLayout` | §20.4.84 pp. 202-204 |
-| VIEWPORT (R2000): centre 3BD, width, height BD, target 3BD, direction 3BD, twist, view height, lens, front clip, back clip, snap angle BD, view centre, snap base, snap spacing, grid spacing 2RD, circle zoom BS, frozen layer count BL, status flags BL, style sheet TV, render mode RC, UCS at origin B, UCS per viewport B, UCS origin and axes 3BD, elevation BD, orthographic type BS; handles frozen layers, clip boundary, VP ENT HDR, named UCS, base UCS | layout.go `writeViewport`, `viewport` | §20.4.38 (after SHAPE §20.4.37, before ELLIPSE §20.4.39). The PDF was not at hand when this was written, so there is no page and the field order rests on AutoCAD's file: all 24 viewports in it decode to the values of the DXF it was made from and to the exact end their RL gives (see Observed) |
-| VP ENT HDR: entry, B on; handles control, xdic, xref block, viewport (soft pointer), next header | layout.go `writeVpent` | §20.4.70 (after its control object, §20.4.69); as for VIEWPORT, from AutoCAD's file |
+| VIEWPORT (R2000): centre 3BD, width, height BD, target 3BD, direction 3BD, twist, view height, lens, front clip, back clip, snap angle BD, view centre, snap base, snap spacing, grid spacing 2RD, circle zoom BS, frozen layer count BL, status flags BL, style sheet TV, render mode RC, UCS at origin B, UCS per viewport B, UCS origin and axes 3BD, elevation BD, orthographic type BS; handles frozen layers, clip boundary, VP ENT HDR, named UCS, base UCS | layout.go `writeViewport`, `viewport` | §20.4.38 pp. 133-135, checked against the PDF after the code was written from AutoCAD's file: same fields, same order. The spec calls the clip boundary a soft pointer; the null handle here has the code of a hard pointer. All 24 viewports in it decode to the values of the DXF it was made from and to the exact end their RL gives (see Observed) |
+| VP ENT HDR: entry, B on; handles control, xdic, xref block, viewport (soft pointer), next header | layout.go `writeVpent` | §20.4.70 pp. 183-184, its control object §20.4.69 pp. 182-183; checked against the PDF after the code was written from AutoCAD's file. The spec has the same fields, but calls the viewport a soft owner and the last handle the "previous vport ent header"; AutoCAD writes a soft pointer and the next header (see Observed) |
 | Viewport values: status flags 32992 and 49376 (32 UCS icon shown, 64 icon at origin, 128 fast zoom, 16384 scale locked, 32768 always on), circle zoom 1000, lens 50, snap and grid 10 | cad/internal/sheet, layout.go | Autodesk DXF Reference (VIEWPORT group 90), as cad/dxf writes them; AutoCAD keeps them |
 | Paper names such as ANSI_B_(17.00_x_11.00_Inches), plotter none_device | cad/internal/sheet | Names AutoCAD's own page setup shows; AutoCAD 2004 keeps those cad/dxf writes |
 | Root dictionary entries ACAD_GROUP, ACAD_LAYOUT, ACAD_MLINESTYLE, ACAD_PLOTSTYLENAME and their contents; layout and plot setting values | file.go `build`, tables.go | As cad/dxf writes them (Autodesk DXF Reference names); ACAD_PLOTSETTINGS (empty) added for the header's PLOTSETTINGS handle (§9 p. 78) |
@@ -178,20 +178,105 @@ no other DWG reader, its code or its documentation.
 |---|---|---|
 | Bit codes B, BB, RC, RS, RL, RD, BS, BL, BD, DD, BT, BE, H, T, MC, MS | bitread.go | §2.2-§2.13 pp. 7-15, as in "Bit-stream primitives" above; the reader tests decode the spec's worked examples (bits_test.go) |
 | A handle counter over 8 bytes is an error | bitread.go `handle` | A handle is at most 8 bytes in a 64-bit value; not stated in §2.13, which gives the 4-bit counter only |
-| Version ID: AC1015 read; other AC10xx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
+| Version ID: AC1015 and AC1018 read; other AC1xxx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
 | Section locators: 3 to 6 records accepted, records 0-2 required; header CRC checked for 5 records (XOR 0x3CC4) | read.go `parseFile` | §3.2.6 p. 20. The XOR values for other record counts are not used, so the CRC is not checked for them |
 | Header and object CRCs checked; object map and classes CRCs not checked | read.go | Header §9 p. 80 and objects §20.1 p. 101 have spec-checked seeds (see "Checksums"); the object map and classes seeds are known only from AutoCAD's files (see Observed), and `Read` does not depend on them. The strict test reader checks them |
 | Header variables read for INSUNITS, EXTMIN, EXTMAX and the table, dictionary and block record handles | read.go `readHeaderVars` | §9 pp. 70-80 (same order as header.go) |
 | Classes: item class ID 0x1F2 marks an entity class | read.go `parseFile`, `isEntity` | §10.1 p. 84 |
 | Fixed entity type codes (types 1-0x29 except 0, and 0x2C-0x2F, 0x4D, 0x4E) | read.go `isEntity` | §20.3 pp. 104-105 |
 | Object framing, EED, common entity and object data, reactor and xdictionary handles | read.go `readObject`, `common` | §20.1 pp. 100-101, §20.2 pp. 101-103, §20.4.1-2 pp. 106-108, §28 p. 261 |
-| Entities with a graphic image, a plot style handle (flags 11), "nolinks" set, or relative handle codes (above 5): unsupported | read.go | The spec gives these forms but Write never produces them, so the reader does not decode them (§20.4.1 p. 107, §2.13 p. 14) |
+| Entities with a graphic image, a plot style handle (flags 11), "nolinks" set, or, in R2000 files, relative handle codes (above 5): unsupported | read.go | The spec gives these forms but Write never produces them, so the reader does not decode them (§20.4.1 p. 107, §2.13 p. 14) |
 | Tables, block record, entity prescriptions | read.go | The same sections as the writer: LAYER §20.4.54, SHAPEFILE §20.4.56, LTYPE §20.4.58, control objects §20.4.51-67, BLOCK HEADER §20.4.52, LINE §20.4.21, CIRCLE §20.4.20, ARC §20.4.18, ELLIPSE §20.4.39, SPLINE §20.4.40, TEXT §20.4.3, 2D POLYLINE §20.4.16, VERTEX 2D §20.4.11, SEQEND §20.4.8, HATCH §20.4.75 |
 | Lineweight codes | read.go `style`, `readLayer` | lineweight.go (see Observed). On a layer any code but 0 to 23 reads as the default |
 | Layer states | read.go `readLayer` | tables.go `layerFlags`. A negative colour also reads as off, as DXF group 62 has it (Autodesk DXF Reference, LAYER); no such DWG file was seen |
 | Strings: Windows-1252 for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for Windows-1252. The DWG code page (§3.2.5) has no table in the spec, so it is not used |
 | Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
 | Limits: file size, object map entries, entities, vertices, decode work 4 x file size + 1 MiB | read.go | This package's choice (radlib hostile-input rule) |
+
+## R2004 (AC1018)
+
+Written from the spec alone: no R2004 file of AutoCAD was at hand, and no
+AutoCAD has opened one that `Write` made. What is not here is as in R2000.
+
+### Container
+
+| Item | Code | Source |
+|---|---|---|
+| Fields of the file header; the last 0x14 bytes from the number sequence | container.go `writeContainer`, `openContainer` | §4.1 pp. 22-24 |
+| Application version 25 at 0x11 | file2004.go `appVersion` | §4.1 p. 22 for the field; the value is what AutoCAD 2004 writes at the same place of an R2000 file (see Observed) |
+| Magic number sequence, seed 1, x 0x343FD + 0x269EC3, bits 16-23 | container.go `magic` | §4.1 p. 23; its 92 printed bytes in `TestMagic` |
+| File header data: 0x6C bytes, masked, again at the end of the file | container.go `writeContainer`, `maskFileData` | §4.1 pp. 23-24 |
+| CRC-32 of the file header data, seed 0, over its own four zero bytes too | container.go | §4.1 p. 24; the function of §2.14.2 pp. 16-18 is the IEEE CRC-32 of Go's hash/crc32 |
+| Page checksum: two sums modulo 0xFFF1, taken every 0x15B0 bytes | container.go `pageChecksum` | §4.2 p. 25; equal to Go's hash/adler32 for seed 1 (`TestPageChecksum`) |
+| System page: type 0x41630E3B page map, 0x4163003B section map; header of 0x14 bytes, checksum in two stages, a second header with zero sizes after the data; pages start at multiples of 0x20 and the space between them is filled from the number sequence | container.go `systemPage`, `pad` | §4.3 pp. 25-26 |
+| Section page map: number and size of each page, first page at 0x100, negative numbers for gaps with four more longs | container.go `openContainer`, `writeContainer` | §4.4 pp. 26-27 |
+| Section map: five longs, then descriptions of 0x60 bytes with the name, each followed by 16 bytes a page; numbers from count-1 down to 1, the empty section first as 0; pages of zeros may be missing | container.go `sectionMap`, `readSectionMap`, `section` | §4.5 pp. 27-28 |
+| Names, page sizes, which are compressed, their order in the map and in the file | file2004.go `assembleR2004`, container.go `streamOrder` | §4.5 pp. 29-30. Security, VBAProject and AppInfo are left out as optional (§16 p. 93, §19 p. 98), Signature as not written by the ODA |
+| Data page header: 0x20 bytes, masked with 0x4164536B xor the file offset, type 0x4163043B, checksum of the data, then of the header with it as the seed | container.go `dataPages`, `maskPageHeader`, `dataPage` | §4.6 pp. 30-31 |
+| Pages are stored whole, filled with zeros | container.go `dataPages` | §4.5 p. 28 |
+| Compression: opcodes, literal lengths, offsets | lz.go | §4.7 pp. 32-34; its worked lengths and offsets in `TestLzNumbers`. The match finder is this package's own |
+| Limits: pages decompress to at most 64 times the file plus 4 MiB, and to no more than MaxFileSize; each page is used once | container.go `maxExpansion` | This package's choice (radlib hostile-input rule) |
+
+### Sections
+
+| Item | Code | Source |
+|---|---|---|
+| Header, Classes: the sentinels, size and CRC of R2000 around the data | file.go `sizedSection` | §9 p. 70, §10.2 pp. 84-85 |
+| Classes: highest class number, two zero bytes and a true bit first; each class with its count of objects, version and two unknown longs; eight unknown bytes at the end | file.go, read.go `readClasses` | §10.1 p. 84, §10.2 pp. 84-85 |
+| AcDbObjects: the long 0x0DCA, then the objects | file2004.go | §20 p. 100; the value from Observed |
+| Handles: as the R2000 object map, offsets from the start of AcDbObjects | file2004.go | §23.2 p. 243 |
+| ObjFreeSpace | file2004.go `freeSpace` | §21.1 p. 241 |
+| Template: as in R2000 | file2004.go | §22 p. 242 |
+| AuxHeader, 123 bytes | file2004.go `auxHeader` | §27 pp. 259-260; the size is that of the one AutoCAD 2004 writes in R2000 files (see Observed) |
+| SummaryInfo, empty | file2004.go `summaryInfo` | §13 pp. 88-89 |
+| Preview, without an image | file.go `previewArea` | §14 pp. 90-91, and Observed for its size field |
+| FileDepList: no features, no files | file2004.go | §17 p. 95 |
+| RevHistory: three zero longs | file2004.go | §18.1 p. 97 |
+
+### Objects
+
+| Item | Code | Source |
+|---|---|---|
+| CMC: BS 0, BL value, RC flags for two names | bits.go `cmc`, `cmcValue`; bitread.go `cmc` | §2.11 p. 13 |
+| ENC, the colour of entities: flags 0x8000 RGB, 0x4000 colour object (a handle in the handle stream), 0x2000 transparency, and the index | bits.go `enc`; bitread.go `enc` | §2.11 p. 13. `Write` uses 0x8000 only |
+| True colours of layers and entities, and which entities get one (not index 7) | tables.go, entities.go | drawing.Layer and drawing.Style; as cad/dxf writes groups 62 and 420 |
+| Flag for a missing extension dictionary, after the reactor count; then no handle | object.go `noXdict`, `nullXdict` | §20.1 p. 101, §20.4.1 p. 106 |
+| Nolinks always 1, no previous and next handles | object.go `newEntity` | §20.4.1 p. 107, §20.4.2 p. 107 |
+| BLOCK HEADER: count of owned objects, and a hard owner handle for each in place of first and last | tables.go `writeBlockRecord`, `owned`; read.go `blockRecord` | §20.4.52 pp. 158-160 |
+| 2D POLYLINE: the same for its vertices | entities.go `polyline`; read.go | §20.4.16 pp. 116-117 |
+| HATCH: gradient fields first, all zero. `Read` refuses a gradient | entities.go `hatch`; read.go | §20.4.75 p. 188 |
+| LAYOUT: no plot view name but a plot view handle, three shade plot values, the count of viewports and a soft pointer to each | tables.go `writeLayout`; layout.go | §20.4.84 pp. 202-204 |
+| VIEWPORT: shade plot mode; frozen layers as soft pointers; no VP ENT HDR handle | layout.go | §20.4.38 p. 134 |
+| No VP ENT HDR objects and no control object for them | layout.go, header.go | §9 pp. 70-71 and 78: the header's handles of them are in files before R2004 only |
+| Header variables: a bit after LIMCHECK, three longs twice, CMC colours, no viewport entity handles, dictionaries for materials and colours, and SORTENTS to PROJECTNAME | header.go; read.go `readHeaderVars` | §9 pp. 70-80; the values from the Autodesk DXF Reference, HEADER ($SORTENTS 127, $INDEXCTL 0, $HIDETEXT 1, $XCLIPFRAME 0, $DIMASSOC 2, $HALOGAP 0, $OBSCOLOR 256, $INTERSECTIONCOLOR 257, $OBSLTYPE 0, $INTERSECTIONDISPLAY 0, $PROJECTNAME empty) |
+| Handle codes 6, 8, A and C, relative to the object | bitread.go `absolute` | §2.13 pp. 14-15; `Write` does not use them |
+
+### Open in R2004
+
+The spec does not settle these, or says two things. `Write` and `Read`
+take one reading, in unsettled.go unless another file is named, until
+files of AutoCAD 2004 show which is right.
+
+| Question | Taken here | Why it is open |
+|---|---|---|
+| The first byte of a CMC's value: how ByLayer, ByBlock, an index and an RGB value differ | 0, 1, 3 and 2 | §2.11 p. 13 only says "RGB value". These are the codes the same page gives for a transparency. **Most likely wrong**: layer colours, CECOLOR, and the colours of dimension and multiline styles depend on it. `Read` takes any other byte as RGB |
+| Whether 1 is added to the offset of a compressed copy | Yes in `Read`; `Write` makes only copies that read the same both ways, so its files do not depend on it but are larger than they could be | §4.7 pp. 32-34 adds nothing, but then the offset 0 would mean the byte not written yet; the R2007 variant adds 1 (§5.10.2 pp. 56-57) |
+| Size of the RGB value of an ENC | BL, first byte as in a CMC | §2.11 p. 13 says a BS, "last 24 bits", which a BS cannot hold |
+| The index beside a true colour in an ENC | Kept in the low bits | §2.11 p. 13 speaks of an index "if no flags were set" |
+| DIMCLRD, DIMCLRE, DIMCLRT of a DIMSTYLE | CMC | §20.4.68 p. 181 has BS, the header CMC for the same variables (§9 p. 77) |
+| Extra byte of the DIMSTYLE control object (tables.go) | Kept | Known from R2000 files only (see Observed) |
+| Whether the section page map lists its own page | Yes | §4.4 pp. 26-27 has an entry "for each section page", but names only the section map as a system page in it |
+| Page numbers of the two system pages | One is left out before them | §4.4 p. 27, "with a gap of 1" |
+| Which addresses in the file header data count from 0x100 (container.go) | Only the page map's | §4.1 p. 24 says so for that one alone |
+| "Section page amount" and "page array size" (container.go) | All pages, the last page number | §4.1 p. 24 gives the names only |
+| The unknown long of a section description | 1 | §4.5 p. 28 |
+| "Dwg Version" of a class | 0 | §10.2 p. 85 |
+| Strings of the summary information | The length counts the zero at the end | §13 p. 88 can be read both ways |
+| "Offset of the objects section" in ObjFreeSpace (container.go) | The file offset of its first page | §21.1 p. 241 |
+| Null handles for the dictionaries of materials and colours (header.go) | Null | The spec does not say whether they may be missing |
+| Literal length byte 0x0F (lz.go) | 18 | §4.7 p. 33 gives 0x01 to 0x0E as "4 to 0x12", which is one too many |
+| Length of the far copies 0x12-0x1F (lz.go, `Read` only) | Low four bits + 2 | §4.7 p. 32 says so, but then 0x18-0x1F could be the offset's high bit, as each other form has one job a bit; `Write` never makes them |
+| The bytes that fill the space between pages (container.go) | The sequence from its start each time | §4.3 p. 26 does not say where it starts |
 
 ## Other sources
 

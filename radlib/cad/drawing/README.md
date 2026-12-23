@@ -795,7 +795,8 @@ type Layer struct {
     ACI int
     // TrueColor also writes Color as a 24-bit colour, in DXF files of
     // R2004 and later. Unlike [Style].TrueColor, it is written with every
-    // index, 7 too. DWG files (R2000) hold only the index.
+    // index, 7 too. An R2004 DWG file holds only the true colour, and an
+    // R2000 one only the index.
     TrueColor bool
     // Lineweight is the plotted line weight in 1/100 mm of the entities
     // whose weight is LineweightByLayer. Values that are not one of
@@ -1139,8 +1140,8 @@ type Style struct {
     // ACIByBlock or ACIByLayer. Zero, and any other value outside those,
     // means the index nearest to Color ([NearestACI]).
     ACI int
-    // TrueColor also writes Color as a 24-bit colour (DXF group 420, in
-    // R2004 and later files). It is ignored when the index is 7.
+    // TrueColor also writes Color as a 24-bit colour (DXF group 420), in
+    // DXF and DWG files of R2004 and later. It is ignored when the index is 7.
     TrueColor bool
     // LineWidth is meant as a constant polyline width, in drawing units.
     // cad/dxf does not write it yet (every polyline is a hairline, group

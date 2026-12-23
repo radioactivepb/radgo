@@ -321,10 +321,16 @@ func TestProcCwdAndArgs(t *testing.T) {
 		t.Errorf("Cwd = %q, want %q", got, dir)
 	}
 	p, err := Find(g.PID())
+	// Linux tells Start that the program runs a moment before
+	// /proc/PID/cmdline has its arguments.
+	for end := time.Now().Add(10 * time.Second); err == nil && len(p.Args) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+		p, err = Find(g.PID())
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.Args[1:], c.Args[1:]) {
+	if len(p.Args) == 0 || !reflect.DeepEqual(p.Args[1:], c.Args[1:]) {
 		t.Errorf("Args = %q, want %q", p.Args, c.Args)
 	}
 	if p.PPID != os.Getpid() {

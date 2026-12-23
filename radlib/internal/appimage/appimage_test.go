@@ -49,6 +49,7 @@ func TestPath(t *testing.T) {
 	img := "/home/u/Downloads/Pad.AppImage"
 	regular := map[string]fs.FileMode{img: 0o755, "/home/u/link": fs.ModeSymlink | 0o777,
 		"/tmp/appimage_extracted_0123abcd": fs.ModeDir | 0o700, "/var/t/appimage_extracted_ff": fs.ModeDir | 0o700,
+		"/home/u/t/appimage_extracted_ff":  fs.ModeDir | 0o700,
 		"/tmp/appimage_extracted_0badc0de": fs.ModeSymlink | 0o777}
 	ex := func(dir string, more ...string) map[string]string {
 		m := map[string]string{"APPIMAGE": img, "APPDIR": dir}
@@ -84,6 +85,10 @@ func TestPath(t *testing.T) {
 		{"extracted folder a symlink", ex("/tmp/appimage_extracted_0badc0de"), "/tmp/appimage_extracted_0badc0de/pad", regular, "", false},
 		{"inherited from an extracted AppImage", ex("/tmp/appimage_extracted_0123abcd"), "/home/u/pad/pad", regular, "", false},
 		{"APPDIR through a link", map[string]string{"APPIMAGE": img, "APPDIR": "/home/u/tmp/.mount_PadAbC"}, "/var/home/u/tmp/.mount_PadAbC/usr/bin/pad", regular, "", true},
+		{"APPDIR inside the mount", ex("/tmp/.mount_PadAbC/usr"), "/tmp/.mount_PadAbC/usr/bin/pad", regular, "", true},
+		{"APPDIR inside another mount", ex("/tmp/with space/usr"), "/tmp/with space/usr/pad", regular, "", false},
+		{"APPDIR inside the extracted folder", ex("/tmp/appimage_extracted_0123abcd/usr"), "/tmp/appimage_extracted_0123abcd/usr/bin/pad", regular, "", true},
+		{"extract-and-run, TMPDIR through a link", ex("/home/u/t/appimage_extracted_ff", "TMPDIR", "/home/u/t"), "/var/home/u/t/appimage_extracted_ff/pad", regular, "", true},
 		{"not linux", ok, "/tmp/.mount_PadAbC/pad", regular, "freebsd", false},
 	}
 	for _, tt := range tests {
@@ -91,9 +96,20 @@ func TestPath(t *testing.T) {
 		if tt.goos != "" {
 			s.goos = tt.goos
 		}
-		p, got := s.path()
+		p, _, got := s.path()
 		if got != tt.want || (got && p != tt.env["APPIMAGE"]) {
 			t.Errorf("%s: path() = %q, %v; want %v", tt.name, p, got, tt.want)
+		}
+	}
+}
+
+// TestInside: Executable must not fall back to an executable that is gone
+// when the AppImage ends, but must for an inherited $APPDIR.
+func TestInside(t *testing.T) {
+	env := map[string]string{"APPIMAGE": "/a/moved.AppImage", "APPDIR": "/tmp/.mount_PadAbC"}
+	for exe, want := range map[string]bool{"/tmp/.mount_PadAbC/usr/bin/pad": true, "/usr/bin/pad": false} {
+		if _, inside, ok := fake(env, exe, nil).path(); ok || inside != want {
+			t.Errorf("%s: inside %v, ok %v; want %v, false", exe, inside, ok, want)
 		}
 	}
 }
@@ -101,12 +117,12 @@ func TestPath(t *testing.T) {
 func TestPathErrors(t *testing.T) {
 	s := fake(map[string]string{"APPIMAGE": "/a/P.AppImage", "APPDIR": "/tmp/.mount_PadAbC"}, "/tmp/.mount_PadAbC/p", map[string]fs.FileMode{"/a/P.AppImage": 0o755})
 	s.exe = func() (string, error) { return "", errors.New("no proc") }
-	if _, ok := s.path(); ok {
+	if _, _, ok := s.path(); ok {
 		t.Error("exe error: trusted APPIMAGE")
 	}
 	s = fake(map[string]string{"APPIMAGE": "/a/P.AppImage", "APPDIR": "/tmp/.mount_PadAbC"}, "/tmp/.mount_PadAbC/p", map[string]fs.FileMode{"/a/P.AppImage": 0o755})
 	s.mountinfo = func() ([]byte, error) { return nil, errors.New("no proc") }
-	if _, ok := s.path(); ok {
+	if _, _, ok := s.path(); ok {
 		t.Error("mountinfo error: trusted APPIMAGE")
 	}
 }

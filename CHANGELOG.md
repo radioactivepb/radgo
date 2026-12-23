@@ -16,7 +16,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.3.1)
 
 ### RadLib
-- sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157).
+- sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157). A program whose own AppImage was moved or deleted while it runs now gets an error instead of registering a path that does not exist. A wrong entry that sys/assoc already wrote stays until the program calls `Unregister` and `Register` again.
+- app/install, app/update: a program is known to run from an AppImage also when the temporary folder is reached through a link with `--appimage-extract-and-run`, and when the AppImage's start script sets `APPDIR` to a folder inside it (#157).
 
 ## 0.3.0 (2026-12-22)
 

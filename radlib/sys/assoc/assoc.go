@@ -69,7 +69,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -251,16 +250,16 @@ func optionSafe(target string) string {
 	return target
 }
 
-func (a App) exec() []string {
+func (a App) exec() ([]string, error) {
 	if len(a.Exec) > 0 {
-		return a.Exec
+		return a.Exec, nil
 	}
 	// Inside an AppImage, register the image, not the mounted binary.
 	exe, err := appimage.Executable()
 	if err != nil {
-		return []string{filepath.Base(os.Args[0])}
+		return nil, fmt.Errorf("assoc: App.Exec is empty: %w", err)
 	}
-	return []string{exe}
+	return []string{exe}, nil
 }
 
 // Register is RegisterContext with context.Background(): on Linux each

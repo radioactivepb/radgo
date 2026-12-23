@@ -230,7 +230,7 @@ func TestEmojiPresentation(t *testing.T) {
 	}{
 		{"a", presNone}, {"❤", presNone}, {"1", presNone}, {"é", presNone},
 		{"😀", presDefault}, {"🇯🇵", presDefault}, {"🇯", presNone},
-		{"❤️", presColor}, {"1️⃣", presColor}, {"👍🏽", presColor}, {"👩‍🚀", presColor},
+		{"❤️", presColor}, {"1️⃣", presKeycap}, {"#️⃣", presKeycap}, {"1\ufe0f", presColor}, {"❤️⃣", presColor}, {"👍🏽", presColor}, {"👩‍🚀", presColor},
 		{"😀︎", presText}, {"क्‍ष", presNone},
 	} {
 		if got := emojiPresOf([]rune(tc.s)); got != tc.want {
@@ -396,4 +396,25 @@ func BenchmarkEmojiText(b *testing.B) {
 		r = doc.render(gfx.NewSurface(200, 200))
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(r.work), "ns/unit")
+}
+
+// Apple's emoji font has a plain glyph for the digit of a keycap and a
+// colour one for the whole. The digit alone, also with U+FE0F, comes from
+// the text font.
+func TestSystemKeycap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans the system's fonts")
+	}
+	fonts := SystemFonts()
+	if len(glyphs(buildText(t, `<text y="50">😀</text>`, &Options{Fonts: fonts}))) != 1 {
+		t.Skip("no colour emoji font installed")
+	}
+	for _, tc := range []struct {
+		text string
+		n    int
+	}{{"1\ufe0f\u20e3", 1}, {"a#\ufe0f\u20e3 *\ufe0f\u20e3", 2}, {"😀1\ufe0f\u20e3", 2}, {"1", 0}, {"12", 0}} {
+		if n := len(glyphs(buildText(t, `<text y="50">`+tc.text+`</text>`, &Options{Fonts: fonts}))); n != tc.n {
+			t.Errorf("%+q: %d colour glyphs, want %d", tc.text, n, tc.n)
+		}
+	}
 }

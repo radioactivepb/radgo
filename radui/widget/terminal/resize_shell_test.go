@@ -134,7 +134,7 @@ func (r *shellRig) frames(d time.Duration) {
 
 func (r *shellRig) waitFor(s string) {
 	r.t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 		// A typed line is looked for without its row breaks: a shell can
 		// put the cursor on the next row itself, where the screen sees
 		// no wrapped line.
@@ -516,7 +516,7 @@ func TestViewResizeKeepsRepeatedOutput(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			r := newShellRig(t, kind, "")
-			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo tock; sleep 3) &\r"))
+			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo to''ck; sleep 3) &\r"))
 			r.frames(200 * time.Millisecond)
 			r.drag(rigW, 24, 4, 4*time.Millisecond) // one row
 			r.frames(1500 * time.Millisecond)

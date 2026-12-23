@@ -1,0 +1,249 @@
+package widget
+
+import (
+	"slices"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+)
+
+// richAccess is what a RichEditor keeps for assistive technologies.
+type richAccess struct {
+	// links are the links' starts and the keys of their nodes, in order.
+	// An edit moves them with the text, so that a link keeps its node,
+	// and with it a screen reader's place, while others are typed.
+	links []axLink
+	next  int // the next key
+
+	// runs and spans are built once for each revision of the text.
+	built bool
+	rev   uint64
+	runs  []a11y.TextRun // Link is a span's index plus 1
+	spans []axSpan
+}
+
+type axLink struct{ at, key int }
+
+// axSpan is one link: its text, its node's key and its target.
+type axSpan struct {
+	start, end, key int
+	target          any
+}
+
+// shift moves the links for an edit of text[a:b] into n bytes. A link
+// that started in the text replaced is a new one.
+func (ax *richAccess) shift(a, b, n int) {
+	out := ax.links[:0]
+	for _, l := range ax.links {
+		switch {
+		case l.at >= b:
+			l.at += n - (b - a)
+		case l.at > a:
+			continue
+		}
+		out = append(out, l)
+	}
+	ax.links = out
+}
+
+// key returns the node key of the link that starts at byte at.
+func (ax *richAccess) key(at int) int {
+	i, ok := slices.BinarySearchFunc(ax.links, at, func(l axLink, at int) int { return l.at - at })
+	if ok {
+		return ax.links[i].key
+	}
+	k := ax.next
+	ax.next++
+	ax.links = slices.Insert(ax.links, i, axLink{at, k})
+	return k
+}
+
+// buildAccess makes the runs of the current text.
+func (e *RichEditor) buildAccess() {
+	ax := &e.ax
+	rev := e.area.ed.rev
+	if ax.built && ax.rev == rev {
+		return
+	}
+	ax.built, ax.rev = true, rev
+	ax.runs, ax.spans = nil, nil
+	var kept []axLink // the links still there
+	var last any      // the target of the link the text before is in
+	t := e.area.ed.text
+	for i, a := 0, 0; i < len(e.doc.paras); i++ {
+		b := len(t)
+		if k := strings.IndexByte(t[a:], '\n'); k >= 0 {
+			b = a + k
+		}
+		var block a11y.TextRun
+		switch f := e.doc.paras[i]; {
+		case f.Kind == BlockHeading:
+			block.Heading = f.Level
+		case f.Source, f.Kind == BlockCode:
+			block.Block = a11y.TextBlockCode
+		case f.Kind == BlockItem && f.Ordered:
+			block.Block = a11y.TextBlockNumbered
+		case f.Kind == BlockItem:
+			block.Block = a11y.TextBlockBulleted
+		case f.Quote:
+			block.Block = a11y.TextBlockQuote
+		}
+		if block.Block == a11y.TextBlockCode {
+			block.Attrs = a11y.TextCode
+		}
+		var bad [][2]int // the marked text, in the paragraph
+		if e.area.ed.styler != nil {
+			for _, m := range e.marksOf(i, t[a:b]) {
+				if m.Wavy.A != 0 {
+					bad = append(bad, [2]int{a + m.Start, a + m.End})
+				}
+			}
+		}
+		add := func(from, to int, attrs a11y.TextAttr, link int) {
+			// Split where the marks start and end.
+			for from < to {
+				end, marked := to, a11y.TextAttr(0)
+				for _, m := range bad {
+					if m[0] <= from && from < m[1] {
+						end, marked = min(end, m[1]), a11y.TextMisspelled
+					} else if from < m[0] {
+						end = min(end, m[0])
+					}
+				}
+				r := block
+				r.Start, r.End, r.Attrs, r.Link = from, end, block.Attrs|attrs|marked, uint64(link)
+				if r.Attrs != 0 || r.Link != 0 || r.Heading != 0 || r.Block != 0 {
+					ax.runs = append(ax.runs, r)
+				}
+				from = end
+			}
+		}
+		pos := a
+		for _, r := range e.doc.runsIn(a, b) {
+			from, to := max(r.start, a), min(r.end, b)
+			if from > pos {
+				add(pos, from, 0, 0)
+				last = nil
+			}
+			var attrs a11y.TextAttr
+			if r.f&FormatBold != 0 {
+				attrs |= a11y.TextBold
+			}
+			if r.f&FormatItalic != 0 {
+				attrs |= a11y.TextItalic
+			}
+			if r.f&FormatStrikethrough != 0 {
+				attrs |= a11y.TextStrikethrough
+			}
+			if r.f&FormatCode != 0 {
+				attrs |= a11y.TextCode
+			}
+			link := 0
+			if r.link != nil {
+				n := len(ax.spans)
+				if n > 0 && ax.spans[n-1].end == from && last != nil && linkEq(last, r.link) {
+					ax.spans[n-1].end = to
+					link = n
+				} else {
+					key := ax.key(from)
+					kept = append(kept, axLink{from, key})
+					ax.spans = append(ax.spans, axSpan{from, to, key, r.link})
+					link = n + 1
+				}
+			}
+			last = r.link
+			add(from, to, attrs, link)
+			pos = to
+		}
+		if pos < b {
+			add(pos, b, 0, 0)
+			last = nil
+		}
+		a, last = min(b+1, len(t)), nil
+	}
+	ax.links = kept
+}
+
+// access adds the text's runs and a node for each link to the editing
+// area's node (richHook).
+func (e *RichEditor) access(c *AccessContext) {
+	n := c.Node
+	if n.Text == nil || e.area.ed.password {
+		return
+	}
+	e.buildAccess()
+	ax := &e.ax
+	runs := slices.Clone(ax.runs)
+	ids := make([]uint64, len(ax.spans))
+	t := e.area.ed.text
+	wr := e.area.WindowRect()
+	for k, s := range ax.spans {
+		box := linkBox(n.Text.Lines, s.start, s.end)
+		if !box.Empty() {
+			box.X, box.Y = box.X-wr.X, box.Y-wr.Y
+		}
+		v := c.Virtual(s.key, box)
+		v.Role = a11y.RoleLink
+		v.Name = strings.ReplaceAll(t[s.start:s.end], "\u2028", " ")
+		if url, ok := s.target.(string); ok {
+			v.Description = url
+		}
+		if e.OnLink != nil {
+			v.Actions = []a11y.Action{a11y.Click}
+		}
+		ids[k] = v.ID
+	}
+	for i := range runs {
+		if l := runs[i].Link; l != 0 {
+			runs[i].Link = ids[l-1]
+		}
+	}
+	n.Text.Runs = runs
+}
+
+// accessFollow carries out a request on the link node key.
+func (e *RichEditor) accessFollow(key int, r a11y.Request) bool {
+	if r.Kind != a11y.DoAction || r.Action != a11y.Click || e.OnLink == nil {
+		return false
+	}
+	e.buildAccess()
+	for _, s := range e.ax.spans {
+		if s.key == key {
+			e.OnLink(s.target)
+			return true
+		}
+	}
+	return false
+}
+
+// linkBox is the box, in window coordinates, of text[a:b] as laid out in
+// lines, which are in order.
+func linkBox(lines []a11y.TextLine, a, b int) (box gfx.Rect) {
+	i, _ := slices.BinarySearchFunc(lines, a, func(l a11y.TextLine, a int) int { return l.End - a })
+	for ; i < len(lines) && lines[i].Start < b; i++ {
+		l := &lines[i]
+		lo, hi := 0.0, 0.0
+		first := true
+		for o := max(a, l.Start); o <= min(b, l.End); o++ {
+			k := o - l.Start
+			if k >= len(l.X) || l.X[k] != l.X[k] { // NaN: inside a cluster
+				continue
+			}
+			if first {
+				lo, hi, first = l.X[k], l.X[k], false
+			}
+			lo, hi = min(lo, l.X[k]), max(hi, l.X[k])
+		}
+		if first || hi <= lo {
+			continue
+		}
+		r := gfx.Rect{X: lo, Y: l.Bounds.Y, W: hi - lo, H: l.Bounds.H}
+		if box.Empty() {
+			box = r
+		} else {
+			box = union(box, r)
+		}
+	}
+	return box
+}

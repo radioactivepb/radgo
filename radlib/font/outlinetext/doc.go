@@ -32,6 +32,13 @@
 // in several polygons is therefore taken from a fine raster of its pieces
 // together, with hairlines up to Options.TouchEps closed (assemble.go).
 //
+// Some programs write every ring as a polygon of its own. A polygon inside
+// another one of the same Key without touching it cuts a hole in it, one
+// inside that hole is ink again, and so on. A hole is cut in every copy of
+// an outline drawn twice for bold, but a counter that is itself drawn
+// twice, or one in an island that touches the edge of the hole around it,
+// may be filled.
+//
 // Filled shapes that are not text (hatch dots, arrowheads, symbols) are
 // mostly rejected before scoring by two font-independent shape facts: a
 // template is tried only on a cluster with as many counters (holes) and a
@@ -53,17 +60,22 @@
 // # Untrusted input
 //
 // Work grows with the number of glyph-sized shapes. Before a template is
-// rasterised for a shape, the share of its box each one fills is
-// compared, so solid blobs, dots and squares (grids, hatching, filled
-// symbols) are tried only against the few solid glyphs: a row of 1,000
-// small squares takes milliseconds instead of seconds. A page can still
-// hold up to Options.MaxPolys glyph-like shapes, so bound the time with
+// rasterised for a shape, the share of its box each one fills is compared,
+// so solid blobs, dots and squares (grids, hatching, filled symbols) are
+// tried only against the few solid glyphs: a row of 1,000 small squares
+// takes milliseconds instead of seconds. A page can still hold up to
+// Options.MaxPolys glyph-like shapes, so bound the time with
 // RecognizeContext and a deadline. Comparing the outlines of polygons
-// whose boxes touch has a work limit, reached after a second or two, or
-// about ten on shapes made to be slow; past it, and for two polygons with
-// very many edges side by side, polygons whose boxes touch are taken to
-// touch. A deadline that passes during that work stops it within some
-// hundredths of a second, plus the time to go over one pair of polygons.
+// whose boxes touch has a work limit, but shapes made to be slow can still
+// take many seconds (20,000 squares one inside the other took about 7 on
+// one machine, more on a busy one), so do not rely on it in place of a
+// deadline. Past it, and for two polygons with very many edges side by
+// side, polygons whose boxes touch are joined without a look at their
+// outlines, and one whose box is inside another's makes the whole shape
+// even-odd: a counter that is a polygon of its own is still a hole, but
+// shapes that only lean over each other are not told apart. A deadline
+// that passes during that work stops it within some hundredths of a
+// second, plus the time to go over one pair of polygons.
 //
 // # Status
 //

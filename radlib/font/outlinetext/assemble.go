@@ -210,8 +210,8 @@ func inkHull(b *bitmap) float64 {
 
 // maxTouchWork is the most edge pairs a toucher compares for two polygons,
 // and maxTouchTotal the most work, in edges visited and pairs compared, for
-// a call of Recognize: a second or two, and up to ten for shapes made to be
-// slow. Past either, polygons whose boxes touch count as touching.
+// a call of Recognize: a few seconds, or more for shapes made to be slow.
+// Past either, two polygons whose boxes touch are ringsUnsure.
 const (
 	maxTouchWork  = 1 << 16
 	maxTouchTotal = 1 << 27
@@ -245,6 +245,7 @@ const (
 	ringsApart  contact = iota
 	ringsTouch          // edges cross or come within reach
 	ringsInside         // one in the ink of the other, clear of its edges
+	ringsUnsure         // boxes touch; the edges are too much work to compare
 )
 
 // rounding is how far apart edges in box b that were meant to coincide can
@@ -263,7 +264,7 @@ func boxInside(a, b [4]float64) bool {
 // other, such as "AV" or "7.", into one shape.
 func (t *toucher) rings(p, q [][]drawing.Point, a, b [4]float64, eps float64) contact {
 	if t.work >= maxTouchTotal {
-		return ringsTouch
+		return ringsUnsure
 	}
 	from := t.work
 	defer func() { t.step += t.work - from }()
@@ -285,7 +286,7 @@ func (t *toucher) rings(p, q [][]drawing.Point, a, b [4]float64, eps float64) co
 	}
 	ep, eq := near(p), near(q)
 	if tooManyPairs(len(ep), len(eq)) {
-		return ringsTouch
+		return ringsUnsure
 	}
 	t.work += len(ep) * len(eq)
 	for _, e := range ep {

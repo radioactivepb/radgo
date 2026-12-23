@@ -405,6 +405,11 @@ func bbox(pts []drawing.Point) [4]float64 {
 	return b
 }
 
+// maxAround is the most polygons one hole is cut in: the copies of a
+// letter's outline drawn over each other. It bounds the work on hostile
+// input.
+const maxAround = 4
+
 // makeBlobs unions touching polygons of the same key into connected blobs.
 func (r *rec) makeBlobs() {
 	n := len(r.polys)
@@ -446,9 +451,13 @@ func (r *rec) makeBlobs() {
 	}
 	sort.Slice(idx, func(a, b int) bool { return bbs[idx[a]][0] < bbs[idx[b]][0] })
 	// A polygon inside another one without touching it cuts a hole in it, as
-	// a ring of its own would: some callers pass each ring as a polygon.
-	depth := make([]int, n)  // how many polygons polygon i lies inside
-	around := make([]int, n) // the innermost of them
+	// a ring of its own would: some callers pass each ring as a polygon. One
+	// inside a hole is ink again, and so on, so what counts is how many
+	// levels deep a polygon lies, not in how many others: a letter drawn
+	// twice for bold has two outlines on one level.
+	level := make([]int, n)
+	around := make([][]int, n) // the polygons it lies inside one level up, at most maxAround
+	unsure := make([]bool, n)  // it may be a hole in another, see ringsUnsure
 	touch := &toucher{rec: r}
 	for a, i := range idx {
 		if a%1024 == 0 && r.stopped() {
@@ -465,30 +474,33 @@ func (r *rec) makeBlobs() {
 			if r.polys[i].Key != r.polys[j].Key || bbs[j][1] > bbs[i][3]+e || bbs[i][1] > bbs[j][3]+e {
 				continue
 			}
-			in, out := j, i
-			if boxInside(bbs[i], bbs[j]) {
-				in, out = i, j
-			}
-			nested := boxInside(bbs[in], bbs[out])
+			// idx is in order of the left sides, so j is never around i, and
+			// level[i] is final: all that lies around i came before it.
+			nested := boxInside(bbs[j], bbs[i])
 			if !nested && find(i) == find(j) {
 				continue
 			}
-			switch touch.rings(r.polys[in].Rings, r.polys[out].Rings, bbs[in], bbs[out], e) {
+			switch touch.rings(r.polys[j].Rings, r.polys[i].Rings, bbs[j], bbs[i], e) {
 			case ringsApart:
 				continue
+			case ringsUnsure:
+				if nested { // else neither is a hole in the other
+					unsure[j] = true
+				}
 			case ringsInside:
 				if !nested {
 					break
 				}
-				if depth[in] == 0 || boxInside(bbs[out], bbs[around[in]]) {
-					around[in] = out
+				if l := level[i] + 1; l > level[j] {
+					level[j], around[j] = l, append(around[j][:0], i)
+				} else if l == level[j] && len(around[j]) < maxAround {
+					around[j] = append(around[j], i)
 				}
-				depth[in]++
 			}
 			par[find(i)] = find(j)
 		}
 	}
-	cuts := func(i int) bool { return depth[i]%2 == 1 && depth[around[i]]%2 == 0 }
+	cuts := func(i int) bool { return level[i]%2 == 1 }
 	groups := map[int][]int{}
 	var order []int
 	for i := 0; i < n; i++ {
@@ -509,17 +521,31 @@ func (r *rec) makeBlobs() {
 			b.bb[0], b.bb[1] = math.Min(b.bb[0], bbs[i][0]), math.Min(b.bb[1], bbs[i][1])
 			b.bb[2], b.bb[3] = math.Max(b.bb[2], bbs[i][2]), math.Max(b.bb[3], bbs[i][3])
 		}
-		at := map[int]int{} // index in b.ink of each polygon that is ink
+		rings, sure := 0, true
 		for _, i := range g {
-			if !cuts(i) {
-				at[i] = len(b.ink)
-				b.ink = append(b.ink, []int{i})
-			}
+			rings += len(r.polys[i].Rings)
+			sure = sure && !unsure[i]
 		}
-		for _, i := range g {
-			if cuts(i) {
-				k := at[around[i]]
-				b.ink[k] = append(b.ink[k], i)
+		if !sure && rings <= maxShapeRings {
+			// Which polygons are holes is not known: all of them are one
+			// shape by the even-odd rule, where a hole is one either way.
+			// With more rings it is no letter, and as one shape it would
+			// be drawn over every template (see shapeChecked).
+			b.ink = [][]int{g}
+		} else {
+			at := map[int]int{} // index in b.ink of each polygon that is ink
+			for _, i := range g {
+				if !cuts(i) {
+					at[i] = len(b.ink)
+					b.ink = append(b.ink, []int{i})
+				}
+			}
+			for _, i := range g {
+				if cuts(i) {
+					for _, o := range around[i] {
+						b.ink[at[o]] = append(b.ink[at[o]], i)
+					}
+				}
 			}
 		}
 		w, h := b.bb[2]-b.bb[0], b.bb[3]-b.bb[1]
@@ -1156,41 +1182,6 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 		}
 	}
 	f := r.faces[fbest]
-	votes := 0.0
-	for _, v := range faceScore {
-		votes += v
-	}
-	if len(ems) <= maxVoteless && votes < clearVote*float64(len(ems)) {
-		// Too few letters for a vote: the face that fits one shape best at
-		// its own size can be the wrong one ("1" as a bold "l"). Read the
-		// line with every face and keep what explains it best.
-		var best []Run
-		bestTotal := 0.0
-		for fi := range r.faces {
-			runs, total := r.readFace(cl, a, r.faces[fi], em, base, maxH)
-			if fi == fbest {
-				total += 1e-9 // the voted face wins a draw
-			}
-			if total > bestTotal {
-				best, bestTotal = runs, total
-			}
-		}
-		return best, bestTotal
-	}
-	return r.readFace(cl, a, f, em, base, maxH)
-}
-
-// maxVoteless is the most letters a line may have for every face to be
-// tried on it.
-const maxVoteless = 4
-
-// clearVote is the mean score from which the voted face is trusted
-// however few letters voted.
-const clearVote = 0.85
-
-// readFace reads a line's clusters with one face at em size em, and at the
-// size that makes its tallest clusters, of height maxH, capitals.
-func (r *rec) readFace(cl []*framed, a float64, f *face, em, base, maxH float64) ([]Run, float64) {
 	// The size-free pass can read a line of capitals as a larger line of
 	// lower case (SOV1 as "sov", dropping the 1), most often when the
 	// drawing's font is not available. Also try the size that makes the

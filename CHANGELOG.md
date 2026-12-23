@@ -134,7 +134,9 @@ Branch `v0.4`.
 - widget/lspedit: a file opened just after the language server ended gets its features when the server is back (#205).
 - window (Wayland): a drop that cannot be read is no longer reported to its source as done, after which the source of a move may delete the file (#207). A second drag ends an unfinished first one with a `DragEndEvent` (#208).
 
-## Unreleased (0.3.2)
+## 0.3.2 (2026-12-23)
+
+Fixes for 0.3.1. Release notes: [release/v0.3.2-notes.md](release/v0.3.2-notes.md).
 
 ### RadLib
 - NOTICE now carries the notices of LittleCMS 2 (image/icc), libavif (image/avif) and libyaml (encoding/yaml), whose ports have been in the library since before 0.3, and points to the notices kept in sys/ffi/dynlink and text/textenc. Programs that ship NOTICE should take the new copy.

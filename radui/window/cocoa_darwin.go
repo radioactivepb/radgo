@@ -384,6 +384,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	if cw == nil && b.nativeKeys(ev, typ) {
 		return
 	}
+	if cw != nil && typ == evKeyDown {
+		b.menus.setNative(false) // pollState may not have seen it close yet
+	}
 	if b.ownDragEvent(ev, typ) || b.edgeDragEvent(ev, typ) {
 		return
 	}

@@ -1,0 +1,142 @@
+//go:build darwin
+
+package window
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
+
+// TestCocoaDragSelfE2E drags text and a picture, which other apps could
+// take too, with the real pointer and drops them on the window they came
+// from: the app goes on running while the pointer is over its window, and
+// gets the drop, also after a detour over the desktop (#123).
+func TestCocoaDragSelfE2E(t *testing.T) {
+	needE2E(t)
+	testutil.NeedMouse(t)
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewNRGBA(image.Rect(0, 0, 100, 60))); err != nil {
+		t.Fatal(err)
+	}
+	const utf8 = "text/plain;charset=utf-8"
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "drag in me", Width: 400, Height: 300, Positioned: true, ScreenX: 60, ScreenY: 120})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(200, 220, 255, 255))
+		w.Present()
+		cw := w.be.(*cocoaWindow)
+		at := func(x, y float64) [2]float64 {
+			pool := darwin.PoolPush()
+			defer darwin.PoolPop(pool)
+			cr := cw.win.SendRect("contentRectForFrameRect:", cw.win.SendRect("frame"))
+			ph, _ := primaryScreenHeight()
+			return [2]float64{cr.Origin.X + x, ph - (cr.Origin.Y + cr.Size.H) + y}
+		}
+		var (
+			evs     []Event
+			started bool
+			accept  string
+			longest time.Duration
+		)
+		run := func(d time.Duration) {
+			for end := time.Now().Add(d); time.Now().Before(end); {
+				from := time.Now()
+				polled := a.PollTimeout(10 * time.Millisecond)
+				longest = max(longest, time.Since(from))
+				for ev := range polled {
+					evs = append(evs, ev)
+					switch e := ev.(type) {
+					case PointerEvent:
+						if e.Kind == PointerMove && !started && len(cw.held) > 0 {
+							started = w.StartDrag(map[string][]byte{"text/plain": []byte("row"), "image/png": pic.Bytes()})
+							if !started {
+								t.Error("StartDrag refused")
+							}
+						}
+					case DropEvent:
+						if e.Kind == DropEnter || e.Kind == DropMove {
+							w.AcceptDrop(accept)
+						}
+					}
+				}
+			}
+		}
+		run(500 * time.Millisecond)
+		from, to, out := at(100, 60), at(300, 200), at(520, 150)
+		for _, tc := range []struct {
+			name   string
+			path   [][2]float64
+			accept string
+			data   string
+			live   bool // the app never stands still
+		}{
+			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", true},
+			{"picture", [][2]float64{from, at(130, 80), to}, "image/png", pic.String(), true},
+			{"refused", [][2]float64{from, at(130, 80), to}, "", "", true},
+			{"out and back", [][2]float64{from, out, to}, utf8, "row", false},
+			{"out and back, refused", [][2]float64{from, out, to}, "", "", false},
+			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", true},
+		} {
+			evs, started, longest, accept = nil, false, 0, tc.accept
+			testutil.DragMouse(run, tc.path...)
+			run(500 * time.Millisecond)
+			if !started {
+				t.Errorf("%s: no drag started", tc.name)
+				return
+			}
+			t.Logf("%s: the app's loop stood still for at most %v", tc.name, longest)
+			if tc.live && longest > 500*time.Millisecond {
+				t.Errorf("%s: the app's loop stood still for %v", tc.name, longest)
+			}
+			moves := 0
+			var drops []DropEvent
+			for _, e := range findAll[DropEvent](evs) {
+				switch e.Kind {
+				case DropMove:
+					moves++
+				case DropDrop:
+					drops = append(drops, e)
+				}
+			}
+			if tc.live && moves < 5 {
+				t.Errorf("%s: %d moves, want the drag followed", tc.name, moves)
+			}
+			action := DragNone
+			if tc.accept != "" {
+				action = DragCopy
+				if len(drops) != 1 || drops[0].Mime != tc.accept || string(drops[0].Data) != tc.data ||
+					abs64(drops[0].X-300) > 2 || abs64(drops[0].Y-200) > 2 {
+					t.Errorf("%s: %d drops, want one at 300,200 of %s", tc.name, len(drops), tc.accept)
+				}
+			} else if len(drops) != 0 {
+				t.Errorf("%s: dropped, though not accepted", tc.name)
+			}
+			ends := findAll[DragEndEvent](evs)
+			if len(ends) != 1 || ends[0].Window != w || ends[0].Kind != DragEndDropped || ends[0].Action != action || !ends[0].ScreenKnown {
+				t.Errorf("%s: ends %+v, want one, dropped with action %v", tc.name, ends, action)
+			}
+			if b := findAll[ButtonEvent](evs); len(b) != 2 || !b[0].Pressed || b[1].Pressed {
+				t.Errorf("%s: button events %+v", tc.name, b)
+			}
+			if cw.b.dnd.own != nil || cw.b.dnd.out != nil {
+				t.Errorf("%s: a drag is left over", tc.name)
+			}
+		}
+	})
+}

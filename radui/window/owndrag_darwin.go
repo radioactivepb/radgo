@@ -11,16 +11,21 @@ import (
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
-// Drags inside the app on macOS (#107).
+// Drags inside the app on macOS (#107, #123).
 //
-// A drag whose types no other application knows, such as package
-// widget's drag of a dock panel, can only end on a window of this app or
-// nowhere. It is not given to AppKit, whose drag session would hold up
-// the app's loop until the button is released (dnd_darwin.go), so that
-// no window could show or say where it takes the drag. Instead the
-// backend follows the pointer itself, as the X11 backend does: AppKit
-// keeps sending the drag's mouse events to the window that had the
-// press, and the window under the pointer gets the DropEvents.
+// AppKit's drag session holds up the app's loop until the button is
+// released (dnd_darwin.go), so no window of the app could show or say
+// where it takes a drag that AppKit runs. A drag from one of our windows
+// therefore starts here: the backend follows the pointer itself, as the
+// X11 backend does. AppKit keeps sending the drag's mouse events to the
+// window that had the press, and the window under the pointer gets the
+// DropEvents.
+//
+// A drag that another application could take is given to AppKit once the
+// pointer is over none of our windows (giveToAppKit). If it comes back
+// after that, the app stands still, but still gets the drop
+// (droppedBack). A drag whose types no other application knows, such as
+// package widget's drag of a dock panel, never leaves the app.
 //
 // The app answers a DropEnter or DropMove with AcceptDrop after wait has
 // returned, so a release only marks the drag as over, and the drop is
@@ -29,8 +34,11 @@ import (
 
 // ownDrag is a drag inside the app.
 type ownDrag struct {
-	src      *cocoaWindow
+	src      *cocoaWindow // nil when it was closed during AppKit's part
 	data     map[string][]byte
+	offer    map[string][]byte // data as our windows are offered it
+	private  bool              // not for AppKit
+	picture  dragPictureWindow
 	over     *cocoaWindow // the window under the pointer, or nil
 	x, y     float64      // where in over's content
 	accepted string       // the type over takes, "" for none
@@ -52,10 +60,25 @@ func onlyOurs(data map[string][]byte) bool {
 	return true
 }
 
-// startOwnDrag starts a drag inside the app from cw, where the left
-// button is held; as with AppKit's drags, no other button drags.
+// ownOffer returns data as the app's windows are offered it: under the
+// names a drag from another application has. Text comes as
+// text/plain;charset=utf-8, whichever way StartDrag was given it.
+func ownOffer(data map[string][]byte) map[string][]byte {
+	offer := maps.Clone(data)
+	for m, bs := range data {
+		if name := pasteboardMime(mimePasteboardType(m)); name != "" {
+			if _, ok := offer[name]; !ok {
+				offer[name] = bs
+			}
+		}
+	}
+	return offer
+}
+
+// startOwnDrag starts a drag from cw, where the left button is held; as
+// with AppKit's drags, no other button drags.
 func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) bool {
-	if !slices.Contains(cw.held, ButtonLeft) && !leftButtonDown() {
+	if !slices.Contains(cw.held, ButtonLeft) && b.buttonsDown(0)&1 == 0 {
 		return false // released already
 	}
 	b.dropOwnDrag()
@@ -76,8 +99,11 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 	}
 	b.penLeave()
 	cw.leave()
-	b.dnd.own = &ownDrag{src: cw, data: data}
+	o := &ownDrag{src: cw, data: data, offer: ownOffer(data), private: onlyOurs(data)}
+	o.picture.open(data, sp)
+	b.dnd.own = o
 	b.moveOwnDrag(sp)
+	b.shareOwnDrag()
 	return true
 }
 
@@ -93,8 +119,27 @@ func (b *cocoaBackend) dropOwnDrag() {
 	}
 }
 
-func leftButtonDown() bool {
-	return darwin.Class("NSEvent").SendUint("pressedMouseButtons")&1 != 0
+// clearOwnDrag forgets the drag inside the app.
+func (b *cocoaBackend) clearOwnDrag() {
+	if o := b.dnd.own; o != nil {
+		o.picture.close()
+		b.dnd.own = nil
+	}
+}
+
+// shareOwnDrag gives the drag to AppKit if the pointer is over none of
+// the app's windows and other applications could take it. The app's title
+// bars, popups and panels count as its windows: they take no drops, but
+// the pointer is still in the app.
+func (b *cocoaBackend) shareOwnDrag() {
+	o := b.dnd.own
+	if o.private || o.over != nil {
+		return
+	}
+	if n := windowNumberAt(o.at); n > 0 && b.nsapp.Send("windowWithWindowNumber:", n) != 0 {
+		return
+	}
+	b.giveToAppKit()
 }
 
 // ownDragEvent handles event ev of type typ for a drag inside the app
@@ -122,13 +167,16 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 			sp = win.SendPoint("convertPointToScreen:", sp)
 		}
 		b.moveOwnDrag(sp)
+		b.nsapp.Send("sendEvent:", ev) // AppKit saw the press
 		if typ == evLeftUp {
 			b.endOwnDrag(DragEndDropped)
+		} else {
+			b.setLastMouse(ev)
+			b.shareOwnDrag()
 		}
-		b.nsapp.Send("sendEvent:", ev) // AppKit saw the press
 		return true
 	case evMouseMoved, evLeftDown:
-		if !leftButtonDown() || typ == evLeftDown {
+		if typ == evLeftDown || b.buttonsDown(0)&1 == 0 {
 			b.endOwnDrag(DragEndCancelled) // the release went elsewhere
 		}
 	case evKeyDown:
@@ -141,7 +189,7 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	case evRightDown, evRightDragged, evOtherDown, evOtherDragged:
 		// Another button while dragging: not the app's. Its release goes
 		// on, for a window that had the press before the drag.
-		if leftButtonDown() {
+		if b.buttonsDown(0)&1 != 0 {
 			return true
 		}
 		b.endOwnDrag(DragEndCancelled)
@@ -156,16 +204,13 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 func (b *cocoaBackend) moveOwnDrag(sp darwin.Point) {
 	o := b.dnd.own
 	o.at = sp
+	o.picture.move(sp)
 	over, x, y := b.dropWindowAt(sp)
 	switch {
 	case over != o.over:
 		o.leave()
-		o.over, o.x, o.y = over, x, y
 		if over != nil {
-			if cocoaDebug {
-				println("radui dnd: over window", over.win.Send("title").GoString())
-			}
-			b.app.push(DropEvent{Window: over.w, Kind: DropEnter, X: x, Y: y, Mimes: slices.Sorted(maps.Keys(o.data))})
+			o.enter(over, x, y)
 		}
 	case over != nil && (x != o.x || y != o.y):
 		o.x, o.y = x, y
@@ -173,19 +218,35 @@ func (b *cocoaBackend) moveOwnDrag(sp darwin.Point) {
 	}
 }
 
+// windowNumberAt returns the number of the window, of any application, at
+// screen point sp. It looks through windows that ignore the mouse, such
+// as the drag's picture.
+func windowNumberAt(sp darwin.Point) int {
+	return int(darwin.Class("NSWindow").SendUint("windowNumberAtPoint:belowWindowWithWindowNumber:", sp, 0))
+}
+
 // dropWindowAt returns the app's window whose content is at screen point
 // sp with no other window over it, and the point in it; nil for none.
 // Popups take no drops, as they do not from AppKit.
 func (b *cocoaBackend) dropWindowAt(sp darwin.Point) (cw *cocoaWindow, x, y float64) {
-	n := darwin.Class("NSWindow").SendUint("windowNumberAtPoint:belowWindowWithWindowNumber:", sp, 0)
+	n := windowNumberAt(sp)
 	for _, cw := range b.windows {
-		if cw.parent == nil && cw.win.SendUint("windowNumber") == n {
+		if cw.parent == nil && int(cw.win.SendUint("windowNumber")) == n {
 			if x, y, inside := cw.screenPos(sp); inside {
 				return cw, x, y
 			}
 		}
 	}
 	return nil, 0, 0
+}
+
+// enter tells window cw that the drag is over it.
+func (o *ownDrag) enter(cw *cocoaWindow, x, y float64) {
+	if cocoaDebug {
+		println("radui dnd: over window", cw.win.Send("title").GoString())
+	}
+	o.over, o.x, o.y = cw, x, y
+	cw.b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: x, Y: y, Mimes: slices.Sorted(maps.Keys(o.offer))})
 }
 
 // leave tells the window under the drag that it left.
@@ -201,7 +262,7 @@ func (o *ownDrag) accept(cw *cocoaWindow, mime string) {
 	if o.over != cw {
 		return
 	}
-	if _, offered := o.data[mime]; !offered {
+	if _, offered := o.offer[mime]; !offered {
 		mime = ""
 	}
 	if cocoaDebug && mime != o.accepted {
@@ -224,11 +285,11 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	if o == nil || o.end == DragEndUnknown || b.app.handled < o.seq {
 		return false
 	}
-	b.dnd.own = nil
-	end := DragEndEvent{Window: o.src.w, Kind: o.end}
+	b.clearOwnDrag()
+	end := DragEndEvent{Kind: o.end}
 	if o.end == DragEndDropped && o.over != nil && o.accepted != "" {
 		end.Action = DragCopy
-		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.data[o.accepted])})
+		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.offer[o.accepted])})
 	} else {
 		o.leave()
 	}
@@ -241,7 +302,10 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	if cocoaDebug {
 		println("radui dnd: ended,", end.Kind.String()+", taken", end.Action != DragNone)
 	}
-	b.app.push(end)
+	if o.src != nil {
+		end.Window = o.src.w
+		b.app.push(end)
+	}
 	return true
 }
 
@@ -257,6 +321,66 @@ func (b *cocoaBackend) ownDragClosed(cw *cocoaWindow) {
 	}
 	if o.src == cw {
 		o.leave()
-		b.dnd.own = nil
+		b.clearOwnDrag()
+	}
+}
+
+// dragPictureWindow shows the picture of a drag inside the app at the
+// pointer, as AppKit does for its own: a window of its own that the mouse
+// goes through. The zero value shows nothing.
+type dragPictureWindow struct {
+	win  darwin.ID
+	w, h float64
+}
+
+// open shows the image in data, if there is one, at screen point sp.
+func (p *dragPictureWindow) open(data map[string][]byte, sp darwin.Point) {
+	mime := dragImage(data)
+	if mime == "" {
+		return
+	}
+	img, w, h := dragPicture(data[mime])
+	if img == 0 {
+		return
+	}
+	const (
+		buffered     = 2   // NSBackingStoreBuffered
+		popUpMenu    = 101 // NSPopUpMenuWindowLevel
+		scaleUpDown  = 3   // NSImageScaleProportionallyUpOrDown
+		pictureAlpha = 0.8
+	)
+	size := darwin.Rect{Size: darwin.Size{W: w, H: h}}
+	win := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+		size, uint64(0), uint64(buffered), false)
+	if win == 0 {
+		return
+	}
+	win.Send("setReleasedWhenClosed:", false)
+	win.Send("setIgnoresMouseEvents:", true)
+	win.Send("setOpaque:", false)
+	win.Send("setBackgroundColor:", darwin.Class("NSColor").Send("clearColor"))
+	win.Send("setHasShadow:", false)
+	win.Send("setAlphaValue:", pictureAlpha)
+	win.Send("setLevel:", int64(popUpMenu))
+	view := darwin.Class("NSImageView").Send("alloc").Send("initWithFrame:", size).Send("autorelease")
+	view.Send("setImageScaling:", uint64(scaleUpDown))
+	view.Send("setImage:", img)
+	win.Send("setContentView:", view)
+	p.win, p.w, p.h = win, w, h
+	p.move(sp)
+	win.Send("orderFrontRegardless")
+}
+
+func (p *dragPictureWindow) move(sp darwin.Point) {
+	if p.win != 0 {
+		p.win.Send("setFrameOrigin:", darwin.Point{X: sp.X - p.w/2, Y: sp.Y - p.h/2})
+	}
+}
+
+func (p *dragPictureWindow) close() {
+	if p.win != 0 {
+		p.win.Send("close")
+		p.win.Release()
+		p.win = 0
 	}
 }

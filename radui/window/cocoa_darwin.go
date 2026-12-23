@@ -337,6 +337,9 @@ func (b *cocoaBackend) modalEnded() {
 	b.mods = modsFromFlags(b.flags)
 	b.edge, b.hold = edgePress{}, edgeDrag{}
 	b.forgetEdgeDrag()
+	if o := b.dnd.own; o != nil && o.end == DragEndUnknown && b.buttonsDown(0)&1 == 0 {
+		b.endOwnDrag(DragEndCancelled) // that loop took its mouse-up
+	}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {

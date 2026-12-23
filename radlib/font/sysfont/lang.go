@@ -136,7 +136,7 @@ var installedFonts = func() *Index {
 func (x *Index) lacks(family, letters string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	fonts := x.byFamily[foldKey(family)]
+	fonts := x.named(family)
 next:
 	for _, i := range fonts {
 		set := x.set(i)

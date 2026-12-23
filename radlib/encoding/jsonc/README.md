@@ -75,7 +75,7 @@ Problems in the text are a [\\\*SyntaxError](<#SyntaxError>) with byte offset, l
 
 ### Limits
 
-Input size and nesting depth are bounded by [Options.MaxSize](<#Options>) and [Options.MaxDepth](<#Options>), whose zero values mean [DefaultMaxSize](<#DefaultMaxSize>) (32 MiB) and [DefaultMaxDepth](<#DefaultMaxSize>) (1000 levels); a zero or negative field means the default. This package reads untrusted input, so no setting removes a limit, unlike packages such as encoding/cbor where a negative value lifts it. A program that needs more sets a large number (MaxDepth stops at 10000, encoding/json's own limit). Exceeding a limit returns a \*SyntaxError at the position where the limit was crossed, whose Err is a \*LimitError naming the field; it matches [ErrTooLarge](<#ErrTooLarge>). Time and memory are linear in the input size.
+Input size and nesting depth are bounded by [Options.MaxSize] and [Options.MaxDepth], whose zero values mean [DefaultMaxSize](<#DefaultMaxSize>) (32 MiB) and [DefaultMaxDepth](<#DefaultMaxSize>) (1000 levels); a zero or negative field means the default. This package reads untrusted input, so no setting removes a limit, unlike packages such as encoding/cbor where a negative value lifts it. A program that needs more sets a large number (MaxDepth stops at 10000, encoding/json's own limit). Exceeding a limit returns a \*SyntaxError at the position where the limit was crossed, whose Err is a \*LimitError naming the field; it matches [ErrTooLarge](<#ErrTooLarge>). Time and memory are linear in the input size.
 
 ### Concurrency
 

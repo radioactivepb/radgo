@@ -123,6 +123,17 @@ func (s *Schedule) Prev(t time.Time) time.Time {
 	for cur.Year() >= limit {
 		x := cur.Add(-1)
 		start, _ := x.ZoneBounds()
+		if start.After(x) {
+			// Before 1970 Go works out the rule for later years in a
+			// zone's data (only hand-made zones use it that early) from
+			// a start of the year that is a day late, and gives the
+			// periods it finds a day late too. The search must go back
+			// all the same.
+			start = start.Add(-24 * time.Hour)
+			if start.After(x) {
+				start = x.Truncate(time.Second)
+			}
+		}
 		_, off := x.Zone()
 		hi := civil(x, off) // whole seconds at or before x, so before cur
 		var lo time.Time

@@ -182,7 +182,7 @@ func (s *Screen) redrawResize() {
 		partial := s.prompt.set && s.prompt.partial
 		s.promptStarts(partial)
 		if s.redrawSign == RedrawErasesScreen {
-			s.prompt.own = s.promptOwn
+			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
 		s.prompt.held, s.prompt.heldTrack = held, p.track
 		held = nil

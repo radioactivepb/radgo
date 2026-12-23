@@ -28,6 +28,7 @@ func (s *Screen) execute(b byte) {
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
 		s.promptLFs++
 		if d := &s.prompt; d.set && !d.moved {
+			d.first = false
 			if d.lfs++; d.lfs > d.own {
 				// Not the prompt's own: see promptDraw.moved. What the
 				// shell drew is all there, so what is held is decided.
@@ -844,7 +845,7 @@ func (s *Screen) eraseDisplay(mode int) {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
 			s.promptStarts(false)
-			s.prompt.own = s.promptOwn
+			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
 		s.inErase = true
 		s.eraseLine(0)

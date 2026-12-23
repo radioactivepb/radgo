@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,5 +152,38 @@ func TestViewFirstPromptNarrower(t *testing.T) {
 		if after := r.text(); after != before {
 			t.Errorf("%v to 27 by 12: %d blank lines, want %d:\n%s", from, blankLines(after), blankLines(before), after)
 		}
+	}
+}
+
+// A window with no room for the prompt: zsh draws only "<" and the end
+// of the typed line, without the prompt's line breaks. The lines a job
+// prints meanwhile are not taken for the prompt's rows.
+func TestViewShortWindowKeepsJobOutput(t *testing.T) {
+	for _, rows := range []int{1, 2} {
+		t.Run(fmt.Sprint(rows), func(t *testing.T) {
+			t.Parallel()
+			r, size := newTileRig(t, tilePrompt, 85, 26, false)
+			r.v.Send([]byte("(sleep 1.5; for i in $(seq 100 219); do echo job$i; echo jab$i; sleep 0.03; done; echo tock; sleep 3) &\r"))
+			r.frames(200 * time.Millisecond)
+			size(40, rows)
+			r.settle()
+			r.v.Send([]byte(longLine(12)))
+			for i, start := 0, time.Now(); time.Since(start) < 5*time.Second; i++ {
+				size(30+i%20, rows)
+				r.frames(60 * time.Millisecond)
+			}
+			r.waitFor("tock")
+			size(85, 26)
+			r.settle()
+			text, n := r.text(), 0
+			for i := 100; i <= 219; i++ {
+				n += strings.Count(text, fmt.Sprintf("job%d\n", i)) + strings.Count(text, fmt.Sprintf("jab%d\n", i))
+			}
+			// With two rows the shell's own erase, from the top row
+			// down, takes the job's line that is there each time.
+			if want := map[int]int{1: 230, 2: 150}[rows]; n < want {
+				t.Errorf("%d of 240 lines are left, want %d:\n%s", n, want, tail(text, 12))
+			}
+		})
 	}
 }

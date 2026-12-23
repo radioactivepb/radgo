@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"cmp"
 	"encoding/binary"
 	"os"
 	"os/exec"
@@ -133,20 +134,21 @@ func TestPreferredLang(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tc := range []struct{ family, lang, want string }{
-		{"sans-serif", "en", "Test Sans"},
-		{"sans-serif", "de-AT", "Test Sans"},
-		{"monospace", "en", "Test Mono"},
-		{"sans-serif", "ar", "Test Arabic"},
-		{"monospace", "ar", "Test Arabic"},
-		{"sans-serif", "ja", "Test Japanese"},
-		{"Unknown", "en", "Test Sans"},
+	for _, tc := range []struct{ family, lang, want, fc string }{ // fc: fc-match's choice if another
+		{"sans-serif", "en", "Test Sans", ""},
+		{"sans-serif", "de-AT", "Test Sans", ""},
+		{"monospace", "en", "Test Mono", ""},
+		{"sans-serif", "ar", "Test Arabic", ""},
+		{"monospace", "ar", "Test Arabic", ""},
+		{"sans-serif", "ja", "Test Japanese", ""},
+		{"Unknown", "en", "Test Sans", ""},
 		// A family asked for, and one bound to it as strongly, whatever
 		// its languages.
-		{"Test Arabic", "en", "Test Arabic"},
-		{"Metric", "en", "Bound Arabic"},
-		// No font has the language: the configuration's order.
-		{"sans-serif", "th", "Test Arabic"},
+		{"Test Arabic", "en", "Test Arabic", ""},
+		{"Metric", "en", "Bound Arabic", ""},
+		// No font has the language: one with Latin letters.
+		{"sans-serif", "th", "Test Sans", "Test Arabic"},
+		{"monospace", "xx", "Test Mono", "Test Arabic"},
 	} {
 		p := preferred("linux", tc.family, tc.lang)
 		if f, _ := Match(fonts, p, 400, false); f.Family != tc.want {
@@ -162,8 +164,8 @@ func TestPreferredLang(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(out) != tc.want {
-			t.Errorf("%s in %s: fc-match gives %q, want %q", tc.family, tc.lang, out, tc.want)
+		if want := cmp.Or(tc.fc, tc.want); string(out) != want {
+			t.Errorf("%s in %s: fc-match gives %q, want %q", tc.family, tc.lang, out, want)
 		}
 	}
 	// The locale's language counts where none is given.
@@ -178,16 +180,32 @@ func TestPreferredLang(t *testing.T) {
 	}
 }
 
+// fontconfig takes English where the locale is C or not set (#152).
+func TestLocaleLang(t *testing.T) {
+	for _, tc := range []struct{ all, lang, want string }{
+		{"", "", "en"}, {"", "C", "en"}, {"", "C.UTF-8", "en"}, {"POSIX", "de_DE.UTF-8", "en"},
+		{"", "de_DE.UTF-8", "de-de"}, {"ja_JP", "C", "ja-jp"},
+	} {
+		t.Setenv("FC_LANG", "")
+		t.Setenv("LC_CTYPE", "")
+		t.Setenv("LC_ALL", tc.all)
+		t.Setenv("LANG", tc.lang)
+		if got := localeLang(); got != tc.want {
+			t.Errorf("LC_ALL=%q LANG=%q: %q, want %q", tc.all, tc.lang, got, tc.want)
+		}
+	}
+}
+
 func TestLangLetters(t *testing.T) {
 	for lang, script := range map[string]string{
-		"en": "Latn", "en-us": "Latn", "sr": "Cyrl", "sr-latn": "Latn", "ja": "Jpan", "ko-kr": "Kore",
+		"en": "Latn", "xx": "Latn", "dv": "Thaa", "en-us": "Latn", "sr": "Cyrl", "sr-latn": "Latn", "ja": "Jpan", "ko-kr": "Kore",
 		"zh-cn": "Hans", "zh": "Hans", "zh-tw": "Hant", "zh-hk": "Hant", "fa": "Arab", "pa-pk": "Arab", "he": "Hebr",
 	} {
 		if got := langLetters(lang); got == "" || got != scriptLetters[script] {
 			t.Errorf("langLetters(%q) = %q, want the letters of %s", lang, got, script)
 		}
 	}
-	for _, lang := range []string{"", "und", "und-zsye", "xx", "?!"} {
+	for _, lang := range []string{"", "und", "und-zsye", "?!"} {
 		if got := langLetters(lang); got != "" {
 			t.Errorf("langLetters(%q) = %q, want none", lang, got)
 		}

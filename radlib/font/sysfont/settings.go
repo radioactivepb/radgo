@@ -54,10 +54,13 @@ var (
 		for _, k := range []string{"FC_LANG", "LC_ALL", "LC_CTYPE", "LANG"} {
 			if v := os.Getenv(k); v != "" {
 				v, _, _ = strings.Cut(v, ":")
-				return fontconfig.NormalizeLang(v)
+				if l := fontconfig.NormalizeLang(v); l != "" {
+					return l
+				}
+				break // C or POSIX
 			}
 		}
-		return ""
+		return "en" // as fontconfig has it
 	}
 )
 
@@ -123,7 +126,8 @@ func builtin(goos, gen string) []string {
 // (a generic family such as "sans-serif", "serif", "monospace",
 // "system-ui" or "emoji", or any family name) and text in lang (a BCP 47
 // tag such as "ja" or "zh-TW"; empty means the user's locale, from
-// FC_LANG, LC_ALL, LC_CTYPE or LANG). Pass it to Match for a default
+// FC_LANG, LC_ALL, LC_CTYPE or LANG, or English where that is C or not
+// set). Pass it to Match for a default
 // font, or to Index.Match for fallback per character. Generic names are
 // not in the result, a family name given is (first, unless the
 // configuration replaces it), and the platform's built-in names for a
@@ -139,7 +143,7 @@ func builtin(goos, gen string) []string {
 // order fontconfig's own matcher (`fc-match`) ranks them: strongly bound
 // families, then weakly bound ones (most of them) and the built-in names,
 // and last those of these whose installed fonts lack the letters of
-// lang. So a font that a rule adds for Arabic is not the
+// lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the
 // default for English text, and for "ja" a Japanese font comes before a
 // Latin one. Whether a font has the letters is judged by the common
 // letters of the language's script, not by every letter of the language.
@@ -168,26 +172,31 @@ func preferred(goos, family, lang string) []string {
 		}
 	}
 	letters := "" // of lang, to rank fonts by; none where it is empty
-	var last []string
+	var latin, last []string
 	// addRanked adds names, but those installed without the language's
-	// letters at the end of the list.
+	// letters at the end of the list: first those that have at least the
+	// Latin ones, which interfaces use in every language. So a font for
+	// one other script is not the default where no font has the language.
 	addRanked := func(names []string) {
 		for _, n := range names {
-			if letters != "" && generic(n) == "" && !seen[foldKey(n)] && installedFonts().lacks(n, letters) {
-				last = append(last, n)
-			} else {
+			switch {
+			case letters == "" || generic(n) != "" || seen[foldKey(n)] || !installedFonts().lacks(n, letters):
 				add(n)
+			case !installedFonts().lacks(n, scriptLetters["Latn"]):
+				latin = append(latin, n)
+			default:
+				last = append(last, n)
 			}
 		}
 	}
 	if usesFontconfig(goos) {
-		if lang == "" {
+		if lang = fontconfig.NormalizeLang(lang); lang == "" {
 			lang = localeLang()
 		}
 		c := userConfig()
 		hasConfig := c != nil && len(c.Files()) > 0
 		if hasConfig && gen != "emoji" { // emoji fonts have no letters
-			letters = langLetters(fontconfig.NormalizeLang(lang))
+			letters = langLetters(lang)
 		}
 		if d := userDesktop(); d != nil {
 			chosen := ""
@@ -225,6 +234,7 @@ func preferred(goos, family, lang string) []string {
 		add(family)
 	}
 	addRanked(builtin(goos, gen))
+	add(latin...)
 	add(last...)
 	return out
 }

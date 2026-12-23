@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"sync"
 	"sync/atomic"
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
@@ -32,6 +33,16 @@ var scriptLetters = map[string]string{
 	"Sinh": "අආඇකගචජටතදනපබමයරලවසහ",
 	"Thai": "กขคงจชดตถทนบปพมยรลวสหอ",
 	"Laoo": "ກຂຄງຈສຊຍດຕຖທນບປຜຝພຟມຢຣລວຫອ",
+	"Thaa": "ހށނރބޅކއވމފދތލގސޑ",
+	"Syrc": "ܐܒܓܕܗܘܙܚܛܝܟܠܡܢ",
+	"Nkoo": "ߊߋߌߍߎߏߐߓߔߕߖߗ",
+	"Tfng": "ⴰⴱⴳⴷⴹⴻⴼⴽⵀⵃ",
+	"Cher": "ᎠᎡᎢᎣᎤᎥᎦᎧᎨᎩ",
+	"Cans": "ᐃᐅᐊᐱᐳᐸᑎᑐᑕᑭᑯᑲ",
+	"Olck": "ᱚᱛᱜᱝᱞᱟᱠᱡᱢᱣ",
+	"Mtei": "ꯀꯁꯂꯃꯄꯅꯆꯇ",
+	"Yiii": "ꀀꀁꀂꀃꀄꀅ",
+	"Mong": "ᠠᠡᠢᠣᠤᠥᠦᠨᠪ",
 	"Tibt": "ཀཁགངཅཆཇཉཏཐདནཔཕབམ",
 	"Mymr": "ကခဂငစဆဇညတထဒနပဖဗမယရလဝသဟ",
 	"Khmr": "កខគងចឆជញតថទនបផពមយរលវសហ",
@@ -42,7 +53,8 @@ var scriptLetters = map[string]string{
 }
 
 // langLetters returns the letters for lang in fontconfig's form ("en",
-// "zh-tw"), "" when its script is unknown or has no list.
+// "zh-tw"): "" when its script has no list, the Latin ones when the
+// language is not known.
 func langLetters(lang string) string {
 	if lang == "" {
 		return ""
@@ -54,6 +66,9 @@ func langLetters(lang string) string {
 	if t, err = t.Maximize(); err != nil {
 		return ""
 	}
+	if t.Script == "" {
+		return scriptLetters["Latn"]
+	}
 	return scriptLetters[t.Script]
 }
 
@@ -61,9 +76,17 @@ func langLetters(lang string) string {
 // arguments, for asking what a family contains.
 var installed atomic.Pointer[Index]
 
+// scanMu lets one goroutine at a time scan for installedFonts.
+var scanMu sync.Mutex
+
 // installedFonts returns installed, scanning if nothing has yet. A
 // variable for tests.
 var installedFonts = func() *Index {
+	if x := installed.Load(); x != nil {
+		return x
+	}
+	scanMu.Lock()
+	defer scanMu.Unlock()
 	if x := installed.Load(); x != nil {
 		return x
 	}

@@ -1,7 +1,7 @@
 # Linux, macOS and Windows tests on GitHub-hosted runners, for both trees
 # of the radgo module (radlib/ and radui/) from one checkout.
 #
-# This repository's home is git.radon.win (Forgejo). Forgejo push-mirrors
+# This repository's home is git.radon.win (Forgejo). Forgejo mirrors
 # it one way to github.com/radioactivepb/radgo (all branches and tags), and
 # this workflow runs only there: Forgejo reads .forgejo/workflows/ and
 # ignores .github/ while that directory exists. Fix on Forgejo, never on

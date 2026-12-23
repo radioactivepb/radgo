@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -219,5 +220,34 @@ func TestWindowsFallbackFamilies(t *testing.T) {
 		"Nirmala UI", "Leelawadee UI", "Lao UI", "Khmer UI", "Myanmar Text", "Segoe UI Symbol", "Segoe UI Historic"}
 	if strings.Join(got, ", ") != strings.Join(want, ", ") {
 		t.Errorf("fonts loaded:\n%s\nwant\n%s", strings.Join(got, ", "), strings.Join(want, ", "))
+	}
+}
+
+// Marks above a Lao letter take no room of their own. Arial Unicode MS,
+// which macOS has, gives them some, so the font made for Lao comes first.
+// Other scripts keep one font for a word.
+func TestLaoMarks(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("about macOS's fonts")
+	}
+	fonts, err := ScanFonts().UI(400)
+	if err != nil {
+		t.Skip(err)
+	}
+	f := NewFace(16, fonts...)
+	if !f.pick("ດ").Has('ດ') {
+		t.Skip("no font with Lao")
+	}
+	for _, s := range []string{"ດີ", "ປັ", "ກຸ"} {
+		if got, want := f.Advance(s), f.Advance(string([]rune(s)[:1])); got != want {
+			t.Errorf("%q is %.2f wide, its letter %.2f", s, got, want)
+		}
+	}
+	if f.pick("们").Has('们') {
+		for _, s := range []string{"中", "国", "说", "这", "见"} {
+			if f.pick(s) != f.pick("们") {
+				t.Errorf("%s and 们 come from two fonts", s)
+			}
+		}
 	}
 }

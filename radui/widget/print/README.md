@@ -12,6 +12,8 @@ On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal),
 
 On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
 
+On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile, but stands still when there is no window to hang a sheet on: Parent is not set, or names a window that is minimized, hidden or closed. Closing the window while the document is on its way to the printer waits for that. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. The panel has no preview, since the document is only made once the user has chosen. "Save as PDF" in it works, and is not kept in Setup.
+
 ### Quick start
 
 Print a Markdown note from a goroutine of its own, since the call waits for the user. Name the parent window on the UI goroutine first:
@@ -41,11 +43,11 @@ The paper size the user picks in the dialog is the page size Widget lays the con
 
 ### Threading
 
-Widget and PDF block until the job has been handed to the desktop, the user cancels, or ctx ends (which closes the dialog). Call them from a goroutine of their own, not the UI goroutine, and post the result back (App.Post or Root.Post). Widget lays content out and paints it on the calling goroutine, so, as for pdfexport.Write, content and Options.PDF.Theme must not be used by another goroutine meanwhile: give it a fresh widget tree and a theme of its own.
+Widget and PDF block until the job has been handed to the desktop, the user cancels, or ctx ends. That closes the dialog; a document already on its way to the printer is still printed. Call them from a goroutine of their own, not the UI goroutine, and post the result back (App.Post or Root.Post). Widget lays content out and paints it on the calling goroutine, so, as for pdfexport.Write, content and Options.PDF.Theme must not be used by another goroutine meanwhile: give it a fresh widget tree and a theme of its own.
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal) and Windows (Widget only) are implemented; on macOS Widget and PDF return ErrUnavailable for now (a later slice of radui \#248). The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
+Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
 
 ## Index
 
@@ -66,9 +68,8 @@ Experimental: new in 0.3, the API may change before it is marked stable. Linux (
 ```go
 var (
     // ErrUnavailable is returned when there is no print service: no
-    // desktop portal, one without the Print interface, or a system this
-    // package does not support yet (macOS). On Windows PDF always
-    // returns it. Apps usually offer to save a PDF instead.
+    // desktop portal, one without the Print interface, or on macOS no
+    // open window.App. On Windows PDF always returns it. Apps usually offer to save a PDF instead.
     ErrUnavailable = errors.New("print: printing is not available")
     // ErrCancelled is returned when the user closes the print dialog
     // without printing.
@@ -83,7 +84,7 @@ var (
 func ParentOf(w *window.Window) string
 ```
 
-ParentOf returns w's name for Options.Parent: its portal handle (window.Window.PortalHandle) on Linux and other Unix systems, its HWND on Windows, "" on macOS and for a nil or closed window. For a popup it names the popup's top\-level window. Call it on the UI goroutine, like other Window methods, before starting the goroutine that prints.
+ParentOf returns w's name for Options.Parent: its portal handle (window.Window.PortalHandle) on Linux and other Unix systems, its HWND on Windows, its window number on macOS, and "" for a nil or closed window. For a popup it names the popup's top\-level window. Call it on the UI goroutine, like other Window methods, before starting the goroutine that prints.
 
 <details><summary>Example</summary>
 <p>
@@ -130,7 +131,10 @@ type Options struct {
     // as a modal dialog. ParentOf gives it for a window. For the portal
     // it is "x11:" and the X window id in hexadecimal, or "wayland:" and
     // an xdg-foreign handle; on Windows "windows:" and the HWND in
-    // hexadecimal. Empty opens the dialog on its own.
+    // hexadecimal; on macOS "macos:" and the window number. Empty opens
+    // the dialog on its own; on macOS the app then stands still until it
+    // is answered, and while the job is handed over. When the parent
+    // window closes on macOS the dialog goes too (ErrCancelled).
     Parent string
     // Title names the print job, as print queues show it. Empty means
     // PDF.Info.Title, then Strings.Document.
@@ -154,7 +158,7 @@ type Options struct {
 <a name="Setup"></a>
 ## type Setup
 
-Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices. Its maps are the portal's, as they came; their string and float64 values survive a round trip through JSON, so an app may keep them between runs. On Windows they are filled with the same keys from the printer's settings: Settings "printer", "n\-copies", "collate", "orientation" and "duplex", and PageSetup "Width", "Height", "Orientation" and, for common papers, "Name".
+Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices. Its maps are the portal's, as they came; their string and float64 values survive a round trip through JSON, so an app may keep them between runs. On Windows they are filled with the same keys from the printer's settings: Settings "printer", "n\-copies", "collate", "orientation" and "duplex", and PageSetup "Width", "Height", "Orientation" and, for common papers, "Name". On macOS the same, with "print\-pages" and "page\-ranges" too, where several ranges become the one from the first to the last page.
 
 ```go
 type Setup struct {

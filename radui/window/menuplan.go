@@ -61,6 +61,7 @@ type nativeItem struct {
 	hasSub    bool     // the item opens a submenu (sub may be empty: Services)
 	app       bool     // the app's item or menu (its enabled state is the app's)
 	sc        Shortcut // the app's Shortcut, for actApp (see appKey)
+	quit      bool     // the app's item with MenuRoleQuit
 }
 
 // sameShape reports whether a and b differ at most in titles and in
@@ -73,7 +74,7 @@ func sameShape(a, b []nativeItem) bool {
 	for i := range a {
 		x, y := a[i], b[i]
 		if x.key != y.key || x.mask != y.mask || x.act != y.act || x.id != y.id || x.sc != y.sc ||
-			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app ||
+			x.separator != y.separator || x.special != y.special || x.hasSub != y.hasSub || x.app != y.app || x.quit != y.quit ||
 			!sameShape(x.sub, y.sub) {
 			return false
 		}
@@ -192,7 +193,7 @@ func planMenuBar(appName string, menus []MenuItem) []nativeItem {
 		sep)
 	if quit != nil {
 		it := appItem(*quit)
-		it.title = "Quit " + appName
+		it.title, it.quit = "Quit "+appName, true
 		if quit.Shortcut == (Shortcut{}) {
 			q := std("", actNone, "q", nsCommand)
 			it.key, it.mask = q.key, q.mask
@@ -321,15 +322,21 @@ func appKey(plan []nativeItem, key Key, mods Mods, chars string, flags uint64) b
 }
 
 // quitChord reports whether a key press is Command-Q: chars is the
-// event's characters, flags its NSEventModifierFlags. With Command held
-// a layout without Latin letters types them, and "Dvorak - QWERTY
-// Command" types QWERTY's, so chars counts. plain, the event's
-// charactersIgnoringModifiers, stands in where chars is no letter.
+// event's characters, plain its charactersIgnoringModifiers, flags its
+// NSEventModifierFlags.
 func quitChord(chars, plain string, flags uint64) bool {
+	return strings.EqualFold(commandLetter(chars, plain), "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+}
+
+// commandLetter is the letter of a Command key. With Command held a
+// layout without Latin letters types them, and "Dvorak - QWERTY Command"
+// types QWERTY's, so the event's characters count, and its
+// charactersIgnoringModifiers (plain) where those are no letter.
+func commandLetter(chars, plain string) string {
 	if len(chars) != 1 || !(chars[0]|0x20 >= 'a' && chars[0]|0x20 <= 'z') {
-		chars = plain
+		return plain
 	}
-	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+	return chars
 }
 
 // tidySeparators drops separators at the start and end of items and

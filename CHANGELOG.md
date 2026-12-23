@@ -53,6 +53,8 @@ Branch `v0.4`.
 - doc/pdf: fixed the PNG predictors for pixels that do not fill whole bytes, such as three samples of 4 bits; `ReadStream` returned wrong data for them (#91).
 
 ### RadUI
+- widget/print (#50, Experimental): `Widget` and `PDF` print on macOS, through the system's print panel as a sheet on the window and PDFKit. `ParentOf` names the window there too. The app goes on while the panel is open and the job runs.
+- window: on macOS a window with a sheet of the system's own gets no input, as with a modal window, and keys reach the sheet. Keys for other native windows of the app (such as the About panel) reach those too; they were dropped.
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.
 - text: `Layout.ClusterAt` finds the character drawn at a point (#145, Experimental).
 - widget: a double click selects the word of the character under the pointer (#145). On the right half of a word's last letter it selected the space or word after it, and it went wrong where left-to-right and right-to-left text meet. A drag by words to the left takes in the whole word it reaches, and in a selectable `RichText` "don't" is one word.

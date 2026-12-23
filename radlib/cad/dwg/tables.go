@@ -333,7 +333,7 @@ type dictEntry struct {
 // hard owner flag 0, the names, then the parent, xdictionary and the
 // entries (soft owner).
 func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry, def uint64) {
-	o := newPlainObject(typ, handle, nil)
+	o := newDictObject(typ, handle, parent)
 	m := &o.main
 	m.bl(int32(len(entries)))
 	m.bs(1)
@@ -341,7 +341,7 @@ func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry,
 	for _, e := range entries {
 		m.text([]byte(e.name))
 	}
-	o.ownerAndXdict(parent)
+	o.dictHandles(parent)
 	for _, e := range entries {
 		o.hs.handle(softOwner, e.handle)
 	}
@@ -355,8 +355,8 @@ func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry,
 // writePlaceholder writes the plot style placeholder: an object with
 // only the common fields.
 func (b *builder) writePlaceholder() {
-	o := newPlainObject(b.classType(classPlaceholder), b.h.placeholder, nil)
-	o.ownerAndXdict(b.h.dictPlotStyles)
+	o := newDictObject(b.classType(classPlaceholder), b.h.placeholder, b.h.dictPlotStyles)
+	o.dictHandles(b.h.dictPlotStyles)
 	b.add(o)
 }
 
@@ -364,7 +364,7 @@ func (b *builder) writePlaceholder() {
 // with two BYLAYER elements at offsets 0.5 and -0.5, as cad/dxf writes
 // it. Angles are in radians (π/2 in the R14 example, p. 186).
 func (b *builder) writeMlinestyle() {
-	o := newPlainObject(typeMlinestyle, b.h.mlineStd, nil)
+	o := newDictObject(typeMlinestyle, b.h.mlineStd, b.h.dictMline)
 	m := &o.main
 	m.text([]byte("Standard"))
 	m.text(nil) // description
@@ -378,7 +378,7 @@ func (b *builder) writeMlinestyle() {
 		m.cmc(256)
 		m.bs(32767) // linetype index: BYLAYER (PROVENANCE.md, "Observed")
 	}
-	o.ownerAndXdict(b.h.dictMline)
+	o.dictHandles(b.h.dictMline)
 	b.add(o)
 }
 
@@ -387,7 +387,7 @@ func (b *builder) writeMlinestyle() {
 // layout and 0 for paper space, layout flags 1).
 func (b *builder) writeLayout(handle, record uint64, name string, plotFlags int16, tab int32) {
 	d := b.d
-	o := newPlainObject(b.classType(classLayout), handle, nil)
+	o := newDictObject(b.classType(classLayout), handle, b.h.dictLayouts)
 	m := &o.main
 	m.text(nil) // page setup name
 	m.text(nil) // printer / config
@@ -422,7 +422,7 @@ func (b *builder) writeLayout(handle, record uint64, name string, plotFlags int1
 	m.bs(0)        // orthographic view type
 	m.bd3(d.Min.X, d.Min.Y, 0)
 	m.bd3(d.Max.X, d.Max.Y, 0)
-	o.ownerAndXdict(b.h.dictLayouts)
+	o.dictHandles(b.h.dictLayouts)
 	o.hs.handle(softPointer, record)
 	o.hs.handle(softPointer, 0) // last active viewport
 	o.hs.handle(hardPointer, 0) // base UCS

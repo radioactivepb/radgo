@@ -76,7 +76,7 @@ used by the code, where the code uses it, and where it comes from.
 | Class-based object types are 500 + index in the class list | file.go `classType` | §20.3 p. 106 |
 | One long 0x0DCA after the classes, before the objects | file.go `assemble` | See Observed. §11 p. 86 has 0x200 bytes of padding here (§3.1 p. 19 says 200) |
 | Objects follow in handle order | file.go `assemble` | §20 p. 100 ("The objects ... can appear in any order") |
-| Object map: sections of a big-endian RS size, (handle offset MC, location offset MC) pairs from 0/0, big-endian CRC; last section empty (size 2); sections at most 2032 | file.go `assemble` | §23.1 p. 243; handle offsets are positive MCs (§2.6 p. 11); see Observed for the CRC seed |
+| Object map: sections of a big-endian RS size, (handle offset MC, location offset MC) pairs from 0/0 in each section, big-endian CRC; last section empty (size 2); sections at most 2032 | file.go `assemble` | §23.1 p. 243; handle offsets are positive MCs (§2.6 p. 11); see Observed for the CRC seed and the start of each section |
 | Unknown section (§25): not written, locator 3 is 0, 0 | file.go `assemble` | See Observed |
 | Template data: RS description length 0, RS MEASUREMENT (0 English, 1 metric) | file.go `assemble` | §22 p. 242; §3.2.6 p. 20 (record 4) |
 | Preview area: start sentinel 1F 25 6D 07 ..., RL overall size, RC images present (0), end sentinel E0 DA 92 F8 ... | file.go `assemble` | §14.2 pp. 90-91; see Observed for the size value |
@@ -112,7 +112,7 @@ used by the code, where the code uses it, and where it comes from.
 | Item | Code | Source |
 |---|---|---|
 | Common table entry fields: TV name, B 64-flag, BS xrefindex+1, B xdep | tables.go `tableEntry` | §20.4.54 p. 161 (and every table entry prescription); the 64-flag is set as in all R14 table examples (decoded) |
-| Non-entity common handles: parent (soft pointer), reactors, xdictionary (hard owner) | object.go `ownerAndXdict` | §20.1 p. 101 |
+| Non-entity common handles: parent (soft pointer), reactors, xdictionary (hard owner) | object.go `ownerAndXdict`, `dictHandles` | §20.1 p. 101 |
 | Control objects: BL count; handles NULL owner, xdictionary, entries (soft owner) | tables.go `control` | §20.4.51, .53, .55, .57, .59, .61, .63, .65, .67, .69 (pp. 157-183); decoded R14 examples |
 | BLOCK CONTROL: count excludes *MODEL_SPACE and *PAPER_SPACE, which follow as hard owners, model space first | file.go `build` | §20.4.51 p. 158; R14 example (p. 158) |
 | LTYPE CONTROL: BYBLOCK then BYLAYER as hard owners after the counted entries | file.go `build` | §20.4.57 p. 165 names both; the order is that of the R14 example, whose handles match the header's BYBLOCK and BYLAYER |
@@ -207,7 +207,7 @@ repository; observed_test.go holds the short byte strings.
 Before this, every file of `Write` that was tried crashed AutoCAD 2004
 (access violation on open); the default text style alone is enough. The files made after it open in AutoCAD 2004 without
 a message (Josh, 2026-12-23: one line, and the drawing with every
-entity). With only the code page corrected the crash was gone, but
+entity, and 3,060 entities). With only the code page corrected the crash was gone, but
 AutoCAD reported one error on opening and showed no line.
 
 | Item | What AutoCAD writes | Code |
@@ -217,12 +217,14 @@ AutoCAD reported one error on opening and showed no line.
 | Layer flags | 1008 for a visible layer, 1010 off, 1009 frozen, 1016 locked, 992 not plotted (default weight): bit 2 is off | tables.go `writeLayer`; `TestObjectsObserved` |
 | LAYER trailing "Unknown handle" (p. 162) | None | tables.go `writeLayer` |
 | DIMSTYLE control object | One more RC, 0, after the count | tables.go `control`; `TestObjectsObserved` |
+| Reactors of dictionary entries | An entry it made itself has the dictionary as its one reactor, a soft pointer after the owner. Without it AUDIT in AutoCAD 2004 reports "Dictionary Reactor Missing" for each entry (12 errors, the only ones it found in two files) | object.go `newDictObject`; `strictCommon` in every written file |
 | Type of HATCH | Fixed, 0x4E | object.go `typeHatch`; `TestObjectsObserved` |
 | Classes ACDBDICTIONARYWDFLT, ACDBPLACEHOLDER, LAYOUT | Class-based, with the names used here | file.go `classDefs` |
 | MLINESTYLE element linetype index for BYLAYER | 32767 | tables.go `writeMlinestyle` |
 | Lineweight codes (entity RC, layer 0x03E0) | Index into the standard list, 0 to 23; 29 ByLayer, 30 ByBlock, 31 Default | lineweight.go |
 | CRC seed of the object map sections and the classes section | 0xC0C1 over size and data | file.go `assemble`, `sizedSection` |
 | Size in a preview area without images | The bytes after the size up to the end sentinel, so 1 | file.go `assemble` |
+| Start of the offsets in the second and later object map sections | 0/0 again. Not from a file AutoCAD saved: of two files `Write` made of one drawing (3,060 entities, 4 sections), AutoCAD 2004 opened the one that starts again and stopped with an internal error (eFilerError) on the one that goes on from the section before | file.go `assemble`, read.go `objectMap`; `TestObjectMapSections` |
 | Handle offsets in the object map (§23.1) | Modular chars without a sign: 107 is the one byte 6B, whose 0x40 bit §2.6 calls a sign. `Read` takes them so; `Write` never sets that bit in the last byte, which reads the same both ways | bitread.go `readUMC`; `TestReadUMC` |
 | Between classes and objects | One long, 0x0DCA | file.go `assemble` |
 | Locator 3, the unknown section (§25) | 0, 0; no such section | file.go `assemble` |

@@ -429,7 +429,9 @@ func (b *builder) assemble() ([]byte, error) {
 
 	// Object map (§23.1 p. 243): sections of handle and location
 	// offsets as modular chars, each led by a big-endian size and
-	// closed by a big-endian CRC, then an empty section.
+	// closed by a big-endian CRC, then an empty section. The offsets
+	// start again from 0 in each section: AutoCAD 2004 does not open a
+	// file whose offsets go on from the section before.
 	var omap []byte
 	var lastH uint64
 	lastLoc := 0
@@ -442,15 +444,16 @@ func (b *builder) assemble() ([]byte, error) {
 		omap = append(omap, s...)
 		omap = append(omap, byte(crc>>8), byte(crc))
 		sec = sec[:0]
+		lastH, lastLoc = 0, 0
 	}
 	for _, l := range locs {
-		var e []byte
-		e = appendUMC(e, l.handle-lastH)
-		e = appendMC(e, int64(l.at-lastLoc))
+		entry := func() []byte { return appendMC(appendUMC(nil, l.handle-lastH), int64(l.at-lastLoc)) }
+		e := entry()
 		// The size field counts the data and two bytes and may not
 		// exceed 2032 (§23.1 p. 243).
 		if len(sec)+len(e)+2 > 2032 {
 			flush()
+			e = entry()
 		}
 		sec = append(sec, e...)
 		lastH, lastLoc = l.handle, l.at

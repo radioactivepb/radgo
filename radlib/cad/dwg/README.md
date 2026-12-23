@@ -35,7 +35,7 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental. AutoCAD 2004 opens the files Write makes: one line, and a drawing with every entity and lineweight. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
+Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
 
 ### Lineweights
 

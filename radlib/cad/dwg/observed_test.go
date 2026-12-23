@@ -186,3 +186,45 @@ func TestSecondHeaderHandles(t *testing.T) {
 		}
 	}
 }
+
+// Each object map section starts from handle 0 and offset 0. AutoCAD 2004
+// does not open a file whose offsets go on from the section before.
+func TestObjectMapSections(t *testing.T) {
+	d := &drawing.Drawing{Units: drawing.Millimeters}
+	for i := 0; i < 3000; i++ {
+		d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 1, Y: float64(i)}})
+	}
+	b, err := build(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := readDWG(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	om := b[f.recs[2][0]:]
+	sections, last := 0, uint64(0)
+	for {
+		size := int(om[0])<<8 | int(om[1])
+		if size == 2 {
+			break
+		}
+		h, k, err := readUMC(om[2:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		loc, _, err := readMC(om[2+k:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h <= last || f.omap[h] != int(loc) {
+			t.Errorf("section %d starts at handle %X, offset %#x; that object is at %#x", sections, h, loc, f.omap[h])
+		}
+		last = h
+		sections++
+		om = om[size+2:]
+	}
+	if sections < 3 {
+		t.Errorf("%d sections, want 3 or more", sections)
+	}
+}

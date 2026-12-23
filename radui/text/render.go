@@ -26,10 +26,10 @@ type Renderer struct {
 	//
 	// While neither NoGamma nor NoStemDarkening is set, the system
 	// decides who gets which: on Linux and the BSDs light text gets
-	// neither, and on Windows only light text of 18 device pixels per em
-	// or more gets gamma correction, and nothing stem darkening. Setting
-	// one of the two leaves the other on for every colour and size, so
-	// set both for plain text.
+	// neither, and on Windows light text gets a softer gamma correction
+	// and dark text none, and nothing stem darkening. Setting one of the
+	// two leaves the other on for every colour, so set both for plain
+	// text.
 	NoGamma bool
 	// NoStemDarkening turns off stem darkening, the slight emboldening
 	// of text under 18 device pixels per em that keeps thin stems from

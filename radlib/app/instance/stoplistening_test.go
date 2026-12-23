@@ -365,3 +365,26 @@ func TestCallCancelledAndTooBig(t *testing.T) {
 		t.Errorf("too big: %v", err)
 	}
 }
+
+// A Reply made after the time for reading the message is up still
+// arrives; without it the sender would think the copy had quit.
+func TestLateReply(t *testing.T) {
+	old := connTimeout
+	connTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { connTimeout = old })
+	o := &Options{Dir: testDir(t)}
+	inst, err := Lock("org.example.Late", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	go func() {
+		for m := range inst.Messages() {
+			time.Sleep(300 * time.Millisecond)
+			m.Reply([]byte("done"))
+		}
+	}()
+	if b, err := Call(context.Background(), "org.example.Late", o, Message{}); err != nil || string(b) != "done" {
+		t.Errorf("Call: %q, %v", b, err)
+	}
+}

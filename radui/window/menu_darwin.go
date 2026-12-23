@@ -23,8 +23,11 @@ type menuState struct {
 	acts    map[darwin.ID]menuRef
 	owner   *Window // whose menus the bar shows, nil for none
 	byWin   map[*Window][]MenuItem
-	dirty   bool // byWin changed since the bar was planned
-	sheet   bool // a native sheet has the keyboard (setSheet)
+	dirty   bool        // byWin changed since the bar was planned
+	sheet   bool        // a native sheet has the keyboard (setSheet)
+	native  bool        // a window that is not the app's has the keyboard (setNative)
+	modal   bool        // a native modal panel runs (setModal)
+	edit    []darwin.ID // the items of setEditKeys, while they are in the bar
 }
 
 // menuRef is what a chosen item routed to the actions array means.
@@ -157,6 +160,8 @@ func (m *menuState) appKey(ev darwin.ID, key Key, mods Mods, flags uint64) bool 
 // action, so a click or key equivalent during the panel would be queued
 // and acted on after it.
 func (m *menuState) setModal(on bool) {
+	m.modal = on
+	m.setEditKeys()
 	i := 0
 	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
 		switch it.act {
@@ -184,6 +189,88 @@ func (m *menuState) setSheet(on bool) {
 	})
 }
 
+// setNative says whether a native window, such as a sheet or the About
+// window, is the key window.
+func (m *menuState) setNative(on bool) {
+	m.native = on
+	m.setEditKeys()
+}
+
+// editKeys are the standard Edit menu's items.
+var editKeys = []struct {
+	title, sel, key string
+	mask            uint64
+}{
+	{"Undo", "undo:", "z", nsCommand},
+	{"Redo", "redo:", "z", nsCommand | nsShift},
+	{"Cut", "cut:", "x", nsCommand},
+	{"Copy", "copy:", "c", nsCommand},
+	{"Paste", "paste:", "v", nsCommand},
+	{"Select All", "selectAll:", "a", nsCommand},
+}
+
+// setEditKeys puts the standard editing items into the bar while a native
+// window has the keyboard (a sheet, a panel, the About window), and takes
+// them out after it. Cocoa's text fields have no Command-C of their own:
+// they rely on a menu item with the action copy:. That holds for the
+// panels macOS runs in another process (Save) too, which ask the main menu
+// for it.
+// The app's own Edit items are no help: they go to the app, and AppKit
+// prefers one with the same key to ours even when it is disabled. So
+// those have no keys meanwhile. Ours are hidden, in the application menu.
+//
+// They can't stay: a Command key goes to the bar before it goes to the
+// app's window, which has no use for these actions.
+func (m *menuState) setEditKeys() {
+	on := m.bar != 0 && (m.native || m.modal)
+	if on == (len(m.edit) > 0) {
+		return
+	}
+	if !on {
+		m.dropEditKeys()
+		m.clashing(func(it *nativeItem, ni darwin.ID) {
+			ni.Send("setKeyEquivalent:", darwin.String(it.key))
+		})
+		return
+	}
+	m.clashing(func(_ *nativeItem, ni darwin.ID) {
+		ni.Send("setKeyEquivalent:", darwin.String(""))
+	})
+	menu := m.bar.Send("itemAtIndex:", 0).Send("submenu")
+	for i, k := range editKeys {
+		ni := darwin.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
+			darwin.String(k.title), darwin.Sel(k.sel), darwin.String(k.key))
+		ni.Send("setKeyEquivalentModifierMask:", k.mask)
+		ni.Send("setHidden:", true)
+		ni.Send("setAllowsKeyEquivalentWhenHidden:", true)
+		menu.Send("insertItem:atIndex:", ni, i)
+		m.edit = append(m.edit, ni)
+	}
+}
+
+// clashing calls f for the bar's items that have the key of one of
+// editKeys.
+func (m *menuState) clashing(f func(it *nativeItem, ni darwin.ID)) {
+	i := 0
+	m.walk(m.plan, &i, func(it *nativeItem, ni darwin.ID) {
+		for _, k := range editKeys {
+			if it.key == k.key && it.mask == k.mask {
+				f(it, ni)
+				return
+			}
+		}
+	})
+}
+
+// dropEditKeys takes the items of setEditKeys out of the bar.
+func (m *menuState) dropEditKeys() {
+	for _, ni := range m.edit {
+		ni.Send("menu").Send("removeItem:", ni)
+		ni.Release()
+	}
+	m.edit = nil
+}
+
 // enabled reports whether it is to be enabled in the bar now.
 func (m *menuState) enabled(it *nativeItem) bool {
 	return !it.disabled && !(m.sheet && (it.act == actApp && !it.quit || it.act == actClose))
@@ -207,6 +294,7 @@ func (m *menuState) close() {
 	}
 	m.b.nsapp.Send("setHelpMenu:", darwin.ID(0))
 	m.b.nsapp.Send("setMainMenu:", darwin.ID(0))
+	m.dropEditKeys()
 	m.bar.Release()
 	m.bar, m.plan, m.items, m.acts = 0, nil, nil, nil
 }
@@ -229,10 +317,12 @@ func (m *menuState) show(plan []nativeItem) {
 	m.acts = map[darwin.ID]menuRef{}
 	m.fill(bar, plan)
 	nsapp.Send("setMainMenu:", bar)
+	m.dropEditKeys()
 	if m.bar != 0 {
 		m.bar.Release()
 	}
 	m.bar, m.plan = bar, plan
+	m.setEditKeys()
 }
 
 // fill adds items to menu, recording each NSMenuItem in m.items.

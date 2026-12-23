@@ -1,12 +1,14 @@
 package text
 
 import (
+	"bytes"
 	"flag"
 	"image"
 	"image/color"
 	"image/png"
 	"math"
 	"os"
+	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -16,6 +18,15 @@ import (
 var updateGamma = flag.Bool("update-gamma", false, "rewrite the golden images in testdata/gamma")
 
 const sample = "Illuminating hamburgefonts 0123"
+
+// setLook sets systemLook for the length of the test, so that it checks
+// the same on every system.
+func setLook(t *testing.T, l textLook) {
+	t.Helper()
+	old := systemLook
+	systemLook = l
+	t.Cleanup(func() { systemLook = old })
+}
 
 // drawOn draws sample at size px with r, fg on bg, at scale.
 func drawOn(r *Renderer, f *Font, size, scale float64, fg, bg gfx.Color) *gfx.Surface {
@@ -45,6 +56,7 @@ func linearInk(s *gfx.Surface, fg, bg uint8) float64 {
 // text on dark must put out the same light (stem weight); with plain
 // sRGB blending (NoGamma) they do not.
 func TestGammaStemsMatch(t *testing.T) {
+	setLook(t, lookBoth)
 	dv, inter := testFonts(t)
 	black, white := gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255)
 	for _, f := range []*Font{dv, inter} {
@@ -98,8 +110,9 @@ func TestGammaTables(t *testing.T) {
 }
 
 func TestStemDarkening(t *testing.T) {
+	setLook(t, lookBoth)
 	old := stemDarkenDefault
-	stemDarkenDefault = true // as on Linux and Windows; off on macOS
+	stemDarkenDefault = true // off on macOS
 	defer func() { stemDarkenDefault = old }()
 	dv, inter := testFonts(t)
 	// DejaVu Sans's 'l' stem is 184 of 2048 units.
@@ -134,6 +147,58 @@ func TestStemDarkening(t *testing.T) {
 	on := drawOn(&Renderer{}, dv, 24, 1, black, white)
 	off := drawOn(&Renderer{NoStemDarkening: true}, dv, 24, 1, black, white)
 	compareGolden(t, "24 px darkened", on, off, 0)
+}
+
+// TestMacBold checks macOS's thickening: the colours at which AppKit
+// changes it, how it grows, and that text drawn with it is heavier than
+// plain text and has no gamma correction.
+func TestMacBold(t *testing.T) {
+	grey := func(v uint8) gfx.Color { return gfx.RGB(v, v, v) }
+	for _, tc := range []struct {
+		c    gfx.Color
+		want uint8
+	}{
+		{grey(0), 0}, {grey(99), 0}, {grey(100), 1}, {grey(164), 1}, {grey(165), 2}, {grey(207), 2}, {grey(208), 3},
+		{grey(240), 3}, {grey(241), 4}, {grey(255), 4}, {gfx.RGBA(255, 255, 255, 40), 4},
+		{gfx.RGB(201, 0, 0), 0}, {gfx.RGB(202, 0, 0), 1}, {gfx.RGB(255, 0, 0), 1}, {gfx.RGB(0, 0, 255), 0},
+		{gfx.RGB(0, 116, 0), 0}, {gfx.RGB(0, 117, 0), 1}, {gfx.RGB(0, 192, 0), 2}, {gfx.RGB(0, 241, 0), 3},
+		{gfx.RGB(255, 99, 255), 1}, {gfx.RGB(255, 100, 255), 2}, {gfx.RGB(171, 255, 255), 3}, {gfx.RGB(172, 255, 255), 4},
+	} {
+		if got := macLevel(tc.c); got != tc.want {
+			t.Errorf("level of %v: %d, want %d", tc.c, got, tc.want)
+		}
+	}
+	for lv := range uint8(len(macLevels)) {
+		last := 0.0
+		for ppem := 1.0; ppem < 200; ppem++ {
+			b := macBold(ppem, lv)
+			if b < last || b-last > 0.034 || b > macBoldMax || lv > 0 && b < macBold(ppem, lv-1) {
+				t.Fatalf("level %d at %v: %v after %v", lv, ppem, b, last)
+			}
+			last = b
+		}
+		if last != macBoldMax {
+			t.Errorf("level %d ends at %v", lv, last)
+		}
+	}
+	setLook(t, lookMac)
+	dv, _ := testFonts(t)
+	for _, c := range [][2]gfx.Color{{grey(0), grey(255)}, {grey(255), grey(0)}, {grey(170), grey(0)}} {
+		for _, size := range []float64{12, 26, 60} {
+			ink := func(r *Renderer) float64 {
+				s, sum := drawOn(r, dv, size, 1, c[0], c[1]), 0.0
+				for i := 0; i < len(s.Pix); i += 4 {
+					sum += (float64(s.Pix[i]) - float64(c[1].R)) / (float64(c[0].R) - float64(c[1].R))
+				}
+				return sum
+			}
+			on, off := ink(&Renderer{}), ink(&Renderer{NoGamma: true, NoStemDarkening: true})
+			// A stem of the font is 0.09 em wide.
+			if want := 1 + macBold(size, macLevel(c[0]))/(0.09*size); on < off*(1+(want-1)*0.6) || on > off*(1+(want-1)*1.2) {
+				t.Errorf("%v on %v at %v px: %.3f times the plain ink, want about %.3f", c[0], c[1], size, on/off, want)
+			}
+		}
+	}
 }
 
 // TestEmbolden grows squares wound both ways by 2 units in each
@@ -186,6 +251,7 @@ func TestEmbolden(t *testing.T) {
 // TestGammaPartialRepaint: a repaint clipped to a band equals the full
 // paint there, at the HiDPI scales the README promises.
 func TestGammaPartialRepaint(t *testing.T) {
+	setLook(t, lookBoth)
 	dv, _ := testFonts(t)
 	fg, bg := gfx.RGB(230, 230, 230), gfx.RGB(30, 32, 36)
 	for _, scale := range []float64{1, 1.25, 1.5, 2} {
@@ -214,6 +280,7 @@ func TestGammaPartialRepaint(t *testing.T) {
 // -update-gamma rewrites them; compare old and new side by side). Stem
 // darkening is set on explicitly, so the images hold on macOS too.
 func TestGammaGolden(t *testing.T) {
+	setLook(t, lookBoth)
 	old := stemDarkenDefault
 	stemDarkenDefault = true
 	defer func() { stemDarkenDefault = old }()
@@ -284,6 +351,7 @@ func loadGray(t *testing.T, name string) *gfx.Surface {
 // nor stem darkening, as doc.go says: drawn with the defaults it matches
 // the same text with both switched off.
 func TestGradientTextPlain(t *testing.T) {
+	setLook(t, lookBoth)
 	old := stemDarkenDefault
 	stemDarkenDefault = true
 	defer func() { stemDarkenDefault = old }()
@@ -307,5 +375,109 @@ func TestGradientTextPlain(t *testing.T) {
 	}
 	if diff != 0 {
 		t.Errorf("gradient text with the defaults differs from plain in %d bytes", diff)
+	}
+}
+
+// TestSystemLook checks what text each system gets which effect for by
+// default, that text without one is drawn as rasterized, with no grey row
+// under the baseline, and that switching one effect off gives the same
+// pixels on every system.
+func TestSystemLook(t *testing.T) {
+	type opts struct{ noGamma, noDarken bool }
+	for goos, want := range map[string]textLook{"darwin": lookMac, "windows": lookWindows, "linux": lookLinux, "freebsd": lookLinux} {
+		if got := lookFor(goos); got != want {
+			t.Errorf("%s: look %d, want %d", goos, got, want)
+		}
+	}
+	if systemLook != lookFor(runtime.GOOS) {
+		t.Errorf("systemLook is %d on %s", systemLook, runtime.GOOS)
+	}
+	if want := runtime.GOOS != "darwin"; stemDarkenDefault != want {
+		t.Errorf("%s: stem darkening %v, want %v", runtime.GOOS, stemDarkenDefault, want)
+	}
+	old := stemDarkenDefault
+	stemDarkenDefault = true
+	defer func() { stemDarkenDefault = old }()
+	dv, _ := testFonts(t)
+	black, white := gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255)
+	draw := func(o opts, l textLook, size float64, fg, bg gfx.Color) *gfx.Surface {
+		setLook(t, l)
+		s := gfx.NewSurface(120, 32)
+		s.Clear(bg)
+		r := NewRenderer()
+		r.NoGamma, r.NoStemDarkening = o.noGamma, o.noDarken
+		r.DrawString(s, NewFace(size, dv), "EHTLxzkn", 4, 24, fg)
+		return s
+	}
+	plain, gamma := opts{true, true}, opts{noDarken: true}
+	light := []gfx.Color{white, gfx.RGB(144, 144, 144), gfx.RGB(110, 170, 255)}
+	dark := []gfx.Color{black, gfx.RGB(143, 143, 143), gfx.RGB(204, 60, 50)}
+	for _, tc := range []struct {
+		name string
+		look textLook
+		size float64
+		fg   []gfx.Color
+		bg   gfx.Color
+		want opts // drawn with lookBoth
+	}{
+		{"Linux light", lookLinux, 14, light, black, plain},
+		{"Linux large light", lookLinux, 20, light, black, plain},
+		{"Linux dark", lookLinux, 14, dark, white, opts{}},
+		{"Windows small dark", lookWindows, 14, dark, white, plain},
+		{"Windows large dark", lookWindows, 21, dark, white, plain},
+	} {
+		for _, fg := range tc.fg {
+			got := draw(opts{}, tc.look, tc.size, fg, tc.bg)
+			if !bytes.Equal(got.Pix, draw(tc.want, lookBoth, tc.size, fg, tc.bg).Pix) {
+				t.Errorf("%s, %v: other pixels than wanted", tc.name, fg)
+			}
+			if isPlain := bytes.Equal(got.Pix, draw(plain, lookBoth, tc.size, fg, tc.bg).Pix); isPlain != (tc.want == plain) {
+				t.Errorf("%s, %v: plain %v", tc.name, fg, isPlain)
+			}
+			if tc.want != (opts{}) {
+				for x := range got.W { // y 24 is the first row below the baseline
+					if v := got.Pix[24*got.Stride+x*4+1]; v != tc.bg.G {
+						t.Fatalf("%s, %v: pixel (%d, 24) under the baseline is %d, want %d", tc.name, fg, x, v, tc.bg.G)
+					}
+				}
+			}
+		}
+	}
+	// Windows' light text lies between plain and gamma-corrected text at
+	// every size, without a jump, and nothing else changes.
+	ink := func(s *gfx.Surface) (n float64) {
+		for i := 1; i < len(s.Pix); i += 4 {
+			n += float64(s.Pix[i])
+		}
+		return n
+	}
+	for _, size := range []float64{9, 11, 14, 17.9, 18, 21, 24} {
+		for _, fg := range light {
+			p, w, g := draw(plain, lookBoth, size, fg, black), draw(opts{}, lookWindows, size, fg, black), draw(gamma, lookBoth, size, fg, black)
+			if part := (ink(w) - ink(p)) / (ink(g) - ink(p)); math.Abs(part-softGamma) > 0.03 {
+				t.Errorf("Windows light %v, %v px: %.2f of the gamma correction, want %v", fg, size, part, softGamma)
+			}
+			for x := range w.W { // y 24 is the first row below the baseline
+				if v := w.Pix[24*w.Stride+x*4+1]; v != 0 {
+					t.Fatalf("Windows light %v, %v px: pixel (%d, 24) under the baseline is %d", fg, size, x, v)
+				}
+			}
+		}
+	}
+	// With one effect switched off macOS still has no stem darkening.
+	stemDarkenDefault = false
+	if !bytes.Equal(draw(opts{}, lookBoth, 14, white, black).Pix, draw(gamma, lookBoth, 14, white, black).Pix) {
+		t.Error("macOS: stem darkening is on")
+	}
+	stemDarkenDefault = true
+	for _, o := range []opts{{noGamma: true}, {noDarken: true}, plain} {
+		for _, l := range []textLook{lookLinux, lookWindows, lookMac} {
+			for i, fg := range []gfx.Color{white, black} {
+				bg := []gfx.Color{black, white}[i]
+				if !bytes.Equal(draw(o, l, 14, fg, bg).Pix, draw(o, lookBoth, 14, fg, bg).Pix) {
+					t.Errorf("look %d, NoGamma %v, NoStemDarkening %v: pixels differ between systems", l, o.noGamma, o.noDarken)
+				}
+			}
+		}
 	}
 }

@@ -52,6 +52,74 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
 }
 
+// scrolledOff returns the lines, with their breaks, that went off the
+// top of a terminal's text when ov became nv, or "" when saying so would
+// not make the change shorter. The rest of the change is
+// textChange(ov[len(gone):], nv): for output on a full screen only the
+// new lines, not the whole screen again (radgo #250; from RadTerm).
+func scrolledOff(ov, nv string) (gone string) {
+	size := func(ov string) int {
+		_, del, ins := textChange(ov, nv)
+		return len(del) + len(ins)
+	}
+	plain := size(ov)
+	// At least the first line goes, so a typed letter ends here and a
+	// long scrollback is not split into lines.
+	if plain <= strings.IndexByte(ov, '\n')+1 {
+		return ""
+	}
+	// The last row with text may have been typed on, and the empty rows
+	// below it filled. It can also have lost blanks, which an app may
+	// keep only before the cursor.
+	ol := strings.Split(strings.TrimRight(ov, " \n"), "\n")
+	nl := strings.Split(nv, "\n")
+	m := len(ol) - 1
+	last := ol[m]
+	if m == 0 || strings.Count(ov, "\n") >= len(nl) {
+		return "" // one row, or fewer rows than before: not a scroll
+	}
+	// Find the fewest lines to drop so that the rest of ol[:m] starts
+	// nl, and last starts the line after it. This is Knuth-Morris-Pratt,
+	// as comparing at every offset takes quadratic time on many equal
+	// lines. border[i] is the length of the longest proper prefix of
+	// nl[:i+1] that also ends it.
+	border := make([]int, m)
+	for i, k := 1, 0; i < m; i++ {
+		for k > 0 && nl[i] != nl[k] {
+			k = border[k-1]
+		}
+		if nl[i] == nl[k] {
+			k++
+		}
+		border[i] = k
+	}
+	k := 0 // how many lines of nl end the lines of ol seen so far
+	for _, l := range ol[1:m] {
+		for k > 0 && l != nl[k] {
+			k = border[k-1]
+		}
+		if l == nl[k] {
+			k++
+		}
+	}
+	for !strings.HasPrefix(nl[k], last) {
+		if k == 0 {
+			return ""
+		}
+		k = border[k-1]
+	}
+	n := m - k // each line with its break
+	for _, l := range ol[:m-k] {
+		n += len(l)
+	}
+	// A prompt is often the start of an earlier line, so what lines up as
+	// a scroll may be another change: take the shorter one.
+	if n+size(ov[n:]) >= plain {
+		return ""
+	}
+	return ov[:n]
+}
+
 // runes converts a byte offset in s to a character offset.
 func runes(s string, b int) int {
 	b = max(0, min(b, len(s)))

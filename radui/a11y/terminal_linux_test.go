@@ -2,8 +2,10 @@ package a11y
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -70,6 +72,84 @@ func TestTerminalRole(t *testing.T) {
 	// Line 1 ("file\n") by offset, as Orca reads a row.
 	if v := cl.call(app, term, ifText, "GetStringAtOffset", "iu", int32(6), uint32(3)); !reflect.DeepEqual(v, []any{"file\n", int32(5), int32(10)}) {
 		t.Errorf("line at 6: %v", v)
+	}
+}
+
+// Scrolled output reaches listeners as the line gone and the new lines,
+// and an app without OnRequest says no to requests (radgo #250).
+func TestTerminalScrollEvents(t *testing.T) {
+	privateBus(t)
+	t.Setenv("RADUI_A11Y", "1")
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	a, err := Open(context.Background(), &Options{AppName: "term"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	app := a.bus.c.Name
+	cl := newClient(t, nil)
+	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
+	screen := func(role Role, text string) *Tree {
+		return &Tree{Root: 1, Focus: 2, Nodes: map[uint64]*Node{
+			1: {ID: 1, Role: RoleWindow, Name: "Terminal", States: Active, Children: []uint64{2}},
+			2: {ID: 2, Role: role, Name: "Terminal", States: Focusable | Focused | Editable | Multiline,
+				Text: &Text{Value: text, Caret: len(text), SelStart: len(text), SelEnd: len(text)}},
+		}}
+	}
+	// events are the changes of the text up to the caret's move, which
+	// comes last.
+	events := func() (out []string) {
+		for {
+			select {
+			case m := <-cl.sig:
+				vs, err := m.Values()
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch m.Member {
+				case "TextChanged":
+					out = append(out, fmt.Sprintf("%v %v %v %q", vs[0], vs[1], vs[2], vs[3].(dbus.Variant).Value))
+				case "TextCaretMoved":
+					return out
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("no caret event after %q", out)
+			}
+		}
+	}
+	before, after := "one\ntwo\n$ ls", "two\n$ ls\nfile\n$ "
+	a.Update(1, screen(RoleTerminal, before))
+	a.Update(1, screen(RoleTerminal, after))
+	if got, want := events(), []string{`delete 0 4 "one\n"`, `insert 8 8 "\nfile\n$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("terminal: %q, want %q", got, want)
+	}
+	// Any other text has no top that lines go off.
+	a.Update(2, screen(RoleTextArea, before))
+	a.Update(2, screen(RoleTextArea, after))
+	if got, want := events(), []string{`delete 0 12 "one\ntwo\n$ ls"`, `insert 0 16 "two\n$ ls\nfile\n$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("text area: %q, want %q", got, want)
+	}
+
+	term := nodePath(1, 2)
+	for _, c := range []struct {
+		iface, member, sig string
+		args               []any
+	}{
+		{ifText, "SetCaretOffset", "i", []any{int32(1)}},
+		{ifText, "SetSelection", "iii", []any{int32(0), int32(0), int32(1)}},
+		{ifComp, "GrabFocus", "", nil},
+		{ifEdit, "InsertText", "isi", []any{int32(0), "x", int32(1)}},
+	} {
+		if v := cl.call(app, term, c.iface, c.member, c.sig, c.args...)[0]; v != false {
+			t.Errorf("%s without OnRequest: %v, want false", c.member, v)
+		}
 	}
 }
 

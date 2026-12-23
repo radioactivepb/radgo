@@ -16,7 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## 0.3.1 (unreleased)
 
 ### RadUI
-- text: on Linux and the BSDs light text on a dark background is drawn as in 0.2 again, without gamma correction and stem darkening. With both, new in 0.3.0, small light text looked bold and blurred on a screen at scale 1. Dark text, other systems, and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged.
+- text: small text is as sharp as in 0.2 again where 0.3.0 made it bold and blurred on screens at scale 1. Of the two effects new in 0.3.0, gamma correction and stem darkening, light text on Linux and the BSDs now gets neither; on Windows no text gets stem darkening, and only light text of 18 device pixels or more gets gamma correction. Light means the text's own colour, whatever is behind it. Dark text on Linux, all text on macOS, and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged; set both for plain text.
 
 ## 0.3.0 (2026-12-22)
 

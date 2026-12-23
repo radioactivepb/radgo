@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -19,13 +18,13 @@ var updateGamma = flag.Bool("update-gamma", false, "rewrite the golden images in
 
 const sample = "Illuminating hamburgefonts 0123"
 
-// setPlainLight sets plainLightText for the length of the test, so that
-// it checks the same on every system.
-func setPlainLight(t *testing.T, on bool) {
+// setLook sets systemLook for the length of the test, so that it checks
+// the same on every system.
+func setLook(t *testing.T, l textLook) {
 	t.Helper()
-	old := plainLightText
-	plainLightText = on
-	t.Cleanup(func() { plainLightText = old })
+	old := systemLook
+	systemLook = l
+	t.Cleanup(func() { systemLook = old })
 }
 
 // drawOn draws sample at size px with r, fg on bg, at scale.
@@ -197,7 +196,7 @@ func TestEmbolden(t *testing.T) {
 // TestGammaPartialRepaint: a repaint clipped to a band equals the full
 // paint there, at the HiDPI scales the README promises.
 func TestGammaPartialRepaint(t *testing.T) {
-	setPlainLight(t, false)
+	setLook(t, lookBoth)
 	dv, _ := testFonts(t)
 	fg, bg := gfx.RGB(230, 230, 230), gfx.RGB(30, 32, 36)
 	for _, scale := range []float64{1, 1.25, 1.5, 2} {
@@ -226,7 +225,7 @@ func TestGammaPartialRepaint(t *testing.T) {
 // -update-gamma rewrites them; compare old and new side by side). Stem
 // darkening is set on explicitly, so the images hold on macOS too.
 func TestGammaGolden(t *testing.T) {
-	setPlainLight(t, false)
+	setLook(t, lookBoth)
 	old := stemDarkenDefault
 	stemDarkenDefault = true
 	defer func() { stemDarkenDefault = old }()
@@ -323,44 +322,75 @@ func TestGradientTextPlain(t *testing.T) {
 	}
 }
 
-// TestPlainLightText: on Linux and the BSDs light text is drawn as
-// rasterized, with no grey row under the baseline, while dark text and
-// text with one of the effects switched off are drawn as elsewhere.
-func TestPlainLightText(t *testing.T) {
-	if want := runtime.GOOS != "windows" && runtime.GOOS != "darwin"; plainLightText != want {
-		t.Errorf("%s: plainLightText %v, want %v", runtime.GOOS, plainLightText, want)
+// TestSystemLook checks what text each system gets which effect for by
+// default, that text without one is drawn as rasterized, with no grey row
+// under the baseline, and that switching one effect off gives the same
+// pixels on every system.
+func TestSystemLook(t *testing.T) {
+	type opts struct{ noGamma, noDarken bool }
+	for goos, want := range map[string]textLook{"darwin": lookBoth, "windows": lookWindows, "linux": lookLinux, "freebsd": lookLinux} {
+		if got := lookFor(goos); got != want {
+			t.Errorf("%s: look %d, want %d", goos, got, want)
+		}
 	}
 	old := stemDarkenDefault
 	stemDarkenDefault = true
 	defer func() { stemDarkenDefault = old }()
 	dv, _ := testFonts(t)
 	black, white := gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255)
-	draw := func(r Renderer, plainLight bool, fg, bg gfx.Color) *gfx.Surface {
-		setPlainLight(t, plainLight)
-		s := gfx.NewSurface(80, 24)
+	draw := func(o opts, l textLook, size float64, fg, bg gfx.Color) *gfx.Surface {
+		setLook(t, l)
+		s := gfx.NewSurface(120, 32)
 		s.Clear(bg)
-		r.DrawString(s, NewFace(14, dv), "EHTLxzkn", 4, 17, fg)
+		r := NewRenderer()
+		r.NoGamma, r.NoStemDarkening = o.noGamma, o.noDarken
+		r.DrawString(s, NewFace(size, dv), "EHTLxzkn", 4, 24, fg)
 		return s
 	}
-	same := func(name string, a, b *gfx.Surface, want bool) {
-		t.Helper()
-		if bytes.Equal(a.Pix, b.Pix) != want {
-			t.Errorf("%s: same pixels %v, want %v", name, !want, want)
-		}
-	}
-	plain := Renderer{NoGamma: true, NoStemDarkening: true}
-	for _, fg := range []gfx.Color{white, gfx.RGB(150, 150, 150), gfx.RGB(110, 170, 255)} {
-		s := draw(Renderer{}, true, fg, black)
-		same("light text", s, draw(plain, true, fg, black), true)
-		for x := range s.W { // y 17 is the first row below the baseline
-			if v := s.Pix[17*s.Stride+x*4+1]; v != 0 {
-				t.Fatalf("%v: pixel (%d, 17) under the baseline is %d, want 0", fg, x, v)
+	plain, gamma := opts{true, true}, opts{noDarken: true}
+	light := []gfx.Color{white, gfx.RGB(144, 144, 144), gfx.RGB(110, 170, 255)}
+	dark := []gfx.Color{black, gfx.RGB(143, 143, 143), gfx.RGB(204, 60, 50)}
+	for _, tc := range []struct {
+		name string
+		look textLook
+		size float64
+		fg   []gfx.Color
+		bg   gfx.Color
+		want opts // drawn with lookBoth
+	}{
+		{"Linux light", lookLinux, 14, light, black, plain},
+		{"Linux large light", lookLinux, 20, light, black, plain},
+		{"Linux dark", lookLinux, 14, dark, white, opts{}},
+		{"Windows small light", lookWindows, 17.9, light, black, plain},
+		{"Windows large light", lookWindows, 18, light, black, gamma},
+		{"Windows small dark", lookWindows, 14, dark, white, plain},
+		{"Windows large dark", lookWindows, 21, dark, white, plain},
+	} {
+		for _, fg := range tc.fg {
+			got := draw(opts{}, tc.look, tc.size, fg, tc.bg)
+			if !bytes.Equal(got.Pix, draw(tc.want, lookBoth, tc.size, fg, tc.bg).Pix) {
+				t.Errorf("%s, %v: other pixels than wanted", tc.name, fg)
+			}
+			if isPlain := bytes.Equal(got.Pix, draw(plain, lookBoth, tc.size, fg, tc.bg).Pix); isPlain != (tc.want == plain) {
+				t.Errorf("%s, %v: plain %v", tc.name, fg, isPlain)
+			}
+			if tc.want != (opts{}) {
+				for x := range got.W { // y 24 is the first row below the baseline
+					if v := got.Pix[24*got.Stride+x*4+1]; v != tc.bg.G {
+						t.Fatalf("%s, %v: pixel (%d, 24) under the baseline is %d, want %d", tc.name, fg, x, v, tc.bg.G)
+					}
+				}
 			}
 		}
 	}
-	same("dark text", draw(Renderer{}, true, black, white), draw(Renderer{}, false, black, white), true)
-	same("dark text against plain", draw(Renderer{}, true, black, white), draw(plain, true, black, white), false)
-	for _, r := range []Renderer{{NoGamma: true}, {NoStemDarkening: true}} {
-		same("light text, one effect off", draw(r, true, white, black), draw(r, false, white, black), true)
+	for _, o := range []opts{{noGamma: true}, {noDarken: true}, plain} {
+		for _, l := range []textLook{lookLinux, lookWindows} {
+			for i, fg := range []gfx.Color{white, black} {
+				bg := []gfx.Color{black, white}[i]
+				if !bytes.Equal(draw(o, l, 14, fg, bg).Pix, draw(o, lookBoth, 14, fg, bg).Pix) {
+					t.Errorf("look %d, NoGamma %v, NoStemDarkening %v: pixels differ between systems", l, o.noGamma, o.noDarken)
+				}
+			}
+		}
 	}
 }

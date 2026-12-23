@@ -1,12 +1,14 @@
 package text
 
 import (
+	"bytes"
 	"flag"
 	"image"
 	"image/color"
 	"image/png"
 	"math"
 	"os"
+	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -16,6 +18,15 @@ import (
 var updateGamma = flag.Bool("update-gamma", false, "rewrite the golden images in testdata/gamma")
 
 const sample = "Illuminating hamburgefonts 0123"
+
+// setPlainLight sets plainLightText for the length of the test, so that
+// it checks the same on every system.
+func setPlainLight(t *testing.T, on bool) {
+	t.Helper()
+	old := plainLightText
+	plainLightText = on
+	t.Cleanup(func() { plainLightText = old })
+}
 
 // drawOn draws sample at size px with r, fg on bg, at scale.
 func drawOn(r *Renderer, f *Font, size, scale float64, fg, bg gfx.Color) *gfx.Surface {
@@ -186,6 +197,7 @@ func TestEmbolden(t *testing.T) {
 // TestGammaPartialRepaint: a repaint clipped to a band equals the full
 // paint there, at the HiDPI scales the README promises.
 func TestGammaPartialRepaint(t *testing.T) {
+	setPlainLight(t, false)
 	dv, _ := testFonts(t)
 	fg, bg := gfx.RGB(230, 230, 230), gfx.RGB(30, 32, 36)
 	for _, scale := range []float64{1, 1.25, 1.5, 2} {
@@ -214,6 +226,7 @@ func TestGammaPartialRepaint(t *testing.T) {
 // -update-gamma rewrites them; compare old and new side by side). Stem
 // darkening is set on explicitly, so the images hold on macOS too.
 func TestGammaGolden(t *testing.T) {
+	setPlainLight(t, false)
 	old := stemDarkenDefault
 	stemDarkenDefault = true
 	defer func() { stemDarkenDefault = old }()
@@ -307,5 +320,47 @@ func TestGradientTextPlain(t *testing.T) {
 	}
 	if diff != 0 {
 		t.Errorf("gradient text with the defaults differs from plain in %d bytes", diff)
+	}
+}
+
+// TestPlainLightText: on Linux and the BSDs light text is drawn as
+// rasterized, with no grey row under the baseline, while dark text and
+// text with one of the effects switched off are drawn as elsewhere.
+func TestPlainLightText(t *testing.T) {
+	if want := runtime.GOOS != "windows" && runtime.GOOS != "darwin"; plainLightText != want {
+		t.Errorf("%s: plainLightText %v, want %v", runtime.GOOS, plainLightText, want)
+	}
+	old := stemDarkenDefault
+	stemDarkenDefault = true
+	defer func() { stemDarkenDefault = old }()
+	dv, _ := testFonts(t)
+	black, white := gfx.RGB(0, 0, 0), gfx.RGB(255, 255, 255)
+	draw := func(r Renderer, plainLight bool, fg, bg gfx.Color) *gfx.Surface {
+		setPlainLight(t, plainLight)
+		s := gfx.NewSurface(80, 24)
+		s.Clear(bg)
+		r.DrawString(s, NewFace(14, dv), "EHTLxzkn", 4, 17, fg)
+		return s
+	}
+	same := func(name string, a, b *gfx.Surface, want bool) {
+		t.Helper()
+		if bytes.Equal(a.Pix, b.Pix) != want {
+			t.Errorf("%s: same pixels %v, want %v", name, !want, want)
+		}
+	}
+	plain := Renderer{NoGamma: true, NoStemDarkening: true}
+	for _, fg := range []gfx.Color{white, gfx.RGB(150, 150, 150), gfx.RGB(110, 170, 255)} {
+		s := draw(Renderer{}, true, fg, black)
+		same("light text", s, draw(plain, true, fg, black), true)
+		for x := range s.W { // y 17 is the first row below the baseline
+			if v := s.Pix[17*s.Stride+x*4+1]; v != 0 {
+				t.Fatalf("%v: pixel (%d, 17) under the baseline is %d, want 0", fg, x, v)
+			}
+		}
+	}
+	same("dark text", draw(Renderer{}, true, black, white), draw(Renderer{}, false, black, white), true)
+	same("dark text against plain", draw(Renderer{}, true, black, white), draw(plain, true, black, white), false)
+	for _, r := range []Renderer{{NoGamma: true}, {NoStemDarkening: true}} {
+		same("light text, one effect off", draw(r, true, white, black), draw(r, false, white, black), true)
 	}
 }

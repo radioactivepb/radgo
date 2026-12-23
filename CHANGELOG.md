@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## 0.3.1 (unreleased)
+
+### RadUI
+- text: on Linux and the BSDs light text on a dark background is drawn as in 0.2 again, without gamma correction and stem darkening. With both, new in 0.3.0, small light text looked bold and blurred on a screen at scale 1. Dark text, other systems, and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged.
+
 ## 0.3.0 (2026-12-22)
 
 The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.

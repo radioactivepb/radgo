@@ -22,7 +22,9 @@ type Renderer struct {
 	// default the coverage of text drawn in one colour is adjusted for
 	// the colour's luminance so that light text on dark and dark text on
 	// light have the same stem weight (see "Text rendering" in the
-	// package documentation).
+	// package documentation). On Linux and the BSDs light text gets
+	// neither this nor stem darkening, unless one of the two is switched
+	// off, which leaves the other on for every colour.
 	NoGamma bool
 	// NoStemDarkening turns off stem darkening, the slight emboldening
 	// of text under 18 device pixels per em that keeps thin stems from
@@ -123,6 +125,9 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	}
 	if solid && !r.NoStemDarkening && stemDarkenDefault {
 		adj |= adjDarken
+	}
+	if plainLightText && !r.NoGamma && !r.NoStemDarkening && lightLevel(adj&0xF) {
+		adj = 0
 	}
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.

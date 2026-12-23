@@ -189,13 +189,17 @@ func newWriter(out io.Writer, d *drawing.Drawing, opt *WriteOptions) (*writer, e
 	w.prepare()
 	// Pre-assign fixed handles for cross references.
 	w.msBlockRecord = w.next()
-	w.psBlockRecord = w.next()
+	w.sheets[0].br = w.next()
 	w.rootDict = w.next()
 	w.layoutDict = w.next()
 	w.modelLayout = w.next()
-	w.paperLayout = w.next()
+	w.sheets[0].layout = w.next()
 	w.plotStyleDict = w.next()
 	w.plotStyleNorm = w.next()
+	for i := 1; i < len(w.sheets); i++ {
+		w.sheets[i].br = w.next()
+		w.sheets[i].layout = w.next()
+	}
 	return w, nil
 }
 
@@ -282,7 +286,7 @@ func check(d *drawing.Drawing) error {
 			return fmt.Errorf("%w: entity %d has a non-finite number", ErrInvalid, i)
 		}
 	}
-	return nil
+	return checkLayouts(d, bad)
 }
 
 type writer struct {
@@ -304,11 +308,11 @@ type writer struct {
 	seed     uint64        // above every handle the file uses
 	lo, hi   drawing.Point // the extents, lo the smaller
 
+	sheets []sheet // paper space, at least one
+
 	msBlockRecord string
-	psBlockRecord string
 	layoutDict    string
 	modelLayout   string
-	paperLayout   string
 	rootDict      string
 	plotStyleDict string
 	plotStyleNorm string
@@ -493,6 +497,7 @@ func (w *writer) prepare() {
 		}
 		w.addLayer(e.EntityStyle().Layer, drawing.Color{R: 255, G: 255, B: 255})
 	}
+	w.prepareSheets()
 }
 
 func (w *writer) addLayer(raw string, c drawing.Color) {
@@ -821,11 +826,12 @@ func (w *writer) tables() {
 	w.pair(0, "ENDTAB")
 
 	// BLOCK_RECORD
-	h = w.tableStart("BLOCK_RECORD", 2)
-	for _, br := range []struct{ h, name, layout string }{
-		{w.msBlockRecord, "*Model_Space", w.modelLayout},
-		{w.psBlockRecord, "*Paper_Space", w.paperLayout},
-	} {
+	records := []struct{ h, name, layout string }{{w.msBlockRecord, "*Model_Space", w.modelLayout}}
+	for _, s := range w.sheets {
+		records = append(records, struct{ h, name, layout string }{s.br, s.block, s.layout})
+	}
+	h = w.tableStart("BLOCK_RECORD", len(records))
+	for _, br := range records {
 		w.pair(0, "BLOCK_RECORD")
 		w.pair(5, br.h)
 		w.pair(330, h)
@@ -849,7 +855,18 @@ func (w *writer) tables() {
 func (w *writer) blocks() {
 	w.pair(0, "SECTION")
 	w.pair(2, "BLOCKS")
-	for _, b := range []struct{ owner, name string }{{w.msBlockRecord, "*Model_Space"}, {w.psBlockRecord, "*Paper_Space"}} {
+	blocks := []struct {
+		owner, name string
+		sheet       *sheet
+	}{{w.msBlockRecord, "*Model_Space", nil}}
+	for i := range w.sheets {
+		s := &w.sheets[i]
+		blocks = append(blocks, struct {
+			owner, name string
+			sheet       *sheet
+		}{s.br, s.block, s})
+	}
+	for i, b := range blocks {
 		w.pair(0, "BLOCK")
 		w.pair(5, w.next())
 		w.pair(330, b.owner)
@@ -861,6 +878,9 @@ func (w *writer) blocks() {
 		w.point(10, drawing.Point{})
 		w.pair(3, b.name)
 		w.pair(1, "")
+		if i > 1 { // the first sheet's entities are in ENTITIES
+			w.viewports(b.sheet)
+		}
 		w.pair(0, "ENDBLK")
 		w.pair(5, w.next())
 		w.pair(330, b.owner)
@@ -1058,6 +1078,7 @@ func (w *writer) entities() {
 			w.pair(98, 0)
 		}
 	}
+	w.viewports(&w.sheets[0])
 	w.pair(0, "ENDSEC")
 }
 
@@ -1207,7 +1228,11 @@ func (w *writer) objects() {
 		}
 	}
 	dict(group)
-	dict(w.layoutDict, "Model", w.modelLayout, "Layout1", w.paperLayout)
+	tabs := []string{"Model", w.modelLayout}
+	for _, s := range w.sheets {
+		tabs = append(tabs, w.text(s.name), s.layout)
+	}
+	dict(w.layoutDict, tabs...)
 	dict(mline, "Standard", mlineStd)
 
 	w.pair(0, "ACDBDICTIONARYWDFLT")
@@ -1243,58 +1268,10 @@ func (w *writer) objects() {
 	w.pair(62, 256)
 	w.pair(6, "BYLAYER")
 
-	for _, l := range []struct {
-		h, name, br string
-		flag, tab   int
-	}{
-		{w.modelLayout, "Model", w.msBlockRecord, 1024, 0},
-		{w.paperLayout, "Layout1", w.psBlockRecord, 0, 1},
-	} {
-		w.pair(0, "LAYOUT")
-		w.pair(5, l.h)
-		w.pair(330, w.layoutDict)
-		w.pair(100, "AcDbPlotSettings")
-		w.pair(1, "")
-		w.pair(4, "")
-		w.pair(6, "")
-		for _, c := range []int{40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 140, 141} {
-			w.pair(c, 0.0)
-		}
-		w.pair(142, 1.0)
-		w.pair(143, 1.0)
-		w.pair(70, l.flag)
-		w.pair(72, 1)
-		w.pair(73, 0)
-		w.pair(74, 5)
-		w.pair(7, "")
-		w.pair(75, 16)
-		w.pair(76, 0)
-		w.pair(77, 2)
-		w.pair(78, 300)
-		w.pair(147, 1.0)
-		w.pair(148, 0.0)
-		w.pair(149, 0.0)
-		w.pair(100, "AcDbLayout")
-		w.pair(1, l.name)
-		w.pair(70, 1)
-		w.pair(71, l.tab)
-		w.pair(10, 0.0)
-		w.pair(20, 0.0)
-		w.pair(11, 420.0)
-		w.pair(21, 297.0)
-		w.point(12, drawing.Point{})
-		w.point(14, w.lo)
-		w.point(15, w.hi)
-		w.pair(146, 0.0)
-		w.point(13, drawing.Point{})
-		w.pair(16, 1.0)
-		w.pair(26, 0.0)
-		w.pair(36, 0.0)
-		w.pair(17, 0.0)
-		w.pair(27, 1.0)
-		w.pair(37, 0.0)
-		w.pair(76, 1)
-		w.pair(330, l.br)
+	w.layoutObject(w.modelLayout, "Model", w.msBlockRecord, 1024, 0, nil)
+	for i := range w.sheets {
+		s := &w.sheets[i]
+		w.layoutObject(s.layout, s.name, s.br, 0, i+1, s)
 	}
 	w.pair(0, "ENDSEC")
 }

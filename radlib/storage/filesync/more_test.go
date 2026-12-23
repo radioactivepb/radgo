@@ -134,6 +134,13 @@ func TestLongNames(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatal(list)
 	}
+	// On exFAT, macOS lists the name taken apart, but does not remove the file
+	// by that name if it is as long as this.
+	short := name
+	t.Cleanup(func() {
+		os.Remove(p.a.p(deep + short))
+		os.Remove(p.b.p(deep + short))
+	})
 	name = filepath.Base(list[0])
 	if _, err := os.Lstat(p.a.p(deep + name)); err != nil {
 		t.Skip(err)

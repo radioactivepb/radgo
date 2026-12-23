@@ -296,6 +296,12 @@ func TestDarwinSecurePaths(t *testing.T) {
 	if aces, err := (osUnixFS{}).acl(f); err != nil || len(aces) != 0 {
 		t.Errorf("no access list: %v, %v", aces, err)
 	}
+	// TempDir could not delete a file that denies it.
+	t.Cleanup(func() {
+		if out, err := exec.Command("/bin/chmod", "-N", f).CombinedOutput(); err != nil {
+			t.Errorf("chmod -N: %v %s", err, out)
+		}
+	})
 	for _, rule := range []string{"everyone deny delete", "everyone allow read", "everyone allow write"} {
 		if out, err := exec.Command("/bin/chmod", "+a", rule, f).CombinedOutput(); err != nil {
 			t.Fatalf("chmod +a %q: %v %s", rule, err, out)

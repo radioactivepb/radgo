@@ -55,7 +55,11 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 	if err := checkID(app.ID); err != nil {
 		return err
 	}
-	ops, _, err := winRegisterPlan(app, app.exec(), t, mime.ExtensionsByType, winReadManifest(app.ID))
+	exec, err := app.exec()
+	if err != nil {
+		return err
+	}
+	ops, _, err := winRegisterPlan(app, exec, t, mime.ExtensionsByType, winReadManifest(app.ID))
 	if err != nil {
 		return err
 	}

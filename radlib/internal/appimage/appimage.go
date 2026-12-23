@@ -7,13 +7,15 @@
 // that this process is an AppImage. Path trusts it only when the running
 // executable lies inside $APPDIR, $APPDIR is where the AppImage runtime
 // put the image (its mount point, or with --appimage-extract-and-run the
-// $TMPDIR/appimage_extracted_<hex> folder it unpacked into), and
+// $TMPDIR/appimage_extracted_<hex> folder it unpacked into) or a folder
+// in there, which some AppRun scripts set, and
 // $APPIMAGE is a regular file (radgo #74, SR0 I10).
 package appimage
 
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -44,53 +46,91 @@ var real = sys{
 // Path returns the AppImage file this process runs from, and true, or
 // "" and false when it does not run from one (or cannot show it).
 // Only Linux is checked; elsewhere it always returns false.
-func Path() (string, bool) { return real.path() }
+func Path() (string, bool) {
+	p, _, ok := real.path()
+	return p, ok
+}
 
 // Executable returns the file that starts this program again: the
 // AppImage it runs from, else os.Executable. Use it for a command that
 // is kept (a service, a login item, a file type): the executable inside
-// an AppImage is gone when the program ends.
+// an AppImage is gone when the program ends. For that reason it fails
+// when the executable lies inside $APPDIR but Path does not accept
+// $APPIMAGE, for example because the image was moved since.
 func Executable() (string, error) {
-	if p, ok := Path(); ok {
+	p, inside, ok := real.path()
+	if ok {
 		return p, nil
+	}
+	if inside {
+		return "", ErrNotKnown
 	}
 	return os.Executable()
 }
 
-func (s sys) path() (string, bool) {
+// ErrNotKnown is returned by Executable.
+var ErrNotKnown = errors.New("this program runs from an AppImage whose file is not known (moved or deleted?); name the program to run")
+
+// path is Path; inside reports, where ok is false, that the executable
+// lies inside $APPDIR all the same.
+func (s sys) path() (img string, inside, ok bool) {
 	if s.goos != "linux" {
-		return "", false
+		return "", false, false
 	}
 	img, dir := s.getenv("APPIMAGE"), s.getenv("APPDIR")
 	if img == "" || dir == "" || !path.IsAbs(img) || !path.IsAbs(dir) {
-		return "", false
+		return "", false, false
 	}
 	img, dir = path.Clean(img), path.Clean(dir)
 	if dir == "/" {
-		return "", false
+		return "", false, false
 	}
+	unpacked := s.unpacked(dir) // before links are resolved
 	// /proc/self/exe and mountinfo show resolved paths; $APPDIR may go
 	// through a link (/home -> /var/home on Fedora Atomic).
-	if r, err := s.resolve(dir); err == nil && r != dir && r != "/" {
-		if !s.extracted(dir) {
-			dir = r
-		}
+	if r, err := s.resolve(dir); err == nil && r != "/" {
+		dir = r
 	}
 	exe, err := s.exe()
 	if err != nil || !within(path.Clean(exe), dir) {
-		return "", false
+		return "", false, false
 	}
-	if !s.extracted(dir) {
+	if !unpacked {
 		mi, err := s.mountinfo()
-		if err != nil || !isMountPoint(mi, dir) {
-			return "", false
+		if err != nil || !mounted(mi, dir) {
+			return "", true, false
 		}
 	}
 	fi, err := s.lstat(img)
 	if err != nil || !fi.Mode().IsRegular() {
-		return "", false
+		return "", true, false
 	}
-	return img, true
+	return img, true, true
+}
+
+// unpacked reports whether dir is, or lies inside, a folder extracted
+// accepts.
+func (s sys) unpacked(dir string) bool {
+	for ; dir != "/"; dir = path.Dir(dir) {
+		if s.extracted(dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// mounted reports whether dir is a mount point, or lies inside one named
+// as the AppImage runtime names them.
+func mounted(mountinfo []byte, dir string) bool {
+	if isMountPoint(mountinfo, dir) {
+		return true
+	}
+	for ; dir != "/"; dir = path.Dir(dir) {
+		if strings.HasPrefix(path.Base(dir), ".mount_") && isMountPoint(mountinfo, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // extracted reports whether dir is the folder the type 2 AppImage

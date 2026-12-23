@@ -1,7 +1,9 @@
 package testutil
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +18,8 @@ import (
 //     a terminal, self must give this executable;
 //   - in a copy of the test binary that does run from an AppImage (one
 //     unpacked as --appimage-extract-and-run does), it must give the
-//     AppImage. For that the test runs itself again.
+//     AppImage, and an error once the AppImage was moved. For that the
+//     test runs itself again.
 func CheckAppImageSelf(t *testing.T, self func() (string, error)) {
 	t.Helper()
 	const inside = "RADLIB_TEST_APPIMAGE"
@@ -24,7 +27,12 @@ func CheckAppImageSelf(t *testing.T, self func() (string, error)) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if img := os.Getenv(inside); img != "" {
+	if img := os.Getenv(inside); img == "moved" {
+		if got, err := self(); err == nil {
+			t.Errorf("inside an AppImage that was moved: %q, want an error", got)
+		}
+		return
+	} else if img != "" {
 		if got, err := self(); err != nil || got != img {
 			t.Errorf("inside an AppImage: %q, %v; want %q", got, err, img)
 		}
@@ -60,8 +68,21 @@ func CheckAppImageSelf(t *testing.T, self func() (string, error)) {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TMPDIR="+dir, "APPDIR="+app, inside+"="+img)
 	out, err := cmd.CombinedOutput()
+	if errors.Is(err, fs.ErrPermission) {
+		t.Skip("no program can be run from the temporary folder:", err)
+	}
 	if err != nil {
 		t.Errorf("from an AppImage: %v\n%s", err, out)
+	}
+	// The same after the image was moved.
+	if err := os.Remove(img); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(bin, "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TMPDIR="+dir, "APPDIR="+app, inside+"=moved")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("from a moved AppImage: %v\n%s", err, out)
 	}
 }
 

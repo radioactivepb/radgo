@@ -48,6 +48,7 @@ func main() {
 - [func Families(fonts []Font) []string](<#Families>)
 - [func Monospace() []string](<#Monospace>)
 - [func Preferred(family, lang string) []string](<#Preferred>)
+- [func Rendering(family string) fontconfig.Rendering](<#Rendering>)
 - [func SansSerif() []string](<#SansSerif>)
 - [type Font](<#Font>)
   - [func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)](<#Match>)
@@ -129,6 +130,19 @@ func main() {
 </p>
 </details>
 
+<a name="Rendering"></a>
+## func Rendering
+
+```go
+func Rendering(family string) fontconfig.Rendering
+```
+
+Rendering returns the desktop's text rendering settings for family (a generic family such as "system\-ui" or "monospace", or any family name; empty means none in particular): antialiasing, hinting, hint style, subpixel order and LCD filter. Each is taken from the desktop environment's settings (GNOME through the settings portal, KDE from kdeglobals) and, where those do not set it, from fontconfig's configuration as it applies to family in the user's locale. A field neither sets is zero (see fontconfig.Rendering). Systems without fontconfig, such as macOS and Windows, get the zero Rendering.
+
+It uses the settings Preferred reads, once per process, so a change in the system's settings applies at the next start. Its first call in a process has the cost SansSerif's has, without the font scan.
+
+Experimental: new in 0.4.
+
 <a name="SansSerif"></a>
 ## func SansSerif
 
@@ -150,6 +164,7 @@ type Font struct {
     Path  string // file holding the font
     Index int    // index within a collection (.ttc/.otc), else 0
     sfnt.Info
+    // contains filtered or unexported fields
 }
 ```
 
@@ -160,7 +175,7 @@ type Font struct {
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. Family names compare case\-insensitively.
+Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>
 ### func Scan
@@ -178,7 +193,7 @@ Index finds which installed fonts contain a character, for picking a fallback fo
 
 A font contains a character when its cmap maps it to a glyph other than glyph 0 (sfnt.Font.Coverage). An Index reads each font's cmap the first time a query needs it (sfnt.ReadCoverage: the table directory, maxp and cmap only) and keeps it as an sfnt.RangeSet, and it remembers the answers for up to 16,384 recently asked characters (each answer holds up to 4 bytes per font that contains the character, so the cache grows with the number of fonts; real text stays far below the worst case). A font that cannot be read again, or whose cmap is malformed or past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on disk after NewIndex are not noticed; make a new Index after a new Scan.
 
-Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts\(' '\)\` at startup.
+Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts(' ')\` at startup.
 
 An Index is safe for concurrent use.
 

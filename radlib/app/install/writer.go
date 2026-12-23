@@ -24,6 +24,8 @@ type writer struct {
 	// approved are existing files Install may replace though the record
 	// does not list them (a desktop file radlib wrote, see checkDesktopFree).
 	approved map[string]bool
+	// defaultsErr is for Installation.DefaultsErr.
+	defaultsErr error
 }
 
 // check reports whether Install may write path (SR0 M3: never replace

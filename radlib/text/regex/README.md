@@ -10,7 +10,7 @@ Package regex implements ECMAScript (JavaScript) regular expressions: the RegExp
 
 Matching is backtracking, as JavaScript requires (backreferences and lookaround are supported); it is not linear\-time like the standard library's regexp. Input and pattern are UTF\-16, as in a JavaScript engine; the \*String helpers accept UTF\-8 and convert offsets.
 
-Patterns and inputs may be hostile. Matching is bounded by default: a Regexp's BacktrackLimit and SearchLimit default to work budgets that grow with the input (see DefaultBacktrackLimit and DefaultSearchLimit), so a catastrophic pattern such as (a\+)\+\$ stops with ErrBacktrackLimit instead of running for exponential time; set both limits to a negative value to turn the budgets off, as a JavaScript engine must. Every instruction the matcher runs counts against them, so a step costs about the same time whatever the pattern, even one with tens of thousands of groups. FindAllStringSubmatchIndex also bounds the size of its result by default (ResultLimit), since every match holds two ints for each group.
+Patterns and inputs may be hostile. Matching is bounded by default: a Regexp's BacktrackLimit and SearchLimit default to work budgets that grow with the input (see DefaultBacktrackLimit and DefaultSearchLimit), so a catastrophic pattern such as (a\+)\+$ stops with ErrBacktrackLimit instead of running for exponential time; set both limits to a negative value to turn the budgets off, as a JavaScript engine must. Every instruction the matcher runs counts against them, so a step costs about the same time whatever the pattern, even one with tens of thousands of groups. FindAllStringSubmatchIndex also bounds the size of its result by default (ResultLimit), since every match holds two ints for each group.
 
 Only ExecUTF16, AppendExecUTF16 and AppendExecUTF16Steps report a stopped match, as ErrBacktrackLimit or ErrStackLimit. The \*String helpers (MatchString, FindString..., FindAllStringSubmatchIndex) report it as no match, so a hostile pattern or input can turn a match into a silent non\-match: do not use them as an allow or deny filter on untrusted data (a deny list that matches nothing lets everything through); use ExecUTF16 and treat an error as a failure.
 
@@ -306,7 +306,7 @@ CompileOniguruma compiles a pattern written in Oniguruma's default syntax, the r
 
 The result is an ordinary Regexp with the g and u flags: ExecUTF16 searches from lastIndex, and \\G matches exactly there. Compared with the ECMAScript syntax of Compile:
 
-- ^ and \$ match at every line start and end; '\\n' is the only line terminator, and '.' matches anything but '\\n'.
+- ^ and $ match at every line start and end; '\\n' is the only line terminator, and '.' matches anything but '\\n'.
 - \\A, \\z and \\Z (end, or before a final '\\n') anchor to the input; \\G anchors to the search start.
 - Atomic groups (?\>...), possessive quantifiers (\*\+ \+\+ ?\+), nested quantifiers (a\{2\}\+), and \{,n\}.
 - \\w, \\d, \\s, \\b and the POSIX brackets ([[:alpha:]], [[:^space:]]) are Unicode\-aware; \\h is a hex digit.

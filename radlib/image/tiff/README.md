@@ -30,6 +30,8 @@ In CCITT data a damaged Group 3 row repeats the row above it (a row that damage 
 
 Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), the uncompressed mode of CCITT data, old\-style (pre\-5.0) LZW, floating\-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, JPEG with other than 8\-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG, CCITT or PackBits.
 
+A page whose JPEG strips or tiles have restart markers in a scan of one subsampled component, such as progressive ones with 4:2:0 chroma, is valid but can fail with ErrFormat, because image/jpeg cannot decode them.
+
 ### Limits
 
 - [DefaultMaxPixels](<#DefaultMaxPixels>): each page at most 2^26 pixels, checked before its pixel buffer is allocated; [Decoder](<#Decoder>).MaxPixels changes it (zero is the default, a negative value no limit). Also bounded by it: one strip or tile (at most MaxPixels pixels, and its buffers at most 8 bytes per MaxPixels pixel in all, the size of an RGBA64 page at the limit; a page whose single strip holds more than 8 bytes a pixel needs a larger MaxPixels), and the total decompression work for a page (at most 4 times the bytes of a page at the limit), so overhanging tiles cannot multiply the work. For JPEG pages the work counts each strip or tile's decoded samples as well as its stored bytes. Bounds derived from MaxPixels saturate instead of wrapping.

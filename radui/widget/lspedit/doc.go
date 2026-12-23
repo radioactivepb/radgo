@@ -15,6 +15,21 @@
 //	if err != nil { ... }
 //	root.AddActions(b.Actions()...)
 //
+// A program that supports several languages gives Servers a table of
+// lsp.ServerConfig instead. It picks the server by file name, finds the
+// program and the project root, and runs one Workspace for each:
+//
+//	servers := lspedit.NewServers(root, []lsp.ServerConfig{
+//		{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.work", "go.mod", ".git"}},
+//		{Command: "clangd", Languages: map[string]string{".c": "c", ".h": "c", ".cpp": "cpp"}, RootMarkers: []string{"compile_commands.json", ".git"}},
+//	}, &lspedit.ServersOptions{OnStatus: showStatus})
+//	b, err := servers.Open(editor, path, nil)
+//	if errors.Is(err, lspedit.ErrNoServer) { ... } // the editor works without
+//	defer servers.Close(ctx)
+//
+// Syntax colours come from the editor's styler (widget/syntax), so they are
+// there with no server.
+//
 // Attach binds one editor to a Client the program runs itself.
 //
 // Everything runs on the UI goroutine: a Binding asks the server from

@@ -52,7 +52,8 @@ type fakeWindow struct {
 	shown     []bool
 	activated []string
 	above     bool
-	attention int // requestAttention calls
+	attention int  // requestAttention calls
+	capture   bool // the last setShortcutCapture
 }
 
 func (f *fakeWindow) setSize(w, h int) error {
@@ -90,6 +91,10 @@ func (f *fakeWindow) activate(token string) bool {
 }
 func (f *fakeWindow) setKeepAbove(on bool) bool { f.above = on; return true }
 func (f *fakeWindow) requestAttention() bool    { f.attention++; return true }
+func (f *fakeWindow) setShortcutCapture(on bool) bool {
+	f.capture = on
+	return true
+}
 func (f *fakeWindow) reposition(o PopupOptions) bool {
 	// Below the anchor, never constrained.
 	f.w.setPosition(int(o.Anchor.X)-o.Margin, int(o.Anchor.Y+o.Anchor.H)-o.Margin)

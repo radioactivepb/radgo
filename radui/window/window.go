@@ -808,6 +808,9 @@ type windowBackend interface {
 	// shown top-level window (attention.go); it reports whether the
 	// platform could make the request.
 	requestAttention() bool
+	// setShortcutCapture keeps the system's menu bar from taking key
+	// presses (SetShortcutCapture); it reports whether one would have.
+	setShortcutCapture(on bool) bool
 	// setSize asks for a content size (logical, already clamped to the
 	// limits); setSizeLimits replaces the limits (0 none); setIcon sets
 	// the icon (square images, largest first; none for the default);

@@ -286,7 +286,7 @@ func (s *Screen) holdCleared(y, old int) {
 //
 // The drawing can come in any number of Writes. While it is shorter than
 // the old one, or longer without filling the window, the rest of it is
-// waited for. When it is as long it is the old one again, unless the
+// waited for, but not once keys are typed. When it is as long it is the old one again, unless the
 // Write was a full piece (see dropCopy; a Linux terminal also gives a
 // reader at most 4095 bytes at once) and more may follow.
 func (s *Screen) settleCleared(size int) {
@@ -300,11 +300,9 @@ func (s *Screen) settleCleared(size int) {
 		if c.small++; size >= keyEcho {
 			c.small = 0
 		}
-		n := s.drawn(c.at, c.old+heldSlack+1)
+		n := s.drawn(c.at, c.old+1)
 		switch {
-		case n < c.old-heldSlack:
-			return
-		case n > c.old+heldSlack && c.small < keyEchoes:
+		case n != c.old && c.small < keyEchoes:
 			return
 		case size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1:
 			return
@@ -549,6 +547,9 @@ func (s *Screen) redrawResize() {
 	}
 	s.shellEditing = false
 	s.Resize(p.cols, p.rows, p.track...)
+	if s.ptyRows > 0 {
+		s.ptyRows = p.rows // the pty had this size first
+	}
 	s.pull = false
 	s.shellEditing = editing
 	if editing && !s.repaints {

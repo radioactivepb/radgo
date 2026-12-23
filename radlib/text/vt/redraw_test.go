@@ -380,17 +380,21 @@ func TestPromptClearErases(t *testing.T) {
 	// The clear and the drawing in Writes of their own, or a piece that
 	// could be followed by another and is not.
 	for name, pieces := range map[string][]string{
-		"split":      {clear, "$ "},
-		"full piece": {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "l", "s"},
-		"enter":      {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "\x1b[?2004l\r\n" + strings.Repeat("out\r\n", 20)},
-		"clear all":  {clear + "\x1b[3J$ "},
-		"command":    {clear + "$ ls\x1b]133;C\a\r\n" + strings.Repeat("out\r\n", 20)},
-		"job":        {clear + "$ \r\n" + strings.Repeat("out\r\n", 20)},
-		"typing":     {clear + "$ abcdefghijkl", "m", "n", "o", strings.Repeat("long ", 100)},
-		"twice":      {clear + clear + "$ "},
+		"split":       {clear, "$ "},
+		"full piece":  {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "l", "s", " "},
+		"enter":       {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "\x1b[?2004l\r\n" + strings.Repeat("out\r\n", 20)},
+		"clear all":   {clear + "\x1b[3J$ "},
+		"command":     {clear + "$ ls\x1b]133;C\a\r\n" + strings.Repeat("out\r\n", 20)},
+		"job":         {clear + "$ \r\n" + strings.Repeat("out\r\n", 20)},
+		"line killed": {clear + "$ \x1b[K", "l", "s", "x", strings.Repeat("long ", 100)},
+		"typing":      {clear + "$ abcdefghijkl", "m", "n", "o", strings.Repeat("long ", 100)},
+		"twice":       {clear + clear + "$ "},
 	} {
 		s := NewScreen(40, 6, &Options{Scrollback: 100})
 		s.Write([]byte("secret 1\r\nsecret 2\r\n\x1b[?2004h$ "))
+		if name == "line killed" {
+			s.Write([]byte("echo a long line that was typed"))
+		}
 		if n := len(pieces[0]); strings.Contains(pieces[0], "[m") && n%stdioBuf != 0 {
 			t.Fatalf("%s: a piece of %d bytes", name, n)
 		}
@@ -402,6 +406,16 @@ func TestPromptClearErases(t *testing.T) {
 			t.Errorf("%s: the rows are still held", name)
 		}
 	}
+
+	// The pty's height is that of the size a redraw took.
+	s := NewScreen(20, 5, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.PtySized(20)
+	s.Write([]byte("\x1b[?2004h$ "))
+	s.ResizeAtRedraw(20, 20)
+	s.Write([]byte("\r\x1b[K$ \x1b[?2004l\r\nsecret\r\n\x1b[?2004h$ " + strings.Repeat("0123456789", 15)))
+	s.Write([]byte(clear + "$ " + strings.Repeat("0123456789", 15)))
+	gone(t, s, "after ResizeAtRedraw")
 
 	// The bash 5.3 kind, whole and in pieces, with a prompt mark and the
 	// last command's output on the rows.
@@ -443,13 +457,15 @@ func TestPromptClearPutsBack(t *testing.T) {
 	tall := clear + "$ x" + paste.String()
 
 	// Any size of read, also with something in front of the clear.
-	for _, cut := range []int{40, 700, 1000, 1500, 4095} {
+	for _, cut := range []int{9, 13, 40, 700, 1000, 1500, 4095} {
 		s := NewScreen(60, 30, &Options{Scrollback: 1000})
 		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h$ "))
 		b := []byte("x" + tall)
 		for len(b) > cut {
 			s.Write(b[:cut])
-			b = b[cut:]
+			if b = b[cut:]; cut < keyEcho {
+				cut = 700 // only the first read is short, as over ssh
+			}
 		}
 		s.Write(b)
 		if got := logicalLines(s); len(got) != 3 || got[0] != "out 1" || got[1] != "out 2" {

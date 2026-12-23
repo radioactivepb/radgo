@@ -153,6 +153,9 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 				if len(drops) != 1 || drops[0].Mime != tc.accept || string(drops[0].Data) != tc.data ||
 					abs64(drops[0].X-300) > 2 || abs64(drops[0].Y-200) > 2 {
 					t.Errorf("%s: %d drops, want one at 300,200 of %s", tc.name, len(drops), tc.accept)
+					for _, d := range drops {
+						t.Logf("dropped at %v,%v: %d bytes of %s", d.X, d.Y, len(d.Data), d.Mime)
+					}
 				}
 			} else if len(drops) != 0 {
 				t.Errorf("%s: dropped, though not accepted", tc.name)

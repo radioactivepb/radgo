@@ -293,14 +293,11 @@ func (b *cocoaBackend) watchRelease() (stop func()) {
 // would count as a release to come (buttonsDown).
 func (b *cocoaBackend) dropWatchedUps() {
 	for {
-		up := b.nextLeftUp()
-		if up == 0 {
-			return
+		up := b.peekLeftUp()
+		if up == 0 || int(up.SendUint("eventNumber")) != watchNumber {
+			return // ownDragEvent drops one behind a real one
 		}
-		if int(up.SendUint("eventNumber")) != watchNumber {
-			b.nsapp.Send("postEvent:atStart:", up, true)
-			return // ownDragEvent drops one behind it
-		}
+		b.nextLeftUp()
 	}
 }
 

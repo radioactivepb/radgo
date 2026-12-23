@@ -1,6 +1,6 @@
 # Benchmarks: a fixed set for both trees (scripts/bench-set.txt, run by
 # scripts/bench.sh, which also runs locally) on every push to main and
-# v0.*, and weekly. One job runs the RadLib and the RadUI benchmarks one
+# v0.4 and v0.5, and weekly. One job runs the RadLib and the RadUI benchmarks one
 # after the other, so they never compete for the runner with each other.
 #
 # Baseline: one per branch (main and v0.4 hold different code, so they must
@@ -29,7 +29,7 @@
 name: bench
 on:
   push:
-    branches: [main, "v0.*"]
+    branches: [main, "v0.4", "v0.5"] # not v0.4-<topic>: they fill the queue
     paths-ignore:
       - "*.md"
       - LICENSE

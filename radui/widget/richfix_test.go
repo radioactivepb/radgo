@@ -310,6 +310,12 @@ func TestRichEditorEditedDefinitions(t *testing.T) {
 		{"a\n\n[^n]: b\n", "[^n", "[^x\\]n", "a\n\n\\[^x\\]n\\]: b\n"},
 		// The document's definition above text, for a link in a table.
 		{"[x]: /u\ntext\n\n| [a][x] |\n| --- |\n", "| [a", "| [ab", "text\n\n| [ab](/u) |\n| --- |\n"},
+		// One that is used does not keep the unused ones (#150).
+		{"a [m]\n\n[^n]: b\n\n[m]: /u\n", "[^n", "[n", "a [m](/u)\n\n\\[n\\]: b\n"},
+		{"> > x\n", "x", "see [m]\n> > \n> > [m]: /u\n> > [n]: b", "> > see [m](/u)\n> >\n> > \\[n\\]: b\n"},
+		// A label in a code span or a title is no use of it.
+		{"a `[n]`\n\n[^n]: b\n", "[^n", "[n", "a `[n]`\n\n\\[n\\]: b\n"},
+		{"a\n\n[^n]: b '[n]'\n", "[^n", "[n", "a\n\n\\[n\\]: b '\\[n\\]'\n"},
 	} {
 		e, _ := richEditorRoot(t, c.src)
 		i := strings.Index(e.Text(), c.old)
@@ -542,5 +548,21 @@ func TestRichEditorRandomEdits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A second footnote definition of a label is not read, so an edit that
+// makes one keeps it as text (#150).
+func TestRichEditorSecondNoteDefinition(t *testing.T) {
+	e, _ := richEditorRoot(t, "a[^n]\n\n[^n]: b\n[^m]: c\n")
+	i := strings.Index(e.Text(), "[^m")
+	e.Select(i, i+3)
+	e.InsertText("[^n")
+	for range 2 { // as written, and read and written again
+		md := e.Markdown()
+		if !strings.Contains(md, "[^n]: b") || !strings.Contains(md, "\\[^n\\]: c") {
+			t.Fatalf("Markdown %q", md)
+		}
+		e, _ = richEditorRoot(t, md)
 	}
 }

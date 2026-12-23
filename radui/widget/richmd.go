@@ -493,6 +493,7 @@ type mdOut struct {
 	stack []mdLevel
 	orig  []*markdown.Node // the original document's blocks, parsed when needed
 	notes map[string]bool  // the text's footnote labels, found when needed
+	noted map[string]bool  // the labels of the footnotes kept source has defined
 }
 
 type mdLevel struct{ list, item *markdown.Node }
@@ -661,6 +662,20 @@ func (t *mdOut) pictureSource(r richRun) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, `\|`, "|"), "|", `\|`)
 }
 
+// keep adds block b of kept source, noting the footnotes it defines.
+func (t *mdOut) keep(b *markdown.Node) {
+	b.Walk(func(c *markdown.Node, entering bool) bool {
+		if entering && c.Kind == markdown.FootnoteDefinition {
+			if t.noted == nil {
+				t.noted = map[string]bool{}
+			}
+			t.noted[noteKey(c.Label)] = true
+		}
+		return true
+	})
+	t.doc.AppendChild(b)
+}
+
 // source adds kept-source block id with its current text s: the
 // original block while s is unchanged, else s parsed again.
 func (t *mdOut) source(id int, s string) {
@@ -676,7 +691,7 @@ func (t *mdOut) source(id int, s string) {
 		if src.index < len(t.orig) && t.orig[src.index].Parent != nil {
 			b := t.orig[src.index]
 			b.Unlink()
-			t.doc.AppendChild(b)
+			t.keep(b)
 			return
 		}
 	}
@@ -698,6 +713,13 @@ func (t *mdOut) source(id int, s string) {
 		done[noteKey(l)] = true
 	}
 	var pre strings.Builder
+	// A second definition of a label is not read, so it is made text
+	// below: one of the label goes before s.
+	for _, l := range own {
+		if t.noted[noteKey(l)] {
+			pre.WriteString("[^" + l + "]: x\n")
+		}
+	}
 	if len(t.notes) > 0 {
 		for _, m := range noteRef.FindAllStringSubmatch(s, -1) {
 			if k := noteKey(m[1]); t.notes[k] && !done[k] {
@@ -716,22 +738,14 @@ func (t *mdOut) source(id int, s string) {
 		pre.WriteString("x\n\n")
 	}
 	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
-	if e := escapeUnusedRefs(pre.String()+s, back, pre.Len(), t.d.opt); e != s {
-		// Escaping can take away a definition that is used: the text it
-		// makes of one goes on over the next line, and another definition
-		// of that label may then take over. Better lose the line of a
-		// definition than a link.
-		if b := markdown.Parse([]byte(pre.String()+e), t.d.opt); keepsRefs(back, b) {
-			s, back = e, b
-		}
-	}
+	s, back = escapeUnusedRefs(pre.String(), s, back, t.d.opt)
 	if e := escapeExtraCells(pre.String()+s, back, pre.Len()); e != s {
 		back = markdown.Parse([]byte(pre.String()+e), t.d.opt)
 	}
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
 		if b.Start >= pre.Len() {
-			t.doc.AppendChild(b)
+			t.keep(b)
 		}
 		b = next
 	}
@@ -773,30 +787,67 @@ func keepsRefs(a, b *markdown.Node) bool {
 	return true
 }
 
-// linkLabel matches a link label, a definition's included.
-var linkLabel = regexp.MustCompile(`\[(?:[^\[\]\\]|\\(?s:.))+\]`)
+// Bounds on trying definitions one at a time in escapeUnusedRefs: how
+// many, and how many bytes all the parses may come to.
+const (
+	maxRefTries    = 64
+	maxRefTryBytes = 4 << 20
+)
 
-// escapeUnusedRefs returns src[skip:], source the user edited, with the
-// definitions in it that nothing there refers to escaped into plain
-// text: such a link reference definition, or a footnote definition no
-// reference can name, makes no node in tree, src's parse, so its text
-// would be on screen but not in the output.
-func escapeUnusedRefs(src string, tree *markdown.Node, skip int, opt *markdown.Options) string {
+// escapeUnusedRefs returns s, source the user edited, and its parse
+// after pre, with the definitions in s that nothing refers to escaped
+// into plain text: such a definition makes no node in back, the parse of
+// pre+s, so its text would be on screen but not in the output.
+//
+// A definition is used when escaping it would lose a link or a footnote
+// reference. Then its line is better lost than the link.
+func escapeUnusedRefs(pre, s string, back *markdown.Node, opt *markdown.Options) (string, *markdown.Node) {
+	defs := unshownDefs(pre+s, back, len(pre))
+	if len(defs) == 0 {
+		return s, back
+	}
+	try := func(at []int) (string, *markdown.Node) {
+		e := escapeAt(s, at)
+		b := markdown.Parse([]byte(pre+e), opt)
+		if !keepsRefs(back, b) {
+			return "", nil
+		}
+		return e, b
+	}
+	if e, b := try(defs); b != nil {
+		return e, b
+	}
+	// Some are used: find the others.
+	if len(defs) > maxRefTries || len(defs)*(len(pre)+len(s)) > maxRefTryBytes {
+		return s, back
+	}
+	var at []int
+	out, tree := s, back
+	for _, d := range defs {
+		if e, b := try(append(at, d)); b != nil {
+			at = append(at, d)
+			out, tree = e, b
+		}
+	}
+	return out, tree
+}
+
+// unshownDefs returns where in src[skip:] the labels start of the link
+// reference and footnote definitions that tree, src's parse, shows
+// nothing of.
+func unshownDefs(src string, tree *markdown.Node, skip int) []int {
 	s := src[skip:]
-	var defs [][2]int          // their labels
-	labels := map[string]int{} // how often each is defined
+	var defs []int // the "[" of each
 	for from := 0; ; {
 		m := defStart.FindStringSubmatchIndex(s[from:])
 		if m == nil {
 			break
 		}
-		a, b := from+m[2], from+m[3]
-		defs = append(defs, [2]int{a, b})
-		labels[refKey(s[a:b])]++
-		from = b
+		defs = append(defs, from+m[2]-1)
+		from += m[3]
 	}
 	if defs == nil {
-		return s
+		return nil
 	}
 	// The bytes tree shows, as steps up and down: a definition can share
 	// a paragraph with text, so a block's range does not tell.
@@ -820,26 +871,28 @@ func escapeUnusedRefs(src string, tree *markdown.Node, skip int, opt *markdown.O
 		}
 		return true
 	})
-	uses := map[string]int{} // of each label, definitions included
-	for _, l := range linkLabel.FindAllString(s, -1) {
-		uses[refKey(l[1:len(l)-1])]++
-	}
-	var sb strings.Builder
-	pos, at, shown := 0, 0, 0
-	for _, d := range defs {
-		open := d[0] - 1
+	at, shown := 0, 0
+	unshown := defs[:0]
+	for _, open := range defs {
 		for ; at <= open; at++ {
 			shown += steps[at]
 		}
-		label := refKey(s[d[0]:d[1]])
-		// A "^" makes it a footnote's, which is a node when it is used.
-		note := strings.HasPrefix(label, "^") && (opt == nil || opt.Footnotes)
-		if shown > 0 || !note && uses[label] > labels[label] {
-			continue
+		if shown == 0 {
+			unshown = append(unshown, open)
 		}
-		sb.WriteString(s[pos:open])
+	}
+	return unshown
+}
+
+// escapeAt returns s with a "\" before each of the offsets in at, which
+// are in order.
+func escapeAt(s string, at []int) string {
+	var sb strings.Builder
+	pos := 0
+	for _, i := range at {
+		sb.WriteString(s[pos:i])
 		sb.WriteByte('\\')
-		pos = open
+		pos = i
 	}
 	sb.WriteString(s[pos:])
 	return sb.String()

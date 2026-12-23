@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
+	"git.radon.win/radon/radgo/radlib/internal/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
@@ -67,6 +68,26 @@ type Options struct {
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
 	Files fs.FS
+	// Program is the slash path of a file in Files to install, instead of
+	// the running program: a setup program installs the program it
+	// carries. It is installed as <Name>.exe, last, and is not also copied
+	// under its own name. Empty means the running program. It must satisfy
+	// fs.ValidPath and name a regular file in Files. ErrManaged then does
+	// not look at where the running program is. Windows only: elsewhere
+	// Install returns an error that matches ErrUnsupported.
+	//
+	// Experimental: new in 0.4.
+	Program string
+	// Uninstaller is the slash path of a file in Files that the
+	// "Installed apps" entry runs instead of the installed program, with
+	// UninstallArgs; its quiet command adds "--silent". It is copied as
+	// the other Files are, and it must call Uninstall. Empty means the
+	// installed program. It must name a regular file in Files that is not
+	// Program. Windows only: elsewhere Install returns an error that
+	// matches ErrUnsupported.
+	//
+	// Experimental: new in 0.4.
+	Uninstaller string
 	// KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
 	// where it was. False moves it, as people expect from an installer.
 	KeepSource bool
@@ -227,12 +248,26 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 	}
-	if m := sys.managed(); m != "" {
-		return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
+	if (opt.Program != "" || opt.Uninstaller != "") && runtime.GOOS != "windows" {
+		return nil, fmt.Errorf("install: Options.Program and Options.Uninstaller are for Windows: %w", ErrUnsupported)
+	}
+	// ErrManaged is about the program that installs itself; a setup
+	// program installs the one it carries, wherever it runs from.
+	if opt.Program == "" {
+		if m := sys.managed(); m != "" {
+			return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
+		}
 	}
 	d := sys.dirs()
 	if _, err := platformRoots(d, opt.App.ID, opt.App.Name); err != nil {
 		return nil, err
+	}
+	// Windows reads some names as something else; refuse them before
+	// anything is written.
+	if runtime.GOOS == "windows" {
+		if err := checkWindowsFiles(opt.Files, opt.App.Name+".exe", opt.Program, opt.Uninstaller); err != nil {
+			return nil, err
+		}
 	}
 	unlock, err := lockRecords(ctx, d)
 	if err != nil {
@@ -325,10 +360,6 @@ func checkID(id string) error {
 	return nil
 }
 
-var reserved = []string{"CON", "PRN", "AUX", "NUL",
-	"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-	"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
-
 // checkComponent applies SR0 M1 to a name used as one path component.
 func checkComponent(what, s string) error {
 	bad := func(why string) error { return fmt.Errorf("install: %s %q: %s", what, s, why) }
@@ -349,8 +380,7 @@ func checkComponent(what, s string) error {
 			return bad("contains a control character")
 		}
 	}
-	base, _, _ := strings.Cut(s, ".")
-	if slices.Contains(reserved, strings.ToUpper(strings.TrimRight(base, " "))) {
+	if winname.Reserved(s) {
 		return bad("is a Windows device name")
 	}
 	return nil

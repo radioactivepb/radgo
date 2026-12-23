@@ -529,6 +529,8 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 	if err != nil {
 		return false, nil
 	}
+	// Set when the file's content is what Install wrote.
+	hashed := false
 	switch {
 	case e.Link != "":
 		if fi.Mode()&fs.ModeSymlink == 0 {
@@ -572,11 +574,17 @@ func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 		if err != nil || serr != nil || !os.SameFile(fi, ofi) || !same {
 			return false, nil
 		}
+		hashed = true
 	default:
 		return false, nil // planned in an Options.Dir folder: content unknown
 	}
 	err = root.Remove(rel)
-	if err != nil && e.Path == rs.target && moveRunning != nil {
+	// The program, and an uninstaller (Options.Uninstaller) that runs
+	// this Uninstall, cannot be removed while they run. The uninstaller
+	// goes only with its recorded content, so a changed record cannot
+	// make Uninstall move a file it would not otherwise remove.
+	running := e.Path == rs.target || hashed && rootDir == rs.dir && runsFrom(fi)
+	if err != nil && running && moveRunning != nil {
 		err = moveRunning(root, rootDir, rel)
 		var se *strandedError
 		if errors.As(err, &se) {
@@ -658,6 +666,19 @@ func removeTemps(root *os.Root, rel string) {
 			sub.Remove(n)
 		}
 	}
+}
+
+// runningExe is the running program's file; a test replaces it.
+var runningExe = os.Executable
+
+// runsFrom reports whether fi is the running program.
+func runsFrom(fi fs.FileInfo) bool {
+	exe, err := runningExe()
+	if err != nil {
+		return false
+	}
+	efi, err := os.Stat(exe)
+	return err == nil && os.SameFile(fi, efi)
 }
 
 // moveRunning, when set, moves the program at rel inside root (the

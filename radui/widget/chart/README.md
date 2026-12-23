@@ -512,7 +512,7 @@ type BarSeries struct {
 <a name="Donut"></a>
 ## type Donut
 
-Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
+Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. In a small box the legend moves to where the ring stays at least 64 pixels across, or is left out, and so is centre text too wide for the ring; tooltips and keys still name every slice. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
 
 Hovering a slice shows its label, value and share. The donut is focusable: Left and Right step through the slices, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers it is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
 

@@ -78,6 +78,100 @@ func TestSeekBackReadsOnce(t *testing.T) {
 	}
 }
 
+// TestSeekBackHugeBlocks: going back, a block that claims to reach past
+// the clusters still to look at is not read, once per cluster (#149).
+func TestSeekBackHugeBlocks(t *testing.T) {
+	const clusters, claim = 512, 4 << 20
+	for name, id := range map[string]byte{"SimpleBlock": 0xA3, "BlockGroup": 0xA0} {
+		b := videoClusters(clusters, second, func(i int, w *ElementWriter) {
+			if i < clusters/2 {
+				w.Buf = append(w.Buf, id, 0x10|claim>>24, claim>>16&0xff, claim>>8&0xff, claim&0xff)
+				return
+			}
+			w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0, 'x'})
+		})
+		b = append(b, make([]byte, claim+1<<20)...)
+		c := &countReader{Reader: bytes.NewReader(b)}
+		r, err := NewReader(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.n = 0
+		if err := r.Seek(1, (clusters-1)*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		// A buffer of 64 KiB per cluster at most, and no block.
+		if limit := clusters * 64 << 10; c.n > limit {
+			t.Errorf("%s: Seek read %d bytes of a %d byte file, want at most %d", name, c.n, len(b), limit)
+		}
+		if p, err := r.ReadPacket(); err != nil || p.PTS != second64(clusters-1) {
+			t.Errorf("%s: got %d ms, %v; want the target", name, p.PTS, err)
+		}
+	}
+}
+
+// TestSeekBackUndecodableDamage: going back, a block of an undecodable
+// track that reaches past the clusters still to look at is damage as any
+// other, and no key frame before it is taken (#149).
+func TestSeekBackUndecodableDamage(t *testing.T) {
+	const clusters = 6
+	var w ElementWriter
+	w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+	w.Master(idSegment, func(w *ElementWriter) {
+		w.Master(idTracks, func(w *ElementWriter) {
+			for i, codec := range []string{"V_VP8", "A_OPUS"} {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, uint64(i+1))
+					w.Uint(idTrackType, uint64(i+1))
+					w.String(idCodecID, codec)
+					if i == 1 {
+						w.Master(idContentEncodings, func(w *ElementWriter) {
+							w.Master(idContentEncoding, func(w *ElementWriter) {
+								w.Master(idContentCompression, func(w *ElementWriter) {
+									w.Uint(idContentCompAlgo, 1) // bzlib
+								})
+							})
+						})
+					}
+				})
+			}
+		})
+		for i := range clusters {
+			w.Master(idCluster, func(w *ElementWriter) {
+				w.Uint(idTimestamp, second(i))
+				if i == 0 {
+					w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, 0x80, 'k'})
+				}
+				w.Bytes(idSimpleBlock, []byte{0x81, 0, 1, 0, 'x'})
+				if i == clusters-2 {
+					// It ends in the middle of the target's block.
+					w.Buf = append(w.Buf, 0xA3, 0x80|18, 0x82, 0, 0, 0)
+				}
+			})
+		}
+	})
+	r := openMKV(t, w.Buf)
+	if r.TrackErr(2) == nil {
+		t.Fatal("track 2 can be decoded")
+	}
+	if err := r.Seek(1, (clusters-1)*time.Second+time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		p, err := r.ReadPacket()
+		var te *TrackError
+		if errors.As(err, &te) {
+			continue
+		}
+		if err != nil || p.PTS > second64(clusters-1)+1 {
+			t.Fatalf("got %d ms, %v before the target", p.PTS, err)
+		}
+		if p.PTS == second64(clusters-1)+1 {
+			break
+		}
+	}
+}
+
 // damagedVideo builds a file of videoClusters with two packets in each
 // cluster, at its time and 100 ms later. key tells which clusters begin
 // with a key frame, and the clusters in damaged end in junk.

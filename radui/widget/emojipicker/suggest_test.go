@@ -90,10 +90,13 @@ func TestSuggestOrder(t *testing.T) {
 	if got := codes(":smile"); len(got) < 2 || got[0] != "smile" || got[1] != "smiley" {
 		t.Errorf(":smile: %v", got)
 	}
-	// The cut to maxSuggest comes after the sort: smiley is the first
-	// ":sm" in the picker and far down in byte order.
-	if got := codes(":sm"); len(got) != maxSuggest || got[0] != "smiley" || got[1] != "smile" {
+	// The cut to maxSuggest comes after the sort, and common emoji stay
+	// in it: in the picker's order alone, heart is far down.
+	if got := codes(":sm"); len(got) != maxSuggest || !slices.Equal(got[:3], []string{"smile", "smirk", "smiley"}) {
 		t.Errorf(":sm: %v", got)
+	}
+	if got := codes(":hea"); len(got) != maxSuggest || got[0] != "heart" {
+		t.Errorf(":hea: %v", got)
 	}
 }
 

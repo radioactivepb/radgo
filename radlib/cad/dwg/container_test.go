@@ -155,7 +155,7 @@ func (r *raw) editPage(name string, edit func(p []byte)) {
 	p := r.b[at:]
 	maskPageHeader(p, at)
 	edit(p)
-	size := min(int(le32(p[8:])), len(p)-dataHeaderSize)
+	size := int(min(int64(le32(p[8:])), int64(len(p)-dataHeaderSize)))
 	putLE32(p[0x18:], 0)
 	putLE32(p[0x1C:], 0)
 	sum := pageChecksum(0, p[dataHeaderSize:dataHeaderSize+size])

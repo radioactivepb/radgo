@@ -4,8 +4,9 @@ package window
 
 import "git.radon.win/radon/radgo/radui/platform/darwin"
 
-// Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Untested on a real
-// Mac.
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Hide
+// and Show run in the owned-window tests, on GitHub's runners and a real
+// Mac; the others are untested.
 
 func (cw *cocoaWindow) hide() {
 	wasKey := cw.win.SendBool("isKeyWindow")

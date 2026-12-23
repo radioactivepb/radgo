@@ -29,8 +29,8 @@ type Dialog struct {
 	// AddButton sets it to the first ButtonPrimary button added.
 	Default *Button
 	// MaxWidth is the widest the dialog's content may be, in
-	// logical pixels. Zero means DefaultDialogWidth. The dialog still
-	// shrinks to fit a smaller window.
+	// logical pixels. Zero or negative means DefaultDialogWidth. The dialog
+	// still shrinks to fit a smaller window.
 	MaxWidth float64
 	title    string
 	row      *Flex           // the button row

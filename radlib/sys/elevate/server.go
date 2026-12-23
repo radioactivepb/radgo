@@ -17,14 +17,14 @@ type Server struct {
 	// Commands are the only commands; any other ends the session. There
 	// are no built-in commands.
 	Commands map[string]Handler
-	// MaxMessage caps a frame either way, in bytes. Zero means
+	// MaxMessage caps a frame either way, in bytes. Zero or negative means
 	// DefaultMaxMessage; at most 64 MiB.
 	MaxMessage int
 	// IdleTimeout ends the helper after this long without a call. Zero
-	// means DefaultIdleTimeout.
+	// or negative means DefaultIdleTimeout.
 	IdleTimeout time.Duration
 	// MaxLifetime: after this long the helper takes no new call. Zero
-	// means DefaultMaxLifetime.
+	// or negative means DefaultMaxLifetime.
 	MaxLifetime time.Duration
 	// CheckArgs checks the helper's arguments after HelperArg
 	// (Options.Args), which any program the user runs can choose. Nil

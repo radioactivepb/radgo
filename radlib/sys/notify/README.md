@@ -32,7 +32,7 @@ Clicks on the notification's body arrive as the action DefaultAction. Which feat
 
 ### Status
 
-Experimental: the freedesktop.org and portal backends have been tested against a fake notification server and a fake portal on a private bus, not against KDE Plasma, GNOME Shell, dunst, mako or xdg\-desktop\-portal themselves. The macOS backend compiles but has never run on a Mac. The Windows balloon backend's message handling is tested with a fake shell. Both Windows backends compile for 386, amd64 and arm64 but have not yet run on a real Windows desktop; the WinRT backend is new in 0.3.
+Experimental: the freedesktop.org and portal backends have been tested against a fake notification server and a fake portal on a private bus, not against KDE Plasma, GNOME Shell, dunst, mako or xdg\-desktop\-portal themselves. On macOS only the AppleScript route, for a program outside an app bundle, has been tried by hand: a banner showed on a real Mac (0.2). The Windows balloon backend's message handling is tested with a fake shell. The Windows backends compile for 386, amd64 and arm64. A WinRT toast with a picture and a button was tried by hand on Windows 11 (0.3); the balloon backend has not been tried by hand.
 
 ### Windows
 

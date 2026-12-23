@@ -321,7 +321,7 @@ type Options struct {
 	// an old version.
 	Checksum bool
 	// MaxEntries is how many files and folders one side may hold. Zero
-	// means DefaultMaxEntries.
+	// or negative means DefaultMaxEntries.
 	MaxEntries int
 	// OnProgress is called on the goroutine of the running Plan, Apply or
 	// Sync, at least once per path and megabyte. It must not call methods

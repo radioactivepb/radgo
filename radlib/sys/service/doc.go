@@ -154,6 +154,8 @@
 //
 // # Status
 //
-// Experimental: not yet run on real machines; macOS socket activation and
-// Windows user services are not supported.
+// Experimental: end-to-end tests run against the real service manager on
+// GitHub's Linux, macOS and Windows machines. On real machines only a
+// per-user service on a Mac has been tried by hand. macOS socket
+// activation and Windows user services are not supported.
 package service

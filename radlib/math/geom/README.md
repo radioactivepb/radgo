@@ -1264,15 +1264,16 @@ Limits bounds the work done on untrusted input. Every field's zero value means t
 
 ```go
 type Limits struct {
-    // MaxVertices is the most input vertices; zero means
+    // MaxVertices is the most input vertices; zero or negative means
     // DefaultMaxVertices.
     MaxVertices int
 
-    // MaxWork is the most elementary steps; zero means DefaultMaxWork.
+    // MaxWork is the most elementary steps; zero or negative means
+    // DefaultMaxWork.
     MaxWork int64
 
     // MaxIntersections is the most crossings, and separately the most
-    // touch points; zero means DefaultMaxIntersections.
+    // touch points; zero or negative means DefaultMaxIntersections.
     //
     // Experimental: new in 0.3.
     MaxIntersections int

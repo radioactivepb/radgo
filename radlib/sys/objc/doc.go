@@ -57,8 +57,7 @@
 //
 // # Status
 //
-// Experimental: a binding for the packages built on it. It has not yet
-// been run on a real Mac: objc_darwin_test.go holds live smoke tests, but
-// no record of a run on macOS exists. The package is empty on other
-// systems.
+// Experimental: a binding for the packages built on it. The live smoke
+// tests in objc_darwin_test.go run on GitHub's Macs, arm64 and amd64. The
+// package is empty on other systems.
 package objc

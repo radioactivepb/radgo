@@ -39,7 +39,7 @@ A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its
 
 ### Status
 
-Experimental: new in 0.3 (radlib \#478). Tested on Linux against in\-process net/http servers (httptest on loopback), including dropped connections, changed files, servers that ignore Range and Retry\-After; not yet run against real servers, CDNs or proxies. The Windows and macOS paths (file locking, rename) are compile\-checked only. The Reader (radlib \#541) is tested the same way, on loopback only. Segmented (parallel) downloads are a later slice.
+Experimental: new in 0.3 (radlib \#478). Tested on Linux against in\-process net/http servers (httptest on loopback), including dropped connections, changed files, servers that ignore Range and Retry\-After; not yet run against real servers, CDNs or proxies. The same tests, file locking and rename among them, run on GitHub's Windows and macOS machines. The Reader (radlib \#541) is tested the same way, on loopback only. Segmented (parallel) downloads are a later slice.
 
 ## Index
 
@@ -252,7 +252,7 @@ type Options struct {
     OnProgress func(Progress)
 
     // ProgressInterval is the shortest time between two OnProgress calls.
-    // Zero means DefaultProgressInterval.
+    // Zero or negative means DefaultProgressInterval.
     ProgressInterval time.Duration
     // contains filtered or unexported fields
 }

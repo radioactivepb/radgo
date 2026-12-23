@@ -100,22 +100,24 @@ type Options struct {
 	// changes, for trusted input only: cleanup compares shapes pairwise,
 	// so noise, halftones or photos can then take hours.
 	MaxShapes int
-	// StrokeWidth is the typical ink line width in pixels. Zero means
-	// measure it (from the horizontal and vertical ink runs through each
-	// pixel, which gives the width across a stroke at any angle). Values
-	// are clamped to between 1 and the image's larger side.
+	// StrokeWidth is the typical ink line width in pixels. Zero or negative
+	// means measure it (from the horizontal and vertical ink runs through
+	// each pixel, which gives the width across a stroke at any angle).
+	// Values are clamped to between 1 and the image's larger side.
 	StrokeWidth float64
 	// Tolerance is how far, in pixels, a fitted shape may stray from the
-	// centre line. Zero means a third of the stroke width, at least 1.
-	// Values are clamped to between 0.25 and the image's larger side.
+	// centre line. Zero or negative means a third of the stroke width, at
+	// least 1. Values are clamped to between 0.25 and the image's larger
+	// side.
 	Tolerance float64
 	// SnapAngle straightens lines within this many degrees of horizontal
-	// or vertical. Zero means 2; set NoSnap to keep every angle.
+	// or vertical. Zero or negative means 2; set NoSnap to keep every
+	// angle.
 	SnapAngle float64
 	NoSnap    bool
 	// MinLength drops free-standing shapes shorter than this many
-	// pixels. Zero means twice the stroke width. Values over the image's
-	// larger side are clamped to it.
+	// pixels. Zero or negative means twice the stroke width. Values over
+	// the image's larger side are clamped to it.
 	MinLength float64
 }
 

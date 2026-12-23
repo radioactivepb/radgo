@@ -111,7 +111,7 @@ type Options struct {
 	OnProgress func(Progress)
 
 	// ProgressInterval is the shortest time between two OnProgress calls.
-	// Zero means DefaultProgressInterval.
+	// Zero or negative means DefaultProgressInterval.
 	ProgressInterval time.Duration
 
 	// now replaces time.Now in tests.

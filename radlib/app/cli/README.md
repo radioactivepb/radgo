@@ -52,7 +52,7 @@ Exit codes from Main: 0 on success and for help, 1 for an error from Exec, 2 for
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#16). The completion scripts were run on Linux with bash 5.2, zsh 5.9 (with stub completion functions), fish 3.7 and PowerShell 7.4; bash 3.2, Windows PowerShell 5.1 and the shells on macOS and Windows are untested. Help output may change.
+Experimental: new in 0.3 (radgo \#16). The completion scripts were run on Linux with bash 5.2, zsh 5.9 (with stub completion functions), fish 3.7 and PowerShell 7.4. On macOS the bash 3.2 and zsh tests also pass, on GitHub's Macs and a real Mac. Windows PowerShell 5.1 and PowerShell on Windows are untested. Help output may change.
 
 <details><summary>Example</summary>
 <p>

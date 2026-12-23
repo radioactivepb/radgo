@@ -4,8 +4,10 @@ package window
 
 import "git.radon.win/radon/radgo/radlib/sys/win32"
 
-// Hide, Show, Activate, SetKeepAbove and RequestAttention on Windows. They run on the UI
-// thread (winWin). Untested on real Windows.
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on Windows. They
+// run on the UI thread (winWin). Hide and Show run in the owned-window
+// tests, on GitHub's runners and a real Windows 11 PC; the others are
+// untested.
 
 func (ww *winWindow) hide() {
 	ww.releaseOwner() // before the window goes (win32owned_windows.go)

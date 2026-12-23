@@ -127,11 +127,11 @@ type JobOptions struct {
 	CatchUp CatchUp
 
 	// Grace is how late a run may start before CatchUpSkip drops it.
-	// Zero means DefaultGrace.
+	// Zero or negative means DefaultGrace.
 	Grace time.Duration
 
-	// MaxCatchUp is how many missed runs CatchUpAll keeps. Zero means
-	// DefaultMaxCatchUp.
+	// MaxCatchUp is how many missed runs CatchUpAll keeps. Zero or negative
+	// means DefaultMaxCatchUp.
 	MaxCatchUp int
 
 	// Last is the scheduled time of the job's last run, for programs

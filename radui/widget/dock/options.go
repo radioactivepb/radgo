@@ -14,7 +14,7 @@ type Options struct {
 	// groups are then docked at the dock's End.
 	NoFloat bool
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
-	// SetLayout; zero means DefaultMaxDepth, DefaultMaxNodes and
-	// DefaultMaxFloats.
+	// SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
+	// and DefaultMaxFloats.
 	MaxDepth, MaxNodes, MaxFloats int
 }

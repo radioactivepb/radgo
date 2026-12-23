@@ -12,7 +12,7 @@ import (
 // Limits of a Series.
 const (
 	// DefaultCapacity is how many points a Series keeps when
-	// SeriesOptions.Capacity is zero.
+	// SeriesOptions.Capacity is zero or negative.
 	DefaultCapacity = 10_000
 	// MaxCapacity is the most points a Series keeps; a larger
 	// SeriesOptions.Capacity is cut to it. It is 16 MiB of points.
@@ -58,8 +58,8 @@ type SeriesOptions struct {
 	// theme's TextMuted colour.
 	Color gfx.Color
 	// Capacity is how many points the series keeps; older points are
-	// dropped. Zero means DefaultCapacity; values over MaxCapacity mean
-	// MaxCapacity.
+	// dropped. Zero or negative means DefaultCapacity; values over
+	// MaxCapacity mean MaxCapacity.
 	Capacity int
 }
 

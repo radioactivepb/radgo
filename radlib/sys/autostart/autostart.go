@@ -35,8 +35,10 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). The Windows backend is new in 0.3 and untested
-// on real machines.
+// experimental packages"). The Windows backend is new in 0.3; its tests
+// use the real registry on GitHub's Windows machines, and turning a login
+// item on and off was checked by a script on a real Windows 11 PC.
+// Starting it at sign-in was not.
 package autostart
 
 import (

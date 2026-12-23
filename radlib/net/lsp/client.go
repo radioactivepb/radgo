@@ -68,14 +68,15 @@ type Options struct {
 	// every request.
 	OnApplyEdit func(ctx context.Context, label string, e *WorkspaceEdit) error
 
-	// InitTimeout bounds initialize. Zero means DefaultInitTimeout.
+	// InitTimeout bounds initialize. Zero or negative means
+	// DefaultInitTimeout.
 	InitTimeout time.Duration
 	// ShutdownTimeout bounds Shutdown's shutdown request and the wait for
 	// the server to exit after it, before the server is stopped by
-	// force. Zero means DefaultShutdownTimeout.
+	// force. Zero or negative means DefaultShutdownTimeout.
 	ShutdownTimeout time.Duration
 	// MaxStderrBytes is how much of the end of the server's standard
-	// error Start keeps. Zero means DefaultMaxStderrBytes.
+	// error Start keeps. Zero or negative means DefaultMaxStderrBytes.
 	MaxStderrBytes int
 	// MaxMessageSize bounds an incoming message. Zero or negative means
 	// jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
@@ -83,11 +84,12 @@ type Options struct {
 	MaxMessageSize int
 	// MaxItems bounds the completion items, locations, diagnostics and
 	// edits of one answer; past it the answer fails with ErrTooLarge
-	// (diagnostics are cut instead). Zero means DefaultMaxItems.
+	// (diagnostics are cut instead). Zero or negative means
+	// DefaultMaxItems.
 	MaxItems int
 	// MaxSemanticTokens bounds the semantic tokens of one document or
-	// answer; past it the answer fails with ErrTooLarge. Zero means
-	// DefaultMaxSemanticTokens.
+	// answer; past it the answer fails with ErrTooLarge. Zero or negative
+	// means DefaultMaxSemanticTokens.
 	//
 	// Experimental: new in 0.4.
 	MaxSemanticTokens int
@@ -95,7 +97,7 @@ type Options struct {
 	// an older answer's offsets to the current text (Document.MapOffset).
 	// A request whose changes were folded into a newer whole text, more
 	// than MaxHistory versions later, fails with ErrContentModified.
-	// Zero means DefaultMaxHistory.
+	// Zero or negative means DefaultMaxHistory.
 	MaxHistory int
 }
 

@@ -32,7 +32,8 @@ type Options struct {
 	FileName string
 
 	// MaxFileSize is the largest file read, in bytes; a larger file
-	// makes Find fail with ErrTooLarge. Zero means DefaultMaxFileSize.
+	// makes Find fail with ErrTooLarge. Zero or negative means
+	// DefaultMaxFileSize.
 	MaxFileSize int64
 }
 

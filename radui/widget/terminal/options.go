@@ -12,7 +12,7 @@ import (
 const DefaultScrollback = 10000
 
 // DefaultMaxPending is how many bytes Output.Writer queues before it
-// blocks, when Options.MaxPending is zero.
+// blocks, when Options.MaxPending is zero or negative.
 const DefaultMaxPending = 4 << 20
 
 // ErrClosed is returned by writes to a closed Output.Writer.
@@ -49,7 +49,7 @@ type Options struct {
 	// for double-click selection; "" means vt.DefaultWordSeparators.
 	WordSeparators string
 	// MaxPending bounds the bytes Output.Writer queues, as for
-	// DefaultMaxPending; 0 means DefaultMaxPending.
+	// DefaultMaxPending; 0 or negative means DefaultMaxPending.
 	MaxPending int
 	// OnLink is called with an OSC 8 link's URI when the user clicks it
 	// with Primary held. The URI comes from the program's output: treat

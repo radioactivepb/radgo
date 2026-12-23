@@ -57,17 +57,17 @@ type ImageCacheOptions struct {
 	// net/http out of apps that show only local pictures; an Open that
 	// fetches with http.NewRequestWithContext is a few lines.
 	Open func(ctx context.Context, src any) (io.ReadCloser, error)
-	// MaxBytes bounds the encoded bytes read from one source; 0 means
-	// DefaultImageMaxBytes. A longer source fails with an error
+	// MaxBytes bounds the encoded bytes read from one source; 0 or negative
+	// means DefaultImageMaxBytes. A longer source fails with an error
 	// wrapping ErrTooLarge.
 	MaxBytes int64
 	// MaxPixels bounds a picture's width times height, checked before
-	// it is decoded; 0 means DefaultImageMaxPixels. A larger picture
-	// fails with an error wrapping ErrTooLarge.
+	// it is decoded; 0 or negative means DefaultImageMaxPixels. A larger
+	// picture fails with an error wrapping ErrTooLarge.
 	MaxPixels int64
 	// MaxCacheBytes bounds the decoded pictures kept, at 4 bytes a
-	// pixel; 0 means DefaultImageCacheBytes. The least recently used
-	// go first. A picture larger than the whole bound is returned but
+	// pixel; 0 or negative means DefaultImageCacheBytes. The least recently
+	// used go first. A picture larger than the whole bound is returned but
 	// not kept.
 	MaxCacheBytes int64
 }

@@ -74,12 +74,14 @@
 //     musl, and no other architecture. On every other system sys/ffi
 //     and this package are empty, so code that calls ffi.Open needs its
 //     own build tags.
-//   - linux/arm64 (radlib-go#120) has run only under qemu-aarch64
-//     user-mode emulation (QEMU 8.2, Ubuntu's libc6-arm64-cross glibc
-//     2.39 as the sysroot), never on an arm64 machine or with a GPU
-//     driver: libc and libm calls, the register recorder, threads, GC,
-//     signals and stack moves, with fake cgo and real cgo. rc-check.sh
-//     runs these when qemu-aarch64-static and the sysroot are installed.
+//   - linux/arm64 (radlib-go#120) has run under qemu-aarch64 user-mode
+//     emulation (QEMU 8.2, Ubuntu's libc6-arm64-cross glibc 2.39 as the
+//     sysroot) and, with real cgo only, on GitHub's arm64 Linux machines;
+//     never with a GPU driver, and never with fake cgo on an arm64
+//     machine. Under qemu: libc and libm calls, the register recorder,
+//     threads, GC, signals and stack moves, with fake cgo and real cgo.
+//     rc-check.sh runs these when qemu-aarch64-static and the sysroot are
+//     installed.
 //   - Go releases: those in Verified, by major.minor (any patch release),
 //     each checked with rc-check.sh: the sys/ffi tests with fake cgo and
 //     real cgo, including the live libc, libm, Vulkan (lavapipe) and

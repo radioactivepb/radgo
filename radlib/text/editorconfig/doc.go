@@ -92,7 +92,7 @@
 // still change. Globs, parsing, precedence and the core defaults pass
 // the EditorConfig core tests (editorconfig-core-test, vendored in
 // testdata/core-test) except the command-line tests; behaviour beyond
-// them follows editorconfig-core-py and the editorconfig-vim core
-// except where the package doc above says otherwise. Find is run on
-// Linux only; its Windows and macOS path handling is untested.
+// them follows editorconfig-core-py and the editorconfig-vim core except
+// where the package doc above says otherwise. Find is tested on Linux,
+// and on GitHub's Windows and macOS machines, not by hand on either.
 package editorconfig

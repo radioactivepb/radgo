@@ -102,8 +102,8 @@ func (d *Dialog) showingIn(r *Root) bool {
 // layer) does nothing; one showing in another Root is closed there
 // first. Call it on the UI goroutine.
 //
-// Experimental: dialog windows are new in 0.3 and untested on real
-// desktops; see "Dialog windows" in the package doc.
+// Experimental: dialog windows are new in 0.3, tried by hand only on
+// Windows 11 and macOS; see "Dialog windows" in the package doc.
 func (r *Root) ShowDialogWindow(d *Dialog) error {
 	if d.showingIn(r) {
 		return nil

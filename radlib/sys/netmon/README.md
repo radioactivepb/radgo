@@ -21,7 +21,7 @@ On Linux the state comes from the XDG desktop portal's NetworkMonitor or Network
 
 ### Status
 
-Experimental: the Linux backend has been tested against a fake NetworkManager and a fake NetworkMonitor portal on a private bus, not against the real services. The routing\-table fallback is tested against /proc fixtures. The macOS and BSD routing\-socket backend compiles but has never run on a Mac. The Windows backend is new in 0.3 and untested on real machines.
+Experimental: the Linux backend has been tested against a fake NetworkManager and a fake NetworkMonitor portal on a private bus, not against the real services. The routing\-table fallback is tested against /proc fixtures. The macOS and BSD routing\-socket backend compiles but has never run on a Mac. The Windows backend is new in 0.3; its tests run on GitHub's Windows machines, and going offline and back was tried by hand on Windows 11.
 
 <details><summary>Example</summary>
 <p>

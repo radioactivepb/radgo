@@ -59,7 +59,7 @@ Writing tags to Matroska files and fragmented MP4 files; ID3v2 tags appended at 
 
 ### Status
 
-Experimental: new in 0.3. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg 6.1 to the same audio and their tags read with ffprobe; files it writes have not yet been checked with other taggers or players, and WriteFile's atomic replace has not been run on a real Windows machine. The API may still change.
+Experimental: new in 0.3. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg 6.1 to the same audio and their tags read with ffprobe; files it writes have not yet been checked with other taggers or players, and WriteFile's atomic replace runs in tests on GitHub's Windows machines but has not been tried on a real one. The API may still change.
 
 ## Index
 
@@ -303,13 +303,13 @@ type Options struct {
     // MaxBytes bounds the tag data Read loads into memory for one file,
     // all tags and pictures together, counting decompressed and decoded
     // sizes and the keys Read builds (such as "TXXX:" plus a
-    // description, or a nested Matroska tag path), in bytes. Zero means
-    // DefaultMaxBytes.
+    // description, or a nested Matroska tag path), in bytes. Zero or
+    // negative means DefaultMaxBytes.
     MaxBytes int64
-    // MaxFields bounds the number of values in Tags.Fields. Zero means
-    // DefaultMaxFields.
+    // MaxFields bounds the number of values in Tags.Fields. Zero or
+    // negative means DefaultMaxFields.
     MaxFields int
-    // MaxPictures bounds len(Tags.Pictures). Zero means
+    // MaxPictures bounds len(Tags.Pictures). Zero or negative means
     // DefaultMaxPictures.
     MaxPictures int
     // SkipPictures leaves Tags.Pictures empty and skips picture data

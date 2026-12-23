@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/colorspace"
@@ -232,9 +235,7 @@ func (c *glyphCounter) DrawMask(m *gfx.Mask, x, y int, p gfx.Paint) {
 	c.Surface.DrawMask(m, x, y, p)
 }
 
-// The cost of recolouring does not grow with the number of links: the
-// text is drawn at most once for each colour of its background, not once
-// for each link.
+// Recolouring draws each glyph once, however many links there are.
 func TestLinkColorFilledCost(t *testing.T) {
 	var spans []Span
 	var marks [][2]int
@@ -256,8 +257,89 @@ func TestLinkColorFilledCost(t *testing.T) {
 	plain := count()
 	p.marks = marks
 	p.Select(0, n)
-	if got := count(); plain == 0 || got > 4*plain {
+	if got := count(); plain == 0 || got != plain {
 		t.Errorf("%d glyphs drawn for %d", got, plain)
+	}
+}
+
+// Many paragraphs with recoloured links on a large window take no memory
+// to speak of: a clip mask for each was 518 MB a paint.
+func TestLinkColorFilledMemory(t *testing.T) {
+	th := *testTheme(t, Light)
+	th.Selection, th.Highlight = gfx.RGB(120, 120, 120), gfx.RGB(90, 140, 90)
+	md := strings.Repeat("a [link](https://example.org) here\n\n", 200)
+	e := NewRichEditor(nil)
+	e.SetMarkdown(md)
+	v := NewMarkdownView(md)
+	for name, w := range map[string]Widget{"RichEditor, all selected": e, "Markdown, find marks": v} {
+		r, h := newTestRoot(t, 1920, 1080, w)
+		h.scale = 2
+		r.SetTheme(&th)
+		r.Layout()
+		fb := h.Framebuffer()
+		r.Paint(fb)
+		alloc := func() uint64 {
+			w.WidgetBase().Invalidate()
+			var a, b runtime.MemStats
+			runtime.ReadMemStats(&a)
+			r.Paint(fb)
+			runtime.ReadMemStats(&b)
+			return b.TotalAlloc - a.TotalAlloc
+		}
+		alloc()
+		plain := alloc()
+		if w == Widget(e) {
+			e.Focus()
+			e.SelectAll()
+		} else {
+			(&docFind{d: &v.DocView}).mark(regexp.MustCompile("link"), [2]int{})
+		}
+		alloc()
+		if got := alloc(); got > plain+2<<20 {
+			t.Errorf("%s: a paint allocates %d KB, %d KB without", name, got>>10, plain>>10)
+		}
+		ink := false
+		for y := 0; y < fb.H && !ink; y++ {
+			for x := 0; x < fb.W && !ink; x++ {
+				c := fb.Pixel(x, y)
+				ink = c == th.linkColor(th.Selection) || c == th.linkColor(matchBackground(&th))
+			}
+		}
+		if !ink {
+			t.Errorf("%s: no link in a colour for its fill", name)
+		}
+	}
+}
+
+// The parts of a link that change, for highlights in any order that may
+// overlap.
+func TestLinkRanges(t *testing.T) {
+	th := testTheme(t, Light)
+	p := NewRichText(Plain("ab "), Link("0123456789", "x"), Plain(" "), Link("cd", "y"))
+	newTestRoot(t, 400, 80, p)
+	l := p.layoutFor(400)
+	grey, green := gfx.RGB(120, 120, 120), gfx.RGB(90, 140, 90)
+	onSel, onHl := th.linkColor(grey), th.linkColor(green)
+	for _, c := range []struct {
+		marks [][2]int
+		a, b  int
+		want  []text.ColorRange
+	}{
+		{nil, 0, 0, nil},
+		{[][2]int{{0, 3}, {13, 14}}, 0, 0, nil},
+		{[][2]int{{0, 5}, {7, 9}, {12, 16}}, 0, 0, []text.ColorRange{{Start: 3, End: 5, Color: onHl}, {Start: 7, End: 9, Color: onHl}, {Start: 12, End: 13, Color: onHl}, {Start: 14, End: 16, Color: onHl}}},
+		{[][2]int{{8, 9}, {4, 10}, {5, 6}, {9, 11}}, 0, 0, []text.ColorRange{{Start: 4, End: 11, Color: onHl}}},
+		{[][2]int{{4, 10}}, 6, 15, []text.ColorRange{{Start: 4, End: 6, Color: onHl}, {Start: 6, End: 10, Color: onSel}, {Start: 10, End: 13, Color: onSel}, {Start: 14, End: 15, Color: onSel}}},
+	} {
+		in := slices.Clone(c.marks)
+		f := textFills{page: th.Window, hl: green, sel: grey, marks: c.marks, a: c.a, b: c.b}
+		got := th.linkRanges(l, f, &linkColors{}, func(int) bool { return true })
+		if !slices.Equal(got, c.want) {
+			t.Errorf("marks %v, selection %d to %d: %v, want %v", c.marks, c.a, c.b, got, c.want)
+		}
+		if !slices.Equal(c.marks, in) {
+			t.Errorf("the marks became %v", c.marks)
+		}
 	}
 }
 

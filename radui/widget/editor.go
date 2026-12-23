@@ -1066,14 +1066,13 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		var draw func(*text.RichLayout, float64, float64, int)
 		if da < db {
 			// A RichEditor's links may not read on the selection.
-			colors := &linkColors{}
 			draw = func(rich *text.RichLayout, x, y float64, start int) {
 				own := func(k int) bool {
 					st := &rich.Spans[k].Style
-					return st.Color == colors.on(t, over(st.Background, t.Field))
+					return st.Color == p.links.on(t, over(st.Background, t.Field))
 				}
 				f := textFills{page: t.Field, sel: sel, a: da - start, b: db - start}
-				t.drawFilledRich(p, rich, x, y, col, f, colors, own)
+				t.drawFilledRich(p, rich, x, y, col, f, own)
 			}
 		}
 		l.draw(p, x, y, col, top, bottom, draw)

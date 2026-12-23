@@ -31,6 +31,7 @@ Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-not
 - text: on macOS, text has the weight AppKit gives it. Strokes are drawn wider by up to 0.69 device pixels, depending on the size and on the lightness of the text, in place of gamma correction; black text was about 20% too light at usual sizes, white text less so.
 - widget: changing or recolouring a label could leave a faint trace of a letter's edge just outside it.
 - widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.
+- widget: a click on a control that the edge of a ScrollView partly cuts off is no longer lost: a press moves the focus without scrolling the content under the pointer. A text widget scrolls to its caret when the user then starts to type. Tab, SetFocus and accessibility still scroll at once (#168).
 
 ## 0.3.0 (2026-12-22)
 

@@ -536,6 +536,20 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	e.props = p
 	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
+	if p.text {
+		// The links' elements exist only now.
+		links := map[uint64]darwin.ID{}
+		for _, l := range textLinks(n.Text) {
+			if c := w.elems[l.id]; c != nil {
+				links[l.id] = c.obj
+			}
+		}
+		if v, ok := axTexts.Load(e.obj); ok && len(links) > 0 {
+			shown := *v.(*axShown)
+			shown.links = links
+			axTexts.Store(e.obj, &shown)
+		}
+	}
 	if !slices.Equal(kids, e.kids) {
 		e.obj.Send("setAccessibilityChildren:", nsArray(kids))
 		e.kids = kids

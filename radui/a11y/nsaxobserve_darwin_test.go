@@ -219,6 +219,21 @@ func TestVoiceOverE2E(t *testing.T) {
 		if s := field.Send("accessibilityStringForRange:", darwin.Range{Loc: 4, Len: 9}); s != 0 {
 			t.Errorf("a range past the end gave %q", s.GoString())
 		}
+		{
+			tx := name("a😀bc", 7, 7)
+			tx.Runs = []a11y.TextRun{{Start: 5, End: 6, Attrs: a11y.TextBold | a11y.TextStrikethrough}}
+			ad.Update(1, tree(tx, text("", 0, 0), 2, false))
+			attrs := field.Send("accessibilityAttributedStringForRange:", darwin.Range{Loc: 0, Len: 5})
+			has := func(at uint64, key string) bool {
+				d := attrs.Send("attributesAtIndex:effectiveRange:", at, uintptr(0))
+				return d.Send("objectForKey:", darwin.Global(key)) != 0
+			}
+			for _, key := range []string{"NSAccessibilityFontTextAttribute", "NSAccessibilityStrikethroughTextAttribute"} {
+				if !has(3, key) || has(4, key) {
+					t.Errorf("%s: want it on the bold letter only", key)
+				}
+			}
+		}
 		cf := view.Send("window").SendRect("contentRectForFrameRect:", view.Send("window").SendRect("frame"))
 		want := darwin.Rect{Origin: darwin.Point{X: cf.Origin.X + 60, Y: cf.Origin.Y + 200 - 30}, Size: darwin.Size{W: 8, H: 16}}
 		if r := field.SendRect("accessibilityFrameForRange:", darwin.Range{Loc: 4, Len: 1}); r != want {

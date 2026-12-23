@@ -157,7 +157,7 @@ func TestSlicesErrors(t *testing.T) {
 		t.Errorf("MaxElements: %v", err)
 	}
 	var le *LimitError
-	if _, err := Slices(nil, []int{1, 2, 3}, &Options{MaxElements: 2}); !errors.As(err, &le) || le.Limit != "Options.MaxElements" || le.Max != 2 {
+	if _, err := Slices(nil, []int{1, 2, 3}, &Options{MaxElements: 2}); !errors.As(err, &le) || le.Limit != "MaxElements" || le.Max != 2 {
 		t.Errorf("LimitError: %v", err)
 	}
 	if _, err := Slices([]int{1}, nil, &Options{Algorithm: 7}); !errors.Is(err, ErrInvalid) {

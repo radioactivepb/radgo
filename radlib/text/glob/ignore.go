@@ -35,6 +35,9 @@ const (
 // *IgnoreOptions) gives case-sensitive matching, ignore files named
 // ".gitignore", directories named ".git" skipped by the walkers, and
 // the Default limits.
+//
+// A limit (a Max field) of zero means its default, a negative one no
+// limit, for trusted ignore files only.
 type IgnoreOptions struct {
 	// IgnoreCase matches rules without regard to the case of ASCII
 	// letters (A-Z and a-z); other letters must match exactly, because

@@ -449,6 +449,8 @@ Handle calls f(ctx, req).
 
 Options configures a Conn. The zero value (or nil) gives header framing, no handler and the default limits.
 
+A limit (a Max field) of zero means its default, a negative one no limit, for a trusted peer only.
+
 ```go
 type Options struct {
     // Framing selects how messages are delimited. Zero means

@@ -440,7 +440,7 @@ func (b *Binding) signature(sc lsp.SignatureHelpContext) {
 			return
 		}
 		_, now := b.ed.Selection()
-		b.ed.ShowInfo(SigInfo, now, newInfo(signatureMarkdown(h)), true, false)
+		b.ed.ShowInfo(SigInfo, now, newInfo(signatureMarkdown(h)), &widget.InfoOptions{Above: true})
 	})
 }
 
@@ -463,7 +463,7 @@ func (b *Binding) rest(off int) {
 		if len(parts) == 0 {
 			return
 		}
-		b.ed.ShowInfo(HoverInfo, off, newInfo(strings.Join(parts, "\n\n---\n\n")), true, true)
+		b.ed.ShowInfo(HoverInfo, off, newInfo(strings.Join(parts, "\n\n---\n\n")), &widget.InfoOptions{Above: true, Hover: true})
 	}
 	if b.opt.NoHover || !b.c.Capabilities().Hover {
 		show(nil)

@@ -198,7 +198,8 @@ func preferred(goos, family, lang string) []string {
 		c := userConfig()
 		hasConfig := c != nil && len(c.Files()) > 0
 		if hasConfig && gen != "emoji" { // emoji fonts have no letters
-			letters = langLetters(lang)
+			// The second for a tag that is malformed after its language.
+			letters = cmp.Or(langLetters(lang), langLetters(configLang(lang)))
 		}
 		lang = cmp.Or(configLang(lang), lang)
 		if d := userDesktop(); d != nil {

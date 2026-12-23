@@ -146,6 +146,7 @@ func TestPreferredLang(t *testing.T) {
 		{"sans-serif", "ja", "Test Kana", ""},
 		{"Unknown", "en", "Test Sans", ""},
 		{"sans-serif", "ja-JP", "Test Kana", ""}, // a rule for "ja"
+		{"sans-serif", "de_DE_UTF-8", "Test Sans", ""},
 		// A family asked for, and one bound to it as strongly, whatever
 		// its languages.
 		{"Test Arabic", "en", "Test Arabic", ""},

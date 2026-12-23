@@ -8,6 +8,9 @@ import (
 	"image"
 	"image/color"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -571,6 +574,32 @@ func TestNewSetupBoundPerAttempt(t *testing.T) {
 	}
 	if d := time.Since(start); d > DefaultCallTimeout {
 		t.Errorf("New took %v, more than DefaultCallTimeout", d)
+	}
+}
+
+// TestInheritedSnap checks that a $SNAP inherited from a Snap terminal
+// does not prefer the portal, and that a program inside $SNAP does.
+func TestInheritedSnap(t *testing.T) {
+	startBus(t)
+	newFakeServer(t)
+	workingPortal(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for snap, want := range map[string]Backend{"/snap/term/3": Freedesktop, filepath.Dir(exe): Portal} {
+		if want == Portal && runtime.GOOS != "linux" {
+			continue
+		}
+		t.Setenv("SNAP", snap)
+		n, err := New(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.Close()
+		if n.Backend() != want {
+			t.Errorf("SNAP=%s: backend %v, want %v", snap, n.Backend(), want)
+		}
 	}
 }
 

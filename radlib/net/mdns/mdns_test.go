@@ -10,6 +10,9 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
+	if testing.Short() {
+		t.Skip("uses real multicast")
+	}
 	testutil.SkipIfNoLocalNetwork(t)
 	r, err := NewResponder()
 	if err != nil {
@@ -38,8 +41,9 @@ func TestRoundTrip(t *testing.T) {
 func TestIPv6Answer(t *testing.T) {
 	r := &Responder{names: map[string][]netip.Addr{}}
 	r.names["h.local"] = []netip.Addr{netip.MustParseAddr("fe80::1"), netip.MustParseAddr("10.0.0.1")}
-	b := r.answer(7, []question{{name: "h.local", qtype: typeAAAA}})
-	m, err := parse(withQuestions(b, []question{{name: "h.local", qtype: typeAAAA}}))
+	qs := []question{{name: "h.local", qtype: typeAAAA}}
+	ans, extra := r.answerRecords(qs, nil)
+	m, err := parse(legacyReply(7, qs, ans, extra))
 	if err != nil || len(m.answers) != 1 || m.answers[0].rtype != typeAAAA || m.id != 7 {
 		t.Fatalf("%+v %v", m, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -130,6 +131,33 @@ func ExampleBuilder_App() {
 		},
 	})
 	b.Main()
+}
+
+// Windows programs with an icon, version information and the default
+// manifest, from build.go or from go generate.
+func ExampleWinResources() {
+	b := build.New(nil)
+	b.Exe("tool", "./cmd/tool", &build.ExeOptions{
+		Targets: build.MustTargets("windows/amd64", "windows/arm64"),
+		Windows: &build.WinResources{
+			Icons:       []string{"assets/icon-16.png", "assets/icon-32.png", "assets/icon-256.png"},
+			Version:     b.Version(),
+			ProductName: "Tool",
+			Company:     "Example Ltd",
+			Copyright:   "© 2026 Example Ltd",
+		},
+	})
+	b.Main()
+
+	// Without a build step: write the object next to the main package.
+	res := &build.WinResources{ProductName: "Tool", Version: "1.0.0"}
+	data, err := res.Syso("amd64")
+	if err == nil {
+		err = os.WriteFile("cmd/tool/rsrc_windows_amd64.syso", data, 0o644)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
 }
 
 func ExampleParseTarget() {

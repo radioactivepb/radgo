@@ -90,6 +90,19 @@
 // CPUs). A step that fails cancels the context of the others, and the
 // run reports every failure.
 //
+// # Windows resources
+//
+// [ExeOptions].Windows embeds an icon, version information (shown on
+// the Details tab of the file's Properties and by Task Manager) and an
+// application manifest in the programs built for Windows, written as a
+// .syso object next to the main package; [Builder.App] fills them in
+// from its pack.App and icon. The default manifest declares
+// per-monitor (v2) DPI awareness, the UTF-8 code page, long path
+// awareness and common controls version 6, and asks for no elevation.
+// Add zz_appbuild_windows_*.syso to .gitignore, or set
+// [AppSpec].NoWindowsResources to keep App from writing it.
+// [WinResources.Syso] writes the same object without a build step.
+//
 // # Caching
 //
 // The go tool caches compiling and testing itself, so the go steps
@@ -146,4 +159,9 @@
 // [Builder.Publish] is tested against a fake server written from the
 // Gitea and Forgejo API documentation, not against a live server.
 // Watch mode and a CI workflow generator are not implemented.
+// Windows resources (0.3, #495) are checked by reading them back from
+// the object and from programs linked by the go command for 386,
+// amd64 and arm64, and against llvm-rc's output (byte for byte for the
+// version information, icon and manifest), but not yet on Windows
+// itself: Explorer's icon and Properties, the manifest's effect.
 package build

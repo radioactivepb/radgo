@@ -25,6 +25,9 @@ import (
 // tabs itself, keeps the selection on the same tab and then calls
 // OnReorder so the application can reorder what the tabs stand for.
 //
+// A Drag (see List.OnDragStart) that rests on a tab selects it, and
+// OnDragOver and OnDrop let items be dropped onto a tab.
+//
 // In a right-to-left layout (Base.Direction) the bar is the mirror
 // image: the first tab is at the right, each tab's icon and title at
 // its right and close button at its left, and Left and Right follow
@@ -33,7 +36,8 @@ import (
 // Make one with NewTabBar; the zero TabBar is not usable.
 type TabBar struct {
 	Base
-	// OnSelect is called when the user picks a tab.
+	// OnSelect is called when the user picks a tab. Select, Add, Insert
+	// and Remove do not call it, even when they move the selection.
 	OnSelect func(i int)
 	// OnClose is called when the user asks to close a tab.
 	OnClose func(i int)
@@ -56,6 +60,24 @@ type TabBar struct {
 	//		docs = slices.Insert(slices.Delete(docs, from, from+1), to, d)
 	//	}
 	OnReorder func(from, to int)
+	// OnDragOver, if set, lets a Drag drop onto a tab (a file onto a
+	// folder's tab, a note onto a notebook): it returns what dropping d
+	// onto tab i would do (window.DragMove or DragCopy), or DragNone to
+	// refuse; OnDrop does the drop. A drag that hovers over a tab for a
+	// moment selects it in any case, so the items can be dropped into
+	// what the tab shows.
+	OnDragOver func(d *Drag, i int) window.DragAction
+	OnDrop     func(d *Drag, i int, action window.DragAction)
+	// OnDragOut, if set, lets the user drag a tab out of a Reorderable
+	// bar, as docking panels do: when a reordering drag of tab i moves
+	// more than one bar height above or below the bar, OnDragOut(i) is
+	// called, and a Drag it returns is started with Root.BeginDrag in
+	// place of the reorder (OnReorder is not called). Returning nil
+	// keeps reordering, and OnDragOut is asked again when the pointer
+	// next moves out that far.
+	//
+	// Experimental: new in 0.3.
+	OnDragOut func(i int) *Drag
 
 	tabs       []tabItem
 	sel        int
@@ -72,6 +94,8 @@ type TabBar struct {
 	dragGap  int // the gap the tab would go to, from 0 to Len
 	dragPos  gfx.Point
 	stopAuto func()
+
+	dnd tabDnd // drag and drop onto tabs (tabbar_dnd.go)
 }
 
 type tabItem struct {
@@ -84,6 +108,7 @@ type tabItem struct {
 // NewTabBar returns an empty tab bar.
 func NewTabBar() *TabBar {
 	t := &TabBar{sel: -1, hover: -1, pressClose: -1, pressTab: -1}
+	t.dnd.over, t.dnd.spring = -1, -1
 	t.SetFocusable(true)
 	return t
 }
@@ -282,6 +307,18 @@ func (t *TabBar) reveal(i int) {
 	}
 }
 
+// TabRect returns tab i's bounds in the bar's own coordinates, as last
+// laid out (scrolled, and mirrored in a right-to-left bar); an empty
+// rectangle for i outside [0, Len) or before the bar was laid out.
+//
+// Experimental: new in 0.3.
+func (t *TabBar) TabRect(i int) gfx.Rect {
+	if i < 0 || i+1 >= len(t.tabX) || i >= len(t.tabs) {
+		return gfx.Rect{}
+	}
+	return t.tabRect(i)
+}
+
 // tabRect is tab i's rectangle in local coordinates.
 func (t *TabBar) tabRect(i int) gfx.Rect { return t.mirror(t.ltrTabRect(i)) }
 
@@ -384,6 +421,7 @@ func (t *TabBar) Paint(p *Painter) {
 		x = clamp(x, 1, r.W-1)
 		p.Fill(gfx.Rect{X: x - 1, Y: 3, W: 2, H: r.H - 6}, th.Accent)
 	}
+	t.paintDrop(p)
 	p.Restore()
 }
 
@@ -522,6 +560,9 @@ func (t *TabBar) gapAt(x float64) int {
 
 // dragTo follows the pointer during a reorder drag.
 func (t *TabBar) dragTo(pos gfx.Point) {
+	if t.dragOut(pos) {
+		return
+	}
 	if !t.dragging {
 		if math.Abs(t.logicalX(pos.X)-t.pressX) < 5 {
 			return
@@ -567,6 +608,28 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 			return true
 		})
 	}
+}
+
+// dragOut hands a reorder drag that left the bar by more than its
+// height to OnDragOut's Drag, and reports whether it did. Starting the
+// Drag cancels the bar's press (Root.BeginDrag), which ends the
+// reorder without moving the tab.
+func (t *TabBar) dragOut(pos gfx.Point) bool {
+	h := t.rect.H
+	if t.OnDragOut == nil || t.pressTab < 0 || (pos.Y >= -h && pos.Y <= 2*h) {
+		return false
+	}
+	r := t.Root()
+	d := t.OnDragOut(t.pressTab)
+	if d == nil || r == nil {
+		return false
+	}
+	if !r.BeginDrag(d) {
+		return false
+	}
+	t.finishDrag(false) // in case the bar did not hold the capture
+	t.pressTab = -1
+	return true
 }
 
 // finishDrag ends a reorder drag, moving the tab if apply is set.
@@ -637,7 +700,7 @@ func (t *TabBar) Access(c *AccessContext) {
 		n.Role = a11y.RoleTab
 		n.Name = t.tabs[i].title
 		if t.tabs[i].modified {
-			n.Description = "modified"
+			n.Description = stringsOf(t).Modified
 		}
 		n.States |= a11y.Selectable
 		if i == t.sel {

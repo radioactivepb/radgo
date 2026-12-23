@@ -30,3 +30,16 @@ func ExampleIndex() {
 	}
 	fmt.Println(f.Family, f.Path)
 }
+
+// Pick the UI font for Japanese text the way the user configured it: on
+// Linux the desktop's chosen font and fontconfig's order come first.
+// Results depend on the system.
+func ExamplePreferred() {
+	fonts := sysfont.Scan()
+	f, ok := sysfont.Match(fonts, sysfont.Preferred("sans-serif", "ja"), 400, false)
+	if !ok {
+		fmt.Println("no fonts installed")
+		return
+	}
+	fmt.Println(f.Family)
+}

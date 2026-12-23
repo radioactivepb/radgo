@@ -18,17 +18,37 @@ ToHTML renders in one call:
 html := markdown.ToHTML(src, nil) // nil means GFM
 ```
 
+### Converting from HTML
+
+FromHTML turns HTML, such as the text/html of a clipboard or a saved page, into Markdown; FromHTMLNode does the same for a tree parsed with web/html:
+
+```
+md, err := markdown.FromHTML(clip, nil) // nil means GFM output
+```
+
+Headings become ATX headings; paragraphs and block wrappers (div, section and the like) paragraphs; \<br\> a hard line break (a backslash at the end of the line); \<em\>/\<i\>, \<strong\>/\<b\> and, for GFM, \<del\>/\<s\> emphasis and strikethrough; \<code\>, \<kbd\> and \<samp\> code spans; \<pre\> a fenced code block, its language taken from a "language\-x" or "lang\-x" class; \<a href\> and \<img src\> links and images with their titles and alt text; \<ul\> and \<ol\> (with start) lists, loose when an item holds a \<p\>, with a leading checkbox as a GFM task; \<blockquote\>, \<hr\>, and \<table\> a GFM table whose first row is the header and whose alignment comes from the header cells' align attribute or text\-align style. White space outside \<pre\> collapses as browsers show it. An inline element around blocks (as Google Docs writes, \<b\>\<p\>...\</p\>\</b\>) is dropped; a link around blocks keeps them as lines of its text. Elements with no Markdown form keep their content and lose their tags, or keep them as raw HTML with FromHTMLOptions.KeepUnknown; scripts, styles, forms and media are dropped.
+
+The output never changes the meaning of the text: characters that Markdown would read as markup are backslash\-escaped where they would be read so (a "1." starting a line, a "\*" anywhere, a "\_" not inside a word), and parsing the output with the same Options gives the document FromHTML built. Tests check this on the HTML of every CommonMark and GFM spec example, which also converts back to the same HTML unless the example holds raw HTML, and on random documents. One exception: with Options.Autolinks, text that looks like a URL or e\-mail address becomes a link when the output is parsed, as its text cannot be escaped. Emphasis that Markdown cannot delimit (as in "a\<em\>.b\</em\>") is written as raw \<em\>, \<strong\> or \<del\> tags.
+
+Lost on the way: attributes (classes, styles, ids), colspan and rowspan (spanned cells become empty cells), line breaks and blocks in headings and table cells (spaces), the difference between header and body rows past the first, line breaks in link titles, comments, and GFM footnotes (they come back as links and an ordered list). Input and output are bounded by FromHTMLOptions.MaxBytes, element depth by MaxDepth (deeper content is kept as text), and the empty cells added to tables by Options.MaxPaddedCells (past it a table becomes one paragraph per row).
+
+### Converting to Markdown
+
+RenderMarkdown writes any tree Parse makes, changed or built in code, back as Markdown for the given Options. Parsing its output gives the same tree in kinds, text and the fields that carry meaning; source positions, setext headings on one line, indented code and link reference definitions are not kept \(RenderMarkdown lists the details\). A tree Parse could not have made, such as a link inside a link, returns an error wrapping ErrInvalidTree. RenderMarkdown is experimental, new in 0.3.
+
 ### The syntax tree
 
 Parse returns the Document node of a tree of \*Node values. Every node has a Kind, tree links (Parent, FirstChild, LastChild, Prev, Next) and the byte range of its source (Start, End) plus its starting Line, so an editor can map any node back to the text that produced it. Kind\-specific fields, such as Level for headings and Destination for links, are documented on Node.
 
 Blocks hold blocks or inlines; inline content lives in Paragraph, Heading and TableCell nodes. The text of a link or image is its children (an image's alt text is Node.Text of the image). Link reference definitions are resolved during parsing and leave no nodes. A Table's first TableRow is its header; FootnoteDefinition nodes are moved to the end of the document in order of first reference.
 
-Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML, or by a custom renderer that walks it (a terminal view, a GUI text layout).
+Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML or RenderMarkdown, or by a custom renderer that walks it (a terminal view, a GUI text layout).
 
 ### Safety
 
 Raw HTML passes through by default, as the specs require. For untrusted input set Options.SafeHTML, which drops raw HTML and links to javascript:, vbscript:, file: and non\-image data: URLs. Parsing is linear in practice: cmark's pathological inputs (deep nesting, unclosed brackets, long backtick runs, many references) each parse in well under a second. The nodes of one document are bounded (Options.MaxNodes, DefaultMaxNodes, 524,288): hostile input can make about one node per byte at roughly 350\-450 bytes each, so past the bound Parse keeps the rest of the source as plain text instead of parsing it, which bounds nesting depth too. Other parsing costs grow linearly with the input in every pathological case tested, including runs of blank lines in deeply nested lists and footnote definitions (as in cmark, a blank line after another skips the open containers; 64 KB took about 24 s before radlib\-go \#210 and now takes about 10 ms), but they still grow with the input, so a caller should cap the size of untrusted input. The empty cells added to pad short table rows are bounded per document as well (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short row ends its table and starts a paragraph instead. ParseErr returns the same tree as Parse plus an error wrapping ErrTooLarge when either bound was reached, so a viewer can say the document is shown in part and a converter can refuse it.
+
+RenderMarkdown can write far more than the source of the tree held, as it repeats container markers on every line and link destinations at every reference; its output is bounded by Options.MaxMarkdownBytes (DefaultMaxMarkdownBytes, 32 MiB). RenderHTML repeats destinations too and has no bound of its own.
 
 ### Status
 
@@ -38,10 +58,14 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func FromHTML(src []byte, opt \*FromHTMLOptions) ([]byte, error)](<#FromHTML>)
+- [func FromHTMLNode(n \*html.Node, opt \*FromHTMLOptions) ([]byte, error)](<#FromHTMLNode>)
 - [func NormalizeURL(s string) string](<#NormalizeURL>)
 - [func RenderHTML(w io.Writer, doc \*Node, opt \*Options) error](<#RenderHTML>)
+- [func RenderMarkdown(w io.Writer, doc \*Node, opt \*Options) error](<#RenderMarkdown>)
 - [func ToHTML(src []byte, opt \*Options) []byte](<#ToHTML>)
 - [type Align](<#Align>)
+- [type FromHTMLOptions](<#FromHTMLOptions>)
 - [type Kind](<#Kind>)
   - [func (k Kind) IsBlock() bool](<#Kind.IsBlock>)
   - [func (k Kind) String() string](<#Kind.String>)
@@ -59,6 +83,26 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 
 ## Constants
+
+<a name="DefaultFromHTMLMaxBytes"></a>DefaultFromHTMLMaxBytes is the default for FromHTMLOptions.MaxBytes: 32 MiB.
+
+```go
+const DefaultFromHTMLMaxBytes = 32 << 20
+```
+
+<a name="DefaultFromHTMLMaxDepth"></a>DefaultFromHTMLMaxDepth is the default for FromHTMLOptions.MaxDepth, web/html's DefaultMaxDepth.
+
+```go
+const DefaultFromHTMLMaxDepth = html.DefaultMaxDepth
+```
+
+<a name="DefaultMaxMarkdownBytes"></a>DefaultMaxMarkdownBytes is the default for Options.MaxMarkdownBytes: 32 MiB. The Markdown of a tree can be far longer than the source it was parsed from: a line inside n block quotes gets n markers though the source may leave them out, and every reference link is written with the whole destination of its definition. Without a bound 32 KB of source makes 134 MB.
+
+Experimental: new in 0.3.
+
+```go
+const DefaultMaxMarkdownBytes = 32 << 20
+```
 
 <a name="DefaultMaxNodes"></a>DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes. Real documents stay far below it: measured with GFM, the CommonMark and GFM specs make about 8,000 nodes, a 436 KB list of links (awesome\-go's README) 23,000 and Node.js's 893 KB CHANGELOG.md 79,000, the densest seen at about 90 nodes per KB. Hostile input can make one node per byte; at the bound Parse allocates about 180\-230 MB on 64\-bit systems and 100\-125 MB on 32\-bit ones (2 MB inputs; costs linear in the input come on top). Lower it for untrusted input in memory\-constrained programs.
 
@@ -80,7 +124,15 @@ const DefaultMaxPaddedCells = 1 << 16
 var CommonMark = Options{}
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error ParseErr returns when a document reached Options.MaxNodes or Options.MaxPaddedCells.
+<a name="ErrInvalidTree"></a>ErrInvalidTree is wrapped by the error RenderMarkdown returns for a tree that has no Markdown form, such as a Link inside a Link.
+
+Experimental: new in 0.3; may change before it is declared stable.
+
+```go
+var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
+```
+
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error ParseErr returns when a document reached Options.MaxNodes or Options.MaxPaddedCells, and by the error of FromHTML and FromHTMLNode for input or output over FromHTMLOptions.MaxBytes and of RenderMarkdown for output over Options.MaxMarkdownBytes.
 
 ```go
 var ErrTooLarge = errors.New("markdown: document too large")
@@ -91,6 +143,67 @@ var ErrTooLarge = errors.New("markdown: document too large")
 ```go
 var GFM = Options{Tables: true, Strikethrough: true, Autolinks: true, TaskLists: true, Footnotes: true, TagFilter: true}
 ```
+
+<a name="FromHTML"></a>
+## func FromHTML
+
+```go
+func FromHTML(src []byte, opt *FromHTMLOptions) ([]byte, error)
+```
+
+FromHTML converts HTML to Markdown. src is UTF\-8 text, a whole document or a fragment such as the text/html of a clipboard; bytes in another encoding can be parsed with web/html and given to FromHTMLNode. A nil opt means the zero FromHTMLOptions. The error wraps ErrTooLarge when src or the output is over opt.MaxBytes.
+
+The output, parsed with opt.Syntax, gives the document FromHTML built from the HTML, whatever text the HTML holds: characters Markdown would read as markup are escaped. See the package documentation for how elements map and what is lost.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+)
+
+func main() {
+	clip := []byte(`<h2>Notes</h2><p>Some <b>bold</b> text, a <a href="https://example.com">link</a>
+and 2*3 = 6.</p><ul><li>one</li><li>two</li></ul>`)
+	md, err := markdown.FromHTML(clip, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	os.Stdout.Write(md)
+}
+```
+
+#### Output
+
+```
+## Notes
+
+Some **bold** text, a [link](https://example.com) and 2\*3 = 6.
+
+- one
+- two
+```
+
+</p>
+</details>
+
+<a name="FromHTMLNode"></a>
+## func FromHTMLNode
+
+```go
+func FromHTMLNode(n *html.Node, opt *FromHTMLOptions) ([]byte, error)
+```
+
+FromHTMLNode converts a parsed HTML tree to Markdown: a document, an element or a fragment node. Of a document only the body is converted. The tree is not changed. A nil opt means the zero FromHTMLOptions. The error wraps ErrTooLarge when the output is over opt.MaxBytes.
 
 <a name="NormalizeURL"></a>
 ## func NormalizeURL
@@ -142,6 +255,71 @@ func main() {
 
 ```
 <p>Go to <a href="/out?u=https://example.com">https://example.com</a>.</p>
+```
+
+</p>
+</details>
+
+<a name="RenderMarkdown"></a>
+## func RenderMarkdown
+
+```go
+func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error
+```
+
+RenderMarkdown writes doc, a Document node, as Markdown for the syntax opt enables; nil means GFM, as for Parse. Pass the options the tree is meant for. It writes every kind Parse makes, and doc is not changed.
+
+Parsing the output with the same opt gives a tree equal to doc in node kinds, text, heading levels, link and image destinations and titles, code block info strings, list kind, start and tightness, task marks, table alignment and footnote labels. Not kept: source positions, list markers that would join two lists or form a thematic break (another bullet or delimiter is used), setext headings on one line (written as ATX headings; a level 1 or 2 heading with a line break stays setext), indented code (written fenced) and link reference definitions (links are written inline). A soft or hard line break in a heading of level 3 to 6 or in a table cell is written as a space. Characters Markdown would read as markup are backslash\-escaped, and a space or tab that a line's start would drop is written as a character reference. White space at the end of a line or block is left out.
+
+Exceptions, as for FromHTML: with opt.Autolinks, text that looks like a web or e\-mail address becomes a link when parsed, as its text cannot be escaped; emphasis that Markdown cannot delimit is written as raw \<em\>, \<strong\> or \<del\> tags. Nodes the syntax cannot express are written as raw HTML: strikethrough without opt.Strikethrough, tables without opt.Tables, task marks without opt.TaskLists, and footnote references without opt.Footnotes, whose definitions are then written at the end, after a thematic break, as an ordered list. A footnote definition no reference points to is dropped when the output is parsed.
+
+Some trees have no Markdown form, so they come back different. Parse itself makes these:
+
+- white space at the end of a line or block, except before a hard break, and a soft break at the start of a paragraph or right after another break (both are left out);
+- an empty paragraph, and a paragraph starting with raw HTML that, written alone, starts an HTML block;
+- an HTML block that starts with white space right after a list (it joins the list), or one of types 1 to 5 without its end ("\<\!\-\-" with no "\-\-\>"), which runs on into what follows;
+- a second footnote definition with the same label;
+- after Parse drops a definition (an unreferenced footnote or a link reference) from a list item: a loose list of one item holding one block (written tight), two block quotes in a row in a tight item (written as one), or a list whose first item is empty right after a paragraph in a tight item.
+
+A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. Output over opt.MaxMarkdownBytes (32 MiB by default) returns an error wrapping ErrTooLarge and writes nothing. An error from w is returned as is.
+
+Experimental: new in 0.3; may change before it is declared stable.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+)
+
+func main() {
+	// Build or change a tree, then write it back as Markdown.
+	doc := markdown.Parse([]byte("Title\n=====\n\n* one\n* two\n\n[link][r]\n\n[r]: https://example.com\n"), nil)
+	item := doc.FirstChild.Next.FirstChild
+	item.FirstChild.FirstChild.Literal = "first"
+	if err := markdown.RenderMarkdown(os.Stdout, doc, nil); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+#### Output
+
+```
+# Title
+
+* first
+* two
+
+[link](https://example.com)
 ```
 
 </p>
@@ -239,6 +417,79 @@ const (
     AlignRight
 )
 ```
+
+<a name="FromHTMLOptions"></a>
+## type FromHTMLOptions
+
+FromHTMLOptions controls FromHTML and FromHTMLNode. The zero value writes GitHub Flavored Markdown, drops the tags of elements that have no Markdown form and uses the default limits.
+
+```go
+type FromHTMLOptions struct {
+    // Syntax is the Markdown the output is written for; nil means GFM.
+    // Tables, strikethrough and task lists are written only when it
+    // enables them (Tables, Strikethrough, TaskLists); otherwise a table
+    // becomes one paragraph per row with " | " between the cells, <del>
+    // is an unknown element and a list item's checkbox is dropped. The
+    // characters it gives a meaning to are escaped in text (a "|" only
+    // with Tables, a "~" with Strikethrough).
+    Syntax *Options
+
+    // KeepUnknown keeps the tags of elements that have no Markdown form
+    // (<sup>, <u>, <mark>, <dl>, <details>, custom elements and the like)
+    // as raw HTML around their converted content. By default their tags
+    // are dropped and their content kept. Attributes are kept except
+    // event handlers (on...) and names Markdown's raw HTML syntax cannot
+    // hold. Elements without document content (<script>, <style>,
+    // <head>, form controls, <iframe>, <video>, <svg> and the like) are
+    // always dropped with their content.
+    KeepUnknown bool
+
+    // MaxDepth bounds how deep in the element tree conversion goes: the
+    // content of an element nested deeper is kept as plain text. Zero
+    // means DefaultFromHTMLMaxDepth; a negative value means no limit
+    // (only for trees of trusted depth: conversion recurses). FromHTML
+    // also parses with this depth (web/html Parser.MaxDepth).
+    MaxDepth int
+
+    // MaxBytes bounds the HTML FromHTML accepts and the Markdown either
+    // function writes, in bytes; past it they return an error wrapping
+    // ErrTooLarge. Zero means DefaultFromHTMLMaxBytes; a negative value
+    // means no limit.
+    MaxBytes int
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+)
+
+func main() {
+	// KeepUnknown keeps tags Markdown has no syntax for; CommonMark
+	// output writes <del> text without strikethrough.
+	opt := &markdown.FromHTMLOptions{Syntax: &markdown.CommonMark, KeepUnknown: true}
+	md, _ := markdown.FromHTML([]byte(`<p>H<sub>2</sub>O is <del>not</del> water</p>`), opt)
+	os.Stdout.Write(md)
+}
+```
+
+#### Output
+
+```
+H<sub>2</sub>O is <del>not</del> water
+```
+
+</p>
+</details>
 
 <a name="Kind"></a>
 ## type Kind
@@ -605,6 +856,14 @@ type Options struct {
     // result depends only on the source and the options. ParseErr reports
     // a cut.
     MaxNodes int
+
+    // MaxMarkdownBytes bounds the Markdown RenderMarkdown writes, in
+    // bytes; past it RenderMarkdown returns an error wrapping ErrTooLarge
+    // and writes nothing. Zero means DefaultMaxMarkdownBytes; a negative
+    // value means no limit. Parse and RenderHTML do not use it.
+    //
+    // Experimental: new in 0.3.
+    MaxMarkdownBytes int
 }
 ```
 

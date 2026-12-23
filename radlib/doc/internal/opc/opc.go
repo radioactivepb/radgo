@@ -238,6 +238,32 @@ func (r *Reader) Rels(source string) ([]Rel, error) {
 	return out, nil
 }
 
+// maxPartTries bounds how many missing or broken parts FirstPart passes
+// over: each can cost as much to parse as a good one.
+const maxPartTries = 4
+
+// FirstPart calls read with the internal targets of the relationships of
+// one kind (a type suffix, as for Rel.HasType) until it reports that it
+// read the part. A document has one part of each kind, but a file can
+// repeat its relationship many times: no part is tried twice, and at most
+// maxPartTries are.
+func FirstPart(rels []Rel, kind string, read func(part string) bool) {
+	tried := map[string]bool{}
+	for _, rel := range rels {
+		if !rel.HasType(kind) || rel.External {
+			continue
+		}
+		key := strings.ToLower(Clean(rel.Target)) // as Open finds parts
+		if tried[key] {
+			continue
+		}
+		tried[key] = true
+		if read(rel.Target) || len(tried) == maxPartTries {
+			return
+		}
+	}
+}
+
 // MainPart returns the target of the package relationship whose type ends
 // with suffix, such as "/officeDocument".
 func (r *Reader) MainPart(suffix string) (string, error) {

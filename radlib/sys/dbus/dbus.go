@@ -45,6 +45,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Conn is a connection to a bus: the session or system bus, or any
@@ -443,8 +444,16 @@ func (m *Msg) U64(v uint64) {
 	m.b = binary.LittleEndian.AppendUint64(m.b, v)
 }
 
-// Str appends a string (or object path).
+// Str appends a string (or object path). A D-Bus string is valid UTF-8
+// without NUL bytes, and the bus disconnects a client that sends another:
+// Str replaces invalid UTF-8 with U+FFFD and drops NULs.
 func (m *Msg) Str(s string) {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if strings.IndexByte(s, 0) >= 0 {
+		s = strings.ReplaceAll(s, "\x00", "")
+	}
 	m.U32(uint32(len(s)))
 	m.b = append(m.b, s...)
 	m.b = append(m.b, 0)

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/encoding/terminfo"
 ```
 
-Package terminfo reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by \$TERM (term(5), "Storage format"): both the classic format with 16\-bit numbers (magic 0432) and the format with 32\-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user\-defined capabilities that tic \-x adds. Install puts a compiled entry where ncurses looks for it, for a terminal emulator that ships its own entry.
+Package terminfo reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by \$TERM (term(5), "Storage format"): both the classic format with 16\-bit numbers (magic 0432) and the format with 32\-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user\-defined capabilities that tic \-x adds. Install puts a compiled entry where ncurses looks for it, for a terminal emulator that ships its own entry; Lookup finds the entry for a terminal name where ncurses would (\$TERMINFO, \~/.terminfo, \$TERMINFO\_DIRS and the system directories).
 
 ```
 b, err := os.ReadFile("/usr/share/terminfo/x/xterm-256color")
@@ -20,11 +20,11 @@ if err != nil {
 fmt.Println(e.Names[0], e.Nums[terminfo.NumMaxColors], e.ExtBools["RGB"])
 ```
 
-Standard capabilities are kept by their index in term(5) order (the order of ncurses' term.h); a few are named by constants here. There is no table of every standard capability name, no lookup of an entry by name through \$TERMINFO and the search path, no compiler from terminfo source and no tparm.
+Standard capabilities are kept by their index in term(5) order (the order of ncurses' term.h); a few are named by constants here. There is no table of every standard capability name, no reader for ncurses' hashed databases (terminfo.db), no compiler from terminfo source and no tparm.
 
 ### Security
 
-Parse is meant for untrusted input: it reads at most DefaultMaxSize bytes (the largest entry ncurses reads), checks every count against the bytes left before allocating for it, and is fuzzed. It is strict: any count, offset or string that does not fit is an error wrapping ErrFormat, where ncurses quietly treats some of them as absent.
+Parse is meant for untrusted input, and Lookup reads every file through it: it reads at most DefaultMaxSize bytes (the largest entry ncurses reads), checks every count against the bytes left before allocating for it, and is fuzzed. Lookup takes the name from the caller (often \$TERM) and refuses one that is not a plain file name, so it cannot leave the search directories. Parse is strict: any count, offset or string that does not fit is an error wrapping ErrFormat, where ncurses quietly treats some of them as absent.
 
 ### Status
 
@@ -36,6 +36,7 @@ Experimental: contributed from RadTerm (radterm \#32, \#52). Checked against ncu
 - [Variables](<#variables>)
 - [func Install(dir, name string, compiled []byte) error](<#Install>)
 - [type Entry](<#Entry>)
+  - [func Lookup(name string) (\*Entry, error)](<#Lookup>)
   - [func Parse(b []byte) (\*Entry, error)](<#Parse>)
 
 
@@ -90,6 +91,12 @@ var (
     // plain file name or not one of the entry's names.
     ErrName = errors.New("terminfo: bad entry name")
 )
+```
+
+<a name="ErrNotFound"></a>ErrNotFound is returned by Lookup when no directory on the search path holds an entry of that name.
+
+```go
+var ErrNotFound = errors.New("terminfo: entry not found")
 ```
 
 <a name="Install"></a>
@@ -179,6 +186,76 @@ type Entry struct {
     ExtStrings map[string]string
 }
 ```
+
+<a name="Lookup"></a>
+### func Lookup
+
+```go
+func Lookup(name string) (*Entry, error)
+```
+
+Lookup finds the compiled entry for a terminal name, such as the value of \$TERM, where ncurses looks for it, and parses it. The directories are searched in ncurses' order: \$TERMINFO, \$HOME/.terminfo, each directory in \$TERMINFO\_DIRS (an empty element stands for the system directories), then the system directories /etc/terminfo, /lib/terminfo, /usr/share/terminfo and /usr/lib/terminfo. In each it tries the letter subdirectory (x/xterm) and the hexadecimal one macOS uses (78/xterm). ncurses' hashed databases (terminfo.db) are not read.
+
+Files that cannot be opened (missing, or in a directory the caller may not read) are skipped, as ncurses skips them, and so is anything that is not a regular file after symbolic links are followed (a directory, FIFO or device). The first file that opens is the answer: if it cannot be read or parsed, Lookup returns that error (Parse's errors wrap ErrFormat or are ErrTooLarge) without searching further. It reads at most DefaultMaxSize\+1 bytes of it. Lookup returns an error wrapping ErrName for a name that is not a plain file name (as for Install), and ErrNotFound if no directory has the entry.
+
+<details><summary>Example</summary>
+<p>
+
+A program finds the entry for its terminal as ncurses would. Here TERMINFO points at a directory with RadTerm's entry in it.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
+)
+
+func main() {
+	dir, err := os.MkdirTemp("", "terminfo-example")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	compiled, err := os.ReadFile("testdata/xterm-radterm.compiled")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if err := terminfo.Install(dir, "xterm-radterm", compiled); err != nil {
+		fmt.Println(err)
+		return
+	}
+	old, had := os.LookupEnv("TERMINFO")
+	os.Setenv("TERMINFO", dir)
+	defer func() {
+		if had {
+			os.Setenv("TERMINFO", old)
+		} else {
+			os.Unsetenv("TERMINFO")
+		}
+	}()
+
+	e, err := terminfo.Lookup("xterm-radterm") // usually os.Getenv("TERM")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(e.Names[0], e.Nums[terminfo.NumMaxColors], e.ExtBools["RGB"])
+}
+```
+
+#### Output
+
+```
+xterm-radterm 256 true
+```
+
+</p>
+</details>
 
 <a name="Parse"></a>
 ### func Parse

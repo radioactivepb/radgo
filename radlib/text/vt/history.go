@@ -513,7 +513,10 @@ func (h *history) memory() int {
 }
 
 // SetScrollback sets how many lines of history the primary screen keeps.
-func (s *Screen) SetScrollback(lines int) { s.hist.setCap(max(lines, 0)) }
+func (s *Screen) SetScrollback(lines int) {
+	s.repaintDrop()
+	s.hist.setCap(max(lines, 0))
+}
 
 // HistoryLen returns how many lines of history are available.
 func (s *Screen) HistoryLen() int { return s.hist.n }

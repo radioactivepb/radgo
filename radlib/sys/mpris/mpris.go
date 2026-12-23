@@ -6,6 +6,9 @@
 // (https://specifications.freedesktop.org/mpris-spec/2.2/), on the D-Bus
 // session bus with sys/dbus.
 //
+// For one API that also covers Windows and macOS, use sys/nowplaying,
+// which is built on this package on Linux.
+//
 // A Player claims the bus name org.mpris.MediaPlayer2.<name> and exports
 // the org.mpris.MediaPlayer2 and org.mpris.MediaPlayer2.Player
 // interfaces. The program reports what it is playing with the setters;
@@ -192,7 +195,7 @@ type Options struct {
 
 	// OnSeek moves playback by offset (negative moves back). When it is
 	// nil and OnSetPosition is set, Seek is turned into a SetPosition
-	// call from the position the program last reported, clamped at 0,
+	// call from the current position (see SetPosition), clamped at 0,
 	// and a seek past the end of the track calls OnNext.
 	OnSeek func(offset time.Duration)
 	// OnSetPosition moves playback of the track with the given TrackID to
@@ -213,4 +216,15 @@ type Options struct {
 	OnVolume  func(volume float64)
 	OnShuffle func(shuffle bool)
 	OnLoop    func(loop Loop)
+
+	// OnSetVolume, OnSetShuffle and OnSetLoop are OnVolume, OnShuffle and
+	// OnLoop for a program that may refuse the change: when the callback
+	// returns an error the property keeps its value, no signal is sent and
+	// the error goes back to the caller. When both of a pair are set only
+	// the OnSet… one is called.
+	//
+	// Experimental: new in 0.3; may change before they are declared stable.
+	OnSetVolume  func(volume float64) error
+	OnSetShuffle func(shuffle bool) error
+	OnSetLoop    func(loop Loop) error
 }

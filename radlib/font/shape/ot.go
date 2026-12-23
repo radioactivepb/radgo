@@ -291,6 +291,11 @@ func (c *shapeCtx) substitutePre() {
 	if c.plan.fallbackGlyphClasses {
 		synthesizeGlyphClasses(c.b)
 	}
+	if m := c.font.morx; m != nil {
+		m.apply(c.plan.morxFlags, c.font, c.b)
+		removeDeleted(c.b)
+		return
+	}
 	c.plan.m.apply(0, c.plan, c.font, c.b)
 }
 

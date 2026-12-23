@@ -22,6 +22,27 @@ type Document struct {
 	// margins. Read fills them from the last section.
 	PageSize PageSize
 	Margins  float64 // points on every side
+
+	// Section is the last section's page setup, headers and footers (all
+	// of a one-section document); earlier sections end at paragraphs with
+	// a SectionEnd. Read always fills it, with PageSize and Margins (the
+	// left margin) equal to its page. When writing, nil writes PageSize
+	// and Margins as before, with no headers or footers; when PageSize or
+	// Margins is set and differs from Section's page, it wins over it.
+	//
+	// Experimental: new in 0.3.
+	Section *Section
+
+	// Comments are the reviewer comments by ID. Runs with CommentStart
+	// and CommentEnd mark the text each covers. Read numbers them from 1
+	// in the order the document first refers to them (comments it never
+	// refers to follow) and keeps the first 65,536; the markers and
+	// comments past them are left out. Write writes them with the IDs
+	// given; comment markers and note references inside a comment, which
+	// Word does not have, are left out.
+	//
+	// Experimental: new in 0.3.
+	Comments map[int]*Comment
 }
 
 // PageSize is a page size in points.
@@ -55,6 +76,14 @@ type Paragraph struct {
 	Align string
 	// Runs is the paragraph's content.
 	Runs []Run
+
+	// SectionEnd, when not nil, ends a section with this paragraph:
+	// the section's page setup, headers and footers (Word keeps them in
+	// the paragraph's properties). Only paragraphs directly in the body
+	// can end a section.
+	//
+	// Experimental: new in 0.3.
+	SectionEnd *Section
 }
 
 // List places a paragraph in a list.
@@ -102,6 +131,57 @@ type Run struct {
 	// Footnote and Endnote are the ID of the note this run refers to,
 	// 0 for none; such a run has no text.
 	Footnote, Endnote int
+
+	// Field is the instruction of a field whose result Text is: "PAGE"
+	// (the page number), "NUMPAGES", `DATE \@ "yyyy-MM-dd"` and so on;
+	// FieldKeyword gives its keyword. Read sets it, trimmed, for the
+	// fields whose keyword is in FieldNames, joining the runs of a result
+	// that share their formatting, so a footer's "Page 3 of 9" reads as
+	// text with two field runs; other fields (TOC, REF, ...) show their
+	// results as plain text, as before. Write writes Field as the
+	// instruction with Text as the cached result; neighbouring runs with
+	// the same Field are one field's result. A field run is never merged
+	// with runs outside its field; Text and Markdown show its Text as
+	// plain text.
+	//
+	// Experimental: new in 0.3.
+	Field string
+
+	// CommentStart and CommentEnd are the ID of a comment (see
+	// Document.Comments) whose range starts or ends at this run, 0 for
+	// none; such a marker run has no text. A comment anchored at a point
+	// has a start and an end next to each other.
+	//
+	// Experimental: new in 0.3.
+	CommentStart, CommentEnd int
+
+	// TextBox is the content of a text box or shape anchored at this run
+	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
+	// the two Word writes for each box) and nests them at most 8 deep;
+	// Write writes the content as ordinary paragraphs after the run's
+	// paragraph. Text and Markdown leave text boxes out; TextWith and
+	// MarkdownWith include them.
+	//
+	// Experimental: new in 0.3.
+	TextBox *TextBox
+}
+
+// TextBox is the content of a text box or shape.
+//
+// Experimental: new in 0.3.
+type TextBox struct {
+	Blocks []Block
+}
+
+// Comment is a reviewer comment.
+//
+// Experimental: new in 0.3.
+type Comment struct {
+	Author, Initials string
+	// Date is when the comment was made; zero when not recorded.
+	Date time.Time
+	// Blocks is the comment's text.
+	Blocks []Block
 }
 
 // Image is a picture in the document.

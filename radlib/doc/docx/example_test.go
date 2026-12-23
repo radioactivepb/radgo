@@ -98,3 +98,33 @@ func ExamplePicture() {
 	fmt.Println(d.Blocks[0].(*docx.Paragraph).Runs[0].Image.AltText)
 	// Output: Company logo
 }
+
+// A footer with page numbers, a first page without a header, and a
+// landscape page setup.
+func ExampleSection() {
+	d := &docx.Document{Section: &docx.Section{
+		Page: docx.PageSetup{Size: docx.PageSize{Width: 792, Height: 612}, Landscape: true},
+		Header: docx.HeaderFooter{
+			Default: []docx.Block{docx.Para(docx.Text("Quarterly report"))},
+			First:   []docx.Block{}, // a blank header on the first page
+		},
+		Footer: docx.HeaderFooter{Default: []docx.Block{docx.Para(
+			docx.Text("Page "), docx.Run{Field: "PAGE", Text: "1"},
+			docx.Text(" of "), docx.Run{Field: "NUMPAGES", Text: "1"},
+		)}},
+	}}
+	d.Add(docx.Heading(1, "Summary"))
+	var b bytes.Buffer
+	if err := d.Write(&b); err != nil {
+		panic(err)
+	}
+	back, _ := docx.Read(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	for _, r := range back.Section.Footer.Default[0].(*docx.Paragraph).Runs {
+		fmt.Printf("%q [%s]\n", r.Text, r.Field)
+	}
+	// Output:
+	// "Page " []
+	// "1" [PAGE]
+	// " of " []
+	// "1" [NUMPAGES]
+}

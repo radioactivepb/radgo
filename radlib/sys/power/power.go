@@ -22,17 +22,28 @@
 // power-profiles-daemon), and inhibitors from the portal (in a sandbox),
 // org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they
 // come from IOKit's power sources and power assertions and NSProcessInfo.
-// Resumption is also detected everywhere from the wall clock jumping
-// ahead of the monotonic clock, which stops while the system sleeps.
+// On Windows the status comes from GetSystemPowerStatus as one combined
+// battery named "System battery" (TimeToFull is 0), inhibitors are power
+// requests with the reason as their text (powercfg /requests lists them),
+// and sleep, wake and status changes come as WM_POWERBROADCAST to a
+// hidden window, so Watch reads the status as soon as the power source,
+// the battery level or battery saver changes. Elsewhere resumption is
+// also detected from the wall clock jumping ahead of the monotonic clock,
+// which stops while the system sleeps, and one wake is reported once
+// whichever sign comes first. On Windows Go's monotonic clock keeps
+// counting through sleep, so there only WM_POWERBROADCAST tells, and
+// setting the clock gives no event.
 //
 // # Status
 //
 // Experimental: the Linux backend has been tested against sysfs fixtures
 // and a fake logind and fake screen saver service on a private bus, not
 // against the real services. The macOS backend compiles but has never run
-// on a Mac; there sleep and wake are noticed by polling. On other systems,
-// including Windows, Read returns an empty Status with a nil error rather
-// than ErrUnsupported.
+// on a Mac; there sleep and wake are noticed by polling. The Windows
+// backend is new in 0.3 and untested on real machines; on systems with
+// Modern Standby, Windows may not send the suspend and resume messages,
+// and such a sleep is then not reported. On other systems Read returns an empty Status with a nil error rather than
+// ErrUnsupported.
 package power
 
 import (
@@ -97,7 +108,8 @@ const (
 type EventKind int
 
 const (
-	// Sleeping: the system is about to suspend (Linux with logind).
+	// Sleeping: the system is about to suspend (Linux with logind,
+	// Windows).
 	Sleeping EventKind = iota
 	// Resumed: the system woke up. Event.Slept says for how long, when
 	// known.
@@ -133,16 +145,18 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 		}
 	}
 	sleeping, stop := sleepEvents(ctx)
+	changed, stopChanged := changeEvents(ctx)
 	last, _ := Read(ctx)
 	go func() {
 		defer close(ch)
 		defer stop()
+		defer stopChanged()
 		// Check the clocks often, so a resume is noticed soon.
 		tick := time.NewTicker(min(interval, 5*time.Second))
 		defer tick.Stop()
 		lastWall, lastMono := time.Now().Round(0), time.Now()
 		nextRead := time.Now().Add(interval)
-		announced := false // a Resumed was already sent for this wake
+		wake := wakeState{monoSleeps: monoCountsSleep}
 		for {
 			select {
 			case <-ctx.Done():
@@ -153,21 +167,30 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 					continue
 				}
 				if s {
-					announced = false
+					wake.sleeping()
 					send(Event{Kind: Sleeping, Status: last})
-				} else {
-					announced = true
+				} else if wake.resumed() {
 					send(Event{Kind: Resumed, Status: last})
+				}
+			case _, ok := <-changed:
+				if !ok {
+					changed = nil
+					continue
+				}
+				// The system says the power status changed: read it now.
+				st, err := Read(ctx)
+				if err == nil && !equal(st, last) {
+					last = st
+					send(Event{Kind: Changed, Status: st})
 				}
 			case now := <-tick.C:
 				wall := time.Now().Round(0)
 				slept := wall.Sub(lastWall) - now.Sub(lastMono)
 				lastWall, lastMono = wall, now
 				if slept > 3*time.Second {
-					if !announced {
+					if wake.jumped() {
 						send(Event{Kind: Resumed, Status: last, Slept: slept})
 					}
-					announced = false
 					nextRead = now // re-read at once after waking
 				}
 				if !now.Before(nextRead) {
@@ -183,6 +206,56 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 	}()
 	return ch, nil
 }
+
+// monoCountsSleep is true where Go's monotonic clock keeps counting
+// while the system sleeps (Windows): there the wall clock jumping ahead
+// of it means the clock was set, not that the system slept.
+var monoCountsSleep = false
+
+// wakeState decides which signs of a wake become a Resumed event. The
+// system's resume message and the wall clock jumping ahead of the
+// monotonic clock can both report one wake, in either order; only the
+// first is sent.
+type wakeState struct {
+	monoSleeps bool // monoCountsSleep: a jump is never a sleep
+	announced  bool // the system reported this wake: the next jump is it
+	jumpSent   bool // a jump was sent as this wake: the system's report is it
+}
+
+// sleeping records that the system is about to sleep.
+func (w *wakeState) sleeping() { w.announced, w.jumpSent = false, false }
+
+// resumed records the system's resume message and reports whether to
+// send Resumed. After a jump was sent for this wake the message is that
+// wake, so the next jump is not taken for it.
+func (w *wakeState) resumed() bool {
+	if w.jumpSent {
+		w.jumpSent = false
+		return false
+	}
+	w.announced = true
+	return true
+}
+
+// jumped records a jump of the wall clock past the monotonic clock and
+// reports whether to send Resumed.
+func (w *wakeState) jumped() bool {
+	if w.monoSleeps {
+		return false
+	}
+	if w.announced {
+		w.announced = false
+		return false
+	}
+	w.jumpSent = true
+	return true
+}
+
+// changeEvents, where the system announces power status changes
+// (Windows), returns a channel that receives when it does, so Watch reads
+// the status at once instead of at its next interval. Elsewhere it
+// returns a nil channel.
+var changeEvents = func(context.Context) (<-chan struct{}, func()) { return nil, func() {} }
 
 func equal(a, b Status) bool {
 	if a.OnBattery != b.OnBattery || a.Percent != b.Percent || a.PowerSaver != b.PowerSaver || len(a.Batteries) != len(b.Batteries) {

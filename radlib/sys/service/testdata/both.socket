@@ -1,0 +1,12 @@
+# Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file.
+[Unit]
+Description=b (sockets)
+
+[Socket]
+ListenStream=8080
+ListenDatagram=[::1]:53
+FileDescriptorName=b
+Service=b.service
+
+[Install]
+WantedBy=sockets.target

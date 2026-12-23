@@ -1,6 +1,7 @@
 package kv
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,12 +34,10 @@ func TestIssue83GrowthUnderReader(t *testing.T) {
 
 	tx, err := db.Begin(false)
 	must(t, err)
-	pages := func() int {
-		db.mu.Lock()
-		defer db.mu.Unlock()
-		return int(db.m.high)
-	}
-	start := pages()
+	var want bytes.Buffer
+	_, err = tx.WriteTo(&want)
+	must(t, err)
+	start := db.Stats()
 	const commits = 400
 	for i := 0; i < commits; i++ {
 		put("x", []byte(fmt.Sprint(i)))
@@ -46,14 +45,17 @@ func TestIssue83GrowthUnderReader(t *testing.T) {
 			must(t, db.Check())
 		}
 	}
-	end := pages()
-	if grown := end - start; grown > 10*commits {
-		t.Errorf("%d commits beside a reader grew the file by %d pages (%d to %d)", commits, grown, start, end)
+	s := db.Stats()
+	if grown := s.Pages - start.Pages; grown > 10*commits {
+		t.Errorf("%d commits beside a reader grew the file by %d pages (%d to %d)", commits, grown, start.Pages, s.Pages)
 	}
-	b, err := tx.Bucket("b")
-	must(t, err)
-	if got, _, err := b.Get([]byte("x")); err != nil || string(got) != "before" {
-		t.Errorf("the reader sees x = %q, %v, want before", got, err)
+	// The reader's own snapshot, its free list included, is untouched.
+	var got bytes.Buffer
+	if _, err := tx.WriteTo(&got); err != nil {
+		t.Fatalf("WriteTo of the old snapshot: %v", err)
+	}
+	if !bytes.Equal(got.Bytes(), want.Bytes()) {
+		t.Error("the old snapshot's copy changed")
 	}
 	// A crash now loses no page: the persisted free list names the replaced lists'
 	// pages, as a copy of the file, opened with no readers, shows.

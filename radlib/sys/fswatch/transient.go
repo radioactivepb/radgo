@@ -34,11 +34,12 @@ func retryTransient(op func() error) error {
 	return err
 }
 
-// readDir is os.ReadDir, tried again on a transient error.
+// readDir is listDir (os.ReadDir outside Windows), tried again on a
+// transient error.
 func readDir(path string) ([]os.DirEntry, error) {
 	var des []os.DirEntry
 	err := retryTransient(func() (err error) {
-		des, err = os.ReadDir(path)
+		des, err = listDir(path)
 		return err
 	})
 	return des, err

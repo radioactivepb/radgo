@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
@@ -50,8 +51,9 @@ func refURL(vs []css.Value) (string, bool) {
 // finish resolves a group's clip path, mask and filters. Like browsers,
 // it ignores references to missing elements, to elements of the wrong
 // kind and to clip paths or masks that are being resolved (cycles). It
-// reports false when the group must not render: a clip path or mask in
-// objectBoundingBox units on content with an empty bounding box.
+// reports false when the group must not render: a clip path, mask or
+// filter in objectBoundingBox units on content with an empty bounding
+// box, or a filter that cannot be used (see filters).
 func (c *conv) finish(g *Group) bool {
 	p, ok := c.pending[g]
 	if !ok {
@@ -85,7 +87,21 @@ func (c *conv) finish(g *Group) bool {
 			g.Mask = m
 		}
 	}
-	return true
+	return c.filters(p.e, g, p.s, func() (gfx.Rect, bool) {
+		b := c.groupBounds(g)
+		return b, b.W > 0 && b.H > 0
+	})
+}
+
+// hasFilter reports whether a group's pending effects include a filter,
+// which draws even when the group has no content (feFlood, feImage).
+func (c *conv) hasFilter(g *Group) bool {
+	p, ok := c.pending[g]
+	if !ok || c.inClip {
+		return false
+	}
+	vs := css.TrimWhitespace(p.s.Value("filter"))
+	return len(vs) > 0 && !(len(vs) == 1 && vs[0].Type == css.Ident && strings.EqualFold(vs[0].Value, "none"))
 }
 
 // clipPath resolves a clipPath element for content with the given
@@ -97,6 +113,9 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	key := fxKey{e, bbox, c.viewport()}
 	if c.ctxPath == nil {
 		if r, ok := c.clipMemo[key]; ok {
+			// The clip path is shared, but its segments are clipped to
+			// again for every group.
+			c.spendN(r.cost)
 			return r.cp, r.ok
 		}
 	}
@@ -105,7 +124,11 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 		if c.clipMemo == nil {
 			c.clipMemo = map[fxKey]clipResult{}
 		}
-		c.clipMemo[key] = clipResult{cp, ok}
+		cost := 0
+		if ok && simpleClip(cp) {
+			cost = segments(cp.Root.Children[0].(*Path).Data) / 64
+		}
+		c.clipMemo[key] = clipResult{cp, ok, cost}
 	}
 	return cp, ok
 }
@@ -119,6 +142,8 @@ type fxKey struct {
 type clipResult struct {
 	cp *ClipPath
 	ok bool
+	// cost is what using it again takes from the node budget.
+	cost int
 }
 
 type maskResult struct {
@@ -132,6 +157,7 @@ func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	}
 	c.active[e] = true
 	defer delete(c.active, e)
+	c.spendRepeat(e)
 	s := c.docStyle(e)
 	cp := &ClipPath{ID: e.ID(), Transform: gfx.Identity, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
 	units, uok := e.attr("clipPathUnits")
@@ -203,6 +229,7 @@ func (c *conv) resolveMask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 	}
 	c.active[e] = true
 	defer delete(c.active, e)
+	c.spendRepeat(e)
 	s := c.docStyle(e)
 	units, uok := e.attr("maskUnits")
 	bboxUnits := unitsBBox(units, uok, true)
@@ -293,7 +320,7 @@ func (c *conv) groupBounds(g *Group) gfx.Rect {
 	for _, n := range g.Children {
 		switch n := n.(type) {
 		case *Path:
-			add(n.Data.Bounds())
+			add(tightBounds(n.Data))
 		case *Group:
 			b := c.groupBounds(n)
 			if b.W == 0 && b.H == 0 && b.X == 0 && b.Y == 0 && len(n.Children) == 0 {
@@ -313,6 +340,105 @@ func (c *conv) groupBounds(g *Group) gfx.Rect {
 	return r
 }
 
+// visualBounds is the box a group's rendering stays inside, in its own
+// coordinates: strokes and markers count, and nested groups' filters. ok
+// is false when it draws nothing. Clip paths and masks do not make it
+// smaller.
+func (c *conv) visualBounds(g *Group) (r gfx.Rect, ok bool) {
+	if b, ok := c.visual[g]; ok {
+		return b.r, b.ok
+	}
+	add := func(b gfx.Rect) {
+		if math.IsNaN(b.X + b.Y + b.W + b.H) {
+			return
+		}
+		if !ok {
+			r, ok = b, true
+			return
+		}
+		r = unionRect(r, b)
+	}
+	var group func(g *Group)
+	group = func(n *Group) {
+		b, drawn := c.visualBounds(n)
+		if len(n.Filters) > 0 {
+			// Filters may draw all over their regions.
+			b, drawn = n.Filters[len(n.Filters)-1].Rect, true
+		}
+		if drawn {
+			add(transformRect(b, n.Transform))
+		}
+	}
+	for _, n := range g.Children {
+		switch n := n.(type) {
+		case *Path:
+			if n.Data != nil && !n.Data.Empty() {
+				b := tightBounds(n.Data)
+				if n.Fill != nil {
+					add(b)
+				}
+				if n.Stroke != nil {
+					add(growRect(b, strokeReach(n.Stroke)))
+				}
+			}
+			if n.Markers != nil {
+				group(n.Markers)
+			}
+		case *Group:
+			group(n)
+		case *Image:
+			b := n.View
+			if !n.Clip.Empty() {
+				b = b.Intersect(n.Clip)
+			}
+			add(b)
+		}
+	}
+	if c.visual == nil {
+		c.visual = map[*Group]visualBox{}
+	}
+	c.visual[g] = visualBox{r, ok}
+	return r, ok
+}
+
+// visualBox is a result of visualBounds.
+type visualBox struct {
+	r  gfx.Rect
+	ok bool
+}
+
+// strokeReach is how far a stroke can reach from its path.
+func strokeReach(s *Stroke) float64 {
+	w := s.Width
+	if w == 0 {
+		w = 1
+	}
+	k := 1.0
+	if s.Cap == gfx.SquareCap {
+		k = math.Sqrt2
+	}
+	if s.Join == gfx.MiterJoin {
+		m := s.MiterLimit
+		if m == 0 {
+			m = 10
+		}
+		k = math.Max(k, m)
+	}
+	return math.Abs(w) / 2 * k
+}
+
+// growRect moves every side of r out by d.
+func growRect(r gfx.Rect, d float64) gfx.Rect {
+	return gfx.Rect{X: r.X - d, Y: r.Y - d, W: r.W + 2*d, H: r.H + 2*d}
+}
+
+// unionRect is the smallest rectangle around a and b, which may be thin.
+func unionRect(a, b gfx.Rect) gfx.Rect {
+	x0, y0 := math.Min(a.X, b.X), math.Min(a.Y, b.Y)
+	x1, y1 := math.Max(a.X+a.W, b.X+b.W), math.Max(a.Y+a.H, b.Y+b.H)
+	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
 // transformRect is the bounding box of a transformed rectangle.
 func transformRect(r gfx.Rect, m gfx.Affine) gfx.Rect {
 	pts := [4]gfx.Point{{X: r.X, Y: r.Y}, {X: r.X + r.W, Y: r.Y}, {X: r.X, Y: r.Y + r.H}, {X: r.X + r.W, Y: r.Y + r.H}}
@@ -324,4 +450,32 @@ func transformRect(r gfx.Rect, m gfx.Affine) gfx.Rect {
 		x1, y1 = math.Max(x1, q.X), math.Max(y1, q.Y)
 	}
 	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// tightBounds is the bounding box of a path's outline, with curves
+// measured at their extremes rather than their control points, as the
+// SVG object bounding box is defined.
+func tightBounds(p *gfx.Path) gfx.Rect {
+	r := geom.EmptyRect
+	var cur geom.Point
+	pt := func(q gfx.Point) geom.Point { return geom.Point{X: q.X, Y: q.Y} }
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo, gfx.PathLineTo:
+			cur = pt(pts[0])
+			r = r.Union(geom.BoundsOf(cur, cur))
+		case gfx.PathQuadTo:
+			b := geom.QuadBez{P0: cur, P1: pt(pts[0]), P2: pt(pts[1])}
+			r = r.Union(b.Bounds())
+			cur = pt(pts[1])
+		case gfx.PathCubicTo:
+			b := geom.CubicBez{P0: cur, P1: pt(pts[0]), P2: pt(pts[1]), P3: pt(pts[2])}
+			r = r.Union(b.Bounds())
+			cur = pt(pts[2])
+		}
+	})
+	if r.Min.X > r.Max.X {
+		return gfx.Rect{}
+	}
+	return gfx.Rect{X: r.Min.X, Y: r.Min.Y, W: r.Max.X - r.Min.X, H: r.Max.Y - r.Min.Y}
 }

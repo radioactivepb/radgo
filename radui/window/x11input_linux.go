@@ -6,7 +6,7 @@ import (
 	"math"
 	"os"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // Smooth scrolling on X11 with XInput 2.1 or later.

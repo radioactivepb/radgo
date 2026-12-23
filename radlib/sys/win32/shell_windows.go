@@ -69,3 +69,12 @@ func (e *ShellError) Error() string {
 	}
 	return fmt.Sprintf("win32: ShellExecute: %s (%d)", msg, e.Code)
 }
+
+var procSHChangeNotify = shell32.Proc("SHChangeNotify")
+
+// SHChangeNotify tells the shell about a change it should pick up, such
+// as SHCNE_ASSOCCHANGED after file associations were written; flags is
+// an SHCNF_ value saying what item1 and item2 hold (0 for none).
+func SHChangeNotify(event int32, flags uint32, item1, item2 uintptr) {
+	procSHChangeNotify.Call(uintptr(uint32(event)), uintptr(flags), item1, item2)
+}

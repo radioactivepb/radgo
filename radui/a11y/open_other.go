@@ -1,4 +1,4 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package a11y
 
@@ -24,6 +24,9 @@ func (a *Adapter) Active() bool { return false }
 
 // Update does nothing on this platform.
 func (a *Adapter) Update(uint32, *Tree) {}
+
+// Announce does nothing on this platform.
+func (a *Adapter) Announce(uint32, string, Politeness) {}
 
 // Remove does nothing on this platform. Do not call it from OnRequest
 // or OnActive (see Options.OnRequest).

@@ -6,8 +6,8 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // Monitors on X11, from RandR (internal/x11.RandR): RRGetMonitors with
@@ -101,6 +101,7 @@ func (b *x11Backend) updateMonitors() {
 	if all {
 		b.monDirty = false
 		b.readMonitors()
+		b.app.push(MonitorEvent{})
 	}
 	for _, ww := range b.windows {
 		if ww.pop == nil && (all || ww.geomDirty) {
@@ -120,7 +121,11 @@ func (ww *x11Window) findMonitor() {
 		ww.rootX, ww.rootY = int(x), int(y)
 	}
 	r := gfx.Rect{X: float64(ww.rootX), Y: float64(ww.rootY), W: float64(ww.pxW), H: float64(ww.pxH)}
+	old := ww.mon
 	ww.mon = b.monitors[x11MonitorFor(r, b.monitors)]
+	if old.W != 0 && !sameMonitor(old, ww.mon) {
+		b.app.push(MonitorEvent{ww.w})
+	}
 }
 
 // frameInterval is the time between this window's frames.

@@ -106,6 +106,14 @@ type DB struct {
 	// it without taking mu; it is only set with mu held.
 	closed atomic.Bool
 
+	// reading is held for reading around each read of the file by a read
+	// transaction, and for writing by Close while it closes the file, so
+	// that no read is in flight then: on Windows, Go 1.26's os.File.Close
+	// can wait forever for a ReadAt that raced with it (internal/poll's
+	// readWriteLock keeps a reference when the file is closed between its
+	// two locks; Go 1.27 fixes it).
+	reading sync.RWMutex
+
 	mu      sync.Mutex
 	m       meta              // the last committed meta
 	readers map[uint64]int    // snapshot txid -> open read transactions
@@ -113,8 +121,8 @@ type DB struct {
 	flPages []pgid            // the pages holding the persisted free list
 	pending map[uint64][]pgid // pages freed by a transaction, not yet reusable
 	// flOld holds the pages of replaced free lists, by the snapshot whose
-	// list they were. Only a reader of exactly that snapshot
-	// may need them, so they do not wait for older readers as pending pages
+	// list they were. Only a reader of exactly that snapshot (WriteTo)
+	// reads them, so they do not wait for older readers as pending pages
 	// do. If they did, every commit made beside a long read would add a
 	// whole copy of the list to the list, and the file would grow
 	// exponentially (radgo #83). A reader of that very snapshot does hold
@@ -282,11 +290,13 @@ func (db *DB) sync() error {
 }
 
 // Close waits for an open write transaction to end, then closes the file.
-// It does not wait for read transactions. After Close, every call on the DB
-// or on its transactions, buckets and cursors that reads or changes data
-// returns ErrClosed (Rollback too, though it still ends the transaction), as
-// does a second Close. A read running in another goroutine when Close is
-// called either completes normally or returns ErrClosed.
+// It does not wait for read transactions, only for a read of the file one
+// of them has in progress (a page, or a backup's chunk of 64 pages).
+// After Close, every call on the DB or on its transactions, buckets and
+// cursors that reads or changes data returns ErrClosed (Rollback too,
+// though it still ends the transaction), as does a second Close. A read
+// running in another goroutine when Close is called either completes
+// normally or returns ErrClosed.
 func (db *DB) Close() error {
 	db.writer.Lock()
 	defer db.writer.Unlock()
@@ -297,10 +307,23 @@ func (db *DB) Close() error {
 	}
 	db.closed.Store(true)
 	db.mu.Unlock()
+	db.reading.Lock()
+	defer db.reading.Unlock()
 	if db.closer != nil {
 		return db.closer.Close()
 	}
 	return db.f.Close()
+}
+
+// readAt reads the file for a read transaction, or returns ErrClosed
+// once Close has begun.
+func (db *DB) readAt(b []byte, off int64) (int, error) {
+	db.reading.RLock()
+	defer db.reading.RUnlock()
+	if db.closed.Load() {
+		return 0, ErrClosed
+	}
+	return db.f.ReadAt(b, off)
 }
 
 func (db *DB) readPage(id pgid, high pgid) ([]byte, error) {
@@ -308,7 +331,7 @@ func (db *DB) readPage(id pgid, high pgid) ([]byte, error) {
 		return nil, corruptf("page %d is outside the database", id)
 	}
 	buf := make([]byte, db.ps)
-	n, err := db.f.ReadAt(buf, int64(id)*int64(db.ps))
+	n, err := db.readAt(buf, int64(id)*int64(db.ps))
 	if err != nil && db.closed.Load() {
 		return nil, ErrClosed // the file was closed under a read transaction
 	}

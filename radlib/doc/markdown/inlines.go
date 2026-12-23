@@ -1271,11 +1271,16 @@ func markTasks(doc *Node, bp *blockParser) {
 		if len(s) == 3 && t.Next != nil && t.Next.Kind != SoftBreak {
 			return true
 		}
+		// The bracket must be written as such: "\\[x]" or "&#91;x]" is
+		// text, as in cmark-gfm, which matches the source line.
+		m := bp.litMapOf(t)
+		if at := m.src(0, false); at >= len(bp.src) || bp.src[at] != '[' {
+			return true
+		}
 		n.Task = true
 		n.Checked = s[1] != ' '
 		rest := strings.TrimLeft(s[3:], " \t")
 		consumed := len(s) - len(rest)
-		m := bp.litMapOf(t)
 		m.base += consumed
 		t.Literal = rest
 		t.Start = m.src(0, false)

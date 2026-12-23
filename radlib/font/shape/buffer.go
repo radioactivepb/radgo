@@ -395,10 +395,12 @@ func (b *buffer) deleteGlyph() {
 	b.skipGlyph()
 }
 
-// deleteGlyphsInplace removes glyphs matching filter after positioning.
+// deleteGlyphsInplace removes glyphs matching filter, and their positions
+// once there are any.
 func (b *buffer) deleteGlyphsInplace(filter func(*glyphInfo) bool) {
 	j := 0
 	info := b.info
+	positioned := len(b.pos) == len(info)
 	for i := range info {
 		if filter(&info[i]) {
 			cluster := info[i].cluster
@@ -422,12 +424,16 @@ func (b *buffer) deleteGlyphsInplace(filter func(*glyphInfo) bool) {
 		}
 		if j != i {
 			info[j] = info[i]
-			b.pos[j] = b.pos[i]
+			if positioned {
+				b.pos[j] = b.pos[i]
+			}
 		}
 		j++
 	}
 	b.info = info[:j]
-	b.pos = b.pos[:j]
+	if positioned {
+		b.pos = b.pos[:j]
+	}
 }
 
 // sort is a stable insertion sort that merges the clusters of moved

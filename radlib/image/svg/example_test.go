@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/image/svg"
 )
@@ -55,4 +56,35 @@ func Example_recolor() {
 	r, g, b, _ := doc.Rasterize(20, 20).At(10, 10).RGBA()
 	fmt.Println(r>>8, g>>8, b>>8)
 	// Output: 0 128 0
+}
+
+// Text needs fonts: Options.Fonts takes a FontSource. SystemFonts()
+// uses the installed fonts; here a FontSet over chosen files gives the
+// same result everywhere. Each <text> becomes a Group of glyph outlines
+// with its characters in Text.
+func Example_text() {
+	fonts := svg.NewFontSet(sysfont.Scan("testdata/resvg/fonts"), &svg.FontSetOptions{
+		Generic: map[string][]string{"sans-serif": {"Noto Sans"}},
+	})
+	doc, err := svg.ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60">
+  <text x="100" y="40" font-family="sans-serif" font-size="24" text-anchor="middle">
+    Hello, <tspan font-weight="bold" fill="green">SVG</tspan>
+  </text>
+</svg>`, &svg.Options{Fonts: fonts})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var walk func(g *svg.Group)
+	walk = func(g *svg.Group) {
+		if g.Text != "" {
+			fmt.Printf("%q in %d paths\n", g.Text, len(g.Children))
+		}
+		for _, n := range g.Children {
+			if c, ok := n.(*svg.Group); ok {
+				walk(c)
+			}
+		}
+	}
+	walk(doc.Root)
+	// Output: "Hello, SVG" in 2 paths
 }

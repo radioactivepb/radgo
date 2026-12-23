@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,13 +39,18 @@ type editor struct {
 	lastKind   int
 
 	password bool
+	revealed bool // a password shown as it is (TextField.SetRevealButton)
 	mono     bool
 	readOnly bool
 	maxLen   int
 	// programEdit marks the next replace as a program's edit (replaceKeep):
-	// it applies to a read-only editor. replace clears it on entry, so
-	// OnChange, which replace runs, sees the real readOnly.
+	// it applies to a read-only editor and is not cut to maxLen. replace
+	// clears it on entry, so OnChange and bound subscribers, which replace
+	// runs, see the real readOnly and maxLen, and a nested edit is checked.
 	programEdit bool
+	// filter points at the owner's Filter field: when it holds a func,
+	// only runes it accepts are typed, pasted, dropped or committed.
+	filter *func(rune) bool
 
 	lay     *paraLayout
 	pcache  paraCache
@@ -59,15 +66,73 @@ type editor struct {
 
 	onChange func(string)
 	styler   TextStyler
+	// findMarks are a FindBar's matches, layered over styler; findHook,
+	// if set, is told of every change to the text.
+	findMarks TextStyler
+	findHook  func()
 
 	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
 	tabEsc bool   // Escape was just pressed: the next Tab moves focus
+
+	// rich, if set, makes this the core of a RichEditor (richHook).
+	rich *richHook
 }
 
 type edit struct {
 	pos           int
 	del, ins      string
 	before, after [2]int // caret and anchor
+	// sBefore and sAfter are the rich model's state around the edit
+	// (richHook.state), restored by undo and redo.
+	sBefore, sAfter any
+}
+
+// richHook is how a RichEditor rides on the editor: its paragraphs are
+// laid out from its own spans, it follows every change of the text, and
+// each undo step carries its model's state. TextField, TextArea and
+// CodeEditor leave it nil.
+type richHook struct {
+	// para gives paragraph i of the displayed text (preedit included)
+	// its spans, indent and spacing; nil means plain.
+	para func(i int, para string) *richPara
+	// changed is told that text[a:b] became s, after the editor changed
+	// its text and before it calls its own callbacks, for every change
+	// (undo and redo included).
+	changed func(a, b int, s string)
+	// state returns the model's state, kept in undo steps; restore puts
+	// one back, after undo or redo has set the text it belongs to.
+	state   func() any
+	restore func(any)
+	// size is about how many bytes a state takes; nil means none.
+	size func(any) int
+}
+
+// The undo history is at most maxUndo steps, and fewer when they take
+// more than maxUndoBytes; the last step always stays.
+const (
+	maxUndo      = 500
+	maxUndoBytes = 64 << 20
+)
+
+// pushUndo adds e to the undo history and drops the steps over its
+// limits, oldest first.
+func (ed *editor) pushUndo(e edit) {
+	ed.undo = append(ed.undo, e)
+	n, bytes := len(ed.undo), 0
+	i := n - 1
+	for ; i >= 0 && n-i <= maxUndo; i-- {
+		u := &ed.undo[i]
+		bytes += len(u.del) + len(u.ins)
+		if ed.rich != nil && ed.rich.size != nil {
+			bytes += ed.rich.size(u.sBefore) + ed.rich.size(u.sAfter)
+		}
+		if bytes > maxUndoBytes && i < n-1 {
+			break
+		}
+	}
+	if i >= 0 {
+		ed.undo = slices.Delete(ed.undo, 0, i+1)
+	}
 }
 
 const (
@@ -87,6 +152,10 @@ func (ed *editor) selectedText() string {
 	return ed.text[a:b]
 }
 
+// masked reports whether the text shows as bullets: a password not
+// revealed.
+func (ed *editor) masked() bool { return ed.password && !ed.revealed }
+
 // displayText is what is laid out: the text with the preedit at the
 // caret, masked for passwords.
 func (ed *editor) displayText() string {
@@ -94,7 +163,7 @@ func (ed *editor) displayText() string {
 	if ed.preedit != "" {
 		s = s[:ed.caret] + ed.preedit + s[ed.caret:]
 	}
-	if ed.password {
+	if ed.masked() {
 		return strings.Repeat("•", utf8.RuneCountInString(s))
 	}
 	return s
@@ -105,7 +174,7 @@ func (ed *editor) toDisplay(i int) int {
 	if ed.preedit != "" && i > ed.caret {
 		i += len(ed.preedit)
 	}
-	if ed.password {
+	if ed.masked() {
 		var s string
 		if ed.preedit != "" && i > ed.caret {
 			s = ed.text[:ed.caret] + ed.preedit + ed.text[ed.caret:i-len(ed.preedit)]
@@ -122,7 +191,7 @@ func (ed *editor) toDisplay(i int) int {
 // for each rune before it in a password field.
 func (ed *editor) preeditDisplay(n int) int {
 	n = max(0, min(n, len(ed.preedit)))
-	if ed.password {
+	if ed.masked() {
 		return utf8.RuneCountInString(ed.preedit[:n]) * len("•")
 	}
 	return n
@@ -131,7 +200,7 @@ func (ed *editor) preeditDisplay(n int) int {
 // fromDisplay maps a displayed offset back to the text, snapping to a
 // grapheme boundary.
 func (ed *editor) fromDisplay(d int) int {
-	if ed.password {
+	if ed.masked() {
 		n := d / len("•")
 		i := 0
 		for k := 0; k < n && i < len(ed.text); k++ {
@@ -211,7 +280,10 @@ func (ed *editor) layout(w float64) *paraLayout {
 // styler. The paragraph being composed in (preedit) is left plain, as
 // its offsets do not match the text the styler knows.
 func (ed *editor) paraStyle() *paraStyle {
-	if ed.styler == nil || ed.password {
+	if ed.rich != nil {
+		return &paraStyle{rich: ed.rich.para}
+	}
+	if (ed.styler == nil && ed.findMarks == nil) || ed.password {
 		return nil
 	}
 	t := ed.owner.Theme()
@@ -224,7 +296,11 @@ func (ed *editor) paraStyle() *paraStyle {
 			if i == composing {
 				return nil
 			}
-			return ed.styler.StyleLine(i, para)
+			var st []TextStyle
+			if ed.styler != nil {
+				st = ed.styler.StyleLine(i, para)
+			}
+			return withFindMarks(ed.findMarks, i, para, st)
 		},
 		faceFor: func(bold, italic bool) *text.Face {
 			switch {
@@ -250,6 +326,9 @@ func (ed *editor) textChanged(a, b int, s string) {
 	if ed.styler != nil {
 		ed.styler.TextChanged(a, b, s)
 	}
+	if ed.rich != nil {
+		ed.rich.changed(a, b, s)
+	}
 }
 
 func (ed *editor) changed() {
@@ -257,6 +336,9 @@ func (ed *editor) changed() {
 	ed.hasPrefer = false
 	ed.owner.Invalidate()
 	ed.resetBlink()
+	if ed.findHook != nil {
+		ed.findHook()
+	}
 	if ed.onChange != nil {
 		ed.onChange(ed.text)
 	}
@@ -270,29 +352,32 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if ed.readOnly && !prog {
 		return false
 	}
-	if ed.maxLen > 0 {
+	if ed.maxLen > 0 && !prog {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
-		if room <= 0 {
-			s = ""
-		} else if utf8.RuneCountInString(s) > room {
-			n := 0
-			for i := range s {
-				if n == room {
-					s = s[:i]
-					break
-				}
-				n++
+		if s != "" && utf8.RuneCountInString(s) > room {
+			if s = cutGraphemes(s, max(0, room)); s == "" {
+				// Nothing of it fits: keep the selection rather than
+				// delete it and insert nothing. A deletion (s empty
+				// from the start) always goes through.
+				return false
 			}
 		}
 	}
 	if a == b && s == "" {
 		return false
 	}
-	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
+	// A clone: a slice would keep the whole old text for the step's life.
+	e := edit{pos: a, del: strings.Clone(ed.text[a:b]), ins: s, before: [2]int{ed.caret, ed.anchor}}
+	if ed.rich != nil {
+		e.sBefore = ed.rich.state()
+	}
 	ed.text = ed.text[:a] + s + ed.text[b:]
 	ed.textChanged(a, b, s)
 	ed.caret, ed.anchor = a+len(s), a+len(s)
 	e.after = [2]int{ed.caret, ed.anchor}
+	if ed.rich != nil {
+		e.sAfter = ed.rich.state()
+	}
 	now := time.Now()
 	if n := len(ed.undo); n > 0 && kind != kindNone && kind == ed.lastKind && now.Sub(ed.coalesce) < time.Second {
 		// Merge with the previous step when it continues it.
@@ -300,62 +385,123 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 		switch {
 		case kind == kindType && p.pos+len(p.ins) == a && e.del == "" && !strings.ContainsAny(s, " \n"):
 			p.ins += s
-			p.after = e.after
+			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
 			return true
 		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
 			p.pos, p.del = a, e.del+p.del
-			p.after = e.after
+			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
 			return true
 		}
 	}
-	ed.undo = append(ed.undo, e)
-	if len(ed.undo) > 500 {
-		ed.undo = append(ed.undo[:0], ed.undo[len(ed.undo)-500:]...)
-	}
+	ed.pushUndo(e)
 	ed.redo = ed.redo[:0]
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
 	return true
 }
 
+// cutGraphemes returns the longest start of s that has at most room
+// code points and ends at a grapheme cluster boundary, so a cut never
+// leaves part of an emoji sequence, a flag or a letter with its marks.
+func cutGraphemes(s string, room int) string {
+	n, end := 0, 0
+	for end < len(s) {
+		k := segment.FirstGrapheme(s[end:])
+		if k <= 0 {
+			break
+		}
+		c := utf8.RuneCountInString(s[end : end+k])
+		if n+c > room {
+			break
+		}
+		n += c
+		end += k
+	}
+	return s[:end]
+}
+
+// fits reports whether replacing text[a:b] with s keeps the text within
+// the max length: the result is no longer than maxLen, or no longer than
+// the text already is (SetText is not limited, and an edit that does not
+// lengthen an over-long text is let through).
+func (ed *editor) fits(a, b int, s string) bool {
+	if ed.maxLen <= 0 {
+		return true
+	}
+	old := utf8.RuneCountInString(ed.text)
+	n := old - utf8.RuneCountInString(ed.text[a:b]) + utf8.RuneCountInString(s)
+	return n <= ed.maxLen || n <= old
+}
+
 // replaceKeep replaces text[a:b] with s as one undo step, leaving the
 // caret and anchor where they were (shifted when after the edit). It
-// edits a read-only editor too.
-func (ed *editor) replaceKeep(a, b int, s string) {
+// edits a read-only editor too. An edit that does not fit the max
+// length is refused whole, never cut (a program's span rewrite cut at
+// its end would delete the user's text): it reports false and changes
+// nothing. It also reports false when nothing changes.
+func (ed *editor) replaceKeep(a, b int, s string) bool {
 	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
+	if !ed.fits(a, b, s) {
+		return false
+	}
 	c, an := ed.caret, ed.anchor
+	before := len(ed.text)
+	var ins int // bytes that went in, measured, not asked
 	shift := func(i int) int {
 		switch {
 		case i >= b:
-			return i + len(s) - (b - a)
+			return i + ins - (b - a)
 		case i > a:
-			return a + min(i-a, len(s))
+			return a + min(i-a, ins)
 		}
 		return i
 	}
 	// A program's edit, as SetText is: it applies to a read-only editor too.
-	// The flag, not readOnly, so OnChange sees the real field and a
-	// SetReadOnly called from it is kept (#334).
+	// fits has checked the limit: replace must not cut s (an edit that
+	// does not lengthen an over-long text would otherwise lose s).
+	// The flag, not readOnly/maxLen, so the callbacks replace runs see the
+	// real fields and setters called from them are kept (#334).
 	ed.programEdit = true
 	ok := ed.replace(a, b, s, kindNone)
 	if !ok {
-		return // nothing changed: caret, anchor and undo stay as they were
+		return false // nothing changed: caret, anchor and undo stay as they were
 	}
+	ins = len(ed.text) - before + (b - a)
 	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
 	}
+	return true
 }
 
 func (ed *editor) insert(s string, kind int) {
 	a, b := ed.selection()
 	ed.replace(a, b, s, kind)
+}
+
+// userInsert inserts text the user typed, pasted, dropped or composed,
+// after dropping the runes the filter rejects. Text the filter rejects
+// whole leaves the text and selection as they were.
+func (ed *editor) userInsert(s string, kind int) {
+	if ed.filter != nil && *ed.filter != nil && s != "" {
+		f := *ed.filter
+		s = strings.Map(func(r rune) rune {
+			if f(r) {
+				return r
+			}
+			return -1
+		}, s)
+		if s == "" {
+			return
+		}
+	}
+	ed.insert(s, kind)
 }
 
 func (ed *editor) doUndo(redo bool) {
@@ -377,7 +523,25 @@ func (ed *editor) doUndo(redo bool) {
 		ed.textChanged(e.pos, e.pos+len(e.del), e.ins)
 		ed.caret, ed.anchor = e.after[0], e.after[1]
 	}
+	if ed.rich != nil {
+		if redo {
+			ed.rich.restore(e.sAfter)
+		} else {
+			ed.rich.restore(e.sBefore)
+		}
+	}
 	*to = append(*to, e)
+	ed.lastKind = kindNone
+	ed.changed()
+}
+
+// stateStep records a change of the rich model alone (a format) as an
+// undo step: before is the state from before it.
+func (ed *editor) stateStep(before any) {
+	e := edit{pos: ed.caret, before: [2]int{ed.caret, ed.anchor}, after: [2]int{ed.caret, ed.anchor}, sBefore: before}
+	e.sAfter = ed.rich.state()
+	ed.pushUndo(e)
+	ed.redo = ed.redo[:0]
 	ed.lastKind = kindNone
 	ed.changed()
 }
@@ -545,6 +709,24 @@ func (ed *editor) vertical(dir int, extend bool) {
 	x, top, bottom := l.Caret(ed.toDisplay(ed.caret))
 	if !ed.hasPrefer {
 		ed.preferX, ed.hasPrefer = x, true
+	}
+	if ed.rich != nil {
+		// Rich paragraphs have space between them, where a probe just
+		// above or below the line would land in the same paragraph:
+		// step to the next line by its index instead.
+		lines := l.Lines()
+		cur := l.lineAt(ed.toDisplay(ed.caret))
+		k := sort.Search(len(lines), func(k int) bool { return lines[k].Start > cur.Start }) - 1
+		k += dir
+		switch {
+		case k < 0:
+			ed.moveKeep(0, extend)
+		case k >= len(lines):
+			ed.moveKeep(len(ed.text), extend)
+		default:
+			ed.moveKeep(ed.fromDisplay(l.Index(ed.preferX, lines[k].Y)), extend)
+		}
+		return
 	}
 	var y float64
 	if dir < 0 {
@@ -722,7 +904,7 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	case e.Key == window.KeyY && m == ModCommand && !macKeys:
 		ed.doUndo(true)
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0 && ed.multiline && !shift:
-		ed.insert("\n", kindNone)
+		ed.userInsert("\n", kindNone)
 	default:
 		return false
 	}
@@ -748,7 +930,7 @@ func (ed *editor) paste(s string) {
 	} else {
 		s = oneLine(s)
 	}
-	ed.insert(s, kindNone)
+	ed.userInsert(s, kindNone)
 }
 
 func (ed *editor) typed(s string) bool {
@@ -759,7 +941,7 @@ func (ed *editor) typed(s string) bool {
 		return false
 	}
 	ed.preedit, ed.held = "", ""
-	ed.insert(s, kindType)
+	ed.userInsert(s, kindType)
 	return true
 }
 
@@ -945,7 +1127,7 @@ func (ed *editor) ime(e window.IMEEvent) {
 		if !ed.multiline {
 			s = oneLine(s)
 		}
-		ed.insert(s, kindType)
+		ed.userInsert(s, kindType)
 	}
 	ed.preedit = e.Preedit
 	ed.preeditCursor = len(e.Preedit)
@@ -984,6 +1166,7 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 // editMenu returns the standard editing commands for a context menu.
 func (ed *editor) editMenu(after func()) []*MenuItem {
 	r := ed.owner.root
+	str := r.Strings()
 	sel := ed.hasSelection() && !ed.password
 	ro := ed.readOnly
 	run := func(f func()) func() {
@@ -995,17 +1178,17 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		}
 	}
 	return []*MenuItem{
-		{Label: "Undo", Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
-		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
+		{Label: str.Undo, Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
+		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
 		Sep(),
-		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
+		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
 			r.SetClipboard(ed.selectedText())
 			ed.insert("", kindNone)
 		})},
-		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
-		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
 		Sep(),
-		{Label: "Select All", Shortcut: "Primary+A", Action: func() {
+		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {
 			ed.anchor, ed.caret = 0, len(ed.text)
 			ed.owner.Invalidate()
 			ed.publishPrimary()
@@ -1057,7 +1240,15 @@ func (ed *editor) tabKey(outdent bool) {
 	if out == ed.text[start:end] {
 		return
 	}
-	ed.replace(start, end, out, kindNone)
+	// Refused whole when it does not fit, never cut: a cut would drop
+	// the end of the lines.
+	if !ed.fits(start, end, out) {
+		return
+	}
+	ed.programEdit = true // checked here: replace must not cut out
+	if !ed.replace(start, end, out, kindNone) {
+		return
+	}
 	ed.anchor, ed.caret = start, start+len(out)
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}

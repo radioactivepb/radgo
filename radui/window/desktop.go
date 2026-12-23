@@ -26,6 +26,27 @@ type AppearanceEvent struct {
 	HighContrast bool
 	Accent       gfx.Color // the user's accent colour, if HasAccent
 	HasAccent    bool
+	// TextScale is the desktop's text size setting as a factor (1 is
+	// normal, 1.25 a quarter larger): GNOME's text-scaling-factor, read
+	// through the settings portal, and the "Text size" of Windows'
+	// accessibility settings. It is 0 where the desktop states none
+	// (macOS, KDE, a portal that does not pass GNOME's settings on).
+	// widget.Root zooms its UI by it only when Root.FollowTextScale is
+	// set (off by default). Untested on a real desktop: reading it, and
+	// its change events (the portal's SettingChanged; WM_SETTINGCHANGE
+	// on Windows), have not been run on GNOME or Windows yet.
+	TextScale float64
+	// ReduceMotion is the desktop's request to keep animation to a
+	// minimum, an accessibility setting. On Linux it is read through
+	// the settings portal: the standard org.freedesktop.appearance
+	// reduced-motion key (1, xdg-desktop-portal 1.21 and later),
+	// GNOME's enable-animations turned off, or KDE's
+	// AnimationDurationFactor set to 0 (instant); any of them asks for
+	// it. Elsewhere it is "Animation effects" turned off in
+	// Windows' accessibility settings (SPI_GETCLIENTAREAANIMATION), and
+	// macOS's "Reduce motion". widget.Root honours it (see
+	// Root.ReducedMotion).
+	ReduceMotion bool
 }
 
 // Target returns the window the event is for (Event).

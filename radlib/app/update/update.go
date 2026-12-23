@@ -51,11 +51,25 @@
 // more than one program; otherwise a server could answer one program's
 // check with another's (correctly signed) manifest.
 //
+// Policy. A Checker wraps an Updater with what every self-updating
+// program needs around Check and Install: checks on a schedule with
+// jitter (Run), "skip this version" and "remind me later" (Skip, Later,
+// ShouldOffer), and a trial for each installed update: the replaced
+// version is kept next to the target until the new one calls Healthy,
+// and Start rolls back to it if the new one keeps failing to start.
+// Its State is a plain struct for the program's settings. The release
+// notes are Manifest.Notes, and Trial.Notes after the restart.
+//
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), which stops rollbacks to old signed releases, but a
 // server can still withhold new releases; use the trusted comment or
 // Manifest.Date if that matters. The directory swap for .app bundles is
 // two renames, not one atomic exchange.
+//
+// Testing: the tests run on Linux. The Windows swap and rollback (the
+// running executable moved aside first) and the macOS .app bundle swap
+// are exercised there through the move-aside path and a bundle
+// fixture, not on real Windows or macOS machines.
 //
 // # Status
 //

@@ -34,7 +34,15 @@ s.FreezePanes(1, 0)
 err := w.Close()
 ```
 
-Not supported: charts, pivot tables, images, comments, conditional formatting, data validation, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+### Conditional formatting and data validation
+
+Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.)
+
+### Images and comments
+
+Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
+
+Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, icon sets and other Excel 2010 rule extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
@@ -111,6 +119,7 @@ func main() {
 - [func SerialTime(serial float64, date1904 bool) time.Time](<#SerialTime>)
 - [func TimeSerial(t time.Time) float64](<#TimeSerial>)
 - [type Align](<#Align>)
+- [type Anchor](<#Anchor>)
 - [type Cell](<#Cell>)
   - [func (c Cell) Bool() bool](<#Cell.Bool>)
   - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
@@ -119,8 +128,14 @@ func main() {
   - [func (c Cell) String() string](<#Cell.String>)
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
 - [type CellType](<#CellType>)
+- [type ColorStop](<#ColorStop>)
+- [type Comment](<#Comment>)
+- [type ConditionalFormat](<#ConditionalFormat>)
+- [type DataBar](<#DataBar>)
 - [type Formula](<#Formula>)
+- [type Image](<#Image>)
 - [type Link](<#Link>)
+- [type Marker](<#Marker>)
 - [type Options](<#Options>)
 - [type Range](<#Range>)
   - [func ParseRange(s string) (Range, error)](<#ParseRange>)
@@ -134,10 +149,20 @@ func main() {
   - [func (r \*Rows) Merged() []Range](<#Rows.Merged>)
   - [func (r \*Rows) Next() bool](<#Rows.Next>)
   - [func (r \*Rows) Row() Row](<#Rows.Row>)
+- [type Rule](<#Rule>)
+- [type RuleType](<#RuleType>)
 - [type Sheet](<#Sheet>)
+  - [func (s \*Sheet) Comments() ([]Comment, error)](<#Sheet.Comments>)
+  - [func (s \*Sheet) ConditionalFormats() ([]ConditionalFormat, error)](<#Sheet.ConditionalFormats>)
+  - [func (s \*Sheet) Images() ([]Image, error)](<#Sheet.Images>)
   - [func (s \*Sheet) ReadAll() ([][]string, error)](<#Sheet.ReadAll>)
   - [func (s \*Sheet) Rows() (\*Rows, error)](<#Sheet.Rows>)
+  - [func (s \*Sheet) Validations() ([]Validation, error)](<#Sheet.Validations>)
 - [type SheetWriter](<#SheetWriter>)
+  - [func (s \*SheetWriter) AddComment(c Comment) error](<#SheetWriter.AddComment>)
+  - [func (s \*SheetWriter) AddConditionalFormat(cf ConditionalFormat) error](<#SheetWriter.AddConditionalFormat>)
+  - [func (s \*SheetWriter) AddImage(img Image) error](<#SheetWriter.AddImage>)
+  - [func (s \*SheetWriter) AddValidation(v Validation) error](<#SheetWriter.AddValidation>)
   - [func (s \*SheetWriter) AutoFilter(r Range)](<#SheetWriter.AutoFilter>)
   - [func (s \*SheetWriter) AutoFit()](<#SheetWriter.AutoFit>)
   - [func (s \*SheetWriter) FreezePanes(rows, cols int)](<#SheetWriter.FreezePanes>)
@@ -151,6 +176,8 @@ func main() {
   - [func (s \*SheetWriter) WriteStyledRow(style \*Style, values ...any) error](<#SheetWriter.WriteStyledRow>)
 - [type Style](<#Style>)
 - [type Styled](<#Styled>)
+- [type Threshold](<#Threshold>)
+- [type Validation](<#Validation>)
 - [type Workbook](<#Workbook>)
   - [func Open(r io.ReaderAt, size int64, opt \*Options) (\*Workbook, error)](<#Open>)
   - [func OpenFile(name string, opt \*Options) (\*Workbook, error)](<#OpenFile>)
@@ -198,6 +225,14 @@ var ErrFormat = errors.New("xlsx: not a valid workbook")
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
+```
+
+<a name="ErrTooManyRules"></a>ErrTooManyRules is returned when a sheet would have more than 65,536 conditional formatting rules, validations or ranges in one of them.
+
+Experimental: new in 0.3.
+
+```go
+var ErrTooManyRules = errors.New("xlsx: too many rules")
 ```
 
 <a name="CellName"></a>
@@ -312,6 +347,22 @@ const (
 )
 ```
 
+<a name="Anchor"></a>
+## type Anchor
+
+Anchor places an image. From is its top\-left corner. A two\-cell anchor sets To (the bottom\-right corner) and leaves Width and Height 0; a one\-cell anchor leaves To nil and sets Width and Height, in points. An absolute anchor has Absolute set, its position in From.DX and From.DY (From.Col and From.Row are 0) and its size in Width and Height.
+
+Experimental: new in 0.3.
+
+```go
+type Anchor struct {
+    From          Marker
+    To            *Marker
+    Width, Height float64
+    Absolute      bool
+}
+```
+
 <a name="Cell"></a>
 ## type Cell
 
@@ -409,6 +460,70 @@ const (
 )
 ```
 
+<a name="ColorStop"></a>
+## type ColorStop
+
+ColorStop is a colour of a colour scale at a threshold.
+
+Experimental: new in 0.3.
+
+```go
+type ColorStop struct {
+    At    Threshold
+    Color color.Color
+}
+```
+
+<a name="Comment"></a>
+## type Comment
+
+Comment is a cell comment (a note in Excel 365, which shows it when the pointer is over the cell).
+
+Experimental: new in 0.3.
+
+```go
+type Comment struct {
+    Col, Row int // 0-based
+    Author   string
+    // Text is the comment's text; rich text is read as plain text.
+    // Excel starts a note with its author's name and a colon on the
+    // first line; that is part of Text as read.
+    Text string
+}
+```
+
+<a name="ConditionalFormat"></a>
+## type ConditionalFormat
+
+ConditionalFormat gives cells a look that depends on their values.
+
+Experimental: new in 0.3.
+
+```go
+type ConditionalFormat struct {
+    // Ranges are the cells the rules apply to.
+    Ranges []Range
+    // Rules are applied in priority order.
+    Rules []Rule
+}
+```
+
+<a name="DataBar"></a>
+## type DataBar
+
+DataBar draws a bar in each cell, from Min to Max.
+
+Experimental: new in 0.3.
+
+```go
+type DataBar struct {
+    Min, Max Threshold
+    Color    color.Color
+    // HideValue shows the bar without the cell's value.
+    HideValue bool
+}
+```
+
 <a name="Formula"></a>
 ## type Formula
 
@@ -416,6 +531,28 @@ Formula is a cell formula without the leading "=", such as "SUM(B2:B10)". Excel 
 
 ```go
 type Formula string
+```
+
+<a name="Image"></a>
+## type Image
+
+Image is a picture on a sheet.
+
+Experimental: new in 0.3.
+
+```go
+type Image struct {
+    Anchor Anchor
+    // Data is the image file. It is nil with Options.NoImages. Images
+    // that use the same part share one Data slice: copy it before
+    // changing it.
+    Data []byte
+    // ContentType is the MIME type, such as "image/png".
+    ContentType string
+    // Name is the picture's name in Excel's selection pane; AltText is
+    // its description for screen readers.
+    Name, AltText string
+}
 ```
 
 <a name="Link"></a>
@@ -426,6 +563,20 @@ Link is a cell showing Text that links to URL (a web or mailto address).
 ```go
 type Link struct {
     Text, URL string
+}
+```
+
+<a name="Marker"></a>
+## type Marker
+
+Marker is a point on a sheet: a cell (0\-based) and an offset inside it in points.
+
+Experimental: new in 0.3.
+
+```go
+type Marker struct {
+    Col, Row int
+    DX, DY   float64
 }
 ```
 
@@ -441,6 +592,11 @@ type Options struct {
     // value means no limit, for trusted files only: a zip entry of a few
     // KiB can then decompress to more bytes than memory holds.
     MaxPartSize int64
+    // NoImages makes Sheet.Images skip loading image data (Image.Data
+    // stays nil).
+    //
+    // Experimental: new in 0.3.
+    NoImages bool
 }
 ```
 
@@ -570,6 +726,65 @@ func (r *Rows) Row() Row
 
 Row returns the row read by the last successful Next. Its Cells slice is reused by the next call.
 
+<a name="Rule"></a>
+## type Rule
+
+Rule is one conditional formatting rule.
+
+Experimental: new in 0.3.
+
+```go
+type Rule struct {
+    Type RuleType
+    // Operator compares for RuleCellIs: "between", "notBetween",
+    // "equal", "notEqual", "greaterThan", "lessThan",
+    // "greaterThanOrEqual", "lessThanOrEqual". Other rule types may use
+    // it too ("containsText", ...).
+    Operator string
+    // Formulas are the rule's formulas, without "=", as Excel stores
+    // them: references are relative to the top-left cell of the first
+    // range.
+    Formulas []string
+    // Style is the look applied when the rule holds (a differential
+    // format): Bold, Italic, Underline, Strike, Color, Fill, Border and
+    // NumFormat are used; Read fills colours given as RGB only.
+    Style *Style
+    // StopIfTrue stops rules of lower priority when this one holds.
+    StopIfTrue bool
+    // Priority orders rules across the sheet, 1 first. Read fills it;
+    // Write numbers rules in the order they are added and ignores it.
+    Priority int
+    // Scale has the 2 or 3 stops of a RuleColorScale.
+    Scale []ColorStop
+    // Bar describes a RuleDataBar.
+    Bar *DataBar
+}
+```
+
+<a name="RuleType"></a>
+## type RuleType
+
+RuleType is the kind of a conditional formatting rule.
+
+Experimental: new in 0.3.
+
+```go
+type RuleType string
+```
+
+<a name="RuleCellIs"></a>Rule types Write supports. Read also returns the others Excel has ("top10", "aboveAverage", "duplicateValues", "containsText", "iconSet", ...) with their formulas and style.
+
+Experimental: new in 0.3.
+
+```go
+const (
+    RuleCellIs     RuleType = "cellIs"     // compare the cell with Formulas, by Operator
+    RuleExpression RuleType = "expression" // Formulas[0] is true for the cell
+    RuleColorScale RuleType = "colorScale" // colours from Scale
+    RuleDataBar    RuleType = "dataBar"    // a bar from Bar
+)
+```
+
 <a name="Sheet"></a>
 ## type Sheet
 
@@ -583,6 +798,39 @@ type Sheet struct {
     // contains filtered or unexported fields
 }
 ```
+
+<a name="Sheet.Comments"></a>
+### func (\*Sheet) Comments
+
+```go
+func (s *Sheet) Comments() ([]Comment, error)
+```
+
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
+
+Experimental: new in 0.3.
+
+<a name="Sheet.ConditionalFormats"></a>
+### func (\*Sheet) ConditionalFormats
+
+```go
+func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error)
+```
+
+ConditionalFormats returns the sheet's conditional formatting, in file order. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both; the slices are shared with later calls and must not be modified. A sheet with more than 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all its formats and validations gives an error wrapping ErrTooLarge. On any error, the formats read before it are returned with it.
+
+Experimental: new in 0.3.
+
+<a name="Sheet.Images"></a>
+### func (\*Sheet) Images
+
+```go
+func (s *Sheet) Images() ([]Image, error)
+```
+
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. One call reads at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
+
+Experimental: new in 0.3.
 
 <a name="Sheet.ReadAll"></a>
 ### func (\*Sheet) ReadAll
@@ -655,6 +903,17 @@ D3 "44" formula="A3+A2"
 </p>
 </details>
 
+<a name="Sheet.Validations"></a>
+### func (\*Sheet) Validations
+
+```go
+func (s *Sheet) Validations() ([]Validation, error)
+```
+
+Validations returns the sheet's data validations, including those Excel keeps in its extension list (lists from other sheets). It has the limits of ConditionalFormats, with 65,536 validations; on any error, the validations read before it are returned with it.
+
+Experimental: new in 0.3.
+
 <a name="SheetWriter"></a>
 ## type SheetWriter
 
@@ -665,6 +924,161 @@ type SheetWriter struct {
     // contains filtered or unexported fields
 }
 ```
+
+<a name="SheetWriter.AddComment"></a>
+### func (\*SheetWriter) AddComment
+
+```go
+func (s *SheetWriter) AddComment(c Comment) error
+```
+
+AddComment adds a comment (an Excel note) to a cell. A cell has at most one comment.
+
+Experimental: new in 0.3.
+
+<a name="SheetWriter.AddConditionalFormat"></a>
+### func (\*SheetWriter) AddConditionalFormat
+
+```go
+func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error
+```
+
+AddConditionalFormat adds conditional formatting to the sheet. Rules get priorities in the order they are added to the sheet. It reports an error for a rule Write does not support or that is incomplete.
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+Highlight values and limit input to a list.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image/color"
+
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
+)
+
+func main() {
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Scores")
+	for _, v := range []int{3, 8, -1, 6} {
+		s.WriteRow(v, "")
+	}
+	s.AddConditionalFormat(xlsx.ConditionalFormat{
+		Ranges: []xlsx.Range{{FromCol: 0, FromRow: 0, ToCol: 0, ToRow: 3}},
+		Rules: []xlsx.Rule{{
+			Type: xlsx.RuleCellIs, Operator: "greaterThan", Formulas: []string{"5"},
+			Style: &xlsx.Style{Bold: true, Fill: color.NRGBA{0xC6, 0xEF, 0xCE, 0xFF}},
+		}},
+	})
+	s.AddValidation(xlsx.Validation{
+		Ranges: []xlsx.Range{{FromCol: 1, FromRow: 0, ToCol: 1, ToRow: 3}},
+		Type:   "list", List: []string{"pass", "fail"},
+	})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	vals, _ := wb.Sheets[0].Validations()
+	fmt.Println(cfs[0].Ranges[0], cfs[0].Rules[0].Operator, cfs[0].Rules[0].Formulas[0])
+	fmt.Println(vals[0].Ranges[0], vals[0].List)
+}
+```
+
+#### Output
+
+```
+A1:A4 greaterThan 5
+B1:B4 [pass fail]
+```
+
+</p>
+</details>
+
+<a name="SheetWriter.AddImage"></a>
+### func (\*SheetWriter) AddImage
+
+```go
+func (s *SheetWriter) AddImage(img Image) error
+```
+
+AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. Name defaults to "Picture N". The data is copied; pictures with the same data share one part of the file.
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
+)
+
+func main() {
+	// A 2x1 pixel PNG; usually os.ReadFile("logo.png").
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	var pic bytes.Buffer
+	png.Encode(&pic, img)
+
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Report")
+	s.WriteRow("Total", 42)
+	// At C2, 32 points wide; the height follows the aspect ratio.
+	s.AddImage(xlsx.Image{
+		Anchor:  xlsx.Anchor{From: xlsx.Marker{Col: 2, Row: 1}, Width: 32},
+		Data:    pic.Bytes(),
+		AltText: "Logo",
+	})
+	s.AddComment(xlsx.Comment{Col: 1, Row: 0, Author: "Ann", Text: "Checked"})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	imgs, _ := wb.Sheets[0].Images()
+	notes, _ := wb.Sheets[0].Comments()
+	a := imgs[0].Anchor
+	fmt.Println(xlsx.CellName(a.From.Col, a.From.Row), a.Width, a.Height, imgs[0].ContentType)
+	fmt.Println(xlsx.CellName(notes[0].Col, notes[0].Row), notes[0].Author, notes[0].Text)
+}
+```
+
+#### Output
+
+```
+C2 32 16 image/png
+B1 Ann Checked
+```
+
+</p>
+</details>
+
+<a name="SheetWriter.AddValidation"></a>
+### func (\*SheetWriter) AddValidation
+
+```go
+func (s *SheetWriter) AddValidation(v Validation) error
+```
+
+AddValidation adds a data validation to the sheet.
+
+Experimental: new in 0.3.
 
 <a name="SheetWriter.AutoFilter"></a>
 ### func (\*SheetWriter) AutoFilter
@@ -796,6 +1210,60 @@ Styled is a value with a style, for WriteRow.
 type Styled struct {
     Value any
     Style *Style
+}
+```
+
+<a name="Threshold"></a>
+## type Threshold
+
+Threshold is a point of a colour scale or data bar: Type "min", "max", "num", "percent", "percentile" or "formula", with Value the number or formula for the last four.
+
+Experimental: new in 0.3.
+
+```go
+type Threshold struct {
+    Type, Value string
+}
+```
+
+<a name="Validation"></a>
+## type Validation
+
+Validation limits what can be typed into cells.
+
+Experimental: new in 0.3.
+
+```go
+type Validation struct {
+    // Ranges are the cells validated.
+    Ranges []Range
+    // Type is "list", "whole", "decimal", "date", "time",
+    // "textLength" or "custom" ("" when reading means any value, used
+    // for an input prompt alone).
+    Type string
+    // Operator is "between" (or "" for it), "notBetween", "equal",
+    // "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual" or
+    // "lessThanOrEqual".
+    Operator string
+    // Formula1 and Formula2 are the limits, without "=": numbers, dates
+    // as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
+    // for "custom" a formula that must be true.
+    Formula1, Formula2 string
+    // List is an inline list of choices. Read fills it when Formula1 is
+    // a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
+    // items in a sheet, are in Formula1 only); when writing, a non-empty
+    // List is used instead of Formula1 and must fit in 255 characters,
+    // without commas or quotes in its items, as Excel requires.
+    List []string
+    // AllowBlank accepts empty cells; NoDropdown hides a list's
+    // drop-down arrow.
+    AllowBlank, NoDropdown bool
+    // PromptTitle and Prompt are shown when a cell is selected;
+    // ErrorTitle and Error when a value is refused.
+    PromptTitle, Prompt, ErrorTitle, Error string
+    // ErrorStyle is "" (stop: the value is refused), "warning" or
+    // "information" (the user may keep the value).
+    ErrorStyle string
 }
 ```
 

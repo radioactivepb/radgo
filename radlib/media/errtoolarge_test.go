@@ -9,13 +9,14 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 // TestErrTooLarge (issue #147): every container's ErrTooLarge, wrapped
 // or not, matches media.ErrTooLarge, and the containers' sentinels stay
 // distinct from each other.
 func TestErrTooLarge(t *testing.T) {
-	all := []error{matroska.ErrTooLarge, mp4.ErrTooLarge, ogg.ErrTooLarge}
+	all := []error{matroska.ErrTooLarge, mp4.ErrTooLarge, ogg.ErrTooLarge, tags.ErrTooLarge}
 	for i, e := range all {
 		if !errors.Is(e, media.ErrTooLarge) || !errors.Is(fmt.Errorf("x: %w", e), media.ErrTooLarge) {
 			t.Errorf("%v does not match media.ErrTooLarge", e)

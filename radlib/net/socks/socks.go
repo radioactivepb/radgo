@@ -1,4 +1,6 @@
-// Package socks is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer.
+// Package socks is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer,
+// and a SOCKS5 server ([Server]) for CONNECT without authentication, such
+// as a dynamic SSH forward.
 //
 // A [Dialer] connects to TCP targets through one proxy named by a URL whose
 // scheme picks the protocol, as curl and most proxy settings write it:
@@ -21,7 +23,13 @@
 //	client := &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
 //
 // Only CONNECT is supported: no BIND, no UDP ASSOCIATE and no GSSAPI
-// authentication.
+// authentication. [Server] serves SOCKS5 CONNECT requests and hands each
+// target, unresolved, to its Dial function:
+//
+//	srv := &socks.Server{Dial: sshClient.Dial} // like "ssh -D"
+//	ln, err := net.Listen("tcp", "127.0.0.1:1080")
+//	...
+//	go srv.Serve(ln)
 //
 // # Security
 //
@@ -37,7 +45,9 @@
 //
 // Experimental: contributed from gurl (radon/radlib-go PR #215); tested
 // against an in-process fake proxy only, not yet against a real SOCKS
-// server such as Dante or OpenSSH's dynamic forwarding.
+// server such as Dante or OpenSSH's dynamic forwarding. Server (new in
+// 0.3) is tested against this package's Dialer only, not yet against
+// curl or a browser.
 package socks
 
 import (

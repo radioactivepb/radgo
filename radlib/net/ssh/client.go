@@ -1,10 +1,27 @@
 // Package ssh is an SSH-2 client (RFC 4251-4254) with the algorithms
 // current OpenSSH servers use, built only on the standard library.
 //
+// # Forwarding and jump hosts
+//
+// Client.Dial opens a TCP (or Unix socket) connection from the server
+// ("ssh -L"), Client.Listen asks the server to forward connections back
+// ("ssh -R"), and Client.DialClient reaches another SSH server through
+// this one ("ssh -J"). For a dynamic forward ("ssh -D"), serve SOCKS5
+// with net/socks:
+//
+//	srv := &socks.Server{Dial: client.Dial}
+//	go srv.Serve(ln)
+//
+// LoadConfig reads ~/.ssh/config (Host, HostName, User, Port,
+// IdentityFile, ProxyJump, Include), and DialHost connects to a host
+// through its ProxyJump chain as "ssh host" would.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"). Forwarding, DialClient, the config reader and
+// DialHost are new in 0.3 and tested against an in-process server only,
+// not yet against OpenSSH.
 package ssh
 
 import (
@@ -100,6 +117,10 @@ type Client struct {
 	err      error
 	done     chan struct{}
 	globalCh chan []byte
+
+	globalMu  sync.Mutex                  // one global request at a time
+	listeners map[string]*forwardListener // by "addr:port"; c.mu
+	closers   []io.Closer                 // closed after the connection (jump hosts)
 }
 
 // Dial connects to addr on the named network (such as "tcp") and calls
@@ -207,6 +228,9 @@ func (c *Client) HostKey() []byte { return c.t.hostKey }
 // reading): DISCONNECT is skipped while another write is in progress and
 // is given one second otherwise, and closing the connection then makes the
 // stalled write fail.
+//
+// A Client from DialHost also closes the jump-host Clients it was reached
+// through.
 func (c *Client) Close() error {
 	// Never wait behind a stuck writer: that write can only fail once the
 	// conn is closed, which is what Close is for (#363).
@@ -216,6 +240,9 @@ func (c *Client) Close() error {
 		c.t.wmu.Unlock()
 	}
 	err := c.t.conn.Close()
+	for _, cl := range c.closers {
+		cl.Close()
+	}
 	if err != nil && errors.Is(err, net.ErrClosed) && c.t.writeErr() != nil {
 		return nil
 	}
@@ -408,7 +435,8 @@ const (
 	chanMaxPacket = 32 << 10
 )
 
-// Channel is a session channel.
+// Channel is a session channel, or the channel under a forwarded
+// connection (see Client.Dial and Client.Listen).
 type Channel struct {
 	c          *Client
 	local      uint32
@@ -486,6 +514,13 @@ func (c *Client) loop() {
 			}
 			continue
 		case msgRequestSuccess, msgRequestFailure:
+			select {
+			case c.globalCh <- p:
+			default: // nobody asked: a server bug, ignored
+			}
+			continue
+		case msgChannelOpen:
+			c.acceptOpen(r)
 			continue
 		}
 		if p[0] < msgChannelOpenConfirm || p[0] > msgChannelFailure {
@@ -631,6 +666,12 @@ func (c *Client) OpenSession() (*Channel, error) {
 // interrupt: on a connection stuck writing, OpenSessionContext can
 // outlast ctx.
 func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
+	return c.openChannel(ctx, "session", nil)
+}
+
+// openChannel opens a channel of type typ with the type-specific data
+// extra, and waits for the server's answer.
+func (c *Client) openChannel(ctx context.Context, typ string, extra []byte) (*Channel, error) {
 	c.mu.Lock()
 	if c.err != nil {
 		err := c.err
@@ -642,7 +683,7 @@ func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error) {
 	c.nextID++
 	c.chans[ch.local] = ch
 	c.mu.Unlock()
-	if err := c.t.write(buf{msgChannelOpen}.str("session").u32(ch.local).u32(chanWindow).u32(chanMaxPacket)); err != nil {
+	if err := c.t.write(append(buf{msgChannelOpen}.str(typ).u32(ch.local).u32(chanWindow).u32(chanMaxPacket), extra...)); err != nil {
 		// The write failed, so the transport is broken; drop the channel
 		// rather than leave it for a reply that cannot come.
 		c.forget(ch.local)

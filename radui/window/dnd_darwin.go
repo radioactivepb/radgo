@@ -3,9 +3,11 @@
 package window
 
 import (
+	"math"
 	"strings"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -20,6 +22,13 @@ import (
 // app only says what it accepts once it has seen the DropEnter. AppKit
 // asks again with draggingUpdated: as the pointer moves and periodically
 // while it rests, which picks up AcceptDrop.
+//
+// That works for drags from other applications. While a drag session of
+// our own runs (beginDraggingSessionWithItems:event:source:), AppKit
+// stays inside nextEventMatchingMask until the button is released, so
+// the app neither draws nor sees a DropEnter, and no window of the app
+// can accept the drag. A drag that only this app can take is therefore
+// not given to AppKit: see owndrag_darwin.go.
 
 var dndMethods = []darwin.Method{
 	{Sel: "draggingEntered:", Types: "Q@:@"},
@@ -72,6 +81,8 @@ type dndState struct {
 	types    map[string]string
 	x, y     float64
 	srcWin   *cocoaWindow // window a drag of ours started from
+	own      *ownDrag     // a drag inside the app, without AppKit
+	escHeld  bool         // the Escape press that cancelled own is held
 }
 
 func isDnDCall(sel darwin.SEL) bool {
@@ -94,6 +105,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
 			if cw != nil {
+				b.dropOwnDrag()
 				d.win, d.accepted = cw, ""
 				setDragReply(dragOpNone)
 				d.types = map[string]string{}
@@ -145,6 +157,9 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			}
 			sender.Release()
 		case darwin.Sel("draggingSession:endedAtPoint:operation:"):
+			if cocoaDebug {
+				println("radui dnd: ended, operation", c.Ints[3])
+			}
 			if src := d.srcWin; src != nil {
 				d.srcWin = nil
 				action := DragNone
@@ -154,7 +169,20 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				case op != dragOpNone:
 					action = DragCopy
 				}
-				b.app.push(DragEndEvent{Window: src.w, Action: action})
+				end := DragEndEvent{Window: src.w, Action: action, Kind: DragEndDropped}
+				if action == DragNone {
+					end.Kind = dragEndKindNone()
+				}
+				// The point is in screen coordinates from the bottom left
+				// of the primary screen, in the float registers.
+				pool := darwin.PoolPush()
+				if ph, ok := primaryScreenHeight(); ok {
+					end.ScreenX = int(math.Round(c.Floats[0]))
+					end.ScreenY = int(math.Round(ph - c.Floats[1]))
+					end.ScreenKnown = true
+				}
+				darwin.PoolPop(pool)
+				b.app.push(end)
 			}
 		}
 	}
@@ -185,6 +213,10 @@ func (cw *cocoaWindow) dragPos(sender darwin.ID) (float64, float64) {
 // acceptDrop sets what the next draggingUpdated: answers.
 func (cw *cocoaWindow) acceptDrop(mime string) {
 	d := &cw.b.dnd
+	if d.own != nil {
+		d.own.accept(cw, mime)
+		return
+	}
 	if d.win != cw {
 		return
 	}
@@ -209,6 +241,9 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
+	if onlyOurs(data) {
+		return b.startOwnDrag(cw, data)
+	}
 	// One pasteboard item, and one dragging item, for each URI of a
 	// text/uri-list (dragItems); the other types ride on the first.
 	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
@@ -246,10 +281,23 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	session := cw.view.Send("beginDraggingSessionWithItems:event:source:", items, ev, cw.view)
+	if cocoaDebug {
+		println("radui dnd: AppKit's drag started", session != 0)
+	}
 	if session == 0 {
 		return false
 	}
 	b.dnd.srcWin = cw
+	// The drag takes the mouse, its mouse-up too: what the app thought
+	// was held is released, and the pointer leaves, as on X11.
+	x, y, _ := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation"))
+	for i := len(cw.held) - 1; i >= 0; i-- {
+		b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
+	}
+	cw.held = cw.held[:0]
+	if cw.inContent {
+		cw.leave()
+	}
 	return true
 }
 
@@ -331,4 +379,40 @@ func readDrop(pb darwin.ID, mime, typ string) ([]byte, bool) {
 	}
 	p := uintptr(data.Send("bytes"))
 	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), p)), n)...), true
+}
+
+// dragEndKindNone tells a drop that no target took from a cancelled
+// drag, for a drag session that ended with no operation. AppKit does not
+// say which event ended it, and the stub cannot call back into Go, so
+// it compares how long ago the last left button release and the last
+// key press were (CGEventSourceSecondsSinceLastEventType, combined
+// session state): a release after the last key press is a drop, else
+// Escape cancelled it. A key pressed during the drag can make a drop
+// look cancelled. DragEndUnknown when the function is missing.
+func dragEndKindNone() DragEndKind {
+	fn := darwin.Func("CGEventSourceSecondsSinceLastEventType")
+	if fn == 0 {
+		return DragEndUnknown
+	}
+	const (
+		combinedSessionState = 0  // kCGEventSourceStateCombinedSessionState
+		leftMouseUp          = 2  // kCGEventLeftMouseUp
+		keyDown              = 10 // kCGEventKeyDown
+	)
+	since := func(typ uintptr) float64 {
+		var f ffi.Frame
+		f.Int(combinedSessionState).Int(typ)
+		if f.Call(fn) != nil {
+			return math.Inf(1)
+		}
+		return f.F[0]
+	}
+	up, key := since(leftMouseUp), since(keyDown)
+	if math.IsInf(up, 1) {
+		return DragEndUnknown
+	}
+	if up < key {
+		return DragEndDropped
+	}
+	return DragEndCancelled
 }

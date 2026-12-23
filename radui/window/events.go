@@ -114,7 +114,12 @@ const (
 // app sees is followed by a release, even when the window system ends a
 // drag without one (another client grabbing the pointer, a workspace
 // switch): the window then reports the release itself, at the last known
-// position, before the PointerLeave.
+// position, before the PointerLeave. On macOS a release that got lost
+// (another program's or the system's own loop took it) is reported at
+// the next move or press, at a position far outside the window. Also on
+// macOS, a left press on the outer few points of a resizable window's
+// content, which are its resize border too, is reported when the pointer
+// moves or the button goes up, and not at all when it resizes the window.
 type ButtonEvent struct {
 	// Window is the window the event concerns, Button the button and
 	// Pressed whether it went down; X and Y are where, in logical
@@ -195,13 +200,55 @@ type DragEndEvent struct {
 	// receiver did with the data.
 	Window *Window
 	Action DragAction
+	// Kind says whether the user dropped the drag or cancelled it;
+	// DragEndUnknown (zero) where the platform cannot tell.
+	//
+	// Experimental: new in 0.3.
+	Kind DragEndKind
+	// ScreenX and ScreenY are where the pointer was when the drag ended,
+	// in the coordinates of Window.ScreenPosition. ScreenKnown is false
+	// where the platform does not say (Wayland).
+	//
+	// Experimental: new in 0.3.
+	ScreenX, ScreenY int
+	ScreenKnown      bool
+}
+
+// DragEndKind says how a drag the app started ended, where the platform
+// tells.
+//
+// Experimental: new in 0.3.
+type DragEndKind uint8
+
+const (
+	// DragEndUnknown: the platform did not say.
+	DragEndUnknown DragEndKind = iota
+	// DragEndDropped: the user let go of the drag, whether or not a
+	// target took it.
+	DragEndDropped
+	// DragEndCancelled: the user pressed Escape, or the desktop
+	// cancelled the drag.
+	DragEndCancelled
+)
+
+// String returns the constant's name without its prefix, such as
+// "dropped".
+func (k DragEndKind) String() string {
+	switch k {
+	case DragEndDropped:
+		return "dropped"
+	case DragEndCancelled:
+		return "cancelled"
+	}
+	return "unknown"
 }
 
 // IMEEvent is an update from an input method (IBus, Fcitx, the macOS
-// text system): delete DeleteBefore and DeleteAfter bytes around the
-// caret, insert Commit at it, then show Preedit, uncommitted, at the
-// caret. Only windows that called EnableTextInput get them; typed text
-// the input method does not handle still arrives as TextEvent.
+// text system, IMM32 on Windows): delete DeleteBefore and DeleteAfter
+// bytes around the caret, insert Commit at it, then show Preedit,
+// uncommitted, at the caret. Only windows that called EnableTextInput
+// get them; typed text the input method does not handle still arrives
+// as TextEvent.
 type IMEEvent struct {
 	// Window is the window the event concerns. Preedit is the
 	// uncommitted text to show (empty to end composition), Commit the
@@ -281,7 +328,8 @@ const (
 // Has reports whether all of m2 are in m.
 func (m Mods) Has(m2 Mods) bool { return m&m2 == m2 }
 
-// Cursor is a standard pointer shape.
+// Cursor is a pointer shape: one of the standard shapes below, or a
+// picture made with App.NewCursor.
 type Cursor uint8
 
 // Cursor values.

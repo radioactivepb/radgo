@@ -3,6 +3,7 @@
 package window
 
 import (
+	"image"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -30,7 +31,20 @@ func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
 }
 
 func (a winApp) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return a.b.newPopup(w, parent, o)
+	pw, ok := popupParent(parent)
+	if !ok {
+		return nil, ErrNoPopups
+	}
+	var ww *winWindow
+	var err error
+	a.b.ui.call(func() { ww, err = a.b.newPopup(w, pw, o) })
+	if err != nil {
+		return nil, err
+	}
+	if ww == nil { // the UI thread has stopped and ran nothing (#161)
+		return nil, errAppClosed
+	}
+	return winWin{ww}, nil
 }
 
 func (a winApp) setClipboard(primary bool, text string) {
@@ -41,6 +55,28 @@ func (a winApp) clipboard(primary bool) (s string, ok bool) {
 	a.b.ui.call(func() { s, ok = a.b.clipboard(primary) })
 	return s, ok
 }
+
+func (a winApp) monitorList() (ms []Monitor) {
+	a.b.ui.call(func() { ms = a.b.monitorList() })
+	return ms
+}
+
+func (a winApp) setClipboardData(data map[string][]byte) (err error) {
+	a.b.ui.call(func() { err = a.b.setClipboardData(data) })
+	return err
+}
+
+func (a winApp) clipboardTypes() (ts []string) {
+	a.b.ui.call(func() { ts = a.b.clipboardTypes() })
+	return ts
+}
+
+func (a winApp) clipboardData(mime string) (d []byte, ok bool) {
+	a.b.ui.call(func() { d, ok = a.b.clipboardData(mime) })
+	return d, ok
+}
+
+var _ clipboardBackend = winApp{}
 
 func (a winApp) wait(timeout time.Duration) error { return a.b.ui.waitEvents(timeout) }
 
@@ -72,19 +108,38 @@ func (h winWin) setMaximized(on bool) { h.call(func() { h.ww.setMaximized(on) })
 func (h winWin) setFullscreen(on bool) {
 	h.call(func() { h.ww.setFullscreen(on) })
 }
-func (h winWin) minimize()                      { h.call(h.ww.minimize) }
-func (h winWin) reposition(o PopupOptions) bool { return h.ww.reposition(o) }
-func (h winWin) pending() bool                  { return h.ww.pending() }
-func (h winWin) acceptDrop(mime string)         { h.ww.acceptDrop(mime) }
-func (h winWin) textInput(spec *TextInputSpec) {
-	// Only a change of the password state needs Win32, and Imm calls
-	// must run on the thread that owns the window; caret updates stay
-	// on this goroutine.
-	if off, change := h.ww.ime.set(spec); change {
-		h.call(func() { h.ww.detachIME(off) })
-	}
+func (h winWin) setSize(width, height int) (err error) {
+	h.call(func() { err = h.ww.setSize(width, height) })
+	return err
 }
-func (h winWin) startDrag(d map[string][]byte) bool { return h.ww.startDrag(d) }
-func (h winWin) exportHandle() string               { return h.ww.exportHandle() }
-func (h winWin) native() uintptr                    { return h.ww.native() }
-func (h winWin) close()                             { h.call(h.ww.close) }
+func (h winWin) setSizeLimits(minW, minH, maxW, maxH int) (err error) {
+	h.call(func() { err = h.ww.setSizeLimits(minW, minH, maxW, maxH) })
+	return err
+}
+func (h winWin) setIcon(icons []*image.NRGBA) (err error) {
+	h.call(func() { err = h.ww.setIcon(icons) })
+	return err
+}
+func (h winWin) monitor() (m Monitor, ok bool) {
+	h.call(func() { m, ok = h.ww.monitor() })
+	return m, ok
+}
+func (h winWin) minimize() { h.call(h.ww.minimize) }
+func (h winWin) reposition(o PopupOptions) (ok bool) {
+	h.call(func() { ok = h.ww.reposition(o) })
+	return ok
+}
+func (h winWin) pending() bool          { return h.ww.pending() }
+func (h winWin) acceptDrop(mime string) { h.call(func() { h.ww.acceptDrop(mime) }) }
+func (h winWin) textInput(spec *TextInputSpec) {
+	// Imm calls must run on the thread that owns the window, and every
+	// caret move places the input method's windows (ime_windows.go).
+	h.call(func() { h.ww.textInput(spec) })
+}
+func (h winWin) startDrag(d map[string][]byte) (ok bool) {
+	h.call(func() { ok = h.ww.startDrag(d) })
+	return ok
+}
+func (h winWin) exportHandle() string { return h.ww.exportHandle() }
+func (h winWin) native() uintptr      { return h.ww.native() }
+func (h winWin) close()               { h.call(h.ww.close) }

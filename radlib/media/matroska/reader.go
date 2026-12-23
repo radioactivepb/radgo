@@ -1076,11 +1076,16 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 
 // Seek moves to the last key frame at or before t on the given track
 // (0: the first video track, else the first track), found through the
-// Cues or, without them, by scanning cluster headers. For tracks with a
-// seek pre-roll (Opus), t is moved back by it first. The next packet is
-// that key frame (packets of other tracks stored after it follow);
-// callers that need an exact position decode from there and drop frames
-// before t.
+// Cues or, without them, by scanning cluster headers. Of several key
+// frames in a cluster with the same time it takes the first. For tracks
+// with a seek pre-roll (Opus), t is moved back by it first. The next
+// packet is that key frame (packets of other tracks stored after it
+// follow); callers that need an exact position decode from there and drop
+// frames before t.
+//
+// Without Cues, when the last cluster at or before t starts between two
+// key frames, Seek goes back over a limited number of clusters for a video
+// track. If it finds none, the next packet is no key frame.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if !rd.er.Seekable() {
 		return errors.New("matroska: Seek needs an io.ReadSeeker")
@@ -1097,7 +1102,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if !rd.cuesRead && rd.cuesPos >= 0 {
 		rd.loadCues()
 	}
-	pos := rd.firstClu
+	try := []int64{rd.firstClu}
 	if len(rd.cues) > 0 {
 		own := rd.hasCues(uint64(tr.ID)) // once: the loop is O(cues)
 		for _, c := range rd.cues {
@@ -1105,17 +1110,37 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 				break
 			}
 			if c.track == uint64(tr.ID) || !own {
-				pos = c.pos
+				try[0] = c.pos
 			}
 		}
 	} else {
-		pos = rd.scanClusters(target)
+		try = rd.scanClusters(target)
 	}
-	if pos < 0 {
+	last := len(try) - 1
+	if try[last] < 0 {
 		return errors.New("matroska: no clusters")
 	}
-	if err := rd.er.SeekTo(pos); err != nil {
+	found, err := rd.seekCluster(try[last], tr.ID, target*rd.mult)
+	if found || err != nil || last == 0 || tr.Kind != media.KindVideo {
 		return err
+	}
+	// A cluster can start between two key frames, and in a file without
+	// Cues only reading it tells: then go back, by more each time.
+	for back := 0; back < last; {
+		back = min(2*back+1, last)
+		if found, _ := rd.seekCluster(try[last-back], tr.ID, target*rd.mult); found {
+			return nil
+		}
+	}
+	_, err = rd.seekCluster(try[last], tr.ID, target*rd.mult)
+	return err
+}
+
+// seekCluster moves to the cluster at pos and there to the key frame
+// alignKey finds.
+func (rd *Reader) seekCluster(pos int64, track int, target int64) (found bool, err error) {
+	if err := rd.er.SeekTo(pos); err != nil {
+		return false, err
 	}
 	rd.queue = rd.queue[:0]
 	for _, ti := range rd.tinfo {
@@ -1123,7 +1148,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	}
 	rd.inCluster = false
 	rd.eof = false
-	return rd.alignKey(tr.ID, target*rd.mult)
+	return rd.alignKey(track, target)
 }
 
 // minAlign is the least bound of alignKey, in bytes: with a small
@@ -1135,11 +1160,13 @@ var minAlign int64 = 64 << 20
 // track at or before target (in ticks) and drops the packets before it.
 // It stops early, at the last key frame so far, after 1<<14 packets or
 // when the ones it holds came from more than a bound of bytes, so that
-// many large blocks (or small ones that inflate) cannot fill memory.
-func (rd *Reader) alignKey(track int, target int64) error {
+// many large blocks (or small ones that inflate) cannot fill memory. found
+// is false when it met no such key frame.
+func (rd *Reader) alignKey(track int, target int64) (found bool, err error) {
 	var buf []media.Packet
 	limit := max(rd.maxBlock, minAlign)
 	held := int64(0)
+	at := int64(math.MinInt64) // the time of the key frame held
 	for n := 0; n < 1<<14 && held <= limit; n++ {
 		rd.blockSize = 0
 		for len(rd.queue) == 0 && !rd.eof {
@@ -1149,7 +1176,7 @@ func (rd *Reader) alignKey(track int, target int64) error {
 					continue // a block of an undecodable track: skip it
 				}
 				if err != io.EOF {
-					return err
+					return false, err
 				}
 				rd.eof = true
 			}
@@ -1159,9 +1186,11 @@ func (rd *Reader) alignKey(track int, target int64) error {
 		}
 		p := rd.queue[0]
 		rd.queue = rd.queue[1:]
-		if p.Track == track && p.Key && p.PTS <= target {
+		// Times are often rounded to milliseconds, so short audio frames
+		// can share one; the first of them is the one to begin at.
+		if p.Track == track && p.Key && p.PTS <= target && p.PTS > at {
 			clear(buf) // the packets before the key frame are not needed
-			buf, held = buf[:0], 0
+			buf, held, at, found = buf[:0], 0, p.PTS, true
 		}
 		buf = append(buf, p)
 		// A frame may share its block's bytes or have inflated from them.
@@ -1171,7 +1200,7 @@ func (rd *Reader) alignKey(track int, target int64) error {
 		}
 	}
 	rd.queue = append(buf, rd.queue...)
-	return nil
+	return found, nil
 }
 
 func (rd *Reader) seekTrack(id int) *media.Track {
@@ -1219,11 +1248,46 @@ func (rd *Reader) loadCues() {
 	rd.sortCues()
 }
 
-// scanClusters walks the cluster headers from the first cluster and
-// returns the offset of the last one starting at or before target.
-func (rd *Reader) scanClusters(target int64) int64 {
+// clusterTime reads the Timestamp of cluster e, whose header was read
+// last. ok is false when e has none before its blocks. The reader is left
+// after the Timestamp or, without one, at a child of e or at its end.
+func (rd *Reader) clusterTime(e Element) (ms int64, ok bool, err error) {
 	er := rd.er
-	best := rd.firstClu
+	// A CRC-32 may come before the Timestamp, as in the files of ffmpeg.
+	// The first child is read whatever the size says: it stays 0 when a
+	// recording is cut off.
+	for first := true; first || e.Size < 0 || er.Pos() < e.End(); first = false {
+		c, err := er.Next()
+		if err != nil {
+			return 0, false, err
+		}
+		if c.ID == idSimpleBlock || c.ID == idBlockGroup || c.ID == idCluster {
+			return 0, false, er.SeekTo(c.Offset)
+		}
+		if c.ID == idTimestamp {
+			p, err := er.Payload(c, 8)
+			return int64(readUint(p)), err == nil, err
+		}
+		if c.Size < 0 || e.Size >= 0 && c.End() > e.End() {
+			return 0, false, ErrFormat
+		}
+		if err := er.Skip(c.Size); err != nil {
+			return 0, false, err
+		}
+	}
+	return 0, false, nil
+}
+
+// maxBack is how many clusters, at least, Seek can go back over in a file
+// without Cues to find a key frame.
+const maxBack = 256
+
+// scanClusters walks the cluster headers from the first cluster and
+// returns the offsets of the last ones starting at or before target, no
+// more than 2*maxBack. It is never empty: the first cluster always counts.
+func (rd *Reader) scanClusters(target int64) []int64 {
+	er := rd.er
+	best := []int64{rd.firstClu}
 	if er.SeekTo(rd.firstClu) != nil {
 		return best
 	}
@@ -1238,21 +1302,22 @@ func (rd *Reader) scanClusters(target int64) int64 {
 			}
 			continue
 		}
-		// The cluster Timestamp is its first child in practice.
-		c, err := er.Next()
+		ms, ok, err := rd.clusterTime(e)
 		if err != nil {
+			if e.Size < 0 || er.SeekTo(e.End()) != nil {
+				return best
+			}
+			continue // damaged inside: its size leads on to the next one
+		}
+		if ok && ms > target {
 			return best
 		}
-		if c.ID == idTimestamp {
-			p, err := er.Payload(c, 8)
-			if err != nil {
-				return best
+		if e.Offset != best[len(best)-1] {
+			if len(best) == 2*maxBack {
+				best = append(best[:0], best[maxBack:]...)
 			}
-			if int64(readUint(p)) > target {
-				return best
-			}
+			best = append(best, e.Offset)
 		}
-		best = e.Offset
 		if e.Size < 0 {
 			// Unknown-size cluster: walk its children to find the next one.
 			for {

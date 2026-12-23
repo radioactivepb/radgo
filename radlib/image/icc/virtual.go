@@ -1,6 +1,11 @@
 package icc
 
-import "sync"
+import (
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+)
 
 func newVirtual(version uint32, class, space, pcs Signature, desc string) *Profile {
 	return &Profile{Version: version, Class: class, ColorSpace: space, PCS: pcs,
@@ -64,9 +69,37 @@ func rgbToXYZMatrix(white xyY, r, g, b xyY) (mat3, bool) {
 	return brad.mul(m), true
 }
 
-// NewRGB builds a matrix/TRC display profile from a white point and
-// primaries given as CIE xy chromaticities and one transfer curve per
-// channel, as LittleCMS's cmsCreateRGBProfile does.
+// NewRGB returns a matrix/TRC display profile with the given white point
+// and red, green and blue primaries (CIE 1931 x, y chromaticities) and a
+// pure power-law decoding exponent per channel (red, green, blue), as
+// LittleCMS's cmsCreateRGBProfile with cmsBuildGamma curves makes. Image
+// formats that describe their colour space this way use it: BMP
+// calibrated RGB (image/bmp Info.Profile), PNG cHRM and gAMA.
+//
+// It returns an error when a value is not finite, a y is not positive,
+// an exponent is not positive, or the primaries are collinear (no matrix
+// exists).
+func NewRGB(white, red, green, blue [2]float64, gamma [3]float64) (*Profile, error) {
+	for _, v := range [][2]float64{white, red, green, blue} {
+		if !finite(v[0]) || !finite(v[1]) || !(v[1] > 0) {
+			return nil, fmt.Errorf("icc: NewRGB: bad chromaticity %v", v)
+		}
+	}
+	for _, g := range gamma {
+		if !finite(g) || !(g > 0) {
+			return nil, fmt.Errorf("icc: NewRGB: bad gamma %v", g)
+		}
+	}
+	w := xyY{white[0], white[1], 1}
+	r, g, b := xyY{red[0], red[1], 1}, xyY{green[0], green[1], 1}, xyY{blue[0], blue[1], 1}
+	if _, ok := rgbToXYZMatrix(w, r, g, b); !ok {
+		return nil, errors.New("icc: NewRGB: primaries have no RGB to XYZ matrix")
+	}
+	return newRGB("RGB built-in", w, r, g, b,
+		[3]*curve{gammaCurve(gamma[0]), gammaCurve(gamma[1]), gammaCurve(gamma[2])}), nil
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 func newRGB(desc string, white, r, g, b xyY, trc [3]*curve) *Profile {
 	p := newVirtual(0x04400000, ClassDisplay, SpaceRGB, SpaceXYZ, desc)
 	p.set("wtpt", typXYZ, d50)

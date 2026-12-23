@@ -1,0 +1,188 @@
+package widget
+
+// A press moves the focus without scrolling: the content must stay
+// under the pointer until the release (#168).
+
+import (
+	"fmt"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// cutView puts w between two fillers in a ScrollView and scrolls so the
+// view's edge cuts w, leaving show pixels of it: at the bottom edge, or
+// at the top edge.
+func cutView(t *testing.T, w Widget, show float64, top bool) (*Root, *ScrollView) {
+	t.Helper()
+	sv := NewScrollView(Column(&tallBox{want: 400}, w, &tallBox{want: 400}))
+	r, _ := newTestRoot(t, 300, 200, sv)
+	rc := w.WidgetBase().WindowRect()
+	y := rc.Y - (200 - show)
+	if top {
+		y = rc.Y + rc.H - show
+	}
+	sv.ScrollTo(gfx.Point{Y: y})
+	r.Layout()
+	return r, sv
+}
+
+// visible is a point in the middle of w's part inside the 200 high window.
+func visible(w Widget) gfx.Point {
+	rc := w.WidgetBase().WindowRect()
+	return gfx.Point{X: rc.X + 20, Y: (max(rc.Y, 0) + min(rc.Y+rc.H, 200)) / 2}
+}
+
+func unmoved(t *testing.T, sv *ScrollView, was gfx.Point) {
+	t.Helper()
+	if got := sv.Offset(); got != was {
+		t.Errorf("the content moved: offset %v, was %v", got, was)
+	}
+}
+
+func TestPressOnCutControlClicks(t *testing.T) {
+	for _, top := range []bool{false, true} {
+		var sw *Switch
+		var b *Button
+		n := 0
+		sw = NewSwitch("Wifi", func(bool) { n++ })
+		b = NewButton("Go", func() { n++ })
+		for _, w := range []Widget{sw, b} {
+			t.Run(fmt.Sprintf("%T top=%v", w, top), func(t *testing.T) {
+				n = 0
+				r, sv := cutView(t, w, 10, top)
+				was, p := sv.Offset(), visible(w)
+				click(r, p.X, p.Y)
+				if n != 1 {
+					t.Errorf("activated %d times, want 1", n)
+				}
+				if r.Focus() != w {
+					t.Errorf("focus is %T", r.Focus())
+				}
+				unmoved(t, sv, was)
+			})
+		}
+	}
+}
+
+func TestPressOnCutListPicksRowUnderPointer(t *testing.T) {
+	l := NewList(20, func(i int) string { return fmt.Sprint("row ", i) })
+	l.RowHeight = 30
+	r, sv := cutView(t, Column(l), 100, false)
+	was := sv.Offset()
+	rc := l.WindowRect()
+	// The middle of the third row.
+	click(r, rc.X+20, rc.Y+75)
+	if got := l.Selected(); len(got) != 1 || got[0] != 2 {
+		t.Errorf("selected %v, want [2] (list %v)", got, rc)
+	}
+	unmoved(t, sv, was)
+}
+
+func TestPressOnCutTextFieldPutsCaretThere(t *testing.T) {
+	f := NewTextField("")
+	f.SetText("abcdefghij")
+	r, sv := cutView(t, f, 20, false)
+	was := sv.Offset()
+	x, y := f.textOrigin()
+	rc := f.WindowRect()
+	px := rc.X + x + caretX(f, 4)
+	py := (rc.Y + 200) / 2
+	want := f.ed.lay.Index(px-rc.X-x, py-rc.Y-y)
+	click(r, px, py)
+	if got := f.ed.caret; got != want || want != 4 {
+		t.Errorf("caret at %d, want %d", got, want)
+	}
+	unmoved(t, sv, was)
+}
+
+func TestKeyboardAndProgramFocusStillScroll(t *testing.T) {
+	for name, move := range map[string]func(*Root, Widget){
+		"Tab":      func(r *Root, _ Widget) { press(r, window.KeyTab, 0) },
+		"SetFocus": func(r *Root, w Widget) { r.SetFocus(w) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := NewButton("Go", nil)
+			r, sv := cutView(t, b, 10, false)
+			was := sv.Offset()
+			move(r, b)
+			r.Layout()
+			if rc := b.WindowRect(); r.Focus() != Widget(b) || rc.Y+rc.H > 200 {
+				t.Errorf("focus %T, rect %v, offset %v was %v", r.Focus(), rc, sv.Offset(), was)
+			}
+		})
+	}
+}
+
+func TestPressOnCutSpinArrowKeepsContent(t *testing.T) {
+	s := NewSpinBox(0, 10, 5, 1, nil)
+	r, sv := cutView(t, s, 14, false)
+	was := sv.Offset()
+	up, _ := s.arrows()
+	rc := s.WindowRect()
+	click(r, rc.X+up.X+up.W/2, rc.Y+up.Y+up.H/2)
+	if s.Value() != 6 {
+		t.Errorf("value %v, want 6", s.Value())
+	}
+	if r.Focus() != Widget(s.field) {
+		t.Errorf("focus is %T", r.Focus())
+	}
+	unmoved(t, sv, was)
+}
+
+func TestDoubleClickCellEditKeepsContent(t *testing.T) {
+	tb := NewTable([]TableColumn{{Title: "A"}}, 3, func(row, col int) string { return "x" })
+	tb.OnEdit = func(int, int, string) bool { return true }
+	r, sv := cutView(t, tb, 200, false)
+	rc := tb.List().WindowRect()
+	// Leave the first row cut by the bottom edge.
+	sv.ScrollTo(gfx.Point{Y: sv.Offset().Y + rc.Y - 190})
+	r.Layout()
+	was := sv.Offset()
+	p := visible(tb.List())
+	click(r, p.X, p.Y)
+	click(r, p.X, p.Y)
+	if row, _ := tb.EditingCell(); row != 0 {
+		t.Fatalf("editing row %d, want 0", row)
+	}
+	unmoved(t, sv, was)
+}
+
+func TestPressOutsidePopupDoesNotScrollToOwner(t *testing.T) {
+	b := NewButton("Go", nil)
+	r, sv := cutView(t, b, 10, false)
+	p := visible(b)
+	click(r, p.X, p.Y)
+	r.PopupMenu([]*MenuItem{{Label: "a"}}, gfx.Point{X: 200, Y: 20}, nil)
+	r.Layout()
+	was := sv.Offset()
+	click(r, 20, 20) // closes the menu, which gives the focus back
+	if r.Focus() != Widget(b) {
+		t.Errorf("focus is %T", r.Focus())
+	}
+	unmoved(t, sv, was)
+}
+
+// caretX is where the caret before character i is, in text coordinates.
+func caretX(f *TextField, i int) float64 {
+	x, _, _ := f.ed.lay.Caret(i)
+	return x
+}
+
+func TestDoubleClickShortcutRowKeepsContent(t *testing.T) {
+	e := NewShortcutEditor(NewKeymap(NewAction("save", "Save", func() {})))
+	r, sv := cutView(t, e, 200, false)
+	rc := e.table.List().WindowRect()
+	// Leave the first row cut by the top edge, the editor's top above it.
+	sv.ScrollTo(gfx.Point{Y: sv.Offset().Y + rc.Y + 10})
+	r.Layout()
+	was := sv.Offset()
+	p := gfx.Point{X: rc.X + 20, Y: 8}
+	click(r, p.X, p.Y)
+	click(r, p.X, p.Y)
+	if r.Focus() != Widget(e.rec) {
+		t.Fatalf("focus is %T, want the recorder", r.Focus())
+	}
+	unmoved(t, sv, was)
+}

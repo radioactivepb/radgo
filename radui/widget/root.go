@@ -331,6 +331,9 @@ type Root struct {
 	// what they count does not depend on how fast the machine runs.
 	clock func() time.Time
 
+	// pressing is set while a press of a button or finger is handled.
+	pressing bool
+
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
@@ -770,7 +773,8 @@ func (r *Root) Pop(l *Layer) {
 	r.dirty = true
 	if p := l.prevFocus; p != nil && (focusIn || (r.focus == nil && !l.cleared)) &&
 		canFocus(p, r) && r.inScope(p) {
-		r.setFocus(p)
+		// A press outside a popup closes it: that must not scroll.
+		r.setFocusReveal(p, !r.pressing)
 	}
 	l.prevFocus, l.cleared = nil, false
 	r.publishTitleBar()
@@ -793,15 +797,29 @@ func (r *Root) Focus() Widget { return r.focus }
 // inside an event handler (see Handle) that happens when the handler
 // returns instead. Clearing the focus while a layer has the keyboard is
 // on purpose: Pop of that layer then leaves the focus cleared.
-func (r *Root) SetFocus(w Widget) {
+//
+// Every ScrollView around w scrolls to show it. A press of a pointer
+// button or finger moves the focus without scrolling.
+func (r *Root) SetFocus(w Widget) { r.userFocus(w, true) }
+
+// pressFocus is SetFocus for the moves a press makes, by the Root or by
+// a widget's own handling of it. Scrolling then would move the content
+// under the pointer before the release, which would miss what was
+// pressed (#168). Outside a press it scrolls as SetFocus does, so a
+// method reached both ways (an editor opened by a double click or F2)
+// can call it.
+func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
+
+// userFocus is SetFocus; reveal as for setFocusReveal.
+func (r *Root) userFocus(w Widget, reveal bool) {
 	if c := r.dialogRootOf(w); c != nil {
-		c.SetFocus(w) // a widget in one of r's dialog windows
+		c.userFocus(w, reveal) // a widget in one of r's dialog windows
 		return
 	}
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
 	}
-	r.setFocus(w)
+	r.setFocusReveal(w, reveal)
 }
 
 // keyLayer returns the top layer that takes the keyboard, or nil.
@@ -819,8 +837,9 @@ func (r *Root) keyLayer() *Layer {
 func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
 
 // setFocusReveal is setFocus; reveal says whether the scrolling ancestors
-// scroll to show w. A focus move the user did not ask for (a List
-// taking it from a row that scrolled away) passes false.
+// scroll to show w. A press (see pressFocus) and a focus move the user
+// did not ask for (a List taking it from a row that scrolled away) pass
+// false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w == r.focus {
 		return
@@ -2685,6 +2704,8 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		return
 	}
 	if pressed {
+		defer func(was bool) { r.pressing = was }(r.pressing)
+		r.pressing = true
 		first := r.buttons == 0
 		r.buttons |= bit
 		lc := &r.lastClick
@@ -2721,7 +2742,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		// purpose, so Pop of the layer still restores the saved focus.
 		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) {
 			if f != nil {
-				r.SetFocus(f)
+				r.pressFocus(f)
 			} else {
 				r.setFocus(nil)
 			}

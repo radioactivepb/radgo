@@ -172,6 +172,37 @@ func TestLoadEnvFile(t *testing.T) {
 	}
 }
 
+// fontconfig looks a relative include up in $FONTCONFIG_PATH and then in
+// its built-in directory, so a top-level file elsewhere that includes the
+// system's gets the system's conf.d (#153).
+func TestLoadIncludeSystemDir(t *testing.T) {
+	if systemConfigDirs(runtime.GOOS) == nil {
+		t.Skip("no built-in configuration directory")
+	}
+	// The first system directory is /etc/fonts only on some systems.
+	sys := strings.TrimPrefix(systemConfigDirs(runtime.GOOS)[0], "/")
+	fsys := fstest.MapFS{
+		"tmp/x/fonts.conf": conf(`<include>/` + sys + `/fonts.conf</include>
+			<include>both.conf</include><include>path.conf</include><include>beside.conf</include>`),
+		"tmp/x/both.conf":         conf(`<dir>/top</dir>`),
+		"tmp/x/beside.conf":       conf(`<dir>/beside</dir>`),
+		sys + "/fonts.conf":       conf(`<include ignore_missing="yes">conf.d</include>`),
+		sys + "/conf.d/10-a.conf": conf(`<dir>/confd</dir>`),
+		sys + "/both.conf":        conf(`<dir>/system</dir>`),
+		sys + "/path.conf":        conf(`<dir>/system-not-path</dir>`),
+		"cfg/path.conf":           conf(`<dir>/path</dir>`),
+	}
+	c, err := Load(&Options{FS: fsys, File: "/tmp/x/fonts.conf", Getenv: env(map[string]string{"FONTCONFIG_PATH": "/cfg"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The top-level file's directory comes last: only beside.conf is
+	// found there.
+	if got, want := c.Dirs(), []string{"/confd", "/system", "/path", "/beside"}; !slices.Equal(got, want) {
+		t.Errorf("Dirs = %q, want %q (Skipped: %q)", got, want, c.Skipped())
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	fsys := fstest.MapFS{
 		"bad.conf":   {Data: []byte("<fontconfig><dir>")},

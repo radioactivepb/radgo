@@ -153,7 +153,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds); the object map and class section CRCs are not, because the
-// seeds Write uses for them are unverified (see PROVENANCE.md).
+// spec does not give theirs (see PROVENANCE.md).
 //
 // Read reads all of r into memory first. It is safe for concurrent
 // use.

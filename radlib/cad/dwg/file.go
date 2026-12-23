@@ -26,54 +26,6 @@ var (
 // code page reads the same way.
 const codePage = 30
 
-// fileLayout holds the choices the spec leaves open. The calibration
-// test writes files with other values so that a black-box check in
-// AutoCAD can settle them; see PROVENANCE.md.
-type fileLayout struct {
-	// objMapSeed seeds each object map section's CRC, computed over
-	// the section's size and data (§23.1 p. 243 gives neither).
-	objMapSeed uint16
-	// imageSize is the "overall size" written in the empty preview
-	// area (§14.2 p. 90 does not say what it counts); negative means
-	// no preview area and an image seeker of 0.
-	imageSize int
-	// layerOnBits is the value of the layer's "on" bit (2) for a layer
-	// that is on. §20.4.54 p. 161 says the R2000 field "contains ...
-	// on (2 bit)", so the bit is set by default; the R14 LAYER example
-	// (p. 162), whose separate "On" field is 0 for a visible layer, is
-	// the reason the calibration set has a variant with it clear.
-	layerOnBits int
-	// layerUnknownHandle writes the trailing "Unknown handle (hard
-	// pointer)" of LAYER (§20.4.54 p. 162) as a null handle; the R14
-	// example has none, and no R2000 example exists.
-	layerUnknownHandle bool
-	// classesSeed seeds the classes section CRC; §10.1 p. 84 does not
-	// give it (0xC0C1 by analogy with the header section).
-	classesSeed uint16
-	// secondHeader writes the R13-R15 second file header (§26
-	// pp. 256-258) with the assumptions listed at secondHeader.
-	secondHeader bool
-	// noHatch rejects HATCH entities (ErrUnsupported), the fallback if
-	// the HATCH class record proves wrong.
-	noHatch bool
-	// mlineLtIndex is the MLINESTYLE element linetype index for
-	// BYLAYER (§20.4.73 p. 186 does not give the indexing).
-	mlineLtIndex int
-	// entityLw and layerLw, when set, replace the lineweight code of
-	// entity i or of a layer; only the calibration test sets them.
-	entityLw func(i int) (byte, bool)
-	layerLw  func(name string) (int, bool)
-}
-
-var defaultLayout = fileLayout{
-	objMapSeed:   crcSeedSection,
-	imageSize:    1,
-	layerOnBits:  0,
-	classesSeed:  crcSeedSection,
-	mlineLtIndex: 32767,
-	secondHeader: true,
-}
-
 // Classes used by this package. DWG gives these object types numbers
 // from 500 up through the class section (§20.3 pp. 105-106).
 const (
@@ -83,25 +35,22 @@ const (
 	numClasses
 )
 
-// classDef is a class section record (§10.1 p. 84). The DXF names are
-// the object names of Autodesk's DXF Reference and the C++ names its
-// subclass markers; the spec does not list these classes (see
-// PROVENANCE.md).
+// classDef is a class section record (§10.1 p. 84). The spec does not
+// list these classes; AutoCAD writes the same names (PROVENANCE.md,
+// "Observed").
 type classDef struct {
 	dxf, cpp string
-	entity   bool
 }
 
 var classDefs = [numClasses]classDef{
-	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault", false},
-	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder", false},
-	classLayout:      {"LAYOUT", "AcDbLayout", false},
+	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"},
+	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder"},
+	classLayout:      {"LAYOUT", "AcDbLayout"},
 }
 
 // builder collects the objects of one file.
 type builder struct {
 	d    *drawing.Drawing
-	lay  fileLayout
 	h    fixedHandles
 	next uint64
 	objs []objRec
@@ -234,9 +183,9 @@ func (b *builder) styleFor(name string) uint64 {
 }
 
 // build encodes d as a complete R2000 file.
-func build(d *drawing.Drawing, lay fileLayout) ([]byte, error) {
+func build(d *drawing.Drawing) ([]byte, error) {
 	b := &builder{
-		d: d, lay: lay,
+		d:      d,
 		layers: map[string]uint64{}, ltypes: map[string]uint64{}, styles: map[string]uint64{},
 	}
 	h := &b.h
@@ -407,10 +356,8 @@ func guid(p []byte) string {
 }
 
 // assemble lays the sections out in the R13C3-R15 order (§3.1 p. 19):
-// file header, header variables, classes, padding, objects, object
-// map, the unknown section, the template (MEASUREMENT) data and the
-// preview area. The second file header (§26) is written only when
-// fileLayout.secondHeader is set; see PROVENANCE.md.
+// file header, header variables, classes, objects, object map, second
+// file header, template (MEASUREMENT) data and preview area.
 func (b *builder) assemble() ([]byte, error) {
 	d := b.d
 	sort.Slice(b.objs, func(i, j int) bool { return b.objs[i].handle < b.objs[j].handle })
@@ -444,24 +391,20 @@ func (b *builder) assemble() ([]byte, error) {
 		guidFP:   guid(sum[:16]),
 		guidVer:  guid(sum[16:]),
 	})
-	header := sizedSection(sentHeaderStart, sentHeaderEnd, hv.bytes(), crcSeedSection)
+	header := sizedSection(sentHeaderStart, sentHeaderEnd, hv.bytes())
 
 	// Classes section (§10.1 p. 84).
 	var cw bitWriter
 	for i, c := range classDefs {
 		cw.bs(int16(500 + i))
-		cw.bs(0) // version / proxy flags (see PROVENANCE)
+		cw.bs(0) // version / proxy flags
 		cw.text([]byte("ObjectDBX Classes"))
 		cw.text([]byte(c.cpp))
 		cw.text([]byte(c.dxf))
 		cw.bit(false) // was a zombie
-		if c.entity {
-			cw.bs(0x1F2)
-		} else {
-			cw.bs(0x1F3)
-		}
+		cw.bs(0x1F3)  // not an entity class
 	}
-	classes := sizedSection(sentClassesStart, sentClassesEnd, cw.bytes(), b.lay.classesSeed)
+	classes := sizedSection(sentClassesStart, sentClassesEnd, cw.bytes())
 
 	const fileHeaderSize = 0x15 + 4 + 5*9 + 2 + 16
 	pos := fileHeaderSize
@@ -495,7 +438,7 @@ func (b *builder) assemble() ([]byte, error) {
 		size := len(sec) + 2
 		s := []byte{byte(size >> 8), byte(size)}
 		s = append(s, sec...)
-		crc := crc8(b.lay.objMapSeed, s)
+		crc := crc8(crcSeedSection, s)
 		omap = append(omap, s...)
 		omap = append(omap, byte(crc>>8), byte(crc))
 		sec = sec[:0]
@@ -528,13 +471,10 @@ func (b *builder) assemble() ([]byte, error) {
 	start = append(start, 0, 0, 0, 0)                      // image seeker, set below
 	start = append(start, 0, 0)                            // maintenance version
 	start = append(start, codePage&0xFF, codePage>>8)
-	var second []byte
-	if b.lay.secondHeader {
-		h := &b.h
-		second = secondHeader(pos, start, recs, [14]uint64{b.next + 1, h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl,
-			h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl, h.dictNamed, h.dictMline, h.dictGroup})
-		pos += len(second)
-	}
+	h := &b.h
+	second := secondHeader(pos, start, recs, [14]uint64{b.next + 1, h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl,
+		h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl, h.dictNamed, h.dictMline, h.dictGroup})
+	pos += len(second)
 
 	// Template data (§22 p. 242): a zero-length description and
 	// MEASUREMENT.
@@ -542,17 +482,14 @@ func (b *builder) assemble() ([]byte, error) {
 	tmplAt := pos
 	pos += len(tmpl)
 
-	// Preview area (§14.2 pp. 90-91) holding no images.
-	var image []byte
-	imageAt := 0
-	if b.lay.imageSize >= 0 {
-		imageAt = pos
-		image = append(image, sentImageStart[:]...)
-		image = binaryLE32(image, uint32(b.lay.imageSize))
-		image = append(image, 0) // images present
-		image = append(image, sentImageEnd[:]...)
-		pos += len(image)
-	}
+	// Preview area (§14.2 pp. 90-91) holding no images. The size counts
+	// the bytes from the end of the size to the end sentinel.
+	imageAt := pos
+	image := append([]byte{}, sentImageStart[:]...)
+	image = binaryLE32(image, 1)
+	image = append(image, 0) // images present
+	image = append(image, sentImageEnd[:]...)
+	pos += len(image)
 
 	// File header (§3.2 pp. 19-21).
 	recs[4] = [2]int{tmplAt, len(tmpl)}
@@ -587,13 +524,14 @@ func (b *builder) assemble() ([]byte, error) {
 
 // sizedSection frames data as the header and classes sections are
 // framed: start sentinel, RL size of the data, the data, a CRC seeded
-// with 0xC0C1 over the size and data (§9 p. 80; the classes section
-// is taken to work the same way, see PROVENANCE.md), end sentinel.
-func sizedSection(start, end [16]byte, data []byte, seed uint16) []byte {
+// with 0xC0C1 over the size and data (§9 p. 80; the spec does not say
+// that the classes section works the same way, but AutoCAD's does, see
+// PROVENANCE.md), end sentinel.
+func sizedSection(start, end [16]byte, data []byte) []byte {
 	out := append([]byte{}, start[:]...)
 	body := binaryLE32(nil, uint32(len(data)))
 	body = append(body, data...)
-	crc := crc8(seed, body)
+	crc := crc8(crcSeedSection, body)
 	out = append(out, body...)
 	out = append(out, byte(crc), byte(crc>>8))
 	return append(out, end[:]...)

@@ -174,7 +174,7 @@ func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
 	if err := check(d); err != nil {
 		return nil, err
 	}
-	return build(d, defaultLayout)
+	return build(d)
 }
 
 func finite(f ...float64) bool {

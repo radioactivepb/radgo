@@ -94,6 +94,8 @@ const langConf = `<fontconfig>
   <edit name="family" mode="prepend"><string>Test Arabic</string></edit></match>
 <match><test name="family"><string>monospace</string></test>
   <edit name="family" mode="prepend"><string>Test Arabic</string></edit></match>
+<match><test name="lang"><string>ja</string></test><test name="family"><string>sans-serif</string></test>
+  <edit name="family" mode="prepend"><string>Test Kana</string></edit></match>
 <alias><family>sans-serif</family><prefer><family>Test Sans</family><family>Test Japanese</family></prefer></alias>
 <alias><family>monospace</family><prefer><family>Test Mono</family></prefer></alias>
 </fontconfig>`
@@ -107,6 +109,7 @@ func TestPreferredLang(t *testing.T) {
 	arabic := []uint16{' ', ' ', 0x600, 0x6ff}
 	for name, ranges := range map[string][]uint16{
 		"Test Sans": latin, "Test Mono": latin, "Test Arabic": arabic, "Bound Arabic": arabic,
+		"Test Kana":     {' ', '~', 0x3000, 0x30ff, 0x4e00, 0x9fff},
 		"Test Japanese": {' ', '~', 0x3000, 0x30ff, 0x4e00, 0x9fff},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name+".ttf"), makeFont(name, ranges...), 0o644); err != nil {
@@ -114,8 +117,8 @@ func TestPreferredLang(t *testing.T) {
 		}
 	}
 	fonts := Scan(dir)
-	if len(fonts) != 5 {
-		t.Fatalf("%d fonts, want 5", len(fonts))
+	if len(fonts) != 6 {
+		t.Fatalf("%d fonts, want 6", len(fonts))
 	}
 	conf := strings.ReplaceAll(langConf, "%DIR%", dir)
 	cfg, err := fontconfig.Parse("/etc/fonts/fonts.conf", []byte(conf))
@@ -140,8 +143,9 @@ func TestPreferredLang(t *testing.T) {
 		{"monospace", "en", "Test Mono", ""},
 		{"sans-serif", "ar", "Test Arabic", ""},
 		{"monospace", "ar", "Test Arabic", ""},
-		{"sans-serif", "ja", "Test Japanese", ""},
+		{"sans-serif", "ja", "Test Kana", ""},
 		{"Unknown", "en", "Test Sans", ""},
+		{"sans-serif", "ja-JP", "Test Kana", ""}, // a rule for "ja"
 		// A family asked for, and one bound to it as strongly, whatever
 		// its languages.
 		{"Test Arabic", "en", "Test Arabic", ""},
@@ -157,7 +161,7 @@ func TestPreferredLang(t *testing.T) {
 		if fcMatch == "" {
 			continue
 		}
-		lang := fontconfig.NormalizeLang(tc.lang)
+		lang := configLang(fontconfig.NormalizeLang(tc.lang))
 		cmd := exec.Command(fcMatch, "--format", "%{family[0]}", strings.ReplaceAll(tc.family, "-", `\-`)+":lang="+lang)
 		cmd.Env = append(os.Environ(), "FC_LANG="+lang, "FONTCONFIG_FILE="+file)
 		out, err := cmd.Output()
@@ -184,7 +188,8 @@ func TestPreferredLang(t *testing.T) {
 func TestLocaleLang(t *testing.T) {
 	for _, tc := range []struct{ all, lang, want string }{
 		{"", "", "en"}, {"", "C", "en"}, {"", "C.UTF-8", "en"}, {"POSIX", "de_DE.UTF-8", "en"},
-		{"", "de_DE.UTF-8", "de-de"}, {"ja_JP", "C", "ja-jp"},
+		{"", "de_DE.UTF-8", "de-de"}, {"ja_JP", "C", "ja-jp"}, {"", "c", "en"}, {"", "/usr/x", "en"},
+		{"UTF-8", "de_DE", "de-de"}, {"", "UTF-8", "en"},
 	} {
 		t.Setenv("FC_LANG", "")
 		t.Setenv("LC_CTYPE", "")
@@ -196,9 +201,44 @@ func TestLocaleLang(t *testing.T) {
 	}
 }
 
+// TestConfigLang compares the languages of locales with fontconfig's own.
+func TestConfigLang(t *testing.T) {
+	bin := ""
+	if usesFontconfig(runtime.GOOS) {
+		bin, _ = exec.LookPath("fc-pattern")
+	}
+	for in, want := range map[string]string{
+		"ja_JP": "ja", "ar_EG": "ar", "en_US": "en", "sr_RS@latin": "sr", "nb_NO": "nb", "fil_PH": "fil", "pa_IN": "pa",
+		"pa_PK": "pa-pk", "zh_CN": "zh-cn", "zh_HK": "zh-hk", "zh_MO": "zh-mo", "zh_SG": "zh-sg", "zh_TW": "zh-tw",
+		"az_AZ": "az-az", "az_IR": "az-ir", "ber_DZ": "ber-dz", "ber_MA": "ber-ma", "ku_AM": "ku-am", "ku_IQ": "ku-iq",
+		"ku_IR": "ku-ir", "ku_TR": "ku-tr", "mn_CN": "mn-cn", "mn_MN": "mn-mn", "pap_AN": "pap-an", "pap_AW": "pap-aw",
+		"ps_AF": "ps-af", "ps_PK": "ps-pk", "ti_ER": "ti-er", "ti_ET": "ti-et", "und_zsye": "und-zsye",
+	} {
+		if got := configLang(fontconfig.NormalizeLang(in)); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+		if bin == "" || testing.Short() {
+			continue
+		}
+		cmd := exec.Command(bin, "-c", "--format", "%{lang}", "Foo")
+		cmd.Env = append(os.Environ(), "FC_LANG="+in, "FONTCONFIG_FILE=/dev/null")
+		if out, err := cmd.Output(); err != nil || !strings.EqualFold(string(out), want) {
+			t.Errorf("%s: fontconfig gives %q, %v; want %q", in, out, err, want)
+		}
+	}
+	// BCP 47 tags with a script, which no locale has.
+	for in, want := range map[string]string{
+		"zh-hant": "zh-tw", "zh-hans": "zh-cn", "zh-hant-hk": "zh-hk", "zh-hans-hk": "zh-cn", "sr-latn-rs": "sr", "a": "", "": "",
+	} {
+		if got := configLang(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestLangLetters(t *testing.T) {
 	for lang, script := range map[string]string{
-		"en": "Latn", "xx": "Latn", "dv": "Thaa", "en-us": "Latn", "sr": "Cyrl", "sr-latn": "Latn", "ja": "Jpan", "ko-kr": "Kore",
+		"en": "Latn", "xx": "Latn", "dv": "Thaa", "ff-adlm": "Latn", "cmn-tw": "Hant", "en-us": "Latn", "sr": "Cyrl", "sr-latn": "Latn", "ja": "Jpan", "ko-kr": "Kore",
 		"zh-cn": "Hans", "zh": "Hans", "zh-tw": "Hant", "zh-hk": "Hant", "fa": "Arab", "pa-pk": "Arab", "he": "Hebr",
 	} {
 		if got := langLetters(lang); got == "" || got != scriptLetters[script] {

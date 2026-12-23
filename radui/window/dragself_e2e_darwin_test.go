@@ -51,6 +51,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		var (
 			evs     []Event
 			started bool
+			pressed bool // as the app was told: a flick's release waits behind its moves
 			accept  string
 			longest time.Duration
 		)
@@ -62,8 +63,10 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 				for ev := range polled {
 					evs = append(evs, ev)
 					switch e := ev.(type) {
+					case ButtonEvent:
+						pressed = e.Pressed
 					case PointerEvent:
-						if e.Kind == PointerMove && !started && len(cw.held) > 0 {
+						if e.Kind == PointerMove && !started && pressed {
 							started = w.StartDrag(map[string][]byte{"text/plain": []byte("row"), "image/png": pic.Bytes()})
 							if !started {
 								t.Error("StartDrag refused")
@@ -79,25 +82,31 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		}
 		run(500 * time.Millisecond)
 		from, to, out := at(100, 60), at(300, 200), at(520, 150)
+		// AppKit takes up to a second on a slow Mac to hand a drag back, so
+		// these stay over the window for longer before the release.
+		back := [][2]float64{from, out, at(200, 200), at(300, 100), at(200, 100), at(250, 150), to}
 		for _, tc := range []struct {
 			name   string
 			path   [][2]float64
 			accept string
 			data   string
 			enters int
-			given  int // sessions of AppKit's
+			given  int  // sessions of AppKit's
+			atOnce bool // released before the app may have the drag back
 		}{
-			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0},
-			{"picture", [][2]float64{from, at(130, 80), to}, "image/png", pic.String(), 1, 0},
-			{"refused", [][2]float64{from, at(130, 80), to}, "", "", 1, 0},
-			{"out and back", [][2]float64{from, out, to}, utf8, "row", 2, 1},
-			{"out and back, refused", [][2]float64{from, out, to}, "", "", 2, 1},
-			{"out and back twice", [][2]float64{from, out, at(200, 200), out, to}, utf8, "row", 3, 2},
+			{"text", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
+			{"picture", [][2]float64{from, at(130, 80), to}, "image/png", pic.String(), 1, 0, false},
+			{"refused", [][2]float64{from, at(130, 80), to}, "", "", 1, 0, false},
+			{"out and back", back, utf8, "row", 2, 1, false},
+			{"out and back, refused", back, "", "", 2, 1, false},
+			{"out and back, let go at once", [][2]float64{from, out, to}, utf8, "row", 2, 1, true},
+			{"out and back, refused at once", [][2]float64{from, out, to}, "", "", 2, 1, true},
+			{"out and back twice", [][2]float64{from, out, at(200, 200), at(300, 100), at(200, 100), at(250, 150), out, to}, utf8, "row", 3, 2, true},
 			// The end of the first session is told while the second runs.
 			// Inside for about 0.2 s: AppKit does not notice a visit of
 			// a few hundredths, and the app needs none then.
-			{"grazing the edge", [][2]float64{from, out, at(340, 150), out, at(530, 150), at(540, 155), at(530, 150), at(540, 155), to}, utf8, "row", 3, 2},
-			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0},
+			{"grazing the edge", [][2]float64{from, out, at(340, 150), out, at(530, 150), at(540, 155), at(530, 150), at(540, 155), to}, utf8, "row", 3, 2, true},
+			{"again", [][2]float64{from, at(130, 80), to}, utf8, "row", 1, 0, false},
 		} {
 			evs, started, longest, accept = nil, false, 0, tc.accept
 			sessions := cw.b.dnd.sessions
@@ -123,7 +132,7 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 					drops = append(drops, e)
 				}
 			}
-			if enters != tc.enters || moves < 3 {
+			if enters != tc.enters || moves < 3 && !tc.atOnce {
 				t.Errorf("%s: entered %d times, then %d moves; want %d times and the drag followed", tc.name, enters, moves, tc.enters)
 			}
 			action := DragNone
@@ -168,37 +177,46 @@ func TestCocoaDragSelfE2E(t *testing.T) {
 		}
 
 		// Out to the menu bar, which takes nothing, and released at once:
-		// the session must not wait for another release.
-		evs, started, longest, accept = nil, false, 0, utf8
-		sessions := cw.b.dnd.sessions
-		bar := [2]float64{from[0] + 200, 3}
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			testutil.PostMouse(testutil.MouseMove, from[0], from[1])
-			time.Sleep(100 * time.Millisecond)
-			testutil.PostMouse(testutil.MouseDown, from[0], from[1])
-			time.Sleep(100 * time.Millisecond)
-			testutil.PostMouse(testutil.MouseDrag, from[0]+10, from[1])
-			testutil.PostMouse(testutil.MouseDrag, from[0]+100, from[1]/2)
-			testutil.PostMouse(testutil.MouseDrag, bar[0], bar[1])
-			testutil.PostMouse(testutil.MouseUp, bar[0], bar[1])
-			time.Sleep(1500 * time.Millisecond)
-		}()
-		for over := false; !over; {
-			run(20 * time.Millisecond)
-			select {
-			case <-done:
-				over = true
-			default:
+		// the session must not wait for another release. Without a rest
+		// after the first move the button is up before the app starts the
+		// drag, which may then never be AppKit's (#172).
+		for _, tc := range []struct {
+			name string
+			rest time.Duration
+		}{{"flick", 100 * time.Millisecond}, {"flick at once", 0}} {
+			evs, started, longest, accept = nil, false, 0, utf8
+			sessions := cw.b.dnd.sessions
+			bar := [2]float64{from[0] + 200, 3}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				testutil.PostMouse(testutil.MouseMove, from[0], from[1])
+				time.Sleep(100 * time.Millisecond)
+				testutil.PostMouse(testutil.MouseDown, from[0], from[1])
+				time.Sleep(100 * time.Millisecond)
+				testutil.PostMouse(testutil.MouseDrag, from[0]+10, from[1])
+				time.Sleep(tc.rest)
+				testutil.PostMouse(testutil.MouseDrag, from[0]+100, from[1]/2)
+				testutil.PostMouse(testutil.MouseDrag, bar[0], bar[1])
+				testutil.PostMouse(testutil.MouseUp, bar[0], bar[1])
+				time.Sleep(1500 * time.Millisecond)
+			}()
+			for over := false; !over; {
+				run(20 * time.Millisecond)
+				select {
+				case <-done:
+					over = true
+				default:
+				}
 			}
-		}
-		t.Logf("flick: the app's loop stood still for at most %v", longest)
-		if n := cw.b.dnd.sessions - sessions; n != 1 {
-			t.Errorf("flick: given to AppKit %d times, want 1", n)
-		}
-		if ends := findAll[DragEndEvent](evs); longest > time.Second || len(ends) != 1 || ends[0].Action != DragNone {
-			t.Errorf("flick: ends %+v, loop still for %v; want one end that nothing took", ends, longest)
+			n := cw.b.dnd.sessions - sessions
+			t.Logf("%s: started %v, given to AppKit %d times, the app's loop stood still for at most %v", tc.name, started, n, longest)
+			if n > 1 || n != 1 && tc.rest > 0 {
+				t.Errorf("%s: given to AppKit %d times, want 1", tc.name, n)
+			}
+			if ends := findAll[DragEndEvent](evs); longest > time.Second || len(ends) != 1 || ends[0].Action != DragNone {
+				t.Errorf("%s: ends %+v, loop still for %v; want one end that nothing took", tc.name, ends, longest)
+			}
 		}
 	})
 }

@@ -18,15 +18,23 @@ type Renderer struct {
 	Budget int
 
 	// NoGamma turns off gamma-correct coverage: glyph masks are blended
-	// as rasterized, linearly in sRGB values, as radui 0.2 drew them. By
-	// default the coverage of text drawn in one colour is adjusted for
+	// as rasterized, linearly in sRGB values, as radui 0.2 drew them.
+	// Otherwise the coverage of text drawn in one colour is adjusted for
 	// the colour's luminance so that light text on dark and dark text on
 	// light have the same stem weight (see "Text rendering" in the
 	// package documentation).
+	//
+	// While neither NoGamma nor NoStemDarkening is set, the system
+	// decides who gets which: on Linux and the BSDs light text gets
+	// neither, on Windows light text gets a softer gamma correction and
+	// dark text none, and nothing stem darkening, and on macOS strokes
+	// are widened as AppKit does instead of both. Setting one of the two
+	// leaves the other on for every colour, so set both for plain text.
 	NoGamma bool
 	// NoStemDarkening turns off stem darkening, the slight emboldening
 	// of text under 18 device pixels per em that keeps thin stems from
-	// looking grey. It is already off on macOS.
+	// looking grey. It is already off on macOS; for Windows, Linux and
+	// the BSDs see NoGamma.
 	NoStemDarkening bool
 
 	cache map[glyphKey]*list.Element
@@ -45,11 +53,17 @@ type glyphKey struct {
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
-	// none), bit 4 stem darkening.
+	// none), bit 4 stem darkening, bit 5 softened gamma. With bit 6,
+	// macOS's thickening, bits 0-3 are its level (macLevel) instead, and
+	// there is no gamma.
 	adj uint8
 }
 
-const adjDarken = 1 << 4
+const (
+	adjDarken = 1 << 4 // stem darkening (darkenAmount)
+	adjSoft   = 1 << 5 // softGamma of the gamma correction
+	adjMac    = 1 << 6 // macOS's thickening (macBold)
+)
 
 type cacheEntry struct {
 	key  glyphKey
@@ -117,13 +131,6 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if fg == (gfx.Color{}) {
 		fg = gfx.RGB(0, 0, 0)
 	}
-	var adj uint8
-	if !r.NoGamma {
-		adj = gammaLevel(fg, solid)
-	}
-	if solid && !r.NoStemDarkening && stemDarkenDefault {
-		adj |= adjDarken
-	}
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
@@ -138,6 +145,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	if size == 0 {
 		return
 	}
+	adj := r.adjustment(fg, solid)
 	for _, g := range run.Glyphs {
 		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
 		qx, qy := snapUnit(p.X), snapUnit(p.Y)
@@ -239,9 +247,14 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 	if k.adj&adjDarken != 0 {
 		bold = darkenAmount(k.font, ppem) / scale // font units
 	}
+	if k.adj&adjMac != 0 {
+		bold = macBold(ppem, k.adj&0xF) / scale
+	}
 	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
 	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
-	applyGamma(m, k.adj&0xF)
+	if k.adj&adjMac == 0 {
+		applyGamma(m, k.adj)
+	}
 	return m
 }
 

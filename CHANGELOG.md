@@ -23,6 +23,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 - widget, widget/dock: a floating panel's tab can be dragged out of its small window sideways, not only up or down. `TabBar.OnDragOut` is now also asked when the pointer is out of the window and more than one bar height past an end of the bar. So a tab of a docked group at the window's edge, pulled that far out sideways, now floats too, as it did above the window (#159).
+- widget/emojipicker: ":shortcode" completion offers the shortest shortcodes first, and those of one length in the picker's order, so ":thu" offers thumbs up before thumbs down and ":hea" the heart first (#165).
+- widget: a press of a mouse button, or a popover or menu opening, hides a widget's tooltip until the pointer has left the widget, so it no longer comes up over the popover that a click opened (#166).
 
 ## 0.3.0 (2026-12-22)
 

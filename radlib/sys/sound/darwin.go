@@ -750,11 +750,11 @@ func (b *queueStream) start() {
 		}
 		if !b.playing {
 			if b.started {
-				// What was written meanwhile goes in first: from here on
-				// new pieces go straight to the queue, behind it.
-				err := b.handAll()
+				err := call("pausing", frameworks.queuePause, frame().Int(b.queue))
 				if err == nil {
-					err = call("pausing", frameworks.queuePause, frame().Int(b.queue))
+					// What was written meanwhile goes in now: from here on
+					// new pieces go straight to the queue, behind it.
+					err = b.handAll()
 				}
 				if err != nil {
 					b.ev.lost(err)
@@ -770,7 +770,8 @@ func (b *queueStream) start() {
 			b.mu.Lock()
 		}
 		if err == nil && b.playing && !b.stale && !b.closed {
-			b.since = time.Now()
+			// Pieces that were taken before do not show that it plays.
+			b.since, b.taken = time.Now(), false
 			err = b.handAll() // what was written meanwhile
 			if err == nil {
 				return

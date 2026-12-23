@@ -197,3 +197,16 @@ func writeStorage(path, tmp string, storage uintptr, budget *dropBudget) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// processAlive reports whether process pid runs, also when it is another
+// user's and tells nothing.
+func processAlive(pid int) bool {
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return !errors.Is(err, syscall.Errno(win32.ERROR_INVALID_PARAMETER)) // no such process
+	}
+	defer syscall.CloseHandle(h)
+	// One that has ended can still be opened while others hold it.
+	r, err := syscall.WaitForSingleObject(h, 0)
+	return err != nil || r != syscall.WAIT_OBJECT_0
+}

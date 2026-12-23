@@ -230,6 +230,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	b.com = comInit() // for the file dialogs (#86); failure only makes them slower
 	b.msgWin = h
 	b.ole = oleInit() // drag and drop; off if the thread has another apartment
+	b.drops.alive = processAlive
 	return b, nil
 }
 

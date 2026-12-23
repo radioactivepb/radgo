@@ -701,6 +701,102 @@ func TestTooManyOpen(t *testing.T) {
 	}
 }
 
+// Without old versions, each replaced file makes room for the next one.
+func TestReplaceOnFullDisk(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		p := newMemPair(t, 1)
+		p.s.opt.KeepOld = -1
+		const files = 10
+		for i := range files {
+			p.save(p.a, fmt.Sprint("f", i), strings.Repeat("a", 50))
+		}
+		p.later()
+		for i := range files {
+			p.save(p.a, fmt.Sprint("f", i), strings.Repeat("b", 50))
+		}
+		p.save(p.a, "e-big", strings.Repeat("b", 500))
+		if late {
+			free := int64(60)
+			wrap := p.s.wrap
+			p.s.wrap = func(side Side, tr tree) tree {
+				if tr = wrap(side, tr); side == B {
+					tr = lateFull{tr, &free}
+				}
+				return tr
+			}
+			p.hook = func(side Side, op string, paths ...string) error {
+				if side == B && op == "remove" && strings.Contains(paths[0], "-h") {
+					free += 50
+				}
+				return nil
+			}
+		} else {
+			p.b.free = 60
+		}
+		r, err := p.later()
+		if !errors.Is(err, ErrDiskFull) || len(r.Done) != files || len(r.Failed) != 1 || r.Bytes != 50*files {
+			t.Errorf("late %v: Sync: %d bytes, %v, %v", late, r.Bytes, r.Failed, err)
+		}
+		p.want("f9", strings.Repeat("b", 50))
+	}
+}
+
+// An error that leaves open whether a folder is still there is not taken
+// for a folder that is gone.
+func TestFolderFlushUnclear(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "other", "o")
+	p.mkdir(p.a, "d")
+	p.save(p.a, "d/x", "one")
+	p.later()
+	p.a.removeAll("d/x")
+	errIO := errors.New("I/O error")
+	failing := false
+	p.hook = func(side Side, op string, paths ...string) error {
+		failing = failing || side == B && op == "syncdir" && paths[0] == "d" && p.b.files(false)["d/x"] == ""
+		if failing && paths[0] == "d" {
+			return errIO
+		}
+		return nil
+	}
+	if _, err := p.later(); !errors.Is(err, errIO) || !failing {
+		t.Errorf("Sync: %v", err)
+	}
+	if ok, err := p.s.st.has("d/x"); !ok || err != nil {
+		t.Errorf("d/x has a record: %v, %v", ok, err)
+	}
+	p.hook = nil
+	if _, err := p.later(); err != nil || len(p.b.files(false)) != 2 {
+		t.Errorf("Sync: %v, B:\n%s", err, show(p.b.files(false)))
+	}
+}
+
+// Without old versions, a file that a power cut may have damaged does not
+// replace the good copy.
+func TestDamagedSource(t *testing.T) {
+	for _, keep := range []time.Duration{-1, 0} {
+		p := newMemPair(t, 1)
+		p.s.opt.KeepOld = keep
+		p.save(p.a, "other", "o")
+		p.save(p.a, "x", "one")
+		p.later()
+		p.save(p.a, "x", "a new version")
+		_, _, n, _ := p.a.at("x")
+		p.noFlushOnA()
+		p.later()
+		n.data = &memData{b: []byte("a new"), durable: true}
+		p.later()
+		found := false
+		for _, s := range p.b.files(true) {
+			found = found || s == "a new version"
+		}
+		if !found {
+			t.Errorf("KeepOld %v: the good copy is gone:\n%s", keep, show(p.b.files(true)))
+		}
+		p.want("x", "a new")
+	}
+}
+
 // The flushes of the real system.
 func TestLocalFlush(t *testing.T) {
 	f, err := Dir(tempDir(t), nil)

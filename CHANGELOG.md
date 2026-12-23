@@ -29,6 +29,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text: on macOS, text has the weight AppKit gives it. Strokes are drawn wider by up to 0.69 device pixels, depending on the size and on the lightness of the text, in place of gamma correction; black text was about 20% too light at usual sizes, white text less so.
 - widget: changing or recolouring a label could leave a faint trace of a letter's edge just outside it.
 
+### RadUI
+- widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.
+
 ## 0.3.0 (2026-12-22)
 
 The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.

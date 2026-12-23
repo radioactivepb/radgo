@@ -184,7 +184,7 @@ cmd/tool/main.go
 
 ## Constants
 
-<a name="DefaultMaxPatternLength"></a>Default limits for patterns, which may come from untrusted input (a configuration file, a request). Each can be changed with the Options field of the same name, where zero means the default; there is no way to turn a limit off.
+<a name="DefaultMaxPatternLength"></a>Default limits for patterns, which may come from untrusted input (a configuration file, a request). Each can be changed with the Options field of the same name, where zero means the default and a negative value no limit, except as that field says.
 
 ```go
 const (
@@ -204,7 +204,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxIgnoreFileSize"></a>Default limits for ignore files, which are untrusted input (a cloned repository, an unpacked archive). Each can be changed with the IgnoreOptions field of the same name, where zero means the default; there is no way to turn a limit off.
+<a name="DefaultMaxIgnoreFileSize"></a>Default limits for ignore files, which are untrusted input (a cloned repository, an unpacked archive). Each can be changed with the IgnoreOptions field of the same name, where zero means the default and a negative value no limit.
 
 ```go
 const (
@@ -686,7 +686,7 @@ type IgnoreOptions struct {
 
 Options changes how a pattern is read and matched. The zero value (or a nil \*Options) gives the defaults: braces expand, matching is case sensitive, dot files are ordinary names, and the Default limits apply.
 
-A limit (MaxPatternLength, MaxBraceExpansions, MaxBraceDepth) of zero means its default, a negative one no limit, for trusted patterns only.
+A limit (MaxPatternLength, MaxBraceExpansions, MaxBraceDepth) of zero means its default, a negative one no limit, for trusted patterns only. MaxBraceExpansions and MaxBraceDepth still have ceilings, which their comments give.
 
 ```go
 type Options struct {
@@ -721,11 +721,18 @@ type Options struct {
     MaxPatternLength int
 
     // MaxBraceExpansions bounds the number of alternatives the braces of
-    // one pattern expand to. Zero means DefaultMaxBraceExpansions.
+    // one pattern expand to. Zero means DefaultMaxBraceExpansions. A
+    // negative value, or one above math.MaxInt32, means math.MaxInt32
+    // on every platform. Expand builds every string in memory, which
+    // can run out long before that.
     MaxBraceExpansions int
 
     // MaxBraceDepth bounds brace nesting. Zero means
-    // DefaultMaxBraceDepth.
+    // DefaultMaxBraceDepth. A negative value means 1,000 levels, not
+    // unlimited: the parser is recursive, and its time can grow with the
+    // square of the depth. A positive value is used as given; one far
+    // above 1,000 makes nested input slow, and from millions of levels
+    // it can overflow the goroutine stack, which crashes the program.
     MaxBraceDepth int
 }
 ```

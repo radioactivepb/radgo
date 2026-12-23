@@ -323,7 +323,7 @@ func main() {
 func (c *Client) Call(ctx context.Context, method string, params, result any) error
 ```
 
-Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request ($/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
+Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
 
 <a name="Client.Capabilities"></a>
 ### func (\*Client) Capabilities
@@ -551,7 +551,7 @@ MarshalJSON sends the item as it was received, for resolve.
 func (it *CompletionItem) Text() string
 ```
 
-Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders ($1, $\{2:name\}) replaced by their default text.
+Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders (\$1, \$\{2:name\}) replaced by their default text.
 
 <a name="CompletionItem.UnmarshalJSON"></a>
 ### func (\*CompletionItem) UnmarshalJSON
@@ -1147,8 +1147,9 @@ type Options struct {
     // MaxStderrBytes is how much of the end of the server's standard
     // error Start keeps. Zero means DefaultMaxStderrBytes.
     MaxStderrBytes int
-    // MaxMessageSize bounds an incoming message. Zero means
-    // jsonrpc.DefaultMaxMessageSize.
+    // MaxMessageSize bounds an incoming message. Zero or negative means
+    // jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
+    // be turned off.
     MaxMessageSize int
     // MaxItems bounds the completion items, locations, diagnostics and
     // edits of one answer; past it the answer fails with ErrTooLarge
@@ -1248,7 +1249,7 @@ Version returns the document version whose text the answer's Spans refer to. It 
 func (p *Pending[T]) Wait(ctx context.Context) (T, error)
 ```
 
-Wait waits for the answer. When ctx ends first it cancels the request ($/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
+Wait waits for the answer. When ctx ends first it cancels the request (\$/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
 
 <a name="Position"></a>
 ## type Position
@@ -1294,7 +1295,7 @@ UnmarshalJSON accepts a Range, \{range, placeholder\} or \{defaultBehavior\}.
 <a name="Progress"></a>
 ## type Progress
 
-Progress is one work\-done progress report ($/progress).
+Progress is one work\-done progress report (\$/progress).
 
 ```go
 type Progress struct {

@@ -1,8 +1,9 @@
 package semver
 
-import "math"
-
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 // Default limits, used when the matching Options field is zero. Limits
 // apply only when parsing strings (ParseWith, ParseRange and the

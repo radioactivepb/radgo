@@ -78,6 +78,16 @@ func underPointer() (desc, foreign string) {
 	return desc, foreign
 }
 
+// foreground describes the foreground window when another process owns it,
+// and is "" else.
+func foreground() string {
+	h := win32.GetForegroundWindow()
+	if desc, pid := describeWindow(h); h != 0 && pid != uint32(os.Getpid()) {
+		return desc
+	}
+	return ""
+}
+
 // describeWindow names h by class, title and process.
 func describeWindow(h win32.HWND) (string, uint32) {
 	if h == 0 {

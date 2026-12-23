@@ -899,7 +899,8 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 }
 
 // moves finds deletions whose content comes back under another name on the
-// same side. They do not count as deletions, and wait for the copy.
+// same side, in a new file or in one that it replaces. They do not count as
+// deletions, and wait for the copy.
 func (pl *planner) moves() error {
 	for i := range pl.sides {
 		side := Side(i)
@@ -915,7 +916,7 @@ func (pl *planner) moves() error {
 			continue
 		}
 		for _, st := range pl.steps {
-			if st.Op != Copy || st.Side != side || st.hidden || !sizes[st.Size] || st.after != nil {
+			if st.Op != Copy && st.Op != Replace || st.Side != side || st.hidden || !sizes[st.Size] || st.after != nil {
 				continue
 			}
 			h, err := pl.hash(side.other(), st.src)

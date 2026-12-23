@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -150,9 +151,14 @@ func TestWindowsSetupRuns(t *testing.T) {
 
 	// The same through the window: update, with the Desktop box cleared
 	// and then set, and the warning about an older version.
+	state := ""
 	installed := func(v string, desk bool) func() bool {
 		return func() bool {
 			inst, err := install.Find(id)
+			if now := fmt.Sprintf("%+v, %v", inst, err); now != state {
+				state = now
+				t.Log("installed:", now)
+			}
 			return err == nil && inst != nil && !inst.Partial && inst.Version == v && inst.DesktopShortcut == desk
 		}
 	}
@@ -246,50 +252,104 @@ var procFindWindowW = win32.NewDLL("user32.dll").Proc("FindWindowW")
 // window runs the setup program exe with its window, sends the steps to
 // it as a user's clicks would, and then presses Cancel or Close until it
 // ends with the exit code want. A page that does not come, or a message
-// box in the way, runs into the time limit.
+// box in the way, runs into the time limit; the log then says what was
+// on the screen.
 func window(t *testing.T, want int, exe, title string, steps []step) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Dir = t.TempDir()
+	var stderr bytes.Buffer
+	cmd := exec.Command(exe)
+	cmd.Dir, cmd.Stderr = t.TempDir(), &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	pid := uint32(cmd.Process.Pid)
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
-	wait := func(what string, ok func() bool) {
+	defer func() { cmd.Process.Kill(); <-done }()
+	timeout := time.After(time.Minute)
+	wait := func(what string, every time.Duration, ok func() bool) {
 		t.Helper()
 		for !ok() {
 			select {
 			case <-done:
-				t.Fatalf("setup ended with code %d while waiting for %s", cmd.ProcessState.ExitCode(), what)
-			case <-time.After(50 * time.Millisecond):
+				t.Fatalf("setup ended with code %d while waiting for %s: %s", cmd.ProcessState.ExitCode(), what, &stderr)
+			case <-timeout:
+				t.Fatalf("time limit while waiting for %s; on the screen:%s", what, onScreen(pid))
+			case <-time.After(every):
 			}
 		}
 	}
 	var h win32.HWND
-	wait("its window", func() bool {
+	wait("its window", 50*time.Millisecond, func() bool {
 		r, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(win32.UTF16Ptr("#32770"))), uintptr(unsafe.Pointer(win32.UTF16Ptr(title))))
 		h = win32.HWND(r)
 		return h != 0
 	})
 	time.Sleep(300 * time.Millisecond) // until it takes clicks
+	t.Logf("first page:%s", onScreen(pid))
 	for i, s := range steps {
 		win32.PostMessage(h, s.msg, s.wp, 0)
 		if s.until != nil {
-			wait(fmt.Sprintf("step %d", i), s.until)
+			wait(fmt.Sprintf("step %d", i), 50*time.Millisecond, s.until)
+		} else {
+			time.Sleep(300 * time.Millisecond)
 		}
+		t.Logf("after step %d:%s", i, onScreen(pid))
 	}
-	for {
-		win32.PostMessage(h, tdmClickButton, 2, 0)
+	wait("its end", 200*time.Millisecond, func() bool {
 		select {
 		case <-done:
-			if got := cmd.ProcessState.ExitCode(); got != want {
-				t.Fatalf("setup's window: exit code %d, want %d (-1 or 1: the time limit)", got, want)
-			}
+			return true
+		default:
+			win32.PostMessage(h, tdmClickButton, 2, 0)
+			return false
+		}
+	})
+	if got := cmd.ProcessState.ExitCode(); got != want {
+		t.Fatalf("setup's window: exit code %d, want %d: %s", got, want, &stderr)
+	}
+}
+
+// onScreen lists the visible windows of the process pid and the controls
+// in them, with their text, and the state of each check box.
+func onScreen(pid uint32) string {
+	const (
+		wmGetText  = 0x000D
+		bmGetCheck = 0x00F0
+	)
+	user32 := win32.NewDLL("user32.dll")
+	send := func(h, msg, wp, lp uintptr) uintptr {
+		var res uintptr
+		user32.Proc("SendMessageTimeoutW").Call(h, msg, wp, lp, 2 /* SMTO_ABORTIFHUNG */, 1000, uintptr(unsafe.Pointer(&res)))
+		return res
+	}
+	var out strings.Builder
+	line := func(indent string, h uintptr) {
+		if v, _, _ := user32.Proc("IsWindowVisible").Call(h); v == 0 {
 			return
-		case <-time.After(200 * time.Millisecond):
+		}
+		class, text := make([]uint16, 64), make([]uint16, 512)
+		user32.Proc("GetClassNameW").Call(h, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+		send(h, wmGetText, uintptr(len(text)), uintptr(unsafe.Pointer(&text[0])))
+		c, s := syscall.UTF16ToString(class), syscall.UTF16ToString(text)
+		if indent != "" && s == "" {
+			return
+		}
+		fmt.Fprintf(&out, "\n%s%s %q", indent, c, s)
+		if c == "Button" {
+			fmt.Fprintf(&out, " check=%d", send(h, bmGetCheck, 0, 0))
 		}
 	}
+	child := syscall.NewCallback(func(h, _ uintptr) uintptr { line("    ", h); return 1 })
+	top := syscall.NewCallback(func(h, _ uintptr) uintptr {
+		var p uint32
+		user32.Proc("GetWindowThreadProcessId").Call(h, uintptr(unsafe.Pointer(&p)))
+		if p == pid {
+			line("  ", h)
+			user32.Proc("EnumChildWindows").Call(h, child, 0)
+		}
+		return 1
+	})
+	user32.Proc("EnumWindows").Call(top, 0)
+	return out.String()
 }

@@ -686,3 +686,41 @@ func TestViewTallLineKeepsOutput(t *testing.T) {
 		}
 	}
 }
+
+// A line typed key by key until it is taller than the window, with no
+// resize: bash from 5.3 on clears the screen and draws all of the line
+// again at each key from the one that fills the last row on. The top
+// of the line does not stay in the history once for every key.
+func TestViewTallLineTypedKeyByKey(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
+			r.waitFor("out60")
+			r.settle()
+			r.h.Resize(int(111*r.v.c.cw+2*pad+1), int(14*r.v.c.ch+2*pad+1))
+			r.h.Frame()
+			r.settle()
+			line := longLine(260)
+			for i := range len(line) {
+				r.v.Send([]byte(line[i : i+1]))
+				r.frames(4 * time.Millisecond)
+			}
+			r.waitFor("word259")
+			r.settle()
+			text := strings.ReplaceAll(r.text(), "\n", "")
+			for i := 1; i <= 60; i++ {
+				if w := fmt.Sprintf("out%d", i); !strings.Contains(r.text(), w+"\n") {
+					t.Errorf("%s is gone", w)
+				}
+			}
+			for _, w := range []string{"word00 ", "word07 ", "word150 ", "word259"} {
+				// zsh shows only the end of a line it has no room for.
+				if n := strings.Count(text, w); n > 1 || n == 0 && (kind != "zsh" || w == "word259") {
+					t.Errorf("%q is there %d times", w, n)
+				}
+			}
+		})
+	}
+}

@@ -179,27 +179,34 @@ func (s *Screen) promptClears() bool {
 		return false
 	}
 	s.settleHeld(true)
+	if d.copyBurst {
+		// The drawing after the last clear is all there by now.
+		s.dropCopy(0)
+		d = &s.prompt
+	}
 	total := s.hist.total
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
-	if to > from && (to != d.at.Line || to != total || s.drawn(to) > 0) {
-		// The drawing since the last clear decides about the rows
-		// that one left. With nothing drawn, as between the two
-		// clears bash sends for Ctrl+L, they are still to decide.
-		s.dropCopy()
-		d, total = &s.prompt, s.hist.total
-		from, to, length = 0, 0, 0
+	if to > from && (to != d.at.Line || to > total || from < s.FirstLine()) {
+		from, to, length = 0, 0, 0 // no longer just above the drawing
 	}
 	bound := d.at.Line
 	if d.at.Col > 0 {
 		bound++ // the row is shared with the end of a command's output
 	}
 	lo := max(bound, s.FirstLine())
-	if to == 0 && lo < total && total-lo <= heldMax {
-		// All of the old drawing, for dropCopy to compare with.
-		from, to = lo, total
-		for n := lo; n < total+int64(s.rows); n++ {
-			length += len(squeezed(nil, s.AbsLine(n)))
+	if lo < total {
+		// The top of the drawing that is cleared now joins the rows
+		// an earlier one left, if they are still to decide.
+		if to == 0 {
+			from = lo
 		}
+		to = total
+	}
+	if n := s.drawn(lo); n > 0 {
+		length = n // all of the old drawing, for dropCopy to compare with
+	}
+	if to-from > heldMax {
+		from, to, length = 0, 0, 0
 	}
 	if y := bound - total; y > 0 {
 		s.scrollUp(0, s.rows-1, int(min(y, int64(s.rows))))
@@ -209,7 +216,7 @@ func (s *Screen) promptClears() bool {
 	s.promptStarts(false)
 	d = &s.prompt
 	d.own, d.first = own, s.eraseStartsPrompt
-	d.copyFrom, d.copyTo, d.copyLen = from, to, length
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
 }
 
@@ -221,36 +228,79 @@ func (s *Screen) drawn(n int64) (k int) {
 	return k
 }
 
+// stdioBuf is the size of the buffer a C program's standard output has
+// for a terminal, or a divisor of it: a shell's drawing that is larger
+// reaches the terminal in pieces of a multiple of this size, all but
+// the last.
+const stdioBuf = 512
+
 // dropCopy decides about the rows of the history that promptClears took
-// for the top of the shell's last drawing. It is called at the end of
-// the Write that brought the clear, when the shell has drawn again, as
-// it does at once: if the new drawing starts with the text of those
-// rows and is as long as the old one was, but for a few characters
-// typed or deleted, it is the old drawing again and they were its
-// copy. In every other case they stay: a job's output that came
-// without a line break is not a copy of the prompt, also when the job
-// goes on printing the same characters. A drawing that takes more than
-// one Write leaves its copy, too; it is not waited for, as what comes
-// later may be anyone's.
-func (s *Screen) dropCopy() {
+// for the tops of the shell's last drawings. It is called at the end of
+// a Write of size bytes while the drawing that followed the clear may
+// still be coming. If the new drawing is as long as the old one was,
+// but for a few characters typed or deleted, and each of those rows is
+// text the new drawing begins with, the drawing is the old one again
+// and they were its copies: they go.
+//
+// The drawing is the shell's own burst of output after its clear, and
+// nothing later: what comes afterwards may be a job's, which is not a
+// copy of the prompt even where it repeats what it printed before. A
+// burst larger than the shell's output buffer comes in pieces that a
+// fast reader gets one by one. Each piece but the last fills the
+// buffer, so a Write of a multiple of that size is taken to have more
+// behind it and the decision waits; any other ends the burst. Rows not
+// shown to be copies stay, and are looked at again with the next clear.
+func (s *Screen) dropCopy(size int) {
 	d := &s.prompt
 	from, to, length := d.copyFrom, d.copyTo, d.copyLen
-	d.copyFrom, d.copyTo, d.copyLen = 0, 0, 0
+	d.copyBurst = size > 0 && size%stdioBuf == 0
 	if to <= from || d.moved || to != d.at.Line || to > s.hist.total || from < s.FirstLine() {
+		d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = 0, 0, 0, false
 		return
-	}
-	var want, got []rune
-	for n := from; n < to; n++ {
-		want = squeezed(want, s.AbsLine(n))
 	}
 	// To the end of the screen: at a second clear the cursor is in the
 	// corner again.
+	var got []rune
 	for n := to; n < s.hist.total+int64(s.rows); n++ {
 		got = squeezed(got, s.AbsLine(n))
 	}
-	if len(want) == 0 || !strings.HasPrefix(string(got), string(want)) || len(got) < length-heldSlack || len(got) > length+heldSlack {
+	if len(got) < length-heldSlack || len(got) > length+heldSlack {
 		return
 	}
+	// Each drawing left its first rows: row by row they are the start
+	// of the new one, over and over. Rows before the first from which
+	// on that holds are something else, and stay.
+	rows := make([]string, 0, to-from)
+	for n := from; n < to; n++ {
+		rows = append(rows, string(squeezed(nil, s.AbsLine(n))))
+	}
+	text := string(got)
+	copies := func(k int) bool {
+		q, any := 0, false
+		for _, r := range rows[k:] {
+			switch {
+			case r == "":
+				continue
+			case strings.HasPrefix(text[q:], r):
+				q += len(r)
+			case strings.HasPrefix(text, r):
+				q = len(r)
+			default:
+				return false
+			}
+			any = true
+		}
+		return any
+	}
+	k := 0
+	for k < len(rows) && !(rows[k] != "" && strings.HasPrefix(text, rows[k]) && copies(k)) {
+		k++
+	}
+	if k == len(rows) {
+		return
+	}
+	from += int64(k)
+	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = 0, 0, 0, false
 	s.dropHistory(from, to, nil)
 }
 

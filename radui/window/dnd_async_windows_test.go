@@ -71,13 +71,13 @@ type asyncSource struct {
 	link   []byte
 	files  []byte        // the CF_HDROP; nil when the download fails
 	loaded chan struct{} // closed when the download is done
+	deaf   bool          // it answers no other call while it downloads
 
 	mu      sync.Mutex
 	started int
 	asked   int // GetData calls that waited
 	ended   []asyncEnd
 	refs    int
-	over    bool // the drag has ended: as the new Outlook, it then starts no download
 }
 
 type asyncEnd struct{ hr, effect uint32 }
@@ -211,7 +211,7 @@ func asyncGetData(this, pfe, pm uintptr) uintptr {
 		mem = s.link
 	case cfHDrop:
 		s.mu.Lock()
-		on := s.started > len(s.ended) && !s.over
+		on := s.started > len(s.ended)
 		if on {
 			s.asked++
 		}
@@ -219,7 +219,9 @@ func asyncGetData(this, pfe, pm uintptr) uintptr {
 		if on {
 			// Chromium answers other calls while it downloads.
 			for done := false; !done; {
-				pumpMessages()
+				if !s.deaf {
+					pumpMessages()
+				}
 				select {
 				case <-s.loaded:
 					done = true
@@ -249,14 +251,13 @@ func asyncGetData(this, pfe, pm uintptr) uintptr {
 // asyncDrag drags data objects of another thread over a window.
 type asyncDrag struct {
 	*dndEnv
-	src  sourceThread
-	last *asyncSource // proxy's last
+	src      sourceThread
+	released func() // runs between Drop and the release of the data object
 }
 
 // proxy is s's data object as the UI thread sees it. The UI thread
 // releases it when the test ends.
 func (d *asyncDrag) proxy(s *asyncSource) uintptr {
-	d.last = s
 	stream, data := new(uintptr), new(uintptr)
 	d.src.do(func() {
 		obj := s.object(d.t)
@@ -303,10 +304,8 @@ func (d *asyncDrag) drop(data uintptr) uint32 {
 		if took := time.Since(start); took > 5*time.Second {
 			d.t.Errorf("Drop took %v", took)
 		}
-		if s := d.last; s != nil {
-			s.mu.Lock()
-			s.over = true
-			s.mu.Unlock()
+		if d.released != nil {
+			d.released()
 		}
 		// As OLE does. The source has to live without it.
 		comCall(data, dataObjRelease)
@@ -395,6 +394,27 @@ func TestWindowsDropAsync(t *testing.T) {
 	if e := d.end(time.Second); e == nil || e.Kind != DropDrop {
 		t.Errorf("the next drag gave %+v", e)
 	}
+}
+
+// TestWindowsDropAsyncDeaf: a source that answers no other call while it
+// downloads does not hold up the window, though OLE lets go of the data
+// object, a call to the source, after Drop.
+func TestWindowsDropAsyncDeaf(t *testing.T) {
+	d := newAsyncDrag(t)
+	s := newAsyncSource()
+	s.deaf = true
+	time.AfterFunc(3*time.Second, func() { close(s.loaded) })
+	data := d.proxy(s)
+	d.released = func() { time.Sleep(200 * time.Millisecond) } // the thread that fetches gets its chance
+	start := time.Now()
+	d.drop(data)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the drop held the window for %v", took)
+	}
+	if e := d.end(10 * time.Second); e == nil || e.Kind != DropDrop || string(e.Data) != asyncList {
+		t.Errorf("got %+v, want the file", e)
+	}
+	waitEnded(t, s, asyncEnd{hrOK, dropEffectCopy})
 }
 
 // TestWindowsDropAsyncFails: a download that fails ends the drag with

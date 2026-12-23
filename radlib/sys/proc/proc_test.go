@@ -153,11 +153,16 @@ func procAlive(pid int) bool {
 func procStartGroup(t *testing.T, mode string) (*Group, []int) {
 	t.Helper()
 	c := procHelperCmd(mode)
-	out, err := c.StdoutPipe()
+	// Not StdoutPipe: Start's wait for a helper that exits at once may
+	// close that before it is read.
+	out, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer out.Close()
+	c.Stdout = w
 	g, err := Start(c)
+	w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,9 +31,6 @@ import (
 type axShown struct {
 	text   *Text
 	bounds gfx.Rect // the element's, in the window's content area
-	// canSelect and canSet are whether an assistive technology may set
-	// the selection and the text (canSelectText, canSetText).
-	canSelect, canSet bool
 	// links are the elements of the text's links, by node ID.
 	links map[uint64]darwin.ID
 }
@@ -42,10 +39,11 @@ var (
 	axTexts sync.Map // the element (darwin.ID) -> *axShown
 
 	axTextOnce    sync.Once
-	axTextMethods []axTextMethod
+	axTextMethods []axMethod
 )
 
-type axTextMethod struct {
+// axMethod is a method that calls into Go.
+type axMethod struct {
 	sel, types string
 	cb         *ffi.Callback
 }
@@ -58,7 +56,7 @@ const (
 
 // textMethods makes the callbacks once and keeps them for the life of
 // the process, as the classes that use them are.
-func textMethods() []axTextMethod {
+func textMethods() []axMethod {
 	axTextOnce.Do(func() {
 		add := func(sel, types string, fn func(self darwin.ID, s *axShown, a *ffi.CallbackArgs)) {
 			first := 0
@@ -76,7 +74,7 @@ func textMethods() []axTextMethod {
 			if err != nil {
 				return // the method is left out
 			}
-			axTextMethods = append(axTextMethods, axTextMethod{sel, types, cb})
+			axTextMethods = append(axTextMethods, axMethod{sel, types, cb})
 		}
 		str := func(attributed bool) func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
 			return func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
@@ -138,23 +136,6 @@ func textMethods() []axTextMethod {
 			}
 			a.F = out
 		})
-		// Which attributes can be set. NSAccessibilityElement says none,
-		// and then VoiceOver takes the field for text that is only
-		// shown: it reads no letter as the caret moves and calls the
-		// field "text", not "edit text".
-		const allowed = "isAccessibilitySelectorAllowed:"
-		setSelection, setValue := uintptr(darwin.Sel(selectSel)), uintptr(darwin.Sel(valueSel))
-		super := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), uintptr(darwin.Sel(allowed)))
-		add(allowed, boolType+"@::", func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
-			switch {
-			case a.Ints[2] == setSelection:
-				a.R0 = b2u(s.canSelect)
-			case a.Ints[2] == setValue:
-				a.R0 = b2u(s.canSet)
-			case self != 0:
-				a.R0 = ffi.Call(super, a.Ints[0], a.Ints[1], a.Ints[2])
-			}
-		})
 	})
 	return axTextMethods
 }
@@ -171,9 +152,9 @@ func (s *axShown) origin(self darwin.ID) gfx.Point {
 	return gfx.Point{X: f.Origin.X - s.bounds.X, Y: f.Origin.Y + f.Size.H + s.bounds.Y}
 }
 
-// addTextMethods adds the text methods to cls, an element class of ours.
-func addTextMethods(cls darwin.ID) {
-	for _, m := range textMethods() {
+// addMethods adds methods to cls, an element class of ours.
+func addMethods(cls darwin.ID, methods []axMethod) {
+	for _, m := range methods {
 		ty := ffi.CString(m.types)
 		ffi.Call(darwin.Func("class_addMethod"), uintptr(cls), uintptr(darwin.Sel(m.sel)), m.cb.Addr(), uintptr(unsafe.Pointer(&ty[0])))
 		runtime.KeepAlive(ty)

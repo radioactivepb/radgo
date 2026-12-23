@@ -87,7 +87,7 @@ func main() {
 		}
 		bottom := widget.Column(widget.Row(run, clear, status), widget.NewFindBar(out, nil))
 		split := widget.NewSplitView(widget.Vertical, widget.NewFindBar(view, nil), bottom)
-		view.Focus()
+		r.Post(view.Focus) // once it is in the window
 		return split
 	})
 	if err != nil {

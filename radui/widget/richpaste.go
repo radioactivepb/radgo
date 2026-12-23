@@ -288,7 +288,8 @@ func (st pasteStyle) styled(n *html.Node) (pasteStyle, pasteOwn) {
 				case "mso-spacerun", "mso-tab-count":
 					st.filler = true
 				case "mso-special-character":
-					st.filler = st.filler || low == "comment"
+					// A no-break space that stands for the comment.
+					own.drop = own.drop || low == "comment"
 				case "mso-element":
 					own.drop = own.drop || low == "comment" || low == "comment-list"
 				}

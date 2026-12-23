@@ -739,6 +739,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
 				// bash turns it on just before it prints its prompt.
 				s.promptStarts(false)
+				s.prompt.guessed = true
 			}
 			if !on {
 				// A shell turns it off when the line is entered: the

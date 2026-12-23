@@ -477,14 +477,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 		// Where the shell started its prompt, when that is known: every
 		// row from there to the last text is the shell's to redraw.
-		whole := false
+		// (Not where it is only a guess: see promptDraw.guessed.)
+		known := false // the kept rows were drawn since the prompt started
 		if p := &s.prompt; p.set && !p.partial && p.at.Line <= curPos.Line {
 			m := p.at.Line
 			for m > first && s.lineWrapped(m-1) {
 				m--
 			}
-			if m >= oldTotal {
-				a, z, whole = m, oldTotal+int64(last), true
+			if p.guessed {
+				known = a >= m
+			} else if m >= oldTotal {
+				a, z, known = m, oldTotal+int64(last), true
 			}
 		}
 		if z == oldTotal+int64(last) && a >= oldTotal {
@@ -498,7 +501,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				for n := a; n <= z; n++ {
 					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
 				}
-				if p := &s.prompt; whole && p.cols == s.cols && p.forCols != p.cols {
+				if p := &s.prompt; known && p.cols == s.cols && p.forCols != p.cols {
 					// Drawn for a width this grid didn't have: the shell
 					// counts the rows it would take at that one.
 					stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, p.forCols)

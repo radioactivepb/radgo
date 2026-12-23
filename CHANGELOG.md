@@ -76,9 +76,12 @@ Branch `v0.4`.
 - widget: a moving drag image no longer leaves faint pixels of its shadow behind (#124).
 - widget: links in `RichEditor`, `RichText` and Markdown views can be read with any accent colour: an accent too dark or light for its background keeps its hue and is made lighter or darker until it reaches a contrast of 4.5 to 1 on the page, in table cells and, in `RichEditor`, over find highlights (#175).
 
-## Unreleased (0.3.1)
+## 0.3.1 (2026-12-22)
+
+Fixes for 0.3.0, mostly how small text looks. Release notes: [release/v0.3.1-notes.md](release/v0.3.1-notes.md).
 
 ### RadLib
+- text/vt (#158, #151): when a shell at its prompt clears the whole screen (Ctrl+L, and bash from 5.3 on before it draws a typed line taller than the window again), the rows above the prompt go into the history instead of being erased. The rows of the line itself that are already in the history are removed when the drawing that comes with the clear is the old one again, so a resize or a key leaves no copy of the line's top; in any other case they stay. It applies while no line break but the prompt's own has come since the shell drew, and not with `SetClearKeeps`; otherwise, and for any other program, the clear is as before. zsh is only known to be at its prompt after a resize.
 - sys/service, sys/autostart, sys/assoc: a program started from a terminal or launcher that is itself an AppImage no longer registers that AppImage instead of itself when `Exec` is empty. It inherits the variable `APPIMAGE` from there, which now counts only when the program really runs from that AppImage, as in app/install and app/update (#157). A program whose own AppImage was moved or deleted while it runs now gets an error instead of registering a path that does not exist. A wrong entry that sys/assoc already wrote stays until the program calls `Unregister` and `Register` again.
 - app/install, app/update: a program is known to run from an AppImage also when the temporary folder is reached through a link with `--appimage-extract-and-run`, and when the AppImage's start script sets `APPDIR` to a folder inside it (#157).
 - font/sysfont (Linux, BSD): where the UI font chosen in the desktop's settings is not installed, `SansSerif` and `Preferred("system-ui", …)` give the substitute that `fc-match` and Qt pick. On Fedora with KDE's font set to Segoe UI that is Adwaita Sans; it was Cantarell (#162).
@@ -88,6 +91,12 @@ Branch `v0.4`.
 - widget, widget/dock: a floating panel's tab can be dragged out of its small window sideways, not only up or down. `TabBar.OnDragOut` is now also asked when the pointer is out of the window and more than one bar height past an end of the bar. So a tab of a docked group at the window's edge, pulled that far out sideways, now floats too, as it did above the window (#159).
 - widget/emojipicker: ":shortcode" completion offers the shortest shortcodes first, and those of one length in the picker's order, so ":thu" offers thumbs up before thumbs down and ":hea" the heart first (#165).
 - widget: a press of a mouse button, or a popover or menu opening, hides a widget's tooltip until the pointer has left the widget, so it no longer comes up over the popover that a click opened (#166).
+- text: light text on Linux and the BSDs, and all text on Windows, no longer looks bold and blurred at small sizes on screens at scale 1. Of the two effects new in 0.3.0, gamma correction and stem darkening, light text on Linux and the BSDs now gets neither; on Windows no text gets stem darkening, light text gets 60% of the gamma correction and dark text none. Light means the text's own colour, whatever is behind it. Dark text on Linux and apps that set `NoTextGamma` or `NoStemDarkening` are unchanged; set both for plain text.
+- text: on macOS, text has the weight AppKit gives it. Strokes are drawn wider by up to 0.69 device pixels, depending on the size and on the lightness of the text, in place of gamma correction; black text was about 20% too light at usual sizes, white text less so.
+- widget: changing or recolouring a label could leave a faint trace of a letter's edge just outside it.
+- widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.
+- widget: a click on a control that the edge of a ScrollView partly cuts off is no longer lost: a press moves the focus without scrolling the content under the pointer. A text widget scrolls to its caret when the user then starts to type. Tab, SetFocus and accessibility still scroll at once (#168).
+- window: on macOS Command-A, C, X, V and Z work in the text fields of the Open and Save dialogs, in apps with and without menus of their own. They did nothing there.
 
 ## 0.3.0 (2026-12-22)
 

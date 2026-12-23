@@ -96,14 +96,10 @@ const (
 	// and a grey row under each baseline, and looked bold and blurred on
 	// a screen at scale 1.
 	lookLinux
-	// lookWindows draws dark text plain and gives light text softGamma of
-	// the gamma correction, at every size. Nothing gets stem darkening:
-	// at scale 1 it puts a grey row under the baseline. Fitted to ink on
-	// screen, Segoe UI against WPF's grey text. Light text on dark, by
-	// device pixels per em (plain, all of the correction, WPF): 14 px
-	// 916, about 1270, 1152; 16.5 px 961, -, 1229; 21 px about 1420,
-	// 1776, 1592. Dark text on light, plain and WPF: 14 px 916 and 869,
-	// 21 px 1385 and 1289.
+	// lookWindows changes coverage as Windows' own text does
+	// (windowsTables): dark text on light a little lighter than plain,
+	// light text on dark clearly heavier. Nothing gets stem darkening: at
+	// scale 1 it puts a grey row under the baseline.
 	lookWindows
 	// lookMac draws strokes wider, as macOS does, by an amount that
 	// depends on the size and the lightness of the text (macBold), and
@@ -143,10 +139,7 @@ func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 		case systemLook == lookLinux && (hinted || lightLevel(lv)):
 			return 0
 		case systemLook == lookWindows:
-			if lightLevel(lv) {
-				return lv | adjSoft
-			}
-			return 0
+			return lv | adjWindows
 		case systemLook == lookMac:
 			return adjMac | macLevel(fg)
 		}
@@ -161,8 +154,30 @@ func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 	return adj
 }
 
-// softGamma is the part of the gamma correction adjSoft leaves on.
-const softGamma = 0.6
+// Windows draws coverage a as a(k+1)/(ak+1), DirectWrite's contrast curve,
+// where k depends on the text's lightness. Measured on pictures of WPF text,
+// Segoe UI with ClearType and with grey smoothing alike, on stems that cover
+// 1/6 to 5/6 of a pixel (ours in brackets), of 255:
+//
+//	covered    42  85  127  170  212
+//	black      37  69  106  149  199  (32, 67, 106, 150, 199)
+//	white      98 155  191  216  237  (96, 153, 191, 219, 239)
+//
+// Colours in between were not measured; k goes evenly from one to the
+// other, as DirectWrite's correction does.
+const windowsBlack, windowsWhite = -0.29, 2.0
+
+var windowsTables = sync.OnceValue(func() *[gammaLevels + 1][256]uint8 {
+	t := new([gammaLevels + 1][256]uint8)
+	for lv := range t {
+		k := windowsBlack + (windowsWhite-windowsBlack)*float64(lv)/gammaLevels
+		for i := range t[lv] {
+			a := float64(i) / 255
+			t[lv][i] = uint8(math.Round(255 * float64(a*(k+1)) / (float64(a*k) + 1)))
+		}
+	}
+	return t
+})
 
 // applyGamma adjusts m's coverage in place for the luminance level in adj
 // (glyphKey.adj).
@@ -171,11 +186,9 @@ func applyGamma(m *gfx.Mask, adj uint8) {
 	if m == nil || lv == 0 {
 		return
 	}
-	t := gammaTables()[lv-1]
-	if adj&adjSoft != 0 {
-		for i, v := range t {
-			t[i] = uint8(math.Round(float64(i) + softGamma*(float64(v)-float64(i))))
-		}
+	t := &gammaTables()[lv-1]
+	if adj&adjWindows != 0 {
+		t = &windowsTables()[lv-1]
 	}
 	for i, v := range m.Pix {
 		m.Pix[i] = t[v]

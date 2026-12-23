@@ -171,3 +171,15 @@ func TestPopupFirstFrameLook(t *testing.T) {
 		t.Errorf("popup look %+v, window %+v", l.textLook, r.textLook)
 	}
 }
+
+// Windows always hints and has ClearType where the user has it on.
+func TestWindowsTextLook(t *testing.T) {
+	for screen, want := range map[window.Subpixel]text.Subpixel{
+		window.SubpixelUnknown: text.SubpixelNone, window.SubpixelNone: text.SubpixelNone,
+		window.SubpixelRGB: text.SubpixelRGB, window.SubpixelBGR: text.SubpixelBGR,
+	} {
+		if got := windowsTextLook(screen); got != (textLook{text.HintingSlight, want, text.LCDFilterLight}) {
+			t.Errorf("screen %d: %+v", screen, got)
+		}
+	}
+}

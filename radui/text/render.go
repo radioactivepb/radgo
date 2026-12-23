@@ -27,8 +27,8 @@ type Renderer struct {
 	//
 	// While neither NoGamma nor NoStemDarkening is set, the system
 	// decides who gets which: on Linux and the BSDs light text gets
-	// neither, on Windows light text gets a softer gamma correction and
-	// dark text none, and nothing stem darkening, and on macOS strokes
+	// neither, on Windows text gets Windows' own correction and no stem
+	// darkening, and on macOS strokes
 	// are widened as AppKit does instead of both. Setting one of the two
 	// leaves the other on for every colour, so set both for plain text.
 	NoGamma bool
@@ -76,7 +76,7 @@ type glyphKey struct {
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
-	// none), bit 4 stem darkening, bit 5 softened gamma. With bit 6,
+	// none), bit 4 stem darkening, bit 5 Windows' own gamma. With bit 6,
 	// macOS's thickening, bits 0-3 are its level (macLevel) instead, and
 	// there is no gamma.
 	adj uint8
@@ -93,9 +93,9 @@ const (
 )
 
 const (
-	adjDarken = 1 << 4 // stem darkening (darkenAmount)
-	adjSoft   = 1 << 5 // softGamma of the gamma correction
-	adjMac    = 1 << 6 // macOS's thickening (macBold)
+	adjDarken  = 1 << 4 // stem darkening (darkenAmount)
+	adjWindows = 1 << 5 // windowsTables instead of the gamma correction
+	adjMac     = 1 << 6 // macOS's thickening (macBold)
 )
 
 type cacheEntry struct {

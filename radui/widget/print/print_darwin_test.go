@@ -277,6 +277,37 @@ func TestPrintEscapeE2E(t *testing.T) {
 	})
 }
 
+// The panel takes keys again after a sheet of its own, as Save as PDF is.
+func TestPrintNestedSheetE2E(t *testing.T) {
+	a := startApp(t)
+	c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
+	s := a.sheet()
+	var nested darwin.ID
+	a.do(func() {
+		nested = darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+			darwin.Rect{Size: darwin.Size{W: 300, H: 120}}, uint64(1), uint64(2), false) // titled, buffered
+		nested.Send("setReleasedWhenClosed:", false)
+		s.Send("beginSheet:completionHandler:", nested, uintptr(0))
+	})
+	time.Sleep(time.Second)
+	a.do(func() {
+		if s.Send("attachedSheet") != nested {
+			t.Error("the panel has no sheet")
+		}
+		s.Send("endSheet:", nested)
+		nested.Send("orderOut:", darwin.ID(0))
+		nested.Release()
+	})
+	if a.sheet() != s { // waits until it is the key window
+		t.Fatal("another sheet came up")
+	}
+	a.do(func() { key(s, codeEscape, 0) })
+	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+		t.Fatalf("err %v, want ErrCancelled", r.err)
+	}
+	a.noKeys()
+}
+
 func TestPrintContextE2E(t *testing.T) {
 	a := startApp(t)
 	for _, parent := range []string{a.parent, ""} {

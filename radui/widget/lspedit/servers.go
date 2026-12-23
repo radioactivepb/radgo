@@ -87,8 +87,8 @@ func NewServers(r *widget.Root, table []lsp.ServerConfig, opt *ServersOptions) *
 // server for that file, starting it if needed. The file need not exist
 // yet. A binding of ed to one of these servers, from Open or
 // Workspace.Attach, is detached first, whatever Open then returns. A file
-// can be in one editor at a time: a second one gets an error. Use the binding's Workspace for the
-// server's state.
+// can be in one editor at a time: a second one gets an error. Use the
+// binding's Workspace for the server's state.
 //
 // On an error the Binding is nil: ErrNoServer when no config takes the
 // file, ErrNotAllowed when ServersOptions.Allow refused. A server that is
@@ -143,22 +143,21 @@ func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Bindi
 		if s.opt.Allow != nil && !s.opt.Allow(cfg.Command, root) {
 			return nil, ErrNotAllowed
 		}
-		if !s.closed { // Allow may have closed
-			w = s.start(cfg, root)
+		if s.closed { // by Allow
+			return nil, lsp.ErrClosed
 		}
+		// Known before its first OnStatus, which may call Open or Close.
+		w = s.newSpace(cfg, root)
+		s.spaces[key] = w
+		w.launch()
 	case w.state == StatusNotInstalled:
 		w.rescan.Store(true) // the install may have added to the PATH
 		w.Restart()
 	}
 	if s.closed { // by Allow or OnStatus
-		if w != nil {
-			if stop := w.shut(); stop != nil {
-				go stop(context.Background())
-			}
-		}
 		return nil, lsp.ErrClosed
 	}
-	s.spaces[key] = w
+	s.detach(ed) // again: OnStatus may have bound it
 	b, err := w.Attach(ed, lsp.FileURI(path), lang, opt)
 	if err != nil {
 		return nil, err
@@ -177,16 +176,15 @@ func (s *Servers) detach(ed *widget.CodeEditor) {
 	}
 }
 
-func (s *Servers) start(cfg *lsp.ServerConfig, root string) *Workspace {
+// newSpace makes the workspace of cfg in root; the caller launches it.
+func (s *Servers) newSpace(cfg *lsp.ServerConfig, root string) *Workspace {
 	command, configure := cfg.Command, s.opt.Configure
 	wo := &WorkspaceOptions{EditFolders: editFolders(root)}
 	if on := s.opt.OnStatus; on != nil {
 		wo.OnStatus = func(st Status, detail string) { on(command, root, st, detail) }
 	}
 	var w *Workspace
-	ready := make(chan struct{})
-	w = NewWorkspace(s.r, func(ctx context.Context, o *lsp.Options) (*lsp.Client, error) {
-		<-ready
+	w = newWorkspace(s.r, func(ctx context.Context, o *lsp.Options) (*lsp.Client, error) {
 		if w.rescan.Swap(false) {
 			shellenv.Reset() // here, as it waits for a shell that is running
 		}
@@ -195,7 +193,6 @@ func (s *Servers) start(cfg *lsp.ServerConfig, root string) *Workspace {
 		}
 		return cfg.Start(ctx, root, o)
 	}, wo)
-	close(ready)
 	return w
 }
 

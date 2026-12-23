@@ -3296,7 +3296,7 @@ Size returns the window's content size in logical units.
 func (w *Window) StartDrag(data map[string][]byte) bool
 ```
 
-StartDrag starts dragging data (by mime type) out of the window. Call it while a pointer button that went down in the window is held, such as from a PointerEvent after a press. It reports whether a drag started; a DragEndEvent follows.
+StartDrag starts dragging data (by mime type) out of the window. Call it while a pointer button that went down in the window is held, such as from a PointerEvent after a press. It reports whether a drag started; a DragEndEvent follows. On Windows and X11 a button that went up while the app was busy, so that its ButtonEvent is still to come, counts as held: the drag is dropped where it went up.
 
 <a name="Window.State"></a>
 ### func (\*Window) State

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"testing"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -15,6 +17,12 @@ import (
 
 // onMain runs f here: windows live on a thread of their own on Windows.
 func onMain(f func()) { f() }
+
+// TestWinDockFloatTabDragBusyE2E is TestWinDockFloatTabDragE2E with an
+// app that is busy from before the pointer leaves the floating window
+// until after the button is up, as on a slow machine: the window takes the
+// move out and the release together, and the drop still lands (#172).
+func TestWinDockFloatTabDragBusyE2E(t *testing.T) { floatTabDragE2E(t, 2*time.Second) }
 
 // contentAt returns the desktop point of x, y in w's content, in device
 // pixels.
@@ -28,15 +36,15 @@ var (
 	procWindowFrom     = user32Under.Proc("WindowFromPoint")
 	procGetAncestor    = user32Under.Proc("GetAncestor")
 	procGetClassName   = user32Under.Proc("GetClassNameW")
-	procGetWindowText  = user32Under.Proc("GetWindowTextW")
+	procGetWindowText  = user32Under.Proc("InternalGetWindowText") // unlike GetWindowText it does not wait for the window's thread
 	procGetWindowOwner = user32Under.Proc("GetWindowThreadProcessId")
 	procOpenProcess    = win32.NewDLL("kernel32.dll").Proc("OpenProcess")
 )
 
 // underPointer describes the window under the pointer and the
 // foreground window. foreign is the description of the window under the
-// pointer when another process owns it, and else "". Not for the app's
-// goroutine: asking our own windows waits for the UI thread.
+// pointer when another process owns it, and else "". It asks no window's
+// thread, so a busy app does not hold up the release.
 func underPointer() (desc, foreign string) {
 	p, err := win32.GetCursorPos()
 	if err != nil {

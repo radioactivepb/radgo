@@ -52,6 +52,7 @@ Branch `v0.4`.
 
 ### RadUI
 - window: on Windows a drop now asks the app about the point of the release when no drag move named it, so it cannot go to what was under an earlier point (#172).
+- window: on Windows and X11 a drag out of the window whose button goes up while the app is busy is no longer lost: `StartDrag` takes it, and it is dropped where the button went up, on Windows on the app's own windows only (#172). On Wayland `StartDrag` reports false when the button is up already; before, the `DragEndEvent` never came.
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.
 - text: `Layout.ClusterAt` finds the character drawn at a point (#145, Experimental).
 - widget: a double click selects the word of the character under the pointer (#145). On the right half of a word's last letter it selected the space or word after it, and it went wrong where left-to-right and right-to-left text meet. A drag by words to the left takes in the whole word it reaches, and in a selectable `RichText` "don't" is one word.

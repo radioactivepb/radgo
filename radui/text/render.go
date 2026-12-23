@@ -153,7 +153,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	}
 	adj := r.adjustment(fg, solid, size)
 	var mode uint8
-	if r.Hinting == HintingSlight {
+	if r.Hinting == HintingSlight || protoHint {
 		mode = modeHinted
 	}
 	for _, g := range run.Glyphs {

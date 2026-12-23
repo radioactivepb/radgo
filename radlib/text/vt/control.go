@@ -34,6 +34,7 @@ func (s *Screen) execute(b byte) {
 				// shell drew is all there, so what is held is decided.
 				d.moved = true
 				s.settleHeld(true)
+				s.settleCleared(0)
 			}
 		}
 		s.index()
@@ -905,9 +906,10 @@ func (s *Screen) eraseDisplay(mode int) {
 // SetClearKeeps makes ED 2 (clear, Ctrl+L in some shells) push the main
 // screen's text into the history instead of erasing it, so a clear
 // loses nothing. It is off by default: what is cleared is erased and does
-// not go into the history. (The one exception is a clear bash 5.3 sends
-// on its own when the typed line has become taller than the window: the
-// output above the prompt goes into the history then.)
+// not go into the history. The exception is a clear bash 5.3 sends on its
+// own when the typed line has become taller than the window: with a prompt
+// of one row, the output above it goes into the history then. A long line
+// pasted within milliseconds of a Ctrl+L can look the same.
 func (s *Screen) SetClearKeeps(on bool) { s.clearKeeps = on }
 
 // keepCleared scrolls the screen's rows up to the last one with text into

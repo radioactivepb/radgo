@@ -259,6 +259,7 @@ type Screen struct {
 	editStash         *editStash     // see keep
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
+	ptyRows           int            // the grid's rows at the last PtySized; 0 until then
 	pend              pendingSize    // see ResizeAtRedraw
 	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
 	promptLFs         int            // line breaks since an erase to the end of the screen from column 0

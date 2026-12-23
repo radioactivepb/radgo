@@ -43,16 +43,22 @@ func TestCocoaLateDragE2E(t *testing.T) {
 			x      float64 // where the button goes up
 			accept string
 			action DragAction
+			click  bool // a click elsewhere follows before the app polls
 		}{
-			{"taken", 300, mime, DragCopy},
-			{"refused", 300, "", DragNone},
-			{"outside", -5000, mime, DragNone},
+			{"taken", 300, mime, DragCopy, false},
+			{"click after", 300, mime, DragCopy, true},
+			{"refused", 300, "", DragNone, false},
+			{"outside", -5000, mime, DragNone, false},
 		} {
 			post(evLeftDown, 100, 60)
 			pump(a, 100*time.Millisecond)
 			// Both wait in the queue before the app polls again.
 			post(evLeftDragged, tc.x, 200)
 			post(evLeftUp, tc.x, 200)
+			if tc.click {
+				post(evLeftDown, 60, 40)
+				post(evLeftUp, 60, 40)
+			}
 			var evs []Event
 			asked, started := false, false
 			for end := time.Now().Add(time.Second); time.Now().Before(end); {
@@ -88,9 +94,17 @@ func TestCocoaLateDragE2E(t *testing.T) {
 			if ends := findAll[DragEndEvent](evs); len(ends) != 1 || ends[0].Action != tc.action || ends[0].Kind != DragEndDropped {
 				t.Errorf("%s: ends %+v, want one with action %v", tc.name, ends, tc.action)
 			}
-			if b := findAll[ButtonEvent](evs); len(b) != 1 || b[0].Pressed {
-				t.Errorf("%s: button events %+v, want the release", tc.name, b)
+			want := 1 // the release
+			if tc.click {
+				want = 3
 			}
+			if b := findAll[ButtonEvent](evs); len(b) != want || b[0].Pressed {
+				t.Errorf("%s: button events %+v, want %d, the release first", tc.name, b, want)
+			}
+			// A press and release that the app knows of.
+			post(evLeftDown, 100, 60)
+			post(evLeftUp, 100, 60)
+			pump(a, 100*time.Millisecond)
 			if w.StartDrag(map[string][]byte{mime: []byte("x")}) {
 				t.Errorf("%s: StartDrag took a drag whose release the app was given", tc.name)
 			}

@@ -369,6 +369,7 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	up         winRelease // the last release, for a late StartDrag (dnd_windows.go)
 	lastX      float64
 	lastY      float64
 
@@ -730,6 +731,7 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 			win32.SetCapture(ww.hwnd)
 		}
 		ww.held = append(ww.held, btn)
+		ww.up = winRelease{}
 		b.app.push(ButtonEvent{w, btn, true, x, y, b.mods()})
 		return
 	}
@@ -737,6 +739,9 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 		if ww.held[i] == btn {
 			ww.held = append(ww.held[:i], ww.held[i+1:]...)
 			b.app.push(ButtonEvent{w, btn, false, x, y, b.mods()})
+			if len(ww.held) == 0 {
+				ww.released(btn, lp)
+			}
 			break
 		}
 	}

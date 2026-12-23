@@ -66,6 +66,11 @@ type x11Dnd struct {
 	// release, even once the popup's grab is gone (N20 of #76 comment
 	// 6486).
 	pressGrabbed bool
+	// up is the release that ended the latest press, and upSeq the
+	// number of its ButtonEvent (App.unseen); upWin is nil for none.
+	up    x11.InputEvent
+	upSeq uint64
+	upWin *x11Window
 
 	// escKey is the key code of the Escape press that cancelled a drag,
 	// whose auto-repeat presses and release are not reported either; 0
@@ -185,7 +190,7 @@ func (b *x11Backend) atomName(a uint32) string {
 func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
 	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
-	d.pressWin = ww
+	d.pressWin, d.upWin = ww, nil
 	if ie.State&x11ButtonMask == 0 && !b.extraHeld(ie.Detail) {
 		// No button was down before this one: its implicit grab begins
 		// now, unless the app holds the pointer.
@@ -193,6 +198,13 @@ func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	} else if b.ptrGrab {
 		d.pressGrabbed = true
 	}
+}
+
+// dndUp records the release of the last button held in ww, whose
+// ButtonEvent was just queued.
+func (b *x11Backend) dndUp(ww *x11Window, ie x11.InputEvent) {
+	d := &b.dnd
+	d.up, d.upSeq, d.upWin = ie, b.app.pushed, ww
 }
 
 // extraHeld reports whether a button the core state does not carry
@@ -456,7 +468,13 @@ func (ww *x11Window) acceptDrop(mime string) {
 func (ww *x11Window) startDrag(data map[string][]byte) bool {
 	b := ww.b
 	d := &b.dnd
-	if !d.ok || len(data) == 0 || len(ww.held) == 0 || d.pressWin != ww {
+	if !d.ok || len(data) == 0 || d.pressWin != ww {
+		return false
+	}
+	// late: the button went up before the app was given the move it
+	// starts the drag from. The drag is dropped where it went up.
+	late := len(ww.held) == 0
+	if late && (d.upWin != ww || !b.app.unseen(d.upSeq)) {
 		return false
 	}
 	if d.out != nil {
@@ -494,6 +512,17 @@ func (ww *x11Window) startDrag(data map[string][]byte) bool {
 		b.c.ChangeProperty32(src, d.atoms.TypeList, x11.AtomAtom, types...)
 	} else {
 		b.c.DeleteProperty(src, d.atoms.TypeList)
+	}
+	if late {
+		// The pointer is the app's again, and its release and leave are
+		// queued: only the target is still to be asked.
+		up := d.up
+		d.upWin = nil
+		d.out = &x11Drag{win: ww, types: types, rootX: up.RootX, rootY: up.RootY, time: up.Time,
+			state: up.State, moved: true}
+		b.dragReleased(up)
+		b.dragUpdate()
+		return true
 	}
 	// The drag starts where the pointer is now, which may be past the
 	// press (N4 of #47 comment 6411); the press is the fallback.
@@ -870,5 +899,8 @@ func (b *x11Backend) dndClosed(ww *x11Window) {
 	}
 	if b.dnd.pressWin == ww {
 		b.dnd.pressWin = nil
+	}
+	if b.dnd.upWin == ww {
+		b.dnd.upWin = nil
 	}
 }

@@ -384,7 +384,7 @@ Length returns the number of samples per channel. It takes the number from the X
 
 That count moves the input and puts it back, so like a read it must not run while another goroutine uses the Reader. Call Length before the Reader goes to a sound.Player, or in the Player's Do.
 
-For a track Length is the length that the container states. Depending on the file that includes the samples hidden at the start, or the time at which the track begins.
+For a track Length is the length that the container states. Depending on the file that includes the time at which the track begins, and samples that are hidden only by a LAME header.
 
 <a name="Reader.ReadFloat32"></a>
 ### func (\*Reader) ReadFloat32

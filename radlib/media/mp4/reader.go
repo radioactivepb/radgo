@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
 )
 
 // Default limits on what a Reader loads into memory, used when the
@@ -1090,8 +1091,9 @@ func eofOK(err error) error {
 
 // Seek moves to the last sync sample at or before t on the given track
 // (0: the first video track, else the first track). For audio t is
-// presentation time, so the edit list offset is added. The next packet
-// is that sample; packets of other tracks stored after it follow.
+// presentation time, so the edit list offset is added, and a t less than
+// 0 reaches the samples that the edit list hides. The next packet is that
+// sample; packets of other tracks stored after it follow.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if rd.rs == nil {
 		return errors.New("mp4: Seek needs an io.ReadSeeker")
@@ -1111,10 +1113,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		return errors.New("mp4: no such track")
 	}
 	tr := rd.tracks[ts.idx]
-	t -= time.Duration(tr.SeekPreroll)
-	if t < 0 {
-		t = 0
-	}
+	t = seekat.Before(t, tr.SeekPreroll)
 	target := media.FromDuration(t, int64(ts.timescale)) + ts.shift
 	if tr.Kind == media.KindAudio && tr.SampleRate > 0 {
 		target += tr.CodecDelay * int64(ts.timescale) / int64(tr.SampleRate)

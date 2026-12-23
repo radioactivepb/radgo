@@ -118,6 +118,8 @@ func TestContainers(t *testing.T) {
 			{3, 2, true, true, 0, 0, 3000},
 			{1, 1, false, false, 0, 200000, 0},
 			{1, 0, false, false, 9, 0, 1105}, // no whole number of ns
+			{1, 0, false, false, 9, -100000, 0},
+			{2, 0, false, false, 1, -30000, 882},
 		} {
 			frames := few(400)
 			s := newSynth(uint64(800+10*i+j), v.version, v.rate, frames)
@@ -131,8 +133,8 @@ func TestContainers(t *testing.T) {
 			ch := r.Format().Channels
 			n := int64(len(plain)/ch) - v.trim
 			want := plain[v.trim*int64(ch):]
-			// Matroska counts in ms, and media/matroska with the delay.
-			if d := r.Length() - n; (d < -50 || d > 50) && (d < v.trim-50 || d > v.trim+50) && v.delay == 0 {
+			// Matroska counts in ms, and media/matroska rounds two times down.
+			if d, ms := r.Length()-n, int64(r.Format().SampleRate/1000+1); (d < -2*ms || d > ms) && v.delay == 0 {
 				t.Errorf("%s %d: length %d, want %d", c.name, j, r.Length(), n)
 			}
 			got, damaged := decodeAll(t, r)

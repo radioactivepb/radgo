@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -73,6 +74,13 @@ func muxOgg(t testing.TB, s *synth) []byte {
 	return m.b
 }
 
+// smallPages returns a Writer that puts few packets on a page.
+func smallPages(w io.Writer) *ogg.Writer {
+	o := ogg.NewWriter(w)
+	o.PageDuration = 0.02
+	return o
+}
+
 // TestContainers reads and seeks in the files of all three containers.
 func TestContainers(t *testing.T) {
 	const total = 40000
@@ -86,6 +94,10 @@ func TestContainers(t *testing.T) {
 		{"matroska", func(w io.WriteSeeker) media.Muxer { return matroska.NewWriter(w) }, func(r io.Reader) (media.Demuxer, error) { return matroska.NewReader(r) }, 0},
 		{"matroska, later", func(w io.WriteSeeker) media.Muxer { return matroska.NewWriter(w) }, func(r io.Reader) (media.Demuxer, error) { return matroska.NewReader(r) }, 100000},
 		{"mp4", func(w io.WriteSeeker) media.Muxer { return mp4.NewWriter(w) }, func(r io.Reader) (media.Demuxer, error) { return mp4.NewReader(r) }, 0},
+		// With packets from before 0, as in a file that was cut (#141).
+		{"ogg, earlier", func(w io.WriteSeeker) media.Muxer { return smallPages(w) }, func(r io.Reader) (media.Demuxer, error) { return ogg.NewReader(r) }, -5000},
+		{"matroska, earlier", func(w io.WriteSeeker) media.Muxer { return matroska.NewWriter(w) }, func(r io.Reader) (media.Demuxer, error) { return matroska.NewReader(r) }, -5000},
+		{"matroska, before 0", func(w io.WriteSeeker) media.Muxer { return matroska.NewWriter(w) }, func(r io.Reader) (media.Demuxer, error) { return matroska.NewReader(r) }, -50000},
 	} {
 		for _, variable := range []bool{false, true} {
 			t.Run(c.name, func(t *testing.T) {
@@ -284,10 +296,19 @@ func TestChainedOgg(t *testing.T) {
 // the granule positions count from the cut, but the frame that holds it is
 // there from its start (#132).
 func TestSeekShortOgg(t *testing.T) {
-	const total, cut = 20000, 3000
+	const total = 20000
 	s := newSynth(95, 16, 2, total)
 	s.block = 4096
-	b := muxOgg(t, s)
+	o := &memFile{}
+	mux(t, smallPages(o), s, 0)
+	// From 4096 on whole packets are from before the start (#141).
+	for _, cut := range []int64{3000, 4095, 4096, 4097, 5000, 9000, 19000} {
+		seekShortOgg(t, s, o.b, total, cut)
+	}
+}
+
+func seekShortOgg(t *testing.T, s *synth, b []byte, total, cut int64) {
+	t.Helper()
 	pr := ogg.NewPageReader(bytes.NewReader(b))
 	m := &memFile{}
 	pw := ogg.NewPageWriter(m)
@@ -313,7 +334,44 @@ func TestSeekShortOgg(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, total):]) {
-			t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+			t.Errorf("cut %d, position %d: %d errors, %d samples", cut, pos, errs, len(got)/2)
+		}
+	}
+}
+
+// noNegative is a Seeker that refuses a time below 0.
+type noNegative struct{ *matroska.Reader }
+
+func (n noNegative) Seek(id int, at time.Duration) error {
+	if at < 0 {
+		return errors.New("a time below 0")
+	}
+	return n.Reader.Seek(id, at)
+}
+
+func TestSeekerRefusesNegative(t *testing.T) {
+	const total = 40000
+	s := newSynth(96, 16, 2, total)
+	s.block = 576
+	for _, delay := range []int64{0, -300} { // the first packet still holds time 0
+		m := &memFile{}
+		mux(t, matroska.NewWriter(m), s, delay)
+		d, err := matroska.NewReader(bytes.NewReader(m.b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := NewTrackReader(noNegative{d}, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := s.interleaved()
+		for _, pos := range []int64{0, 1, 5000, 0, total - 1} {
+			if err := r.SeekFrame(pos); err != nil {
+				t.Fatalf("SeekFrame(%d): %v", pos, err)
+			}
+			if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*pos:]) {
+				t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+			}
 		}
 	}
 }

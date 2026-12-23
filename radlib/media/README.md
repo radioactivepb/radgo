@@ -268,7 +268,7 @@ type Packet struct {
 <a name="Seeker"></a>
 ## type Seeker
 
-Seeker is implemented by demuxers that can seek. Seek moves to the last key frame at or before t on the given track (or the first video track, or the first track, when track is 0) so the next ReadPacket starts there.
+Seeker is implemented by demuxers that can seek. Seek moves to the last key frame at or before t on the given track (or the first video track, or the first track, when track is 0) so the next ReadPacket starts there. t can be less than 0, since a file that was cut can have packets from before its start: they come first in the file, and a t before all packets means the first one.
 
 ```go
 type Seeker interface {
@@ -307,8 +307,8 @@ type Track struct {
     PCM        PCMFormat
     // CodecDelay is the number of decoder output samples (at SampleRate,
     // for Opus always at 48 kHz) to drop at the start (Opus pre-skip, MP4
-    // edit list, Matroska CodecDelay). SeekPreroll is how far before a seek target decoding
-    // must start, in nanoseconds.
+    // edit list, Matroska CodecDelay). SeekPreroll is how far before a seek
+    // target decoding must start, in nanoseconds.
     CodecDelay  int64
     SeekPreroll int64
 

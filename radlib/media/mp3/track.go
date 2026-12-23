@@ -28,8 +28,9 @@ type track struct {
 	other int    // frames of another format in a row
 
 	// head holds the frames before the one with the first sample that is
-	// not hidden: media/mp4 cannot go back to those. Up to end, the frames
-	// from at on are given out before those of the packets, then err.
+	// not hidden, since a container may not go back to those. Up to end,
+	// the frames from at on are given out before those of the packets, then
+	// err.
 	head    []step
 	at, end int64
 	err     error
@@ -245,22 +246,27 @@ func (d *Reader) seekTrack(frame int64) error {
 	for _, back := range [2]int64{usualBack, maxBack} {
 		goal := max(unit-preroll-back, 0)
 		want := media.ToDuration(t.zero, t.scale) + media.ToDuration(goal*samples, int64(h.rate))
+		floor := min(media.ToDuration(t.zero, t.scale), 0)
 		at := int64(0)
 		for early := time.Duration(0); ; early = early*4 + time.Second {
 			// Containers round times, and one may count the hidden samples
 			// or not, so go back until the place is right.
-			when := max(want-early, 0)
+			when := max(want-early, floor)
 			if early > time.Minute && early > want/8 {
-				when = 0
+				when = floor
 			}
-			if err := sk.Seek(t.id, when); err != nil {
+			err := sk.Seek(t.id, when)
+			if err != nil && when < 0 && !cannotSeek(err) {
+				err = sk.Seek(t.id, 0) // it may refuse a time below 0
+			}
+			if err != nil {
 				if cannotSeek(err) {
 					return errNotSeekable
 				}
 				return fmt.Errorf("mp3: %w", err)
 			}
 			t.at, t.end, t.err = 0, 0, nil
-			err := t.packet()
+			err = t.packet()
 			for err == nil && t.frames(t.time-t.zero, h) < 0 {
 				err = t.packet() // d was not at its start for NewTrackReader
 			}
@@ -273,7 +279,7 @@ func (d *Reader) seekTrack(frame int64) error {
 			if err == nil && at <= goal {
 				break
 			}
-			if when == 0 {
+			if when == floor {
 				if err == io.EOF {
 					return err
 				}

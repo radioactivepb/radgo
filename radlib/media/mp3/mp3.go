@@ -269,8 +269,8 @@ func (d *Reader) Format() audio.Format { return d.f }
 // Reader goes to a sound.Player, or in the Player's Do.
 //
 // For a track Length is the length that the container states. Depending on
-// the file that includes the samples hidden at the start, or the time at
-// which the track begins.
+// the file that includes the time at which the track begins, and samples
+// that are hidden only by a LAME header.
 func (d *Reader) Length() int64 {
 	if d.length < 0 && d.w.rs != nil {
 		d.length = d.count()

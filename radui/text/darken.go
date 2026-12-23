@@ -34,6 +34,20 @@ const (
 	darkenNone = 18 // and from which there is none
 )
 
+// macBold returns how much wider macOS draws strokes than their outlines,
+// in device pixels, at ppem device pixels per em. It is a fit to the ink of
+// AppKit's text at 22 to 40 ppem in Helvetica Neue and the system font
+// (lookMac): a fixed part of the em, less for light text, which gets gamma
+// correction too. From macBoldMax ppem it stays the same.
+func macBold(ppem float64, light bool) float64 {
+	if light {
+		return 0.007 * min(ppem, macBoldMax)
+	}
+	return 0.013 * min(ppem, macBoldMax)
+}
+
+const macBoldMax = 40
+
 // darkenCurve is FreeType's default darkening curve: stem width to
 // emboldening, both in device pixels.
 var darkenCurve = [4][2]float64{{0.5, 0.4}, {1, 0.275}, {1.667, 0.275}, {2.333, 0}}

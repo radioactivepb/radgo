@@ -88,8 +88,7 @@ type textLook uint8
 
 const (
 	// lookBoth applies both effects to every colour (stem darkening not
-	// on macOS, see stemDarkenDefault). On macOS that is closest to
-	// AppKit, for dark and light text alike.
+	// on macOS, see stemDarkenDefault).
 	lookBoth textLook = iota
 	// lookLinux draws light text plain. GTK and Qt blend grey masks in
 	// sRGB values and FreeType has its darkening off: with both effects
@@ -106,6 +105,11 @@ const (
 	// too (256 native, 242 plain, 220 with gamma) and light text with
 	// gamma.
 	lookWindows
+	// lookMac thickens text as macOS does (macBold). Dark text gets that
+	// alone, light text gamma correction as well. Without the thickening
+	// black text had about 20% less ink than AppKit's and white text
+	// about 10%.
+	lookMac
 )
 
 var systemLook = lookFor(runtime.GOOS)
@@ -113,7 +117,7 @@ var systemLook = lookFor(runtime.GOOS)
 func lookFor(goos string) textLook {
 	switch goos {
 	case "darwin":
-		return lookBoth
+		return lookMac
 	case "windows":
 		return lookWindows
 	}
@@ -141,6 +145,10 @@ func (r *Renderer) adjustment(fg gfx.Color, solid bool, size uint32) uint8 {
 				return lv
 			}
 			return 0
+		case systemLook == lookMac && lightLevel(lv):
+			return lv | adjMac
+		case systemLook == lookMac:
+			return adjMac
 		}
 	}
 	var adj uint8

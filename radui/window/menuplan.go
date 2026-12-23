@@ -362,6 +362,14 @@ func modalQuit(plan []nativeItem) quitAnswer {
 	return quitNow
 }
 
+// quitForModal reports whether the item of plan that holds Command-Q is
+// disabled only for a dialog. That can be one drawn inside the window,
+// which the window itself knows nothing of.
+func quitForModal(plan []nativeItem) bool {
+	it := itemWithKey(plan, "q", nsCommand)
+	return it != nil && it.forModal
+}
+
 // quitTitle reports whether title is the English name of a Quit item, as
 // menus without roles go by their English titles.
 func quitTitle(title string) bool {

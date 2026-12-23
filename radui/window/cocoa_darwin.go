@@ -434,12 +434,12 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			appKey := false
 			if b.kbFocus != nil {
 				// While a dialog is open Command-Q quits like the
-				// standard Quit item, unless that item is disabled or
-				// an app item holds the key (modalQuit). Such a key
+				// standard Quit item, unless the app disabled that item
+				// or another of its items holds the key (modalQuit). Such a key
 				// arrives as a KeyEvent in the dialog's window (#111,
 				// #116).
 				quit := quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
-					b.kbFocus.w.inModal()
+					(b.kbFocus.w.inModal() || quitForModal(b.menus.plan))
 				switch {
 				case !quit:
 					code := uint16(ev.SendUint("keyCode"))

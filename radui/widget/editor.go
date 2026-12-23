@@ -1146,13 +1146,29 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 	if ln.End <= da || ln.Start >= db {
 		return
 	}
+	// One rectangle for all glyphs that touch: with one each, the shared
+	// pixel at every fractional edge would show as a faint line.
+	var x0, x1 float64
+	flush := func() {
+		if x1 > x0 {
+			p.Fill(gfx.Rect{X: x + ln.X + x0, Y: y + ln.Y - ln.Ascent, W: x1 - x0, H: ln.Ascent + ln.Descent}, sel)
+		}
+		x0, x1 = 0, 0
+	}
 	for _, run := range ln.Runs {
 		for _, g := range run.Glyphs {
-			if c := base + g.Cluster; c >= da && c < db {
-				p.Fill(gfx.Rect{X: x + ln.X + run.X + g.X, Y: y + ln.Y - ln.Ascent, W: g.Advance, H: ln.Ascent + ln.Descent}, sel)
+			if c := base + g.Cluster; c < da || c >= db || g.Advance <= 0 { // marks have no width
+				continue
 			}
+			l := run.X + g.X
+			if x1 <= x0 || absf(l-x1) > 1.0/64 {
+				flush()
+				x0 = l
+			}
+			x1 = l + g.Advance
 		}
 	}
+	flush()
 	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
 		// The newline itself: a sliver at the line end, past any
 		// trailing white space (issue #83).

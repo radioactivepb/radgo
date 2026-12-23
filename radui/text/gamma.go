@@ -130,16 +130,17 @@ func lookFor(goos string) textLook {
 func lightLevel(lv uint8) bool { return lv > 0 && lv-1 > gammaLevels/2 }
 
 // adjustment returns the coverage adjustments (glyphKey.adj) for text in
-// fg. solid is false for a paint that
-// is not one colour, which gets none.
-func (r *Renderer) adjustment(fg gfx.Color, solid bool) uint8 {
+// fg. Hinted text on Linux and the BSDs gets none, as native text there.
+// solid is false for a paint that is not one colour, which gets none
+// either.
+func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 	if !solid {
 		return 0
 	}
 	lv := gammaLevel(fg, true)
 	if !r.NoGamma && !r.NoStemDarkening {
 		switch {
-		case systemLook == lookLinux && lightLevel(lv):
+		case systemLook == lookLinux && (hinted || lightLevel(lv)):
 			return 0
 		case systemLook == lookWindows:
 			if lightLevel(lv) {

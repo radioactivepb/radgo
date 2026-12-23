@@ -622,8 +622,8 @@ func (w *Window) AcceptDrop(mime string) {
 //
 // On Windows, an image/ type in a drag without a text/uri-list is also
 // written to a temporary file and offered as that file, for copying only.
-// The file is deleted when nothing takes the drag, else when the App
-// closes.
+// The file is deleted when the drag is cancelled or a window of this App
+// takes it (they are offered the image alone), else when the App closes.
 func (w *Window) StartDrag(data map[string][]byte) bool {
 	return !w.closed && w.be.startDrag(data)
 }

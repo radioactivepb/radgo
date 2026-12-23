@@ -210,6 +210,31 @@ func TestStubAsMethod(t *testing.T) {
 		t.Errorf("notified with notification off")
 	}
 	StubCalls()
+
+	// A trigger calls its function at the first recorded call of its
+	// selector only, also when others came before it.
+	SetStubTrigger(o.sel("take:range:at:"), o.msgSend, arr, o.sel("addObject:"), o.class("NSObject"), 0)
+	Call(o.msgSend, obj, o.sel("answer"))
+	if n := count(); n != 2 {
+		t.Errorf("triggered by another selector")
+	}
+	for range 2 {
+		f = send("take:range:at:")
+		f.Int(0).Int(0).Int(0)
+		f.Call(o.msgSend)
+	}
+	if n := count(); n != 3 {
+		t.Errorf("triggered %d times, want once", int(n)-2)
+	}
+	SetStubTrigger(o.sel("take:range:at:"), o.msgSend, arr, o.sel("addObject:"), o.class("NSObject"), 0)
+	SetStubTrigger(0, 0, 0, 0, 0, 0)
+	f = send("take:range:at:")
+	f.Int(0).Int(0).Int(0)
+	f.Call(o.msgSend)
+	if n := count(); n != 3 {
+		t.Errorf("triggered after the trigger was taken away")
+	}
+	StubCalls()
 	Call(o.release, arr)
 
 	// Overflow is counted, not written past the end.

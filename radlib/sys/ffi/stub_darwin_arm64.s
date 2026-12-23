@@ -111,6 +111,27 @@ copy:
 	BLT	copy
 
 notify:
+	// If this selector is the one SetStubTrigger names, take the name
+	// away and call its function.
+	MOVD	$·stubTriggerSel(SB), R12
+	LDAR	(R12), R11
+	MOVD	(R19), R13
+	CMP	R11, R13
+	BNE	wake
+disarm:
+	LDAXR	(R12), R13
+	STLXR	ZR, (R12), R15
+	CBNZ	R15, disarm
+	CBZ	R13, wake
+	MOVD	$·stubTriggerCall(SB), R12
+	MOVD	0(R12), R16
+	MOVD	8(R12), R0
+	MOVD	16(R12), R1
+	MOVD	24(R12), R2
+	MOVD	32(R12), R3
+	BL	(R16)
+
+wake:
 	// Call the notify function, if set, unless it was called since the
 	// last StubCalls.
 	MOVD	$·stubNotifyFn(SB), R12

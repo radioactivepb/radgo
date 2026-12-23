@@ -102,7 +102,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	// keeps waiting afterwards; posting the wake event ends the wait so
 	// pollState turns the recorded calls into events straight away.
 	b.wakeEv = b.wakeEvent().Retain()
-	b.notifyWake()
+	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
 	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)

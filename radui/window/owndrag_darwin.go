@@ -64,10 +64,10 @@ func onlyOurs(data map[string][]byte) bool {
 // text/plain;charset=utf-8, whichever way StartDrag was given it.
 func ownOffer(data map[string][]byte) map[string][]byte {
 	offer := maps.Clone(data)
-	for m, bs := range data {
+	for _, m := range byCanonicalName(data) {
 		if name := pasteboardMime(mimePasteboardType(m)); name != "" {
 			if _, ok := offer[name]; !ok {
-				offer[name] = bs
+				offer[name] = data[m]
 			}
 		}
 	}
@@ -148,6 +148,20 @@ const keyEscape = 0x35 // the key code of Escape
 func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	if typ == evKeyDown && isOurEscape(ev) {
 		return true // too late for the session it was to end
+	}
+	if b.dnd.out != nil {
+		switch typ {
+		case evLeftDragged, evLeftUp:
+			// Does the drag come back with this event?
+			b.dnd.inEvent = true
+			b.drainStub()
+			b.dnd.inEvent = false
+		case evLeftDown:
+			b.drainStub()
+			if b.dnd.out != nil {
+				b.abandonSession() // a new press: the drag is over
+			}
+		}
 	}
 	if b.dnd.escHeld && (typ == evKeyDown || typ == evKeyUp) && ev.SendUint("keyCode") == keyEscape {
 		// The press that cancelled a drag is not the app's, nor are its
@@ -288,6 +302,8 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	if o == nil || o.end == DragEndUnknown || b.app.handled < o.seq {
 		return false
 	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	b.clearOwnDrag()
 	end := DragEndEvent{Kind: o.end}
 	if o.end == DragEndDropped && o.over != nil && o.accepted != "" {
@@ -296,8 +312,6 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	} else {
 		o.leave()
 	}
-	pool := darwin.PoolPush()
-	defer darwin.PoolPop(pool)
 	if ph, ok := primaryScreenHeight(); ok {
 		end.ScreenX, end.ScreenY = int(math.Round(o.at.X)), int(math.Round(ph-o.at.Y))
 		end.ScreenKnown = true

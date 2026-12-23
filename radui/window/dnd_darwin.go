@@ -355,7 +355,7 @@ func textPicture(text string) (img darwin.ID, w, h float64) {
 }
 
 // itemPicture is what follows the pointer for one item of a drag: its
-// image, its file's icon or its text, 0 for none of them.
+// image, its file's icon, its text or the icon of its type, 0 for none.
 func itemPicture(it dragItem) (img darwin.ID, w, h float64) {
 	if mime := dragImage(it.data); mime != "" {
 		if img, w, h = dragPicture(it.data[mime]); img != 0 {
@@ -369,6 +369,13 @@ func itemPicture(it dragItem) (img darwin.ID, w, h float64) {
 	}
 	if text := dragLine(it); text != "" {
 		return textPicture(text)
+	}
+	for _, mime := range byCanonicalName(it.data) {
+		// Types only this app knows are the app's to show.
+		if t := mimePasteboardType(mime); t != "" && !strings.HasPrefix(t, "dyn.") {
+			img = darwin.Class("NSWorkspace").Send("sharedWorkspace").Send("iconForFileType:", darwin.String(t))
+			return img, 32, 32
+		}
 	}
 	return 0, 0, 0
 }

@@ -46,6 +46,11 @@ var shellRC = map[string]string{
 	"dash": "PS1='rad@go $ '\n",
 }
 
+// noCompinit keeps Ubuntu's /etc/zsh/zshrc from running compinit, which
+// stops with a question where others can write to a folder of zsh's, as on
+// GitHub's runners.
+const noCompinit = "skip_global_compinit=1"
+
 // newShellRig starts the shell kind ("bash", "zsh", or either with "2"
 // for a prompt of two lines), prints forty numbered lines and leaves
 // typed at the prompt.
@@ -74,7 +79,7 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	h.Frame()
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8", noCompinit}
 	if err := v.Start(cmd); err != nil {
 		t.Fatal(err)
 	}

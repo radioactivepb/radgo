@@ -45,7 +45,7 @@ func TestStyleEEDObserved(t *testing.T) {
 func TestObjectsObserved(t *testing.T) {
 	d := &drawing.Drawing{Units: drawing.Millimeters, Max: drawing.Point{X: 100, Y: 50}}
 	d.Entities = []drawing.Entity{&drawing.Hatch{Loops: [][]drawing.Vertex{{{}, {P: drawing.Point{X: 1}}, {P: drawing.Point{X: 1, Y: 1}}}}}}
-	b, err := build(d)
+	b, err := build(d, R2000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestReadUMC(t *testing.T) {
 // The second header's 14 handles name the objects AutoCAD names there, in
 // its order.
 func TestSecondHeaderHandles(t *testing.T) {
-	b, err := build(sample())
+	b, err := build(sample(), R2000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestObjectMapSections(t *testing.T) {
 	for i := 0; i < 3000; i++ {
 		d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 1, Y: float64(i)}})
 	}
-	b, err := build(d)
+	b, err := build(d, R2000)
 	if err != nil {
 		t.Fatal(err)
 	}

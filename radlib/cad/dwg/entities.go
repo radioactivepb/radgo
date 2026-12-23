@@ -55,13 +55,16 @@ func arcStore(start, end float64) (typ int, a, b float64) {
 func (b *builder) common(st *drawing.Style) *entityCommon {
 	c := &entityCommon{mode: entMspace, color: aci(st), layer: b.layerFor(st.Layer), lweight: lineweightCode(st)}
 	c.ltypeCode, c.ltype = b.ltypeFor(st.Linetype)
+	if st.TrueColor && c.color != 7 { // as cad/dxf writes it
+		rgb := st.Color
+		c.rgb = &rgb
+	}
 	return c
 }
 
 // aci returns the colour index to store, as cad/dxf does: ByBlock is 0,
 // ByLayer 256, and an index out of 1..256 means the index nearest to
-// Color. R2000 colours are indexes only (CMC, §2.11 p. 13), so
-// TrueColor is not stored.
+// Color. R2000 colours are indexes only (CMC, §2.11 p. 13).
 func aci(st *drawing.Style) int16 {
 	a := st.ACI
 	switch {
@@ -82,7 +85,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	switch e := e.(type) {
 	case *drawing.Line:
 		// LINE, §20.4.21 p. 120 (R2000+ form).
-		o := newEntity(typeLine, handle, c)
+		o := b.newEntity(typeLine, handle, c)
 		m := &o.main
 		m.bit(true) // Z's are zero
 		m.rd(e.P1.X)
@@ -97,7 +100,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		if !(e.Radius > 0) {
 			return fmt.Errorf("%w: entity %d: circle radius %v", ErrInvalid, i, e.Radius)
 		}
-		o := newEntity(typeCircle, handle, c)
+		o := b.newEntity(typeCircle, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)
 		o.main.bd(e.Radius)
 		o.main.bt(0)
@@ -109,7 +112,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 			return fmt.Errorf("%w: entity %d: arc radius %v", ErrInvalid, i, e.Radius)
 		}
 		typ, a0, a1 := arcStore(e.StartAngle, e.EndAngle)
-		o := newEntity(typ, handle, c)
+		o := b.newEntity(typ, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)
 		o.main.bd(e.Radius)
 		o.main.bt(0)
@@ -124,7 +127,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		if !(e.Ratio > 0 && e.Ratio <= 1) || e.MajorAxis.Len() == 0 {
 			return fmt.Errorf("%w: entity %d: ellipse ratio %v or zero major axis", ErrInvalid, i, e.Ratio)
 		}
-		o := newEntity(typeEllipse, handle, c)
+		o := b.newEntity(typeEllipse, handle, c)
 		m := &o.main
 		m.bd3(e.Center.X, e.Center.Y, 0)
 		m.bd3(e.MajorAxis.X, e.MajorAxis.Y, 0)
@@ -136,7 +139,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	case *drawing.Spline:
 		// SPLINE, §20.4.40 pp. 136-138, scenario 1 (control points and
 		// knots); the layout was checked by decoding both R14 examples.
-		o := newEntity(typeSpline, handle, c)
+		o := b.newEntity(typeSpline, handle, c)
 		m := &o.main
 		m.bl(1) // scenario
 		m.bl(int32(e.Degree))
@@ -216,7 +219,7 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	if e.VAlign == 0 {
 		flags |= 0x80
 	}
-	o := newEntity(typeText, handle, c)
+	o := b.newEntity(typeText, handle, c)
 	m := &o.main
 	m.rc(flags)
 	m.rd2(e.Insert.X, e.Insert.Y)
@@ -261,8 +264,12 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	if e.LineWidth < 0 {
 		return fmt.Errorf("%w: entity %d: negative line width", ErrInvalid, i)
 	}
-	first, last, seqend := handle+1, handle+uint64(n), handle+uint64(n)+1
-	o := newEntity(typePolyline2D, handle, c)
+	first, seqend := handle+1, handle+uint64(n)+1
+	vertices := make([]uint64, n)
+	for k := range vertices {
+		vertices[k] = first + uint64(k)
+	}
+	o := b.newEntity(typePolyline2D, handle, c)
 	m := &o.main
 	// Flags (DXF group 70): 1 closed, 128 linetype generated
 	// continuously, as cad/dxf sets for LWPOLYLINE.
@@ -277,8 +284,10 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	m.bt(0)
 	m.bd(0) // elevation
 	m.beDefault()
-	o.hs.handle(softPointer, first)
-	o.hs.handle(softPointer, last)
+	if b.ver >= R2004 {
+		m.bl(int32(n)) // owned objects: the vertices
+	}
+	b.owned(o, vertices)
 	o.hs.handle(hardOwner, seqend)
 	b.add(o)
 
@@ -293,7 +302,7 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 		if k < n-1 {
 			vc.next = h + 1
 		}
-		vo := newEntity(typeVertex2D, h, &vc)
+		vo := b.newEntity(typeVertex2D, h, &vc)
 		vm := &vo.main
 		vm.rc(0) // flags, a raw char
 		vm.bd3(v.P.X, v.P.Y, 0)
@@ -310,7 +319,7 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	}
 	sc := *c
 	sc.mode, sc.owner, sc.prev, sc.next = entOwned, handle, 0, 0
-	b.add(newEntity(typeSeqend, seqend, &sc))
+	b.add(b.newEntity(typeSeqend, seqend, &sc))
 	return nil
 }
 
@@ -325,8 +334,18 @@ func (b *builder) hatch(i int, e *drawing.Hatch, c *entityCommon, handle uint64)
 			return fmt.Errorf("%w: entity %d: hatch loop with %d vertices", ErrInvalid, i, len(l))
 		}
 	}
-	o := newEntity(typeHatch, handle, c)
+	o := b.newEntity(typeHatch, handle, c)
 	m := &o.main
+	if b.ver >= R2004 { // no gradient
+		m.bl(0)     // is gradient fill
+		m.bl(0)     // reserved
+		m.bd(0)     // angle
+		m.bd(0)     // shift
+		m.bl(0)     // single colour
+		m.bd(0)     // tint
+		m.bl(0)     // colours
+		m.text(nil) // name
+	}
 	m.bd(0)        // Z
 	m.bd3(0, 0, 1) // extrusion
 	m.text([]byte("SOLID"))

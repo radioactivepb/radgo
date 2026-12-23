@@ -379,6 +379,11 @@ func unsupported(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrUnsupported}, a...)...)
 }
 
+// tooLarge wraps ErrTooLarge.
+func tooLarge(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrTooLarge}, a...)...)
+}
+
 func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
 
 // parseFile reads the file header, the header variables, the classes

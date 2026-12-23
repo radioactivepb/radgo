@@ -21,11 +21,11 @@ type headerVars struct {
 // value in that dump are noted where they are written.
 
 // writeHeaderVars writes the variables of the AcDb:Header section for
-// R2000, in the order of ODA spec §9 pp. 70-80 (items marked "R13-R14
-// Only", "R2004+", "R2007+" and later are left out; "Pre-2004" and
-// "R13-R18" items are kept).
+// the version of w, R2000 or R2004, in the order of ODA spec §9 pp. 70-80
+// (items marked "R13-R14 Only", "R2007+" and later are left out).
 func writeHeaderVars(w *bitWriter, v *headerVars) {
 	h := v.h
+	r2004 := w.ver >= R2004
 	// Unknowns with the defaults the spec gives (p. 70).
 	w.bd(412148564080.0)
 	w.bd(1)
@@ -36,9 +36,11 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	}
 	w.bl(24)
 	w.bl(0)
-	w.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
+	if !r2004 {
+		w.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
+	}
 
-	bits := []bool{
+	for _, b := range []bool{
 		true,  // DIMASO
 		true,  // DIMSHO
 		false, // PLINEGEN
@@ -48,6 +50,13 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 		false, // QTEXTMODE
 		true,  // PSLTSCALE
 		false, // LIMCHECK
+	} {
+		w.bit(b)
+	}
+	if r2004 {
+		w.bit(false) // "Undocumented" (p. 71)
+	}
+	for _, b := range []bool{
 		true,  // USRTIMER
 		true,  // SKPOLY
 		false, // ANGDIR
@@ -59,19 +68,25 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 		true,  // VISRETAIN
 		false, // DISPSILH
 		false, // PELLIPSE
-	}
-	for _, b := range bits {
+	} {
 		w.bit(b)
 	}
 	for _, s := range []int16{
-		1,             // PROXYGRAPHICS
-		3020,          // TREEDEPTH
-		2,             // LUNITS
-		4,             // LUPREC
-		0,             // AUNITS
-		0,             // AUPREC
-		1,             // ATTMODE
-		0,             // PDMODE
+		1,    // PROXYGRAPHICS
+		3020, // TREEDEPTH
+		2,    // LUNITS
+		4,    // LUPREC
+		0,    // AUNITS
+		0,    // AUPREC
+		1,    // ATTMODE
+		0,    // PDMODE
+	} {
+		w.bs(s)
+	}
+	if r2004 {
+		w.unknown3() // p. 72
+	}
+	for _, s := range []int16{
 		0, 0, 0, 0, 0, // USERI1-5
 		8,  // SPLINESEGS
 		6,  // SURFU
@@ -115,10 +130,13 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	// TDCREATE, TDUPDATE (Julian day, milliseconds), TDINDWG and
 	// TDUSRTIMER (days, milliseconds). Files are dated 2000-01-01
 	// (Julian day 2451545) so the output is deterministic.
-	w.bl(2451545)
+	w.bl(julianDay)
 	w.bl(0)
-	w.bl(2451545)
+	w.bl(julianDay)
 	w.bl(0)
+	if r2004 {
+		w.unknown3() // p. 73
+	}
 	w.bl(0)
 	w.bl(0)
 	w.bl(0)
@@ -200,8 +218,11 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.bs(-2)                         // DIMLWD: ByBlock (DXF reference value; see PROVENANCE)
 	w.bs(-2)                         // DIMLWE
 
-	for _, c := range []uint64{h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl, h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl} {
+	for _, c := range []uint64{h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl, h.vportCtl, h.appidCtl, h.dimstyleCtl} {
 		w.handle(hardOwner, c)
+	}
+	if !r2004 {
+		w.handle(hardOwner, h.vpentCtl) // R13-R15 only
 	}
 	w.handle(hardPointer, h.dictGroup)
 	w.handle(hardPointer, h.dictMline)
@@ -213,6 +234,10 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.handle(hardPointer, h.dictLayouts)
 	w.handle(hardPointer, h.dictPlotSettings)
 	w.handle(hardPointer, h.dictPlotStyles)
+	if r2004 {
+		w.handle(hardPointer, 0) // materials dictionary: none
+		w.handle(hardPointer, 0) // colours dictionary: none
+	}
 	// Flags (p. 79): CELWEIGHT in bits 0-4; LWDISPLAY and XEDIT on
 	// (their bits clear); EXTNAMES (0x800) and PSTYLEMODE (0x2000, colour
 	// dependent plot styles as in DXF $PSTYLEMODE=1) set.
@@ -221,6 +246,20 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.bs(0) // CEPSNTYPE: BYLAYER, so no CPSNID handle
 	w.text([]byte(v.guidFP))
 	w.text([]byte(v.guidVer))
+	if r2004 {
+		// P. 79; values from the Autodesk DXF Reference (HEADER).
+		w.rc(127) // SORTENTS: sort for everything
+		w.rc(0)   // INDEXCTL: no indexes
+		w.rc(1)   // HIDETEXT: text hides and is hidden
+		w.rc(0)   // XCLIPFRAME
+		w.rc(2)   // DIMASSOC: associative dimensions
+		w.rc(0)   // HALOGAP
+		w.bs(256) // OBSCUREDCOLOR: as the entity
+		w.bs(257) // INTERSECTIONCOLOR: ByEntity
+		w.rc(0)   // OBSCUREDLTYPE: off
+		w.rc(0)   // INTERSECTIONDISPLAY: off
+		w.text(nil)
+	}
 	w.handle(hardPointer, h.psRecord)
 	w.handle(hardPointer, h.msRecord)
 	w.handle(hardPointer, h.ltByLayer)
@@ -229,6 +268,16 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	// Four unknown shorts (R14+, p. 80, "do not seem to be required").
 	for i := 0; i < 4; i++ {
 		w.bs(0)
+	}
+}
+
+// julianDay is 2000-01-01, the date of every file.
+const julianDay = 2451545
+
+// unknown3 writes the three unknown longs that R2004 has in two places.
+func (w *bitWriter) unknown3() {
+	for i := 0; i < 3; i++ {
+		w.bl(0)
 	}
 }
 

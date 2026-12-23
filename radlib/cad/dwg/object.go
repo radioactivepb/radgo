@@ -1,5 +1,7 @@
 package dwg
 
+import "git.radon.win/radon/radgo/radlib/cad/drawing"
+
 // Handle reference codes (ODA spec §2.13 p. 14).
 const (
 	softOwner   = 2
@@ -45,7 +47,7 @@ const (
 	typeHatch        = 0x4E
 )
 
-// object assembles one object in the R2000 layout (ODA spec §20.1
+// object assembles one object in the R2000 and R2004 layout (ODA spec §20.1
 // pp. 100-101 for objects, §20.2 pp. 101-103 and §20.4.1-2 pp. 106-108
 // for entities): a main bit stream holding the type, the size in bits
 // of that stream, the handle, extended data and the object's fields,
@@ -60,8 +62,8 @@ type object struct {
 // start begins an object of the given type: BS type, RL size in bits
 // (patched by finish), H handle (code 0), then the extended data,
 // which this package writes only for text styles (eed may be nil).
-func newObject(typ int, handle uint64, eed []eedApp) *object {
-	o := &object{handle: handle}
+func (b *builder) newObject(typ int, handle uint64, eed []eedApp) *object {
+	o := &object{handle: handle, main: bitWriter{ver: b.ver}}
 	o.main.bs(int16(typ))
 	o.rlPos = o.main.pos()
 	o.main.rl(0)
@@ -73,9 +75,10 @@ func newObject(typ int, handle uint64, eed []eedApp) *object {
 // newPlainObject starts a non-entity object (§20.1): after the common
 // header comes BL numreactors, 0 here. Objects in a dictionary start with
 // newDictObject instead.
-func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
-	o := newObject(typ, handle, eed)
+func (b *builder) newPlainObject(typ int, handle uint64, eed []eedApp) *object {
+	o := b.newObject(typ, handle, eed)
 	o.main.bl(0) // numreactors
+	o.noXdict()
 	return o
 }
 
@@ -84,14 +87,31 @@ func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
 // is a reactor of its entries: AUDIT in AutoCAD 2004 reports "Dictionary
 // Reactor Missing" otherwise (PROVENANCE.md, "Observed").
 // Write the handles with dictHandles.
-func newDictObject(typ int, handle, dict uint64) *object {
-	o := newObject(typ, handle, nil)
+func (b *builder) newDictObject(typ int, handle, dict uint64) *object {
+	o := b.newObject(typ, handle, nil)
 	if dict != 0 {
 		o.main.bl(1) // numreactors
 	} else {
 		o.main.bl(0)
 	}
+	o.noXdict()
 	return o
+}
+
+// noXdict writes, for R2004 and later, the flag that the object has no
+// extension dictionary handle (§20.1 p. 101, §20.4.1 p. 106).
+func (o *object) noXdict() {
+	if o.main.ver >= R2004 {
+		o.main.bit(true)
+	}
+}
+
+// nullXdict writes the null extension dictionary handle (hard owner) that
+// R2000 objects have.
+func (o *object) nullXdict() {
+	if o.main.ver < R2004 {
+		o.hs.handle(hardOwner, 0)
+	}
 }
 
 // dictHandles writes the common handles of an object started with
@@ -101,7 +121,7 @@ func (o *object) dictHandles(dict uint64) {
 	if dict != 0 {
 		o.hs.handle(softPointer, dict)
 	}
-	o.hs.handle(hardOwner, 0)
+	o.nullXdict()
 }
 
 // ownerAndXdict writes the common handles of a non-entity object: the
@@ -109,7 +129,7 @@ func (o *object) dictHandles(dict uint64) {
 // owner).
 func (o *object) ownerAndXdict(owner uint64) {
 	o.hs.handle(softPointer, owner)
-	o.hs.handle(hardOwner, 0)
+	o.nullXdict()
 }
 
 // finish patches the RL size, appends the handle stream, pads to a byte
@@ -158,10 +178,11 @@ const (
 // entityCommon holds what §20.4.1 calls Common Entity Data.
 type entityCommon struct {
 	mode      int
-	owner     uint64 // when mode is entOwned
-	prev      uint64 // previous entity in the owner's list, or 0
-	next      uint64 // next entity, or 0
-	color     int16  // ACI, 0 = BYBLOCK, 256 = BYLAYER
+	owner     uint64         // when mode is entOwned
+	prev      uint64         // previous entity in the owner's list, or 0
+	next      uint64         // next entity, or 0
+	color     int16          // ACI, 0 = BYBLOCK, 256 = BYLAYER
+	rgb       *drawing.Color // the true colour, or nil; R2000 has none
 	layer     uint64
 	ltype     uint64 // 0 = BYLAYER
 	ltypeCode int    // linetype flags: 0 bylayer, 1 byblock, 2 continuous, 3 handle
@@ -172,16 +193,25 @@ type entityCommon struct {
 // then entmode, numreactors, nolinks, colour, linetype scale, linetype
 // and plot style flags, invisibility and lineweight; and the common
 // handles (§20.4.2) in the handle stream.
-func newEntity(typ int, handle uint64, c *entityCommon) *object {
-	o := newObject(typ, handle, nil)
+func (b *builder) newEntity(typ int, handle uint64, c *entityCommon) *object {
+	o := b.newObject(typ, handle, nil)
 	m := &o.main
+	r2004 := m.ver >= R2004
 	m.bit(false) // no graphic image
 	m.bb(c.mode)
 	m.bl(0) // numreactors
-	// Nolinks 0: previous and next handles are always written, as
-	// handle references, so they need not be handle-1 and handle+1.
-	m.bit(false)
-	m.cmc(c.color)
+	o.noXdict()
+	if r2004 {
+		// Nolinks is always 1: the owner lists its entities (§20.4.1
+		// p. 107).
+		m.bit(true)
+		m.enc(c.color, c.rgb)
+	} else {
+		// Nolinks 0: previous and next handles are always written, as
+		// handle references, so they need not be handle-1 and handle+1.
+		m.bit(false)
+		m.cmc(c.color)
+	}
 	m.bd(1) // linetype scale
 	m.bb(c.ltypeCode)
 	m.bb(0) // plot style BYLAYER
@@ -192,9 +222,11 @@ func newEntity(typ int, handle uint64, c *entityCommon) *object {
 	if c.mode == entOwned {
 		h.handle(softPointer, c.owner)
 	}
-	h.handle(hardOwner, 0) // xdictionary
-	h.handle(softPointer, c.prev)
-	h.handle(softPointer, c.next)
+	o.nullXdict()
+	if !r2004 {
+		h.handle(softPointer, c.prev)
+		h.handle(softPointer, c.next)
+	}
 	h.handle(hardPointer, c.layer)
 	if c.ltypeCode == 3 {
 		h.handle(hardPointer, c.ltype)

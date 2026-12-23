@@ -41,6 +41,8 @@ The Renderer has two effects for text in one colour. Gamma\-correct coverage adj
 
 Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
 
+Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "slight" hinting of Linux desktops: a small autohinter moves the tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels and their crossbars to where they are sharpest. It ignores the font's own hints and never changes a width or an advance, so layouts are the same with and without. Its rules are based in part on the work of the FreeType Team (https://freetype.org, see NOTICE).
+
 ### Line breaking
 
 Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
@@ -115,7 +117,9 @@ func main() {
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
 - [type Glyph](<#Glyph>)
 - [type GlyphDrawer](<#GlyphDrawer>)
+- [type Hinting](<#Hinting>)
 - [type Inline](<#Inline>)
+- [type LCDFilter](<#LCDFilter>)
 - [type Layout](<#Layout>)
   - [func (l \*Layout) Caret(i int) (x, top, bottom float64)](<#Layout.Caret>)
   - [func (l \*Layout) ClusterAt(x, y float64) (start, end int, ok bool)](<#Layout.ClusterAt>)
@@ -143,6 +147,7 @@ func main() {
 - [type Run](<#Run>)
 - [type Span](<#Span>)
 - [type Style](<#Style>)
+- [type Subpixel](<#Subpixel>)
 
 
 ## Constants
@@ -211,6 +216,8 @@ func (c *Catalog) Monospace(weight int) ([]*Font, error)
 ```
 
 Monospace returns the default monospace font closest to weight, then the same fallbacks as UI. Errors are as for UI.
+
+Text in columns needs a fixed\-width font, and a system may name a proportional one as its monospace default (Fedora does in an Arabic locale). Such a default is passed over for the next fixed\-width family and kept as the first fallback, for the letters that one lacks. The font chosen in the desktop's settings is not passed over.
 
 <a name="Catalog.UI"></a>
 ### func (\*Catalog) UI
@@ -587,6 +594,32 @@ type GlyphDrawer interface {
 }
 ```
 
+<a name="Hinting"></a>
+## type Hinting
+
+Hinting is how a Renderer fits glyphs to the pixel grid. Experimental: new in 0.4.
+
+```go
+type Hinting uint8
+```
+
+<a name="HintingNone"></a>
+
+```go
+const (
+    // HintingNone draws outlines as the font has them.
+    HintingNone Hinting = iota
+    // HintingSlight moves the horizontal features of Latin, Greek and
+    // Cyrillic glyphs to pixel rows, like FreeType's light mode (the
+    // "slight" of Linux desktops' font settings): letter tops, baselines
+    // and crossbars are sharp, shapes stay close to the design, and
+    // widths and spacing do not change. Glyphs of other scripts, symbols
+    // and colour glyphs are drawn as with HintingNone, and so is text
+    // that is rotated, skewed or over 1024 device pixels per em.
+    HintingSlight
+)
+```
+
 <a name="Inline"></a>
 ## type Inline
 
@@ -605,6 +638,24 @@ type Inline struct {
     // floats its own height above it. Infinite and NaN mean 0.
     Descent float64
 }
+```
+
+<a name="LCDFilter"></a>
+## type LCDFilter
+
+LCDFilter is how much Renderer.Subpixel text is smoothed to keep its edges from looking coloured. Experimental: new in 0.4.
+
+```go
+type LCDFilter uint8
+```
+
+<a name="LCDFilterDefault"></a>LCD filters, the two that desktops offer.
+
+```go
+const (
+    LCDFilterDefault LCDFilter = iota
+    LCDFilterLight             // a little sharper and more coloured
+)
 ```
 
 <a name="Layout"></a>
@@ -765,7 +816,8 @@ Renderer draws shaped text onto a gfx.Canvas, rasterizing each glyph once per de
 
 ```go
 type Renderer struct {
-    // Budget caps the bytes of cached glyph masks (default 4 MiB). The
+    // Budget caps the bytes of cached glyph masks (default 4 MiB), or
+    // twice that while Subpixel is set, whose masks are larger. The
     // least recently drawn glyphs are evicted first.
     Budget int
 
@@ -788,6 +840,27 @@ type Renderer struct {
     // looking grey. It is already off on macOS; for Windows, Linux and
     // the BSDs see NoGamma.
     NoStemDarkening bool
+
+    // Hinting fits glyphs to the pixel grid. The default, HintingNone,
+    // draws outlines as they are. Layout does not depend on it, and it
+    // may change between draws: both kinds of mask stay cached. With
+    // HintingSlight, stem darkening widens hinted glyphs' vertical stems
+    // only. Experimental: new in 0.4.
+    Hinting Hinting
+    // Subpixel is the order of the screen's subpixels, for text drawn
+    // with subpixel antialiasing: three times the horizontal resolution,
+    // at the cost of faintly coloured edges. The default, SubpixelNone,
+    // is grey antialiasing. Set it only for a surface shown pixel for
+    // pixel on a screen with that order. Text on pixels that are not
+    // opaque, in a gradient or pattern, rotated or skewed, over 1024
+    // device pixels, or on a canvas other than a *gfx.Surface is grey all
+    // the same. Package widget sets it on Painter.Text for a window's
+    // frame: to draw into a surface that is then scaled or saved, use a
+    // Renderer of your own. Experimental: new in 0.4.
+    Subpixel Subpixel
+    // LCDFilter is how Subpixel text spreads colour over neighbouring
+    // subpixels. Experimental: new in 0.4.
+    LCDFilter LCDFilter
     // contains filtered or unexported fields
 }
 ```
@@ -1009,6 +1082,25 @@ type Style struct {
     // Underline, Strikethrough and Position do not apply to it.
     Inline *Inline
 }
+```
+
+<a name="Subpixel"></a>
+## type Subpixel
+
+Subpixel is the order of the colour stripes in a screen's pixels, for Renderer.Subpixel. Its values are not those of window.Subpixel and fontconfig.Subpixel, which can also say that the order is not known. Experimental: new in 0.4.
+
+```go
+type Subpixel uint8
+```
+
+<a name="SubpixelNone"></a>Subpixel orders, left to right.
+
+```go
+const (
+    SubpixelNone Subpixel = iota // no stripes, or not known: grey text
+    SubpixelRGB
+    SubpixelBGR
+)
 ```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

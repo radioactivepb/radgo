@@ -22,6 +22,9 @@ func contentAt(w *window.Window, x, y float64) [2]float64 {
 // is under the pointer.
 func underPointer() (desc, foreign string) { return "", "" }
 
+// foreground is Windows' only too.
+func foreground() string { return "" }
+
 // keepInFront is Windows' only: no other program's window has come over
 // the test's on a Mac.
 func keepInFront(*window.Window) {}

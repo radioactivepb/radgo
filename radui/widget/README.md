@@ -89,7 +89,7 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 
 ### Dialog windows
 
-Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In-window dialogs stay the default.
+Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In\-window dialogs stay the default.
 
 The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests only; real desktops are untested (see window's "Owned and modal windows").
 
@@ -1565,6 +1565,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type TextInputHost](<#TextInputHost>)
 - [type TextInserter](<#TextInserter>)
 - [type TextLink](<#TextLink>)
+- [type TextRenderingHost](<#TextRenderingHost>)
 - [type TextResetter](<#TextResetter>)
 - [type TextStyle](<#TextStyle>)
 - [type TextStyler](<#TextStyler>)
@@ -6652,7 +6653,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -9202,7 +9203,7 @@ CopyKey reports whether the user holds the copy key (Control; Option on macOS): 
 func (d *Drag) DropPoint() (x, y int, ok bool)
 ```
 
-DropPoint returns, from OnEnd, where on the desktop a drag that left its window ended, in the coordinates of window.Window.ScreenPosition; ok is false for a drag that ended inside its window and where the platform does not say \(Wayland\).
+DropPoint returns, from OnEnd, where on the desktop a drag that left its window ended, in the coordinates of window.Window.ScreenPosition; ok is false for a drag that ended inside its window and where the platform does not say (Wayland).
 
 Experimental: new in 0.3.
 
@@ -10284,7 +10285,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -15041,7 +15042,7 @@ RichEditor edits styled text: bold, italic, strikethrough and code, links and pi
 
 The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
 
-Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary+click follows a link; clicking a task box ticks it.
+Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
 
 Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
 
@@ -15172,7 +15173,7 @@ CaretRect returns the caret in window coordinates.
 func (e *RichEditor) Copy()
 ```
 
-Copy puts the selection on the clipboard as Markdown (text/markdown), HTML and plain text, as Primary+C does.
+Copy puts the selection on the clipboard as Markdown (text/markdown), HTML and plain text, as Primary\+C does.
 
 <a name="RichEditor.Cut"></a>
 ### func (\*RichEditor) Cut
@@ -15181,7 +15182,7 @@ Copy puts the selection on the clipboard as Markdown (text/markdown), HTML and p
 func (e *RichEditor) Cut()
 ```
 
-Cut moves the selection to the clipboard, as Primary+X does.
+Cut moves the selection to the clipboard, as Primary\+X does.
 
 <a name="RichEditor.EditMenu"></a>
 ### func (\*RichEditor) EditMenu
@@ -15217,7 +15218,7 @@ Format returns the formats all of the selection has, or the typing format at a b
 func (e *RichEditor) FormatActions() []*Action
 ```
 
-FormatActions returns the editor's format actions, made once: Bold (Primary+B), Italic (Primary+I), Strikethrough (Primary+Shift+X), Code (Primary+E), Link (Primary+K), Heading 1 to 3 (Primary+Alt+1 to 3), Paragraph (Primary+Alt+0), Numbered List (Primary+Shift+7), Bulleted List (Primary+Shift+8), Checklist (Primary+Shift+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". Bold, Italic, Strikethrough, Code, Link, Heading 1, the lists and Quote have the icons of the same names in package icon (Heading 1 has icon.Heading, Bulleted List icon.List). All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts. On Windows, which reads AltGr as Ctrl+Alt, shortcuts with Ctrl+Alt are left to typing, so the heading and paragraph keys work there only from a menu or a toolbar that runs them; SetShortcuts can give them other keys. A tool button \(Action.ToolButton\) takes the keyboard when clicked: wrap OnRun to give it back with Focus, as examples/composer does.
+FormatActions returns the editor's format actions, made once: Bold (Primary\+B), Italic (Primary\+I), Strikethrough (Primary\+Shift\+X), Code (Primary\+E), Link (Primary\+K), Heading 1 to 3 (Primary\+Alt\+1 to 3), Paragraph (Primary\+Alt\+0), Numbered List (Primary\+Shift\+7), Bulleted List (Primary\+Shift\+8), Checklist (Primary\+Shift\+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". Bold, Italic, Strikethrough, Code, Link, Heading 1, the lists and Quote have the icons of the same names in package icon (Heading 1 has icon.Heading, Bulleted List icon.List). All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts. On Windows, which reads AltGr as Ctrl\+Alt, shortcuts with Ctrl\+Alt are left to typing, so the heading and paragraph keys work there only from a menu or a toolbar that runs them; SetShortcuts can give them other keys. A tool button (Action.ToolButton) takes the keyboard when clicked: wrap OnRun to give it back with Focus, as examples/composer does.
 
 <a name="RichEditor.HTML"></a>
 ### func (\*RichEditor) HTML
@@ -15271,7 +15272,7 @@ InsertText inserts s at the caret, over the selection, in the typing format.
 func (e *RichEditor) IsCode(start, end int) bool
 ```
 
-IsCode reports whether any of bytes \[start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
+IsCode reports whether any of bytes [start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
 
 Experimental: new in 0.4.
 
@@ -15354,7 +15355,7 @@ ParagraphFormat returns the format of the caret's paragraph.
 func (e *RichEditor) Paste()
 ```
 
-Paste inserts the clipboard's content at the caret, as Primary+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text.
+Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text.
 
 <a name="RichEditor.PasteText"></a>
 ### func (\*RichEditor) PasteText
@@ -15363,7 +15364,7 @@ Paste inserts the clipboard's content at the caret, as Primary+V does: Markdown 
 func (e *RichEditor) PasteText()
 ```
 
-PasteText inserts the clipboard's text without formats, as Primary+Shift+V does.
+PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does.
 
 <a name="RichEditor.PlainText"></a>
 ### func (\*RichEditor) PlainText
@@ -15399,7 +15400,7 @@ Redo does again what Undo took back.
 func (e *RichEditor) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes \[start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
+Replace replaces bytes [start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
 
 Experimental: new in 0.4.
 
@@ -15513,7 +15514,7 @@ Experimental: new in 0.4.
 func (e *RichEditor) ShowLinkEditor()
 ```
 
-ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
+ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary\+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
 
 <a name="RichEditor.Styler"></a>
 ### func (\*RichEditor) Styler
@@ -15533,7 +15534,7 @@ Experimental: new in 0.4.
 func (e *RichEditor) Text() string
 ```
 
-Text returns the editing text: paragraphs joined by '\\n', hard line breaks as U+2028, pictures as U+FFFC.
+Text returns the editing text: paragraphs joined by '\\n', hard line breaks as U\+2028, pictures as U\+FFFC.
 
 <a name="RichEditor.TextAt"></a>
 ### func (\*RichEditor) TextAt
@@ -16367,9 +16368,9 @@ Mods returns the modifier keys held at the last input event.
 func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error)
 ```
 
-OpenToolWindow shows content in a tool window owned by r's window \(window.Options Owner and ToolWindow\) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. While r shows a modal dialog the tool window takes no input, as r's own window does not: input under way ends (a held press is cancelled, the focus leaves and comes back after). Work started with its Go runs on r, as for a dialog window.
+OpenToolWindow shows content in a tool window owned by r's window (window.Options Owner and ToolWindow) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. While r shows a modal dialog the tool window takes no input, as r's own window does not: input under way ends (a held press is cancelled, the focus leaves and comes back after). Work started with its Go runs on r, as for a dialog window.
 
-Close it with Window\(\).Close\(\); it also closes with r's window. Once closed, its content is taken out of it \(SetContent\(nil\)\), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error \(such as window.ErrBadOwner for a hidden window\) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree \(a Root, or another widget's children\): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
+Close it with Window().Close(); it also closes with r's window. Once closed, its content is taken out of it (SetContent(nil)), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error (such as window.ErrBadOwner for a hidden window) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree (a Root, or another widget's children): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 
 Experimental: new in 0.3.
 
@@ -18667,7 +18668,10 @@ type Span struct {
     // if not 0, multiplies the theme's size instead (headings).
     Size, Scale float64
     // Color is the text colour; zero is the theme's text colour, or its
-    // muted colour when Muted is set, or the accent for links.
+    // muted colour when Muted is set, or the accent for links, lightened or
+    // darkened as far as it takes to read it (4.5 to 1 on the theme's
+    // window, surface and field colours; a RichText does not know of
+    // another fill behind it).
     Color gfx.Color
     Muted bool
     // Background fills behind the text (inline code, highlights).
@@ -20181,7 +20185,7 @@ SetTitle renames tab i. An i outside [0, Len) does nothing.
 func (t *TabBar) TabRect(i int) gfx.Rect
 ```
 
-TabRect returns tab i's bounds in the bar's own coordinates, as last laid out \(scrolled, and mirrored in a right\-to\-left bar\); an empty rectangle for i outside \[0, Len\) or before the bar was laid out.
+TabRect returns tab i's bounds in the bar's own coordinates, as last laid out (scrolled, and mirrored in a right\-to\-left bar); an empty rectangle for i outside [0, Len) or before the bar was laid out.
 
 Experimental: new in 0.3.
 
@@ -22610,6 +22614,21 @@ type TextLink struct {
 }
 ```
 
+<a name="TextRenderingHost"></a>
+## type TextRenderingHost
+
+TextRenderingHost is implemented by hosts that say how text should be fitted to their screen's pixels: the values for text.Renderer's fields of the same names. The Root asks before each frame and repaints everything when the answer changes. The subpixel order is used only for what Frame paints into the host's own framebuffer.
+
+A \*window.Window needs no such method: for one the Root follows the desktop's text settings on Linux and the BSDs (sysfont.Rendering) and the screen the window is on (window.Window.Subpixel). Without either, as in tests with an offscreen host, text is drawn unhinted in grey.
+
+Experimental: new in 0.4.
+
+```go
+type TextRenderingHost interface {
+    TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter)
+}
+```
+
 <a name="TextResetter"></a>
 ## type TextResetter
 
@@ -22718,6 +22737,16 @@ type Theme struct {
     // 0.2. Set both for that. With neither set, the system decides which
     // text gets which (see "Text rendering" in package text).
     NoTextGamma, NoStemDarkening bool
+    // NoTextHinting and NoSubpixelText switch off fitting letters to the
+    // screen's pixels, which windows do on Linux and the BSDs where the
+    // desktop's settings ask for it: hinting (text.Renderer.Hinting)
+    // keeps the tops and bottoms of letters on whole pixels, and subpixel
+    // antialiasing (text.Renderer.Subpixel) uses the red, green and blue
+    // stripes of the screen's pixels. Set NoSubpixelText in an app that
+    // draws text into surfaces of its own while painting and then scales
+    // or saves them. Screenshots, printing and export never have subpixel
+    // text. Experimental: new in 0.4.
+    NoTextHinting, NoSubpixelText bool
     // contains filtered or unexported fields
 }
 ```

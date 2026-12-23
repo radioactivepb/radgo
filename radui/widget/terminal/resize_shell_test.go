@@ -649,7 +649,15 @@ func TestViewTallLineKeepsOutput(t *testing.T) {
 				r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
 				r.waitFor("out60")
 				r.settle()
-				if kind == "bash" {
+				// bash before 5.1, as macOS's own 3.2, has no bracketed
+				// paste. It cannot take the paste below, and does not
+				// show that it is at its prompt: its Ctrl+L is a plain
+				// clear.
+				brackets := r.v.c.scr.Modes().BracketedPaste
+				if how == "pasted" && !brackets {
+					t.Skip(kind + " does not use bracketed paste")
+				}
+				if kind == "bash" && brackets {
 					// Ctrl+L at a new prompt clears the screen and loses
 					// none of the output. (zsh is only known to be at
 					// its prompt once a resize has looked: its Ctrl+L

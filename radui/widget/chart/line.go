@@ -170,7 +170,8 @@ func (c *LineChart) YAxis() Axis { return c.yAxis.copied() }
 // SetArea says whether to fill under each line with a fading colour.
 func (c *LineChart) SetArea(on bool) { c.area = on; c.changed() }
 
-// SetLegend says where the legend goes. The default is LegendAuto.
+// SetLegend says where the legend goes. The default is LegendAuto. A chart
+// too short for both the legend and its plot drops the legend (see Legend).
 func (c *LineChart) SetLegend(l Legend) { c.legend = l; c.changed() }
 
 // SetPalette sets the colours of series without a colour of their own.

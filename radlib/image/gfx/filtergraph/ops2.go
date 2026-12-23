@@ -74,7 +74,10 @@ type ConvolveMatrix struct {
 }
 
 // DiffuseLighting lights the input's alpha channel taken as a height
-// map with the Lambertian model. The result is opaque.
+// map with the Lambertian model. The result is opaque. SurfaceScale and
+// the light positions are in user units, so the lighting is the same
+// however large the picture is drawn. The slope is measured over one
+// pixel (kernelUnitLength is not supported).
 type DiffuseLighting struct {
 	SurfaceScale, Diffuse float64
 	Color                 gfx.Color

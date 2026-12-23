@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"math/rand"
+	"path"
 	"sort"
 	"strings"
 	"syscall"
@@ -19,10 +20,12 @@ type memDisk struct {
 	fold   bool          // upper and lower case are one name
 	noSwap bool          // no exchange
 	tick   time.Duration // step of file times
-	skew   time.Duration // how far its clock is off
-	clock  func() time.Time
-	free   int64 // bytes left; <0 is unlimited
-	plain  bool  // no change times and file numbers, as on Windows
+	// sidecars makes a "._x" for every x, which is only to be seen.
+	sidecars bool
+	skew     time.Duration // how far its clock is off
+	clock    func() time.Time
+	free     int64 // bytes left; <0 is unlimited
+	plain    bool  // no change times and file numbers, as on Windows
 
 	root   *memNode
 	nextID int
@@ -175,6 +178,8 @@ func (t memTree) close() error           { return nil }
 func (t memTree) same(a, b node) bool    { return a.ref != nil && a.ref == b.ref }
 func (t memTree) checkName(string) error { return nil }
 
+func (t memTree) sidecars() bool { return t.d.sidecars }
+
 func (t memTree) list(p string) ([]node, error) {
 	n, err := t.d.walk(p)
 	if err != nil {
@@ -186,13 +191,27 @@ func (t memTree) list(p string) ([]node, error) {
 	var out []node
 	for name, k := range n.kids {
 		out = append(out, k.node(name))
+		if t.d.sidecars && !strings.HasPrefix(name, "._") && n.kids["._"+name] == nil {
+			out = append(out, t.d.sidecar(name))
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
 }
 
+// sidecar is what macOS shows beside the file name. It may change at any
+// time.
+func (d *memDisk) sidecar(name string) node {
+	return node{name: "._" + name, kind: kindFile, size: 4096, mtime: d.time(), ctime: d.time()}
+}
+
 func (t memTree) lstat(p string) (node, error) {
 	n, err := t.d.walk(p)
+	if name, ok := strings.CutPrefix(path.Base(p), "._"); ok && err != nil && t.d.sidecars {
+		if _, err := t.d.walk(join(dirOf(p), name)); err == nil {
+			return t.d.sidecar(name), nil
+		}
+	}
 	if err != nil {
 		return node{}, err
 	}

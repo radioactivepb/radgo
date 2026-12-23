@@ -127,6 +127,18 @@ func (f *Font) shapeFont() *shape.Font {
 
 const asciiLo, asciiN = 32, 95
 
+// fixedWidth reports whether f has letters, digits, a space and a full
+// stop all equally wide. The post table's isFixedPitch is not asked:
+// not every fixed-width font sets it.
+func (f *Font) fixedWidth() bool {
+	for _, r := range "ilW0. " {
+		if f.ascii[r] == 0 || f.asciiAdv[r] != f.asciiAdv['W'] {
+			return false
+		}
+	}
+	return true
+}
+
 // glyph maps r to a glyph.
 func (f *Font) glyph(r rune) sfnt.GlyphID {
 	if r >= 0 && r < 128 {

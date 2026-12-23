@@ -168,7 +168,8 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		case darwin.Sel("performDragOperation:"):
 			sender := c.Arg(2)
 			if cw != nil && d.out != nil {
-				b.droppedBack(cw, sender)
+				x, y := cw.dragPos(sender)
+				b.droppedBack(cw, cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation")), x, y)
 			} else if cw != nil && cw == d.win {
 				d.x, d.y = cw.dragPos(sender)
 				data, ok := readDrop(sender.Send("draggingPasteboard"), d.accepted, d.types[d.accepted])
@@ -192,6 +193,15 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if d.out == nil || c.Arg(2) != d.session || d.back && c.Ints[3] == dragOpNone {
 				break // the app has that drag back, or dealt with its drop
 			}
+			// The end can be told before the drop: one on a window of ours
+			// is the app's to take, as in performDragOperation:.
+			at := darwin.Point{X: c.Floats[0], Y: c.Floats[1]}
+			if c.Ints[3] != dragOpNone {
+				if over, x, y := b.dropWindowAt(at); over != nil {
+					b.droppedBack(over, at, x, y)
+					break
+				}
+			}
 			if c.Ints[3] == dragOpNone {
 				d.removeImage()
 			}
@@ -212,8 +222,8 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				// of the primary screen, in the float registers.
 				pool := darwin.PoolPush()
 				if ph, ok := primaryScreenHeight(); ok {
-					end.ScreenX = int(math.Round(c.Floats[0]))
-					end.ScreenY = int(math.Round(ph - c.Floats[1]))
+					end.ScreenX = int(math.Round(at.X))
+					end.ScreenY = int(math.Round(ph - at.Y))
 					end.ScreenKnown = true
 				}
 				darwin.PoolPop(pool)
@@ -587,16 +597,16 @@ func (b *cocoaBackend) takeBack() {
 	}
 }
 
-// droppedBack handles the drop on cw of a drag of ours that AppKit ran:
+// droppedBack handles the drop on cw, at screen point at and content
+// point x, y, of a drag of ours that AppKit ran:
 // it ends as a drag inside the app, so that the app sees it enter, says
 // whether it accepts it, and then gets the drop (finishOwnDrag).
-func (b *cocoaBackend) droppedBack(cw *cocoaWindow, sender darwin.ID) {
+func (b *cocoaBackend) droppedBack(cw *cocoaWindow, at darwin.Point, x, y float64) {
 	b.dnd.removeImage() // it was for other apps
 	o, src := b.endSession()
 	o.src = src
 	b.dnd.own = o
-	o.at = cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation"))
-	x, y := cw.dragPos(sender)
+	o.at = at
 	o.enter(cw, x, y)
 	b.endOwnDrag(DragEndDropped)
 }

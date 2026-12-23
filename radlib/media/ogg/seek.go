@@ -24,13 +24,24 @@ func (rd *Reader) findDurations() {
 			want[s.serial] = s
 		}
 	}
+	// The last pages are those before a later group that uses the serial
+	// numbers again, if there is one.
+	end, last := rd.size, -1
+	for _, s := range want {
+		last = max(last, s.group)
+	}
+	if last >= 0 {
+		if pos, ok := rd.nextGroup(last); ok {
+			end = rd.base + pos
+		}
+	}
 	found := map[uint32]int64{}
 	for chunk := int64(64 << 10); chunk <= 4<<20 && len(found) < len(want); chunk *= 4 {
-		start := rd.size - chunk
+		start := end - chunk
 		if start < rd.base {
 			start = rd.base
 		}
-		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, start, rd.size-start))
+		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, start, end-start))
 		for {
 			pg, err := pr.ReadPage()
 			if err != nil {
@@ -66,8 +77,12 @@ func (rd *Reader) findDurations() {
 // after t minus the track's seek pre-roll. Times are presentation times:
 // for Opus, pre-skip is added. A t less than 0 reaches packets from before
 // the start, which a cut file can have. Other tracks resume at their next
-// page. In a chained file whose groups use the same serial number, a Seek
-// can go to a group that was not read yet.
+// page.
+//
+// In a chained file whose groups use the same serial number, Seek and the
+// durations stay in the track's group. A group that was not read yet is
+// looked for with a few short reads, which can miss it when its page sizes
+// differ much from those before it.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if rd.rs == nil {
 		return errors.New("ogg: Seek needs an io.ReadSeeker")
@@ -102,6 +117,9 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		if x.group > s.group && x.serial == s.serial {
 			end = min(end, rd.base+x.bosPos)
 		}
+	}
+	if pos, ok := rd.nextGroup(s.group); ok {
+		end = min(end, rd.base+pos)
 	}
 	hi := end
 	for hi-lo > 256<<10 {

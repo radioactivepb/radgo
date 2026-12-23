@@ -106,7 +106,10 @@ func (o *ImageOptions) maxPixels() int64 {
 //
 // JPXDecode and JBIG2Decode are not supported (*UnsupportedFilterError).
 // Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and
-// arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). The
+// arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). Nor,
+// because image/jpeg fails on them, are progressive JPEGs with restart
+// markers and subsampled chroma, such as colour JPEGs of 4:2:0 or 4:2:2
+// (ErrUnsupportedImage, also when such a file is damaged as well). The
 // other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come
 // from the file's reader.
 //
@@ -640,6 +643,47 @@ func jpegComps(cfg image.Config) int {
 	return 3
 }
 
+// jpegRestartUnsupported reports whether data is a progressive JPEG that
+// image/jpeg cannot decode because of its restart markers (#144). A scan
+// of one component restarts every so many blocks of that component, but
+// image/jpeg counts the MCUs of the image, which hold several blocks of a
+// component that is sampled more than once in them.
+func jpegRestartUnsupported(data []byte) bool {
+	var w, h, hmax, vmax, ri int
+	comps := map[byte][2]int{} // sampling factors by component
+	for i := 2; i+4 <= len(data); {
+		marker := data[i+1]
+		if data[i] != 0xff || marker == 0 || marker >= 0xd0 && marker <= 0xd9 || marker == 0xff {
+			i++ // coded data, a fill byte or a marker without a segment
+			continue
+		}
+		n := int(data[i+2])<<8 | int(data[i+3])
+		seg := data[i+4 : min(len(data), max(i+4, i+2+n))]
+		switch {
+		case marker == 0xc2 && len(seg) >= 6 && len(seg) >= 6+3*int(seg[5]):
+			h, w = int(seg[1])<<8|int(seg[2]), int(seg[3])<<8|int(seg[4])
+			// image/jpeg ignores the factors of a single component.
+			for c := 0; c < int(seg[5]) && seg[5] > 1; c++ {
+				hv := seg[7+3*c]
+				f := [2]int{int(hv >> 4), int(hv & 15)}
+				comps[seg[6+3*c]] = f
+				hmax, vmax = max(hmax, f[0]), max(vmax, f[1])
+			}
+		case marker == 0xdd && len(seg) >= 2:
+			ri = int(seg[0])<<8 | int(seg[1])
+		case marker == 0xda && len(seg) >= 2 && seg[0] == 1:
+			if f := comps[seg[1]]; ri > 0 && f[0]*f[1] > 1 {
+				blocks := func(size, s, smax int) int { return ((size*s+smax-1)/smax + 7) / 8 }
+				if ri < blocks(w, f[0], hmax)*blocks(h, f[1], vmax) {
+					return true
+				}
+			}
+		}
+		i += 2 + max(n, 2)
+	}
+	return false
+}
+
 // jpegError wraps an error of image/jpeg.
 func jpegError(err error) error {
 	var u jpeg.UnsupportedError
@@ -698,6 +742,10 @@ func (d *imageDecoder) jpeg(m *rawImage, parms Dict) (int, error) {
 	// An end marker for a JPEG that lost its own; a second one is not read.
 	img, err := jpeg.Decode(io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte{0xff, 0xd9})))
 	if err != nil {
+		var f jpeg.FormatError
+		if errors.As(err, &f) && f == "missing 0xff00 sequence" && jpegRestartUnsupported(data) {
+			return 0, fmt.Errorf("%w: progressive JPEG with restart markers and subsampled components: %w", ErrUnsupportedImage, err)
+		}
 		return 0, jpegError(err)
 	}
 	m.w, m.h = cfg.Width, cfg.Height

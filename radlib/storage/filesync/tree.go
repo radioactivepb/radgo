@@ -31,7 +31,8 @@ type node struct {
 	// times, say after their folders were swapped.
 	id   uint64
 	perm fs.FileMode
-	ref  any // the tree's own handle for same
+	ref  any   // the tree's own handle for same
+	err  error // for a list entry of no kind: why it could not be looked at
 }
 
 // sameStamp reports whether the file looks untouched.

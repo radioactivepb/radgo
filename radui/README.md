@@ -932,8 +932,8 @@ useful under a headless compositor.
   new in 0.4, untried with Narrator and NVDA): AT-SPI and
   NSAccessibility ignore them. On Windows a table cell scrolled out of
   view is not offered until it is scrolled into view, rows drawn with
-  their own widgets (`List.Row`) get no cells, there are no row headers,
-  and right-to-left views count horizontal scroll from the left.
+  their own widgets (`List.Row`) get no cells, and there are no row
+  headers.
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as

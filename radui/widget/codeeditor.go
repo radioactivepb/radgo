@@ -2269,7 +2269,7 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 // AccessRequest carries out an assistive technology request on part key
 // of the CodeEditor (AccessActor).
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
-	if key != -1 || c.Disabled() || r.Kind == a11y.ScrollTo || r.Kind == a11y.ScrollIntoView {
+	if key != -1 || c.Disabled() || isScroll(r.Kind) {
 		return false // the Root scrolls
 	}
 	c.flush()

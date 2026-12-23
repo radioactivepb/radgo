@@ -367,7 +367,7 @@ Two different questions are kept apart:
 | SelectionItem (10010) | `ISelectionItemProvider` `2acad808-b2d4-452d-a407-91ff1ad167b2` | `Select()`, `AddToSelection()`, `RemoveFromSelection()`, `get_IsSelected(BOOL*)`, `get_SelectionContainer(IRawElementProviderSimple**)` | `Selectable`, or role RadioButton, Tab | `Select`: `DoAction Click` when not selected. `AddToSelection`/`RemoveFromSelection`: `Click` when the state differs and the container is `MultiSelect`, else `UIA_E_INVALIDOPERATION`. Radio: selected is `Checked`. Container: nearest ancestor that serves Selection. |
 | Selection (10001) | `ISelectionProvider` `fb8b03af-3bdf-48d4-bd36-1a65793be168` | `GetSelection(SAFEARRAY**)`, `get_CanSelectMultiple(BOOL*)`, `get_IsSelectionRequired(BOOL*)` | role List, Tree, TabList, Table | selected descendants that name this node as container; `MultiSelect`; required is true for TabList only |
 | Text (10014) | `ITextProvider` `3589c92c-63f3-4367-99bb-ada653b77cf2` | `GetSelection(SAFEARRAY**)`, `GetVisibleRanges(SAFEARRAY**)`, `RangeFromChild(IRawElementProviderSimple*, ITextRangeProvider**)`, `RangeFromPoint(UiaPoint, ITextRangeProvider**)`, `get_DocumentRange(ITextRangeProvider**)`, `get_SupportedTextSelection(SupportedTextSelection*)` | `Text != nil`, never for `RolePassword` (a deliberate gap, see below) | section 4.3 |
-| Scroll (10004) | `IScrollProvider` `b38b8077-1fc3-42a5-8cae-d40c2215055a` | `Scroll(ScrollAmount, ScrollAmount)`, `SetScrollPercent(double, double)`, `get_HorizontalScrollPercent`, `get_VerticalScrollPercent`, `get_HorizontalViewSize`, `get_VerticalViewSize`, `get_HorizontallyScrollable`, `get_VerticallyScrollable` | `Scroll != nil` | `ScrollTo`, section 4.4 |
+| Scroll (10004) | `IScrollProvider` `b38b8077-1fc3-42a5-8cae-d40c2215055a` | `Scroll(ScrollAmount, ScrollAmount)`, `SetScrollPercent(double, double)`, `get_HorizontalScrollPercent`, `get_VerticalScrollPercent`, `get_HorizontalViewSize`, `get_VerticalViewSize`, `get_HorizontallyScrollable`, `get_VerticallyScrollable` | `Scroll != nil` | `ScrollBy`, `ScrollTo`, section 4.4 |
 | ScrollItem (10017) | `IScrollItemProvider` `2360c714-4bf1-4b26-ba65-9b21316127eb` | `ScrollIntoView()` | some exposed ancestor has `Scroll` | `ScrollIntoView` |
 | Grid (10006) | `IGridProvider` `b17d6187-0907-464b-a168-0ef17a1572b1` | `GetItem(int, int, IRawElementProviderSimple**)`, `get_RowCount`, `get_ColumnCount` | `Grid != nil` | section 4.4 |
 | GridItem (10007) | `IGridItemProvider` `d02541f1-fb81-4d64-ae32-f520f8a6dbd1` | `get_Row`, `get_Column`, `get_RowSpan`, `get_ColumnSpan`, `get_ContainingGrid` | `Cell != nil` on a cell with a grid above it | section 4.4 |
@@ -505,16 +505,18 @@ its percent is -1 (`UIA_ScrollPatternNoScroll`) and its view size 100.
 the model names none), large is the view less a step. An amount on an axis
 that cannot scroll is `UIA_E_INVALIDOPERATION`. `SetScrollPercent` leaves
 an axis given as -1; a number outside 0..100, or NaN, is `E_INVALIDARG`.
-Both send `ScrollTo` with offsets computed from the latest tree, so two
-calls before the app's next `Update` count from the same place. The
-horizontal offset counts from the left, also in right-to-left layouts.
-Microsoft's page asks right-to-left containers to start at percent 100;
-radui does not do that.
+`Scroll` sends `ScrollBy` with distances, so that several calls before the
+app's next `Update` add up. `SetScrollPercent` sends `ScrollTo`, with NaN
+for an axis to leave alone: the offset of the latest tree could undo a
+call just made for that axis. Offsets in the model count from the left in
+either direction. Percents count from where the content starts, so with
+`Scroll.RightToLeft` 100 is the left edge and an increment goes left
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingscroll).
 
 **Grid and Table.** `GetItem` outside the counts is `E_INVALIDARG`. A cell
 whose row is out of view has no node: `S_OK` and NULL. Microsoft asks for
-a provider even for empty cells; a client scrolls the row into view and
-asks again. `RowOrColumnMajor` is rows. There are no row headers, so both
+a provider even for empty cells; a client scrolls the table until the row
+shows and asks again. `RowOrColumnMajor` is rows. There are no row headers, so both
 row header methods give an empty array. `ContainingGrid` is the nearest
 ancestor with `Grid`.
 
@@ -719,8 +721,9 @@ cleared: a later `Update` for the same `win` makes a new record (section
 
 ### 6.3 Scroll requests
 
-`ScrollTo` carries the new offsets in `Request.X` and `Y`; the receiver
-clamps them. `ScrollIntoView` names a node and asks whatever holds it to
+`ScrollTo` carries the new offsets in `Request.X` and `Y` (NaN leaves an
+axis alone), `ScrollBy` the distances to move from where the node is when
+the request arrives; the receiver clamps both. `ScrollIntoView` names a node and asks whatever holds it to
 scroll until it shows. Neither moves focus or the selection. 1.0 left
 scrolling out, because the model had no scroll position; the fields are
 additive, so they came in 0.4 (radgo #65). The Linux and macOS adapters

@@ -140,6 +140,13 @@ func TestUIAScroll(t *testing.T) {
 		}
 	}
 
+	nan := math.NaN() // leaves an axis alone
+	same := func(a, b Request) bool {
+		eq := func(x, y float64) bool { return x == y || math.IsNaN(x) && math.IsNaN(y) }
+		ok := eq(a.X, b.X) && eq(a.Y, b.Y)
+		a.X, a.Y, b.X, b.Y = 0, 0, 0, 0
+		return ok && a == b
+	}
 	scroll := func(p uintptr, h, v int32) hresult { return hresult(comCall(p, slotScroll, uintptr(h), uintptr(v))) }
 	const none = scrollAmountNoAmount
 	for _, tc := range []struct {
@@ -148,17 +155,17 @@ func TestUIAScroll(t *testing.T) {
 		node uint64
 		x, y float64
 	}{
-		{table, none, scrollAmountSmallIncrement, 2, 0, 225},
-		{table, none, scrollAmountSmallDecrement, 2, 0, 175},
-		{table, none, scrollAmountLargeIncrement, 2, 0, 275}, // a view less a line
-		{table, none, scrollAmountLargeDecrement, 2, 0, 125},
-		{both, scrollAmountSmallIncrement, none, 40, 90, 0}, // the default step
-		{both, scrollAmountLargeDecrement, scrollAmountLargeIncrement, 40, 0, 60},
+		{table, none, scrollAmountSmallIncrement, 2, 0, 25},
+		{table, none, scrollAmountSmallDecrement, 2, 0, -25},
+		{table, none, scrollAmountLargeIncrement, 2, 0, 75}, // a view less a line
+		{table, none, scrollAmountLargeDecrement, 2, 0, -75},
+		{both, scrollAmountSmallIncrement, none, 40, 40, 0}, // the default step
+		{both, scrollAmountLargeDecrement, scrollAmountLargeIncrement, 40, -60, 60},
 	} {
 		if hr := scroll(tc.p, tc.h, tc.v); hr != sOK {
 			t.Fatalf("Scroll(%d, %d): %#x", tc.h, tc.v, hr)
 		}
-		if q := r.request(); q != (Request{Window: 1, Node: tc.node, Kind: ScrollTo, X: tc.x, Y: tc.y}) {
+		if q := r.request(); q != (Request{Window: 1, Node: tc.node, Kind: ScrollBy, X: tc.x, Y: tc.y}) {
 			t.Errorf("Scroll(%d, %d) queued %+v", tc.h, tc.v, q)
 		}
 	}
@@ -187,15 +194,15 @@ func TestUIAScroll(t *testing.T) {
 		node uint64
 		x, y float64
 	}{
-		{table, -1, 50, 2, 0, 1000},
-		{table, -1, 100, 2, 0, 2000},
-		{both, 100, -1, 40, 200, 0},
+		{table, -1, 50, 2, nan, 1000},
+		{table, -1, 100, 2, nan, 2000},
+		{both, 100, -1, 40, 200, nan},
 		{both, 0, 25, 40, 0, 100},
 	} {
 		if hr := set(tc.p, tc.h, tc.v); hr != sOK {
 			t.Fatalf("SetScrollPercent(%v, %v): %#x", tc.h, tc.v, hr)
 		}
-		if q := r.request(); q != (Request{Window: 1, Node: tc.node, Kind: ScrollTo, X: tc.x, Y: tc.y}) {
+		if q := r.request(); !same(q, Request{Window: 1, Node: tc.node, Kind: ScrollTo, X: tc.x, Y: tc.y}) {
 			t.Errorf("SetScrollPercent(%v, %v) queued %+v", tc.h, tc.v, q)
 		}
 	}
@@ -366,10 +373,13 @@ func TestUIAScrollBadModel(t *testing.T) {
 	} {
 		h, v := axes(&s)
 		for _, a := range []scrollAxis{h, v} {
-			for _, got := range []float64{a.percent(), a.viewSize(), a.moved(scrollAmountLargeIncrement), a.moved(scrollAmountSmallDecrement), a.at()} {
+			for _, got := range []float64{a.percent(), a.viewSize(), a.offset(100), a.at()} {
 				if math.IsNaN(got) || math.IsInf(got, 0) || got < -1 {
 					t.Errorf("%+v: %v", a, got)
 				}
+			}
+			if d := a.by(scrollAmountLargeIncrement); math.IsNaN(d) || math.IsInf(d, 0) || !a.can() && d != 0 {
+				t.Errorf("%+v moves by %v", a, d)
 			}
 		}
 	}
@@ -400,5 +410,38 @@ func TestUIAGridEvents(t *testing.T) {
 	}
 	if !slices.Equal(r.u.props, want) {
 		t.Errorf("property events %q, want %q", r.u.props, want)
+	}
+}
+
+// Content that starts at the right is at 0 percent there and at 100 at
+// the left edge, as Microsoft's Scroll pattern page asks; an increment
+// goes to the left.
+func TestUIAScrollRightToLeft(t *testing.T) {
+	at := func(x float64) scrollAxis {
+		h, _ := axes(&Scroll{X: x, ViewW: 100, ContentW: 300, RightToLeft: true})
+		return h
+	}
+	for x, want := range map[float64]float64{200: 0, 150: 25, 0: 100} {
+		if got := at(x).percent(); got != want {
+			t.Errorf("percent at %v = %v, want %v", x, got, want)
+		}
+		if got := at(x).offset(want); got != x {
+			t.Errorf("offset of %v = %v, want %v", want, got, x)
+		}
+	}
+	if d := at(200).by(scrollAmountSmallIncrement); d != -defaultScrollStep {
+		t.Errorf("an increment moves by %v", d)
+	}
+}
+
+// Rounding does not keep a view at its end from saying 100.
+func TestUIAScrollEnd(t *testing.T) {
+	for _, m := range []float64{0.1, 33.6, 1234.4, 1e6 / 3} {
+		for _, view := range []float64{0.7, 100.1, 777.7} {
+			_, v := axes(&Scroll{Y: m, ViewH: view, ContentH: view + m})
+			if p := v.percent(); p != 100 {
+				t.Errorf("view %v, range %v: %v", view, m, p)
+			}
+		}
 	}
 }

@@ -31,13 +31,19 @@ func (s *scrollState) access(step float64) *a11y.Scroll {
 		X: clamp(s.physX(), 0, m.X), Y: clamp(s.off.Y, 0, m.Y),
 		ViewW: s.view.W, ViewH: s.view.H,
 		ContentW: s.view.W + m.X, ContentH: s.view.H + m.Y,
-		Step: step,
+		Step: step, RightToLeft: s.fromRight(),
 	}
 }
 
 // accessTo scrolls to x from the left and y from the top at once, for a
-// ScrollTo request.
+// ScrollTo request. NaN leaves an axis where it is.
 func (s *scrollState) accessTo(x, y float64) {
+	if math.IsNaN(x) {
+		x = s.physX()
+	}
+	if math.IsNaN(y) {
+		y = s.off.Y
+	}
 	if s.fromRight() {
 		x = s.max().X - x
 	}
@@ -51,9 +57,16 @@ func (s *scrollState) accessTo(x, y float64) {
 	s.target = s.off
 }
 
-// accScroller is a widget whose own node scrolls: it carries out
-// a11y.ScrollTo.
-type accScroller interface{ accScrollTo(x, y float64) }
+// accScroller is a widget whose own node scrolls: a11y.ScrollTo and
+// a11y.ScrollBy move its scroll state, which accScroll brings up to date
+// first.
+type accScroller interface{ accScroll() *scrollState }
+
+// isScroll reports whether k asks for a scroll, which the Root carries
+// out for most widgets.
+func isScroll(k a11y.RequestKind) bool {
+	return k == a11y.ScrollTo || k == a11y.ScrollBy || k == a11y.ScrollIntoView
+}
 
 // accRevealer is a widget that can show one of its virtual nodes, for
 // a11y.ScrollIntoView.
@@ -80,9 +93,9 @@ func (r *Root) accessReveal(w Widget, key int) {
 	}
 }
 
-func (sv *ScrollView) accScrollTo(x, y float64) { sv.s.accessTo(x, y) }
+func (sv *ScrollView) accScroll() *scrollState { return &sv.s }
 
-func (l *List) accScrollTo(x, y float64) { l.s.accessTo(x, y) }
+func (l *List) accScroll() *scrollState { return &l.s }
 
 func (l *List) accReveal(key int) {
 	if key < l.count {
@@ -107,9 +120,9 @@ func (l *List) accStep() float64 {
 	return l.rowH()
 }
 
-func (t *Table) accScrollTo(x, y float64) { t.list.accScrollTo(x, y) }
+func (t *Table) accScroll() *scrollState { return t.list.accScroll() }
 
-func (g *GridView) accScrollTo(x, y float64) { g.s.accessTo(x, y) }
+func (g *GridView) accScroll() *scrollState { return &g.s }
 
 func (g *GridView) accReveal(key int) {
 	switch s := key - g.count; {
@@ -129,19 +142,19 @@ func (g *GridView) accRevealChild(child Widget) {
 	}
 }
 
-func (a *TextArea) accScrollTo(x, y float64) {
+func (a *TextArea) accScroll() *scrollState {
 	a.sync(false)
-	a.s.accessTo(x, y)
+	return &a.s
 }
 
-func (c *CodeEditor) accScrollTo(x, y float64) {
+func (c *CodeEditor) accScroll() *scrollState {
 	c.sync(false)
-	c.s.accessTo(x, y)
+	return &c.s
 }
 
-func (d *DiffView) accScrollTo(x, y float64) {
+func (d *DiffView) accScroll() *scrollState {
 	d.scrollRange()
-	d.s.accessTo(x, y)
+	return &d.s
 }
 
 // accReveal shows the row of a line or hunk header, leaving the view

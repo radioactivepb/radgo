@@ -359,7 +359,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
-            ./radui/window ./radui/a11y ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget/dock ./radui/widget/print > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'

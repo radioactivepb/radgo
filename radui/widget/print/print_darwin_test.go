@@ -1,0 +1,400 @@
+//go:build darwin
+
+package print
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/mainloop"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/pdfexport"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// AppKit needs the main thread, which package window's init locks the
+// main goroutine to: the tests run on another one.
+var mainQueue = make(chan func())
+
+func TestMain(m *testing.M) {
+	// No test may reach a printer.
+	beforeRun = func(darwin.ID) error { return errors.New("print: test without a file to print to") }
+	done := make(chan int)
+	go func() { done <- testutil.IsolatedRun(m) }()
+	for {
+		select {
+		case f := <-mainQueue:
+			f()
+		case code := <-done:
+			os.Exit(code)
+		}
+	}
+}
+
+func TestPrintNoApp(t *testing.T) {
+	if _, err := PDF(context.Background(), strings.NewReader("%PDF-"), nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err %v, want ErrUnavailable", err)
+	}
+}
+
+func TestWindowNumberedRejects(t *testing.T) {
+	for _, s := range []string{"", "macos:", "macos:x", "macos:-1", "macos:0", "windows:12", "macos:99999999999999999999"} {
+		if w := windowNumbered(s); w != 0 {
+			t.Errorf("windowNumbered(%q) = %#x, want 0", s, w)
+		}
+	}
+}
+
+// The tests below open real windows and the real print panel, and send
+// the job to a PDF file. They need a logged-in session.
+
+// testApp is an app with one window whose loop runs on the main thread.
+type testApp struct {
+	t      *testing.T
+	loop   *mainloop.Loop
+	win    *window.Window // only on the main thread
+	parent string
+	events []window.Event // only on the main thread
+	gap    time.Duration  // the longest time between two turns of the loop
+	left   chan struct{}
+}
+
+func startApp(t *testing.T) *testApp {
+	t.Helper()
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	a := &testApp{t: t, left: make(chan struct{})}
+	ready := make(chan error, 1)
+	mainQueue <- func() {
+		defer close(a.left)
+		app := window.NewApp()
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "radui print test", Width: 700, Height: 600})
+		if err != nil {
+			ready <- err
+			return
+		}
+		a.win, a.parent, a.loop = w, ParentOf(w), mainloop.Current()
+		ready <- nil
+		last := time.Now()
+		for app.Running() {
+			for ev := range app.PollTimeout(5 * time.Millisecond) {
+				a.events = append(a.events, ev)
+				if c, ok := ev.(window.CloseEvent); ok {
+					c.Window.Close()
+				}
+			}
+			if !w.Closed() && !w.FramePending() {
+				w.Framebuffer().Clear(gfx.RGB(200, 220, 255))
+				w.Present()
+			}
+			a.gap = max(a.gap, time.Since(last))
+			last = time.Now()
+		}
+	}
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.stop)
+	time.Sleep(300 * time.Millisecond) // the window comes up
+	if a.parent == "" {
+		t.Fatal("ParentOf is empty for a window on the screen")
+	}
+	return a
+}
+
+func (a *testApp) stop() {
+	a.loop.Do(context.Background(), func() {
+		if !a.win.Closed() {
+			a.win.Close()
+		}
+	})
+	select {
+	case <-a.left:
+	case <-time.After(20 * time.Second):
+		a.t.Error("the app's loop did not end")
+	}
+}
+
+// do runs f on the main thread.
+func (a *testApp) do(f func()) {
+	a.t.Helper()
+	if err := a.loop.Do(context.Background(), f); err != nil {
+		a.t.Error(err)
+	}
+}
+
+// sheet waits for the window's sheet and returns it.
+func (a *testApp) sheet() darwin.ID {
+	a.t.Helper()
+	var s darwin.ID
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		a.do(func() {
+			if s = windowNumbered(a.parent).Send("attachedSheet"); s != 0 && !s.SendBool("isKeyWindow") {
+				s = 0
+			}
+		})
+		if s != 0 {
+			time.Sleep(500 * time.Millisecond) // it slides in
+			return s
+		}
+	}
+	a.t.Fatal("no sheet came up as the key window")
+	return 0
+}
+
+type result struct {
+	setup *Setup
+	err   error
+}
+
+// start prints on a goroutine of its own.
+func start(f func() (*Setup, error)) chan result {
+	c := make(chan result, 1)
+	go func() {
+		s, err := f()
+		c <- result{s, err}
+	}()
+	return c
+}
+
+func (a *testApp) result(c chan result) result {
+	a.t.Helper()
+	select {
+	case r := <-c:
+		return r
+	case <-time.After(60 * time.Second):
+		buf := make([]byte, 1<<20)
+		a.t.Fatalf("print did not return\n%s", buf[:runtime.Stack(buf, true)])
+	}
+	return result{}
+}
+
+// toFile sends the test's jobs to a file.
+func toFile(t *testing.T) string {
+	name := filepath.Join(t.TempDir(), "out.pdf")
+	old := beforeRun
+	t.Cleanup(func() { beforeRun = old })
+	beforeRun = func(info darwin.ID) error {
+		save := darwin.Global("NSPrintSaveJob")
+		info.Send("setJobDisposition:", save)
+		info.Send("dictionary").Send("setObject:forKey:",
+			darwin.Class("NSURL").Send("fileURLWithPath:", darwin.String(name)), darwin.Global("NSPrintJobSavingURL"))
+		if got := info.Send("jobDisposition").GoString(); got != save.GoString() {
+			return fmt.Errorf("print: the job goes to %q, not to a file", got)
+		}
+		return nil
+	}
+	return name
+}
+
+// key posts a key press and release to window win.
+func key(win darwin.ID, code uint16, flags uint64, chars string) {
+	n := win.SendUint("windowNumber")
+	for _, typ := range []uintptr{10, 11} { // NSEventTypeKeyDown, KeyUp
+		f := new(ffi.Frame).Int(uintptr(darwin.Class("NSEvent"))).
+			Int(uintptr(darwin.Sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"))).
+			Int(typ).Float(0).Float(0).Int(uintptr(flags)).Float(0).Int(uintptr(n)).Int(0).
+			Int(uintptr(darwin.String(chars))).Int(uintptr(darwin.String(chars)))
+		if runtime.GOARCH == "arm64" {
+			f.Stack(uintptr(code) << 16) // isARepeat at byte 0, keyCode at byte 2
+		} else {
+			f.Int(0).Int(uintptr(code))
+		}
+		if err := f.Call(darwin.Func("objc_msgSend")); err != nil {
+			panic(err)
+		}
+		nsApp().Send("postEvent:atStart:", darwin.ID(f.R0), false)
+	}
+}
+
+const (
+	codeReturn = 36
+	codeEscape = 53
+	codeQ      = 12
+)
+
+func (a *testApp) noKeys() {
+	a.t.Helper()
+	a.do(func() {
+		for _, ev := range a.events {
+			switch ev.(type) {
+			case window.KeyEvent, window.TextEvent:
+				a.t.Errorf("the window behind the sheet got %#v", ev)
+			}
+		}
+	})
+}
+
+func TestPrintEscapeE2E(t *testing.T) {
+	a := startApp(t)
+	c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
+	s := a.sheet()
+	a.do(func() { key(s, codeEscape, 0, "\x1b") })
+	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+		t.Fatalf("err %v, want ErrCancelled", r.err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	a.noKeys()
+	a.do(func() {
+		if a.win.Closed() || windowNumbered(a.parent).Send("attachedSheet") != 0 {
+			t.Error("Escape closed the window, or left the sheet")
+		}
+	})
+}
+
+func TestPrintContextE2E(t *testing.T) {
+	a := startApp(t)
+	for _, parent := range []string{a.parent, ""} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		r := a.result(start(func() (*Setup, error) { return PDF(ctx, testPDF(t, 1), &Options{Parent: parent}) }))
+		cancel()
+		if !errors.Is(r.err, context.DeadlineExceeded) {
+			t.Errorf("parent %q: err %v, want the context's", parent, r.err)
+		}
+		time.Sleep(700 * time.Millisecond) // the sheet slides out
+		a.do(func() {
+			if windowNumbered(a.parent).Send("attachedSheet") != 0 || nsApp().Send("modalWindow") != 0 {
+				t.Errorf("parent %q: the panel is still open", parent)
+			}
+		})
+	}
+}
+
+func TestPrintWindowClosedE2E(t *testing.T) {
+	a := startApp(t)
+	c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
+	a.sheet()
+	a.do(func() { a.win.Close() })
+	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+		t.Fatalf("err %v, want ErrCancelled", r.err)
+	}
+}
+
+func TestPrintQuitE2E(t *testing.T) {
+	a := startApp(t)
+	c := start(func() (*Setup, error) { return PDF(context.Background(), testPDF(t, 1), &Options{Parent: a.parent}) })
+	s := a.sheet()
+	a.do(func() { key(s, codeQ, darwin.FlagCommand, "q") })
+	if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+		t.Fatalf("err %v, want ErrCancelled", r.err)
+	}
+	select {
+	case <-a.left:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Command-Q did not end the app")
+	}
+}
+
+// Return in the panel is its Print button.
+func TestPrintWidgetToFileE2E(t *testing.T) {
+	a := startApp(t)
+	name := toFile(t)
+	first := macPrefs{copies: 1, orient: 2, paperW: pdf.A5.Width, paperH: pdf.A5.Height}.setup()
+	c := start(func() (*Setup, error) {
+		view := widget.NewMarkdownView("# Trip notes\n\n" + strings.Repeat("A paragraph of text to fill the page.\n\n", 60))
+		return Widget(context.Background(), view, &Options{Parent: a.parent, Title: "Trip notes", Setup: first,
+			PDF: &pdfexport.Options{PageNumbers: true}})
+	})
+	s := a.sheet()
+	a.do(func() { key(s, codeReturn, 0, "\r") })
+	r := a.result(c)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	t.Logf("setup %v %v", r.setup.Settings, r.setup.PageSetup)
+	size, ok := r.setup.PageSize()
+	if !ok || math.Abs(size.Width-pdf.A5.Height) > 2 || math.Abs(size.Height-pdf.A5.Width) > 2 {
+		t.Errorf("paper %v %v, want A5 landscape", size, ok)
+	}
+	checkPDF(t, name, 0, size)
+	a.noKeys()
+}
+
+// A long document must not stop the app for long.
+func TestPrintLongPDFToFileE2E(t *testing.T) {
+	a := startApp(t)
+	name := toFile(t)
+	const pages = 400
+	c := start(func() (*Setup, error) {
+		return PDF(context.Background(), testPDF(t, pages), &Options{Parent: a.parent})
+	})
+	s := a.sheet()
+	a.do(func() { a.gap = 0; key(s, codeReturn, 0, "\r") })
+	began := time.Now()
+	r := a.result(c)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	var gap time.Duration
+	a.do(func() { gap = a.gap })
+	t.Logf("%d pages in %v; the app stood still for at most %v", pages, time.Since(began), gap)
+	if gap > 2*time.Second {
+		t.Errorf("the app stood still for %v", gap)
+	}
+	checkPDF(t, name, pages, pdf.Size{})
+	if out := os.Getenv("RADUI_PRINT_OUT"); out != "" {
+		b, _ := os.ReadFile(name)
+		os.WriteFile(filepath.Join(out, "long.pdf"), b, 0o600)
+	}
+}
+
+// testPDF is a document of n A4 pages, each with its number.
+func testPDF(t *testing.T, n int) *bytes.Reader {
+	var b bytes.Buffer
+	w := pdf.NewWriter(&b, nil)
+	font := w.StandardFont(pdf.Helvetica)
+	for i := range n {
+		c := w.NewPage(pdf.A4)
+		c.Text(font, 40, 72, 400, fmt.Sprintf("Page %d", i+1))
+	}
+	if err := w.Close(); err != nil {
+		t.Error(err)
+	}
+	return bytes.NewReader(b.Bytes())
+}
+
+// checkPDF checks the file a job was sent to: its page count (0 for at
+// least one), the size of its pages (zero for any) and that it has text.
+func checkPDF(t *testing.T, name string, pages int, size pdf.Size) {
+	t.Helper()
+	r, err := pdf.OpenFile(name, nil)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer r.Close()
+	if n := r.NumPages(); n == 0 || pages != 0 && n != pages {
+		t.Errorf("%d pages, want %d", n, pages)
+		return
+	}
+	p, err := r.Page(0)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	w, h := p.Size()
+	text, _ := p.Text()
+	t.Logf("%d pages of %.1fx%.1f pt; page 1 reads %.60q", r.NumPages(), w, h, text)
+	if size != (pdf.Size{}) && (math.Abs(w-size.Width) > 2 || math.Abs(h-size.Height) > 2) {
+		t.Errorf("page of %vx%v pt, want %v", w, h, size)
+	}
+	if !strings.Contains(text, "Page 1") && !strings.Contains(text, "Trip notes") {
+		t.Errorf("page 1 reads %.200q", text)
+	}
+}

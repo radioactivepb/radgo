@@ -272,6 +272,9 @@ func ParentOf(w *window.Window) string {
 		}
 		return ""
 	case "darwin", "ios":
+		if v := w.Toplevel().Native(); v != 0 {
+			return parentOfView(v)
+		}
 		return ""
 	}
 	return w.PortalHandle()

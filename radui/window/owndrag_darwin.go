@@ -77,6 +77,9 @@ func ownOffer(data map[string][]byte) map[string][]byte {
 // startOwnDrag starts a drag from cw, where the left button is held; as
 // with AppKit's drags, no other button drags.
 func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) bool {
+	if b.dnd.out != nil {
+		return false // AppKit has one of ours
+	}
 	if !slices.Contains(cw.held, ButtonLeft) && b.buttonsDown(0)&1 == 0 {
 		return false // released already
 	}
@@ -153,9 +156,11 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 		switch typ {
 		case evLeftDragged, evLeftUp:
 			// Does the drag come back with this event?
-			b.dnd.inEvent = true
+			b.dnd.inEvent = typ == evLeftUp
 			b.drainStub()
 			b.dnd.inEvent = false
+		case evMouseMoved, evMouseEntered, evMouseExited:
+			b.drainStub() // is the drag over?
 		case evLeftDown:
 			b.drainStub()
 			if b.dnd.out != nil {

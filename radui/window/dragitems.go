@@ -1,6 +1,7 @@
 package window
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -87,20 +88,22 @@ func dragImage(data map[string][]byte) string {
 }
 
 // byCanonicalName returns the types of data in a fixed order, the usual
-// name of plain text first: of several names for one type, the first that
+// names of plain text first: of several names for one type, the first that
 // is there counts.
 func byCanonicalName(data map[string][]byte) []string {
 	return slices.SortedFunc(maps.Keys(data), func(a, b string) int {
-		const text = "text/plain;charset=utf-8"
-		switch {
-		case a == b:
-			return 0
-		case a == text:
-			return -1
-		case b == text:
-			return 1
+		rank := func(m string) int {
+			switch {
+			case m == "text/plain;charset=utf-8":
+				return 0
+			case strings.HasPrefix(m, "text/plain"):
+				return 1
+			case m == "UTF8_STRING":
+				return 2
+			}
+			return 3 // STRING and TEXT may not be UTF-8
 		}
-		return strings.Compare(a, b)
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a, b))
 	})
 }
 

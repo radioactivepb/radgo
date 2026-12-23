@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.3.1)
+
+### RadLib
+- font/sysfont (Linux, BSD): where the UI font chosen in the desktop's settings is not installed, `SansSerif` and `Preferred("system-ui", …)` give the substitute that `fc-match` and Qt pick. On Fedora with KDE's font set to Segoe UI that is Adwaita Sans; it was Cantarell (#162).
+
 ## 0.3.0 (2026-12-22)
 
 The old v2.1 line. Release notes: [release/v0.3.0-notes.md](release/v0.3.0-notes.md). It also holds the 0.2.x fixes in the next section.

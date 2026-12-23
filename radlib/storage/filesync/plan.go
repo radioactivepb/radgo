@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,10 @@ type step struct {
 	base  digest // what dst must hold: the content of the last sync
 	needs []*step
 	after *step // Copy of a conflict copy: the Conflict step, which has the final name
+	// follows is the Copy or Replace, one of needs, that brings what this
+	// Replace removes to its new place. See moves.
+	follows *step
+	moved   []moved // Delete: what the state remembers of moves from there
 
 	equal [2]*item // a hidden step: files found to be equal, now first recorded
 
@@ -183,8 +188,16 @@ type planner struct {
 	deletes [2]int
 	same    [2]int   // files that are as they were at the last sync
 	dropped []string // paths whose records go
+	spared  []string // and these, if the plan is not refused
 	renames []*step
 	found   map[heldAt]bool // see Plan
+
+	moved    []moved    // from the state: moves that an earlier run may not have finished
+	addMoved []moved    // moves of this plan
+	delMoved []moved    // those of moved that are over
+	missed   [2][]*item // files that do not get to the other side now, because of an error
+	blind    [2]bool    // there is a folder of the last sync that cannot be listed
+	unread   bool       // something was left out because it could not be read
 }
 
 func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
@@ -193,11 +206,11 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 		return nil, err
 	}
 	defer r.end()
-	files, journal, err := s.st.load()
+	files, journal, moved, err := s.st.load()
 	if err != nil {
 		return nil, err
 	}
-	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool)}
+	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool), moved: moved}
 	for i := range pl.sides {
 		if pl.sides[i], err = r.scan(ctx, Side(i)); err != nil {
 			return nil, err
@@ -222,6 +235,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	}
 	pl.order()
 	p.steps, p.dropped, p.found = pl.steps, pl.dropped, pl.found
+	p.addMoved, p.delMoved, p.spared = pl.addMoved, pl.delMoved, pl.spared
 	for _, st := range pl.steps {
 		if !st.hidden {
 			p.Actions = append(p.Actions, st.Action)
@@ -242,8 +256,31 @@ func sortProblems(ps []Problem) {
 	})
 }
 
+// removals are the early ones, by the folder that they are in.
+type removals map[heldAt][]*step
+
+func earlyIn(steps []*step) removals {
+	in := make(removals)
+	for _, st := range steps {
+		if st.phase == phaseEarly {
+			at := heldAt{st.Side, dirOf(st.Path)}
+			in[at] = append(in[at], st)
+		}
+	}
+	return in
+}
+
+// below returns what has to go before the folder that st removes.
+func (in removals) below(st *step) []*step {
+	if st.phase != phaseEarly || st.Op != Rmdir {
+		return nil
+	}
+	return in[heldAt{st.Side, st.Path}]
+}
+
 // order sorts the steps into the order they run in: by phase, folders
 // before what is in them, but the other way round where things are removed.
+// What a step follows comes before it, with everything that it needs.
 func (pl *planner) order() {
 	sort.SliceStable(pl.steps, func(i, j int) bool {
 		a, b := pl.steps[i], pl.steps[j]
@@ -261,6 +298,45 @@ func (pl *planner) order() {
 		}
 		return a.Path != b.Path && pathLess(a.Path, b.Path)
 	})
+	first := slices.IndexFunc(pl.steps, func(st *step) bool { return st.phase >= phaseEarly })
+	if first < 0 || !slices.ContainsFunc(pl.steps, func(st *step) bool { return st.follows != nil }) {
+		return
+	}
+	early := pl.steps[first:]
+	if i := slices.IndexFunc(early, func(st *step) bool { return st.phase != phaseEarly }); i >= 0 {
+		early = early[:i]
+	}
+	in := earlyIn(early)
+	placed := make(map[*step]bool)
+	out := slices.Clone(pl.steps[:first])
+	for _, st := range out {
+		placed[st] = true
+	}
+	var place func(st *step)
+	place = func(st *step) {
+		if placed[st] {
+			return
+		}
+		placed[st] = true
+		for _, n := range st.needs {
+			place(n)
+		}
+		for _, n := range in.below(st) {
+			place(n)
+		}
+		out = append(out, st)
+	}
+	// All these copies before the first removal, so that they are flushed
+	// together.
+	for _, st := range early {
+		if st.follows != nil {
+			place(st.follows)
+		}
+	}
+	for _, st := range pl.steps[first:] {
+		place(st)
+	}
+	pl.steps = out
 }
 
 // pathLess orders paths so that a folder comes right before its contents.
@@ -511,6 +587,9 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 // path is then left alone.
 var errBlocked = errors.New("blocked")
 
+// errRule is the same for a path that the other side cannot have.
+var errRule = errors.New("blocked by a rule")
+
 // merge plans what to do at one path. keep says on which sides something
 // will be there afterwards.
 func (pl *planner) merge(p string, x [2]*item, base *baseNode, dep *step) (keep [2]bool, err error) {
@@ -520,14 +599,19 @@ func (pl *planner) merge(p string, x [2]*item, base *baseNode, dep *step) (keep 
 			for _, it := range x {
 				if it != nil && it.rule {
 					pl.drop(p, base)
-					break
+					return keep, nil
 				}
 			}
+			pl.miss(x)
 			return keep, nil
 		}
 	}
 	k, err := pl.mergeKinds(p, x, base, dep)
+	if err == errRule {
+		return keep, nil
+	}
 	if err == errBlocked {
+		pl.miss(x)
 		return keep, nil
 	}
 	return k, err
@@ -570,7 +654,10 @@ func (pl *planner) mergeKinds(p string, x [2]*item, base *baseNode, dep *step) (
 	alone[i] = x[i]
 
 	if kinds[j] == kindNone { // a folder on i only
-		if base.kind() != kindDir {
+		// A run that was cut off may have records of files in it, and none
+		// of the folder.
+		known := base.kind() == kindDir || base.kind() == kindNone && base != nil && len(base.kids) > 0
+		if !known {
 			// It is new.
 			if err := pl.canHold(j, p, x[i]); err != nil {
 				return keep, err
@@ -727,7 +814,7 @@ func (pl *planner) oneFile(p string, i Side, it *item, base *baseNode, dep *step
 func (pl *planner) canHold(side Side, p string, it *item) error {
 	if err := pl.trees[side].checkName(p[strings.LastIndexByte(p, '/')+1:]); err != nil {
 		pl.skip(side.other(), it.path, err)
-		return errBlocked
+		return errRule
 	}
 	return nil
 }
@@ -896,47 +983,6 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 	if n != *rec {
 		pl.remember(map[string]*record{p: &n}, dep)
 	}
-}
-
-// moves finds deletions whose content comes back under another name on the
-// same side, in a new file or in one that it replaces. They do not count as
-// deletions, and wait for the copy.
-func (pl *planner) moves() error {
-	for i := range pl.sides {
-		side := Side(i)
-		dels := make(map[digest][]*step)
-		sizes := make(map[int64]bool)
-		for _, st := range pl.steps {
-			if st.Op == Delete && st.Side == side && !st.hidden {
-				dels[st.base] = append(dels[st.base], st)
-				sizes[st.Size] = true
-			}
-		}
-		if len(dels) == 0 {
-			continue
-		}
-		for _, st := range pl.steps {
-			if st.Op != Copy && st.Op != Replace || st.Side != side || st.hidden || !sizes[st.Size] || st.after != nil {
-				continue
-			}
-			h, err := pl.hash(side.other(), st.src)
-			if err == errBlocked {
-				// It cannot be read now, so Apply cannot copy it either.
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if d := dels[h]; len(d) > 0 {
-				if d[0].phase == phaseDelete {
-					d[0].needs = append(d[0].needs, st)
-				}
-				dels[h] = d[1:]
-				pl.deletes[side]--
-			}
-		}
-	}
-	return nil
 }
 
 // stop checks the two rules that stop a sync with too many deletions.

@@ -59,11 +59,21 @@ type AppOptions struct {
 	//		return // the running copy has our arguments
 	//	}
 	//
-	// When that copy ends before it has taken them, this one runs in
-	// its place. When it holds the lock but sending to it fails, RunApp
+	// When that copy is quitting (its loop has ended), or ends before it
+	// has given them to OnOpen, this one waits for it to release the
+	// lock and runs in its place, or hands them to the launch that got
+	// there first. This takes at most 30 seconds. When the copy still
+	// holds the lock then, or sending to it fails in another way, RunApp
 	// returns an error that does not match instance.ErrRunning (and
 	// wraps the sending error), so main reports it rather than exiting
-	// as if the running copy had the arguments.
+	// as if the running copy had the arguments. A copy whose UI
+	// goroutine hangs for 25 seconds with the arguments in hand counts
+	// as having them.
+	//
+	// The lock ends when RunApp returns, so save what the next copy
+	// reads before that: in Root.OnClose, and before calling App.Quit,
+	// which asks no OnClose (nor does the end of ctx). Or use a loop
+	// of your own (app/instance, "Programs with a loop of their own").
 	//
 	// In the running copy each message goes to OnOpen on the UI
 	// goroutine, and then, unless OnOpen returns false, the window is
@@ -222,35 +232,66 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 	}
 	acc := StartAccess(ctx, app, opt.AccessOptions)
 	defer acc.Close()
-	return runSet(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, a.set)
+	return a.run(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, inst)
+}
+
+// run is RunApp's loop. When it has ended, inst (nil without
+// SingleInstance) stops listening, before anything else is closed: a
+// message not given to OnOpen then gets no answer, and its sender takes
+// over once inst is closed.
+func (a *App) run(ctx context.Context, app loopApp, opt *RunOptions, inst *instance.Instance) error {
+	a.ending = func() bool { return a.set.quit || !app.Running() }
+	if inst != nil {
+		defer inst.StopListening()
+	}
+	return runSet(ctx, app, opt, a.set)
 }
 
 // appInstanceOptions are the app/instance options RunApp uses; tests
 // put the lock and socket in a directory of their own.
 var appInstanceOptions *instance.Options
 
-// startInstance is instance.Start with appInstanceOptions: it takes the
-// lock for id or sends args to the instance that holds it and returns
-// instance.ErrRunning once that one has answered. When sending fails
-// it takes the lock if that instance has ended, and otherwise returns an
-// error wrapping that failure, not instance.ErrRunning.
+// instanceTimeout is how long startInstance tries to hand over the
+// arguments; tests shorten it.
+var instanceTimeout = 30 * time.Second
+
+// startInstance is instance.Start with appInstanceOptions and ctx: it
+// takes the lock for id or sends args to the instance that holds it and
+// returns instance.ErrRunning once that one has answered. When that one
+// closes without an answer (it is quitting or has ended), it tries again
+// from the lock, for at most instanceTimeout. Otherwise it returns an
+// error wrapping the failure, not instance.ErrRunning.
 func startInstance(ctx context.Context, id string, args []string) (*instance.Instance, error) {
-	inst, err := instance.Lock(id, appInstanceOptions)
-	if !errors.Is(err, instance.ErrRunning) {
-		return inst, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, instanceTimeout)
 	defer cancel()
-	sendErr := instance.Send(ctx, id, appInstanceOptions, instance.NewMessage(args))
-	if sendErr == nil {
-		return nil, instance.ErrRunning
-	}
-	// A copy that is ending closes its socket just before the lock.
-	for i := 0; i < 20 && ctx.Err() == nil; i++ {
-		if inst, err := instance.Lock(id, appInstanceOptions); !errors.Is(err, instance.ErrRunning) {
+	msg := instance.NewMessage(args)
+	var sendErr error
+	for {
+		inst, err := instance.Lock(id, appInstanceOptions)
+		if !errors.Is(err, instance.ErrRunning) {
 			return inst, err
 		}
-		time.Sleep(25 * time.Millisecond)
+		if sendErr != nil && tctx.Err() != nil {
+			break
+		}
+		sendErr = instance.Send(tctx, id, appInstanceOptions, msg)
+		if sendErr == nil {
+			return nil, instance.ErrRunning
+		}
+		if !errors.Is(sendErr, instance.ErrNotRunning) {
+			// The copy may have ended meanwhile.
+			if inst, err := instance.Lock(id, appInstanceOptions); !errors.Is(err, instance.ErrRunning) {
+				return inst, err
+			}
+			break
+		}
+		select {
+		case <-tctx.Done():
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if ctx.Err() != nil {
+		sendErr = ctx.Err() // the caller gave up, whatever came before
 	}
 	return nil, fmt.Errorf("widget: RunApp: another copy is running, but sending to it failed: %w", sendErr)
 }
@@ -258,16 +299,26 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 // serveInstance hands each message from a later launch to onOpen on
 // the UI goroutine, with the App's active Root (App.Active; r, the
 // first window's, when r has no App), raises that Root's window when
-// onOpen asks (or is nil), and replies. It returns when inst closes; a
-// message whose function never runs, because the loop ended first, gets
-// inst.Close's empty reply. Functions posted to r still run after r's
-// window has closed (Root.Post), while the loop runs.
+// onOpen asks (or is nil), and replies. It returns when inst stops
+// listening or closes. A message whose function never runs, because the
+// loop ended first, gets no reply: none at all after StopListening
+// (App.run), so the sender tries again. In what looks like the loop's
+// last turn it waits for the next, which comes only when something else
+// has opened a window. A
+// function posted to r still runs after r's window has closed
+// (Root.Post), while the loop runs.
 func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instance.Message) bool) {
 	for m := range inst.Messages() {
-		r.Post(func() {
-			defer m.Reply(nil)
+		var open func()
+		open = func() {
 			to := r
-			if a := r.App(); a != nil {
+			a := r.App()
+			if a != nil && a.ending != nil && a.ending() {
+				r.Post(open) // nothing would show what onOpen opens now
+				return
+			}
+			defer m.Reply(nil)
+			if a != nil {
 				if a.Active() == nil && a.keep && a.reopenWindow != nil {
 					// The app kept running with no window: open
 					// one for the message, as a Dock click does.
@@ -284,6 +335,7 @@ func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instanc
 			if w := to.Window(); raise && w != nil {
 				w.Activate(m.ActivationToken)
 			}
-		})
+		}
+		r.Post(open)
 	}
 }

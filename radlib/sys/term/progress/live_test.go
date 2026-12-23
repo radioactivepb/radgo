@@ -80,13 +80,21 @@ func TestLiveFit(t *testing.T) {
 		}
 	}
 	tm.Resize(30, 5)
-	tm.WaitFor(wait, "narrow rows", func(l []string) bool {
+	// The pty is not this process's terminal, so the kernel tells it
+	// nothing. The rows wrap, so the display's top is above the window,
+	// and it draws again only after patience.
+	syscall.Kill(syscall.Getpid(), syscall.SIGWINCH)
+	tm.WaitFor(patience+wait, "narrow rows", func(l []string) bool {
+		bars := 0
 		for _, r := range l {
 			if len([]rune(r)) > 29 {
 				return false
 			}
+			if strings.HasPrefix(r, "xxx") && strings.Contains(r, "%") {
+				bars++
+			}
 		}
-		return strings.Contains(strings.Join(l, "\n"), "… and 3 more")
+		return bars == 3 && strings.Contains(strings.Join(l, "\n"), "… and 3 more")
 	})
 	for _, b := range bars {
 		b.Done()

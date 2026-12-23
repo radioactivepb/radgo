@@ -16,7 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.3.1)
 
 ### RadLib
-- text/vt (#158, #151): when a shell at its prompt clears the whole screen (Ctrl+L, and bash from 5.3 on before each drawing of a typed line taller than the window), the rows above the prompt go into the history instead of being erased, and the rows of the line itself that are already in the history are removed once the new drawing shows the same text, so the line leaves no copy of its top each time. It applies while no line break but the prompt's own has come since the shell drew; otherwise, and for any other program, the clear is as before. zsh is only known to be at its prompt after a resize.
+- text/vt (#158, #151): when a shell at its prompt clears the whole screen (Ctrl+L, and bash from 5.3 on before it draws a typed line taller than the window again), the rows above the prompt go into the history instead of being erased. The rows of the line itself that are already in the history are removed when the drawing that comes with the clear is the old one again, so a resize or a key leaves no copy of the line's top; in any other case they stay. It applies while no line break but the prompt's own has come since the shell drew, and not with `SetClearKeeps`; otherwise, and for any other program, the clear is as before. zsh is only known to be at its prompt after a resize.
 
 ### RadUI
 - widget/terminal (#161): scrolling up with the wheel stays on its text while output runs and the scrollback is full. The glide kept aiming at a fixed offset while lines dropped off the top, and the view went along with the output.

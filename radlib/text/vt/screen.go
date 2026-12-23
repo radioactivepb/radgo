@@ -527,7 +527,7 @@ func (s *Screen) markAllDirty() {
 // during a reflow are not counted by TakeScrolled; pass the position of the
 // top of a scrolled-back view instead.
 func (s *Screen) Resize(cols, rows int, track ...*Pos) {
-	s.prompt.copyFrom, s.prompt.copyTo = 0, 0 // the lines are numbered anew
+	s.prompt.copyFrom, s.prompt.copyTo, s.prompt.copyLen = 0, 0, 0 // the lines are numbered anew
 	if cols < 1 {
 		cols = 1
 	}

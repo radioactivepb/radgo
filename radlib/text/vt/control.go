@@ -868,7 +868,8 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.clearLine(y)
 		}
 	case 2:
-		shell := s.buf == s.primary && s.promptClears()
+		// (With SetClearKeeps all of the screen is kept, whoever clears.)
+		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
 		if !shell && s.clearKeeps && s.buf == s.primary {
 			s.keepCleared()
 		}

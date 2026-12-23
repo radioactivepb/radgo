@@ -9,8 +9,9 @@ Experimental; the package doc is right where the two differ.
 Goals:
 - Read baseline TIFF 6.0 and the common extensions: strips and tiles;
   no compression, PackBits, LZW (with horizontal predictor), Deflate
-  (Adobe 8 and the old 32946), and JPEG-in-TIFF (compression 7, through
-  the standard library's image/jpeg); 1, 2, 4, 8 and 16 bits per sample;
+  (Adobe 8 and the old 32946), JPEG-in-TIFF (compression 7, through
+  the standard library's image/jpeg), and since 0.4 CCITT fax (2, 3 and
+  4, through internal/ccitt; #91); 1, 2, 4, 8 and 16 bits per sample;
   bilevel and grey (WhiteIsZero, BlackIsZero), palette, RGB with or
   without alpha (associated or not), CMYK; chunky and planar layouts;
   FillOrder 2.
@@ -24,11 +25,11 @@ Goals:
 - Limits on everything a hostile file controls (section 5).
 
 Non-goals (refused with `ErrUnsupported`):
-- BigTIFF (version 43), old-style JPEG (compression 6), CCITT fax (2, 3,
-  4), other compressions; floating-point and signed samples
+- BigTIFF (version 43), old-style JPEG (compression 6), other
+  compressions; floating-point and signed samples
   (SampleFormat 2, 3); bit depths other than 1, 2, 4, 8, 16 (and 1-8
   for palette); YCbCr outside JPEG; CIELab.
-- Writing tiles, multiple pages, JPEG or PackBits.
+- Writing tiles, multiple pages, JPEG, CCITT or PackBits.
 
 ## 2. Sources
 
@@ -85,6 +86,12 @@ image/jpeg gives.
 - JPEG: JPEGTables (347), without its EOI, is put before each chunk's
   data (without its SOI), and the result decoded by image/jpeg; the
   decoded tile or strip must have the expected size.
+- CCITT: white is 0 before Photometric applies, as in libtiff. T4Options
+  bit 0 allows 2D rows; its other bits and T6Options change nothing (fill
+  before an EOL is skipped wherever it is, and uncompressed mode is
+  refused only where the data uses it). A damaged Group 3 row repeats the
+  row above, since the next EOL finds the place again; in the other two a
+  bad code is ErrFormat, where libtiff may go on with wrong rows.
 
 ## 5. Limits
 
@@ -124,7 +131,10 @@ image/jpeg gives.
 - Files written by Pillow 13 (libtiff 4.5) and ImageMagick 6.9 from a
   procedural image (testdata/gen.py): every compression, strips and
   tiles, 1/4/8/16-bit grey, palette, RGB, RGBA (both alpha kinds), CMYK,
-  planar, FillOrder 2, multi-page. Expected pixels from Pillow.
+  planar, FillOrder 2, multi-page. Expected pixels from Pillow. The CCITT
+  files are written with libtiff's own API (ctypes), to choose T4Options,
+  FillOrder, strips and tiles; 504 random pages made the same way (widths
+  1 to 7000, both photometrics and fill orders) also gave equal pixels.
 - Encode then decode round trips for every image type and compression;
   Pillow reads the encoder's output in gen.py's check mode.
 - Hostile cases built in Go: IFD loops, huge dimensions, byte counts

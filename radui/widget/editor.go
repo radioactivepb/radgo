@@ -9,6 +9,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -105,6 +106,10 @@ type richHook struct {
 	restore func(any)
 	// size is about how many bytes a state takes; nil means none.
 	size func(any) int
+	// typed, if set, is told that the user typed s, which went in before
+	// the caret: not a paste or a drop, and not while an input method is
+	// composing.
+	typed func(s string)
 }
 
 // The undo history is at most maxUndo steps, and fewer when they take
@@ -216,18 +221,21 @@ func (ed *editor) fromDisplay(d int) int {
 }
 
 // snap moves i back to the start of the grapheme cluster holding it.
-func (ed *editor) snap(i int) int {
+func (ed *editor) snap(i int) int { return clusterStart(ed.text, i) }
+
+// clusterStart returns the start of the grapheme cluster of s that holds
+// byte i, or len(s).
+func clusterStart(s string, i int) int {
 	if i <= 0 {
 		return 0
 	}
-	if i >= len(ed.text) {
-		return len(ed.text)
+	if i >= len(s) {
+		return len(s)
 	}
 	// Walk clusters from a safe point: the start of the line.
-	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
-	p := start
+	p := strings.LastIndexByte(s[:i], '\n') + 1
 	for p < i {
-		n := segment.FirstGrapheme(ed.text[p:])
+		n := segment.FirstGrapheme(s[p:])
 		if p+n > i {
 			return p
 		}
@@ -480,15 +488,16 @@ func (ed *editor) replaceKeep(a, b int, s string) bool {
 	return true
 }
 
-func (ed *editor) insert(s string, kind int) {
+func (ed *editor) insert(s string, kind int) bool {
 	a, b := ed.selection()
-	ed.replace(a, b, s, kind)
+	return ed.replace(a, b, s, kind)
 }
 
 // userInsert inserts text the user typed, pasted, dropped or composed,
 // after dropping the runes the filter rejects. Text the filter rejects
-// whole leaves the text and selection as they were.
-func (ed *editor) userInsert(s string, kind int) {
+// whole leaves the text and selection as they were. It reports whether
+// the text changed.
+func (ed *editor) userInsert(s string, kind int) bool {
 	if ed.filter != nil && *ed.filter != nil && s != "" {
 		f := *ed.filter
 		s = strings.Map(func(r rune) rune {
@@ -498,10 +507,10 @@ func (ed *editor) userInsert(s string, kind int) {
 			return -1
 		}, s)
 		if s == "" {
-			return
+			return false
 		}
 	}
-	ed.insert(s, kind)
+	return ed.insert(s, kind)
 }
 
 func (ed *editor) doUndo(redo bool) {
@@ -587,42 +596,12 @@ func (ed *editor) prevGrapheme(i int) int {
 	return ed.snap(i - 1)
 }
 
-// wordBounds returns the word-like segment around i, or the segment at
-// i when it is not a word. A password is one word, so that the
-// selection does not show where its words are.
-func (ed *editor) wordAt(i int) (int, int) {
-	if ed.password {
-		return 0, len(ed.text)
-	}
-	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
-	p := start
-	for p < len(ed.text) {
-		n := segment.FirstWord(ed.text[p:])
-		if n == 0 {
-			break
-		}
-		if i < p+n || p+n == len(ed.text) {
-			return p, p + n
-		}
-		p += n
-	}
-	return i, i
-}
-
 // nextWord returns the end of the next word after i.
 func (ed *editor) nextWord(i int) int {
 	if ed.password {
 		return len(ed.text)
 	}
-	for i < len(ed.text) {
-		n := segment.FirstWord(ed.text[i:])
-		w := ed.text[i : i+n]
-		i += n
-		if segment.IsWordLike(w) {
-			return i
-		}
-	}
-	return len(ed.text)
+	return words.Next(ed.text, i)
 }
 
 // prevWord returns the start of the word before i.
@@ -630,25 +609,7 @@ func (ed *editor) prevWord(i int) int {
 	if ed.password {
 		return 0
 	}
-	// Collect word starts from the line start (or a bounded window).
-	start := strings.LastIndexByte(ed.text[:i], '\n')
-	if start < 0 || i-start <= 1 {
-		start = max(0, start)
-		if i > 0 && start == i-1 {
-			return start // just after a newline: step over it
-		}
-	} else {
-		start++
-	}
-	best, p := start, start
-	for p < i {
-		n := segment.FirstWord(ed.text[p:])
-		if segment.IsWordLike(ed.text[p : p+n]) {
-			best = p
-		}
-		p += n
-	}
-	return best
+	return words.Prev(ed.text, i)
 }
 
 func (ed *editor) lineStart(i int) int {
@@ -941,8 +902,38 @@ func (ed *editor) typed(s string) bool {
 		return false
 	}
 	ed.preedit, ed.held = "", ""
-	ed.userInsert(s, kindType)
+	if ed.userInsert(s, kindType) && ed.rich != nil && ed.rich.typed != nil {
+		ed.rich.typed(s)
+	}
 	return true
+}
+
+// wordUnder returns the word at p in layout coordinates: that of the
+// character drawn there or, past the end of a line, of the last one in it.
+func (ed *editor) wordUnder(p gfx.Point) (int, int) {
+	if ed.password {
+		return 0, len(ed.text)
+	}
+	if d, _, ok := ed.lay.ClusterAt(p.X, p.Y); ok {
+		return words.At(ed.text, ed.fromDisplay(d))
+	}
+	i := lineLast(ed.lay, ed.lay.Text, ed.lay.Index(p.X, p.Y), p.Y)
+	return words.Around(ed.text, ed.fromDisplay(i))
+}
+
+// lineLast returns i, the offset that l.Index gives at the height y, or the
+// start of the character before it when i starts the next line: a line
+// wrapped without a space ends where that one starts.
+func lineLast(l interface {
+	Caret(i int) (x, top, bottom float64)
+}, s string, i int, y float64) int {
+	if k := clusterStart(s, i-1); k < i {
+		_, top, bottom := l.Caret(k)
+		if _, t, _ := l.Caret(i); t != top && y < bottom {
+			return k
+		}
+	}
+	return i
 }
 
 // pointer handles a press, drag or release at p in layout coordinates.
@@ -969,7 +960,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := ed.wordAt(i)
+			a, b := ed.wordUnder(p)
 			ed.dragWord, ed.dragUnit = [2]int{a, b}, 2
 			ed.anchor, ed.caret = a, b
 		case e.Clicks >= 3:
@@ -994,11 +985,11 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		i := at()
 		switch ed.dragUnit {
 		case 2, 3:
-			a, b := ed.wordAt(i)
+			a, b := ed.wordUnder(p)
 			if ed.dragUnit == 3 {
 				a, b = ed.lineStart(i), ed.lineEnd(i)
 			}
-			if i < ed.dragWord[0] {
+			if a < ed.dragWord[0] {
 				ed.anchor, ed.caret = ed.dragWord[1], a
 			} else {
 				ed.anchor, ed.caret = ed.dragWord[0], max(b, ed.dragWord[1])
@@ -1122,17 +1113,22 @@ func (ed *editor) ime(e window.IMEEvent) {
 		}
 		ed.replace(from, to, "", kindNone)
 	}
+	committed := false
 	if e.Commit != "" {
 		s := e.Commit
 		if !ed.multiline {
 			s = oneLine(s)
 		}
-		ed.userInsert(s, kindType)
+		committed = ed.userInsert(s, kindType)
 	}
 	ed.preedit = e.Preedit
 	ed.preeditCursor = len(e.Preedit)
 	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
 		ed.preeditCursor = e.CursorBegin
+	}
+	if committed && ed.preedit == "" && ed.rich != nil && ed.rich.typed != nil {
+		// Some input methods commit every key; the composition is over.
+		ed.rich.typed(e.Commit)
 	}
 	ed.layOK = false
 	ed.owner.Invalidate()

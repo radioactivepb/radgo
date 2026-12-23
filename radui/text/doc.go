@@ -37,7 +37,7 @@
 // strike, at any size and position through the canvas transform.
 // Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
 // gives the box to fit into a cell. A colour glyph is painted on a
-// surface of its own size and has a fixed work budget, so a hostile font
+// surface of its own size (by radlib's image/gfx/colorglyph) and has a fixed work budget, so a hostile font
 // cannot stall or exhaust memory on any canvas. A glyph over budget (a
 // very large and complex real one can be) is not painted:
 // DrawColorGlyph reports it and the Renderer fills its outline.
@@ -95,7 +95,9 @@
 // Text with none of these scripts never loads a list. Build with
 // -tags radui_nodict to leave the word lists out; these scripts then
 // break only at spaces and punctuation, and a word too long for the line
-// is broken between characters.
+// is broken between characters. The widgets and the accessibility tree find
+// words with the same lists, and the tag leaves them out there too: a double
+// click then selects one character.
 //
 // # Units and concurrency
 //

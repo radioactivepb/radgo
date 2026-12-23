@@ -4,11 +4,10 @@ import (
 	"image"
 	"math"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -444,31 +443,6 @@ func (t *RichText) spanAt(p gfx.Point) int {
 	return t.lay.SpanAt(p.X, p.Y)
 }
 
-// wordAt returns the word (letters, digits) around byte i.
-func wordAt(s string, i int) (int, int) {
-	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
-	a, b := i, i
-	for a > 0 {
-		r, n := utf8.DecodeLastRuneInString(s[:a])
-		if !isWord(r) {
-			break
-		}
-		a -= n
-	}
-	for b < len(s) {
-		r, n := utf8.DecodeRuneInString(s[b:])
-		if !isWord(r) {
-			break
-		}
-		b += n
-	}
-	if a == b && b < len(s) {
-		_, n := utf8.DecodeRuneInString(s[b:])
-		b += n
-	}
-	return a, b
-}
-
 // Event handles an input event for the RichText and reports whether it used it (Widget).
 func (t *RichText) Event(e Event) bool {
 	switch e := e.(type) {
@@ -494,7 +468,11 @@ func (t *RichText) Event(e Event) bool {
 			i := t.lay.Index(e.Pos.X, e.Pos.Y)
 			switch {
 			case e.Clicks == 2:
-				t.anchor, t.caret = wordAt(t.lay.Text, i)
+				if k, _, ok := t.lay.ClusterAt(e.Pos.X, e.Pos.Y); ok {
+					t.anchor, t.caret = words.At(t.lay.Text, k)
+				} else {
+					t.anchor, t.caret = words.Around(t.lay.Text, lineLast(t.lay, t.lay.Text, i, e.Pos.Y))
+				}
 			case e.Clicks >= 3:
 				t.anchor, t.caret = 0, len(t.lay.Text)
 			case e.Mods.Has(window.ModShift):

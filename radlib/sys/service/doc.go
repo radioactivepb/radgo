@@ -7,7 +7,7 @@
 // to stop, and a Notifier to report readiness, status text, watchdog pings
 // and longer start or stop times. NewLogHandler returns a slog.Handler that
 // writes to the manager's log. The manage side (Install, Uninstall, Start,
-// Stop, Query) writes and drives service definitions.
+// Stop, Reload, Query) writes and drives service definitions.
 //
 // Use sys/autostart instead to open an interactive program once at login:
 // it has no supervision, restart, stop or status. On macOS both write to
@@ -39,6 +39,21 @@
 //	err = service.Start(ctx, service.User, "org.example.SyncD")
 //	info, err := service.Query(ctx, service.User, "org.example.SyncD")
 //	err = service.Uninstall(ctx, service.User, "org.example.SyncD")
+//
+// # Reload
+//
+// A service can read its settings again without a restart. Set
+// RunOptions.OnReload in the program and Config.Reload when installing
+// it; Reload then makes the request, as "systemctl reload" does:
+//
+//   - systemd sends SIGHUP and, with Config.Notify, waits until OnReload
+//     has returned (Type=notify-reload, systemd 253 and later; with an
+//     earlier one, or without Notify, an ExecReload line that sends the
+//     signal).
+//   - launchd has no such command: Reload sends SIGHUP with "launchctl
+//     kill".
+//   - Windows sends SERVICE_CONTROL_PARAMCHANGE, as "sc control <Name>
+//     paramchange" does.
 //
 // The package never asks for rights it does not have. It never prompts,
 // never runs pkexec, sudo or UAC, and never asks polkit for interactive

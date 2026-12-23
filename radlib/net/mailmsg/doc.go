@@ -30,7 +30,8 @@
 // ASCII with lines of at most 998 characters, else as quoted-printable
 // with charset=utf-8, and line ends become CRLF. Parts are written in
 // base64. So the message needs no 8BITMIME. Header lines are folded at
-// 78 characters where the content allows.
+// 78 characters, or 76 when they hold encoded words (RFC 2047), where
+// the content allows.
 //
 // An attachment's non-ASCII name goes in the Content-Disposition
 // filename parameter as RFC 2231 (split into numbered sections when

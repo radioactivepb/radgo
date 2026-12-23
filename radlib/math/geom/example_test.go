@@ -172,6 +172,28 @@ func ExampleOffsetPolylines() {
 	// area 23.14 (20 + π)
 }
 
+// A square with a square hole as triangles. The indices are into pts, all
+// vertices of the polygon in order: 0 to 3 are Outer's, 4 to 7 the hole's.
+func ExamplePolygon_Triangulate() {
+	frame := geom.Polygon{
+		Outer: geom.Ring{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		Holes: []geom.Ring{{{4, 4}, {4, 6}, {6, 6}, {6, 4}}},
+	}
+	pts, tris, err := frame.Triangulate(nil)
+	if err != nil {
+		panic(err)
+	}
+	var area float64
+	for _, t := range tris {
+		area += geom.Ring{pts[t[0]], pts[t[1]], pts[t[2]]}.Area()
+	}
+	fmt.Println(len(pts), "points,", len(tris), "triangles, area", area)
+	fmt.Println("first triangle:", tris[0])
+	// Output:
+	// 8 points, 8 triangles, area 96
+	// first triangle: [0 4 3]
+}
+
 // The area a square tool covers along an L-shaped path.
 func ExampleMinkowskiSweep() {
 	tool := geom.Polygon{Outer: geom.Ring{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}}

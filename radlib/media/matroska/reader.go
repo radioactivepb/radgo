@@ -11,6 +11,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/pktdur"
+	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
 )
 
 // Default limits on what a Reader loads into memory, used when the
@@ -89,8 +90,9 @@ type Reader struct {
 	Title                 string
 	MuxingApp, WritingApp string
 	// Duration is the segment's length from its Info element, or 0 when
-	// the file does not say (live streams, some muxers). It is the same
-	// length every Track.Duration holds, as a time.Duration.
+	// the file does not say (live streams, some muxers). It is the end of
+	// the last block. Every Track.Duration holds it less the delay of the
+	// track, which is too long for a track that ends before the others.
 	Duration time.Duration
 
 	tracks   []media.Track
@@ -135,6 +137,7 @@ type trackInfo struct {
 	lacing     bool
 	samples    func([]byte) int64 // samples in an audio frame, -1 if unknown
 	rate       int64
+	delay      int64 // CodecDelay in ns
 }
 
 type cue struct {
@@ -318,11 +321,14 @@ func (rd *Reader) timebase() {
 	if ok {
 		rd.Duration = time.Duration(rd.duration * float64(rd.tsScale))
 	}
-	for i := range rd.tracks {
-		t := &rd.tracks[i]
+	for _, ti := range rd.tinfo {
+		t := &rd.tracks[ti.idx]
 		t.Timescale = rd.ticks
 		if ok {
-			t.Duration = int64(rd.duration * float64(rd.mult))
+			// The times of blocks count the samples that are hidden at the
+			// start, and so does the segment's duration.
+			delay := float64(ti.delay) / float64(rd.tsScale)
+			t.Duration = int64(math.Round(max(rd.duration-delay, 0) * float64(rd.mult)))
 		}
 	}
 }
@@ -376,7 +382,9 @@ func (rd *Reader) parseTracks(p []byte) error {
 				// the budget.
 				t.CodecPrivate = d
 			case idCodecDelay:
-				t.CodecDelay = int64(readUint(d)) // ns for now
+				if v := readUint(d); v <= math.MaxInt64 {
+					t.CodecDelay = int64(v) // ns for now
+				}
 			case idSeekPreRoll:
 				t.SeekPreroll = int64(readUint(d))
 			case idVideo:
@@ -446,8 +454,11 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if strings.HasPrefix(codecID, "A_AAC/") && len(t.CodecPrivate) == 0 {
 			t.CodecPrivate = aacConfig(t.SampleRate, t.Channels)
 		}
-		if t.CodecDelay > 0 && t.SampleRate > 0 {
-			t.CodecDelay = t.CodecDelay * int64(t.SampleRate) / 1e9
+		ti.delay = t.CodecDelay
+		if t.CodecDelay > 0 && t.Codec == media.CodecOpus {
+			t.CodecDelay = rescale(t.CodecDelay, 48000, 1e9) // whatever the rate of its source
+		} else if t.CodecDelay > 0 && t.SampleRate > 0 {
+			t.CodecDelay = rescale(t.CodecDelay, int64(t.SampleRate), 1e9)
 		}
 		if ti.defaultDur > 0 && t.Kind == media.KindVideo {
 			t.FrameRate = 1e9 / float64(ti.defaultDur)
@@ -747,8 +758,8 @@ func (rd *Reader) sortCues() {
 
 // Tracks returns the file's tracks. Timestamps are in units of
 // Track.Timescale (1000 per second for the usual TimestampScale).
-// CodecDelay is converted to samples at the track's sample rate and
-// SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
+// CodecDelay is converted to samples at the track's sample rate, to the
+// nearest one, and SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
 // (ContentEncodings with scope 2 undone); it is nil for every track
 // whose TrackErr is non-nil, whatever the encodings' scope.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
@@ -1078,10 +1089,11 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 // (0: the first video track, else the first track), found through the
 // Cues or, without them, by scanning cluster headers. Of several key
 // frames in a cluster with the same time it takes the first. For tracks
-// with a seek pre-roll (Opus), t is moved back by it first. The next
-// packet is that key frame (packets of other tracks stored after it
-// follow); callers that need an exact position decode from there and drop
-// frames before t.
+// with a seek pre-roll (Opus), t is moved back by it first. A t less than
+// 0 reaches packets from before the start, which a cut file can have; a t
+// before the first packet means that one. The next packet is that key
+// frame (packets of other tracks stored after it follow); callers that
+// need an exact position decode from there and drop frames before t.
 //
 // Without Cues, when the last cluster at or before t starts between two
 // key frames, Seek goes back over a limited number of clusters for a video
@@ -1094,11 +1106,8 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if tr == nil {
 		return errors.New("matroska: no such track")
 	}
-	t -= time.Duration(tr.SeekPreroll)
-	if t < 0 {
-		t = 0
-	}
-	target := media.FromDuration(t, rd.ticks) / rd.mult
+	t = seekat.Before(t, tr.SeekPreroll)
+	target := floorDiv(media.FromDuration(t, rd.ticks), rd.mult)
 	if !rd.cuesRead && rd.cuesPos >= 0 {
 		rd.loadCues()
 	}

@@ -22,12 +22,11 @@ type RunOptions struct {
 	// to systemd. Nil means reload requests are not accepted (SIGHUP then
 	// keeps its default action, which ends the program).
 	//
-	// Install does not set up a reload command, because it cannot know
-	// whether the program sets OnReload: "systemctl reload" says the unit
-	// cannot reload. Send the request directly instead: "systemctl kill
-	// -s HUP --kill-who=main <Name>" (add --user for User scope),
-	// "launchctl kill HUP <domain>/<Name>", or "sc control <Name>
-	// paramchange".
+	// Set Config.Reload as well when installing the service, so that
+	// Reload and "systemctl reload" send the request. Without it, send it
+	// directly: "systemctl kill -s HUP --kill-who=main <Name>" (add
+	// --user for User scope) or "launchctl kill HUP <domain>/<Name>". On
+	// Windows Reload and "sc control <Name> paramchange" work either way.
 	OnReload func()
 	// StopTimeout is how long Run tells the manager a stop may take.
 	// Zero means DefaultStopTimeout.
@@ -135,7 +134,8 @@ func (n *Notifier) WatchdogInterval() time.Duration {
 	return n.wd
 }
 
-// ExtendTimeout asks for d more time to finish starting or stopping
+// ExtendTimeout asks for d more time to finish starting, stopping or, on
+// systemd with Config.Notify and Config.Reload, reloading
 // (systemd EXTEND_TIMEOUT_USEC; on Windows a new checkpoint and wait
 // hint). A d of zero or less does nothing.
 func (n *Notifier) ExtendTimeout(d time.Duration) error {

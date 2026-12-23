@@ -143,7 +143,7 @@ func Start(cmd *exec.Cmd) (*Group, error)
 
 Start starts cmd as the head of a new Group. On Linux and macOS it sets cmd.SysProcAttr.Setpgid, unless SysProcAttr.Setsid is set (the new session then serves as the group); it returns an error if SysProcAttr asks to join an existing process group. On Windows it adds CREATE\_NEW\_PROCESS\_GROUP and CREATE\_SUSPENDED to the creation flags, puts the process in a new job object, then resumes it, so that nothing it starts escapes the job. cmd must not have been started.
 
-Start collects cmd's exit status itself: call Group.Wait, not cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's output copying to finish too; set cmd.WaitDelay when the group's processes may hold cmd's pipes open after the head exits. Call Close when done with the group.
+Start collects cmd's exit status itself: call Group.Wait, not cmd.Wait. As with cmd.Wait, Group.Wait and Done wait for cmd's output copying to finish too; set cmd.WaitDelay when the group's processes may hold cmd's pipes open after the head exits. The wait begins at once, and it closes the pipes of cmd.StdoutPipe and cmd.StderrPipe when the head exits, read to the end or not: to read all of the output, set cmd.Stdout and cmd.Stderr to a writer or to the write end of an os.Pipe instead. Call Close when done with the group.
 
 <details><summary>Example</summary>
 <p>

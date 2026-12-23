@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"runtime"
+	"time"
 )
 
 // Install writes the service definition, registers it with the manager
@@ -58,6 +59,36 @@ func Stop(ctx context.Context, scope Scope, name string) error {
 	return stop(ctx, scope, name)
 }
 
+// Reload asks the running service to read its settings again, which calls
+// RunOptions.OnReload: SIGHUP on Linux and macOS, a parameter change
+// request on Windows. The process keeps running.
+//
+// On systemd it waits until the reload is finished or failed, or ctx
+// ends; see Config.Reload for when systemd knows that. On macOS and
+// Windows it returns once the request is sent.
+//
+// A service that is still starting may have read its settings already, so
+// on systemd (with Config.Notify) and Windows Reload waits until it is
+// ready, then asks. launchd does not know when a program is ready: on
+// macOS (and on Linux without Config.Notify) a request that arrives before
+// the program has called Run ends it, so do not call Reload right after
+// Start there. After an Install that turns Config.Reload on, restart the
+// service before the first Reload, since the program that still runs may
+// not handle the signal.
+//
+// It returns ErrNotInstalled when there is no such service, ErrNotRunning
+// when the service does not run, and ErrNoReload when it does not take
+// reload requests: it was installed without Config.Reload (Linux, macOS),
+// or the running program did not set OnReload (Windows).
+//
+// Experimental: new in 0.4.
+func Reload(ctx context.Context, scope Scope, name string) error {
+	if err := checkArgs(scope, name); err != nil {
+		return err
+	}
+	return reload(ctx, scope, name)
+}
+
 // Query reports the service's state. A service that is not installed
 // gives Info{State: NotInstalled} and a nil error.
 func Query(ctx context.Context, scope Scope, name string) (Info, error) {
@@ -72,4 +103,16 @@ func checkArgs(scope Scope, name string) error {
 		return err
 	}
 	return checkName("Name", name)
+}
+
+// sleepCtx waits for d, or returns ctx.Err() when ctx ends first.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

@@ -14,7 +14,7 @@
  function Do-name below.
 
  Environment (for work on the runner itself, except the first):
-   RADTEST_REF   branch, tag or commit to test instead of v0.3
+   RADTEST_REF   branch, tag or commit to test instead of main
    RADTEST_SRC   clone from this local repo instead of git.radon.win
    RADTEST_DIR   work folder instead of $HOME\Downloads\radtest-0.3
 
@@ -34,7 +34,7 @@ $ErrorActionPreference = "Continue"
 
 $KitName = "v0.3-smoke-tests.md"
 $Section = "## Windows"
-$Ref = if ($env:RADTEST_REF) { $env:RADTEST_REF } else { "v0.3" }
+$Ref = if ($env:RADTEST_REF) { $env:RADTEST_REF } else { "main" }
 $Url = if ($env:RADTEST_SRC) { $env:RADTEST_SRC } else { "https://git.radon.win/radon/radgo.git" }
 $Base = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-0.3" }
 $Repo = Join-Path $Base "radgo"

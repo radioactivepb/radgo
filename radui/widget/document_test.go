@@ -439,6 +439,17 @@ func TestDocumentDialogErrorTitles(t *testing.T) {
 func TestDocumentSystemRecentQueue(t *testing.T) {
 	dir := t.TempDir()
 	_, _, doc, _ := documentSetup(t, nil)
+	// Files of earlier tests may still be on their way to the list.
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		documentRecent.mu.Lock()
+		running := documentRecent.running
+		documentRecent.mu.Unlock()
+		if !running {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("the queue does not end")
+		}
+	}
 	documentSystemRecent.Lock()
 	documentSystemRecent.paths = nil
 	documentSystemRecent.Unlock()

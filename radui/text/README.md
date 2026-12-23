@@ -29,7 +29,7 @@ text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
 
 ### Colour glyphs
 
-Colour fonts (emoji) draw through the Renderer like any text. An app that places glyphs itself, such as a terminal drawing its own cells, paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest strike, at any size and position through the canvas transform. Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds gives the box to fit into a cell. A colour glyph is painted on a surface of its own size and has a fixed work budget, so a hostile font cannot stall or exhaust memory on any canvas. A glyph over budget (a very large and complex real one can be) is not painted: DrawColorGlyph reports it and the Renderer fills its outline.
+Colour fonts (emoji) draw through the Renderer like any text. An app that places glyphs itself, such as a terminal drawing its own cells, paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest strike, at any size and position through the canvas transform. Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds gives the box to fit into a cell. A colour glyph is painted on a surface of its own size (by radlib's image/gfx/colorglyph) and has a fixed work budget, so a hostile font cannot stall or exhaust memory on any canvas. A glyph over budget (a very large and complex real one can be) is not painted: DrawColorGlyph reports it and the Renderer fills its outline.
 
 ### Text rendering
 
@@ -43,7 +43,7 @@ Light text is text in a colour as bright as grey 144 or brighter; the Renderer d
 
 ### Line breaking
 
-Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters.
+Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
 
 ### Units and concurrency
 
@@ -118,6 +118,7 @@ func main() {
 - [type Inline](<#Inline>)
 - [type Layout](<#Layout>)
   - [func (l \*Layout) Caret(i int) (x, top, bottom float64)](<#Layout.Caret>)
+  - [func (l \*Layout) ClusterAt(x, y float64) (start, end int, ok bool)](<#Layout.ClusterAt>)
   - [func (l \*Layout) Index(x, y float64) int](<#Layout.Index>)
   - [func (l \*Layout) LineCarets(k int) []float64](<#Layout.LineCarets>)
   - [func (l \*Layout) LineEnd(k int) int](<#Layout.LineEnd>)
@@ -633,6 +634,17 @@ func (l *Layout) Caret(i int) (x, top, bottom float64)
 ```
 
 Caret returns the position of a text cursor before byte offset i of Layout.Text: x, and the top and bottom of the line, relative to the layout's top left.
+
+<a name="Layout.ClusterAt"></a>
+### func (\*Layout) ClusterAt
+
+```go
+func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool)
+```
+
+ClusterAt returns the byte range of the character (grapheme cluster) drawn at x in the line at y, or ok false when there is none, such as past the end of the line. Where Index finds the caret position nearest to a point, which on the far half of a character is behind it, ClusterAt finds the character itself, in text of both directions.
+
+Experimental: new in 0.4.
 
 <a name="Layout.Index"></a>
 ### func (\*Layout) Index

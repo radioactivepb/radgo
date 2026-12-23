@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/widget/lspedit"
 ```
 
-Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes.
+Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, colours by meaning (semantic tokens), completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes.
 
 A Workspace runs one server for many editors and starts it again after a crash:
 
@@ -24,7 +24,11 @@ Attach binds one editor to a Client the program runs itself.
 
 Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
 
-Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). Semantic tokens are not supported yet.
+Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders).
+
+### Semantic tokens
+
+Names get the colour of what the server says they are (a parameter, a constant, a type) over the syntax highlighter's colours, which show at once and stay where the server says nothing. The Binding asks when the document opens, a quarter of a second after the last edit and when the server wants it, one request at a time; it gets only what changed from servers that can give that, and only the lines in view from those that give no more, when the server refuses the whole (gopls does for files over 100,000 bytes) or takes too long over it, or when that is over lsp.Options.MaxSemanticTokens. Until the answer the colours move along with the text. They come from the highlighter's theme; when that changes, call the editor's Restyle, as for the highlighter. Options.SemanticStyle gives other looks, and Options.NoSemanticTokens turns this off. Older versions of gopls give tokens only with lsp.Options.InitializationOptions set to map[string]any\{"semanticTokens": true\}.
 
 ### Status
 
@@ -33,6 +37,7 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
 ## Index
 
 - [Constants](<#constants>)
+- [func ThemeStyle(th \*highlight.Theme) func(typ string, mods []string) widget.TextStyle](<#ThemeStyle>)
 - [type Binding](<#Binding>)
   - [func Attach(r \*widget.Root, ed \*widget.CodeEditor, c \*lsp.Client, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Attach>)
   - [func (b \*Binding) Actions() []\*widget.Action](<#Binding.Actions>)
@@ -63,6 +68,19 @@ const (
 )
 ```
 
+<a name="ThemeStyle"></a>
+## func ThemeStyle
+
+```go
+func ThemeStyle(th *highlight.Theme) func(typ string, mods []string) widget.TextStyle
+```
+
+ThemeStyle returns a function for Options.SemanticStyle that gives a token the colour th has for the like in a grammar: a "function" that of the scope "entity.name.function", a "variable" with the modifier "readonly" that of "variable.other.constant", and so on, as VS Code does. A type it does not know, or that th gives only its default colour, gets the zero style, which leaves the syntax highlighter's. th must not be nil.
+
+A Binding without a SemanticStyle uses it with the theme of the editor's styler. Use it for a styler the Binding cannot ask, such as one from widget.CombineStylers.
+
+Experimental: new in 0.4.
+
 <a name="Binding"></a>
 ## type Binding
 
@@ -81,7 +99,7 @@ type Binding struct {
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
 ```
 
-Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
+Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, semantic tokens its tokens (CodeEditor.SetTokens), completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
 
 Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
 
@@ -143,6 +161,24 @@ type Options struct {
     // NoHover turns off hover text; diagnostics still show when the
     // pointer rests on them. NoSignatureHelp turns off signature help.
     NoHover, NoSignatureHelp bool
+    // NoSemanticTokens turns off colours from the server's semantic
+    // tokens.
+    //
+    // Experimental: new in 0.4.
+    NoSemanticTokens bool
+    // SemanticStyle gives the look of a semantic token of a type, such
+    // as "parameter", with modifiers, such as "readonly" (do not modify
+    // mods). A zero field keeps the syntax highlighter's look; Bold and
+    // Italic do nothing. It runs on the UI goroutine when a line is laid
+    // out, so it should be quick; call the editor's Restyle when its
+    // colours change. Nil means ThemeStyle with the theme of the
+    // editor's styler when that is a syntax.Highlighter, or else with a
+    // theme for the editor's light or dark colours, and leaves types
+    // that a highlighter knows as well (keywords, strings, numbers,
+    // operators) to the editor's styler if it has one.
+    //
+    // Experimental: new in 0.4.
+    SemanticStyle func(typ string, mods []string) widget.TextStyle
 }
 ```
 

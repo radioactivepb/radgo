@@ -56,6 +56,14 @@ func TestGoldenCalt(t *testing.T) {
 	runGolden(t, loadFontFile(t, "testdata/jbmono-calt.ttf"), "testdata/calt.golden.txt")
 }
 
+// TestGoldenVerticalMarks compares fallback marks in vertical text with
+// HarfBuzz 15.2.0 (issue #86). HarfBuzz up to 15.1 left out the base's x
+// offset and put these marks beside their base; harfbuzz commit 641971dd
+// corrected it.
+func TestGoldenVerticalMarks(t *testing.T) {
+	runGolden(t, loadFontFile(t, "testdata/morx.ttf"), "testdata/vertical-marks.golden.txt")
+}
+
 func runGolden(t *testing.T, f *Font, golden string) {
 	t.Helper()
 	fh, err := os.Open(golden)

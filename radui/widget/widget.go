@@ -550,12 +550,17 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() { b.invalidate(overflows) }
+func (b *Base) Invalidate() { b.invalidate(b.Bounds(), overflows) }
+
+// invalidatePart is Invalidate for the part r of the widget, in its own
+// coordinates: the widget promises that the rest would be painted as it
+// was.
+func (b *Base) invalidatePart(r gfx.Rect) { b.invalidate(r, nil) }
 
 // invalidateTree is Invalidate for a widget that moves, comes or goes with
 // all in it: a focus ring or shadow of a widget in it may lie outside b's
 // rectangle, where Invalidate does not reach.
-func (b *Base) invalidateTree() { b.invalidate(treeOverflows) }
+func (b *Base) invalidateTree() { b.invalidate(b.Bounds(), treeOverflows) }
 
 // treeOverflows reports whether w or a widget shown in it may draw outside
 // w's rectangle.
@@ -576,8 +581,8 @@ func treeOverflows(w Widget) bool {
 }
 
 // invalidate is Invalidate; over says whether the widget reaches outside its
-// rectangle.
-func (b *Base) invalidate(over func(Widget) bool) {
+// rectangle. If it is nil, only part changed.
+func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -591,8 +596,11 @@ func (b *Base) invalidate(over func(Widget) bool) {
 		return
 	}
 	r := b.WindowRect()
+	if over == nil && b.shift == (gfx.Point{}) {
+		r = gfx.Rect{X: r.X + part.X, Y: r.Y + part.Y, W: part.W, H: part.H}
+	}
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	if over(b.self) {
+	if over != nil && over(b.self) {
 		r = r.Inset(-overflowMargin)
 	} else {
 		// Letters can reach a little past their advance, and so past a label

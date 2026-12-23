@@ -346,6 +346,37 @@ func TestDockF6FromContent(t *testing.T) {
 	}
 }
 
+// A tab moved to the first or last place with a sideways overshoot is
+// reordered in its group, not moved to the area beside it (#159).
+func TestDockReorderOvershoot(t *testing.T) {
+	for _, tc := range []struct {
+		id   string
+		past float64 // beyond the bar's end (> 0) or start
+		want string
+	}{
+		{"a", 60, "H([b a*] [c d] C)"},
+		{"d", -60, "H([a b] [d c] C)"},
+	} {
+		d, h, _ := testDock(t, "H([a b] [c d] C)", false)
+		g := d.groups[d.m.group(tc.id)]
+		wr, tr := g.tabs.WindowRect(), g.tabs.TabRect(indexOf(g.n.panels, tc.id))
+		x, y := wr.X+tr.X+tr.W/2, wr.Y+wr.H/2
+		to := wr.X + tc.past
+		if tc.past > 0 {
+			to += wr.W
+		}
+		h.Move(x, y)
+		h.MouseDown(window.ButtonLeft, x, y)
+		for k := 1; k <= 8; k++ {
+			h.Move(x+(to-x)*float64(k)/8, y)
+		}
+		h.MouseUp(window.ButtonLeft, to, y)
+		if got := layStr(d); got != tc.want {
+			t.Errorf("%s dragged %v past the end: %s, want %s", tc.id, tc.past, got, tc.want)
+		}
+	}
+}
+
 func TestDockTopTabStrip(t *testing.T) {
 	d, h, _ := testDock(t, "V([a b] H([c] C))", false)
 	g := d.groups[d.m.group("a")]

@@ -317,6 +317,7 @@ type Screen struct {
 	noteParts   []notifyPart // OSC 99 notifications still arriving
 	dirty       []bool
 	shift       int // see Shifted
+	histEdits   int // see HistoryEdits
 	reply       func([]byte)
 	parser      *parser
 	hist        history
@@ -501,6 +502,15 @@ func (s *Screen) ClearDirty() {
 // correct except for the rows Dirty reports; those are counted after the
 // move. It is 0 when everything is dirty anyway.
 func (s *Screen) Shifted() int { return s.shift }
+
+// HistoryEdits counts the changes to lines that were in the history
+// already: a reflow, or rows of a shell's prompt taken out of it or put
+// back (see ResizeAtRedraw). As long as it stays the same, the line of a
+// number (see Pos) never changes, so a drawing of it can be kept. Lines
+// that come in at the end or are dropped at the start do not count.
+//
+// Experimental: new in 0.4.
+func (s *Screen) HistoryEdits() int { return s.histEdits }
 
 func (s *Screen) markAllDirty() {
 	for i := range s.dirty {

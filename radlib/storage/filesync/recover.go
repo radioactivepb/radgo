@@ -154,10 +154,16 @@ func (x *executor) superseded(st *step) (bool, error) {
 //
 // The state is written at once: after a power cut there may be no trace of
 // the file moved aside.
-func (x *executor) forgetHeld(st *step, h digest) error {
+//
+// What is aside may also be a new version that was on its way in. Then n,
+// what has the name, still is the file of the last sync.
+func (x *executor) forgetHeld(st *step, h digest, n node) error {
 	rec, err := x.recorded(st.Path)
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash != h && rec.hash != st.restore.hash {
 		return err
+	}
+	if h != rec.hash && n.kind == kindFile && rec.side[st.Side].looksLike(n) {
+		return nil
 	}
 	x.remember(st.Path, nil)
 	return x.commit()
@@ -186,7 +192,7 @@ func (x *executor) restore(st *step) error {
 		return err
 	}
 	x.dirty(st.Side, dirOf(st.Path))
-	_, err := t.lstat(st.Path)
+	n, err := t.lstat(st.Path)
 	if errors.Is(err, fs.ErrNotExist) && st.restore != nil {
 		if old, err := x.superseded(st); err != nil {
 			return err
@@ -209,7 +215,7 @@ func (x *executor) restore(st *step) error {
 		if err != nil {
 			return err
 		}
-		if err := x.forgetHeld(st, h); err != nil {
+		if err := x.forgetHeld(st, h, n); err != nil {
 			return err
 		}
 		known := h == st.restore.hash

@@ -17,6 +17,12 @@ func isFull(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
+const errTooManyOpen = syscall.EMFILE
+
+func isTooManyOpen(err error) bool {
+	return errors.Is(err, errTooManyOpen) || errors.Is(err, syscall.ENFILE)
+}
+
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func isNotEmpty(err error) bool {

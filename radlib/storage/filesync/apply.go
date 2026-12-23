@@ -64,7 +64,6 @@ type executor struct {
 	}
 	oldDir  [2]string // this run's folder of old versions, once made
 	oldMade [2]map[string]bool
-	oldUsed [2]bool
 }
 
 type volume struct {
@@ -76,13 +75,14 @@ type volume struct {
 type pending struct {
 	st *step
 	f  *fetched // the copy, or nil for a step that only records files
-	// fresh are the files that the step reads or records and that may not
-	// be on disk yet.
-	fresh []freshFile
+	// reads are the files that the step copies or records. They have to be
+	// on disk too. Their times do not tell: programs set them to what they
+	// like, and a slow drive may lag behind by minutes.
+	reads []readFile
 	err   error
 }
 
-type freshFile struct {
+type readFile struct {
 	side Side
 	path string
 	node node
@@ -187,7 +187,8 @@ func (x *executor) all(p *Plan) error {
 	if x.s.opt.KeepOld >= 0 {
 		for _, st := range p.steps {
 			if !st.hidden && (st.Op == Replace || st.Op == Delete) {
-				if err := x.openOld(st.Side); err != nil {
+				// On a full disk, only the steps that need it fail.
+				if err := x.openOld(st.Side); err != nil && !errors.Is(err, ErrDiskFull) {
 					return err
 				}
 			}
@@ -230,6 +231,14 @@ func (x *executor) all(p *Plan) error {
 			x.report()
 		}
 		err := x.do(st)
+		if isTooManyOpen(err) && len(x.waiting) > 0 {
+			if err := x.place(); err != nil {
+				return err
+			}
+			if ready(st) && x.ctx.Err() == nil {
+				err = x.do(st)
+			}
+		}
 		if err == errWaits {
 			continue
 		}
@@ -319,7 +328,7 @@ func (x *executor) wait(p *pending) error {
 		x.since = time.Now()
 	}
 	x.waiting = append(x.waiting, p)
-	x.files += len(p.fresh)
+	x.files += len(p.reads)
 	if p.f != nil {
 		x.files++
 		x.bytes += p.f.size
@@ -335,6 +344,7 @@ func (x *executor) place() error {
 	list := x.waiting
 	x.waiting, x.files, x.bytes = nil, 0, 0
 	x.flush(list)
+	x.refill(list)
 	for i, p := range list {
 		if x.ctx.Err() != nil {
 			x.cut = true
@@ -358,76 +368,143 @@ func (x *executor) place() error {
 	return nil
 }
 
-// flush makes the files of the steps durable and closes them. What is read
-// is opened only for that, because on some systems an open file cannot be
-// replaced by the program it belongs to.
-func (x *executor) flush(list []*pending) {
-	var files [2][]io.Closer
-	var done [2][]func(error)
-	add := func(side Side, f io.Closer, fn func(error)) {
-		files[side], done[side] = append(files[side], f), append(done[side], fn)
+// refill copies files again whose flush said that the disk is full. Some
+// file systems, mostly those of file servers, say so only then, and about
+// every file of the batch, also if all but one have room. So it goes one by
+// one, the smallest first.
+func (x *executor) refill(list []*pending) {
+	if len(list) < 2 {
+		return
 	}
+	var again []*pending
+	for _, p := range list {
+		if p.f != nil && errors.Is(p.err, ErrDiskFull) {
+			again = append(again, p)
+		}
+	}
+	sort.SliceStable(again, func(i, j int) bool { return again[i].f.size < again[j].f.size })
+	for _, p := range again {
+		x.res.Bytes -= p.f.size
+		x.prog.Bytes -= p.f.size
+		n, err := x.load(p.st)
+		if err != nil {
+			p.err = err
+			continue
+		}
+		x.flush([]*pending{n})
+		*p = *n
+	}
+}
+
+// flush makes the files of the steps durable and closes them.
+func (x *executor) flush(list []*pending) {
+	var copies [2][]*pending
 	for _, p := range list {
 		if p.f != nil {
-			add(p.f.to, p.f.out, func(err error) { p.err = err })
+			copies[p.f.to] = append(copies[p.f.to], p)
 		}
-		for _, n := range p.fresh {
-			f, err := x.trees[n.side].open(n.path, n.node)
-			if p.f != nil && errors.Is(err, ErrChanged) {
-				// Saved again since it was copied. The new version counts
-				// as well: what matters is that there is a file.
-				if now, lerr := x.trees[n.side].lstat(n.path); lerr != nil {
-					err = lerr
-				} else if now.kind == kindFile {
-					f, err = x.trees[n.side].open(n.path, now)
-				}
+	}
+	for side, ps := range copies {
+		if len(ps) == 0 {
+			continue
+		}
+		files := make([]io.Closer, len(ps))
+		for i, p := range ps {
+			files[i] = p.f.out
+		}
+		for i, err := range x.trees[side].flush(files) {
+			p := ps[i]
+			if p.err = err; err == nil {
+				p.f.node, p.err = p.f.out.done()
+			} else {
+				p.f.out.Close()
 			}
-			if err == nil {
-				defer f.Close()
-			}
-			if p.f != nil {
-				// If it is gone, or changes all the time, that is the
-				// user's doing. A deletion then counts.
-				p.f.src.unsure = err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
-			} else if err != nil {
-				p.err = errLater
-			}
-			if err != nil {
+			if p.err == nil {
 				continue
 			}
-			add(n.side, f, func(err error) {
-				if p.f != nil {
-					p.f.src.unsure = err != nil
-					return
-				}
-				for _, r := range p.st.files {
-					r.side[n.side].unsure = err != nil
-				}
-			})
+			x.trees[side].remove(p.f.tmp)
+			if len(list) == 1 {
+				x.noRoom(p.f.to, p.f.tmp, p.f.size, p.err)
+			}
 		}
 	}
-	for side, fs := range files {
-		if len(fs) == 0 {
-			continue
+	x.flushReads(list)
+}
+
+// flushReads is flush for what the steps read. The files are open only for
+// that, because on some systems a program cannot replace its own file while
+// somebody has it open.
+func (x *executor) flushReads(list []*pending) {
+	type read struct {
+		p *pending
+		n readFile
+	}
+	var files [2][]io.Closer
+	var reads [2][]read
+	flush := func(side Side) {
+		if len(files[side]) == 0 {
+			return
 		}
-		for i, err := range x.trees[side].flush(fs) {
-			done[side][i](err)
+		for i, err := range x.trees[side].flush(files[side]) {
+			files[side][i].Close()
+			switch p := reads[side][i].p; {
+			case p.f != nil:
+				p.f.src.unsure = err != nil
+			default:
+				for _, r := range p.st.files {
+					r.side[side].unsure = err != nil
+				}
+			}
 		}
+		files[side], reads[side] = nil, nil
 	}
 	for _, p := range list {
-		if p.f == nil {
+		if p.err != nil {
 			continue
 		}
-		if p.err == nil {
-			p.f.node, p.err = p.f.out.done()
-		} else {
-			p.f.out.Close()
-		}
-		if p.err != nil {
-			x.trees[p.f.to].remove(p.f.tmp)
-			x.noRoom(p.f.to, p.f.tmp, p.f.size, p.err)
+		for _, n := range p.reads {
+			f, err := x.openRead(p, n)
+			if isTooManyOpen(err) {
+				flush(A)
+				flush(B)
+				f, err = x.openRead(p, n)
+			}
+			switch {
+			case err == nil:
+				files[n.side], reads[n.side] = append(files[n.side], f), append(reads[n.side], read{p, n})
+				if len(files[n.side]) >= maxFlush {
+					flush(n.side)
+				}
+			case p.f == nil:
+				p.err = errLater
+			default:
+				// If it is gone, or changes all the time, that is the
+				// user's doing. A deletion then counts.
+				p.f.src.unsure = !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrChanged)
+			}
 		}
 	}
+	flush(A)
+	flush(B)
+}
+
+// openRead opens a file that a step has read.
+func (x *executor) openRead(p *pending, n readFile) (source, error) {
+	t := x.trees[n.side]
+	f, err := t.open(n.path, n.node)
+	if p.f == nil || !errors.Is(err, ErrChanged) {
+		return f, err
+	}
+	// Saved again since it was copied. The new version counts as well: what
+	// matters is that there is a file.
+	now, err := t.lstat(n.path)
+	if err != nil {
+		return nil, err
+	}
+	if now.kind != kindFile {
+		return nil, ErrChanged
+	}
+	return t.open(n.path, now)
 }
 
 // discard gives up the steps that wait.
@@ -538,11 +615,8 @@ func (x *executor) settle(side Side, st *stamp) {
 	if st.seen == 0 || st.mtime == noTime {
 		return
 	}
-	if x.onDisk(side, *st) {
-		st.unsure = false
-	}
 	if st.unsure {
-		return // so that the next run looks at it again
+		return // the next run looks at it again; see refresh
 	}
 	ahead, known := x.clock(side)
 	if !known {
@@ -573,20 +647,6 @@ func (x *executor) clock(side Side) (ahead int64, known bool) {
 		}
 	}
 	return c.ahead, c.known
-}
-
-// onDisk reports whether a file was last changed so long ago that the
-// system has surely written it to disk by now. The modification time alone
-// does not tell: programs set it to what they like.
-func (x *executor) onDisk(side Side, st stamp) bool {
-	return st.ctime != 0 && x.longAgo(side, max(st.mtime, st.ctime))
-}
-
-// longAgo reports whether a time, by the clock of a side's file system, is
-// more than oldEnough ago.
-func (x *executor) longAgo(side Side, t int64) bool {
-	ahead, known := x.clock(side)
-	return known && t < x.s.now().UnixNano()+ahead-int64(oldEnough)
 }
 
 // dirty notes that names in a folder changed, so that it is synced to disk
@@ -655,10 +715,12 @@ func (x *executor) do(st *step) error {
 		return x.conflict(st)
 	case Mkdir:
 		return x.mkdir(st)
-	case Copy:
-		return x.copy(st)
-	case Replace:
-		return x.replace(st)
+	case Copy, Replace:
+		p, err := x.load(st)
+		if err != nil {
+			return err
+		}
+		return x.wait(p)
 	case Delete:
 		return x.delete(st)
 	case Rmdir:
@@ -683,17 +745,10 @@ func (x *executor) record(st *step) error {
 		if it == nil {
 			continue
 		}
-		for p, r := range st.files {
+		for p := range st.files {
 			x.dirty(Side(i), dirOf(p))
-			if n := r.side[i]; x.onDisk(Side(i), n) || n.ctime == 0 && x.longAgo(Side(i), n.mtime) {
-				continue
-			}
-			// Written not long ago, so perhaps not on disk yet.
-			w.fresh = append(w.fresh, freshFile{Side(i), p, it.node})
+			w.reads = append(w.reads, readFile{Side(i), p, it.node})
 		}
-	}
-	if len(w.fresh) == 0 {
-		return nil
 	}
 	return x.wait(w)
 }
@@ -926,8 +981,7 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 	defer f.Close()
 	w, err := x.trees[to].create(out.tmp, perm, exact)
 	if err != nil {
-		x.noRoom(to, out.tmp, 0, err)
-		return nil, err
+		return nil, err // no word about the disk: perhaps the folder is full
 	}
 	ok := false
 	defer func() {
@@ -979,24 +1033,26 @@ func (x *executor) published(p string, to Side, f *fetched) {
 	x.remember(p, rec)
 }
 
-func (x *executor) copy(st *step) error {
-	if st.after != nil {
+// load copies the file of a Copy or Replace. The rest is for place.
+func (x *executor) load(st *step) (*pending, error) {
+	exact, perm := false, st.src.perm
+	if st.Op == Replace {
+		if err := x.still(st.Side, st.Path, st.dst); err != nil {
+			return nil, err
+		}
+		if err := x.oldPlace(st.Side, st.Path); err != nil {
+			return nil, err
+		}
+		exact, perm = true, st.dst.perm
+	} else if st.after != nil {
 		st.Path = st.after.NewPath
 	}
-	f, err := x.fetch(st.Side.other(), st.Path, st.src, st.Side, dirOf(st.Path), st.src.perm, false)
+	from := st.Side.other()
+	f, err := x.fetch(from, st.Path, st.src, st.Side, dirOf(st.Path), perm, exact)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return x.wait(x.copyOf(st, f))
-}
-
-// copyOf returns the pending step for a copy of st.src.
-func (x *executor) copyOf(st *step, f *fetched) *pending {
-	p := &pending{st: st, f: f}
-	if from := st.Side.other(); !x.onDisk(from, f.src) {
-		p.fresh = []freshFile{{from, st.Path, st.src.node}}
-	}
-	return p
+	return &pending{st: st, f: f, reads: []readFile{{from, st.Path, st.src.node}}}, nil
 }
 
 func (x *executor) copied(st *step, f *fetched) error {
@@ -1018,21 +1074,6 @@ func (x *executor) still(side Side, p string, it *item) error {
 		return ErrChanged
 	}
 	return nil
-}
-
-func (x *executor) replace(st *step) error {
-	p := st.Path
-	if err := x.still(st.Side, p, st.dst); err != nil {
-		return err
-	}
-	if err := x.oldPlace(st.Side, p); err != nil {
-		return err
-	}
-	f, err := x.fetch(st.Side.other(), p, st.src, st.Side, dirOf(p), st.dst.perm, true)
-	if err != nil {
-		return err
-	}
-	return x.wait(x.copyOf(st, f))
 }
 
 func (x *executor) replaceWith(st *step, f *fetched) error {
@@ -1199,7 +1240,6 @@ func (x *executor) keepOld(side Side, held, p string, hash digest, n node) error
 	}
 	x.dirty(side, dirOf(to))
 	x.batch.addKept = append(x.batch.addKept, kept{side: side, path: to, size: n.size, mtime: n.mtime, when: x.s.now().UnixNano(), hash: hash})
-	x.oldUsed[side] = true
 	return nil
 }
 
@@ -1235,6 +1275,7 @@ func (x *executor) openOld(side Side) error {
 		err := x.trees[side].mkdir(d, 0o700)
 		if err == nil {
 			x.oldDir[side] = d
+			x.oldMade[side][d] = true
 			break
 		}
 		if !errors.Is(err, fs.ErrExist) {
@@ -1246,21 +1287,16 @@ func (x *executor) openOld(side Side) error {
 	return nil
 }
 
-// closeOld removes the folders of oldPlace if nothing was put there.
+// closeOld removes the folders of oldPlace that nothing was put in.
 func (x *executor) closeOld() {
-	for i, d := range x.oldDir {
-		if d == "" || x.oldUsed[i] {
-			continue
+	for i, made := range x.oldMade {
+		var dirs []string
+		for d := range made {
+			dirs = append(dirs, d)
 		}
-		var in []string
-		for q := range x.oldMade[i] {
-			if strings.HasPrefix(q, d+"/") {
-				in = append(in, q)
-			}
-		}
-		sort.Slice(in, func(a, b int) bool { return len(in[a]) > len(in[b]) })
-		for _, q := range append(in, d, oldName) {
-			x.trees[i].rmdir(q) // fails while there is something in it
+		sort.Slice(dirs, func(a, b int) bool { return len(dirs[a]) > len(dirs[b]) })
+		for _, d := range dirs {
+			x.trees[i].rmdir(d) // fails while there is something in it
 		}
 	}
 }

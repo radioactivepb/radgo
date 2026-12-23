@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -371,7 +373,12 @@ func TestOriginalsNotKeptOpen(t *testing.T) {
 	}
 	wrap := p.s.wrap
 	open, most := 0, 0
-	p.s.wrap = func(side Side, tr tree) tree { return countOpen{wrap(side, tr), &open} }
+	p.s.wrap = func(side Side, tr tree) tree {
+		if tr = wrap(side, tr); side == A { // nothing is written there
+			tr = fewOpen{tr, &open, 1000}
+		}
+		return tr
+	}
 	p.hook = func(side Side, op string, paths ...string) error {
 		if op == "create" || op == "read" {
 			most = max(most, open)
@@ -384,51 +391,314 @@ func TestOriginalsNotKeptOpen(t *testing.T) {
 	}
 }
 
-type countOpen struct {
+// fewOpen counts the open files, and refuses more than max of them.
+type fewOpen struct {
 	tree
-	n *int
+	n   *int
+	max int
 }
 
-func (t countOpen) open(p string, want node) (source, error) {
-	s, err := t.tree.open(p, want)
-	if err != nil {
-		return nil, err
+func (t fewOpen) more() error {
+	if *t.n >= t.max {
+		return errTooManyOpen
 	}
 	*t.n++
-	return countSource{s, t.n}, nil
+	return nil
 }
 
-func (t countOpen) flush(files []io.Closer) []error {
+func (t fewOpen) open(p string, want node) (source, error) {
+	if err := t.more(); err != nil {
+		return nil, err
+	}
+	s, err := t.tree.open(p, want)
+	if err != nil {
+		*t.n--
+		return nil, err
+	}
+	return &fewSource{s, t.n}, nil
+}
+
+func (t fewOpen) create(p string, perm fs.FileMode, exact bool) (sink, error) {
+	if err := t.more(); err != nil {
+		return nil, err
+	}
+	s, err := t.tree.create(p, perm, exact)
+	if err != nil {
+		*t.n--
+		return nil, err
+	}
+	return &fewSink{s, t.n}, nil
+}
+
+func (t fewOpen) flush(files []io.Closer) []error {
 	in := slices.Clone(files)
 	for i, f := range in {
-		if s, ok := f.(countSource); ok {
-			in[i] = s.source
+		switch f := f.(type) {
+		case *fewSource:
+			in[i] = f.source
+		case *fewSink:
+			in[i] = f.sink
 		}
 	}
 	return t.tree.flush(in)
 }
 
-type countSource struct {
+type fewSource struct {
 	source
 	n *int
 }
 
-func (s countSource) Close() error { *s.n--; return s.source.Close() }
+func (s *fewSource) Close() error { closed(&s.n); return s.source.Close() }
 
-// Files that have long been there are not flushed.
-func TestOldFilesNotFlushed(t *testing.T) {
+type fewSink struct {
+	sink
+	n *int
+}
+
+func (s *fewSink) Close() error { closed(&s.n); return s.sink.Close() }
+
+func (s *fewSink) done() (node, error) { closed(&s.n); return s.sink.done() }
+
+// closed counts a file that is closed, once.
+func closed(n **int) {
+	if *n != nil {
+		**n--
+		*n = nil
+	}
+}
+
+// What a sync copies is made durable where it came from too, however old it
+// looks: on FAT the change time is only the modification time, and a slow
+// drive may be minutes behind.
+func TestUnflushedSourceLost(t *testing.T) {
+	for _, late := range []time.Duration{0, 90 * time.Second, 26 * time.Hour} {
+		for _, both := range []bool{false, true} {
+			p := newMemPair(t, 1)
+			p.s.opt.KeepOld = -1
+			p.save(p.a, "other", "o")
+			p.later()
+			p.save(p.a, "photo", "one")
+			if both {
+				p.save(p.b, "photo", "one")
+			}
+			_, _, n, err := p.a.at("photo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if late == 0 {
+				n.mtime -= int64(24 * time.Hour)
+				n.ctime = n.mtime
+			}
+			p.now = p.now.Add(late)
+			n.data.durable = false
+			p.sync()
+			if !n.data.durable {
+				p.a.removeAll("photo") // the drive is pulled out
+			}
+			p.sync()
+			p.want("photo", "one")
+		}
+	}
+}
+
+// Without swap, the new version could not go in, nor be put back under its
+// temporary name. The file that is still in place is that of the last sync.
+func TestHeldIsNewVersion(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		p := newMemPair(t, 1)
+		p.save(p.a, "other", "o")
+		p.save(p.a, "x", "one")
+		p.later()
+		p.b.noSwap = true
+		p.save(p.a, "x", "two")
+		failed := false
+		p.hook = func(side Side, op string, paths ...string) error {
+			if op == "move" && strings.Contains(paths[0], "-h") && strings.Contains(paths[1], "-t") {
+				failed = true
+				return errors.New("sharing violation")
+			}
+			return nil
+		}
+		p.later()
+		if !failed {
+			t.Fatal("nothing failed")
+		}
+		p.hook = nil
+		if deleted {
+			p.a.removeAll("x")
+		}
+		p.later()
+		a, b := p.a.files(false), p.b.files(false)
+		// Deleted, it leaves a conflict copy: what is aside is not known.
+		if _, ok := b["x"]; ok == deleted || !maps.Equal(a, b) || !deleted && len(b) != 2 {
+			t.Errorf("deleted %v: A:\n%sB:\n%s", deleted, show(a), show(b))
+		}
+	}
+}
+
+// lateFull is a file system that says only on a flush that it is full, and
+// then for every file.
+type lateFull struct {
+	tree
+	free *int64
+}
+
+func (l lateFull) flush(files []io.Closer) []error {
+	var sum int64
+	for _, f := range files {
+		if s, ok := f.(hookSink); ok {
+			sum += int64(len(s.sink.(*memSink).n.data.b))
+		}
+	}
+	errs := l.tree.flush(files)
+	if sum <= *l.free {
+		*l.free -= sum
+		return errs
+	}
+	for i := range errs {
+		errs[i] = ErrDiskFull
+	}
+	return errs
+}
+
+func TestFullAtFlush(t *testing.T) {
 	p := newMemPair(t, 1)
-	p.save(p.a, "x", "one")
-	p.save(p.a, "y", "one")
-	p.save(p.b, "y", "one")
-	p.now = p.now.Add(time.Hour)
+	p.save(p.a, "s1", "old")
+	p.later()
+	free := int64(50)
+	wrap := p.s.wrap
+	p.s.wrap = func(side Side, tr tree) tree {
+		if tr = wrap(side, tr); side == B {
+			tr = lateFull{tr, &free}
+		}
+		return tr
+	}
+	for i := range 3 {
+		p.save(p.a, fmt.Sprint("a-big", i), strings.Repeat("x", 100+i))
+	}
+	for i := range 5 {
+		p.save(p.a, fmt.Sprint("s", i), "1")
+	}
+	r, err := p.later()
+	if !errors.Is(err, ErrDiskFull) || len(r.Failed) != 3 || len(r.Done) != 5 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.b.files(false); len(got) != 5 || got["s1"] != "1" {
+		t.Errorf("B:\n%s", show(got))
+	}
+	for name := range p.b.files(true) {
+		if strings.Contains(name, reserved) && !strings.HasPrefix(name, oldName) {
+			t.Errorf("left over: %s", name)
+		}
+	}
+	free = 1000
+	if _, err := p.later(); err != nil || len(p.b.files(false)) != 8 {
+		t.Errorf("Sync: %v, B:\n%s", err, show(p.b.files(false)))
+	}
+}
+
+// Some file systems have a limit for the files in one folder, and say then
+// that the disk is full. Other folders are not affected.
+func TestFullFolder(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "big")
+	p.save(p.a, "big/x", "1")
+	p.save(p.a, "z", "2")
 	p.hook = func(side Side, op string, paths ...string) error {
-		if op == "flush" && !strings.Contains(paths[0], reserved) {
-			t.Errorf("%v: %s was flushed", side, paths[0])
+		if side == B && op == "create" && strings.HasPrefix(paths[0], "big/") {
+			return ErrDiskFull
 		}
 		return nil
 	}
-	p.sync()
+	if r, err := p.later(); !errors.Is(err, ErrDiskFull) || len(r.Failed) != 1 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.b.files(false); got["z"] != "2" {
+		t.Errorf("B:\n%s", show(got))
+	}
+}
+
+// Folders for old versions that nothing was put in are removed, also when
+// others were used.
+func TestNoEmptyOldFolders(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "d")
+	p.save(p.a, "f", "1")
+	p.save(p.a, "d/x", "1")
+	p.later()
+	p.save(p.a, "f", "2")
+	p.save(p.a, "d/x", strings.Repeat("x", 100))
+	p.b.free = 30
+	if _, err := p.later(); !errors.Is(err, ErrDiskFull) {
+		t.Errorf("Sync: %v", err)
+	}
+	used := false
+	for name := range p.b.files(true) {
+		used = used || strings.HasPrefix(name, oldName) && strings.HasSuffix(name, "/f")
+		if strings.HasPrefix(name, oldName) && strings.HasSuffix(name, "/d/") {
+			t.Errorf("left over: %s", name)
+		}
+	}
+	if !used {
+		t.Error("the old version of f was not kept")
+	}
+}
+
+// Without any room for old versions on B, what goes to A still does.
+func TestNoRoomForOldFolder(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "y")
+	p.save(p.a, "z", "z")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.a.removeAll("y")
+	p.save(p.b, "new", "n")
+	p.hook = func(side Side, op string, paths ...string) error {
+		if side == B && op == "mkdir" {
+			return ErrDiskFull
+		}
+		return nil
+	}
+	r, err := p.later()
+	if !errors.Is(err, ErrDiskFull) || !has(r.Failed, B, "x", ErrKeepOld) || !has(r.Failed, B, "y", ErrKeepOld) || len(r.Failed) != 2 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if a, b := p.a.files(false), p.b.files(true); a["new"] != "n" || b["x"] != "one" || b["y"] != "y" || len(b) != 4 {
+		t.Errorf("A:\n%sB:\n%s", show(a), show(b))
+	}
+}
+
+// With few files allowed to be open, the batches get smaller.
+func TestTooManyOpen(t *testing.T) {
+	p := newMemPair(t, 1)
+	const files, limit = 20, 6
+	for i := range files {
+		p.save(p.a, fmt.Sprint("f", i), fmt.Sprint(i))
+	}
+	for i := range files {
+		p.save(p.a, fmt.Sprint("same", i), "s")
+		p.save(p.b, fmt.Sprint("same", i), "s")
+	}
+	open := 0
+	wrap := p.s.wrap
+	p.s.wrap = func(side Side, tr tree) tree { return fewOpen{wrap(side, tr), &open, limit} }
+	if r, err := p.later(); err != nil || len(r.Done) != files {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if open != 0 {
+		t.Errorf("%d files are still open", open)
+	}
+	p.want("f7", "7")
+	recs, _, err := p.s.st.load()
+	if err != nil || len(recs) != 2*files {
+		t.Errorf("%d records, %v", len(recs), err)
+	}
+	for name, r := range recs {
+		if r.side[A].unsure || r.side[B].unsure {
+			t.Errorf("%s was not flushed", name)
+		}
+	}
 }
 
 // The flushes of the real system.

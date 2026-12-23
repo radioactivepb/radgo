@@ -306,11 +306,22 @@ func (in *Instance) accept() {
 		conns.Wait()
 		close(in.messages)
 	}()
+	var delay time.Duration
 	for {
 		c, err := in.ln.Accept()
 		if err != nil {
-			return
+			// Only Close ends this: the lock is held until then, so nobody
+			// else can take the messages. Anything else, such as running
+			// out of file descriptors, may pass.
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			select {
+			case <-in.done:
+				return
+			case <-time.After(delay):
+			}
+			continue
 		}
+		delay = 0
 		conns.Add(1)
 		go func() {
 			defer conns.Done()

@@ -82,7 +82,7 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				err = ErrChanged
 			}
-			j.it.blocked = true
+			j.it.blocked, j.it.err = true, err
 			r.fail(side, j.it.path, err)
 			continue
 		}

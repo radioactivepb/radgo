@@ -342,6 +342,9 @@ func (w *world) check() {
 	if err != nil || !p.Empty() {
 		w.fatalf("Plan after Sync: %+v, %v", p, err)
 	}
+	if _, _, m, err := w.s.st.load(); err != nil || len(m) > 0 {
+		w.fatalf("moves still remembered: %v, %v", m, err)
+	}
 }
 
 func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {

@@ -49,6 +49,12 @@
 // socket (103 bytes in UTF-8, name included), its 8.3 name is used; where
 // the drive has none, Lock and Call return an error that says so.
 //
+// A copy started with "Run as administrator" and a normal copy of the same
+// user share the lock and the socket. So a message may come from a program
+// with fewer rights than the one that reads it: treat Args, Dir and Data as
+// untrusted input there, and do not act on them with administrator rights
+// without asking the user.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and

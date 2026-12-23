@@ -1072,4 +1072,4 @@ libxkbcommon. Neither is needed to build or test.
 
 ## License
 
-MIT, see [LICENSE](../LICENSE).
+MIT, see [LICENSE](../LICENSE). Third-party notices are in [NOTICE](../NOTICE). Text hinting follows FreeType's rules under the FreeType License, so a program built with RadUI must say in its documentation or About window that it is based in part on the work of the FreeType Team (NOTICE, section U6).

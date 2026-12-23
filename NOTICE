@@ -46,9 +46,25 @@ Package map
                W3C Software and Document License (section 18)
   radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
                the transforms)  CC0 1.0, no notice required
-  radlib/image/svg  resvg test files and a Noto Sans subset in
-               testdata/resvg (tests only)  MIT or Apache-2.0 (resvg);
-               SIL Open Font License 1.1 (Noto Sans) (section 19)
+  radlib/image/svg  resvg test files and subsets of Noto Sans and Noto
+               Color Emoji in testdata/resvg (tests only)  MIT or
+               Apache-2.0 (resvg); SIL Open Font License 1.1 (Noto Sans,
+               Noto Color Emoji COLR); Apache-2.0 (Noto Color Emoji CBDT)
+               (section 19)
+  radlib/image/icc  LittleCMS 2 (profile reading, pipelines, intents, black
+               point compensation, 16-bit interpolation)  MIT (section 20)
+  radlib/image/avif  libavif (YUV to RGB conversion; test files in testdata,
+               tests only)  BSD-2-Clause (section 21)
+  radlib/encoding/yaml  libyaml (scanner and parser state machines)  MIT
+               (section 22)
+  radlib/sys/ffi/dynlink  Go runtime/cgo (parts, translated)  BSD-3-Clause;
+               the notice is in radlib/sys/ffi/dynlink/NOTICE and must be
+               kept as well
+  radlib/text/textenc  WHATWG Encoding Standard indexes  CC BY 4.0; the
+               notice is in radlib/text/textenc/NOTICE and must be kept as
+               well
+  radlib/sys/sound  PulseAudio native protocol numbers, read from PipeWire's
+               pulse server (numbers only, no code)  MIT, no notice required
 
 
 1. HarfBuzz (radlib/font/shape, radlib/font/sfnt, radlib/font/internal/varstore, radlib/font/color)
@@ -743,6 +759,106 @@ is next to it in Noto-LICENSE-OFL.txt.
     Copyright 2015 Google Inc. All Rights Reserved.
     (Noto Sans version 2.000)
 
+fonts/NotoColorEmojiCOLR.subset.ttf and fonts/NotoColorEmojiCBDT.subset.ttf
+in the same directory are resvg's own subsets of Noto Color Emoji, not
+changed. The COLR font is under the SIL Open Font License, Version 1.1
+(Noto-LICENSE-OFL.txt), the CBDT font under the Apache License, Version
+2.0 (NotoColorEmojiCBDT-LICENSE_APACHE.txt, next to it).
+
+    Copyright 2013, 2021 Google Inc.
+
+20. LittleCMS 2 (radlib/image/icc)
+----------------------------------
+
+radlib/image/icc is a Go port of parts of LittleCMS 2 (Little CMS,
+https://www.littlecms.com, https://github.com/mm2/Little-CMS): profile
+reading, pipeline construction, rendering intents, black point detection
+and compensation, and the 16-bit interpolation of cmsintrp.c. It is under
+the MIT License:
+
+    Copyright (c) 1998-2024 Marti Maria Saguer
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject
+    to the following conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+21. libavif (radlib/image/avif)
+-------------------------------
+
+The YUV to RGB conversion of radlib/image/avif is a Go port of libavif's
+built-in converter (https://github.com/AOMediaCodec/libavif, src/reformat.c),
+and its container handling follows libavif's reader. The files in
+radlib/image/avif/testdata (tests only) come from libavif's tests; the
+licence is also there as LICENSE.libavif. libavif is under the BSD
+2-Clause License:
+
+    Copyright 2019 Joe Drago. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+    list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+22. libyaml (radlib/encoding/yaml)
+----------------------------------
+
+The scanner and parser state machines of radlib/encoding/yaml are a Go
+port of libyaml's (https://github.com/yaml/libyaml, src/scanner.c and
+src/parser.c), changed to YAML 1.2's rules. libyaml is under the MIT
+License:
+
+    Copyright (c) 2017-2020 Ingy döt Net
+    Copyright (c) 2006-2016 Kirill Simonov
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+    of the Software, and to permit persons to whom the Software is furnished to do
+    so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
 Part 2: radui
 =============
 
@@ -764,7 +880,8 @@ Package map
   radui/platform/wayland          wayland-protocols, see U2         MIT (Expat), one HPND
   radui/platform/wayland/staging  wayland-protocols staging, see U3 MIT (Expat)
   radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
-  radui/text (hint.go)            FreeType 2.13.2 auto-hinter       FreeType License, see U6
+  radui/text (hint.go, darken.go, subpixel.go)  FreeType 2.13.2 auto-hinter,
+                                  darkening curve and LCD filter weights  FreeType License, see U6
 
 
 U1. Wayland core protocol (radui/platform/wayland)
@@ -897,7 +1014,15 @@ module, but its rules and constants are taken from FreeType 2.13.2's Latin
 auto-hinter (src/autofit: aflatin.c, afhints.c, afblue.dat, afranges.c): the
 letters that define the blue zones, the character ranges, the x-height
 adjustment, and how segments are found, linked and placed. It is not the
-original FreeType code and gives other results. https://freetype.org
+original FreeType code and gives other results. Two sets of numbers are
+FreeType's as well: the default stem darkening curve in
+radui/text/darken.go and the weights of FT_LCD_FILTER_DEFAULT and
+FT_LCD_FILTER_LIGHT in radui/text/subpixel.go. https://freetype.org
+
+The FreeType files named above carry this notice:
+
+    Copyright (C) 2003-2023 by
+    David Turner, Robert Wilhelm, and Werner Lemberg.
 
     Portions of this software are copyright © 2023 The FreeType
     Project (https://freetype.org).  All rights reserved.
@@ -906,4 +1031,5 @@ FreeType is dual-licensed; this module uses it under the FreeType License
 (FTL), whose full text is in LICENSES/FTL.txt. The licence asks that
 documentation of a product distributed in binary form states that the
 software is based in part of the work of the FreeType Team, so a program
-that includes radui/text must say so.
+that includes radui/text (every program with a RadUI window does) must
+say so.

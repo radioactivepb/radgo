@@ -1156,7 +1156,7 @@ package stops and returns an error instead.
   HarfBuzz.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
   punctuation unless a `Dictionary` is given (`unicode/linebreak/dict`, which
-  follows ICU 78 and is Experimental). Other complex-context scripts (Tai Tham,
+  follows ICU 78). Other complex-context scripts (Tai Tham,
   Tai Le, New Tai Lue and the rest) have no dictionary, as in ICU.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only (it forwards ports but cannot serve SSH).

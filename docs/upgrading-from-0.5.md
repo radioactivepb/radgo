@@ -6,8 +6,6 @@ The version numbers look like a step back and are not. After 0.5 the old librari
 
 If your app already imports `.../radlib-go/v2`, use [MIGRATING.md](../MIGRATING.md). If it already imports radgo, use [upgrading-from-0.2.1.md](upgrading-from-0.2.1.md).
 
-> **Written before 0.4.0 was tagged**, against branch `v0.4` at `3291ae51`. Check [What may still change](#what-may-still-change) before you use it.
-
 ## Before you start
 
 - Start from a clean working tree, and run your tests on the old versions, so you know which failures are not from the upgrade.
@@ -45,8 +43,6 @@ done | xargs -r gofmt -l -w
 ```bash
 go get git.radon.win/radon/radgo@v0.4.0 && go mod tidy
 ```
-
-Before the v0.4.0 tag exists, give a commit of branch `v0.4` instead (`go get git.radon.win/radon/radgo@3291ae51`). `@v0.4` does not work: Go reads it as "the newest v0.4.x tag", not as the branch name.
 
 One version now covers both libraries.
 
@@ -117,6 +113,7 @@ t.Cleanup(func() { c.Close() })    // after
 ### 4. Check the things outside your Go code
 
 - **Licence notices.** There is one module now. A script that copies the licences of linked modules gets one directory, `git.radon.win-radon-radgo/` (or however you name it), with `LICENSE`, `NOTICE` and `LICENSES/`. Update any check that looks for the two old names, and any hand-written third-party notice that names radlib-go and radui-go or their versions.
+- **Credit FreeType.** `radui/text` hints text by rules and constants taken from FreeType, under the FreeType License. A program built with RadUI has to mention the FreeType Project in its documentation or its About window, for example: "This software is based in part on the work of the FreeType Team (https://freetype.org)." The full text is in [NOTICE](../NOTICE), section U6.
 - **Offline builds** (Flatpak, vendoring): regenerate the vendored modules.
 - **Scripts and CI** that clone or name the old repos.
 
@@ -178,7 +175,7 @@ Full lists, oldest first:
 
 ## All API breaks
 
-Every incompatible change between radlib-go v0.5.1 with radui-go v0.5.2 and radgo `3291ae51`, as reported by `golang.org/x/exp/cmd/apidiff` on linux/amd64. From v0.5.0 the list is the same or shorter for you. Code that only compiles on Windows or macOS is checked by step 3.
+Every incompatible change between radlib-go v0.5.1 with radui-go v0.5.2 and radgo 0.4.0, as reported by `golang.org/x/exp/cmd/apidiff` on linux/amd64. From v0.5.0 the list is the same or shorter for you. Code that only compiles on Windows or macOS is checked by step 3.
 
 ### Packages apps commonly use
 
@@ -187,7 +184,7 @@ Every incompatible change between radlib-go v0.5.1 with radui-go v0.5.2 and radg
 | `radui/widget` | `NewDialog` takes no buttons; `Tree.Label` and `Grid.Grow` changed type (see above) |
 | `radui/a11y` | `Open(ctx, *Options)` |
 | `radui/platform/wayland` | `ContentHintHidden` is 0x40 and `ContentHintSensitive` 0x80 |
-| `sys/notify`, `sys/tray` | `New(ctx, *Options)`; `RecommendedCallTimeout` is now `DefaultCallTimeout` (also in `sys/keyring`, if you took it from 1.x) |
+| `sys/notify`, `sys/tray` | `New(ctx, *Options)`; in `sys/notify`, `RecommendedCallTimeout` is now `DefaultCallTimeout` (also in `sys/keyring`, if you took it from 1.x) |
 | `sys/dbus` | `(*Conn).Close` returns `error` |
 | `sys/portal` | `Inhibit` and the `Inhibit*` constants use `InhibitFlags`; convert a `uint32` with `portal.InhibitFlags(v)` |
 
@@ -220,13 +217,10 @@ Their functions panicked or returned "unsupported", so a working app is unlikely
 - Not importable now: `container/btree`, `encoding/jsonpatch`, `encoding/jsonpointer`, `font/fontset`, `image/gfx/displaylist`, `image/incremental`, `net/httpencoding`, `script/js`, `script/js/parser`, `web/csp`, `web/dom`, `web/eventloop`, `web/layout`, `web/wpt`, `web/wpt/server`, `web/wpt/cmd/wptimport`.
 - Implemented since, with a different API: `encoding/msgpack` (the low-level `Append...`, `Reader` and `Writer` are gone), `text/diff` (the merge API is gone), `math/geom` (`CubicBez.IntersectCubic` and `ErrUnsupported` removed, `DefaultMaxIntersections` lowered), `font/fontconfig` (`ErrLimit` removed), `image/bmp` and `image/ico` (`Decoder.MaxPixels` is an `int`), `encoding/jsonc`, `text/fuzzy` and `text/glob` (some types are no longer comparable with `==`).
 
-## What may still change
+## Also new in 0.4
 
-0.4.0 was not released when this was written. Open work that can change what you see:
+Read the [0.4.0 release notes](../release/v0.4.0-notes.md) for the rest. An app is most likely to notice:
 
-- Which Experimental packages become Stable, and any last API changes to them.
-- Text hinting and subpixel rendering: text will look different again, and pixel comparisons will need new images.
-- Windows notification clicks and setup program, macOS printing and the macOS administrator prompt.
-- Drag and drop on macOS and to browsers, and fixes in `RichEditor`, tooltips, fonts and terminal resizing.
-
-When 0.4.0 is out, read its release notes and re-run step 3.
+- Text on Linux and the BSDs is hinted and follows the desktop's subpixel order, so pixel comparisons of windows need new images, or `Theme.NoTextHinting` and `Theme.NoSubpixelText`.
+- `app/instance` and `AppOptions.SingleInstance` work on Windows.
+- `widget/print` and `sys/elevate` work on macOS.

@@ -18,8 +18,10 @@ type DirOptions struct {
 	// ID names the folder in the state file. Empty means its absolute
 	// path. Set it for a folder whose path changes, such as one on a
 	// removable drive that gets another drive letter. It must name this
-	// one folder for sure: with the state of another folder, files would
-	// look deleted.
+	// one folder for sure, so take it from the drive itself (its volume
+	// ID, or a file the app put there) and not from the place it is
+	// mounted at: with the state of another folder, files would look
+	// deleted, and older versions would replace newer ones.
 	ID string
 }
 

@@ -10,8 +10,8 @@ import (
 
 // Default limits for ignore files, which are untrusted input (a cloned
 // repository, an unpacked archive). Each can be changed with the
-// IgnoreOptions field of the same name, where zero means the default;
-// there is no way to turn a limit off.
+// IgnoreOptions field of the same name, where zero means the default and
+// a negative value no limit.
 const (
 	// DefaultMaxIgnoreFileSize is the largest ignore file accepted, in
 	// bytes (1 MiB).

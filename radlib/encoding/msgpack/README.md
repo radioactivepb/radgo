@@ -479,9 +479,9 @@ Decoder reads a stream of MessagePack items written back to back. It reads from 
 ```go
 type Decoder struct {
 
-    // MaxItemSize bounds the bytes buffered for one item. Zero means
-    // DefaultMaxItemSize (64 MiB). Exceeding it returns an error
-    // wrapping ErrTooLarge.
+    // MaxItemSize bounds the bytes buffered for one item. Zero or a
+    // negative value means DefaultMaxItemSize (64 MiB): the limit cannot
+    // be turned off. Exceeding it returns an error wrapping ErrTooLarge.
     MaxItemSize int
     // contains filtered or unexported fields
 }

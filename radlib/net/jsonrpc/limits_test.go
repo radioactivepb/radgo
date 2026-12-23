@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A negative limit means no limit (#220).
@@ -65,5 +66,42 @@ func TestJSONRPCNegativeLimits(t *testing.T) {
 				t.Fatal(c.Err)
 			}
 		}
+	}
+}
+
+// A negative MaxQueuedBytes never stops reading: the response a handler
+// waits for is read although more than the default is queued before it.
+func TestJSONRPCNegativeMaxQueuedBytes(t *testing.T) {
+	queued := make(chan struct{})
+	answer := make(chan error, 1)
+	h := HandlerFunc(func(ctx context.Context, req *Request) (any, error) {
+		if req.Method == "first" {
+			<-queued
+			answer <- req.Conn().Call(ctx, "add", []int{1}, nil)
+		}
+		return nil, nil
+	})
+	a, _ := jsonrpcPair(t, &Options{Handler: jsonrpcMath},
+		&Options{Handler: h, MaxConcurrent: 1, MaxQueuedBytes: -1})
+	// Over 64 MiB of JSON takes longer than jsonrpcCtx allows under -race.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := a.Notify(ctx, "first", nil); err != nil {
+		t.Fatal(err)
+	}
+	big := []string{strings.Repeat("a", DefaultMaxMessageSize-1024)}
+	for range DefaultMaxQueuedBytes/(DefaultMaxMessageSize-1024) + 1 {
+		if err := a.Notify(ctx, "queued", big); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(queued)
+	select {
+	case err := <-answer:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("the response was not read")
 	}
 }

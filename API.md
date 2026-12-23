@@ -126,6 +126,9 @@ hostile file cannot take unbounded memory, time or stack.
 - Defaults are safe for untrusted input and generous for real files,
   exported as `DefaultMax…` constants, overridable with an option field
   where zero means the default (`MaxPixels`, `MaxStreamSize`).
+- In a limit option, zero is the default and a negative value is no
+  limit, except where a package's docs say that a limit cannot be turned
+  off or cap it.
 - Going over a limit returns an error wrapping the package's
   `ErrTooLarge` (or a typed error naming the limit), never a panic.
 - Algorithms on untrusted input must not be quadratic (or worse) in the

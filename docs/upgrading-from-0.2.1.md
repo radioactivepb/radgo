@@ -68,5 +68,5 @@ Only if you were on 0.3, because these did not exist in 0.2.1:
 - `net/mailmsg` header lines with encoded words are at most 76 characters.
 - `sys/service`: `Config.Systemd` no longer accepts `ReloadSignal`. Use `Config.Reload`.
 - `app/undo`: `AbortGroup` ends only the innermost group. An `EndGroup` without a group returns `ErrNoGroup` where it panicked. `Options.MaxBytes` 0 means `DefaultMaxBytes` (256 MiB) instead of no limit; a negative value means no limit.
-- A negative limit in the options of `text/diff`, `text/glob`, `net/jsonrpc` and `text/semver` means no limit; it meant the default. Use 0 for the default. A negative `bcrypt.CompareOptions.MaxCost` means 31; it refused every hash.
+- A negative limit in the options of `text/diff`, `text/glob`, `net/jsonrpc` and `text/semver` means no limit; it meant the default. Use 0 for the default. `text/glob` still caps a negative `MaxBraceDepth` at 1,000 levels and `MaxBraceExpansions` at `math.MaxInt32`. A negative `bcrypt.CompareOptions.MaxCost` means 31; it refused every hash.
 - `text/diff`: `LimitError.Limit` is the bare field name, such as `MaxElements`, not `Options.MaxElements`.

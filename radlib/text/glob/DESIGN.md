@@ -158,7 +158,7 @@ Rationale:
   keep working. Compile's limit errors match both `ErrTooLarge` and
   `ErrBadPattern` (two `%w`), so `Glob` keeps `fs.Glob`'s contract
   (every returned error is a bad-pattern error; file system errors are
-  ignored). `SyntaxError.Pos` is a byte offset, unlike
+  ignored). `SyntaxError.Offset` is a byte offset, unlike
   `regex.SyntaxError.Pos` (pattern characters); documented on the field.
 - **Separators**: `/` only in patterns, `\` always escapes, every GOOS.
   Names are matched as given; `filepath.ToSlash` for OS paths.
@@ -299,7 +299,7 @@ The walkers evaluate each entry once.
 - Nothing panics on input. `MustCompile` panics with Compile's error;
   the `Add` methods panic on a nil `*Ignore` (programmer error).
 
-## Limits (zero means the default; no limit can be switched off)
+## Limits (zero means the default, negative means no limit)
 
 | Limit | Default | Field |
 |---|---|---|
@@ -312,6 +312,10 @@ The walkers evaluate each entry once.
 | ignore files per AddFS / LoadIgnore / WalkDir call | 4,096 | `IgnoreOptions.MaxFiles` |
 
 Name length is not limited: matching is linear in it.
+
+Two ceilings hold even for negative values: brace nesting stops at 1,000
+(the parser recurses, and braces without a comma cost time quadratic in
+the depth), and brace expansions at `math.MaxInt32` on every platform.
 
 ## Concurrency
 
@@ -449,7 +453,7 @@ overlay). No package state, no goroutines.
 13. Unreadable ignore file: the directory's entries are skipped (fail
     closed), documented on `WalkDir` and `AddFS`.
 14. `CouldMatchUnder` documented as "never false when a match exists";
-    `SyntaxError.Pos` bytes versus regex characters documented.
+    `SyntaxError.Offset` (then `Pos`) bytes versus regex characters documented.
 - Documentation gate: when-not-to-use and quick start in `doc.go`;
   git configuration explained in plain words; `Result` documented
   without reference to git's flags; zero and nil `Ignore`, zero

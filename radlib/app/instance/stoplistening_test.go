@@ -388,3 +388,21 @@ func TestLateReply(t *testing.T) {
 		t.Errorf("Call: %q, %v", b, err)
 	}
 }
+
+// An instance that ends after a part of its answer leaves the lock free,
+// and nobody else is left to open the file.
+func TestStartCutAnswer(t *testing.T) {
+	const id = "org.example.Cut"
+	first := lockStart(t, id)
+	connections(t, first, func(c net.Conn) {
+		readFrame(c)
+		c.Write([]byte{0, 0})
+		first.lock.Close()
+		c.Close()
+	})
+	r := await(t, startAsync(id, "report.txt"), "Start")
+	if r.err != nil {
+		t.Fatalf("Start: %v", r.err)
+	}
+	r.inst.Close()
+}

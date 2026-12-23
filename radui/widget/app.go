@@ -276,6 +276,10 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 			return nil, instance.ErrRunning
 		}
 		if !errors.Is(sendErr, instance.ErrNotRunning) {
+			// The copy may have ended meanwhile.
+			if inst, err := instance.Lock(id, appInstanceOptions); !errors.Is(err, instance.ErrRunning) {
+				return inst, err
+			}
 			break
 		}
 		select {

@@ -38,6 +38,8 @@ A program that hands messages to its own loop, such as a window's, should call R
 
 Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsupported there. The files are in the user's %TMP% folder, and the socket is a Unix socket too, which Windows has since version 1803. Call and Send also give the running instance the right to bring its window to the front, which Windows grants only to the program the user started last. When the profile folder's path is too long for a socket (103 bytes in UTF\-8, name included), its 8.3 name is used; where the drive has none, Lock and Call return an error that says so.
 
+A copy started with "Run as administrator" and a normal copy of the same user share the lock and the socket. So a message may come from a program with fewer rights than the one that reads it: treat Args, Dir and Data as untrusted input there, and do not act on them with administrator rights without asking the user.
+
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
@@ -200,7 +202,7 @@ func Start(id string, args []string) (*Instance, error)
 
 Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
 
-When the other instance ends, or stops listening \(StopListening\), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments \(before 0.4 it did\). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning.
+When the other instance ends, or stops listening (StopListening), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments (before 0.4 it did). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning.
 
 <a name="Instance.Close"></a>
 ### func (\*Instance) Close

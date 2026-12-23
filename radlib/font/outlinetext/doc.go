@@ -44,7 +44,8 @@
 // Doubtful lettering stays out: words of which a good part does not read,
 // and lettering wider or narrower than the template font with letters that
 // do not read (a logo), give no run at all, and a ring that is a circle
-// inside and out is a symbol, not an "O".
+// inside and out is a symbol, not an "O", unless the template font's own
+// "O" is a circle.
 //
 // The character set is ASCII letters, digits and punctuation plus
 // °±µØΩ²³.
@@ -57,7 +58,10 @@
 // symbols) are tried only against the few solid glyphs: a row of 1,000
 // small squares takes milliseconds instead of seconds. A page can still
 // hold up to Options.MaxPolys glyph-like shapes, so bound the time with
-// RecognizeContext and a deadline.
+// RecognizeContext and a deadline. Finding which polygons touch has a
+// work limit of about a second a call; past it, and for two polygons with
+// very many edges side by side, polygons whose boxes touch are taken to
+// touch.
 //
 // # Status
 //

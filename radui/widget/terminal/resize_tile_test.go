@@ -60,7 +60,7 @@ func newTileRig(t *testing.T, prompt string, cols, rows int, atStart bool) (*she
 	}
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8", noCompinit}
 	if atStart { // the first layout comes after the start, as in a new window
 		if err := v.Start(cmd); err != nil {
 			t.Fatal(err)

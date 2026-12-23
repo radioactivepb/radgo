@@ -74,11 +74,44 @@ func ownOffer(data map[string][]byte) map[string][]byte {
 	return offer
 }
 
+// leftRelease is a release of the left button that left none held: the
+// number of its ButtonEvent (App.unseen), 0 for none, and where it was, in
+// AppKit's screen coordinates.
+type leftRelease struct {
+	seq uint64
+	at  darwin.Point
+}
+
+// eventPoint is where mouse event ev was, in screen coordinates.
+func eventPoint(ev darwin.ID) darwin.Point {
+	sp := ev.SendPoint("locationInWindow")
+	if win := ev.Send("window"); win != 0 {
+		sp = win.SendPoint("convertPointToScreen:", sp)
+	}
+	return sp
+}
+
 // startOwnDrag starts a drag from cw, where the left button is held; as
 // with AppKit's drags, no other button drags.
+//
+// A busy app gets a drag's move and its release together. When it answers
+// the move with StartDrag the button is up, though the app does not know
+// it: such a drag is dropped where the button went up, on a window of this
+// app or on nothing. AppKit cannot take it any more (#172).
 func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) bool {
 	if b.dnd.out != nil {
 		return false // AppKit has one of ours
+	}
+	if up := cw.up; len(cw.held) == 0 && up.seq != 0 && b.app.unseen(up.seq) {
+		cw.up = leftRelease{} // one drag for one press
+		b.dropOwnDrag()
+		if cocoaDebug {
+			println("radui dnd: drag started after its release")
+		}
+		b.dnd.own = &ownDrag{src: cw, data: data, offer: ownOffer(data)}
+		b.moveOwnDrag(up.at)
+		b.endOwnDrag(DragEndDropped)
+		return true
 	}
 	if !slices.Contains(cw.held, ButtonLeft) && b.buttonsDown(0)&1 == 0 {
 		return false // released already
@@ -193,11 +226,7 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	}
 	switch typ {
 	case evLeftDragged, evLeftUp:
-		sp := ev.SendPoint("locationInWindow")
-		if win := ev.Send("window"); win != 0 {
-			sp = win.SendPoint("convertPointToScreen:", sp)
-		}
-		b.moveOwnDrag(sp)
+		b.moveOwnDrag(eventPoint(ev))
 		b.nsapp.Send("sendEvent:", ev) // AppKit saw the press
 		if typ == evLeftUp {
 			b.endOwnDrag(DragEndDropped)

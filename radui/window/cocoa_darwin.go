@@ -808,7 +808,8 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
-	ownCloseKey bool // Options.HandleCloseKey
+	ownCloseKey bool        // Options.HandleCloseKey
+	up          leftRelease // the last one, for a late StartDrag (owndrag_darwin.go)
 
 	surfaces []*darwin.Surface
 	frames   map[*darwin.Surface]uint64 // present count when each was last shown
@@ -1032,6 +1033,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 			return true
 		}
 		cw.held = append(cw.held, btn)
+		cw.up = leftRelease{}
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
 		return true
 	}
@@ -1047,6 +1049,9 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
 	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
+	if h == ButtonLeft && len(cw.held) == 0 {
+		cw.up = leftRelease{seq: b.app.pushed, at: eventPoint(ev)}
+	}
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()
 	}

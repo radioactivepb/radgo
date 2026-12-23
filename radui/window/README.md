@@ -85,7 +85,7 @@ On macOS, call NewApp from main: AppKit only works on the main thread. Input met
 
 The Windows backend is experimental and has had little time on real Windows. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Popups are layered windows owned by their parent that never take the keyboard; a grabbing popup is dismissed when its window loses activation, and every popup when its top\-level window moves or resizes. Input methods (IMM32) compose inline at the caret, as on Wayland and macOS, only in windows that called EnableTextInput and never in password fields; this is untested on real Windows. Not yet: a primary selection (it is kept inside the app). Drag and drop uses OLE (dnd\_windows.go; tested on GitHub's Windows machines and tried by hand on Windows 11 with 0.3, where dropping a picture from a web browser failed; that is fixed since and tested with stand\-in data, not tried by hand again). A drop lists every type the source offers that maps to a MIME type, through the same table as the clipboard: files and web links as text/uri\-list, text as text/plain;charset=utf\-8, text/html, image/png, text/rtf ("Rich Text Format") and formats registered under a MIME type's name. Only the accepted type is read. StartDrag drags text, files and links out, and every other type in the formats SetClipboardData writes it as. An image/ type in a drag without a text/uri\-list is offered as a temporary file too, for copying only, so Explorer and web pages take the drop. Explorer's drag image shows over the window. A drop is always offered as a copy (files as a link where the source allows no copy): Ctrl and Shift do not change the effect or the cursor. Drop data is refused when it decodes to more than 64 MiB. A picture dragged from Edge or Chrome comes as a virtual file, a name and its bytes without a file on disk. A single virtual file with the name of a picture, from any source, is offered under the type that name stands for (image/png, image/jpeg, image/gif, image/webp, image/avif, image/bmp, image/svg\+xml or image/tiff), whatever its bytes are, and a JPEG, GIF or WebP as image/png too, converted when the app takes that.
 
-Other virtual files (attachments and messages from a mail app, files in a zip folder) are offered as text/uri\-list. A drop writes them to a temporary folder, at most 1,000 files and folders and 1 GiB, marked as from the Internet, and gives their file URIs; names that Windows cannot keep are changed, and a drop that fails in part fails whole. They are temporary: copy what you keep before the App closes, which removes them. Not yet: a drag image for drags out. PLAN.md "Windows backend" has the details.
+Other virtual files (attachments and messages from a mail app, files in a zip folder) are offered as text/uri\-list. A drop writes them to a temporary folder, at most 1,000 files and folders and 1 GiB, marked as from the Internet, and gives their file URIs; names that Windows cannot keep are changed, and a drop that fails in part fails whole. They are temporary: copy what you keep before the App closes, which removes them. Files that the source downloads only when they are dropped (a mail from the new Outlook, a download link in a page in Edge or Chrome) are waited for in the background, and DropDrop follows when they are there. Not yet: a drag image for drags out. PLAN.md "Windows backend" has the details.
 
 ### Status
 
@@ -1076,6 +1076,8 @@ DropEvent reports a drag from another application (or this one) over the window.
 
 On Windows, files that exist only inside the source (a mail attachment, a file in a zip folder) are written to a temporary folder when a text/uri\-list is dropped. Copy what you keep: App.Close removes them, so an app that ends without it leaves them until a later one takes such a drop.
 
+Also on Windows, some sources fetch a text/uri\-list's files only when it is dropped: a mail from the new Outlook, a download link in a web page. The window goes on working meanwhile, and DropDrop, or DropLeave if the files don't come, follows once they are there, at the point of the release. A DropMove with Released set says that this wait began. For its first 30 seconds the window takes no other drag; after that a new drag ends the wait with DropLeave. The new Outlook gives nothing on the first drag of a mail that was not selected before, nor to Explorer then: the user can select the mail first, or drag it again. An attachment tried with it was not offered to other programs at all.
+
 ```go
 type DropEvent struct {
     // Window is the window the event concerns, Kind what happened, and
@@ -1086,6 +1088,13 @@ type DropEvent struct {
     Mimes  []string // DropEnter
     Mime   string   // DropDrop
     Data   []byte   // DropDrop
+    // Released is set on the DropMove that says the drag was let go and
+    // its DropDrop or DropLeave will follow. AcceptDrop does nothing
+    // after it. Only on Windows, and only when the source has yet to
+    // fetch what was dropped.
+    //
+    // Experimental: new in 0.4.1.
+    Released bool
 }
 ```
 
@@ -3389,7 +3398,7 @@ Subpixel reports the subpixel order of the screens the window is on, for text dr
 
 On Wayland it follows what the compositor says of the outputs the window's surface is on (a popup that is on none yet takes its parent's). The order is as seen in the window: an output turned by 180 degrees, or mirrored, swaps RGB and BGR (both together do not). It is SubpixelNone when the outputs disagree or differ in their (whole) scale, when one has no subpixels or stripes it in vertical order, when one is turned by 90 or 270 degrees, or when the compositor may resample the window (it has no fractional\-scale protocol and the window's scale is not 1). It is SubpixelUnknown when the compositor says it does not know, and before the window is first on an output; a window that leaves them all, such as a minimized one, keeps its last answer. When the answer changes, as the window moves between outputs or an output changes, the app is woken to redraw (Poll returns).
 
-On X11 it is always SubpixelUnknown. On macOS and Windows it is always SubpixelNone. It is SubpixelUnknown for a closed window and where there is no backend.
+On X11 it is always SubpixelUnknown. On Windows it is the order set for ClearType, swapped on a screen turned by 180 degrees, and SubpixelNone where ClearType is off or the screen stands on its side. On macOS it is always SubpixelNone. It is SubpixelUnknown for a closed window and where there is no backend.
 
 Experimental: new in 0.4.
 

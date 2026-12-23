@@ -1,8 +1,6 @@
 package widget
 
 import (
-	"math"
-
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -18,7 +16,7 @@ const (
 	ButtonDanger                    // destructive actions
 	// ButtonWarning is filled with the theme's Warning colour (amber):
 	// an action that needs attention, such as saving unsaved changes.
-	// The label is dark or light, whichever reads better on it.
+	// The label is white, on a shade of it deep enough to read well.
 	ButtonWarning
 )
 
@@ -118,14 +116,7 @@ func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 	face, fg, border := t.Control, t.Text, t.BorderStrong
 	switch b.Kind {
 	case ButtonPrimary, ButtonDanger, ButtonWarning:
-		face, fg = t.Accent, t.AccentText
-		switch b.Kind {
-		case ButtonDanger:
-			face = t.Danger
-		case ButtonWarning:
-			face = t.Warning
-			fg = textOn(face)
-		}
+		face, fg = b.fill(t)
 		border = gfx.Color{}
 		if down {
 			face = Mix(face, gfx.RGB(0, 0, 0), 0.18)
@@ -149,10 +140,7 @@ func (b *Button) paintIn(p *Painter, r gfx.Rect) {
 	if b.Disabled() {
 		fg = t.TextDisabled
 		if b.Kind == ButtonPrimary || b.Kind == ButtonDanger || b.Kind == ButtonWarning {
-			on := t.AccentText
-			if b.Kind == ButtonWarning {
-				on = textOn(t.Warning)
-			}
+			_, on := b.fill(t)
 			face = Mix(face, t.Window, 0.55)
 			fg = Mix(on, face, 0.3)
 		}
@@ -221,16 +209,25 @@ func (b *Button) arrowW(t *Theme) float64 {
 	return 18
 }
 
+// fill returns the face and text colours of a primary, danger or warning
+// button at rest.
+func (b *Button) fill(t *Theme) (face, fg gfx.Color) {
+	switch b.Kind {
+	case ButtonDanger:
+		return statusLabel(t.Danger)
+	case ButtonWarning:
+		return statusLabel(t.Warning)
+	}
+	return accentLabel(t)
+}
+
 // pressFace is the face colour of the pressed button, for the pressed
 // arrow part of a SplitButton.
 func (b *Button) pressFace(t *Theme) gfx.Color {
 	switch b.Kind {
-	case ButtonPrimary:
-		return Mix(t.Accent, gfx.RGB(0, 0, 0), 0.18)
-	case ButtonDanger:
-		return Mix(t.Danger, gfx.RGB(0, 0, 0), 0.18)
-	case ButtonWarning:
-		return Mix(t.Warning, gfx.RGB(0, 0, 0), 0.18)
+	case ButtonPrimary, ButtonDanger, ButtonWarning:
+		face, _ := b.fill(t)
+		return Mix(face, gfx.RGB(0, 0, 0), 0.18)
 	}
 	return t.ControlPress
 }
@@ -286,21 +283,3 @@ func (b *Button) Click() { b.click() }
 
 // PaintsHover reports that the widget paints its hover state.
 func (b *Button) PaintsHover() bool { return true }
-
-// textOn returns near-black or white, whichever has the higher WCAG
-// contrast on c.
-func textOn(c gfx.Color) gfx.Color {
-	lin := func(v uint8) float64 {
-		f := float64(v) / 255
-		if f <= 0.04045 {
-			return f / 12.92
-		}
-		return math.Pow((f+0.055)/1.055, 2.4)
-	}
-	l := 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
-	const dark = 0.007 // relative luminance of RGB(20, 20, 20)
-	if (l+0.05)/(dark+0.05) > 1.05/(l+0.05) {
-		return gfx.RGB(20, 20, 20)
-	}
-	return gfx.RGB(255, 255, 255)
-}

@@ -579,7 +579,8 @@ func (s *wizardSteps) Paint(p *Painter) {
 			p.FillCircle(cx, cy, d.W/2, t.Accent)
 			p.Check(d.Inset(6), 1.8, t.AccentText)
 		case i == cur:
-			p.FillCircle(cx, cy, d.W/2, t.Accent)
+			bg, _ := accentLabel(t)
+			p.FillCircle(cx, cy, d.W/2, bg)
 			fg = t.Text
 		default:
 			p.StrokeCircle(cx, cy, d.W/2-0.5, 1, t.BorderStrong)
@@ -588,7 +589,7 @@ func (s *wizardSteps) Paint(p *Painter) {
 			num := f.Layout(strconv.Itoa(i+1), text.Options{})
 			c := t.TextMuted
 			if i == cur {
-				c = t.AccentText
+				_, c = accentLabel(t)
 			}
 			p.DrawLayout(num, cx-num.Width/2, cy-num.Height/2, c)
 		}

@@ -272,7 +272,10 @@
 // from the Internet, and gives their file URIs; names that Windows cannot
 // keep are changed, and a drop that fails in part fails whole. They are
 // temporary: copy what you keep before the App closes, which removes
-// them. Not yet: a drag image for drags out.
+// them. Files that the source downloads only when they are dropped (a mail
+// from the new Outlook, a download link in a page in Edge or Chrome) are
+// waited for in the background, and DropDrop follows when they are there.
+// Not yet: a drag image for drags out.
 // PLAN.md "Windows backend" has the details.
 //
 // # Status

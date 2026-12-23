@@ -585,12 +585,12 @@ func (c *Calendar) PaintDayDefault(p *Painter, cell gfx.Rect, day time.Time, s D
 	}
 	switch {
 	case s.Selected:
-		bg := th.Accent
+		bg, on := accentLabel(th)
 		if s.Disabled {
-			bg = Mix(th.Accent, th.Window, 0.55)
+			bg = Mix(bg, th.Window, 0.55)
 		}
 		p.FillCircle(cx, cy, rad, bg)
-		col = th.AccentText
+		col = on
 	case s.Hovered && !s.Disabled:
 		p.FillCircle(cx, cy, rad, th.Hover)
 	}

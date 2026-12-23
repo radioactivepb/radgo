@@ -18,6 +18,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - font/outlinetext (#235): text reads when a printer driver has cut every letter into several polygons. Before, a letter in pieces had no counter, so "D" read as "U" and "O" as "C"; its counters, solidity and fill now come from a raster of the pieces together, and polygons are one shape only when their outlines touch, not just their boxes (much faster on pages of many overlapping shapes). Symbols stay as drawn: a ring that is a circle inside and out is no "O" (unless the template font's "O" is one), and a corner or contact of strips is no letter. Lettering is also read better when the template font is not the drawing's. Fewer doubtful readings come out: words partly read, lettering wider or narrower than the font with letters that do not read (a logo), and weak touching pairs give no run. A counter drawn as a polygon of its own, inside the letter's outline, still cuts a hole, also when the outline is drawn twice for bold. No API change.
 
+## Unreleased (0.4.1)
+
+### RadUI
+- window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. Limits of the new Outlook: the first drag of a mail that was not selected before gives nothing, in Explorer neither (select it first, or drag it again), and an attachment that was tried was not offered to other programs.
+- widget: text on coloured badges, primary, danger and warning buttons, selected chips, menu rows and calendar days, avatars, wizard steps and drag counts is white on a shade of the colour deep enough to read (contrast at least 4.5), in both schemes, instead of black on amber, green, red or blue or white on a bright one. Amber deepens to burnt orange. The theme's colours are unchanged; `Badge.Dot` keeps the bright colour, and an accent with dark `AccentText` keeps it.
+- widget: text pasted from Word into a RichEditor has no extra space after a word with a comment (#242).
+- a11y (macOS): a screen reader can move the keyboard focus to any element that takes it, as on Windows and Linux (#244).
+- a11y (macOS): VoiceOver reads the rows of trees and tables, which it called empty, and the days of a calendar; it can expand and collapse a row of a Tree (not yet of a TreeTable), and says when one was (#246).
+- examples: composer, lspedit and terminal start with the keyboard in their editor or terminal; composer had not asked for it, the other two asked too early (#245).
+
 ## 0.4.0 (2026-12-23)
 
 Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md).

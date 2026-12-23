@@ -26,17 +26,25 @@
 //		fmt.Println(r.Text(), r.Size, r.Angle)
 //	}
 //
+// Printer drivers may cut every letter into many small polygons, each
+// rounded to its own coordinate grid, so that no piece has the letter's
+// counter as a ring and the edges they share differ. The shape of a letter
+// in several polygons is therefore taken from a fine raster of its pieces
+// together, with hairlines up to Options.TouchEps closed (assemble.go).
+//
 // Filled shapes that are not text (hatch dots, arrowheads, symbols) are
 // mostly rejected before scoring by two font-independent shape facts: a
 // template is tried only on a cluster with as many counters (holes) and a
 // similar solidity (area over convex hull area), and a convex blob is
-// never read as two touching letters. Counters that are not rings of
-// their own (an outline joined to its counters by a zero-width bridge, a
-// glyph split into pieces that share an edge) are also counted, once the
-// edges such input has twice, in opposite directions, cancel. A cluster
-// with more than 8,192 edges, or whose edges retrace into more than 64
-// loops, keeps the plain ring count instead, so the count stays cheap. See
+// never read as two touching letters. In a single polygon, a counter
+// joined to the outline by a zero-width bridge is also counted, once the
+// edges such input has twice, in opposite directions, cancel. See
 // [Options].ShapeTol, MaxPairSolidity and NoHoleMatch.
+//
+// Doubtful lettering stays out: words of which a good part does not read,
+// and lettering wider or narrower than the template font with letters that
+// do not read (a logo), give no run at all, and a ring that is a circle
+// inside and out is a symbol, not an "O".
 //
 // The character set is ASCII letters, digits and punctuation plus
 // °±µØΩ²³.
@@ -53,9 +61,7 @@
 //
 // # Status
 //
-// Experimental: measured on one plotted wiring diagram against the
-// AutoCAD drawing it came from: 218 of 220 labels exact and 98% of words
-// with Arial, 96% of words with only the bundled font. Fonts other than
+// Experimental: measured on two plotted wiring diagrams. Fonts other than
 // Arial-like sans serifs (SHX stroke fonts, serif faces) are not
 // supported.
 package outlinetext

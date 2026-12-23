@@ -125,7 +125,7 @@ is that the role, name, value and state are all there and right.
     menu is open, the pop up button's AXExpanded is 1; after it closes,
     0.
 35. "Pickers, heading". "Due:" then the date picker: "<today's date>,
-    pop up button". VO-Space. Expected: a calendar opens (a table named
+    pop up button". VO-Space. Expected: a calendar opens (a group named
     by month and year, "Previous month" / "Next month" buttons, day
     cells named by full date like "Wednesday, December 9, 2026",
     today's cell "selected"). Escape closes it.
@@ -173,21 +173,22 @@ is that the role, name, value and state are all there and right.
 46. Tab to the list (keyboard focus), press Down. Expected: VoiceOver
     follows the focused row ("Row 2, selected" or similar). VO-Space on
     a row selects it; status "1 rows selected".
-47. The tree: "outline" with rows "src", "docs", "go.mod"; "src" and
-    "docs" collapsed (disclosure level 0). With keyboard focus on the
-    tree, Right expands "src". Expected: "expanded" spoken or the
-    children "main.go", "widget" appear with level 1.
-48. On a collapsed tree row, VoiceOver's disclosure command (VO-\)
-    sets AXDisclosing (issue #9). Expected: the row expands and
-    "expanded" is spoken; VO-\ again collapses it. Accessibility
-    Inspector shows AXDisclosing as settable on the row. Also run
-    `RADUI_E2E=1 go test -run TestTreeRowDisclose ./a11y/`.
+47. The tree: "table, No selection" (not "empty") with the rows "src",
+    "docs" and "go.mod". VO-Shift-Down, then VO-Down and VO-Up read each
+    row once, "src, collapsed" and so on (issue #246). VO-Shift-Up.
+    With the keyboard on the tree, Right on "src" says "row 1 expanded",
+    Left "row 1 collapsed".
+48. With the VoiceOver cursor on "src", VO-\ opens it ("expanding src")
+    and closes it again; "main.go" under it is at "level 1". Then open
+    another tab while the keyboard is on a row: the app goes on.
 49. The reorder list: rows "1. Write the plan" ... reachable.
 
 ## H. Data tab
 
 50. "Data" tab. Table: "table" with column headers "Name", "Size",
     "Kind" (sort buttons) and rows "file-000.txt, 1, text" etc.
+    VO-Shift-Down, then VO-Down: each row is read once, and VO-Space
+    selects the one the cursor is on.
 51. VO-Space on the "Size" header. Expected: rows re-sort; header hint
     "sorted ascending".
 52. Splitter between table and form: "splitter" with a value; VO
@@ -211,8 +212,8 @@ is that the role, name, value and state are all there and right.
 
 ## J. More tab
 
-57. "More" tab: "Pickers" heading, an inline calendar (table named
-    "December 2026" with day cells) and an inline colour picker.
+57. "More" tab: "Pickers" heading, an inline calendar (group named
+    "December 2026" with the days as buttons) and an inline colour picker.
     VO-Space on a day: status "Calendar: <date>"; it becomes
     "selected".
 58. Image: "image" (unnamed; a finding if VoiceOver says nothing

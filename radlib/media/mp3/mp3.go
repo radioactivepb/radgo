@@ -95,8 +95,9 @@
 //
 // Files of another kind are refused: a WAVE file unless it says that it
 // holds MPEG audio, and data in which something looks like a few frames by
-// chance. The frames have to begin at the start, or behind a tag, or six
-// have to follow each other. The free format is found only at the start.
+// chance. The frames have to begin at the start, behind tags and zeros at
+// most, or six have to follow each other. The free format is found only at
+// the start.
 //
 // # Status
 //

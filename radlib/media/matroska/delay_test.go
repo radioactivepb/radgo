@@ -72,8 +72,11 @@ func TestCodecDelay(t *testing.T) {
 			}
 		}
 	}
-	if got, _ := trip(media.CodecOpus, 48000, 312); got != 312 {
-		t.Errorf("Opus: %d", got)
+	// Opus counts at 48 kHz, whatever the rate of its source was.
+	for _, rate := range []int{0, 8000, 44100, 48000} {
+		if got, _ := trip(media.CodecOpus, rate, 312); got != 312 {
+			t.Errorf("Opus from %d Hz: %d", rate, got)
+		}
 	}
 	// 25.056689 ms is what ffmpeg writes for 1105 samples.
 	_, b := trip(media.CodecMP3, 44100, 1105)

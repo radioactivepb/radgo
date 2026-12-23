@@ -448,7 +448,9 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if strings.HasPrefix(codecID, "A_AAC/") && len(t.CodecPrivate) == 0 {
 			t.CodecPrivate = aacConfig(t.SampleRate, t.Channels)
 		}
-		if t.CodecDelay > 0 && t.SampleRate > 0 {
+		if t.CodecDelay > 0 && t.Codec == media.CodecOpus {
+			t.CodecDelay = rescale(t.CodecDelay, 48000, 1e9) // whatever the rate of its source
+		} else if t.CodecDelay > 0 && t.SampleRate > 0 {
 			t.CodecDelay = rescale(t.CodecDelay, int64(t.SampleRate), 1e9)
 		}
 		if ti.defaultDur > 0 && t.Kind == media.KindVideo {

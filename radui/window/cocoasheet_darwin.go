@@ -15,6 +15,7 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // whether one has the keyboard, for the menus. It is part of pollState.
 func (b *cocoaBackend) pollSheets() {
 	any := false
+	top := darwin.ID(0) // a window with a sheet
 	for _, cw := range b.windows {
 		sheet := cw.win.Send("attachedSheet") != 0
 		cw.w.sheet = sheet
@@ -22,12 +23,46 @@ func (b *cocoaBackend) pollSheets() {
 			cw.leave() // the pointer is the sheet's now, its shape too
 		}
 		any = any || cw.w.sheet
+		if sheet {
+			top = cw.win
+		}
 	}
 	// A sheet can have one of its own (Save as PDF), so ask the key
 	// window what it is.
 	key := b.nsapp.Send("keyWindow")
+	if any && b.nsapp.SendBool("isActive") {
+		key = keyToSheet(key, top)
+	}
 	b.menus.setSheet(any && key.Send("sheetParent") != 0)
 	b.menus.setNative(key != 0 && b.windowFor(key) == nil)
+}
+
+// keyToSheet gives the keyboard to the innermost sheet on key, the key
+// window, or on top if there is none, and returns the key window. AppKit
+// leaves the app with no key window when a sheet of a sheet closes (Save
+// as PDF on the print panel), as it does after a dialog (keyToOwner), and
+// then neither Escape nor Return reach the one that is left.
+func keyToSheet(key, top darwin.ID) darwin.ID {
+	from := key
+	if from == 0 {
+		from = top
+	}
+	s := from
+	for range 8 { // more than AppKit ever nests
+		next := s.Send("attachedSheet")
+		if next == 0 {
+			break
+		}
+		s = next
+	}
+	if s == key || !s.SendBool("isVisible") || !s.SendBool("canBecomeKeyWindow") {
+		return key
+	}
+	if cocoaDebug {
+		println("radui sheet: the keyboard goes to", s.Send("className").GoString(), "from", key.Send("className").GoString())
+	}
+	s.Send("makeKeyWindow")
+	return s
 }
 
 // nativeKeys gives a key event for a window that is not the app's, such

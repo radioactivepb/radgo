@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -13,6 +14,14 @@ import (
 var errLocked = flock.ErrLocked
 
 func tryLock(f *os.File) error { return flock.TryLock(f, flock.Exclusive) }
+
+// connectionLost reports whether err says that the other end closed the
+// connection. Sockets report Winsock's numbers, which are not the values
+// of syscall.ECONNRESET and its like.
+func connectionLost(err error) bool {
+	const wsaeconnaborted, wsaeconnreset = syscall.Errno(10053), syscall.Errno(10054)
+	return errors.Is(err, wsaeconnreset) || errors.Is(err, wsaeconnaborted)
+}
 
 var procAllowSetForegroundWindow = win32.NewDLL("user32.dll").Proc("AllowSetForegroundWindow")
 

@@ -234,6 +234,13 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	// What says that a Renderer has a buffer again may have been read
+	// already, by a Roundtrip or by another window's BeginFrame: then
+	// nothing more will come to end the wait.
+	b.pollRender()
+	if len(b.app.queue) > 0 || b.app.frameDue() {
+		timeout = 0
+	}
 	for {
 		t := timeout
 		if timeout > 0 {

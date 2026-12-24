@@ -851,7 +851,7 @@ type PromptMark struct {
     // when it starts with blank lines. Without Ran, Out.Line is -1; it is
     // below FirstLine if that row is no longer in the history.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Out Pos
 }
 ```

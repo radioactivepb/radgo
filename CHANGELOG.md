@@ -25,6 +25,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/widgettest (#326): Element.Text of a password field is "", as its documentation says; it was one bullet for each character.
 - widget (#312): a screen reader now says a RichEditor's pictures by their alternative text; a linked picture was a link without a name.
 - widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles.
+- widget (#313): while a program's own drag was still open, dropped on a program that never answers, a drag from another program that uses RadUI was taken for it: the old `Items` showed, nothing was dropped and the other program was told that the drop had worked. A drag now offers a type of its process's own through the desktop, and a drag from another program that carries only `Items` is refused. A program built with an older RadUI is offered that type as ordinary data, so a target there that takes anything gets an empty drop.
 
 ## 0.5.1 (2026-12-24)
 

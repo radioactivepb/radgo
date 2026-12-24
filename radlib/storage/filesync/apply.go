@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,6 +116,9 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	for i, t := range r.trees {
 		if !t.same(p.roots[i], r.rootNode[i]) {
 			return res, fmt.Errorf("%w: folder %v is another one now", ErrStalePlan, Side(i))
+		}
+		if r.marksGone(Side(i), p) {
+			return res, fmt.Errorf("%w: folder %v is another one now, or its marker was deleted", ErrStalePlan, Side(i))
 		}
 	}
 	s.gen++
@@ -896,7 +900,17 @@ func (x *executor) rmdir(st *step) error {
 		return err
 	}
 	x.dirty(st.Side, dirOf(st.Path))
-	err := x.trees[st.Side].rmdir(st.Path)
+	t := x.trees[st.Side]
+	err := t.rmdir(st.Path)
+	if errors.Is(err, ErrNotEmpty) {
+		// Perhaps the markers of another pair are all that is left.
+		if list, lerr := t.list(st.Path); lerr == nil && !slices.ContainsFunc(list, func(n node) bool { return !isMarkFile(n) }) {
+			for _, n := range list {
+				t.remove(join(st.Path, n.name))
+			}
+			err = t.rmdir(st.Path)
+		}
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -1477,7 +1491,7 @@ func (x *executor) cleanOld() error {
 		return err
 	}
 	x.passed = before
-	x.passed.tick(x.s.now().UnixNano(), int64(keep/3))
+	x.passed.tick(x.s.now().UnixNano(), int64((keep+2)/3))
 	if len(list) > 0 && x.passed.worthSaving(before, keep) {
 		x.batch.clock = &x.passed
 	}

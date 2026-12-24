@@ -107,14 +107,12 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				out.temps = append(out.temps, p)
 				continue
 			}
-			if pair, id, ok := cutMark(n.name); ok && n.kind == kindFile {
-				switch {
-				case pair != r.s.st.pair:
-					j.it.ours = true // the folder is one of another pair
-				case j.it == out.root:
+			if isMarkFile(n) {
+				// That of another pair does not matter here. Below the top it
+				// comes from a folder that was copied to there, as a rule, and
+				// goes with it: see executor.rmdir.
+				if pair, id, ok := cutMark(n.name); ok && pair == r.s.st.pair && j.it == out.root {
 					out.marks = append(out.marks, id)
-				default: // the user copied a whole folder into itself
-					out.temps = append(out.temps, p)
 				}
 				continue
 			}

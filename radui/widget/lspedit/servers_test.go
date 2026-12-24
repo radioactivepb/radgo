@@ -2,6 +2,7 @@ package lspedit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -123,6 +124,36 @@ func TestEditFolders(t *testing.T) {
 		if got := editFolders(root) != nil; got != ok {
 			t.Errorf("editFolders(%q) allowed = %v, want %v", root, got, ok)
 		}
+	}
+}
+
+// A rename that edits a file no editor holds tells the server about it
+// (#294).
+func TestApplyEditTellsOfClosedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "b.go")
+	if err := os.WriteFile(path, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := lsp.FileURI(path)
+	c, f := newFake(t, nil)
+	got := make(chan string, 1)
+	f.handle("workspace/didChangeWatchedFiles", func(p json.RawMessage) (any, error) {
+		got <- string(p)
+		return nil, nil
+	})
+	we := &lsp.WorkspaceEdit{Changes: map[lsp.URI][]lsp.TextEdit{u: {{NewText: "// c\n"}}}}
+	if err := applyEdit(we, c, nil, 0, nil, nil, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"type":2,"uri":"` + string(u) + `"}]}`
+	select {
+	case p := <-got:
+		if p != want {
+			t.Errorf("told %s, want %s", p, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server was not told")
 	}
 }
 

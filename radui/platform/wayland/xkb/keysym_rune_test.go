@@ -108,3 +108,31 @@ func TestKeysymFromRuneSkipsApprox(t *testing.T) {
 		}
 	}
 }
+
+// TestRuneKeypad: the keypad types its characters with Num Lock on (#276),
+// and they are still not what KeysymFromRune gives.
+func TestRuneKeypad(t *testing.T) {
+	names := map[string]rune{
+		"KP_Space": ' ', "KP_Equal": '=', "KP_Multiply": '*', "KP_Add": '+', "KP_Separator": ',',
+		"KP_Subtract": '-', "KP_Decimal": '.', "KP_Divide": '/',
+		"KP_Enter": 0, "KP_Tab": 0, "KP_F1": 0, "KP_Home": 0, "KP_Begin": 0, "KP_Delete": 0,
+	}
+	for d := range 10 {
+		names["KP_"+string(rune('0'+d))] = rune('0' + d)
+	}
+	for name, want := range names {
+		sym := KeysymFromName(name)
+		if sym == 0 {
+			t.Errorf("no keysym %s", name)
+		}
+		if got := Rune(sym); got != want {
+			t.Errorf("Rune(%s) = %q, want %q", name, got, want)
+		}
+		if ToUpper(sym) != sym {
+			t.Errorf("ToUpper(%s) = %#x", name, ToUpper(sym))
+		}
+		if want != 0 && KeysymFromRune(want) != uint32(want) {
+			t.Errorf("KeysymFromRune(%q) = %#x", want, KeysymFromRune(want))
+		}
+	}
+}

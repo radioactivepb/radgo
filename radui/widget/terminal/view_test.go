@@ -179,6 +179,42 @@ func TestEncodeKey(t *testing.T) {
 	}
 }
 
+// TestViewKeypad: a keypad key that also types (#276) reaches the program
+// once, whatever the keyboard mode.
+func TestViewKeypad(t *testing.T) {
+	v, h, p := newViewH(t)
+	for _, c := range []struct {
+		mode       string // set before
+		reset      string // and after
+		key        window.Key
+		text, want string
+	}{
+		{"", "", window.KeyKP5, "5", "5"},
+		{"", "", window.KeyKPDecimal, ",", ","}, // a German layout
+		{"", "", window.KeyKPAdd, "+", "+"},
+		{"\x1b=", "\x1b>", window.KeyKP5, "5", "\x1bOu"},
+		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "\x1bOk"},
+		{"\x1b[>1u", "\x1b[<u", window.KeyKP5, "5", "5"},
+		{"\x1b[>2u", "\x1b[<u", window.KeyKP5, "5", "5\x1b[53;129:3u"}, // and its release
+		{"\x1b[>8u", "\x1b[<u", window.KeyKP5, "5", "\x1b[57404;129u"},
+		{"\x1b[>24u", "\x1b[<u", window.KeyKPAdd, "+", "\x1b[57413;129;43u"},
+	} {
+		if c.mode != "" {
+			feed(t, h, p, v, c.mode)
+		}
+		h.Send(window.KeyEvent{Key: c.key, Pressed: true, Mods: window.ModNumLock})
+		h.Send(window.TextEvent{Text: c.text})
+		h.Send(window.KeyEvent{Key: c.key, Mods: window.ModNumLock})
+		h.Send(window.TextEvent{Text: "|"}) // the end
+		if got := p.take(t, len(c.want)+1); got != c.want+"|" {
+			t.Errorf("mode %q, %v: %q, want %q", c.mode, c.key, got, c.want+"|")
+		}
+		if c.reset != "" {
+			feed(t, h, p, v, c.reset)
+		}
+	}
+}
+
 // TestViewTyping sends keys, text, a paste and focus reports through a
 // stream, and drops the text a Ctrl key already sent.
 func TestViewTyping(t *testing.T) {

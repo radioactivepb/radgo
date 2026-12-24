@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 	"unsafe"
@@ -49,6 +50,18 @@ func signalEvent(name string) bool {
 	defer procCloseHandle.Call(h)
 	r, _, _ := procSetEvent.Call(h)
 	return r != 0
+}
+
+// signalEvents sets every event of the keys that exists, and reports
+// whether there was one.
+func signalEvents(name func(key string) string, keys []string) bool {
+	found := false
+	for _, k := range keys {
+		if signalEvent(name(k)) {
+			found = true
+		}
+	}
+	return found
 }
 
 func userSID() (string, error) {
@@ -110,15 +123,24 @@ func installTask(ctx context.Context, c *Config) error {
 	if err != nil {
 		return err
 	}
-	text, err := logonTaskXML(c, sid)
-	if err != nil {
-		return err
-	}
 	return withTask(c.Name, func(folder, task unsafe.Pointer, full string) error {
+		var running []string
 		if task != nil {
-			if _, err := ownTask(task, full); err != nil {
+			d, err := ownTask(task, full)
+			if err != nil {
 				return err
 			}
+			state, err := taskLong(task, taskGetState)
+			if err != nil {
+				return err
+			}
+			if state == taskStateRunning || state == taskStateQueued {
+				running = d.keys
+			}
+		}
+		text, err := logonTaskXML(c, sid, running...)
+		if err != nil {
+			return err
 		}
 		return registerTask(folder, full, text)
 	})
@@ -133,7 +155,7 @@ func uninstallTask(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		if err := stopRunningTask(ctx, task, d.key); err != nil {
+		if err := stopRunningTask(ctx, task, d.keys); err != nil {
 			return err
 		}
 		return deleteTask(folder, full)
@@ -190,7 +212,7 @@ func stopTask(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		return stopRunningTask(ctx, task, d.key)
+		return stopRunningTask(ctx, task, d.keys)
 	})
 }
 
@@ -216,12 +238,12 @@ func waitTaskEnd(ctx context.Context, task unsafe.Pointer, d time.Duration) (boo
 
 // stopRunningTask asks the program to stop through its event, and ends the
 // process when there is no event or it has not stopped in time.
-func stopRunningTask(ctx context.Context, task unsafe.Pointer, key string) error {
+func stopRunningTask(ctx context.Context, task unsafe.Pointer, keys []string) error {
 	ended, err := waitTaskEnd(ctx, task, 0)
 	if err != nil || ended {
 		return err
 	}
-	if key != "" && signalEvent(stopEventName(key)) {
+	if signalEvents(stopEventName, keys) {
 		if ended, err = waitTaskEnd(ctx, task, DefaultStopTimeout); err != nil || ended {
 			return err
 		}
@@ -255,17 +277,18 @@ func reloadTask(ctx context.Context, name string) error {
 			if state != taskStateRunning && state != taskStateQueued {
 				return ErrNotRunning
 			}
-			if d.key == "" {
+			if len(d.keys) == 0 {
 				return ErrNoReload
 			}
-			if signalEvent(reloadEventName(d.key)) {
+			if signalEvents(reloadEventName, d.keys) {
 				return nil
 			}
 			// Run makes the stop event after the reload event, so with
 			// the first present the second will not come. Both may have
 			// been made since the try above: try once more.
-			if eventExists(stopEventName(d.key)) || i == 50 {
-				if signalEvent(reloadEventName(d.key)) {
+			running := slices.ContainsFunc(d.keys, func(k string) bool { return eventExists(stopEventName(k)) })
+			if running || i == 50 {
+				if signalEvents(reloadEventName, d.keys) {
 					return nil
 				}
 				return ErrNoReload

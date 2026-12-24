@@ -140,6 +140,7 @@ func (b *cocoaBackend) close() {
 	if b.dnd.out != nil {
 		b.endSession()
 	}
+	b.forgetDrop()
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -201,6 +202,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 	if b.finishOwnDrag() {
 		timeout = 0 // its events are queued
 	}
+	if b.settleDrop() {
+		timeout = 0
+	}
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
@@ -253,6 +257,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			}
 		}
 		b.finishOwnDrag()
+		b.settleDrop()
 		darwin.PoolPop(pool)
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
@@ -1433,7 +1438,7 @@ func (cw *cocoaWindow) close() {
 		cw.cur = nil
 	}
 	if b.dnd.win == cw {
-		b.dnd.win = nil
+		b.forgetDrop()
 	}
 	if b.dnd.srcWin == cw {
 		b.dnd.srcWin = nil

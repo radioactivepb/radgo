@@ -380,7 +380,8 @@ type Value struct {
 	Text                string // how the value reads, if not just the number
 }
 
-// Text is the content of a text field or area. Offsets are in bytes of
+// Text is the content of a text field or area, a terminal, or a label or
+// heading whose text can be read piece by piece. Offsets are in bytes of
 // Value; the adapter converts them to what the platform counts.
 type Text struct {
 	// Value is the whole text and Caret the caret's byte offset in it.
@@ -517,13 +518,34 @@ type Node struct {
 	Children []uint64
 	Actions  []Action
 	Value    *Value // sliders and progress bars
-	Text     *Text  // editable text (never set for RolePassword's content)
+	Text     *Text  // text to go through (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
 	// Row is which row of a list, tree or table the node is, from 1, and
 	// Rows how many there are, also counting those with no node because
 	// they are out of view; 0 when not known. Only the macOS adapter
 	// uses them. Experimental: new in 0.5.
 	Row, Rows int
+
+	// Refuses are the requests this node can't carry out although its
+	// role, states and content suggest them. A client that asks is told
+	// no, as far as the platform can say it, and OnRequest is not called.
+	// The zero value refuses nothing. The adapters refuse by themselves
+	// what is ruled out by the Disabled and ReadOnly states, by a text
+	// without Editable and by a progress bar's value.
+	//
+	// It is for these nodes above all:
+	//   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
+	//     unless the app can type and select for a client.
+	//   - RolePassword: InsertText, DeleteText and SetSelection. Keep
+	//     SetText, which password managers use.
+	//   - A slider, spin button or splitter whose value only its own keys
+	//     change: SetValue.
+	//
+	// It has no say in DoAction: leave an action out of Actions, or the
+	// Focusable state out of States, instead.
+	//
+	// Experimental: new in 0.5.
+	Refuses RequestKinds
 	// Scroll, Grid and Cell are Experimental, new in 0.4; see their
 	// types for the adapters that serve them.
 	Scroll *Scroll // set on a node that scrolls
@@ -576,6 +598,8 @@ const (
 	// without moving focus or selection. Experimental: new in 0.4; only
 	// the Windows adapter sends it.
 	ScrollIntoView
+
+	endKinds // after the last kind
 )
 
 // Request is an assistive technology's request for a node. Text offsets
@@ -615,7 +639,8 @@ type Options struct {
 	// on the adapter's goroutine on Linux and Windows and on the main
 	// thread on macOS; forward to the UI goroutine (window.App.Post).
 	// Nil drops requests; on Linux, clients are then told that a request
-	// to move the caret, select, edit, focus or act failed.
+	// to move the caret, select, edit, focus, act or set a value failed.
+	// Requests that a node refuses (Node.Refuses) do not arrive.
 	//
 	// On every platform, OnRequest and OnActive must not call the
 	// adapter's Close or Remove, and must not block waiting for the

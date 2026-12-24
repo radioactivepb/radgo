@@ -418,6 +418,8 @@ func (s *SeekBar) Access(c *AccessContext) {
 	if s.dur > 0 {
 		txt += " / " + mediaTime(s.dur, s.dur >= time.Hour)
 		c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+	} else {
+		c.Node.Refuses = a11y.KindsOf(a11y.SetValue)
 	}
 	c.Node.Value = &a11y.Value{Max: s.dur.Seconds(), Step: s.step().Seconds(), Now: s.pos.Seconds(), Text: txt}
 }

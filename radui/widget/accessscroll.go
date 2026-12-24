@@ -107,7 +107,7 @@ func (r *Root) accessReveal(w Widget, key int) {
 // laid out.
 func (r *Root) accessPart(w Widget, key int) gfx.Rect {
 	id := r.accessIDOf(w)
-	_, c := r.describeAccess(w, w.WidgetBase().WindowRect(), id)
+	_, c := r.describeAccess(w, w.WidgetBase().WindowRect(), gfx.Rect{}, id)
 	for _, v := range c.virtual {
 		if v.ID == id|uint64(uint32(key+1)) {
 			return v.Bounds

@@ -40,11 +40,18 @@ func TestCocoaDecorationsZoomE2E(t *testing.T) {
 			return f.Origin.Y + f.Size.H
 		}
 		at := top()
+		var titled darwin.Size // of the maximized content, under the title bar
 		for _, on := range []bool{false, true} {
 			cw.win.Send("performZoom:", darwin.ID(0))
 			check("zoomed", true, 0, 0)
+			if !on {
+				titled = cw.view.SendRect("frame").Size
+			}
 			w.SetDecorations(on)
 			check("title bar changed", true, 0, 0)
+			if got := cw.view.SendRect("frame").Size; (got == titled) != on {
+				t.Errorf("title bar %v: the maximized content is %v, with one it was %v", on, got, titled)
+			}
 			if on {
 				cw.win.Send("performZoom:", darwin.ID(0))
 			} else {

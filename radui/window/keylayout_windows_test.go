@@ -69,6 +69,7 @@ func TestWinKeyLayout(t *testing.T) {
 		}{
 			{'0', 0x0B, Key0, ModAlt, KeyLayout{Key0, 'à', '0', 'à', 0}},
 			{'7', 0x08, Key7, ModAlt | ModShift, KeyLayout{Key7, 'è', '7', '7', ModShift}},
+			{'2', 0x03, Key2, altgr, KeyLayout{Key2, 'é', '2', 0, altgr}}, // the dead tilde
 		}},
 	} {
 		hkl := load(l.id)

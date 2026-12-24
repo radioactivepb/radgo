@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
 	"git.radon.win/radon/radgo/radlib/cad/internal/ocs"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
@@ -122,6 +123,7 @@ type ReadOptions struct {
 	//
 	// Experimental: may change or be removed in a minor release.
 	SkipUnsupported bool
+	Expand          bool
 	// Skipped, if not nil, is where Read puts how many entities
 	// SkipUnsupported left out, by the name of their type in DXF
 	// ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
@@ -367,6 +369,7 @@ func readLimits(opt *ReadOptions) ReadOptions {
 	o.MaxObjects = limit(o.MaxObjects, DefaultMaxObjects)
 	o.MaxEntities = limit(o.MaxEntities, DefaultMaxEntities)
 	o.MaxVertices = limit(o.MaxVertices, DefaultMaxVertices)
+	o.SkipUnsupported = o.SkipUnsupported || o.Expand
 	return o
 }
 
@@ -914,7 +917,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 				n = uint64(uint32(r.rl()))
 			}
 			r.skip(int(min(n, math.MaxInt32)))
-			if f.ver < r2007 {
+			if f.ver < r2007 && !f.lim.Expand {
 				o.lacks = unsupported("entity %X has a graphic image", o.handle)
 			}
 		}
@@ -937,7 +940,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		o.ltflags = r.bb()
 		more := 0 // handles after the linetype, all hard pointers
 		if ps := r.bb(); ps == 3 {
-			if f.ver < r2007 {
+			if f.ver < r2007 && !f.lim.Expand {
 				o.lacks = unsupported("entity %X has a plot style handle", o.handle)
 			}
 			more++
@@ -955,7 +958,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		o.invis = int(r.bs())
 		o.lweight = int(r.rc())
-		if o.nolinks && o.mode != 0 {
+		if o.nolinks && o.mode != 0 && !f.lim.Expand {
 			return nil, unsupported("entity %X has implicit links", o.handle)
 		}
 		if err := o.common(); err != nil {
@@ -964,6 +967,8 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		if !o.nolinks && f.ver < R2004 {
 			o.prev = o.ref(4).h
 			o.next = o.ref(4).h
+		} else if o.nolinks && f.lim.Expand { // §20.4.1 p. 107: "major links are assumed +1, -1"
+			o.prev, o.next = o.handle-1, o.handle+1
 		}
 		if colorRef {
 			o.book = o.ref(5).h
@@ -1100,11 +1105,11 @@ func (f *rdFile) note(h href) {
 // absolute codes 0 and 2-5, whatever the code (they only say how the
 // handle owns or points); the strict test reader wants the code Write
 // uses. Relative codes (above 5, §2.13 pp. 14-15) count from the object's
-// own handle; in R2000 files they fail as unsupported.
+// own handle; in R2000 files they fail as unsupported without Expand.
 func (o *rdObj) ref(code int) href {
 	r := o.hs
 	h := r.handle()
-	if o.f.ver >= R2004 && !o.f.strict {
+	if (o.f.ver >= R2004 || o.f.lim.Expand) && !o.f.strict {
 		h = h.absolute(o.handle)
 	}
 	switch {
@@ -1499,6 +1504,7 @@ type tables struct {
 	ltypes      map[uint64]string
 	styles      map[uint64]string
 	styleHeight map[uint64]float64
+	looks       map[string]expand.Style // with Expand only: by upper-case name
 }
 
 // toDrawing decodes the header values, the tables and the model space
@@ -1614,8 +1620,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 			shape = first
 		}
 		height := m.bd()
-		m.bd() // width factor
-		m.bd() // oblique
+		look := expand.Style{Height: max(height, 0), Width: m.bd(), Oblique: deg(m.bd())}
 		m.rc() // generation
 		m.bd() // last height
 		ts.FontFile = m.tv()
@@ -1630,6 +1635,18 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		t.styles[h] = ts.Name
 		if !shape {
 			t.styleHeight[h] = height
+		}
+		if u := strings.ToUpper(ts.Name); f.lim.Expand && !shape && u != "" {
+			if !finite(look.Height, look.Width, look.Oblique) {
+				return nil, formatErr("style %q: non-finite number", ts.Name)
+			}
+			if _, ok := t.looks[u]; !ok {
+				if t.looks == nil {
+					t.looks = map[string]expand.Style{}
+				}
+				look.SHX = expand.SHXFont(ts.FontFile)
+				t.looks[u] = look
+			}
 		}
 		if ts.Name == "" || shape || strings.EqualFold(ts.Name, "Standard") {
 			continue
@@ -1727,6 +1744,12 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	var skipped map[string]int
+	if f.lim.Expand {
+		if d.Entities, skipped, err = f.expand(ms, t, d.Layers); err != nil {
+			return nil, err
+		}
+		ms = rdBlock{}
+	}
 	err = f.walk(ms, func(o *rdObj) error {
 		h := o.handle
 		if !o.entity || o.mode != 2 {
@@ -1872,6 +1895,8 @@ type rdBlock struct {
 	name                             string
 	blk, first, last, endblk, layout uint64
 	owned                            []uint64 // R2004: all its entities, in place of first and last
+	base                             [3]float64
+	xref                             bool // with Expand only: it is in another file
 }
 
 // walk calls fn for the objects of the block b, which may have lacks set, in
@@ -1935,8 +1960,8 @@ func (o *rdObj) owned(n int) []uint64 {
 	return hs
 }
 
-// blockRecord reads the BLOCK HEADER h of model or paper space (§20.4.52
-// pp. 158-160).
+// blockRecord reads the BLOCK HEADER h of model or paper space, or with Expand
+// of any block (§20.4.52 pp. 158-160).
 func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	br, err := f.obj(h, typeBlockHeader)
 	if err != nil {
@@ -1944,34 +1969,37 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	}
 	m := br.main
 	b.name = br.tableEntry(f.hv("BLOCK_CONTROL"))
-	for i := 0; i < 5; i++ {
-		m.bit()
-	}
+	m.bit() // anonymous
+	m.bit() // has attribute definitions
+	xref := m.bit()
+	xref = m.bit() || xref // an overlaid one
+	m.bit()                // loaded
+	b.xref = xref && f.lim.Expand
 	owned := 0
-	if f.ver >= R2004 {
+	if f.ver >= R2004 && !b.xref { // PROVENANCE.md, "Drawings of AutoCAD 2007 and later"
 		owned = int(m.bl())
 	}
-	m.bd3r() // base point
+	b.base = m.bd3r()
 	m.text() // xref path
 	inserts := 0
 	for m.rc() != 0 && m.err == nil {
 		inserts++
 	}
 	m.text() // description
-	m.raw(int(m.bl()))
+	m.skip(int(m.bl()))
 	if f.ver >= r2007 {
 		m.bs()  // insert units
 		m.bit() // explodable
 		m.rc()  // scaling
 	}
-	if inserts != 0 && m.err == nil && f.ver < r2007 {
+	if inserts != 0 && m.err == nil && f.ver < r2007 && !f.lim.Expand {
 		return b, unsupported("block record %X with insert count", h)
 	}
 	br.ref(5) // NULL
 	b.blk = br.ref(3).h
 	if f.ver >= R2004 {
 		b.owned = br.owned(owned)
-	} else {
+	} else if !b.xref {
 		b.first = br.ref(4).h
 		b.last = br.ref(4).h
 	}
@@ -2214,7 +2242,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		if m.err != nil {
 			break
 		}
-		if rational || weights {
+		if (rational || weights) && !f.lim.Expand {
 			return nil, unsupported("rational SPLINE")
 		}
 		if nk < 0 || nc < 0 || nk > m.left()/2 || nc > m.left()/6 {
@@ -2234,6 +2262,9 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 				return nil, unsupported("SPLINE out of the XY plane")
 			}
 			s.ControlPoints = append(s.ControlPoints, drawing.Point{X: p[0], Y: p[1]})
+			if weights {
+				m.bd()
+			}
 		}
 		e = s
 	case o.typ == typeText:
@@ -2543,10 +2574,10 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Pol
 		return nil, unsupported("LWPOLYLINE with vertex identifiers")
 	case (planar(thickness, at.ext) != nil || at.z != 0) && !loose:
 		return nil, unsupported("LWPOLYLINE out of the XY plane")
-	case n == 0:
+	case n == 0 && !f.lim.Expand:
 		return nil, unsupported("LWPOLYLINE without vertices")
 	// The first point takes 128 bits, each other one 4 or more.
-	case n < 0 || n-1 > (o.end-m.p-128)/4:
+	case n < 0 || n > 0 && n-1 > (o.end-m.p-128)/4:
 		return nil, formatErr("LWPOLYLINE of %d vertices", n)
 	case bulges != 0 && bulges != n || widths != 0 && widths != n || ids != 0 && ids != n:
 		return nil, formatErr("LWPOLYLINE of %d vertices, %d bulges, %d identifiers and %d widths", n, bulges, ids, widths)
@@ -2638,6 +2669,9 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	if at.ext != worldZ && !loose {
 		return nil, unsupported("HATCH out of the XY plane")
 	}
+	if !solid && f.lim.Expand {
+		return nil, unsupported("pattern-filled HATCH")
+	}
 	if (!solid || assoc) && !loose {
 		return nil, unsupported("pattern-filled or associative HATCH")
 	}
@@ -2652,6 +2686,20 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	pixel, bounds := false, 0
 	for i := 0; i < np && m.err == nil; i++ {
 		fl := m.bl()
+		if fl&2 == 0 && f.lim.Expand && m.err == nil {
+			loop, err := f.hatchEdges(m)
+			if err != nil {
+				return nil, err
+			}
+			nb, err := f.hatchSources(o, bounds)
+			if err != nil {
+				return nil, err
+			}
+			bounds += nb
+			pixel = pixel || fl&4 != 0
+			h.Loops = append(h.Loops, loop)
+			continue
+		}
 		bulges := m.bit()
 		closed := m.bit()
 		ns := int(m.bl())
@@ -2668,7 +2716,7 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 		if ns < 0 || ns > m.left()/128 {
 			return nil, formatErr("hatch path segments %d", ns)
 		}
-		if ns < 2 {
+		if ns < 2 && !f.lim.Expand {
 			// Write never stores one; refusing it also keeps the
 			// path count from costing memory the data does not.
 			return nil, unsupported("HATCH path with %d vertices", ns)
@@ -2686,13 +2734,9 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 			}
 			loop = append(loop, v)
 		}
-		nb := int(m.bl())
-		if nb != 0 && !loose && m.err == nil {
-			return nil, unsupported("HATCH with boundary objects")
-		}
-		// Each is a handle, 8 bits or more.
-		if nb < 0 || nb > o.hs.left()/8-bounds {
-			return nil, formatErr("hatch path with %d boundary objects", nb)
+		nb, err := f.hatchSources(o, bounds)
+		if err != nil {
+			return nil, err
 		}
 		bounds += nb
 		pixel = pixel || fl&4 != 0
@@ -2722,6 +2766,20 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	return h, nil
 }
 
+// hatchSources reads the count of the objects that a path of a HATCH comes
+// from; before is how many the paths before it have.
+func (f *rdFile) hatchSources(o *rdObj, before int) (int, error) {
+	n := int(o.main.bl())
+	if n != 0 && !f.lim.SkipUnsupported && o.main.err == nil {
+		return 0, unsupported("HATCH with boundary objects")
+	}
+	// Each is a handle, 8 bits or more.
+	if n < 0 || n > o.hs.left()/8-before {
+		return 0, formatErr("hatch path with %d boundary objects", n)
+	}
+	return n, nil
+}
+
 // skipPattern skips the pattern of a HATCH that is not solid (§20.4.75
 // p. 190).
 func (r *bitReader) skipPattern() {
@@ -2744,22 +2802,19 @@ var cp1252 = textenc.Lookup("windows-1252")
 // decodeString decodes a stored string: bytes outside ASCII as
 // Windows-1252, then \U+XXXX escapes (four hex digits, with surrogate
 // pairs joined), as cad/dxf reads R2000 strings.
-func decodeString(v string) string {
-	ascii := true
+func decodeString(v string) string { return expandEscapes(cp1252Text(v)) }
+
+// cp1252Text decodes the bytes of a stored string.
+func cp1252Text(v string) string {
 	for i := 0; i < len(v); i++ {
 		if v[i] >= utf8.RuneSelf {
-			ascii = false
-			break
+			if cp1252 != nil {
+				return cp1252.DecodeString([]byte(v))
+			}
+			return strings.ToValidUTF8(v, "\uFFFD")
 		}
 	}
-	if !ascii {
-		if cp1252 != nil {
-			v = cp1252.DecodeString([]byte(v))
-		} else {
-			v = strings.ToValidUTF8(v, "�")
-		}
-	}
-	return expandEscapes(v)
+	return v
 }
 
 // expandEscapes replaces the \U+XXXX escapes in v.

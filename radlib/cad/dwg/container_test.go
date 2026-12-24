@@ -111,7 +111,7 @@ func TestContainerRoundTrip(t *testing.T) {
 // raw is an R2004 file taken apart, so that a test can change one thing and
 // put it together with every checksum right.
 type raw struct {
-	t       *testing.T
+	t       testing.TB
 	b       []byte
 	data    []byte   // file header data
 	pageMap []uint32 // number and size of each page
@@ -119,7 +119,7 @@ type raw struct {
 	done    []byte // the file, if a test made it
 }
 
-func takeApart(t *testing.T, b []byte) *raw {
+func takeApart(t testing.TB, b []byte) *raw {
 	t.Helper()
 	r := &raw{t: t, b: bytes.Clone(b), data: bytes.Clone(b[fileDataAt : fileDataAt+fileDataSize])}
 	maskFileData(r.data)

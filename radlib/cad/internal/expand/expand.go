@@ -105,6 +105,18 @@ type Expander struct {
 	lines int // of MText
 }
 
+// Layers indexes the layers of a drawing for [Expander.Layers]. The first of
+// a name counts.
+func Layers(ls []drawing.Layer) map[string]*drawing.Layer {
+	m := make(map[string]*drawing.Layer, len(ls))
+	for i := range ls {
+		if n := strings.ToUpper(ls[i].Name); m[n] == nil {
+			m[n] = &ls[i]
+		}
+	}
+	return m
+}
+
 // context is what a placed block takes from its insert.
 type context struct {
 	style drawing.Style // of the insert, resolved

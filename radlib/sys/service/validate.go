@@ -56,6 +56,11 @@ func checkText(field, s string, max int) error {
 		if isControl(r) {
 			return cfgErr(field, "holds a control character or line break")
 		}
+		// U+FDD0 to U+FDEF and the last two of each plane: systemd and
+		// XML refuse them.
+		if r&0xFFFE == 0xFFFE || r >= 0xFDD0 && r <= 0xFDEF {
+			return cfgErr(field, "holds a Unicode noncharacter")
+		}
 	}
 	return nil
 }

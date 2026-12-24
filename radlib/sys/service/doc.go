@@ -106,7 +106,10 @@
 // Type=exec, or Type=notify with Config.Notify; StartAuto enables it for
 // default.target (User) or multi-user.target (System). Config.Listen
 // writes <Name>.socket, which Install enables and starts; all its
-// sockets share one name. A user service runs only while the user is
+// sockets share one name, and it stops and restarts with the service
+// (PartOf). A reinstall that changes an address while the service runs
+// takes effect when the service restarts; if the program ends by itself
+// first, Start opens the new address. A user service runs only while the user is
 // logged in (no lingering). As root, User scope returns ErrUnsupported:
 // use System. Run speaks sd_notify; InheritedSockets reads
 // systemd socket activation; NewLogHandler writes to journald. On a

@@ -545,7 +545,7 @@ The result keeps the tables that rendering needs (outlines, metrics and hinting 
 func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error)
 ```
 
-SubsetInstance is SubsetRenumbered for the instance f of a variable font (see Instance): the result is a static TrueType font whose glyph i draws order[i] as f does, with f's advance. Composite glyphs are written as plain outlines, so no glyphs are appended, and the hinting programs are left out. The names and the tables OS/2 and hhea stay the default instance's.
+SubsetInstance is SubsetRenumbered for the instance f of a variable font (see Instance): the result is a static TrueType font whose glyph i draws order[i] as f does, with f's advance. Composite glyphs are written as plain outlines, so no glyphs are appended, and the hinting programs are left out. A glyph that cannot be read draws nothing. The names and the tables OS/2 and hhea stay the default instance's.
 
 It returns an error wrapping ErrUnsupported for a font without TrueType outlines.
 

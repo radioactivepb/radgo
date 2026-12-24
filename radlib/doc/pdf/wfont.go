@@ -94,10 +94,14 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 // AddFont is LoadFont for a font already parsed, such as one found with
 // font/sysfont or shared with a font/shape.Font. An instance of a variable
 // TrueType font (see sfnt.Font.Instance) is embedded as a font of its own
-// with the instance's outlines and widths.
+// with the instance's outlines and widths; an instance of a font with CFF
+// outlines cannot be, and the error wraps errors.ErrUnsupported.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
+	}
+	if sf.NormalizedCoords() != nil && !sf.HasTable("glyf") {
+		return nil, fmt.Errorf("pdf: embedding an instance of a CFF font: %w", errors.ErrUnsupported)
 	}
 	if sf.HasTable("CFF2") && !sf.HasTable("CFF ") {
 		// font/sfnt cannot subset CFF2 (variable) outlines; callers

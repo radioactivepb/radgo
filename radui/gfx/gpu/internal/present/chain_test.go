@@ -863,3 +863,86 @@ func TestTimeline(t *testing.T) {
 	go func() { time.Sleep(20 * time.Millisecond); m.Set(1, -1) }()
 	any(5*time.Second, true)
 }
+
+// Parts put textures at other places in a picture: each stale pixel is
+// copied once, from where its part has it.
+func TestCopyParts(t *testing.T) {
+	f := newFixture(t, true, false)
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{3}})
+	size := image.Pt(20, 16)
+	p := f.get(size)
+	// A content of a texture of its own, at (3, 5), and a border around it
+	// from a texture as large as the picture.
+	at := image.Rect(3, 5, 17, 13)
+	content, border := &fakeTexture{size: at.Size()}, &fakeTexture{size: size}
+	parts := []Part{
+		{Texture: content, From: image.Rectangle{Max: at.Size()}, At: at.Min},
+		{Texture: border, From: image.Rect(0, 0, 20, 5), At: image.Pt(0, 0)},
+		{Texture: border, From: image.Rect(0, 5, 3, 13), At: image.Pt(0, 5)},
+		{Texture: border, From: image.Rect(17, 5, 20, 13), At: image.Pt(17, 5)},
+		{Texture: border, From: image.Rect(0, 13, 20, 16), At: image.Pt(0, 13)},
+	}
+	check := func(damage []image.Rectangle, want func(image.Point) bool) {
+		t.Helper()
+		var fr device.Frame
+		f.chain.Copy(&fr, p, damage, parts...)
+		got := map[image.Point]int{}
+		for _, o := range fr.Ops {
+			by := image.Point{}
+			if o.Copy.Src == content {
+				by = at.Min
+			}
+			if o.Copy.Dst != p.Texture.Texture || o.Copy.At != o.Copy.Rect.Min.Add(by) {
+				t.Errorf("copy %+v", o.Copy)
+			}
+			r := o.Copy.Rect.Add(by)
+			if inside := r.In(at); inside != (o.Copy.Src == content) {
+				t.Errorf("%v comes from the wrong texture", r)
+			}
+			for y := r.Min.Y; y < r.Max.Y; y++ {
+				for x := r.Min.X; x < r.Max.X; x++ {
+					got[image.Pt(x, y)]++
+				}
+			}
+		}
+		for y := range size.Y {
+			for x := range size.X {
+				q := image.Pt(x, y)
+				n := 0
+				if want(q) {
+					n = 1
+				}
+				if got[q] != n {
+					t.Errorf("damage %v: %v copied %d times, want %d", damage, q, got[q], n)
+					return
+				}
+			}
+		}
+		if err := f.chain.Attach(p, nil); err != nil {
+			t.Fatal(err)
+		}
+		p.release()
+	}
+	// A new picture is stale all over.
+	check(nil, func(image.Point) bool { return true })
+	// Across the corner of the content, and two that overlap.
+	for _, damage := range [][]image.Rectangle{
+		{image.Rect(1, 2, 7, 9)},
+		{image.Rect(10, 10, 19, 15), image.Rect(12, 11, 30, 30)},
+		{},
+	} {
+		var bounds []image.Rectangle
+		for _, r := range damage {
+			bounds = append(bounds, r.Intersect(image.Rectangle{Max: size}))
+		}
+		if len(bounds) == 2 {
+			bounds = []image.Rectangle{bounds[0].Union(bounds[1])} // they become one
+		}
+		check(damage, func(q image.Point) bool {
+			return slices.ContainsFunc(bounds, func(r image.Rectangle) bool { return q.In(r) })
+		})
+		if p = f.next(size); p == nil {
+			t.Fatal("the picture didn't come back")
+		}
+	}
+}

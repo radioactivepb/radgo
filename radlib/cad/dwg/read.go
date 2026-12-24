@@ -113,7 +113,8 @@ type ReadOptions struct {
 	// Still left out are hatches bounded by edges instead of polylines, as in
 	// cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
 	// fewer than two, rational splines, and splines that the file stores as fit
-	// points only. So are curve-fit POLYLINEs; cad/dxf reads no POLYLINE.
+	// points only. So are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
+	// its Expand only.
 	//
 	// A damaged file is still ErrFormat, and what
 	// concerns the whole file still ErrUnsupported: its version,
@@ -123,12 +124,34 @@ type ReadOptions struct {
 	//
 	// Experimental: may change or be removed in a minor release.
 	SkipUnsupported bool
-	Expand          bool
+	// Expand also reads what CAD programs keep in blocks and in entity types
+	// that cad/drawing doesn't model, as entities that it does model: see
+	// "Expanding" at [Read]. The result is that of cad/dxf's Read with its
+	// Expand, but for what is said there.
+	//
+	// Expand includes SkipUnsupported: what cannot be shown even so is left
+	// out and counted in Skipped, and setting both is the same as Expand
+	// alone. It is off by default because the drawing then no longer says
+	// what was a block or a dimension.
+	//
+	// Every copy of a block counts, with all in it, against MaxEntities and
+	// MaxVertices. MaxEntities also limits the blocks that are read, with their
+	// entities, and the work: a file whose copies hold more than four times as
+	// many things to look at is ErrTooLarge even if they give no entity. The
+	// cap on vertices that grows with the file limits what is read from it,
+	// not the copies.
+	//
+	// Experimental: may change or be removed in a minor release.
+	Expand bool
 	// Skipped, if not nil, is where Read puts how many entities
-	// SkipUnsupported left out, by the name of their type in DXF
+	// SkipUnsupported or Expand left out, by the name of their type in DXF
 	// ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
 	// "type" and its number): a new map, or nil if there were none.
-	// A POLYLINE counts once, without its vertices.
+	// A POLYLINE counts once, without its vertices. With Expand, entities in
+	// blocks count once for each copy of the block, invisible entities and
+	// attribute definitions in blocks do not count, DIMENSION stands for all
+	// kinds of dimension, and a file with more than 256 types has the rest
+	// under "other".
 	// Read sets it only when it returns a drawing, so set it to nil before
 	// Read uses the options again, and do not use options with Skipped in two
 	// calls at once. The names of types that other programs made come from
@@ -226,7 +249,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // relative handle references in an R2000 file. Files from
 // other programs commonly hold some of these;
 // [ReadOptions].SkipUnsupported projects such entities on the XY plane, simplifies
-// them or leaves them out instead, as cad/dxf's Read does. Read returns an error
+// them or leaves them out instead, as cad/dxf's Read does, and Expand also reads
+// blocks and more types. Read returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
 // too, and an object of a file from R2004 on that two blocks or polylines, or one
@@ -261,6 +285,59 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // seeds), and every checksum of the pages of a file from R2004 on; the object map CRCs,
 // and the class section CRC of R2000, are not, because the
 // spec does not give theirs (see PROVENANCE.md).
+//
+// # Expanding
+//
+// With [ReadOptions].Expand, Read also takes the following, in the place
+// they have in the file, as cad/dxf's Read does with its Expand:
+//
+//   - INSERT and MINSERT: the entities of the block, with the insert's scales
+//     (which may differ in x and y), rotation, mirroring, array and nested
+//     blocks, and its ATTRIB texts. ByBlock colours, linetypes and lineweights
+//     become the insert's, and entities on layer 0 come on the insert's
+//     layer. If that layer is frozen, all of the block comes on it.
+//     The clipping of an insert (XCLIP) is not looked at: all of the
+//     block shows. Inserts of an external reference are left out.
+//   - All kinds of dimension, and tables: the block that holds their picture.
+//   - MTEXT, and from R2018 on attributes of several lines: one Text for
+//     each line. The height, width, slant and colour codes at the start of a line
+//     count for all of it; other formatting is dropped, fractions read as
+//     1/2, and columns as one. Where the text wraps by itself, Read
+//     estimates the breaks, because it has no fonts.
+//   - POLYLINE, in two dimensions with bulges and in three as its
+//     projection, also with a curve fit, as the points of the curve;
+//     meshes are left out.
+//   - LEADER: its line, without the arrowhead, and straight also where it
+//     is a spline.
+//   - SOLID and TRACE: a solid Hatch. 3DFACE: its visible edges.
+//   - POINT: a Line without length.
+//   - ATTDEF outside of blocks: its tag, as CAD programs show it.
+//   - HATCH with a boundary of lines and circular arcs, if it is solid. A
+//     hatch with a pattern, which SkipUnsupported alone reads as if it were
+//     solid, is left out.
+//   - Rational SPLINEs, without their weights, as in cad/dxf.
+//
+// Invisible entities are skipped. Left out are, among others, XLINE and
+// RAY, which have no end, MULTILEADER, MLINE, images, solids and everything
+// in a tilted plane where the projection cannot be kept, such as inserts and
+// text. The variable ATTMODE, which hides or shows all attributes, is not
+// looked at.
+//
+// The same drawing saved as DXF gives the same entities, but for what only
+// one of the files holds: the short last line of a LEADER beside its text and
+// the points of a SPLINE stored as fit points only (which DWG has not, so that
+// spline is left out) are in the DXF; the size of the text in table cells can differ,
+// because the DWG says it more exactly; and the start of aligned text and the
+// width of fitted text are what the program that saved the file worked out.
+//
+// A block is read when something shows it, so damage in one that nothing
+// shows is not noticed, and it does not count against MaxEntities. An
+// insert that names no block is left out; one whose block is no block of the file
+// is ErrFormat. In R2000 and R2004 files Expand also takes common fields that
+// are ErrUnsupported otherwise, because they come with blocks: counts of
+// inserts, entities linked in short form or by relative handles, proxy
+// graphics and plot style handles. These follow the specification and have
+// not been tried on R2000 files that AutoCAD saved.
 //
 // Read reads all of r into memory first. It is safe for concurrent
 // use.

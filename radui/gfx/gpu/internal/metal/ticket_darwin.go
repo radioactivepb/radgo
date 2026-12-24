@@ -1,0 +1,111 @@
+//go:build arm64
+
+package metal
+
+import (
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/objc"
+)
+
+// ticket is a [device.Ticket]. The card raises the device's event to the
+// frame's number when it is done. It doesn't do that for a frame that it
+// gave up, so the command buffer is asked too.
+type ticket struct {
+	d     *Device
+	value uint64 // of the event
+
+	mu            sync.Mutex
+	event, buffer objc.ID // held, 0 when they aren't needed any more
+	done          bool
+	err           error // why the card gave the frame up
+	waiting       int   // goroutines that use event and buffer
+}
+
+// turn is how long a wait for the event lasts before the command buffer and
+// the device are asked.
+const turn = 50 * time.Millisecond
+
+func (t *ticket) Done() bool { return t.Wait(0) }
+
+func (t *ticket) Wait(timeout time.Duration) bool {
+	end := time.Now().Add(timeout)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.done {
+		return true
+	}
+	t.waiting++
+	t.mu.Unlock()
+	var done bool
+	var err error
+	for {
+		if done, err = t.look(); done {
+			break
+		}
+		left := time.Until(end)
+		if timeout <= 0 || left <= 0 {
+			break
+		}
+		ms := (min(left, turn) + time.Millisecond - 1) / time.Millisecond
+		t.event.SendBool("waitUntilSignaledValue:timeoutMS:", t.value, uint64(ms))
+	}
+	t.mu.Lock()
+	t.waiting--
+	if done && !t.done {
+		t.done, t.err = true, err
+	}
+	t.tidy()
+	return t.done
+}
+
+// look reports whether the frame is done, or the device lost. The error
+// says why the card gave the frame up.
+func (t *ticket) look() (done bool, err error) {
+	if t.d.Err() != nil || t.event.SendUint("signaledValue") >= t.value {
+		return true, nil
+	}
+	switch t.d.drawStatus(t.buffer) {
+	case statusCompleted:
+		return true, nil
+	case statusError:
+		pooled(func() { err = nsError(t.buffer.Send("error"), "the card gave a frame up") })
+		return true, err
+	}
+	return false, nil
+}
+
+// failed returns why the card gave the frame up, or nil.
+func (t *ticket) failed() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
+}
+
+// scheduled waits until the card's driver has taken the frame over. From
+// then on others who use an IOSurface that it draws on wait for it.
+func (t *ticket) scheduled() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.done {
+		return
+	}
+	t.waiting++
+	t.mu.Unlock()
+	t.buffer.Send("waitUntilScheduled")
+	t.mu.Lock()
+	t.waiting--
+	t.tidy()
+}
+
+// tidy lets go of the objects when nobody needs them.
+func (t *ticket) tidy() {
+	if t.done && t.waiting == 0 && t.buffer != 0 {
+		pooled(func() {
+			t.event.Release()
+			t.buffer.Release()
+		})
+		t.event, t.buffer = 0, 0
+	}
+}

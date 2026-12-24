@@ -23,6 +23,7 @@ type wlClipFake struct {
 	selected uint32              // the source of the last set_selection
 	offered  map[string][]byte   // another client's offer, by type
 	huge     string              // a type served without end
+	hold     chan struct{}       // if set, data goes out once it is closed
 }
 
 func newWlClipFake(t *testing.T) *wlClipFake {
@@ -69,11 +70,14 @@ func (c *wlClipFake) hook(s *wlFake, iface string, id uint32, op uint16, a []byt
 			fd := s.takeFD()
 			c.mu.Lock()
 			data, ok := c.offered[m]
-			huge := m == c.huge
+			huge, hold := m == c.huge, c.hold
 			c.mu.Unlock()
 			f := os.NewFile(uintptr(fd), "offer")
 			go func() {
 				defer f.Close()
+				if hold != nil {
+					<-hold
+				}
 				if huge {
 					chunk := make([]byte, 1<<20)
 					for {

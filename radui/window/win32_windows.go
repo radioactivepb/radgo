@@ -14,6 +14,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
 // The Windows backend: one process-wide window class whose window
@@ -140,6 +141,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
+// GetMessageTime is when the message being handled was posted, in
+// milliseconds since the system started; radlib has no wrapper.
+var procGetMessageTime = win32.NewDLL("user32.dll").Proc("GetMessageTime")
+
 type winBackend struct {
 	app     *App
 	inst    win32.HINSTANCE
@@ -149,6 +154,10 @@ type winBackend struct {
 	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
+	clock   msClock // of scroll events
+
+	renderers  renderDisplays[render.Display]
+	renderWake chan struct{} // a Renderer may be ready (winrender_windows.go)
 
 	focus    *winWindow
 	keysDown []keyDown
@@ -221,7 +230,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	if procErr != nil {
 		return nil, procErr
 	}
-	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}, ui: ui}
+	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}, ui: ui, renderWake: make(chan struct{}, 1)}
 	ui.pump = b.pump
 	h, err := createWindow(&msgWindow{b}, func(tok uintptr) (win32.HWND, error) {
 		return win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, tok)
@@ -260,6 +269,7 @@ func (b *winBackend) close() {
 	for len(b.windows) > 0 {
 		b.windows[0].close()
 	}
+	b.renderers.close()
 	b.freeCustomCursors()
 	b.cancelDrag()
 	b.drops.remove() // the files of drops and drags out
@@ -315,6 +325,7 @@ func (b *winBackend) ready() (next time.Duration, ok bool) {
 	now := time.Now()
 	next = b.ui.wait.left(now)
 	for _, ww := range b.windows {
+		ww.pollRender()
 		if !ww.frameWait {
 			continue
 		}
@@ -362,6 +373,8 @@ type winWindow struct {
 	fbW, fbH  int
 	presented bool
 
+	gpu winRender // winrender_windows.go
+
 	frameWait bool
 	nextFrame time.Time
 	interval  time.Duration
@@ -386,6 +399,7 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+	ownerDown  bool // hidden by Windows while its owner is minimized
 
 	// Input methods (ime_windows.go), UI thread only.
 	ime   imeGate        // whether the input method is attached
@@ -442,7 +456,11 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if b.desk != nil {
 		b.desk.styleWindow(ww)
 	}
-	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
+	show := int32(win32.SW_SHOWNORMAL)
+	if o.Maximized {
+		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
+	}
+	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
@@ -490,6 +508,7 @@ func (ww *winWindow) syncState() {
 		Fullscreen: ww.fullscreen,
 		Minimized:  win32.IsIconic(ww.hwnd),
 	})
+	ww.w.setSuspended(win32.IsIconic(ww.hwnd) || ww.ownerDown)
 }
 
 // pos converts client pixels to logical coordinates.
@@ -533,9 +552,10 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	case win32.WM_PAINT:
 		var ps win32.PaintStruct
 		dc := win32.BeginPaint(h, &ps)
+		painted := ww.repaint(dc)
 		ww.paint(dc)
 		win32.EndPaint(h, &ps)
-		if ww.presented {
+		if ww.presented || painted {
 			w.frameReady = true // the last frame was put back
 		} else {
 			w.wantFrame()
@@ -543,11 +563,18 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case win32.WM_SIZE:
 		ww.sync()
+		ww.cover()
 		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
+	case wmShowWindow:
+		if down := winOwnerDown(ww.ownerDown, lp); down != ww.ownerDown {
+			ww.ownerDown = down
+			w.setSuspended(down || win32.IsIconic(h))
+		}
+		return 0, false // DefWindowProc hides or shows it
 	case win32.WM_ENTERSIZEMOVE:
 		if !ww.sizeMove {
-			ww.sizeMove = true
+			ww.sizeMove, ww.gpu.hasEdge = true, false
 			b.modal++
 			ms := uint32(max(ww.interval.Milliseconds(), 1))
 			_ = win32.SetTimer(h, modalTimer, ms) // without it the app draws only on WM_SIZE
@@ -680,7 +707,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		p := win32.ScreenToClient(h, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
 		x, y := ww.pos(p.X, p.Y)
 		v := float64(d) / win32.WHEEL_DELTA
-		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods()}
+		t, _, _ := procGetMessageTime.Call() // of the message being handled
+		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods(), Time: b.clock.at(uint32(t))}
 		if msg == win32.WM_MOUSEWHEEL {
 			ev.DY = -v // the wheel turned away from the user scrolls up
 		} else {
@@ -735,7 +763,12 @@ func (ww *winWindow) paint(dc win32.HDC) {
 	if len(rs) == 0 {
 		return
 	}
-	brush, err := win32.CreateSolidBrush(edgeColor(ww.surf))
+	fillRects(dc, rs, edgeColor(ww.surf))
+}
+
+// fillRects fills rects of left, top, right and bottom.
+func fillRects(dc win32.HDC, rs [][4]int, color uint32) {
+	brush, err := win32.CreateSolidBrush(color)
 	if err != nil {
 		return
 	}
@@ -861,29 +894,7 @@ func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
 	}
-	id := uint16(win32.IDC_ARROW)
-	switch ww.cursor {
-	case CursorText:
-		id = win32.IDC_IBEAM
-	case CursorPointer:
-		id = win32.IDC_HAND
-	case CursorCrosshair:
-		id = win32.IDC_CROSS
-	case CursorMove:
-		id = win32.IDC_SIZEALL
-	case CursorWait:
-		id = win32.IDC_WAIT
-	case CursorNotAllowed:
-		id = win32.IDC_NO
-	case CursorResizeEW:
-		id = win32.IDC_SIZEWE
-	case CursorResizeNS:
-		id = win32.IDC_SIZENS
-	case CursorResizeNESW:
-		id = win32.IDC_SIZENESW
-	case CursorResizeNWSE:
-		id = win32.IDC_SIZENWSE
-	}
+	id := cursorTable[resolveCursor(ww.cursor, func(c Cursor) bool { return cursorTable[c].idc != 0 })].idc
 	c, _ := win32.LoadCursor(0, win32.MakeIntResource(id))
 	b.cursors[ww.cursor] = c
 	return c
@@ -903,6 +914,7 @@ func (ww *winWindow) setTitle(t string) { win32.SetWindowText(ww.hwnd, t) }
 // --- framebuffer ---
 
 func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
+	stopRender(ww)
 	fw, fh := ww.w.FramebufferSize()
 	fw, fh = max(fw, 1), max(fh, 1)
 	if ww.surf != nil && ww.fbW == fw && ww.fbH == fh {
@@ -963,8 +975,13 @@ func (ww *winWindow) previousFrame() *gfx.Surface {
 }
 
 func (ww *winWindow) present(damage []gfx.Rect) error {
+	ww.gpu.wanted, ww.gpu.asked = ww.gpu.asked, false
 	if ww.popup != nil {
 		return ww.presentPopup()
+	}
+	if ww.gpu.canvas != nil {
+		ww.presentRender(damage)
+		return nil
 	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
@@ -974,7 +991,7 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 	if dc == 0 {
 		return errors.New("window: GetDC failed")
 	}
-	if damage == nil || !ww.presented {
+	if damage == nil || !ww.presented || ww.gpu.fresh {
 		win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
 	} else {
 		s := ww.w.scale
@@ -989,12 +1006,17 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		}
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
-	ww.presented = true
+	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
+	ww.wait()
+	return nil
+}
+
+// wait has the next frame wait for its time.
+func (ww *winWindow) wait() {
 	if !ww.frameWait {
 		ww.frameWait = true
 		ww.nextFrame = time.Now().Add(ww.interval)
 	}
-	return nil
 }
 
 func (ww *winWindow) pending() bool { return ww.frameWait }
@@ -1010,6 +1032,7 @@ func (ww *winWindow) close() {
 	if d := b.drag; d != nil && d.ww == ww {
 		b.cancelDrag()
 	}
+	stopRender(ww)
 	ww.freeDIB()
 	if ww.memDC != 0 {
 		win32.DeleteDC(ww.memDC)
@@ -1028,6 +1051,13 @@ func (ww *winWindow) close() {
 			b.windows = append(b.windows[:i], b.windows[i+1:]...)
 			break
 		}
+	}
+	if ww.w.renderer != nil {
+		left := make([]*Window, 0, len(b.windows))
+		for _, x := range b.windows {
+			left = append(left, x.w)
+		}
+		b.renderers.drop(ww.w.renderer, left)
 	}
 }
 

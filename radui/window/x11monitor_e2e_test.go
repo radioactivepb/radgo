@@ -38,6 +38,11 @@ func TestX11MonitorE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ctl.Close() }) // after the cleanups below
+	// Xwayland reports the compositor's outputs as modes with timings
+	// (59.9 Hz, say) and lets no client change them.
+	if x, err := ctl.QueryExtension("XWAYLAND"); err == nil && x.Present {
+		t.Skip("Xwayland: the test needs modes it can set, as on Xvfb or Xephyr")
+	}
 	rr, err := ctl.NewRandR()
 	if err != nil {
 		t.Skipf("no RandR 1.2: %v", err)

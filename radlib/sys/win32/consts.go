@@ -249,6 +249,7 @@ const (
 	IDC_NO          = 32648
 	IDC_HAND        = 32649
 	IDC_APPSTARTING = 32650
+	IDC_HELP        = 32651
 
 	IDI_APPLICATION = 32512
 )

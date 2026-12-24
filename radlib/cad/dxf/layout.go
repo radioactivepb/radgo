@@ -22,8 +22,8 @@ type sheet struct {
 // prepareSheets names the sheets. A name that is empty, taken or "Model"
 // gets a number.
 func (w *writer) prepareSheets() {
-	store := func(s string, max int) string { return strings.TrimSpace(w.enc(s, max, max)) }
-	for i, n := range isheet.Names(w.d.Layouts, store, new(parser).text) {
+	store := func(s string, max int) string { return trimName(w.enc(s, max, max)) }
+	for i, n := range isheet.Names(w.d.Layouts, store, new(parser).name) {
 		w.sheets = append(w.sheets, sheet{name: n, l: &w.d.Layouts[i]})
 	}
 	if len(w.sheets) == 0 {
@@ -142,8 +142,12 @@ func (w *writer) layoutObject(h, name, br string, flag, tab int, s *sheet) {
 	w.pair(148, 0.0)
 	w.pair(149, 0.0)
 	w.pair(100, "AcDbLayout")
-	w.pair(1, w.text(name))
-	w.pair(70, 1)
+	w.pair(1, name) // in its stored form
+	if tab == 0 {   // 1 is $PSLTSCALE for this tab, which the header sets to 0
+		w.pair(70, 1)
+	} else {
+		w.pair(70, 0)
+	}
 	w.pair(71, tab)
 	w.pair(10, 0.0)
 	w.pair(20, 0.0)
@@ -273,7 +277,7 @@ func (p *parser) layout(rec []pair) error {
 	for _, g := range rec[at:] {
 		switch g.code {
 		case 1:
-			l.Name = p.text(g.val)
+			l.Name = p.name(g.val)
 		case 330:
 			l.br = handleKey(g.val)
 		}

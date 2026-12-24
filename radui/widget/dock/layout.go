@@ -92,8 +92,8 @@ type Node struct {
 	// are dropped, and without Options.AutoHide the list is ignored.
 	Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
 	// Edge is the side of the strip that shows Unpinned: Start, End or
-	// Bottom. Zero lets the Dock choose by where the group is. Ignored
-	// when Unpinned is empty.
+	// Bottom; another side is ErrBadLayout. Zero lets the Dock choose
+	// by where the group is. It has no effect when Unpinned is empty.
 	Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 
@@ -112,9 +112,10 @@ type Float struct {
 }
 
 // Layout is where every panel of a Dock is: docked in Root (pinned, or
-// auto-hidden: Node.Unpinned), floating, or closed. Get it with Dock.Layout, keep it with the app's settings
-// and give it back to Dock.SetLayout at the next start. It is plain
-// data with toml (and json) tags, as widget.SavedState is.
+// auto-hidden: Node.Unpinned), floating, or closed. Get it with
+// Dock.Layout, keep it with the app's settings and give it back to
+// Dock.SetLayout at the next start. It is plain data with toml (and
+// json) tags, as widget.SavedState is.
 //
 // The zero Layout has no panels docked.
 type Layout struct {

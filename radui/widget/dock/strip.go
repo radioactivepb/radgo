@@ -93,10 +93,10 @@ func (d *Dock) focusedStripTab() *stripTab {
 // left reports whether side's strip is at the left.
 func (d *Dock) left(side Side) bool { return (side == Start) != (d.Direction() == widget.DirRTL) }
 
-// stripSize returns a strip's thickness.
+// stripSize returns a strip's thickness; 0 with no strip.
 func (d *Dock) stripSize() float64 {
 	t := d.Theme()
-	if t == nil {
+	if t == nil || d.strips == [3]*strip{} {
 		return 0
 	}
 	return math.Ceil(max(t.ControlHeight, t.Body().Layout("Ag", text.Options{}).Height+10))

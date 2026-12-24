@@ -104,6 +104,38 @@ func (f *flyout) focusIn() {
 	r.SetFocus(to)
 }
 
+// keepFocus takes the focus, on the next frame, when the widget in the
+// flyout that had it was removed (a row deleted by its own button): with
+// no focus Escape would not reach the flyout. The removal lays the
+// window out, and a focus that was cleared otherwise has put the flyout
+// away before that.
+func (f *flyout) keepFocus() {
+	r := f.Root()
+	if r == nil || !f.lostFocus() {
+		return
+	}
+	r.Post(func() {
+		if f.Root() == r && f.lostFocus() {
+			r.SetFocus(f)
+		}
+	})
+}
+
+// lostFocus reports whether nothing has the focus while the flyout is
+// out and no modal layer covers it.
+func (f *flyout) lostFocus() bool {
+	r := f.Root()
+	if f.d.fly != f || r.Focus() != nil {
+		return false
+	}
+	for _, l := range r.Layers() {
+		if l.Modal {
+			return false
+		}
+	}
+	return true
+}
+
 // tabbable returns w, or the first widget in it, that can take the
 // focus and is shown and enabled, or nil.
 func tabbable(w widget.Widget) widget.Widget {
@@ -154,6 +186,7 @@ func (f *flyout) Measure(c widget.Constraints) widget.Size {
 // Arrange lays out the header, mirrored in a right-to-left layout, and
 // gives the content the rest (widget.Widget).
 func (f *flyout) Arrange() {
+	f.keepFocus()
 	in := f.inner()
 	h := f.headerHeight()
 	rtl := f.Direction() == widget.DirRTL

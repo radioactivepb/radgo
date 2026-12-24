@@ -521,7 +521,7 @@ SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) Show(id string) bool
 ```
 
-Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists. An auto\-hidden panel slides out and takes the focus, when the Dock is in a Root.
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists. An auto\-hidden panel slides out and takes the keyboard focus, when the Dock is in a Root, as it goes away once the focus is elsewhere: do not show one unasked while the user types or a dialog is open.
 
 <a name="Dock.Shown"></a>
 ### func (\*Dock) Shown
@@ -614,8 +614,8 @@ type Node struct {
     // are dropped, and without Options.AutoHide the list is ignored.
     Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
     // Edge is the side of the strip that shows Unpinned: Start, End or
-    // Bottom. Zero lets the Dock choose by where the group is. Ignored
-    // when Unpinned is empty.
+    // Bottom; another side is ErrBadLayout. Zero lets the Dock choose
+    // by where the group is. It has no effect when Unpinned is empty.
     Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 ```

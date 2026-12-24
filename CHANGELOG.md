@@ -18,6 +18,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
+- a11y, widget (macOS, #249): VoiceOver's cursor goes on past the last row in view of a list, tree or table, which scrolls along. The rows of a TreeTable are said to be expanded or collapsed and can be opened and closed, as a Tree's can, and a table's cells are read one by one with their column. New Experimental fields `a11y.Node.Row` and `Rows`.
+- widget (#249): a row of a Tree or TreeTable stays the same one for screen readers when another above it opens or closes. After a date is picked with a screen reader, the keyboard goes back to the DatePicker, as it does to other buttons that opened a popup.
 
 ## 0.4.1 (2026-12-23)
 

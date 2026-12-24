@@ -20,6 +20,10 @@ func TestActionMaskDisclose(t *testing.T) {
 		{&Node{Role: RoleButton, States: Expandable, Actions: []Action{Click, Expand}}, axPress},
 		{&Node{Role: RoleSlider, Actions: []Action{Increment, Decrement}}, axIncrement | axDecrement},
 		{&Node{Role: RoleButton, Actions: []Action{ShowMenu}}, axShowMenu},
+		{&Node{Role: RoleTableRow, Level: 1, Row: 3, Actions: []Action{Expand}}, axDisclose | axReveal},
+		{&Node{Role: RoleTableRow, Row: 3, Actions: []Action{Expand}}, axReveal},
+		{&Node{Role: RoleTableCell, Cell: &Cell{Row: 2}, Actions: []Action{Click}}, axPress | axReveal},
+		{&Node{Role: RoleTableCell}, 0}, // a calendar's
 	} {
 		if got := actionMask(c.n); got != c.want {
 			t.Errorf("actionMask(%v %v) = %#b, want %#b", c.n.Role, c.n.Actions, got, c.want)
@@ -49,7 +53,7 @@ func TestFocusRequest(t *testing.T) {
 			t.Errorf("focusRequest(%+v, %#x) = %v, want %v", c.n, c.arg, got, c.want)
 		}
 	}
-	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true}); got != want {
+	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true, mask: axText}); got != want {
 		t.Errorf("text area: %+v, want %+v", got, want)
 	}
 	if got, want := settableOf(&Node{Role: RoleButton, States: Focusable}), (settable{focus: true}); got != want {
@@ -67,6 +71,23 @@ func TestBareCells(t *testing.T) {
 	}}
 	if !bareCells(tr, tr.Nodes[1]) || bareCells(tr, tr.Nodes[2]) {
 		t.Error("want the table with a cell of its own only")
+	}
+}
+
+func TestHasTreeRows(t *testing.T) {
+	tree := func(level int) *Tree {
+		return &Tree{Root: 1, Nodes: map[uint64]*Node{
+			1: {ID: 1, Role: RoleTable, Children: []uint64{2, 3, 9}},
+			2: {ID: 2, Role: RoleColumnHeader},
+			3: {ID: 3, Role: RoleNone, Children: []uint64{4}},
+			4: {ID: 4, Role: RoleTableRow, Level: level},
+		}}
+	}
+	for level, want := range []bool{false, true} {
+		tr := tree(level)
+		if got := hasTreeRows(tr, tr.Nodes[1]); got != want {
+			t.Errorf("rows of level %d: %v", level, got)
+		}
 	}
 }
 

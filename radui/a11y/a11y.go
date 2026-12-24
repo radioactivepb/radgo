@@ -89,10 +89,16 @@
 // Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
 // far a node is scrolled and where a cell is in its table, and the
 // ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The
-// Windows adapter serves them. The Linux and macOS adapters ignore them: they
-// send no scroll or table positions and never make those requests.
-// Package widget adds table cell nodes only while the Windows adapter is
-// attached, so Linux and macOS trees have rows without cells, as before.
+// Windows adapter serves them all. The macOS adapter counts rows and
+// columns by them, says which column a cell of a row is in, and makes
+// ScrollIntoView requests for the rows and cells it has. The Linux adapter
+// ignores them and never makes those requests.
+//
+// Package widget adds nodes for table cells only while the Windows or the
+// macOS adapter is attached, so a Linux tree has rows without cells. For
+// the macOS adapter it also adds the rows of a list, tree or table that
+// are up to a page out of view, with the state Offscreen: VoiceOver's
+// cursor goes from row to row, and would stop at the last one in view.
 //
 // # Opening and the context
 //
@@ -481,8 +487,8 @@ type Scroll struct {
 // Grid makes a node with rows and columns known by number. Rows counts
 // every row, also those with no node because they are out of view.
 //
-// Only the Windows adapter serves it; the Linux and macOS adapters
-// ignore it for now.
+// The Windows and macOS adapters serve it; the Linux adapter ignores it
+// for now.
 //
 // Experimental: new in 0.4.
 type Grid struct{ Rows, Cols int }
@@ -490,8 +496,8 @@ type Grid struct{ Rows, Cols int }
 // Cell places a table cell or column header in its Grid. Row and Col
 // count from 0; Row is -1 for a column header. Spans of 0 mean 1.
 //
-// Only the Windows adapter serves it; the Linux and macOS adapters
-// ignore it for now.
+// The Windows adapter serves it, and the macOS adapter for the cells of a
+// row; the Linux adapter ignores it for now.
 //
 // Experimental: new in 0.4.
 type Cell struct{ Row, Col, RowSpan, ColSpan int }
@@ -511,8 +517,13 @@ type Node struct {
 	Value    *Value // sliders and progress bars
 	Text     *Text  // editable text (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
+	// Row is which row of a list, tree or table the node is, from 1, and
+	// Rows how many there are, also counting those with no node because
+	// they are out of view; 0 when not known. Only the macOS adapter
+	// uses them. Experimental: new in 0.5.
+	Row, Rows int
 	// Scroll, Grid and Cell are Experimental, new in 0.4; see their
-	// types. The Linux and macOS adapters ignore them.
+	// types for the adapters that serve them.
 	Scroll *Scroll // set on a node that scrolls
 	Grid   *Grid   // set on a table
 	Cell   *Cell   // set on a table's cells and column headers

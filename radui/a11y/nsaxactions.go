@@ -22,16 +22,22 @@ const (
 	axDisclose
 	// axText: the element answers for its text (nsaxtext.go).
 	axText
+	// axReveal: the element takes the action AXScrollToVisible, which
+	// VoiceOver asks for when its cursor goes to a row out of view (#249).
+	axReveal
 )
 
 // actionMask returns the action bits of n's element. Expand and Collapse
 // set the same bit, so a row that opens or closes keeps its element.
-// Only tree items take them this way: an expander's header is a
+// Only the rows of a tree take them this way: an expander's header is a
 // disclosure triangle, which VoiceOver presses (Click).
 func actionMask(n *Node) uint8 {
 	var m uint8
 	if hasAXText(n) {
 		m |= axText
+	}
+	if n.Row > 0 || n.Role == RoleTableCell && n.Cell != nil {
+		m |= axReveal
 	}
 	for _, act := range n.Actions {
 		switch act {
@@ -44,12 +50,28 @@ func actionMask(n *Node) uint8 {
 		case ShowMenu:
 			m |= axShowMenu
 		case Expand, Collapse:
-			if n.Role == RoleTreeItem {
+			if treeRow(n) {
 				m |= axDisclose
 			}
 		}
 	}
 	return m
+}
+
+// treeRow reports whether n is a row of a tree: of a Tree, or of a table
+// whose rows open and close.
+func treeRow(n *Node) bool {
+	return n.Role == RoleTreeItem || n.Role == RoleTableRow && n.Level > 0
+}
+
+// hasTreeRows reports whether table n of t has rows that open and close.
+// macOS calls such a table an outline, as it does a tree. The rows may be
+// in nodes without a role.
+func hasTreeRows(t *Tree, n *Node) bool {
+	return slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c != n && (treeRow(c) || c.Role == RoleNone && hasTreeRows(t, c))
+	})
 }
 
 // discloseAction turns setAccessibilityDisclosed: with argument arg (a
@@ -68,13 +90,16 @@ func discloseAction(n *Node, arg uintptr) (Action, bool) {
 	return act, true
 }
 
-// settable is what an assistive technology may set on an element.
+// settable is what an assistive technology may set on an element, and ask
+// of it.
 type settable struct {
 	focus, selection, text, disclosed bool
+	mask                              uint8 // the actions it offers
 }
 
 func settableOf(n *Node) settable {
-	return settable{canFocus(n), canSelectText(n), canSetText(n), actionMask(n)&axDisclose != 0}
+	m := actionMask(n)
+	return settable{canFocus(n), canSelectText(n), canSetText(n), m&axDisclose != 0, m}
 }
 
 // canFocus reports whether n takes the keyboard focus now.

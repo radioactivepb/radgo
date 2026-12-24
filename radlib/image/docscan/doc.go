@@ -8,8 +8,8 @@
 // Process runs the whole chain:
 //
 //   - the sheet of paper is found (the largest bright region, fitted with
-//     a quadrilateral) and its perspective is removed, so a print
-//     photographed at an angle comes out rectangular;
+//     a quadrilateral, or else four straight edges) and its perspective is
+//     removed, so a print photographed at an angle comes out rectangular;
 //   - the sheet's true width-to-height ratio is estimated from the
 //     perspective (Zhang and He's whiteboard method), and callers may
 //     replace it with a known paper size; a sheet tilted about one axis
@@ -45,18 +45,37 @@
 //
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos
 // of line drawings; not yet checked against a corpus of real phone
-// photos. Page detection (thresholds on a downscaled copy, then the
-// largest bright region) needs the paper to be brighter than what
-// surrounds it. Each outline is checked: every side must run along a
-// sharp dark-to-bright edge for most of its length, so an object nearly
-// as bright as the paper touching the sheet, or a shadow across it, gives
-// no page (PageFound false) rather than a wrong outline. A sheet cut off
-// by the photo's edge still gives an outline along that edge. Its tests use drawn images only.
+// photos. Page detection works on a downscaled copy: thresholds and the
+// largest bright region, then, where no threshold separates the paper from
+// the desk (a light desk, uneven light) or the sheet is turned far from
+// the photo's directions, the strongest straight edges around the middle
+// of the photo. The paper must be brighter than what lies next to it.
+// Each outline is checked: every side must run along a sharp
+// dark-to-bright edge for most of its length, and an outline put together
+// from straight edges must pass more checks. The aim is no page
+// (PageFound false) rather than a wrong outline, but objects as bright as
+// the paper that touch it can still be taken in with it. A sheet cut off
+// by the photo's edge gives an outline along that edge on a dark desk, and
+// otherwise no page; FindSheet can return it in both cases and tells the
+// sides that are cut. Its tests use drawn
+// images only.
 // tools/synth_photo.py (a Python helper, not used by the Go code) renders the synthetic photos
 // and scans it was tuned on.
 //
 // # Known issues
 //
+//   - Anything bright with four straight sides can be taken for the sheet:
+//     a window pane, a table top. On a light desk a long line of the
+//     drawing can be taken for a side, when a threshold already gives four
+//     sides that way.
+//   - Something as bright as the paper that touches the sheet can become
+//     part of the outline, and two sheets pushed together with hardly a
+//     gap can be taken for one.
+//   - On a light desk, a large rectangle inside the sheet that is lighter
+//     than the paper around it, such as a white label on cream paper, can
+//     be taken for the sheet: it looks like a sheet on a mat.
+//   - Sheets turned more than about 20 degrees that also run out of the
+//     photo are often not found.
 //   - Process takes no context and cannot be cancelled.
 //   - Peak memory is several times the input's pixel count (about 7
 //     bytes per pixel measured on a 16-megapixel image, so roughly 1 GB

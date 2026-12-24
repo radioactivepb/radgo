@@ -58,8 +58,18 @@ func main() {
 	if errors.Is(err, instance.ErrRunning) {
 		return
 	}
+	if holdsLock(err) {
+		// A second copy on the same folder and settings would save over
+		// the first one.
+		log.Fatal("Notes is already running and did not answer, perhaps because it is still saving. Try again once it has closed.")
+	}
 	if err != nil {
 		log.Print("single instance: ", err) // carry on without it
+	}
+	if inst != nil {
+		// Each message is replied to once its files are open, so a
+		// hung window must not be answered for.
+		inst.RequireReply()
 	}
 
 	setPath := settingsPath()
@@ -236,6 +246,13 @@ func main() {
 		guard.enter("closing the folder watcher", true)
 		watcher.Close()
 	}
+}
+
+// holdsLock reports whether an error of instance.Start says that another
+// copy has the lock and did not take the files: it did not answer in
+// time, or it has stopped listening and is still saving.
+func holdsLock(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, instance.ErrNotRunning)
 }
 
 // openPath opens a note given by file path, if it lies in the notes

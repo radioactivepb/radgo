@@ -334,6 +334,10 @@ func TestFullOfOldVersions(t *testing.T) {
 	p.later()
 	p.save(p.a, "x", "two")
 	p.later()
+	for range 2 {
+		p.now = p.now.Add(200 * 24 * time.Hour)
+		p.later()
+	}
 	p.now = p.now.Add(200 * 24 * time.Hour)
 	p.b.free = 0
 	p.save(p.a, "y", "three")

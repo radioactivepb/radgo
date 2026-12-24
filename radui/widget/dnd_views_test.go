@@ -632,3 +632,295 @@ func TestDropReleasedStandsStill(t *testing.T) {
 		t.Errorf("dropped at %+v, want once at %+v", got, want)
 	}
 }
+
+// #304: our own drag that comes through the desktop (another window, or
+// out and back) and is dropped on a text widget was only copied, so
+// OnEnd says copy whatever the desktop says it did (a move with Shift on
+// X11), and a source that deletes what was moved keeps its rows.
+func TestDropOwnDragOnTextWidgetIsCopy304(t *testing.T) {
+	ta, re := NewTextArea(), NewRichEditor(nil)
+	tf := NewTextField("")
+	for _, c := range []struct {
+		name string
+		w    Widget
+		text func() string
+	}{
+		{"TextField", tf, tf.Text},
+		{"TextArea", ta, ta.Text},
+		{"RichEditor", re, re.PlainText},
+	} {
+		a, _ := dnd235Lists(10)
+		var ended []window.DragAction
+		a.OnDragStart = func(rows []int) *Drag {
+			return &Drag{Text: "photo.png", OnEnd: func(act window.DragAction) {
+				ended = append(ended, act)
+				if act == window.DragMove {
+					a.RemoveRows(rows[0], len(rows))
+				}
+			}}
+		}
+		r, _ := dnd235Root(t, 600, 300, Row(a, c.w))
+		from := dnd235Row(a, 3, 0.5)
+		dnd235Drag(r, from, gfx.Point{X: 900, Y: from.Y}, 0, false)
+		wr := c.w.WidgetBase().WindowRect()
+		ev := window.DropEvent{Kind: window.DropEnter, X: wr.X + 5, Y: wr.Y + 10,
+			Mimes: []string{dragMime, "text/plain;charset=utf-8"}}
+		r.Handle(ev)
+		ev.Kind, ev.Mime, ev.Data = window.DropDrop, r.dropMime, []byte("photo.png")
+		r.Handle(ev)
+		r.Handle(window.DragEndEvent{Action: window.DragMove, Kind: window.DragEndDropped})
+		if c.text() != "photo.png" {
+			t.Errorf("%s: inserted %q", c.name, c.text())
+		}
+		if !slices.Equal(ended, []window.DragAction{window.DragCopy}) || a.Count() != 10 {
+			t.Errorf("%s: OnEnd %v, %d rows; want a copy and all 10", c.name, ended, a.Count())
+		}
+	}
+}
+
+// lateDrop305 is two lists and a drop from another application on row 2
+// of the second that was let go and waits for its files.
+func lateDrop305(t *testing.T) (r *Root, host *dnd235Host, a, b *List, files *int, ev window.DropEvent) {
+	a, b = dnd235Lists(10)
+	files = new(int)
+	b.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	b.OnDrop = func(d *Drag, _ DropAt, _ window.DragAction) {
+		if d.Source == nil {
+			*files++
+		}
+	}
+	a.OnDragStart = func([]int) *Drag { return &Drag{} }
+	a.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	a.OnDrop = func(d *Drag, _ DropAt, _ window.DragAction) {
+		if d.Source == nil {
+			t.Error("the files reached the other list")
+		}
+	}
+	r, host = dnd235Root(t, 500, 400, Row(a, b).WithPadding(Pad(10)))
+	p := dnd235Row(b, 2, 0.5)
+	ev = window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{window.MimeURIList}}
+	r.Handle(ev)
+	ev.Kind, ev.Released = window.DropMove, true
+	r.Handle(ev)
+	ev.Kind, ev.Released, ev.Mime, ev.Data = window.DropDrop, false, window.MimeURIList, []byte("file:///tmp/a.eml\r\n")
+	return
+}
+
+// #305: files that are still to come reach the list they were dropped
+// on, whatever drags inside the window run or end until they are there.
+func TestLateDropKeepsItsTarget305(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		to      int // the list the drag inside goes to, 0 or 1
+		release bool
+	}{
+		{"ended", 0, true}, {"running", 0, false},
+		{"ended on the waiting list", 1, true}, {"running on the waiting list", 1, false},
+	} {
+		r, _, a, b, files, drop := lateDrop305(t)
+		to := dnd235Row([]*List{a, b}[c.to], 6, 0.8)
+		dnd235Drag(r, dnd235Row(a, 3, 0.5), to, 0, c.release)
+		if !c.release && r.DropTarget() != Widget([]*List{a, b}[c.to]) {
+			t.Errorf("%s: target %v, want the running drag's", c.name, r.DropTarget())
+		}
+		r.Handle(drop)
+		if *files != 1 {
+			t.Errorf("%s: the files reached their list %d times", c.name, *files)
+		}
+		if c.release {
+			if r.DropTarget() != nil || a.dnd.show || b.dnd.show {
+				t.Errorf("%s: a highlight stayed", c.name)
+			}
+			continue
+		}
+		// The running drag goes on as it was.
+		l := []*List{a, b}[c.to]
+		if r.drag == nil || r.DropTarget() != Widget(l) || !l.dnd.show || r.pointer != to {
+			t.Errorf("%s: drag %v target %v shown %v pointer %v", c.name, r.drag, r.DropTarget(), l.dnd.show, r.pointer)
+		}
+	}
+}
+
+// #305: files that don't come end only their own wait.
+func TestLateDropThatFails305(t *testing.T) {
+	r, _, a, b, files, drop := lateDrop305(t)
+	dnd235Drag(r, dnd235Row(a, 3, 0.5), dnd235Row(a, 6, 0.8), 0, false)
+	if !b.dnd.show {
+		t.Error("the waiting list lost its highlight to a drag elsewhere")
+	}
+	r.Handle(window.DropEvent{Kind: window.DropLeave, X: drop.X, Y: drop.Y})
+	if b.dnd.show || r.DropTarget() != Widget(a) || !a.dnd.show {
+		t.Errorf("waiting list shown %v; target %v shown %v, want the running drag's", b.dnd.show, r.DropTarget(), a.dnd.show)
+	}
+	r.Handle(drop) // nothing waits for it
+	if *files != 0 {
+		t.Errorf("delivered %d times after the leave", *files)
+	}
+}
+
+// #305: a list that left the tree or was disabled while it waited gets
+// no files.
+func TestLateDropTargetGone305(t *testing.T) {
+	for _, gone := range []string{"removed", "disabled"} {
+		r, _, a, b, files, drop := lateDrop305(t)
+		if gone == "removed" {
+			r.SetContent(a)
+		} else {
+			b.SetDisabled(true)
+		}
+		r.Layout()
+		r.Handle(drop)
+		if *files != 0 || r.DropTarget() != nil || b.dnd.show {
+			t.Errorf("%s: delivered %d times, target %v, highlight %v", gone, *files, r.DropTarget(), b.dnd.show)
+		}
+	}
+}
+
+// #305: after its 30 seconds the window gives up a waiting drop (a
+// DropLeave) for a new drag from outside, which the host is told of
+// again though it takes the same type. A new drag without that leave
+// ends the wait as well.
+func TestLateDropNewDragFromOutside305(t *testing.T) {
+	for _, leave := range []bool{true, false} {
+		r, host, a, b, files, drop := lateDrop305(t)
+		if leave {
+			r.Handle(window.DropEvent{Kind: window.DropLeave, X: drop.X, Y: drop.Y})
+		}
+		n := len(host.accepted)
+		ev := window.DropEvent{Kind: window.DropEnter, X: drop.X, Y: drop.Y, Mimes: []string{window.MimeURIList}}
+		r.Handle(ev)
+		if len(host.accepted) != n+1 || host.accepted[n] != window.MimeURIList {
+			t.Errorf("leave %v: the new drag's type was not accepted: %q", leave, host.accepted[n:])
+		}
+		ev.Kind, ev.Mime, ev.Data = window.DropDrop, window.MimeURIList, drop.Data
+		r.Handle(ev)
+		r.Handle(drop) // the old files: nothing waits
+		if *files != 1 || b.dnd.show || a.dnd.show || r.DropTarget() != nil {
+			t.Errorf("leave %v: delivered %d times, want once; target %v", leave, *files, r.DropTarget())
+		}
+	}
+}
+
+// #306: SetItems while rows are dragged (re-sorted, or more of them):
+// the drag goes on with the same items, wherever they are now. Both a
+// plain reorder and a drag of OnDragStart.
+func TestSetItemsDuringDragFollowsItems306(t *testing.T) {
+	for _, dragStart := range []bool{false, true} {
+		for _, c := range []struct {
+			name      string
+			set, want []string // "b" is dragged to the end
+		}{
+			{"same items", []string{"a", "b", "c", "d", "e"}, []string{"a", "c", "d", "e", "b"}},
+			{"re-sorted", []string{"e", "d", "c", "b", "a"}, []string{"e", "d", "c", "a", "b"}},
+			{"one more", []string{"z", "a", "b", "c", "d", "e"}, []string{"z", "a", "c", "d", "e", "b"}},
+			{"one fewer", []string{"b", "c", "d", "e"}, []string{"c", "d", "e", "b"}},
+			{"dragged one gone", []string{"a", "c", "d", "e", "f"}, []string{"a", "c", "d", "e", "f"}},
+		} {
+			l := NewListOf([]string{"a", "b", "c", "d", "e"}, nil)
+			l.Reorderable = true
+			if dragStart {
+				l.OnDragStart = func([]int) *Drag { return &Drag{} }
+			}
+			r, _ := dnd235Root(t, 300, 400, l)
+			from, to := dnd235Row(l.List, 1, 0.5), dnd235Row(l.List, 4, 0.9)
+			dnd235Drag(r, from, to, 0, false)
+			l.SetItems(c.set)
+			r.Layout()
+			// The end of the list, as long as it is now.
+			to = dnd235Row(l.List, len(c.set)-1, 0.9)
+			r.Handle(window.PointerEvent{Kind: window.PointerMove, X: to.X, Y: to.Y})
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: to.X, Y: to.Y})
+			if got := l.Items(); !slices.Equal(got, c.want) {
+				t.Errorf("OnDragStart %v, %s: %q, want %q", dragStart, c.name, got, c.want)
+			}
+		}
+	}
+}
+
+// #306: a press that is not a drag yet follows its item too, and so do
+// the rows of a drag that went out through the desktop, two of them in
+// an order that changed. BindItems is SetItems.
+func TestSetItemsBeforeAndOutsideDrag306(t *testing.T) {
+	for _, dragStart := range []bool{false, true} {
+		l := NewListOf([]string{"a", "b", "c", "d", "e"}, nil)
+		l.Reorderable = true
+		var items any
+		if dragStart {
+			l.OnDragStart = func([]int) *Drag { d := &Drag{}; items = nil; return d }
+		}
+		r, _ := dnd235Root(t, 300, 400, l)
+		v := NewValueFunc(l.Items(), slices.Equal[[]string])
+		l.BindItems(v)
+		from, to := dnd235Row(l.List, 1, 0.5), dnd235Row(l.List, 4, 0.9)
+		r.Handle(window.PointerEvent{Kind: window.PointerMove, X: from.X, Y: from.Y})
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: from.X, Y: from.Y})
+		v.Set([]string{"e", "d", "c", "b", "a"})
+		r.Layout()
+		r.Handle(window.PointerEvent{Kind: window.PointerMove, X: to.X, Y: to.Y})
+		if d := r.Dragging(); d != nil {
+			items = d.Items
+		}
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: to.X, Y: to.Y})
+		if got, want := l.Items(), []string{"e", "d", "c", "a", "b"}; !slices.Equal(got, want) {
+			t.Errorf("OnDragStart %v: %q, want %q", dragStart, got, want)
+		}
+		if s, ok := items.([]string); dragStart && (!ok || !slices.Equal(s, []string{"b"})) {
+			t.Errorf("the drag carries %v, want b", items)
+		}
+	}
+
+	l := NewListOf([]string{"a", "b", "c", "d", "e"}, nil)
+	l.Multi, l.Reorderable = true, true
+	l.OnDragStart = func([]int) *Drag { return &Drag{} }
+	r, _ := dnd235Root(t, 300, 400, l)
+	dnd235Select(l.List.selected, 1, 2)
+	from := dnd235Row(l.List, 1, 0.5)
+	out := from
+	out.X = 900
+	dnd235Drag(r, from, out, 0, false) // handed to the desktop
+	l.SetItems([]string{"a", "c", "d", "b", "e"})
+	r.Layout()
+	p := dnd235Row(l.List, 0, 0.1) // back, onto the top
+	ev := window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{dragMime}}
+	r.Handle(ev)
+	ev.Kind, ev.Mime, ev.Data = window.DropDrop, dragMime, []byte(sessionDrag(nil).sessionID())
+	r.Handle(ev)
+	if got, want := l.Items(), []string{"c", "b", "a", "d", "e"}; !slices.Equal(got, want) {
+		t.Errorf("after the drag out and back: %q, want %q", got, want)
+	}
+}
+
+// #306: a Tree whose nodes are sorted anew during a drag of its rows
+// (Refresh, as TreeTable's OnSort does) moves the dragged node.
+func TestTreeRefreshDuringDragFollowsNode306(t *testing.T) {
+	for _, c := range []struct {
+		dragStart bool
+		roots     []string // sorted anew, or more of them
+	}{
+		{false, []string{"e", "d", "c", "b", "a"}}, {true, []string{"e", "d", "c", "b", "a"}},
+		{false, []string{"z", "a", "b", "c", "d", "e"}}, {true, []string{"z", "a", "b", "c", "d", "e"}},
+	} {
+		roots := []string{"a", "b", "c", "d", "e"}
+		tr := NewTree(roots, func(string) []string { return nil }, func(s string) string { return s })
+		tr.Reorderable = true
+		if c.dragStart {
+			tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+		}
+		var moved []string
+		tr.OnMove = func(rows []int, _ int) {
+			for _, i := range rows {
+				moved = append(moved, tr.Node(i))
+			}
+		}
+		r, _ := dnd235Root(t, 300, 400, tr)
+		from, to := dnd235Row(&tr.List, 1, 0.5), dnd235Row(&tr.List, 4, 0.9)
+		dnd235Drag(r, from, to, 0, false)
+		tr.SetRoots(c.roots)
+		r.Layout()
+		r.Handle(window.PointerEvent{Kind: window.PointerMove, X: to.X, Y: to.Y})
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: to.X, Y: to.Y})
+		if !slices.Equal(moved, []string{"b"}) {
+			t.Errorf("OnDragStart %v, %q: moved %q, want b", c.dragStart, c.roots, moved)
+		}
+	}
+}

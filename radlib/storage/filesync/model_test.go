@@ -30,6 +30,7 @@ type disk interface {
 	removeAll(p string) error
 	rename(p, q string) error
 	files(all bool) map[string]string
+	marks() []string
 }
 
 // world is a pair of folders with a user who works in both.
@@ -52,8 +53,10 @@ type world struct {
 	batch  int  // see Syncer.maxBatch
 	// strict means that a content is given up only with the last file on
 	// that side that has it.
-	strict bool
-	hook   func(side Side, op string, paths ...string) error
+	strict    bool
+	remounted bool // a folder may lack the marker of the last sync
+	hook      func(side Side, op string, paths ...string) error
+	hidden    map[heldAt]bool // what cutSync cannot read
 }
 
 func newWorld(t testing.TB, seed int64) *world {
@@ -220,12 +223,6 @@ func (w *world) act(side Side, near string) {
 		file = w.pick(side, false)
 	}
 	k := w.r.Intn(12)
-	if w.mem[side] != nil && w.mem[side].plain && (k == 8 || k == 10) {
-		// Without change times, one file moved over another of the same size
-		// and time goes unnoticed. That is a known limit; see the package
-		// documentation.
-		k = 0
-	}
 	switch {
 	case k < 3:
 		w.save(side, w.newPath(side))
@@ -238,7 +235,7 @@ func (w *world) act(side Side, near string) {
 	case k == 8 && file != "":
 		q := w.newPath(side)
 		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) && (w.mem[side] != nil || realChangeTimes(d)) {
-			// Over another file; not on Windows, see plain above.
+			// Over another file.
 			w.lose(side, q)
 			d.removeAll(q)
 		}
@@ -289,6 +286,9 @@ func (w *world) plainSync(ctx context.Context) (*Result, error) {
 			res = &Result{}
 			break
 		}
+		if p.marked != both && !w.remounted {
+			w.fatalf("the marker of the last sync is missing: %v, state %+v", w.marks(), p.marks)
+		}
 		p.AllowDeletes = true
 		res, err = w.syncer().Apply(ctx, p)
 		if again = p.Recovery && err == nil; again {
@@ -297,6 +297,9 @@ func (w *world) plainSync(ctx context.Context) (*Result, error) {
 	}
 	return res, err
 }
+
+// marks returns the markers of both sides.
+func (w *world) marks() [2][]string { return [2][]string{w.disks[A].marks(), w.disks[B].marks()} }
 
 // settle syncs until there is nothing left to do, with nobody else at work.
 func (w *world) settle() {
@@ -341,6 +344,9 @@ func (w *world) check() {
 	p, err := w.syncer().Plan(context.Background())
 	if err != nil || !p.Empty() {
 		w.fatalf("Plan after Sync: %+v, %v", p, err)
+	}
+	if p.marked != both {
+		w.fatalf("a marker is missing")
 	}
 	if _, _, m, err := w.s.st.load(); err != nil || len(m) > 0 {
 		w.fatalf("moves still remembered: %v, %v", m, err)

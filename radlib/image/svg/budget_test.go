@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
@@ -149,5 +150,69 @@ func TestImagePixelBudget(t *testing.T) {
 	walk(doc.Root)
 	if pixels != 6000*6000 {
 		t.Fatalf("the document holds %d decoded pixels, want one image's %d", pixels, 6000*6000)
+	}
+}
+
+// Asking whether a font is variable read the name of each of its axes for
+// every character (#309).
+func TestInstanceAsksAxesOnce(t *testing.T) {
+	root, err := ParseElement(strings.NewReader(textHead + `<style>` +
+		face("v", dataFont(t, variePath, "font/ttf")) + `</style><text font-family="v">a</text></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 1000
+	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
+	d := c.collectText(root.Children[1], c.st.style(root.Children[1], c.st.style(root, nil)))
+	c.positions(d)
+	c.inherit(d)
+	st := c.spanStyle(d, 0)
+	if st.raw == nil || len(st.raw.Axes()) == 0 {
+		t.Fatal("no variable font")
+	}
+	if got := testing.AllocsPerRun(20, func() { c.instance(st.raw, st) }); got > 1 {
+		t.Errorf("finding a character's instance again allocates %v times", got)
+	}
+}
+
+// Each element read the font-feature-settings it inherits again, looking
+// through its list for each tag, so a 45 KB file took 13 s; the font list
+// and variation settings were read per element too (#309).
+func TestFontValuesReadOnce(t *testing.T) {
+	var tags []string
+	for i := range 1000 {
+		tags = append(tags, fmt.Sprintf("'a%03d'", i))
+	}
+	root, err := ParseElement(strings.NewReader(textHead + `<text font-family="` + strings.Repeat("a, ", 1000) + `b" style="font-feature-settings:` +
+		strings.Join(tags, ",") + `,'a000' 3;font-variation-settings:'wght' 700"><tspan>a</tspan><tspan style="font-kerning:none">b</tspan><tspan>c</tspan></text></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 1000
+	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), textChars: &n, budget: &n, img: &imageBudget{bytes: maxImageBytes}}
+	d := c.collectText(root.Children[0], c.st.style(root.Children[0], c.st.style(root, nil)))
+	c.positions(d)
+	c.inherit(d)
+	a, k, b := c.spanStyle(d, 1), c.spanStyle(d, 2), c.spanStyle(d, 3)
+	if len(a.features) != maxTextFeatures || a.features[0] != (shape.Feature{Tag: "a000", Value: 3}) {
+		t.Fatalf("%d features, the first %+v; want %d, the last setting of a tag counting", len(a.features), a.features[0], maxTextFeatures)
+	}
+	if &a.features[0] != &b.features[0] || a.shapeKey != b.shapeKey {
+		t.Error("two elements with the same settings did not share their features")
+	}
+	// kern=0 comes first, so it is kept past the bound, and tells apart.
+	if k.features[0] != (shape.Feature{Tag: "kern"}) || k.shapeKey == a.shapeKey {
+		t.Errorf("without kerning: first feature %+v", k.features[0])
+	}
+	if len(a.shapeKey) > 32 || len(a.reqKey) > 64 {
+		t.Errorf("keys of %d and %d bytes", len(a.shapeKey), len(a.reqKey))
+	}
+	if a.variations != "wght=700;" || len(a.req.Families) != 2 {
+		t.Errorf("variations %q, families %q", a.variations, a.req.Families)
+	}
+	tc := c.textCache()
+	if len(tc.features) != 2 || len(tc.families) != 1 || len(tc.variations) != 1 {
+		t.Errorf("read %d feature lists, %d font lists, %d variation settings; want 2, 1, 1",
+			len(tc.features), len(tc.families), len(tc.variations))
 	}
 }

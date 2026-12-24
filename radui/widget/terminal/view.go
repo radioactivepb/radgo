@@ -766,6 +766,9 @@ func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	k.Shifted, k.Base = 0, 0 // alternate keys are not reported (US layout only)
 	if kp != 0 {
 		k.Code = kp
+		if kp == keypadNav[e.Key].kitty {
+			k.Mods = navMods(e.Mods)
+		}
 	}
 	k.Event = keys.Release
 	if b, ok := keys.EncodeKitty(k, m.KeyFlags); ok && len(b) > 0 {

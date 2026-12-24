@@ -318,17 +318,18 @@ type Root struct {
 	lastScale float64
 	lastZoom  float64
 
-	focus     Widget
-	hover     []Widget // pointer chain, outermost first
-	hoverGen  int      // counts updateHover runs, so one can tell it was overtaken
-	capture   Widget
-	buttons   buttonSet // held, as far as the window's events say
-	pointer   gfx.Point
-	inWindow  bool
-	winFocus  bool
-	mods      window.Mods
-	cursor    window.Cursor
-	lastClick struct {
+	focus      Widget
+	hover      []Widget // pointer chain, outermost first
+	hoverGen   int      // counts updateHover runs, so one can tell it was overtaken
+	capture    Widget
+	scrollTook Widget    // took the latest finger scroll (scrollEnd)
+	buttons    buttonSet // held, as far as the window's events say
+	pointer    gfx.Point
+	inWindow   bool
+	winFocus   bool
+	mods       window.Mods
+	cursor     window.Cursor
+	lastClick  struct {
 		at      time.Time
 		pos     gfx.Point
 		button  window.Button
@@ -381,6 +382,8 @@ type Root struct {
 	batch   int
 
 	dialogs map[int]func(window.FileDialogEvent)
+	// clipReads are RequestClipboard's callbacks by ID.
+	clipReads map[int]func(window.ClipboardEvent)
 
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
@@ -1184,6 +1187,9 @@ func (r *Root) forget(w Widget) {
 	}
 	if r.tipFor == w {
 		r.hideTooltip()
+	}
+	if r.scrollTook == w {
+		r.scrollTook = nil
 	}
 	if r.unshown == w {
 		r.unshown = nil
@@ -2546,7 +2552,13 @@ func (r *Root) Handle(ev window.Event) {
 			// scroll by lines, which are zoomed already.
 			d = gfx.Point{X: d.X / z, Y: d.Y / z}
 		}
-		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
+		p := r.fromHost(e.X, e.Y, off)
+		if !e.End || d != (gfx.Point{}) {
+			r.scroll(p, d, e)
+		}
+		if e.End {
+			r.scrollEnd(p, e)
+		}
 	case window.KeyEvent:
 		r.mods = e.Mods
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
@@ -2586,6 +2598,13 @@ func (r *Root) Handle(ev window.Event) {
 	case window.FileDialogEvent:
 		if done := r.dialogs[e.ID]; done != nil {
 			delete(r.dialogs, e.ID)
+			done(e)
+		} else if r.OnEvent != nil {
+			r.OnEvent(e)
+		}
+	case window.ClipboardEvent:
+		if done := r.clipReads[e.ID]; done != nil {
+			delete(r.clipReads, e.ID)
 			done(e)
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
@@ -3185,7 +3204,7 @@ func absf(v float64) float64 {
 	return v
 }
 
-func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
+func (r *Root) scroll(p gfx.Point, d gfx.Point, e window.ScrollEvent) {
 	r.pointer = p
 	r.hideTooltip()
 	if d := r.drag; d != nil && !d.out {
@@ -3195,7 +3214,24 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 	if target == nil {
 		target = r.hitTest(p)
 	}
-	r.bubble(target, PointerEvent{Kind: PointerScroll, Pos: p, Scroll: d, Precise: precise})
+	took := r.bubble(target, PointerEvent{Kind: PointerScroll, Pos: p, Scroll: d, Precise: e.Precise, Time: e.Time, Momentum: e.Momentum})
+	if took != nil && e.Precise && !e.Momentum {
+		r.scrollTook = took
+	}
+}
+
+// scrollEnd tells the widget that took a touchpad's scroll that the
+// fingers left. Nothing changes for that, so it does not do what a
+// scroll does besides.
+func (r *Root) scrollEnd(p gfx.Point, e window.ScrollEvent) {
+	w := r.scrollTook
+	r.scrollTook = nil
+	if w == nil {
+		if w = r.capture; w == nil {
+			w = r.hitTest(p)
+		}
+	}
+	r.bubble(w, PointerEvent{Kind: PointerScrollEnd, Pos: p, Precise: true, Time: e.Time, Momentum: e.Momentum})
 }
 
 func (r *Root) key(e *KeyEvent) {

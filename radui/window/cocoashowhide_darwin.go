@@ -12,6 +12,7 @@ func (cw *cocoaWindow) hide() {
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))
+	cw.seenVisible = false // not on screen again yet after Show
 	if wasKey {
 		cw.keyToOwner()
 	}

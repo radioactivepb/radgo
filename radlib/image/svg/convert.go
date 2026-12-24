@@ -48,8 +48,10 @@ type Options struct {
 	// SVG images it references included; 0 means 1<<17 (131,072). Text
 	// past the limit is left out. The glyph outline segments drawn are
 	// bounded at 32 per allowed character, which covers Latin text;
-	// complex glyphs, such as CJK ones, can reach that bound first. A
-	// negative value means neither limit, for trusted input only.
+	// complex glyphs, such as CJK ones, can reach that bound first. The
+	// work of the fonts' rules and the glyphs that they add are bounded
+	// likewise (see Limits in the package documentation). A negative value
+	// means none of these limits, for trusted input only.
 	MaxTextChars int
 
 	nest *nesting // set for an SVG <image>'s document

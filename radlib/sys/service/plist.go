@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"path"
 	"reflect"
@@ -64,12 +65,17 @@ func launchdJob(c *Config, home string) (map[string]any, error) {
 		}
 	}
 	job["ThrottleInterval"] = int64(math.Ceil(c.RestartDelay.Seconds()))
-	if len(c.Env) > 0 {
-		env := make(map[string]any, len(c.Env))
-		for _, e := range c.Env {
-			k, v, _ := strings.Cut(e, "=")
-			env[k] = v
-		}
+	env := make(map[string]any, len(c.Env)+1)
+	for _, e := range c.Env {
+		k, v, _ := strings.Cut(e, "=")
+		env[k] = v
+	}
+	if len(c.Listen) > 0 {
+		sockets, names := launchdSockets(c)
+		job["Sockets"] = sockets
+		env[launchdSocketsEnv] = strings.Join(names, ":")
+	}
+	if len(env) > 0 {
 		job["EnvironmentVariables"] = env
 	}
 	if c.WorkingDir != "" {
@@ -98,6 +104,72 @@ func launchdJob(c *Config, home string) (map[string]any, error) {
 		job["AssociatedBundleIdentifiers"] = []string{id}
 	}
 	return job, nil
+}
+
+// launchdSocketsEnv names the job's sockets to InheritedSockets: launchd
+// hands a socket out by name only.
+const launchdSocketsEnv = "RADGO_LAUNCHD_SOCKETS"
+
+// maxDarwinSocketPath is the longest Unix socket path on macOS
+// (sun_path less its NUL).
+const maxDarwinSocketPath = 103
+
+// launchdSockets returns the Sockets dictionary for c.Listen and its
+// keys, in the order they first appear.
+func launchdSockets(c *Config) (map[string]any, []string) {
+	lists := make(map[string][]any, 1)
+	var names []string
+	for _, l := range c.Listen {
+		name := l.Name
+		if name == "" {
+			name = c.Name
+		}
+		if lists[name] == nil {
+			names = append(names, name)
+		}
+		lists[name] = append(lists[name], launchdSocket(l))
+	}
+	sockets := make(map[string]any, len(lists))
+	for name, l := range lists {
+		sockets[name] = l
+	}
+	return sockets, names
+}
+
+// launchdSocket is one entry of a Sockets list. l has passed checkListen.
+func launchdSocket(l Listen) map[string]any {
+	s := map[string]any{"SockType": "stream"}
+	if listenNetworks[l.Network] == "ListenDatagram" {
+		s["SockType"] = "dgram"
+	}
+	if l.Network == "unix" || l.Network == "unixgram" {
+		s["SockFamily"] = "Unix"
+		s["SockPathName"] = l.Address
+		// Everyone may connect, as with a systemd socket unit's default;
+		// the folder's permissions say who reaches the path.
+		s["SockPathMode"] = int64(0o666)
+		return s
+	}
+	host, port, _ := net.SplitHostPort(l.Address)
+	s["SockServiceName"] = port
+	family := ""
+	if host != "" {
+		s["SockNodeName"] = host
+		family = "IPv6"
+		if net.ParseIP(host).To4() != nil {
+			family = "IPv4"
+		}
+	}
+	switch {
+	case strings.HasSuffix(l.Network, "4"):
+		family = "IPv4"
+	case strings.HasSuffix(l.Network, "6"):
+		family = "IPv6"
+	}
+	if family != "" {
+		s["SockFamily"] = family // without it, launchd opens both
+	}
+	return s
 }
 
 // marshalJob writes the job as an XML plist with the marker comment.

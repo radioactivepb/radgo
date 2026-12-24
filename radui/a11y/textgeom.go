@@ -88,18 +88,19 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), del, ins
 }
 
-// cutAtCaret splits the text that a terminal inserted at character at
-// behind the caret, a character offset, when only empty rows follow:
-// Orca wants the caret at the end of what it reads.
-func cutAtCaret(ins string, at, caret int) (first, rest string) {
-	if caret <= at {
-		return ins, ""
+// cutAtCaret drops the empty rows below the caret, a character offset,
+// from the text ins that a terminal inserted at character at. Orca wants
+// the caret at the end of what it reads, and with an event of their own
+// for the empty rows it reads the caret's row again: after Ctrl+L the
+// prompt twice. No event tells of them then; clients that ask for the
+// text find them.
+func cutAtCaret(ins string, at, caret int) string {
+	if caret > at {
+		if i := bytesAt(ins, caret-at); strings.Trim(ins[i:], " \n") == "" {
+			return ins[:i]
+		}
 	}
-	i := bytesAt(ins, caret-at)
-	if strings.Trim(ins[i:], " \n") != "" {
-		return ins, ""
-	}
-	return ins[:i], ins[i:]
+	return ins
 }
 
 // isOutput reports whether a terminal's change from o to n is output, as

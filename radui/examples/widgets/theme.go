@@ -85,6 +85,18 @@ func themePage(l *look, say func(string)) widget.Widget {
 		say("Copied the tokens as TOML, for a theme file")
 	}
 	l.onChange = append(l.onChange, func() { dark.SetOn(l.scheme == widget.Dark) })
+	l.onChange = append(l.onChange, func() {
+		// The accent the window uses: the one picked here, the desktop's
+		// (Root.FollowSystem), or the palette's.
+		t := l.root.Theme()
+		c := t.Tokens().Accent
+		if c == (gfx.Color{}) {
+			c = t.Accent
+		}
+		if accent.Color() != c {
+			accent.SetColor(c)
+		}
+	})
 
 	editor := widget.Form(
 		"Accent", accent,

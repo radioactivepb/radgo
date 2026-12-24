@@ -774,7 +774,10 @@ func (iw *inlineWriter) fullText(c *Node) {
 		iw.sb.WriteString("&#" + strconv.Itoa(int(r)) + ";")
 		s = s[size:]
 		iw.lineStart = false
-	} else if iw.wsStart && strings.IndexByte(" \t\v\f", s[0]) >= 0 {
+	} else if iw.wsStart && (s[0] == ' ' || s[0] == '\t' ||
+		(s[0] == '\v' || s[0] == '\f') && c.Parent != nil && c.Parent.Kind.IsBlock()) {
+		// Not a vertical tab in emphasis, which Parse keeps: the ";" of its
+		// reference could keep the emphasis from closing.
 		iw.sb.WriteString(wsRef(s[0]))
 		s = s[1:]
 		iw.lineStart = false

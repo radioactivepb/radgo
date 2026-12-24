@@ -121,12 +121,12 @@ type Binding struct {
 	diags   []lsp.Diagnostic // as the server sent them
 	diagVer int32            // the version their Spans refer to
 
-	compSeq, hoverSeq, sigSeq int
+	compSeq, hoverSeq, sigSeq, fmtSeq int
 	// The requests a newer one replaces, cancelled when it is made, so a
 	// server that never answers cannot pile them up.
-	compCancel, hoverCancel, sigCancel func()
-	incomplete                         bool // the last list asked for more on typing
-	lists                              int  // completion answers shown, for tests
+	compCancel, hoverCancel, sigCancel, fmtCancel func()
+	incomplete                                    bool // the last list asked for more on typing
+	lists                                         int  // completion answers shown, for tests
 
 	sem     semantic            // semantic.go
 	refresh atomic.Bool         // a refresh waits for the UI goroutine
@@ -382,6 +382,15 @@ func (b *Binding) diagnosticsAt(start, end int) []lsp.Diagnostic {
 	return out
 }
 
+// listedItem is the Data of an item in the completion list. The text it
+// is for goes with it, as the editor keeps the list it shows when a newer
+// one does not fit.
+type listedItem struct {
+	it  *lsp.CompletionItem
+	doc *lsp.Document
+	v   int32 // that its edits are for
+}
+
 // complete is the editor's OnComplete: it asks the server and shows the
 // answer later.
 func (b *Binding) complete(off int) []widget.CompletionItem {
@@ -417,7 +426,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		snippetRoom, snippetTime := maxSnippetText, time.Duration(0)
 		for i := range l.Items {
 			it := &l.Items[i]
-			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: it}
+			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: &listedItem{it, b.doc, p.Version()}}
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
 			}
@@ -464,10 +473,10 @@ func rowDetail(labelDetail, detail string) string {
 	return strings.TrimSpace(l + " " + d)
 }
 
-// completed applies a chosen item's additional edits (an import), after
-// resolving it when the server wants that.
+// completed applies a chosen item's additional edits (an import) and
+// runs its command, after resolving it when the server wants that.
 func (b *Binding) completed(w widget.CompletionItem) {
-	it, ok := w.Data.(*lsp.CompletionItem)
+	li, ok := w.Data.(*listedItem)
 	if !ok {
 		if b.saved.onCompleted != nil {
 			b.saved.onCompleted(w) // from the program's own list
@@ -477,20 +486,28 @@ func (b *Binding) completed(w widget.CompletionItem) {
 	if b.doc == nil {
 		return
 	}
-	finish := func(r *lsp.CompletionItem, v int32) {
-		if len(r.AdditionalTextEdits) > 0 {
-			if err := b.doc.Apply(v, r.AdditionalTextEdits); err != nil {
-				b.toast("The completion's other edits were not made: " + errText(err))
-			}
+	it := li.it
+	edit := func(v int32, es []lsp.TextEdit) {
+		if err := b.doc.Apply(v, es); err != nil {
+			b.toast("The completion's other edits were not made: " + errText(err))
 		}
-		if r.Command != nil {
-			b.completionCommand(*r.Command)
-		}
+	}
+	// Edits that came with the list are complete, and are for the text the
+	// list was made for: resolving an item may give them again, which
+	// would read as edits to the text with the item in it, or fail.
+	listed := len(it.AdditionalTextEdits) > 0 && li.doc == b.doc
+	if listed {
+		edit(li.v, it.AdditionalTextEdits)
 	}
 	p := b.doc.ResolveCompletion(it)
 	wait(b, p, func(r *lsp.CompletionItem, err error) {
-		if err == nil && r != nil {
-			finish(r, p.Version())
+		if err != nil || r == nil {
+			r = it // without the rest: the list's command still runs
+		} else if !listed {
+			edit(p.Version(), r.AdditionalTextEdits)
+		}
+		if r.Command != nil {
+			b.completionCommand(*r.Command)
 		}
 		// After the import, without which the server may not know the
 		// call.
@@ -651,8 +668,17 @@ func (b *Binding) runCommand(cmd lsp.Command) {
 	if c == nil {
 		return
 	}
+	ws := b.ws
+	var x *runningCommand
+	if ws != nil {
+		x = ws.commands.add(c) // for the edits it sends
+	}
 	go func() {
-		if _, err := c.ExecuteCommand(b.ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
+		_, err := c.ExecuteCommand(b.ctx, cmd)
+		if ws != nil {
+			ws.commands.answered(x)
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
 			b.r.Post(func() {
 				if !b.closed {
 					b.toast(firstLine(cmd.Title) + ": " + errText(err))

@@ -236,9 +236,8 @@
 // may; SetTranslucent(false) tells the desktop that it needn't draw what is
 // behind. SetBlur blurs what shows through, on desktops that can: Wayland
 // compositors with a protocol for it, macOS, and Windows 11 from 22H2 on.
-// None of it is there on X11. Experimental: checked against a fake
-// compositor and with KWin 5.27 without a screen; on macOS and Windows not
-// yet on a real desktop.
+// None of it is there on X11. Experimental: checked with KDE Plasma 6.8,
+// macOS 27 and Windows 11.
 //
 // # Clipboard
 //

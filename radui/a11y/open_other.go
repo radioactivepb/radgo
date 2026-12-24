@@ -32,6 +32,12 @@ func (a *Adapter) Announce(uint32, string, Politeness) {}
 // or OnActive (see Options.OnRequest).
 func (a *Adapter) Remove(uint32) {}
 
+// Done returns nil, a channel that is never closed: Open never returns
+// an Adapter on this platform, so there is nothing to wait for.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return nil }
+
 // Close does nothing on this platform. Do not call it from OnRequest
 // or OnActive (see Options.OnRequest).
 func (a *Adapter) Close() {}

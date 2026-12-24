@@ -1262,3 +1262,20 @@ func TestUIAInvalidBusy(t *testing.T) {
 		t.Errorf("property events %q, want %q", r.u.props, want)
 	}
 }
+
+// TestUIADone checks that Done is closed by Close and not before (radgo
+// #262): UI Automation has no connection to lose.
+func TestUIADone(t *testing.T) {
+	r := newRig(t)
+	select {
+	case <-r.ad.Done():
+		t.Fatal("done before Close")
+	default:
+	}
+	r.ad.Close()
+	select {
+	case <-r.ad.Done():
+	default:
+		t.Fatal("not done after Close")
+	}
+}

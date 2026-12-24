@@ -6,8 +6,7 @@ type stream struct {
 	channels int
 	silk     silkDecoder
 	celt     celtDecoder
-	rate     int  // of the resamplers, 0 if they are empty
-	wide     bool // the last sound of the SILK layer had two channels
+	rate     int // of the resamplers, 0 if they are empty
 	resample [2]resampler
 
 	mode      int  // of the last frame, 0 at the start

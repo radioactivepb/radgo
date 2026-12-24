@@ -15,5 +15,5 @@ repository.
   front left, 1000 Hz front right, 800 Hz centre, 100 Hz LFE, 600 Hz back
   left and 400 Hz back right.
 
-The official test vectors of RFC 8251 are not here, since they have 60 MB.
+The official test vectors of RFC 8251 are not here, since they have 72 MB.
 `TestVectors` reads them from the folder that `RADLIB_OPUS_VECTORS` names.

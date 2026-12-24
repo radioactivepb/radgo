@@ -33,9 +33,10 @@
 // starts through the system's program loader. The two share memory. If a
 // driver crashes, the helper dies and the window goes on with the CPU
 // renderer. After some seconds it goes back to the card by itself, unless
-// that is lost again and again in a short time. The helper ends when the last window closes, or with the app.
-// It protects from drivers that crash or hang, not from hostile ones: it
-// runs with the rights of the user, as the app does.
+// that is lost again and again in a short time. The helper ends when the
+// last window closes, or with the app. It protects from drivers that crash
+// or hang, not from hostile ones: it runs with the rights of the user, as
+// the app does.
 //
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.

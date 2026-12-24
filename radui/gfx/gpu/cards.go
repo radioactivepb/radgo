@@ -4,6 +4,7 @@ package gpu
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -17,6 +18,12 @@ const (
 	reopenings = 2
 	goodWhile  = 5 * time.Minute
 )
+
+// A driver that crashed while it opened the card is left alone for so long.
+// A window that learns of it waits a little longer until it asks again, but
+// there can be many windows, and all of them would use up the reopenings at
+// once.
+const crashPause = 4 * time.Second
 
 var openCard = vulkan.Open
 
@@ -36,6 +43,8 @@ type slot struct {
 	opening *opening    // or nil
 	opens   int         // since it was last closed without being lost
 	opened  time.Time
+	failure error     // of the last opening, if it was a passing one
+	failed  time.Time // when that was
 }
 
 // openedCard is a card that displays use.
@@ -75,7 +84,14 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 			s.opens = 0
 		}
 		if s.opens > reopenings {
-			return nil, nil, unsupported(errors.New("the graphics card was lost too often"))
+			err := errors.New("the graphics card was lost too often")
+			if s.failure != nil {
+				err = fmt.Errorf("%w; the last time: %w", err, s.failure)
+			}
+			return nil, nil, unsupported(err)
+		}
+		if s.failure != nil && time.Since(s.failed) < crashPause {
+			return nil, nil, s.failure
 		}
 		s.opened = time.Now()
 		s.opens++
@@ -90,10 +106,12 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulkan.Options) (*vulkan.Device, error)) {
 	d, err := open(options)
 	c.mu.Lock()
-	s.opening, o.err = nil, err
+	s.opening, s.failure, o.err = nil, nil, err
 	alone := false
 	if err != nil {
-		if !passing(err) {
+		if passing(err) {
+			s.failure, s.failed = err, time.Now()
+		} else {
 			s.opens-- // it wasn't lost
 		}
 	} else {
@@ -117,9 +135,16 @@ func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulka
 }
 
 // passing reports whether a card that couldn't be opened because of err may
-// open the next time: its driver crashed or hung. That counts as a loss.
-// What a card or driver lacks it will lack again.
-func passing(err error) bool { return errors.Is(err, chelper.ErrEnded) }
+// open the next time: its driver crashed or hung, lost the card or had no
+// memory. That counts as a loss. What a card or driver lacks it will lack
+// again.
+func passing(err error) bool {
+	const noHostMemory, noCardMemory, cardLost = -1, -2, -4 // of Vulkan
+	if c := (*chelper.CallError)(nil); errors.As(err, &c) {
+		return c.Result == noHostMemory || c.Result == noCardMemory || c.Result == cardLost
+	}
+	return errors.Is(err, chelper.ErrEnded)
+}
 
 // opened returns the card if it is open by now, or nil.
 func (c *cards) opened(o *opening) (*openedCard, error) {

@@ -164,6 +164,12 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	x.Close()
 	openCard = crash
 	fails()
+	for range 5 { // more windows don't use up the reopenings
+		if w, err := b.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {
+			t.Fatalf("NewWindow = %v, %v right after a crash", w, err)
+		}
+	}
+	rested(a)
 	openCard = real
 	x = a.window(render.WindowOptions{}) // the card is back
 	if n := a.d.opens(); n != 3 {
@@ -175,6 +181,15 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 		t.Errorf("NewWindow = %v, %v after three losses", w, err)
 	}
 	b.d.Close()
+}
+
+// rested makes the last crash one that was some time ago.
+func rested(f *fixture) {
+	f.d.cards.mu.Lock()
+	defer f.d.cards.mu.Unlock()
+	for _, s := range f.d.cards.slots {
+		s.failed = s.failed.Add(-crashPause)
+	}
 }
 
 // A driver that crashes each time is given up.
@@ -195,8 +210,9 @@ func TestDisplaysCrashAlways(t *testing.T) {
 		if _, err := a.d.NewWindow(nil, render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) {
 			t.Fatalf("%d: NewWindow: %v", i, err)
 		}
+		rested(a)
 	}
-	if _, err := a.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || n != reopenings+1 {
+	if _, err := a.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
 		t.Errorf("NewWindow: %v after %d crashes", err, n)
 	}
 }

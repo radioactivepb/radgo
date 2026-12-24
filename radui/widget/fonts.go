@@ -90,3 +90,59 @@ func (ed *editor) current() *paraLayout {
 	}
 	return ed.lay
 }
+
+// textKeeper is a widget whose text may be long: TextArea, and what
+// embeds one.
+type textKeeper interface{ keptText() *editor }
+
+func (a *TextArea) keptText() *editor { return &a.ed }
+
+// keepText reports whether w, which is leaving r's tree, may keep its
+// text laid out. Widgets come and go often: a Dock takes a panel's
+// content out when another tab is picked, and laying out a megabyte of
+// text again each time would hold the window up for a second. So the text
+// stays laid out while the window shows the same fonts, and the Root that
+// has the theme (the owner of a dialog or tool window's) lets go of it
+// when that changes (dropKept).
+func (r *Root) keepText(w Widget) bool {
+	k, ok := w.(textKeeper)
+	if !ok {
+		return false
+	}
+	for o := r.ownerRoot(); o != nil; o = r.ownerRoot() {
+		r = o
+	}
+	ed := k.keptText()
+	if ed.pcache.face == nil || ed.pcache.face != ed.faceIn(r.theme) || r.hostClosed() {
+		return false
+	}
+	if len(r.kept) >= 64 {
+		for p := range r.kept { // those gone or shown again
+			if e := p.Value(); e == nil || e.owner.root != nil {
+				delete(r.kept, p)
+			}
+		}
+	}
+	if r.kept == nil {
+		r.kept = map[weak.Pointer[editor]]struct{}{}
+	}
+	r.kept[weak.Make(ed)] = struct{}{}
+	return true
+}
+
+// dropKept has the removed text that keepText kept let go of its fonts,
+// unless the theme still has them. A closed window's Root gets no more
+// themes, so all of it does then.
+func (r *Root) dropKept() {
+	closed := r.hostClosed()
+	for p := range r.kept {
+		ed := p.Value()
+		if ed != nil && ed.owner.root == nil {
+			if !closed && ed.pcache.face == ed.faceIn(r.theme) {
+				continue
+			}
+			ed.releaseFonts()
+		}
+		delete(r.kept, p)
+	}
+}

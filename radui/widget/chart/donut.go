@@ -271,8 +271,9 @@ func (d *Donut) Measure(c widget.Constraints) widget.Size {
 	return c.Clamp(widget.Size{W: 280, H: 160})
 }
 
-// release drops the laid-out legend; the next Paint places it again.
-func (d *Donut) release() { d.legend = nil }
+// release drops the laid-out legend. The next Paint places it again, or
+// a hit test that comes before it (ready).
+func (d *Donut) release() { d.legend, d.painted = nil, false }
 
 // layout places the ring and the legend.
 func (d *Donut) layout() {

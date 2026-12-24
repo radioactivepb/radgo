@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -72,4 +73,23 @@ func TestHiddenLetsGoOfFonts352(t *testing.T) {
 		t.Error("labels not laid out again")
 	}
 	runtime.KeepAlive(charts)
+}
+
+// A click or a hover that comes between a theme change and the next
+// paint still finds the legend, whose texts were let go of (#352).
+func TestDonutLegendHitAfterSetTheme352(t *testing.T) {
+	d := budget()
+	h := widgettest.New(t, d, &widgettest.Options{Width: 400, Height: 200})
+	h.Frame()
+	if len(d.legend) == 0 {
+		t.Fatal("no legend")
+	}
+	at := gfx.Point{X: d.legend[1].x + 2, Y: d.legend[1].y + 2}
+	if i := d.sliceAt(at); i != 1 {
+		t.Fatalf("slice %d at the legend's second line, want 1", i)
+	}
+	h.Root().SetTheme(h.Root().Theme().WithScheme(widget.Dark))
+	if i := d.sliceAt(at); i != 1 {
+		t.Errorf("after SetTheme: slice %d at the legend's second line, want 1", i)
+	}
 }

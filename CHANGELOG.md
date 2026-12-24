@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.4.3)
+
+### RadUI
+- widget (#319, Wayland): a window that `Show` or `Activate` brings back after `Hide` is drawn at once. It stayed invisible until something in it asked for a redraw, for example in an app that closes to the tray.
+
 ## 0.4.2 (2026-12-24)
 
 Release notes: [release/v0.4.2-notes.md](release/v0.4.2-notes.md).

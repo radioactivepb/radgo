@@ -336,3 +336,31 @@ func TestTrayNotifyEvents(t *testing.T) {
 	}
 	NotifyEvents(nil, nil, nil) // does nothing
 }
+
+// A click from a menu made before an item was changed in place runs what
+// the item said then, not what it says now (#390): radlib's tray passes
+// on a click in a menu that has just been replaced. An Action changed
+// under the same label, which makes no new menu, runs as it is now.
+func TestTrayClickAfterItemChanged(t *testing.T) {
+	f := trayInstall(t)
+	h := widgettest.New(t, widget.NewLabel("x"), nil)
+	var ran []string
+	say := func(s string) func() { return func() { ran = append(ran, s) } }
+	it := &widget.MenuItem{Label: "Open A", Action: say("open A")}
+	tr, err := New(context.Background(), h.Root(), &Options{Menu: []*widget.MenuItem{it}, PollEvery: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	old := f.opts.Menu[0]
+	it.Label, it.Action = "Delete B", say("delete B")
+	tr.Update()
+	trayClickFromOtherGoroutine(old)
+	trayFrames(t, h, func() bool { return len(ran) > 0 })
+	it.Action = say("delete B, as it is now")
+	trayClickFromOtherGoroutine(f.menu[0])
+	trayFrames(t, h, func() bool { return len(ran) > 1 })
+	if ran[0] != "open A" || ran[1] != "delete B, as it is now" {
+		t.Errorf("ran %q", ran)
+	}
+}

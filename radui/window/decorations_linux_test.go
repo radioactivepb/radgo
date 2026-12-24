@@ -160,8 +160,15 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	d.w.SetDecorations(true)
 	d.want("maximized on", false, 800, 600-tt, 0, tt)
 	d.w.SetDecorations(false)
+	d.configure(300, 200+tt) // Mutter gives the size with the old frame
+	d.want("restored", false, 300, 200, 0, 0)
+	d.configure(300, 200+tt, wayland.StateActivated)
+	d.want("restored, activated", false, 300, 200, 0, 0)
+	d.configure(800, 600, wayland.StateMaximized)
 	d.w.Hide()
 	d.w.Show()
+	d.want("shown, not maximized", false, 300, 200, 0, 0)
+	d.configure(800, 600, wayland.StateMaximized)
 	d.want("shown", false, 800, 600, 0, 0)
 
 	// The app's own bar.

@@ -23,6 +23,10 @@ type wlFrame struct {
 	// next.
 	asked    int
 	answered bool
+	// other means that the title bar came or went while the window was
+	// maximized, fullscreen or tiled: the size that the compositor gives it
+	// afterwards is that of the old frame around the content.
+	other bool
 }
 
 // ownFrame reports whether this package draws the resize border, and the
@@ -66,10 +70,26 @@ func (ww *wlWindow) decoConfigured(mode uint32) {
 func (ww *wlWindow) applyFrame() {
 	if ww.frame.answered {
 		ww.frame.answered = false
-		if !ww.maximized && !ww.fullscreen && !ww.tiled {
+		if ww.fixedSize() {
+			ww.frame.other = true
+		} else {
 			ww.sizeSet, ww.cfgW, ww.cfgH = true, ww.pendW, ww.pendH
 		}
 	}
+}
+
+// frameLeftOther reports whether the pending configure lets the window float
+// again after its frame has changed. The content then gets the size it had.
+func (ww *wlWindow) frameLeftOther() bool {
+	if ww.fixedSize() || !ww.frame.other {
+		return false
+	}
+	ww.frame.other = false
+	if !fixedState(ww.w.state) || ww.place.floatW == 0 {
+		return false
+	}
+	ww.sizeSet, ww.cfgW, ww.cfgH = true, ww.pendW, ww.pendH
+	return true
 }
 
 func (ww *wlWindow) decorationsChanged() {
@@ -95,8 +115,9 @@ func (ww *wlWindow) decorationsChanged() {
 	ww.frame.bare = ww.w.undecorated
 	ww.w.setSystemTitleBar(!ww.csd)
 	w := ww.w
-	if ww.maximized || ww.tiled || ww.fullscreen {
+	if ww.fixedSize() {
 		// The whole window keeps its size.
+		ww.frame.other = true
 		if d := t - ww.titleH(); d != 0 {
 			w.height = max(1, w.height+d)
 			fw, fh := w.FramebufferSize()

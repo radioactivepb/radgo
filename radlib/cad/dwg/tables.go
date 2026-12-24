@@ -58,26 +58,64 @@ type layerRec struct {
 	handle uint64
 	name   []byte
 	aci    int16
+	set    drawing.Layer // the settings but for its name and colour
+	ltype  uint64        // 0 = Continuous
 }
+
+// layerFlags returns the flags of a layer (R2000+): frozen 1, off 2,
+// frozen in new viewports 4, locked 8, plotting 16, lineweight 0x03E0. The
+// spec calls bit 2 "on", but AutoCAD sets it for a layer that is off
+// (PROVENANCE.md, "Observed").
+func layerFlags(l *drawing.Layer) int16 {
+	var flags int16
+	if l.Frozen {
+		flags |= layerFrozen
+	}
+	if l.Off {
+		flags |= layerOff
+	}
+	if l.Locked {
+		flags |= layerLocked
+	}
+	if !l.NoPlot {
+		flags |= layerPlots
+	}
+	st := drawing.Style{Lineweight: l.Lineweight, Hairline: l.Hairline}
+	switch {
+	case st.Lineweight < 0:
+		st.Lineweight = -3 // default: a layer has no ByLayer or ByBlock
+	case st.Lineweight > 0: // ties as cad/dxf rounds them
+		st.Lineweight = drawing.NearestLineweight(float64(st.Lineweight) / 100)
+	}
+	return flags | int16(lineweightCode(&st))<<layerWeightShift
+}
+
+// The flags of a layer; see layerFlags.
+const (
+	layerFrozen      = 1
+	layerOff         = 2
+	layerLocked      = 8
+	layerPlots       = 16
+	layerWeightShift = 5 // five bits
+)
 
 // writeLayer writes a LAYER (§20.4.54 pp. 161-162).
 func (b *builder) writeLayer(l *layerRec) {
 	o := newPlainObject(typeLayer, l.handle, nil)
 	tableEntry(&o.main, l.name)
-	// Values (R2000+): frozen 1, off 2, frozen in new viewports 4,
-	// locked 8, plotting 16, lineweight 0x03E0. The spec calls bit 2
-	// "on", but AutoCAD sets it for a layer that is off (PROVENANCE.md,
-	// "Observed").
-	flags := int16(16 | lwCodeDefault<<5)
 	if key(string(l.name)) == key(isheet.ViewportLayer) {
-		flags &^= 16 // never plots; AutoCAD refuses a DXF that says otherwise
+		l.set.NoPlot = true // AutoCAD refuses a DXF that says otherwise
 	}
-	o.main.bs(flags)
+	o.main.bs(layerFlags(&l.set))
 	o.main.cmc(l.aci)
 	o.ownerAndXdict(b.h.layerCtl)
 	o.hs.handle(hardPointer, 0)               // external reference block
 	o.hs.handle(hardPointer, b.h.placeholder) // plot style
-	o.hs.handle(hardPointer, b.h.ltContinuous)
+	lt := l.ltype
+	if lt == 0 {
+		lt = b.h.ltContinuous
+	}
+	o.hs.handle(hardPointer, lt)
 	b.add(o)
 }
 

@@ -274,7 +274,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
-	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && s.atReadline() {
+	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && (s.prompt.set || !s.pasteSeen) && s.atReadline() {
 		s.edit.due = true
 	}
 	s.ptyCols, s.ptyRows = cols, s.rows
@@ -298,8 +298,9 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // ended.
 //
 // A bash without bracketed paste (3.2 on macOS) also counts rows too many
-// where a prompt with colours wraps. After a plain Resize it is stopped at
-// the first row it was seen to draw on (Screen.edit).
+// where a prompt with colours wraps. When it has begun to draw for a new
+// size (editRows.answers) it is stopped at the first row it was seen to
+// draw on. Not before: a job may go up to write on rows of its own.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
 	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
@@ -307,7 +308,7 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
-	if e := &s.edit; e.set && (e.redraw || e.due) && !s.pasteSeen && s.atReadline() {
+	if e := &s.edit; e.set && e.answers && !s.pasteSeen && s.atReadline() {
 		if r := e.from.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -338,8 +339,9 @@ type editRows struct {
 	// them again. It will start on a row of its own then, wherever that is.
 	redraw bool
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
-	// has printed nothing since. answers: but it has erased its old line, as
-	// bash does first when it draws for a new size, and not for Ctrl+L.
+	// has printed nothing since. answers: with due or redraw, it has erased a
+	// row from column 0 and printed nothing since, as bash does first when it
+	// draws for a new size, and not for Ctrl+L.
 	due, answers bool
 }
 

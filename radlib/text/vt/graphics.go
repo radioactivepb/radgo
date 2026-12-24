@@ -209,7 +209,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
 			return false
 		}
-		if s.margined() && (p.Col < s.left || min(p.Col+p.Cols, s.cols)-1 > s.right) {
+		if !s.moves(p) {
 			return false
 		}
 		empty = emptyRows{} // it moves, also into rows that were empty

@@ -4,8 +4,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/widget/dock"
 )
+
+func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
 
 // A panel moved to the other window is in that window at the next start.
 func TestMovedPanelIsSaved(t *testing.T) {

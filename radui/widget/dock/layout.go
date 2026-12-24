@@ -88,6 +88,18 @@ type Node struct {
 	// Fill makes the area share the room the others leave, as
 	// widget.Pane.Fill does.
 	Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
+	// Unpinned are the IDs of a tab group's Panels that are
+	// auto-hidden: each is a tab on a strip along one side of the dock
+	// instead of in the group, and goes back into it when pinned. A
+	// group with every panel unpinned takes no room. IDs not in Panels
+	// are dropped, and so are documents and the panels in the center
+	// (Options.Documents), which are never auto-hidden. Without
+	// Options.AutoHide the list is ignored.
+	Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
+	// Edge is the side of the strip that shows Unpinned: Start, End or
+	// Bottom; another side is ErrBadLayout. Zero lets the Dock choose
+	// by where the group is. It has no effect when Unpinned is empty.
+	Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 
 // Float is one floating window of a Layout: its areas and its window.
@@ -111,10 +123,11 @@ type Float struct {
 	Inside FloatRect `toml:"inside,omitzero" json:"inside,omitzero"`
 }
 
-// Layout is where every panel of a Dock is: docked in Root, floating,
-// or closed. Get it with Dock.Layout, keep it with the app's settings
-// and give it back to Dock.SetLayout at the next start. It is plain
-// data with toml (and json) tags, as widget.SavedState is.
+// Layout is where every panel of a Dock is: docked in Root (pinned, or
+// auto-hidden: Node.Unpinned), floating, or closed. Get it with
+// Dock.Layout, keep it with the app's settings and give it back to
+// Dock.SetLayout at the next start. It is plain data with toml (and
+// json) tags, as widget.SavedState is.
 //
 // The zero Layout has no panels docked.
 type Layout struct {
@@ -164,8 +177,9 @@ var (
 	// ErrBadLayout: the layout is not one a Dock can show, such as a
 	// Version above LayoutVersion, two Center nodes, a Center with
 	// panels or Children without Options.Documents, a split with
-	// panels, an Axis other than Horizontal or Vertical, or a Center in
-	// a floating window.
+	// panels, an Axis other than Horizontal or Vertical, a split with
+	// unpinned panels, an Edge other than Start, End, Bottom or zero, or
+	// a floating window with a Center or unpinned panels.
 	ErrBadLayout = errors.New("dock: bad layout")
 	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes,
 	// MaxFloats or MaxPanels.
@@ -266,6 +280,15 @@ func (c *checker) node(n *Node, depth int) error {
 	}
 	if len(n.Children) > 0 && len(n.Panels) > 0 {
 		return fmt.Errorf("%w: a split holds panels", ErrBadLayout)
+	}
+	if c.floating && len(n.Unpinned) > 0 {
+		return fmt.Errorf("%w: a floating window is auto-hidden", ErrBadLayout)
+	}
+	if len(n.Children) > 0 && len(n.Unpinned) > 0 {
+		return fmt.Errorf("%w: a split is auto-hidden", ErrBadLayout)
+	}
+	if n.Edge != Tab && n.Edge != Start && n.Edge != End && n.Edge != Bottom {
+		return fmt.Errorf("%w: auto-hide edge %d", ErrBadLayout, n.Edge)
 	}
 	for i := range n.Children {
 		if err := c.node(&n.Children[i], depth+1); err != nil {

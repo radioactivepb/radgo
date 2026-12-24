@@ -48,12 +48,19 @@ func str(m *model) string {
 				if i > 0 {
 					b.WriteString(" ")
 				}
+				if n.hid(p) {
+					b.WriteString("~") // auto-hidden
+				}
 				b.WriteString(p)
-				if p == n.sel && p != n.panels[0] {
+				// The first tab shown is selected when none is starred.
+				if shown := n.pinned(); p == n.sel && len(shown) > 0 && p != shown[0] {
 					b.WriteString("*")
 				}
 			}
 			b.WriteString("]")
+			if len(n.unpinned) > 0 {
+				b.WriteString("@" + n.edge.String())
+			}
 		}
 		if n.parent != nil && !n.fill && n.size != DefaultSize {
 			b.WriteString(":" + ftoa(n.size))

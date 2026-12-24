@@ -56,6 +56,11 @@ type surface struct {
 // zoneAt returns where panels ids dropped at pos (the dock's
 // coordinates) go; ok is false where they cannot go.
 func (d *Dock) zoneAt(pos gfx.Point, ids []string) (zone, bool) {
+	// The strips, the panel that is out and those floating inside the
+	// window take no drops.
+	if b := d.contentRect(); b != d.Bounds() && !contains(b, pos) || d.fly != nil && contains(d.fly.Rect(), pos) || d.frameAt(pos) != nil {
+		return zone{}, false
+	}
 	return surface{d: d, w: d, root: d.m.root}.zoneAt(pos, ids)
 }
 
@@ -63,10 +68,10 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (zone, bool) {
 // go; ok is false where they cannot go.
 func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	d := s.d
-	if s.float == nil && d.frameAt(pos) != nil {
-		return zone{}, false // over a panel floating inside the window
-	}
 	b := s.w.WidgetBase().Bounds()
+	if s.float == nil {
+		b = d.contentRect()
+	}
 	rtl := s.w.WidgetBase().Direction() == widget.DirRTL
 	physical := func(left bool) Side { // Start is the left in a left-to-right layout
 		if left != rtl {
@@ -123,14 +128,14 @@ func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		hr.H = max(hr.H, g.header())
 		i := g.gapAt(pos.X - hr.X)
 		x := hr.X + g.gapX(i)
-		return zone{target{group: hit, side: Tab, index: i}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
+		return zone{target{group: hit, side: Tab, index: g.panelIndex(i)}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
 	}
 	// The edges of the dock, or of the floating window.
 	onEdge, side := true, Tab
 	switch {
-	case pos.X < edgeZone:
+	case pos.X < b.X+edgeZone:
 		side = physical(true)
-	case pos.X >= b.W-edgeZone:
+	case pos.X >= b.X+b.W-edgeZone:
 		side = physical(false)
 	case pos.Y < edgeZone:
 		side = Top
@@ -169,7 +174,7 @@ func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	}
 	if g := d.groups[hit]; g != nil {
 		own := true // every panel of the group is dragged
-		for _, id := range hit.panels {
+		for _, id := range g.ids {
 			own = own && contains1(ids, id)
 		}
 		body := gfx.Rect{X: r.X, Y: r.Y + g.header(), W: r.W, H: r.H - g.header()}
@@ -205,8 +210,8 @@ func (d *Dock) areaEdge(pos gfx.Point, ids []string, strip func(gfx.Rect, Side, 
 		return zone{}, false
 	}
 	var w widget.Widget
-	if p := d.splits[c]; p != nil {
-		w = p
+	if sp := d.splits[c]; sp != nil {
+		w = sp.p
 	} else if g := d.groups[c]; g != nil {
 		w = g
 	} else {
@@ -276,6 +281,15 @@ func contains1(s []string, v string) bool { return indexOf(s, v) >= 0 }
 func rectIn(w, base widget.Widget) gfx.Rect {
 	wr, dr := w.WidgetBase().WindowRect(), base.WidgetBase().WindowRect()
 	return gfx.Rect{X: wr.X - dr.X, Y: wr.Y - dr.Y, W: wr.W, H: wr.H}
+}
+
+// panelIndex returns the index among the group's panels of the gap
+// before tab i.
+func (g *groupView) panelIndex(i int) int {
+	if i < len(g.ids) {
+		return indexOf(g.n.panels, g.ids[i])
+	}
+	return len(g.n.panels)
 }
 
 // gapAt returns the gap between tabs nearest x (the tab bar's

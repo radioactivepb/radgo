@@ -23,6 +23,13 @@ type Options struct {
 	// and a Layout's floating panels are docked. It changes nothing on a
 	// window.Window host. NoFloat wins over it. Experimental.
 	InWindowFloat bool
+	// AutoHide lets panels be unpinned to a narrow strip on the start,
+	// end or bottom side of the dock, from which they slide out over the
+	// content while in use (see "Auto-hide" in the package
+	// documentation). It adds "Auto-hide" to the group menus. Without it
+	// no panel is auto-hidden, and a Layout's unpinned panels are docked
+	// where they were.
+	AutoHide bool
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
 	// SetLayout, and the one the user and the app make by moving and
 	// floating panels: a move that would go over them does nothing, so

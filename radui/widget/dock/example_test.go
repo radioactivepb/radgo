@@ -53,6 +53,26 @@ func ExampleNew() {
 	// <nil>
 }
 
+// With Options.AutoHide, panels can be unpinned to strips along the
+// dock's sides; their Layout keeps the place to pin them back to.
+func ExampleDock_AutoHide() {
+	d := dock.New([]*dock.Panel{
+		{ID: "files", Title: "Files", Content: widget.NewLabel("files")},
+	}, dock.Layout{Root: dock.Node{Axis: widget.Horizontal, Children: []dock.Node{
+		{Panels: []string{"files"}},
+		{Center: true, Fill: true},
+	}}}, &dock.Options{Center: widget.NewCodeEditor(), AutoHide: true})
+
+	d.AutoHide("files") // onto the strip at the start, the nearest side
+	n := d.Layout().Root.Children[0]
+	fmt.Println(d.AutoHidden("files"), n.Unpinned, n.Edge)
+	d.Pin("files") // back where it was
+	fmt.Println(d.AutoHidden("files"), d.Layout().Root.Children[0].Panels)
+	// Output:
+	// true [files] Start
+	// false [files]
+}
+
 // Floating needs a window: in a Dock that is in no window's Root,
 // Float reports false and the panel stays docked.
 func ExampleDock_Float() {

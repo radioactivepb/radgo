@@ -300,6 +300,7 @@ func (d *Dock) Detached() {
 		if d.Root() == old {
 			return
 		}
+		d.conceal(false) // the focus left with the Dock
 		for _, fv := range d.floats {
 			if fv.root != nil && fv.owner == old {
 				fv.close()
@@ -513,15 +514,15 @@ func (d *Dock) newFloatWin(ids []string, g *node, p *at) widget.SavedWindow {
 			s = w
 		}
 	}
-	gv := d.groups[g]
-	if s.Width == 0 && gv != nil && gv.Root() != nil {
-		z := gv.Root().UIScale()
-		r := gv.WindowRect()
+	gv := d.shownView(ids, g)
+	if s.Width == 0 && gv != nil && gv.WidgetBase().Root() != nil {
+		z := gv.WidgetBase().Root().UIScale()
+		r := gv.WidgetBase().WindowRect()
 		s.Width, s.Height = int(math.Round(r.W*z)), int(math.Round(r.H*z))
 		if s.Width < paneMin || s.Height < paneMin {
 			s.Width, s.Height = 0, 0
 		}
-		if w := gv.Root().Window(); w != nil && p == nil {
+		if w := gv.WidgetBase().Root().Window(); w != nil && p == nil {
 			if x, y, ok := w.ScreenPosition(); ok {
 				s.Positioned, s.X, s.Y, s.Monitor = true, x+int(r.X*z)+floatOffset, y+int(r.Y*z)+floatOffset, ""
 			}
@@ -532,6 +533,19 @@ func (d *Dock) newFloatWin(ids []string, g *node, p *at) widget.SavedWindow {
 		s.Positioned, s.X, s.Y, s.Monitor = inPos(p.x) && inPos(p.y), p.x-floatGrab, p.y-floatGrab/2, ""
 	}
 	return s
+}
+
+// shownView returns the widget that shows panels ids, in group g: the
+// flyout of an auto-hidden panel that is out, else the group's view, or
+// nil.
+func (d *Dock) shownView(ids []string, g *node) widget.Widget {
+	if d.fly != nil && len(ids) == 1 && d.fly.id == ids[0] {
+		return d.fly
+	}
+	if v := d.groups[g]; v != nil {
+		return v
+	}
+	return nil
 }
 
 const (

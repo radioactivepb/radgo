@@ -3,6 +3,7 @@ package dock
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -20,15 +21,16 @@ type groupView struct {
 	tabs *widget.TabBar
 	menu *widget.Button
 	body widget.Widget
+	ids  []string // the panels on the tabs: n's, without the auto-hidden
 }
 
 func newGroupView(d *Dock, n *node) *groupView {
-	g := &groupView{d: d, n: n}
+	g := &groupView{d: d, n: n, ids: slices.Clone(n.pinned())}
 	g.grip = &grip{g: g}
 	g.tabs = widget.NewTabBar()
 	g.tabs.Reorderable = true
 	anyNoClose := false
-	for _, id := range n.panels {
+	for _, id := range g.ids {
 		p := d.panels[id]
 		i := g.tabs.Add(p.Title)
 		if p.Icon != nil {
@@ -42,12 +44,12 @@ func newGroupView(d *Dock, n *node) *groupView {
 	// The bar has close buttons on every tab or on none: none when a
 	// panel of the group cannot close (the menu still closes the others).
 	g.tabs.NoClose = anyNoClose
-	if i := indexOf(n.panels, n.sel); i >= 0 {
+	if i := indexOf(g.ids, n.sel); i >= 0 {
 		g.tabs.Select(i)
 	}
 	g.tabs.OnSelect = func(i int) {
-		if i >= 0 && i < len(n.panels) {
-			n.sel = n.panels[i]
+		if i >= 0 && i < len(g.ids) {
+			n.sel = g.ids[i]
 			d.activate(n.sel)
 			g.showBody()
 			if f := d.m.floatOf(n); f != nil {
@@ -60,24 +62,32 @@ func newGroupView(d *Dock, n *node) *groupView {
 		}
 	}
 	g.tabs.OnClose = func(i int) {
-		if i >= 0 && i < len(n.panels) {
-			d.closeByUser(n.panels[i])
+		if i >= 0 && i < len(g.ids) {
+			d.closeByUser(g.ids[i])
 		}
 	}
 	g.tabs.OnReorder = func(from, to int) {
-		if from < 0 || from >= len(n.panels) || to < 0 || to >= len(n.panels) {
+		if from < 0 || from >= len(g.ids) || to < 0 || to >= len(g.ids) {
 			return
 		}
-		id := n.panels[from]
-		n.panels = append(n.panels[:from], n.panels[from+1:]...)
-		n.panels = append(n.panels[:to], append([]string{id}, n.panels[to:]...)...)
+		id := g.ids[from]
+		g.ids = slices.Insert(slices.Delete(g.ids, from, from+1), to, id)
+		// The auto-hidden panels keep their places among the others.
+		k := 0
+		for i, q := range n.panels {
+			if !n.hid(q) {
+				n.panels[i] = g.ids[k]
+				k++
+			}
+		}
+		d.m.tidyUnpinned(n)
 		d.changed()
 	}
 	g.tabs.OnDragOut = func(i int) *widget.Drag {
-		if i < 0 || i >= len(n.panels) {
+		if i < 0 || i >= len(g.ids) {
 			return nil
 		}
-		return d.newDrag([]string{n.panels[i]}, n.panels[i])
+		return d.newDrag([]string{g.ids[i]}, g.ids[i])
 	}
 	g.menu = widget.NewButton("⋯", func() { g.openMenu() })
 	g.menu.SetLabel("Panel menu")
@@ -192,6 +202,7 @@ func (g *groupView) openMenu() {
 	if f := d.m.floatOf(g.n); f != nil {
 		items = append(items, d.frameItems(f)...)
 	}
+	items = append(items, d.hideItems(g)...)
 	for _, s := range []Side{Start, End, Top, Bottom} {
 		s := s
 		if !d.m.fits([]string{id}, id, d.edgeTarget(id, s)) {
@@ -268,7 +279,7 @@ func (gr *grip) Event(e widget.Event) bool {
 			gr.down = false
 			n := gr.g.n
 			if r := gr.Root(); r != nil {
-				r.BeginDrag(gr.g.d.newDrag(append([]string(nil), n.panels...), n.sel))
+				r.BeginDrag(gr.g.d.newDrag(append([]string(nil), gr.g.ids...), n.sel))
 			}
 			return true
 		}

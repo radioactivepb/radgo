@@ -85,9 +85,20 @@ func (c *CodeEditor) SetCodeLenses(lenses []CodeLens) {
 			at = ln
 		}
 	}
+	// A press on a lens outlasts a new list that has it too: a language
+	// server's lenses come again after each pause in typing.
+	var down *codeLens
+	if d := c.lensDown; d != nil {
+		for _, l := range out {
+			if l.off == d.off && l.l.Title == d.l.Title && l.l.OnClick != nil {
+				down = l
+				break
+			}
+		}
+	}
 	c.keepPlace(at, func() {
 		c.lenses, c.lensRight = out, 0
-		c.lensHot, c.lensDown = nil, nil
+		c.lensHot, c.lensDown = nil, down
 		c.viewOK = false
 	})
 	c.Invalidate()

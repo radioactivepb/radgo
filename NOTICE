@@ -51,6 +51,9 @@ Package map
                Apache-2.0 (resvg); SIL Open Font License 1.1 (Noto Sans,
                Noto Color Emoji COLR); Apache-2.0 (Noto Color Emoji CBDT)
                (section 19)
+  radui/internal/termscene  the same subsets of Noto Color Emoji in testdata
+               (tests only)  SIL Open Font License 1.1 (COLR); Apache-2.0
+               (CBDT) (section 19)
   radlib/image/icc  LittleCMS 2 (profile reading, pipelines, intents, black
                point compensation, 16-bit interpolation)  MIT (section 20)
   radlib/image/avif  libavif (YUV to RGB conversion; test files in testdata,
@@ -766,6 +769,9 @@ in the same directory are resvg's own subsets of Noto Color Emoji, not
 changed. The COLR font is under the SIL Open Font License, Version 1.1
 (Noto-LICENSE-OFL.txt), the CBDT font under the Apache License, Version
 2.0 (NotoColorEmojiCBDT-LICENSE_APACHE.txt, next to it).
+radui/internal/termscene/testdata has copies of both, with their licences
+next to them (LICENSE-NotoColorEmojiCOLR.txt and
+LICENSE-NotoColorEmojiCBDT.txt).
 
     Copyright 2013, 2021 Google Inc.
 

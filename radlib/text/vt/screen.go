@@ -560,6 +560,9 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
+	if s.edit.step == 3 {
+		s.rowBreak() // the last row of the line is empty
+	}
 	s.edit.step, s.edit.start = 0, false // the row may be elsewhere now
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves

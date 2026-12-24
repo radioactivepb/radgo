@@ -676,6 +676,15 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 			row := blankLine(s.cols, Style{})
 			copy(row, line[:k])
 			line = line[k:]
+			if len(line) > 0 && line[0].Width == 0 && row[k-1].Width == 2 {
+				// The row would end between the halves of a wide character.
+				if style := row[k-1].Style; k > 1 {
+					line = append([]Cell{row[k-1]}, line...)
+					row[k-1] = spacer(style)
+				} else { // one column: no room for it at all
+					line, row[0] = line[1:], blank(style)
+				}
+			}
 			for i := range row {
 				row[i].Wrapped = false
 			}

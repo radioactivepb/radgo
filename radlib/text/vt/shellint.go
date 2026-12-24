@@ -2,7 +2,6 @@ package vt
 
 import (
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -385,23 +384,16 @@ func (s *Screen) editDraws() {
 func (s *Screen) restoreCut() {
 	st, total := s.editStash, s.hist.total
 	s.editStash = nil
-	if st == nil || st.at < total || s.hist.limit < len(st.rows)+s.rows {
+	if st == nil || st.at < s.FirstLine() || s.hist.limit < len(st.rows)+s.rows { // see reflow
 		return
 	}
 	n, end, cut := 0, 0, false
 	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
-		row, l := s.primary.lines[st.at+int64(n)-total], st.rows[n]
-		k := min(len(row), len(l))
-		if k > 0 && l[k-1].Width == 2 {
-			k-- // half of it was cut off
-		}
-		if !slices.EqualFunc(row[:k], l[:k], func(a, b Cell) bool {
-			a.Wrapped, b.Wrapped = false, false
-			return a == b
-		}) {
+		row, l := s.AbsLine(st.at+int64(n)), st.rows[n]
+		if !cutOf(row, l) {
 			break // written over since
 		}
-		if len(squeezed(nil, l[k:])) > 0 {
+		if k := len(row); len(l) > k && (len(squeezed(nil, l[k:])) > 0 || l[k].Width == 0) {
 			end, cut = n+1, true
 		}
 	}

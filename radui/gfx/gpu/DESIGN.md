@@ -64,6 +64,11 @@ the COM objects inside the app.
 - **The canvas's texture can be larger than the canvas**, so that resizing
   doesn't make a new one for each size: use `Canvas.Resize`'s size, not the
   texture's.
+- **The chain has the size of the window's content**, which at a scale such
+  as 1.5 can be a pixel less than the framebuffer's. Windows would show a
+  picture of any other size scaled, and so blurred.
+- Windows leaves out frames while the screen is locked and doesn't say when
+  that ends. The window then repeats the last one every second.
 - `check.go` looks at each frame before the card gets it. Direct3D passes
   over most mistakes without a word.
 - Popups stay on the CPU: they are layered windows, which need the picture in

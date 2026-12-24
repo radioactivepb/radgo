@@ -265,6 +265,9 @@ func (t *test) compare(name string, got, want *gfx.Surface) {
 			if y >= want.H-round && (x < round || x >= want.W-round) {
 				continue
 			}
+			if whole := t.win.Scale() == math.Trunc(t.win.Scale()); !whole && (x == want.W-1 || y == want.H-1) {
+				continue // may not be in the window
+			}
 			off := 0
 			for k := range 3 {
 				d := int(got.Pix[y*got.Stride+4*x+k]) - int(want.Pix[y*want.Stride+4*x+k])

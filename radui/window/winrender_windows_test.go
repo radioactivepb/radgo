@@ -47,6 +47,7 @@ type winFakeRenderer struct {
 	newErr, readyErr, beginErr, endErr error
 	repaintErr, finishErr              error
 	gone                               bool // Repaint has no last frame
+	missed                             bool // Windows leaves frames out
 	notReady                           atomic.Bool
 	refused                            chan struct{} // Ready has said no
 	displays                           []*winFakeDisplay
@@ -228,14 +229,14 @@ func (w *winFakeWindow) Begin(size image.Point, content image.Rectangle) (render
 	if size != w.readyAt {
 		w.d.r.t.Errorf("Begin(%v) after Ready for %v", size, w.readyAt)
 	}
-	if content != (image.Rectangle{Max: size}) {
+	if d := content.Max.Sub(size); content.Min != (image.Point{}) || d.X < 0 || d.X > 1 || d.Y < 0 || d.Y > 1 {
 		w.d.r.t.Errorf("Begin: content %v in a picture of %v", content, size)
 	}
 	if err := w.fail(w.d.r.beginErr); err != nil {
 		return nil, err
 	}
 	if w.canvas == nil || w.size != size {
-		w.canvas = &winFakeCanvas{gfx.NewSurface(size.X, size.Y)}
+		w.canvas = &winFakeCanvas{gfx.NewSurface(content.Max.X, content.Max.Y)}
 	}
 	w.canvas.ResetState()
 	w.begins++
@@ -296,8 +297,11 @@ func (w *winFakeWindow) Repaint() (bool, error) {
 		return false, nil
 	}
 	winBlit(w.d.r.t, w.hwnd, w.shown)
+	w.d.r.missed = false
 	return true, nil
 }
+
+func (w *winFakeWindow) Missed() bool { return w.d.r.missed }
 
 func (w *winFakeWindow) Finish(timeout time.Duration) error {
 	w.use("Finish")
@@ -753,6 +757,68 @@ func TestWinRenderResize(t *testing.T) {
 		t.Error("BeginFrame twice gave another canvas")
 	}
 	f.present()
+}
+
+// At a scale of 1.5 the framebuffer can have a column and a row more than the
+// window. The picture must not, or Windows shows it scaled.
+func TestWinRenderFractionalScale(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.ui(func() {
+		f.w.scale, f.w.width = 1.5, -1
+		f.ww.sync()
+	})
+	odd := 0
+	for d := range 4 {
+		var client image.Point
+		f.ui(func() {
+			var r win32.Rect
+			r.Right, r.Bottom = int32(300+d), int32(210+d)
+			f.ww.adjustRect(&r, 96)
+			win32.SetWindowPos(f.ww.hwnd, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+			rc, _ := win32.GetClientRect(f.ww.hwnd)
+			client = image.Pt(int(rc.Width()), int(rc.Height()))
+		})
+		f.settle()
+		f.frame()
+		rw := f.r.window()
+		if rw.size != client {
+			t.Errorf("a picture of %v for a window of %v", rw.size, client)
+		}
+		if f.fbSize() != client {
+			odd++
+		}
+		if n := f.paintNow(nil); n != 1 || f.w.NeedsFrame() {
+			t.Errorf("%v: %d Repaints, NeedsFrame %v", client, n, f.w.NeedsFrame())
+		}
+	}
+	if odd == 0 {
+		t.Error("the framebuffer always has the window's size")
+	}
+}
+
+// Windows leaves frames out while the screen is locked, and doesn't say when
+// that ends.
+func TestWinRenderMissed(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.r.missed = true
+	f.frame()
+	before := f.r.window().repaints
+	for end := time.Now().Add(10 * time.Second); ; {
+		var timer, missed bool
+		var n int
+		f.ui(func() { timer, missed, n = f.ww.gpu.missed, f.r.missed, f.r.window().repaints-before })
+		if !missed {
+			if n != 1 || timer {
+				t.Errorf("%d Repaints, the timer runs on: %v", n, timer)
+			}
+			break
+		}
+		if !timer || time.Now().After(end) {
+			t.Fatalf("not repeated; the timer runs: %v", timer)
+		}
+		for range f.a.PollTimeout(50 * time.Millisecond) {
+		}
+	}
 }
 
 // WM_PAINT with a window of the frame's size has the Renderer show it again,

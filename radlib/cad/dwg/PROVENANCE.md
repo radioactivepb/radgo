@@ -413,8 +413,9 @@ reader that follows the spec, but AutoCAD has not confirmed it:
 | Order of the objects, relative handles, compression | Its own; codes A and C too; other copies | By handle; absolute codes. All forms the spec has |
 | Layouts and view (extents and limits of the unused sheet, printer None, orthographic type, flags, view size) | Reset or taken from the window | Taken from the drawing, as in R2000 |
 | VPORT control | An empty entry of a deleted view beside the active one | The active one |
+| Active VPORT, last viewport of a sheet | UCS per viewport is set; the sheet's own viewport | Not set; the model's view, as in R2000 |
 | DIMSTYLE | No text style | Standard |
-| TEXT | An alignment point of 0,0 also where none applies | Left out by its flag, as the spec has it. The start of aligned text is the drawing's own |
+| TEXT | An alignment point of 0,0 also where none applies | Left out by its flag, as the spec has it. The start of aligned text is the drawing's own, where AutoCAD stores the one it works out from the font, and the width factor of fitted text likewise. If a program draws from the stored start, such text is out of place until it is edited |
 | Characters outside ASCII | Its code page's bytes where it has them | \U+XXXX escapes |
 | Names | STANDARD for the multiline style | Standard |
 

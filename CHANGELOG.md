@@ -13,7 +13,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
-## Unreleased (0.4.1)
+## 0.4.1 (2026-12-23)
+
+Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).
 
 ### RadLib
 - text/vt (#252): bash's prompt of several rows is whole again after `Resize` to a narrower window and back; its first rows were cut off, because bash draws only the last one again. `ResizeAtRedraw`, which RadUI's terminal uses, was not affected.

@@ -7,7 +7,7 @@ For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4
 Import paths do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v0.4.0 && go mod tidy
+go get git.radon.win/radon/radgo@v0.4.1 && go mod tidy
 go vet ./...
 ```
 

@@ -41,7 +41,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.0 | 0.2.0 | none (old tags `legacy/radlib-go/v2.0.0`, `legacy/radui-go/v2.0.0`) | `main` |
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
-| 2.2.x | 0.4.x | `v0.4.0` | `main` |
+| 2.2.x | 0.4.x | `v0.4.1` | `main` |
 
 - **`main` = the 0.4.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.5` = the 0.5.0 integration line, cut from `main` when the work on 0.5 starts.** Work branches are then `v0.5-<issue>-<slug>`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` and `v0.4` ended with their releases.
@@ -71,6 +71,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.4.x (`main`)
 
 - **v0.4.0 released Dec 23, 2026** with Josh's yes (Dec 23, 10:34 AM CT).
+- **v0.4.1 released Dec 23, 2026** with Josh's yes (Dec 23, 1:54 PM CT; at 3:56 PM he added the RadTerm issues #250 to #255). Notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md). Fixes from trying 0.4.0 on a real Mac and a Windows PC, fixes that RadTerm needs, and white text on deeper colours for coloured labels, which Josh saw before the merge.
 
 - Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand. Josh approved the text on Linux and Windows and the colours on macOS by eye. A Mac and a Windows 11 x64 laptop ran the tests of the 0.4 features.
 - The release review (Dec 23) found no blockers; its small leftovers are #222, #223 and #224.

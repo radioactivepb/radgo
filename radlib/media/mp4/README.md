@@ -229,7 +229,7 @@ type ReaderOptions struct {
 
 Writer multiplexes tracks into an MP4 file.
 
-Packet timestamps are in each track's Timescale (Track.Timescale; 0 means the sample rate for audio and 90000 for video). Packets of one track must arrive in decode order. If a video track's packets carry only presentation times (DTS equal to PTS, as Matroska gives them) with reordering, decode times are rebuilt from the sorted presentation times. For audio, CodecDelay becomes an edit list that hides the encoder's priming samples.
+Packet timestamps are in each track's Timescale (Track.Timescale; 0 means the sample rate for audio and 90000 for video). An audio track is written with its sample rate as the timescale, whatever its Timescale, and its timestamps are rounded to it. Packets of one track must arrive in decode order. If a video track's packets carry only presentation times (DTS equal to PTS, as Matroska gives them) with reordering, decode times are rebuilt from the sorted presentation times. For audio, CodecDelay becomes an edit list that hides the encoder's priming samples.
 
 ```go
 type Writer struct {

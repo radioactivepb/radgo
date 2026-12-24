@@ -104,8 +104,9 @@ func (c *CodeEditor) SetFoldRanges(ranges []FoldRange) {
 	rs = slices.CompactFunc(rs, func(a, b FoldRange) bool { return a.Start == b.Start })
 	c.refold(-1, func() {
 		c.folds = make([]codeFold, len(rs))
+		start := c.lineStarts(2 * len(rs))
 		for i, r := range rs {
-			c.folds[i] = codeFold{start: c.buf.LineStart(r.Start), end: c.buf.LineStart(r.End), kind: r.Kind, closed: closed[r.Start]}
+			c.folds[i] = codeFold{start: start(r.Start), end: start(r.End), kind: r.Kind, closed: closed[r.Start]}
 		}
 		if len(rs) == 0 {
 			c.folds = nil
@@ -176,7 +177,10 @@ func (c *CodeEditor) foldAt(line int, closed bool) int {
 	if line < 0 || line >= c.buf.LineCount() {
 		return -1
 	}
-	j := sort.Search(len(c.folds), func(i int) bool { return c.folds[i].start > c.buf.LineStart(line) })
+	// Typing at the start of a range's first line leaves its offset in
+	// the middle of the line.
+	next := c.nextLineStart(line)
+	j := sort.Search(len(c.folds), func(i int) bool { return c.folds[i].start >= next })
 	for i := j - 1; i >= 0; i-- {
 		if _, b, ok := c.foldLines(i); ok && b >= line && c.folds[i].closed == closed {
 			return i
@@ -325,6 +329,22 @@ func (c *CodeEditor) buildView() {
 		n += s.last - s.first + 1
 	}
 	v.cum = append(v.cum, n)
+	v.lens = v.lens[:0]
+	// The lenses are in order of their lines.
+	span := 0
+	for _, l := range c.lenses {
+		ln := c.buf.LineOf(l.off)
+		if len(v.lens) > 0 && v.lens[len(v.lens)-1] == ln {
+			continue
+		}
+		for span < len(v.spans) && v.spans[span].last < ln {
+			span++
+		}
+		if span < len(v.spans) && v.spans[span].first <= ln {
+			continue
+		}
+		v.lens = append(v.lens, ln)
+	}
 	c.viewOK = true
 }
 
@@ -349,6 +369,23 @@ func (c *CodeEditor) leaveFolds() {
 // refold changes the folds with f and leaves line at (-1 for the top line
 // in view) where it is on screen. The caret ends in sight.
 func (c *CodeEditor) refold(at int, f func()) {
+	c.keepPlace(at, func() {
+		f()
+		c.recountFolds()
+		c.showCaret()
+		c.closeInfos(false)
+		if c.comp != nil && c.lineHidden(c.buf.LineOf(c.comp.word)) {
+			c.CloseCompletions()
+		}
+	})
+	c.Invalidate()
+	c.selMoved()
+}
+
+// keepPlace changes what rows there are with f, and scrolls so that line
+// at (-1 for the top line in view) stays where it is on screen, unless
+// the text is at its top.
+func (c *CodeEditor) keepPlace(at int, f func()) {
 	shown := c.Theme() != nil && !c.rect.Empty()
 	var delta float64
 	if shown {
@@ -358,12 +395,6 @@ func (c *CodeEditor) refold(at int, f func()) {
 		delta = c.lineTop(at) - c.s.off.Y
 	}
 	f()
-	c.recountFolds()
-	c.showCaret()
-	c.closeInfos(false)
-	if c.comp != nil && c.lineHidden(c.buf.LineOf(c.comp.word)) {
-		c.CloseCompletions()
-	}
 	if shown {
 		c.scrollRange()
 		if y := c.s.off.Y; y > 0 {
@@ -373,8 +404,6 @@ func (c *CodeEditor) refold(at int, f func()) {
 		}
 		c.placeCompletions()
 	}
-	c.Invalidate()
-	c.selMoved()
 }
 
 // openFolds opens the closed folds that hide line ln.
@@ -634,13 +663,13 @@ func (c *CodeEditor) accSetText(s string) {
 	c.replace(c.docOff(p), c.docOff(len(old)-q), s[p:len(s)-q])
 }
 
-// trackPointer keeps the pointer's shape right: a hand over a chevron or
-// a "…".
+// trackPointer keeps the pointer's shape right: a hand over a chevron, a
+// "…" or a code lens.
 func (c *CodeEditor) trackPointer(e Event) {
 	pe, ok := e.(*PointerEvent)
 	switch {
 	case !ok:
-		if len(c.folds) == 0 && !c.hot {
+		if len(c.folds) == 0 && len(c.lenses) == 0 && !c.hot {
 			return
 		}
 	case pe.Kind == PointerLeave:
@@ -649,8 +678,18 @@ func (c *CodeEditor) trackPointer(e Event) {
 		c.hotAt = pe.Pos
 	}
 	hot := false
-	if len(c.folds) > 0 && c.hotAt.X >= 0 {
-		_, hot = c.foldHit(c.hotAt)
+	var lens *codeLens
+	if c.hotAt.X >= 0 {
+		if len(c.folds) > 0 {
+			_, hot = c.foldHit(c.hotAt)
+		}
+		if lens = c.lensHit(c.hotAt); lens != nil {
+			hot = true
+		}
+	}
+	if lens != c.lensHot {
+		c.lensHot = lens
+		c.Invalidate()
 	}
 	if hot != c.hot {
 		c.hot = hot

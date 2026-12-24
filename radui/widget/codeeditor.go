@@ -100,7 +100,8 @@ type LazyStyler interface {
 // without the folded lines, with "…" where they are.
 //
 // Inlay hints (SetInlayHints) show types and parameter names inside
-// lines; they are not part of the text.
+// lines; they are not part of the text. Code lenses (SetCodeLenses) are
+// small lines of text above a line, which can be clicked.
 //
 // Not supported: a minimap, multiple cursors, soft wrapping, and
 // right-to-left lines beyond what the text layout does on its own (each
@@ -307,6 +308,11 @@ type CodeEditor struct {
 	// widest line with them.
 	hints    []codeHint
 	hintCols int
+	// Code lenses by line (codelens.go), the one under the pointer and
+	// the one pressed, and how far right those drawn reach.
+	lenses            []*codeLens
+	lensHot, lensDown *codeLens
+	lensRight         float64
 	// hot says the pointer is over something to click (a chevron, a "…"),
 	// for the pointer's shape.
 	hot   bool
@@ -751,6 +757,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.adjustCompletions(ch)
 	c.adjustFolds(ch)
 	c.adjustHints(ch)
+	c.adjustLenses(ch)
 	c.viewOK = false
 	if c.dragUnit > 1 {
 		// The offsets of the double- or triple-clicked word (dragWord)
@@ -1311,7 +1318,8 @@ func (c *CodeEditor) sync(reveal bool) {
 		x := c.caretX(ln, p) // lays the line out, so its width is known
 		c.scrollRange()
 		m := 2 * c.cellW()
-		c.s.reveal(gfx.Rect{X: x - m, Y: c.lineTop(ln), W: 2*m + c.textLeft() + barWide, H: lh + 2*pad + barWide})
+		up := c.lensAbove(ln) // its lenses come into view with it
+		c.s.reveal(gfx.Rect{X: x - m, Y: c.lineTop(ln) - up, W: 2*m + c.textLeft() + barWide, H: up + lh + 2*pad + barWide})
 	} else {
 		c.scrollRange()
 	}
@@ -1327,7 +1335,7 @@ func (c *CodeEditor) scrollRange() {
 		cols += 2 // the "…" after a long line
 	}
 	c.s.content = Size{
-		W: c.textLeft() + float64(cols)*c.cellW() + barWide,
+		W: c.textLeft() + max(float64(cols)*c.cellW(), c.lensRight) + barWide,
 		H: c.textHeight() + 2*c.pad() + barWide,
 	}
 	c.s.clampNow()
@@ -1738,6 +1746,9 @@ func (c *CodeEditor) Paint(p *Painter) {
 		if c.closedAt(ln) {
 			c.paintFoldMark(p, ln)
 		}
+		if len(c.lenses) > 0 {
+			c.paintLenses(p, ln)
+		}
 	}
 	if focused && c.blinkOn && !c.readOnly {
 		row := c.row(caretLine)
@@ -1888,6 +1899,9 @@ func (c *CodeEditor) event(e Event) bool {
 		}
 		if e.Kind == PointerScroll || c.Theme() == nil {
 			return false
+		}
+		if (len(c.lenses) > 0 || c.lensDown != nil) && c.lensEvent(e) {
+			return true
 		}
 		if e.Kind == PointerDown && e.Button == window.ButtonLeft && e.Clicks <= 1 && c.OnTextClick != nil &&
 			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
@@ -2332,6 +2346,7 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 	ox, oy := c.origin()
 	lh := c.lineH()
 	n.Scroll = c.s.access(lh)
+	c.lensAccess(ac, c.lineAtY(0), c.lineAtY(c.rect.H))
 	for ln, last := c.lineAtY(0), c.lineAtY(c.rect.H); ln <= last; ln = c.nextLine(ln) {
 		r := c.row(ln)
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
@@ -2390,10 +2405,13 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 // AccessRequest carries out an assistive technology request on part key
 // of the CodeEditor (AccessActor).
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
-	if key != -1 || c.Disabled() || isScroll(r.Kind) {
+	if c.Disabled() || isScroll(r.Kind) {
 		return false // the Root scrolls
 	}
 	c.flush()
+	if key != -1 {
+		return c.lensRequest(key, r)
+	}
 	c.accBuild()
 	clampB := func(i int) int {
 		i = c.clampOff(c.docOff(max(0, i)))

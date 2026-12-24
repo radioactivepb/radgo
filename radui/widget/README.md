@@ -440,6 +440,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) CaretRect() gfx.Rect](<#CodeEditor.CaretRect>)
   - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
   - [func (c \*CodeEditor) CloseInfo(name string)](<#CodeEditor.CloseInfo>)
+  - [func (c \*CodeEditor) CodeLenses() []CodeLens](<#CodeEditor.CodeLenses>)
   - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
   - [func (c \*CodeEditor) CompletionsShown() bool](<#CodeEditor.CompletionsShown>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
@@ -482,6 +483,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SelectAll()](<#CodeEditor.SelectAll>)
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
+  - [func (c \*CodeEditor) SetCodeLenses(lenses []CodeLens)](<#CodeEditor.SetCodeLenses>)
   - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
   - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
   - [func (c \*CodeEditor) SetFolded(lines []int)](<#CodeEditor.SetFolded>)
@@ -505,6 +507,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
   - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
+- [type CodeLens](<#CodeLens>)
 - [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
@@ -6136,7 +6139,7 @@ What a language\-server client, a debugger or version control shows goes through
 
 Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are.
 
-Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text.
+Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
 
 Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6371,6 +6374,17 @@ func (c *CodeEditor) CloseInfo(name string)
 ```
 
 CloseInfo closes the info of the given name, if it shows.
+
+<a name="CodeEditor.CodeLenses"></a>
+### func (\*CodeEditor) CodeLenses
+
+```go
+func (c *CodeEditor) CodeLenses() []CodeLens
+```
+
+CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
+
+Experimental: new in 0.5.
 
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
@@ -6815,6 +6829,19 @@ func (c *CodeEditor) Selection() (start, end int)
 
 Selection returns the selected byte range; start equals end for a bare caret.
 
+<a name="CodeEditor.SetCodeLenses"></a>
+### func (\*CodeEditor) SetCodeLenses
+
+```go
+func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
+```
+
+SetCodeLenses replaces the code lenses; nil or none removes them. A line with lenses gets a row above it, where they stand side by side in the order given, from the line's indentation. They stay with their lines as the text is edited, until replaced, and SetText removes them. The view keeps its place as rows come and go above it.
+
+Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
+
+Experimental: new in 0.5.
+
 <a name="CodeEditor.SetDecorations"></a>
 ### func (\*CodeEditor) SetDecorations
 
@@ -7182,6 +7209,26 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
 WrapSelection is TextArea.WrapSelection for a code editor.
+
+<a name="CodeLens"></a>
+## type CodeLens
+
+CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
+
+Experimental: new in 0.5.
+
+```go
+type CodeLens struct {
+    // Line is the zero-based line it is above.
+    Line int
+    // Title is what it says. Line breaks show as spaces, and more than
+    // 256 bytes are cut.
+    Title string
+    // OnClick, if set, is called when the lens is clicked, on the UI
+    // goroutine; nil makes it text that cannot be clicked.
+    OnClick func()
+}
+```
 
 <a name="CodeToken"></a>
 ## type CodeToken

@@ -68,6 +68,7 @@ type fakeTimeline struct {
 	mu     sync.Mutex
 	at     uint64
 	closed bool
+	broken bool
 }
 
 func (t *fakeTimeline) FD() (int, error) { return syscall.Open(os.DevNull, syscall.O_RDONLY, 0) }
@@ -84,7 +85,7 @@ func (t *fakeTimeline) Set(point uint64, file int) error {
 func (t *fakeTimeline) Wait(point uint64, d time.Duration) (bool, error) {
 	for end := time.Now().Add(d); ; time.Sleep(time.Millisecond) {
 		t.mu.Lock()
-		at, closed := t.at, t.closed
+		at, closed := t.at, t.closed || t.broken
 		t.mu.Unlock()
 		if closed {
 			return false, errors.New("closed")
@@ -190,6 +191,24 @@ func (c *compositor) wait(id uint32, op uint16) request {
 	return request{}
 }
 
+// count returns how often op was sent to the object id.
+func (c *compositor) count(id uint32, op uint16) int {
+	// What was sent before this has arrived once it has.
+	mark := &wayland.Region{}
+	c.d.Conn().Register(&mark.Proxy, mark)
+	mark.Destroy()
+	c.wait(mark.ID(), 0)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, r := range c.sent {
+		if r.id == id && r.op == op {
+			n++
+		}
+	}
+	return n
+}
+
 func (c *compositor) event(id uint32, op uint16, body []byte, fds ...int) {
 	c.t.Helper()
 	b := le.AppendUint32(nil, id)
@@ -274,7 +293,7 @@ func newFixture(t *testing.T, explicit, translucent bool) *fixture {
 	conn.Register(&f.surface.Proxy, f.surface)
 	d := &Display{conn: conn, dmabuf: &wayland.DmabufManager{}}
 	conn.Register(&d.dmabuf.Proxy, d.dmabuf)
-	ch := &Chain{d: d, card: f.card, surface: f.surface, format: fourccXR24, node: -1}
+	ch := &Chain{d: d, card: f.card, surface: f.surface, format: fourccXR24, node: -1, stopFD: -1, canAttach: func(int) error { return nil }}
 	if translucent {
 		ch.format = fourccAR24
 	}
@@ -282,6 +301,16 @@ func newFixture(t *testing.T, explicit, translucent bool) *fixture {
 		d.sync = &wayland.SyncobjManager{}
 		conn.Register(&d.sync.Proxy, d.sync)
 		ch.newTimeline = func() (timeline, error) { return &fakeTimeline{}, nil }
+		ch.waitAny = func(ls []timeline, points []uint64, d time.Duration) (bool, error) {
+			for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(time.Millisecond) {
+				for i, l := range ls {
+					if done, err := l.Wait(points[i], 0); done || err != nil {
+						return done, err
+					}
+				}
+			}
+			return false, nil
+		}
 	}
 	if err := ch.start(); err != nil {
 		t.Fatal(err)
@@ -366,11 +395,11 @@ func TestChain(t *testing.T) {
 		t.Fatal("no buffer was asked for")
 	}
 	params := f.chain.making.params.ID()
-	if r := f.wait(params, 1); !slices.Equal(r.args, []uint32{1, 4096, 64, 0, 103}) {
-		t.Errorf("last plane: %v", r.args)
-	}
 	if r := f.wait(params, 2); !slices.Equal(r.args, []uint32{100, 50, fourccXR24, 0}) {
 		t.Errorf("create: %v", r.args)
+	}
+	if r := f.wait(params, 1); !slices.Equal(r.args, []uint32{1, 4096, 64, 0, 103}) {
+		t.Errorf("last plane: %v", r.args)
 	}
 	f.next(size)
 	if len(f.card.made) != 1 {
@@ -441,12 +470,6 @@ func TestChain(t *testing.T) {
 	if p := f.next(size); p == nil || p.Texture.Modifier != 100 {
 		t.Error("no picture of the new layout")
 	}
-	// Feedback without anything for this card changes nothing.
-	f.feedback(f.chain, testTable, wantTranche{5, []uint16{0}})
-	if f.next(size) == nil {
-		t.Error("no picture after feedback for another card")
-	}
-
 	// Another size: all of them go at once, also one that is on its way.
 	big := image.Pt(300, 200)
 	f.next(big)
@@ -454,17 +477,20 @@ func TestChain(t *testing.T) {
 	if len(f.chain.pictures) != 0 {
 		t.Errorf("%d pictures of the old size", len(f.chain.pictures))
 	}
-	last := f.get(big.Add(big))
+	line := f.get(big.Add(big)).line.(*fakeTimeline)
 	f.chain.Close()
 	for i, s := range f.card.made {
 		if x := s.Texture.(*fakeTexture); !x.freed || s.FD != -1 {
 			t.Errorf("picture %d wasn't freed", i)
 		}
 	}
-	if !last.line.(*fakeTimeline).closed {
+	if !line.closed {
 		t.Error("the timeline is open")
 	}
-	f.wait(sync, 0)
+	f.chain.Close()
+	if n := f.count(sync, 0); n != 1 {
+		t.Errorf("the surface's synchronization was destroyed %d times", n)
+	}
 	if _, err := f.chain.Next(size); err == nil {
 		t.Error("a picture from a closed chain")
 	}
@@ -490,6 +516,195 @@ func TestIdle(t *testing.T) {
 	}
 	if n := len(f.chain.pictures); n != 1 {
 		t.Errorf("%d pictures when one is enough", n)
+	}
+}
+
+// A picture that is needed after many frames is used, not given back as an
+// idle one before it was ever shown.
+func TestNewAfterManyFrames(t *testing.T) {
+	f := newFixture(t, true, false)
+	size := image.Pt(10, 10)
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+	for range 2 * idleFrames {
+		p := f.get(size)
+		f.show(p)
+		p.release()
+	}
+	f.show(f.get(size)) // the compositor keeps this one
+	f.show(f.get(size))
+	f.show(f.get(size.Add(size)))
+	if n := len(f.card.made); n != 3 {
+		t.Errorf("%d pictures made, want 3", n)
+	}
+}
+
+// A picture that isn't wanted any more is given up while the compositor's
+// answer is on its way: the buffer in it is destroyed.
+func TestGivenUp(t *testing.T) {
+	for _, ok := range []bool{true, false} {
+		f := newFixture(t, true, false)
+		f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+		f.next(image.Pt(10, 10))
+		id := f.chain.making.params.ID()
+		f.wait(id, 2)
+		f.next(image.Pt(20, 20))
+		if n := f.count(id, 0); n != 0 {
+			t.Error("destroyed before the answer")
+		}
+		if ok {
+			f.event(id, 0, le.AppendUint32(nil, 0xff000000))
+			if n := f.count(0xff000000, 0); n != 1 {
+				t.Errorf("the buffer was destroyed %d times", n)
+			}
+		} else {
+			f.event(id, 1, nil)
+		}
+		if n := f.count(id, 0); n != 1 {
+			t.Errorf("the parameters were destroyed %d times", n)
+		}
+		if len(f.chain.refused) != 0 {
+			t.Error("the answer changed the chain")
+		}
+	}
+}
+
+// An error in the middle of Next leaves nothing that Close frees again.
+func TestLost(t *testing.T) {
+	f := newFixture(t, true, false)
+	size := image.Pt(10, 10)
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+	a := f.get(size)
+	f.show(a)
+	b := f.get(size)
+	f.show(b)
+	a.release()
+	ids := []uint32{a.buffer.ID(), b.buffer.ID()}
+	b.line.(*fakeTimeline).broken = true
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{2}}) // a goes
+	if _, err := f.chain.Next(size); err == nil {
+		t.Error("no error")
+	}
+	f.chain.Close()
+	for _, id := range ids {
+		if n := f.count(id, 0); n != 1 {
+			t.Errorf("a buffer was destroyed %d times", n)
+		}
+	}
+	f = newFixture(t, true, false)
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+	f.chain.newTimeline = func() (timeline, error) { return nil, syscall.ENOMEM }
+	if _, err := f.chain.Next(size); !errors.Is(err, syscall.ENOMEM) {
+		t.Errorf("Next = %v", err)
+	}
+	f.chain.Close()
+}
+
+// The connection wakes for each of the pictures, and a resize doesn't wait
+// for the goroutine that waits.
+func TestWakes(t *testing.T) {
+	for _, explicit := range []bool{true, false} {
+		f := newFixture(t, explicit, false)
+		size := image.Pt(10, 10)
+		f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+		var ps []*Picture
+		for range maxPictures {
+			p := f.get(size)
+			f.show(p)
+			ps = append(ps, p)
+		}
+		wakes := func() {
+			t.Helper()
+			begin := time.Now()
+			if _, err := f.d.Conn().DispatchTimeout(5 * time.Second); err != nil || time.Since(begin) > 4*time.Second {
+				t.Errorf("didn't wake: %v", err)
+			}
+		}
+		for _, i := range []int{2, 0, 3, 1} {
+			if f.next(size) != nil {
+				t.Fatal("a picture that is in use")
+			}
+			if explicit {
+				ps[i].release()
+				wakes()
+			} else {
+				// The compositor's card still reads it: a full pipe.
+				full := fullPipe(t)
+				fd := ps[i].Texture.FD
+				ps[i].Texture.FD = full.fd
+				f.event(ps[i].buffer.ID(), 0, nil)
+				if f.next(size) != nil {
+					t.Fatal("a picture that is still read")
+				}
+				full.empty()
+				wakes()
+				defer syscall.Close(fd)
+			}
+			if p := f.next(size); p != ps[i] {
+				t.Fatalf("not picture %d", i)
+			}
+			f.show(ps[i])
+		}
+		f.next(size)
+		begin := time.Now()
+		f.next(size.Add(size))
+		if d := time.Since(begin); d > 500*time.Millisecond {
+			t.Errorf("the resize took %v", d)
+		}
+	}
+}
+
+type pipe struct {
+	fd    int
+	empty func()
+}
+
+func fullPipe(t *testing.T) pipe {
+	t.Helper()
+	var fds [2]int
+	if err := syscall.Pipe2(fds[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(fds[0]) })
+	b := make([]byte, 65536)
+	for {
+		if _, err := syscall.Write(fds[1], b); err != nil {
+			break
+		}
+	}
+	return pipe{fds[1], func() {
+		for {
+			if n, err := syscall.Read(fds[0], b); n <= 0 || err != nil {
+				return
+			}
+		}
+	}}
+}
+
+// The compositor goes over to another card.
+func TestOtherCard(t *testing.T) {
+	f := newFixture(t, true, false)
+	size := image.Pt(10, 10)
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+	f.show(f.get(size))
+	f.feedback(f.chain, testTable, wantTranche{5, []uint16{0}})
+	if _, err := f.chain.Next(size); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Next = %v", err)
+	}
+}
+
+func TestShortTable(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	file.Write(make([]byte, 16))
+	fd, err := syscall.Dup(int(file.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := readTable(fd, 1<<16); b != nil {
+		t.Error("a table that is longer than its file")
 	}
 }
 
@@ -529,6 +744,15 @@ func TestRefused(t *testing.T) {
 	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0, 2}})
 	if !slices.Equal(f.chain.mods, []uint64{102}) {
 		t.Errorf("layouts %v", f.chain.mods)
+	}
+	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}}, wantTranche{11, []uint16{0, 3}}, wantTranche{11, []uint16{2}})
+	if !slices.Equal(f.chain.mods, []uint64{103}) {
+		t.Errorf("layouts %v, want those of the second tranche", f.chain.mods)
+	}
+	f.next(size.Add(size))
+	f.event(f.chain.making.params.ID(), 1, nil)
+	if !slices.Equal(f.chain.mods, []uint64{102}) {
+		t.Errorf("layouts %v, want those of the last tranche", f.chain.mods)
 	}
 	f.next(size.Add(size))
 	f.event(f.chain.making.params.ID(), 1, nil)
@@ -623,4 +847,19 @@ func TestTimeline(t *testing.T) {
 	is(2, 0, false)
 	go func() { time.Sleep(20 * time.Millisecond); l.Set(3, -1) }()
 	is(2, 5*time.Second, true)
+
+	m, err := newTimeline(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	any := func(d time.Duration, want bool) {
+		t.Helper()
+		if got, err := waitAny([]timeline{l, m}, []uint64{4, 1}, d); got != want || err != nil {
+			t.Errorf("waitAny = %v, %v", got, err)
+		}
+	}
+	any(20*time.Millisecond, false)
+	go func() { time.Sleep(20 * time.Millisecond); m.Set(1, -1) }()
+	any(5*time.Second, true)
 }

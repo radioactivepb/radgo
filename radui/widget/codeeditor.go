@@ -284,15 +284,16 @@ type CodeEditor struct {
 	// Gutter marks and decorations by set (codemarks.go), the last
 	// MatchingBracket answer, the tip under the pointer, the go-to-line
 	// field's close function and the completion list (codecomplete.go).
-	markSets []*codeMarkSet
-	decoSets []*codeDecoSet
-	tokens   *codeTokens // SetTokens (codetokens.go), nil for none
-	brk      codeBracketCache
-	tipText  string
-	tipMuted string // the mark tip kept away, as after a press
-	goClose  func()
-	comp     *codeComp
-	compAsk  codeAsk // where Complete last asked (ShowCompletions)
+	markSets  []*codeMarkSet
+	decoSets  []*codeDecoSet
+	tokens    *codeTokens // SetTokens (codetokens.go), nil for none
+	brk       codeBracketCache
+	tipText   string
+	tipMuted  string // the mark tip kept away, as after a press
+	goClose   func()
+	comp      *codeComp
+	compByKey bool    // Ctrl+Space opened the list, not typing
+	compAsk   codeAsk // where Complete last asked (ShowCompletions)
 
 	// Folding (codefold.go): the ranges by first line, how many are
 	// closed, the hidden lines they make (codeview.go; valid while

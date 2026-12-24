@@ -183,8 +183,11 @@ func (c *CodeEditor) restoreSnippet(sn *codeSnippet, redo bool) bool {
 // the last stop is reached, when the caret or selection leaves the
 // snippet, and on an edit or undo that changes the snippet's text
 // outside the current stop. Edits outside the snippet, such as an import
-// added at the top of the file by OnCompleted, keep the mode. While the
-// completion list shows, Tab and Escape are the list's, as ever.
+// added at the top of the file by OnCompleted, keep the mode. While a
+// completion list shows, Escape closes it and Enter takes the
+// highlighted item. Tab goes to the next stop when the list opened by
+// itself; it takes the item after Ctrl+Space, or once the arrows have
+// moved the highlight.
 //
 // Inside snippet mode, a snippet with two or more stops starts the mode
 // afresh with its own stops; one with fewer, put inside the current

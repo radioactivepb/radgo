@@ -11,7 +11,7 @@ import (
 // typed letter: the suggestion, then the cursor back to just after the
 // letter. glibc's wcwidth gives 2 to an emoji and 2 to a skin tone.
 const (
-	editorPrompt = "radon@radon ~ $ "
+	editorPrompt = "alice@alpha ~ $ "
 	suggestion   = "rintf '\U0001F44D\U0001F3FB\U0001F44D\U0001F3FC\U0001F44D\U0001F3FE\U0001F44B\U0001F3FD|'"
 	// 7 + 4 thumbs/waves of 2 + 4 skin tones of 2 + 2
 	suggestionWcwidth = 7 + 8 + 8 + 2

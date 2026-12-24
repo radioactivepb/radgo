@@ -92,14 +92,21 @@ func run(cpu bool, length, load time.Duration, out string) error {
 			continue
 		}
 		time.Sleep(load)
-		if c := w.BeginFrame(); c != nil {
-			draw(c, w)
-		} else {
-			draw(w.Framebuffer(), w)
+		times := [4]time.Time{time.Now()}
+		var c gfx.Canvas = w.BeginFrame()
+		if c == nil {
+			c = w.Framebuffer()
 		}
+		times[1] = time.Now()
+		draw(c, w)
+		times[2] = time.Now()
 		w.Present()
+		times[3] = time.Now()
 		if r.dragging.Load() {
 			frames++
+			for i := range r.took {
+				r.took[i] = append(r.took[i], times[i+1].Sub(times[i]))
+			}
 		}
 		if i := w.RendererInfo(); !started && time.Since(begin) > 1500*time.Millisecond && (cpu || i.GPU) {
 			started = true
@@ -133,6 +140,7 @@ type report struct {
 	dragging atomic.Bool
 	still    look
 	looks    []look
+	took     [3][]time.Duration // by the frames to begin, to draw and to present
 	worst    []look
 }
 
@@ -266,6 +274,13 @@ func (r *report) print(frames int, length time.Duration) {
 		}
 		if k > 16 {
 			much++
+		}
+	}
+	for i, what := range []string{"to begin a frame", "to draw it", "to present it"} {
+		if l := r.took[i]; len(l) > 0 {
+			slices.Sort(l)
+			fmt.Printf("%s: median %.2f ms, 95 %% %.2f ms, longest %.2f ms\n", what,
+				l[len(l)/2].Seconds()*1e3, l[len(l)*95/100].Seconds()*1e3, l[len(l)-1].Seconds()*1e3)
 		}
 	}
 	slices.Sort(off)

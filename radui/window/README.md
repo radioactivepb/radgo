@@ -2198,7 +2198,7 @@ type Options struct {
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on
-    // Wayland, for apps that use package widget or draw their frames with
+    // Wayland and, except for popups, on Windows, for apps that use package widget or draw their frames with
     // Window.BeginFrame, and is ignored elsewhere. All windows should share
     // one. A window with an Owner uses the owner's unless it is given
     // another one or CPURenderer.
@@ -3058,7 +3058,7 @@ App returns the app the window belongs to.
 func (w *Window) BeginFrame() FrameCanvas
 ```
 
-BeginFrame returns the canvas to draw the next frame on, of the size of FramebufferSize, if the window's Renderer draws it, and nil otherwise: then draw on Framebuffer. Which one it is can change from frame to frame, so ask before each. Present or PresentDamage shows the frame, and the canvas isn't valid after that. Package widget does all this by itself.
+BeginFrame returns the canvas to draw the next frame on, of the size of FramebufferSize, if the window's Renderer draws it, and nil otherwise: then draw on Framebuffer. Which one it is can change from frame to frame, so ask before each. Present or PresentDamage shows the frame, and the canvas isn't valid after that. Calling Framebuffer in between gives the canvas up, with all that was drawn on it: the CPU then draws the frame. Package widget does all this by itself.
 
 Only an app that calls BeginFrame has its frames drawn by the Renderer.
 
@@ -3178,7 +3178,7 @@ func (w *Window) Framebuffer() *gfx.Surface
 
 Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present. A surface still held when the window closes, or when a resize replaces its memory, is emptied to 0x0 first, so drawing into it does nothing.
 
-In a window with a Renderer it is for a frame that the CPU draws all the same, and the window changes to the CPU renderer for that. To have the Renderer draw, call BeginFrame first and Framebuffer only when that returns nil, as a widget.Root does.
+In a window with a Renderer it is for a frame that the CPU draws all the same, and the window changes to the CPU renderer for that. To have the Renderer draw, call BeginFrame first and Framebuffer only when that returns nil, as a widget.Root does. A frame is one or the other: what was drawn on BeginFrame's canvas isn't in the framebuffer.
 
 <a name="Window.FramebufferAge"></a>
 ### func (\*Window) FramebufferAge

@@ -1043,7 +1043,7 @@ func (b *winBackend) runDrag() {
 	b.oleEnter()
 	b.dragging, b.running = true, d
 	b.modal++
-	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.interval.Milliseconds(), 1)))
+	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.pace.interval.Milliseconds(), 1)))
 	var effect uint32
 	hr, _, _ := procDoDragDrop.Call(d.data, src, uintptr(d.allowed), uintptr(unsafe.Pointer(&effect)))
 	if !d.ww.destroyed {

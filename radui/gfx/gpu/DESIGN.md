@@ -7,15 +7,17 @@ package documentation (README.md).
 
 | Package | What it does |
 | --- | --- |
-| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go` has what differs. |
+| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go` and `windows.go` have what differs. |
 | `internal/paint` | `gfx.Canvas` on a card: turns paths, pictures, text, shadows and filters into instances of quads. Holds the cache of masks, pictures and shadows. |
 | `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
+| `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
 | `internal/chelper` | Calls C functions without cgo, in a helper process. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
+| `internal/edgetest` | Drags the corner of a real window on Windows and photographs its edge. |
 
-## Why a helper process
+## Why a helper process on Linux
 
 A Vulkan driver is a C library. It needs the C library's loader, thread
 local storage and threads, which a static Go program doesn't have, and which
@@ -35,6 +37,39 @@ a system call.
   CPU renderer and tries the card again later, a few times.
 - What the driver allocates stays in the helper.
 
+## Windows
+
+Direct3D is part of the system and Go can call the system's libraries
+without cgo, so there is no helper: `internal/d3d11` calls the methods of
+the COM objects inside the app.
+
+- **The swap chain is of the old kind** (bitblt model), for one reason: the
+  CPU renderer has to be able to take over between two frames, and Windows
+  never lets GDI draw again on a window that has had a chain of the newer
+  kind (flip model). The price is one copy a frame on the card. `Present`
+  doesn't wait for the screen; `radui/window/frameclock.go` times frames.
+- **All calls of a chain are made on the UI thread**, since DXGI sends the
+  window messages.
+- **Frames in flight** (`frame.go`, `ticket.go`): a frame's memory is used
+  again once the card has drawn it, which an event for each frame says. A
+  window is at most two frames ahead of the card. A card that doesn't
+  finish a frame within seconds counts as lost, and so do all errors but
+  a lack of memory.
+- **While an edge is dragged** the UI thread waits for the card, up to
+  100 ms, so that the frame is there when Windows shows the new size. What
+  the window grows by is filled at once with the colour at its corner, or
+  it would be black until then.
+- **The canvas's texture can be larger than the canvas**, so that resizing
+  doesn't make a new one for each size: use `Canvas.Resize`'s size, not the
+  texture's.
+- `check.go` looks at each frame before the card gets it. Direct3D passes
+  over most mistakes without a word.
+- Popups stay on the CPU: they are layered windows, which need the picture in
+  memory.
+- The shaders are HLSL, compiled with Microsoft's compiler by
+  `go run ./radui/gfx/gpu/internal/d3d11/compile` on Windows. A test fails if
+  a source has changed since. They must stay the same as the GLSL ones.
+
 ## Why the CPU still computes coverage
 
 Edges look the same as in the CPU renderer because they are the same:
@@ -49,6 +84,8 @@ twice and compare. Known to be worse: long chains of blurs and colour
 matrices, in a few pixels.
 
 ## Frames
+
+As on Wayland; for Windows see above, where the chain has one picture.
 
 1. `BeginFrame` asks the surface whether the card is ready (a picture of the
    chain is free, and the card isn't frames behind) and returns its canvas.
@@ -82,17 +119,19 @@ tries the card again is the same on every system: `radui/window/render_common.go
   there and goes on in a new frame, so nothing kept from before it counts.
 - The effects count as draws: software drivers run out of time on very long
   command buffers.
-- The card is the one the *compositor* uses. NVIDIA's takes no linear
+- On Wayland the card is the one the *compositor* uses. NVIDIA's takes no linear
   buffers, so drawing on another card is not possible there.
-- The software driver (llvmpipe) is refused in windows, since the CPU
+- A software driver (llvmpipe, WARP) is refused in windows, since the CPU
   renderer is faster. Tests allow it.
 
 ## Tests
 
 `RADUI_GPU_TEST=need` makes the tests fail where there is no card or
 software driver, instead of skipping; another value picks the card with that
-in its name. With `VULKAN_HEADERS` set to a copy of the Vulkan headers the
-struct layouts are checked against them. CI has only the software driver and
+in its name, `WARP` the software driver of Windows. With `VULKAN_HEADERS` set
+to a copy of the Vulkan headers the struct layouts are checked against them.
+Without Windows most of `d3d11` can be tried in Wine with DXVK and
+Microsoft's `d3dcompiler_47.dll`. CI has only software drivers and
 no compositor that takes its pictures, so before a release run on a real
 desktop, on each card:
 

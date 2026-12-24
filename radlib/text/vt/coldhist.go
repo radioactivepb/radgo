@@ -13,8 +13,8 @@ import (
 // rows are kept as they were last written, and relay only counts how many
 // rows each line takes at the new width, which needs the lengths of the
 // rows and not their text. A row is laid out when something asks for it
-// (see cold.line), and all of them are once something goes through the
-// whole history (see settle).
+// (see cold.line), and all of them once something goes through the whole
+// history (see coldShare).
 //
 // The rows, their numbers and the positions on them are at every moment
 // those that laying out everything at each step gives. That is not only
@@ -34,7 +34,8 @@ type cold struct {
 	first int // of these, how many the history's limit has dropped
 	freed int // blocks of coldStep in src that hold only dropped rows
 
-	memo [4]coldRows // rows laid out, for line
+	laid int         // how many rows line has laid out
+	memo [4]coldRows // the last of them
 	turn int         // the one to replace next
 	enc  history     // encodes them
 	w    reflower    // its free lines are used again
@@ -58,6 +59,10 @@ const (
 	coldStep  = 64  // source rows between marks
 	coldChunk = 64  // rows laid out at a time
 	coldThaw  = 256 // least rows that go back to the ring at a time
+	// Once a coldShare-th of the rows have been laid out to be looked at,
+	// something goes through all of the history, as a search does, and is
+	// likely to do so again: then they are all laid out for good.
+	coldShare = 4
 )
 
 func (c *cold) len() int {
@@ -258,6 +263,7 @@ func (c *cold) line(i int) *cline {
 	c.each(start, min(from+coldChunk, c.rows), func(l []Cell) {
 		m.rows = append(m.rows, c.enc.encode(l))
 	})
+	c.laid += len(m.rows)
 	return &m.rows[r-from]
 }
 
@@ -578,7 +584,7 @@ func (h *history) restate(rows [][]Cell) cline {
 	return h.encodeCells(append(text, fill), len(text), fill.Style.BG)
 }
 
-// settle lays out all of the history, for something that goes through it.
+// settle lays out all of the history.
 func (h *history) settle() {
 	if h.cold != nil {
 		h.thaw(h.cold.len())

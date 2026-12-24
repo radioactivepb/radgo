@@ -219,8 +219,8 @@ func TestRepaintColdIsFullReflow(t *testing.T) {
 	}
 }
 
-// Find goes through a long history after a change of width once, not at
-// every call, and then finds it laid out.
+// What goes through a long history after a change of width has it laid out
+// once and not each time.
 func TestFindSettlesHistory(t *testing.T) {
 	s := NewScreen(40, 5, &Options{Scrollback: 5000})
 	for i := range 3000 {

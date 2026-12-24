@@ -441,6 +441,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) CaretRect() gfx.Rect](<#CodeEditor.CaretRect>)
   - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
   - [func (c \*CodeEditor) CloseInfo(name string)](<#CodeEditor.CloseInfo>)
+  - [func (c \*CodeEditor) CodeLenses() []CodeLens](<#CodeEditor.CodeLenses>)
   - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
   - [func (c \*CodeEditor) CompletionsShown() bool](<#CodeEditor.CompletionsShown>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
@@ -449,14 +450,21 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Decorations(set string) []CodeDecoration](<#CodeEditor.Decorations>)
   - [func (c \*CodeEditor) Drop(mime string, data []byte, pos gfx.Point)](<#CodeEditor.Drop>)
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
+  - [func (c \*CodeEditor) EndSnippet()](<#CodeEditor.EndSnippet>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
+  - [func (c \*CodeEditor) Fold(line int) bool](<#CodeEditor.Fold>)
+  - [func (c \*CodeEditor) FoldAll()](<#CodeEditor.FoldAll>)
+  - [func (c \*CodeEditor) FoldRanges() []FoldRange](<#CodeEditor.FoldRanges>)
+  - [func (c \*CodeEditor) Folded() []int](<#CodeEditor.Folded>)
   - [func (c \*CodeEditor) GoToLine(line int)](<#CodeEditor.GoToLine>)
   - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
+  - [func (c \*CodeEditor) InlayHints() []InlayHint](<#CodeEditor.InlayHints>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
+  - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
@@ -478,8 +486,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SelectAll()](<#CodeEditor.SelectAll>)
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
+  - [func (c \*CodeEditor) SetCodeLenses(lenses []CodeLens)](<#CodeEditor.SetCodeLenses>)
   - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
+  - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
+  - [func (c \*CodeEditor) SetFolded(lines []int)](<#CodeEditor.SetFolded>)
   - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
+  - [func (c \*CodeEditor) SetInlayHints(hints []InlayHint)](<#CodeEditor.SetInlayHints>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
@@ -487,14 +499,19 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, opt \*InfoOptions)](<#CodeEditor.ShowInfo>)
+  - [func (c \*CodeEditor) SnippetActive() bool](<#CodeEditor.SnippetActive>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
+  - [func (c \*CodeEditor) ToggleFold(line int) bool](<#CodeEditor.ToggleFold>)
   - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
   - [func (c \*CodeEditor) Tokens() []CodeToken](<#CodeEditor.Tokens>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
+  - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
+  - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
+- [type CodeLens](<#CodeLens>)
 - [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
@@ -744,6 +761,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FoldKind](<#FoldKind>)
+- [type FoldRange](<#FoldRange>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
 - [type FrameInfo](<#FrameInfo>)
@@ -830,6 +849,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*ImageCache) Remove(src any)](<#ImageCache.Remove>)
 - [type ImageCacheOptions](<#ImageCacheOptions>)
 - [type InfoOptions](<#InfoOptions>)
+- [type InlayHint](<#InlayHint>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -1314,6 +1334,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*Slider) PaintsHover() bool](<#Slider.PaintsHover>)
   - [func (s \*Slider) SetValue(v float64)](<#Slider.SetValue>)
   - [func (s \*Slider) Value() float64](<#Slider.Value>)
+- [type Snippet](<#Snippet>)
+- [type SnippetStop](<#SnippetStop>)
 - [type Spacer](<#Spacer>)
   - [func NewSpacer() \*Spacer](<#NewSpacer>)
   - [func (s \*Spacer) Measure(c Constraints) Size](<#Spacer.Measure>)
@@ -6136,9 +6158,13 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. A completion can be a snippet with tab stops to fill in (InsertSnippet). The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are.
+
+Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
+
+Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
@@ -6372,6 +6398,17 @@ func (c *CodeEditor) CloseInfo(name string)
 
 CloseInfo closes the info of the given name, if it shows.
 
+<a name="CodeEditor.CodeLenses"></a>
+### func (\*CodeEditor) CodeLenses
+
+```go
+func (c *CodeEditor) CodeLenses() []CodeLens
+```
+
+CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6444,6 +6481,17 @@ func (c *CodeEditor) EditMenu() []*MenuItem
 
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All, as the editor's context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
 
+<a name="CodeEditor.EndSnippet"></a>
+### func (\*CodeEditor) EndSnippet
+
+```go
+func (c *CodeEditor) EndSnippet()
+```
+
+EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
+
+Experimental: may change in any release.
+
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
 
@@ -6515,6 +6563,50 @@ match at {0 4}
 </p>
 </details>
 
+<a name="CodeEditor.Fold"></a>
+### func (\*CodeEditor) Fold
+
+```go
+func (c *CodeEditor) Fold(line int) bool
+```
+
+Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.FoldAll"></a>
+### func (\*CodeEditor) FoldAll
+
+```go
+func (c *CodeEditor) FoldAll()
+```
+
+FoldAll closes every range.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.FoldRanges"></a>
+### func (\*CodeEditor) FoldRanges
+
+```go
+func (c *CodeEditor) FoldRanges() []FoldRange
+```
+
+FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.Folded"></a>
+### func (\*CodeEditor) Folded
+
+```go
+func (c *CodeEditor) Folded() []int
+```
+
+Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded).
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.GoToLine"></a>
 ### func (\*CodeEditor) GoToLine
 
@@ -6560,6 +6652,17 @@ func (c *CodeEditor) InfoShown(name string) bool
 
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
+<a name="CodeEditor.InlayHints"></a>
+### func (\*CodeEditor) InlayHints
+
+```go
+func (c *CodeEditor) InlayHints() []InlayHint
+```
+
+InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6568,6 +6671,23 @@ func (c *CodeEditor) InsertLink(label, url string)
 ```
 
 InsertLink is TextArea.InsertLink for a code editor.
+
+<a name="CodeEditor.InsertSnippet"></a>
+### func (\*CodeEditor) InsertSnippet
+
+```go
+func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
+```
+
+InsertSnippet replaces bytes [start, end) of the text with s, as one undo step, puts the caret in the first tab stop with its text selected, and starts snippet mode. Later lines of s.Text take the indentation of the line it is inserted on, and their leading tabs become the editor's indent unit (tabs, with UseTabs).
+
+In snippet mode the stops are boxed. Tab goes to the next stop and Shift\+Tab to the one before; typing in a stop changes its mirrors in the same undo step, and text being composed by an input method shows in them once committed. (A stop with mirrors takes one undo step for each key, not one for a run of typing.) The mode ends on Escape, when the last stop is reached, when the caret or selection leaves the snippet, and on an edit or undo that changes the snippet's text outside the current stop. Edits outside the snippet, such as an import added at the top of the file by OnCompleted, keep the mode. While the completion list shows, Tab and Escape are the list's, as ever.
+
+Inside snippet mode, a snippet with two or more stops starts the mode afresh with its own stops; one with fewer, put inside the current stop, is plain text there and the mode goes on.
+
+start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
+
+Experimental: may change in any release.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -6630,7 +6750,7 @@ OffsetAt returns the text offset nearest p, a point in the editor's coordinates 
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
-OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
+OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root). For an offset in folded lines it is the fold's "…".
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6760,6 +6880,19 @@ func (c *CodeEditor) Selection() (start, end int)
 
 Selection returns the selected byte range; start equals end for a bare caret.
 
+<a name="CodeEditor.SetCodeLenses"></a>
+### func (\*CodeEditor) SetCodeLenses
+
+```go
+func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
+```
+
+SetCodeLenses replaces the code lenses; nil or none removes them. A line with lenses gets a row above it, where they stand side by side in the order given, from the line's indentation. They stay with their lines as the text is edited, until replaced; those of a deleted line go with it, and SetText removes them all. The view keeps its place as rows come and go above it.
+
+Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.SetDecorations"></a>
 ### func (\*CodeEditor) SetDecorations
 
@@ -6852,6 +6985,32 @@ func main() {
 </p>
 </details>
 
+<a name="CodeEditor.SetFoldRanges"></a>
+### func (\*CodeEditor) SetFoldRanges
+
+```go
+func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
+```
+
+SetFoldRanges replaces the ranges that can be folded. With any set, the gutter has a column of chevrons at the first line of each: a click on one folds or unfolds it, as do Ctrl\+Shift\+[ and Ctrl\+Shift\+] at the caret (Command\+Shift\+[ and ], or Command\+Option\+[ and ], on macOS). A closed fold shows "…" after its first line, and a click on that opens it. Nil or none removes them all, and the column.
+
+A range that starts on the line where a closed one did stays closed, so a language server can send the ranges again after each edit. Ranges outside the text are dropped or cut to it, as are ranges of less than two lines, all but the longest of those that start on one line, and those past the 100 000th. Ranges follow edits until replaced, and SetText removes them.
+
+The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.SetFolded"></a>
+### func (\*CodeEditor) SetFolded
+
+```go
+func (c *CodeEditor) SetFolded(lines []int)
+```
+
+SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. Set the ranges first. A caret in a fold that closes moves to the end of its first line.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.SetGutterMarks"></a>
 ### func (\*CodeEditor) SetGutterMarks
 
@@ -6862,6 +7021,19 @@ func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
 SetGutterMarks replaces the gutter marks of the set called set with marks; nil or none removes the set. Sets keep apart marks that come from different places, such as "breakpoints", "diagnostics" and "changes", so each can be replaced on its own.
 
 A mark stays with its line's text as lines are inserted or removed above it; when its line is removed it moves to the line where the removal was. Marks on lines past the end are dropped, as are marks past the 100 000th in one set; a Tip is cut to 4 KiB. SetText removes every set. A breakpoint or diagnostic shows in the marker column (MarkerColumn) or, without it, colours the line number; where several are on a line the first kind of GutterBreakpoint, GutterError, GutterWarning and GutterInfo shows.
+
+<a name="CodeEditor.SetInlayHints"></a>
+### func (\*CodeEditor) SetInlayHints
+
+```go
+func (c *CodeEditor) SetInlayHints(hints []InlayHint)
+```
+
+SetInlayHints replaces the inlay hints; nil or none removes them. They move with the text as it is edited, until replaced, and SetText removes them. A hint whose surroundings are deleted goes with them.
+
+Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
+
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
@@ -6982,6 +7154,17 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOption
 
 ShowInfo shows w in a small layer at the text at offset (InfoOptions say on which side; nil means the defaults), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in more cases.
 
+<a name="CodeEditor.SnippetActive"></a>
+### func (\*CodeEditor) SnippetActive
+
+```go
+func (c *CodeEditor) SnippetActive() bool
+```
+
+SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
+
+Experimental: may change in any release.
+
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
 
@@ -7018,6 +7201,17 @@ func (c *CodeEditor) ThemeChanged()
 
 ThemeChanged drops the cached line layouts (ThemeChanger).
 
+<a name="CodeEditor.ToggleFold"></a>
+### func (\*CodeEditor) ToggleFold
+
+```go
+func (c *CodeEditor) ToggleFold(line int) bool
+```
+
+ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.ToggleLinePrefix"></a>
 ### func (\*CodeEditor) ToggleLinePrefix
 
@@ -7047,6 +7241,28 @@ func (c *CodeEditor) Undo()
 
 Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
 
+<a name="CodeEditor.Unfold"></a>
+### func (\*CodeEditor) Unfold
+
+```go
+func (c *CodeEditor) Unfold(line int) bool
+```
+
+Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.UnfoldAll"></a>
+### func (\*CodeEditor) UnfoldAll
+
+```go
+func (c *CodeEditor) UnfoldAll()
+```
+
+UnfoldAll opens every range.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
 
@@ -7055,6 +7271,26 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
 WrapSelection is TextArea.WrapSelection for a code editor.
+
+<a name="CodeLens"></a>
+## type CodeLens
+
+CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
+
+Experimental: new in 0.6.
+
+```go
+type CodeLens struct {
+    // Line is the zero-based line it is above.
+    Line int
+    // Title is what it says. Line breaks show as spaces, and more than
+    // 256 bytes are cut.
+    Title string
+    // OnClick, if set, is called when the lens is clicked, on the UI
+    // goroutine; nil makes it text that cannot be clicked.
+    OnClick func()
+}
+```
 
 <a name="CodeToken"></a>
 ## type CodeToken
@@ -7699,8 +7935,14 @@ type CompletionItem struct {
     // signature.
     Detail string
     // Text, if set, is inserted in place of Label. It is inserted as it
-    // is: snippet placeholders are not expanded.
+    // is: snippet placeholders are not expanded (see Snippet).
     Text string
+    // Snippet, if set, is inserted in place of Text and Label, with its
+    // tab stops, as InsertSnippet does: a language server's snippet,
+    // parsed.
+    //
+    // Experimental: may change in any release.
+    Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
     Filter string
@@ -10546,6 +10788,44 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 type FocusEvent struct{ Focused bool }
 ```
 
+<a name="FoldKind"></a>
+## type FoldKind
+
+FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
+
+Experimental: new in 0.6.
+
+```go
+type FoldKind uint8
+```
+
+<a name="FoldCode"></a>FoldKind values.
+
+```go
+const (
+    FoldCode    FoldKind = iota // a block of code, or anything else
+    FoldComment                 // a comment
+    FoldImports                 // imports or includes
+    FoldRegion                  // a region marked in the source
+)
+```
+
+<a name="FoldRange"></a>
+## type FoldRange
+
+FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
+
+Experimental: new in 0.6.
+
+```go
+type FoldRange struct {
+    // Start and End are zero-based lines, the first and last of the
+    // range.
+    Start, End int
+    Kind       FoldKind
+}
+```
+
 <a name="FontStyle"></a>
 ## type FontStyle
 
@@ -12033,6 +12313,35 @@ type InfoOptions struct {
     // OnRest itself. False means an info such as a signature shown while
     // typing, which never takes input.
     Hover bool
+}
+```
+
+<a name="InlayHint"></a>
+## type InlayHint
+
+InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHint struct {
+    // Offset is the byte offset in the text where the hint shows.
+    Offset int
+    // Text is what it says. Tabs and line breaks show as spaces, and
+    // more than 256 bytes are cut.
+    Text string
+    // PaddingLeft and PaddingRight leave a space before and after it.
+    PaddingLeft, PaddingRight bool
+    // Leading says the hint belongs to the text after it, as the name of
+    // a parameter does: the caret at Offset is drawn after it, and what
+    // is typed there stays after it. Otherwise it belongs to the text
+    // before it, as an inferred type does: the caret is drawn before it,
+    // and what is typed there pushes it along. Where both kinds are at
+    // one offset, those of the text before show first, and the caret and
+    // what is typed come before all of them.
+    Leading bool
+    // Tooltip, if set, shows when the pointer rests on the hint.
+    Tooltip string
 }
 ```
 
@@ -18755,6 +19064,49 @@ func (s *Slider) Value() float64
 ```
 
 Value returns the value.
+
+<a name="Snippet"></a>
+## type Snippet
+
+Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
+
+Experimental: may change in any release.
+
+```go
+type Snippet struct {
+    // Text is the text to insert, placeholders and all. Its line breaks
+    // may be "\n", "\r\n" or "\r"; the document's own are inserted.
+    Text string
+    // Stops are the tab stops in the order they are visited. The last
+    // one is where the caret ends up; a snippet with one stop only puts
+    // the caret there, and one with none leaves it after the text.
+    Stops []SnippetStop
+}
+```
+
+<a name="SnippetStop"></a>
+## type SnippetStop
+
+SnippetStop is one tab stop of a Snippet.
+
+Experimental: may change in any release.
+
+```go
+type SnippetStop struct {
+    // Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+    // is a bare caret position. More than one means mirrors: the first
+    // is selected, and what is typed in it shows in the others too. They
+    // should hold the same text. A range may lie inside another stop's
+    // range (a nested placeholder). A range outside Text, one that ends
+    // before it starts and one that overlaps an earlier one in any other
+    // way than nesting in another stop's are ignored.
+    Ranges [][2]int
+    // Choices, if set, are offered in the completion list when the stop
+    // is reached; the one chosen replaces the stop's text. The last stop
+    // offers none: the mode has ended there.
+    Choices []string
+}
+```
 
 <a name="Spacer"></a>
 ## type Spacer

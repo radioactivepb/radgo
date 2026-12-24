@@ -274,7 +274,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
-	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && s.prompt.set && s.atReadline() {
+	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && s.atReadline() {
 		s.edit.due = true
 	}
 	s.ptyCols, s.ptyRows = cols, s.rows
@@ -296,10 +296,19 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // counts one row too many after drawing in a window of one or two rows.
 // Stopping at the prompt's first row is where a right count would have
 // ended.
+//
+// A bash without bracketed paste (3.2 on macOS) also counts rows too many
+// where a prompt with colours wraps. After a plain Resize it is stopped at
+// the first row it was seen to draw on (Screen.edit).
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
 	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	if e := &s.edit; e.set && (e.redraw || e.due) && !s.pasteSeen && s.atReadline() {
+		if r := e.from.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
 	}
@@ -463,7 +472,7 @@ func (s *Screen) rowBreak() {
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
 func (s *Screen) editErases() {
-	if s.cur.x == 0 && s.edit.due {
+	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
 		s.edit.answers = true
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
@@ -489,6 +498,11 @@ func (s *Screen) cursorUp(n int) {
 	s.cur.y = clamp(s.cur.y-n, s.promptBound(), s.rows-1)
 	s.up.to = line()
 	s.up.by = min(s.up.by+n, 1<<30)
+	if s.cur.x == 0 && s.edit.answers && !s.pasteSeen {
+		// bash before 4 (macOS) erases only the last row of its old
+		// drawing, and draws over the others from where it goes now.
+		s.edit.start = true
+	}
 }
 
 // backToPrompt is called at an erase to the end of the screen from column 0.

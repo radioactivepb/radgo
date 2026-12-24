@@ -108,3 +108,41 @@ func TestResizeAtRedrawBash32(t *testing.T) {
 
 // lastLines is the last 8 of l.
 func lastLines(l []string) string { return strings.Join(l[max(0, len(l)-8):], "\n") }
+
+// TestResizeBash32CountsTooMany: with colours in the prompt bash 3.2 puts
+// the breaks of its rows elsewhere than the terminal does, and when the
+// window is wide again it goes up by a row more than its line has. With
+// plain Resize it must not get into the output above (#298; recorded from
+// bash 3.2, which erases only the last row of its old drawing).
+func TestResizeBash32CountsTooMany(t *testing.T) {
+	const (
+		host = "\x1b[32mradon@radon\x1b[0m "
+		line = host + "\x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ echo unfinished input line that is typed and not sent"
+		up   = "\x1b[A"
+	)
+	for _, c := range []struct {
+		cols         int
+		narrow, wide string
+	}{
+		{46, "\r\x1b[K" + host + "\x1b[34m~/some/long/directory/name/for/wrapping\rg\x1b[0m (git-branch-name) $ echo unfinished input\rt line that is typed and not sent",
+			"\r\x1b[K" + up + up + line},
+		{31, "\r\x1b[K" + host + "\x1b[34m~/some/long/directory/na\rame/for/wrapping\x1b[0m (git-branch\rh-name) $ echo unfinished input \r line that is typed and not sent\rt",
+			"\r\x1b[K" + up + up + up + up + line},
+	} {
+		s := NewScreen(127, 30, &Options{Scrollback: 100})
+		s.PtySized(127)
+		s.Write([]byte("out 1\r\nout 2\r\n" + line))
+		s.SetShellEditing(true)
+		for range 3 {
+			s.Resize(c.cols, 30)
+			s.PtySized(c.cols)
+			s.Write([]byte(c.narrow))
+			s.Resize(127, 30)
+			s.PtySized(127)
+			s.Write([]byte(c.wide))
+		}
+		if got := logicalLines(s); len(got) < 3 || !slices.Equal(got[:2], []string{"out 1", "out 2"}) {
+			t.Errorf("%d columns: got %q", c.cols, got)
+		}
+	}
+}

@@ -67,14 +67,20 @@ func fxCheckSettings(t *testing.T, w *Window, translucent, blur bool) {
 // new size still reaches its view.
 func TestEffectsCocoaViewE2E(t *testing.T) {
 	needE2E(t)
+	onMain(func() { effectsCocoaView(t) })
+}
+
+func effectsCocoaView(t *testing.T) {
 	a := NewApp()
 	if a.Err() != nil {
-		t.Fatal(a.Err())
+		t.Error(a.Err())
+		return
 	}
 	defer a.Close()
 	w, err := a.NewWindow(Options{Width: 300, Height: 200, Translucent: true})
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	w.SetBlur(true)
 	fxDrawFront(w, 0)
@@ -87,7 +93,8 @@ func TestEffectsCocoaViewE2E(t *testing.T) {
 		t.Errorf("a click in the middle goes to a %s", hit.Send("className").GoString())
 	}
 	if err := w.SetSize(420, 260); err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	fxDrawFront(w, 0)
 	pump(a, fxPause)

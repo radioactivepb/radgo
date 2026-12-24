@@ -273,7 +273,7 @@ type Column struct {
 <a name="Columns"></a>
 ## type Columns
 
-Columns is a section's text columns. Write sizes tables and images of a section with columns to the column, the widest one when they are unequal.
+Columns is a section's text columns. In a section with columns Write sizes tables, and text boxes of zero Width, to a column, the narrowest one when they are unequal, and shrinks only pictures wider than the widest column.
 
 Experimental: new in 0.6.
 
@@ -1090,7 +1090,7 @@ TextBox is the content of a text box or shape.
 
 Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks; before 0.6, Read returned it as a run of the paragraph the box is anchored in. Markdown without TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline are new in 0.6 and Experimental.
 
-Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. Write gives every box Word's default margins around the text, so Read makes a box with smaller ones larger by the difference.
+Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. It also keeps the file's margins around the text, which Write writes back; a box made by hand has Word's default ones (7.2 points left and right, 3.6 top and bottom).
 
 Experimental: new in 0.3.
 
@@ -1110,6 +1110,7 @@ type TextBox struct {
     // Outline is the border's colour as RRGGBB hex, "" for black, or
     // "none" for no border.
     Outline string
+    // contains filtered or unexported fields
 }
 ```
 

@@ -179,9 +179,10 @@ type Run struct {
 // are new in 0.6 and Experimental.
 //
 // Read takes a box's size, place and look from its DrawingML drawing, and
-// from the VML copy only the colours the drawing leaves to the theme. Write
-// gives every box Word's default margins around the text, so Read makes a
-// box with smaller ones larger by the difference.
+// from the VML copy only the colours the drawing leaves to the theme. It
+// also keeps the file's margins around the text, which Write writes back; a
+// box made by hand has Word's default ones (7.2 points left and right, 3.6
+// top and bottom).
 //
 // Experimental: new in 0.3.
 type TextBox struct {
@@ -199,6 +200,9 @@ type TextBox struct {
 	// Outline is the border's colour as RRGGBB hex, "" for black, or
 	// "none" for no border.
 	Outline string
+	// insets are the file's left, top, right and bottom text margins in
+	// EMU; nil means Word's defaults.
+	insets *[4]int64
 }
 
 // BoxPosition places a floating text box.

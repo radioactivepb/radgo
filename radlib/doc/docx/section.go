@@ -36,9 +36,9 @@ type Section struct {
 	Borders PageBorders
 }
 
-// Columns is a section's text columns. Write sizes tables and images of a
-// section with columns to the column, the widest one when they are
-// unequal.
+// Columns is a section's text columns. In a section with columns Write sizes
+// tables, and text boxes of zero Width, to a column, the narrowest one when
+// they are unequal, and shrinks only pictures wider than the widest column.
 //
 // Experimental: new in 0.6.
 type Columns struct {
@@ -435,7 +435,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 			if ftr {
 				tag = "footer"
 			}
-			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr))
+			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr, dw.sectionTextWidth(s)))
 		}
 	}
 	size := s.Page.Size
@@ -484,8 +484,10 @@ func (m PageMargins) valid() PageMargins {
 }
 
 // hfRef returns the relationship ID, from the main part, of the part
-// holding blocks, writing the part the first time.
-func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
+// holding blocks, writing the part the first time. Its tables and pictures
+// are sized to width, the text width of the page of the first section that
+// uses it, whatever columns that section has.
+func (dw *docWriter) hfRef(blocks []Block, ftr bool, width float64) string {
 	key := hfKey{n: len(blocks), ftr: ftr}
 	if len(blocks) > 0 {
 		key.first = &blocks[0]
@@ -508,7 +510,7 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
 	saved, savedMarks, savedW := dw.part, dw.noMarks, dw.textW
-	dw.part, dw.noMarks, dw.textW = name, true, dw.fullW
+	dw.part, dw.noMarks, dw.textW = name, true, width
 	dw.blocks(&b, blocks)
 	dw.part, dw.noMarks, dw.textW = saved, savedMarks, savedW
 	if len(blocks) == 0 {
@@ -608,21 +610,17 @@ func (c Columns) spacing() float64 {
 	return clampPt(c.Spacing, 0, 1584)
 }
 
-// width is the widest column's width in a text area textW wide: shrinking
-// a picture that fits its column is worse than one overflowing a narrower
-// column.
+// width is the narrowest column's width in a text area textW wide: what has
+// no width of its own, as a table, would else run over the next column.
 func (c Columns) width(textW float64) float64 {
 	if list := c.columnList(); list != nil {
-		w := 0.0
+		w := textW
 		for _, col := range list {
-			if col.Width > w {
-				w = col.Width
+			if col.Width > 0 {
+				w = min(w, col.Width)
 			}
 		}
-		if w > 0 {
-			return min(w, textW)
-		}
-		return textW
+		return w
 	}
 	n := min(c.Count, maxColumns)
 	if n < 2 {
@@ -632,6 +630,21 @@ func (c Columns) width(textW float64) float64 {
 		return w
 	}
 	return textW / float64(n)
+}
+
+// widest is the widest column's width, the limit for a picture: shrinking
+// one that fits its column is worse than one overflowing a narrower column.
+func (c Columns) widest(textW float64) float64 {
+	w := 0.0
+	for _, col := range c.columnList() {
+		if col.Width > w {
+			w = col.Width
+		}
+	}
+	if w > 0 {
+		return min(w, textW)
+	}
+	return c.width(textW)
 }
 
 // multi reports more than one column.

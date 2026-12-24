@@ -2,6 +2,7 @@ package docx
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -112,31 +113,37 @@ func TestReadBoxVML(t *testing.T) {
 	}
 }
 
-// A box keeps its text area: Write has Word's default insets, so a box
-// with smaller ones grows by the difference.
+// A box keeps its file's text margins, so its size and place stay and its
+// text is not cut off.
 func TestReadBoxInsets(t *testing.T) {
 	near := func(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 	zero := `<wps:bodyPr lIns="0" rIns="0" tIns="0" bIns="0"/>`
 	drawing := `<wp:inline><wp:extent cx="1828800" cy="175260"/><a:graphic><a:graphicData><wps:wsp><wps:txbx>TEXT</wps:txbx>` + zero + `</wps:wsp></a:graphicData></a:graphic></wp:inline>`
+	vml := `<w:p><w:r><w:pict><v:shape style="width:144pt;height:13.8pt"><v:textbox inset="0,0,,0"><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`
+	for _, c := range []struct{ body, want string }{
+		{boxBody(drawing, `<v:shape style="width:1pt;height:1pt">TEXT</v:shape>`), `lIns="0" tIns="0" rIns="0" bIns="0"`},
+		{vml, `lIns="0" tIns="0" rIns="91440" bIns="0"`},
+	} {
+		box := oneBox(t, c.body)
+		if box.Width != 144 || !near(box.Height, 13.8) {
+			t.Errorf("%v x %v", box.Width, box.Height)
+		}
+		data := writeDoc(t, &Document{Blocks: []Block{Para(Run{TextBox: box})}})
+		if doc := partOf(t, data, "word/document.xml"); !strings.Contains(doc, c.want) || !strings.Contains(doc, `cx="1828800" cy="175260"`) {
+			t.Errorf("want %s: %s", c.want, doc)
+		}
+		back := boxesOf(readBytes(t, data).Blocks)
+		if len(back) != 1 || !reflect.DeepEqual(back[0].insets, box.insets) || back[0].Width != 144 {
+			t.Errorf("round trip: %+v", back)
+		}
+	}
+	// The width inside the box follows its margins: 144 - 2*36 = 72pt.
+	drawing = strings.Replace(drawing, zero, `<wps:bodyPr lIns="457200" rIns="457200"/>`, 1)
 	box := oneBox(t, boxBody(drawing, `<v:shape style="width:1pt;height:1pt">TEXT</v:shape>`))
-	if !near(box.Width, 158.4) || !near(box.Height, 21) {
-		t.Errorf("drawing: %v x %v", box.Width, box.Height)
-	}
-	// Larger insets do not shrink the box.
-	drawing = strings.Replace(drawing, zero, `<wps:bodyPr lIns="182880" rIns="182880" tIns="91440" bIns="91440"/>`, 1)
-	if box = oneBox(t, boxBody(drawing, `<v:shape style="width:1pt;height:1pt">TEXT</v:shape>`)); box.Width != 144 || !near(box.Height, 13.8) {
-		t.Errorf("large insets: %v x %v", box.Width, box.Height)
-	}
-	vml := `<v:shape style="width:144pt;height:13.8pt"><v:textbox inset="0,0,,0"><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>`
-	box = oneBox(t, `<w:p><w:r><w:pict>`+vml+`</w:pict></w:r></w:p>`)
-	if !near(box.Width, 151.2) || !near(box.Height, 21) {
-		t.Errorf("VML: %v x %v", box.Width, box.Height)
-	}
-	// Written back and read again, the size stays.
-	again := oneBox(t, `<w:p><w:r><w:pict>`+vml+`</w:pict></w:r></w:p>`)
-	back := boxesOf(readBytes(t, writeDoc(t, &Document{Blocks: []Block{Para(Run{TextBox: again})}})).Blocks)
-	if len(back) != 1 || !near(back[0].Width, 151.2) || !near(back[0].Height, 21) {
-		t.Errorf("round trip: %+v", back)
+	box.Blocks = []Block{SimpleTable([][]string{{"a"}}, false)}
+	doc := partOf(t, writeDoc(t, &Document{Blocks: []Block{Para(Run{TextBox: box})}}), "word/document.xml")
+	if !strings.Contains(doc, `<w:gridCol w:w="1440"/>`) {
+		t.Errorf("table in the box: %s", doc)
 	}
 }
 
@@ -219,11 +226,42 @@ func TestColumnsHeaderWidth(t *testing.T) {
 	}
 }
 
+// A header is sized to the page of the section that writes it, not to the
+// last section's.
+func TestHeaderWidthLandscape(t *testing.T) {
+	hdr := []Block{Para(Picture(testPNG(t), "image/png", 640, 72, "banner"))}
+	land := &Section{Page: PageSetup{Size: PageSize{Width: 792, Height: 612}, Landscape: true}, Header: HeaderFooter{Default: hdr}}
+	d := &Document{}
+	d.Add(&Paragraph{Runs: []Run{Text("wide")}, SectionEnd: land}, Para(Text("tall")))
+	d.Section = &Section{Page: PageSetup{Size: Letter}, Header: HeaderFooter{Default: hdr}}
+	back := readBytes(t, writeDoc(t, d))
+	if img := pictureOf(t, back.Section.Header.Default); img.Width != 640 || img.Height != 72 {
+		t.Errorf("header picture %vx%v", img.Width, img.Height)
+	}
+}
+
 // With unequal columns a picture that fits the widest one is not shrunk.
 func TestColumnsUnequalWidth(t *testing.T) {
 	d := &Document{Section: &Section{Columns: Columns{Widths: []Column{{Width: 324, Space: 36}, {Width: 108}}}}}
 	d.Add(Para(Picture(testPNG(t), "image/png", 300, 100, "wide")), Para(Picture(testPNG(t), "image/png", 400, 100, "wider")))
-	back := readBytes(t, writeDoc(t, d))
+	// A table has no width of its own and keeps to the narrowest column, as
+	// does a picture in one.
+	table := SimpleTable([][]string{{"a", "b"}}, false)
+	table.Rows[0].Cells[0].Blocks = []Block{Para(Picture(testPNG(t), "image/png", 300, 100, "cell"))}
+	d.Add(table, Para(Run{TextBox: &TextBox{Blocks: []Block{Para(Text("boxed"))}}}))
+	data := writeDoc(t, d)
+	doc := partOf(t, data, "word/document.xml")
+	// 108pt: 2160 twips, 1371600 EMU.
+	for _, want := range []string{`<w:gridCol w:w="1080"/><w:gridCol w:w="1080"/>`, `<wp:extent cx="1371600" cy="457200"/><wp:docPr`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	// The picture in the cell and the box.
+	if n := strings.Count(doc, `<wp:extent cx="1371600"`); n != 2 {
+		t.Errorf("%d drawings 108pt wide", n)
+	}
+	back := readBytes(t, data)
 	if img := pictureOf(t, back.Blocks[:1]); img.Width != 300 || img.Height != 100 {
 		t.Errorf("fitting picture %vx%v", img.Width, img.Height)
 	}

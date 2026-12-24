@@ -4,6 +4,7 @@ package window
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -115,21 +116,21 @@ func (d *winDesktop) appearance() AppearanceEvent { return d.look }
 func (d *winDesktop) windowClosed(*Window) {}
 func (d *winDesktop) close()               {}
 
-// fileDialog runs the common dialog modally on the UI thread; it pumps
-// messages for the app's windows until the user answers. The answer is
-// queued before ShowFileDialog returns, so the app's next Poll returns
-// it without waiting. The UI thread is a COM apartment (comInit), so
-// the dialog returns as soon as it closes instead of first tearing down
-// an apartment of its own (#86).
+// fileDialog queues the dialog for pump to run (runDialog,
+// windialog_windows.go), so ShowFileDialog returns at once.
 func (d *winDesktop) fileDialog(w *Window, id int, fd FileDialog) {
-	var owner win32.HWND
-	if h, ok := w.be.(winWin); ok {
-		owner = h.ww.hwnd
+	// The app may change its filters while the dialog waits.
+	fd.Filters = slices.Clone(fd.Filters)
+	for i := range fd.Filters {
+		fd.Filters[i].Patterns = slices.Clone(fd.Filters[i].Patterns)
 	}
-	d.b.ui.call(func() { d.runFileDialog(w, owner, id, fd) })
+	d.b.ui.call(func() { d.b.dialogs = append(d.b.dialogs, &winDialog{w: w, id: id, fd: fd}) })
 }
 
-func (d *winDesktop) runFileDialog(w *Window, owner win32.HWND, id int, fd FileDialog) {
+// showFileDialog runs the common dialog and returns the answer. The UI
+// thread is a COM apartment (comInit), so the dialog returns as soon as
+// it closes instead of first tearing down an apartment of its own (#86).
+func showFileDialog(w *Window, owner win32.HWND, id int, fd FileDialog) FileDialogEvent {
 	ev := FileDialogEvent{Window: w, ID: id, Filter: -1}
 	var err error
 	if fd.Mode == OpenFolder {
@@ -171,7 +172,7 @@ func (d *winDesktop) runFileDialog(w *Window, owner win32.HWND, id int, fd FileD
 	case len(fd.Filters) == 0:
 		ev.Filter = -1
 	}
-	d.b.app.push(ev)
+	return ev
 }
 
 // defaultExt is the extension of the selected filter's first "*.ext"

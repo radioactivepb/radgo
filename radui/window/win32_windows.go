@@ -124,6 +124,8 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 			hooked = true
 		case *popupProc:
 			hooked, popup = true, true
+		case closedWindow: // windialog_windows.go
+			hooked, popup = true, mh.(closedWindow).popup
 		}
 		if hooked {
 			if r, done := uiaHookFor(uintptr(h), msg, wp, lp, popup); done {
@@ -159,7 +161,7 @@ type winBackend struct {
 	caretW, caretH int32
 
 	ui    *uiThread
-	modal int  // windows inside a size/move modal loop, or a drag of ours
+	modal int  // windows inside a size/move modal loop, or a drag or file dialog of ours
 	com   bool // the UI thread holds a COM apartment (comInit)
 
 	lastMons []Monitor // the monitor list last reported
@@ -172,6 +174,10 @@ type winBackend struct {
 	fetches  []func() // drops whose files are to be fetched (dnd_async_windows.go)
 	dragging bool     // DoDragDrop is running
 	running  *winDrag // the drag it runs
+
+	// File dialogs (windialog_windows.go).
+	dialogs []*winDialog // to run, in order
+	dialog  *winDialog   // the one open now
 
 	dropHelperObj   uintptr // IDropTargetHelper, 0 for none
 	dropHelperTried bool    // dropHelper tried to make it
@@ -238,6 +244,9 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 
 func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	switch msg {
+	case win32.WM_TIMER:
+		m.b.dialogTick()
+		return 0, true
 	case msgWake:
 		m.b.modalTick() // App.Post during a live resize
 		return 0, true
@@ -264,7 +273,10 @@ func (b *winBackend) close() {
 	b.cancelDrag()
 	b.drops.remove() // the files of drops and drags out
 	b.startFetches()
-	win32.DestroyWindow(b.msgWin)
+	b.dialogs = nil
+	if b.dialog == nil { // else its timer still has to close the dialog (runDialog)
+		win32.DestroyWindow(b.msgWin)
+	}
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
 	// on quit, back at the top level (oleDone).
@@ -281,6 +293,9 @@ func (b *winBackend) pump() error {
 	for {
 		if b.drag != nil && !b.ui.quit {
 			b.runDrag() // dnd_windows.go: DoDragDrop's modal loop
+		}
+		if len(b.dialogs) > 0 && !b.ui.quit {
+			b.runDialog() // windialog_windows.go: the dialog's modal loop
 		}
 		for !b.ui.quit && win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
 			if m.Message == win32.WM_QUIT {
@@ -1019,16 +1034,30 @@ func (ww *winWindow) close() {
 	if !ww.destroyed {
 		ww.revokeDrop()
 		ww.destroyed = true
-		win32.DestroyWindow(ww.hwnd)
+		if !b.keepForDialog(ww) {
+			ww.destroy()
+		}
+	} else {
+		ww.forgetHandle()
 	}
-	ww.freeIcons() // after the window that used them is gone
-	hwndTable.Delete(ww.hwnd)
 	for i, x := range b.windows {
 		if x == ww {
 			b.windows = append(b.windows[:i], b.windows[i+1:]...)
 			break
 		}
 	}
+}
+
+// destroy destroys the native window of a closed winWindow.
+func (ww *winWindow) destroy() {
+	win32.DestroyWindow(ww.hwnd)
+	ww.forgetHandle()
+}
+
+// forgetHandle runs once the native window is gone.
+func (ww *winWindow) forgetHandle() {
+	ww.freeIcons() // after the window that used them
+	hwndTable.Delete(ww.hwnd)
 }
 
 func (ww *winWindow) exportHandle() string { return "" }

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 
@@ -1502,12 +1503,14 @@ const pairMargin = 0.1
 
 // canTouch reports whether a character may be one of two that touch.
 // Letters, digits and the signs that reach as far to the side as they do
-// may; a quote, a period or a bracket keeps its distance, and as part of a
-// pair only patches up a letter that fits no template ("O" as "'D").
+// may, and so may the signs of drawings beyond ASCII ("10KΩ", "5µA",
+// "Ø20", "80°", "±5", "m²"); a quote, a period or a bracket keeps its
+// distance, and as part of a pair only patches up a letter that fits no
+// template ("O" as "'D").
 func canTouch(r string) bool {
-	c := r[0]
+	c, _ := utf8.DecodeRuneInString(r)
 	return c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' ||
-		r == "/" || r == "_" || r == "-" || r == "#" || r == "&"
+		strings.ContainsRune("/_-#&°±µØΩ²³", c)
 }
 
 // kerned reports whether a pair is one that fonts and typesetters move
@@ -1536,7 +1539,9 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 	var best []placed
 	bestScore := 0.0
 	for _, t1 := range f.glyphs {
-		if t1.w()*em > c.w() || !canTouch(t1.r) {
+		// A superscript follows what it is raised on ("m²"), so it is only
+		// ever the second of a pair; first, it made "²t" of junk.
+		if t1.w()*em > c.w() || !canTouch(t1.r) || t1.r == "²" || t1.r == "³" {
 			continue
 		}
 		if t1.minY*em+sc.base < c.y0-0.1*em || t1.maxY*em+sc.base > c.y1+0.1*em {
@@ -1557,8 +1562,9 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}
 			// A pair must beat bestScore, and the caller drops a best
-			// below MinScore, so pairs that can do neither are skipped.
-			floor, strict := r.opt.MinScore, false
+			// below MinScore+pairMargin: pairs that can do neither are
+			// skipped.
+			floor, strict := r.opt.MinScore+pairMargin, false
 			if bestScore >= floor {
 				floor, strict = bestScore, true
 			}

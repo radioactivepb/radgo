@@ -526,8 +526,9 @@ const (
     // only the Windows adapter sends it.
     ScrollBy
     // ScrollIntoView scrolls whatever holds the node until it shows,
-    // without moving focus or selection. Experimental: new in 0.4; only
-    // the Windows adapter sends it.
+    // without moving focus or selection. Experimental: new in 0.4; the
+    // Windows adapter sends it, and the macOS one for the rows and cells
+    // it has.
     ScrollIntoView
 )
 ```

@@ -767,8 +767,8 @@ func TestCocoaDropE2E(t *testing.T) {
 		drag := info.Send("alloc").Send("init")
 
 		at(50, 40)
-		if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpNone {
-			t.Errorf("draggingEntered: = %d before the app accepted", op)
+		if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
+			t.Errorf("draggingEntered: = %d, want copy until the app has answered", op)
 		}
 		evs := pump(a, 100*time.Millisecond)
 		enter, ok := find[DropEvent](evs)
@@ -783,6 +783,9 @@ func TestCocoaDropE2E(t *testing.T) {
 		}
 		if !hasText || !hasURIs {
 			t.Errorf("offered %q", enter.Mimes)
+		}
+		if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpNone {
+			t.Errorf("draggingUpdated: = %d after the app dealt with the DropEnter and took nothing", op)
 		}
 		w.AcceptDrop("text/plain;charset=utf-8")
 		at(60, 45)
@@ -820,8 +823,64 @@ func TestCocoaDropE2E(t *testing.T) {
 		if lv, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || lv.Kind != DropLeave {
 			t.Errorf("leave: %+v, %v", lv, ok)
 		}
+
+		// Let go before the app has heard of the drag (#231): it is asked
+		// first, for the place of the drop too.
+		for _, tc := range []struct {
+			name   string
+			accept func(DropEvent) string
+			want   DropKind
+		}{
+			{"taken", func(DropEvent) string { return "text/plain;charset=utf-8" }, DropDrop},
+			{"taken only where it was dropped", func(e DropEvent) string {
+				if e.X < 100 {
+					return ""
+				}
+				return "text/plain;charset=utf-8"
+			}, DropDrop},
+			{"refused", func(DropEvent) string { return "" }, DropLeave},
+		} {
+			at(50, 40)
+			if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingEntered: = %d", tc.name, op)
+			}
+			at(150, 90)
+			if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingUpdated: = %d before the app has answered", tc.name, op)
+			}
+			cw.view.SendBool("performDragOperation:", drag)
+			var got []DropEvent
+			for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); {
+				for ev := range a.PollTimeout(10 * time.Millisecond) {
+					if e, ok := ev.(DropEvent); ok {
+						got = append(got, e)
+						if e.Kind == DropEnter || e.Kind == DropMove {
+							w.AcceptDrop(tc.accept(e))
+						}
+					}
+				}
+			}
+			if len(got) != 3 || got[0].Kind != DropEnter || got[1].Kind != DropMove || got[2].Kind != tc.want ||
+				got[2].X != 150 || got[2].Y != 90 || tc.want == DropDrop && string(got[2].Data) != "hello drop" {
+				t.Errorf("%s: %+v, want an enter, a move and then %v at 150,90", tc.name, got, tc.want)
+			}
+			if d := &cw.b.dnd; d.win != nil || d.pb != 0 {
+				t.Errorf("%s: a drop is left over", tc.name)
+			}
+		}
+
+		// The window closes with a drop waiting for its answer.
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.SendBool("performDragOperation:", drag)
+		cw.b.drainStub()
+		if cw.b.dnd.pb == 0 {
+			t.Error("the drop does not wait for the app's answer")
+		}
 		drag.Release()
 		w.Close()
+		if d := &cw.b.dnd; d.win != nil || d.pb != 0 {
+			t.Error("the closed window still has a drop")
+		}
 		pump(a, 100*time.Millisecond)
 	})
 }

@@ -23,11 +23,11 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,743 of the 1,845 resvg tests,
+// Experimental: the renderer passes 1,760 of the 1,845 resvg tests,
 // and most of the others match Chrome instead or need features listed
 // under Conformance as not supported. Structure, shapes, paths,
 // gradients, patterns, clipping, masks, markers, images, filters and
-// horizontal text are in, and the API may still change.
+// text are in, and the API may still change.
 //
 // # Conformance
 //
@@ -62,8 +62,7 @@
 // startOffset, with the shape's pathLength). Characters past either end
 // of a text path are hidden; side is ignored, as in Chrome and resvg. A
 // text element's objectBoundingBox is its box from the font metrics, as
-// in browsers. Not supported: vertical text (writing-mode tb and the
-// vertical modes; such text is left out), SVG-in-OpenType colour glyphs
+// in browsers. Not supported: SVG-in-OpenType colour glyphs
 // (such an emoji draws its plain outline in the fill colour),
 // <tref>, <altGlyph> and SVG fonts. The
 // font shorthand, font-kerning and font-feature-settings work in style
@@ -89,6 +88,17 @@
 // [Options].Load, as images are, so an SVG used as an image loads only
 // data: URLs. A document's own fonts alone, with none installed, are
 // NewFontSet(nil, nil).
+//
+// Vertical text: writing-mode vertical-rl, vertical-lr, sideways-rl and
+// sideways-lr, and SVG 1.1's names (tb, lr and so on), on the <text>
+// element; on a <tspan> it has no effect, as in resvg. text-orientation
+// says how characters stand: mixed (upright or on their side by
+// Unicode's Vertical_Orientation), upright or sideways. Upright
+// characters take the font's vertical glyphs and metrics. The line runs
+// through the middle of the characters, or along their baseline where
+// text is sideways; there dominant-baseline and alignment-baseline
+// apply, and in other vertical text they are ignored, as in resvg.
+// glyph-orientation-vertical is ignored, as in Chrome.
 //
 // Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
 // becomes a [Glyph] node, after the span's outlines, and is painted by

@@ -1533,6 +1533,7 @@ text/font-weight/normal
 text/font/font-shorthand
 text/font/simple-case
 text/glyph-orientation-horizontal/simple-case
+text/glyph-orientation-vertical/simple-case
 text/kerning/0
 text/kerning/10percent
 text/lengthAdjust/spacingAndGlyphs

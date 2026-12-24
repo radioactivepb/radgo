@@ -119,7 +119,7 @@ func (b *wlBackend) closePointerLock() {
 
 func (ww *wlWindow) lockPointer() bool {
 	b := ww.b
-	if b.plock.constraints == nil || b.plock.rel == nil || b.pointer == nil || ww.hidden || ww.popup != nil {
+	if b.plock.constraints == nil || b.plock.rel == nil || b.pointer == nil || ww.hidden || ww.parent != nil {
 		return false
 	}
 	if ww.plock.lp != nil {

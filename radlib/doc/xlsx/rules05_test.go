@@ -208,6 +208,9 @@ func TestWriteMoreRulesErrors(t *testing.T) {
 	for _, r := range []Rule{
 		{Type: RuleContainsText},
 		{Type: RuleBeginsWith, Text: strings.Repeat("x", 256)},
+		// Escaped, these are over 255 characters.
+		{Type: RuleContainsText, Text: strings.Repeat("*", 128)},
+		{Type: RuleNotContainsText, Text: strings.Repeat("x", 254) + "?"},
 		{Type: RuleTop10, Rank: -1},
 		{Type: RuleTop10, Rank: 1001},
 		{Type: RuleTop10, Rank: 101, Percent: true},
@@ -222,6 +225,15 @@ func TestWriteMoreRulesErrors(t *testing.T) {
 	} {
 		if err := s.AddConditionalFormat(ConditionalFormat{Ranges: []Range{{0, 0, 0, 0}}, Rules: []Rule{r}}); err == nil {
 			t.Errorf("accepted %+v", r)
+		}
+	}
+	// Up to 255 when escaped, and for the rules that escape nothing.
+	for _, r := range []Rule{
+		{Type: RuleContainsText, Text: strings.Repeat("~", 127) + "x"},
+		{Type: RuleBeginsWith, Text: strings.Repeat("*", 255)},
+	} {
+		if err := s.AddConditionalFormat(ConditionalFormat{Ranges: []Range{{0, 0, 0, 0}}, Rules: []Rule{r}}); err != nil {
+			t.Error(err)
 		}
 	}
 	// A text rule without Text keeps its formula, as Excel writes rules

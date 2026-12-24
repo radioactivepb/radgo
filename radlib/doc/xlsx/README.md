@@ -36,15 +36,15 @@ err := w.Close()
 
 ### Conditional formatting and data validation
 
-Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too. (Experimental: new in 0.5.)
+Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too. (Experimental: new in 0.6.)
 
 ### Images and comments
 
 Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
 
-Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.5.)
+Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.6.)
 
-A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!. (Experimental: new in 0.5.)
+A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!. (Experimental: new in 0.6.)
 
 Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in threaded comments, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
@@ -462,7 +462,9 @@ CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" ma
 
 Give a CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
 
-Experimental: new in 0.5.
+WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a sheet holds at most 65,536 cells with a picture, as many as CellImages reads.
+
+Experimental: new in 0.6.
 
 ```go
 type CellImage struct {
@@ -590,7 +592,7 @@ type Formula string
 
 IconSet puts an icon in each cell, chosen by the cell's value.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type IconSet struct {
@@ -701,7 +703,7 @@ type Options struct {
 
 Post is one message of a Thread.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type Post struct {
@@ -872,35 +874,36 @@ type Rule struct {
 
     // Icons describes a RuleIconSet.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Icons *IconSet
     // Text is what a RuleContainsText, RuleNotContainsText,
     // RuleBeginsWith or RuleEndsWith rule looks for, without regard to
-    // case, at most 255 characters. Write builds the rule's formula from
-    // it; when Text is "" (Excel rules that look for another cell's
-    // text), Formulas[0] is written as the formula.
+    // case, at most 255 characters; in the two contains rules each ?, *
+    // and ~ counts twice, as the formula must escape it. Write builds the
+    // rule's formula from Text; when Text is "" (Excel rules that look for
+    // another cell's text), Formulas[0] is written as the formula.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Text string
     // Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
     // 10); with Percent set it is a percentage of the cells, 1 to 100.
     // Bottom picks the lowest values instead of the highest.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Rank int
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Percent, Bottom bool
     // A RuleAboveAverage rule picks values above the average; with Below
     // set, below it. EqualAverage includes the average itself. StdDev, 1
     // to 3, asks for that many standard deviations from the average.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Below, EqualAverage bool
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     StdDev int
     // Period is when the dates of a RuleTimePeriod rule are.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Period TimePeriod
 }
 ```
@@ -931,7 +934,7 @@ const (
 
 <a name="RuleIconSet"></a>The other rule types Write supports.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 const (
@@ -973,9 +976,9 @@ type Sheet struct {
 func (s *Sheet) CellImages() ([]CellImage, error)
 ```
 
-CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images.
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images. Cells that hold the same picture share its Data: copy it before changing it.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="Sheet.Comments"></a>
 ### func (\*Sheet) Comments
@@ -1090,7 +1093,7 @@ func (s *Sheet) Threads() ([]Thread, error)
 
 Threads returns the sheet's threaded comments, in the order of their first messages in the file. Excel saves a plain note with each thread, which Comments returns too (its author starts with "tc="). The parts are read on each call, with the limits of Comments: past 65,536 messages, 1 MiB of text in one, or Options.MaxPartSize bytes of text in all, Threads returns an error wrapping ErrTooLarge and the threads read before it.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="Sheet.Validations"></a>
 ### func (\*Sheet) Validations
@@ -1267,7 +1270,7 @@ func (s *SheetWriter) AddThread(t Thread) error
 
 AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding all its messages.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="SheetWriter.AddValidation"></a>
 ### func (\*SheetWriter) AddValidation
@@ -1368,7 +1371,7 @@ SkipRows leaves n rows empty.
 func (s *SheetWriter) WriteRow(values ...any) error
 ```
 
-WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage, or Styled to give any of them a style; other types are written as fmt.Sprint text.
+WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage, or Styled to give any of them a style; other types are written as fmt.Sprint text. When it returns an error, such as for a CellImage that is not a PNG or JPEG, nothing of the row is written and NextRow does not change.
 
 <a name="SheetWriter.WriteStyledRow"></a>
 ### func (\*SheetWriter) WriteStyledRow
@@ -1418,7 +1421,7 @@ type Styled struct {
 
 Thread is a threaded comment on a cell: what Excel 365 calls a comment, with replies (the older kind, Comment, it calls a note). [MS\-XLSX] describes the parts that hold them.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type Thread struct {
@@ -1460,7 +1463,7 @@ type ThresholdType string
 
 TimePeriod is when the dates of a RuleTimePeriod rule are, seen from the day the workbook is looked at. Weeks start on Sunday.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type TimePeriod string
@@ -1468,7 +1471,7 @@ type TimePeriod string
 
 <a name="Today"></a>Time periods.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 const (

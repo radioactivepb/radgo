@@ -37,9 +37,11 @@
 //     million; a sequence with more than four intermediate bytes is
 //     ignored.
 //   - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB
-//     (the largest image payload in base64; more when
-//     Options.MaxImageBytes is over 64 MiB), is dropped whole. The
-//     parser lets go of a big string's buffer once the string ends.
+//     (64 MiB of image data in base64), is dropped whole. Only a kitty
+//     command for a larger image as plain pixels (f=24, f=32), within
+//     Options.MaxImageBytes, may have as much as those pixels take. The
+//     parser lets go of a big string's buffer once the string ends or is
+//     too long.
 //   - Images: at most [DefaultMaxImageBytes] (64 MiB) of decoded pixels a
 //     screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and
 //     4096 virtual placements, 1000 frames an image, and 1000 cells either
@@ -48,7 +50,8 @@
 //     a pixel); its size is checked before it is decoded and a larger one is refused (kitty:
 //     EFBIG; sixel: drawing past the limit is dropped), so decoding one
 //     allocates at most a few times that. A zlib stream that inflates past
-//     the limit is refused too. Sixel drawing is bounded in work (pixels
+//     64 MiB, or the size of the pixels asked for if that is more, is
+//     refused too. Sixel drawing is bounded in work (pixels
 //     painted over and over stop being drawn).
 //   - Work on images: decoding, reading files, copying frames and
 //     scrolling rows for a tall image is counted as bytes of pixels, a PNG

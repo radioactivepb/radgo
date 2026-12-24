@@ -24,7 +24,9 @@ type Options struct {
 	// at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
 	// is refused before it is decoded. Up to this limit a small
 	// compressed file can ask for all of it, and decoding can take four
-	// times the image's size for a moment. Zero or negative means
+	// times the image's size for a moment. A PNG sent in the output
+	// itself may take 64 MiB, and sixel text 85 MiB, however large the
+	// budget is. Zero or negative means
 	// DefaultMaxImageBytes (there is no "no limit" setting, unlike the
 	// MaxSize fields of other packages).
 	MaxImageBytes int

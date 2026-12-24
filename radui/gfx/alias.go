@@ -69,6 +69,12 @@ type Filter = gfx.Filter
 // It is an alias of [gfx.FilterFunc].
 type FilterFunc = gfx.FilterFunc
 
+// FilterStep is one step of a Filter that does something, as
+// Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+//
+// It is an alias of [gfx.FilterStep].
+type FilterStep = gfx.FilterStep
+
 // GradientTable holds the premultiplied colours that a gradient is painted
 // with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
 // canvases that paint elsewhere, such as on a GPU, and are to look the

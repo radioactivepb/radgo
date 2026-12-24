@@ -38,6 +38,10 @@ type brush struct {
 // Sample: the size of the image and its place in the texture; the
 // transforms to its x and y, less half a pixel for smooth sampling.
 //
+// Blurred: the size of the blocks of a shadow's blurred shape; the device
+// pixel where they are counted from; the first and last of those that the
+// image holds (see paintShadow); the colour.
+//
 // Grid is different: the target's pixel that the first column and row are
 // for; how many columns there are; the image's place in the texture; and
 // two words for each column and then for each row: the numbers of two

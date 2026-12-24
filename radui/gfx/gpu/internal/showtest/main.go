@@ -372,11 +372,11 @@ func (s *shower) loop() error {
 
 func quad(f *device.Frame, p *device.Pass, r image.Rectangle, c gfx.Color, b device.Blend) {
 	m := func(v uint8) uint32 { return (uint32(v)*uint32(c.A) + 127) / 255 }
-	n := device.Add(&f.Instances, device.FillInstance{
+	n := device.Add(&f.Instances, device.Instance{
 		X0: int16(r.Min.X), Y0: int16(r.Min.Y), X1: int16(r.Max.X), Y1: int16(r.Max.Y),
-		Color: m(c.B) | m(c.G)<<8 | m(c.R)<<16 | uint32(c.A)<<24,
+		Paint: m(c.B) | m(c.G)<<8 | m(c.R)<<16 | uint32(c.A)<<24,
 	})
-	p.Draws = append(p.Draws, device.Draw{Shader: device.Fill, Blend: b, Clip: image.Rectangle{Max: p.Target.Size()}, First: n, Count: 1})
+	p.Draws = append(p.Draws, device.Draw{Shader: device.Paint, Blend: b, Clip: image.Rectangle{Max: p.Target.Size()}, First: n, Count: 1})
 }
 
 // show draws frame n into the window's picture, sends it to the card and
@@ -434,12 +434,12 @@ func (s *shower) show(times *frame, p *present.Picture, n int, at float64) error
 	x := n * 8 % s.size.X
 	quad(f, pass, image.Rect(x, 0, x+24, s.size.Y), gfx.RGB(20, 20, 20), device.Over)
 	at0 := s.size.Div(2).Sub(image.Pt(flower/2, flower/2))
-	i := device.Add(&f.Instances, device.FillInstance{
+	i := device.Add(&f.Instances, device.Instance{
 		X0: int16(at0.X), Y0: int16(at0.Y), X1: int16(at0.X + flower), Y1: int16(at0.Y + flower),
-		Flags: device.HasCoverage, Color: 0xc8000000 | 0x46<<16 | 0x1e<<8 | 0x96,
+		Coverage: device.At(0, 0), Flags: device.Solid | device.AtlasCoverage, Paint: 0xc8000000 | 0x46<<16 | 0x1e<<8 | 0x96,
 	})
 	pass.Draws = append(pass.Draws, device.Draw{
-		Shader: device.Fill, Blend: device.Over, Textures: [device.Slots]device.Texture{s.atlas}, Clip: all, First: i, Count: 1,
+		Shader: device.Paint, Blend: device.Over, Textures: [device.Slots]device.Texture{s.atlas}, Clip: all, First: i, Count: 1,
 	})
 	// Only what red can't have touched could be left out, so all of it is
 	// copied.

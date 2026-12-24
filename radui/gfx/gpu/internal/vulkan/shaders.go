@@ -18,6 +18,7 @@ var shaders = [device.NumShaders][2]string{
 	device.Paint:     {"paint.vert", "paint.frag"},
 	device.Composite: {"paint.vert", "composite.frag"},
 	device.PaintLCD:  {"paint.vert", "paint_lcd.frag"},
+	device.Effects:   {"paint.vert", "effects.frag"},
 }
 
 type pipelineKey struct {

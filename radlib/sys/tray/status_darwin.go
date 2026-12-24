@@ -40,6 +40,7 @@ type chosen struct {
 func (t *Tray) newMaps() {
 	last := make(map[int]chosen, len(t.items))
 	for tag, it := range t.items {
+		it.Image = nil // a click needs no picture
 		last[tag] = chosen{it, t.parents[tag]}
 	}
 	t.old.add(last)

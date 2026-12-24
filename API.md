@@ -257,9 +257,12 @@ A gap in an API is acceptable; incorrect behaviour is not.
       Experimental: <what is missing or unverified>.
 
   and its README row says "experimental". Experimental packages may
-  change or be removed without the deprecation steps below, and other
-  packages here must not depend on one for anything they document as
-  working.
+  change or be removed without the deprecation steps below. A stable
+  package may use one inside (radui/text draws colour emoji with
+  image/gfx/colorglyph, radui/widget reads font settings with
+  font/fontconfig), but no experimental type shows in its exported
+  signatures, and a change to the experimental package must keep what the
+  stable one documents working.
 - No experimental package is inside the compatibility promise (Josh,
   2026-12-11, radlib #33). The rule, as the README states it:
   "Experimental: may change in any release; packages graduate one at a

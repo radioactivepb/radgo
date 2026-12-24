@@ -46,7 +46,11 @@
 //
 // Edits from the server (rename, quick fixes, workspace/applyEdit) change
 // open documents through lsp.Document.Apply, and change other files only
-// inside the folders the program lists (EditFolders).
+// inside the folders the program lists (EditFolders). No file that an
+// editor bound by this package holds is written, whichever server it is
+// bound to: an edit that would is refused as a whole. Every running
+// server whose workspace has a written file is told
+// (lsp.Client.FilesChanged).
 //
 // # Semantic tokens
 //

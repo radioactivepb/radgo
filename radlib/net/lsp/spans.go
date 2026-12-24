@@ -40,3 +40,23 @@ func fillSpans(t *docsync.Text, jobs []spanJob) {
 		j.out.End = max(j.out.Start, j.out.End)
 	}
 }
+
+// rangesOf returns the ranges of spans in t: fillSpans the other way, as
+// cheap on one long line.
+func rangesOf(t *docsync.Text, spans []Span) []Range {
+	type end struct {
+		off int
+		out *Position
+	}
+	out := make([]Range, len(spans))
+	ends := make([]end, 0, 2*len(spans))
+	for i, s := range spans {
+		ends = append(ends, end{s.Start, &out[i].Start}, end{s.End, &out[i].End})
+	}
+	slices.SortFunc(ends, func(a, b end) int { return cmp.Compare(a.off, b.off) })
+	w := t.Walk()
+	for _, e := range ends {
+		*e.out = Position(w.Pos(e.off))
+	}
+	return out
+}

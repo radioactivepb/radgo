@@ -1045,7 +1045,7 @@ ResolveCompletion asks for the rest of an item (completionItem/resolve), such as
 func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint]
 ```
 
-ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such as its tooltip or text edits. The answer keeps the original's Position and Offset, which refer to the text of the InlayHints request; its TextEdits refer to the text of the Pending's Version. When the server does not resolve hints, a copy of h comes back, and the Pending's Version is that of the InlayHints request. h is not used after the call returns.
+ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such as its tooltip or text edits. The answer keeps the original's Position and Offset, which refer to the text of the InlayHints request; its TextEdits refer to the text of the Pending's Version. Those that h had already are moved to that text, and left out when a change since has touched their place. When the server does not resolve hints, a copy of h comes back, and the Pending's Version is that of the InlayHints request. h is not used after the call returns.
 
 Experimental: new in 0.6.
 

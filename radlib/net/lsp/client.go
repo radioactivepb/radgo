@@ -155,6 +155,16 @@ type Client struct {
 	cbMu  sync.Mutex
 	ended bool
 
+	// pullSeq numbers the pulls of all documents in the order they were
+	// made. The rest, under pullMu, is what deliverPulled has yet to hand
+	// to callbacks: one goroutine does it, so that an older answer never
+	// follows a newer one.
+	pullSeq     atomic.Uint64
+	pullMu      sync.Mutex
+	pulledDocs  map[*Document]bool
+	pulledOther map[URI][]Diagnostic // of documents not open
+	delivering  bool
+
 	monitorDone chan struct{}
 	done        chan struct{}
 }

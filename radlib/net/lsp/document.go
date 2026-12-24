@@ -208,9 +208,11 @@ func (d *Document) diagnostics(version int32, ok bool, diags []Diagnostic) {
 	}
 	t, kept := d.textAt(version)
 	if kept {
+		jobs := make([]spanJob, len(diags))
 		for i := range diags {
-			diags[i].Span = spanOf(t, diags[i].Range)
+			jobs[i] = spanJob{diags[i].Range, &diags[i].Span}
 		}
+		fillSpans(t, jobs)
 	}
 	if d.c.opt.PullDiagnostics {
 		d.diagMu.Lock()

@@ -30,9 +30,9 @@ type DiagnosticReport struct {
 // diagState is what a document keeps about its diagnostics. It is guarded
 // by Document.diagMu.
 type diagState struct {
-	pushed, pulled   diagSet
-	resultID         string // of pulled, for previousResultId
-	asked, pulledSeq uint64 // pulls made, and the one pulled is from
+	pushed, pulled diagSet
+	resultID       string // of pulled, for previousResultId
+	pulledSeq      uint64 // the Client.pullSeq of the pull that pulled is from
 }
 
 // diagSet is the diagnostics of one source, pushed or pulled.
@@ -64,8 +64,7 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 		return unsupported[*DiagnosticReport](d, "pull diagnostics")
 	}
 	d.diagMu.Lock()
-	d.diag.asked++
-	seq := d.diag.asked
+	seq := d.c.pullSeq.Add(1)
 	prevID, prev := d.diag.resultID, d.diag.pulled.diags
 	d.diagMu.Unlock()
 	p := map[string]any{"textDocument": map[string]any{"uri": d.uri}}
@@ -75,7 +74,16 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 	if prevID != "" {
 		p["previousResultId"] = prevID
 	}
-	return request(d, "textDocument/diagnostic", func(func(int) Position) any { return p }, func(raw json.RawMessage, t *docsync.Text, v int32) (*DiagnosticReport, error) {
+	// The versions the server has of the open documents when it gets the
+	// request: a related report does not say which text it is about.
+	sent := map[*Document]int32{}
+	params := func(func(int) Position) any {
+		for _, o := range d.c.Documents() {
+			sent[o] = o.sync.Sent()
+		}
+		return p
+	}
+	return request(d, "textDocument/diagnostic", params, func(raw json.RawMessage, t *docsync.Text, v int32) (*DiagnosticReport, error) {
 		var w struct {
 			fullReport
 			Related map[URI]json.RawMessage `json:"relatedDocuments"`
@@ -102,7 +110,7 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 		}
 		fillSpans(t, jobs)
 		d.storePulled(seq, id, v, slices.Clone(r.Diagnostics))
-		d.relatedReports(r, w.Related, v)
+		d.relatedReports(r, w.Related, seq, sent)
 		return r, nil
 	})
 }
@@ -127,8 +135,9 @@ func (r *fullReport) diagnostics(most int) []Diagnostic {
 	return out
 }
 
-// storePulled keeps the result of pull number seq and, with
-// Options.PullDiagnostics, hands it to OnDiagnostics.
+// storePulled keeps the result of pull number seq, unless that of a later
+// pull is there, and with Options.PullDiagnostics has it handed to
+// OnDiagnostics.
 func (d *Document) storePulled(seq uint64, id string, v int32, diags []Diagnostic) {
 	d.diagMu.Lock()
 	newer := seq > d.diag.pulledSeq
@@ -138,23 +147,80 @@ func (d *Document) storePulled(seq uint64, id string, v int32, diags []Diagnosti
 	}
 	d.diagMu.Unlock()
 	if newer && d.c.opt.PullDiagnostics {
-		// Not on this goroutine: a callback that waits for the answer
-		// must get it.
-		go func() {
-			d.c.cbMu.Lock()
-			defer d.c.cbMu.Unlock()
-			if !d.c.ended && !d.closed.Load() {
-				d.deliverDiagnostics()
-			}
-		}()
+		d.c.deliverLater(d, nil)
+	}
+}
+
+// deliverLater has the callbacks run for d (if not nil), whose state has
+// new pulled diagnostics, and for other, those of documents not open. It
+// is not done on the caller's goroutine: a callback that waits for the
+// pull's answer must get it. While a callback holds the others up, only
+// the last set of each document waits.
+func (c *Client) deliverLater(d *Document, other map[URI][]Diagnostic) {
+	c.pullMu.Lock()
+	defer c.pullMu.Unlock()
+	if d != nil {
+		if c.pulledDocs == nil {
+			c.pulledDocs = map[*Document]bool{}
+		}
+		c.pulledDocs[d] = true
+	}
+	if len(other) > 0 && c.pulledOther == nil {
+		c.pulledOther = map[URI][]Diagnostic{}
+	}
+	for u, diags := range other {
+		c.pulledOther[u] = diags
+	}
+	if !c.delivering && (len(c.pulledDocs) > 0 || len(c.pulledOther) > 0) {
+		c.delivering = true
+		go c.deliverPulled()
+	}
+}
+
+// deliverPulled runs the callbacks deliverLater was asked for, until none
+// are left.
+func (c *Client) deliverPulled() {
+	call := func(f func()) {
+		c.cbMu.Lock()
+		defer c.cbMu.Unlock()
+		if !c.ended {
+			f()
+		}
+	}
+	for {
+		c.pullMu.Lock()
+		docs, other := c.pulledDocs, c.pulledOther
+		c.pulledDocs, c.pulledOther = nil, nil
+		if len(docs) == 0 && len(other) == 0 {
+			c.delivering = false
+			c.pullMu.Unlock()
+			return
+		}
+		c.pullMu.Unlock()
+		for d := range docs {
+			call(func() {
+				if !d.closed.Load() {
+					d.deliverDiagnostics()
+				}
+			})
+		}
+		for u, diags := range other {
+			call(func() {
+				if c.doc(u) == nil {
+					c.opt.OnDiagnostics(u, 0, false, diags)
+				}
+			})
+		}
 	}
 }
 
 // relatedReports adds the related documents of a report to r, and keeps
 // those of open documents as their own pulls would be. All documents
 // together have at most Options.MaxItems diagnostics and as many
-// documents are read.
-func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawMessage, v int32) {
+// documents are read. seq is the number of the pull, and sent the version
+// the server had of each open document when it was asked.
+func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawMessage, seq uint64, sent map[*Document]int32) {
+	other := map[URI][]Diagnostic{}
 	left := d.c.opt.MaxItems - len(r.Diagnostics)
 	uris := make([]URI, 0, len(related))
 	for u := range related {
@@ -169,6 +235,9 @@ func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawM
 		cut := len(f.Items) > max(left, 0)
 		diags := f.diagnostics(max(left, 0))
 		left -= len(diags)
+		if cut && len(diags) == 0 {
+			continue // an empty list would say that it has none
+		}
 		if r.Related == nil {
 			r.Related = map[URI][]Diagnostic{}
 		}
@@ -177,9 +246,11 @@ func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawM
 			if cut {
 				continue // half a set must not pass for the whole later
 			}
-			// Its text is the one last sent, as far as anyone knows.
-			sent := o.sync.Sent()
-			t, ok := o.textAt(sent)
+			v, ok := sent[o]
+			if !ok {
+				continue // opened since: the report is about another text
+			}
+			t, ok := o.textAt(v)
 			if !ok {
 				continue
 			}
@@ -189,23 +260,17 @@ func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawM
 				jobs[i] = spanJob{own[i].Range, &own[i].Span}
 			}
 			fillSpans(t, jobs)
-			o.diagMu.Lock()
-			o.diag.asked++
-			seq := o.diag.asked
-			o.diagMu.Unlock()
-			o.storePulled(seq, f.ResultID, sent, own)
+			o.storePulled(seq, f.ResultID, v, own)
 			continue
 		}
 		if c := d.c; c.opt.PullDiagnostics && c.opt.OnDiagnostics != nil {
-			diags := slices.Clone(diags)
-			go func() {
-				c.cbMu.Lock()
-				defer c.cbMu.Unlock()
-				if !c.ended && c.doc(u) == nil {
-					c.opt.OnDiagnostics(u, 0, false, diags)
-				}
-			}()
+			other[u] = slices.Clone(diags)
 		}
+	}
+	d.diagMu.Lock()
+	defer d.diagMu.Unlock()
+	if d.diag.pulledSeq == seq { // or a later pull has been answered
+		d.c.deliverLater(nil, other)
 	}
 }
 
@@ -220,7 +285,10 @@ func (d *Document) deliverDiagnostics() {
 	pushed, pulled := d.diag.pushed, d.diag.pulled
 	d.diagMu.Unlock()
 	version, kept := pushed.version, pushed.kept
-	if pulled.has && (!pushed.has || pulled.version >= pushed.version) {
+	// Pushed ones for a text that is not kept, such as a late message
+	// about the document before it was closed and opened again, have no
+	// place and must not hide the pulled ones.
+	if pulled.has && (!pushed.has || !pushed.kept || pulled.version >= pushed.version) {
 		version, kept = pulled.version, pulled.kept
 	}
 	t, have := d.textAt(version)
@@ -230,22 +298,29 @@ func (d *Document) deliverDiagnostics() {
 		if !set.has {
 			continue
 		}
-		for _, g := range set.diags {
-			if set.version != version {
-				// Move it to the newer text; one that cannot be moved
-				// is left out.
-				if !set.kept || !kept || !have {
-					continue
-				}
+		diags := set.diags
+		if set.version != version {
+			// Move them to the newer text; what cannot be moved is left
+			// out.
+			if !set.kept || !kept || !have {
+				continue
+			}
+			var spans []Span
+			diags = nil
+			for _, g := range set.diags {
 				a, ok1 := d.sync.MapOffsetTo(set.version, version, g.Span.Start, buffer.After)
 				b, ok2 := d.sync.MapOffsetTo(set.version, version, g.Span.End, buffer.Before)
 				if !ok1 || !ok2 {
 					continue
 				}
 				g.Span = Span{a, max(a, b)}
-				r := t.Range(g.Span.Start, g.Span.End)
-				g.Range = Range{Position(r.Start), Position(r.End)}
+				diags, spans = append(diags, g), append(spans, g.Span)
 			}
+			for i, r := range rangesOf(t, spans) {
+				diags[i].Range = r
+			}
+		}
+		for _, g := range diags {
 			key := strconv.Quote(g.Message) + strconv.Quote(g.Source) + string(g.Code) + " " +
 				strconv.Itoa(int(g.Severity)) + " " + rangeKey(g.Range)
 			if i == 1 && seen[key] {

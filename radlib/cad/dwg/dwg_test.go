@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"os"
@@ -96,6 +97,9 @@ func normalizeAs(d *drawing.Drawing, v Version) {
 			}
 			if t.HAlign == 0 && t.VAlign == 0 {
 				t.Align = drawing.Point{}
+			} else { // Write works out where it starts, and how large it is
+				at := placeText(t, textStyleOf(d, t.TextStyle), t.WidthScale)
+				t.Insert, t.Height, t.WidthScale, t.Rotation = at.start, at.height, at.width, at.rotation
 			}
 			t.Rotation = deg(rad(t.Rotation))
 			t.Oblique = deg(rad(t.Oblique))
@@ -118,6 +122,16 @@ func normalizeAs(d *drawing.Drawing, v Version) {
 	for i := range d.Layers {
 		d.Layers[i] = storedLayerAs(d.Layers[i], v)
 	}
+}
+
+// textStyleOf returns the style that Write takes for the name.
+func textStyleOf(d *drawing.Drawing, name string) drawing.TextStyle {
+	for _, s := range d.TextStyles {
+		if key(s.Name) == key(cmp.Or(name, "Standard")) {
+			return s
+		}
+	}
+	return drawing.TextStyle{FontFile: "arial.ttf"}
 }
 
 // roundTrip writes d, reads it back with the test reader, verifies

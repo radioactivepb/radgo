@@ -172,7 +172,7 @@ inside boundary outside
   - [func (c CubicBez) Eval(t float64) Point](<#CubicBez.Eval>)
   - [func (c CubicBez) Flatten(tol float64, dst []Point) []Point](<#CubicBez.Flatten>)
   - [func (c CubicBez) Inflections() []float64](<#CubicBez.Inflections>)
-  - [func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)](<#CubicBez.IntersectCubic>)
+  - [func (c CubicBez) IntersectCubic(d CubicBez, overlapTol float64) (hits []CurveHit, overlap bool)](<#CubicBez.IntersectCubic>)
   - [func (c CubicBez) IntersectLine(l Line) []CurveHit](<#CubicBez.IntersectLine>)
   - [func (c CubicBez) IntersectSegment(s Segment) []CurveHit](<#CubicBez.IntersectSegment>)
   - [func (c CubicBez) Length(tol float64) float64](<#CubicBez.Length>)
@@ -987,18 +987,18 @@ Inflections returns the parameters in (0, 1) where the curvature of c changes si
 ### func (CubicBez) IntersectCubic
 
 ```go
-func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)
+func (c CubicBez) IntersectCubic(d CubicBez, overlapTol float64) (hits []CurveHit, overlap bool)
 ```
 
 IntersectCubic returns the points where c and d meet, sorted by T (then U): the solutions of c(T) = d(U) with both parameters in [0, 1]. Each pair of parameters is one hit, however the curves meet there (a crossing, a touch, a common end or a cusp), so a point that a loop passes twice gives a hit for each time. There are at most 9 unless overlap is true.
 
 The hits are exact for the control points as given: every hit is a true solution, none is missed and none is listed twice, no matter how close together they are or how nearly equal the curves. Only the results are rounded: T and U are within 2^\-53 of the exact parameters, and exactly 0 or 1 at a curve's end. So hits closer than that can have equal T and U.
 
-Exact also means that near misses are not hits, at any tol. Curves that pass each other by one unit in the last place do not meet. Rounded control points can turn a touch into no hit or two close ones, and can make an end that should lie on the other curve stop short of it; use [CubicBez.Nearest](<#CubicBez.Nearest>) to ask how near an end is.
+Exact also means that near misses are not hits, at any overlapTol. Curves that pass each other by one unit in the last place do not meet. In this IntersectCubic differs from [CubicBez.IntersectLine](<#CubicBez.IntersectLine>) and [CubicBez.IntersectSegment](<#CubicBez.IntersectSegment>), which also find touches and ends that are off by rounding only. A crossing is safe: the halves that Split returns have the same point at the cut, so when one of them misses a crossing there, the other has it. But rounded control points can turn a touch into no hit or two close ones, and an end calculated to lie on the other curve, such as d.P0 = c.Eval(t), is a hit only about half the time. To find ends that lie on the other curve within a distance, ask [CubicBez.Nearest](<#CubicBez.Nearest>) about each of the four ends; an end that also crosses the other curve is then found both ways.
 
 overlap is true when c and d share a piece of positive length: they are parts of one curve, or both are straight and cover a common part of one line. hits then holds only the parameters at the two ends of the shared piece, not other points where the curves may meet. (Straight curves can turn back and pass an end more than once; then every pair of parameters there is a hit, at most 12.)
 
-tol is for overlaps only. Parts of one curve, such as those that Split and Sub return, have rounded control points, so exactly they rarely overlap: they miss each other or cross at random points. With a tol above 0, pieces count as shared, too, when c and d run along them at even speeds within tol of each other all the way, from an end of c or d to another and over a distance of more than 4·tol. A good value is 1e\-12 times the largest coordinate, or more if the parts were computed with larger errors. That a piece is within tol is proven (up to rounding of a few units in the last place); that every such piece is found is not. If tol is 0, negative or not finite, only exact overlaps count.
+overlapTol is for overlaps only. Parts of one curve, such as those that Split and Sub return, have rounded control points, so exactly they rarely overlap: they miss each other or cross at random points. With an overlapTol above 0, pieces count as shared, too, when c and d run along them within overlapTol of each other all the way, the parameter of one a linear function of the other's, from an end of c or d to another and over a distance of more than 4·overlapTol. A good value is 1e\-12 times the largest coordinate, or more if the parts were computed with larger errors. That a piece is within overlapTol is proven (up to rounding of a few units in the last place); that every such piece is found is not. If overlapTol is 0, negative or not finite, only exact overlaps count.
 
 A curve that is a single point is taken to be there at parameter 0 only. A non\-finite control point gives no hits. Coordinates more than 2^200 times smaller than the largest one can be rounded, to multiples of 2^\-256 of it; a curve that is all that small can become a point.
 

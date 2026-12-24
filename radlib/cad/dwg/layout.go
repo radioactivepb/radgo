@@ -125,7 +125,10 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	m.rd2(10, 10) // snap spacing
 	m.rd2(10, 10) // grid spacing
 	m.bs(1000)    // circle zoom
-	m.bl(0)       // frozen layers
+	if b.ver >= r2007 {
+		m.bs(5) // major grid lines
+	}
+	m.bl(0) // frozen layers
 	m.bl(int32(v.Flags))
 	m.text(nil)    // style sheet
 	m.rc(0)        // render mode
@@ -139,12 +142,18 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	if b.ver >= R2004 {
 		m.bs(0) // shade plot mode, as displayed
 	}
+	if b.ver >= r2007 {
+		m.lights()
+	}
 	o.hs.handle(hardPointer, 0) // clip boundary
 	if b.ver < R2004 {
 		o.hs.handle(hardPointer, vpent) // VP ENT HDR
 	}
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
+	for i := 0; b.ver >= r2007 && i < 4; i++ {
+		o.hs.handle(hardPointer, 0) // background, visual style, shade plot, sun
+	}
 	b.add(o)
 }
 

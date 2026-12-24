@@ -143,6 +143,10 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		o := b.newEntity(typeSpline, handle, c)
 		m := &o.main
 		m.bl(1) // scenario
+		if b.ver >= r2013 {
+			m.bl(0) // flags
+			m.bl(0) // knot parameter
+		}
 		m.bl(int32(e.Degree))
 		m.bit(false)    // rational
 		m.bit(e.Closed) // closed
@@ -323,6 +327,9 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 			vm.bd(0)
 		}
 		vm.bd(v.Bulge)
+		if b.ver >= r2010 {
+			vm.bl(0) // vertex ID
+		}
 		vm.bd(0) // tangent direction
 		b.add(vo)
 	}

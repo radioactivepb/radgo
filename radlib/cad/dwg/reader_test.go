@@ -86,6 +86,11 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.work = math.MaxInt64
 
 	if f.ver >= R2004 {
+		if f.ver >= r2007 { // the same container but for two fields
+			b = bytes.Clone(b)
+			copy(b, R2004)
+			b[0x0B] = 0
+		}
 		secs, err := checkContainer(b)
 		if err != nil {
 			return nil, err
@@ -93,6 +98,9 @@ func readDWG(b []byte) (*rdFile, error) {
 		f.template = secs["AcDb:Template"]
 		if err := f.allObjects(4); err != nil {
 			return f, err
+		}
+		if f.ver >= r2007 {
+			return f, nil
 		}
 		return f, f.checkSections(secs)
 	}
@@ -138,7 +146,7 @@ func (f *rdFile) allObjects(objStart int) error {
 		}
 		f.objs[h] = objInfo{typ: o.typ, at: at, owner: o.owner, entity: o.entity}
 		minAt = min(minAt, at)
-		if f.ver >= R2004 {
+		if f.ver >= R2004 && f.ver < r2007 {
 			if err := o.checkR2004(); err != nil {
 				return fmt.Errorf("object %X of type %#x: %w", h, o.typ, err)
 			}

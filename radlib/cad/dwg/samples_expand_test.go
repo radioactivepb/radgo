@@ -121,7 +121,7 @@ func TestExpandSamplesMatchDXF(t *testing.T) {
 				}
 			}
 		}
-		splines, bad := 0, 0
+		bad := 0
 		i, j := 0, 0 // of got and of want
 		for ; i < len(got.Entities) && j < len(want.Entities); i, j = i+1, j+1 {
 			g, w := got.Entities[i], want.Entities[j]
@@ -138,10 +138,8 @@ func TestExpandSamplesMatchDXF(t *testing.T) {
 			}
 			switch w := w.(type) {
 			case *drawing.Spline:
-				if _, ok := g.(*drawing.Spline); !ok || w.Style != *g.EntityStyle() || len(w.ControlPoints) != len(g.(*drawing.Spline).ControlPoints) {
-					splines++
-					i-- // look at it again
-					table[kinds[i+1]].compared--
+				if looseFit(g, w) {
+					except[fitTolerance]++
 					continue
 				}
 			case *drawing.Polyline:
@@ -179,21 +177,9 @@ func TestExpandSamplesMatchDXF(t *testing.T) {
 				t.Errorf("%s: entity %d of %d, from %s: %s\n  got %T %+v\n want %T %+v", base, i, len(got.Entities), kinds[i], p, g, g, w, w)
 			}
 		}
-		for ; j < len(want.Entities); j++ {
-			if _, ok := want.Entities[j].(*drawing.Spline); !ok {
-				break
-			}
-			splines++
-		}
 		if i != len(got.Entities) || j != len(want.Entities) {
 			bad++
 			t.Errorf("%s: %d entities, %d in the DXF file", base, len(got.Entities), len(want.Entities))
-		}
-		if splines > 0 {
-			except["SPLINE stored as fit points only"] += splines
-			if gotLeft["SPLINE"] -= splines; gotLeft["SPLINE"] == 0 {
-				delete(gotLeft, "SPLINE")
-			}
 		}
 		if n := wantLeft["ACAD_PROXY_ENTITY"]; n > 0 && gotLeft["ACAD_PROXY_ENTITY"] == 0 {
 			except["counted as ACAD_PROXY_ENTITY in the DXF file, by its class in the DWG file"] += n

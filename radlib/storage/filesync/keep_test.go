@@ -70,9 +70,6 @@ func TestLastCopyStays(t *testing.T) {
 		if w.r.Intn(2) == 0 {
 			w.s.opt.KeepOld = -1
 		}
-		// Without file numbers, a file that takes the place of another of the
-		// same size and time is missed. See the package docs.
-		w.mem[A].plain, w.mem[B].plain = false, false
 		for _, d := range []string{"x", "y"} {
 			w.mem[A].mkdir(d)
 			for i := range 3 {

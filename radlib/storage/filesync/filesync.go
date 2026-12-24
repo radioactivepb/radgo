@@ -277,6 +277,9 @@ type Plan struct {
 	marked  [2]bool  // whether the folders have it
 	dropped []string // paths whose records go first
 	spared  []string // the same, but not if the plan is refused
+	// doubted are records that are written first, with dropped; see
+	// planner.unconfirmed.
+	doubted map[string]*record
 	// Moves that the state is to remember, and those that are over.
 	addMoved, delMoved []moved
 	roots              [2]node

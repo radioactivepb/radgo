@@ -49,6 +49,84 @@ func systemFolder(p string) bool {
 	return strings.HasPrefix(top, ".trash-") // of another user
 }
 
+// suspect is a file that may be another one than its record is about.
+type suspect struct {
+	side Side
+	path string // of the record
+	it   *item
+}
+
+type sizeTime struct{ size, mtime int64 }
+
+// movedOver finds the files that may have been moved over another one of the
+// same size and time. Without file numbers nothing about such a file shows it.
+// But it has left its own place, so when a place that the state knows has lost
+// its file, those of that side with the same size and time are read again.
+func (pl *planner) movedOver() (list []suspect) {
+	var gone [2]map[sizeTime]bool // made only when needed
+	for p, rec := range pl.files {
+		if rec.kind != kindFile {
+			continue
+		}
+		for i, st := range rec.side {
+			if st.id != 0 {
+				continue
+			}
+			it, hidden := pl.sides[i].at(p)
+			// A doubted stamp has no time, so then any time may be it.
+			if hidden || it != nil && it.kind == kindFile && it.size == st.size && (it.mtime == st.mtime || st.mtime == noTime) {
+				continue
+			}
+			if gone[i] == nil {
+				gone[i] = make(map[sizeTime]bool)
+			}
+			gone[i][sizeTime{st.size, st.mtime}] = true
+		}
+	}
+	if gone[A] == nil && gone[B] == nil {
+		return nil
+	}
+	for p, rec := range pl.files {
+		if rec.kind != kindFile {
+			continue
+		}
+		for i, st := range rec.side {
+			if st.id != 0 || gone[i] == nil {
+				continue
+			}
+			it, _ := pl.sides[i].at(p)
+			if it != nil && it.kind == kindFile && (gone[i][sizeTime{it.size, it.mtime}] || gone[i][sizeTime{it.size, noTime}]) {
+				it.other = true
+				list = append(list, suspect{Side(i), p, it})
+			}
+		}
+	}
+	return list
+}
+
+// unconfirmed returns the records of the suspects that were not found to be
+// as they were, changed so that they are read again. The place that gave them
+// away may be forgotten in this run, also when they are not synced in it.
+func (pl *planner) unconfirmed(list []suspect) map[string]*record {
+	var files map[string]*record
+	for _, s := range list {
+		rec := pl.files[s.path]
+		if s.it.hash != nil && *s.it.hash == rec.hash {
+			continue
+		}
+		if files == nil {
+			files = make(map[string]*record)
+		}
+		n := files[s.path]
+		if n == nil {
+			c := *rec
+			n, files[s.path] = &c, &c
+		}
+		n.side[s.side].seen = readAgain
+	}
+	return files
+}
+
 // find returns what the scan found at p, or nil, and whether that may be
 // wrong because something cannot be read. What is not synced is not there.
 func (s *scanned) find(p string) (it *item, blocked bool) {
@@ -630,7 +708,7 @@ func (pl *planner) movesOn(side Side, families map[place]*family, held map[*step
 		}
 		rec := pl.files[it.path]
 		if it.blocked && it.hash == nil {
-			if rec == nil || rec.kind != kindFile || !rec.side[side.other()].looksLike(it.node) {
+			if rec == nil || rec.kind != kindFile || !rec.side[side.other()].looksLike(it.node) || it.mayBeOther() {
 				holdSize(it.size) // it may be any of these
 			} // else it was there at the last sync
 			continue

@@ -230,12 +230,14 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 		return nil, err
 	}
 	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
+		suspects := pl.movedOver()
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
 		}
 		if err := pl.moves(); err != nil {
 			return nil, err
 		}
+		p.doubted = pl.unconfirmed(suspects)
 		p.Deletes = pl.deletes
 		if p.Stop, p.Replaces, err = pl.stop(files); err != nil {
 			return nil, err
@@ -973,7 +975,7 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 		}
 		old := rec.side[i]
 		n.side[i] = pl.stampOf(it)
-		if old.looksLike(it.node) && it.seen >= old.seen {
+		if old.seen >= 0 && old.looksLike(it.node) && it.seen >= old.seen {
 			// The file already looked like this at old.seen, so its last
 			// clock tick is over once settleAfter has gone by. It takes
 			// longer until the system has surely written it to disk.

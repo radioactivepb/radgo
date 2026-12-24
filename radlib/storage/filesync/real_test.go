@@ -201,9 +201,7 @@ func newRealWorld(t testing.TB, seed int64) *world {
 	dir := tempDir(t)
 	// The sync gets a clock that jumps ahead, so it may take the last step
 	// of the disk's clock for over when it is not. Where the steps are long,
-	// two saves of the same size would then look the same. And where nothing
-	// but the size and that time is known of a file, as on exFAT and FAT, one
-	// file moved over another would too, which is among the known limits.
+	// two saves of the same size would then look the same.
 	var saves *atomic.Int64
 	if coarseTimes(t, dir) {
 		saves = new(atomic.Int64)

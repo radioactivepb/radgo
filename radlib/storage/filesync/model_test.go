@@ -223,12 +223,6 @@ func (w *world) act(side Side, near string) {
 		file = w.pick(side, false)
 	}
 	k := w.r.Intn(12)
-	if w.mem[side] != nil && w.mem[side].plain && (k == 8 || k == 10) {
-		// Without change times, one file moved over another of the same size
-		// and time goes unnoticed. That is a known limit; see the package
-		// documentation.
-		k = 0
-	}
 	switch {
 	case k < 3:
 		w.save(side, w.newPath(side))
@@ -241,7 +235,7 @@ func (w *world) act(side Side, near string) {
 	case k == 8 && file != "":
 		q := w.newPath(side)
 		if _, ok := w.content(side, q); ok && !strings.EqualFold(file, q) && (w.mem[side] != nil || realChangeTimes(d)) {
-			// Over another file; not on Windows, see plain above.
+			// Over another file.
 			w.lose(side, q)
 			d.removeAll(q)
 		}

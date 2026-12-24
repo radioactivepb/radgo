@@ -752,7 +752,6 @@ func TestMovesKeepContent(t *testing.T) {
 	eachWorld(t, 300, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		w.syncer().opt.KeepOld = -1
-		w.mem[A].plain, w.mem[B].plain = false, false
 		w.names = []string{"a", "b", "c", "d", "e"}
 		w.mem[A].mkdir("x")
 		w.mem[A].mkdir("y")

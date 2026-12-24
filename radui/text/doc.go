@@ -91,7 +91,8 @@
 // (UIItalic, and Family with italic set) gives the upright font slanted by
 // 0.2 about the baseline, as fontconfig has Pango draw it on Linux
 // (Font.SyntheticSlant). Its glyphs and advances are the upright ones, so
-// text measures and wraps the same. Hinting, subpixel text and variable
+// text measures and wraps the same. A variable font with an ital axis, or a
+// slnt axis that leans right, is set to that instead. Hinting, subpixel text and variable
 // font instances work as for any font; colour glyphs stay upright. Only
 // the first Font of the list is slanted: a character it lacks comes from
 // its fallback upright, where a browser would slant that too. A synthetic

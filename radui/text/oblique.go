@@ -31,12 +31,31 @@ func (f *Font) SyntheticSlant() float64 {
 }
 
 // italicize returns f as the italic of a family that was asked for one:
-// f itself where its file says it leans already, else f slanted.
+// f itself where its file says it leans already, else f at the italic end
+// of its ital or slnt axis, else f slanted.
 func (f *Font) italicize() *Font {
 	if st := f.sf.Style(); st.Italic || st.ItalicAngle != 0 {
 		return f
 	}
-	return f.oblique()
+	tag, v := "", 0.0
+	for _, a := range f.sf.Axes() {
+		switch {
+		case a.Tag == "ital" && a.Max >= 1:
+			tag, v = a.Tag, 1 // the drawn italic, before a mere slant
+		case a.Tag == "slnt" && a.Min < 0 && tag == "":
+			tag, v = a.Tag, max(a.Min, -14) // degrees; 14 is CSS's oblique
+		}
+	}
+	if tag == "" {
+		return f.oblique()
+	}
+	axes := map[string]float64{tag: v}
+	for t, v := range f.axes { // the weight
+		if t != tag {
+			axes[t] = v
+		}
+	}
+	return f.Instance(axes)
 }
 
 // oblique returns f slanted, the same *Font for every call.

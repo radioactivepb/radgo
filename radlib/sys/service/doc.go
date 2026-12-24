@@ -106,12 +106,15 @@
 // Type=exec, or Type=notify with Config.Notify; StartAuto enables it for
 // default.target (User) or multi-user.target (System). Config.Listen
 // writes <Name>.socket, which Install enables and starts; all its
-// sockets share one name, and it stops and restarts with the service
-// (PartOf). A reinstall that changes an address while the service runs
-// takes effect when the service restarts; if the program ends by itself
-// first, Start opens the new address. A user service runs only while the user is
-// logged in (no lingering). As root, User scope returns ErrUnsupported:
-// use System. Run speaks sd_notify; InheritedSockets reads
+// sockets share one name. It stays open while the service restarts. A
+// reinstall that changes an address while the service runs takes effect
+// when the service restarts, and until an Install that finds the service
+// stopped, the socket then stops and restarts with it (PartOf). If the
+// program ends by itself first, Start opens the new address. Install
+// refuses with a *ConfigError what systemd would not load: a quote or a
+// backslash in Exec[0], or ".." in WorkingDir. A user service
+// runs only while the user is logged in (no lingering). As root, User
+// scope returns ErrUnsupported: use System. Run speaks sd_notify; InheritedSockets reads
 // systemd socket activation; NewLogHandler writes to journald. On a
 // denied call (polkit is never asked to prompt) the error is
 // ErrNeedsElevation.

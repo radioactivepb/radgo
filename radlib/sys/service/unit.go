@@ -192,9 +192,21 @@ func serviceUnit(c *Config, version int) string {
 	return b.String()
 }
 
+// socketMustReopen reports whether a socket unit with the text old, whose
+// service runs, has to be opened again for the new text: its addresses
+// changed, now or in an earlier Install that may still wait for it.
+func socketMustReopen(old, new string) bool {
+	_, a, _ := strings.Cut(old, "\n[Socket]\n")
+	_, b, _ := strings.Cut(new, "\n[Socket]\n")
+	return a != b || strings.Contains(old, "\nPartOf=")
+}
+
 // socketUnit returns the text of <Name>.socket for c, which has Listen
-// entries.
-func socketUnit(c *Config) string {
+// entries. With reopen, stopping or restarting the service does the same
+// to the socket, so that a restart opens a changed address. Other units go
+// without: a socket that stays open through a restart, or a crash, keeps
+// the clients that connect meanwhile.
+func socketUnit(c *Config, reopen bool) string {
 	var b strings.Builder
 	line := func(k, v string) { b.WriteString(k + "=" + v + "\n") }
 	b.WriteString(unitMarker + "\n[Unit]\n")
@@ -203,9 +215,9 @@ func socketUnit(c *Config) string {
 		desc = c.Name
 	}
 	line("Description", unitText(desc+" (sockets)"))
-	// Stopping or restarting the service does the same to the socket, so
-	// that a restart opens a changed address.
-	line("PartOf", c.Name+".service")
+	if reopen {
+		line("PartOf", c.Name+".service")
+	}
 	b.WriteString("\n[Socket]\n")
 	v6only := false
 	for _, l := range c.Listen {
@@ -250,14 +262,10 @@ func unitText(s string) string {
 	return s
 }
 
-// quoteExecWord writes one ExecStart word: double-quoted, with '\' and
-// '"' escaped for systemd's C unescaping, '%' doubled so no specifier
-// expands, and '$' doubled so no variable expands.
-func quoteExecWord(w string) string { return quoteUnitString(w, true) }
-
-// quoteUnitString double-quotes s with '\' and '"' escaped and '%'
-// doubled; dollars doubles '$' too (ExecStart expands $VAR, Environment
-// does not).
+// quoteUnitString double-quotes s with '\' and '"' escaped for systemd's C
+// unescaping and '%' doubled so no specifier expands; dollars doubles '$'
+// too, so no variable expands (ExecStart expands $VAR in arguments,
+// Environment does not).
 func quoteUnitString(s string, dollars bool) string {
 	var b strings.Builder
 	b.WriteByte('"')

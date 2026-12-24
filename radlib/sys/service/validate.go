@@ -43,8 +43,8 @@ func checkName(field, s string) error {
 }
 
 // checkText checks a string that is written into a definition: valid
-// UTF-8, no NUL, no control characters and no Unicode line or paragraph
-// separators.
+// UTF-8, no NUL, no control characters, no Unicode line or paragraph
+// separators and no noncharacters.
 func checkText(field, s string, max int) error {
 	if len(s) > max {
 		return cfgErr(field, "longer than "+strconv.Itoa(max)+" bytes")
@@ -56,8 +56,8 @@ func checkText(field, s string, max int) error {
 		if isControl(r) {
 			return cfgErr(field, "holds a control character or line break")
 		}
-		// U+FDD0 to U+FDEF and the last two of each plane: systemd and
-		// XML refuse them.
+		// U+FDD0 to U+FDEF and the last two of each plane: systemd
+		// refuses them, and XML some of them.
 		if r&0xFFFE == 0xFFFE || r >= 0xFDD0 && r <= 0xFDEF {
 			return cfgErr(field, "holds a Unicode noncharacter")
 		}

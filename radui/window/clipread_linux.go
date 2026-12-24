@@ -78,6 +78,9 @@ func (b *wlBackend) startClipboardRead(q ClipboardRequest) (string, []byte, erro
 	f := os.NewFile(uintptr(p[0]), "clipboard")
 	return "", nil, nil, func(ctx context.Context) (string, []byte, error) {
 		data, err := readStalling(ctx, f, maxReceive, q.Stall)
+		if err == nil && typ == MimeText {
+			data = []byte(textFrom(mime, data))
+		}
 		return typ, data, err
 	}
 }

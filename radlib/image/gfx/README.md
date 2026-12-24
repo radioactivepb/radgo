@@ -1244,7 +1244,7 @@ m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels of the w
 
 Each call of f describes the pixels x0 to x1\-1 of row y. A nil cov means that p covers all of them fully; otherwise cov holds the coverage of each, from 1 to 254. Runs are as long as they can be and come top to bottom and left to right; pixels without coverage are left out. cov is valid only until f returns, and f must neither change it nor use z.
 
-The result is false if p has no area at all, not even outside of clip, such as a path of moves. A Surface then paints nothing, also in the blend modes that clear what a shape doesn't cover.
+The result is false if p has no line at all, not even outside of clip, such as a path of moves. A Surface then paints nothing, also in the blend modes that clear what a shape doesn't cover. A path with lines but no area, such as a single straight one, gives true, though f is not called.
 
 Runs allocates nothing once z's buffers have grown.
 

@@ -116,7 +116,7 @@ type textCache struct {
 	// draw (glyphSegsPerChar).
 	glyphSegsLeft int
 	// loadsLeft is how many more glyph outlines may be read, and
-	// shapeWork what is left for the rules of fonts (shape.Options.Work):
+	// shapeWork what is left for the rules of fonts (shape.Options.WorkLeft):
 	// a document can bring fonts made to be slow.
 	loadsLeft int
 	shapeWork int
@@ -1591,7 +1591,7 @@ func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []
 	opt.PostContext = rs[hi:min(len(rs), hi+8)]
 	opt.BeginningOfText = lo == 0
 	opt.EndOfText = hi == len(rs)
-	opt.Work = &c.textCache().shapeWork
+	opt.WorkLeft = &c.textCache().shapeWork
 	gs := shape.Shape(sf, rs[lo:hi], opt)
 	if it.upright && it.rtl {
 		// Top to bottom is logical order; the line's is visual order.

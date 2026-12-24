@@ -41,6 +41,8 @@ type Catalog struct {
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 
+	pingFang string // the file addPingFang took, "" for none
+
 	// For the scripts that the fonts of fallbackFamilies lack.
 	index   *sysfont.Index    // over all; made when a script needs a font
 	scripts map[string]string // family by lang, for the scripts looked for; "" for none
@@ -52,8 +54,9 @@ type Catalog struct {
 //
 // On a Mac where no PingFang is installed (macOS 15 and later keep theirs
 // where it cannot be read), it also takes the PingFang.ttc that macOS has
-// downloaded, where there is one that can be drawn with. That file, a large
-// one, is then read at once, and no other font macOS downloaded is taken.
+// downloaded, where there is one that can be drawn with. Behind other fonts
+// it draws only Chinese and Japanese text, not symbols. No other font macOS
+// downloaded is taken.
 func ScanFonts() *Catalog {
 	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
 		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
@@ -214,7 +217,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	f := c.opened[base]
 	if f == nil {
 		f = newFont(sf)
-		f.sized = systemSized(path)
+		f.sized, f.cjkOnly = systemSized(path), path == c.pingFang
 		c.opened[base] = f
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's

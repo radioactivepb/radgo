@@ -295,18 +295,27 @@ func (f *Face) pick(g string) *Font {
 		return f.Fonts[0]
 	}
 	base, _ := utf8.DecodeRuneInString(g)
-	var baseFont *Font
+	var baseFont, last *Font // last has base, but is not for such text
 	// Emoji-style clusters prefer colour fonts and text-style ones
 	// (U+FE0E) the others, among the fonts that have them; then any
 	// font that does.
 	if pres := presentation(g, base); pres != 0 {
-		for _, fo := range f.Fonts {
+		for i, fo := range f.Fonts {
+			if i > 0 && fo.cjkOnly && !cjkText(base) {
+				continue
+			}
 			if fo.IsColor() == (pres > 0) && fo.hasAll(g) {
 				return fo
 			}
 		}
 	}
-	for _, fo := range f.Fonts {
+	for i, fo := range f.Fonts {
+		if i > 0 && fo.cjkOnly && !cjkText(base) {
+			if last == nil && fo.Has(base) {
+				last = fo
+			}
+			continue
+		}
 		all := true
 		for i, r := range g {
 			if fo.Has(r) {
@@ -333,6 +342,9 @@ func (f *Face) pick(g string) *Font {
 	}
 	if baseFont != nil {
 		return baseFont
+	}
+	if last != nil {
+		return last
 	}
 	return f.Fonts[0]
 }

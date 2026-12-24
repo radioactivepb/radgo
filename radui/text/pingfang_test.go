@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,8 +34,8 @@ func setTable(t *testing.T, font []byte, tag string, data []byte) []byte {
 }
 
 // cjkStandIn is DejaVu Sans renamed to family, at weight, whose cmap has the
-// letters of the Han scripts and "Aag0" with outlines of its own.
-func cjkStandIn(t *testing.T, family string, weight int) []byte {
+// letters of the Han scripts, "Aag0" and more with outlines of its own.
+func cjkStandIn(t *testing.T, family string, weight int, more ...rune) []byte {
 	t.Helper()
 	src, err := os.ReadFile("testdata/dejavu.ttf")
 	if err != nil {
@@ -46,7 +47,7 @@ func cjkStandIn(t *testing.T, family string, weight int) []byte {
 	}
 	be := binary.BigEndian
 
-	letters := []rune("Aag0中")
+	letters := append([]rune("Aag0中"), more...)
 	for _, lang := range []string{"zh-cn", "zh-tw", "ja"} {
 		letters = append(letters, []rune(lettersOf(t, lang))...)
 	}
@@ -217,6 +218,120 @@ func TestDownloadedPingFang(t *testing.T) {
 	}
 	if got, f := hanFace(t, with, 700, "zh-CN"); got != "PingFang SC" || f.Style.Weight != 600 {
 		t.Errorf("bold: %q at %d, want PingFang SC at 600", got, f.Style.Weight)
+	}
+}
+
+// Behind other fonts it draws Chinese and Japanese text only: a symbol stays
+// with its font, and the line as tall as it was.
+func TestDownloadedPingFangSymbols(t *testing.T) {
+	const symbols, cjk = "①★℃♀㎡한", "国あ。，"
+	taller := func(font []byte) []byte {
+		f, err := Parse(font)
+		if err != nil {
+			t.Fatal(err)
+		}
+		be := binary.BigEndian
+		hhea, os2 := slices.Clone(f.Sfnt().Table("hhea")), slices.Clone(f.Sfnt().Table("OS/2"))
+		be.PutUint16(hhea[4:], 4000)
+		be.PutUint16(os2[68:], 4000) // sTypoAscender
+		be.PutUint16(os2[74:], 4000) // usWinAscent
+		return setTable(t, setTable(t, font, "hhea", hhea), "OS/2", os2)
+	}
+	// PingFang alone has the last one.
+	font := taller(cjkStandIn(t, "PingFang SC", 400, []rune(symbols+cjk+"☃")...))
+	root := t.TempDir()
+	asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", collection(font))
+	catalog := func() *Catalog {
+		return lettersCatalog(t, lettersFamily{"Hiragino Sans GB", "们这国说时" + "あ。，" + symbols, false})
+	}
+	face := func(c *Catalog) *Face {
+		speaking(t, "en-US")
+		fonts, err := c.load([]string{"DejaVu Sans"}, 400)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fonts[0] = lettersPrimary(t)
+		return NewFace(14, fonts...)
+	}
+	without, c := face(catalog()), catalog()
+	c.addPingFang(root)
+	with := face(c)
+	for _, r := range symbols {
+		s := string(r)
+		if a, b := without.pick(s).Family(), with.pick(s); a != b.Family() || b.cjkOnly {
+			t.Errorf("%s: drawn with %q, before %q", s, b.Family(), a)
+		}
+		if a, b := without.Layout("a "+s, Options{}).Height, with.Layout("a "+s, Options{}).Height; a != b {
+			t.Errorf("%s: a line %v high, before %v", s, b, a)
+		}
+		if f := with.pick(s + "\uFE0E"); f.cjkOnly {
+			t.Errorf("%s as text: drawn with PingFang", s)
+		}
+	}
+	for _, r := range cjk + "☃" {
+		if f := with.pick(string(r)); !f.cjkOnly {
+			t.Errorf("%c: drawn with %q, want PingFang", r, f.Family())
+		}
+	}
+	if a, b := without.Layout("国", Options{}).Height, with.Layout("国", Options{}).Height; a >= b {
+		t.Errorf("the stand-in is no taller: %v, %v", a, b)
+	}
+
+	// Asked for by name it draws all it has.
+	fonts, err := c.Family("PingFang SC", 400, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := NewFace(14, fonts...).pick("★"); f != fonts[0] {
+		t.Errorf("as the first font: ★ is drawn with %q", f.Family())
+	}
+}
+
+// lettersPrimary is DejaVu Sans with only the letter a and a space.
+func lettersPrimary(t *testing.T) *Font {
+	t.Helper()
+	f, err := Parse(lettersFont(t, "testdata/dejavu.ttf", " a", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// The file is mapped once, however often the fonts are scanned, and again
+// when macOS has replaced it.
+func TestDownloadedPingFangMapped(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("read, not mapped")
+	}
+	root := t.TempDir()
+	p := asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", pingFangTTC(t))
+	first, err := mapFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := mapFile(p); err != nil || &again[0] != &first[0] {
+		t.Errorf("mapped twice (%v)", err)
+	}
+	c := macHanCatalog(t)
+	c.addPingFang(root)
+	other := pingFangTTC(t)
+	if err := os.WriteFile(p+".new", append(other, 0, 0, 0, 0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p+".new", p); err != nil {
+		t.Skip(err)
+	}
+	if got, err := mapFile(p); err != nil || len(got) != len(other)+4 {
+		t.Errorf("after a new file: %d bytes, %v", len(got), err)
+	}
+	// Fonts of the old file still draw.
+	if got, _ := hanFace(t, c, 400, "zh-CN"); got != "PingFang SC" {
+		t.Errorf("drawn with %q", got)
+	}
+	for what, path := range map[string]string{"a folder": root, "no file": p + ".none"} {
+		if _, err := mapFile(path); err == nil {
+			t.Errorf("%s is mapped", what)
+		}
 	}
 }
 

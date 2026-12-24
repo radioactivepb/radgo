@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
@@ -18,7 +19,9 @@ import (
 // own hvgl table, which font/sfnt does not read. Some Macs also keep a
 // PingFang.ttc with ordinary outlines among the fonts they have
 // downloaded (#315). That one file is looked for there, and nothing else
-// of the folder, so that no other choice of font changes.
+// of the folder, and as a fallback it draws only the characters of cjkText,
+// so that no other choice of font changes: PingFang's lines are taller, and
+// a symbol in English text is not to move the line.
 
 // macAssetsDir is where macOS keeps what it downloads, "" on other
 // systems. A variable for tests.
@@ -105,6 +108,18 @@ func pingFangFaces(path string) []sysfont.Font {
 	return out
 }
 
+// cjkText reports whether r is of Chinese or Japanese text: Han
+// characters, bopomofo and kana, and the punctuation and full-width forms
+// written with them.
+func cjkText(r rune) bool {
+	return r >= 0x2E80 && (unicode.In(r, unicode.Han, unicode.Bopomofo, unicode.Hiragana, unicode.Katakana) ||
+		r >= 0x3000 && r <= 0x303F || // CJK symbols and punctuation
+		r >= 0x3099 && r <= 0x30FF || // kana's marks
+		r >= 0x31C0 && r <= 0x31EF || // strokes
+		r >= 0xFE10 && r <= 0xFE1F || r >= 0xFE30 && r <= 0xFE6F || // vertical and small forms
+		r >= 0xFF01 && r <= 0xFF9F || r >= 0xFFE0 && r <= 0xFFE6) // full-width forms
+}
+
 // addPingFang adds to c the faces of the PingFang that macOS has
 // downloaded below root, where no PingFang is installed and the file can be
 // drawn with. The fonts for Han characters are then chosen as with any
@@ -122,8 +137,9 @@ func (c *Catalog) addPingFang(root string) {
 		if !ok {
 			continue
 		}
-		// The file is large: it is read once, here, and kept for open.
-		b, err := os.ReadFile(path)
+		// Mapped, not read: the file has 78 MB, and most users never
+		// show a character of it. Kept in c.files for open.
+		b, err := mapFile(path)
 		if err != nil {
 			continue
 		}
@@ -135,7 +151,7 @@ func (c *Catalog) addPingFang(root string) {
 		if err != nil || !newFont(sf).draws("Aag0中") {
 			continue
 		}
-		c.files[path] = col
+		c.files[path], c.pingFang = col, path
 		c.all = append(c.all, faces...)
 		return
 	}

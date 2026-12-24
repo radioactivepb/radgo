@@ -701,6 +701,16 @@ func TestCocoaPasswordE2E(t *testing.T) {
 	}
 }
 
+// lastDrop returns the last DropEvent of evs.
+func lastDrop(evs []Event) (last DropEvent) {
+	for _, ev := range evs {
+		if e, ok := ev.(DropEvent); ok {
+			last = e
+		}
+	}
+	return last
+}
+
 // TestCocoaDropE2E drives the content view's NSDraggingDestination
 // methods with a stand-in for AppKit's NSDraggingInfo, as AppKit does
 // during a drag from another app.
@@ -888,6 +898,53 @@ func TestCocoaDropE2E(t *testing.T) {
 				t.Errorf("%s: a drop is left over", tc.name)
 			}
 		}
+
+		// A source that takes its data back once its drag has ended.
+		cw.view.SendUint("draggingEntered:", drag)
+		pump(a, 50*time.Millisecond)
+		w.AcceptDrop(text)
+		at(140, 80)
+		cw.view.SendBool("performDragOperation:", drag)
+		cw.b.drainStub()
+		pb.Send("clearContents")
+		if dr := lastDrop(pump(a, 100*time.Millisecond)); dr.Kind != DropDrop || string(dr.Data) != "hello drop" {
+			t.Errorf("a drop whose source cleared the pasteboard: %+v", dr)
+		}
+		again := darwin.Class("NSPasteboardItem").Send("alloc").Send("init")
+		again.SendBool("setString:forType:", darwin.String("hello drop"), darwin.String("public.utf8-plain-text"))
+		pb.SendBool("writeObjects:", darwin.Class("NSArray").Send("arrayWithObject:", again))
+		again.Release()
+
+		// The answer to a drag that has left is none to the next one.
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.Send("draggingExited:", drag)
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.SendBool("performDragOperation:", drag)
+		enters := 0
+		var end DropEvent
+		for till := time.Now().Add(100 * time.Millisecond); time.Now().Before(till); {
+			for ev := range a.PollTimeout(10 * time.Millisecond) {
+				if e, ok := ev.(DropEvent); ok {
+					if end = e; e.Kind == DropEnter {
+						if enters++; enters == 1 {
+							w.AcceptDrop(text)
+						}
+					}
+				}
+			}
+		}
+		if enters != 2 || end.Kind != DropLeave {
+			t.Errorf("%d enters, then %+v; want two and a DropLeave, for only the first was accepted", enters, end)
+		}
+
+		// While a file panel runs, the app cannot answer.
+		cw.b.runModal(func() {
+			if a, b := cw.view.SendUint("draggingEntered:", drag), cw.view.SendUint("draggingUpdated:", drag); a != dragOpNone || b != dragOpNone {
+				t.Errorf("behind a panel a drag is told %d and %d, want none", a, b)
+			}
+			cw.view.Send("draggingExited:", drag)
+		})
+		pump(a, 50*time.Millisecond)
 
 		// The window closes with a drop waiting for its answer.
 		cw.view.SendUint("draggingEntered:", drag)

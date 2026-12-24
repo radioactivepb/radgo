@@ -289,8 +289,8 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	w.text([]byte(v.guidVer))
 	if r2004 {
 		var clip byte
-		if wide {
-			clip = 2 // shown, not plotted: observed
+		if w.ver >= r2013 {
+			clip = 2 // shown, not plotted: observed; before R2010 0 or 1 only
 		}
 		// P. 79; values from the Autodesk DXF Reference (HEADER).
 		w.rc(127)  // SORTENTS: sort for everything

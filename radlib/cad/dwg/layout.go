@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
@@ -30,6 +31,9 @@ func (b *builder) prepareSheets() {
 	b.sheets = []sheet{{name: []byte("Layout1"), block: "*Paper_Space", record: h.psRecord, blk: h.psBlock, endblk: h.psEndblk, layout: h.layoutPaper}}
 	store := func(s string, max int) string {
 		e := escape(s)
+		if b.ver >= r2007 { // max counts UTF-16 units there
+			return strings.TrimSpace(string(escape(string(utf16.Decode(cutUTF16(utf16Of(e), max))))))
+		}
 		return strings.TrimSpace(string(e[:eedCut(e, max)]))
 	}
 	for i, n := range isheet.Names(ls, store, decodeString) {
@@ -94,8 +98,8 @@ func (s *sheet) viewports() []uint64 {
 }
 
 // tabEntries are the entries of the layout dictionary, sorted by name as
-// AutoCAD sorts them: from R2007 on by the characters, before by the escapes
-// that stand for them.
+// AutoCAD sorts them: from R2007 on by the characters in lower case, which puts
+// "Plan_2" before "PlanB" (PROVENANCE.md).
 func (b *builder) tabEntries() []dictEntry {
 	es := []dictEntry{{"Model", b.h.layoutModel}}
 	for _, s := range b.sheets {
@@ -103,7 +107,7 @@ func (b *builder) tabEntries() []dictEntry {
 	}
 	sortKey := func(name string) string {
 		if b.ver >= r2007 {
-			name = expandEscapes(name)
+			return strings.ToLower(expandEscapes(name))
 		}
 		return strings.ToUpper(name)
 	}

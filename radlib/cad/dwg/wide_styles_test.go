@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -184,6 +185,33 @@ func TestSplineKnotParameter(t *testing.T) {
 		}
 		if n != 1 {
 			t.Errorf("%s: %d splines", v, n)
+		}
+	}
+}
+
+// Sheets are sorted by their names in lower case, as AutoCAD has them, and a
+// name is cut by UTF-16 units.
+func TestWideSheetNames(t *testing.T) {
+	long := strings.Repeat("漢", 300)
+	d := &drawing.Drawing{}
+	for _, n := range []string{"PlanB", "Plan_2", "Zoo", "Äther", "ärger", long} {
+		d.Layouts = append(d.Layouts, drawing.Layout{Name: n, Width: 1, Height: 1, Max: drawing.Point{X: 1, Y: 1}})
+	}
+	for _, v := range newerVersions {
+		b := builder{ver: v, d: d, layers: map[string]uint64{}}
+		b.prepareSheets()
+		var names []string
+		for _, e := range b.tabEntries() {
+			names = append(names, expandEscapes(e.name))
+		}
+		if want := []string{"Model", "Plan_2", "PlanB", "Zoo", "ärger", "Äther"}; !slices.Equal(names[:6], want) {
+			t.Errorf("%s: %q", v, names[:6])
+		}
+		if n := names[6]; !strings.HasPrefix(long, n) || len(n) != 3*255 {
+			t.Errorf("%s: a long name of %d bytes", v, len(n))
+		}
+		if got, err := Read(bytes.NewReader(mustWriteAs(t, d, v)), nil); err != nil || got.Layouts[5].Name != names[6] {
+			t.Errorf("%s: the sheets read as %v, %v", v, got, err)
 		}
 	}
 }

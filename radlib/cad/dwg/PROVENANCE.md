@@ -332,7 +332,7 @@ Observed in the drawings, beyond the spec:
 - There is a section AcDb:AppInfoHistory, and a last section with no name,
   no data and no pages.
 - The page map is at offset 0 (file offset 0x480) in most files, as in those of
-  `Write`; in 3 of 24 it is at the end.
+  `Write`; in 3 of 24 it is further on.
 
 ### Writing it
 
@@ -364,8 +364,8 @@ named here; the strict test reader does so for the files that `Write` makes.
   half first; AutoCAD has the high half first. The values are used in the
   order: seed of the section map, seed of the page map, the two random numbers
   of the check data, its encoded seed, CrcSeedEncoded, the checking sequence. They follow each other in the table;
-  the place of the first is another one in each file (`Write` always starts right
-  after the padding), and in the largest drawing the table was used up before.
+  the place of the first is another one in each file (`Write` always starts one
+  value after the padding, as §5.11 says), and in the largest drawing the table was used up before.
 - §5.2.1.3 and §5.2.1.4 do not say which seed function the two CRCs take: the
   first, `crcSeed1`, for the checking sequence, the second, `crcSeed2`, for the
   compressed file header data.
@@ -605,11 +605,12 @@ dictionary and object that `Write` makes was compared, field by field, with thos
 | AcDb:Template | The description is such a string, not a length of 0 | file.go |
 | AcDb:RevHistory | Four longs, 0, 0, 1, 0 | file2004.go `revHistory` |
 | AcDb:ObjFreeSpace | From R2010 on every number has twice the size, and the offset of the objects is gone: 89 bytes | file2004.go `freeSpace` |
-| AcDb:AuxHeader | Three times a version and a maintenance version: that in the file header, then that of the AutoCAD which made the drawing first (22, 46 in most, from a template) and which saved it last. `Write` has the same one in all three. The four "unknown" shorts belong to the last two and look like the versions and builds of Windows: 4 and 0x565 (1381) with 22, 46, 0x206 and 0x23F0 (9200) with 27, 1 and 31, 8, zeros with 33. `Write` has the pair of R2004, 0x206 and 0x23F0, twice, and zeros in R2018, where each of the three maintenance versions is a long: 129 bytes | file2004.go `auxHeader` |
-| Header variables | The first unknown string is "m". MAXACTVP is 64. CMATERIAL is the material "ByLayer". XCLIPFRAME is 2 and SOLIDHIST 0 in most (78 of 89). The other values of CAMERADISPLAY to CSHADOW are the same in every file, but for PSOLWIDTH and PSOLHEIGHT, 0.25 and 4 or 5 and 80 | header.go; wide_write.go `viewVars` |
+| AcDb:AuxHeader | Three times a version and a maintenance version: that in the file header, then twice that of an earlier program (22, 46 in most, perhaps from a template). `Write` has the same one in all three. The four "unknown" shorts belong to the last two and look like the versions and builds of Windows: 4 and 0x565 (1381) with 22, 46, 0x206 and 0x23F0 (9200) or 0x106 and 0x1DB1 (7601) with 27 to 31, zeros with 33. `Write` has the pair of R2004, 0x206 and 0x23F0, twice, and zeros in R2018, where each of the three maintenance versions is a long: 129 bytes | file2004.go `auxHeader` |
+| Header variables | The first unknown string is "m". MAXACTVP is 64. CMATERIAL is the material "ByLayer". XCLIPFRAME is 0 and SOLIDHIST 1 in the drawings that AutoCAD 2007 and 2010 saved (the spec: 0 or 1 only before R2010), 2 and 0 in nearly all that later releases saved, in older formats too: `Write` has the first up to R2010 and the second from R2013 on. The other values of CAMERADISPLAY to CSHADOW are the same in every file, but for PSOLWIDTH and PSOLHEIGHT, 0.25 and 4 or 5 and 80 | header.go; wide_write.go `viewVars` |
 | Classes | MATERIAL and VISUALSTYLE too; their DWG version and maintenance version are 23, 14 and 26, 0 | file.go `classDefs` |
 | MATERIAL | The dictionary ACAD_MATERIAL holds ByBlock, ByLayer and Global. The spec does not describe the object: its fields are those of the DXF Reference, in the order and with the bit codes that fit the drawings. Every layer has Global | wide_styles.go `material`; tables.go |
 | VISUALSTYLE | The dictionary ACAD_VISUALSTYLE and the style 2dWireframe, decoded in the same way; the active VPORT and the VIEWPORTs name it. From R2010 on each value is followed by a short of 1. The last 71 bits of the form from R2013 on were not taken apart. They have one of two values, the same for 98 in 100 styles, 2dWireframe among them, and are written as they are | wide_styles.go `visualStyle` |
+| DICTIONARY | The entries are in the order of their names in lower case, so that `_` comes before letters: all 1,151 dictionaries of two entries or more. `Write` sorts so from R2007 on, and as before in R2000 and R2004, whose samples fit either order | layout.go `tabEntries`; verify_test.go |
 | VPORT | Grid flags 3. The handles are external reference block, background, visual style, sun, named UCS, base UCS, as in §20.4.64 | tables.go `writeVport` |
 | VIEWPORT | The background and shade plot handles are soft pointers, the sun is a hard owner | layout.go `writeViewport` |
 
@@ -621,7 +622,7 @@ Different from AutoCAD's files, and why it is harmless:
 
 | Difference | Why |
 |---|---|
-| No AcDb:AppInfo and AcDb:AppInfoHistory | They say which program wrote the file; AutoCAD's says that Autodesk did. The spec has it as optional (§16 p. 93), and R2004 files without it open in AutoCAD 2004 |
+| No AcDb:AppInfo and AcDb:AppInfoHistory | They say which program wrote the file; AutoCAD's says that Autodesk did. The spec has it as optional (§16 p. 93), and R2004 files without it open in AutoCAD 2004. All 101 drawings have it, so this is the least usual thing about the files |
 | No AcDb:FileDepList | 73 of the 101 drawings are without it, and none has an empty one |
 | No AcDb:AcDsPrototype_1b (from R2013 on) | It holds data of objects such as 3D solids. A bit in each object says whether it has some there, and none has. 2 of the 30 R2013 and 2 of the 35 R2018 drawings are without it too |
 | No AcDb:XrefManifest | About half of the drawings are without it. There are no external references |

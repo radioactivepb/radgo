@@ -615,9 +615,12 @@ func headerFields(seed uint64, ver Version) (fs []field) {
 		bits("000") // REQUIREDVERSIONS, a BLL of no bytes
 	}
 	doubles(412148564080, 1, 1, 1) // p. 70
-	first, maxActive, clip := "", int16(48), byte(0)
+	first, maxActive, clip, history := "", int16(48), byte(0), byte(1)
 	if wide { // observed
-		first, maxActive, clip = "m", 64, 2
+		first, maxActive, clip = "m", 64, 0
+	}
+	if ver >= r2013 { // what AutoCAD has from then on
+		clip, history = 2, 0
 	}
 	add(fTV(first), fTV(""), fTV(""), fTV(""))
 	longs(0, 0)
@@ -739,7 +742,7 @@ func headerFields(seed uint64, ver Version) (fs []field) {
 	bits("0")
 	longs(0, 10)
 	doubles(1, 2, 6, 2, 50, 0)
-	add(fRC(0), fRC(1))
+	add(fRC(history), fRC(1))
 	doubles(0.25, 4, math.Pi/2, math.Pi/2, 0, 0)
 	shorts(7)
 	add(fRC(1), f3D([3]float64{37.795, -122.394, 0}))

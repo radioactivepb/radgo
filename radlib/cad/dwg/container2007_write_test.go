@@ -80,6 +80,12 @@ func checkPages2007(b []byte, own bool) error {
 		return fmt.Errorf("CRC of the check sequence %#x, want %#x", le64(data), got)
 	}
 	if n := int(int32(le32(data[0x18:]))); n > 0 {
+		// Each copy of the block is filled up to a multiple of 8, the rest too.
+		at := 0x20 + n
+		end := (at + 7) / 8 * 8
+		if own && (!filled(data[at:end]) || !filled(data[len(data)/end*end:])) {
+			return errors.New("the file header page is not filled up with the random bytes")
+		}
 		if got := crc64(crcSeed2(0, n), data[0x20:0x20+n], false); got != le64(data[0x10:]) {
 			return fmt.Errorf("CRC of the compressed file header %#x, want %#x", le64(data[0x10:]), got)
 		}
@@ -175,8 +181,8 @@ func checkPages2007(b []byte, own bool) error {
 	return nil
 }
 
-// checkContainer2007 is checkContainer for R2007: every byte of the container
-// (chapter 5) of a file that Write made.
+// checkContainer2007 is checkContainer for R2007 (chapter 5): the container of
+// a file that Write made.
 func checkContainer2007(b []byte, _ Version) (map[string][]byte, error) {
 	if err := checkPages2007(b, true); err != nil {
 		return nil, fmt.Errorf("container: %w", err)
@@ -217,6 +223,11 @@ func checkContainer2007(b []byte, _ Version) (map[string][]byte, error) {
 			return nil, fmt.Errorf("container: section %d, %q: %+v", i, c.order[i], *s)
 		}
 		used += len(s.list) / 56
+		for l := s.list; len(l) > 0; l = l[56:] {
+			if size := le64(l[8:]); size != w.pageSize {
+				return nil, fmt.Errorf("container: section %q: page size %#x", w.name, size)
+			}
+		}
 		if secs[w.name], err = c.section(w.name); err != nil {
 			return nil, err
 		}
@@ -243,6 +254,16 @@ func checkContainer2007(b []byte, _ Version) (map[string][]byte, error) {
 		{0x60, pages}, {0x68, pages}, {0x70, 0x20}, {0x78, 0x40}, {0x88, 0xf800}, {0x90, 4}, {0x98, 1}, {0xA0, len(want)}, {0xE8, 0x60100}, {0xF0, 0}} {
 		if got := le64(h[v[0]:]); got != uint64(v[1]) {
 			return nil, fmt.Errorf("container: file header data at %#x: %#x, want %#x", v[0], got, v[1])
+		}
+	}
+	// §5.3.1 p. 49: a system page holds its data as often as it can, twice at
+	// least; the page map has room for one entry more.
+	for _, m := range [][4]int{{0x50, 0x18, 0x40, 16 * (pages + 1)}, {0xB0, 0xD8, 0xC0, int(le64(h[0xC8:]))}} {
+		size := c.pages[int64(le64(h[m[2]:]))][1]
+		want := max(0x400, (((m[3]+7)/8*8*2+238)/239*255+0x1F)/0x20*0x20)
+		once := (int(le64(h[m[0]:])) + 7) / 8 * 8
+		if times := int(le64(h[m[1]:])); size != want || times != size/255*239/once {
+			return nil, fmt.Errorf("container: system page of %#x bytes, want %#x, %d times %d", size, want, times, once)
 		}
 	}
 	for _, at := range []int{0x20, 0xE0, 0xF8} {

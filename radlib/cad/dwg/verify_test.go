@@ -3,6 +3,7 @@ package dwg
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // verifyAll decodes every object in the file by its type, following the
@@ -116,9 +117,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.text()
 		m.skip(int(m.bl()))
 		if wide {
-			m.bs()
-			m.bit()
-			m.rc()
+			// Units, explodable, scaling: as AutoCAD has them for the spaces.
+			if u, e, c := m.bs(), m.bit(), m.rc(); !f.exact && (u != 0 || !e || c != 0) {
+				return fmt.Errorf("block units %d, explodable %v, scaling %d", u, e, c)
+			}
 		}
 		o.ref(5)
 		blk := o.ref(3).h
@@ -172,11 +174,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bits(4)
 		m.rc()
 		if wide { // lights
-			m.bit()
-			m.rc()
-			m.bd()
-			m.bd()
-			m.cmc(f.ver)
+			on, kind, bright, contrast, c := m.bit(), m.rc(), m.bd(), m.bd(), m.cmc(f.ver)
+			if !f.exact && (!on || kind != 1 || bright != 0 || contrast != 0 || c.index != 250) {
+				return fmt.Errorf("lights %v %d %v %v %+v", on, kind, bright, contrast, c)
+			}
 		}
 		for i := 0; i < 4; i++ {
 			m.rd()
@@ -203,8 +204,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd()
 		m.bs()
 		if wide {
-			m.bs() // grid flags
-			m.bs()
+			// Grid flags and major grid lines, as in AutoCAD's files.
+			if a, b := m.bs(), m.bs(); !f.exact && (a != 3 || b != 5) {
+				return fmt.Errorf("grid flags %d, major lines %d", a, b)
+			}
 		}
 		o.ref(5) // external reference block
 		if wide {
@@ -212,7 +215,9 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			if h := o.ref(5).h; !(f.exact && h == 0) && f.classes[f.objs[h].typ].dxf != "VISUALSTYLE" {
 				return fmt.Errorf("visual style %X", h)
 			}
-			o.ref(3) // sun
+			if h := o.ref(3).h; !f.exact && h != 0 {
+				return fmt.Errorf("sun %X", h)
+			}
 		}
 		o.ref(5) // UCSs
 		o.ref(5)
@@ -294,8 +299,14 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.bs()
 		m.rc()
+		last := ""
 		for i := 0; i < n; i++ {
-			m.text()
+			// AutoCAD sorts them so, in every file of R2007 and later seen.
+			s := strings.ToLower(m.text())
+			if wide && m.err == nil && s < last {
+				return fmt.Errorf("dictionary entry %q after %q", s, last)
+			}
+			last = s
 		}
 		for i := 0; i < n; i++ {
 			o.ref(2)

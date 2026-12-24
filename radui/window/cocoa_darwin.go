@@ -1399,6 +1399,11 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 }
 
 func (cw *cocoaWindow) close() {
+	// The app calls this with no pool: without one, what keyToOwner and
+	// AppKit autorelease here would live as long as the program, and keep
+	// other windows from being freed.
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	b := cw.b
 	cw.endSheets()
 	cw.dropLock()

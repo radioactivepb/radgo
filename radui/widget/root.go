@@ -1347,6 +1347,12 @@ func (r *Root) drop(e window.DropEvent) {
 			return
 		}
 		if dt, ok := t.(DropTarget); ok {
+			// It only takes the data in, so our own drag was copied
+			// (#304), whatever the desktop goes on to say. The data may
+			// be the drag's text or files, which do not name a session.
+			if d != nil && d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+				d.dropped, d.done = true, window.DragCopy
+			}
 			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
 		}
 	}

@@ -84,6 +84,17 @@
 // heard with Orca, Narrator or VoiceOver yet. Package widget's
 // RichEditor gives its text this way.
 //
+// # Lists
+//
+// A RoleListItem's Row and Rows are its place in its list, from 1, and
+// the list's size: Windows serves them as PositionInSet and SizeOfSet
+// and Linux as the posinset and setsize attributes; the macOS adapter
+// does not pass them on. A list that takes no focus and has nothing to
+// pick, such as a document's bulleted list, is AT-SPI's list, and others
+// its list box. A list item may have a Text, which then begins with its
+// marker, as a DocView's does. None of this has been heard with Orca,
+// Narrator or VoiceOver yet.
+//
 // # Scrolling and tables
 //
 // Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
@@ -530,9 +541,10 @@ type Node struct {
 	Level    int    // heading level, or tree item depth from 1
 	// Row is which row of a list, tree or table the node is, from 1, and
 	// Rows how many there are, also counting those with no node because
-	// they are out of view; 0 when not known. Only the macOS adapter
-	// uses them: it shows a list whose items have Rows as a table.
-	// Experimental: new in 0.5.
+	// they are out of view; 0 when not known. The macOS adapter uses them
+	// for trees and tables and shows a list whose items have Rows as a
+	// table; the Windows and Linux adapters give a list item's as its
+	// position in the list. Experimental: new in 0.5.
 	Row, Rows int
 
 	// Refuses are the requests this node can't carry out although its
@@ -560,6 +572,12 @@ type Node struct {
 	Scroll *Scroll // set on a node that scrolls
 	Grid   *Grid   // set on a table
 	Cell   *Cell   // set on a table's cells and column headers
+}
+
+// placeInList is a list item's place in its list, from 1, and the
+// list's size, if Row and Rows give them.
+func placeInList(n *Node) (pos, size int, ok bool) {
+	return n.Row, n.Rows, n.Role == RoleListItem && n.Row > 0 && n.Rows >= n.Row
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is

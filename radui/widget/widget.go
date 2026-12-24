@@ -97,6 +97,9 @@ type Base struct {
 	shift gfx.Point
 
 	aid uint32 // accessibility id, from the root
+	// accItem is the DocView list item whose node may speak for this
+	// widget, its marker or its first paragraph (docItem.merged).
+	accItem *docItem
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
 	formLabel string

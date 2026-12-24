@@ -1,6 +1,7 @@
 package a11y
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -17,6 +18,14 @@ import (
 // hasAXText reports whether n's element answers for its text. A
 // password field never does.
 func hasAXText(n *Node) bool { return n.Text != nil && n.Role != RolePassword }
+
+// onlyTextLinks reports whether n's children are all links of its text,
+// as a paragraph's are.
+func onlyTextLinks(n *Node) bool {
+	return n.Text != nil && !slices.ContainsFunc(n.Children, func(id uint64) bool {
+		return !slices.ContainsFunc(n.Text.Runs, func(r TextRun) bool { return r.Link == id })
+	})
+}
 
 // canSelectText reports whether an assistive technology may move n's
 // caret and selection. A terminal takes no such request.

@@ -13,17 +13,20 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // which queues a ReopenEvent. The class implements no other delegate
 // method, so AppKit keeps its defaults for the rest (terminate: still
 // ends the process; the app does not quit when its last window closes).
-// The object also observes the notifications of an appearance change.
+// The object also observes the notifications of an appearance change and
+// of changes to the app's windows.
 
 const (
 	appDelegateClass = "RaduiAppDelegate"
 	selReopen        = "applicationShouldHandleReopen:hasVisibleWindows:"
-	selLook          = "raduiLookChanged:" // our own: the notifications of observeLook
+	selLook          = "raduiLookChanged:"   // our own: the notifications of observeLook
+	selWindow        = "raduiWindowChanged:" // our own: the notifications of observeWindow
 )
 
 var appDelegateMethods = []darwin.Method{
 	{Sel: selReopen, Types: "B@:@B"}, // BOOL (NSApplication *, BOOL), as dnd_darwin.go spells BOOL
 	{Sel: selLook, Types: "v@:@"},    // void (NSNotification *)
+	{Sel: selWindow, Types: "v@:@"},  // void (NSNotification *)
 }
 
 // appDelegate is NSApp's delegate while the backend runs. NSApp is one
@@ -35,6 +38,7 @@ type appDelegate struct {
 	obj    darwin.ID // retained: NSApp holds its delegate weakly
 	reopen darwin.SEL
 	look   darwin.SEL
+	window darwin.SEL
 	remove func() // unregisters take
 }
 
@@ -56,7 +60,48 @@ func (b *cocoaBackend) setAppDelegate() {
 	d.reopen = darwin.Sel(selReopen)
 	d.remove = darwin.HandleRecorded(func(c darwin.Call) bool { return b.takeAppCall(c) })
 	b.nsapp.Send("setDelegate:", d.obj)
+	if darwin.SetReply(selWindow, darwin.Reply{Record: true}) == nil {
+		d.window = darwin.Sel(selWindow)
+	}
 	b.observeLook()
+}
+
+// windowNotes are the changes that can come without an event, such as
+// from another program through Accessibility (#375). A move is not one:
+// ScreenPosition asks AppKit.
+var windowNotes = []string{
+	"NSWindowDidResizeNotification",
+	"NSWindowDidChangeBackingPropertiesNotification",
+	"NSWindowDidChangeScreenNotification",
+	"NSWindowDidMiniaturizeNotification",
+	"NSWindowDidDeminiaturizeNotification",
+	"NSWindowDidEnterFullScreenNotification",
+	"NSWindowDidExitFullScreenNotification",
+	"NSWindowDidBecomeKeyNotification",
+	"NSWindowDidResignKeyNotification",
+}
+
+// observeWindow has the delegate told when the size or state of win
+// changes. The recorded call only ends the wait in nextEventMatchingMask
+// (NotifyRecorded): pollState then reads what is new.
+func (b *cocoaBackend) observeWindow(win darwin.ID) {
+	d := &b.delegate
+	if d.obj == 0 || d.window == 0 {
+		return
+	}
+	nc := darwin.Class("NSNotificationCenter").Send("defaultCenter")
+	for _, name := range windowNotes {
+		if n := darwin.Global(name); n != 0 {
+			nc.Send("addObserver:selector:name:object:", d.obj, d.window, n, win)
+		}
+	}
+}
+
+// unobserveWindow ends observeWindow: another window may get win's address.
+func (b *cocoaBackend) unobserveWindow(win darwin.ID) {
+	if d := &b.delegate; d.obj != 0 {
+		darwin.Class("NSNotificationCenter").Send("defaultCenter").Send("removeObserver:name:object:", d.obj, darwin.ID(0), win)
+	}
 }
 
 // observeLook has the delegate told when the user changes light and dark,

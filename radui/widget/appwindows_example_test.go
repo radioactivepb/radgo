@@ -42,13 +42,9 @@ func ExampleApp_SetTheme() {
 		app := root.App()
 		app.OpenWindow(window.Options{Title: "Preferences"}, func(p *widget.Root) widget.Widget {
 			setScheme := func(s widget.Scheme) {
-				t, err := widget.NewTheme(s)
-				if err != nil {
-					p.Alert("Theme", err.Error(), nil)
-					return
-				}
 				app.SetFollowSystem(false) // keep the chosen scheme
-				app.SetTheme(t)
+				// The same fonts in other colours; NewTheme would read them again.
+				app.SetTheme(app.Theme().WithScheme(s))
 			}
 			return widget.Row(
 				widget.NewButton("Light", func() { setScheme(widget.Light) }),

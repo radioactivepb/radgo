@@ -3403,6 +3403,10 @@ func (r *Root) key(e *KeyEvent) {
 	case e.Key == window.KeyMenu && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0,
 		e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == window.ModShift:
 		r.keyContextMenu()
+	case e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0:
+		if !r.modalOpen() {
+			openMenuBar(r.content)
+		}
 	case e.Key == window.KeyEscape:
 		// The top layer that takes the keyboard; never one below a
 		// modal layer.

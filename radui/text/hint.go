@@ -383,6 +383,8 @@ type hinter struct {
 	saved []hintEdge // edges before placing
 	tried []hintEdge // the same, for place
 	widen bool       // fullStems, while placing a glyph that has room
+	stood bool       // whether a bar left the uprights beside it, see rideStem
+	ride  bool       // not to let it, see place
 	again bool       // while placing a glyph that lost a stroke, see place
 
 	scale int64 // 16.16, from font units to 1/64 px
@@ -978,7 +980,8 @@ func (h *hinter) rideStem(i, j int) (int32, bool) {
 		// The uprights of an H are not a stroke like its bar. With full
 		// stems only bars thinner than a pixel leave them.
 		l := es[j].opos - es[i].opos
-		if (!h.fullStems || h.widen && l < 64) && es[b].opos-es[a].opos > 3*l {
+		if !h.ride && (!h.fullStems || h.widen && l < 64) && es[b].opos-es[a].opos > 3*l {
+			h.stood = true
 			continue
 		}
 		if min(es[j].opos, es[b].opos) > max(es[i].opos, es[a].opos) {
@@ -1194,7 +1197,21 @@ func (h *hinter) place() bool {
 		h.placeEdges()
 		return h.makeKnots()
 	}
-	if !put() {
+	h.stood, h.ride = false, false
+	defer func() { h.ride = false }()
+	ok := put()
+	if h.stood && !h.fullStems {
+		// A thin stroke beside a tall one may be an accent's, with no
+		// room to stand on a row of its own.
+		if n := h.closed(); !ok || n > 0 {
+			h.ride = true
+			if rides := put(); !rides || ok && h.closed() >= n {
+				h.ride = false
+				ok = put()
+			}
+		}
+	}
+	if !ok || h.widen && !h.open() {
 		return false
 	}
 	lost := h.lostStroke()
@@ -1221,6 +1238,19 @@ func (h *hinter) place() bool {
 		h.tried[i].loose = false
 	}
 	return put()
+}
+
+// closed returns how many gaps between strokes, half a pixel or more of
+// white, the placed edges have all but closed.
+func (h *hinter) closed() int {
+	n := 0
+	for i := 1; i < len(h.edges); i++ {
+		a, b := &h.edges[i-1], &h.edges[i]
+		if a.top && !b.top && b.opos-a.opos >= 32 && h.at(b.fpos)-h.at(a.fpos) < 16 {
+			n++
+		}
+	}
+	return n
 }
 
 // lostStroke returns the lower edge of a stroke that the map leaves less

@@ -272,30 +272,61 @@ func TestHintBarOfH(t *testing.T) {
 	}
 }
 
+// A thin stroke beside a tall one, as an accent's beside another accent,
+// takes no row of its own where that closes the gap to a third stroke.
+func TestHintBarKeepsGaps(t *testing.T) {
+	dv, _ := testFonts(t)
+	for _, c := range []struct {
+		upright         float32 // its height
+		low, thick      float32 // the bar
+		gap, thickAbove float32 // the stroke above it
+		px              uint32
+	}{
+		{1000, 640, 120, 140, 90, 9},
+		{1000, 660, 90, 140, 120, 9},
+		{1300, 860, 120, 140, 150, 9},
+		{1300, 880, 150, 140, 150, 11},
+		{1450, 1120, 60, 160, 90, 9},
+	} {
+		above := c.low + c.thick + c.gap
+		segs := slices.Concat(boxOutline(0, 0, 150, c.upright), boxOutline(200, c.low, 700, c.low+c.thick),
+			boxOutline(200, above, 700, above+c.thickAbove))
+		var h hinter
+		if !h.hint(dv, dv.glyph('E'), segs, c.px*64) {
+			t.Fatalf("%+v: not hinted", c)
+		}
+		if !h.stood || h.closed() > 0 {
+			t.Errorf("%+v: bar tried on its own %v, gaps closed %d", c, h.stood, h.closed())
+		}
+	}
+}
+
+// boxOutline is a rectangle as an outline.
+func boxOutline(x0, y0, x1, y1 float32) []sfnt.Segment {
+	var s []sfnt.Segment
+	for i, p := range []sfnt.Point{{X: x0, Y: y0}, {X: x0, Y: y1}, {X: x1, Y: y1}, {X: x1, Y: y0}, {X: x0, Y: y0}} {
+		seg := sfnt.Segment{Op: sfnt.LineTo}
+		if i == 0 {
+			seg.Op = sfnt.MoveTo
+		}
+		seg.Args[0] = p
+		s = append(s, seg)
+	}
+	return s
+}
+
 // Issue #212: an E with a breathing before it, as in U+1F19. Where the
 // two strokes at its top want pixel rows in the wrong order, neither
 // loses its height.
 func TestHintStrokesSideBySide(t *testing.T) {
 	dv, _ := testFonts(t)
-	box := func(x0, y0, x1, y1 float32) []sfnt.Segment {
-		var s []sfnt.Segment
-		for i, p := range []sfnt.Point{{X: x0, Y: y0}, {X: x0, Y: y1}, {X: x1, Y: y1}, {X: x1, Y: y0}, {X: x0, Y: y0}} {
-			seg := sfnt.Segment{Op: sfnt.LineTo}
-			if i == 0 {
-				seg.Op = sfnt.MoveTo
-			}
-			seg.Args[0] = p
-			s = append(s, seg)
-		}
-		return s
-	}
 	// right is where the breathing ends: before the arm, or over it,
 	// where its top is linked to the lower side of the arm.
 	for _, right := range []float32{-300, 60, 240} {
 		for top := float32(1500); top < 1580; top += 10 {
 			for thick := float32(120); thick < 340; thick += 20 {
-				segs := slices.Concat(box(0, 0, 900, 150), box(0, 700, 900, 850), box(0, 1343, 900, 1493),
-					box(right-300, top-thick, right, top))
+				segs := slices.Concat(boxOutline(0, 0, 900, 150), boxOutline(0, 700, 900, 850), boxOutline(0, 1343, 900, 1493),
+					boxOutline(right-300, top-thick, right, top))
 				for px := uint32(8); px <= 16; px++ {
 					var h hinter
 					if !h.hint(dv, dv.glyph('E'), segs, px*64) {

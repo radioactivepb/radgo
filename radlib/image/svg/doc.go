@@ -23,11 +23,11 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,743 of the 1,845 resvg tests,
+// Experimental: the renderer passes 1,760 of the 1,845 resvg tests,
 // and most of the others match Chrome instead or need features listed
 // under Conformance as not supported. Structure, shapes, paths,
 // gradients, patterns, clipping, masks, markers, images, filters and
-// horizontal text are in, and the API may still change.
+// text are in, and the API may still change.
 //
 // # Conformance
 //
@@ -53,7 +53,8 @@
 // font-variant-caps and font-variant-numeric), variable fonts
 // (font-weight, font-stretch, font-style and the optical size set their
 // axes, and font-variation-settings), synthetic oblique for italic text
-// in a face that has none, text-anchor, dominant-baseline,
+// in a face that has none, synthetic bold (below), @font-face
+// (below), text-anchor, dominant-baseline,
 // alignment-baseline, baseline-shift, letter-spacing, word-spacing,
 // text-decoration, textLength and lengthAdjust (applied, as resvg does,
 // to the element's own character data and not its children's), and
@@ -61,12 +62,47 @@
 // startOffset, with the shape's pathLength). Characters past either end
 // of a text path are hidden; side is ignored, as in Chrome and resvg. A
 // text element's objectBoundingBox is its box from the font metrics, as
-// in browsers. Not supported: vertical text (writing-mode tb and the
-// vertical modes; such text is left out), SVG-in-OpenType colour glyphs
+// in browsers. Not supported: SVG-in-OpenType colour glyphs
 // (such an emoji draws its plain outline in the fill colour),
-// @font-face, synthetic bold, <tref>, <altGlyph> and SVG fonts. The
+// <tref>, <altGlyph> and SVG fonts. The
 // font shorthand, font-kerning and font-feature-settings work in style
 // sheets and style attributes but, as in SVG 2, not as attributes.
+//
+// Synthetic bold: text of weight 600 or more in a face that is not bold,
+// and has no wght axis to make it so, gets thicker outlines, by as much
+// as in Chrome; the advances stay. The amount follows the font size in
+// the document's units, where Chrome takes the size on screen. Chrome
+// on Linux draws installed fonts bold only above 600, and this package
+// from 600, as Chrome does web fonts. Colour glyphs stay as they are. A
+// stroke on such text goes along the thicker outline, so its inner edge
+// lies further out than in Chrome, which strokes the thin one wider.
+// font-synthesis: none turns it off, and the synthetic oblique too.
+//
+// @font-face rules in the document's <style> elements and in
+// [Options].Sheets declare families, which are used before installed
+// fonts of the same name. The descriptors are font-family, src (url()
+// with format() and tech(), and local() with a full or PostScript name,
+// which needs a [FontSet]), font-weight, font-style, font-stretch (or
+// font-width) and unicode-range. Matching follows CSS Fonts, and Chrome
+// in this: only the faces with the descriptors that match best are
+// tried for a character, then the next family. A font is loaded when
+// text first needs it, sfnt, WOFF or WOFF2, from a data: URL or through
+// [Options].Load, as images are, so an SVG used as an image loads only
+// data: URLs. A document's own fonts alone, with none installed, are
+// NewFontSet(nil, nil).
+//
+// Vertical text: writing-mode vertical-rl, vertical-lr, sideways-rl and
+// sideways-lr, and SVG 1.1's names (tb, lr and so on), on the <text>
+// element; on a <tspan> it has no effect, as in resvg. text-orientation
+// says how characters stand: mixed (upright or on their side by
+// Unicode's Vertical_Orientation), upright or sideways. Upright
+// characters take the font's vertical glyphs and metrics. The line runs
+// through the middle of the characters, or along their baseline where
+// text is sideways; there dominant-baseline and alignment-baseline
+// apply, and in other vertical text they are ignored, as in resvg.
+// glyph-orientation-vertical is ignored, as in Chrome. rotate turns a
+// character about a point on the line, as in resvg; Chrome's point is a
+// little off it.
 //
 // Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
 // becomes a [Glyph] node, after the span's outlines, and is painted by
@@ -157,5 +193,9 @@
 // document, nested SVG images included, may take at most 2^26 decoded
 // raster pixels and 64 MB of image data (after gzip) in total, and
 // images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8
-// levels deep and to at most 16 MB.
+// levels deep and to at most 16 MB. Fonts from @font-face count
+// against the 64 MB of image data, both as loaded and as unpacked from
+// WOFF. The last 4096 @font-face rules count, at most 512 of them with
+// the same family, weight, style and stretch; a rule has at most 16
+// sources, a document tries at most 256 fonts, and it opens at most 64.
 package svg

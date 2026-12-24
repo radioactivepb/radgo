@@ -24,6 +24,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
 - widget/widgettest (#326): Element.Text of a password field is "", as its documentation says; it was one bullet for each character.
 - widget (#312): a screen reader now says a RichEditor's pictures by their alternative text; a linked picture was a link without a name.
+- widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles.
 
 ## 0.5.1 (2026-12-24)
 

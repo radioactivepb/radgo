@@ -1,7 +1,8 @@
 package widget
 
 import (
-	"os"
+	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,8 +29,9 @@ import (
 // (DragTarget.DragOver).
 //
 // A drag that comes from another application is a Drag too, with no
-// Source and no Items: Mimes says what it offers, and at the drop Files,
-// Text and Data hold what was dropped.
+// Source and no Items, also when that application uses this package:
+// Mimes says what it offers, and at the drop Files, Text and Data hold
+// what was dropped.
 type Drag struct {
 	// Source is the widget the drag started from (for a Tree, the Tree);
 	// nil for a drag from another application.
@@ -138,8 +140,9 @@ func (d *Drag) finish(act window.DragAction) {
 // on macOS): targets that can move or copy should copy.
 func (d *Drag) CopyKey() bool { return d.copyKey }
 
-// Mimes returns the MIME types a drag from another application offers;
-// nil for a drag from this process.
+// Mimes returns the MIME types a drag from another application offers,
+// without those private to this package's drags; nil for a drag from
+// this process.
 func (d *Drag) Mimes() []string { return d.mimes }
 
 // DragTarget is implemented by widgets that take a Drag. The Root asks
@@ -171,9 +174,38 @@ type DropAt struct {
 	On bool
 }
 
-// dragMime is the type that carries a drag of this process through the
-// desktop and back: its data is the session number.
-const dragMime = "application/x-radui-drag"
+// A drag handed to the desktop offers a type of its process's own,
+// ownDragMime, so that it is known when it comes back; its data is the
+// session. The types of other programs using this package (dragPrefix, and
+// dragMime in older versions) are nothing a target here can use.
+const (
+	dragMime = "application/x-radui-drag"
+	// dragPrefix sorts after the ordinary types: an older version of this
+	// package, which takes the first type it is offered when it knows
+	// none, takes the drag's data and not this.
+	dragPrefix = "x-radui/drag-"
+)
+
+// dragToken tells this process from every other. It is random: two
+// sandboxed programs may have the same process ID.
+var dragToken = rand.Uint64()
+
+// ownDragMime is this process's type. Windows registers each name and
+// keeps it until the user logs off, in a table of 16384 for everything, so
+// there it is one of 1024; the whole token in the data still tells the
+// drops apart.
+var ownDragMime = func() string {
+	n := dragToken
+	if runtime.GOOS == "windows" {
+		n %= 1024
+	}
+	return dragPrefix + strconv.FormatUint(n, 16)
+}()
+
+// isDragMime reports whether m is private to a drag of this package.
+func isDragMime(m string) bool {
+	return m == dragMime || strings.HasPrefix(m, dragPrefix)
+}
 
 // dragSession is the drag of this process, if any: one pointer drags one
 // thing at a time, even across windows.
@@ -193,13 +225,12 @@ func sessionDrag(id []byte) *Drag {
 }
 
 // sessionID names d's session to the desktop: the process and the
-// drag's number, so a drag from another process using this package is
-// not taken for this one.
+// drag's number, so an earlier drag is not taken for this one.
 func (d *Drag) sessionID() string {
-	return strconv.Itoa(os.Getpid()) + "-" + strconv.FormatUint(d.id, 10)
+	return strconv.FormatUint(dragToken, 16) + "-" + strconv.FormatUint(d.id, 10)
 }
 
-// isSession reports whether data, dropped as dragMime, names d's
+// isSession reports whether data, dropped as ownDragMime, names d's
 // session. It may end in NULs: Windows hands over the whole memory block
 // of a private format, which may be larger than what was put in it.
 func (d *Drag) isSession(data []byte) bool {
@@ -226,7 +257,7 @@ func (d *Drag) osData() map[string][]byte {
 	if d.Text != "" {
 		m["text/plain;charset=utf-8"] = []byte(d.Text)
 	}
-	m[dragMime] = []byte(d.sessionID())
+	m[ownDragMime] = []byte(d.sessionID())
 	return m
 }
 
@@ -235,7 +266,7 @@ func (d *Drag) osData() map[string][]byte {
 func (d *Drag) offers() []string {
 	var out []string
 	for m := range d.osData() {
-		if m != dragMime {
+		if m != ownDragMime {
 			out = append(out, m)
 		}
 	}
@@ -259,18 +290,15 @@ func (d *Drag) offers() []string {
 var dropMimePref = []string{urilist.MIMEType, "text/plain;charset=utf-8", "text/plain"}
 
 // pickDropMime returns the type a drop from outside is taken in: the
-// first of dropMimePref offered, else the first offered, never dragMime
-// (a drag of another process using this package, or one that ended).
+// first of dropMimePref offered, else the first offered, "" for none.
 func pickDropMime(offered []string) string {
 	for _, m := range dropMimePref {
 		if slices.Contains(offered, m) {
 			return m
 		}
 	}
-	for _, m := range offered {
-		if m != dragMime {
-			return m
-		}
+	if len(offered) > 0 {
+		return offered[0]
 	}
 	return ""
 }

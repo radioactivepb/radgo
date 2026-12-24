@@ -1323,11 +1323,14 @@ func (r *Root) drop(e window.DropEvent) {
 		r.endLate()()
 		r.dropMimes = e.Mimes
 		r.over = nil
-		if slices.Contains(e.Mimes, dragMime) {
+		if slices.Contains(e.Mimes, ownDragMime) {
 			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
 		if r.over == nil {
-			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
+			// No target is offered another program's private type, so a
+			// drag that has nothing else is refused (#313).
+			r.dropMimes = slices.DeleteFunc(slices.Clone(e.Mimes), isDragMime)
+			r.over = &Drag{mimes: r.dropMimes, mime: pickDropMime(r.dropMimes)}
 		}
 		if r.over.Source != nil {
 			r.over.overOwn = true
@@ -1370,7 +1373,7 @@ func (r *Root) drop(e window.DropEvent) {
 // coordinates.
 func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 	if t == nil || t.WidgetBase().root != r || t.WidgetBase().Disabled() {
-		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+		if d.Source != nil && (e.Mime != ownDragMime || d.isSession(e.Data)) {
 			d.dropped, d.done = true, window.DragNone // whatever the desktop says
 		}
 		return
@@ -1379,7 +1382,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 		if d.Source != nil {
 			// Ours: the data names its session. The desktop may have
 			// reported the drag's end already.
-			if e.Mime != dragMime || !d.isSession(e.Data) {
+			if e.Mime != ownDragMime || !d.isSession(e.Data) {
 				return
 			}
 			// Asked again, as for a drop inside the window: the rows may
@@ -1392,7 +1395,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 			}
 			dt.DragLeave(d)
 		} else {
-			if e.Mime == dragMime {
+			if isDragMime(e.Mime) {
 				return // not the type it was offered in
 			}
 			d.fill(e.Mime, e.Data)
@@ -1404,7 +1407,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 		// It only takes the data in, so our own drag was copied
 		// (#304), whatever the desktop goes on to say. The data may be
 		// the drag's text or files, which do not name a session.
-		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+		if d.Source != nil && (e.Mime != ownDragMime || d.isSession(e.Data)) {
 			d.dropped, d.done = true, window.DragCopy
 		}
 		dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
@@ -1470,7 +1473,7 @@ func (r *Root) dropMove(p gfx.Point) {
 			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
 				target, mime, r.over.action = w, r.over.mime, a
 				if r.over.Source != nil {
-					mime = dragMime
+					mime = ownDragMime
 				}
 				break
 			}

@@ -14,6 +14,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6)
+
+Branch `v0.6`.
+
+### RadLib
+
+### RadUI
+
 ## Unreleased (0.5.1)
 
 ### RadLib

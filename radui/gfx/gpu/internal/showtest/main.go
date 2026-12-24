@@ -130,6 +130,17 @@ func run(o options) error {
 	if s.surface, err = comp.CreateSurface(); err != nil {
 		return err
 	}
+	names := map[uint32]string{}
+	for _, out := range outputs {
+		names[out.wl.ID()] = out.wl.Info.Name
+	}
+	started := time.Now()
+	s.surface.OnEnter = func(id uint32) {
+		fmt.Printf("%4d ms: on screen %s\n", time.Since(started).Milliseconds(), names[id])
+	}
+	s.surface.OnLeave = func(id uint32) {
+		fmt.Printf("%4d ms: off screen %s\n", time.Since(started).Milliseconds(), names[id])
+	}
 	if s.chain, err = show.NewChain(card, s.surface, o.translucent); err != nil {
 		return err
 	}
@@ -203,8 +214,11 @@ type shower struct {
 	drawT, sendT, attachT, gpuT, latency   []time.Duration
 	presented, missed, zeroCopy, discarded int
 	refresh                                uint32
-	lastSeq                                uint64
+	lastAt                                 time.Duration
+	flags                                  wayland.PresentedFlags
 	painted                                int
+	begin                                  time.Time
+	tallies                                []tally
 }
 
 const flower = 512 // side of the turning shape
@@ -215,6 +229,7 @@ func (s *shower) loop() error {
 		return err
 	}
 	begin := time.Now()
+	s.begin = begin
 	ready, waits, frames := true, 0, 0
 	type flight struct {
 		t    device.Ticket
@@ -247,6 +262,7 @@ func (s *shower) loop() error {
 			}
 			if p == nil {
 				waits++
+				s.second().waits++
 			} else {
 				k, sent, err := s.show(p, frames, time.Since(begin).Seconds())
 				if err != nil {
@@ -287,6 +303,11 @@ func (s *shower) loop() error {
 	fmt.Printf("size %v, %d frames in %.1f s: %.1f a second; the screen refreshes %.1f times a second\n",
 		s.size, frames, length.Seconds(), float64(frames)/length.Seconds(), 1e9/float64(max(s.refresh, 1)))
 	fmt.Printf("shown %d, never shown %d, refreshes missed %d, put on the screen without a copy %d\n", s.presented, s.discarded, s.missed, s.zeroCopy)
+	fmt.Printf("flags of the shown ones: %#x (1 at a refresh, 2 clock of the screen, 4 its signal, 8 without a copy)\n", uint32(s.flags))
+	fmt.Println("second  sent  shown  never shown  missed  longest gap  no free picture")
+	for i, k := range s.tallies {
+		fmt.Printf("%6d %5d %6d %12d %7d %9.1f ms %16d\n", i, k.committed, k.presented, k.discarded, k.missed, float64(k.gap)/1e6, k.waits)
+	}
 	fmt.Printf("the app's processor time: %v a frame; no free picture: %d times; pictures painted red: %d\n",
 		(cpu / time.Duration(frames)).Round(time.Microsecond), waits, s.painted)
 	fmt.Println("milliseconds             middle    99%    worst")
@@ -400,25 +421,51 @@ func (s *shower) feedback(sent time.Time) error {
 	if err != nil {
 		return err
 	}
-	fb.OnDiscarded = func() { s.discarded++ }
+	s.second().committed++
+	fb.OnDiscarded = func() {
+		s.discarded++
+		s.second().discarded++
+	}
 	fb.OnPresented = func(p wayland.Presented) {
 		s.presented++
+		k := s.second()
+		k.presented++
+		s.flags |= p.Flags
 		if p.Flags&wayland.PresentedZeroCopy != 0 {
 			s.zeroCopy++
 		}
 		if p.Refresh != 0 {
 			s.refresh = p.Refresh
 		}
-		if s.lastSeq != 0 && p.Seq > s.lastSeq {
-			s.missed += int(p.Seq-s.lastSeq) - 1
+		// KWin sends no counter of refreshes, so the time has to do.
+		at := time.Duration(p.Sec*1e9 + uint64(p.Nsec))
+		if gap := at - s.lastAt; s.lastAt != 0 && s.refresh != 0 {
+			missed := max(0, int(math.Round(float64(gap)/float64(s.refresh)))-1)
+			s.missed += missed
+			k.missed += missed
+			k.gap = max(k.gap, gap)
 		}
-		s.lastSeq = p.Seq
+		s.lastAt = at
 		if s.presented > 10 { // the first ones wait for the window to open
 			now := monotonic()
-			s.latency = append(s.latency, time.Duration(p.Sec*1e9+uint64(p.Nsec))-(now-time.Since(sent)))
+			s.latency = append(s.latency, at-(now-time.Since(sent)))
 		}
 	}
 	return nil
+}
+
+// tally counts what happened in one second of the run.
+type tally struct {
+	committed, presented, discarded, missed, waits int
+	gap                                            time.Duration
+}
+
+func (s *shower) second() *tally {
+	n := int(time.Since(s.begin) / time.Second)
+	for len(s.tallies) <= n {
+		s.tallies = append(s.tallies, tally{})
+	}
+	return &s.tallies[n]
 }
 
 // paintRed paints the pictures red that the compositor is done with.

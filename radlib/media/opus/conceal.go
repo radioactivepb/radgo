@@ -89,6 +89,7 @@ func (c *silkChannel) conceal(total, khz int) {
 // conceal makes up a frame of 120<<lm samples and adds it to out.
 func (c *celtDecoder) conceal(lm, start, end int, out []float32) {
 	c.lost++
+	c.doubt = 1
 	if start > 0 || c.lost > 5 {
 		c.concealNoise(lm, start, end, out)
 		return

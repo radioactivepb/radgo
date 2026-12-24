@@ -20,6 +20,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 - examples/widgets (#240): the Theme tab's Accent field shows the accent the window has, also when it comes from the desktop, and the emoji button is no longer as tall as the text area.
+- platform/wayland (#256): the bindings of xdg-activation-v1 (`Activation`, `ActivationToken`) and xdg-dialog-v1 (`WmDialog`, `Dialog`) have moved here from `staging` and are now Stable. The names in `staging` stay as aliases. Session management and blur stay in `staging`, where a program with its own Wayland windows may use them.
 
 ## 0.4.1 (2026-12-23)
 

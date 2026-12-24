@@ -295,9 +295,11 @@ func (b *cocoaBackend) pollState() {
 	}
 	if key != b.kbFocus {
 		if old := b.kbFocus; old != nil {
+			n := len(b.app.queue)
 			for len(b.keysDown) > 0 {
 				b.keyEvent(old, b.keysDown[len(b.keysDown)-1], false, false, 0)
 			}
+			b.app.loseKeys(n)
 			b.mods, b.flags = 0, 0
 			b.keys.Reset()
 			old.unlockPointer() // the lock ends with the key window
@@ -358,9 +360,11 @@ func (b *cocoaBackend) pollState() {
 // again.
 func (b *cocoaBackend) modalEnded() {
 	if cw := b.kbFocus; cw != nil {
+		n := len(b.app.queue)
 		for len(b.keysDown) > 0 {
 			b.keyEvent(cw, b.keysDown[len(b.keysDown)-1], false, false, 0)
 		}
+		b.app.loseKeys(n)
 	}
 	b.keysDown = b.keysDown[:0]
 	b.keys.Reset()
@@ -649,11 +653,6 @@ func (b *cocoaBackend) releaseLost(pressing uint64) {
 		}
 	}
 }
-
-// lostPos is where a lost release is reported, both ways: far outside
-// any window. widget.Root knows it and cancels the press
-// (widget/root.go, lostRelease).
-const lostPos = -1 << 20
 
 // buttonsDown returns the bits of the buttons down, but for pressing's.
 // The system's answer is for now, ahead of the events: a button whose

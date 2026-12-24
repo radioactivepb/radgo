@@ -5321,7 +5321,7 @@ ThemeChanged drops the cached segment layouts.
 <a name="Button"></a>
 ## type Button
 
-Button runs OnClick when clicked, or activated with Space or Enter while focused (on the key's release). A disabled button does nothing. Make one with NewButton, NewPrimaryButton or NewIconButton: a Button literal is not focusable.
+Button runs OnClick when clicked, or activated with Space or Enter while focused (on the key's release, unless the window lost the keyboard first). A disabled button does nothing. Make one with NewButton, NewPrimaryButton or NewIconButton: a Button literal is not focusable.
 
 ```go
 type Button struct {
@@ -17085,6 +17085,8 @@ SetFocus moves keyboard focus to w (nil clears it). If the field that had the fo
 
 Every ScrollView around w scrolls to show it. A press of a pointer button or finger moves the focus without scrolling.
 
+A w that is hidden or disabled, itself or through an ancestor, gets no input, so the focus stays where it is: show or enable it first.
+
 <a name="Root.SetFollowSystem"></a>
 ### func (\*Root) SetFollowSystem
 
@@ -17546,7 +17548,7 @@ Window returns the window the Root draws into, or nil when its Host is not a \*w
 func (r *Root) WindowFocused() bool
 ```
 
-WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then.
+WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then. It is already false while a widget gets the release of a key that was down when the window lost the keyboard: that release ends the press, and a widget that acts on a release (a button) should not act on it.
 
 <a name="Root.ZoomIn"></a>
 ### func (\*Root) ZoomIn

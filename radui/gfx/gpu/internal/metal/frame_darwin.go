@@ -83,7 +83,7 @@ func (d *Device) takeFrame() (*frame, error) {
 func (f *frame) grow(i, n int) []byte {
 	b, mem := f.d.newBuffer(n)
 	if b == 0 {
-		f.err = fmt.Errorf("%w for %d bytes of a frame", errMemory, n)
+		f.err = fmt.Errorf("%w for %d bytes of a frame", ErrMemory, n)
 		mem = make([]byte, n) // Submit reports it
 	}
 	if f.buffers[i] != 0 {

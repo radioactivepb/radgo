@@ -1,4 +1,4 @@
-//go:build (linux && (amd64 || arm64)) || windows
+//go:build (linux && (amd64 || arm64)) || windows || (darwin && arm64)
 
 package gpu
 

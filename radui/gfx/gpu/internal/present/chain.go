@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/stale"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -151,11 +152,11 @@ type Picture struct {
 	chain    *Chain
 	buffer   *wayland.Buffer
 	params   *wayland.DmabufParams
-	asked    bool              // the compositor will answer to params
-	stale    []image.Rectangle // where it differs from the last frame
-	shown    uint64            // number of the last frame it showed, 0 without one
-	made     uint64            // number of the last frame when it was made
-	since    int               // chain.told when it was made
+	asked    bool       // the compositor will answer to params
+	stale    stale.Area // where it differs from the last frame
+	shown    uint64     // number of the last frame it showed, 0 without one
+	made     uint64     // number of the last frame when it was made
+	since    int        // chain.told when it was made
 	line     timeline
 	remote   *wayland.SyncobjTimeline
 	point    uint64 // the last one asked for: the compositor's release
@@ -350,7 +351,7 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Picture{Texture: t, Size: size, chain: c, since: c.told, stale: []image.Rectangle{{Max: size}}}
+	p := &Picture{Texture: t, Size: size, chain: c, since: c.told, stale: stale.Whole(size)}
 	c.making = p
 	if c.sync == nil {
 		if err := c.canAttach(t.FD); err != nil {
@@ -504,45 +505,10 @@ func (c *Chain) stopWaiting() {
 func (c *Chain) Copy(f *device.Frame, p *Picture, damage []image.Rectangle, parts ...device.Part) {
 	for _, q := range c.pictures {
 		for _, r := range damage {
-			q.spoil(r)
+			q.stale.Add(r, q.Size)
 		}
 	}
-	for _, r := range p.stale {
-		for _, x := range parts {
-			by := x.At.Sub(x.From.Min)
-			if s := r.Sub(by).Intersect(x.From); !s.Empty() {
-				f.Copy(p.Texture.Texture, s.Min.Add(by), x.Texture, s)
-			}
-		}
-	}
-}
-
-// spoil notes that r differs from the last frame.
-func (p *Picture) spoil(r image.Rectangle) {
-	r = r.Intersect(image.Rectangle{Max: p.Size})
-	if r.Empty() {
-		return
-	}
-	// Areas must not be copied twice, so those that overlap become one.
-	for i := 0; i < len(p.stale); {
-		if s := p.stale[i]; r.In(s) {
-			return
-		} else if r.Overlaps(s) {
-			r = r.Union(s)
-			p.stale = slices.Delete(p.stale, i, i+1)
-			i = 0
-		} else {
-			i++
-		}
-	}
-	const many = 16
-	if len(p.stale) == many {
-		for _, s := range p.stale {
-			r = r.Union(s)
-		}
-		p.stale = p.stale[:0]
-	}
-	p.stale = append(p.stale, r)
+	p.stale.Copy(f, p.Texture.Texture, parts)
 }
 
 // Attach attaches p to the surface for the next commit, which must follow.

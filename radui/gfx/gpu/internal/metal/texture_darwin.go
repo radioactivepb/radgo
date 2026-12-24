@@ -90,7 +90,7 @@ func (d *Device) makeTexture(f device.Format, w, h int, target bool, create func
 		t.image = create(desc)
 	})
 	if t.image == 0 {
-		return nil, fmt.Errorf("%w for a texture of %d x %d", errMemory, w, h)
+		return nil, fmt.Errorf("%w for a texture of %d x %d", ErrMemory, w, h)
 	}
 	return t, nil
 }
@@ -141,7 +141,7 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 	}
 	buf, mem := d.newBuffer(row * r.Dy())
 	if buf == 0 {
-		return errMemory
+		return ErrMemory
 	}
 	defer buf.Release()
 	f, err := d.takeFrame() // lets go of d.mu while it waits

@@ -42,10 +42,11 @@ func main() {
 	full := flag.Bool("fullscreen", false, "fill the screen that the window is on after -wait")
 	wait := flag.Duration("wait", 2*time.Second, "time before the first scene, to move the window to a screen")
 	still := flag.Duration("still", 1500*time.Millisecond, "how long still scenes stay")
+	rounds := flag.Int("rounds", 1, "how often to run the scenes; the memory in use is reported after each round")
 	only := flag.String("only", "", "run only the scenes with this in their name")
 	flag.Parse()
 
-	t := &test{out: *out, still: *still, full: *full, only: *only, size: [2]int{*w, *h}}
+	t := &test{out: *out, still: *still, full: *full, only: *only, rounds: *rounds, size: [2]int{*w, *h}}
 	if !*cpu {
 		t.renderer = gpu.New(gpu.Options{})
 	}
@@ -63,6 +64,7 @@ type test struct {
 	full     bool
 	only     string
 	size     [2]int
+	rounds   int
 
 	list   *widget.List
 	tabs   *widget.Tabs
@@ -153,6 +155,11 @@ func (t *test) next(scenes []scene) {
 		scenes = scenes[1:]
 	}
 	if len(scenes) == 0 {
+		t.memory()
+		if t.rounds--; t.rounds > 0 {
+			t.next(t.scenes())
+			return
+		}
 		t.win.Close()
 		return
 	}
@@ -327,6 +334,20 @@ func (t *test) kill() {
 		return
 	}
 	n := 0
+	for _, pid := range helpers() {
+		if p, err := os.FindProcess(pid); err == nil && p.Kill() == nil {
+			n++
+		}
+	}
+	log.Printf("killed %d helpers", n)
+	if n != 1 {
+		t.fail("there were %d helpers", n)
+	}
+}
+
+// helpers returns the ids of this process's children.
+func helpers() []int {
+	var pids []int
 	all, _ := filepath.Glob("/proc/[0-9]*/stat")
 	for _, f := range all {
 		b, _ := os.ReadFile(f)
@@ -338,14 +359,28 @@ func (t *test) kill() {
 		if len(f) < 2 || f[1] != strconv.Itoa(os.Getpid()) {
 			continue
 		}
-		pid, _ := strconv.Atoi(string(b[:strings.IndexByte(string(b), ' ')]))
-		if p, err := os.FindProcess(pid); err == nil && p.Kill() == nil {
-			n++
+		if pid, err := strconv.Atoi(string(b[:strings.IndexByte(string(b), ' ')])); err == nil {
+			pids = append(pids, pid)
 		}
 	}
-	log.Printf("killed %d helpers", n)
-	if n != 1 {
-		t.fail("there were %d helpers", n)
+	return pids
+}
+
+// memory logs what this process and its helpers have in use.
+func (t *test) memory() {
+	use := func(pid int) string {
+		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+		for l := range strings.Lines(string(b)) {
+			if v, ok := strings.CutPrefix(l, "VmRSS:"); ok {
+				files, _ := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+				return fmt.Sprintf("%s, %d files", strings.TrimSpace(v), len(files))
+			}
+		}
+		return "?"
+	}
+	log.Print("memory: the program ", use(os.Getpid()))
+	for _, pid := range helpers() {
+		log.Print("memory: the helper ", use(pid))
 	}
 }
 

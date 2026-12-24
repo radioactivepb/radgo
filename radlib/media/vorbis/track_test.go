@@ -1,0 +1,667 @@
+package vorbis
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
+)
+
+// memFile is an io.WriteSeeker in memory.
+type memFile struct {
+	b   []byte
+	pos int
+}
+
+func (m *memFile) Seek(off int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		off += int64(m.pos)
+	case io.SeekEnd:
+		off += int64(len(m.b))
+	}
+	m.pos = int(off)
+	return off, nil
+}
+
+func (m *memFile) Write(p []byte) (int, error) {
+	if n := m.pos + len(p); n > len(m.b) {
+		m.b = append(m.b, make([]byte, n-len(m.b))...)
+	}
+	m.pos += copy(m.b[m.pos:], p)
+	return len(p), nil
+}
+
+// mkvFile writes a Matroska file.
+func mkvFile(t testing.TB, track media.Track, ps []media.Packet) []byte {
+	t.Helper()
+	out := &memFile{}
+	w := matroska.NewWriter(out)
+	id, err := w.AddTrack(track)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		p.Track = id
+		if err := w.WritePacket(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.b
+}
+
+func openMKV(t testing.TB, in io.Reader) *Reader {
+	t.Helper()
+	d, err := matroska.NewReader(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trackReader(t, d, nil)
+}
+
+func trackReader(t testing.TB, d media.Demuxer, opt *Options) *Reader {
+	t.Helper()
+	r, err := NewTrackReader(d, 0, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// packetsOf returns what is in an Ogg file of testdata.
+func packetsOf(t testing.TB, name string) (media.Track, []media.Packet) {
+	t.Helper()
+	d, err := ogg.NewReader(bytes.NewReader(readFile(t, name)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ps []media.Packet
+	for {
+		p, err := d.ReadPacket()
+		if err == io.EOF {
+			return d.Tracks()[0], ps
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps = append(ps, p)
+	}
+}
+
+// shift adds to the times of packets.
+func shift(ps []media.Packet, by int64) []media.Packet {
+	ps = slices.Clone(ps)
+	for i := range ps {
+		ps[i].PTS += by
+		ps[i].DTS += by
+	}
+	return ps
+}
+
+// checkSeek seeks to a position of a sound and compares some of what
+// follows, or all of it.
+func checkSeek(t *testing.T, name string, r *Reader, want []float32, pos int64, all bool) {
+	t.Helper()
+	if err := r.SeekFrame(pos); err != nil {
+		t.Fatalf("%s: SeekFrame(%d): %v", name, pos, err)
+	}
+	channels := r.Format().Channels
+	want = want[min(pos, int64(len(want)/channels))*int64(channels):]
+	buf := make([]float32, 8192*channels)
+	for reads := 0; all || reads < 4; reads++ {
+		n, err := r.ReadFloat32(buf)
+		if err == io.EOF && len(want) == 0 {
+			return
+		}
+		if err != nil || n > len(want) {
+			t.Fatalf("%s: from %d, read %d: %d samples, %v; %d are left", name, pos, reads, n, err, len(want))
+		}
+		if !slices.Equal(buf[:n], want[:n]) {
+			d, at := difference(buf[:n], want[:n], false)
+			t.Fatalf("%s: from %d, read %d: other samples, by %v at %d", name, pos, reads, d, at)
+		}
+		want = want[n:]
+	}
+}
+
+// checkSeeks seeks to places at the start, at the end and in between.
+func checkSeeks(t *testing.T, name string, r *Reader, want []float32) {
+	t.Helper()
+	n := int64(len(want) / r.Format().Channels)
+	s := newSynth(uint64(n), 1)
+	for i, pos := range []int64{n - 1, 0, 1, n, n + 1, n / 2, n + 100000, 1 << 50, math.MaxInt64, 0} {
+		checkSeek(t, name, r, want, pos, i == 1)
+	}
+	for range 30 {
+		checkSeek(t, name, r, want, s.Int64N(n), false)
+	}
+	if err := r.SeekFrame(-1); err == nil {
+		t.Errorf("%s: a negative position is accepted", name)
+	}
+}
+
+// TestSeek compares what comes after a seek with a decode from the start.
+func TestSeek(t *testing.T) {
+	mkv, files := 0, uint64(7)
+	if os.Getenv("RADLIB_VORBIS_REF") != "" {
+		files = 60
+	}
+	for seed := range files {
+		s := newSynth(5000+seed, 1+int(seed%2))
+		s.whole = false // smaller packets
+		track, ps := s.stream(t, 150)
+		// The time 0 of the file is in the middle of the first packets.
+		cut := ps[3].PTS + ps[3].Duration/3
+		want, _ := decodeAll(t, open(t, oggFile(t, track, ps, 0)))
+		all := int64(len(want) / s.channels)
+		if all != ps[149].PTS+ps[149].Duration {
+			t.Fatalf("%d samples", all)
+		}
+		for _, c := range []struct {
+			name  string
+			file  []byte
+			first int64 // the first sample that is given out
+		}{
+			{"ogg", oggFile(t, track, ps, 0), 0},
+			{"small pages", oggFile(t, track, ps, 300), 0},
+			{"late start", oggFile(t, track, shift(ps, 100000), 2000), 0},
+			{"cut start", oggFile(t, track, shift(ps, -cut), 1000), cut},
+		} {
+			r := open(t, c.file)
+			want := want[c.first*int64(s.channels):]
+			if r.Length() != int64(len(want)/s.channels) {
+				t.Errorf("seed %d, %s: length %d, want %d", seed, c.name, r.Length(), len(want)/s.channels)
+			}
+			got, damaged := decodeAll(t, r)
+			if damaged != 0 || !slices.Equal(got, want) {
+				t.Errorf("seed %d, %s: %d samples, want %d; %d errors", seed, c.name, len(got), len(want), damaged)
+				continue
+			}
+			checkSeeks(t, c.name, r, want)
+		}
+		// Times in ms say the place when the blocks are not too short.
+		if 1<<s.blocks[0]/2 < 2*(s.rate/1000+1) {
+			continue
+		}
+		mkv++
+		r := openMKV(t, bytes.NewReader(mkvFile(t, track, ps)))
+		if d := r.Length() - all; d < -int64(s.rate/200) || d > int64(s.rate/200) {
+			t.Errorf("seed %d, mkv: length %d, want %d", seed, r.Length(), all)
+		}
+		got, damaged := decodeAll(t, r)
+		if damaged != 0 || !slices.Equal(got, want) {
+			t.Errorf("seed %d, mkv: %d samples, want %d; %d errors", seed, len(got), len(want), damaged)
+			continue
+		}
+		checkSeeks(t, "mkv", r, want)
+	}
+	if mkv < 2 {
+		t.Errorf("only %d Matroska files", mkv)
+	}
+}
+
+// TestUnusualModes has setup headers whose modes media/ogg gets wrong, since
+// it reads them from the end. Its times are then of no use.
+func TestUnusualModes(t *testing.T) {
+	for _, seed := range []uint64{26, 64, 87} {
+		s := newSynth(seed, 1)
+		s.whole = false
+		track, ps := s.tryStream(30)
+		want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+		r := open(t, oggFile(t, track, ps, 500))
+		if !r.blind {
+			t.Errorf("seed %d: the modes are right", seed)
+		}
+		got, damaged := decodeAll(t, r)
+		if damaged != 0 || len(want)-len(got) > 1<<s.blocks[1] || !slices.Equal(got, want[:len(got)]) {
+			t.Errorf("seed %d: %d samples, want %d; %d errors", seed, len(got), len(want), damaged)
+			continue
+		}
+		checkSeeks(t, "unusual modes", r, got)
+	}
+}
+
+// TestEncoderFiles seeks in the files of an encoder.
+func TestEncoderFiles(t *testing.T) {
+	for _, name := range []string{"stereo.ogg", "mono.ogg", "surround.ogg", "random2.ogg"} {
+		r := open(t, readFile(t, name))
+		want, _ := decodeAll(t, r)
+		checkSeeks(t, name, r, want)
+	}
+	r := openMKV(t, bytes.NewReader(readFile(t, "track.webm")))
+	want, damaged := decodeAll(t, r)
+	if n := len(want) / 2; damaged != 0 || n < 48000 || n > 48000+2048 || r.Length() < 48000-96 || r.Length() > 48000+2048 {
+		t.Errorf("WebM: %d samples, %d errors, length %d", n, damaged, r.Length())
+	}
+	checkSeeks(t, "WebM", r, want)
+	// Its sound is at the right place.
+	var signal, noise float64
+	for i := range 48000 {
+		v := left(float64(i) / 48000)
+		d := v - float64(want[2*i])
+		signal += v * v
+		noise += d * d
+	}
+	if snr := 10 * math.Log10(signal/noise); snr < 12 {
+		t.Errorf("WebM: only %.1f dB over the noise", snr)
+	}
+}
+
+// TestCodecDelay hides samples at the start.
+func TestCodecDelay(t *testing.T) {
+	track, ps := newSynth(5100, 2).stream(t, 40)
+	want, _ := decodeAll(t, open(t, oggFile(t, track, ps, 0)))
+	all := int64(len(want) / 2)
+	for _, hide := range []int64{1, 700, all - 1, all, all + 5} {
+		track.CodecDelay = hide
+		p := &packets{track: track, ps: ps}
+		got, damaged := decodeAll(t, trackReader(t, p, nil))
+		if rest := want[2*min(hide, all):]; damaged != 0 || !slices.Equal(got, rest) {
+			t.Errorf("%d are hidden: %d samples, want %d; %d errors", hide, len(got), len(rest), damaged)
+		}
+	}
+	r := openMKV(t, bytes.NewReader(mkvFile(t, media.Track{Kind: track.Kind, Codec: track.Codec, Channels: 2, SampleRate: track.SampleRate,
+		Timescale: track.Timescale, CodecPrivate: track.CodecPrivate, CodecDelay: 700}, ps)))
+	checkSeeks(t, "mkv", r, want[2*700:])
+}
+
+// TestNotSeekable reads a file as a stream.
+func TestNotSeekable(t *testing.T) {
+	file := readFile(t, "stereo.ogg")
+	want, _ := decodeAll(t, open(t, file))
+	r, err := NewReader(io.MultiReader(bytes.NewReader(file)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Length() != -1 {
+		t.Errorf("length %d", r.Length())
+	}
+	if err := r.SeekFrame(5); !errors.Is(err, audio.ErrNotSeekable) {
+		t.Errorf("SeekFrame: %v", err)
+	}
+	if got, damaged := decodeAll(t, r); damaged != 0 || !slices.Equal(got, want) {
+		t.Errorf("%d samples, want %d; %d errors", len(got), len(want), damaged)
+	}
+}
+
+// TestChained has streams one after the other, as radio stations send them.
+func TestChained(t *testing.T) {
+	a, b := readFile(t, "stereo.ogg"), readFile(t, "mono.ogg")
+	first, _ := decodeAll(t, open(t, a))
+	file := slices.Concat(a, a, a)
+	r := open(t, file)
+	if got, _ := decodeAll(t, r); r.Length() != 66150 || !slices.Equal(got, first) {
+		t.Errorf("without the option: length %d, %d samples", r.Length(), len(got))
+	}
+	checkSeeks(t, "chained", r, first)
+
+	on := &Options{Chained: true}
+	r, err := NewReader(bytes.NewReader(slices.Concat(a, opusFile(t), a, a)), on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SeekFrame(5); r.Length() != -1 || !errors.Is(err, audio.ErrNotSeekable) {
+		t.Errorf("length %d, SeekFrame: %v", r.Length(), err)
+	}
+	if got, damaged := decodeAll(t, r); damaged != 0 || !slices.Equal(got, slices.Concat(first, first, first)) {
+		t.Errorf("%d samples, want %d; %d errors", len(got), 3*len(first), damaged)
+	}
+
+	if r, err = NewReader(bytes.NewReader(slices.Concat(a, b)), on); err != nil {
+		t.Fatal(err)
+	}
+	total, buf := 0, make([]float32, 8192)
+	for {
+		n, err := r.ReadFloat32(buf)
+		if total += n; err == nil {
+			continue
+		}
+		if !errors.Is(err, ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) || total != len(first) {
+			t.Errorf("another rate: %d samples, %v", total, err)
+		}
+		if _, again := r.ReadFloat32(buf); again != err {
+			t.Errorf("the next read: %v", again)
+		}
+		break
+	}
+}
+
+// TestDamage loses parts of a stream. One read tells it, and the rest stays
+// in its place.
+func TestDamage(t *testing.T) {
+	s := newSynth(5200, 2)
+	track, ps := s.stream(t, 60)
+	track.ID = 1
+	for i := range ps {
+		ps[i].Track = 1
+	}
+	want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+	unreadable := &matroska.TrackError{Track: 1, Err: matroska.ErrTooLarge}
+	for _, c := range []struct {
+		name    string
+		do      func(p *packets)
+		from    int // the first packet with other samples
+		to      int // and the first after that
+		damaged int
+	}{
+		{"nothing", func(p *packets) {}, 60, 60, 0},
+		{"a packet is gone", func(p *packets) { p.ps = slices.Delete(p.ps, 20, 21) }, 20, 22, 1},
+		{"five are gone", func(p *packets) { p.ps = slices.Delete(p.ps, 20, 25) }, 20, 26, 1},
+		{"twice one is gone", func(p *packets) { p.ps = slices.Delete(slices.Delete(p.ps, 40, 41), 20, 21) }, 20, 42, 2},
+		{"an unreadable packet", func(p *packets) { p.errs = map[int]error{20: unreadable} }, 20, 22, 1},
+		{"three of them", func(p *packets) { p.errs = map[int]error{20: unreadable, 21: unreadable, 22: unreadable} }, 20, 24, 1},
+		{"one of another track", func(p *packets) {
+			p.errs = map[int]error{20: &matroska.TrackError{Track: 2, Err: matroska.ErrTooLarge}}
+			p.ps = slices.Insert(p.ps, 20, media.Packet{})
+		}, 60, 60, 0},
+		{"an empty packet", func(p *packets) { p.ps = slices.Insert(p.ps, 20, media.Packet{Track: 1, PTS: p.ps[20].PTS}) }, 60, 60, 0},
+		{"a comment", func(p *packets) {
+			p.ps = slices.Insert(p.ps, 20, media.Packet{Track: 1, PTS: p.ps[20].PTS, Data: comments()})
+		}, 60, 60, 0},
+	} {
+		p := &packets{track: track, ps: slices.Clone(ps)}
+		c.do(p)
+		got, damaged := decodeAll(t, trackReader(t, p, nil))
+		if damaged != c.damaged || len(got) != len(want) {
+			t.Errorf("%s: %d errors, want %d; %d samples, want %d", c.name, damaged, c.damaged, len(got), len(want))
+			continue
+		}
+		from, to := len(want), len(want)
+		if c.from < 60 {
+			from = int(ps[c.from].PTS) * 2
+		}
+		if c.to < 60 {
+			to = int(ps[c.to].PTS) * 2
+		}
+		if !slices.Equal(got[:from], want[:from]) || !slices.Equal(got[to:], want[to:]) {
+			t.Errorf("%s: the rest changed", c.name)
+		}
+		if from < to && slices.Equal(got[from:to], want[from:to]) {
+			t.Errorf("%s: nothing changed", c.name)
+		}
+	}
+
+	// A jump of days is not filled, and one back is ignored.
+	for _, by := range []int64{1 << 40, -1 << 40, -300} {
+		p := &packets{track: track, ps: append(slices.Clone(ps[:30]), shift(ps[30:], by)...)}
+		got, _ := decodeAll(t, trackReader(t, p, nil))
+		n := len(want)
+		if by > 0 {
+			n += 2 * (maxGap - int(ps[30].Duration)) // the first packet after it is lost
+		}
+		if at := int(ps[31].PTS) * 2; len(got) != n || !slices.Equal(got[n-len(want)+at:], want[at:]) {
+			t.Errorf("a jump by %d: %d samples, want %d", by, len(got), n)
+		}
+	}
+}
+
+// TestLostPage has a wrong checksum in the middle of a file. What follows
+// the gap has to keep its time.
+func TestLostPage(t *testing.T) {
+	track, ps := packetsOf(t, "stereo.ogg")
+	file := oggFile(t, track, ps, 900)
+	want, _ := decodeAll(t, open(t, file))
+	var pages []int
+	for at := 0; ; {
+		i := bytes.Index(file[at:], []byte("OggS\x00"))
+		if i < 0 {
+			break
+		}
+		pages = append(pages, at+i)
+		at += i + 4
+	}
+	if len(pages) < 15 {
+		t.Fatalf("%d pages", len(pages))
+	}
+	b := bytes.Clone(file)
+	b[pages[len(pages)/2]+200] ^= 1
+	r := open(t, b)
+	got, damaged := decodeAll(t, r)
+	if damaged == 0 || len(got) != len(want) {
+		t.Fatalf("%d errors, %d samples, want %d", damaged, len(got), len(want))
+	}
+	same := 0
+	for same < len(got) && got[len(got)-1-same] == want[len(want)-1-same] {
+		same++
+	}
+	if same < 4096 || same == len(got) {
+		t.Errorf("only the last %d samples are right", same)
+	}
+	checkSeek(t, "after the gap", r, want, int64(len(want)-same)/2+3000, true)
+}
+
+func TestTrackErrors(t *testing.T) {
+	track, ps := newSynth(5300, 1).stream(t, 10)
+	bad := errors.New("bad sector")
+	for _, c := range []struct {
+		name string
+		id   int
+		do   func(p *packets)
+		open error // from NewTrackReader
+		read error // later
+	}{
+		{"no such track", 2, func(p *packets) {}, ErrFormat, nil},
+		{"another codec", 0, func(p *packets) { p.track.Codec = media.CodecAAC }, ErrFormat, nil},
+		{"no headers", 0, func(p *packets) { p.track.CodecPrivate = nil }, ErrFormat, nil},
+		{"two headers", 0, func(p *packets) { p.track.CodecPrivate = ogg.XiphLace([][]byte{{1}, {2}}) }, ErrFormat, nil},
+		{"no packets", 0, func(p *packets) { p.ps = nil }, nil, io.EOF},
+		{"one packet", 0, func(p *packets) { p.ps = p.ps[:1] }, nil, io.EOF},
+		{"input fails at once", 0, func(p *packets) { p.errs = map[int]error{0: bad} }, bad, nil},
+		{"input fails later", 0, func(p *packets) { p.errs = map[int]error{5: bad} }, nil, bad},
+	} {
+		p := &packets{track: track, ps: slices.Clone(ps)}
+		p.track.ID = 1
+		for i := range p.ps {
+			p.ps[i].Track = 1
+		}
+		c.do(p)
+		r, err := NewTrackReader(p, c.id, nil)
+		if !errors.Is(err, c.open) || err != nil && !strings.HasPrefix(err.Error(), "vorbis: ") {
+			t.Errorf("%s: %v, want %v", c.name, err, c.open)
+		}
+		if err != nil {
+			continue
+		}
+		for buf := make([]float32, 5000); err == nil; {
+			_, err = r.ReadFloat32(buf)
+		}
+		if !errors.Is(err, c.read) || err != io.EOF && !strings.HasPrefix(err.Error(), "vorbis: ") {
+			t.Errorf("%s: read %v, want %v", c.name, err, c.read)
+		}
+	}
+}
+
+// badSeek fails after n reads.
+type badSeek struct {
+	io.ReadSeeker
+	n int
+}
+
+func (b *badSeek) Read(p []byte) (int, error) {
+	if b.n--; b.n < 0 {
+		return 0, io.ErrClosedPipe
+	}
+	return b.ReadSeeker.Read(p)
+}
+
+// TestFailingSeek has an input that breaks in SeekFrame, and recovers.
+func TestFailingSeek(t *testing.T) {
+	track, ps := newSynth(5400, 1).stream(t, 1500)
+	for i, b := range [][]byte{oggFile(t, track, ps, 0), mkvFile(t, track, ps)} {
+		in := &badSeek{bytes.NewReader(b), 1 << 30}
+		var r *Reader
+		if i == 0 {
+			var err error
+			if r, err = NewReader(in, nil); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			r = openMKV(t, in)
+		}
+		want, _ := decodeAll(t, r)
+		if err := r.SeekFrame(0); err != nil {
+			t.Fatal(err)
+		}
+		pos := int64(len(want) * 3 / 4)
+		in.n = 1
+		err := r.SeekFrame(pos)
+		if err != nil && (!errors.Is(err, io.ErrClosedPipe) || errors.Is(err, audio.ErrNotSeekable)) {
+			t.Errorf("SeekFrame: %v", err)
+		}
+		for buf := make([]float32, 8192); err == nil; {
+			_, err = r.ReadFloat32(buf)
+		}
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("a read after a failed seek: %v", err)
+		}
+		in.n = 1 << 30
+		if i == 0 {
+			checkSeek(t, "recovered", r, want, pos, true)
+		} else if err := r.SeekFrame(pos); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// noNegative is a Seeker that takes no time before 0.
+type noNegative struct{ media.Demuxer }
+
+func (n noNegative) Seek(track int, at time.Duration) error {
+	if at < 0 {
+		return errors.New("negative time")
+	}
+	return n.Demuxer.(media.Seeker).Seek(track, at)
+}
+
+func TestSeekerRefusesNegative(t *testing.T) {
+	file := readFile(t, "stereo.ogg")
+	want, _ := decodeAll(t, open(t, file))
+	for _, cut := range []int64{0, 100} {
+		track, ps := packetsOf(t, "stereo.ogg")
+		d, err := ogg.NewReader(bytes.NewReader(oggFile(t, track, shift(ps, -cut), 0)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := trackReader(t, noNegative{d}, nil)
+		for _, pos := range []int64{0, 1, 5000, 0, 60000} {
+			checkSeek(t, "no negative times", r, want[2*cut:], pos, true)
+		}
+	}
+}
+
+// countReader counts the bytes read from it.
+type countReader struct {
+	*bytes.Reader
+	n int
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
+}
+
+// TestSeekCost: a seek reads a small part of a long file, also far past its
+// end.
+func TestSeekCost(t *testing.T) {
+	track, some := newSynth(5500, 1).stream(t, 100)
+	var ps []media.Packet
+	pos := int64(0)
+	for range 200 {
+		for i, p := range some {
+			if i == 0 && len(ps) > 0 {
+				continue // its first block would not fit the last one
+			}
+			p.PTS, p.DTS = pos, pos
+			pos += p.Duration
+			ps = append(ps, p)
+		}
+	}
+	file := oggFile(t, track, ps, 0)
+	c := &countReader{Reader: bytes.NewReader(file)}
+	r, err := NewReader(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := r.Length()
+	for _, at := range []int64{n / 2, n - 1, n, n + 1, 2 * n, 1 << 50, math.MaxInt64} {
+		c.n = 0
+		if err := r.SeekFrame(at); err != nil {
+			t.Fatal(err)
+		}
+		_, err := r.ReadFloat32(make([]float32, 10))
+		if (err == io.EOF) != (at >= n) {
+			t.Errorf("position %d: %v", at, err)
+		}
+		if c.n > 1<<20 {
+			t.Errorf("position %d: read %d of %d bytes", at, c.n, len(file))
+		}
+	}
+}
+
+// endless is an Ogg stream whose comment header never ends.
+type endless struct {
+	buf   bytes.Buffer
+	first []byte
+	seq   uint32
+	read  int
+}
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.buf.Len() == 0 {
+		pg := &ogg.Page{Serial: 7, Sequence: e.seq}
+		if e.seq == 0 {
+			pg.Flags, pg.Data, pg.Segments = ogg.FlagBOS, e.first, []byte{byte(len(e.first))}
+		} else {
+			pg.Segments, pg.Data = bytes.Repeat([]byte{255}, 255), make([]byte, 255*255)
+			if e.seq > 1 {
+				pg.Flags = ogg.FlagContinued
+			}
+		}
+		if err := ogg.NewPageWriter(&e.buf).WritePage(pg); err != nil {
+			return 0, err
+		}
+		e.seq++
+	}
+	n, _ := e.buf.Read(p)
+	e.read += n
+	return n, nil
+}
+
+func TestEndlessHeader(t *testing.T) {
+	ident := headersOf(t, "stereo.ogg")[0]
+	e := &endless{first: ident}
+	if _, err := NewReader(e, nil); !errors.Is(err, ErrTooLarge) || e.read > 17<<20 {
+		t.Errorf("%v after %d bytes", err, e.read)
+	}
+	// The same for the next stream of a chained file.
+	for _, opt := range []*Options{nil, {Chained: true}} {
+		e = &endless{first: ident}
+		r, err := NewReader(io.MultiReader(bytes.NewReader(readFile(t, "stereo.ogg")), e), opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for buf := make([]float32, 8192); err == nil; {
+			var k int
+			k, err = r.ReadFloat32(buf)
+			n += k
+		}
+		if n != 2*66150 || !errors.Is(err, ErrTooLarge) || e.read > 17<<20 {
+			t.Errorf("chained: %d samples, %v after %d bytes", n, err, e.read)
+		}
+	}
+}

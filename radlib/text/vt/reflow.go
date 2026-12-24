@@ -1,6 +1,9 @@
 package vt
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Reflow: when the width changes, the primary screen and its history are
 // wrapped again to the new width. Rows that were soft-wrapped (the Wrapped
@@ -518,8 +521,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		for a > first && s.lineWrapped(a-1) {
 			a--
 		}
-		if s.inEdit(a) {
+		if s.inEdit(a) && h.limit > 2*max(s.rows, rows) {
 			// bash's own line breaks: all of these rows are one to it.
+			// (With hardly any history restoreCut has no room to work in.)
 			a, z = min(a, s.edit.from.Line), max(z, min(s.edit.to.Line, oldTotal+int64(last)))
 			for a > first && s.lineWrapped(a-1) {
 				a--
@@ -554,7 +558,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			if stash == nil {
 				stash = &editStash{writes: s.writes, cy: int(curPos.Line - a), cx: curPos.Col}
 				for n := a; n <= z; n++ {
-					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
+					row := b.lines[n-oldTotal]
+					// Not drawn again since the last Resize, and other
+					// output has come: the rows it cut are known whole.
+					// (Not the cursor's, which cx is a column of.)
+					if o := s.editStash; o != nil && s.edit.redraw && n != curPos.Line && n >= o.at && n < o.at+int64(len(o.rows)) {
+						if l := o.rows[n-o.at]; len(l) > len(row) && cutOf(row, l) {
+							row = l
+						}
+					}
+					stash.rows = append(stash.rows, append([]Cell(nil), row...))
 				}
 				if p := &s.prompt; known && p.cols == s.cols && p.forCols != p.cols {
 					// Drawn for a width this grid didn't have: the shell
@@ -722,4 +735,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line > newLast })
+}
+
+// cutOf reports whether row is l as reflower.keep puts it into a row of
+// another width, and not written over since.
+func cutOf(row, l []Cell) bool {
+	k := min(len(row), len(l))
+	if k > 0 && l[k-1].Width == 2 {
+		k-- // half of it was cut off
+	}
+	return slices.EqualFunc(row[:k], l[:k], func(a, b Cell) bool {
+		a.Wrapped, b.Wrapped = false, false
+		return a == b
+	})
 }

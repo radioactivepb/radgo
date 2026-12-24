@@ -407,9 +407,9 @@ func TestTreeRowDisclose(t *testing.T) {
 	})
 }
 
-// TestRows checks that trees and tables name their rows, for without them
+// TestRowsE2E checks that trees and tables name their rows, for without them
 // VoiceOver calls them empty (#246).
-func TestRows(t *testing.T) {
+func TestRowsE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}
@@ -527,11 +527,11 @@ func TestRows(t *testing.T) {
 	})
 }
 
-// TestTableCells checks a table whose rows open and close, a part of whose
+// TestTableCellsE2E checks a table whose rows open and close, a part of whose
 // rows is in the tree, as an assistive technology sees it from outside:
 // rows know their place among all, cells have their column and a text, and
 // what is out of view can be asked to scroll into it (#249).
-func TestTableCells(t *testing.T) {
+func TestTableCellsE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}
@@ -660,10 +660,10 @@ func TestTableCells(t *testing.T) {
 	})
 }
 
-// TestRowsGone replaces a tree while a row of it has the keyboard and an
+// TestRowsGoneE2E replaces a tree while a row of it has the keyboard and an
 // assistive technology holds the row and its cell, as VoiceOver does when
 // another tab opens. The app must live on: a test version of #246 did not.
-func TestRowsGone(t *testing.T) {
+func TestRowsGoneE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}
@@ -733,10 +733,10 @@ func TestRowsGone(t *testing.T) {
 	})
 }
 
-// TestSetFocus checks that an assistive technology can move the keyboard
+// TestSetFocusE2E checks that an assistive technology can move the keyboard
 // focus to an element that takes it, a text area or not, and that the
 // adapter's own updates of the focus make no request (#244).
-func TestSetFocus(t *testing.T) {
+func TestSetFocusE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}

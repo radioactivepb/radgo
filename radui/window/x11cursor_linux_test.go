@@ -8,13 +8,22 @@ import "testing"
 const (
 	xcBottomLeftCorner  = 12
 	xcBottomRightCorner = 14
+	xcBottomSide        = 16
 	xcCircle            = 24
 	xcCrosshair         = 34
 	xcFleur             = 52
+	xcHand1             = 58
 	xcHand2             = 60
 	xcLeftPtr           = 68
+	xcLeftSide          = 70
+	xcPlus              = 90
+	xcQuestionArrow     = 92
+	xcRightSide         = 96
 	xcSbHDoubleArrow    = 108
 	xcSbVDoubleArrow    = 116
+	xcTopLeftCorner     = 134
+	xcTopRightCorner    = 136
+	xcTopSide           = 138
 	xcWatch             = 150
 	xcXterm             = 152
 )
@@ -32,13 +41,39 @@ func TestX11CursorGlyphs(t *testing.T) {
 		CursorResizeNS:   xcSbVDoubleArrow,
 		CursorResizeNESW: xcBottomLeftCorner,
 		CursorResizeNWSE: xcBottomRightCorner,
+
+		CursorHelp:     xcQuestionArrow,
+		CursorCell:     xcPlus,
+		CursorGrab:     xcHand1,
+		CursorResizeN:  xcTopSide,
+		CursorResizeE:  xcRightSide,
+		CursorResizeS:  xcBottomSide,
+		CursorResizeW:  xcLeftSide,
+		CursorResizeNE: xcTopRightCorner,
+		CursorResizeNW: xcTopLeftCorner,
+		CursorResizeSE: xcBottomRightCorner,
+		CursorResizeSW: xcBottomLeftCorner,
+
+		// Shapes the font has not show their fallback's glyph.
+		CursorContextMenu:  xcLeftPtr,
+		CursorProgress:     xcWatch,
+		CursorVerticalText: xcXterm,
+		CursorAlias:        xcLeftPtr,
+		CursorCopy:         xcLeftPtr,
+		CursorNoDrop:       xcCircle,
+		CursorGrabbing:     xcFleur,
+		CursorAllScroll:    xcFleur,
+		CursorResizeCol:    xcSbHDoubleArrow,
+		CursorResizeRow:    xcSbVDoubleArrow,
+		CursorZoomIn:       xcLeftPtr,
+		CursorZoomOut:      xcLeftPtr,
 	}
-	// Every shape but CursorHidden (an empty bitmap) has a glyph.
-	if len(x11CursorGlyphs) != int(CursorHidden) {
-		t.Fatalf("%d glyphs for %d shapes", len(x11CursorGlyphs), CursorHidden)
-	}
-	for c := CursorDefault; c < CursorHidden; c++ {
-		g := x11CursorGlyphs[c]
+	// Every shape but CursorHidden (an empty bitmap) gets a glyph.
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
+		if c == CursorHidden {
+			continue
+		}
+		g := x11Glyph(c)
 		if g != want[c] {
 			t.Errorf("cursor %d: glyph %d, want %d", c, g, want[c])
 		}

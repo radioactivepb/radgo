@@ -60,40 +60,6 @@ func isLetterGC(gc uint8) bool {
 		flag(gcTitlecaseLetter)|flag(gcUppercaseLetter)) != 0
 }
 
-// isDefaultIgnorable follows HarfBuzz, which leaves out U+115F, U+1160,
-// U+3164, U+FFA0 and U+1BCA0..1BCA3 so that fonts can draw them.
-func isDefaultIgnorable(ch rune) bool {
-	plane := ch >> 16
-	if plane == 0 {
-		switch ch >> 8 {
-		case 0x00:
-			return ch == 0x00AD
-		case 0x03:
-			return ch == 0x034F
-		case 0x06:
-			return ch == 0x061C
-		case 0x17:
-			return ch >= 0x17B4 && ch <= 0x17B5
-		case 0x18:
-			return ch >= 0x180B && ch <= 0x180F
-		case 0x20:
-			return (ch >= 0x200B && ch <= 0x200F) || (ch >= 0x202A && ch <= 0x202E) || (ch >= 0x2060 && ch <= 0x206F)
-		case 0xFE:
-			return (ch >= 0xFE00 && ch <= 0xFE0F) || ch == 0xFEFF
-		case 0xFF:
-			return ch >= 0xFFF0 && ch <= 0xFFF8
-		}
-		return false
-	}
-	switch plane {
-	case 0x01:
-		return ch >= 0x1D173 && ch <= 0x1D17A
-	case 0x0E:
-		return ch >= 0xE0000 && ch <= 0xE0FFF
-	}
-	return false
-}
-
 func isVariationSelector(r rune) bool {
 	return (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }

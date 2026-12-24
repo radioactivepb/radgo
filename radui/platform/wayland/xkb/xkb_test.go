@@ -50,11 +50,14 @@ func TestUSAndGerman(t *testing.T) {
 	check(t, km, kY, 1, 0, 'z')
 	check(t, km, kBrL, 1, 0, 'ü')
 	check(t, km, kBrL, 1, ModShift, 'Ü')
-	// AltGr sets LevelThree, which this keymap maps to Mod1+Mod5.
+	// AltGr sets LevelThree, which is Mod5 in libxkbcommon, though the
+	// same key is Alt (Mod1) in group 1 (#415). Alt held with it is no
+	// part of it.
+	check(t, km, kQ, 1, ModMod5, '@')
+	check(t, km, kE, 1, ModMod5, '€')
 	check(t, km, kQ, 1, ModMod1|ModMod5, '@')
-	check(t, km, kE, 1, ModMod1|ModMod5, '€')
-	if _, consumed := km.Lookup(kQ, 1, ModMod1|ModMod5); consumed&ModMod1 == 0 {
-		t.Error("Alt not consumed by AltGr+Q")
+	if _, consumed := km.Lookup(kQ, 1, ModMod1|ModMod5); consumed != ModShift|ModLock|ModMod5 {
+		t.Errorf("AltGr+Q consumes %#x, want Shift, Lock and Mod5", consumed)
 	}
 	if _, consumed := km.Lookup(kA, 0, ModControl); consumed&ModControl != 0 {
 		t.Error("Ctrl consumed by Ctrl+A")

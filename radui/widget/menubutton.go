@@ -209,7 +209,11 @@ func (s *SplitButton) AccessRequest(key int, r a11y.Request) bool {
 // or SplitButton's menu: Down, or Alt+Down as for a Dropdown.
 func menuKey(e Event) bool {
 	k, ok := e.(*KeyEvent)
-	return ok && k.Pressed && k.Key == window.KeyDown && (k.Mods == 0 || k.Mods == window.ModAlt)
+	if !ok || !k.Pressed || k.Key != window.KeyDown {
+		return false
+	}
+	m := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	return m == 0 || m == window.ModAlt
 }
 
 // openButtonMenu opens items below b, which owner embeds, unless open

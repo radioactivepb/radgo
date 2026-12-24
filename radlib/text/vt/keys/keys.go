@@ -22,7 +22,8 @@ package keys
 // Mods is the modifier state relevant to encoding.
 type Mods struct {
 	Shift, Ctrl, Alt, Caps bool
-	// Super and Num (NumLock) only matter to the kitty keyboard protocol.
+	// Super only matters to the kitty keyboard protocol, Num (NumLock) to
+	// it and to EncodeKeypad.
 	Super, Num bool
 }
 
@@ -190,6 +191,20 @@ func ctrlByte(c byte) (byte, bool) {
 		return 0x1f, true
 	case c == '8':
 		return 0x7f, true
+	// The characters above as Shift types them on a US keyboard, and "?",
+	// as in xterm.
+	case c == '{':
+		return 0x1b, true
+	case c == '|':
+		return 0x1c, true
+	case c == '}':
+		return 0x1d, true
+	case c == '^' || c == '~':
+		return 0x1e, true
+	case c == '_':
+		return 0x1f, true
+	case c == '?':
+		return 0x7f, true
 	}
 	return 0, false
 }
@@ -278,11 +293,13 @@ var keypadApp = map[uint32]byte{
 // EncodeKeypad returns what a keypad key sends in application keypad mode
 // (DECKPAM), given its X11 keysym (not an evdev code), as xterm does: ESC O p for KP_0, ESC O M for
 // KP_Enter and so on. It returns nil when the mode doesn't change the key:
-// the mode is off, Ctrl or Alt is held, or the keysym is not one of the
-// keypad's digits, operators or Enter (with NumLock off the keypad's
-// arrows and Home/End keep their normal sequences).
+// the mode is off, NumLock is on (m.Num: the keypad then types, also in
+// programs such as vim that turn the mode on), Ctrl or Alt is held, or the
+// keysym is not one of the keypad's digits, operators or Enter (with
+// NumLock off the keypad's arrows and Home/End keep their normal
+// sequences).
 func EncodeKeypad(sym uint32, m Mods, modes Modes) []byte {
-	if !modes.AppKeypad || m.Ctrl || m.Alt {
+	if !modes.AppKeypad || m.Num || m.Ctrl || m.Alt {
 		return nil
 	}
 	final, ok := keypadApp[sym]

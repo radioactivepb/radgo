@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,17 +18,20 @@ var textMimes = []string{"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"
 
 type wlClipboard struct {
 	dev   *wayland.DataDevice
-	offer *wayland.DataOffer // the current selection, from any client
-	src   *wayland.DataSource
-	text  string // what src serves
+	offer *wayland.DataOffer  // the current selection, from any client
+	src   *wayland.DataSource // our source while it is the selection, else nil
+	text  string              // what src serves
 	// data is what src serves when SetClipboardData set more than text
 	// (wlclipdata_linux.go), nil otherwise; text is then its MimeText.
 	data map[string][]byte
 
 	pdev   *wayland.PrimaryDevice
 	poffer *wayland.PrimaryOffer
-	psrc   *wayland.PrimarySource
+	psrc   *wayland.PrimarySource // as src
 	ptext  string
+
+	copies  wlCopies[*wayland.DataSource] // src and those before it (wlclipown_linux.go)
+	pcopies wlCopies[*wayland.PrimarySource]
 
 	dnd dndState
 }
@@ -45,6 +49,9 @@ func (b *wlBackend) setupDataDevice() {
 			c.offer.Destroy()
 		}
 		c.offer = o
+		if o != nil {
+			c.copies.check(&c.src, o.Mimes)
+		}
 	}
 	b.setupDnD(dev)
 }
@@ -61,6 +68,9 @@ func (b *wlBackend) setupPrimary() {
 			c.poffer.Destroy()
 		}
 		c.poffer = o
+		if o != nil {
+			c.pcopies.check(&c.psrc, o.Mimes)
+		}
 	}
 }
 
@@ -159,18 +169,9 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 		for _, m := range textMimes {
 			src.Offer(m)
 		}
-		src.OnSend = func(_ string, fd int) { serve(fd, s) }
-		src.OnCancelled = func() {
-			src.Destroy()
-			if c.psrc == src {
-				c.psrc = nil
-			}
-		}
-		if c.psrc != nil {
-			c.psrc.Destroy()
-		}
-		c.psrc, c.ptext = src, s
-		c.pdev.SetSelection(src, b.serial)
+		src.OnSend = func(mime string, fd int) { serveText(mime, fd, s) }
+		c.ptext = s
+		b.setPrimarySelection(src)
 		return
 	}
 	c.data = nil
@@ -185,18 +186,9 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 	for _, m := range textMimes {
 		src.Offer(m)
 	}
-	src.OnSend = func(_ string, fd int) { serve(fd, s) }
-	src.OnCancelled = func() {
-		src.Destroy()
-		if c.src == src {
-			c.src = nil
-		}
-	}
-	if c.src != nil {
-		c.src.Destroy()
-	}
-	c.src, c.text = src, s
-	c.dev.SetSelection(src, b.serial)
+	src.OnSend = func(mime string, fd int) { serveText(mime, fd, s) }
+	c.text = s
+	b.setSelection(src)
 }
 
 func (b *wlBackend) clipboard(primary bool) (string, bool) {
@@ -213,7 +205,7 @@ func (b *wlBackend) clipboard(primary bool) (string, bool) {
 			return "", false
 		}
 		data, err := b.receive(func(fd int) error { return c.poffer.Receive(mime, fd) })
-		return string(data), err == nil
+		return textFrom(mime, data), err == nil
 	}
 	if c.src != nil || c.dev == nil {
 		if c.data != nil {
@@ -230,7 +222,21 @@ func (b *wlBackend) clipboard(primary bool) (string, bool) {
 		return "", false
 	}
 	data, err := b.receive(func(fd int) error { return c.offer.Receive(mime, fd) })
-	return string(data), err == nil
+	return textFrom(mime, data), err == nil
+}
+
+// textFrom turns what the owner sent as mime, one of textMimes, into
+// UTF-8: STRING is Latin-1 (ICCCM), the others should be UTF-8 already,
+// and bytes that are not become U+FFFD, as on X11.
+func textFrom(mime string, data []byte) string {
+	if mime == "STRING" {
+		r := make([]rune, len(data))
+		for i, c := range data {
+			r[i] = rune(c)
+		}
+		return string(r)
+	}
+	return strings.ToValidUTF8(string(data), "\uFFFD")
 }
 
 func pickMime(have, want []string) string {

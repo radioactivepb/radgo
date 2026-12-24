@@ -203,6 +203,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 			x.vorbis.Reset()
 		}
 		x.gran = noGran
+		x.lost, x.seq = false, -1
 		x.begin = false
 		x.resume = x == s
 	}

@@ -26,7 +26,9 @@ A RoleListItem's Row and Rows are its place in its list, from 1, and the list's 
 
 Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
 
-Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree or table also has its first and last row, where that cursor can jump to. A List whose rows are widgets has only those in view.
+Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems its rows are the widgets alone.
+
+The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are stays a list.
 
 ### Opening and the context
 
@@ -305,8 +307,9 @@ type Node struct {
     // Row is which row of a list, tree or table the node is, from 1, and
     // Rows how many there are, also counting those with no node because
     // they are out of view; 0 when not known. The macOS adapter uses them
-    // for trees and tables, and the Windows and Linux adapters give a
-    // list item's as its position in the list. Experimental: new in 0.5.
+    // for trees, tables and lists (see "Scrolling and tables"), and the
+    // Windows and Linux adapters give a list item's as its position in the
+    // list. Experimental: new in 0.5.
     Row, Rows int
 
     // Refuses are the requests this node can't carry out although its

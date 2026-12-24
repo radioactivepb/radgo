@@ -415,6 +415,8 @@ func SystemFonts(weight int) ([]*Font, error)
 
 SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage and one for each further script that an installed font has, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
 
+Chinese, Japanese and Korean readers get the shapes of Han characters of their own region, by the languages of the system's settings (the locale's variables on Linux).
+
 <a name="Font.ColorGlyphBounds"></a>
 ### func (\*Font) ColorGlyphBounds
 

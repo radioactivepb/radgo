@@ -199,6 +199,8 @@ type List struct {
 	dragPos   gfx.Point
 	stopAuto  func()
 
+	byNode bool // a Tree's rows: a move reaches them through Refresh
+
 	// clickRow is the row of the press being handled, or -1: OnSelect
 	// may move or remove it before the press clicks or activates it.
 	clickRow int
@@ -233,6 +235,7 @@ func (l *List) SetCount(n int) {
 		l.finishDrag(false)
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
+		l.dnd.held.forget(l.count, n)
 	}
 	l.clickLost += l.count - n
 	l.resize(n)
@@ -263,13 +266,14 @@ func (l *List) replaceRows(n int, now func(int) int) {
 		slices.Sort(rows)
 		l.dnd.outRows = rows
 	}
+	l.dnd.held.follow(l.count, n, now)
 	l.resize(n)
 }
 
-// holdsRows reports whether a press or a drag names rows by number,
+// holdsRows reports whether a press, a drag or a waiting drop names rows by number,
 // which replaceRows has to follow.
 func (l *List) holdsRows() bool {
-	return l.pressRow >= 0 || l.clickRow >= 0 || l.dnd.outRows != nil
+	return l.pressRow >= 0 || l.clickRow >= 0 || l.dnd.outRows != nil || l.dnd.held.d != nil
 }
 
 // rowsNow returns, for rows that showed was and now show is, where the
@@ -1031,6 +1035,15 @@ func (l *List) move(rows []int, to int) {
 		}
 	}
 	start := to - before
+	// The place of a waiting drop moves with its row, before OnMove may
+	// set the rows anew. A Tree's follows its node in Refresh instead.
+	if h := &l.dnd.held; h.d != nil && h.at.Index < l.count && !l.byNode && (l.OnMove != nil || l.moveHook != nil) {
+		order := make([]int, l.count)
+		for i := range order {
+			order[i] = i
+		}
+		h.at.Index = slices.Index(MoveRows(order, rows, to), h.at.Index)
+	}
 	if l.moveHook != nil {
 		l.moveHook(rows, to)
 	}

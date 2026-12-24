@@ -112,6 +112,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 		}
 		return out
 	}
+	t.byNode = true
 	t.followHook = func(rows []int, to, _ int) func() (int, bool) { return t.followMove(rows, to) }
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {

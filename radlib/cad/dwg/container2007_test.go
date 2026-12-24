@@ -232,6 +232,18 @@ func le64s(p []byte, vs ...uint64) []byte {
 	return p
 }
 
+// sysPage2007 makes a system page of size bytes (§5.3) and returns the
+// compressed size, the factor and the two CRCs with it.
+func sysPage2007(data []byte, size int) (p []byte, comp, factor, crcComp, crcData uint64) {
+	c := pack7(data)
+	padded := append(bytes.Clone(c), make([]byte, -len(c)&7)...)
+	factor = uint64(size / rsCodeword * rsSystemK / len(padded))
+	all := bytes.Repeat(padded, int(factor))
+	p = interleave(all, (len(all)+rsSystemK-1)/rsSystemK, rsSystemK)
+	return append(p, make([]byte, size-len(p))...), uint64(len(c)),
+		factor, crc64(crcSeed1(0, len(c)), c, true), crc64(crcSeed1(0, len(data)), data, true)
+}
+
 // build2007 makes an R2007 file of the sections (§5.2-§5.4): the page map
 // first, as number 1, then the pages of the sections, then the section map.
 func build2007(secs []sec2007) []byte {
@@ -267,17 +279,6 @@ func build2007(secs []sec2007) []byte {
 		sm = append(append(sm, make([]byte, min(n, 2))...), list...)
 	}
 
-	// system makes a system page (§5.3) and returns the compressed size,
-	// the factor and the two CRCs with it.
-	system := func(data []byte, size int) (p []byte, comp, factor, crcComp, crcData uint64) {
-		c := pack7(data)
-		padded := append(bytes.Clone(c), make([]byte, -len(c)&7)...)
-		factor = uint64(size / rsCodeword * rsSystemK / len(padded))
-		all := bytes.Repeat(padded, int(factor))
-		p = interleave(all, (len(all)+rsSystemK-1)/rsSystemK, rsSystemK)
-		return append(p, make([]byte, size-len(p))...), uint64(len(c)),
-			factor, crc64(crcSeed1(0, len(c)), c, true), crc64(crcSeed1(0, len(data)), data, true)
-	}
 	smID := len(pages) + 2
 	smSize := sysPageSize(len(sm))
 	pmSize := sysPageSize(16 * (len(pages) + 2))
@@ -289,7 +290,7 @@ func build2007(secs []sec2007) []byte {
 
 	h := make([]byte, header2007Size)
 	put := func(at int, v uint64) { binary.LittleEndian.PutUint64(h[at:], v) }
-	pmPage, comp, factor, crcComp, crcData := system(pm, pmSize)
+	pmPage, comp, factor, crcComp, crcData := sysPage2007(pm, pmSize)
 	put(0x00, 0x70)
 	put(0x10, crcComp)
 	put(0x18, factor)
@@ -299,7 +300,7 @@ func build2007(secs []sec2007) []byte {
 	put(0x60, uint64(len(pages)+2))
 	put(0x68, uint64(smID))
 	put(0x80, crcData)
-	smPage, comp, factor, crcComp, crcData := system(sm, smSize)
+	smPage, comp, factor, crcComp, crcData := sysPage2007(sm, smSize)
 	put(0xA0, uint64(len(secs)))
 	put(0xA8, crcData)
 	put(0xB0, comp)
@@ -494,26 +495,108 @@ func TestContainer2007Corrupt(t *testing.T) {
 	}
 }
 
+// FuzzOpen2007 makes a file of the page map pm, the section map sm and data
+// for the pages, with the header, the sizes and all CRCs right, so that what
+// it changes reaches the code behind them. A last change goes to a field
+// of the file header data. The inputs are small: with a whole file of 15 KB
+// Go's fuzzer spent its time on making that smaller.
 func FuzzOpen2007(f *testing.F) {
-	good := build2007(sections2007()[:5])
-	f.Add(good)
-	f.Add(good[:pages2007At])
-	f.Add(build2007([]sec2007{{name: secHeader, data: []byte("header"), pageSize: 0x800, encoding: 4}}))
-	f.Fuzz(func(t *testing.T, b []byte) {
-		const max = 4 << 20
+
+	noise := bytes.Repeat([]byte("noise"), 13)
+	text := lz7Compress(bytes.Repeat([]byte("text"), 30))
+	entry := func(p []byte, at, id, full, comp int) []byte {
+		return le64s(p, uint64(at), 0, uint64(id), uint64(full), uint64(comp), 0, 0)
+	}
+	head := func(p []byte, size int, enc uint64, name string, count int) []byte {
+		p = le64s(p, uint64(size), 0x400, 0, 0, uint64(2*len(name)), 0, enc, uint64(count))
+		for _, c := range name {
+			p = append(p, byte(c), 0)
+		}
+		return p
+	}
+	pm := le64s(nil, 0x400, 1, 0x400, 2, 0x100, 3, 0x20, ^uint64(3), 0x100, 5)
+	sm := entry(head(nil, 65, 1, "A", 1), 0, 3, 65, 65)
+	sm = entry(head(sm, 0x90, 4, "B", 1), 8, 5, 120, len(text))
+	data := make([]byte, 0x220)
+	copy(data, noise)
+	copy(data[0x120:], interleave(text, 1, rsDataK))
+	f.Add(pm, sm, data, uint8(0), uint64(0))
+	f.Add(pm, sm[:len(sm)-56], data[:65], uint8(0x18/8), uint64(1)<<40)
+	f.Fuzz(func(t *testing.T, pm, sm, data []byte, field uint8, change uint64) {
+		if len(pm) == 0 || len(sm) == 0 || sysPageSize(len(pm)) > 0x400 || sysPageSize(len(sm)) > 0x400 {
+			return
+		}
+		h := make([]byte, header2007Size)
+		put := func(at int, v uint64) { binary.LittleEndian.PutUint64(h[at:], v) }
+		b := append([]byte("AC1021"), make([]byte, pages2007At-6)...)
+		p, comp, factor, crcComp, crcData := sysPage2007(pm, 0x400)
+		b = append(b, p...)
+		put(0x10, crcComp)
+		put(0x18, factor)
+		put(0x50, comp)
+		put(0x58, uint64(len(pm)))
+		put(0x80, crcData)
+		p, comp, factor, crcComp, crcData = sysPage2007(sm, 0x400)
+		b = append(append(b, p...), data...)
+		put(0xA8, crcData)
+		put(0xB0, comp)
+		put(0xC0, 2)
+		put(0xC8, uint64(len(sm)))
+		put(0xD0, crcComp)
+		put(0xD8, factor)
+		at := int(field) % (0x108 / 8) * 8
+		put(at, le64(h[at:])^change)
+		put(0x108, crc64(crcSeed2(0, len(h)), h, false))
+		b = putHeader2007(b, h)
+
+		const max = 1 << 20
+		check := func(err error) {
+			if err != nil && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("unexpected error %v", err)
+			}
+		}
 		c, err := open2007(b, max)
-		if err != nil {
+		if check(err); err != nil {
 			return
 		}
 		total := 0
 		for _, name := range c.order {
-			d, _ := c.section(name)
-			total += len(d)
+			c.fixCRCs(c.secs[name])
+			d, err := c.section(name)
+			check(err)
+			if total += len(d); err == nil && uint64(len(d)) != c.secs[name].size {
+				t.Fatalf("section %q has %d bytes, not %d", name, len(d), c.secs[name].size)
+			}
 		}
 		if total > max {
 			t.Fatalf("%d bytes from a limit of %d", total, max)
 		}
 	})
+}
+
+// fixCRCs sets the CRC and the checksum of each page of s that has the data
+// its entry says.
+func (c *reader2007) fixCRCs(s *section2007) {
+	s.list = bytes.Clone(s.list)
+	for l := s.list; len(l) > 0; l = l[56:] {
+		p := c.pages[int64(le64(l[0x10:]))]
+		full, comp, data := le64(l[0x18:]), le64(l[0x20:]), c.b[p[0]:p[0]+p[1]]
+		if comp > uint64(len(data)) || full > 1<<16 {
+			continue
+		}
+		if s.encoding == 4 {
+			data = deinterleave(data, len(data)/rsCodeword, rsDataK)
+			if comp > uint64(len(data)) {
+				continue
+			}
+		}
+		data = data[:comp]
+		binary.LittleEndian.PutUint64(l[0x30:], crc64(crcSeed1(c.seed, len(data)), data, true))
+		if comp < full {
+			data, _ = lz7Decompress(nil, data, int(full))
+		}
+		binary.LittleEndian.PutUint64(l[0x28:], uint64(checksum2007(c.seed, data)))
+	}
 }
 
 func FuzzLZ7(f *testing.F) {

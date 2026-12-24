@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // An entry is a dictionary word (Hunspell's hentry).
@@ -88,6 +89,9 @@ type Dictionary struct {
 	langWithDash       bool
 	sugNgram, sugCpd   int // MAXNGRAMSUGS and MAXCOMPOUNDSUGS in effect
 
+	// scripts are those of the words' letters (Misspellings).
+	scripts []*unicode.RangeTable
+
 	// Words.
 	words     map[string][]*entry
 	all       []*entry
@@ -149,6 +153,9 @@ func Load(aff, dic []byte) (*Dictionary, error) {
 	d.setupSuggest()
 	if err := d.loadDic(splitLines(string(dic))); err != nil {
 		return nil, err
+	}
+	for w := range d.words {
+		d.noteScripts(d.cs.decode(w))
 	}
 	return d, nil
 }

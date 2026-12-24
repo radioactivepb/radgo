@@ -634,3 +634,57 @@ func TestCodeEditorCompletionProgramRangeEnd(t *testing.T) {
 		t.Errorf("got %q, want %q", c.Text(), "food()")
 	}
 }
+
+// An editor that leaves the tree with its list open, as when Go to
+// Definition shows another file, takes the list with it: neither the next
+// frame nor moving its caret panics.
+func TestCodeEditorCompletionDetached(t *testing.T) {
+	c, r := codeCompOpen(t)
+	r.SetContent(NewCodeEditor())
+	if c.comp != nil || len(r.layers) != 0 {
+		t.Errorf("list open %v, %d layers left", c.comp != nil, len(r.layers))
+	}
+	c.Select(9, 9)
+	c.SelectAll()
+	c.GoToLine(1)
+	r.Frame()
+	r.SetContent(c)
+	r.Frame()
+	if c.comp != nil {
+		t.Error("the list came back")
+	}
+}
+
+// A range that reaches past the caret does not take in a line break, or a
+// program's text, put inside it while the answer is on its way.
+func TestCodeEditorCompletionRangeBroken(t *testing.T) {
+	for _, m := range []struct {
+		name string
+		do   func(c *CodeEditor, r *Root)
+		want string
+	}{
+		{"Enter and back", func(c *CodeEditor, r *Root) {
+			press(r, window.KeyEnter, 0)
+			press(r, window.KeyLeft, 0)
+		}, "food\nbar"},
+		{"program", func(c *CodeEditor, r *Root) { c.Replace(4, 4, "XY") }, "foodbXYar"},
+		{"program at the caret", func(c *CodeEditor, r *Root) {
+			c.Replace(3, 3, "()")
+			c.Select(3, 3)
+		}, "food()bar"},
+	} {
+		c, r, _ := newTestCode(t, "foobar")
+		c.OnComplete = func(int) []CompletionItem { return nil }
+		c.Select(3, 3)
+		c.Complete()
+		m.do(c, r)
+		c.ShowCompletions(3, []CompletionItem{{Label: "food", HasRange: true, Start: 0, End: 6}})
+		if c.comp == nil {
+			t.Errorf("%s: no list", m.name)
+		}
+		press(r, window.KeyEnter, 0)
+		if c.Text() != m.want {
+			t.Errorf("%s: got %q, want %q", m.name, c.Text(), m.want)
+		}
+	}
+}

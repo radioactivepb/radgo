@@ -282,8 +282,9 @@ func (c *CodeEditor) CloseCompletions() {
 		return
 	}
 	c.comp = nil
-	if cp.layer != nil && c.root != nil {
-		c.root.Pop(cp.layer)
+	// The list's own Root: the editor has none in detachHook.
+	if r := cp.list.root; cp.layer != nil && r != nil {
+		r.Pop(cp.layer)
 	}
 }
 
@@ -339,8 +340,8 @@ type codeChange struct {
 // inserted right before it, staying at the word's start. End does not
 // take in what a program inserts at it. ok is false when a change
 // replaced text across either end, or the whole range, or deleted all
-// of a range that was not empty, so the range no longer means
-// anything.
+// of a range that was not empty, or when a line break, or any text of a
+// program's, was put inside it, so the range no longer means anything.
 func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 	startAfter, after, empty := start < a.off, end > a.off, start == end
 	for _, ch := range a.changes {
@@ -350,6 +351,10 @@ func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 				ch.Inserted > 0 && ch.Off <= start && end <= cut && start < end {
 				return 0, 0, false
 			}
+		}
+		if ch.Inserted > 0 && (!ch.own || ch.InsertedLines > 0) && ch.Off < end &&
+			(start < ch.Off || start == ch.Off && !startAfter) {
+			return 0, 0, false
 		}
 		start = codeAdjust(start, ch.Change, startAfter && ch.Removed == 0)
 		end = codeAdjust(end, ch.Change, after && ch.own)

@@ -36,6 +36,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget, apps/notes (#214): with `SingleInstance`, a later launch no longer exits in silence when the running copy's window is hung, which lost the file once that copy was ended. `RunApp` now returns an error after 30 seconds (Notes prints it and ends), and the later launch takes over if the hung copy ends before that. A `Call` without a deadline to a hung RadUI app now waits until that app ends.
 
 - text (#260): text in a script that none of the usual fallback fonts has is drawn with an installed font that has it, on Linux the one the system's own settings name for the script. Myanmar, Bengali, Tamil, Ethiopic, Tibetan and other scripts drew as boxes on Linux even where fonts for them were installed.
+- text, widget (#227, macOS), **look change**: the default font is San Francisco, the font of macOS itself, instead of Helvetica Neue, with the letter shapes and spacing the system uses at each size. Text is a little wider or narrower than in 0.4, so a layout with fixed widths may need a look. A PDF exported with this font has its text as shapes with selectable text over them, since a variable font cannot be embedded. New, Experimental `Catalog.Family(name, weight, italic)` gives another family with the usual fallbacks, such as "Helvetica Neue" for the look of 0.4.
+- text (#271, macOS): other scripts are drawn with the fonts macOS uses for them (San Francisco for Arabic, Hebrew, Armenian, Georgian and the scripts of India, Hiragino Sans GB for simplified Chinese). Arial Unicode MS drew 18 of them; it now draws only what no other font has.
 
 ## 0.4.1 (2026-12-23)
 

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/text"
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
 
-A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight.
+A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size.
 
 ### When to use it
 
@@ -36,7 +36,7 @@ Colour fonts (emoji) draw through the Renderer like any text. An app that places
 The Renderer has two effects for text in one colour. Gamma\-correct coverage adjusts each glyph mask for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Stem darkening emboldens glyphs below 18 device pixels per em by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more). By default text gets what comes closest to the system's own, on macOS with a third effect, wider strokes, in place of those two:
 
 - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35% for white text, at most 0.69 device pixels, as AppKit does, and no gamma correction.
-- Windows: 60% of the gamma correction for light text; dark text is drawn plain.
+- Windows: a gamma correction measured from Windows' own text, which makes light text heavier and dark text slightly lighter. Hinted letters have no horizontal stroke thinner than a pixel.
 - Linux and the BSDs: both for dark text, neither for light text.
 
 Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
@@ -97,6 +97,7 @@ func main() {
 - [type Align](<#Align>)
 - [type Catalog](<#Catalog>)
   - [func ScanFonts() \*Catalog](<#ScanFonts>)
+  - [func (c \*Catalog) Family(name string, weight int, italic bool) ([]\*Font, error)](<#Catalog.Family>)
   - [func (c \*Catalog) Monospace(weight int) ([]\*Font, error)](<#Catalog.Monospace>)
   - [func (c \*Catalog) UI(weight int) ([]\*Font, error)](<#Catalog.UI>)
   - [func (c \*Catalog) UIItalic(weight int) ([]\*Font, error)](<#Catalog.UIItalic>)
@@ -214,6 +215,17 @@ func ScanFonts() *Catalog
 
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
 
+<a name="Catalog.Family"></a>
+### func (\*Catalog) Family
+
+```go
+func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
+```
+
+Family returns the installed family name, in the style closest to weight and italic, then the same fallbacks as UI. It returns an error when the family is not installed or cannot be parsed.
+
+Experimental: new in 0.5.
+
 <a name="Catalog.Monospace"></a>
 ### func (\*Catalog) Monospace
 
@@ -234,6 +246,8 @@ func (c *Catalog) UI(weight int) ([]*Font, error)
 
 UI returns the default sans\-serif UI font closest to weight, then fallbacks, as SystemFonts does. weight is the CSS weight (400 regular, 700 bold). Repeated calls share the parsed fonts. It returns an error when the scan found no fonts or none could be parsed; a font file that cannot be parsed is skipped.
 
+On macOS the UI font is San Francisco, which a Face fits to its size as the system does; Helvetica Neue is the first fallback. For the text of radui 0.4 use Family("Helvetica Neue", weight, false).
+
 <a name="Catalog.UIItalic"></a>
 ### func (\*Catalog) UIItalic
 
@@ -246,7 +260,7 @@ UIItalic is UI for the italic style: the default sans\-serif font's italic close
 <a name="ColorRange"></a>
 ## type ColorRange
 
-ColorRange is a colour for bytes \[Start, End\) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
+ColorRange is a colour for bytes [Start, End) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
 
 ```go
 type ColorRange struct {
@@ -399,7 +413,7 @@ ParseCollection parses font i of a collection (.ttc/.otc). A plain font file is 
 func SystemFonts(weight int) ([]*Font, error)
 ```
 
-SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
+SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage and one for each further script that an installed font has, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
 
 <a name="Font.ColorGlyphBounds"></a>
 ### func (\*Font) ColorGlyphBounds
@@ -848,8 +862,8 @@ type Renderer struct {
     //
     // While neither NoGamma nor NoStemDarkening is set, the system
     // decides who gets which: on Linux and the BSDs light text gets
-    // neither, on Windows light text gets a softer gamma correction and
-    // dark text none, and nothing stem darkening, and on macOS strokes
+    // neither, on Windows text gets Windows' own correction and no stem
+    // darkening, and on macOS strokes
     // are widened as AppKit does instead of both. Setting one of the two
     // leaves the other on for every colour, so set both for plain text.
     NoGamma bool

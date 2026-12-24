@@ -3,6 +3,7 @@ package text
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -31,21 +32,21 @@ var fallbackScripts = []script{
 	{"dv", "ހށނރަ", []string{"Noto Sans Thaana", "MV Boli"}},
 	{"nqo", "ߊߋߌߐߓ", []string{"Noto Sans NKo", "Ebrima"}},
 	{"hi", "अकखगि्", nil},
-	{"bn", "অকখগি্", []string{"Kohinoor Bangla", "Bangla Sangam MN", "Nirmala UI", "Noto Sans Bengali"}},
-	{"pa", "ਅਕਖਗਿ੍", []string{"Mukta Mahee", "Gurmukhi Sangam MN", "Nirmala UI", "Noto Sans Gurmukhi"}},
-	{"gu", "અકખગિ્", []string{"Kohinoor Gujarati", "Gujarati Sangam MN", "Nirmala UI", "Noto Sans Gujarati"}},
-	{"or", "ଅକଖଗି୍", []string{"Noto Sans Oriya", "Oriya Sangam MN", "Nirmala UI"}},
-	{"ta", "அகஙசி்", []string{"Tamil Sangam MN", "Nirmala UI", "Noto Sans Tamil"}},
-	{"te", "అకఖగి్", []string{"Kohinoor Telugu", "Telugu Sangam MN", "Nirmala UI", "Noto Sans Telugu"}},
-	{"kn", "ಅಕಖಗಿ್", []string{"Noto Sans Kannada", "Kannada Sangam MN", "Nirmala UI"}},
-	{"ml", "അകഖഗി്", []string{"Malayalam Sangam MN", "Nirmala UI", "Noto Sans Malayalam"}},
+	{"bn", "অকখগি্", []string{".SF Bangla", "Kohinoor Bangla", "Bangla Sangam MN", "Nirmala UI", "Noto Sans Bengali"}},
+	{"pa", "ਅਕਖਗਿ੍", []string{".SF Gurmukhi", "Mukta Mahee", "Gurmukhi Sangam MN", "Nirmala UI", "Noto Sans Gurmukhi"}},
+	{"gu", "અકખગિ્", []string{".SF Gujarati", "Kohinoor Gujarati", "Gujarati Sangam MN", "Nirmala UI", "Noto Sans Gujarati"}},
+	{"or", "ଅକଖଗି୍", []string{".SF Odia", "Noto Sans Oriya", "Oriya Sangam MN", "Nirmala UI"}},
+	{"ta", "அகஙசி்", []string{".SF Tamil", "Tamil Sangam MN", "Nirmala UI", "Noto Sans Tamil"}},
+	{"te", "అకఖగి్", []string{".SF Telugu", "Kohinoor Telugu", "Telugu Sangam MN", "Nirmala UI", "Noto Sans Telugu"}},
+	{"kn", "ಅಕಖಗಿ್", []string{".SF Kannada", "Noto Sans Kannada", "Kannada Sangam MN", "Nirmala UI"}},
+	{"ml", "അകഖഗി്", []string{".SF Malayalam", "Malayalam Sangam MN", "Nirmala UI", "Noto Sans Malayalam"}},
 	{"si", "අකගචි්", []string{"Sinhala Sangam MN", "Nirmala UI", "Noto Sans Sinhala"}},
 	{"th", "กขคงิ", nil},
 	{"lo", "ກຂຄງິ", nil},
 	{"km", "កខគងិ្", nil},
 	{"my", "ကခဂငိ်", []string{"Noto Sans Myanmar"}},
-	{"bo", "ཀཁགངིྐ", []string{"Kailasa", "Kokonor", "Microsoft Himalaya", "Noto Serif Tibetan"}},
-	{"am", "ሀለመሰረ", []string{"Kefa", "Ebrima", "Noto Sans Ethiopic"}},
+	{"bo", "ཀཁགངིྐ", []string{"Kokonor", "Kailasa", "Microsoft Himalaya", "Noto Serif Tibetan"}},
+	{"am", "ሀለመሰረ", []string{"Kefa III", "Kefa", "Ebrima", "Noto Sans Ethiopic"}},
 	{"chr", "ᎠᎡᎢᎣᎤ", []string{"Galvji", "Plantagenet Cherokee", "Gadugi", "Noto Sans Cherokee"}},
 	{"iu", "ᐃᐅᐊᐱᐳ", []string{"Euphemia UCAS", "Gadugi", "Noto Sans Canadian Aboriginal"}},
 	{"ber-ma", "ⴰⴱⴳⴷⴻ", []string{"Noto Sans Tifinagh", "Ebrima"}},
@@ -95,7 +96,7 @@ func (c *Catalog) scriptFonts(fonts []*Font, weight int) []*Font {
 // scriptFont returns the installed font closest to weight to draw sc
 // with. On Linux the fonts the system's configuration names for the
 // language come first, as `fc-match sans-serif:lang=...` picks them, then
-// sc.families, then any font that has the letters.
+// sc.families, then any font that has the letters, but never lastFamily.
 func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 	fam, known := c.scripts[sc.lang]
 	if known && fam == "" {
@@ -109,7 +110,9 @@ func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 		c.scripts = map[string]string{}
 	}
 	if c.index == nil {
-		c.index = sysfont.NewIndex(c.all, nil)
+		c.index = sysfont.NewIndex(slices.DeleteFunc(slices.Clone(c.all), func(f sysfont.Font) bool {
+			return strings.EqualFold(f.Family, lastFamily) // loadStyle adds it
+		}), nil)
 	}
 	index := c.index
 	var bad []sysfont.Font

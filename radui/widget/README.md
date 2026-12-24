@@ -9354,7 +9354,7 @@ type DropTarget interface {
 <a name="Dropdown"></a>
 ## type Dropdown
 
-Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. Validate and SetError show an error or warning under the box, as on a TextField.
+Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. A choice too wide for the box is cut with an ellipsis. Validate and SetError show an error or warning under the box, as on a TextField.
 
 ```go
 type Dropdown struct {

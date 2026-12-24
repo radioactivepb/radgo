@@ -2,6 +2,7 @@ package widget
 
 import (
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -322,8 +323,9 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 // Dropdown shows the chosen option and opens a menu of all options when
 // clicked (or with Space, Enter, or Alt+Down). Make one with
 // NewDropdown. In a right-to-left layout (Base.Direction) the choice is
-// at the right and the arrow at the left. Validate and SetError show an
-// error or warning under the box, as on a TextField.
+// at the right and the arrow at the left. A choice too wide for the box
+// is cut with an ellipsis. Validate and SetError show an error or
+// warning under the box, as on a TextField.
 type Dropdown struct {
 	Button
 	options []string
@@ -446,12 +448,12 @@ func (d *Dropdown) Paint(p *Painter) {
 	th := p.Theme
 	saved := d.lay
 	d.lay = nil
-	text := d.text
+	choice := d.text
 	d.text = ""
 	box := d.Bounds()
 	box.H = d.boxH()
 	d.Button.paintIn(p, box)
-	d.text = text
+	d.text = choice
 	d.lay = saved
 	col := th.Text
 	if d.Disabled() {
@@ -461,12 +463,14 @@ func (d *Dropdown) Paint(p *Painter) {
 	}
 	d.vmsg.paint(p, &d.Base, box.H, th.Padding)
 	y := (box.H - th.Body().Metrics().LineHeight()) / 2
+	// A choice too wide for the box ends in an ellipsis before the arrow.
+	lay := th.Body().Layout(d.text, text.Options{Align: text.AlignLeft, MaxWidth: max(1, d.rect.W-2*th.Padding-9), Truncate: true})
 	tx, cx := th.Padding, d.rect.W-th.Padding-3
 	if d.rtl() {
 		// The choice at the right (the start), the arrow at the left.
-		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
+		tx, cx = d.rect.W-th.Padding-th.Body().Advance(lay.Text), th.Padding+3
 	}
-	p.DrawText(th.Body(), d.text, tx, y, col)
+	p.DrawLayout(lay, tx, y, col)
 	p.Chevron(cx, box.H/2, 8, 1, 1.5, th.TextMuted)
 }
 

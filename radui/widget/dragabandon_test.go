@@ -3,6 +3,7 @@ package widget
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
@@ -22,6 +23,8 @@ func TestBeginDragAfterUnansweredDrop(t *testing.T) {
 		}}
 	}
 	r, host := dnd235Root(t, 300, 300, a)
+	now := time.Unix(1000, 0)
+	r.clock = func() time.Time { return now }
 	r.OnEvent = func(ev window.Event) { ended = append(ended, "event") }
 	from := dnd235Row(a, 3, 0.5)
 	out := gfx.Point{X: 600, Y: from.Y}
@@ -30,7 +33,15 @@ func TestBeginDragAfterUnansweredDrop(t *testing.T) {
 		t.Fatal("the first drag was not handed to the desktop")
 	}
 
+	// A press in the same batch, as a busy app gets it: the end may come yet.
+	name = "early"
+	dnd235Drag(r, from, out, 0, true)
+	if len(host.started) != 1 || r.drag == nil || r.drag.Label != "first" || len(ended) != 0 {
+		t.Fatalf("a press right behind the release ended the first drag: %q", ended)
+	}
+
 	// The button is up again somewhere else, and no end comes.
+	now = now.Add(2 * time.Second)
 	name = "second"
 	dnd235Drag(r, from, out, 0, false)
 	if len(host.started) != 2 || r.drag == nil || r.drag.Label != "second" || !r.drag.out {
@@ -88,5 +99,67 @@ func TestBeginDragWhileOneRuns(t *testing.T) {
 	d := &Drag{OnEnd: func(window.DragAction) { n++ }}
 	if !r.BeginDrag(d) || r.BeginDrag(&Drag{}) || r.drag != d || n != 0 {
 		t.Errorf("a second BeginDrag took the first one's place (OnEnd %d)", n)
+	}
+}
+
+// A move that this process has taken, whose end is still to come, is not
+// ended for the next drag: the source deletes the rows then, and the next
+// drag would hold the old row numbers.
+func TestBeginDragWaitsForAMovesEnd(t *testing.T) {
+	r, ended := dragOut331(t)
+	now := time.Now().Add(time.Minute)
+	r.clock = func() time.Time { return now }
+	r.drag.dropped, r.drag.done = true, window.DragMove // window B's DropDrop
+	r.buttons = 1
+	if r.BeginDrag(&Drag{}) || len(*ended) != 0 {
+		t.Fatalf("the next drag did not wait: OnEnd %v", *ended)
+	}
+	r.Handle(window.DragEndEvent{Action: window.DragMove})
+	if !slices.Equal(*ended, []window.DragAction{window.DragMove}) || !r.BeginDrag(&Drag{}) {
+		t.Errorf("after the end: OnEnd %v", *ended)
+	}
+}
+
+type loopDrag209Host struct{ *closeDrag331Host }
+
+func (h loopDrag209Host) hostClosed() bool      { return h.closed }
+func (h loopDrag209Host) postLoop(window.Event) {}
+
+// OnEnd of the abandoned drag may close the window; no drag begins then.
+func TestBeginDragOldOnEndCloses(t *testing.T) {
+	a, _ := dnd235Lists(10)
+	host := &closeDrag331Host{dnd235Host: &dnd235Host{testHost: newTestHost(300, 300)}}
+	r := NewRoot(loopDrag209Host{host}, testTheme(t, Light))
+	a.OnDragStart = func(rows []int) *Drag {
+		return &Drag{OnEnd: func(window.DragAction) { host.closed = true }}
+	}
+	r.SetContent(a)
+	r.Layout()
+	from := dnd235Row(a, 3, 0.5)
+	dnd235Drag(r, from, gfx.Point{X: 600, Y: from.Y}, 0, false)
+	now := time.Now().Add(time.Minute)
+	r.clock = func() time.Time { return now }
+	r.buttons = 1
+	if r.BeginDrag(&Drag{}) || !host.closed || r.drag != nil {
+		t.Error("a drag began in the closed window")
+	}
+}
+
+// A Reorderable list still reorders after a drag of it got no answer.
+func TestReorderAfterUnansweredDrop(t *testing.T) {
+	a, _ := dnd235Lists(10)
+	a.Reorderable = true
+	moves := 0
+	a.OnMove = func(rows []int, to int) { moves++ }
+	a.OnDragStart = func(rows []int) *Drag { return &Drag{} }
+	r, _ := dnd235Root(t, 300, 300, a)
+	now := time.Unix(1000, 0)
+	r.clock = func() time.Time { return now }
+	from := dnd235Row(a, 3, 0.5)
+	dnd235Drag(r, from, gfx.Point{X: 600, Y: from.Y}, 0, false)
+	now = now.Add(2 * time.Second)
+	dnd235Drag(r, from, dnd235Row(a, 6, 0.9), 0, true)
+	if moves != 1 {
+		t.Errorf("%d moves within the list, want 1", moves)
 	}
 }

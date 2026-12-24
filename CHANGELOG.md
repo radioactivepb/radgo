@@ -18,7 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
-- widget (#209): a drop on a program that never answers no longer blocks further drags from the window on Wayland. The next `Root.BeginDrag` ends the old drag, whose `OnEnd` gets `DragNone`. The end of an earlier drag, also of a raw `Root.StartDrag`, no longer ends the one that runs by then.
+- widget (#209): a drop on a program that never answers no longer blocks further drags from the window (on Wayland for good, on X11 for up to 10 s). The next `Root.BeginDrag`, a second or more after the old drag left the window, ends that one; its `OnEnd` gets `DragNone`. The end of an earlier drag, also of a raw `Root.StartDrag`, no longer ends the one that runs by then.
 
 ## 0.4.1 (2026-12-23)
 

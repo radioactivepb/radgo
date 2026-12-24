@@ -108,6 +108,17 @@ func Kernel(sigma float64, mask bool) (f int, weights []float32) {
 	return f, long
 }
 
+// Exact is Kernel with the blocks and boxes of gfx itself: it costs more
+// just above the sigmas at which Kernel begins to shrink, but the pixels are
+// gfx's to a level, however much a later step makes of a difference.
+func Exact(sigma float64) (f int, weights []float32) {
+	f, p, ok := Shrunk(sigma)
+	if !ok {
+		return 1, nil
+	}
+	return f, p.Weights()
+}
+
 // blockVar is the variance that averaging blocks of f x f pixels and
 // scaling them back up bilinearly add.
 func blockVar(f int) float64 {

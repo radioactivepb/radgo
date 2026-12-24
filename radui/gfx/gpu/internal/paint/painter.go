@@ -31,7 +31,8 @@ type Painter struct {
 	spare    []spare
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
-	dead     []device.Texture   // to be freed when no frame is open
+	dead     []spare            // to be freed when no open frame can use them
+	aged     uint64             // the clock when old shadows were last dropped
 	clock    uint64             // counts frames, and what is sent off in them
 
 	coverage atlas
@@ -100,8 +101,8 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	defer p.mu.Unlock()
 	delete(p.open, c)
 	p.settle(c, ok)
+	p.bury()
 	if len(p.open) == 0 {
-		p.bury()
 		p.unstick(&p.coverage)
 		p.unstick(&p.colours)
 	}
@@ -110,7 +111,8 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	p.freeSpares(old)
 	// Shadows that weren't drawn in them go too.
 	old = min(old, p.unused())
-	if p.shadows != 0 && p.clock%16 == 0 { // it looks at all pictures
+	if p.shadows != 0 && p.clock >= p.aged+16 { // it looks at all pictures
+		p.aged = p.clock
 		for k, x := range p.pictures {
 			if k.sigma != 0 && x.used < old {
 				p.forget(k).Free()
@@ -142,17 +144,22 @@ func (p *Painter) flushed(c *Canvas, ok bool) {
 	p.settle(c, ok)
 	p.clock++
 	p.open[c] = p.clock
-	if len(p.open) == 1 {
-		p.bury()
+	if c.holds != nil {
+		c.holds.used = p.clock
 	}
+	p.bury()
 }
 
 // bury frees the textures that waited for the frames that could use them.
 func (p *Painter) bury() {
-	for _, t := range p.dead {
-		t.Free()
-	}
-	p.dead = nil
+	unused := p.unused()
+	p.dead = slices.DeleteFunc(p.dead, func(s spare) bool {
+		if s.used >= unused {
+			return false
+		}
+		s.texture.Free()
+		return true
+	})
 }
 
 // unused returns the clock before which nothing was used by an open frame.
@@ -255,7 +262,7 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 		if x.by = nil; !ok || x.once {
 			// Another frame may use it, and have uploaded it for itself.
 			if t := p.forget(k); t != nil {
-				p.dead = append(p.dead, t)
+				p.dead = append(p.dead, spare{t, p.clock})
 			}
 		}
 	}
@@ -360,7 +367,7 @@ func (p *Painter) keep(c *Canvas, k pictureKey, t device.Texture, size image.Poi
 	x := p.pictures[k]
 	switch {
 	case x == nil:
-		to, err := p.newTexture(device.BGRA8, size.X, size.Y, true)
+		to, err := p.dev.NewTexture(device.BGRA8, size.X, size.Y, true)
 		if err != nil {
 			return // it is drawn all the same
 		}

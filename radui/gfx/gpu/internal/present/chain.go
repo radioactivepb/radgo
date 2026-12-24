@@ -14,6 +14,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
@@ -30,7 +31,7 @@ type Card interface {
 
 // ErrUnsupported means that this compositor and this card can't share
 // pictures. The CPU renderer is for such systems.
-var ErrUnsupported = errors.New("present: the compositor can't show pictures of this graphics card")
+var ErrUnsupported = fmt.Errorf("%w: the compositor can't show pictures of this graphics card", render.ErrUnsupported)
 
 // Display is what a compositor offers for showing a card's pictures.
 type Display struct {
@@ -498,16 +499,9 @@ func (c *Chain) stopWaiting() {
 	c.waiting = nil
 }
 
-// Part is a texture of which the part From shows at At in the surface.
-type Part struct {
-	Texture device.Texture
-	From    image.Rectangle
-	At      image.Point
-}
-
 // Copy adds the operations to f that make p show the parts, which cover the
 // surface, when only damage has changed since the last frame.
-func (c *Chain) Copy(f *device.Frame, p *Picture, damage []image.Rectangle, parts ...Part) {
+func (c *Chain) Copy(f *device.Frame, p *Picture, damage []image.Rectangle, parts ...device.Part) {
 	for _, q := range c.pictures {
 		for _, r := range damage {
 			q.spoil(r)

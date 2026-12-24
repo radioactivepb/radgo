@@ -10,11 +10,11 @@ import (
 // 2026-12-09): a zero limit means its default, and a negative one means
 // no limit. In v0.5.1 a negative limit meant its default.
 func TestReadLimitsNegativeUnlimited(t *testing.T) {
-	if got, want := readLimits(nil), (ReadOptions{DefaultMaxEntities, DefaultMaxVertices, DefaultMaxLineLength}); got != want {
+	if got, want := readLimits(nil), (ReadOptions{MaxEntities: DefaultMaxEntities, MaxVertices: DefaultMaxVertices, MaxLineLength: DefaultMaxLineLength}); got != want {
 		t.Errorf("zero: %+v, want %+v", got, want)
 	}
 	for _, v := range []int{-1, math.MinInt} {
-		if got, want := readLimits(&ReadOptions{v, v, v}), (ReadOptions{math.MaxInt, math.MaxInt, math.MaxInt}); got != want {
+		if got, want := readLimits(&ReadOptions{MaxEntities: v, MaxVertices: v, MaxLineLength: v}), (ReadOptions{MaxEntities: math.MaxInt, MaxVertices: math.MaxInt, MaxLineLength: math.MaxInt}); got != want {
 			t.Errorf("%d: %+v, want %+v", v, got, want)
 		}
 	}

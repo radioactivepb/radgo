@@ -145,13 +145,24 @@ func FuzzWrite(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		fuzzWrite(t, b, R2000)
 		fuzzWrite(t, b, R2004)
+		for _, v := range newerVersions {
+			fuzzWrite(t, b, v)
+		}
 	})
 }
 
 func fuzzWrite(t *testing.T, b []byte, v Version) {
 	d := fuzzDrawing(b)
 	var buf bytes.Buffer
-	if err := Write(&buf, d, &Options{Version: v}); err != nil {
+	write := func() error { return Write(&buf, d, &Options{Version: v}) }
+	if v >= r2007 { // which Write refuses
+		write = func() error {
+			b, err := build(d, v)
+			buf.Write(b)
+			return err
+		}
+	}
+	if err := write(); err != nil {
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatalf("unexpected error %v", err)
 		}

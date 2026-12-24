@@ -56,7 +56,15 @@ func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
 		case secObjects:
 			for _, h := range hs {
 				f.omap[h] = len(s.data)
-				o := appendMS(nil, uint32(len(objs[h])))
+				size := len(objs[h])
+				if f.ver >= r2010 { // the size of the handles comes before the data
+					_, k, err := readUMC(objs[h])
+					if err != nil {
+						t.Fatal(err)
+					}
+					size -= k
+				}
+				o := appendMS(nil, uint32(size))
 				o = append(o, objs[h]...)
 				crc := crc8(crcSeedSection, o)
 				s.data = append(s.data, append(o, byte(crc), byte(crc>>8))...)
@@ -73,7 +81,7 @@ func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
 			s.data = encodeObjectMap(locs)
 		}
 	}
-	b = mustContainer(t, secs)
+	b = mustContainerAs(t, secs, f.ver)
 	r := takeApart(t, b)
 	at := r.section(secObjects)
 	if size <= int(le32(r.secMap[at:])) {

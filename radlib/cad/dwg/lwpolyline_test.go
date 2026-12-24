@@ -185,8 +185,11 @@ func TestReadLwpolyline(t *testing.T) {
 		"NaN":                        {func(w *bitWriter) { w.bs(0); w.bl(2); lwPoints(w, drawing.Point{X: nan}, ps[0]) }, nil, ErrFormat},
 		"NaN bulge":                  {func(w *bitWriter) { w.bs(16); w.bl(1); w.bl(1); lwPoints(w, ps[0]); w.bd(nan) }, nil, ErrFormat},
 	} {
-		for _, ver := range []Version{R2000, R2004} {
+		for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
 			b, line, layer := lineFileAs(t, ver)
+			if name == "vertex identifiers" && ver >= r2010 {
+				continue // TestReadVertexIDs
+			}
 			data := lwObject(ver, typeLwpolyline, line, layer, c.fields)
 			put := func(data []byte) []byte {
 				if ver == R2000 {

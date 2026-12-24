@@ -83,6 +83,9 @@ func mustWrite(t testing.TB, d *drawing.Drawing) []byte {
 
 func mustWriteAs(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	t.Helper()
+	if v >= r2007 {
+		return mustBuild(t, d, v)
+	}
 	var buf bytes.Buffer
 	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		t.Fatal(err)

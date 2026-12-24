@@ -68,6 +68,17 @@ func mustContainer(t testing.TB, secs []*section) []byte {
 	return b
 }
 
+// mustContainerAs is mustContainer for a version.
+func mustContainerAs(t testing.TB, secs []*section, v Version) []byte {
+	t.Helper()
+	b := mustContainer(t, secs)
+	if v >= r2007 {
+		copy(b, v)
+		b[0x0B] = (&builder{ver: v}).maintenance()
+	}
+	return b
+}
+
 func TestContainerRoundTrip(t *testing.T) {
 	noise := lzInputs()[0]
 	for _, n := range []int{0, 1, pageSize - 1, pageSize, pageSize + 1, 5 * pageSize} {
@@ -445,8 +456,10 @@ func TestReadR2004Alloc(t *testing.T) {
 
 // Every prefix and single-byte change of an R2004 file reads without a
 // panic, and fails only with this package's errors.
-func TestReadCorruptR2004(t *testing.T) {
-	b := mustWriteAs(t, sample(), R2004)
+func TestReadCorruptR2004(t *testing.T) { testReadCorrupt(t, R2004) }
+
+func testReadCorrupt(t *testing.T, ver Version) {
+	b := mustWriteAs(t, sample(), ver)
 	check := func(p []byte) {
 		t.Helper()
 		if _, err := Read(bytes.NewReader(p), nil); err != nil && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
@@ -484,7 +497,7 @@ func TestReadCorruptR2004(t *testing.T) {
 			if name == secObjects { // and its CRC
 				fixObjectCRCs(f, data)
 			}
-			check(mustContainer(t, secs))
+			check(mustContainerAs(t, secs, ver))
 			data[i] ^= 0x41
 		}
 	}
@@ -494,6 +507,11 @@ func TestReadCorruptR2004(t *testing.T) {
 func fixObjectCRCs(f *rdFile, objects []byte) {
 	for _, at := range f.omap {
 		if size, k, err := readMS(objects[at:]); err == nil {
+			if f.ver >= r2010 {
+				if _, n, err := readUMC(objects[at+k:]); err == nil {
+					k += n
+				}
+			}
 			if end := at + k + int(size); end+2 <= len(objects) {
 				binary.LittleEndian.PutUint16(objects[end:], crc8(crcSeedSection, objects[at:end]))
 			}
@@ -562,19 +580,29 @@ func FuzzContainer(f *testing.F) {
 // FuzzReadR2004 changes the sections of a file and puts them into a valid
 // container, so that the change reaches the header, class, map and object
 // readers.
-func FuzzReadR2004(f *testing.F) {
-	base := map[bool][]byte{}
+func FuzzReadR2004(f *testing.F) { fuzzReadSections(f, R2004) }
+
+func fuzzReadSections(f *testing.F, vers ...Version) {
+	type file struct {
+		ver    Version
+		sheets bool
+	}
+	base := map[file][]byte{}
 	for _, sheets := range []bool{false, true} {
 		d := sample()
 		if sheets {
 			d = sheetDrawing(drawing.Inches)
 		}
-		base[sheets] = mustWriteAs(f, d, R2004)
+		for _, v := range vers {
+			base[file{v, sheets}] = mustWriteAs(f, d, v)
+		}
 	}
 	f.Add(uint8(6), uint32(100), []byte{1}, false)
 	f.Add(uint8(4), uint32(300), []byte{0xFF, 0xFF}, true)
 	f.Fuzz(func(t *testing.T, sec uint8, at uint32, change []byte, sheets bool) {
-		b := base[sheets]
+		ver := vers[int(sec>>4)%len(vers)]
+		sec &= 15
+		b := base[file{ver, sheets}]
 		secs := r2004Sections(t, b)
 		s := secs[int(sec)%len(secs)]
 		if len(s.data) == 0 {
@@ -590,7 +618,7 @@ func FuzzReadR2004(f *testing.F) {
 			}
 			fixObjectCRCs(rf, s.data)
 		}
-		_, err := Read(bytes.NewReader(mustContainer(t, secs)), nil)
+		_, err := Read(bytes.NewReader(mustContainerAs(t, secs, ver)), nil)
 		if err != nil && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("unexpected error %v", err)
 		}

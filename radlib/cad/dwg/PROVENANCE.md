@@ -178,7 +178,7 @@ no other DWG reader, its code or its documentation.
 |---|---|---|
 | Bit codes B, BB, RC, RS, RL, RD, BS, BL, BD, DD, BT, BE, H, T, MC, MS | bitread.go | §2.2-§2.13 pp. 7-15, as in "Bit-stream primitives" above; the reader tests decode the spec's worked examples (bits_test.go) |
 | A handle counter over 8 bytes is an error | bitread.go `handle` | A handle is at most 8 bytes in a 64-bit value; not stated in §2.13, which gives the 4-bit counter only |
-| Version ID: AC1015 and AC1018 read; other AC1xxx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
+| Version ID: AC1015, AC1018, AC1024, AC1027 and AC1032 read; other AC1xxx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
 | Section locators: 3 to 6 records accepted, records 0-2 required; header CRC checked for 5 records (XOR 0x3CC4) | read.go `parseFile` | §3.2.6 p. 20. The XOR values for other record counts are not used, so the CRC is not checked for them |
 | Header and object CRCs checked; object map and classes CRCs not checked | read.go | Header §9 p. 80 and objects §20.1 p. 101 have spec-checked seeds (see "Checksums"); the object map and classes seeds are known only from AutoCAD's files (see Observed), and `Read` does not depend on them. The strict test reader checks them |
 | Header variables read for INSUNITS, EXTMIN, EXTMAX and the table, dictionary and block record handles | read.go `readHeaderVars` | §9 pp. 70-80 (same order as header.go) |
@@ -418,6 +418,61 @@ reader that follows the spec, but AutoCAD has not confirmed it:
 | TEXT | An alignment point of 0,0 also where none applies | Left out by its flag, as the spec has it. The start of aligned text and the width factor of fitted text are worked out as AutoCAD does, see textstart.go: AutoCAD draws from the stored ones, and a file that had the alignment point as the start showed all such text starting there. The four texts AutoCAD placed give a height of 1466 units for the capitals of Arial, where the em is 2048, and the sum of the advance widths without kerning, to 0.002 units of the drawing (`TestAlignedText`). The widths are those of Liberation Sans, which is made to match Arial. Where top, bottom and middle put the baseline is taken from the DXF Reference and the font; only the middle beside a horizontal centre was seen, and that the alignment "middle" (4) is half the height up is a guess |
 | Characters outside ASCII | Its code page's bytes where it has them | \U+XXXX escapes |
 | Names | STANDARD for the multiline style | Standard |
+
+### Drawings of AutoCAD 2010 and later
+
+On 2026-12-24 `Read` was tried on 77 public drawings in the formats AC1024 (12),
+AC1027 (30) and AC1032 (35), each with AutoCAD's own mark in it; 45 have a DXF
+file beside them. The files are not in the repository. `TestNewerSamples` checks them when
+DWG_SAMPLES_NEWER names their directory: the object map, every CRC, and every object of a type
+this package knows, in all blocks, which must end exactly where its data,
+strings and handles do. What `Read` decodes is compared, entity by entity, with cad/dxf's Read of the
+DXF file. All 45 agree, but for: the extents, a width factor that the DXF file
+leaves out, upper and lower case in a font file's name, the index beside a true colour, and
+spaces at the end of a linetype's description. For this the test leaves out the
+entities that `Read` refuses; `Read` itself stops at one of them in 49 of the 77
+(MTEXT in 13, INSERT in 9, LEADER in 4, a linear dimension, POINT and XLINE
+in 3 each).
+
+The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
+in the sections cited above, and:
+
+| Item | Code | Source |
+|---|---|---|
+| Strings in a stream of their own before the handles: the last bit says that there is one, before it a 16-bit size, with 0x8000 another 16 bits for the high part | wide.go `splitStrings` | §20.1 p. 101; the size counts bits |
+| Objects: MS size, unsigned MC with the bits of the handle stream, OT type | read.go `readObject`; bitread.go `ot` | §20.1 p. 100, §2.12 pp. 13-14 |
+| Strings of 16-bit characters (TU) | bitread.go `utf16` | §2 p. 6. \U+XXXX escapes in them are expanded too, as cad/dxf does |
+
+What the spec leaves open or has otherwise:
+
+| Item | What the files hold | Code |
+|---|---|---|
+| Container | That of R2004, unchanged; byte 0x0B of the file header is the maintenance version | container.go |
+| Header and classes sections | The size is two longs from maintenance version 4 on and in R2018, the second 0, and the CRC covers both. The data start with a long, the count of bits up to the handles, itself included (the spec has it for R2007 only) | read.go `sentinelSection`; wide.go `wideSection` |
+| Header variables | MENUNAME is among the strings (the spec: up to R2004 only); the four last unknown shorts are gone; HANDSEED stays in the data; 77 to 80 bits after the known handles are not explained | read.go `readHeaderVars` |
+| BLL (§2.4 p. 8) | Three bits for the count of bytes, always | bitread.go `bll` |
+| Classes (§10.2 p. 85) | The two versions of a class are BL, not BS | read.go `readClasses` |
+| Entries of tables | No xrefindex; name, 64-flag and xref-dependent bit | read.go `tableEntry` |
+| CRC and size of an object | The size does not count the MC, the CRC does | read.go `readObject` |
+| LAYER | The handle of the material stands between plot style and linetype; from R2013 on a null handle more at the end | read.go `toDrawing` |
+| STYLE flags (§20.4.56 p. 163) | The first bit is "shape file", the second "vertical": the spec has them the other way round | read.go `toDrawing` |
+| LTYPE | The area for texts, 512 bytes, only if a dash has a text (flag 2) | read.go `toDrawing` |
+| ENC with 0x4000, a colour object | No RGB value follows, though 0x8000 is set too. The object, of the class DBCOLOR, holds a CMC with the value and two names | bitread.go `enc`; read.go `bookColor` |
+| SPLINE from R2013 on | The scenario is always 1; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
+| LWPOLYLINE flag 1024 | From R2010 on a count of numbers for the vertices after that of the bulges, and the numbers after the bulges | read.go `lwpolyline` |
+| Control objects | Null handles among the entries, of deleted ones. The extra byte of the DIMSTYLE control is the count of handles that follow the entries | read.go `toDrawing`; verify_test.go |
+| SEQEND | Some have a null handle more at the end, which nothing announces | read.go `done` |
+| OLE2FRAME 0x4A and OLEFRAME 0x2B | Entities (§20.3 p. 105 lists the numbers but not what they are) | read.go `isEntity` |
+
+These hold for later versions only in the code. What some of them say of R2000 and R2004 (the
+flags of STYLE, null entries, the colour object) has not been seen in files of
+those versions, and `Read` treats them there as before.
+
+The tests build files of these versions with the writer (wide_write.go), which
+follows the same reading of the format; `Write` does not make them, and no
+AutoCAD has opened one. R2007 (AC1021) shares the strings, the handles and most
+fields; those are written for it too, but its container is not, so `Read`
+refuses it and nothing of it has been tried.
 
 ## Not settled
 

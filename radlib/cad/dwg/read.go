@@ -32,7 +32,7 @@ const (
 	DefaultMaxEntities = 1 << 20
 	// DefaultMaxVertices is the default limit on polyline and hatch
 	// vertices, hatch paths, spline control points and knots and
-	// linetype dashes, summed over the file. For R2004 files a cap that
+	// linetype dashes, summed over the file. From R2004 on a cap that
 	// grows with the file applies too; see [ReadOptions].
 	DefaultMaxVertices = 1 << 24
 )
@@ -64,14 +64,14 @@ var (
 // reads the whole stream into memory, however long it is; with no
 // MaxObjects, MaxEntities or MaxVertices, a small file can still
 // decode into far more memory than its size. Read's cap on decoding
-// work for overlapping objects, and on what the pages of an R2004 file
+// work for overlapping objects, and on what the pages of a file from R2004 on
 // decompress to (64 times the file, plus 4 MiB), which grow with the file
 // size, apply whatever the limits. So does a cap on the vertices, control
-// points, knots and dashes of an R2004 file: 65,536 and one more for every
+// points, knots and dashes of a file from R2004 on: 65,536 and one more for every
 // two bytes that its objects decompress to, which no file with that many
 // different points reaches.
 type ReadOptions struct {
-	// MaxFileSize limits the file size, in bytes, and for R2004, whose
+	// MaxFileSize limits the file size, in bytes, and from R2004 on, whose
 	// pages are compressed, their decompressed size too. Zero means
 	// DefaultMaxFileSize; a negative value means no limit, which is
 	// math.MaxInt-1, as is any value above it. Read holds the file in
@@ -103,10 +103,11 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 	return Read(f, opt)
 }
 
-// Read reads an R2000 (AC1015) or R2004 (AC1018) DWG file into a drawing;
-// the file says which it is. It is meant
-// for checking files that [Write] produced, for example against the
-// DXF of the same drawing, and reads back what Write stores: the model
+// Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2010
+// (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the file says
+// which it is. It reads what [Write] stores, also in the versions that Write
+// does not make, so that files can be checked, for example against the
+// DXF of the same drawing: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
 // entities), LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
 // LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
@@ -130,8 +131,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // in radians, read in degrees (so they can differ from the DXF values
 // in the last bits), and a TEXT width factor of 0, which Write stores
 // as 1, reads as 1. A polyline's constant width is kept in
-// Style.LineWidth. Bytes outside ASCII,
-// which Write never stores, are read as Windows-1252. Escapes have four
+// Style.LineWidth. Up to R2004 bytes outside ASCII,
+// which Write never stores, are read as Windows-1252; from R2010 on the
+// strings of a file are Unicode. Escapes have four
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
 // cad/dxf and Write store them.
 //
@@ -146,8 +148,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // all its widths are the same, that width; its elevation, thickness and
 // normal must be the plain ones.
 //
-// The true colours of an R2004 file set TrueColor and Color, as those of a
-// DXF file do.
+// The true colours of files from R2004 on set TrueColor and Color, as those
+// of a DXF file do. So does a colour from a colour book from R2010 on; the
+// names of the colour and its book are not kept.
 //
 // Read has read four R2004 files that AutoCAD 2004 saved: lines, layers with
 // every setting, each entity Write stores with sheets and text styles, and
@@ -156,6 +159,12 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // text is, the index beside an entity's true colour and the font file of a
 // bold style.
 //
+// It has also been tried on drawings that AutoCAD 2010 and later saved in the
+// 2010, 2013 and 2018 formats. Everything in them that Read knows gives what
+// cad/dxf's Read gives for the DXF files beside them, but for the extents and
+// a few small things that PROVENANCE.md lists. Most of them hold an entity that Read refuses, though, as the next
+// paragraphs say.
+//
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a
 // lineweight code that is not one of the standard lineweights or
@@ -163,7 +172,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // zero Style.Lineweight).
 //
 // Read returns an error wrapping ErrUnsupported for another DWG
-// version, and for any entity or field in model space that Write does
+// version, that of AutoCAD 2007 (AC1021) among them, and for any entity or field in model space that Write does
 // not produce and the drawing model cannot hold, such as an INSERT,
 // MTEXT or a 3D entity, a pattern-filled or associative hatch, a
 // rational spline, a curve-fit polyline, a polyline whose width changes or
@@ -173,7 +182,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // other programs commonly hold some of these. It returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
-// too, and an object of an R2004 file that two blocks or polylines, or one
+// too, and an object of a file from R2004 on that two blocks or polylines, or one
 // twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r.
 // Read never panics on bad input. The memory it uses is bounded by a
 // multiple of the file size and the ReadOptions limits: for a file
@@ -191,17 +200,18 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // crafted R2000 file of equal ones can cost up to about 50 times its size,
 // up to MaxVertices.
 //
-// R2004 files are compressed: 20,000 circles cost about 40 times the file
+// Files from R2004 on are compressed: 20,000 circles cost about 40 times the file
 // size. What a crafted file can cost goes by what its pages decompress to:
 // Read allocates in total up to about 30 times that, plus 2 MB (measured
 // with files of each entity and table that Write makes; circles, layers and
-// knots cost the most, 26 to 28 times). The pages decompress to 64 times the
+// knots cost the most, 26 to 30 times, and linetypes without dashes 31 times
+// from R2010 on). The pages decompress to 64 times the
 // file size plus 4 MiB at most, and never to more than MaxFileSize, so for
 // untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps
 // Read under about 250 MB.
 //
 // The header, entity and object CRCs are checked (the spec gives their
-// seeds), and every checksum of an R2004 file's pages; the object map CRCs,
+// seeds), and every checksum of the pages of a file from R2004 on; the object map CRCs,
 // and the class section CRC of R2000, are not, because the
 // spec does not give theirs (see PROVENANCE.md).
 //
@@ -643,7 +653,9 @@ func (f *rdFile) readClasses(s []byte) error {
 // therefore 2 + 2 + 7 + 2 = 13; the cap stays at 12, which is safely
 // below it. A map with more entries than len(b)/minObjectBytes cannot
 // be well formed; refusing it keeps the memory a hostile map costs
-// (about 40 bytes an entry) within about 9 times the file size.
+// (about 40 bytes an entry) within about 9 times the file size. An object
+// of R2010 has a shorter type and no RL, but the size of its handle stream
+// and a handle for its owner: no fewer than 12 bytes with its map entry.
 const minObjectBytes = 2 + 1 + 7 + 2
 
 // minVertexBytes is the fewest bytes of an R2004 file's objects that Read

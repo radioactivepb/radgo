@@ -30,6 +30,11 @@ type Options struct {
 	// no panel is auto-hidden, and a Layout's unpinned panels are docked
 	// where they were.
 	AutoHide bool
+	// Group links the Dock with the others given the same Group, so that
+	// panels move between them (see Group). Nil means none: the Dock
+	// takes no other Dock's panels and gives none. Experimental: new in
+	// 0.6.
+	Group *Group
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
 	// SetLayout, and the one the user and the app make by moving and
 	// floating panels: a move that would go over them does nothing, so

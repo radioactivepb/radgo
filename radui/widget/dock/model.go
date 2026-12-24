@@ -136,6 +136,9 @@ type model struct {
 	center   bool // the dock has a center area
 	noFloat  bool // floating groups are docked instead
 	autoHide bool // panels may be unpinned; else they are pinned
+	// keepSel: a panel a layout leaves out does not take its group's
+	// selection (a linked Dock: the panel may leave again).
+	keepSel bool
 	// The center area takes panels (Options.Documents): its node may
 	// hold them, or be split, and docs are the panels that live there.
 	tabbed bool
@@ -589,11 +592,35 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 // fits reports whether drop would keep the layout within m.lim: false
 // for a move that it refuses for that. It changes nothing.
 func (m *model) fits(ids []string, sel string, t target) bool {
-	was, old := m.measure(), m.save()
-	m.place(ids, sel, t)
-	ok := !m.outgrown(was)
-	m.load(old)
-	return ok
+	was := m.measure()
+	return m.try(nil, func() bool {
+		m.place(ids, sel, t)
+		return !m.outgrown(was)
+	})
+}
+
+// takes reports whether drop would put panels ids, which the model does
+// not have yet, at t. It changes nothing.
+func (m *model) takes(ids []string, sel string, t target) bool {
+	return m.try(ids, func() bool { return m.drop(ids, sel, t) })
+}
+
+// try returns what fn, which changes the model, returns with panels ids
+// added to it, and puts everything back.
+func (m *model) try(ids []string, fn func() bool) bool {
+	old, was := m.save(), m.ids
+	m.ids = append(slices.Clone(was), ids...)
+	for _, id := range ids {
+		m.known[id] = true
+	}
+	defer func() {
+		for _, id := range ids {
+			delete(m.known, id)
+		}
+		m.ids = was
+		m.load(old)
+	}()
+	return fn()
 }
 
 // place is drop without the limits.
@@ -757,24 +784,30 @@ func (m *model) placePinned(ids []string, sel string, t target) bool {
 // or beside next's group, or along the dock's edge when next is "", and
 // reports whether it did.
 func (m *model) move(id, next string, side Side) bool {
-	if !m.known[id] || side > Bottom {
+	t, ok := m.beside(next, side)
+	if !m.known[id] || !ok || next == id && side == Tab {
 		return false
 	}
+	return m.drop([]string{id}, id, t)
+}
+
+// beside returns the place that move puts a panel at.
+func (m *model) beside(next string, side Side) (t target, ok bool) {
+	if side > Bottom {
+		return target{}, false
+	}
 	if next == "" {
-		return m.drop([]string{id}, id, target{side: side})
+		return target{side: side}, true
 	}
 	g := m.group(next)
 	if g == nil {
-		return false
+		return target{}, false
 	}
-	if next == id && side == Tab {
-		return false
-	}
-	t := target{group: g, side: side, index: slices.Index(g.panels, next) + 1, inside: m.inCenter(g)}
+	t = target{group: g, side: side, index: slices.Index(g.panels, next) + 1, inside: m.inCenter(g)}
 	if side == Tab && g.hid(next) {
 		t.strip = g.edge // it joins next there
 	}
-	return m.drop([]string{id}, id, t)
+	return t, true
 }
 
 // close closes panel id, keeping where it was for show.
@@ -825,9 +858,7 @@ func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWi
 // floatFits reports whether float would keep the layout within m.lim. It
 // changes nothing.
 func (m *model) floatFits(ids []string) bool {
-	old := m.save()
-	defer m.load(old)
-	return m.float(ids, ids[0], widget.SavedWindow{}) != nil
+	return m.try(nil, func() bool { return m.float(ids, ids[0], widget.SavedWindow{}) != nil })
 }
 
 // show opens closed panel id where it was last and reports whether it
@@ -1271,22 +1302,11 @@ func (m *model) apply(l *Layout, lim limits) error {
 
 // trial returns the error apply would, with panels ids, which the model
 // does not have, added. It changes nothing.
-func (m *model) trial(l *Layout, lim limits, ids []string) error {
-	if err := check(l, lim); err != nil {
-		return err
-	}
-	old, was := m.save(), m.ids
-	m.ids = append(slices.Clone(was), ids...)
-	for _, id := range ids {
-		m.known[id] = true
-	}
-	m.set(l, lim)
-	err := m.tooLarge(lim)
-	for _, id := range ids {
-		delete(m.known, id)
-	}
-	m.ids = was
-	m.load(old)
+func (m *model) trial(l *Layout, lim limits, ids []string) (err error) {
+	m.try(ids, func() bool {
+		err = m.apply(l, lim)
+		return err == nil
+	})
 	return err
 }
 
@@ -1330,6 +1350,14 @@ func (m *model) set(l *Layout, lim limits) {
 	for _, n := range parked {
 		m.park(n, lim)
 	}
+	var sels map[*node]string
+	if m.keepSel {
+		sels = map[*node]string{}
+		walk(m.root, func(n *node) bool {
+			sels[n] = n.sel
+			return true
+		})
+	}
 	for _, id := range m.ids {
 		if !seen[id] {
 			if m.docs[id] { // an open document is never dropped by a layout
@@ -1349,7 +1377,22 @@ func (m *model) set(l *Layout, lim limits) {
 			}
 		}
 	}
+	for n, sel := range sels {
+		if sel != "" && slices.Contains(n.panels, sel) {
+			n.sel = sel
+		}
+	}
 	m.normalize()
+}
+
+// settle places the panels that are in no group and not closed, which a
+// move that failed halfway would leave: a panel is never lost.
+func (m *model) settle() {
+	for _, id := range m.ids {
+		if !m.closed[id] && m.group(id) == nil && !m.restore(id, place{}) {
+			m.closed[id] = true
+		}
+	}
 }
 
 // measure returns the size of the model's layout, as check counts it.

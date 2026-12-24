@@ -122,6 +122,10 @@ func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		}
 		return true
 	})
+	// A linked dock left with nothing to show takes panels anywhere.
+	if d.tree == nil && d.group != nil {
+		return zone{target{side: End}, gfx.Rect{W: b.W, H: b.H}}, true
+	}
 	// A tab strip, even along the dock's edge.
 	if g := d.groups[hit]; g != nil && hit != nil && pos.Y < r.Y+g.header() {
 		hr := rectIn(g.tabs, s.w)
@@ -335,16 +339,28 @@ func (d *Dock) present(ids []string) []string {
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return d.panels[id] == nil })
 }
 
-// DragOver shows where a drag of this dock's panels would go, and
-// refuses any other drag (widget.DragTarget).
+// canDrop reports whether dropping panels ids of src at t would move
+// them, as far as the limits go.
+func (d *Dock) canDrop(src *Dock, ids []string, sel string, t target) bool {
+	if src != d {
+		return d.m.takes(ids, sel, t)
+	}
+	return d.m.fits(ids, sel, t)
+}
+
+// DragOver shows where a drag of this dock's panels, or a linked dock's,
+// would go, and refuses any other drag (widget.DragTarget).
 func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != d {
+	if !ok {
 		return window.DragNone
 	}
-	ids := d.present(it.ids)
+	ids := d.takes(it)
+	if len(ids) == 0 {
+		return window.DragNone
+	}
 	z, ok := d.zoneAt(pos, ids)
-	if len(ids) == 0 || !ok || !d.m.fits(ids, it.sel, z.t) {
+	if !ok || !d.canDrop(it.d, ids, it.sel, z.t) {
 		d.ind.set(gfx.Rect{})
 		return window.DragNone
 	}
@@ -360,29 +376,35 @@ func (d *Dock) DragLeave(*widget.Drag) { d.ind.set(gfx.Rect{}) }
 func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	d.ind.set(gfx.Rect{})
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != d {
+	if !ok {
 		return
 	}
-	ids := d.present(it.ids)
-	z, ok := d.zoneAt(pos, ids)
-	if len(ids) == 0 || !ok {
+	ids := d.takes(it)
+	if len(ids) == 0 {
 		return
 	}
-	d.dropped(it, z)
+	if z, ok := d.zoneAt(pos, ids); ok {
+		d.dropped(it, ids, z)
+	}
 }
 
-// dropped moves the panels of a drag to zone z, telling the app.
-func (d *Dock) dropped(it *dragItems, z zone) {
+// dropped moves panels ids, those of a drag that d takes, to zone z,
+// telling the app.
+func (d *Dock) dropped(it *dragItems, ids []string, z zone) {
 	title := ""
-	if p := d.panels[it.sel]; p != nil {
+	if p := it.d.panels[it.sel]; p != nil {
 		title = p.Title
 	}
 	msg := fmt.Sprintf(d.str("%s moved to %s"), title, sideName(z.t.side))
 	if z.t.side == Tab {
 		msg = fmt.Sprintf(d.str("%s moved"), title)
 	}
+	if it.d != d {
+		d.userBring(it.d, ids, it.sel, z.t, d, msg)
+		return
+	}
 	d.userMove(func() bool {
-		if !d.m.drop(it.ids, it.sel, z.t) {
+		if !d.m.drop(ids, it.sel, z.t) {
 			return false
 		}
 		d.activate(it.sel)

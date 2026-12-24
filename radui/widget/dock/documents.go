@@ -169,8 +169,13 @@ func (m *model) moveToCenter(id string) bool {
 	if m.inCenter(m.group(id)) {
 		return false
 	}
+	return m.drop([]string{id}, id, m.centerTarget())
+}
+
+// centerTarget is a tab after the shown one in the center group used last.
+func (m *model) centerTarget() target {
 	g := m.centerLeaf()
-	return m.drop([]string{id}, id, target{group: g, side: Tab, index: slices.Index(g.panels, g.sel) + 1, inside: true})
+	return target{group: g, side: Tab, index: slices.Index(g.panels, g.sel) + 1, inside: true}
 }
 
 // add takes a new panel, closed until open.
@@ -224,6 +229,16 @@ func (d *Dock) register(p *Panel) {
 	d.m.add(p.ID, p.Document && d.opt.Documents)
 }
 
+// adopt makes ps, which are registered, the Dock's own.
+func (d *Dock) adopt(ps ...*Panel) {
+	for _, p := range ps {
+		d.own[p.ID] = p
+	}
+	if d.group != nil {
+		d.claim(ps)
+	}
+}
+
 // unregister takes p out of the Dock and its model.
 func (d *Dock) unregister(p *Panel) {
 	d.m.forget(p.ID)
@@ -231,14 +246,15 @@ func (d *Dock) unregister(p *Panel) {
 	d.order = slices.DeleteFunc(d.order, func(q *Panel) bool { return q == p })
 	delete(d.lastWin, p.ID)
 	delete(d.lastInside, p.ID)
+	delete(d.placed, p.ID)
 }
 
 // AddPanel adds p to the Dock while it runs and opens it, selected: a
 // Document as a tab after the shown one in the center group used last,
 // another panel where the default layout puts its ID, else at the dock's
 // End. It returns an error wrapping ErrBadPanel for a nil panel, an
-// empty or too long ID, or one the Dock has already (look with Panel,
-// and Show it), and ErrTooLarge in the rare case that the Options' limits
+// empty or too long ID, one the Dock has already (look with Panel, and
+// Show it) or p being in a linked Dock, and ErrTooLarge in the rare case that the Options' limits
 // leave no room even for a tab. The Dock keeps p. It does not call
 // OnChange.
 //
@@ -249,8 +265,10 @@ func (d *Dock) AddPanel(p *Panel) error {
 		return fmt.Errorf("%w: nil", ErrBadPanel)
 	case p.ID == "" || len(p.ID) > MaxIDLen:
 		return fmt.Errorf("%w: ID %q is empty or too long", ErrBadPanel, p.ID)
-	case d.panels[p.ID] != nil:
+	case d.panels[p.ID] != nil || d.own[p.ID] != nil:
 		return fmt.Errorf("%w: ID %q repeated", ErrBadPanel, p.ID)
+	case d.group != nil && d.group.holder(p) != nil:
+		return fmt.Errorf("%w: a linked Dock has panel %q", ErrBadPanel, p.ID)
 	}
 	d.syncSizes()
 	d.register(p)
@@ -258,6 +276,8 @@ func (d *Dock) AddPanel(p *Panel) error {
 		d.unregister(p)
 		return fmt.Errorf("%w: no room for panel %q", ErrTooLarge, p.ID)
 	}
+	d.adopt(p)
+	d.touched()
 	d.activate(p.ID)
 	d.rebuild()
 	return nil
@@ -265,7 +285,9 @@ func (d *Dock) AddPanel(p *Panel) error {
 
 // RemovePanel closes panel id and takes it out of the Dock, without
 // asking its OnClose, and reports whether the Dock had it. A panel
-// given to New can be removed too. It does not call OnChange.
+// given to New can be removed too, and one on loan to or from a linked
+// Dock (Options.Group), which then is in none. It does not call OnChange,
+// but for a linked Dock's that had the panel on loan.
 //
 // To ask before closing a document with unsaved changes, have its
 // OnClose show the question and return false, and call RemovePanel when
@@ -273,26 +295,51 @@ func (d *Dock) AddPanel(p *Panel) error {
 //
 // Experimental: new in 0.6.
 func (d *Dock) RemovePanel(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.RemovePanel(id) }); ok {
+		return done
+	}
 	p := d.panels[id]
 	if p == nil {
 		return false
 	}
-	g := d.m.group(id)
+	left := d.leaving([]string{id})
 	refocus := d.focusAfterRemoval(id)
 	d.syncSizes()
 	d.unregister(p)
-	// The next one in its group is the one used now.
-	if g != nil && len(g.panels) > 0 {
-		if d.active == id {
-			d.active = g.sel
-		}
-		if d.m.recent == id {
-			d.m.recent = g.sel
-		}
+	if h := p.home; h != nil && h.own[id] == p {
+		delete(h.own, id)
+		delete(h.lent, id)
 	}
+	if d.own[id] == p {
+		delete(d.own, id)
+	}
+	p.home, p.in = nil, nil
+	d.touched()
+	left()
 	d.rebuild()
 	refocus()
 	return true
+}
+
+// leaving returns a function for after panels ids, which d holds, have left
+// it: where one of them was the panel used last, the shown one of its
+// group is now.
+func (d *Dock) leaving(ids []string) func() {
+	was := func(id string) *node {
+		if slices.Contains(ids, id) {
+			return d.m.group(id)
+		}
+		return nil
+	}
+	a, r := was(d.active), was(d.m.recent)
+	return func() {
+		if a != nil && d.m.group(a.sel) == a {
+			d.active = a.sel
+		}
+		if r != nil && d.m.group(r.sel) == r {
+			d.m.recent = r.sel
+		}
+	}
 }
 
 // focusAfterRemoval returns a function that, after panel id has left the Dock,
@@ -336,10 +383,15 @@ func (d *Dock) focusAfterRemoval(id string) func() {
 // MoveToCenter puts panel id, shown or closed, in the center group used
 // last, and reports whether it moved: false without Options.Documents,
 // for an unknown panel and for one already docked in the center. Move
-// with a side beside a panel in the center splits the center area.
+// with a side beside a panel in the center splits the center area. As
+// Move does, it takes the panel from a linked Dock (Options.Group).
 //
 // Experimental: new in 0.6.
 func (d *Dock) MoveToCenter(id string) bool {
+	if d.panels[id] == nil && d.opt.Documents {
+		return d.bringHere(id, d.m.centerTarget()) // from a linked Dock
+	}
+	d.touched()
 	d.syncSizes()
 	if !d.m.moveToCenter(id) {
 		return false
@@ -353,6 +405,10 @@ func (d *Dock) MoveToCenter(id string) bool {
 //
 // Experimental: new in 0.6.
 func (d *Dock) SetModified(id string, on bool) {
+	if o := d.lentTo(id); o != nil {
+		o.SetModified(id, on)
+		return
+	}
 	p := d.panels[id]
 	if p == nil || p.Modified == on {
 		return
@@ -447,9 +503,10 @@ func (d *Dock) placeholder() widget.Widget {
 	return d.blank
 }
 
-// missing returns the panels that l's groups name and the Dock does not
-// have, for create, or ErrTooLarge for more than Options.MaxPanels.
-func (d *Dock) missing(l *Layout) ([]string, error) {
+// missing returns the panels that l's groups name and the Dock neither has
+// nor finds in skip, for create, or ErrTooLarge for more than
+// Options.MaxPanels.
+func (d *Dock) missing(l *Layout, skip map[string]bool) ([]string, error) {
 	if err := check(l, d.lim); err != nil {
 		return nil, err
 	}
@@ -457,7 +514,7 @@ func (d *Dock) missing(l *Layout) ([]string, error) {
 	seen := map[string]bool{}
 	find := func(n *Node) bool {
 		for _, id := range n.Panels {
-			if d.panels[id] == nil && !seen[id] && id != "" && len(id) <= MaxIDLen {
+			if d.panels[id] == nil && d.own[id] == nil && !skip[id] && !seen[id] && id != "" && len(id) <= MaxIDLen {
 				seen[id] = true
 				ids = append(ids, id)
 			}
@@ -476,6 +533,8 @@ func (d *Dock) missing(l *Layout) ([]string, error) {
 
 // create adds the panels ids, as Options.NewPanel makes them.
 func (d *Dock) create(ids []string) {
+	var made []*Panel
+	defer func() { d.adopt(made...) }()
 	for _, id := range ids {
 		p := d.opt.NewPanel(id)
 		if p == nil {
@@ -485,6 +544,7 @@ func (d *Dock) create(ids []string) {
 			panic(fmt.Sprintf("dock: NewPanel(%q) returned a Panel with ID %q", id, p.ID))
 		}
 		d.register(p)
+		made = append(made, p)
 	}
 }
 

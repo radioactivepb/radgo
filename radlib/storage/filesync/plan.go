@@ -1072,13 +1072,13 @@ func (pl *planner) overwritten(side Side) (int, error) {
 			sizes[st.dst.size] = true
 		}
 	}
-	found, _, err := pl.brings(side, sizes)
+	found, _, err := pl.arrivals(side, sizes)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, st := range list {
-		if !found[st.base] {
+		if len(found[st.base]) == 0 {
 			n++
 		}
 	}

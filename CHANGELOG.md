@@ -49,6 +49,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
 
+## Unreleased (0.4.2)
+
+### RadLib
+- text/vt (#274): `Resize` to a narrower window and back no longer lets bash erase output above its prompt when the command line takes several rows because it wraps under a coloured prompt, has several lines (a pasted loop), or is taller than the window. The screen now remembers which rows are bash's line, also where readline goes from one to the next with a line break of its own; it took such a break for the end of the line. A line taller than the window starts at the top of the screen after a resize, with what is above it in the history. `ResizeAtRedraw`, which RadUI's terminal uses, did not lose output here.
+
 ## 0.4.1 (2026-12-23)
 
 Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).

@@ -49,9 +49,11 @@
 // JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
 // writing tiles, several pages, JPEG, CCITT or PackBits.
 //
-// A page whose JPEG strips or tiles have restart markers in a scan of one
-// subsampled component, such as progressive ones with 4:2:0 chroma, is
-// valid but can fail with ErrFormat, because image/jpeg cannot decode them.
+// image/jpeg fails on some valid JPEGs with a scan of one component that is
+// sampled more than once per MCU: those with restart markers in it, such as
+// progressive ones with 4:2:0 chroma, and some with a component sampled 2
+// where another is sampled 4. A strip or tile like that is first rewritten,
+// without loss, as a single scan without restart markers.
 //
 // # Limits
 //
@@ -65,7 +67,8 @@
 //     page (at most 4 times the bytes of a page at the limit), so
 //     overhanging tiles cannot multiply the work. For JPEG pages the work
 //     counts each strip or tile's decoded samples as well as its stored
-//     bytes. Bounds derived from MaxPixels saturate instead of wrapping.
+//     bytes, both once more if it has to be rewritten (see above), and
+//     its pixels for each scan after the 16th. Bounds derived from MaxPixels saturate instead of wrapping.
 //   - [DefaultMaxPages]: the IFD chain at most 1024 long; [Decoder].MaxPages
 //     changes it (a negative value: no limit). A chain that loops is
 //     ErrFormat.

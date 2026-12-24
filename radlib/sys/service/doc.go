@@ -130,9 +130,11 @@
 // returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run
 // handles signals only; launchd has no readiness protocol. Config.Listen
 // writes the job's Sockets; InheritedSockets reads them. A job with
-// sockets and StartManual is loaded by Install, so that the sockets listen
-// from then on, as with systemd; one with StartAuto opens them when
-// launchd loads it, at Start or the next login or boot. macOS 13 and later
+// StartManual and TCP or UDP sockets only is loaded by Install, so that the
+// sockets listen from then on and a connection starts it, as with systemd.
+// Other jobs open their sockets when launchd loads them, at Start or the
+// next login or boot. launchd starts a job with a Unix socket as soon as it
+// loads it, even with StartManual. macOS 13 and later
 // show a "Background Items Added" notice and list the job under Login
 // Items, where the user can switch it off; Start then fails with
 // launchctl's message.

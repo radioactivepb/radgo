@@ -190,11 +190,10 @@ func install(ctx context.Context, c *Config) error {
 	if err := writeDefinition(path, b, c.Scope); err != nil {
 		return err
 	}
-	// A job that starts on demand is loaded now, so that its sockets
-	// listen from here on, as a systemd socket unit does. One that starts
-	// at load waits for Start or the next login or boot, as Install does
-	// not start the program.
-	if len(c.Listen) > 0 && c.Start == StartManual {
+	// As with a systemd socket unit, the sockets of a job that starts on
+	// demand listen from here on. Any other job waits for Start or the
+	// next login or boot, as Install does not start the program.
+	if loadsAtInstall(c) {
 		return bootstrap(ctx, domain(ctx, c.Scope), c.Name, path)
 	}
 	return nil

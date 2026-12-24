@@ -220,3 +220,22 @@ func TestLaunchdListenChecks(t *testing.T) {
 		t.Errorf("Launchd Sockets without Listen: %v", err)
 	}
 }
+
+func TestLoadsAtInstall(t *testing.T) {
+	tcp, unix := Listen{Network: "tcp", Address: ":1"}, Listen{Network: "unix", Address: "/tmp/a"}
+	for _, c := range []struct {
+		start  StartMode
+		listen []Listen
+		want   bool
+	}{
+		{StartManual, []Listen{tcp}, true},
+		{StartAuto, []Listen{tcp}, false},
+		{StartManual, []Listen{tcp, unix}, false},
+		{StartManual, []Listen{{Network: "unixgram", Address: "/tmp/a"}}, false},
+		{StartManual, nil, false},
+	} {
+		if got := loadsAtInstall(&Config{Start: c.start, Listen: c.listen}); got != c.want {
+			t.Errorf("%v %v: %v", c.start, c.listen, got)
+		}
+	}
+}

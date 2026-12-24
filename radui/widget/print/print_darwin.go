@@ -398,7 +398,7 @@ func (m *macJob) panelWindow() darwin.ID {
 func (m *macJob) openPanel(relay bool) (sheet bool, err error) {
 	opts := uint64(panelCopies | panelPageRange | panelPaperSize | panelOrientation)
 	win := m.panelWindow()
-	if (win != 0 || !relay) && m.startPreview(relay) {
+	if win != 0 && m.startPreview(relay) {
 		opts |= panelPreview
 		m.follows = relay
 	} else {
@@ -410,7 +410,14 @@ func (m *macJob) openPanel(relay bool) (sheet bool, err error) {
 	}
 	defer setAside(m.preview.op)()
 	m.open = true
+	before := m.prefs(m.info)
 	m.panel.Send(selBeginPanel, m.info, win, m.delegate, darwin.Sel(selPanelEnded), uintptr(0))
+	if m.preview.op != 0 {
+		// A panel with a preview takes the orientation of the user's
+		// last job as it opens, whatever ours says. Set again, ours
+		// shows in the panel too.
+		m.setPrefs(before)
+	}
 	return true, nil
 }
 

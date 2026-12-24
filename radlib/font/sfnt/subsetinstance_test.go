@@ -78,7 +78,28 @@ func TestSubsetInstance(t *testing.T) {
 			t.Error("a glyph the font does not have gives no error")
 		}
 	}
-	b, err := os.ReadFile("testdata/cff2-vf.otf")
+	// A damaged glyph is drawn as nothing, a wide one keeps its width.
+	b, err := os.ReadFile("testdata/dejavu-subset.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := bad.GlyphIndex('A')
+	bad.glyfData(int(g))[0] = 0x7F // 32,512 contours and more
+	sub, err := bad.SubsetInstance([]GlyphID{g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Parse(sub); err != nil || s.AdvanceWidth(0) != bad.AdvanceWidth(g) || s.LoadGlyph(0, &Outline{}) != nil {
+		t.Errorf("a damaged glyph: %v", err)
+	}
+	if d, _, _, _ := encodeGlyph([]Segment{{Op: MoveTo}, {Op: LineTo, Args: [3]Point{{X: 18500}}}, {Op: LineTo, Args: [3]Point{{Y: 9}}}}); d[6] != 18500>>8 {
+		t.Errorf("a glyph 18500 wide has the box % x", d[2:10])
+	}
+	b, err = os.ReadFile("testdata/cff2-vf.otf")
 	if err != nil {
 		t.Fatal(err)
 	}

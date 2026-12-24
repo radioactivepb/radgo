@@ -7,11 +7,15 @@ import (
 	"slices"
 )
 
+// maxSubsetGlyf bounds the outlines SubsetInstance writes: a small hostile
+// font can use one large glyph many times.
+const maxSubsetGlyf = 1 << 27
+
 // SubsetInstance is SubsetRenumbered for the instance f of a variable font
 // (see Instance): the result is a static TrueType font whose glyph i draws
 // order[i] as f does, with f's advance. Composite glyphs are written as
 // plain outlines, so no glyphs are appended, and the hinting programs are
-// left out. The names and the tables OS/2 and hhea stay the default
+// left out. A glyph that cannot be read draws nothing. The names and the tables OS/2 and hhea stay the default
 // instance's.
 //
 // It returns an error wrapping ErrUnsupported for a font without TrueType
@@ -46,12 +50,18 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	maxPoints, maxContours := 0, 0
 	for _, g := range order {
 		if err := f.LoadGlyph(g, &o); err != nil {
-			return nil, fmt.Errorf("glyph %d: %w", g, err)
+			if int(g) >= f.numGlyphs {
+				return nil, fmt.Errorf("glyph %d: %w", g, err)
+			}
+			o.Segments = o.Segments[:0]
 		}
 		loca = be.AppendUint32(loca, uint32(len(glyf)))
 		d, points, contours, xMin := encodeGlyph(o.Segments)
 		if points > 0xFFFF || contours > 0x7FFF {
-			return nil, fmt.Errorf("%w: glyph %d has %d points", ErrMalformed, g, points)
+			d, points, contours, xMin = nil, 0, 0, 0
+		}
+		if len(glyf)+len(d) > maxSubsetGlyf {
+			return nil, fmt.Errorf("%w: outlines of more than %d bytes", ErrMalformed, maxSubsetGlyf)
 		}
 		glyf = append(glyf, d...)
 		for len(glyf)%4 != 0 {
@@ -62,6 +72,9 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 		hmtx = be.AppendUint16(hmtx, uint16(xMin))
 	}
 	loca = be.AppendUint32(loca, uint32(len(glyf)))
+	if len(glyf) == 0 {
+		glyf = make([]byte, 4) // some readers refuse an empty table
+	}
 	tables["glyf"], tables["loca"], tables["hmtx"] = glyf, loca, hmtx
 	be.PutUint16(tables["head"][50:], 1) // long loca
 	be.PutUint16(tables["hhea"][34:], uint16(len(order)))
@@ -84,10 +97,9 @@ func encodeGlyph(segs []Segment) (d []byte, points, contours int, xMin int16) {
 		x, y int16
 		on   bool
 	}
-	// The limit keeps the distance of two points within 16 bits.
 	at := func(p Point, on bool) point {
 		r := func(v float32) int16 {
-			return int16(math.Round(max(-16383, min(16383, float64(v)))))
+			return int16(math.Round(max(-32768, min(32767, float64(v)))))
 		}
 		return point{r(p.X), r(p.Y), on}
 	}
@@ -134,6 +146,7 @@ func encodeGlyph(segs []Segment) (d []byte, points, contours int, xMin int16) {
 	d = be.AppendUint16(d, 0) // no instructions
 	var flags, xs, ys []byte
 	delta := func(v int, short, same byte, out []byte) (byte, []byte) {
+		v = max(-32768, min(32767, v)) // more only between ends of a huge glyph
 		switch {
 		case v == 0:
 			return same, out

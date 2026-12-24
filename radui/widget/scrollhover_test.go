@@ -89,3 +89,46 @@ func TestScrollViewHoverFollowsScroll(t *testing.T) {
 		t.Error("the pressed button lost the hover")
 	}
 }
+
+// hoverLabel shows its text only while it is hovered, which takes a new
+// layout.
+type hoverLabel struct{ Label }
+
+func (l *hoverLabel) Event(e Event) bool {
+	if p, ok := e.(*PointerEvent); ok {
+		switch p.Kind {
+		case PointerEnter:
+			l.SetText("hovered\nhovered")
+		case PointerLeave:
+			l.SetText("x")
+		}
+	}
+	return l.Label.Event(e)
+}
+
+// What a widget changes when it is entered or left by scrolling is laid out
+// in the same frame, before it is painted.
+func TestScrollHoverLaidOut(t *testing.T) {
+	col := Column().WithGap(0)
+	var ls []*hoverLabel
+	for range 40 {
+		l := &hoverLabel{Label: *NewLabel("x")}
+		ls = append(ls, l)
+		col.Add(WithSize(l, 0, 30))
+	}
+	r, _ := newTestRoot(t, 300, 300, NewScrollView(col))
+	at := gfx.Point{X: 5, Y: 15}
+	move(r, at.X, at.Y)
+	r.Frame()
+	if ls[0].Text() == "x" {
+		t.Fatal("setup: the first label is not hovered")
+	}
+	scrollBy(r, at, 300)
+	r.Frame()
+	if l, ok := r.hitTest(at).(*hoverLabel); !ok || l == ls[0] || l.Text() == "x" || ls[0].Text() != "x" {
+		t.Errorf("after scrolling: %T under the pointer, the first label says %q", r.hitTest(at), ls[0].Text())
+	}
+	if r.needLayout {
+		t.Error("painted before what the hover changed was laid out")
+	}
+}

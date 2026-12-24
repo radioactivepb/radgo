@@ -39,6 +39,7 @@ type setup struct {
 	residues []residue
 	mappings []mapping
 	modes    []mode
+	work     int // what it took to read this: codebook entries, or as much
 }
 
 type mapping struct {
@@ -60,7 +61,8 @@ type mode struct {
 // thousand bytes.
 const maxSetup = 1 << 20
 
-func parseSetup(p []byte, channels int) (*setup, error) {
+// parseSetup reads the setup header. left is how much its codebooks may have.
+func parseSetup(p []byte, channels int, left budget) (*setup, error) {
 	if len(p) > maxSetup {
 		return nil, fmt.Errorf("%w: setup header of %d bytes", ErrTooLarge, len(p))
 	}
@@ -69,8 +71,7 @@ func parseSetup(p []byte, channels int) (*setup, error) {
 	}
 	var r bitReader
 	r.reset(p[7:])
-	s := &setup{}
-	left := budget{maxEntries, maxVectors}
+	s, had := &setup{}, left
 	for range r.read(8) + 1 {
 		b, err := readCodebook(&r, &left)
 		if err != nil {
@@ -116,6 +117,7 @@ func parseSetup(p []byte, channels int) (*setup, error) {
 	if !r.flag() || r.end {
 		return nil, errSetupEnd
 	}
+	s.work = had.entries - left.entries + (had.vectors-left.vectors)/4 + len(s.books)<<fastBits/4
 	return s, nil
 }
 

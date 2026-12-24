@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,70 @@ func testFFmpeg(t *testing.T, rate int) {
 					length, decoders = -1, decoders[1:]
 				}
 				compare(t, name, path, length, 2e-6, decoders...)
+				if ch <= 2 {
+					testRemuxed(t, name, path)
+				}
+			}
+		}
+	}
+}
+
+// testRemuxed seeks in Matroska files that FFmpeg and, if it is installed,
+// mkvmerge make of an Ogg file.
+func testRemuxed(t *testing.T, name, path string) {
+	t.Helper()
+	out := path + ".mka"
+	cmds := [][]string{{"ffmpeg", "-v", "error", "-y", "-i", path, "-c", "copy", "-f", "matroska", out}}
+	if _, err := exec.LookPath("mkvmerge"); err == nil {
+		cmds = append(cmds, []string{"mkvmerge", "-q", "-o", out, path},
+			[]string{"mkvmerge", "-q", "--timestamp-scale", "1000000", "-o", out, path},
+			[]string{"mkvmerge", "-q", "--disable-lacing", "-o", out, path})
+	}
+	for _, c := range cmds {
+		run(t, c[0], c[1:]...)
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := openMKV(t, bytes.NewReader(b))
+		want, damaged := decodeAll(t, r)
+		if damaged != 0 {
+			t.Errorf("%s, %v: %d errors", name, c[:4], damaged)
+		}
+		checkSeeks(t, name+", "+strings.Join(c[:4], " "), r, want)
+	}
+}
+
+// TestFFmpegWebM encodes the same sound to Ogg and to Matroska and WebM,
+// which state the delay of the encoder in another way. The samples have to
+// be the same, but for extra ones at the end.
+func TestFFmpegWebM(t *testing.T) {
+	if os.Getenv("RADLIB_VORBIS_REF") == "" {
+		t.Skip("RADLIB_VORBIS_REF not set")
+	}
+	for _, rate := range []int{8000, 22050, 44100, 48000} {
+		for _, opt := range [][]string{{"-c:a", "libvorbis"}, {"-c:a", "vorbis", "-strict", "-2"}} {
+			name := fmt.Sprintf("%d Hz, %s", rate, opt[1])
+			var want []float32
+			for _, ext := range []string{".ogg", ".mka", ".webm"} {
+				path := filepath.Join(t.TempDir(), "x"+ext)
+				args := []string{"-v", "error", "-y", "-f", "lavfi", "-i", fmt.Sprintf("anoisesrc=d=2:r=%d:c=pink:seed=3,aformat=channel_layouts=stereo", rate)}
+				run(t, "ffmpeg", append(append(args, opt...), path)...)
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ext == ".ogg" {
+					want, _ = decodeAll(t, open(t, b))
+					continue
+				}
+				r := openMKV(t, bytes.NewReader(b))
+				got, damaged := decodeAll(t, r)
+				if damaged != 0 || len(got) < len(want) || len(got) > len(want)+2*2048 || !slices.Equal(got[:len(want)], want) {
+					t.Errorf("%s, %s: %d samples, %d errors, not those of the Ogg file, %d", name, ext, len(got), damaged, len(want))
+					continue
+				}
+				checkSeeks(t, name+ext, r, got)
 			}
 		}
 	}

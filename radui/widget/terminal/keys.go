@@ -182,9 +182,15 @@ func encodeChar(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte,
 		return b, true
 	}
 	// Ctrl with a character that has no control code. A letter of another
-	// script stands for the one in its place on a US keyboard, so Ctrl+C
-	// works on a Russian layout; the others are sent as they are.
-	if us := evdevOf(l.Position); r >= 0x80 && us != 0 {
+	// script stands for the one that shortcuts take it for: that of the
+	// user's Latin layout, or in its place on a US keyboard, so Ctrl+C works
+	// on a Russian layout. The others, "ü" too, are sent as they are.
+	us := evdevOf(e.Key)
+	if us == 0 {
+		us = evdevOf(l.Position)
+	}
+	if us != 0 && !unicode.Is(unicode.Latin, r) && r >= 0x80 &&
+		(unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r)) {
 		return keys.Encode(us, mods, keys.Modes{}), true
 	}
 	return keys.EncodeRune(r, false, mods.Alt), true

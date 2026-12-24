@@ -314,6 +314,8 @@ func TestModifyOtherKeys(t *testing.T) {
 		{"ctrl+,", ',', Mods{Ctrl: true}, "\x1b[27;5;44~", "\x1b[27;5;44~"},
 		{"ctrl+1", '1', Mods{Ctrl: true}, "\x1b[27;5;49~", "\x1b[27;5;49~"},
 		{"ctrl+shift+1", '!', cs, "\x1b[27;6;33~", "\x1b[27;6;33~"},
+		{"ctrl+shift+6", '^', cs, "", "\x1b[27;6;94~"},
+		{"ctrl+shift+/", '?', cs, "\x1b[27;6;63~", "\x1b[27;6;63~"},
 		{"ctrl+2", '2', Mods{Ctrl: true}, "", "\x1b[27;5;50~"},
 		{"esc", 0x1b, Mods{}, "", ""},
 		{"ctrl+esc", 0x1b, Mods{Ctrl: true}, "", "\x1b[27;5;27~"},
@@ -327,5 +329,20 @@ func TestModifyOtherKeys(t *testing.T) {
 				t.Errorf("%s at level %d: %q, want %q", tt.name, level, got, want)
 			}
 		}
+	}
+}
+
+// TestEncodeRuneShifted: Ctrl with the shifted characters of a US keyboard
+// gives xterm's control codes.
+func TestEncodeRuneShifted(t *testing.T) {
+	for r, want := range map[rune]string{
+		'^': "\x1e", '~': "\x1e", '_': "\x1f", '{': "\x1b", '|': "\x1c", '}': "\x1d", '?': "\x7f", '@': "\x00",
+	} {
+		if got := string(EncodeRune(r, true, false)); got != want {
+			t.Errorf("Ctrl+%c: %q, want %q", r, got, want)
+		}
+	}
+	if got := EncodeRune('#', true, false); got != nil {
+		t.Errorf("Ctrl+#: %q, want nil", got)
 	}
 }

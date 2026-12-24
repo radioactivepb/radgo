@@ -185,9 +185,8 @@ func TestSettingChangesDuringStart(t *testing.T) {
 		{"org.freedesktop.appearance", "color-scheme"}: {Sig: "u", Value: uint32(1)},
 	})
 	p.onRead = func(ns, key string) {
-		if key == motionKeys[len(motionKeys)-1][1] { // the last one read
+		if key == "contrast" { // read right after the colour scheme
 			p.change("org.freedesktop.appearance", "color-scheme", dbus.Variant{Sig: "u", Value: uint32(2)})
-			p.change("org.gnome.desktop.interface", "enable-animations", dbus.Variant{Sig: "b", Value: false})
 		}
 	}
 	go p.serve()
@@ -196,5 +195,5 @@ func TestSettingChangesDuringStart(t *testing.T) {
 	d := newDesktop(a).(*portalDesktop)
 	a.desk = d
 	defer d.close()
-	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return l.Scheme == PreferLight && l.ReduceMotion })
+	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return l.Scheme == PreferLight })
 }

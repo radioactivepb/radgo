@@ -18,6 +18,7 @@ type gridDnd struct {
 	deferred bool      // the press picks on release (a multiple selection)
 	show     bool      // a drop indicator is shown
 	at       DropAt
+	held     heldDrop
 	stopAuto func()
 }
 
@@ -158,6 +159,15 @@ func (g *GridView) dropAt(d *Drag, pos gfx.Point) (DropAt, window.DragAction) {
 	if g.OnDragOver == nil {
 		return DropAt{}, window.DragNone
 	}
+	if h := g.dnd.held; d != nil && h.d == d {
+		// Let go earlier: where it was let go, not what is at pos now.
+		if !h.gone {
+			if act := g.OnDragOver(d, h.at); act != window.DragNone {
+				return h.at, act
+			}
+		}
+		return DropAt{}, window.DragNone
+	}
 	cp := gfx.Point{X: pos.X, Y: pos.Y + g.s.off.Y}
 	if s, r := g.stickyHeader(); s >= 0 && contains(r, pos) {
 		// On the pinned header: the gap before the first tile shown
@@ -226,11 +236,11 @@ func (g *GridView) hideDrop() {
 // goes onto, or an upright line in the gap before the tile it goes in
 // front of (after the last tile for the end).
 func (g *GridView) paintDrop(p *Painter) {
-	if !g.dnd.show || g.count == 0 {
+	at, show := g.dnd.held.shown(g.dnd.at, g.dnd.show)
+	if !show || g.count == 0 {
 		return
 	}
 	t := p.Theme
-	at := g.dnd.at
 	if at.On && at.Index < g.count {
 		r := g.tileRect(at.Index)
 		r.Y -= g.s.off.Y

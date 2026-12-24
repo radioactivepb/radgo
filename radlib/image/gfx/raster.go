@@ -38,8 +38,9 @@ type rasterizer struct {
 	dirty  bool            // between reset and the end of render: acc and touch may hold values
 }
 
-// blockShift is the size of a block of cells as a power of two: 64 cells.
-const blockShift = 6
+// blockShift is the size of a block of cells as a power of two: 16
+// cells. Most edges touch one or two pixels of a row.
+const blockShift = 4
 
 // reset prepares to rasterize within box, keeping the part in vis.
 func (r *rasterizer) reset(box, vis image.Rectangle) {
@@ -169,8 +170,8 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 	stride := r.w + 2
 	maxX := float64(r.w)
 	for y := ystart; y < yend; y++ {
-		top := math.Max(float64(y), y0)
-		bot := math.Min(float64(y+1), y1)
+		top := max(float64(y), y0)
+		bot := min(float64(y+1), y1)
 		d := (bot - top) * dir
 		xa := clamp(x0+(top-y0)*dxdy, 0, maxX)
 		xb := clamp(x0+(bot-y0)*dxdy, 0, maxX)
@@ -279,29 +280,44 @@ func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
 		// those right of them are just cleared.
 		for x := 0; x < r.x1; {
 			b := x >> blockShift
-			next := min((b+1)<<blockShift, r.x1)
 			if touch[b>>6]>>(b&63)&1 != 0 {
+				next := min((b+1)<<blockShift, r.x1)
 				for ; x < min(r.x0, next); x++ {
 					a += row[x]
 				}
-				for ; x < next; x++ {
-					a += row[x]
-					v := uint8(0)
-					if common {
-						v = smoothNonZero(a)
-					} else {
-						v = coverage(a, rule, aliased)
+				if x == next {
+					continue
+				}
+				cells, cov := row[x:next], r.cov[x:next]
+				if common {
+					for i, d := range cells {
+						a += d
+						cov[i] = smoothNonZero(a)
 					}
-					r.cov[x] = v
-					if v != 0 {
-						if start < 0 {
-							start = x
-						}
-						end = x + 1
+				} else {
+					for i, d := range cells {
+						a += d
+						cov[i] = coverage(a, rule, aliased)
 					}
 				}
+				n := len(cov)
+				for n > 0 && cov[n-1] == 0 {
+					n--
+				}
+				if n > 0 {
+					if start < 0 {
+						i := 0
+						for cov[i] == 0 {
+							i++
+						}
+						start = x + i
+					}
+					end = x + n
+				}
+				x = next
 				continue
 			}
+			next := min(nextBlock(touch, b)<<blockShift, r.x1)
 			x = max(x, r.x0)
 			if x >= next {
 				x = next
@@ -331,6 +347,21 @@ func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
 		}
 	}
 	r.dirty = false
+}
+
+// nextBlock returns the first block from b on whose bit is set in touch, or
+// one behind the row.
+func nextBlock(touch []uint64, b int) int {
+	i := b >> 6
+	if w := touch[i] >> (b & 63); w != 0 {
+		return b + bits.TrailingZeros64(w)
+	}
+	for i++; i < len(touch); i++ {
+		if touch[i] != 0 {
+			return i<<6 + bits.TrailingZeros64(touch[i])
+		}
+	}
+	return i << 6
 }
 
 // fillCov sets all of cov to v.

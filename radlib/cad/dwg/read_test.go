@@ -215,8 +215,7 @@ func TestReadFile(t *testing.T) {
 
 // A drawing read from its DWG equals the same drawing read from its DXF,
 // up to what the formats store differently: DWG stores angles in
-// radians, a text width factor of 0 as 1, and a polyline's width, which
-// cad/dxf leaves out. The writers also differ in two known ways, which
+// radians and a text width factor of 0 as 1. The writers also differ in two known ways, which
 // are left out here: cad/dwg adds the linetypes and text styles that
 // entities name but the drawing does not list (cad/dxf writes ByLayer
 // and Standard instead), and it keeps an arc that sweeps nothing (equal
@@ -249,8 +248,6 @@ func testReadMatchesDXF(t *testing.T, v Version) {
 			kept := fromDWG.Entities[:0]
 			for _, e := range fromDWG.Entities {
 				switch e := e.(type) {
-				case *drawing.Polyline:
-					e.LineWidth = 0
 				case *drawing.Arc:
 					if e.StartAngle == e.EndAngle {
 						continue

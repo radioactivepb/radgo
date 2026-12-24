@@ -254,7 +254,10 @@ func (g *GridView) Count() int { return g.count }
 // being drawn ends, and visible tiles are rebuilt.
 func (g *GridView) SetCount(n int) {
 	g.endBand(false)
-	g.count = max(0, n)
+	if n = max(0, n); n != g.count {
+		g.dnd.held.forget(g.count, n, len(g.secStarts) == 0)
+	}
+	g.count = n
 	for i := range g.selected {
 		if i >= g.count {
 			delete(g.selected, i)

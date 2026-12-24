@@ -6,12 +6,14 @@
 // nothing.
 //
 //	go run ./examples/terminal
+//	go run ./examples/terminal -gpu   # drawn by the graphics card, where that works
 //
 // It is the program the 0.3 smoke items for radgo #43 run.
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"runtime"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/terminal"
 	"git.radon.win/radon/radgo/radui/window"
@@ -37,8 +40,14 @@ func shell() *exec.Cmd {
 }
 
 func main() {
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
+	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(nil)
+	}
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Terminal", Width: 900, Height: 640},
+		Window: window.Options{Title: "Terminal", Width: 900, Height: 640, Renderer: card},
 	}, func(r *widget.Root) widget.Widget {
 		onLink := func(uri string) { log.Printf("link clicked: %q", uri) }
 		view := terminal.NewView(&terminal.Options{OnLink: onLink})

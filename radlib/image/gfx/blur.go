@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 )
 
 // MaxBlurSigma caps the standard deviation of blurs and shadows, in
@@ -109,27 +109,15 @@ func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
 // up bilinearly, as browsers do: the result differs from the full-size
 // blur by a few levels at most, at a fraction of the cost.
 func blurPix(pix []byte, w, h, stride int, sigma float64) {
-	f := 1
-	for f < 8 && sigma/float64(2*f) >= 4 {
-		f *= 2
-	}
-	if f == 1 {
-		if p, ok := blurcore.New(sigma); ok {
-			p.Plane(pix, w, h, stride, 4)
-		}
+	f, p, ok := blurcore.Shrunk(sigma)
+	if !ok {
 		return
 	}
-	sigma = min(sigma, MaxBlurSigma)
-	// Averaging f×f blocks and scaling back up bilinearly add
-	// (f²-1)/12 and f²/6 of variance; the small blur makes up the rest
-	// of σ², with the box widths whose variance comes closest.
-	ff := float64(f * f)
-	want := (sigma*sigma - (ff-1)/12 - ff/6) / ff
-	d := max(2, int(math.Sqrt(4*want+1)))
-	for blurcore.BoxVar(d+1) <= want || math.Abs(blurcore.BoxVar(d+1)-want) < math.Abs(blurcore.BoxVar(d)-want) {
-		d++
+	if f == 1 {
+		p.Plane(pix, w, h, stride, 4)
+		return
 	}
-	p := blurcore.Box(d)
+	ff := float64(f * f)
 	m := p.Pad + 1
 	cw, ch := (w+f-1)/f, (h+f-1)/f
 	sw, sh := cw+2*m, ch+2*m

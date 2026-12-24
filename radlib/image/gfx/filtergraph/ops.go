@@ -5,8 +5,8 @@ import (
 	"image"
 	"math"
 
+	"git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
-	"git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
 )
 
 // clone returns a live copy of b in its own colour space.

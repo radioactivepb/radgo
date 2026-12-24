@@ -356,7 +356,7 @@ func (r *Root) retire() {
 	if n > 0 {
 		r.frameClosed()
 	}
-	r.backdrop, r.backdropOK = nil, false // the closed window's pixels
+	r.backdrop, r.backdropOK, r.backdropKept = nil, false, false // the closed window's pixels
 }
 
 // retiredWake asks the loop to run the posted functions of a root it no

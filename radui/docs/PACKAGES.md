@@ -6,6 +6,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 |---|---|
 | [`a11y`](../a11y) | describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on macOS. |
 | [`gfx`](../gfx) | radui's 2D drawing API: the CPU rasterizer from radlib-go's git.radon.win/radon/radlib-go/image/gfx, under the name radui has always used. |
+| [`gfx/gpu`](../gfx/gpu) | draws windows with the graphics card instead of the processor (Experimental; Linux with Wayland and Vulkan 1.3, no cgo). |
 | [`gfx/pdfcanvas`](../gfx/pdfcanvas) | draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib-go's doc/pdf writer. |
 | [`platform/darwin`](../platform/darwin) | the macOS layer under package window: an Objective-C runtime bridge built on radlib-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). |
 | [`platform/wayland`](../platform/wayland) | a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library. |

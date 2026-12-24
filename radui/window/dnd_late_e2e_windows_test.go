@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -73,12 +74,36 @@ func TestWinLateDropE2E(t *testing.T) {
 				return l
 			}
 			left, right := list("left"), list("right")
-			left.OnDragStart = func([]int) *widget.Drag { return &widget.Drag{} }
+			// What happens to the row's drag, for the log of a failure: it
+			// also ends when the window loses the keyboard.
+			start := time.Now()
+			var story []string
+			tell := func(format string, args ...any) {
+				story = append(story, fmt.Sprintf("%5d ms ", time.Since(start).Milliseconds())+fmt.Sprintf(format, args...))
+			}
+			left.OnDragStart = func([]int) *widget.Drag {
+				tell("the row's drag starts")
+				return &widget.Drag{OnEnd: func(a window.DragAction) { tell("the row's drag ends: %v", a) }}
+			}
 			r := widget.NewRoot(w, theme)
 			r.SetContent(widget.Row(widget.Grow(left, 1), widget.Grow(right, 1)).WithPadding(widget.Pad(10)))
 			run := func(d time.Duration) {
 				for end := time.Now().Add(d); time.Now().Before(end); {
 					for ev := range a.PollTimeout(10 * time.Millisecond) {
+						switch e := ev.(type) {
+						case window.FocusEvent:
+							tell("focus %v, in front is a window of class %q", e.Focused, window.ForegroundClass())
+						case window.ButtonEvent:
+							tell("button %v at %.0f,%.0f", e.Pressed, e.X, e.Y)
+						case window.DropEvent:
+							if e.Kind != window.DropMove || e.Released {
+								tell("drop event %v, released %v", e.Kind, e.Released)
+							}
+						case window.PointerEvent:
+							if e.Kind != window.PointerMove {
+								tell("pointer event %v", e.Kind)
+							}
+						}
 						if err := r.Step(ev); err != nil {
 							t.Fatal(err)
 						}
@@ -108,6 +133,10 @@ func TestWinLateDropE2E(t *testing.T) {
 			cmd.Env = append(os.Environ(),
 				fmt.Sprintf("RADUI_TEST_LATE_SOURCE=%d %d 200 200", int(corner[0])-240, int(corner[1])),
 				"RADUI_TEST_LATE_FILE="+file)
+			// Without a console it could get a new one, and a terminal window
+			// that takes the front while the test drags.
+			const createNoWindow = 0x08000000
+			cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 			in, err := cmd.StdinPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -149,7 +178,7 @@ func TestWinLateDropE2E(t *testing.T) {
 					default:
 					}
 				}
-				t.Fatalf("the source did not say %q; the lists got %q", what, log)
+				t.Fatalf("the source did not say %q; the lists got %q\n%s", what, log, strings.Join(story, "\n"))
 			}
 			wait("ready")
 			run(300 * time.Millisecond)
@@ -200,7 +229,7 @@ func TestWinLateDropE2E(t *testing.T) {
 			}
 			run(time.Second) // and nothing more comes
 			if strings.Join(log, "\n") != strings.Join(want, "\n") {
-				t.Errorf("the lists got %q, want %q", log, want)
+				t.Errorf("the lists got %q, want %q\n%s", log, want, strings.Join(story, "\n"))
 			}
 			if len(want) == 0 {
 				return

@@ -930,6 +930,11 @@ func (t *Table) sortBy(c int) {
 	asc := c != t.sortCol || !t.sortAsc
 	t.sortCol, t.sortAsc = c, asc
 	t.Invalidate()
+	if l := t.list; t.tree == nil {
+		// OnSort reorders the rows unseen: a waiting drop can't follow
+		// its row (a TreeTable's follows its node).
+		l.forgetDrop(l.count)
+	}
 	t.OnSort(c, asc)
 }
 

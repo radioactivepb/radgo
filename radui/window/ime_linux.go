@@ -62,19 +62,27 @@ func (b *wlBackend) sendTextInput(ww *wlWindow) {
 	text, cur, anc := clampSurrounding(sp.Surrounding, sp.Cursor, sp.Anchor)
 	ti.SetSurroundingText(text, int32(cur), int32(anc))
 	ti.SetTextChangeCause(1)
-	hint, purpose := uint32(wayland.ContentHintNone), uint32(wayland.ContentPurposeNormal)
+	ti.SetContentType(contentType(sp))
+	m, t := float64(ww.marginW()), float64(ww.titleH())
+	ti.SetCursorRectangle(int32(math.Round(sp.CaretX+m)), int32(math.Round(sp.CaretY+m+t)),
+		int32(math.Max(1, math.Round(sp.CaretW))), int32(math.Max(1, math.Round(sp.CaretH))))
+	ti.Commit()
+}
+
+// contentType is the field's content hint and purpose.
+func contentType(sp *TextInputSpec) (hint, purpose uint32) {
+	hint, purpose = wayland.ContentHintNone, wayland.ContentPurposeNormal
 	if sp.Multiline {
 		hint |= wayland.ContentHintMultiline
+	}
+	if sp.Terminal {
+		purpose = wayland.ContentPurposeTerminal
 	}
 	if sp.Password {
 		hint |= wayland.ContentHintSensitive | wayland.ContentHintHidden
 		purpose = wayland.ContentPurposePassword
 	}
-	ti.SetContentType(hint, purpose)
-	m, t := float64(ww.marginW()), float64(ww.titleH())
-	ti.SetCursorRectangle(int32(math.Round(sp.CaretX+m)), int32(math.Round(sp.CaretY+m+t)),
-		int32(math.Max(1, math.Round(sp.CaretW))), int32(math.Max(1, math.Round(sp.CaretH))))
-	ti.Commit()
+	return hint, purpose
 }
 
 // clampSurrounding cuts text to the protocol's limit around the cursor,

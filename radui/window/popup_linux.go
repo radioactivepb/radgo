@@ -77,7 +77,7 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 			return nil, err
 		}
 	}
-	w.frameReady = true
+	w.wantFrame()
 	return ww, nil
 }
 
@@ -213,7 +213,7 @@ func (ww *wlWindow) applyPopupConfigure() {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
-	w.frameReady = true
+	w.wantFrame()
 	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(ww.popupW), int32(ww.popupH))
 }
 

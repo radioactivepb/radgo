@@ -74,6 +74,7 @@ the rest.
 | Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
+| Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux). |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
@@ -96,14 +97,14 @@ short quick start; `go doc` on it is the reference.
   layer may be added on top later; it will not replace polling.
 - **HiDPI is visible.** A window reports its scale, framebuffers are in
   device pixels, and the app chooses how to use the scale.
-- **Drawing goes through `gfx.Canvas`**, so a GPU renderer can be added
-  later without changing apps.
+- **Drawing goes through `gfx.Canvas`**, so the CPU renderer, the graphics
+  card (`gfx/gpu`) and PDF pages all take the same calls.
 - **`window` does not leak platform types.** Apps never import
   `platform/...`.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging` and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `gfx/gpu`, `platform/darwin`, `platform/wayland/staging` and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -112,6 +113,7 @@ short quick start; `go doc` on it is the reference.
 | `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
+| `gfx/gpu` | **Experimental.** New in 0.5, Linux with Wayland | Draws windows with the graphics card through the system's Vulkan 1.3 driver, without cgo: the driver runs in a small helper process. Turned on by the app with `window.Options.Renderer`; popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
@@ -127,7 +129,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process and tried twice by hand with VoiceOver: a short check passed (1.0), and a longer one (0.3) found faults, which are fixed since but not heard again), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
-| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1 and xdg-dialog-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
+| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1, xdg-dialog-v1 and, Experimental, linux-dmabuf-v1, presentation-time and linux-drm-syncobj-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
@@ -675,8 +677,8 @@ png.Encode(f, s) // *Surface is an image.Image and a draw.Image
   `ClipPath` with any path, anti-aliased. A path clip that covers whole
   pixels (a rectangle on pixel edges) costs no more than `ClipRect`.
 - **`Canvas`** is the interface with all of the drawing calls. `*Surface`
-  implements it. Code that draws through `Canvas` will work with a GPU
-  backend when there is one.
+  implements it. Code that draws through `Canvas` also draws on the
+  graphics card, where package `gfx/gpu` is turned on.
 - **Paint** is a `Color`, `LinearGradient`, `RadialGradient` (the
   canvas's two-circle gradient; `gfx.Radial` for the plain kind),
   `ConicGradient` or `Pattern` (an image, optionally tiled). Gradients
@@ -921,7 +923,7 @@ useful under a headless compositor.
   frames.
 - **Partial repaints.** A partial repaint matches a full one pixel for
   pixel at every scale. This needs radlib with the image/gfx
-  clip-invariant rasterizer (after v0.5.0; radlib v0.5.0 gave a pixel
+  clip-invariant rasterizer (every radgo has it; the old radlib-go v0.5.0 gave a pixel
   one colour level more or less depending on where the clip cut the
   shape, so at fractional scales a repaint's edge could leave faint
   seams across a button).
@@ -1044,7 +1046,11 @@ drew.
 
 The bundled test fonts in `text/testdata` and `internal/testfont/testdata`
 are small subsets of DejaVu Sans and Inter, with their licences beside
-them.
+them. `internal/termscene` adds two of Noto Color Emoji; it draws what a
+terminal draws (dense text, emoji, box drawing, images, a translucent
+window, panels with shadows) on any `gfx.Canvas`, for tests that compare
+two canvases. `go test ./radui/internal/termscene -out folder` writes its
+pictures.
 
 ## Regenerating data
 

@@ -52,7 +52,7 @@ A Conn is not safe for concurrent use. Create objects, send requests and dispatc
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -181,6 +181,21 @@ func main() {
   - [func (d \*Display) Dispatch(op uint16, m \*Decoder) error](<#Display.Dispatch>)
   - [func (d \*Display) GetRegistry() (\*Registry, error)](<#Display.GetRegistry>)
   - [func (d \*Display) Sync() (\*Callback, error)](<#Display.Sync>)
+- [type DmabufFeedback](<#DmabufFeedback>)
+  - [func (f \*DmabufFeedback) Destroy() error](<#DmabufFeedback.Destroy>)
+  - [func (f \*DmabufFeedback) Dispatch(op uint16, m \*Decoder) error](<#DmabufFeedback.Dispatch>)
+- [type DmabufManager](<#DmabufManager>)
+  - [func (d \*DmabufManager) CreateParams() (\*DmabufParams, error)](<#DmabufManager.CreateParams>)
+  - [func (d \*DmabufManager) Destroy() error](<#DmabufManager.Destroy>)
+  - [func (\*DmabufManager) Dispatch(uint16, \*Decoder) error](<#DmabufManager.Dispatch>)
+  - [func (d \*DmabufManager) GetDefaultFeedback() (\*DmabufFeedback, error)](<#DmabufManager.GetDefaultFeedback>)
+  - [func (d \*DmabufManager) GetSurfaceFeedback(s \*Surface) (\*DmabufFeedback, error)](<#DmabufManager.GetSurfaceFeedback>)
+- [type DmabufParams](<#DmabufParams>)
+  - [func (p \*DmabufParams) Add(fd int, plane, offset, stride uint32, modifier uint64) error](<#DmabufParams.Add>)
+  - [func (p \*DmabufParams) Create(w, h int32, format uint32) error](<#DmabufParams.Create>)
+  - [func (p \*DmabufParams) CreateImmed(w, h int32, format uint32) (\*Buffer, error)](<#DmabufParams.CreateImmed>)
+  - [func (p \*DmabufParams) Destroy() error](<#DmabufParams.Destroy>)
+  - [func (p \*DmabufParams) Dispatch(op uint16, m \*Decoder) error](<#DmabufParams.Dispatch>)
 - [type Encoder](<#Encoder>)
   - [func (e \*Encoder) Array(b []byte)](<#Encoder.Array>)
   - [func (e \*Encoder) FD(fd int)](<#Encoder.FD>)
@@ -256,6 +271,14 @@ func main() {
   - [func (p \*Positioner) SetOffset(x, y int32) error](<#Positioner.SetOffset>)
   - [func (p \*Positioner) SetReactive() error](<#Positioner.SetReactive>)
   - [func (p \*Positioner) SetSize(w, h int32) error](<#Positioner.SetSize>)
+- [type Presentation](<#Presentation>)
+  - [func (p \*Presentation) Destroy() error](<#Presentation.Destroy>)
+  - [func (p \*Presentation) Dispatch(op uint16, m \*Decoder) error](<#Presentation.Dispatch>)
+  - [func (p \*Presentation) Feedback(s \*Surface) (\*PresentationFeedback, error)](<#Presentation.Feedback>)
+- [type PresentationFeedback](<#PresentationFeedback>)
+  - [func (f \*PresentationFeedback) Dispatch(op uint16, m \*Decoder) error](<#PresentationFeedback.Dispatch>)
+- [type Presented](<#Presented>)
+- [type PresentedFlags](<#PresentedFlags>)
 - [type PrimaryDevice](<#PrimaryDevice>)
   - [func (d \*PrimaryDevice) Destroy() error](<#PrimaryDevice.Destroy>)
   - [func (d \*PrimaryDevice) Dispatch(op uint16, m \*Decoder) error](<#PrimaryDevice.Dispatch>)
@@ -327,6 +350,19 @@ func main() {
 - [type SwipeGesture](<#SwipeGesture>)
   - [func (g \*SwipeGesture) Destroy() error](<#SwipeGesture.Destroy>)
   - [func (g \*SwipeGesture) Dispatch(op uint16, m \*Decoder) error](<#SwipeGesture.Dispatch>)
+- [type SyncobjManager](<#SyncobjManager>)
+  - [func (m \*SyncobjManager) Destroy() error](<#SyncobjManager.Destroy>)
+  - [func (\*SyncobjManager) Dispatch(uint16, \*Decoder) error](<#SyncobjManager.Dispatch>)
+  - [func (m \*SyncobjManager) GetSurface(s \*Surface) (\*SyncobjSurface, error)](<#SyncobjManager.GetSurface>)
+  - [func (m \*SyncobjManager) ImportTimeline(fd int) (\*SyncobjTimeline, error)](<#SyncobjManager.ImportTimeline>)
+- [type SyncobjSurface](<#SyncobjSurface>)
+  - [func (s \*SyncobjSurface) Destroy() error](<#SyncobjSurface.Destroy>)
+  - [func (\*SyncobjSurface) Dispatch(uint16, \*Decoder) error](<#SyncobjSurface.Dispatch>)
+  - [func (s \*SyncobjSurface) SetAcquirePoint(t \*SyncobjTimeline, point uint64) error](<#SyncobjSurface.SetAcquirePoint>)
+  - [func (s \*SyncobjSurface) SetReleasePoint(t \*SyncobjTimeline, point uint64) error](<#SyncobjSurface.SetReleasePoint>)
+- [type SyncobjTimeline](<#SyncobjTimeline>)
+  - [func (t \*SyncobjTimeline) Destroy() error](<#SyncobjTimeline.Destroy>)
+  - [func (\*SyncobjTimeline) Dispatch(uint16, \*Decoder) error](<#SyncobjTimeline.Dispatch>)
 - [type Tablet](<#Tablet>)
   - [func (t \*Tablet) Destroy() error](<#Tablet.Destroy>)
   - [func (t \*Tablet) Dispatch(op uint16, m \*Decoder) error](<#Tablet.Dispatch>)
@@ -665,6 +701,7 @@ const (
 const (
     ContentPurposeNormal   = 0
     ContentPurposePassword = 8
+    ContentPurposeTerminal = 13
     ContentHintNone        = 0
     ContentHintHidden      = 0x40 // hidden_text
     ContentHintSensitive   = 0x80 // sensitive_data
@@ -1532,6 +1569,168 @@ func (d *Display) Sync() (*Callback, error)
 
 Sync asks the server to emit done on the returned callback once all earlier requests are processed.
 
+<a name="DmabufFeedback"></a>
+## type DmabufFeedback
+
+DmabufFeedback is zwp\_linux\_dmabuf\_feedback\_v1. The compositor sends a table of formats, the main device and then the tranches, best first: the device, flags and formats of each, and OnTrancheDone. OnDone ends the list. The whole of it can come again.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufFeedback struct {
+    Proxy
+    OnDone func()
+    // OnFormatTable gives a file to map privately, size bytes long. An
+    // entry has 16 bytes: the format (4), nothing (4) and the modifier
+    // (8). The descriptor is the callback's to close.
+    OnFormatTable func(fd int, size uint32)
+    // OnMainDevice and OnTrancheTargetDevice give a dev_t, in the byte
+    // order of the machine.
+    OnMainDevice          func(dev []byte)
+    OnTrancheDone         func()
+    OnTrancheTargetDevice func(dev []byte)
+    // OnTrancheFormats gives indices into the table, 16 bits each.
+    OnTrancheFormats func(indices []byte)
+    // OnTrancheFlags: 1 means that the buffers may go to the screen
+    // directly.
+    OnTrancheFlags func(flags uint32)
+}
+```
+
+<a name="DmabufFeedback.Destroy"></a>
+### func (\*DmabufFeedback) Destroy
+
+```go
+func (f *DmabufFeedback) Destroy() error
+```
+
+Destroy destroys the object.
+
+<a name="DmabufFeedback.Dispatch"></a>
+### func (\*DmabufFeedback) Dispatch
+
+```go
+func (f *DmabufFeedback) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufFeedback (Object).
+
+<a name="DmabufManager"></a>
+## type DmabufManager
+
+DmabufManager is zwp\_linux\_dmabuf\_v1. Bind it at version 4: before that it has no feedback, and version 6 says some of it in another way.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufManager struct{ Proxy }
+```
+
+<a name="DmabufManager.CreateParams"></a>
+### func (\*DmabufManager) CreateParams
+
+```go
+func (d *DmabufManager) CreateParams() (*DmabufParams, error)
+```
+
+CreateParams starts a buffer.
+
+<a name="DmabufManager.Destroy"></a>
+### func (\*DmabufManager) Destroy
+
+```go
+func (d *DmabufManager) Destroy() error
+```
+
+Destroy destroys the manager. What was made from it stays valid.
+
+<a name="DmabufManager.Dispatch"></a>
+### func (\*DmabufManager) Dispatch
+
+```go
+func (*DmabufManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufManager (Object). It ignores the formats of versions before 4.
+
+<a name="DmabufManager.GetDefaultFeedback"></a>
+### func (\*DmabufManager) GetDefaultFeedback
+
+```go
+func (d *DmabufManager) GetDefaultFeedback() (*DmabufFeedback, error)
+```
+
+GetDefaultFeedback asks which cards and formats the compositor takes.
+
+<a name="DmabufManager.GetSurfaceFeedback"></a>
+### func (\*DmabufManager) GetSurfaceFeedback
+
+```go
+func (d *DmabufManager) GetSurfaceFeedback(s *Surface) (*DmabufFeedback, error)
+```
+
+GetSurfaceFeedback asks the same for one surface. The answer changes when the surface could be shown in a better way, such as on the screen directly.
+
+<a name="DmabufParams"></a>
+## type DmabufParams
+
+DmabufParams is zwp\_linux\_buffer\_params\_v1: a buffer in the making. It makes one buffer; destroy it after that.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufParams struct {
+    Proxy
+    OnCreated func(b *Buffer)
+    OnFailed  func()
+}
+```
+
+<a name="DmabufParams.Add"></a>
+### func (\*DmabufParams) Add
+
+```go
+func (p *DmabufParams) Add(fd int, plane, offset, stride uint32, modifier uint64) error
+```
+
+Add adds a plane. The compositor gets a copy of fd.
+
+<a name="DmabufParams.Create"></a>
+### func (\*DmabufParams) Create
+
+```go
+func (p *DmabufParams) Create(w, h int32, format uint32) error
+```
+
+Create asks for the buffer. format is a DRM format code. OnCreated or OnFailed answers.
+
+<a name="DmabufParams.CreateImmed"></a>
+### func (\*DmabufParams) CreateImmed
+
+```go
+func (p *DmabufParams) CreateImmed(w, h int32, format uint32) (*Buffer, error)
+```
+
+CreateImmed makes the buffer without an answer, for parameters that the compositor is sure to take: it may end the connection otherwise.
+
+<a name="DmabufParams.Destroy"></a>
+### func (\*DmabufParams) Destroy
+
+```go
+func (p *DmabufParams) Destroy() error
+```
+
+Destroy destroys the object. A buffer made from it stays valid.
+
+<a name="DmabufParams.Dispatch"></a>
+### func (\*DmabufParams) Dispatch
+
+```go
+func (p *DmabufParams) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufParams (Object).
+
 <a name="Encoder"></a>
 ## type Encoder
 
@@ -2384,6 +2583,111 @@ func (p *Positioner) SetSize(w, h int32) error
 
 SetSize sets the popup's window geometry size; both must be positive.
 
+<a name="Presentation"></a>
+## type Presentation
+
+Presentation is wp\_presentation.
+
+Experimental: new in 0.5.
+
+```go
+type Presentation struct {
+    Proxy
+    // OnClockID names the clock of the times, as clock_gettime does.
+    OnClockID func(id uint32)
+}
+```
+
+<a name="Presentation.Destroy"></a>
+### func (\*Presentation) Destroy
+
+```go
+func (p *Presentation) Destroy() error
+```
+
+Destroy destroys the object. Feedback asked for before still comes.
+
+<a name="Presentation.Dispatch"></a>
+### func (\*Presentation) Dispatch
+
+```go
+func (p *Presentation) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the Presentation (Object).
+
+<a name="Presentation.Feedback"></a>
+### func (\*Presentation) Feedback
+
+```go
+func (p *Presentation) Feedback(s *Surface) (*PresentationFeedback, error)
+```
+
+Feedback asks when the next commit of s is on the screen.
+
+<a name="PresentationFeedback"></a>
+## type PresentationFeedback
+
+PresentationFeedback is wp\_presentation\_feedback. One of its functions is called once, and then the object is gone.
+
+Experimental: new in 0.5.
+
+```go
+type PresentationFeedback struct {
+    Proxy
+    OnPresented func(p Presented)
+    OnDiscarded func() // the frame was never on the screen
+}
+```
+
+<a name="PresentationFeedback.Dispatch"></a>
+### func (\*PresentationFeedback) Dispatch
+
+```go
+func (f *PresentationFeedback) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the PresentationFeedback (Object).
+
+<a name="Presented"></a>
+## type Presented
+
+Presented says how a frame got on the screen.
+
+Experimental: new in 0.5.
+
+```go
+type Presented struct {
+    Sec     uint64 // the time, on the clock of Presentation.OnClockID
+    Nsec    uint32
+    Refresh uint32 // nanoseconds until the next refresh, 0 if unknown
+    Seq     uint64 // count of the output's refreshes
+    Flags   PresentedFlags
+}
+```
+
+<a name="PresentedFlags"></a>
+## type PresentedFlags
+
+PresentedFlags are details of a [Presented](<#Presented>).
+
+Experimental: new in 0.5.
+
+```go
+type PresentedFlags uint32
+```
+
+<a name="PresentedVsync"></a>
+
+```go
+const (
+    PresentedVsync        PresentedFlags = 1 << iota // shown without tearing
+    PresentedHwClock                                 // the display hardware gave the time
+    PresentedHwCompletion                            // the display hardware told that it was shown
+    PresentedZeroCopy                                // the buffer itself is on the screen, not a copy
+)
+```
+
 <a name="PrimaryDevice"></a>
 ## type PrimaryDevice
 
@@ -3210,6 +3514,129 @@ func (g *SwipeGesture) Dispatch(op uint16, m *Decoder) error
 ```
 
 Dispatch decodes event op for the SwipeGesture (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="SyncobjManager"></a>
+## type SyncobjManager
+
+SyncobjManager is wp\_linux\_drm\_syncobj\_manager\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjManager struct{ Proxy }
+```
+
+<a name="SyncobjManager.Destroy"></a>
+### func (\*SyncobjManager) Destroy
+
+```go
+func (m *SyncobjManager) Destroy() error
+```
+
+Destroy destroys the manager. What was made from it stays valid.
+
+<a name="SyncobjManager.Dispatch"></a>
+### func (\*SyncobjManager) Dispatch
+
+```go
+func (*SyncobjManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjManager (Object). It has no events.
+
+<a name="SyncobjManager.GetSurface"></a>
+### func (\*SyncobjManager) GetSurface
+
+```go
+func (m *SyncobjManager) GetSurface(s *Surface) (*SyncobjSurface, error)
+```
+
+GetSurface turns explicit synchronization on for a surface. From then on every commit with a new buffer needs both points. A surface can have only one such object: a second one is a protocol error (surface\_exists).
+
+<a name="SyncobjManager.ImportTimeline"></a>
+### func (\*SyncobjManager) ImportTimeline
+
+```go
+func (m *SyncobjManager) ImportTimeline(fd int) (*SyncobjTimeline, error)
+```
+
+ImportTimeline gives the compositor a DRM syncobj. It gets a copy of fd.
+
+<a name="SyncobjSurface"></a>
+## type SyncobjSurface
+
+SyncobjSurface is wp\_linux\_drm\_syncobj\_surface\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjSurface struct{ Proxy }
+```
+
+<a name="SyncobjSurface.Destroy"></a>
+### func (\*SyncobjSurface) Destroy
+
+```go
+func (s *SyncobjSurface) Destroy() error
+```
+
+Destroy turns explicit synchronization off again.
+
+<a name="SyncobjSurface.Dispatch"></a>
+### func (\*SyncobjSurface) Dispatch
+
+```go
+func (*SyncobjSurface) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjSurface (Object). It has no events.
+
+<a name="SyncobjSurface.SetAcquirePoint"></a>
+### func (\*SyncobjSurface) SetAcquirePoint
+
+```go
+func (s *SyncobjSurface) SetAcquirePoint(t *SyncobjTimeline, point uint64) error
+```
+
+SetAcquirePoint names the point that is signalled when the buffer of the next commit may be read.
+
+<a name="SyncobjSurface.SetReleasePoint"></a>
+### func (\*SyncobjSurface) SetReleasePoint
+
+```go
+func (s *SyncobjSurface) SetReleasePoint(t *SyncobjTimeline, point uint64) error
+```
+
+SetReleasePoint names the point that the compositor signals when it is done with the buffer of the next commit.
+
+<a name="SyncobjTimeline"></a>
+## type SyncobjTimeline
+
+SyncobjTimeline is wp\_linux\_drm\_syncobj\_timeline\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjTimeline struct{ Proxy }
+```
+
+<a name="SyncobjTimeline.Destroy"></a>
+### func (\*SyncobjTimeline) Destroy
+
+```go
+func (t *SyncobjTimeline) Destroy() error
+```
+
+Destroy destroys the object. Points that were set stay in force.
+
+<a name="SyncobjTimeline.Dispatch"></a>
+### func (\*SyncobjTimeline) Dispatch
+
+```go
+func (*SyncobjTimeline) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjTimeline (Object). It has no events.
 
 <a name="Tablet"></a>
 ## type Tablet

@@ -132,6 +132,13 @@ type View struct {
 	// escapes" until its TextEvent says what the layout typed.
 	kitty    *keys.Key
 	kittyFlg uint8
+	// kpKey is a keypad digit or decimal key whose press may still get a
+	// TextEvent, and kpCode the kitty codes the keypad keys were pressed
+	// as, for their releases. presses counts key presses.
+	kpKey    window.Key
+	kpMods   window.Mods // held at that press
+	kpCode   map[window.Key]rune
+	presses  uint64
 	lastCell [2]int // the last cell a motion report was sent for
 	sz       ptySizer
 }
@@ -514,7 +521,7 @@ func (v *View) TextInputSpec() window.TextInputSpec {
 	cx, cy := v.c.scr.Cursor()
 	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1+int64(cy), cx)
 	wr := v.WindowRect()
-	return window.TextInputSpec{CaretX: wr.X + r.X, CaretY: wr.Y + r.Y, CaretW: 1, CaretH: r.H, Multiline: true}
+	return window.TextInputSpec{CaretX: wr.X + r.X, CaretY: wr.Y + r.Y, CaretW: 1, CaretH: r.H, Multiline: true, Terminal: true}
 }
 
 // IME shows the input method's preedit at the cursor and sends what it
@@ -548,6 +555,7 @@ func (v *View) Event(e widget.Event) bool {
 			return true
 		}
 		v.altGr = nil // AltGr typed a character: send that
+		v.keypadText(e.Text)
 		if v.kitty != nil {
 			v.flushKitty(e.Text)
 			return true
@@ -585,7 +593,7 @@ func isModKey(k window.Key) bool {
 
 // flushKitty sends a held kitty key press with the text the layout
 // typed (text, "" when no TextEvent came), and its code from that text
-// when it is one character.
+// when it is one character. A keypad key keeps its own code.
 func (v *View) flushKitty(text string) {
 	k := v.kitty
 	if k == nil {
@@ -594,7 +602,7 @@ func (v *View) flushKitty(text string) {
 	v.kitty = nil
 	if text != "" {
 		k.Text = text
-		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError {
+		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && keys.KittyKeypadText(k.Code) == "" {
 			k.Code = unicode.ToLower(r)
 		}
 	}
@@ -603,7 +611,51 @@ func (v *View) flushKitty(text string) {
 	}
 }
 
-// flushAltGr sends a Ctrl+Alt key that typed no character after all.
+// keypadText notes that the keypad key just pressed types text: it is a
+// digit or the decimal key, not a navigation key, and a decimal key that
+// types "," is KP_Separator.
+func (v *View) keypadText(text string) {
+	if v.kpKey == window.KeyUnknown {
+		return
+	}
+	code := keys.KittyKey(evdevOf(v.kpKey), keys.Mods{}).Code
+	if v.kpKey == window.KeyKPDecimal && text == "," {
+		code = keys.KittyKPSeparator
+	}
+	v.kpCode[v.kpKey] = code
+	v.kpKey = window.KeyUnknown
+	if m := v.c.scr.Modes(); v.kitty == nil && m.KeyFlags&vt.KeyAllAsEscapes != 0 {
+		v.kitty, v.kittyFlg = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags
+	}
+	if v.kitty != nil {
+		v.kitty.Code = code
+	}
+}
+
+// navKey handles the press of a keypad key that navigates: Num Lock is
+// off, or Shift turns it off. Some layouts type a character even so (Shift
+// alone in the French ones, always with the option numpad:mac). Its
+// TextEvent is then next in the queue, so the key is sent after that.
+func (v *View) navKey(e *widget.KeyEvent, m vt.Modes) {
+	v.kpCode[e.Key] = keypadNav[e.Key].kitty
+	v.input()
+	v.c.clearSel()
+	v.altGr = encodeNav(e, m)
+	r := v.Root()
+	if r == nil {
+		v.flushAltGr()
+		return
+	}
+	n := v.presses
+	r.Post(func() {
+		if v.presses == n {
+			v.flushAltGr()
+		}
+	})
+}
+
+// flushAltGr sends a held key that typed no character after all: Ctrl+Alt
+// or the keypad's navigation.
 func (v *View) flushAltGr() {
 	if v.altGr != nil {
 		b := v.altGr
@@ -617,6 +669,8 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	v.flushAltGr()
 	v.flushKitty("")
 	v.dropText = false
+	v.presses++
+	v.kpKey = window.KeyUnknown
 	if isModKey(e.Key) {
 		v.c.hoverFromRoot()
 	}
@@ -646,6 +700,18 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		return false // the app's shortcuts
 	}
 	m := v.c.scr.Modes()
+	if _, ok := keypadNav[e.Key]; ok {
+		if v.kpCode == nil {
+			v.kpCode = map[window.Key]rune{}
+		}
+		delete(v.kpCode, e.Key)
+		v.kpKey, v.kpMods = e.Key, e.Mods
+		// A Mac's keypad has no Num Lock and always types.
+		if !isMac && (!e.Mods.Has(window.ModNumLock) || e.Mods.Has(window.ModShift)) {
+			v.navKey(e, m)
+			return true
+		}
+	}
 	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && typesText(code) &&
 		!e.Mods.Has(window.ModCtrl) && !(e.Mods.Has(window.ModAlt) && !isMac) && !e.Mods.Has(window.ModSuper) {
 		// The layout's character comes with the TextEvent: hold the
@@ -685,6 +751,9 @@ func (v *View) key(e *widget.KeyEvent) bool {
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	v.flushAltGr()
 	v.flushKitty("")
+	v.kpKey = window.KeyUnknown
+	kp := v.kpCode[e.Key]
+	delete(v.kpCode, e.Key)
 	m := v.c.scr.Modes()
 	if m.KeyFlags&vt.KeyEventTypes == 0 {
 		return false
@@ -695,6 +764,9 @@ func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	}
 	k := keys.KittyKey(code, keyMods(e.Mods))
 	k.Shifted, k.Base = 0, 0 // alternate keys are not reported (US layout only)
+	if kp != 0 {
+		k.Code = kp
+	}
 	k.Event = keys.Release
 	if b, ok := keys.EncodeKitty(k, m.KeyFlags); ok && len(b) > 0 {
 		v.Send(b)

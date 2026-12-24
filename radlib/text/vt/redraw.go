@@ -179,10 +179,11 @@ func (s *Screen) redrawClears() bool {
 // has printed after its last line break goes with the clear). Otherwise it
 // is the clear it says. A shell that has bracketed paste on is known to be
 // at its prompt; so is one that never had it on, as long as no such line
-// break has come.
+// break has come. All of it goes for a prompt marked redraw=0 too: that is
+// about a Resize, and says nothing of a clear.
 func (s *Screen) promptClears() bool {
 	d := &s.prompt
-	if !d.set || d.partial || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+	if !d.set || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
 	// bash's prompt can have rows of its own above the last, and a job
@@ -238,7 +239,7 @@ func (s *Screen) promptClears() bool {
 	}
 	s.cleared.sure = s.edit.due && s.edit.answers
 	own, guessed := d.own, d.guessed
-	s.promptStarts(false)
+	s.promptStarts(d.partial)
 	d = &s.prompt
 	d.own, d.first, d.guessed = own, s.eraseStartsPrompt, guessed
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from

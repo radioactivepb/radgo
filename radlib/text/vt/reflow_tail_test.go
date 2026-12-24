@@ -135,7 +135,7 @@ func TestReflowTailIsFullReflow(t *testing.T) {
 					s[i].reflow(s[i].cols, s[i].rows, track[i], nil, nil)
 				}
 				reflowAll = i == 1
-				if i == 0 && s[i].hist.tailStart() > 0 {
+				if i == 0 && s[i].hist.tailStart(tailMax) > 0 {
 					tails++
 				}
 				if tell {

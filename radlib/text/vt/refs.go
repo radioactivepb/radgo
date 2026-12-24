@@ -43,17 +43,14 @@ func (s *Screen) collectRefs() {
 	markLink(s.cur.link)
 	markRune(s.lastCell)
 	markRune(s.lastRune)
-	for i := 0; i < s.hist.n; i++ {
-		s.hist.line(i).eachRef(markRune, markLink)
-	}
+	markStored := func(cl *cline) { cl.eachRef(markRune, markLink) }
+	s.hist.stored(markStored)
 	if r := &s.rep; r.on {
 		markLines(r.other.lines)
 		markLines(r.own)
 		markLink(r.other.cur.link)
 		markLink(r.pos.saved.link)
-		for i := range r.other.hist.n {
-			r.other.hist.line(i).eachRef(markRune, markLink)
-		}
+		r.other.hist.stored(markStored)
 	}
 	if c := s.hist.cache; c != nil {
 		for i := range c {

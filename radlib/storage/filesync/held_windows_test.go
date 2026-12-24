@@ -139,7 +139,7 @@ func TestFlushOfHeldFile(t *testing.T) {
 		p.s.onUnsure = func() { unsure = true }
 		p.s.wrap = func(side Side, tr tree) tree {
 			return hookTree{tr, func(op string, paths ...string) error {
-				if side != A || op != "open" && op != "flush" {
+				if side != A || op != "open" && op != "flush" || paths[0] != "f" {
 					return nil
 				}
 				// The file is opened to be copied, and again to be flushed.

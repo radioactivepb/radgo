@@ -386,12 +386,12 @@ const tailMax = 1000
 
 // tailStart is the history line where the logical line starts that goes
 // on in the screen, or the number of lines when none does. A line with
-// more than tailMax rows in the history is taken to start on the screen:
-// its rows there are full, so they keep their places.
-func (h *history) tailStart() int {
+// more than most rows in the history is taken to start on the screen:
+// when the width stays, its rows there are full, so they keep their places.
+func (h *history) tailStart(most int) int {
 	i := h.n
 	for i > 0 && h.line(i-1).flags&clineWrapped != 0 {
-		if i--; h.n-i > tailMax {
+		if i--; h.n-i > most {
 			return h.n
 		}
 	}
@@ -399,18 +399,20 @@ func (h *history) tailStart() int {
 }
 
 // reflowAll makes reflow lay out the whole history also when the width
-// stays the same. Tests compare the two.
-var reflowAll = false
+// stays the same, and without reflowLater it does at another width. Tests
+// compare the results.
+var reflowAll, reflowLater = false, true
 
 // reflow rewraps the primary screen and the history to cols columns and
 // makes the screen rows high. See reflower for the rules. With top the
 // screen is instead left to be drawn: every row before that position is in
 // the history, with the rows more after them, and the screen is blank.
 //
-// At the width the screen has already, every row of the history would be
-// laid out as it is, so all but the newest logical line of it is left
-// alone (see tailStart): a taller window costs the same however long the
-// history is.
+// Only the newest logical line of the history is laid out here, as it can
+// go on in the screen (see tailStart). At the width the screen has already,
+// the rows above it would be laid out as they are, so they are left alone.
+// At another width they are counted, and laid out when they are looked at:
+// see cold. The result is always that of laying out all of them.
 func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	h, b := &s.hist, s.primary
 	onPrimary := s.buf == b
@@ -436,8 +438,14 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	oldTotal := h.total
 	first := oldTotal - int64(hn)
 	start := 0 // the history line to start from
-	if cols == s.cols && top == nil && !reflowAll {
-		start = h.tailStart()
+	lazy := false
+	switch {
+	case reflowAll:
+	case cols == s.cols && top == nil:
+		start = h.tailStart(tailMax)
+	case cols > 1 && reflowLater: // a column holds no wide character: they are lost there
+		start = h.tailStart(h.n)
+		lazy = start > 0
 	}
 	oldLast := oldTotal + int64(s.rows) - 1
 
@@ -542,6 +550,14 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	}
 	s.editStash = stash
 
+	ti := 0
+	for ti < len(pts) && pts[ti].Line < first {
+		ti++ // gone from the history already
+	}
+	above := ti
+	for ti < len(pts) && pts[ti].Line < first+int64(start) {
+		ti++
+	}
 	var nh history
 	var tail [][]Cell
 	if start > 0 {
@@ -550,14 +566,14 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 		nh = *h // the rows go on in the same ring
 		nh.n, nh.total, nh.cache = start, first+int64(start), nil
+		if lazy {
+			// A second lookup for a repaint starts from the old rows.
+			nh.relay(cols, pts[above:ti], top != nil)
+		}
 	} else {
 		nh = history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
 	}
 	w := reflower{cols: cols, next: nh.total, hist: &nh, toHist: true}
-	ti := 0
-	for ti < len(pts) && pts[ti].Line < nh.total {
-		ti++ // gone from the history already, or on a row that stays
-	}
 	for i := start; i < n; i++ {
 		var l []Cell
 		if i < hn && start > 0 {

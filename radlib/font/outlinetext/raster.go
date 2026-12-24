@@ -1,7 +1,9 @@
 package outlinetext
 
 import (
+	"cmp"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -233,8 +235,11 @@ func (b *bitmap) fillEdges(edges []edge, sc *fillScratch, evenOdd bool) pixBox {
 		if len(row) < 2 {
 			continue
 		}
-		// insertion sort: a row has few crossings, and the order of equal
-		// x values does not matter (the span between them is empty)
+		// insertion sort: a letter's row has few crossings, and the order
+		// of equal x values does not matter (the span between them is empty)
+		if len(row) > 64 {
+			slices.SortFunc(row, func(a, b cross) int { return cmp.Compare(a.x, b.x) })
+		}
 		for k := 1; k < len(row); k++ {
 			for m := k; m > 0 && row[m].x < row[m-1].x; m-- {
 				row[m], row[m-1] = row[m-1], row[m]

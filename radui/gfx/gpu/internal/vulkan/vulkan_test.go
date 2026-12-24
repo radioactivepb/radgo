@@ -41,9 +41,13 @@ func missing(t testing.TB, what any) {
 func open(t testing.TB) *Device {
 	t.Helper()
 	if tt, ok := t.(*testing.T); ok {
-		if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
+		if b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
 			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-			tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+			if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
+				tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+			} else {
+				tt.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
+			}
 		} else if need == "need" {
 			t.Fatal("no validation layer")
 		}
@@ -549,7 +553,13 @@ func TestNoMemory(t *testing.T) {
 		},
 		"NewFrame": func() error {
 			d.collect()
+			free := d.free
+			for _, x := range free {
+				x.shrink()
+			}
+			d.collect()
 			d.free = nil
+			defer func() { d.free = append(d.free, free...) }()
 			f, err := d.NewFrame()
 			if err == nil {
 				d.Drop(f)
@@ -580,6 +590,31 @@ func TestNoMemory(t *testing.T) {
 				t.Errorf("%s after that: %v", name, err)
 			}
 		}
+	}
+	big := texture2(t, d, device.BGRA8, 1024, 1024, false)
+	// Frames that are kept for later have memory that Read could use.
+	old := []*device.Frame{newFrame(t, d), newFrame(t, d)}
+	for _, f := range old {
+		f.Texels.Append(1 << 24)
+	}
+	for _, f := range old {
+		d.Drop(f)
+	}
+	var all []*chelper.Block
+	for size := 1 << 24; size >= 1<<12; size /= 2 {
+		for {
+			k, err := d.p.Alloc(size)
+			if err != nil {
+				break
+			}
+			all = append(all, k)
+		}
+	}
+	if err := d.Read(big, whole(big), make([]byte, 1<<22), 1<<12); err != nil {
+		t.Errorf("Read with memory in old frames: %v", err)
+	}
+	for _, k := range all {
+		k.Free()
 	}
 	if got := read(t, d, x).Pixel(55, 55); got != gfx.RGB(1, 2, 3) {
 		t.Errorf("%v", got)

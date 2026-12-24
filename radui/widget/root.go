@@ -2876,6 +2876,12 @@ func (r *Root) updateHover() {
 	for common < len(r.hover) && common < len(next) && r.hover[common] == next[common] {
 		common++
 	}
+	if r.drag != nil && !r.drag.out {
+		// A drag has the pointer (pointerMoved): what scrolls or is laid
+		// out under it is not entered, and shows no tooltip. endDrag calls
+		// again.
+		next = next[:common]
+	}
 	changed := len(r.hover) > common || len(next) > common
 	for len(r.hover) > common {
 		w := r.hover[len(r.hover)-1]

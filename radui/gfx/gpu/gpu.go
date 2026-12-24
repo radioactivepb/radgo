@@ -17,6 +17,12 @@
 // the environment variable RADUI_GPU to off, no, false or 0 turns the
 // package off.
 //
+// Two things that an app draws itself can differ. Text on a canvas that the
+// app declared opaque (window.Options without Translucent) is antialiased
+// in colour, if the desktop wants that, whether or not something opaque was
+// painted under it. And blurs with a very large radius that feed further
+// filters can be off by more than a level or two in a few pixels.
+//
 // # What it needs
 //
 // Nothing is linked in or shipped with the app, which remains one static

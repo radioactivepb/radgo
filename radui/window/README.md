@@ -199,6 +199,7 @@ func main() {
 - [type FileFilter](<#FileFilter>)
 - [type FocusEvent](<#FocusEvent>)
   - [func (e FocusEvent) Target() \*Window](<#FocusEvent.Target>)
+- [type FrameCanvas](<#FrameCanvas>)
 - [type GestureEvent](<#GestureEvent>)
   - [func (e GestureEvent) Target() \*Window](<#GestureEvent.Target>)
 - [type GestureKind](<#GestureKind>)
@@ -236,6 +237,9 @@ func main() {
   - [func (QuitEvent) Target() \*Window](<#QuitEvent.Target>)
 - [type RelativeMotionEvent](<#RelativeMotionEvent>)
   - [func (e RelativeMotionEvent) Target() \*Window](<#RelativeMotionEvent.Target>)
+- [type Renderer](<#Renderer>)
+  - [func CPURenderer() Renderer](<#CPURenderer>)
+- [type RendererInfo](<#RendererInfo>)
 - [type ReopenEvent](<#ReopenEvent>)
   - [func (ReopenEvent) Target() \*Window](<#ReopenEvent.Target>)
 - [type ResizeEvent](<#ResizeEvent>)
@@ -264,6 +268,7 @@ func main() {
   - [func (w \*Window) AcceptDropMove(mime string)](<#Window.AcceptDropMove>)
   - [func (w \*Window) Activate(token string) bool](<#Window.Activate>)
   - [func (w \*Window) App() \*App](<#Window.App>)
+  - [func (w \*Window) BeginFrame() FrameCanvas](<#Window.BeginFrame>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
   - [func (w \*Window) ClipboardData(mime string) ([]byte, bool)](<#Window.ClipboardData>)
   - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
@@ -294,6 +299,7 @@ func main() {
   - [func (w \*Window) PresentDamage(rs ...gfx.Rect) error](<#Window.PresentDamage>)
   - [func (w \*Window) PreviousFrame() \*gfx.Surface](<#Window.PreviousFrame>)
   - [func (w \*Window) PrimarySelection() (string, bool)](<#Window.PrimarySelection>)
+  - [func (w \*Window) RendererInfo() RendererInfo](<#Window.RendererInfo>)
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
   - [func (w \*Window) RequestAttention() bool](<#Window.RequestAttention>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
@@ -388,6 +394,14 @@ var ErrBadShortcut = errors.New("window: bad shortcut")
 
 ```go
 var ErrIconUnsupported error = errUnsupportedHere("window icons are")
+```
+
+<a name="ErrNoBeginFrame"></a>ErrNoBeginFrame is RendererInfo's error for a window whose app draws on Framebuffer and doesn't call BeginFrame.
+
+Experimental: new in 0.5.
+
+```go
+var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
 ```
 
 <a name="ErrNoPopups"></a>ErrNoPopups is returned by NewPopup where the platform has no popup windows.
@@ -1280,6 +1294,30 @@ func (e FocusEvent) Target() *Window
 
 Target returns the window the event is for (Event).
 
+<a name="FrameCanvas"></a>
+## type FrameCanvas
+
+FrameCanvas is what Window.BeginFrame returns to draw a frame on.
+
+Experimental: new in 0.5.
+
+```go
+type FrameCanvas interface {
+    gfx.Canvas
+    // Kept reports whether the canvas began with the pixels of the frame
+    // presented last, so that only what changed needs to be drawn.
+    // Otherwise the whole frame must be.
+    Kept() bool
+    // CopyArea copies the pixels in r so that r.Min comes to the place to,
+    // in device pixels, whatever the transform and the clip: for
+    // scrolling.
+    CopyArea(r image.Rectangle, to image.Point)
+    // LCDText reports whether masks for subpixel antialiased text (see
+    // gfx.Mask) can be shown in colour.
+    LCDText() bool
+}
+```
+
 <a name="GestureEvent"></a>
 ## type GestureEvent
 
@@ -1938,6 +1976,24 @@ type Options struct {
     //
     // Experimental: new in 0.3.
     Positioned bool
+    // Renderer draws the window and its popups; nil is the CPU renderer,
+    // which also draws whenever this one can't (see Window.RendererInfo).
+    // Package gfx/gpu has one that uses the graphics card. It works on
+    // Wayland, for apps that use package widget or draw their frames with
+    // Window.BeginFrame, and is ignored elsewhere. All windows should share
+    // one. A window with an Owner uses the owner's unless it is given
+    // another one or CPURenderer.
+    //
+    // Experimental: new in 0.5.
+    Renderer Renderer
+    // Translucent says that the app wants what is behind the window to
+    // show through, where it leaves the background partly transparent. A
+    // Renderer needs to know that when the window opens; on a window
+    // without it, such pixels come out dark. The CPU renderer on Wayland
+    // goes by the pixels alone.
+    //
+    // Experimental: new in 0.5.
+    Translucent bool
 }
 ```
 
@@ -2185,6 +2241,51 @@ func (e RelativeMotionEvent) Target() *Window
 ```
 
 Target returns the window the event concerns.
+
+<a name="Renderer"></a>
+## type Renderer
+
+Renderer draws windows in place of the CPU renderer. Package gfx/gpu makes one that uses the graphics card. There can be no others: the method is between it and this package.
+
+Experimental: new in 0.5.
+
+```go
+type Renderer interface {
+    WindowRenderer() *render.Renderer // nil for the CPU renderer
+}
+```
+
+<a name="CPURenderer"></a>
+### func CPURenderer
+
+```go
+func CPURenderer() Renderer
+```
+
+CPURenderer returns a Renderer that stands for the CPU renderer, for a window that has an Owner and shall not use the owner's Renderer.
+
+Experimental: new in 0.5.
+
+<a name="RendererInfo"></a>
+## type RendererInfo
+
+RendererInfo says how a window is drawn (Window.RendererInfo).
+
+Experimental: new in 0.5.
+
+```go
+type RendererInfo struct {
+    // GPU reports whether the window's Renderer draws it now. Otherwise
+    // the CPU renderer does.
+    GPU bool
+    // Card is the name of the graphics card, once it is known.
+    Card string
+    // Err says why the window's Renderer doesn't draw it. It is nil when it
+    // does, while it is being readied, and for a window without a Renderer.
+    // It is ErrNoBeginFrame if the app doesn't ask for canvases.
+    Err error
+}
+```
 
 <a name="ReopenEvent"></a>
 ## type ReopenEvent
@@ -2656,6 +2757,19 @@ func (w *Window) App() *App
 
 App returns the app the window belongs to.
 
+<a name="Window.BeginFrame"></a>
+### func (\*Window) BeginFrame
+
+```go
+func (w *Window) BeginFrame() FrameCanvas
+```
+
+BeginFrame returns the canvas to draw the next frame on, of the size of FramebufferSize, if the window's Renderer draws it, and nil otherwise: then draw on Framebuffer. Which one it is can change from frame to frame, so ask before each. Present or PresentDamage shows the frame, and the canvas isn't valid after that. Package widget does all this by itself.
+
+Only an app that calls BeginFrame has its frames drawn by the Renderer.
+
+Experimental: new in 0.5.
+
 <a name="Window.Clipboard"></a>
 ### func (\*Window) Clipboard
 
@@ -2758,6 +2872,8 @@ func (w *Window) Framebuffer() *gfx.Surface
 ```
 
 Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present. A surface still held when the window closes, or when a resize replaces its memory, is emptied to 0x0 first, so drawing into it does nothing.
+
+In a window with a Renderer it is for a frame that the CPU draws all the same, and the window changes to the CPU renderer for that. To have the Renderer draw, call BeginFrame first and Framebuffer only when that returns nil, as a widget.Root does.
 
 <a name="Window.FramebufferAge"></a>
 ### func (\*Window) FramebufferAge
@@ -3098,6 +3214,17 @@ func (w *Window) PrimarySelection() (string, bool)
 ```
 
 PrimarySelection returns the primary selection (App.PrimarySelection).
+
+<a name="Window.RendererInfo"></a>
+### func (\*Window) RendererInfo
+
+```go
+func (w *Window) RendererInfo() RendererInfo
+```
+
+RendererInfo says whether the window's Renderer draws it, and why not.
+
+Experimental: new in 0.5.
 
 <a name="Window.Reposition"></a>
 ### func (\*Window) Reposition

@@ -559,6 +559,11 @@ func (w *Window) SetCursor(c Cursor) {
 // redraw everything you need. It stays valid until Present. A surface
 // still held when the window closes, or when a resize replaces its
 // memory, is emptied to 0x0 first, so drawing into it does nothing.
+//
+// In a window with a Renderer it is for a frame that the CPU draws all the
+// same, and the window changes to the CPU renderer for that. To have the
+// Renderer draw, call BeginFrame first and Framebuffer only when that
+// returns nil, as a widget.Root does.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)

@@ -161,7 +161,12 @@
 // SetLayout brings each panel a Layout names to that Dock, whichever
 // window is restored first. A panel's home is the Dock it was given to by
 // New, AddPanel or Options.NewPanel; when a window closes, the panels it
-// has on loan go back home, and those it lent stay where they are.
+// has on loan go back home, and those it lent stay where they are. The
+// same happens to a Dock taken out of a window that stays open (the app
+// showed another widget in its place): it leaves the Group, so that no
+// panel is held by a Dock nobody sees, and joins again when it is shown
+// again, without the panels it gave back. A Dock on a hidden page of
+// widget.Tabs is still in its window and keeps them.
 // ResetLayout calls a Dock's own panels home. If the app ends with its
 // main window, call App.Quit from that window's OnClose, so that the
 // windows closing one by one do not send the panels home before the next

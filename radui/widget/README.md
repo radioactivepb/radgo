@@ -426,6 +426,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*Chip) Text() string](<#Chip.Text>)
   - [func (c \*Chip) ThemeChanged()](<#Chip.ThemeChanged>)
 - [type Choice](<#Choice>)
+- [type ClipboardRequester](<#ClipboardRequester>)
 - [type Clipboarder](<#Clipboarder>)
 - [type CodeDecoration](<#CodeDecoration>)
 - [type CodeEditor](<#CodeEditor>)
@@ -1162,6 +1163,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
   - [func (r \*Root) ReducedMotion() bool](<#Root.ReducedMotion>)
   - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
+  - [func (r \*Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())](<#Root.RequestClipboard>)
   - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
@@ -6070,6 +6072,22 @@ Choice is one option of a DropdownOf: the text shown for it and the value it sta
 type Choice[T comparable] struct {
     Label string // shown in the dropdown and its menu
     Value T      // what SelectedItem returns when this option is chosen
+}
+```
+
+<a name="ClipboardRequester"></a>
+## type ClipboardRequester
+
+ClipboardRequester is implemented by hosts that read the clipboard in the background, as window.Window does: the answer to RequestClipboard comes as a window.ClipboardEvent with the returned id, through Root.Handle.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardRequester interface {
+    // RequestClipboard starts a read and returns its id.
+    RequestClipboard(window.ClipboardRequest) int
+    // CancelClipboard ends the read with that id.
+    CancelClipboard(id int)
 }
 ```
 
@@ -16591,6 +16609,19 @@ func (r *Root) RemoveActions(actions ...*Action)
 ```
 
 RemoveActions takes actions out of the Root's registered actions.
+
+<a name="Root.RequestClipboard"></a>
+### func (\*Root) RequestClipboard
+
+```go
+func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())
+```
+
+RequestClipboard reads the clipboard without making the window wait for the program that owns it (window.Window.RequestClipboard), and calls done with the answer on the UI goroutine. cancel ends the read, after which done is not called; it does nothing once done was called.
+
+When the host is not a ClipboardRequester, the clipboard is read as ClipboardData and PrimarySelection do, and done is called before RequestClipboard returns.
+
+Experimental: new in 0.6.
 
 <a name="Root.ResetZoom"></a>
 ### func (\*Root) ResetZoom

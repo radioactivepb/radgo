@@ -917,6 +917,10 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.promptStarts(false)
 			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
 		}
+		if d, u := &s.prompt, s.up; d.moved && s.cur.x == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) > d.at.Line {
+			stopped := s.cur.y == 0 && u.to == s.hist.total && u.from-int64(u.by) <= d.at.Line
+			d.lower = d.lower || !stopped
+		}
 		s.inErase = true
 		s.eraseLine(0)
 		s.inErase = false

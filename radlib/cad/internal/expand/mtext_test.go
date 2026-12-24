@@ -167,7 +167,7 @@ func TestMTextWrap(t *testing.T) {
 }
 
 func FuzzMText(f *testing.F) {
-	for _, s := range []string{`a\P{\H1.5x;\S1/2;}\C1;b`, `\M+58CB8\pxqc;\f`, "^J^I^", `\S1^2`, "漢字 a\\~b"} {
+	for _, s := range []string{`a\P{\H1.5x;\S1/2;}\C1;b`, `\M+58CB8\pxqc;\f`, "^J^I^", `\S1^2`, "漢字 a\\~b", "\\S1^2\\\ta"} {
 		f.Add(s, 5.0, 3.0, 5)
 	}
 	f.Fuzz(func(t *testing.T, s string, width, drawn float64, attach int) {

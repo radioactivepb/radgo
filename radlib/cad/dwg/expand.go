@@ -523,7 +523,7 @@ func (o *rdObj) embedded() {
 	m := o.main
 	mode, reactors, noXdic := m.bb(), int(m.bl()), m.bit()
 	m.bit() // has data in the data store
-	_, book := m.enc(o.f.ver)
+	_, book := m.enc()
 	m.bd()
 	lt, ps, mat := m.bb(), m.bb(), m.bb()
 	m.rc() // shadows
@@ -551,7 +551,7 @@ func (r *bitReader) rawText() string {
 	if r.wide {
 		return r.wideText()
 	}
-	return cp1252Text(r.text())
+	return pageText(r.text(), r.page)
 }
 
 // mtext reads the fields of an MTEXT (§20.4.46 pp. 148-150). It returns nil for one

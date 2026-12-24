@@ -480,8 +480,8 @@ func testReadCorrupt(t *testing.T, ver Version) {
 		}
 	}
 	step := 7
-	if testing.Short() {
-		step = 211
+	if quick() {
+		step = 41
 	}
 	for n := 0; n < len(b); n += step {
 		check(b[:n])

@@ -160,12 +160,12 @@ func (c *reader2007) systemPage(what string, at, end int64, sizes []byte, size, 
 	// Each entry of the maps stands for a page or for a section, so an
 	// honest map is smaller than the file.
 	if at%pageAlign != 0 || at > end || size == 0 || size > uint64(len(c.b))+1<<16 || comp == 0 || comp > size ||
-		factor == 0 || factor > uint64(len(c.b)) {
+		factor == 0 || factor > uint64(len(c.b))/comp {
 		return nil, formatErr("%s at %#x: %d bytes from %d, %d times", what, at, size, comp, factor)
 	}
 	// The data, filled up to a multiple of 8, is there factor times; that
 	// gives the number of code words (§5.3 p. 49).
-	total := (comp + 7) &^ 7 * factor // both below 2^32 or so: no overflow
+	total := (comp + 7) &^ 7 * factor // at most 8 times the file: no overflow
 	blocks := (total + rsSystemK - 1) / rsSystemK
 	if blocks*rsCodeword > uint64(end-at) {
 		return nil, formatErr("%s at %#x reaches past its end", what, at)

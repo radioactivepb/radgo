@@ -65,6 +65,9 @@ type Reader struct {
 	held, pastHeld int64
 	farthest       int64 // the largest page position read
 
+	headless int    // see Headless
+	stray    uint32 // serial number of the last one of them
+
 	// Duration is the length of the longest track NewReader found, from
 	// the last granule position of each stream (Track.Duration), or 0
 	// when unknown: r is not an io.ReadSeeker, or no stream's last page
@@ -72,6 +75,12 @@ type Reader struct {
 	// after NewReader returns are not counted.
 	Duration time.Duration
 }
+
+// Headless returns how many streams were left out so far because the page
+// that begins them, and says what they hold, is damaged or missing. In a
+// chained file that can be a whole song. A recording that starts in the
+// middle of a stream counts as well.
+func (rd *Reader) Headless() int { return rd.headless }
 
 // DefaultMaxPacket is the packet size limit, in bytes, used when
 // Reader.MaxPacket is zero (16 MiB).
@@ -337,7 +346,12 @@ func (rd *Reader) readPage() error {
 	s := rd.st[pg.Serial]
 	if s == nil {
 		if pg.Flags&FlagBOS == 0 {
-			return nil // stray page of an unknown stream
+			// A stray page of an unknown stream.
+			if rd.headless == 0 || rd.stray != pg.Serial {
+				rd.stray = pg.Serial
+				rd.headless++
+			}
+			return nil
 		}
 		if s = rd.seen(pg); s == nil {
 			if rd.sawData {

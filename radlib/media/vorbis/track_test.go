@@ -276,8 +276,8 @@ func TestContainerTimes(t *testing.T) {
 		}
 		checkSeeks(t, name, r, want)
 		checkSeek(t, name, r, want, 9000, true)
-		if !r.measured || r.laced != (name != "copied.webm") {
-			t.Errorf("%s: laced: %v", name, r.laced)
+		if r.times.laced() != (name != "copied.webm") {
+			t.Errorf("%s: laced: %v", name, r.times.laced())
 		}
 	}
 }
@@ -299,7 +299,7 @@ func TestNoPos(t *testing.T) {
 	r := trackReader(t, noPos{d}, nil)
 	want, _ := decodeAll(t, r)
 	checkSeeks(t, "no Pos", r, want)
-	if r.laced {
+	if r.times.laced() {
 		t.Error("taken for laced")
 	}
 }
@@ -427,6 +427,143 @@ func TestCodecDelay(t *testing.T) {
 	checkSeeks(t, "mkv", r, want[2*700:])
 }
 
+// inMS gives packets times in milliseconds, as Matroska has them.
+func inMS(track media.Track, ps []media.Packet) (media.Track, []media.Packet) {
+	ms := func(n int64) int64 { return int64(math.Round(float64(n) * 1000 / float64(track.SampleRate))) }
+	ps = slices.Clone(ps)
+	for i := range ps {
+		ps[i].PTS, ps[i].DTS, ps[i].Duration = ms(ps[i].PTS), ms(ps[i].DTS), ms(ps[i].Duration)
+	}
+	track.Timescale = 1000
+	return track, ps
+}
+
+// steady returns a stream whose places can be told from times in
+// milliseconds.
+func steady(t testing.TB, seed uint64, n int) (*synth, media.Track, []media.Packet) {
+	for {
+		s := newSynth(seed, 2)
+		if 1<<s.blocks[0]/2 >= 4*(s.rate/1000+1) {
+			track, ps := s.stream(t, n)
+			track.ID = 1
+			for i := range ps {
+				ps[i].Track = 1
+			}
+			return s, track, ps
+		}
+		seed += 1000
+	}
+}
+
+// TestFirstPacketInDelay has files whose delay counts the first packet,
+// which gives no samples, as FFmpeg's own encoder has it.
+func TestFirstPacketInDelay(t *testing.T) {
+	for seed := range uint64(3) {
+		_, track, ps := steady(t, 5110+seed, 40)
+		r := trackReader(t, &packets{track: track, ps: ps}, nil)
+		want, _ := decodeAll(t, r)
+		share := ps[1].Duration
+		for _, c := range []struct {
+			name  string
+			apart int64 // the times of the first two packets
+			laced bool  // these two are in one block
+			share int64
+		}{
+			{"not counted", 0, false, 0},
+			{"FFmpeg", share, false, share},
+			{"mkvmerge", int64(r.dec.first / 4), false, share},
+			{"mkvmerge with lacing", 0, true, share},
+		} {
+			for _, hide := range []int64{0, 1, 700} {
+				moved := shift(ps, c.apart)
+				moved[0].PTS = 0
+				for i := range moved {
+					moved[i].Pos = int64(100 * (i + 1))
+				}
+				if c.laced {
+					moved[1].Pos = moved[0].Pos
+				}
+				p := &packets{}
+				p.track, p.ps = inMS(track, moved)
+				p.track.CodecDelay = c.share + hide
+				got, damaged := decodeAll(t, trackReader(t, p, nil))
+				if damaged != 0 || !slices.Equal(got, want[2*hide:]) {
+					t.Errorf("seed %d, %s, %d more are hidden: %d samples, want %d; %d errors", seed, c.name, hide, len(got)/2, len(want)/2-int(hide), damaged)
+				}
+			}
+		}
+	}
+}
+
+// TestSeekLaced has several packets in each block, as mkvmerge writes them.
+// Only the first one has a good time after a seek.
+func TestSeekLaced(t *testing.T) {
+	for seed := range uint64(3) {
+		_, track, ps := steady(t, 5130+seed, 100)
+		r := trackReader(t, &packets{track: track, ps: ps}, nil)
+		want, _ := decodeAll(t, r)
+		// It counts a quarter of the first packet as sound, and after a split
+		// one of the packet before that as well.
+		for _, late := range []int{r.dec.first / 4, (r.dec.first + r.dec.id.blocks[1]) / 4} {
+			moved := shift(ps, int64(late))
+			moved[0].PTS = 0
+			p := &seekable{whole: true}
+			p.track, p.ps = inMS(track, moved)
+			for i := range p.ps {
+				first := &p.ps[i-i%8]
+				p.ps[i].Pos = int64(1 + i/8)
+				if i%8 > 0 {
+					p.ps[i].PTS -= min(first.Duration, p.ps[i].PTS-first.PTS)
+				}
+				if i == 1 {
+					p.ps[i].PTS = 0
+				}
+			}
+			for _, read := range []bool{false, true} { // before the first seek
+				r = trackReader(t, p, nil)
+				if read {
+					if got, damaged := decodeAll(t, r); damaged != 0 || !slices.Equal(got, want) {
+						t.Fatalf("seed %d: %d samples, want %d; %d errors", seed, len(got), len(want), damaged)
+					}
+				}
+				checkSeeks(t, "laced", r, want)
+				p.at = 0
+			}
+		}
+	}
+}
+
+// TestNoTimescale has times that say nothing.
+func TestNoTimescale(t *testing.T) {
+	_, track, ps := steady(t, 5140, 40)
+	want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+	for _, scale := range []int64{0, -1} {
+		track.Timescale = scale
+		r := trackReader(t, &seekable{packets: packets{track: track, ps: ps}}, nil)
+		checkSeek(t, "no timescale", r, want, 0, true)
+		if err := r.SeekFrame(1000); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// TestBeforeZero has rounded times that begin before 0, with the first
+// packet at a time of its own.
+func TestBeforeZero(t *testing.T) {
+	_, track, ps := steady(t, 5120, 40)
+	want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+	cut := ps[10].PTS + 77
+	moved := shift(ps, -cut)
+	moved[0].PTS -= ps[1].Duration
+	p := &packets{}
+	p.track, p.ps = inMS(track, moved)
+	got, damaged := decodeAll(t, trackReader(t, p, nil))
+	off := int64(len(want)-len(got))/2 - cut
+	if most := int64(track.SampleRate/1000 + 1); damaged != 0 || off < -most || off > most || !slices.Equal(got, want[len(want)-len(got):]) {
+		t.Errorf("%d samples too few, %d errors", off, damaged)
+	}
+}
+
 // TestNotSeekable reads a file as a stream.
 func TestNotSeekable(t *testing.T) {
 	file := readFile(t, "stereo.ogg")
@@ -485,6 +622,88 @@ func TestChained(t *testing.T) {
 			t.Errorf("the next read: %v", again)
 		}
 		break
+	}
+}
+
+// TestPadding has a last packet that the container says is shorter, as
+// Matroska does with DiscardPadding. A difference that can be from rounding
+// cuts nothing.
+func TestPadding(t *testing.T) {
+	_, track, ps := steady(t, 5230, 30)
+	want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+	last := len(ps) - 1
+	full := ps[last].Duration
+	for _, scale := range []int64{1000, 1e9} {
+		for _, c := range []struct{ less, cut int64 }{{0, 0}, {1, 0}, {full / 2, full / 2}, {full - 100, full - 100}, {full, 0}} {
+			ps := slices.Clone(ps)
+			ps[last].Duration -= c.less
+			p := &packets{}
+			p.track, p.ps = inMS(track, ps)
+			if scale != 1000 {
+				p.track.Timescale = scale
+				for i, x := range ps {
+					p.ps[i].PTS, p.ps[i].Duration = int64(media.ToDuration(x.PTS, int64(track.SampleRate))), int64(media.ToDuration(x.Duration, int64(track.SampleRate)))
+				}
+			}
+			got, damaged := decodeAll(t, trackReader(t, p, nil))
+			off := int64(len(want)-len(got))/2 - c.cut
+			most := int64(0)
+			if c.cut > 0 && scale == 1000 {
+				most = int64(track.SampleRate)/2000 + 1 // half a tick
+			}
+			if damaged != 0 || max(off, -off) > most || !slices.Equal(got, want[:len(got)]) {
+				t.Errorf("%d ticks a second, %d of %d less: %d samples, want %d", scale, c.less, full, len(got)/2, int64(len(want)/2)-c.cut)
+			}
+		}
+	}
+}
+
+// TestChainedDamage damages the header pages of the second of three streams.
+// That is one error, and the third is there.
+func TestChainedDamage(t *testing.T) {
+	a := readFile(t, "stereo.ogg")
+	first, _ := decodeAll(t, open(t, a))
+	var parts [][]byte
+	for i := range 3 {
+		parts = append(parts, withSerial(t, a, uint32(100+i)))
+	}
+	var pages []int64
+	for pr := ogg.NewPageReader(bytes.NewReader(a)); ; {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			break
+		}
+		pages = append(pages, pg.Pos)
+	}
+	for _, c := range []struct {
+		song, page, songs int
+	}{{1, 0, 2}, {1, 1, 2}, {2, 0, 2}, {2, 1, 2}} {
+		b := slices.Clone(parts)
+		b[c.song] = bytes.Clone(b[c.song])
+		b[c.song][pages[c.page]+40] ^= 1
+		r, err := NewReader(bytes.NewReader(slices.Concat(b...)), &Options{Chained: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, damaged := decodeAll(t, r); damaged != 1 || len(got) != c.songs*len(first) || !slices.Equal(got[len(got)-len(first):], first) {
+			t.Errorf("song %d, page %d: %d samples, want %d; %d errors", c.song, c.page, len(got), c.songs*len(first), damaged)
+		}
+	}
+}
+
+// withSerial gives the stream of an Ogg file another serial number.
+func withSerial(t testing.TB, b []byte, serial uint32) []byte {
+	var out bytes.Buffer
+	w := ogg.NewPageWriter(&out)
+	for pr := ogg.NewPageReader(bytes.NewReader(b)); ; {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			return out.Bytes()
+		}
+		pg.Serial = serial
+		if err := w.WritePage(pg); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -553,6 +772,97 @@ func TestDamage(t *testing.T) {
 		}
 		if at := int(ps[31].PTS) * 2; len(got) != n || !slices.Equal(got[n-len(want)+at:], want[at:]) {
 			t.Errorf("a jump by %d: %d samples, want %d", by, len(got), n)
+		}
+	}
+}
+
+// TestDamageMS loses few and short packets in a container with rounded
+// times. What follows has to keep its time all the same.
+func TestDamageMS(t *testing.T) {
+	for seed := range uint64(3) {
+		_, track, ps := steady(t, 5210+seed, 60)
+		want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+		for lost := 1; lost <= 3; lost++ {
+			p := &packets{errs: map[int]error{}}
+			p.track, p.ps = inMS(track, ps)
+			for i := range lost {
+				p.errs[20+i] = &matroska.TrackError{Track: 1, Err: matroska.ErrTooLarge}
+			}
+			got, damaged := decodeAll(t, trackReader(t, p, nil))
+			from, to := 2*ps[20].PTS, 2*ps[21+lost].PTS // the first good one has nothing to overlap with
+			if damaged != 1 || len(got) != len(want) {
+				t.Errorf("seed %d, %d lost: %d errors, %d samples, want %d", seed, lost, damaged, len(got), len(want))
+				continue
+			}
+			if !slices.Equal(got[:from], want[:from]) || !slices.Equal(got[to:], want[to:]) {
+				t.Errorf("seed %d, %d lost: the rest changed", seed, lost)
+			}
+			for _, v := range got[from:to] {
+				if v != 0 {
+					t.Fatalf("seed %d, %d lost: no silence", seed, lost)
+				}
+			}
+		}
+	}
+}
+
+// seekable is packets with a Seek, to the last packet at or before a time,
+// or with whole to the last block with several of them.
+type seekable struct {
+	packets
+	whole bool
+}
+
+func (d *seekable) Seek(_ int, at time.Duration) error {
+	d.at = 0
+	for i, p := range d.ps {
+		if d.track.Timescale > 0 && media.ToDuration(p.PTS, d.track.Timescale) <= at {
+			d.at = i
+		}
+	}
+	for d.whole && d.at > 0 && d.ps[d.at-1].Pos == d.ps[d.at].Pos {
+		d.at--
+	}
+	return nil
+}
+
+// TestSeekToGap seeks around packets that are missing without a word. The
+// samples are those of a decode from the start, which has silence there.
+func TestSeekToGap(t *testing.T) {
+	for seed := range uint64(3) {
+		_, track, ps := steady(t, 5250+seed, 60)
+		for _, gap := range []int64{0, maxGap * 3 / 4} {
+			gone := slices.Concat(ps[:20], shift(ps[25:], gap))
+			p := &seekable{packets: packets{track: track, ps: gone}}
+			r := trackReader(t, p, nil)
+			want, _ := decodeAll(t, r)
+			at := gone[20].PTS
+			for pos := at - 1500; pos < at+3000; pos += 211 {
+				if err := r.SeekFrame(pos); err != nil {
+					t.Fatal(err)
+				}
+				got := make([]float32, 0, 2*8192)
+				for err := error(nil); len(got) < cap(got) && (err == nil || isDamage(err)); {
+					var n int
+					n, err = r.ReadFloat32(got[len(got):cap(got)])
+					got = got[:len(got)+n]
+				}
+				if rest := want[2*pos:]; !slices.Equal(got, rest[:min(len(rest), cap(got))]) {
+					t.Fatalf("seed %d, gap of %d: other samples from %d on", seed, gap, pos)
+				}
+			}
+		}
+	}
+}
+
+// TestEmpty has files without samples.
+func TestEmpty(t *testing.T) {
+	track, ps := newSynth(5290, 1).stream(t, 1)
+	file := oggFile(t, track, ps, 0)
+	for _, b := range [][]byte{file, append(bytes.Clone(file), readFile(t, "mono.ogg")...)} {
+		r := open(t, b)
+		if got, damaged := decodeAll(t, r); len(got) != 0 || damaged != 0 || r.Length() != 0 {
+			t.Errorf("%d samples, %d errors, length %d", len(got), damaged, r.Length())
 		}
 	}
 }

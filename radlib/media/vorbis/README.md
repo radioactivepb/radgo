@@ -56,7 +56,7 @@ In a chained Ogg file one stream follows another. Radio stations begin a new one
 
 ### Damaged files
 
-media/ogg skips pages whose checksum is wrong. When a part of the file is lost in this way, or a packet cannot be decoded, a read returns an error that matches audio.ErrDamaged, once, and the next read goes on. The samples that are missing, up to about a million per channel at a time, are replaced by silence, so that later ones keep their time. A packet that was cut off gives what is left of it, as the format wants it, and is not reported.
+media/ogg skips pages whose checksum is wrong. When a part of the file is lost in this way, or a packet cannot be decoded, a read returns an error that matches audio.ErrDamaged, once, and the next read goes on. The samples that are missing, up to about a million per channel at a time, are replaced by silence, so that later ones keep their time. A packet that was cut off gives what is left of it, as the format wants it, and is not reported. With Options.Chained, a stream whose headers are damaged is left out, and that is reported in the same way.
 
 ### Untrusted input
 

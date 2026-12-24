@@ -82,6 +82,7 @@ func (s *Screen) tabBackward(n int) {
 // index moves the cursor down one line, scrolling at the region bottom.
 // Left or right of the margins it stays there.
 func (s *Screen) index() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.bot {
 		if s.inColumns() {
 			s.scrollUpColumns(s.top, s.bot, 1)
@@ -133,6 +134,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
 			s.scrollDownColumns(s.top, s.bot, 1)
@@ -633,7 +635,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'L': // IL
 		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
 			s.scrollDownColumns(s.cur.y, s.bot, p.get(0, 1))
-			s.cur.x = s.left
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'M': // DL
 		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
@@ -643,7 +645,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 				// blocks was to be deleted with them.
 				s.splitSized(0, 0, s.cols-1)
 			}
-			s.cur.x = s.left
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'P': // DCH
 		s.deleteChars(p.get(0, 1))
@@ -1071,6 +1073,9 @@ func (s *Screen) clearLine(y int) {
 }
 
 func (s *Screen) eraseLine(mode int) {
+	if mode > 2 { // unknown: nothing, as in xterm
+		return
+	}
 	from, to := 0, s.cols
 	switch mode {
 	case 0:

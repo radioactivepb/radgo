@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"weak"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 )
@@ -425,7 +426,7 @@ func (l *List) scrolled() {
 // the others.
 func (l *List) hoverScrolled() {
 	r := l.root
-	if r == nil || !l.hovered || r.capture != nil || r.drag != nil && !r.drag.out {
+	if r == nil || !l.hovered || r.capture != nil || r.touchHeld() || r.drag != nil && !r.drag.out {
 		return
 	}
 	wr := l.WindowRect()
@@ -487,8 +488,8 @@ func (l *List) syncVar() {
 	th := l.Theme()
 	ready := th != nil && l.rect.W > 0 && l.rect.H > 0
 	// Heights hold for one width and one theme (its fonts and sizes).
-	if ready && (l.rect.W != v.width || th != v.theme) {
-		v.width, v.theme = l.rect.W, th
+	if ready && (l.rect.W != v.width || weak.Make(th) != v.theme) {
+		v.width, v.theme = l.rect.W, weak.Make(th)
 		v.stale()
 		l.textCache = nil
 	}

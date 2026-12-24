@@ -88,7 +88,8 @@ func (t *keyType) level(mods uint32) int {
 
 type key struct {
 	groups    [][]uint32 // keysyms per group per level
-	typeNames []string   // explicit type per group, "" = automatic
+	typeNames []string   // explicit type per group, "" = typeName
+	typeName  string     // "type=" without a group, for the others; "" = automatic
 	types     []*keyType
 }
 
@@ -373,8 +374,8 @@ func Parse(text string) (*Keymap, error) {
 			if g < len(k.typeNames) {
 				name = k.typeNames[g]
 			}
-			if name == "" && len(k.typeNames) > 0 && k.typeNames[0] != "" && len(k.typeNames) == 1 {
-				name = k.typeNames[0] // "type=" without a group applies to all
+			if name == "" {
+				name = k.typeName
 			}
 			t := types[name]
 			if t == nil {
@@ -753,7 +754,7 @@ func (p *parser) keyBody(k *key) {
 			case "type":
 				v := unquote(p.next())
 				if group < 0 {
-					setType(0, v)
+					k.typeName = v
 				} else {
 					setType(group, v)
 				}

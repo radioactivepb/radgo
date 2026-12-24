@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -53,7 +54,7 @@ type Picker struct {
 	tone   emoji.Tone
 	recent recentList
 	query  string
-	face   *text.Face // the face the filter checked with
+	face   weak.Pointer[text.Face] // the face the filter checked with
 
 	search  *widget.SearchField
 	bar     *widget.GridView
@@ -278,8 +279,9 @@ func (p *Picker) ensure() {
 	if th == nil {
 		return
 	}
-	if f := th.Face(widget.Regular, p.tileSize()*emojiScale); f != p.face {
-		p.face = f
+	f := th.Face(widget.Regular, p.tileSize()*emojiScale)
+	if w := weak.Make(f); w != p.face {
+		p.face = w
 		p.filter.setFace(f)
 		p.stale = true
 	}

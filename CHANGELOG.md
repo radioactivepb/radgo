@@ -47,8 +47,6 @@ Branch `v0.6`.
 - doc/xlsx (#95, Experimental): `AddConditionalFormat` writes icon sets (`RuleIconSet`, `IconSet`) and the rules on text (`RuleContainsText`, `RuleNotContainsText`, `RuleBeginsWith`, `RuleEndsWith`), `RuleTop10`, `RuleAboveAverage`, `RuleDuplicateValues`, `RuleUniqueValues`, blanks, errors and dates (`RuleTimePeriod`, `TimePeriod`); it refused these before. `ConditionalFormats` reads their settings into the new fields of `Rule`. Threaded comments, with replies and the resolved state, are written by the new `SheetWriter.AddThread` and read by `Sheet.Threads` (`Thread`, `Post`). A `CellImage` given to `WriteRow` is a picture in the cell, as Excel 365's "Place in Cell" (other programs show `#VALUE!`), read by `Sheet.CellImages`.
 - doc/odf (#95, Experimental): spreadsheet cells have `Cell.Style` (`CellStyle`: font, size, colours, alignment, wrapping, border), read and written. Text documents have comments (annotations, with their ranges), headers and footers, read and written: `ReadText` now gives `Document.Comments` with the marker runs, and `Document.Section` when the page has a header or footer; `WriteText` writes them, where it dropped them before. `WriteFlatText` and `Spreadsheet.WriteFlat` write the flat XML forms (.fodt, .fods).
 - sys/service (#98, Experimental): on macOS `Config.Listen` now has launchd open the sockets, and `InheritedSockets` returns them. On Windows User scope now works, as a Task Scheduler task that starts at logon and needs no administrator (it returned `ErrUnsupported` before): `Stop` and `Reload` reach a program that calls `Run` from the same logon session; it is not restarted when it fails, and takes no `Env` or `Listen`. New `RegisterBundled`, `UnregisterBundled`, `QueryBundled` and `OpenLoginItems` handle agents and daemons inside a signed app bundle (SMAppService, macOS 13 and later), not yet tried with a signed app.
-- text/vt (#335): `Resize` no longer lets fish erase output above its prompt when the prompt and the typed line are taller than the window.
-- text/vt: a window made small and back to its old size before the shell heard of it keeps the cursor and the typed line where they were.
 - sys/win32 (#279, Experimental): new `DwmExtendFrameIntoClientArea` with `Margins`, `DwmSetClientAlpha`, `DWMWA_SYSTEMBACKDROP_TYPE` and the `DWMSBT_` constants.
 
 ### RadUI
@@ -85,7 +83,50 @@ Branch `v0.6`.
 - gfx/gpu (#263, Experimental): the GPU renderer works on Windows, with Direct3D 11, for apps that turn it on. Popups are drawn by the CPU there.
 - window (Windows, #400): frames follow the compositor's clock instead of a timer, so animations run at the screen's full rate, also after a window moved to another screen. While a window is resized each size is drawn at once, so the content keeps up with the edge.
 
-## Unreleased (0.5.1)
+## Unreleased (0.5.2)
+
+### RadLib
+- font/fontconfig (#396): as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face.
+- font/fontconfig (#396): `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup.
+- media/ogg (#440): after a `Seek` in a Vorbis file with packets larger than a page, the first packet has the right time and duration, and the last ones are no longer early by the part that is cut off the end.
+- cad/dwg (#11, Experimental): text that is centred, right-aligned, fitted or placed by its top, middle or bottom sits where it should in AutoCAD. AutoCAD draws it from the start that the file gives, and `Write` stored the alignment point there, so it began at that point until it was edited. `Write` now works out the start, and the width factor of fitted text, with the widths of Arial; for other fonts it is a guess unless `Text.Insert` or `WidthScale` already fits. Files with left-aligned text only are the same byte for byte.
+- doc/pdf (#144): `Reader.DecodeImage` decodes valid JPEGs that Go's image/jpeg fails on: progressive ones with restart markers and 4:2:0 or 4:2:2 chroma, sequential ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. Before, they gave `ErrUnsupportedImage` (the last kind `ErrMalformed`). Their coefficients are first rewritten, without loss, as one scan. image/tiff still fails on them.
+- doc/pdf, gfx/pdfcanvas (#301): a PDF with text drawn as shapes, for a font `doc/pdf` does not embed, holds each glyph's outline once and is far smaller: a page of Latin text took 1.2 MB and now takes 28 KB, 100 pages 122 MB and now 685 KB, and looks the same. A TrueType font that only forbids subsetting (OS/2 fsType 0x0100), which `Writer.AddFont` refused, is now embedded whole, so its text is real text; a large font adds its own size to the file. A font with more than 65,535 glyph and text pairs gets a further copy in the file, where its text went wrong before.
+- doc/markdown (#325): `RenderMarkdown` no longer writes some documents as other ones: raw HTML going over a line break whose next line would start a block, a setext heading over more than one line ending in `|`, a code block info string that starts or ends with a no-break space, form feed or line separator, a table header such as `| - |` under a paragraph, a block after a nested quote in a tight list, an e-mail autolink such as `<!--@b>` at the start of a line, blocks of a tight list item that a dropped footnote definition had kept apart, and links and emphasis that were written as raw HTML or lost. `Parse` is unchanged. With `Footnotes` on, some tight list items get an unreferenced `[^_1]: ___` line that keeps their blocks apart.
+- doc/docx, doc/odf (#437): a picture's content type from a flat ODF file is kept, and one that is not a content type is written as application/octet-stream in Markdown, where it could break out of the data: URL.
+- doc/docx (#438): headers and footers fit the width of their own section. One shared by sections of different widths fits the narrowest.
+- doc/odf: a spreadsheet or text with very many styles is read as fast as others: each style is parsed once.
+- text/vt (#335): `Resize` no longer lets fish erase output above its prompt when the prompt and the typed line are taller than the window.
+- text/vt: a window made small and back to its old size before the shell heard of it keeps the cursor and the typed line where they were.
+- sys/serial (Windows): `SetOptions` no longer undoes `SetDTR` and `SetRTS`. (#431)
+- sys/service (Linux): a reinstall with a changed `Config.Listen` now opens the new address (when the service runs, at its next restart) (#472); `Install` refuses values systemd would not load, a `$` in the program path works, and `Uninstall` removes units systemd refuses to load (#473).
+- text/vt (#474): a character printed after IL, DL, IND or RI, with the line before full to its last column, lands where xterm puts it, not a row off, and EL with an unknown parameter erases nothing.
+
+### RadUI
+- widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
+- widget/widgettest (#326): Element.Text of a password field is "", as its documentation says; it was one bullet for each character.
+- widget (#312): a screen reader now says a RichEditor's pictures by their alternative text; a linked picture was a link without a name.
+- widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles. Only removed tiles cancel one, and a press that opened a folder no longer drags or picks its tiles.
+- widget (#313): while a program's own drag was still open, dropped on a program that never answers, a drag from another program that uses RadUI was taken for it: the old `Items` showed, nothing was dropped and the other program was told that the drop had worked. A drag now offers a type of its process's own through the desktop, and a drag from another program that carries only `Items` is refused. A program built with an older RadUI is offered that type as ordinary data, so a target there that takes anything gets an empty drop.
+- widget, widget/chart, widget/emojipicker, widget/terminal (#352): a widget that is not shown (on a tab not selected, a closed toast, a widget taken out of its window) no longer keeps the fonts of the theme it was last drawn with until it is shown again, about 33 MB for each old theme on a desktop. A function given to `Base.SetThemeFunc` also runs again once its widget has left its tree and joined one again, and a `TextArea` or `RichEditor` added again lays its text out anew if the fonts have changed.
+- window (Wayland, #442): with a layout of four levels first and a two-level one second (`in,us`), Shift+AltGr types the second layout's characters.
+- window (X11, #439): pasting from a program that sends its data in very many small pieces no longer slows down with each piece.
+- window (Wayland, #439): an app whose copy the compositor refused (made before any input, or from a timer after another program copied) pastes what is on the clipboard instead of its own old text. Text that is not UTF-8 no longer reaches the app broken.
+- widget (#435): a widget that one of its own callbacks removes from the window no longer panics.
+- window (Windows): the app no longer stands still while a file dialog is open. Posted functions, frames and other windows go on, and closing the window or the app closes the dialog. (#423)
+- window, widget: a button no longer clicks when its window loses the keyboard with Space or Enter held on it, or, on Windows, loses the mouse in the middle of a press. (#424)
+- window (Windows): a new window is no larger than the work area of its monitor and lies inside it, and a minimum size larger than that no longer keeps part of it out of reach. (#425)
+- widget: a cell editor keeps the focus when its List is refreshed. **Behaviour change**: `Focus` and `SetFocus` on a disabled or hidden widget leave the focus where it is; typing could change a disabled field before. (#428)
+- widget: after scrolling with a still pointer, the row or button now under it is highlighted, not the one that moved away. (#430)
+- widget: a dialog taller than its window (a long Alert, Confirm or Prompt, an opened Expander) keeps its title and buttons in view and scrolls its body; dialogs in windows of their own do too. (#426)
+- widget: wrapped text in a Form or Grid stays inside it: columns too wide for the grid are narrowed, the growing ones first. (#427)
+- widget: a Dropdown's menu opens at the current choice, and Down and Up go on from there. It closes with its dropdown, and an open menu closes when a dialog comes up. Cut and Copy in the context menu no longer empty the clipboard when the selection is gone. (#429)
+- widget (#97): while a `CodeEditor`'s completion list is open, moving the keyboard elsewhere, as a command palette does, now works; typing went on into the editor before.
+- window (macOS): a Cmd+Q the app refuses no longer closes the panels in floating windows (#475).
+
+## 0.5.1 (2026-12-24)
+
+Release notes: [release/v0.5.1-notes.md](release/v0.5.1-notes.md).
 
 ### RadLib
 - sys/serial (#371): once the device behind an open port has gone, as when a USB adapter is unplugged, every method now returns an error matching `ErrPortLost`, on Windows, Linux and macOS. Before, only `Read`, `Write` and `Drain` on Windows did, and not when Windows said "Access is denied". `Read` on Linux and macOS still ends with `io.EOF`, and the system's error stays wrapped.

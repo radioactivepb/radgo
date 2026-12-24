@@ -126,12 +126,40 @@ func looseCase(doc, back *Node, opt *Options) bool {
 			found = true
 		case n.Kind == BlockQuote && n.Prev != nil && n.Prev.Kind == BlockQuote && n.Parent.Kind == Item && n.Parent.Parent.List.Tight:
 			found = true
-		case n.Kind == Paragraph && (firstReal(n) == nil || firstReal(n).Kind == HTMLInline):
+		case n.Kind == Paragraph && firstReal(n) == nil:
+			found = true
+		case (n.Kind == Paragraph || n.Kind == Heading && hasBreak(n)) && startsHTMLBlock(n):
 			found = true
 		}
 		return !found
 	})
 	return found
+}
+
+// startsHTMLBlock reports content starting with raw HTML that, written
+// at the start of a line, starts an HTML block.
+func startsHTMLBlock(n *Node) bool {
+	c := firstReal(n)
+	if c == nil || c.Kind != HTMLInline {
+		return false
+	}
+	line, _, _ := strings.Cut(c.Literal, "\n")
+	for x := nextReal(c); x != nil && line == c.Literal; x = nextReal(x) {
+		if x.Kind == SoftBreak || x.Kind == LineBreak {
+			break
+		}
+		if x.Kind == Text && strings.Trim(x.Literal, " \t") == "" {
+			continue
+		}
+		line += " x"
+		break
+	}
+	for t := 1; t <= 7; t++ {
+		if htmlBlockOpen[t].MatchString(line) {
+			return true
+		}
+	}
+	return false
 }
 
 // unterminatedHTML reports an HTML block of types 1 to 5 without the
@@ -341,6 +369,17 @@ func FuzzRenderMarkdown(f *testing.F) {
 				f.Add(e.md, uint8(i))
 			}
 		}
+	}
+	// Random documents, and ones that once failed (#325).
+	r := rand.New(rand.NewPCG(325, 2))
+	for i := 0; i < 200; i++ {
+		f.Add(mdStructured(r, 0), uint8(i))
+	}
+	for i, src := range []string{
+		"See <a href=\"x\"\n    >here</a>.\n", "a <!--\n    - item -->\n", "a\nb\\|\n---\n",
+		"```&#160;\n```\n", "- a\n  [^x]:\n  b\n", "- - >)\n    >\n  ]\n",
+	} {
+		f.Add(src, uint8(i))
 	}
 	names := []string{"commonmark", "gfm", "gfm-smart", "gfm-noauto"}
 	f.Fuzz(func(t *testing.T, src string, flags uint8) {

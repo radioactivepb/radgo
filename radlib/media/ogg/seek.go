@@ -126,12 +126,13 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		mid := lo + (hi-lo)/2
 		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, end-mid))
 		g, found := int64(0), false
+		var h headWatch
 		for pr.Pos() < 1<<20 {
 			pg, err := pr.ReadPage()
 			if err != nil || rd.otherGroup(s, pg, mid+pg.Pos) {
 				break
 			}
-			if pg.Serial == s.serial && pg.Granule != -1 {
+			if pg.Serial == s.serial && h.page(pg) && pg.Granule != -1 {
 				g, found = s.frames(pg.Granule), true
 				break
 			}
@@ -143,6 +144,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		}
 	}
 	best := int64(-1) // position of the last page with granule <= target
+	var h headWatch
 	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, end-lo))
 	for {
 		pg, err := pr.ReadPage()
@@ -155,11 +157,14 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		if pg.Serial != s.serial || lo+pg.Pos-rd.base <= s.hdrEnd {
 			continue
 		}
+		known := h.page(pg)
 		if pg.Granule != -1 {
 			if s.frames(pg.Granule) > target {
 				break
 			}
-			best = lo + pg.Pos
+			if known {
+				best, s.lead = lo+pg.Pos, h.ended
+			}
 		}
 		if pg.Flags&FlagEOS != 0 {
 			break
@@ -208,6 +213,35 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		x.resume = x == s
 	}
 	return nil
+}
+
+// headWatch follows the pages of one stream, from any one on, for the first
+// byte of the packet that ends last on a page. A Vorbis packet has its block
+// size there, and it can be many pages before.
+type headWatch struct {
+	open  []byte // of the packet that goes on, nil if not known
+	ended []byte
+	seq   uint32 // the next page's number
+}
+
+// page takes the next page of the stream. It reports whether ended is that of
+// a packet that ends on this page.
+func (h *headWatch) page(pg *Page) bool {
+	if pg.Sequence != h.seq {
+		h.open = nil // a page is missing
+	}
+	h.seq = pg.Sequence + 1
+	h.ended = nil
+	parts, whole := pg.Packets()
+	for i, p := range parts {
+		if i > 0 || pg.Flags&FlagContinued == 0 {
+			h.open = append([]byte{}, p[:min(len(p), 1)]...)
+		}
+		if i < len(parts)-1 || whole {
+			h.ended, h.open = h.open, nil
+		}
+	}
+	return h.ended != nil
 }
 
 // otherGroup says whether pg, at offset off of the source, begins another

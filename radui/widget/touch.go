@@ -167,6 +167,12 @@ func (r *Root) touchEmulated(p gfx.Point) bool {
 	return i >= 0 && t.pts[i].pos == p
 }
 
+// touchHeld reports whether a finger that pans or pinches has the
+// pointer: its pointer moves are dropped, so r.pointer is where it went
+// down, and what scrolls there is not under it. The hover stays as it is
+// until the finger's PointerLeave.
+func (r *Root) touchHeld() bool { return r.touch.emu && r.touch.claimed }
+
 // touchRestart starts the touch again from finger f alone: the window
 // emulates f as the pointer, so it has no other finger down, and the
 // fingers the Root still holds on f's window lost their TouchUp (their

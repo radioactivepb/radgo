@@ -3,7 +3,9 @@
 package d3d11
 
 import (
+	"errors"
 	"fmt"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -59,4 +61,30 @@ func check(what string, r uintptr) error {
 		return &callError{what, hr}
 	}
 	return nil
+}
+
+// ErrReset is an error of a card whose driver is starting again.
+var ErrReset error = &callError{"D3D11CreateDevice", win32.HRESULT(-(1<<32 - deviceReset))}
+
+var (
+	errNoCard = errors.New("there is no graphics card")
+	hadCard   atomic.Bool // this process has opened one
+)
+
+// Passing reports whether err, from [Open], may be gone the next time: the
+// card was lost meanwhile or there was no memory. What else fails will fail
+// again.
+func Passing(err error) bool {
+	if errors.Is(err, errNoCard) {
+		return hadCard.Load() // Windows has none while it updates the driver
+	}
+	var c *callError
+	if !errors.As(err, &c) {
+		return false
+	}
+	switch uint32(c.result) {
+	case deviceRemoved, deviceHung, deviceReset, driverInternalError, outOfMemory:
+		return true
+	}
+	return false
 }

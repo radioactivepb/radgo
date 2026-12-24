@@ -115,6 +115,7 @@ func (d *Device) open(o Options) error {
 			if err = d.create(a, driverUnknown, o.Log != nil); err == nil {
 				a.release()
 				d.info.Name = name
+				hadCard.Store(true)
 				return nil
 			}
 		}
@@ -128,9 +129,9 @@ func (d *Device) open(o Options) error {
 		return d.create(0, driverWARP, o.Log != nil)
 	}
 	if failed == nil {
-		failed = errors.New("there is no graphics card")
+		failed = errNoCard
 		if o.Name != "" {
-			failed = fmt.Errorf("there is no graphics card with %q in its name", o.Name)
+			failed = fmt.Errorf("%w with %q in its name", errNoCard, o.Name)
 		}
 	}
 	return failed

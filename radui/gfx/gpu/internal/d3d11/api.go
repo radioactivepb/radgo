@@ -125,6 +125,11 @@ const (
 	outOfMemory      = 0x8007000e
 	notFound         = 0x887a0002 // DXGI_ERROR_NOT_FOUND
 	sdkLayersMissing = 0x887a002d
+
+	deviceRemoved       = 0x887a0005
+	deviceHung          = 0x887a0006
+	deviceReset         = 0x887a0007
+	driverInternalError = 0x887a0020
 )
 
 type textureDesc struct {

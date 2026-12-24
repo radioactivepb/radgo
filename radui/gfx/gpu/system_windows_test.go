@@ -10,6 +10,9 @@ import (
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
+// errCrash is what opening a card returns while its driver starts again.
+var errCrash = d3d11.ErrReset
+
 func openTest(name string, log func(string)) (device.Device, error) {
 	d, err := d3d11.Open(d3d11.Options{Software: true, Name: name, Log: log})
 	if err != nil {

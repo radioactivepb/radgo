@@ -41,7 +41,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.0 | 0.2.0 | none (old tags `legacy/radlib-go/v2.0.0`, `legacy/radui-go/v2.0.0`) | `main` |
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
-| 2.2.x | 0.4.x | `v0.4.2` | `main` |
+| 2.2.x | 0.4.x | `v0.4.3` | `main` |
 
 - **`main` = the 0.4.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.5` = the 0.5.0 integration line, cut from `main` on Dec 23, 2026 (v0.4.1).** Work branches are `v0.5-<issue>-<slug>`, cut from `v0.5`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` and `v0.4` ended with their releases.
@@ -71,6 +71,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.4.x (`main`)
 
 - **v0.4.0 released Dec 23, 2026** with Josh's yes (Dec 23, 10:34 AM CT).
+- **v0.4.3 released Dec 24, 2026** with Josh's yes. Notes: [release/v0.4.3-notes.md](release/v0.4.3-notes.md). Windows shown again on Wayland (#319), and fonts that stayed in memory after a change of theme (#329).
 - **v0.4.2 released Dec 24, 2026** with Josh's yes (Dec 23, 9:42 PM CT). Notes: [release/v0.4.2-notes.md](release/v0.4.2-notes.md). A terminal fix that RadTerm needs (#274), the tray click in Plasma 5 for the account switcher (#297), a Windows security fix (#291).
 - **v0.4.1 released Dec 23, 2026** with Josh's yes (Dec 23, 1:54 PM CT; at 3:56 PM he added the RadTerm issues #250 to #255, and at 8:30 PM #258). Notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md). Fixes from trying 0.4.0 on a real Mac and a Windows PC, fixes that RadTerm needs, and white text on deeper colours for coloured labels, which Josh saw before the merge.
 

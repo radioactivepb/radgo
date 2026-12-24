@@ -236,9 +236,9 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 // Windows there is no end of file: the driver fails the pending read, and
 // Read returns an error matching ErrPortLost when the driver reports the
 // abort, a missing device or a failed device (ERROR_OPERATION_ABORTED,
-// ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_BAD_COMMAND), or
-// the driver's own error otherwise, such as ERROR_ACCESS_DENIED from some
-// drivers. Either way, Close the port and Open it again.
+// ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_BAD_COMMAND,
+// ERROR_ACCESS_DENIED), or the driver's own error otherwise. Either way,
+// Close the port and Open it again.
 func (p *Port) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil

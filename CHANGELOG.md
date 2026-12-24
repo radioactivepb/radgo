@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6)
+
+### RadLib
+- cad/dxf (#385, Experimental): new `ReadOptions.Expand`. `Read` then also takes what CAD programs keep in blocks and in entity types that `cad/drawing` doesn't model, and gives it as the entities that it does: inserts (scaled, turned, mirrored, in arrays, nested, with their attributes and the ByBlock and layer 0 rules), dimensions, tables, multiline text, old polylines, leaders, solids, faces, points, and solid hatches bounded by lines and arcs. Hatches with a pattern, which read as solid without it, are left out. New `ReadOptions.Report` tells how many entities of which type were left out. Without the two, `Read` gives what it gave before.
+
 ## 0.5.0 (2026-12-24)
 
 Release notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md).

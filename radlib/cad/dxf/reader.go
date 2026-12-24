@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
@@ -65,6 +66,35 @@ type ReadOptions struct {
 	// MaxLineLength limits one line of the file, in bytes. Zero means
 	// DefaultMaxLineLength; a negative value means no limit.
 	MaxLineLength int
+	// Expand also reads what CAD programs keep in blocks and in entity
+	// types that cad/drawing doesn't model, as entities that it does
+	// model: see "Expanding" at [Read]. It is off by default because the
+	// drawing then no longer says what was a block or a dimension.
+	//
+	// Every copy of a block counts, with all in it, against MaxEntities
+	// and MaxVertices, and MaxEntities also limits the entities in block
+	// definitions and the number of copies.
+	//
+	// Experimental: new in 0.6.
+	Expand bool
+	// Report, if not nil, is set to what Read left out of the drawing. It
+	// is only complete when Read returns no error.
+	//
+	// Experimental: new in 0.6.
+	Report *ReadReport
+}
+
+// ReadReport tells what [Read] left out.
+//
+// Experimental: new in 0.6.
+type ReadReport struct {
+	// LeftOut counts the model space entities that are not in the drawing,
+	// by their type in the file, such as "INSERT" or "3DSOLID"; nil means
+	// none. With [ReadOptions].Expand, entities in blocks count once for
+	// each copy of the block, and what CAD programs do not show either
+	// (invisible entities, attribute definitions in blocks) does not count.
+	// A file with more than 256 types has the rest under "other".
+	LeftOut map[string]int
 }
 
 // ReadFile reads the DXF file at path, as [Read] does.
@@ -155,6 +185,42 @@ func recordLimit(maxVertices int) int {
 // rotation negated, left and right alignment swapped and the text
 // anchored at the other end of its box.
 //
+// # Expanding
+//
+// With [ReadOptions].Expand, Read also takes the following, in the place
+// they have in the order of the file:
+//
+//   - INSERT: the entities of the block, with the insert's scales (which
+//     may differ in x and y), rotation, mirroring, array and nested blocks,
+//     and its ATTRIB texts. ByBlock colours, linetypes and lineweights
+//     become the insert's, and entities on layer 0 come on the insert's
+//     layer. If that layer is frozen, all of the block comes on it.
+//     The clipping of an insert (XCLIP) is not looked at: all of the
+//     block shows.
+//   - DIMENSION, ARC_DIMENSION, LARGE_RADIAL_DIMENSION and ACAD_TABLE:
+//     the block that holds their picture.
+//   - MTEXT, and attributes of several lines: one Text for each line. The
+//     height, width, slant and colour codes at the start of a line count
+//     for all of it; other formatting is dropped, fractions read as 1/2,
+//     and columns as one. Where the text wraps by itself, Read estimates
+//     the breaks, because it has no fonts.
+//   - POLYLINE, in two dimensions with bulges and in three as its
+//     projection; meshes are left out.
+//   - LEADER: its line, without the arrowhead, and straight also where it
+//     is a spline.
+//   - SOLID and TRACE: a solid Hatch. 3DFACE: its visible edges.
+//   - POINT: a Line without length.
+//   - ATTDEF outside of blocks: its tag, as CAD programs show it.
+//   - HATCH with a boundary of lines and circular arcs, if it is solid. A
+//     hatch with a pattern, which without Expand reads as if it were
+//     solid, is left out.
+//
+// Invisible entities are skipped. Left out are, among others, XLINE and
+// RAY, which have no end, MULTILEADER, MLINE, images, solids and
+// everything whose plane is tilted from world XY where the projection
+// cannot be kept, such as inserts and text. [ReadOptions].Report counts
+// what was left out, with and without Expand.
+//
 // Read streams r; it returns a *SyntaxError for malformed input, an
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
 // for a binary DXF file, or the error from r.
@@ -165,7 +231,20 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 		return nil, fmt.Errorf("%w: binary DXF", ErrUnsupported)
 	}
 	p := &parser{r: br, o: o, d: &drawing.Drawing{}, enc: textenc.Lookup("windows-1252"), budget: o.MaxVertices}
-	if err := p.run(); err != nil {
+	if o.Expand {
+		p.x = newExpansion()
+	}
+	if o.Report != nil {
+		*o.Report = ReadReport{}
+	}
+	err := p.run()
+	if err == nil {
+		err = p.finish()
+	}
+	if o.Report != nil {
+		o.Report.LeftOut = p.leftOut.Map()
+	}
+	if err != nil {
 		return nil, err
 	}
 	return p.d, nil
@@ -196,6 +275,16 @@ type parser struct {
 	// viewports by the handle of their block record.
 	layouts   []rdLayout
 	viewports map[string]*rdViewports
+	// flags are those of the last record read, kept or not.
+	flags   recordFlags
+	leftOut expand.Tally
+	x       *expansion // nil without ReadOptions.Expand
+}
+
+// recordFlags are common groups that say whether an entity shows.
+type recordFlags struct {
+	paper  bool // 67: in paper space
+	hidden bool // 60: invisible
 }
 
 // entry reports whether a table entry is new, and counts it against the
@@ -280,6 +369,8 @@ func trim(s string) string {
 func (p *parser) record(keep bool) ([]pair, error) {
 	var gs []pair
 	limit := recordLimit(p.o.MaxVertices)
+	p.flags = recordFlags{}
+	classes := 0
 	for {
 		g, err := p.next()
 		if err == io.EOF {
@@ -291,6 +382,15 @@ func (p *parser) record(keep bool) ([]pair, error) {
 		if g.code == 0 {
 			p.peeked = &g
 			return gs, nil
+		}
+		switch {
+		case g.code == 100:
+			classes++
+		case classes > 1: // past the groups all entities have
+		case g.code == 67:
+			p.flags.paper = strings.TrimSpace(g.val) == "1"
+		case g.code == 60:
+			p.flags.hidden = strings.TrimSpace(g.val) == "1"
 		}
 		if !keep {
 			continue
@@ -320,14 +420,14 @@ func (p *parser) run() error {
 		}
 		kind := strings.TrimSpace(g.val)
 		keep := kind == "SECTION" || section == "TABLES" || (section == "ENTITIES" && modeled(kind)) ||
-			kind == "VIEWPORT" || (section == "OBJECTS" && kind == "LAYOUT")
+			kind == "VIEWPORT" || (section == "OBJECTS" && kind == "LAYOUT") ||
+			(p.x != nil && (section == "ENTITIES" || section == "BLOCKS") && expanded(kind))
 		rec, err := p.record(keep)
 		if err != nil {
 			return err
 		}
 		switch kind {
 		case "EOF":
-			p.finish()
 			return nil
 		case "SECTION":
 			section = ""
@@ -357,18 +457,21 @@ func (p *parser) run() error {
 		switch section {
 		case "TABLES":
 			err2 = p.table(kind, rec)
-		case "ENTITIES":
-			err2 = p.entity(kind, rec)
+		case "ENTITIES", "BLOCKS":
+			if p.x != nil {
+				err2 = p.expandable(section, kind, rec)
+			} else if section == "ENTITIES" {
+				err2 = p.entity(kind, rec)
+			}
 		}
 		if err2 != nil {
 			return err2
 		}
 	}
-	p.finish()
 	return nil
 }
 
-func (p *parser) finish() {
+func (p *parser) finish() error {
 	p.finishLayouts()
 	// TEXT height 0 means the height of the text style: take the style's
 	// fixed height where it has one (the STYLE table may come after the
@@ -390,6 +493,9 @@ func (p *parser) finish() {
 			}
 		}
 	}
+	if err := p.finishExpansion(); err != nil {
+		return err
+	}
 	switch p.units {
 	case 1:
 		p.d.Units = drawing.Inches
@@ -398,6 +504,7 @@ func (p *parser) finish() {
 			p.d.Units = drawing.Points
 		}
 	}
+	return nil
 }
 
 // header reads the HEADER section variables, given as groups after the
@@ -650,6 +757,7 @@ func (p *parser) table(kind string, rec []pair) error {
 	case "STYLE":
 		var ts drawing.TextStyle
 		var height float64
+		look := expand.Style{Width: 1}
 		shape := false
 		inACAD := false
 		for _, g := range rec {
@@ -661,6 +769,13 @@ func (p *parser) table(kind string, rec []pair) error {
 				// looked at it.
 				if f, err := p.float(g); err == nil {
 					height = f
+				}
+			case 41, 50:
+				if f, err := p.float(g); err != nil {
+				} else if g.code == 41 && f > 0 {
+					look.Width = f
+				} else if g.code == 50 {
+					look.Oblique = f
 				}
 			case 70:
 				// Flag 1 marks a shape file entry, not a text style; a
@@ -693,6 +808,11 @@ func (p *parser) table(kind string, rec []pair) error {
 			}
 			if _, ok := p.styleHeight[u]; !ok { // the first entry of a name wins, whatever its height
 				p.styleHeight[u] = height
+				if p.x != nil {
+					look.Height = max(height, 0)
+					look.SHX = shxFont(ts.FontFile)
+					p.x.styles[u] = look
+				}
 			}
 		}
 		if ts.Name != "" && !strings.EqualFold(ts.Name, "Standard") {
@@ -809,24 +929,62 @@ func modeled(kind string) bool {
 	return false
 }
 
+// entity adds an entity of the ENTITIES section to the drawing.
 func (p *parser) entity(kind string, rec []pair) error {
-	if !modeled(kind) {
-		return nil
+	var e drawing.Entity
+	model := !p.flags.paper
+	if modeled(kind) {
+		if len(p.d.Entities) >= p.o.MaxEntities {
+			return p.tooMany()
+		}
+		var err error
+		if e, model, err = p.read(kind, rec); err != nil {
+			return err
+		}
 	}
-	if len(p.d.Entities) >= p.o.MaxEntities {
-		return fmt.Errorf("%w: more than %d entities", ErrTooLarge, p.o.MaxEntities)
+	switch {
+	case e != nil:
+		p.d.Entities = append(p.d.Entities, e)
+	case model && drawn(kind):
+		p.leftOut.Add(kind)
 	}
+	return nil
+}
+
+func (p *parser) tooMany() error {
+	return fmt.Errorf("%w: more than %d entities", ErrTooLarge, p.o.MaxEntities)
+}
+
+// drawn reports whether kind is an entity that shows something, and not a
+// part of another one or a sheet's viewport.
+func drawn(kind string) bool {
+	switch kind {
+	case "VERTEX", "SEQEND", "VIEWPORT", "BLOCK", "ENDBLK":
+		return false
+	}
+	return true
+}
+
+// read reads an entity of a modeled kind. It returns nil for one that the
+// drawing cannot hold; model is false for one in paper space.
+func (p *parser) read(kind string, rec []pair) (e drawing.Entity, model bool, err error) {
 	st, model, err := p.style(rec)
 	if err != nil || !model {
-		return err
+		return nil, false, err
 	}
+	e, err = p.readModel(kind, rec, st)
+	return e, true, err
+}
+
+func (p *parser) readModel(kind string, rec []pair, st drawing.Style) (drawing.Entity, error) {
 	// LINE and SPLINE are in world coordinates; the others need their
 	// extrusion (see ocs.go).
 	var o ocs
+	var err error
 	if kind != "LINE" && kind != "SPLINE" {
 		var ok bool
 		if o, ok, err = p.extrusion(rec); err != nil || !ok {
-			return err
+			return nil, err
 		}
 	}
 	var e drawing.Entity
@@ -834,19 +992,19 @@ func (p *parser) entity(kind string, rec []pair) error {
 	case "LINE":
 		f, err := p.fields(rec, 10, 20, 11, 21)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		e = &drawing.Line{Style: st, P1: drawing.Point{X: f[10], Y: f[20]}, P2: drawing.Point{X: f[11], Y: f[21]}}
 	case "CIRCLE", "ARC":
 		f, err := p.fields(rec, 10, 20, 30, 40, 50, 51)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		e = o.circle(st, f[10], f[20], f[30], f[40], kind == "CIRCLE", f[50], f[51])
 	case "ELLIPSE":
 		f, err := p.fields(rec, 10, 20, 11, 21, 31, 40, 41, 42)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		e = o.ellipse(st, drawing.Point{X: f[10], Y: f[20]}, [3]float64{f[11], f[21], f[31]}, f[40], f[41], f[42])
 	case "LWPOLYLINE":
@@ -859,7 +1017,7 @@ func (p *parser) entity(kind string, rec []pair) error {
 			case 40, 41:
 				f, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if widths == 0 {
 					narrowest, widest = f, f
@@ -868,25 +1026,25 @@ func (p *parser) entity(kind string, rec []pair) error {
 				narrowest, widest = math.Min(narrowest, f), math.Max(widest, f)
 			case 43:
 				if pl.LineWidth, err = p.float(g); err != nil {
-					return err
+					return nil, err
 				}
 			case 38:
 				if elev, err = p.float(g); err != nil {
-					return err
+					return nil, err
 				}
 			case 70:
 				n, err := p.int(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				pl.Closed = n&1 != 0
 			case 10:
 				if err := p.take(1); err != nil {
-					return err
+					return nil, err
 				}
 				x, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				pl.Vertices = append(pl.Vertices, drawing.Vertex{P: drawing.Point{X: x}})
 			case 20, 42:
@@ -895,7 +1053,7 @@ func (p *parser) entity(kind string, rec []pair) error {
 				}
 				f, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if g.code == 20 {
 					pl.Vertices[len(pl.Vertices)-1].P.Y = f
@@ -914,7 +1072,7 @@ func (p *parser) entity(kind string, rec []pair) error {
 		}
 		pl.LineWidth = math.Max(pl.LineWidth, 0)
 		if !o.vertices(pl.Vertices, elev) {
-			return nil
+			return nil, nil
 		}
 		e = pl
 	case "SPLINE":
@@ -924,31 +1082,31 @@ func (p *parser) entity(kind string, rec []pair) error {
 			case 70:
 				n, err := p.int(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				sp.Closed = n&1 != 0
 			case 71:
 				n, err := p.int(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				sp.Degree = n
 			case 40:
 				if err := p.take(1); err != nil {
-					return err
+					return nil, err
 				}
 				f, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				sp.Knots = append(sp.Knots, f)
 			case 10:
 				if err := p.take(1); err != nil {
-					return err
+					return nil, err
 				}
 				f, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				sp.ControlPoints = append(sp.ControlPoints, drawing.Point{X: f})
 			case 20:
@@ -957,62 +1115,69 @@ func (p *parser) entity(kind string, rec []pair) error {
 				}
 				f, err := p.float(g)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				sp.ControlPoints[len(sp.ControlPoints)-1].Y = f
 			}
 		}
 		e = sp
 	case "TEXT":
-		if o.kind == ocsTilted {
-			return nil // the glyphs would be distorted, not just moved
-		}
-		f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 72, 73)
-		if err != nil {
-			return err
-		}
-		t := &drawing.Text{Style: st, Insert: o.pt(f[10], f[20], f[30]), Align: o.pt(f[11], f[21], f[31]),
-			Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[73])}
-		if o.kind == ocsMirror {
-			mirrorText(t)
-		}
-		for _, g := range rec {
-			switch g.code {
-			case 1:
-				t.Value = controlCodes(p.text(g.val))
-			case 7:
-				if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
-					t.TextStyle = s
-				}
-			}
+		t, err := p.textEntity(st, &o, rec, 73)
+		if err != nil || t == nil {
+			return nil, err
 		}
 		e = t
 	case "HATCH":
 		h, err := p.hatch(st, rec)
 		if err != nil || h == nil {
-			return err
+			return nil, err
 		}
 		f, err := p.fields(rec, 30) // the elevation point's z comes first
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, l := range h.Loops {
 			if !o.vertices(l, f[30]) {
-				return nil
+				return nil, nil
 			}
 		}
 		e = h
 	}
-	if e == nil {
-		return nil // degenerate after projection (see ocs.circle)
-	}
-	p.d.Entities = append(p.d.Entities, e)
-	return nil
+	return e, nil // nil when degenerate after projection (see ocs.circle)
 }
 
-// hatch reads a HATCH with polyline boundary loops. Hatches with edge
-// boundaries (lines, arcs, ellipses, splines) are skipped: it returns
-// nil.
+// textEntity reads a TEXT, or an ATTRIB or ATTDEF, which have the same
+// groups but for the vertical alignment, group vcode. It returns nil for
+// one in a tilted plane.
+func (p *parser) textEntity(st drawing.Style, o *ocs, rec []pair, vcode int) (*drawing.Text, error) {
+	if o.kind == ocsTilted {
+		return nil, nil // the glyphs would be distorted, not just moved
+	}
+	f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 72, vcode)
+	if err != nil {
+		return nil, err
+	}
+	t := &drawing.Text{Style: st, Insert: o.pt(f[10], f[20], f[30]), Align: o.pt(f[11], f[21], f[31]),
+		Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[vcode])}
+	if o.kind == ocsMirror {
+		mirrorText(t)
+	}
+	for _, g := range rec {
+		switch g.code {
+		case 1:
+			t.Value = controlCodes(p.text(g.val))
+		case 7:
+			if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
+				t.TextStyle = s
+			}
+		}
+	}
+	return t, nil
+}
+
+// hatch reads a HATCH with polyline boundary loops, and with
+// Expand also ones of lines and circular arcs. It returns nil for a hatch
+// with other boundaries.
 func (p *parser) hatch(st drawing.Style, rec []pair) (*drawing.Hatch, error) {
 	h := &drawing.Hatch{Style: st}
 	i := 0
@@ -1036,10 +1201,19 @@ func (p *parser) hatch(st drawing.Style, rec []pair) (*drawing.Hatch, error) {
 		if err != nil {
 			return nil, err
 		}
-		if flags&2 == 0 {
-			return nil, nil // edge boundary: not modelled
-		}
 		i++
+		if flags&2 == 0 {
+			if p.x == nil {
+				return nil, nil // edge boundary: only with Expand
+			}
+			loop, n, err := p.edges(rec[i:])
+			if err != nil || loop == nil {
+				return nil, err
+			}
+			h.Loops = append(h.Loops, loop)
+			i += n
+			continue
+		}
 		var loop []drawing.Vertex
 		n := -1
 		for ; i < len(rec); i++ {

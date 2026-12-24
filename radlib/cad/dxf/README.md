@@ -16,13 +16,20 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dxf.Write(w, &d, nil)
 ```
 
-[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and the sheets, and skips what it does not model (blocks, inserts, dimensions, what is drawn on a sheet itself, other objects). It is bounded by [ReadOptions](<#ReadOptions>) limits, so with its default limits it is safe on untrusted input; a negative limit, which means no limit, is not.
+[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and the sheets, and skips what it does not model (blocks, inserts, dimensions, what is drawn on a sheet itself, other objects). Most drawings made in CAD programs keep much in such entities: with [ReadOptions](<#ReadOptions>).Expand, Read turns them into the types above, and [ReadOptions](<#ReadOptions>).Report tells what it left out.
+
+```
+var left dxf.ReadReport
+d, err := dxf.ReadFile("plan.dxf", &dxf.ReadOptions{Expand: true, Report: &left})
+```
+
+It is bounded by [ReadOptions](<#ReadOptions>) limits, so with its default limits it is safe on untrusted input; a negative limit, which means no limit, is not.
 
 The reference is Autodesk's DXF Reference for AutoCAD 2018. Writer output is checked with ezdxf's auditor (an interop test, gated by DXF\_EZDXF=1) and read back by [Read](<#Read>).
 
 ### Status
 
-Experimental: not yet opened in AutoCAD by an automated test; Read does not handle binary DXF, polyline HATCH edges other than polyline loops, or the old POLYLINE/VERTEX entities. Entities in a plane tilted from world XY are read as their projection on it (see [Read](<#Read>)), which has not been checked against another reader. Layers keep their colour, lineweight, linetype and states, but not their plot style, their description or that they are frozen in new viewports. AutoCAD 2004 shows a layer's own lineweight, linetype, true colour and states as set.
+Experimental: not yet opened in AutoCAD by an automated test; Read does not handle binary DXF, and without Expand no HATCH edges other than polyline loops and no old POLYLINE/VERTEX entities. Expand is checked against another reader, ezdxf, on drawings saved by AutoCAD 2007 to 2018, but where multiline text wraps and how it is lined up at its middle or bottom are estimates. Entities in a plane tilted from world XY are read as their projection on it (see [Read](<#Read>)), which has not been checked against another reader. Layers keep their colour, lineweight, linetype and states, but not their plot style, their description or that they are frozen in new viewports. AutoCAD 2004 shows a layer's own lineweight, linetype, true colour and states as set.
 
 Write and Read are safe for concurrent use with different arguments.
 
@@ -80,6 +87,7 @@ func main() {
 - [func WriteFile(path string, d \*drawing.Drawing, opt \*WriteOptions) error](<#WriteFile>)
 - [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
+- [type ReadReport](<#ReadReport>)
 - [type SyntaxError](<#SyntaxError>)
   - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Version](<#Version>)
@@ -145,6 +153,22 @@ A layer reads with its colour index, true colour, lineweight, linetype and state
 A polyline's constant width reads as Style.LineWidth, also where every vertex has that same width; one whose width changes along it, or is negative, reads as 0.
 
 ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the entity's object coordinate system (OCS, set by its extrusion, groups 210/220/230) to the world by the DXF arbitrary axis algorithm, and ELLIPSE parameters follow its extrusion, so mirrored entities (extrusion 0,0,\-1) read where CAD programs draw them: angles and the direction of arcs and bulges turn. The drawing is the world XY plane; an entity in a plane tilted from it reads as its projection: a circle or arc becomes an Ellipse, and polylines and hatches with only straight segments keep their projected vertices. Read leaves out what a projection cannot keep: tilted polylines and hatches with bulges, tilted TEXT, circles, arcs and ellipses whose plane is seen edge on, and entities with a zero extrusion. Mirrored TEXT reads in the form AutoCAD draws with MIRRTEXT=0: readable, over the same box, with the rotation negated, left and right alignment swapped and the text anchored at the other end of its box.
+
+### Expanding
+
+With [ReadOptions](<#ReadOptions>).Expand, Read also takes the following, in the place they have in the order of the file:
+
+- INSERT: the entities of the block, with the insert's scales (which may differ in x and y), rotation, mirroring, array and nested blocks, and its ATTRIB texts. ByBlock colours, linetypes and lineweights become the insert's, and entities on layer 0 come on the insert's layer. If that layer is frozen, all of the block comes on it. The clipping of an insert (XCLIP) is not looked at: all of the block shows.
+- DIMENSION, ARC\_DIMENSION, LARGE\_RADIAL\_DIMENSION and ACAD\_TABLE: the block that holds their picture.
+- MTEXT, and attributes of several lines: one Text for each line. The height, width, slant and colour codes at the start of a line count for all of it; other formatting is dropped, fractions read as 1/2, and columns as one. Where the text wraps by itself, Read estimates the breaks, because it has no fonts.
+- POLYLINE, in two dimensions with bulges and in three as its projection; meshes are left out.
+- LEADER: its line, without the arrowhead, and straight also where it is a spline.
+- SOLID and TRACE: a solid Hatch. 3DFACE: its visible edges.
+- POINT: a Line without length.
+- ATTDEF outside of blocks: its tag, as CAD programs show it.
+- HATCH with a boundary of lines and circular arcs, if it is solid. A hatch with a pattern, which without Expand reads as if it were solid, is left out.
+
+Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything whose plane is tilted from world XY where the projection cannot be kept, such as inserts and text. [ReadOptions](<#ReadOptions>).Report counts what was left out, with and without Expand.
 
 Read streams r; it returns a \*SyntaxError for malformed input, an error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported for a binary DXF file, or the error from r.
 
@@ -216,6 +240,41 @@ type ReadOptions struct {
     // MaxLineLength limits one line of the file, in bytes. Zero means
     // DefaultMaxLineLength; a negative value means no limit.
     MaxLineLength int
+    // Expand also reads what CAD programs keep in blocks and in entity
+    // types that cad/drawing doesn't model, as entities that it does
+    // model: see "Expanding" at [Read]. It is off by default because the
+    // drawing then no longer says what was a block or a dimension.
+    //
+    // Every copy of a block counts, with all in it, against MaxEntities
+    // and MaxVertices, and MaxEntities also limits the entities in block
+    // definitions and the number of copies.
+    //
+    // Experimental: new in 0.6.
+    Expand bool
+    // Report, if not nil, is set to what Read left out of the drawing. It
+    // is only complete when Read returns no error.
+    //
+    // Experimental: new in 0.6.
+    Report *ReadReport
+}
+```
+
+<a name="ReadReport"></a>
+## type ReadReport
+
+ReadReport tells what [Read](<#Read>) left out.
+
+Experimental: new in 0.6.
+
+```go
+type ReadReport struct {
+    // LeftOut counts the model space entities that are not in the drawing,
+    // by their type in the file, such as "INSERT" or "3DSOLID"; nil means
+    // none. With [ReadOptions].Expand, entities in blocks count once for
+    // each copy of the block, and what CAD programs do not show either
+    // (invisible entities, attribute definitions in blocks) does not count.
+    // A file with more than 256 types has the rest under "other".
+    LeftOut map[string]int
 }
 ```
 
@@ -263,7 +322,7 @@ const (
 ```
 
 <a name="ParseVersion"></a>
-### func ParseVersion
+### func [ParseVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dxf/writer.go#L50>)
 
 ```go
 func ParseVersion(name string) (Version, error)

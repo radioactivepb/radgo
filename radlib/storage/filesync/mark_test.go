@@ -811,6 +811,26 @@ func TestMarkerOnDisk(t *testing.T) {
 	p.want(p.a, "x=22", "y=1")
 }
 
+// again repeats a sync that found a file to be another one than it seemed. In
+// an older copy of a folder on a drive without file numbers, a file may have
+// the size and time that another one was recorded with. The sync notices only
+// when it reads the file, to replace or delete it. It leaves it alone then, and
+// the next one knows.
+func (w *world) again(res *Result, err error) (*Result, error) {
+	if !errors.Is(err, ErrIncomplete) {
+		return res, err
+	}
+	for _, p := range res.Failed {
+		if !errors.Is(p.Err, ErrChanged) || !w.mem[p.Side].plain {
+			return res, err
+		}
+	}
+	w.logf("sync: %v %v", res.Done, err)
+	next, err := w.s.Sync(context.Background())
+	next.Done = append(res.Done, next.Done...)
+	return next, err
+}
+
 // TestRemount puts older copies of a drive in its place, or an empty one.
 // Without the user's word, none of that takes anything away on the other side.
 func TestRemount(t *testing.T) {
@@ -840,7 +860,7 @@ func TestRemount(t *testing.T) {
 			}
 			if w.r.Intn(3) > 0 {
 				w.now = w.now.Add(4 * time.Second)
-				if res, err := w.sync(); err != nil {
+				if res, err := w.again(w.sync()); err != nil {
 					w.fatalf("Sync: %v", err)
 				} else if len(res.Done) > 0 {
 					changes[A]++
@@ -869,7 +889,7 @@ func TestRemount(t *testing.T) {
 				w.fatalf("an older copy passes for the folder")
 			}
 			fits := p.marked == both
-			res, err := w.s.Apply(context.Background(), p)
+			res, err := w.again(w.s.Apply(context.Background(), p))
 			w.logf("sync: %v %v", res.Done, err)
 			var stop *DeleteError
 			switch {

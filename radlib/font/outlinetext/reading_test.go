@@ -417,3 +417,26 @@ func TestMarksOffBaseline(t *testing.T) {
 		}
 	}
 }
+
+// A sign beyond ASCII can be half of a touching pair like a letter or a
+// digit, or "10KΩ" set tight reads "10KC" and "5µA" "5uA" (#321).
+func TestTouchingSigns(t *testing.T) {
+	rz := newPlot(t)
+	for _, c := range []struct {
+		face  int
+		s     string
+		tight float64 // em taken off every advance
+	}{
+		{0, "10KΩ", 0.05}, {0, "5µA", 0.05}, {1, "1Ø6", 0.1}, {1, "H°3", 0.081},
+		{1, "2±M", 0.061}, {0, "2m²", 0.092}, {0, "2m³", 0.093},
+	} {
+		f := rz.faces[c.face]
+		var polys []Poly
+		x := 0.0
+		for _, r := range c.s {
+			polys = append(polys, layout(f, string(r), 13, 0, drawing.Point{X: 100 + x, Y: 50}, "k")...)
+			x += (f.byRune[string(r)].adv - c.tight) * 13
+		}
+		wantText(t, rz, f.name, c.s, polys)
+	}
+}

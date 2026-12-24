@@ -107,7 +107,7 @@ func normalize(d *drawing.Drawing) {
 		}
 	}
 	for i := range d.Layers {
-		d.Layers[i].Color = drawing.ACIColor(drawing.NearestACI(d.Layers[i].Color))
+		d.Layers[i] = storedLayer(d.Layers[i])
 	}
 }
 

@@ -9,7 +9,15 @@ func TestRowDetail(t *testing.T) {
 		// clangd: parameters and return type.
 		{"(int x)", "int", "(int x) int"},
 		{"", "string", "string"},
-		{" (from \"fmt\")", "func()", "(from \"fmt\") func()"},
+		// gopls adds the import: the path stays.
+		{"(a int) *sub.S", "func(a int) *sub.S (from \"example.com/m/sub\")", "(a int) *sub.S (from \"example.com/m/sub\")"},
+		{"struct{...}", "struct{...} (from \"example.com/m/sub\")", "struct{...} (from \"example.com/m/sub\")"},
+		{"(x float64) float64", "func (from \"math\")", "(x float64) float64 (from \"math\")"},
+		{" int", "int", "int"},
+		// A type that happens to hold the parameters stays.
+		{"()", "std::function<void ()>", "() std::function<void ()>"},
+		{"(int)", "void (*)(int)", "(int) void (*)(int)"},
+		{" T", "Type", "T Type"},
 		{"(x int)", "", "(x int)"},
 	} {
 		if got := rowDetail(c.label, c.detail); got != c.want {

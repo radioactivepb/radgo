@@ -587,8 +587,15 @@ func decodeStream(src []byte, cfg image.Config, samples int64, work *int64) (ima
 			return nil, err
 		}
 	}
-	if !jpegrecode.Needed(src) {
-		return jpeg.Decode(bytes.NewReader(src))
+	// image/jpeg goes first, so that whatever it decodes stays as it is, also
+	// where the restart interval is counted wrongly, as image/jpeg does.
+	m, err := jpeg.Decode(bytes.NewReader(src))
+	if err == nil || !jpegrecode.Needed(src) {
+		return m, err
+	}
+	// Recode takes a stream that lost its end; here that is damage.
+	if bytes.LastIndex(src, []byte{0xff, 0xd9}) < bytes.LastIndex(src, []byte{0xff, 0xda}) {
+		return nil, err
 	}
 	// Valid, but image/jpeg fails on it (#144): another pass over the stream
 	// and its samples.
@@ -597,11 +604,6 @@ func decodeStream(src []byte, cfg image.Config, samples int64, work *int64) (ima
 	}
 	out, err := jpegrecode.Recode(src, int64(cfg.Width)*int64(cfg.Height))
 	if err != nil {
-		// Damaged, or the restart interval is counted as image/jpeg counts
-		// it, which then decodes the stream as it is.
-		if m, jerr := jpeg.Decode(bytes.NewReader(src)); jerr == nil {
-			return m, nil
-		}
 		return nil, err
 	}
 	return jpeg.Decode(bytes.NewReader(out))

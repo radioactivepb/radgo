@@ -116,11 +116,14 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	// stands: row arithmetic would select other nodes, such as the
 	// children of a folder the app moved (#323).
 	t.followHook = func(rows []int, _ int) func() (int, bool) {
-		first, sel := t.placeOf(rows[0]), t.selected[rows[0]]
+		first, sel, n := t.placeOf(rows[0]), t.selected[rows[0]], t.count
 		return func() (int, bool) {
 			i := t.rowOf(first)
 			if i < 0 {
-				return -1, true
+				// With as many rows as before, the node was not taken
+				// away but became another value, as one that holds its
+				// path does in another folder: by row.
+				return -1, t.count < n
 			}
 			if !sel {
 				// A cursor row outside the selection was moved (Alt+arrow).

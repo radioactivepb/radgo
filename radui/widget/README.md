@@ -12583,7 +12583,7 @@ With OnRename set, F2 or a slow second click on the selected row renames it in p
 
 SetSectionHeaders marks rows that head groups of rows (dates in a chat, letters in a contact list): the header of the group at the top stays pinned there while its rows scroll, and ScrollToSection jumps to a group.
 
-With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place. A Tree instead keeps the selection on the moved nodes, wherever Refresh or SetRoots found them.
+With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place. A Tree instead keeps the selection on the moved nodes, wherever Refresh or SetRoots found them, unless the move gave them new values (paths, say).
 
 With OnDragStart set, rows can be dragged to other widgets and out to other applications; OnDragOver and OnDrop make the list a drop target, between rows or onto one (see Drag). A Reorderable list does both, reordering its own rows and taking other drops.
 

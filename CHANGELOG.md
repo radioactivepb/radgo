@@ -27,6 +27,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles. Only removed tiles cancel one, and a press that opened a folder no longer drags or picks its tiles.
 - widget (#313): while a program's own drag was still open, dropped on a program that never answers, a drag from another program that uses RadUI was taken for it: the old `Items` showed, nothing was dropped and the other program was told that the drop had worked. A drag now offers a type of its process's own through the desktop, and a drag from another program that carries only `Items` is refused. A program built with an older RadUI is offered that type as ordinary data, so a target there that takes anything gets an empty drop.
 - widget, widget/chart, widget/emojipicker, widget/terminal (#352): a widget that is not shown (on a tab not selected, a closed toast, a widget taken out of its window) no longer keeps the fonts of the theme it was last drawn with until it is shown again, about 33 MB for each old theme on a desktop. A function given to `Base.SetThemeFunc` also runs again once its widget has left its tree and joined one again, and a `TextArea` or `RichEditor` added again lays its text out anew if the fonts have changed.
+- window (Wayland, #442): with a layout of four levels first and a two-level one second (`in,us`), Shift+AltGr types the second layout's characters.
 
 ## 0.5.1 (2026-12-24)
 

@@ -561,7 +561,18 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 
 // Attached builds the rows once a theme is known.
 func (t *Tree[N]) Attached() {
+	// The nodes may have changed while the tree was out of its Root. Then
+	// it takes them as Refresh does, so that a waiting drop follows its
+	// node (#344). Unchanged rows are left alone: Refresh selects every
+	// row of a node that is shown twice.
+	old := slices.Clone(t.flat)
+	was := t.rowNodes()
 	t.flatten()
+	if !slices.Equal(was, t.rowNodes()) {
+		t.flat = old
+		t.Refresh()
+		return
+	}
 	t.List.SetCount(len(t.flat))
 	if t.rowsChanged != nil {
 		t.rowsChanged()

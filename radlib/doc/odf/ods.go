@@ -41,6 +41,12 @@ type Cell struct {
 	// this cell (0 or 1 for none). Covered marks cells hidden under one.
 	SpanCols, SpanRows int
 	Covered            bool // hidden under a merged range
+	// Style is how the cell looks, or nil for a plain cell.
+	// ReadSpreadsheet gives it on cells that have content. Cells that
+	// look the same may share one CellStyle: don't change it in place.
+	//
+	// Experimental: new in 0.5.
+	Style *CellStyle
 }
 
 // Float returns a numeric cell's value (float, percentage, currency).
@@ -164,8 +170,8 @@ func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
 
 // ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet:
 // cells with their displayed text, typed value and formula, merged
-// ranges and hidden sheets. Repeated rows and cells are expanded, and
-// trailing empty ones dropped.
+// ranges, hidden sheets and the cells' looks. Repeated rows and cells are
+// expanded, and trailing empty ones dropped.
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
@@ -188,13 +194,14 @@ func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, err
 		}
 	}
 	ss := &Spreadsheet{}
+	looks := &cellStyles{styles: newStyles(p), named: map[string]*CellStyle{}, shared: map[CellStyle]*CellStyle{}}
 	budget := MaxCells
 	for _, t := range body.kids {
 		if !t.is(nsTable, "table") {
 			continue
 		}
 		sh := &Sheet{Name: t.attr(nsTable, "name"), Hidden: hidden[t.attr(nsTable, "style-name")]}
-		if err := readRows(t, sh, &budget); err != nil {
+		if err := readRows(t, sh, looks, &budget); err != nil {
 			return nil, err
 		}
 		ss.Sheets = append(ss.Sheets, sh)
@@ -202,9 +209,19 @@ func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, err
 	return ss, nil
 }
 
-func readRows(e *node, sh *Sheet, budget *int) error {
-	empty := 0
-	if err := readRowsIn(e, sh, budget, &empty); err != nil {
+// tableReader reads the rows of one table.
+type tableReader struct {
+	sh      *Sheet
+	looks   *cellStyles
+	columns columnStyles
+	budget  *int
+	empty   int // empty rows not yet appended
+}
+
+func readRows(e *node, sh *Sheet, looks *cellStyles, budget *int) error {
+	tr := &tableReader{sh: sh, looks: looks, budget: budget}
+	tr.columns.add(e, 0)
+	if err := tr.rows(e); err != nil {
 		return err
 	}
 	// Trailing empty rows (sheets often end with one repeated a million
@@ -212,15 +229,16 @@ func readRows(e *node, sh *Sheet, budget *int) error {
 	return nil
 }
 
-func readRowsIn(e *node, sh *Sheet, budget *int, empty *int) error {
+func (tr *tableReader) rows(e *node) error {
+	sh, budget, empty := tr.sh, tr.budget, &tr.empty
 	for _, k := range e.kids {
 		switch {
 		case k.is(nsTable, "table-header-rows"), k.is(nsTable, "table-rows"), k.is(nsTable, "table-row-group"):
-			if err := readRowsIn(k, sh, budget, empty); err != nil {
+			if err := tr.rows(k); err != nil {
 				return err
 			}
 		case k.is(nsTable, "table-row"):
-			row, err := readRow(k, budget)
+			row, err := tr.row(k)
 			if err != nil {
 				return err
 			}
@@ -257,7 +275,9 @@ func readRowsIn(e *node, sh *Sheet, budget *int, empty *int) error {
 	return nil
 }
 
-func readRow(e *node, budget *int) ([]Cell, error) {
+func (tr *tableReader) row(e *node) ([]Cell, error) {
+	budget := tr.budget
+	rowStyle := e.attr(nsTable, "default-cell-style-name")
 	var row []Cell
 	pending := 0 // empty cells not yet appended
 	for _, c := range e.kids {
@@ -285,7 +305,16 @@ func readRow(e *node, budget *int) ([]Cell, error) {
 		for ; pending > 0; pending-- {
 			row = append(row, Cell{})
 		}
+		name := c.attr(nsTable, "style-name")
+		if name == "" {
+			name = rowStyle
+		}
 		for range rep {
+			n := name
+			if n == "" {
+				n = tr.columns.at(len(row))
+			}
+			cell.Style = tr.looks.get(n)
 			row = append(row, cell)
 		}
 	}

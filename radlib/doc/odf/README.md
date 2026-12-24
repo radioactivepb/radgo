@@ -32,7 +32,7 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers and flat writing are new in 0.5.)
+Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers, cell styles and flat writing are new in 0.5.)
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
@@ -53,6 +53,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c Cell) Duration() (time.Duration, bool)](<#Cell.Duration>)
   - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
+- [type CellStyle](<#CellStyle>)
 - [type Options](<#Options>)
 - [type Sheet](<#Sheet>)
   - [func (s \*Sheet) Strings() [][]string](<#Sheet.Strings>)
@@ -237,6 +238,12 @@ type Cell struct {
     // this cell (0 or 1 for none). Covered marks cells hidden under one.
     SpanCols, SpanRows int
     Covered            bool // hidden under a merged range
+    // Style is how the cell looks, or nil for a plain cell.
+    // ReadSpreadsheet gives it on cells that have content. Cells that
+    // look the same may share one CellStyle: don't change it in place.
+    //
+    // Experimental: new in 0.5.
+    Style *CellStyle
 }
 ```
 
@@ -275,6 +282,29 @@ func (c Cell) Time() (time.Time, bool)
 ```
 
 Time returns a date cell's value, in UTC when no zone is given.
+
+<a name="CellStyle"></a>
+## type CellStyle
+
+CellStyle is how a spreadsheet cell looks. The zero value is a plain cell.
+
+Experimental: new in 0.5.
+
+```go
+type CellStyle struct {
+    Bold, Italic, Underline, Strike bool
+    Font                            string  // font family, or "" for the default
+    Size                            float64 // points, or 0 for the default
+    // Color is the text's colour and Fill the background's, as "RRGGBB",
+    // or "" for the default.
+    Color, Fill string
+    // Align is "left", "center", "right" or "justify", and VAlign "top",
+    // "middle" or "bottom"; "" places text and numbers as usual.
+    Align, VAlign string
+    Wrap          bool   // break long text into lines
+    Border        string // "RRGGBB" of a thin line around the cell, or "" for none
+}
+```
 
 <a name="Options"></a>
 ## type Options
@@ -336,7 +366,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges and hidden sheets. Repeated rows and cells are expanded, and trailing empty ones dropped.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped.
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile
@@ -390,7 +420,7 @@ Formats: "1.00" is float 1
 func (s *Spreadsheet) Write(w io.Writer) error
 ```
 
-Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
+Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
 Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
 

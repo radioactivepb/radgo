@@ -9,7 +9,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`gfx/pdfcanvas`](../gfx/pdfcanvas) | draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib-go's doc/pdf writer. |
 | [`platform/darwin`](../platform/darwin) | the macOS layer under package window: an Objective-C runtime bridge built on radlib-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). |
 | [`platform/wayland`](../platform/wayland) | a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library. |
-| [`platform/wayland/staging`](../platform/wayland/staging) | Has Wayland bindings for protocols that are still settling: xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1 and xdg-session-management-v1 from the wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from plasma-wayland-protocols. |
+| [`platform/wayland/staging`](../platform/wayland/staging) | Has Wayland bindings for protocols that are still settling: ext-background-effect-v1 and xdg-session-management-v1 from the wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from plasma-wayland-protocols. |
 | [`platform/wayland/xkb`](../platform/wayland/xkb) | reads the text keymaps Wayland compositors send and maps key presses to keysyms and characters. |
 | [`platform/wayland/xkb/compose`](../platform/wayland/xkb/compose) | reads X11 Compose tables (the files behind dead keys and the Compose key) and runs the key sequences through them. |
 | [`text`](../text) | rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. |

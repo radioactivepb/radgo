@@ -53,6 +53,7 @@ type textDoc struct {
 	// and rotations.
 	x, y, dx, dy, rotate []float64
 	inh                  []textInh
+	line                 lineDirection // for the whole element, as in resvg
 	// over is set when the raw text is far past the character budget.
 	over bool
 }
@@ -439,10 +440,11 @@ func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 
 // text resolves a <text> element.
 func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
-	if c.opts.Fonts == nil || c.isVertical(e, s) {
+	if c.opts.Fonts == nil {
 		return
 	}
 	d := c.collectText(e, s)
+	d.line = writingDirection(s)
 	if d.over {
 		*c.textChars = 0
 		return
@@ -483,19 +485,6 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 		return
 	}
 	out.Children = append(out.Children, g)
-}
-
-// isVertical reports vertical writing modes, which are not supported:
-// such text is left out.
-func (c *conv) isVertical(e *Element, s *cascade.Style) bool {
-	if v, ok := c.inherited(e, ancWritingMode); ok {
-		switch v {
-		case "tb", "tb-rl", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr":
-			return true
-		}
-		return false
-	}
-	return strings.HasPrefix(ident(s, "writing-mode"), "vertical") || strings.HasPrefix(ident(s, "writing-mode"), "sideways")
 }
 
 // cssIdents lists a value's identifiers in lower case.

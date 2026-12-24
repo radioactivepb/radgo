@@ -149,7 +149,7 @@ Rune returns the character a keysym produces, or 0. The keypad's keysyms count: 
 func ToUpper(sym uint32) uint32
 ```
 
-ToUpper returns the upper\-case keysym for sym, or sym itself. Clients apply it when Caps Lock is on and the key's type did not consume Lock, as libxkbcommon does.
+ToUpper returns the upper\-case keysym for sym, or sym itself. Clients apply it when Caps Lock is on and the key's type did not consume Lock, as libxkbcommon does. Georgian letters stay as they are: their capitals are for headings, and keyboards do not type them.
 
 <a name="Keymap"></a>
 ## type Keymap
@@ -178,7 +178,7 @@ Parse compiles a keymap in xkb text v1 format, the form compositors send (see wl
 func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed uint32)
 ```
 
-Lookup returns the keysym for an evdev keycode (the code from wl\_keyboard.key, which Lookup offsets to the keymap's own numbering) in the given group (layout index; a group the key lacks wraps round to the groups it has) with the given real modifiers (the Mod bits), or 0 for a key the keymap does not map, plus the modifiers that were used up choosing the level. Consumed modifiers should not also be treated as shortcuts: with AltGr mapped to Mod1\+Mod5, AltGr\+Q gives "@" and Alt is consumed.
+Lookup returns the keysym for an evdev keycode (the code from wl\_keyboard.key, which Lookup offsets to the keymap's own numbering) in the given group (layout index; a group the key lacks wraps round to the groups it has) with the given real modifiers (the Mod bits), or 0 for a key the keymap does not map, plus the modifiers that were used up choosing the level. Consumed modifiers should not also be treated as shortcuts: with AltGr mapped to Mod5, AltGr\+Q gives "@" and Mod5 is consumed.
 
 <details><summary>Example</summary>
 <p>

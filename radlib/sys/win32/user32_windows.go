@@ -51,6 +51,8 @@ var (
 	procGetKeyState                   = user32.Proc("GetKeyState")
 	procGetAsyncKeyState              = user32.Proc("GetAsyncKeyState")
 	procMapVirtualKeyW                = user32.Proc("MapVirtualKeyW")
+	procGetKeyboardLayout             = user32.Proc("GetKeyboardLayout")
+	procToUnicodeEx                   = user32.Proc("ToUnicodeEx")
 	procScreenToClient                = user32.Proc("ScreenToClient")
 	procClientToScreen                = user32.Proc("ClientToScreen")
 	procMonitorFromWindow             = user32.Proc("MonitorFromWindow")
@@ -427,6 +429,26 @@ func GetAsyncKeyState(vk int32) int16 {
 func MapVirtualKey(code, mapType uint32) uint32 {
 	r, _, _ := procMapVirtualKeyW.Call(uintptr(code), uintptr(mapType))
 	return uint32(r)
+}
+
+// GetKeyboardLayout returns the active keyboard layout (an HKL) of a
+// thread, 0 meaning the calling one. Added in 0.6.
+func GetKeyboardLayout(thread uint32) uintptr {
+	r, _, _ := procGetKeyboardLayout.Call(uintptr(thread))
+	return r
+}
+
+// ToUnicodeEx writes the UTF-16 text a key types on layout hkl to buf and
+// returns its length, or a negative number for a dead key. state holds the
+// virtual keys down (0x80) and locked (1). Pass TOUNICODE_KEEP_STATE in
+// flags to leave the dead key waiting in the thread as it is. Added in 0.6.
+func ToUnicodeEx(vk, scan uint32, state *[256]byte, buf []uint16, flags uint32, hkl uintptr) int32 {
+	if len(buf) == 0 {
+		return 0
+	}
+	r, _, _ := procToUnicodeEx.Call(uintptr(vk), uintptr(scan), uintptr(unsafe.Pointer(state)),
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(flags), hkl)
+	return int32(r)
 }
 
 // ScreenToClient converts a screen point to h's client coordinates.

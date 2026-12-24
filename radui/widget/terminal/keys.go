@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"unicode"
+
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -118,11 +120,90 @@ func typesText(code uint32) bool {
 	return keys.USRune(code) != 0
 }
 
+// isChar reports whether e's Layout tells the character the key types. The
+// keypad's keys have codes of their own.
+func isChar(e *widget.KeyEvent) bool {
+	_, keypad := keypadSym[e.Key]
+	return !keypad && (e.Layout.Plain != 0 || e.Layout.Typed != 0)
+}
+
+// charMods returns the modifiers of a character key that make it a
+// shortcut or that programs are told about: without the Ctrl and Alt of
+// AltGr on Windows when they chose the character, and without the Option
+// that types on macOS.
+func charMods(e *widget.KeyEvent, macOptionText bool) keys.Mods {
+	mods := keyMods(e.Mods &^ (e.Layout.Consumed &^ (window.ModShift | window.ModCapsLock)))
+	if macOptionText {
+		mods.Alt = false
+	}
+	return mods
+}
+
+// charKitty returns a character key for the kitty protocol.
+func charKitty(e *widget.KeyEvent, mods keys.Mods) keys.Key {
+	l := e.Layout
+	k := keys.Key{Code: unicode.ToLower(l.Plain), Shifted: l.Shifted, Base: keys.USRune(evdevOf(l.Position)), Mods: mods}
+	if l.Plain == 0 {
+		k.Code = unicode.ToLower(l.Typed)
+	}
+	if e.Repeat {
+		k.Event = keys.Repeat
+	}
+	return k
+}
+
+// encodeChar is encodeKey for a key whose Layout tells its character.
+func encodeChar(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, drop bool) {
+	l, mods := e.Layout, charMods(e, macOptionText)
+	if !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
+		return nil, false // plain typing: the TextEvent has it
+	}
+	if m.KeyFlags != 0 {
+		if b, ok := keys.EncodeKitty(charKitty(e, mods), m.KeyFlags); ok {
+			return b, true
+		}
+	}
+	if !mods.Ctrl && !mods.Alt {
+		return nil, false
+	}
+	r := l.Typed
+	if macOptionText { // Ctrl and Option: Ctrl's character is the plain one
+		if r = l.Plain; mods.Shift {
+			r = l.Shifted
+		}
+	}
+	if r == 0 {
+		return nil, false // a dead key
+	}
+	if b := keys.EncodeModifyOther(r, mods, m.ModifyOtherKeys); b != nil {
+		return b, true
+	}
+	if b := keys.EncodeRune(r, mods.Ctrl, mods.Alt); b != nil {
+		return b, true
+	}
+	// Ctrl with a character that has no control code. A letter of another
+	// script stands for the one that shortcuts take it for: that of the
+	// user's Latin layout, or in its place on a US keyboard, so Ctrl+C works
+	// on a Russian layout. The others, "ü" too, are sent as they are.
+	us := evdevOf(e.Key)
+	if us == 0 {
+		us = evdevOf(l.Position)
+	}
+	if us != 0 && !unicode.Is(unicode.Latin, r) && r >= 0x80 &&
+		(unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r)) {
+		return keys.Encode(us, mods, keys.Modes{}), true
+	}
+	return keys.EncodeRune(r, false, mods.Alt), true
+}
+
 // encodeKey returns what a key press sends to a program in modes m, and
 // whether the TextEvent the press makes should be dropped because the
 // bytes already stand for it. nil with drop false means the press is
 // left to its TextEvent (plain typing) or sends nothing.
 func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, drop bool) {
+	if isChar(e) {
+		return encodeChar(e, m, macOptionText)
+	}
 	code := evdevOf(e.Key)
 	if code == 0 {
 		return nil, false
@@ -147,7 +228,7 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 	}
 	if m.KeyFlags != 0 {
 		k := keys.KittyKey(code, mods)
-		k.Shifted, k.Base = 0, 0 // alternate keys are not reported (US layout only)
+		k.Shifted, k.Base = 0, 0 // not known without a KeyLayout
 		if e.Repeat {
 			k.Event = keys.Repeat
 		}

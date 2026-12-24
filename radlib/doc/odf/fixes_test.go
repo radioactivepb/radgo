@@ -91,6 +91,7 @@ func TestReadHeaderSpacing(t *testing.T) {
 	}{
 		{`fo:min-height="1in" fo:margin-%s="0.5in"`, 144},
 		{`svg:height="1in" fo:margin-%s="0.5in"`, 144},
+		{`svg:height="0.5in" fo:margin-%s="1in"`, 108},
 		{`fo:min-height="0in" fo:margin-%s="0.5in"`, 108},
 		{`fo:min-height="1in" fo:margin-%s="0in"`, 144},
 	} {

@@ -61,6 +61,10 @@ type spanStyle struct {
 	variations string
 	orient     textOrientation // in vertical text
 	central    bool            // vertical text with its middle on the line
+	// synthBold and synthStyle say what font-synthesis lets the
+	// renderer add to a face that lacks it.
+	synthBold  bool
+	synthStyle bool
 }
 
 // textCache holds what a document's text has loaded. SVG images the
@@ -75,6 +79,8 @@ type textCache struct {
 	primary   map[string]*sfnt.Font   // by request
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
+	bold      map[*sfnt.Font]bool // faces that need no synthetic bold
+	thick     emboldener
 	vertical  map[vertKey]bool // see hasVerticalGlyph
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document, SVG images included
@@ -171,6 +177,7 @@ func (c *conv) textCache() *textCache {
 			shapers:    map[*sfnt.Font]*shape.Font{},
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
+			bold:       map[*sfnt.Font]bool{},
 			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
 			primary:    map[string]*sfnt.Font{},
@@ -215,6 +222,14 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		st.req.Italic, st.slant = true, 2
 	}
 	st.variations = fontVariations(s.Value("font-variation-settings"))
+	st.synthBold = st.req.Weight >= boldThreshold && ident(s, "font-synthesis-weight") != "none"
+	switch ident(s, "font-synthesis-style") {
+	case "none":
+	case "oblique-only":
+		st.synthStyle = st.slant == 2
+	default:
+		st.synthStyle = st.slant != 0
+	}
 	st.reqKey = strings.Join(st.req.Families, ",") + "|" + strconv.Itoa(st.req.Weight) + "|" +
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
 	// Like browsers and resvg, a family list that names nothing
@@ -837,6 +852,9 @@ type placedGlyph struct {
 	// oblique slants the glyph: italic was asked for and the face is
 	// not italic (synthetic oblique, as browsers do).
 	oblique bool
+	// bold is how far the outline is thickened on each side, in font
+	// units, for bold text in a face that is not (synthetic bold).
+	bold float64
 }
 
 // cluster is a group of glyphs that cannot be split, with the
@@ -1158,6 +1176,9 @@ func (c *conv) appendGlyph(p *gfx.Path, gl placedGlyph, xf gfx.Affine) {
 		return
 	}
 	tc.glyphSegsLeft -= len(segs)
+	if gl.bold > 0 {
+		segs = tc.thick.embolden(segs, gl.bold)
+	}
 	m := gfx.Affine{A: gl.scale, D: -gl.scale, E: gl.x, F: gl.y}
 	if gl.oblique {
 		m.C = gl.scale * syntheticSlant
@@ -1429,10 +1450,14 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 		k := cluster{char: char, span: spanOf[char], r: rs[char],
 			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity, turn: gfx.Identity, lenScale: 1}
 		x, y := 0.0, 0.0
+		bold := 0.0
+		if sp.synthBold && !c.isBold(it.face) {
+			bold = boldStrength(sp.size, m.upem)
+		}
 		for _, g := range gs[i:j] {
 			k.glyphs = append(k.glyphs, placedGlyph{face: it.face, id: g.ID,
 				x: (x + float64(g.XOffset)) * scale, y: -(y + float64(g.YOffset)) * scale, scale: scale,
-				oblique: sp.req.Italic && !m.italic})
+				oblique: sp.synthStyle && !m.italic, bold: bold})
 			x += float64(g.XAdvance)
 			y += float64(g.YAdvance)
 			adv := float64(g.XAdvance) * scale

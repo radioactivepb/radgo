@@ -53,7 +53,7 @@
 // font-variant-caps and font-variant-numeric), variable fonts
 // (font-weight, font-stretch, font-style and the optical size set their
 // axes, and font-variation-settings), synthetic oblique for italic text
-// in a face that has none, text-anchor, dominant-baseline,
+// in a face that has none, synthetic bold (below), text-anchor, dominant-baseline,
 // alignment-baseline, baseline-shift, letter-spacing, word-spacing,
 // text-decoration, textLength and lengthAdjust (applied, as resvg does,
 // to the element's own character data and not its children's), and
@@ -64,9 +64,17 @@
 // in browsers. Not supported: vertical text (writing-mode tb and the
 // vertical modes; such text is left out), SVG-in-OpenType colour glyphs
 // (such an emoji draws its plain outline in the fill colour),
-// @font-face, synthetic bold, <tref>, <altGlyph> and SVG fonts. The
+// @font-face, <tref>, <altGlyph> and SVG fonts. The
 // font shorthand, font-kerning and font-feature-settings work in style
 // sheets and style attributes but, as in SVG 2, not as attributes.
+//
+// Synthetic bold: text of weight 600 or more in a face that is not bold,
+// and has no wght axis to make it so, gets thicker outlines, by as much
+// as in Chrome; the advances stay. The amount follows the font size in
+// the document's units, where Chrome takes the size on screen. Chrome
+// on Linux draws installed fonts bold only above 600, and this package
+// from 600, as Chrome does web fonts. Colour glyphs stay as they are.
+// font-synthesis: none turns it off, and the synthetic oblique too.
 //
 // Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
 // becomes a [Glyph] node, after the span's outlines, and is painted by

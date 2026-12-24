@@ -34,6 +34,8 @@ type wlRender struct {
 	wanted, asked bool
 	waiting       bool        // for a buffer; frameReady is set when it is there
 	canvas        FrameCanvas // of the frame that was begun
+	size          image.Point // of that frame's buffer
+	content       image.Rectangle
 	fails         int
 	after         time.Time // of the last failure, when to try again
 	border        *gfx.Surface
@@ -103,11 +105,23 @@ func (ww *wlWindow) renderFailed(err error) {
 	g.after = time.Now().Add(renderPause)
 	if had {
 		// What was drawn last may never have been shown.
-		w := ww.w
-		fw, fh := w.FramebufferSize()
-		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
-		w.frameReady = true
+		ww.redraw()
 	}
+}
+
+// redraw asks the app for a new frame.
+func (ww *wlWindow) redraw() {
+	w := ww.w
+	fw, fh := w.FramebufferSize()
+	ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+	w.frameReady = true
+}
+
+// renderLayout returns the size of the buffer and the place of the content
+// in it, as a Renderer takes them.
+func (ww *wlWindow) renderLayout() (size image.Point, content image.Rectangle) {
+	fw, fh, m, t, bw, bh := ww.bufferLayout()
+	return image.Pt(bw, bh), image.Rect(m, m+t, m+fw, m+t+fh)
 }
 
 // renderReady reports whether ww's Renderer has a buffer for the next
@@ -117,8 +131,8 @@ func (ww *wlWindow) renderReady() bool {
 	if g.r == nil || g.canvas != nil {
 		return true
 	}
-	_, _, _, _, bw, bh := ww.bufferLayout()
-	ok, err := g.r.Ready(image.Pt(bw, bh))
+	size, _ := ww.renderLayout()
+	ok, err := g.r.Ready(size)
 	if err != nil {
 		ww.renderFailed(err)
 		return true
@@ -140,7 +154,11 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 	g := &ww.gpu
 	g.wanted, g.asked = true, true
 	if g.canvas != nil {
-		return g.canvas
+		if size, at := ww.renderLayout(); size == g.size && at == g.content {
+			return g.canvas
+		}
+		g.r.Drop() // the window has changed; begin again
+		g.canvas = nil
 	}
 	if !ww.startRender() {
 		return nil
@@ -160,13 +178,13 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 	if g.r == nil {
 		return nil
 	}
-	fw, fh, m, t, bw, bh := ww.bufferLayout()
-	c, err := g.r.Begin(image.Pt(bw, bh), image.Rect(m, m+t, m+fw, m+t+fh))
+	size, at := ww.renderLayout()
+	c, err := g.r.Begin(size, at)
 	if err != nil {
 		ww.renderFailed(err)
 		return nil
 	}
-	g.canvas = c
+	g.canvas, g.size, g.content = c, size, at
 	// A framebuffer that was asked for and not presented is given up. Its
 	// buffer may be freed once a frame of the Renderer is shown.
 	if ww.cur != nil {
@@ -183,7 +201,15 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 		g.r.Drop()
 		return nil
 	}
-	fw, fh, m, t, bw, bh := ww.bufferLayout()
+	size, at := ww.renderLayout()
+	if size != g.size || at != g.content {
+		// The window changed while the frame was drawn, which has the old
+		// size: it can't be shown with a border of the new one.
+		g.r.Drop()
+		ww.redraw()
+		return nil
+	}
+	bw, bh := size.X, size.Y
 	var border *gfx.Surface
 	if ww.csd && ww.popup == nil {
 		if k := ww.decoState(); g.border == nil || g.deco != k {
@@ -194,7 +220,6 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 			g.deco, border = k, g.border
 		}
 	}
-	at := image.Rect(m, m+t, m+fw, m+t+fh)
 	var pixels []image.Rectangle
 	if damage != nil {
 		pixels = deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()})

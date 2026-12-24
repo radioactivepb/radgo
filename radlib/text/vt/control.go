@@ -302,6 +302,13 @@ func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
+	if s.cur.origin {
+		// The region and the margins can be others than when it was saved.
+		x := s.cur.x
+		s.cur.x = clamp(x, s.left, s.right)
+		s.cur.y = clamp(s.cur.y, s.top, s.bot)
+		s.cur.wrapNext = s.cur.wrapNext && s.cur.x == x
+	}
 }
 
 // maxTitles bounds the title stack, as in xterm.
@@ -629,7 +636,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.wrapNext = false
 	case 'b': // REP
 		if s.lastRune != 0 {
-			for n := min(p.get(0, 1), 65535); n > 0; n-- {
+			for n := s.repeats(min(p.get(0, 1), 65535)); n > 0; n-- {
 				s.print(s.lastRune)
 			}
 		}

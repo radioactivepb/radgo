@@ -2,8 +2,10 @@ package vt
 
 import (
 	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The cases follow esctest2, xterm's test suite, at 10 columns by 5 rows
@@ -25,6 +27,7 @@ func TestMarginsScreen(t *testing.T) {
 		{"wrap scrolls the columns", full + "\x1b[5;7Hxy",
 			"0bcdefghij\n1bcdefghij\n2bcdefghij\n3bcdefxhij\n4by    hij"},
 		{"insert mode", full + "\x1b[4h\x1b[1;4HXY", "0bcXYdehij\n1bcdefghij\n2bcdefghij\n3bcdefghij\n4bcdefghij"},
+		{"insert mode outside", full + "\x1b[4h\x1b[1;1HX\x1b[1;8HYZ", "XbcdefgYZj\n1bcdefghij\n2bcdefghij\n3bcdefghij\n4bcdefghij"},
 		{"ICH", full + "\x1b[1;4H\x1b[2@", "0bc  dehij\n1bcdefghij\n2bcdefghij\n3bcdefghij\n4bcdefghij"},
 		{"ICH outside", full + "\x1b[1;8H\x1b[2@\x1b[2;2H\x1b[@", letters},
 		{"DCH", full + "\x1b[1;4H\x1b[2P", "0bcfg  hij\n1bcdefghij\n2bcdefghij\n3bcdefghij\n4bcdefghij"},
@@ -97,6 +100,7 @@ func TestMarginsCursor(t *testing.T) {
 		{"IL", testMargins + "\x1b[2;5H\x1b[L", 3, 2},
 		{"DECFI at the edge of the screen", testMargins + "\x1b[2;10H\x1b9", 10, 2},
 		{"DECBI at the edge of the screen", testMargins + "\x1b[2;1H\x1b6", 1, 2},
+		{"DECRC to a region set since", "\x1b[?6h\x1b7\x1b[2;4r" + testMargins + "\x1b8", 3, 2},
 		{"mode 69 off", testMargins + "\x1b[?69l\x1b[1;5H\r", 1, 1},
 		{"DECSTR", testMargins + "\x1b[!p\x1b[1;5H\r", 1, 1},
 		{"RIS", testMargins + "\x1bc\x1b[1;5H\r", 1, 1},
@@ -120,6 +124,7 @@ func TestMarginsReports(t *testing.T) {
 		{"DECRQSS", testMargins + "\x1bP$qs\x1b\\", "\x1bP1$r3;7s\x1b\\"},
 		{"DECRQSS without margins", "\x1bP$qs\x1b\\", "\x1bP1$r1;10s\x1b\\"},
 		{"CPR in origin mode", testMargins + "\x1b[?6h\x1b[2;3H\x1b[6n\x1b[?6n", "\x1b[2;3R\x1b[?2;3;1R"},
+		{"CPR after DECRC", "\x1b[?6h\x1b7\x1b[?69h\x1b[5;9s\x1b8\x1b[6n", "\x1b[1;1R"},
 		{"CPR without it", testMargins + "\x1b[2;3H\x1b[6n", "\x1b[2;3R"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -142,6 +147,44 @@ func TestMarginsResize(t *testing.T) {
 	expect(t, s, "     abcde\n     fgh\n\n\n")
 	feed(s, "\x1b[4;18H12345")
 	expect(t, s, "     abcde\n     fgh\n\n                 123\n45")
+
+	// Also when they go before the character that wraps comes.
+	s, _ = newTest(10, 3)
+	feed(s, "\x1b[?69h\x1b[1;5sabcde\x1b[?69lf")
+	s.Resize(20, 3)
+	expect(t, s, "abcde\nf\n")
+}
+
+// REP leaves off what changes nothing, and the screen is the same as after
+// all of it.
+func TestMarginsRepeat(t *testing.T) {
+	for _, char := range []string{"a", "日", "é", "\U0001F1E9"} {
+		for _, at := range []string{"1;1", "2;4", "4;3", "5;5", "5;9", "1;10"} {
+			for right := 3; right <= 8; right++ {
+				setup := "\x1b[?2027h" + letters + "\x1b[2;4r\x1b[?69h\x1b[2;" + strconv.Itoa(right) + "s\x1b[" + at + "H"
+				for n := 60; n < 80; n++ {
+					a, _ := newTest(10, 5)
+					feed(a, setup+char+"\x1b["+strconv.Itoa(n)+"b")
+					b, _ := newTest(10, 5)
+					feed(b, setup+strings.Repeat(char, n+1))
+					if text(a) != text(b) || a.cur != b.cur {
+						t.Fatalf("%s %d times at %s, right margin %d:\n%s\n%v, want\n%s\n%v", char, n, at, right, text(a), a.cur, text(b), b.cur)
+					}
+				}
+			}
+		}
+	}
+}
+
+// 1 KB of REP between narrow margins took seconds, as almost every
+// character scrolled the region.
+func TestMarginsRepeatTime(t *testing.T) {
+	s, _ := newTest(200, 50)
+	start := time.Now()
+	feed(s, "\x1b[?69h\x1b[2;3s\x1b[2;3Ha"+strings.Repeat("\x1b[65535b", 128))
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %v", d)
+	}
 }
 
 // Images between the margins scroll with the text there, others stay.
@@ -178,6 +221,10 @@ func TestMarginsImages(t *testing.T) {
 	check("DECIC", 20, 15)
 	feed(s, "\x1b[2 A")
 	check("SR past the margin", 20)
+	feed(s, "\x1b[1;5H\x1b_Ga=T,f=24,s=50,v=10;"+b64(string(make([]byte, 1500)))+"\x1b\\")
+	if x, y := s.Cursor(); x != 6 || y != 0 {
+		t.Errorf("cursor at %d,%d after an image over the margin, want 6,0", x, y)
+	}
 }
 
 // Whatever comes in, the cursor and the margins stay on the screen, every

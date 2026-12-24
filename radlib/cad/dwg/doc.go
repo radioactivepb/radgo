@@ -27,8 +27,9 @@
 // where they hold only what Write stores, and polylines as LWPOLYLINE, the
 // form AutoCAD gives them; anything else in model space
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
-// error wrapping ErrUnsupported, or is left out and counted when
-// [ReadOptions].SkipUnsupported is set. Its default limits ([ReadOptions]) are
+// error wrapping ErrUnsupported. When [ReadOptions].SkipUnsupported is set, Read
+// does as cad/dxf's Read instead: entities at a height or in another plane are
+// projected on the XY plane, and what it does not know is left out and counted. Its default limits ([ReadOptions]) are
 // safe for untrusted input; a negative limit, which means no limit, is
 // not.
 //

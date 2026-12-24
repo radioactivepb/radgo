@@ -499,7 +499,10 @@ leaves out, upper and lower case in a font file's name, the index beside a true 
 spaces at the end of a linetype's description. For this the test leaves out the
 entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 101
 (MTEXT in 14, INSERT in 11, a linear dimension in 7, LEADER, POINT and XLINE
-in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101.
+in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101, and what
+it keeps then is, entity by entity and in the same order, all that cad/dxf's Read
+keeps of the 58 DXF files, but for 10 splines that are stored as fit points only. It has 4
+POLYLINEs more, which cad/dxf does not read.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
 in the sections cited above, and:
@@ -540,6 +543,19 @@ The tests build files of these versions with the writer (wide_write.go), which
 follows the same reading of the format; `Write` does not make them, and no
 AutoCAD has opened one. For R2007 (AC1021) the tests put them into its own container
 (container2007_test.go), with parity bytes of zero.
+
+### Entities out of the XY plane, and what else SkipUnsupported reads
+
+The files hold about 15,000 such entities, most of them lines with a Z. All of them,
+in every block, decode to the exact end of their data, strings and handles.
+
+| Item | Code | Source |
+|---|---|---|
+| From an extrusion to the world: the arbitrary axis algorithm, and which types store their points so | cad/internal/ocs; read.go `project` | Autodesk's public DXF Reference, "Object Coordinate Systems (OCS)" and "Arbitrary Axis Algorithm"; as cad/dxf |
+| LINE: the Zs, start as RD and end as DD, after the Ys if the first bit is 0. World coordinates | read.go `entity` | §20.4.21 p. 120 |
+| CIRCLE, ARC: the centre's Z is the height; ELLIPSE: world coordinates | read.go `entity` | §20.4.20 pp. 119-120, §20.4.18 p. 118, §20.4.39 p. 136; the DXF Reference |
+| TEXT, 2D POLYLINE, LWPOLYLINE, HATCH: the elevation. The Z of a 2D VERTEX does not count | read.go `text`, `polyline`, `lwpolyline`, `hatch` | §20.4.3 p. 108, §20.4.16 p. 116, §20.4.11 p. 114, §20.4.85 p. 204, §20.4.75 p. 188 |
+| HATCH: colours of a gradient, lines of a pattern, pixel size if a path has the flag 4, seed points, and handles of source objects after the common ones | read.go `hatch`, `skipPattern` | §20.4.75 pp. 188-191 |
 
 The names that `ReadOptions.Skipped` counts by are those of the types in §20.3
 pp. 104-105 and of the classes in the file; for the fixed types they are the entity names

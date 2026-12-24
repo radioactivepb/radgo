@@ -23,7 +23,7 @@ fromDWG, err := dwg.ReadFile("a.dwg", nil)
 fromDXF, err := dxf.ReadFile("a.dxf", nil)
 ```
 
-Read knows the entities that Write makes. Files from other programs read where they hold only what Write stores, and polylines as LWPOLYLINE, the form AutoCAD gives them; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported, or is left out and counted when [ReadOptions](<#ReadOptions>).SkipUnsupported is set. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
+Read knows the entities that Write makes. Files from other programs read where they hold only what Write stores, and polylines as LWPOLYLINE, the form AutoCAD gives them; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported. When [ReadOptions](<#ReadOptions>).SkipUnsupported is set, Read does as cad/dxf's Read instead: entities at a height or in another plane are projected on the XY plane, and what it does not know is left out and counted. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
 
 Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities in R2000, and as LWPOLYLINE, as AutoCAD does, in R2004; Read takes both. Colours are colour indexes in R2000; R2004 has true colours too ([drawing.Style] and [drawing.Layer], TrueColor). In both, strings are ASCII, with other characters written as \\U\+XXXX escapes (a surrogate pair of them beyond U\+FFFF), as cad/dxf does for R2000. The strings of the later versions are Unicode, which Read takes as it is. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
 
@@ -179,7 +179,7 @@ The result follows what cad/dxf's Read returns for the same drawing written as D
 
 A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in any case) reads as NoPlot, whatever the file says.
 
-AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; its elevation, thickness and normal must be the plain ones.
+AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; by default its elevation, thickness and normal must be the plain ones.
 
 The true colours of files from R2004 on set TrueColor and Color, as those of a DXF file do. So does a colour from a colour book from R2007 on; the names of the colour and its book are not kept.
 
@@ -189,7 +189,7 @@ It has also been tried on drawings that AutoCAD 2007 and later saved in the 2007
 
 Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight (the zero Style.Lineweight).
 
-Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, a polyline whose width changes or that has an elevation, an entity with thickness or a non\-default extrusion, a hatch with a gradient, an encrypted file, or relative handle references in an R2000 file. Files from other programs commonly hold some of these; [ReadOptions](<#ReadOptions>).SkipUnsupported leaves such entities out instead. It returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too, and an object of a file from R2004 on that two blocks or polylines, or one twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are figures for R2000. An LWPOLYLINE takes the least space for its points: a crafted R2000 file of equal ones can cost up to about 50 times its size, up to MaxVertices.
+Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, a polyline whose width changes or that has an elevation, an entity with thickness or a non\-default extrusion, a hatch with a gradient, an encrypted file, or relative handle references in an R2000 file. Files from other programs commonly hold some of these; [ReadOptions](<#ReadOptions>).SkipUnsupported projects such entities on the XY plane, simplifies them or leaves them out instead, as cad/dxf's Read does. Read returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too, and an object of a file from R2004 on that two blocks or polylines, or one twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are figures for R2000. An LWPOLYLINE takes the least space for its points: a crafted R2000 file of equal ones can cost up to about 50 times its size, up to MaxVertices.
 
 Files from R2004 on are compressed: 20,000 circles cost about 40 times the file size. What a crafted file can cost goes by what its pages decompress to: Read allocates in total up to about 30 times that, plus 2 MB (measured with files of each entity and table that Write makes; circles, layers and knots cost the most, 26 to 30 times, and linetypes without dashes 31 times from R2007 on). The pages decompress to 64 times the file size plus 4 MiB at most, and never to more than MaxFileSize, so for untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps Read under about 250 MB.
 
@@ -418,11 +418,29 @@ type ReadOptions struct {
     // counts as one more. Zero means DefaultMaxVertices; a negative
     // value means no limit.
     MaxVertices int
-    // SkipUnsupported makes Read leave out the model space entities that
-    // the drawing model cannot hold, such as an INSERT, MTEXT or a line
-    // with a Z coordinate, where it otherwise returns ErrUnsupported. That
-    // is what cad/dxf's Read does with the types it does not know. A
-    // damaged file is still ErrFormat, and what
+    // SkipUnsupported makes Read do with an entity that the drawing model
+    // cannot hold what cad/dxf's Read does, where it otherwise returns
+    // ErrUnsupported. It leaves out the types it does not know, such as an
+    // INSERT or MTEXT.
+    //
+    // An entity it knows that does not lie in the XY plane, by its height or
+    // its extrusion, reads as it looks from above: lines and splines lose
+    // their Z, mirrored entities (extrusion 0,0,-1) read where CAD programs
+    // draw them, and a circle or arc in a tilted plane becomes an Ellipse.
+    // Left out is what this cannot keep: polylines and hatches with bulges and
+    // TEXT in a tilted plane, circles, arcs and ellipses seen edge on, an
+    // extrusion of zero, and a projection too large for a float64. A thickness
+    // is dropped; so are the pattern or gradient of a HATCH, its link to the
+    // objects it fills, and the backwards or upside down flag of a TEXT, which
+    // then read as a solid hatch and a plain text. A polyline whose width
+    // changes reads with a LineWidth of 0.
+    //
+    // Still left out are hatches bounded by edges instead of polylines, as in
+    // cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
+    // fewer than two, rational splines, and splines that the file stores as fit
+    // points only. So are curve-fit POLYLINEs; cad/dxf reads no POLYLINE.
+    //
+    // A damaged file is still ErrFormat, and what
     // concerns the whole file still ErrUnsupported: its version,
     // encryption, and in R2000 files the entities linked in short form or
     // by relative handles.
@@ -431,7 +449,7 @@ type ReadOptions struct {
     SkipUnsupported bool
     // Skipped, if not nil, is where Read puts how many entities
     // SkipUnsupported left out, by the name of their type in DXF
-    // ("INSERT", "MTEXT", "LINE"; a type that the file does not name is
+    // ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
     // "type" and its number): a new map, or nil if there were none.
     // A POLYLINE counts once, without its vertices.
     // Read sets it only when it returns a drawing, so set it to nil before

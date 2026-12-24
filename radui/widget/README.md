@@ -459,6 +459,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
+  - [func (c \*CodeEditor) InlayHints() []InlayHint](<#CodeEditor.InlayHints>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
@@ -485,6 +486,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
   - [func (c \*CodeEditor) SetFolded(lines []int)](<#CodeEditor.SetFolded>)
   - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
+  - [func (c \*CodeEditor) SetInlayHints(hints []InlayHint)](<#CodeEditor.SetInlayHints>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
@@ -840,6 +842,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*ImageCache) Remove(src any)](<#ImageCache.Remove>)
 - [type ImageCacheOptions](<#ImageCacheOptions>)
 - [type InfoOptions](<#InfoOptions>)
+- [type InlayHint](<#InlayHint>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -6133,6 +6136,8 @@ What a language\-server client, a debugger or version control shows goes through
 
 Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are.
 
+Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text.
+
 Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
@@ -6599,6 +6604,17 @@ func (c *CodeEditor) InfoShown(name string) bool
 
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
+<a name="CodeEditor.InlayHints"></a>
+### func (\*CodeEditor) InlayHints
+
+```go
+func (c *CodeEditor) InlayHints() []InlayHint
+```
+
+InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
+
+Experimental: new in 0.5.
+
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6927,6 +6943,19 @@ func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
 SetGutterMarks replaces the gutter marks of the set called set with marks; nil or none removes the set. Sets keep apart marks that come from different places, such as "breakpoints", "diagnostics" and "changes", so each can be replaced on its own.
 
 A mark stays with its line's text as lines are inserted or removed above it; when its line is removed it moves to the line where the removal was. Marks on lines past the end are dropped, as are marks past the 100 000th in one set; a Tip is cut to 4 KiB. SetText removes every set. A breakpoint or diagnostic shows in the marker column (MarkerColumn) or, without it, colours the line number; where several are on a line the first kind of GutterBreakpoint, GutterError, GutterWarning and GutterInfo shows.
+
+<a name="CodeEditor.SetInlayHints"></a>
+### func (\*CodeEditor) SetInlayHints
+
+```go
+func (c *CodeEditor) SetInlayHints(hints []InlayHint)
+```
+
+SetInlayHints replaces the inlay hints; nil or none removes them. They move with the text as it is edited, until replaced, and SetText removes them. A hint whose surroundings are deleted goes with them.
+
+Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
+
+Experimental: new in 0.5.
 
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
@@ -12169,6 +12198,35 @@ type InfoOptions struct {
     // OnRest itself. False means an info such as a signature shown while
     // typing, which never takes input.
     Hover bool
+}
+```
+
+<a name="InlayHint"></a>
+## type InlayHint
+
+InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
+
+Experimental: new in 0.5.
+
+```go
+type InlayHint struct {
+    // Offset is the byte offset in the text where the hint shows.
+    Offset int
+    // Text is what it says. Tabs and line breaks show as spaces, and
+    // more than 256 bytes are cut.
+    Text string
+    // PaddingLeft and PaddingRight leave a space before and after it.
+    PaddingLeft, PaddingRight bool
+    // Leading says the hint belongs to the text after it, as the name of
+    // a parameter does: the caret at Offset is drawn after it, and what
+    // is typed there stays after it. Otherwise it belongs to the text
+    // before it, as an inferred type does: the caret is drawn before it,
+    // and what is typed there pushes it along. Where both kinds are at
+    // one offset, those of the text before show first, and the caret and
+    // what is typed come before all of them.
+    Leading bool
+    // Tooltip, if set, shows when the pointer rests on the hint.
+    Tooltip string
 }
 ```
 

@@ -99,6 +99,9 @@ type LazyStyler interface {
 // going into a fold opens it. Assistive technology is given the text
 // without the folded lines, with "…" where they are.
 //
+// Inlay hints (SetInlayHints) show types and parameter names inside
+// lines; they are not part of the text.
+//
 // Not supported: a minimap, multiple cursors, soft wrapping, and
 // right-to-left lines beyond what the text layout does on its own (each
 // line is laid out left to right). In a right-to-left layout the gutter
@@ -300,6 +303,10 @@ type CodeEditor struct {
 	accGen   uint64
 	accCut   []codeHidden
 	ellipsis *text.Layout
+	// Inlay hints by offset (codehint.go), and the width in columns of the
+	// widest line with them.
+	hints    []codeHint
+	hintCols int
 	// hot says the pointer is over something to click (a chevron, a "…"),
 	// for the pointer's shape.
 	hot   bool
@@ -323,6 +330,8 @@ type codeRow struct {
 	// is expanded to spaces up to the next tab stop: a tab at source
 	// byte src is followed by extra more display bytes than source.
 	tabs []codeTab
+	// ins are the inlay hints put into the displayed line.
+	ins []codeInsert
 	// shift is the length of the preedit shown at byte at of the source
 	// line (the composing line only).
 	at, shift int
@@ -741,6 +750,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.adjustMarks(ch)
 	c.adjustCompletions(ch)
 	c.adjustFolds(ch)
+	c.adjustHints(ch)
 	c.viewOK = false
 	if c.dragUnit > 1 {
 		// The offsets of the double- or triple-clicked word (dragWord)
@@ -1138,7 +1148,7 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 	p := c.caret.Offset()
 	tw := c.tabWidth()
 	if !c.hasPrefer {
-		c.preferCol, c.hasPrefer = c.column(p, tw), true
+		c.preferCol, c.hasPrefer = c.shownColumn(p, tw), true
 	}
 	ln := c.buf.LineOf(p) + n
 	col := c.preferCol
@@ -1164,7 +1174,7 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 	case ln >= c.buf.LineCount():
 		c.move(c.buf.Len(), extend)
 	default:
-		c.move(c.offsetAtColumn(ln, col, tw), extend)
+		c.move(c.offsetShownAt(ln, col, tw), extend)
 	}
 	c.preferCol, c.hasPrefer = col, true
 }
@@ -1295,13 +1305,15 @@ func (c *CodeEditor) sync(reveal bool) {
 		return
 	}
 	lh, pad := c.lineH(), c.pad()
-	c.scrollRange()
 	if reveal {
 		p := c.caret.Offset()
 		ln := c.buf.LineOf(p)
-		x := c.caretX(ln, p)
+		x := c.caretX(ln, p) // lays the line out, so its width is known
+		c.scrollRange()
 		m := 2 * c.cellW()
 		c.s.reveal(gfx.Rect{X: x - m, Y: c.lineTop(ln), W: 2*m + c.textLeft() + barWide, H: lh + 2*pad + barWide})
+	} else {
+		c.scrollRange()
 	}
 	c.Invalidate()
 	c.selMoved()
@@ -1310,7 +1322,7 @@ func (c *CodeEditor) sync(reveal bool) {
 // scrollRange sets the scrolled view's size and the text's.
 func (c *CodeEditor) scrollRange() {
 	c.s.view = Size{c.rect.W, c.rect.H}
-	cols := c.maxCols + 2
+	cols := max(c.maxCols, c.hintCols) + 2
 	if c.nClosed > 0 {
 		cols += 2 // the "…" after a long line
 	}
@@ -1363,7 +1375,11 @@ func (c *CodeEditor) row(i int) *codeRow {
 	if len(styles) > 0 {
 		styles = mapStyles(styles, tabs)
 	}
-	if len(disp) > codeLongLine && !c.noChunks {
+	var ins []codeInsert
+	if len(c.hints) > 0 && len(disp) <= codeLongLine {
+		disp, styles, ins = c.withHints(i, disp, tabs, styles, at, shift)
+	}
+	if len(disp) > codeLongLine && ins == nil && !c.noChunks {
 		// Laid out in chunks, which are cached; the row itself is not
 		// pooled, as its key would be the whole line.
 		r := c.longRow(disp, styles, f)
@@ -1393,7 +1409,8 @@ func (c *CodeEditor) row(i int) *codeRow {
 	}
 	// A pooled row matched on the display text only: "\tx" and "    x"
 	// share one layout but not the map from source to display bytes.
-	r.tabs, r.at, r.shift, r.lazy = tabs, at, shift, lazy
+	r.tabs, r.ins, r.at, r.shift, r.lazy = tabs, ins, at, shift, lazy
+	c.widenForHints(r)
 	if composing {
 		return r
 	}
@@ -1495,21 +1512,14 @@ func codeNoBreaks(s string) string {
 	return codeBlanks.Replace(s)
 }
 
-// toDisp maps a byte offset of the (composed) source line to the
-// displayed line.
-func (r *codeRow) toDisp(i int) int {
-	d := i
-	for _, t := range r.tabs {
-		if t.src < i {
-			d += t.extra
-		}
-	}
-	return d
-}
-
 // fromDisp maps a displayed offset back to the source line; an offset
 // inside a tab's spaces goes to the nearer edge of the tab.
 func (r *codeRow) fromDisp(d int) int {
+	return r.fromTabs(r.unhint(d))
+}
+
+// fromTabs is fromDisp for an offset without hints.
+func (r *codeRow) fromTabs(d int) int {
 	shift := 0
 	for _, t := range r.tabs {
 		ds := t.src + shift // the tab's first display byte
@@ -1530,6 +1540,7 @@ func (r *codeRow) fromDisp(d int) int {
 // holder maps an offset of the displayed line to the source character that
 // it is part of: any place in a tab is the tab.
 func (r *codeRow) holder(d int) int {
+	d = r.unhint(d)
 	shift := 0
 	for _, t := range r.tabs {
 		if d <= t.src+shift+t.extra {
@@ -1565,12 +1576,28 @@ func mapStyles(st []TextStyle, tabs []codeTab) []TextStyle {
 
 // srcToDisp maps a text offset in line ln to the line's display offset.
 func (c *CodeEditor) srcToDisp(r *codeRow, ln, off int) int {
+	return r.toDisp(c.lineByte(r, ln, off))
+}
+
+// lineByte is the byte of line ln as laid out in r that offset off is at.
+func (c *CodeEditor) lineByte(r *codeRow, ln, off int) int {
 	i := off - c.buf.LineStart(ln)
 	i = max(0, min(i, c.buf.LineEnd(ln)-c.buf.LineStart(ln)))
 	if r.shift > 0 && i > r.at {
 		i += r.shift
 	}
-	return r.toDisp(i)
+	return i
+}
+
+// spanX returns where the text [a, b) of line ln starts and ends, in
+// layout coordinates, without the hints before and after it.
+func (c *CodeEditor) spanX(r *codeRow, ln, a, b int) (x0, x1 float64) {
+	i, j := c.lineByte(r, ln, a), c.lineByte(r, ln, b)
+	x0 = r.caretAt(r.leftEdge(i))
+	if j <= i {
+		return x0, x0
+	}
+	return x0, r.caretAt(r.rightEdge(j))
 }
 
 // caretX returns the x of offset off in line ln, in layout coordinates.
@@ -1677,10 +1704,10 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
 		if a, b := max(sa, ls), min(sb, le); sa != sb && a <= b && sa <= le && sb >= ls {
-			x0 := row.caretAt(c.srcToDisp(row, ln, a))
-			x1 := row.caretAt(c.srcToDisp(row, ln, b))
+			x0, x1 := c.spanX(row, ln, a, b)
 			if sb > le && ln < c.buf.LineCount()-1 {
-				x1 += c.cellW() * 0.6 // the line break
+				// The line break, after any hints at the line's end.
+				x1 = row.caretAt(row.leftEdge(c.lineByte(row, ln, le))) + c.cellW()*0.6
 			}
 			if x1 > x0 {
 				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
@@ -1704,8 +1731,8 @@ func (c *CodeEditor) Paint(p *Painter) {
 			p.DrawLayout(row.lay, ox, ty, col)
 		}
 		if ln == caretLine && c.preedit != "" {
-			x0 := row.caretAt(row.toDisp(row.at))
-			x1 := row.caretAt(row.toDisp(row.at + row.shift))
+			x0 := row.caretAt(row.leftEdge(row.at))
+			x1 := row.caretAt(row.rightEdge(row.at + row.shift))
 			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
 		}
 		if c.closedAt(ln) {
@@ -2319,12 +2346,21 @@ func (c *CodeEditor) Access(ac *AccessContext) {
 		xs := make([]float64, 0, s1-s0+1)
 		car := r.carets()
 		ti, extra := 0, 0 // the tabs before i, and their extra display bytes
+		hi, added := 0, 0 // the hints before i, and their display bytes
 		for i := s0; i <= s1; i++ {
 			for ti < len(r.tabs) && r.tabs[ti].src < i {
 				extra += r.tabs[ti].extra
 				ti++
 			}
-			xs = append(xs, wr.X+ox+car(i+extra))
+			for hi < len(r.ins) && r.ins[hi].at < i+extra {
+				added += r.ins[hi].n
+				hi++
+			}
+			d := i + extra + added
+			for k := hi; k < len(r.ins) && r.precedes(k, i+extra); k++ {
+				d += r.ins[k].n // the caret is after it, as toDisp has it
+			}
+			xs = append(xs, wr.X+ox+car(d))
 		}
 		bx, bw := wr.X+ox, r.textWidth()
 		if r.pieces != nil {

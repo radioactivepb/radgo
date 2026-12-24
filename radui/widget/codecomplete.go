@@ -435,7 +435,9 @@ func (c *CodeEditor) placeCompletions() {
 	}
 	ox, oy := c.origin()
 	wr := c.WindowRect()
-	a := gfx.Rect{X: wr.X + ox + c.caretX(ln, cp.word) - c.Theme().Padding, Y: wr.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
+	r := c.row(ln)
+	x := r.caretAt(r.leftEdge(c.lineByte(r, ln, cp.word))) // under the word, past a hint before it
+	a := gfx.Rect{X: wr.X + ox + x - c.Theme().Padding, Y: wr.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
 	l := cp.layer
 	if l.Anchor == a {
 		return

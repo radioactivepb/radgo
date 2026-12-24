@@ -1,9 +1,18 @@
 package instance
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
+	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -14,17 +23,113 @@ var localAppData = func() (string, error) {
 	return win32.SHGetKnownFolderPath(&win32.FOLDERID_LocalAppData, win32.KF_FLAG_CREATE)
 }
 
-// userDir is the folder for the files when Options.Dir is empty:
-// radgo\instance in LocalAppData, whose access list keeps other users out
-// of what is made in it. The place must stay: launches of older and newer
-// builds find each other by it. It is not the Temp folder, which TMP may
-// point at a folder all users share, and which cleaners empty; nor is
-// there a fallback to it. The LOCALAPPDATA variable is not used, as two
-// launches may have different ones.
+// elevated reports whether this copy runs as administrator. A variable
+// for tests.
+var elevated = privilege.Elevated
+
+// programFiles returns the Program Files folder, where only
+// administrators can create anything. A variable for tests.
+var programFiles = func() (string, error) {
+	return win32.SHGetKnownFolderPath(&folderProgramFiles, 0)
+}
+
+// folderProgramFiles is FOLDERID_ProgramFiles; for a 32-bit program on
+// 64-bit Windows it is "Program Files (x86)".
+var folderProgramFiles = win32.GUID{Data1: 0x905e63b6, Data2: 0xc1bf, Data3: 0x494e, Data4: [8]byte{0xb2, 0x9c, 0x65, 0xb7, 0x32, 0xd3, 0xd2, 0x1a}}
+
+// userDir is the folder for the files when Options.Dir is empty. For a
+// normal copy it is radgo\instance in LocalAppData, whose access list
+// keeps other users out of what is made in it. The place must stay:
+// launches of older and newer builds find each other by it. It is not the
+// Temp folder, which TMP may point at a folder all users share, and which
+// cleaners empty; nor is there a fallback to it. The LOCALAPPDATA variable
+// is not used, as two launches may have different ones.
+//
+// For an elevated copy it is elevatedDir. An account that may not write
+// there although its token counts as elevated, such as a service
+// account, uses the normal folder, but only when it has no token with
+// fewer rights: then nobody lower shares the folder with it.
 func userDir() (string, error) {
+	if elevated() {
+		dir, err := elevatedDir()
+		if err == nil || !errors.Is(err, fs.ErrPermission) || splitToken() {
+			return dir, err
+		}
+	}
 	local, err := localAppData()
 	if err != nil {
 		return "", fmt.Errorf("LocalAppData folder: %w", err)
 	}
 	return dirs.Ensure(filepath.Join(local, "radgo", "instance"))
+}
+
+// elevatedSDDL lets Administrators and SYSTEM, and nobody else, open the
+// folder and what is made in it, and takes nothing from the folder above.
+const elevatedSDDL = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+
+// elevatedDir is radgo\elevated-<hash of the user's SID> in Program
+// Files, one per user. It is not in the user's own folders, where a
+// program without administrator rights could plant a link for an
+// elevated one to write through, or connect to the socket. Program Files
+// lets only administrators create files, so whatever is there already
+// was made by one.
+func elevatedDir() (string, error) {
+	root, err := programFiles()
+	if err != nil {
+		return "", fmt.Errorf("Program Files folder: %w", err)
+	}
+	sid, err := userSID()
+	if err != nil {
+		return "", fmt.Errorf("user's SID: %w", err)
+	}
+	parent := filepath.Join(root, "radgo")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(sid))
+	dir := filepath.Join(parent, "elevated-"+hex.EncodeToString(sum[:8]))
+	sd, err := win32.SecurityDescriptorFromString(elevatedSDDL)
+	if err != nil {
+		return "", err
+	}
+	p, err := syscall.UTF16PtrFromString(dir)
+	if err != nil {
+		return "", err
+	}
+	sa := syscall.SecurityAttributes{SecurityDescriptor: uintptr(unsafe.Pointer(&sd[0]))}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	err = syscall.CreateDirectory(p, &sa)
+	runtime.KeepAlive(sd)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", &os.PathError{Op: "mkdir", Path: dir, Err: err}
+	}
+	return dir, nil
+}
+
+func userSID() (string, error) {
+	t, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return "", err
+	}
+	defer t.Close()
+	u, err := t.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return u.User.Sid.String()
+}
+
+// splitToken reports whether the user also runs programs with fewer
+// rights than this one's: User Account Control gave it the full half of
+// a split token. When Windows cannot say, it reports true.
+func splitToken() bool {
+	const tokenElevationType, typeDefault = 18, 1
+	t, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return true
+	}
+	defer t.Close()
+	var typ, n uint32
+	err = syscall.GetTokenInformation(t, tokenElevationType, (*byte)(unsafe.Pointer(&typ)), uint32(unsafe.Sizeof(typ)), &n)
+	return err != nil || typ != typeDefault
 }

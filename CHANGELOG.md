@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- app/instance (#223, Windows): a copy run as administrator no longer shares its lock and socket with the normal copies of the same user. Each kind has one instance of its own and neither hands the other anything, so a program without administrator rights can no longer send files or data to an elevated copy, and an elevated copy no longer writes its lock in a folder that such a program can change. The elevated files are in a folder under Program Files\radgo that only administrators can open. Where User Account Control is off, an administrator's programs all count as elevated, and copies from 0.4 and 0.5 do not find each other there. RadUI apps with `SingleInstance` get this by upgrading.
 
 ### RadUI
 

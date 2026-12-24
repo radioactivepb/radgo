@@ -41,7 +41,7 @@ done | xargs -r gofmt -l -w
 ### 2. Fetch radgo
 
 ```bash
-go get git.radon.win/radon/radgo@v0.4.0 && go mod tidy
+go get git.radon.win/radon/radgo@v0.4.1 && go mod tidy
 ```
 
 One version now covers both libraries.

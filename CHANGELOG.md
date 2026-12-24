@@ -17,8 +17,23 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - cad/drawing, cad/dxf, cad/dwg (#236, Experimental): a `Layer` can have a colour index, a true colour (DXF R2004 and later), a lineweight, a linetype, and be off, frozen, locked or not plotted; both formats write and read them. A layer that sets none of them is written as before. Read fills them in, so to give a layer that was read another colour, changing `Color` is not enough: reset its `ACI` too (to zero or the new index). Both readers report a DEFPOINTS layer as not plotted. Code that makes a `Layer` without field names, or prints one, must change.
+- font/outlinetext (#235): text reads when a printer driver has cut every letter into several polygons. Before, a letter in pieces had no counter, so "D" read as "U" and "O" as "C"; its counters, solidity and fill now come from a raster of the pieces together, and polygons are one shape only when their outlines touch, not just their boxes (much faster on pages of many overlapping shapes). Symbols stay as drawn: a ring that is a circle inside and out is no "O" (unless the template font's "O" is one), and a corner or contact of strips is no letter. Lettering is also read better when the template font is not the drawing's. Fewer doubtful readings come out: words partly read, lettering wider or narrower than the font with letters that do not read (a logo), and weak touching pairs give no run. A counter drawn as a polygon of its own, inside the letter's outline, still cuts a hole, also when the outline is drawn twice for bold. No API change.
 
-## Unreleased (0.4.1)
+### RadUI
+
+## 0.4.1 (2026-12-23)
+
+Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).
+
+### RadLib
+- text/vt (#252): bash's prompt of several rows is whole again after `Resize` to a narrower window and back; its first rows were cut off, because bash draws only the last one again. `ResizeAtRedraw`, which RadUI's terminal uses, was not affected.
+- image/xcursor (#251): `Theme.FindAny` and `Theme.LoadAny` take the several names a cursor goes by ("text", "xterm") and try all of them in one theme before the next, so a cursor of the user's theme under an old name wins over one of the `default` theme under a new name. `Find` and `Load` are unchanged.
+- text/vt (#254): Ctrl+L at a prompt erases the output above it, as it did before 0.3.2, instead of moving it into the history, where private output could still be found. The clear that bash 5.3 sends on its own, when the typed line has become taller than the window, still keeps the output. `SetClearKeeps(true)` keeps it in both cases. This changes what Ctrl+L does in RadUI's terminal in bash too.
+- text/vt (#255): making a window taller without changing its width no longer lays out the whole history again. With 10,000 lines a step took 20 ms, and with 100,000 lines 170 ms; now it is about 0.01 ms for either.
+- text/vt (#253): an `Options.MaxImageBytes` over 64 MiB is the limit for one image too, so a program can show a 24-megapixel photo or an 8K picture where the front end allows it. The default stays 64 MiB, for one image and for all.
+- text/vt (#258): image commands in a program's output can no longer keep `Write`, and with it the window, busy for many seconds. 128 KB of blank sixels, of tall placements on the alternate screen, or of commands naming one large file took minutes. Decoding, reading and scrolling now count against the work budget that was there for animation frames only (see "Security" in the package docs); past it a kitty command is answered with EBUSY and a sixel is not drawn. Time pays it back too, not only output, so GIFs shown with `kitten icat` in a quiet shell no longer end in EBUSY for good. `Images`, `Placeholders` and `Animate` are faster with thousands of images.
+- text/vt (#258): an image sent again under its id replaces the old one with its placements, as in kitty; the old pixels stayed in memory, uncounted. An image taller than one row scrolls off the top of the alternate screen (without a scroll region that starts lower); it stuck there with all but its first row.
+- image/sixel (#258): an image near the pixel limit that grows column by column is no longer copied for each one (500 columns took 6 s), and decoding takes half the memory.
 
 ### RadUI
 - window (#241): on Windows, files that the source downloads only when they are dropped arrive: a mail dragged from the new Outlook, a download link in a page in Edge or Chrome. They gave DropLeave before. The window goes on working during the download, and `DropDrop` follows when the files are there; until then, for at most 30 seconds, it takes no other drag. A `DropMove` with the new `DropEvent.Released` (Experimental) says that the wait began; lists and trees under the drop stand still from then on. Limits of the new Outlook: the first drag of a mail that was not selected before gives nothing, in Explorer neither (select it first, or drag it again), and an attachment that was tried was not offered to other programs.
@@ -26,6 +41,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: text pasted from Word into a RichEditor has no extra space after a word with a comment (#242).
 - a11y (macOS): a screen reader can move the keyboard focus to any element that takes it, as on Windows and Linux (#244).
 - a11y (macOS): VoiceOver reads the rows of trees and tables, which it called empty, and the days of a calendar; it can expand and collapse a row of a Tree (not yet of a TreeTable), and says when one was (#246).
+- a11y (Linux): output that scrolls a terminal is announced as the lines that went off the top and the new lines, not as the whole screen deleted and inserted (#250). A screen with several changed places, or with more than one fixed row below the part that scrolls, is still announced whole. Without `Options.OnRequest`, requests to move the caret, select, edit, focus or act answer false; they answered true and did nothing. Setting a value still reports no error.
+- platform/wayland/staging: the docs told apps not to import the package. A program with its own Wayland windows, such as a terminal, may use its activation, session and blur bindings; they stay Experimental (#256).
 - examples: composer, lspedit and terminal start with the keyboard in their editor or terminal; composer had not asked for it, the other two asked too early (#245).
 
 ## 0.4.0 (2026-12-23)

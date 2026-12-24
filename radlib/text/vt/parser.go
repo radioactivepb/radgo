@@ -90,6 +90,7 @@ type parser struct {
 	osc     []byte
 	str     []byte // DCS/APC payload
 	strEsc  bool   // saw ESC inside a string state, expecting '\'
+	maxStr  int    // see the constant of that name
 	strOver bool   // the DCS or APC outgrew maxStr and will be dropped
 	escOver bool   // the escape sequence had too many intermediates
 	oscBEL  bool   // the OSC being dispatched ended with BEL, not ST
@@ -99,7 +100,7 @@ type parser struct {
 	utf8len int
 }
 
-func newParser(h handler) *parser { return &parser{h: h} }
+func newParser(h handler) *parser { return &parser{h: h, maxStr: maxStr} }
 
 // asciiFastPath hands runs of printable ASCII in the ground state to the
 // handler in one call. Tests turn it off to compare with the byte at a
@@ -124,7 +125,7 @@ func (ps *parser) write(data []byte) {
 				j++
 			}
 			if j > i {
-				if room := maxStr - len(ps.str); room >= j-i {
+				if room := ps.maxStr - len(ps.str); room >= j-i {
 					ps.str = append(ps.str, data[i:j]...)
 				} else {
 					ps.strOver = true
@@ -304,8 +305,9 @@ const (
 	// A DCS or APC (an image) can be large. One that grows past this is
 	// dropped whole too: a cut-off image or query means nothing. It is
 	// room for the largest image payload, base64 encoded, and its control
-	// data; more could never be used.
-	maxStr = maxPayload*4/3 + 64<<10
+	// data; more could never be used. A Screen with a larger image budget
+	// has more: see parser.maxStr.
+	maxStr = (maxPayload+2)/3*4 + 64<<10
 
 	// Buffers bigger than these are let go once their string ends, so a
 	// screen doesn't hold on to its biggest image or clipboard forever.
@@ -363,7 +365,7 @@ func (ps *parser) stringByte(b byte) {
 				ps.oscOver = true
 			}
 		case stDCS, stAPC:
-			if len(ps.str) < maxStr {
+			if len(ps.str) < ps.maxStr {
 				ps.str = append(ps.str, b)
 			} else {
 				ps.strOver = true

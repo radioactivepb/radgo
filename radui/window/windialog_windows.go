@@ -5,6 +5,7 @@ package window
 import (
 	"sync"
 	"syscall"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -30,6 +31,7 @@ type winDialog struct {
 
 	owner  *winWindow
 	cancel bool         // the owner closed: the dialog is to close
+	since  time.Time    // when it closed
 	keep   []*winWindow // closed windows to destroy when it has
 }
 
@@ -39,8 +41,15 @@ var (
 )
 
 const (
+	idOK     = 1
 	idCancel = 2
 	idNo     = 7
+
+	tdmClickButton = 0x0400 + 102 // TDM_CLICK_BUTTON
+
+	// okAfter is how long a question may stay up, once the dialog is to
+	// close, before OK is pressed in it too.
+	okAfter = 500 * time.Millisecond
 )
 
 // runDialog runs the first dialog waiting, from pump, and queues its
@@ -84,7 +93,7 @@ func (b *winBackend) dialogTick() {
 	if d := b.dialog; d != nil && d.cancel {
 		// Every time: the dialog may not have been up yet, or may show a
 		// question of its own first.
-		pressCancel(d.owner.hwnd)
+		pressCancel(d.owner.hwnd, time.Since(d.since) > okAfter)
 	}
 	b.modalTick()
 }
@@ -108,12 +117,14 @@ func (b *winBackend) keepForDialog(ww *winWindow) bool {
 	if h == 0 {
 		return false
 	}
-	d.cancel = true
+	if !d.cancel {
+		d.cancel, d.since = true, time.Now()
+	}
 	d.keep = append(d.keep, ww)
 	ww.endSizeMove()
 	hwndTable.Store(ww.hwnd, closedWindow{popup: ww.popup != nil})
 	win32.ShowWindow(ww.hwnd, win32.SW_HIDE)
-	pressCancel(d.owner.hwnd)
+	pressCancel(d.owner.hwnd, false)
 	return true
 }
 
@@ -126,15 +137,51 @@ func (closedWindow) handle(_ win32.HWND, msg uint32, _, _ uintptr) (uintptr, boo
 	return 0, msg == win32.WM_CLOSE
 }
 
-// pressCancel presses Cancel in the dialogs that owner owns on this
-// thread, and No in a question that has no Cancel (replace the file?).
-func pressCancel(owner win32.HWND) {
-	procEnumThreadWindows.Call(uintptr(win32.GetCurrentThreadId()), cancelProc(), uintptr(owner))
+// pressCancel closes the dialogs that owner owns on this thread: the file
+// dialog, or the question it shows, such as whether to replace the file.
+// While a question is up the dialog under it is disabled, and waits. ok
+// says to press OK in a question too, for one that has nothing else.
+func pressCancel(owner win32.HWND, ok bool) {
+	for _, h := range ownedDialogs(win32.GetCurrentThreadId(), owner) {
+		if !win32.IsWindowEnabled(h) {
+			continue
+		}
+		answers := []uintptr{idCancel, idNo}
+		question := win32.GetWindow(h, win32.GW_OWNER) != owner
+		if question && ok {
+			answers = append(answers, idOK)
+		}
+		for _, id := range answers {
+			_ = win32.PostMessage(h, win32.WM_COMMAND, id, 0)
+			if question {
+				// Since Vista the questions are task dialogs, which take no
+				// WM_COMMAND. The number means something else to the file
+				// dialog itself (CDM_GETFOLDERPATH), so never there.
+				_ = win32.PostMessage(h, tdmClickButton, id, 0)
+			}
+		}
+	}
 }
 
-// cancelProc is the EnumThreadWindows callback of pressCancel; it is
+// ownedDialogs returns the visible windows of thread that owner owns,
+// directly or not, and that are not this package's.
+func ownedDialogs(thread uint32, owner win32.HWND) []win32.HWND {
+	enumDialogs.Lock()
+	defer enumDialogs.Unlock()
+	enumDialogs.found = nil
+	procEnumThreadWindows.Call(uintptr(thread), enumDialogsProc(), uintptr(owner))
+	return enumDialogs.found
+}
+
+// enumDialogs is what the callback of ownedDialogs has found.
+var enumDialogs struct {
+	sync.Mutex
+	found []win32.HWND
+}
+
+// enumDialogsProc is the EnumThreadWindows callback of ownedDialogs; it is
 // made once (callbacks are never freed).
-var cancelProc = sync.OnceValue(func() uintptr {
+var enumDialogsProc = sync.OnceValue(func() uintptr {
 	return syscall.NewCallback(func(hwnd, owner uintptr) uintptr {
 		h := win32.HWND(hwnd)
 		if _, ours := hwndTable.Load(h); ours || !win32.IsWindowVisible(h) {
@@ -142,8 +189,7 @@ var cancelProc = sync.OnceValue(func() uintptr {
 		}
 		for o := win32.GetWindow(h, win32.GW_OWNER); o != 0; o = win32.GetWindow(o, win32.GW_OWNER) {
 			if o == win32.HWND(owner) {
-				_ = win32.PostMessage(h, win32.WM_COMMAND, idCancel, 0)
-				_ = win32.PostMessage(h, win32.WM_COMMAND, idNo, 0)
+				enumDialogs.found = append(enumDialogs.found, h)
 				break
 			}
 		}

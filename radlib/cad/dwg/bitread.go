@@ -1,10 +1,15 @@
 package dwg
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // bitReader reads the bit codes of ODA spec §2 (cited per code in
@@ -16,6 +21,11 @@ type bitReader struct {
 	b   []byte
 	p   int // bit position
 	err error
+	// For R2007 and later: strings come from str, which may be nil, and are
+	// UTF-16. See wide.go.
+	wide bool
+	str  *bitReader
+	end  int // of str: the bit where the strings end
 }
 
 var errShort = errors.New("bit stream too short")
@@ -165,6 +175,64 @@ func (r *bitReader) bd() float64 {
 	}
 }
 
+// color is a decoded colour: an index, 0 ByBlock, 256 ByLayer, and the
+// true colour if it has one. An index of -1 means that only the true
+// colour is known.
+type color struct {
+	index  int
+	rgb    drawing.Color
+	isTrue bool
+}
+
+func rgbOf(v uint32) drawing.Color {
+	return drawing.Color{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v)}
+}
+
+// cmc reads a CMC colour (§2.11 p. 13) as version ver has it.
+func (r *bitReader) cmc(ver Version) color {
+	index := int(r.bs())
+	if ver < R2004 {
+		return color{index: index}
+	}
+	v := uint32(r.bl())
+	names := r.rc()
+	if names&1 != 0 {
+		r.skipText()
+	}
+	if names&2 != 0 {
+		r.skipText()
+	}
+	switch v >> 24 {
+	case cmcByLayer:
+		return color{index: 256}
+	case cmcByBlock:
+		return color{index: 0}
+	case cmcIndex:
+		return color{index: int(uint8(v))}
+	}
+	return color{index: -1, rgb: rgbOf(v), isTrue: true}
+}
+
+// enc reads the colour of an entity for R2004 and later (ENC, §2.11
+// p. 13), and reports whether the handle of a colour object is in the
+// handle stream.
+func (r *bitReader) enc() (c color, ref bool) {
+	v := int(uint16(r.bs()))
+	c.index = v & encIndex
+	// A colour object has the RGB value itself: AutoCAD writes none beside its
+	// handle (PROVENANCE.md, "Observed").
+	if v&encComplex != 0 && v&encReference == 0 {
+		c.rgb, c.isTrue = rgbOf(uint32(r.bl())), true
+		if c.index == 0 {
+			c.index = -1
+		}
+	}
+	if v&encTransparency != 0 {
+		r.bl()
+	}
+	return c, v&encReference != 0
+}
+
 func (r *bitReader) bd3r() [3]float64 { return [3]float64{r.bd(), r.bd(), r.bd()} }
 
 // dd reads a BitDouble With Default (§2.9).
@@ -217,6 +285,26 @@ type href struct {
 	h    uint64
 }
 
+// absolute resolves a handle reference that is relative to the object with
+// handle base (§2.13 pp. 14-15). Others, and unknown codes, stay as they
+// are.
+func (h href) absolute(base uint64) href {
+	switch h.code {
+	case 6:
+		h.h = base + 1
+	case 8:
+		h.h = base - 1
+	case 0xA:
+		h.h = base + h.h
+	case 0xC:
+		h.h = base - h.h
+	default:
+		return h
+	}
+	h.code = softPointer
+	return h
+}
+
 // handle reads a handle reference (§2.13): CODE(4) COUNTER(4) then
 // COUNTER bytes, most significant first. A counter over 8 fails: the
 // handle would not fit 64 bits.
@@ -234,14 +322,90 @@ func (r *bitReader) handle() href {
 	return href{code, h}
 }
 
-// text reads a T string: BS length and bytes.
+// bll reads a BITLONGLONG (§2.4 p. 8): three bits that are the count of
+// bytes, which follow, least significant first. §2.1 p. 7 has the three bits
+// end at a zero bit; AutoCAD writes all three (PROVENANCE.md, "Observed").
+func (r *bitReader) bll() uint64 {
+	var v uint64
+	for i, n := 0, int(r.bits(3)); i < n; i++ {
+		v |= uint64(r.rc()) << (8 * i)
+	}
+	return v
+}
+
+// ot reads the object type of R2010 and later (§2.12 pp. 13-14).
+func (r *bitReader) ot() int {
+	switch r.bb() {
+	case 0:
+		return int(r.rc())
+	case 1:
+		return int(r.rc()) + 0x1F0
+	default:
+		return int(r.rs())
+	}
+}
+
+// utf16 reads n 16-bit characters, little-endian; the caller has checked
+// that they are there. Half a surrogate pair reads as U+FFFD.
+func (r *bitReader) utf16(n int) string {
+	b := make([]byte, 0, n)
+	var high rune // the first half of a pair
+	for i := 0; i < n; i++ {
+		c := rune(r.rs())
+		if high != 0 {
+			if p := utf16.DecodeRune(high, c); p != utf8.RuneError {
+				b, high = utf8.AppendRune(b, p), 0
+				continue
+			}
+			b, high = utf8.AppendRune(b, utf8.RuneError), 0
+		}
+		if c >= 0xD800 && c < 0xDC00 {
+			high = c
+			continue
+		}
+		b = utf8.AppendRune(b, c)
+	}
+	if high != 0 {
+		b = utf8.AppendRune(b, utf8.RuneError)
+	}
+	return string(b)
+}
+
+// tv reads a string and decodes it: its bytes with decodeString, or UTF-16,
+// where \U+XXXX escapes count too, as in cad/dxf.
+func (r *bitReader) tv() string {
+	if r.wide {
+		return expandEscapes(r.wideText())
+	}
+	return decodeString(r.text())
+}
+
+// text reads a T string: BS length and bytes. For R2007 and later it is a TU
+// string, returned as UTF-8.
 func (r *bitReader) text() string {
+	if r.wide {
+		return r.wideText()
+	}
 	n := int(r.bs())
 	if n < 0 || n > r.left()/8 {
 		r.fail(fmt.Errorf("bad text length %d", n))
 		return ""
 	}
-	return string(r.raw(n))
+	return trimZero(r.raw(n))
+}
+
+// trimZero returns the string of the bytes p without the zero that AutoCAD
+// 2016 and later end the strings of R2000 and R2004 files with. Their length
+// counts it.
+func trimZero(p []byte) string { return string(bytes.TrimSuffix(p, []byte{0})) }
+
+// skipText skips a T string without allocating.
+func (r *bitReader) skipText() {
+	if r.wide {
+		r.skipWideText()
+		return
+	}
+	r.skip(int(r.bs()))
 }
 
 // readMC reads a modular char (§2.6) from p, applying the sign rule.

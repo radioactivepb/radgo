@@ -52,7 +52,7 @@ func (s *fuzzSource) str() string {
 func (s *fuzzSource) style() drawing.Style {
 	layers := []string{"", "0", "A", "b", "B"}
 	lts := []string{"", "ByLayer", "ByBlock", "Continuous", "DASH", "Other"}
-	return drawing.Style{
+	st := drawing.Style{
 		Layer:      layers[int(s.u8())%len(layers)],
 		ACI:        int(int8(s.u8())) * 3,
 		Color:      drawing.Color{R: s.u8(), G: s.u8(), B: s.u8()},
@@ -60,6 +60,8 @@ func (s *fuzzSource) style() drawing.Style {
 		Hairline:   s.u8()&1 == 1,
 		Linetype:   lts[int(s.u8())%len(lts)],
 	}
+	st.TrueColor = st.Color.R&1 != 0 // no byte of its own: the corpus stays as it is
+	return st
 }
 
 // fuzzDrawing builds a drawing from fuzz input.
@@ -141,57 +143,76 @@ func FuzzWrite(f *testing.F) {
 		f.Add(arcSeed(a[0], a[1]))
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		d := fuzzDrawing(b)
-		var buf bytes.Buffer
-		if err := Write(&buf, d, nil); err != nil {
-			if !errors.Is(err, ErrInvalid) {
-				t.Fatalf("unexpected error %v", err)
-			}
-			if buf.Len() != 0 {
-				t.Fatal("bytes written on error")
-			}
-			return
-		}
-		rf, err := readDWG(buf.Bytes())
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := rf.toDrawing()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := rf.verifyAll(); err != nil {
-			t.Fatal(err)
-		}
-		if len(got.Layouts) > len(d.Layouts) {
-			t.Fatalf("%d layouts, want %d", len(got.Layouts), len(d.Layouts))
-		}
-		want := fuzzDrawing(b)
-		normalize(want)
-		// got is in stored form already: normalizing it again would take a
-		// near-full-turn ARC (end just below start) for a circle.
-		if len(got.Entities) != len(want.Entities) {
-			t.Fatalf("%d entities, want %d", len(got.Entities), len(want.Entities))
-		}
-		for i := range want.Entities {
-			w := want.Entities[i]
-			// Layer and linetype names are case-insensitive: the
-			// reader reports the first spelling used.
-			ws, gs := w.EntityStyle(), got.Entities[i].EntityStyle()
-			if equalFold(ws.Layer, gs.Layer) {
-				ws.Layer = gs.Layer
-			}
-			if equalFold(ws.Linetype, gs.Linetype) {
-				ws.Linetype = gs.Linetype
-			}
-			if t2, ok := w.(*drawing.Text); ok && equalFold(t2.TextStyle, got.Entities[i].(*drawing.Text).TextStyle) {
-				t2.TextStyle = got.Entities[i].(*drawing.Text).TextStyle
-			}
-			if !reflect.DeepEqual(got.Entities[i], w) && !sameNaNFree(got.Entities[i], w) {
-				t.Fatalf("entity %d:\n got %+v\nwant %+v", i, got.Entities[i], w)
-			}
+		fuzzWrite(t, b, R2000)
+		fuzzWrite(t, b, R2004)
+		for _, v := range newerVersions {
+			fuzzWrite(t, b, v)
 		}
 	})
+}
+
+func fuzzWrite(t *testing.T, b []byte, v Version) {
+	d := fuzzDrawing(b)
+	var buf bytes.Buffer
+	write := func() error { return Write(&buf, d, &Options{Version: v}) }
+	if v >= r2007 { // which Write refuses
+		write = func() error {
+			if err := check(d); err != nil {
+				return err
+			}
+			b, err := buildNewer(d, v, false)
+			buf.Write(b)
+			return err
+		}
+	}
+	if err := write(); err != nil {
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("unexpected error %v", err)
+		}
+		if buf.Len() != 0 {
+			t.Fatal("bytes written on error")
+		}
+		return
+	}
+	rf, err := readDWG(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := rf.toDrawing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rf.verifyAll(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Layouts) > len(d.Layouts) {
+		t.Fatalf("%d layouts, want %d", len(got.Layouts), len(d.Layouts))
+	}
+	want := fuzzDrawing(b)
+	normalizeAs(want, v)
+	// got is in stored form already: normalizing it again would take a
+	// near-full-turn ARC (end just below start) for a circle.
+	if len(got.Entities) != len(want.Entities) {
+		t.Fatalf("%d entities, want %d", len(got.Entities), len(want.Entities))
+	}
+	for i := range want.Entities {
+		w := want.Entities[i]
+		// Layer and linetype names are case-insensitive: the
+		// reader reports the first spelling used.
+		ws, gs := w.EntityStyle(), got.Entities[i].EntityStyle()
+		if equalFold(ws.Layer, gs.Layer) {
+			ws.Layer = gs.Layer
+		}
+		if equalFold(ws.Linetype, gs.Linetype) {
+			ws.Linetype = gs.Linetype
+		}
+		if t2, ok := w.(*drawing.Text); ok && equalFold(t2.TextStyle, got.Entities[i].(*drawing.Text).TextStyle) {
+			t2.TextStyle = got.Entities[i].(*drawing.Text).TextStyle
+		}
+		if !reflect.DeepEqual(got.Entities[i], w) && !sameNaNFree(got.Entities[i], w) {
+			t.Fatalf("entity %d:\n got %+v\nwant %+v", i, got.Entities[i], w)
+		}
+	}
 }
 
 // arcSeed is fuzz input that fuzzDrawing turns into one arc of radius 1

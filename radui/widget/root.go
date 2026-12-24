@@ -2084,12 +2084,12 @@ func (r *Root) Frame() error {
 	for i := 0; i < 3; i++ {
 		r.Layout()
 		r.followAnchors()
+		if r.hoverMoved {
+			r.updateHover() // widgets scrolled under a still pointer
+		}
 		if !r.needLayout {
 			break
 		}
-	}
-	if r.hoverMoved {
-		r.updateHover() // widgets scrolled under a still pointer
 	}
 	r.syncTextInput()
 	// Last before painting: posted functions, timers, animations and

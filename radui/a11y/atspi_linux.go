@@ -839,7 +839,7 @@ func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 			at, del, ins = textChange(o.Value, n.Value)
 		} else {
 			ov, oc := o.Value, o.Caret
-			if gone := scrolledOff(ov, n.Value); gone != "" {
+			if gone := scrolledOff(ov, n.Value); gone != "" && !clearedAbove(ov[len(gone):], n.Value, n.Caret) {
 				a.emit(path, evObject, "TextChanged", "delete", 0, int32(utf8.RuneCountInString(gone)), dbus.Variant{Sig: "s", Value: eventText(gone)})
 				ov, oc = ov[len(gone):], max(0, oc-len(gone))
 			}

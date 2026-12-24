@@ -52,7 +52,11 @@ type RowState struct {
 // selected rows when a selected row is dragged), or moved with Alt+Up
 // and Alt+Down. The list does not own the data: it calls OnMove, the
 // application moves its rows (MoveRows does it for a slice), and the
-// list selects the rows at their new place.
+// list selects the rows at their new place. A Tree instead keeps the
+// selection on the moved nodes, wherever Refresh or SetRoots found
+// them. If the move gave them new values (paths, say), it selects the
+// new nodes with the same labels, or none when it cannot tell which
+// they are; OnMove can select them itself.
 //
 // With OnDragStart set, rows can be dragged to other widgets and out to
 // other applications; OnDragOver and OnDrop make the list a drop
@@ -151,10 +155,21 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook   func(i int) bool                 // reports whether it handled it
-	moveHook       func(rows []int, to int)         // the wrapper reorders its data
-	movedHook      func(rows []int, to int)         // runs after the selection follows the move
-	accessHook     func(i int, n *a11y.Node)        // adds to row i's accessible node
+	activateHook func(i int) bool         // reports whether it handled it
+	moveHook     func(rows []int, to int) // the wrapper reorders its data
+	movedHook    func(rows []int, to int) // runs after the selection follows the move
+	// followHook, of a wrapper that knows what each row shows, is called
+	// before OnMove with the moved rows, the gap they go to and the row
+	// that puts the first on. What it returns runs after OnMove: done says it saw to
+	// the selection, and show is the row to scroll to, or -1.
+	followHook func(rows []int, to, start int) func() (show int, done bool)
+	accessHook func(i int, n *a11y.Node) // adds to row i's accessible node
+	// accKeys starts a new walk of the rows for the accessibility tree
+	// and returns row i's key in it, and accRow is the row a key given out
+	// in the last walk is for, -1 if it is gone. Nil where the key is the
+	// row's number.
+	accKeys        func() func(i int) int
+	accRow         func(key int) int
 	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
@@ -183,11 +198,19 @@ type List struct {
 	dragGap   int // the gap the rows would go to
 	dragPos   gfx.Point
 	stopAuto  func()
+
+	byNode bool // a Tree's rows: a move reaches them through Refresh
+
+	// clickRow is the row of the press being handled, or -1: OnSelect
+	// may move or remove it before the press clicks or activates it.
+	clickRow int
+	// clickLost is how many rows SetCount took away on balance since.
+	clickLost int
 }
 
 // NewList returns a list of n rows labeled by label.
 func NewList(n int, label func(i int) string) *List {
-	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
+	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1, clickRow: -1}
 	l.rename.slowRow = -1
 	l.dnd.spring = -1
 	l.s.owner = &l.Base
@@ -207,14 +230,88 @@ func (l *List) Count() int { return l.count }
 // rebuilt. A change of the count ends a reorder drag without moving
 // anything, since the rows it was moving may be gone.
 func (l *List) SetCount(n int) {
-	if l.table != nil {
-		l.table.cells = nil // as Table.SetCount does (#310)
-	}
 	if n = max(0, n); n != l.count {
 		// The pressed row named a row of the old model (#200).
 		l.finishDrag(false)
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
+		l.forgetDrop(n)
+	}
+	l.clickLost += l.count - n
+	l.resize(n)
+}
+
+// replaceRows is SetCount for a wrapper that knows which item each row
+// showed: the pressed row and the rows of a drag follow their items
+// instead of ending or, at the same count, naming others (#306). now
+// gives the new row of an old one, -1 when its item is gone.
+func (l *List) replaceRows(n int, now func(int) int) {
+	if l.pressRow >= 0 {
+		if l.pressRow = now(l.pressRow); l.pressRow < 0 {
+			l.finishDrag(false)
+		}
+	}
+	if l.clickRow >= 0 {
+		l.clickRow = now(l.clickRow)
+	}
+	l.dragGap = min(l.dragGap, n) // the gap under the pointer
+	if l.dnd.outRows != nil {
+		// A new slice: a drag's Items may be the old one.
+		var rows []int
+		for _, i := range l.dnd.outRows {
+			if j := now(i); j >= 0 {
+				rows = append(rows, j)
+			}
+		}
+		slices.Sort(rows)
+		l.dnd.outRows = rows
+	}
+	l.dnd.held.follow(l.count, n, now)
+	l.resize(n)
+}
+
+// holdsRows reports whether a press, a drag or a waiting drop names rows by number,
+// which replaceRows has to follow.
+func (l *List) holdsRows() bool {
+	return l.pressRow >= 0 || l.clickRow >= 0 || l.dnd.outRows != nil || l.dnd.held.d != nil
+}
+
+// rowsNow returns, for rows that showed was and now show is, where the
+// item of each old row is: the k-th item equal to v stays the k-th, as
+// the selection does, and -1 is one that is gone.
+func rowsNow[T comparable](was, is []T) func(int) int {
+	type occ struct {
+		v T
+		k int
+	}
+	seen := make(map[T]int, len(is))
+	at := make(map[occ]int, len(is))
+	for i, v := range is {
+		at[occ{v, seen[v]}] = i
+		seen[v]++
+	}
+	clear(seen)
+	to := make([]int, len(was))
+	for i, v := range was {
+		j, ok := at[occ{v, seen[v]}]
+		if !ok {
+			j = -1
+		}
+		to[i] = j
+		seen[v]++
+	}
+	return func(i int) int {
+		if i < 0 || i >= len(to) {
+			return -1
+		}
+		return to[i]
+	}
+}
+
+// resize is SetCount with what names a row by its number seen to.
+func (l *List) resize(n int) {
+	if l.table != nil {
+		l.table.cells = nil // as Table.SetCount does (#310)
 	}
 	l.count = n
 	for i := range l.selected {
@@ -682,7 +779,15 @@ func (l *List) Event(e Event) bool {
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
+				l.clickRow, l.clickLost = i, 0
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
+				// OnSelect may have moved or removed the row (#324).
+				i, l.clickRow = l.clickRow, -1
+				if i < 0 || i >= l.count || l.clickLost > 0 {
+					// Gone, or SetCount left fewer rows, and which ones
+					// went is not known.
+					return e.Button != window.ButtonRight
+				}
 			}
 			if t := l.table; t != nil && e.Button == window.ButtonLeft {
 				if c := t.colAt(e.Pos.X); c >= 0 {
@@ -819,6 +924,9 @@ func (l *List) dragTo(pos gfx.Point) {
 		l.dragging = true
 		if !l.selected[l.pressRow] {
 			l.pick(l.pressRow, 0, false)
+			if !l.dragging {
+				return // OnSelect changed the rows and ended it
+			}
 		}
 	}
 	l.dragPos = pos
@@ -896,14 +1004,14 @@ func (l *List) moveSelection(down bool) {
 // activate calls the activate hook and OnActivate for row i and
 // reports whether either handled it. A section header is not activated.
 func (l *List) activate(i int) bool {
-	if l.IsSectionHeader(i) {
+	if i >= l.count || l.IsSectionHeader(i) {
 		return false
 	}
 	handled := false
 	if l.activateHook != nil {
 		handled = l.activateHook(i)
 	}
-	if l.OnActivate != nil {
+	if l.OnActivate != nil && i < l.count { // the hook may remove rows
 		l.OnActivate(i)
 		handled = true
 	}
@@ -920,12 +1028,6 @@ func (l *List) move(rows []int, to int) {
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
 		return
 	}
-	if l.moveHook != nil {
-		l.moveHook(rows, to)
-	}
-	if l.OnMove != nil {
-		l.OnMove(rows, to)
-	}
 	before := 0
 	for _, r := range rows {
 		if r < to {
@@ -933,12 +1035,51 @@ func (l *List) move(rows []int, to int) {
 		}
 	}
 	start := to - before
-	clear(l.selected)
-	for k := range rows {
-		l.selected[start+k] = true
+	// The place of a waiting drop moves with its row. A Tree's follows
+	// its node in Refresh instead.
+	held, heldTo := &l.dnd.held, -1
+	if held.d != nil && held.at.Index < l.count && !l.byNode {
+		order := make([]int, l.count)
+		for i := range order {
+			order[i] = i
+		}
+		heldTo = slices.Index(MoveRows(order, rows, to), held.at.Index)
 	}
-	l.cursor, l.anchor = start, start
-	l.ScrollToRow(start)
+	if l.moveHook != nil {
+		l.moveHook(rows, to)
+		if heldTo >= 0 {
+			held.at.Index = heldTo // OnMove may set the moved rows anew
+		}
+	}
+	heldWas := *held
+	var follow func() (int, bool)
+	if l.followHook != nil {
+		follow = l.followHook(rows, to, start)
+	}
+	if l.OnMove != nil {
+		l.OnMove(rows, to)
+		if l.moveHook == nil && heldTo >= 0 && *held == heldWas {
+			held.at.Index = heldTo // unless RemoveRows and InsertRows did it
+		}
+	}
+	show, done := 0, false
+	if follow != nil {
+		show, done = follow()
+	}
+	if !done {
+		// By row number; OnMove may have left fewer rows (#323).
+		clear(l.selected)
+		for k := range rows {
+			if start+k < l.count {
+				l.selected[start+k] = true
+			}
+		}
+		show = max(0, min(start, l.count-1))
+		l.cursor, l.anchor = show, show
+	}
+	if show >= 0 {
+		l.ScrollToRow(show)
+	}
 	if l.movedHook != nil {
 		l.movedHook(rows, to)
 	}

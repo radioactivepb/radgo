@@ -25,7 +25,8 @@ import (
 // setting its disclosed attribute (setAccessibilityDisclosed:), and so
 // do the focus and a text field's new selection and text. Two kinds of
 // question are the exception and call into Go: those about a range of
-// text (nsaxtext_darwin.go), and what can be set (settableMethod).
+// text (nsaxtext_darwin.go), and what can be set (settableMethod) or, for
+// rows and cells, asked for (actionMethods).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
 // The window node is the content view itself, which AppKit leaves out of
@@ -76,47 +77,60 @@ type axElem struct {
 	asked *string
 	// settable is what axSettables holds for the element.
 	settable settable
-	// rows, selected and heads are what a tree or table was told of its
-	// rows and column headers (setRows).
-	rows, selected, heads []darwin.ID
+	// rows, visible, selected and heads are what a tree or table was told
+	// of its rows and column headers, and count and cols of how many it
+	// has (setRows).
+	rows, visible, selected, heads []darwin.ID
+	places                         []int // of rows, from 0
+	count, cols                    int
+	filler                         darwin.ID // stands for the rows not in the tree, 0 for none
 	// by, below and index are what a row was told of its place: the row
 	// it is under, the rows under it, and its place from 0.
 	by    darwin.ID
 	below []darwin.ID
-	index int
+	index int         // a cell's is its column
+	told  []darwin.ID // the cells that know the row's index
 	cell  axCell
 }
 
 // axCell is the cell of a row whose node has no children, and the text in
 // it: VoiceOver's cursor goes from cell to cell, and stops on no row
-// without one (#246). obj is 0 when there is none.
+// without one (#246). For a table's cell, which has a node, there is only
+// the text, and obj is 0. Both are 0 when there is none.
 type axCell struct {
 	obj, text darwin.ID
 	str       string
 	size      darwin.Size
 }
 
-// show makes the cell in row if there is none, and has it show str.
-func (c *axCell) show(row darwin.ID, str string, size darwin.Size) {
-	if c.obj == 0 {
+// show makes the cell in row, or the text in row if that is a cell itself,
+// if there is none, and has it show str. The parts are of the class cls.
+func (c *axCell) show(cls, row darwin.ID, isCell bool, str string, size darwin.Size) {
+	if c.text == 0 {
 		part := func(role string, parent darwin.ID) darwin.ID {
-			o := darwin.Class("NSAccessibilityElement").Send("alloc").Send("init")
+			o := cls.Send("alloc").Send("init")
+			axSettables.Store(o, settable{mask: axReveal})
 			o.Send("setAccessibilityElement:", true)
 			o.Send("setAccessibilityRole:", darwin.String(role))
 			o.Send("setAccessibilityEnabled:", true)
 			o.Send("setAccessibilityParent:", parent)
 			return o
 		}
-		*c = axCell{obj: part("AXCell", row)}
-		c.text = part("AXStaticText", c.obj)
-		c.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Len: 1})
-		c.obj.Send("setAccessibilityChildren:", nsArray([]darwin.ID{c.text}))
+		if isCell {
+			*c = axCell{text: part("AXStaticText", row)}
+		} else {
+			*c = axCell{obj: part("AXCell", row)}
+			c.text = part("AXStaticText", c.obj)
+			c.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Len: 1})
+			c.obj.Send("setAccessibilityChildren:", nsArray([]darwin.ID{c.text}))
+		}
 	}
 	if str != c.str {
 		c.text.Send("setAccessibilityValue:", darwin.String(str))
 		c.str = str
 	}
 	if size != c.size {
+		// Nothing happens where obj is 0.
 		c.obj.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
 		c.text.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
 		c.size = size
@@ -129,6 +143,7 @@ func (c *axCell) drop() {
 		if o != 0 {
 			post(o, "AXUIElementDestroyed")
 			o.Send("setAccessibilityParent:", darwin.ID(0)) // see destroy
+			axSettables.Delete(o)
 			o.Release()
 		}
 	}
@@ -139,12 +154,18 @@ var axActions = []struct {
 	bit    uint8
 	sel    string
 	action Action
+	name   string
 }{
-	{axPress, "accessibilityPerformPress", Click},
-	{axIncrement, "accessibilityPerformIncrement", Increment},
-	{axDecrement, "accessibilityPerformDecrement", Decrement},
-	{axShowMenu, "accessibilityPerformShowMenu", ShowMenu},
+	{axPress, "accessibilityPerformPress", Click, "AXPress"},
+	{axIncrement, "accessibilityPerformIncrement", Increment, "AXIncrement"},
+	{axDecrement, "accessibilityPerformDecrement", Decrement, "AXDecrement"},
+	{axShowMenu, "accessibilityPerformShowMenu", ShowMenu, "AXShowMenu"},
 }
+
+// revealSel is what an element with axReveal sends itself when it is asked
+// to scroll into view: NSAccessibility has no method for that action
+// (actionMethods).
+const revealSel = "raduiReveal"
 
 // discloseSel is the setter VoiceOver's disclosure command (VO-\) sends
 // to an outline row: YES to expand it, NO to collapse it. Elements with
@@ -408,6 +429,7 @@ func (a *Adapter) install(view darwin.ID) {
 		}
 		darwin.SetReply(discloseSel, darwin.Reply{Record: true})
 		darwin.SetReply(focusedSel, darwin.Reply{Record: true})
+		darwin.SetReply(revealSel, darwin.Reply{Record: true})
 		darwin.SetReply(sayDialogSel, darwin.Reply{Record: true})
 		darwin.SetReply(selectSel, darwin.Reply{Record: true})
 		darwin.SetReply(valueSel, darwin.Reply{Record: true, Copy: 1 << 2})
@@ -476,6 +498,16 @@ func (a *Adapter) syncFocus() {
 	}
 }
 
+// ask passes a request for node n of window win on, unless the node
+// refuses it. Every request goes through here.
+func (a *Adapter) ask(win uint32, n *Node, r Request) {
+	if a.o.OnRequest == nil || !accepts(n, r.Kind) {
+		return
+	}
+	r.Window, r.Node = win, n.ID
+	a.o.OnRequest(r)
+}
+
 // handle turns a recorded action call on one of the elements into a
 // Request.
 func (a *Adapter) handle(c darwin.Call) bool {
@@ -498,9 +530,8 @@ func (a *Adapter) handle(c darwin.Call) bool {
 		if e == nil {
 			return true
 		}
-		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok && a.o.OnRequest != nil {
-			r.Window = ref.win
-			a.o.OnRequest(r)
+		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok {
+			a.ask(ref.win, n, r)
 		}
 		return true
 	case darwin.Sel(valueSel):
@@ -510,25 +541,26 @@ func (a *Adapter) handle(c darwin.Call) bool {
 			s := v.GoString()
 			asked := askedText(n, s)
 			e.asked = &asked
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: s})
+			a.ask(ref.win, n, Request{Kind: SetText, Str: s})
 		}
 		return true
 	case darwin.Sel(focusedSel):
-		if focusRequest(n, c.Ints[2]) && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: Focus})
+		if focusRequest(n, c.Ints[2]) {
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: Focus})
 		}
 		return true
+	case darwin.Sel(revealSel):
+		a.ask(ref.win, n, Request{Kind: ScrollIntoView})
+		return true
 	case darwin.Sel(discloseSel):
-		if act, ok := discloseAction(n, c.Ints[2]); ok && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act})
+		if act, ok := discloseAction(n, c.Ints[2]); ok {
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: act})
 		}
 		return true
 	}
 	for _, act := range axActions {
 		if c.Sel == darwin.Sel(act.sel) {
-			if a.o.OnRequest != nil {
-				a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act.action})
-			}
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: act.action})
 			break
 		}
 	}
@@ -549,9 +581,14 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 		e.obj.Send("setAccessibilityDisclosedByRow:", darwin.ID(0))
 		e.obj.Send("setAccessibilityDisclosedRows:", darwin.ID(0))
 	}
-	if e.cell.obj != 0 {
+	if e.cell.text != 0 {
 		e.obj.Send("setAccessibilityChildren:", darwin.ID(0))
-		e.cell.drop()
+		a.dropCell(e)
+	}
+	if e.filler != 0 {
+		e.obj.Send("setAccessibilityRows:", darwin.ID(0))
+		e.filler.Send("setAccessibilityParent:", darwin.ID(0))
+		e.filler.Release()
 	}
 	// AppKit or an assistive technology may keep the element, which leads
 	// nowhere now.
@@ -561,6 +598,13 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	axTexts.Delete(e.obj)
 	axSettables.Delete(e.obj)
 	e.obj.Release()
+}
+
+// dropCell releases the cell or text made for e, if any.
+func (a *Adapter) dropCell(e *axElem) {
+	delete(a.elems, e.cell.obj)
+	delete(a.elems, e.cell.text)
+	e.cell.drop()
 }
 
 // children returns the elements for n's children, with RoleNone nodes
@@ -609,10 +653,18 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
-	if n.Role == RoleTable && bareCells(w.tree, n) {
+	in := w.tree.Nodes[a.elems[parent].id]
+	rowCell := false // a cell of a row, not of a calendar
+	switch {
+	case n.Role == RoleTable && bareCells(w.tree, n):
 		p.role = "AXGroup"
-	} else if in := w.tree.Nodes[a.elems[parent].id]; n.Role == RoleTableCell && in != nil && in.Role == RoleTable {
+	case n.Role == RoleTable && hasTreeRows(w.tree, n):
+		p.role = "AXOutline"
+	case n.Role == RoleTableCell && in != nil && in.Role == RoleTable:
 		p.role = "AXButton" // VoiceOver does not say that a cell is selected
+	case n.Role == RoleTableCell:
+		rowCell = true
+		p.label = "" // said by the text in it
 	}
 	var old *axProps
 	if !created {
@@ -643,23 +695,32 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 			axTexts.Store(e.obj, &shown)
 		}
 	}
-	if n.Role == RoleTreeItem || n.Role == RoleTableRow {
+	if rowCell || n.Role == RoleTreeItem || n.Role == RoleTableRow {
 		if len(kids) == 0 {
-			if e.cell.obj == 0 {
+			if e.cell.text == 0 {
 				e.index = -1 // setRows tells the new cell too
 			}
-			e.cell.show(e.obj, p.label, p.frame.Size)
-			kids = []darwin.ID{e.cell.obj}
-		} else if e.cell.obj != 0 {
-			defer e.cell.drop() // once it is no child
+			e.cell.show(a.class(axReveal), e.obj, rowCell, n.Name, p.frame.Size)
+			kids = []darwin.ID{e.cell.text}
+			a.elems[e.cell.text] = axRef{win, n.ID}
+			if e.cell.obj != 0 {
+				kids[0] = e.cell.obj
+				a.elems[e.cell.obj] = axRef{win, n.ID}
+			}
+		} else if e.cell.text != 0 {
+			defer a.dropCell(e) // once it is no child
 		}
+	}
+	if rowCell && n.Cell != nil && (created || e.index != n.Cell.Col) {
+		e.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Loc: uint64(max(n.Cell.Col, 0)), Len: uint64(max(n.Cell.ColSpan, 1))})
+		e.index = n.Cell.Col
 	}
 	if !slices.Equal(kids, e.kids) {
 		e.obj.Send("setAccessibilityChildren:", nsArray(kids))
 		e.kids = kids
 	}
 	if n.Role == RoleTree || n.Role == RoleTable {
-		a.setRows(w, e)
+		a.setRows(w, n, e)
 	}
 	if created {
 		post(e.obj, "AXCreated")
@@ -670,13 +731,17 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	return e.obj
 }
 
-// setRows tells e, the element of a tree or table, which of its children
-// are its rows and column headers, and the rows how they are nested. An
-// outline or table that names no rows is "empty" to VoiceOver, whatever
-// its children are (#246). Only the rows in view are in the tree, so
-// they are all there are, and the first in view is row 1.
-func (a *Adapter) setRows(w *axWindow, e *axElem) {
-	var rows, selected, heads []darwin.ID
+// setRows tells e, the element of the tree or table n, which of its
+// children are its rows and column headers, and the rows how they are
+// nested. An outline or table that names no rows is "empty" to VoiceOver,
+// whatever its children are (#246). The tree has nodes only for the rows
+// in view and some around them. The other rows are all one element
+// (allRows), for VoiceOver goes to the row at AXIndex+1 of AXRows: with
+// rows missing before that place it skipped some (#249).
+func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
+	var rows, visible, selected, heads []darwin.ID
+	var places []int // of rows, from 0
+	count := 0
 	var elems []*axElem
 	var levels []int
 	for _, k := range e.kids {
@@ -684,12 +749,23 @@ func (a *Adapter) setRows(w *axWindow, e *axElem) {
 		switch n := w.tree.Nodes[id]; n.Role {
 		case RoleColumnHeader:
 			heads = append(heads, k)
-		case RoleTreeItem, RoleTableRow:
-			level := n.Level
-			if n.Role == RoleTableRow {
-				level = 0 // a TreeTable's: they take no disclosing yet
+		case RoleTreeItem, RoleTableRow, RoleHeading:
+			if n.Role == RoleHeading && n.Row == 0 {
+				continue // no section header among the rows
 			}
-			rows, elems, levels = append(rows, k), append(elems, w.elems[id]), append(levels, level)
+			place := len(rows)
+			if n.Row > 0 {
+				place = n.Row - 1
+			}
+			count = max(count, n.Rows, place+1)
+			level := n.Level
+			if n.Role == RoleHeading {
+				level = 0 // a heading's level is not a depth in the tree
+			}
+			rows, elems, levels, places = append(rows, k), append(elems, w.elems[id]), append(levels, level), append(places, place)
+			if n.States&Offscreen == 0 {
+				visible = append(visible, k)
+			}
 			if n.States&Selected != 0 {
 				selected = append(selected, k)
 			}
@@ -701,14 +777,29 @@ func (a *Adapter) setRows(w *axWindow, e *axElem) {
 			*old = now
 		}
 	}
-	if !slices.Equal(e.rows, rows) {
-		e.obj.Send("setAccessibilityVisibleRows:", nsArray(rows))
+	cols := 1
+	if n.Grid != nil {
+		count, cols = max(count, n.Grid.Rows), n.Grid.Cols
 	}
-	set(e.obj, "setAccessibilityRows:", &e.rows, rows)
+	if count != e.count || !slices.Equal(places, e.places) || !slices.Equal(rows, e.rows) {
+		if count > len(rows) && e.filler == 0 {
+			e.filler = darwin.Class("NSAccessibilityElement").Send("alloc").Send("init")
+			e.filler.Send("setAccessibilityRole:", darwin.String("AXRow"))
+			e.filler.Send("setAccessibilityParent:", e.obj)
+		}
+		e.obj.Send("setAccessibilityRows:", nsArray(allRows(rows, places, count, e.filler)))
+		e.rows, e.places = rows, places
+	}
+	set(e.obj, "setAccessibilityVisibleRows:", &e.visible, visible)
 	set(e.obj, "setAccessibilitySelectedRows:", &e.selected, selected)
 	set(e.obj, "setAccessibilityColumnHeaderUIElements:", &e.heads, heads)
+	if count != e.count || cols != e.cols {
+		e.obj.Send("setAccessibilityRowCount:", count)
+		e.obj.Send("setAccessibilityColumnCount:", cols)
+		e.count, e.cols = count, cols
+	}
 	below := make([][]darwin.ID, len(rows))
-	for i, up := range rowParents(levels) {
+	for i, up := range rowParents(levels, places) {
 		r, by := elems[i], darwin.ID(0)
 		if up >= 0 {
 			by = rows[up]
@@ -718,12 +809,15 @@ func (a *Adapter) setRows(w *axWindow, e *axElem) {
 			r.obj.Send("setAccessibilityDisclosedByRow:", by)
 			r.by = by
 		}
-		if r.index != i {
-			r.obj.Send("setAccessibilityIndex:", i)
-			if r.cell.obj != 0 {
-				r.cell.obj.Send("setAccessibilityRowIndexRange:", darwin.Range{Loc: uint64(i), Len: 1})
+		if r.index != places[i] {
+			r.obj.Send("setAccessibilityIndex:", places[i])
+			r.index, r.told = places[i], nil
+		}
+		if !slices.Equal(r.told, r.kids) { // the cells
+			for _, k := range r.kids {
+				k.Send("setAccessibilityRowIndexRange:", darwin.Range{Loc: uint64(r.index), Len: 1})
 			}
-			r.index = i
+			r.told = r.kids
 		}
 	}
 	for i, r := range elems {
@@ -746,6 +840,9 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	if mask&axDisclose != 0 {
 		methods = append(methods, darwin.Method{Sel: discloseSel, Types: "v@:" + boolType})
 	}
+	if mask&axReveal != 0 {
+		methods = append(methods, darwin.Method{Sel: revealSel, Types: "v@:"})
+	}
 	if mask&axText != 0 {
 		methods = append(methods, darwin.Method{Sel: selectSel, Types: "v@:" + encRange}, darwin.Method{Sel: valueSel, Types: "v@:@"})
 	}
@@ -756,6 +853,9 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 		addMethods(c, settableMethod())
 		if mask&axText != 0 {
 			addMethods(c, textMethods())
+		}
+		if mask&axReveal != 0 {
+			addMethods(c, actionMethods())
 		}
 	}
 	a.classes[mask] = c
@@ -832,7 +932,7 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		if n.Level > 0 {
 			p.valueKind, p.num = valNumber, float64(n.Level)
 		}
-	case RoleTreeItem:
+	case RoleTreeItem, RoleTableRow:
 		if n.Level > 0 {
 			p.level = n.Level - 1
 		}
@@ -851,8 +951,12 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// keeps it as AXValue, with the text as its description, so
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
-		if n.Value == nil {
+		// So does a heading its level.
+		if n.Value == nil && p.valueKind != valNumber {
 			p.valueKind, p.str = valString, t.Value
+			if static && n.Name != t.Value {
+				p.label = n.Name
+			}
 		}
 		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 		if lo == hi {
@@ -954,7 +1058,10 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleTable:
 		return "AXTable", "", false
 	case RoleTableRow:
-		return "AXRow", "", false
+		if treeRow(n) {
+			return "AXRow", "AXOutlineRow", false
+		}
+		return "AXRow", "AXTableRow", false
 	case RoleTableCell:
 		return "AXCell", "", false
 	case RoleColumnHeader:
@@ -1058,9 +1165,9 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	}
 }
 
-// toggled reports whether a row of a tree was expanded or collapsed. A row
-// above it that opens or closes moves other rows of the tree into its
-// element (package widget numbers them by place), which is no such thing.
+// toggled reports whether a row of a tree was expanded or collapsed. In an
+// application that numbers its rows by place, a row above it that opens or
+// closes moves other rows into its element, which is no such thing.
 func toggled(old, p *axProps) bool {
 	return p.level >= 0 && p.expanded != old.expanded &&
 		p.expandable && old.expandable && p.level == old.level && p.label == old.label
@@ -1157,11 +1264,10 @@ func number(v float64) darwin.ID {
 }
 
 func nsArray(ids []darwin.ID) darwin.ID {
-	arr := darwin.Class("NSMutableArray").Send("array")
-	for _, id := range ids {
-		arr.Send("addObject:", id)
+	if len(ids) == 0 {
+		return darwin.Class("NSArray").Send("array")
 	}
-	return arr
+	return darwin.Class("NSArray").Send("arrayWithObjects:count:", unsafe.Pointer(&ids[0]), len(ids))
 }
 
 // post sends an NSAccessibility notification about obj.

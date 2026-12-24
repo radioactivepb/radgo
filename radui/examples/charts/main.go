@@ -7,18 +7,21 @@
 // through widget/pdfexport.
 //
 //	go run ./radui/examples/charts
+//	go run ./radui/examples/charts -gpu   # drawn by the graphics card, where that works
 //
 // It is the program the 0.3 smoke items for radgo #40 run.
 package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 	"runtime"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/chart"
 	"git.radon.win/radon/radgo/radui/widget/pdfexport"
@@ -169,9 +172,15 @@ func darkSwitch(r *widget.Root) *widget.Switch {
 }
 
 func main() {
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
+	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(nil)
+	}
 	d := newData()
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Charts", Width: 1000, Height: 760},
+		Window: window.Options{Title: "Charts", Width: 1000, Height: 760, Renderer: card},
 	}, func(r *widget.Root) widget.Widget {
 		status := widget.NewLabel("")
 		dark := darkSwitch(r)

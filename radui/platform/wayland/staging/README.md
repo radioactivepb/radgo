@@ -6,7 +6,9 @@
 import "git.radon.win/radon/radgo/radui/platform/wayland/staging"
 ```
 
-Package staging has Wayland bindings for protocols that are still settling: xdg\-activation\-v1, xdg\-toplevel\-icon\-v1, ext\-background\-effect\-v1, xdg\-session\-management\-v1 and xdg\-dialog\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
+Package staging has Wayland bindings for protocols that are still settling: ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
+
+xdg\-activation\-v1, xdg\-dialog\-v1 and xdg\-toplevel\-icon\-v1 have graduated: package wayland has them, and package window uses them. The names here stay for code written against them; those of the first two are the same types.
 
 The bindings are written by hand on the exported raw layer of package wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so they show how to bind a protocol that package has no bindings for. Objects made by a request take their parent's version, and destroying one drops the events the compositor sent before it saw the request.
 
@@ -15,21 +17,24 @@ The bindings are written by hand on the exported raw layer of package wayland (P
 Bind a global from the registry as with package wayland, then use its methods:
 
 ```
-g, ok := reg.Find("xdg_activation_v1")
+g, ok := reg.Find("org_kde_kwin_blur_manager")
 if !ok {
-	return // the compositor does not have it
+	return nil // the compositor does not have it
 }
-a := &staging.Activation{}
-if err := reg.Bind(g, 1, &a.Proxy, a); err != nil {
+m := &staging.KWinBlurManager{}
+if err := reg.Bind(g, 1, &m.Proxy, m); err != nil {
 	return err
 }
-tok, _ := a.GetActivationToken()
-tok.OnDone = func(t string) { a.Activate(t, surface); tok.Destroy() }
-tok.SetSurface(surface)
-tok.Commit()
+blur, err := m.Create(surface)
+if err != nil {
+	return err
+}
+blur.SetRegion(nil) // the whole surface
+blur.Commit()
+surface.Commit()
 ```
 
-Most apps do not need this package: package window asks for activation and dialogs itself. It is there for a program that has its own Wayland windows on package wayland, as a terminal may, and wants these protocols too. Like package wayland it is a client only and needs Unix sockets.
+Most apps do not need this package. It is there for a program that has its own Wayland windows on package wayland, as a terminal may, and wants these protocols too. Like package wayland it is a client only and needs Unix sockets.
 
 The opcodes, argument types, nullability and enum values follow the protocol XML; see the NOTICE file at the root of the module for where each file came from and its licence.
 
@@ -41,17 +46,7 @@ Experimental: the messages are checked byte for byte in tests against the protoc
 
 - [Constants](<#constants>)
 - [type Activation](<#Activation>)
-  - [func (a \*Activation) Activate(token string, s \*wayland.Surface) error](<#Activation.Activate>)
-  - [func (a \*Activation) Destroy() error](<#Activation.Destroy>)
-  - [func (\*Activation) Dispatch(uint16, \*wayland.Decoder) error](<#Activation.Dispatch>)
-  - [func (a \*Activation) GetActivationToken() (\*ActivationToken, error)](<#Activation.GetActivationToken>)
 - [type ActivationToken](<#ActivationToken>)
-  - [func (t \*ActivationToken) Commit() error](<#ActivationToken.Commit>)
-  - [func (t \*ActivationToken) Destroy() error](<#ActivationToken.Destroy>)
-  - [func (t \*ActivationToken) Dispatch(op uint16, m \*wayland.Decoder) error](<#ActivationToken.Dispatch>)
-  - [func (t \*ActivationToken) SetAppID(appID string) error](<#ActivationToken.SetAppID>)
-  - [func (t \*ActivationToken) SetSerial(serial uint32, seat \*wayland.Seat) error](<#ActivationToken.SetSerial>)
-  - [func (t \*ActivationToken) SetSurface(s \*wayland.Surface) error](<#ActivationToken.SetSurface>)
 - [type BackgroundEffect](<#BackgroundEffect>)
   - [func (b \*BackgroundEffect) Destroy() error](<#BackgroundEffect.Destroy>)
   - [func (\*BackgroundEffect) Dispatch(uint16, \*wayland.Decoder) error](<#BackgroundEffect.Dispatch>)
@@ -61,10 +56,6 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (m \*BackgroundEffectManager) Dispatch(op uint16, d \*wayland.Decoder) error](<#BackgroundEffectManager.Dispatch>)
   - [func (m \*BackgroundEffectManager) GetBackgroundEffect(s \*wayland.Surface) (\*BackgroundEffect, error)](<#BackgroundEffectManager.GetBackgroundEffect>)
 - [type Dialog](<#Dialog>)
-  - [func (d \*Dialog) Destroy() error](<#Dialog.Destroy>)
-  - [func (\*Dialog) Dispatch(uint16, \*wayland.Decoder) error](<#Dialog.Dispatch>)
-  - [func (d \*Dialog) SetModal() error](<#Dialog.SetModal>)
-  - [func (d \*Dialog) UnsetModal() error](<#Dialog.UnsetModal>)
 - [type KWinBlur](<#KWinBlur>)
   - [func (k \*KWinBlur) Commit() error](<#KWinBlur.Commit>)
   - [func (\*KWinBlur) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlur.Dispatch>)
@@ -100,9 +91,6 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (t \*ToplevelSession) Dispatch(op uint16, m \*wayland.Decoder) error](<#ToplevelSession.Dispatch>)
   - [func (t \*ToplevelSession) Rename(name string) error](<#ToplevelSession.Rename>)
 - [type WmDialog](<#WmDialog>)
-  - [func (m \*WmDialog) Destroy() error](<#WmDialog.Destroy>)
-  - [func (\*WmDialog) Dispatch(uint16, \*wayland.Decoder) error](<#WmDialog.Dispatch>)
-  - [func (m \*WmDialog) GetDialog(t \*wayland.Toplevel) (\*Dialog, error)](<#WmDialog.GetDialog>)
 
 
 ## Constants
@@ -126,10 +114,12 @@ const BackgroundEffectBlur = 1
 <a name="Activation"></a>
 ## type Activation
 
-Activation is xdg\_activation\_v1. It passes focus between surfaces with a token: an app asks for a token, hands it to the surface that should get focus (its own, or another client's through XDG\_ACTIVATION\_TOKEN), and that surface calls Activate. A token made without an input serial usually can't raise a window; compositors then mark the window as wanting attention instead.
+Activation is [wayland.Activation].
+
+Deprecated: use [wayland.Activation] instead.
 
 ```go
-type Activation struct{ wayland.Proxy }
+type Activation = wayland.Activation
 ```
 
 <details><summary>Example</summary>
@@ -197,110 +187,16 @@ func main() {
 </p>
 </details>
 
-<a name="Activation.Activate"></a>
-### func (\*Activation) Activate
-
-```go
-func (a *Activation) Activate(token string, s *wayland.Surface) error
-```
-
-Activate asks the compositor to give focus to s, with a token from ActivationToken.OnDone or from XDG\_ACTIVATION\_TOKEN. The compositor may ignore it, or only mark s as wanting attention.
-
-<a name="Activation.Destroy"></a>
-### func (\*Activation) Destroy
-
-```go
-func (a *Activation) Destroy() error
-```
-
-Destroy destroys the activation object. Tokens already made stay valid.
-
-<a name="Activation.Dispatch"></a>
-### func (\*Activation) Dispatch
-
-```go
-func (*Activation) Dispatch(uint16, *wayland.Decoder) error
-```
-
-Dispatch decodes event op for the Activation (Object).
-
-<a name="Activation.GetActivationToken"></a>
-### func (\*Activation) GetActivationToken
-
-```go
-func (a *Activation) GetActivationToken() (*ActivationToken, error)
-```
-
-GetActivationToken creates a token object. Set what is known with its Set methods, then Commit; the token arrives in ActivationToken.OnDone.
-
 <a name="ActivationToken"></a>
 ## type ActivationToken
 
-ActivationToken is xdg\_activation\_token\_v1. Each token object can be committed only once.
+ActivationToken is [wayland.ActivationToken].
+
+Deprecated: use [wayland.ActivationToken] instead.
 
 ```go
-type ActivationToken struct {
-    wayland.Proxy
-    // Token is the token from the done event, "" until it arrives.
-    Token string
-    // OnDone gives the token after Commit.
-    OnDone func(token string)
-}
+type ActivationToken = wayland.ActivationToken
 ```
-
-<a name="ActivationToken.Commit"></a>
-### func (\*ActivationToken) Commit
-
-```go
-func (t *ActivationToken) Commit() error
-```
-
-Commit asks for the token. It may be sent once per token object.
-
-<a name="ActivationToken.Destroy"></a>
-### func (\*ActivationToken) Destroy
-
-```go
-func (t *ActivationToken) Destroy() error
-```
-
-Destroy destroys the token object. The token string stays valid.
-
-<a name="ActivationToken.Dispatch"></a>
-### func (\*ActivationToken) Dispatch
-
-```go
-func (t *ActivationToken) Dispatch(op uint16, m *wayland.Decoder) error
-```
-
-Dispatch decodes event op for the ActivationToken (Object).
-
-<a name="ActivationToken.SetAppID"></a>
-### func (\*ActivationToken) SetAppID
-
-```go
-func (t *ActivationToken) SetAppID(appID string) error
-```
-
-SetAppID names the application that will be activated, when known.
-
-<a name="ActivationToken.SetSerial"></a>
-### func (\*ActivationToken) SetSerial
-
-```go
-func (t *ActivationToken) SetSerial(serial uint32, seat *wayland.Seat) error
-```
-
-SetSerial gives the serial of the input event that caused the request and the seat it came from. Without one, the compositor will likely not move focus.
-
-<a name="ActivationToken.SetSurface"></a>
-### func (\*ActivationToken) SetSurface
-
-```go
-func (t *ActivationToken) SetSurface(s *wayland.Surface) error
-```
-
-SetSurface gives the surface asking for the token; compositors usually require it to have focus.
 
 <a name="BackgroundEffect"></a>
 ## type BackgroundEffect
@@ -384,47 +280,13 @@ GetBackgroundEffect creates the effect object for s. A surface may have only one
 <a name="Dialog"></a>
 ## type Dialog
 
-Dialog is xdg\_dialog\_v1, the dialog hints of one toplevel.
+Dialog is [wayland.Dialog].
+
+Deprecated: use [wayland.Dialog] instead.
 
 ```go
-type Dialog struct{ wayland.Proxy }
+type Dialog = wayland.Dialog
 ```
-
-<a name="Dialog.Destroy"></a>
-### func (\*Dialog) Destroy
-
-```go
-func (d *Dialog) Destroy() error
-```
-
-Destroy removes the dialog hints from the toplevel, modal included.
-
-<a name="Dialog.Dispatch"></a>
-### func (\*Dialog) Dispatch
-
-```go
-func (*Dialog) Dispatch(uint16, *wayland.Decoder) error
-```
-
-Dispatch decodes event op for the Dialog (Object). It has no events.
-
-<a name="Dialog.SetModal"></a>
-### func (\*Dialog) SetModal
-
-```go
-func (d *Dialog) SetModal() error
-```
-
-SetModal asks the compositor to treat the toplevel as modal to its parent: the parent may not take input while it is open. The toplevel should have a parent (wayland.Toplevel.SetParent); without one the compositor may make it modal to the whole app or ignore it.
-
-<a name="Dialog.UnsetModal"></a>
-### func (\*Dialog) UnsetModal
-
-```go
-func (d *Dialog) UnsetModal() error
-```
-
-UnsetModal undoes SetModal.
 
 <a name="KWinBlur"></a>
 ## type KWinBlur
@@ -791,37 +653,12 @@ Rename gives the toplevel a new name in the session, keeping its state.
 <a name="WmDialog"></a>
 ## type WmDialog
 
-WmDialog is xdg\_wm\_dialog\_v1 (staging/xdg\-dialog): it marks toplevels as dialogs, so the compositor can place them over their parent and keep the parent from being used while a modal dialog is open. Set the parent with wayland.Toplevel.SetParent; this protocol only adds the dialog and modal hints.
+WmDialog is [wayland.WmDialog].
+
+Deprecated: use [wayland.WmDialog] instead.
 
 ```go
-type WmDialog struct{ wayland.Proxy }
+type WmDialog = wayland.WmDialog
 ```
-
-<a name="WmDialog.Destroy"></a>
-### func (\*WmDialog) Destroy
-
-```go
-func (m *WmDialog) Destroy() error
-```
-
-Destroy destroys the manager. Dialog objects made from it stay valid.
-
-<a name="WmDialog.Dispatch"></a>
-### func (\*WmDialog) Dispatch
-
-```go
-func (*WmDialog) Dispatch(uint16, *wayland.Decoder) error
-```
-
-Dispatch decodes event op for the WmDialog (Object). It has no events.
-
-<a name="WmDialog.GetDialog"></a>
-### func (\*WmDialog) GetDialog
-
-```go
-func (m *WmDialog) GetDialog(t *wayland.Toplevel) (*Dialog, error)
-```
-
-GetDialog makes t a dialog and returns its xdg\_dialog\_v1 object. A toplevel can have only one: a second one is a protocol error (already\_used). Destroy the Dialog before t.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

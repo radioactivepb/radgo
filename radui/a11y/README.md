@@ -20,7 +20,9 @@ Experimental, new in 0.4: Text.Runs says how a text is formatted and where its l
 
 ### Scrolling and tables
 
-Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them. The Linux and macOS adapters ignore them: they send no scroll or table positions and never make those requests. Package widget adds table cell nodes only while the Windows adapter is attached, so Linux and macOS trees have rows without cells, as before.
+Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
+
+Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree or table also has its first and last row, where that cursor can jump to. A List whose rows are widgets has only those in view.
 
 ### Opening and the context
 
@@ -122,6 +124,9 @@ func main() {
   - [func (p Problem) String() string](<#Problem.String>)
 - [type Request](<#Request>)
 - [type RequestKind](<#RequestKind>)
+- [type RequestKinds](<#RequestKinds>)
+  - [func KindsOf(kinds ...RequestKind) RequestKinds](<#KindsOf>)
+  - [func (s RequestKinds) Has(k RequestKind) bool](<#RequestKinds.Has>)
 - [type Role](<#Role>)
 - [type Scroll](<#Scroll>)
 - [type State](<#State>)
@@ -245,14 +250,14 @@ Remove forgets window win and, while assistive technologies listen, tells them t
 func (a *Adapter) Update(win uint32, t *Tree)
 ```
 
-Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen.
+Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen; for the first tree, that the window is there and, if it is active, that it and its focused node have the keyboard.
 
 <a name="Cell"></a>
 ## type Cell
 
 Cell places a table cell or column header in its Grid. Row and Col count from 0; Row is \-1 for a column header. Spans of 0 mean 1.
 
-Only the Windows adapter serves it; the Linux and macOS adapters ignore it for now.
+The Windows adapter serves it, and the macOS adapter for the cells of a row; the Linux adapter ignores it for now.
 
 Experimental: new in 0.4.
 
@@ -265,7 +270,7 @@ type Cell struct{ Row, Col, RowSpan, ColSpan int }
 
 Grid makes a node with rows and columns known by number. Rows counts every row, also those with no node because they are out of view.
 
-Only the Windows adapter serves it; the Linux and macOS adapters ignore it for now.
+The Windows and macOS adapters serve it; the Linux adapter ignores it for now.
 
 Experimental: new in 0.4.
 
@@ -291,10 +296,36 @@ type Node struct {
     Children []uint64
     Actions  []Action
     Value    *Value // sliders and progress bars
-    Text     *Text  // editable text (never set for RolePassword's content)
+    Text     *Text  // text to go through (never set for RolePassword's content)
     Level    int    // heading level, or tree item depth from 1
+    // Row is which row of a list, tree or table the node is, from 1, and
+    // Rows how many there are, also counting those with no node because
+    // they are out of view; 0 when not known. Only the macOS adapter
+    // uses them. Experimental: new in 0.5.
+    Row, Rows int
+
+    // Refuses are the requests this node can't carry out although its
+    // role, states and content suggest them. A client that asks is told
+    // no, as far as the platform can say it, and OnRequest is not called.
+    // The zero value refuses nothing. The adapters refuse by themselves
+    // what is ruled out by the Disabled and ReadOnly states, by a text
+    // without Editable and by a progress bar's value.
+    //
+    // It is for these nodes above all:
+    //   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
+    //     unless the app can type and select for a client.
+    //   - RolePassword: InsertText, DeleteText and SetSelection. Keep
+    //     SetText, which password managers use.
+    //   - A slider, spin button or splitter whose value only its own keys
+    //     change: SetValue.
+    //
+    // It has no say in DoAction: leave an action out of Actions, or the
+    // Focusable state out of States, instead.
+    //
+    // Experimental: new in 0.5.
+    Refuses RequestKinds
     // Scroll, Grid and Cell are Experimental, new in 0.4; see their
-    // types. The Linux and macOS adapters ignore them.
+    // types for the adapters that serve them.
     Scroll *Scroll // set on a node that scrolls
     Grid   *Grid   // set on a table
     Cell   *Cell   // set on a table's cells and column headers
@@ -322,7 +353,8 @@ type Options struct {
     // on the adapter's goroutine on Linux and Windows and on the main
     // thread on macOS; forward to the UI goroutine (window.App.Post).
     // Nil drops requests; on Linux, clients are then told that a request
-    // to move the caret, select, edit, focus or act failed.
+    // to move the caret, select, edit, focus, act or set a value failed.
+    // Requests that a node refuses (Node.Refuses) do not arrive.
     //
     // On every platform, OnRequest and OnActive must not call the
     // adapter's Close or Remove, and must not block waiting for the
@@ -494,11 +526,45 @@ const (
     // only the Windows adapter sends it.
     ScrollBy
     // ScrollIntoView scrolls whatever holds the node until it shows,
-    // without moving focus or selection. Experimental: new in 0.4; only
-    // the Windows adapter sends it.
+    // without moving focus or selection. Experimental: new in 0.4; the
+    // Windows adapter sends it, and the macOS one for the rows and cells
+    // it has.
     ScrollIntoView
 )
 ```
+
+<a name="RequestKinds"></a>
+## type RequestKinds
+
+RequestKinds is a set of RequestKind values. The zero value is the empty set.
+
+Experimental: new in 0.5.
+
+```go
+type RequestKinds uint16
+```
+
+<a name="KindsOf"></a>
+### func KindsOf
+
+```go
+func KindsOf(kinds ...RequestKind) RequestKinds
+```
+
+KindsOf returns the set of kinds.
+
+Experimental: new in 0.5.
+
+<a name="RequestKinds.Has"></a>
+### func (RequestKinds) Has
+
+```go
+func (s RequestKinds) Has(k RequestKind) bool
+```
+
+Has reports whether k is in s.
+
+Experimental: new in 0.5.
 
 <a name="Role"></a>
 ## type Role
@@ -638,7 +704,7 @@ const (
 <a name="Text"></a>
 ## type Text
 
-Text is the content of a text field or area. Offsets are in bytes of Value; the adapter converts them to what the platform counts.
+Text is the content of a text field or area, a terminal, or a label or heading whose text can be read piece by piece. Offsets are in bytes of Value; the adapter converts them to what the platform counts.
 
 ```go
 type Text struct {

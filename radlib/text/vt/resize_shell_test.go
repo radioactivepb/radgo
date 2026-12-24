@@ -63,9 +63,6 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 					if lines > 1 {
 						t.Skip("this bash does not know a paste in brackets")
 					}
-					if rows == 30 && (narrow == 31 || narrow == 46) {
-						t.Skip("known: output is lost with the Mac's bash 3.2 (#298)")
-					}
 				}
 				// Not t.TempDir: the shell can still be writing its history
 				// file when the test ends.
@@ -169,8 +166,10 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 					t.Error("output is gone")
 				}
 				// (A line that does not fit in the window can leave copies
-				// of its top in the history.)
-				if n := strings.Count(text, "echo unfinished"); n != 1 && rows == 30 {
+				// of its top in the history. Neither does bash 3.2 erase all
+				// of its old drawing, in any terminal.)
+				old := sh.shell == "bash" && oldBash()
+				if n := strings.Count(text, "echo unfinished"); n == 0 || n > 1 && rows == 30 && !old {
 					t.Errorf("the typed line is there %d times", n)
 				}
 				if t.Failed() {

@@ -289,8 +289,8 @@ var rolePatterns = [...]ifaceSet{
 	RoleNone:          0, // not exposed
 	RoleWindow:        0, // the host provider adds the Window pattern
 	RoleGroup:         setOf(uiScroll),
-	RoleLabel:         0,
-	RoleHeading:       0,
+	RoleLabel:         setOf(uiText), // the name says the text: no Value, or it is read twice
+	RoleHeading:       setOf(uiText),
 	RoleButton:        setOf(uiInvoke, uiExpandCollapse),
 	RoleToggleButton:  setOf(uiToggle),
 	RoleCheckBox:      setOf(uiToggle),

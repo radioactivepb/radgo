@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/text"
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
 
-A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight.
+A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size.
 
 ### When to use it
 
@@ -97,6 +97,7 @@ func main() {
 - [type Align](<#Align>)
 - [type Catalog](<#Catalog>)
   - [func ScanFonts() \*Catalog](<#ScanFonts>)
+  - [func (c \*Catalog) Family(name string, weight int, italic bool) ([]\*Font, error)](<#Catalog.Family>)
   - [func (c \*Catalog) Monospace(weight int) ([]\*Font, error)](<#Catalog.Monospace>)
   - [func (c \*Catalog) UI(weight int) ([]\*Font, error)](<#Catalog.UI>)
   - [func (c \*Catalog) UIItalic(weight int) ([]\*Font, error)](<#Catalog.UIItalic>)
@@ -214,6 +215,17 @@ func ScanFonts() *Catalog
 
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
 
+<a name="Catalog.Family"></a>
+### func (\*Catalog) Family
+
+```go
+func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
+```
+
+Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. It returns an error when the family is not installed or cannot be parsed.
+
+Experimental: new in 0.5.
+
 <a name="Catalog.Monospace"></a>
 ### func (\*Catalog) Monospace
 
@@ -233,6 +245,8 @@ func (c *Catalog) UI(weight int) ([]*Font, error)
 ```
 
 UI returns the default sans\-serif UI font closest to weight, then fallbacks, as SystemFonts does. weight is the CSS weight (400 regular, 700 bold). Repeated calls share the parsed fonts. It returns an error when the scan found no fonts or none could be parsed; a font file that cannot be parsed is skipped.
+
+On macOS the UI font is San Francisco, which a Face fits to its size as the system does; its companions for other scripts and Helvetica Neue are the first fallbacks. For the text of radui 0.4 use Family("Helvetica Neue", weight, false).
 
 <a name="Catalog.UIItalic"></a>
 ### func (\*Catalog) UIItalic
@@ -399,7 +413,9 @@ ParseCollection parses font i of a collection (.ttc/.otc). A plain font file is 
 func SystemFonts(weight int) ([]*Font, error)
 ```
 
-SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
+SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage and one for each further script that an installed font has, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
+
+Chinese, Japanese and Korean readers get the shapes of Han characters of their own region, by the languages of the system's settings (the locale's variables on Linux).
 
 <a name="Font.ColorGlyphBounds"></a>
 ### func (\*Font) ColorGlyphBounds
@@ -588,7 +604,9 @@ Glyph is one positioned glyph of shaped text.
 ```go
 type Glyph struct {
     // Font is the font the glyph comes from (a fallback, possibly) and
-    // ID the glyph in it. Advance is how far the pen moves after it.
+    // ID the glyph in it. For a font that is fitted to its size, such as
+    // San Francisco, it is not the Font of Face.Fonts but its instance
+    // for this size. Advance is how far the pen moves after it.
     Font    *Font
     ID      sfnt.GlyphID
     X, Y    float64 // where to draw it, relative to the start of the run, y down

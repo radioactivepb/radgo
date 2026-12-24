@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -183,11 +184,10 @@ func TestCocoaDragOutE2E(t *testing.T) {
 			// The hand-over while the pointer moves makes AppKit miss the
 			// release in about every third one: watchRelease ends those.
 			{"to the bar, handed over on the way", smooth(bar, 12), 4 * time.Millisecond, rests, 12, 0, 0},
-			// A window of ours takes a drop only once the app has said so,
-			// which can be too late for one let go within a few hundredths
-			// of a second.
-			{"to the target", []point{{from[0] + 380, from[1] + 20}, target}, 0, rests, 8, 3, dragRest},
-			{"to the target, smooth", smooth(target, 12), 4 * time.Millisecond, rests, 8, 3, dragRest},
+			// Each lands, also one let go before the target's app has said
+			// that it takes the drag (#231).
+			{"to the target", []point{{from[0] + 380, from[1] + 20}, target}, 0, rests, 8, 8, dragRest},
+			{"to the target, smooth", smooth(target, 12), 4 * time.Millisecond, rests, 8, 8, dragRest},
 			{"to the target and rest", smooth(target, 16), 8 * time.Millisecond, []time.Duration{400 * time.Millisecond}, 6, 6, dragRest},
 		} {
 			rest := dragRest
@@ -262,7 +262,13 @@ func TestCocoaDragOutE2E(t *testing.T) {
 			if landed < tc.drops {
 				t.Errorf("%s: %d of %d drops landed, want at least %d", tc.name, landed, tc.n, tc.drops)
 			}
-			if still > 700*time.Millisecond {
+			most := 700 * time.Millisecond
+			if tc.hand == 0 && runtime.GOARCH == "amd64" {
+				// GitHub's Intel Macs are slow: watchRelease has ended a
+				// missed release after 1.9 s there.
+				most = 3 * time.Second
+			}
+			if still > most {
 				t.Errorf("%s: the app's loop stood still for %v", tc.name, still)
 			}
 		}

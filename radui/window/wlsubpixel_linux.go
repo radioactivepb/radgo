@@ -78,7 +78,7 @@ func (ww *wlWindow) subpixel() Subpixel {
 func (ww *wlWindow) updateSubpixel() {
 	if s := ww.subpixel(); s != ww.subpix {
 		ww.subpix = s
-		ww.w.frameReady = true
+		ww.w.wantFrame()
 	}
 	for _, p := range ww.b.windows {
 		if p.parent == ww && len(p.entered) == 0 {

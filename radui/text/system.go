@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,11 +16,16 @@ import (
 
 // SystemFonts loads the platform's default sans-serif UI font closest to
 // weight (400 regular, 700 bold), followed by installed fallback fonts
-// with wide coverage, ready for NewFace. A variable font with a weight
+// with wide coverage and one for each further script that an installed
+// font has, ready for NewFace. A variable font with a weight
 // axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is
 // drawn at weight, clamped to the axis. It scans the
 // font directories on every call, so call it once and keep the result. It
 // returns an error when no fonts are installed or none can be parsed.
+//
+// Chinese, Japanese and Korean readers get the shapes of Han characters
+// of their own region, by the languages of the system's settings (the
+// locale's variables on Linux).
 func SystemFonts(weight int) ([]*Font, error) {
 	return ScanFonts().UI(weight)
 }
@@ -34,6 +40,11 @@ type Catalog struct {
 	opened map[string]*Font            // by path#index; weights are its Instances
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
+
+	// For the scripts that the fonts of fallbackFamilies lack.
+	index   *sysfont.Index    // over all; made when a script needs a font
+	scripts map[string]string // family by lang, for the scripts looked for; "" for none
+	han     map[string]string // family by kind of Han characters, likewise
 }
 
 // ScanFonts scans the platform font directories and returns the Catalog.
@@ -48,8 +59,67 @@ func ScanFonts() *Catalog {
 // 700 bold). Repeated calls share the parsed fonts. It returns an error
 // when the scan found no fonts or none could be parsed; a font file that
 // cannot be parsed is skipped.
+//
+// On macOS the UI font is San Francisco, which a Face fits to its size as
+// the system does; its companions for other scripts and Helvetica Neue are
+// the first fallbacks. For the text of
+// radui 0.4 use Family("Helvetica Neue", weight, false).
 func (c *Catalog) UI(weight int) ([]*Font, error) {
-	return c.load(sysfont.SansSerif(), weight)
+	return c.ui(weight, false)
+}
+
+// ui is UI, upright or italic.
+func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
+	names := []string{"SFNS.ttf"}
+	if italic {
+		names = []string{"SFNSItalic.ttf", "SFNS.ttf"}
+	}
+	for _, name := range names {
+		i := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return f.Path == filepath.Join(macFontDir, name) })
+		if i < 0 {
+			continue
+		}
+		f := c.all[i]
+		if sf, err := c.open(f.Path, f.Index, weight); err == nil && sf.fits() {
+			// Its companions for other scripts, before the Georgian of
+			// Helvetica Neue.
+			rest, err := c.loadStyle([]string{".SF Georgian"}, weight, italic,
+				".SF Armenian", ".SF Hebrew", ".SF Arabic", "Helvetica Neue")
+			if err != nil {
+				return []*Font{sf}, nil
+			}
+			return append([]*Font{sf}, rest...), nil
+		}
+	}
+	return c.loadStyle(sysfont.SansSerif(), weight, italic)
+}
+
+// fits reports whether f can be drawn as the system's font: it has letters
+// and an outline for each.
+func (f *Font) fits() bool {
+	var o sfnt.Outline
+	for _, r := range "Aag0" {
+		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Family returns the installed family name, in the style closest to weight
+// and italic, then fallbacks for what it lacks, as UI does. It returns an error when the
+// family is not installed or cannot be parsed.
+//
+// Experimental: new in 0.5.
+func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) {
+	f, ok := sysfont.Match(c.all, []string{name}, weight, italic)
+	if !ok {
+		return nil, fmt.Errorf("text: no font family %q", name)
+	}
+	if _, err := c.open(f.Path, f.Index, weight); err != nil {
+		return nil, fmt.Errorf("text: %w", err)
+	}
+	return c.loadStyle([]string{name}, weight, italic)
 }
 
 // UIItalic is UI for the italic style: the default sans-serif font's
@@ -57,7 +127,7 @@ func (c *Catalog) UI(weight int) ([]*Font, error) {
 // Where the family has no italic, its upright style comes first. Errors
 // are as for UI.
 func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
-	return c.loadStyle(sysfont.SansSerif(), weight, true)
+	return c.ui(weight, true)
 }
 
 // Monospace returns the default monospace font closest to weight, then
@@ -134,6 +204,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	f := c.opened[base]
 	if f == nil {
 		f = newFont(sf)
+		f.sized = systemSized(path)
 		c.opened[base] = f
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's
@@ -151,7 +222,10 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 }
 
 // loadStyle loads the first installed family of primary, then those of
-// first and fallbackFamilies as its fallbacks.
+// first and fallbackFamilies as its fallbacks, with the fonts for the Han
+// characters of the user's languages before the other Han fonts, and then
+// a font for each of fallbackScripts that none of these has, and
+// lastFamily.
 func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
@@ -159,7 +233,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 	}
 	var out []*Font
 	var used []string
-	load := func(fams []string) {
+	loadAt := func(fams []string, weight int) {
 		f, ok := sysfont.Match(all, fams, weight, italic && len(used) == 0)
 		if !ok {
 			return
@@ -170,16 +244,24 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 			}
 		}
 		fo, err := c.open(f.Path, f.Index, weight)
-		if err != nil {
+		if err != nil || slices.Contains(out, fo) {
 			return
 		}
 		used = append(used, f.Family)
 		out = append(out, fo)
 	}
+	load := func(fams []string) { loadAt(fams, weight) }
 	load(primary)
 	for _, fam := range slices.Concat(first, fallbackFamilies) {
+		if fam == firstHanFamily {
+			for _, own := range c.hanFamilies(weight) {
+				loadAt([]string{own}, hanWeight(own, weight))
+			}
+		}
 		load([]string{fam})
 	}
+	out = append(out, c.scriptFonts(out, weight)...)
+	load([]string{lastFamily})
 	// Last resort: the first installed family whose font opens. A file
 	// that cannot be read or parsed is skipped, as UI documents (#213).
 	if len(out) == 0 {
@@ -203,22 +285,32 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 // system does not change the others' choice. For Han characters, which
 // Chinese, Japanese and Korean fonts draw differently, Simplified
 // Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
-// SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
+// SC, Microsoft YaHei UI), then Traditional Chinese on Windows; loadStyle
+// puts the fonts for the user's languages before firstHanFamily.
 var fallbackFamilies = []string{
-	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue",
-	// Arial Unicode MS has many scripts, but its Lao marks stand beside
-	// their letters, so macOS's Lao font comes first.
-	"Lao Sangam MN", "Arial Unicode MS", "Arial",
+	"DejaVu Sans", "Noto Sans", "Liberation Sans",
+	// San Francisco for other scripts, before the Georgian of Helvetica
+	// Neue and the Hebrew and Arabic of Arial.
+	".SF Armenian", ".SF Georgian", ".SF Hebrew", ".SF Arabic",
+	"Helvetica Neue", "Arial",
 	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
-	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
+	firstHanFamily, "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans GB", "Hiragino Sans", "WenQuanYi Zen Hei",
 	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
 	"Apple SD Gothic Neo", "Malgun Gothic",
-	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
-	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
-	"Noto Sans Lao", "Lao UI",
+	"Noto Sans Devanagari", ".SF Devanagari", "Kohinoor Devanagari", "Nirmala UI",
+	"Noto Sans Thai", ".ThonburiUI", "Thonburi", "Leelawadee UI",
+	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
 	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
 	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",
 	// Colour emoji. Clusters in emoji style pick these first.
 	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
 }
+
+// firstHanFamily is the first font of fallbackFamilies with Han
+// characters.
+const firstHanFamily = "Noto Sans CJK SC"
+
+// lastFamily has many scripts, in letters that fit no system's own, so it
+// draws only what no other font has (#271).
+const lastFamily = "Arial Unicode MS"

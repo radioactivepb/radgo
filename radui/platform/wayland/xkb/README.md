@@ -140,7 +140,7 @@ KeysymFromRune returns the keysym for a character: the Latin\-1 or legacy keysym
 func Rune(sym uint32) rune
 ```
 
-Rune returns the character a keysym produces, or 0.
+Rune returns the character a keysym produces, or 0. The keypad's keysyms count: KP\_7 is '7', KP\_Decimal '.', KP\_Add '\+'. KP\_Enter, KP\_Tab and the keypad's arrows (Num Lock off) give 0, as Return, Tab and the arrows do.
 
 <a name="ToUpper"></a>
 ## func ToUpper

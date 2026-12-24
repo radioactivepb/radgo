@@ -159,7 +159,7 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 		return nil, err
 	}
 	ww.pxW, ww.pxH = w.FramebufferSize()
-	w.frameReady = true
+	w.wantFrame()
 	fw, fh := w.FramebufferSize()
 	b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 	return ww, nil
@@ -264,7 +264,7 @@ func (ww *x11Window) reposition(o PopupOptions) bool {
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 	}
 	ww.full = true
-	w.frameReady = true
+	w.wantFrame()
 	ww.b.c.Flush()
 	return true
 }

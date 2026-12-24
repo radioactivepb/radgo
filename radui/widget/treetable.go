@@ -84,7 +84,8 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 func (tt *TreeTable[N]) Tree() *Tree[N] { return tt.tree }
 
 // Refresh rebuilds the rows after the hierarchy or its data changed,
-// keeping expansion and, where the nodes still exist, the selection.
+// keeping what Tree.Refresh keeps: expansion and, where the nodes still
+// exist, the selection and the keyboard cursor.
 func (tt *TreeTable[N]) Refresh() {
 	tt.tree.Refresh()
 	tt.cells = nil

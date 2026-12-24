@@ -10,7 +10,8 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 |---|---|---|
 | v2.0.1 | v0.2.1 | `main` |
 | v2.1.0 | v0.3.0 | `main` |
-| v2.2.0 | v0.4.x (v0.4.3) | `main` |
+| v2.2.0 | v0.4.0 | none any more |
+| none | v0.5.0 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -32,10 +33,8 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
-## 0.4.x (branch `main`, bug fixes only)
+## Open from earlier versions
 
-- **v0.4.0 was released Dec 23, 2026.** Features: [CHANGELOG.md](CHANGELOG.md). 0.3.x ended with it.
-- Small `fix/...` branches off `main`, gates in [HANDOFF.md](HANDOFF.md) section 6, merged with `--no-ff`. A release needs Josh's yes.
 - Not run on real machines: Fedora KDE Plasma Wayland and Windows 11 arm64, Raspberry Pi 5.
 - Still unconfirmed from 0.2.x, open in the old trackers: radlib #563, #564, radui #322, #324, #326. If they fail on Josh's machines, check the test's assumptions first.
 
@@ -43,13 +42,21 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 **Before storage/lru leaves Experimental:** compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17; from the old radlib PLAN.md "Toolkit roadmap").
 
-## 0.5 (branch `v0.5`, cut when the work starts)
+## 0.5.x
 
-The open issues of milestone v0.5.0.
+- **v0.5.0** has the GPU renderer for Linux and all of milestone v0.5.0. Features: [CHANGELOG.md](CHANGELOG.md). Bug fixes only from here, on `fix/...` branches off `main`; 0.4.x ended with it.
+- Not tried on real machines: see the end of the [release notes](release/v0.5.0-notes.md).
 
-**Moved out of 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #92's vertical text, synthetic bold and @font-face, #126, #127 and #128 (also 0.5); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
+## 0.6 (milestone v0.6.0, not started)
 
-**How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the 0.3 smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
+- **GPU renderer on macOS and Windows** (#263), with the terminal's cost on a graphics card (#344).
+- **RadTerm's wishes**, all new API: #277 to #280, #282, #283, #334.
+- **AutoCAD 2004 drawings** (#11, pull request 330), if they did not make 0.5.0.
+- **Left over from 0.5:** #344 (small points of the release review), #352, #353 (third bug hunt), and what #151 lists for the terminal while it is resized.
+
+Waiting: #47 (needs Windows on arm64), #160 (safe to retry only if the shell is proved idle). In the backlog: #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21).
+
+**How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the release's smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
 
 ## Backlog (no milestone)
 

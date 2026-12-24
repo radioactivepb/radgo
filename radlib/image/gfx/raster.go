@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"image"
 	"math"
+	"math/bits"
 )
 
 // rasterizer accumulates the signed area that edges contribute to each
@@ -20,6 +21,11 @@ import (
 // part they want painted; only vis's rows are stored and only its
 // columns reach the painter, and the pixels there come out the same
 // whatever vis is.
+//
+// Most pixels of a large shape lie on no edge. edge notes which blocks of
+// cells it writes, and render takes the others as a whole: every cell in
+// them is zero, so the running sum, and with it the coverage, stays what
+// it was in the block before.
 type rasterizer struct {
 	box    image.Rectangle // device frame: origin, left pin and right cut
 	w      int             // box width
@@ -27,7 +33,14 @@ type rasterizer struct {
 	x0, x1 int             // columns of box (relative) handed to the painter
 	acc    []float32       // y1-y0 rows of w+2 cells
 	cov    []uint8         // one row of coverage, reused
+	touch  []uint64        // per row, a bit for each block of acc that edge wrote to
+	tw     int             // words of touch per row
+	dirty  bool            // between reset and the end of render: acc and touch may hold values
 }
+
+// blockShift is the size of a block of cells as a power of two: 16
+// cells. Most edges touch one or two pixels of a row.
+const blockShift = 4
 
 // reset prepares to rasterize within box, keeping the part in vis.
 func (r *rasterizer) reset(box, vis image.Rectangle) {
@@ -39,11 +52,24 @@ func (r *rasterizer) reset(box, vis image.Rectangle) {
 	if vis.Empty() {
 		r.y0, r.y1, r.x0, r.x1 = 0, 0, 0, 0
 	}
+	if r.dirty {
+		// A painter panicked in the last fill, and the caller recovered.
+		clear(r.acc[:cap(r.acc)])
+		clear(r.touch[:cap(r.touch)])
+	}
+	r.dirty = true
 	n := (r.w + 2) * (r.y1 - r.y0)
 	if cap(r.acc) < n {
 		r.acc = make([]float32, n)
 	} else {
 		r.acc = r.acc[:n] // always left zeroed by the previous fill
+	}
+	const cells = 64 << blockShift // in one word of touch
+	r.tw = (r.w + 2 + cells - 1) / cells
+	if n := r.tw * (r.y1 - r.y0); cap(r.touch) < n {
+		r.touch = make([]uint64, n)
+	} else {
+		r.touch = r.touch[:n] // zeroed, like acc
 	}
 	if cap(r.cov) < r.w {
 		r.cov = make([]uint8, r.w)
@@ -144,8 +170,8 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 	stride := r.w + 2
 	maxX := float64(r.w)
 	for y := ystart; y < yend; y++ {
-		top := math.Max(float64(y), y0)
-		bot := math.Min(float64(y+1), y1)
+		top := max(float64(y), y0)
+		bot := min(float64(y+1), y1)
 		d := (bot - top) * dir
 		xa := clamp(x0+(top-y0)*dxdy, 0, maxX)
 		xb := clamp(x0+(bot-y0)*dxdy, 0, maxX)
@@ -158,6 +184,9 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 		loi := int(lof)
 		hic := math.Ceil(hi)
 		hii := int(hic)
+		for b := loi >> blockShift; b <= max(hii, loi+1)>>blockShift; b++ {
+			r.touch[(y-r.y0)*r.tw+b>>6] |= 1 << (b & 63)
+		}
 		if hii <= loi+1 {
 			// The segment stays inside one pixel column.
 			xm := 0.5*(xa+xb) - lof
@@ -197,52 +226,153 @@ func clamp(v, lo, hi float64) float64 {
 	return v
 }
 
-// render resolves coverage row by row, hands each non-empty run to paint,
-// and leaves the accumulator zeroed for the next fill.
+// coverage turns a winding sum into the coverage of its pixel.
+func coverage(a float32, rule FillRule, aliased bool) uint8 {
+	if rule == NonZero && !aliased {
+		return smoothNonZero(a)
+	}
+	if a < 0 {
+		a = -a
+	}
+	if rule == EvenOdd {
+		if a >= 2 {
+			a = float32(math.Mod(float64(a), 2))
+		}
+		if a > 1 {
+			a = 2 - a
+		}
+	}
+	if aliased {
+		if a >= 0.5 {
+			return 255
+		}
+		return 0
+	}
+	return uint8(a*255 + 0.5)
+}
+
+// smoothNonZero is coverage for the non-zero rule with antialiasing, the
+// common case, small enough to be inlined.
+func smoothNonZero(a float32) uint8 {
+	if a < 0 {
+		a = -a
+	}
+	if a > 1 {
+		a = 1
+	}
+	return uint8(a*255 + 0.5)
+}
+
+// render resolves coverage row by row, hands the covered pixels of each
+// row to pt from left to right, and leaves the accumulator zeroed for the
+// next fill. A row is one span, or several where blocks without coverage
+// lie between them; each starts and ends with a covered pixel.
 func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
+	aliased := s != nil && s.st.aliased
+	common := rule == NonZero && !aliased
 	stride := r.w + 2
 	for y := r.y0; y < r.y1; y++ {
 		row := r.acc[(y-r.y0)*stride : (y-r.y0+1)*stride]
+		touch := r.touch[(y-r.y0)*r.tw : (y-r.y0+1)*r.tw]
+		var a float32
+		start, end := -1, 0 // cov[start:end] is still to be painted, if start >= 0
 		// Columns left of the visible ones only feed the running sum;
 		// those right of them are just cleared.
-		var a float32
-		for x := 0; x < r.x0; x++ {
-			a += row[x]
-		}
-		first, last := -1, -1
-		for x := r.x0; x < r.x1; x++ {
-			a += row[x]
-			c := a
-			if c < 0 {
-				c = -c
-			}
-			if rule == EvenOdd {
-				c = float32(math.Mod(float64(c), 2))
-				if c > 1 {
-					c = 2 - c
+		for x := 0; x < r.x1; {
+			b := x >> blockShift
+			if touch[b>>6]>>(b&63)&1 != 0 {
+				next := min((b+1)<<blockShift, r.x1)
+				for ; x < min(r.x0, next); x++ {
+					a += row[x]
 				}
-			} else if c > 1 {
-				c = 1
-			}
-			v := uint8(c*255 + 0.5)
-			if s != nil && s.st.aliased {
-				v = 0
-				if c >= 0.5 {
-					v = 255
+				if x == next {
+					continue
 				}
-			}
-			r.cov[x] = v
-			if v != 0 {
-				if first < 0 {
-					first = x
+				cells, cov := row[x:next], r.cov[x:next]
+				if common {
+					for i, d := range cells {
+						a += d
+						cov[i] = smoothNonZero(a)
+					}
+				} else {
+					for i, d := range cells {
+						a += d
+						cov[i] = coverage(a, rule, aliased)
+					}
 				}
-				last = x
+				n := len(cov)
+				for n > 0 && cov[n-1] == 0 {
+					n--
+				}
+				if n > 0 {
+					if start < 0 {
+						i := 0
+						for cov[i] == 0 {
+							i++
+						}
+						start = x + i
+					}
+					end = x + n
+				}
+				x = next
+				continue
 			}
+			next := min(nextBlock(touch, b)<<blockShift, r.x1)
+			x = max(x, r.x0)
+			if x >= next {
+				x = next
+				continue
+			}
+			if v := coverage(a, rule, aliased); v != 0 {
+				fillCov(r.cov[x:next], v)
+				if start < 0 {
+					start = x
+				}
+				end = next
+			} else if start >= 0 {
+				pt.span(s, r.box.Min.X+start, r.box.Min.Y+y, r.cov[start:end])
+				start = -1
+			}
+			x = next
 		}
-		clear(row)
-		if first >= 0 {
-			pt.span(s, r.box.Min.X+first, r.box.Min.Y+y, r.cov[first:last+1])
+		if start >= 0 {
+			pt.span(s, r.box.Min.X+start, r.box.Min.Y+y, r.cov[start:end])
 		}
+		for i, w := range touch {
+			for ; w != 0; w &= w - 1 {
+				b := i<<6 + bits.TrailingZeros64(w)
+				clear(row[b<<blockShift : min((b+1)<<blockShift, stride)])
+			}
+			touch[i] = 0
+		}
+	}
+	r.dirty = false
+}
+
+// nextBlock returns the first block from b on whose bit is set in touch, or
+// one behind the row.
+func nextBlock(touch []uint64, b int) int {
+	i := b >> 6
+	if w := touch[i] >> (b & 63); w != 0 {
+		return b + bits.TrailingZeros64(w)
+	}
+	for i++; i < len(touch); i++ {
+		if touch[i] != 0 {
+			return i<<6 + bits.TrailingZeros64(touch[i])
+		}
+	}
+	return i << 6
+}
+
+// fillCov sets all of cov to v.
+func fillCov(cov []uint8, v uint8) {
+	w := uint64(v) * 0x0101010101010101
+	for len(cov) >= 8 {
+		binary.LittleEndian.PutUint64(cov, w)
+		cov = cov[8:]
+	}
+	for i := range cov {
+		cov[i] = v
 	}
 }
 
@@ -258,7 +388,19 @@ func (p solidPainter) span(s *Surface, x, y int, cov []uint8) {
 	px := s.row(x, y, len(cov))
 	c := p.c
 	src := uint32(c.b) | uint32(c.g)<<8 | uint32(c.r)<<16 | uint32(c.a)<<24
-	for j, k := range cov {
+	for j := 0; j < len(cov); j++ {
+		if c.a == 255 && j+8 <= len(cov) && binary.LittleEndian.Uint64(cov[j:]) == math.MaxUint64 {
+			// Eight pixels inside an opaque shape: just store them.
+			d := px[j*4 : j*4+32 : j*4+32]
+			two := uint64(src)<<32 | uint64(src)
+			binary.LittleEndian.PutUint64(d, two)
+			binary.LittleEndian.PutUint64(d[8:], two)
+			binary.LittleEndian.PutUint64(d[16:], two)
+			binary.LittleEndian.PutUint64(d[24:], two)
+			j += 7
+			continue
+		}
+		k := cov[j]
 		if k == 0 {
 			continue
 		}

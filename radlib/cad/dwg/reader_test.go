@@ -35,7 +35,7 @@ var testChecks = &strictChecks{
 		return nil
 	},
 	layer: func(f *rdFile, name string, flags int, ps, lt uint64) error {
-		if flags&1 != 0 || flags&8 != 0 {
+		if c := flags >> 5; flags&4 != 0 || c < 0 || c > lwCodeDefault || c > 23 && c < lwCodeDefault {
 			return fmt.Errorf("layer %q flags %#x", name, flags)
 		}
 		// The writer puts the placeholder right after the plot style
@@ -43,7 +43,7 @@ var testChecks = &strictChecks{
 		if ps != f.hv("DICT_PLOTSTYLES")+1 {
 			return fmt.Errorf("layer %q plot style %X", name, ps)
 		}
-		if lt != f.hv("LT_CONTINUOUS") {
+		if f.objs[lt].typ != typeLtype || lt == f.hv("LT_BYLAYER") || lt == f.hv("LT_BYBLOCK") {
 			return fmt.Errorf("layer %q linetype %X", name, lt)
 		}
 		return nil

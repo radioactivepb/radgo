@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
@@ -127,6 +128,16 @@ func recordLimit(maxVertices int) int {
 // of a name counts, and shape file entries do not) when that is
 // positive; otherwise, for a style with no fixed height or one the file
 // does not define, the height stays 0.
+//
+// A layer reads with its colour index, true colour, lineweight, linetype
+// and states (see [drawing.Layer]). A state or weight that is not a number
+// reads as if it were not there, and a linetype the file does not define
+// keeps its name, which [Write] writes as Continuous. DEFPOINTS (in any
+// case) reads as NoPlot, whatever the file says.
+//
+// A polyline's constant width reads as Style.LineWidth, also where every
+// vertex has that same width; one whose width changes along it, or is
+// negative, reads as 0.
 //
 // ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the
 // entity's object coordinate system (OCS, set by its extrusion, groups
@@ -574,14 +585,32 @@ func (p *parser) table(kind string, rec []pair) error {
 					return err
 				}
 				tc, hasTC = drawing.Color{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}, true
+			case 6:
+				l.Linetype = p.text(g.val)
+			case 70, 290, 370:
+				// A bad number reads as if the group were not there, as
+				// before Read looked at these.
+				if n, err := strconv.Atoi(strings.TrimSpace(g.val)); err == nil {
+					layerNumber(&l, g.code, n)
+				}
 			}
 		}
 		if aci < 0 {
-			aci = -aci // a negative colour means the layer is off
+			aci, l.Off = -aci, true
 		}
 		l.Color = drawing.ACIColor(aci)
+		if validACI(aci) {
+			l.ACI = aci
+		}
 		if hasTC {
-			l.Color = tc
+			l.Color, l.TrueColor = tc, true
+		}
+		switch strings.ToUpper(strings.TrimSpace(l.Linetype)) {
+		case "BYBLOCK", "BYLAYER", "CONTINUOUS":
+			l.Linetype = ""
+		}
+		if strings.EqualFold(l.Name, isheet.ViewportLayer) {
+			l.NoPlot = true // it never plots, whatever the file says
 		}
 		if l.Name != "" {
 			if ok, err := p.entry("L", l.Name); err != nil {
@@ -675,6 +704,20 @@ func (p *parser) table(kind string, rec []pair) error {
 		}
 	}
 	return nil
+}
+
+// layerNumber sets the fields of l that group code of a LAYER gives.
+func layerNumber(l *drawing.Layer, code, n int) {
+	switch code {
+	case 70:
+		l.Frozen, l.Locked = n&layerFrozen != 0, n&layerLocked != 0
+	case 290:
+		l.NoPlot = n == 0
+	case 370:
+		// Negative codes mean the default: a layer has no ByLayer or
+		// ByBlock. Other values are kept, as for an entity.
+		l.Lineweight, l.Hairline = max(n, 0), n == 0
+	}
 }
 
 // style reads the common entity groups; it reports false for an entity
@@ -809,8 +852,24 @@ func (p *parser) entity(kind string, rec []pair) error {
 	case "LWPOLYLINE":
 		pl := &drawing.Polyline{Style: st}
 		var elev float64
+		var narrowest, widest float64 // of the vertices' widths
+		widths := 0
 		for _, g := range rec {
 			switch g.code {
+			case 40, 41:
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				if widths == 0 {
+					narrowest, widest = f, f
+				}
+				widths++
+				narrowest, widest = math.Min(narrowest, f), math.Max(widest, f)
+			case 43:
+				if pl.LineWidth, err = p.float(g); err != nil {
+					return err
+				}
 			case 38:
 				if elev, err = p.float(g); err != nil {
 					return err
@@ -845,6 +904,15 @@ func (p *parser) entity(kind string, rec []pair) error {
 				}
 			}
 		}
+		// Widths at the vertices, a start and an end at each and 0 where one
+		// is missing, count instead of the constant one.
+		if widths > 0 {
+			pl.LineWidth = 0
+			if narrowest == widest && widths == 2*len(pl.Vertices) {
+				pl.LineWidth = widest
+			}
+		}
+		pl.LineWidth = math.Max(pl.LineWidth, 0)
 		if !o.vertices(pl.Vertices, elev) {
 			return nil
 		}

@@ -88,6 +88,7 @@ func main() {
 - [type ConicGradient](<#ConicGradient>)
 - [type FillRule](<#FillRule>)
 - [type Filter](<#Filter>)
+  - [func (f Filter) Steps() ([]FilterStep, int)](<#Filter.Steps>)
 - [type FilterFunc](<#FilterFunc>)
   - [func Blur(sigma float64) FilterFunc](<#Blur>)
   - [func Brightness(a float64) FilterFunc](<#Brightness>)
@@ -100,6 +101,10 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type FilterStep](<#FilterStep>)
+- [type GradientTable](<#GradientTable>)
+  - [func NewGradientTable(stops []Stop, opt \*GradientTableOptions) \*GradientTable](<#NewGradientTable>)
+- [type GradientTableOptions](<#GradientTableOptions>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
@@ -140,8 +145,11 @@ func main() {
 - [type RadialGradient](<#RadialGradient>)
   - [func Radial(c Point, r float64, stops ...Stop) RadialGradient](<#Radial>)
 - [type Rasterizer](<#Rasterizer>)
+  - [func (z \*Rasterizer) PathBounds(p \*Path, m Affine, tol float64) (image.Rectangle, bool)](<#Rasterizer.PathBounds>)
   - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
   - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
+  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.Runs>)
+  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.StrokeRuns>)
 - [type Rect](<#Rect>)
   - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
   - [func (r Rect) Contains(p Point) bool](<#Rect.Contains>)
@@ -314,6 +322,15 @@ Then returns the transform that applies m first and n second.
 
 BlendMode is how drawing combines with what is already there: the Porter\-Duff operators and the blend modes of the W3C Compositing and Blending spec, which are the HTML canvas's globalCompositeOperation values and CSS's mix\-blend\-mode.
 
+Five of them, Src, SrcIn, SrcOut, DstIn and DstAtop, also clear what the shape doesn't cover, in all of the clip, as they do on an HTML canvas: FillRect with Src leaves nothing but that rectangle. To replace only the pixels of a rectangle, by a see\-through colour for example, clip to it and call Clear, which is also faster:
+
+```
+c.Save()
+c.ClipRect(r)
+c.Clear(color)
+c.Restore()
+```
+
 ```go
 type BlendMode uint8
 ```
@@ -323,14 +340,14 @@ type BlendMode uint8
 ```go
 const (
     SrcOver    BlendMode = iota // "source-over", the default
-    Src                         // "copy"
-    SrcIn                       // "source-in"
-    SrcOut                      // "source-out"
+    Src                         // "copy"; clears the rest of the clip
+    SrcIn                       // "source-in"; clears the rest of the clip
+    SrcOut                      // "source-out"; clears the rest of the clip
     SrcAtop                     // "source-atop"
     DstOver                     // "destination-over"
-    DstIn                       // "destination-in"
+    DstIn                       // "destination-in"; clears the rest of the clip
     DstOut                      // "destination-out"
-    DstAtop                     // "destination-atop"
+    DstAtop                     // "destination-atop"; clears the rest of the clip
     Xor                         // "xor"
     Plus                        // "lighter"
     Multiply                    // the rest are blend modes over source-over
@@ -351,6 +368,45 @@ const (
 )
 ```
 
+<details><summary>Example</summary>
+<p>
+
+Src clears the rest of the clip, so a clip and Clear replace the pixels of a rectangle.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+func main() {
+	c := gfx.NewSurface(3, 1)
+	c.Clear(gfx.RGB(255, 0, 0))
+	c.Save()
+	c.ClipRect(gfx.Rect{W: 1, H: 1})
+	c.Clear(gfx.RGBA(0, 0, 255, 128))
+	c.Restore()
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+
+	c.SetBlendMode(gfx.Src)
+	c.FillRect(gfx.Rect{W: 1, H: 1}, gfx.RGBA(0, 0, 255, 128))
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+}
+```
+
+#### Output
+
+```
+#0000ff80 #ff0000 #ff0000
+#0000ff80 #00000000 #00000000
+```
+
+</p>
+</details>
+
 <a name="Canvas"></a>
 ## type Canvas
 
@@ -369,6 +425,8 @@ type Canvas interface {
     // the layer at Restore.
     SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
     SetAlpha(float64)
+    // SetBlendMode sets how what is drawn from now on is put on what is
+    // there. Some modes clear all of the clip around it: see BlendMode.
     SetBlendMode(BlendMode)
     Transform() Affine
     SetTransform(Affine)
@@ -382,6 +440,8 @@ type Canvas interface {
     ClipPath(*Path)
     ResetClip()
 
+    // Clear replaces every pixel in the clip by the color, whatever the
+    // opacity and the blend mode.
     Clear(Color)
     FillRect(Rect, Paint)
     Fill(*Path, Paint)
@@ -588,6 +648,17 @@ Filter is a chain of filter functions applied in order, as in CSS's filter and b
 type Filter []FilterFunc
 ```
 
+<a name="Filter.Steps"></a>
+### func (Filter) Steps
+
+```go
+func (f Filter) Steps() ([]FilterStep, int)
+```
+
+Steps returns the steps of f that do something, in order, and how far in device pixels the filter can move content, at most MaxFilterReach. It is for running filters on another backend.
+
+Experimental: new in 0.5.
+
 <a name="FilterFunc"></a>
 ## type FilterFunc
 
@@ -697,6 +768,74 @@ func Sepia(a float64) FilterFunc
 ```
 
 Sepia is CSS sepia(): 1 is fully sepia.
+
+<a name="FilterStep"></a>
+## type FilterStep
+
+FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+
+Experimental: new in 0.5.
+
+```go
+type FilterStep struct {
+    Matrix *[20]float64 // as for ColorMatrix, or nil
+    Sigma  float64      // of a blur or a shadow
+    Pad    int          // the mirrored border that BackdropFilter adds for that blur
+    Shadow bool
+    Offset image.Point // of the shadow, in whole pixels
+    Color  Color       // of the shadow
+}
+```
+
+<a name="GradientTable"></a>
+## type GradientTable
+
+GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
+
+Experimental: new in 0.5.
+
+```go
+type GradientTable struct {
+    // Colors are the colours, with blue in the lowest byte, then green,
+    // red and alpha.
+    Colors [1024]uint32
+    // Fine is nil unless the gradient is dithered. Then the colour is that
+    // of this table: blue, green, red and alpha in 1/256 levels, to which
+    // the pixel's threshold is added. The thresholds repeat every four
+    // pixels; for the first four rows and columns of a surface they are
+    //
+    //	  8 136  40 168
+    //	200  72 232 104
+    //	 56 184  24 152
+    //	248 120 216  88
+    Fine *[1024][4]uint16
+}
+```
+
+<a name="NewGradientTable"></a>
+### func NewGradientTable
+
+```go
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable
+```
+
+NewGradientTable returns the colours of a gradient with these stops. A nil opt stands for a gradient that sets neither field. It returns nil when there are no stops, as such a gradient paints nothing.
+
+Experimental: new in 0.5.
+
+<a name="GradientTableOptions"></a>
+## type GradientTableOptions
+
+GradientTableOptions are the fields of a gradient, such as a [LinearGradient](<#LinearGradient>), that a GradientTable depends on besides the stops.
+
+Experimental: new in 0.5.
+
+```go
+type GradientTableOptions struct {
+    Unpremultiplied bool
+    Dither          bool
+}
+```
 
 <a name="Join"></a>
 ## type Join
@@ -1173,6 +1312,17 @@ true
 </p>
 </details>
 
+<a name="Rasterizer.PathBounds"></a>
+### func (\*Rasterizer) PathBounds
+
+```go
+func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle, bool)
+```
+
+PathBounds returns the device pixels around p under m, flattened as Runs does it: the box that Surface.BackdropFilter works on. It is false for a path with no lines.
+
+Experimental: new in 0.5.
+
 <a name="Rasterizer.Rasterize"></a>
 ### func (\*Rasterizer) Rasterize
 
@@ -1190,6 +1340,75 @@ func (z *Rasterizer) RasterizeClip(dst *Mask, p *Path, m Affine, tol float64, cl
 ```
 
 RasterizeClip is RasterizeMaskClip writing into dst, reusing dst and the Rasterizer's buffers as Rasterize does.
+
+<a name="Rasterizer.Runs"></a>
+### func (\*Rasterizer) Runs
+
+```go
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
+```
+
+Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as it is found instead of painting it. It is for canvases that paint elsewhere, such as on a GPU, and treat the inside of a shape and its edges differently.
+
+m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels of the whole target and clip the part to paint, such as the damaged area. The coverages are exactly those with which a Surface that has these bounds fills p under this clip rectangle, so a pixel does not depend on clip. Under other bounds, and from RasterizeClip, it can differ by float rounding when p reaches out of them: by a level, or more for coordinates in the trillions. Without antialiasing a Surface fills the pixels with a coverage of 128 or more. There is no limit on the size of p; scratch memory grows with the width of its part inside bounds times the height of its part inside clip.
+
+Each call of f describes the pixels x0 to x1\-1 of row y. A nil cov means that p covers all of them fully; otherwise cov holds the coverage of each, from 1 to 254. Runs are as long as they can be and come top to bottom and left to right; pixels without coverage are left out. cov is valid only until f returns, and f must neither change it nor use z.
+
+The result is false if p has no line at all, not even outside of clip, such as a path of moves. A Surface then paints nothing, also in the blend modes that clear what a shape doesn't cover. A path with lines but no area, such as a single straight one, gives true, though f is not called.
+
+Runs allocates nothing once z's buffers have grown.
+
+Experimental: new in 0.5.
+
+<details><summary>Example</summary>
+<p>
+
+Runs gives the edges of a shape as coverage and its inside as plain stretches of pixels.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+func main() {
+	var z gfx.Rasterizer
+	p := gfx.NewPath().Rect(gfx.Rect{X: 1.5, Y: 0, W: 100, H: 2})
+	window := image.Rect(0, 0, 1000, 1000)
+	z.Runs(p, gfx.Identity, 0, window, window, func(y, x0, x1 int, cov []uint8) {
+		fmt.Println(y, x0, x1, cov)
+	})
+}
+```
+
+#### Output
+
+```
+0 1 2 [128]
+0 2 101 []
+0 101 102 [128]
+1 1 2 [128]
+1 2 101 []
+1 101 102 [128]
+```
+
+</p>
+</details>
+
+<a name="Rasterizer.StrokeRuns"></a>
+### func (\*Rasterizer) StrokeRuns
+
+```go
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
+```
+
+StrokeRuns is Runs for the outline that Surface.Stroke paints along p with style st. Unlike Runs it allocates, to build the outline.
+
+Experimental: new in 0.5.
 
 <a name="Rect"></a>
 ## type Rect

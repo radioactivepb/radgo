@@ -1,6 +1,9 @@
 package shape
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Feature flags for the map builder (HarfBuzz's hb_ot_map_feature_flags_t).
 const (
@@ -24,6 +27,11 @@ const (
 	globalShift = 31
 	globalMask  = 1 << globalShift
 )
+
+// maxPlanLookups bounds the lookup numbers read from the features of one
+// table to make a plan, as HarfBuzz's HB_MAX_LOOKUP_VISIT_COUNT does: a
+// font can give each of thousands of features the same long list.
+const maxPlanLookups = 35000
 
 type pauseFunc func(p *plan, f *Font, b *buffer) bool
 
@@ -118,6 +126,16 @@ type mapBuilder struct {
 	features     []featureInfo
 	stages       [2][]stageInfo
 	currentStage [2]int
+	// langFeatures is featuresMap of the chosen language system of each
+	// table, made once.
+	langFeatures [2]map[uint32]int
+
+	// visitLimit is the most lookup numbers compile reads from each
+	// table's features, visits how many it read, and cut reports that it
+	// left some out.
+	visitLimit int
+	visits     [2]int
+	cut        bool
 }
 
 func (mb *mapBuilder) table(i int) *layoutTable {
@@ -154,9 +172,18 @@ func (mb *mapBuilder) addPause(table int, fn pauseFunc) {
 func (mb *mapBuilder) addGSUBPause(fn pauseFunc) { mb.addPause(0, fn) }
 func (mb *mapBuilder) addGPOSPause(fn pauseFunc) { mb.addPause(1, fn) }
 
+// tableFeatures maps the features that the chosen language system of
+// table t lists to their indices.
+func (mb *mapBuilder) tableFeatures(t int) map[uint32]int {
+	if tb := mb.table(t); tb != nil && mb.langFeatures[t] == nil {
+		mb.langFeatures[t] = tb.featuresMap(mb.scriptIndex[t], mb.langIndex[t])
+	}
+	return mb.langFeatures[t]
+}
+
 func (mb *mapBuilder) hasFeature(tag uint32) bool {
 	for t := 0; t < 2; t++ {
-		if mb.table(t).hasFeature(mb.scriptIndex[t], mb.langIndex[t], tag) {
+		if _, ok := mb.tableFeatures(t)[tag]; ok {
 			return true
 		}
 	}
@@ -218,12 +245,7 @@ func (mb *mapBuilder) compile(m *otMap) {
 		fs = fs[:j+1]
 	}
 
-	var featureIndices [2]map[uint32]int
-	for t := 0; t < 2; t++ {
-		if tb := mb.table(t); tb != nil {
-			featureIndices[t] = tb.featuresMap(mb.scriptIndex[t], mb.langIndex[t])
-		}
-	}
+	featureIndices := [2]map[uint32]int{mb.tableFeatures(0), mb.tableFeatures(1)}
 
 	nextBit := uint(4) // after HarfBuzz's three glyph flag bits
 	for i := range fs {
@@ -300,16 +322,36 @@ func (mb *mapBuilder) compile(m *otMap) {
 		lookups := m.lookups[t][:0]
 		stageIndex := 0
 		last := 0
+		// at[i] is 1 + where lookup i last went into lookups. Past last,
+		// it is in this stage already: features that share a lookup are
+		// merged as they come, so that repeats never pile up.
+		at := make([]int32, tb.numLookups())
 		addLookups := func(fi int, mask uint32, zwnj, zwj, random, perSyl bool, tag uint32) {
 			var rshift uint8 = 0xFF
 			if random {
 				rshift = uint8(ctz(mask))
 			}
-			for _, li := range tb.featureLookups(fi) {
-				if li >= tb.numLookups() {
+			list := tb.featureLookups(fi)
+			for j := 0; j < len(list); j += 2 {
+				if mb.visits[t] >= mb.visitLimit {
+					mb.cut = true
+					break
+				}
+				mb.visits[t]++
+				li := int(list.u16(j))
+				if li >= len(at) {
+					continue
+				}
+				if k := int(at[li]) - 1; k >= last {
+					l := &lookups[k]
+					l.mask |= mask
+					l.randomShift = min(l.randomShift, rshift)
+					l.autoZWNJ = l.autoZWNJ && zwnj
+					l.autoZWJ = l.autoZWJ && zwj
 					continue
 				}
 				lookups = append(lookups, lookupMap{li, mask, zwnj, zwj, rshift, perSyl, tag})
+				at[li] = int32(len(lookups))
 			}
 		}
 		for stage := 0; stage < mb.currentStage[t]; stage++ {
@@ -321,30 +363,15 @@ func (mb *mapBuilder) compile(m *otMap) {
 					addLookups(f.index[t], f.mask, f.autoZWNJ, f.autoZWJ, f.random, f.perSyllable, f.tag)
 				}
 			}
-			if last+1 < len(lookups) {
-				sub := lookups[last:]
-				sort.SliceStable(sub, func(i, j int) bool { return sub[i].index < sub[j].index })
-				j := last
-				for i := j + 1; i < len(lookups); i++ {
-					if lookups[i].index != lookups[j].index {
-						j++
-						lookups[j] = lookups[i]
-					} else {
-						lookups[j].mask |= lookups[i].mask
-						lookups[j].randomShift = min(lookups[j].randomShift, lookups[i].randomShift)
-						lookups[j].autoZWNJ = lookups[j].autoZWNJ && lookups[i].autoZWNJ
-						lookups[j].autoZWJ = lookups[j].autoZWJ && lookups[i].autoZWJ
-					}
-				}
-				lookups = lookups[:j+1]
-			}
+			slices.SortFunc(lookups[last:], func(a, b lookupMap) int { return a.index - b.index })
 			last = len(lookups)
 			if stageIndex < len(mb.stages[t]) && mb.stages[t][stageIndex].index == stage {
 				m.stages[t] = append(m.stages[t], stageMap{last, mb.stages[t][stageIndex].pause})
 				stageIndex++
 			}
 		}
-		m.lookups[t] = lookups
+		// The plan is cached: it keeps no more than it holds.
+		m.lookups[t] = append(make([]lookupMap, 0, len(lookups)), lookups...)
 	}
 }
 

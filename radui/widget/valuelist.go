@@ -144,6 +144,7 @@ type ListOf[T comparable] struct {
 
 	items []T
 	label func(T) string
+	sets  int           // counts the calls of SetItems, InsertItems and RemoveItems
 	bound bindSlot[[]T] // BindItems
 }
 
@@ -178,6 +179,31 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	}
 	l.List.moveHook = func(rows []int, to int) {
 		l.items = MoveRows(l.items, rows, to)
+	}
+	// An OnMove of the embedded List may set the items in yet another
+	// order (SetItems): the moved items are selected where they are then.
+	l.List.followHook = func(rows []int, _, start int) func() (int, bool) {
+		was, sets := slices.Clone(l.items), l.sets // moveHook has moved them
+		return func() (int, bool) {
+			if l.sets == sets {
+				// By row. Comparing the items to find out would panic on
+				// some, such as slices in a ListOf[any].
+				return 0, false
+			}
+			now := rowsNow(was, l.items)
+			at := make([]int, len(rows))
+			for k := range at {
+				if at[k] = now(start + k); at[k] < 0 {
+					return 0, false // new values: by row
+				}
+			}
+			clear(l.List.selected)
+			for _, i := range at {
+				l.List.selected[i] = true
+			}
+			l.List.cursor, l.List.anchor = at[0], at[0]
+			return at[0], true
+		}
 	}
 	l.List.movedHook = func(rows []int, to int) {
 		l.bound.report(slices.Clone(l.items), func() []T { return slices.Clone(l.items) }, func(items []T) {
@@ -218,6 +244,10 @@ func (l *ListOf[T]) Item(i int) T {
 // changes nothing, and a list without Multi never ends up with more than
 // one selected row. Values that are not equal to themselves (a float
 // NaN) never match, so they lose their selection.
+//
+// A drag of the list's rows goes on with the same items, told apart the
+// same way. It moves nothing if the pressed item of a reorder is gone,
+// and no longer reorders if all the items of a drag of OnDragStart are.
 func (l *ListOf[T]) SetItems(items []T) {
 	type occ struct {
 		v T
@@ -245,6 +275,8 @@ func (l *ListOf[T]) SetItems(items []T) {
 	cur, hasCur := at(l.List.cursor)
 	anc, hasAnc := at(l.List.anchor)
 
+	was := l.items
+	l.sets++
 	l.items = append([]T(nil), items...)
 	clear(l.List.selected)
 	clear(seen)
@@ -284,7 +316,27 @@ func (l *ListOf[T]) SetItems(items []T) {
 		anchor = cursor
 	}
 	l.List.cursor, l.List.anchor = cursor, anchor
-	l.List.SetCount(len(l.items))
+	var now func(int) int
+	editing := l.List.rename.field != nil
+	if editing || l.List.rename.slowRow >= 0 || l.List.holdsRows() {
+		now = rowsNow(was, l.items)
+	}
+	if editing {
+		// The rename follows its item, or ends with it.
+		if row := now(l.List.rename.row); row < 0 {
+			l.List.EndEdit(false)
+		} else {
+			l.List.rename.row = row
+		}
+	}
+	if row := l.List.rename.slowRow; row >= 0 && now(row) != row {
+		l.List.cancelSlowEdit() // the click was on another item's row
+		l.List.rename.slowRow = -1
+	}
+	l.List.replaceRows(len(l.items), now)
+	if l.List.rename.field != nil {
+		l.List.placeEditor()
+	}
 }
 
 // BindItems keeps the list's items and v in step until unbind: the list
@@ -315,6 +367,7 @@ func (l *ListOf[T]) InsertItems(at int, items ...T) {
 		return
 	}
 	at = min(max(at, 0), len(l.items))
+	l.sets++
 	l.items = slices.Insert(l.items, at, items...)
 	l.List.InsertRows(at, len(items))
 }
@@ -331,6 +384,7 @@ func (l *ListOf[T]) RemoveItems(at, n int) {
 	if n <= 0 {
 		return
 	}
+	l.sets++
 	l.items = slices.Delete(l.items, at, at+n)
 	l.List.RemoveRows(at, n)
 }

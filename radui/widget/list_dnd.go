@@ -24,8 +24,10 @@ const springDelay = 700 * time.Millisecond
 type listDnd struct {
 	pressX   float64 // where the press was, x
 	outRows  []int   // the rows of the drag this list started, while it runs
+	outDrag  *Drag   // the drag of outRows
 	show     bool    // a drop indicator is shown
 	at       DropAt  // where
+	held     heldDrop
 	indent   float64 // the gap line's indent (a Tree's depth)
 	spring   int     // the row a closed node waits to open on, or -1
 	unSpring func()  // cancels its timer
@@ -44,39 +46,58 @@ func (l *List) beginDragOut(pos gfx.Point) bool {
 	}
 	if !l.selected[l.pressRow] {
 		l.pick(l.pressRow, 0, false)
+		if l.pressRow < 0 {
+			return true // OnSelect changed the rows: no drag (#324)
+		}
 	}
 	rows := l.moved(l.pressRow)
+	// What the drag takes is read before OnDragStart, which may change
+	// the rows too; outRows follows them (#324).
+	var items any = rows
+	if l.dragItemsHook != nil {
+		items = l.dragItemsHook(rows)
+	}
+	label, count := l.dragLabel(rows[0]), len(rows)
+	oldRows, oldDrag := l.dnd.outRows, l.dnd.outDrag
+	l.dnd.outRows = rows
 	d := l.OnDragStart(rows)
+	now := l.dnd.outRows
+	if len(now) != len(rows) || len(now) > 0 && &now[0] != &rows[0] {
+		// The rows changed: an earlier drag's no longer name its
+		// items, so it no longer reorders.
+		oldRows = nil
+	}
+	rows, l.dnd.outRows = now, oldRows
 	r := l.Root()
 	if d == nil || r == nil {
-		return false
+		return l.pressRow < 0 // nothing left to reorder
 	}
 	if d.Source == nil {
 		d.Source = l.self
 	}
 	if d.Items == nil {
-		d.Items = rows
-		if l.dragItemsHook != nil {
-			d.Items = l.dragItemsHook(rows)
-		}
+		d.Items = items
 	}
 	if d.Count == 0 {
-		d.Count = len(rows)
+		d.Count = count
 	}
 	if d.Label == "" {
-		d.Label = l.dragLabel(rows[0])
+		d.Label = label
 	}
-	l.dnd.outRows = rows
+	l.dnd.outRows, l.dnd.outDrag = rows, d
 	end := d.endHook
 	d.endHook = func() {
-		l.dnd.outRows = nil
+		// Not the rows of the drag that BeginDrag ends this one for.
+		if l.dnd.outDrag == d {
+			l.dnd.outRows, l.dnd.outDrag = nil, nil
+		}
 		if end != nil {
 			end()
 		}
 	}
 	if !r.BeginDrag(d) {
-		l.dnd.outRows = nil
-		return false
+		l.dnd.outRows, l.dnd.outDrag = oldRows, oldDrag
+		return l.pressRow < 0
 	}
 	return true
 }
@@ -116,6 +137,15 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 			return window.DragMove, true
 		}
 		return window.DragNone, false
+	}
+	if h := l.dnd.held; d != nil && h.d == d {
+		// Let go earlier: where it was let go, not what is at pos now.
+		if !h.gone {
+			if act, reorder := ask(h.at); act != window.DragNone {
+				return h.at, act, reorder
+			}
+		}
+		return DropAt{}, window.DragNone, false
 	}
 	y := pos.Y + l.s.off.Y
 	i := l.rowAt(pos)
@@ -187,7 +217,7 @@ func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction) {
 	if reorder {
 		rows := l.dnd.outRows
 		l.dnd.outRows = nil
-		l.move(rows, at.Index)
+		l.move(rows, min(at.Index, l.count)) // OnDragOver may remove rows
 		return
 	}
 	if l.OnDrop != nil {
@@ -205,12 +235,20 @@ func (l *List) hideDrop() {
 // paintDrop draws the drop indicator: a ring around the row a drop goes
 // onto, or a line in the gap it goes into.
 func (l *List) paintDrop(p *Painter) {
-	if !l.dnd.show {
+	at, show := l.dnd.held.shown(l.dnd.at, l.dnd.show)
+	if !show {
 		return
+	}
+	indent := l.dnd.indent
+	if !l.dnd.show {
+		indent = 0
+		if l.dropIndentHook != nil && !at.On {
+			indent = l.dropIndentHook(at.Index)
+		}
 	}
 	t := p.Theme
 	sh, sr := l.stickyRow()
-	if at := l.dnd.at; at.On && at.Index < l.count {
+	if at.On && at.Index < l.count {
 		y, h := l.rowSpan(at.Index)
 		y -= l.s.off.Y
 		if at.Index == sh {
@@ -221,15 +259,15 @@ func (l *List) paintDrop(p *Painter) {
 		p.StrokeRound(r, 3, 2, t.Accent)
 		return
 	}
-	y := l.rowTop(l.dnd.at.Index) - l.s.off.Y
+	y := l.rowTop(at.Index) - l.s.off.Y
 	if sh >= 0 && y < sr.Y+sr.H {
 		y = sr.Y + sr.H // a gap under the pinned header: show it at its edge
 	}
 	y = clamp(y, 1, l.rect.H-1)
-	x0, x1 := 4+l.dnd.indent, l.rect.W-4
+	x0, x1 := 4+indent, l.rect.W-4
 	dot := x0 + 1
 	if l.rtl() {
-		x0, x1 = 4, l.rect.W-4-l.dnd.indent
+		x0, x1 = 4, l.rect.W-4-indent
 		dot = x1 - 1
 	}
 	if x1 > x0 {

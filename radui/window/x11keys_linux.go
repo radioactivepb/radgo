@@ -168,11 +168,22 @@ func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
 	shift := state&x11Shift != 0
 	lock := state&x11Lock != 0
 	switch {
-	case k.num != 0 && state&k.num != 0 && x11Keypad(b):
-		if shift || (lock && k.shiftLk) {
+	case x11Keypad(b):
+		// XKB's type KEYPAD: Num Lock types, and Shift turns that off but
+		// does not type by itself. (The core protocol's rule would.)
+		if k.num == 0 || state&k.num == 0 || shift || (lock && k.shiftLk) {
 			return a
 		}
 		return b
+	case x11KeypadNav(a) && a != b:
+		// A keypad key whose second keysym is no keypad one: the decimal
+		// key of the French (OSS, BÉPO) and other layouts, KP_Delete and
+		// "." or ",". XKB's type FOUR_LEVEL_MIXED_KEYPAD: Num Lock or
+		// Shift gives the second, both together the first.
+		if (k.num != 0 && state&k.num != 0) != (shift || (lock && k.shiftLk)) {
+			return b
+		}
+		return a
 	case !shift && !lock:
 		return a
 	case !shift && lock && !k.shiftLk:
@@ -185,6 +196,10 @@ func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
 }
 
 func x11Keypad(s uint32) bool { return s >= 0xff80 && s <= 0xffbd }
+
+// x11KeypadNav reports the keypad's keysyms without Num Lock, KP_Home to
+// KP_Delete.
+func x11KeypadNav(s uint32) bool { return s >= 0xff95 && s <= 0xff9f }
 
 // x11Lower is the lower-case keysym of a letter, or sym.
 func x11Lower(sym uint32) uint32 {

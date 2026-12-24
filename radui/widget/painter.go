@@ -5,6 +5,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Painter draws widgets. Coordinates are logical pixels in the widget's
@@ -174,6 +175,16 @@ func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color) {
 	o := m.Apply(gfx.Pt(r.X, r.Y))
 	w, h := int(math.Round(r.W*m.A)), int(math.Round(r.H*m.D))
 	k := shadowKey{w: w, h: h, rad: int(math.Round(rad * m.A * 4)), blur: int(math.Round(blur * m.A * 4))}
+	x, y := int(math.Round(o.X)), int(math.Round(o.Y+blur/3*m.D))
+	if _, ok := p.Canvas.(window.FrameCanvas); ok {
+		// The graphics card blurs, and keeps, shadows itself.
+		p.path.Reset()
+		p.path.RoundRect(gfx.Rect{X: float64(x), Y: float64(y), W: float64(w), H: float64(h)}, min(float64(k.rad)/4, float64(w)/2, float64(h)/2))
+		p.Canvas.SetTransform(gfx.Identity)
+		p.Canvas.DrawShadow(&p.path, gfx.Point{}, float64(k.blur)/4, c)
+		p.Canvas.SetTransform(m)
+		return
+	}
 	mask := p.shadows.get(k)
 	if mask == nil {
 		var path gfx.Path
@@ -181,7 +192,7 @@ func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color) {
 		mask = gfx.BlurMask(gfx.RasterizeMask(&path, gfx.Identity, 0), float64(k.blur)/8)
 		p.shadows.put(k, mask)
 	}
-	p.Canvas.DrawMask(mask, int(math.Round(o.X)), int(math.Round(o.Y+blur/3*m.D)), c)
+	p.Canvas.DrawMask(mask, x, y, c)
 }
 
 // shadowBounds returns what Shadow(r, rad, blur, c) may draw on at the

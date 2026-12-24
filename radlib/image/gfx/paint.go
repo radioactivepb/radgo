@@ -91,10 +91,26 @@ func (Pattern) isPaint()        {}
 // lutN is the number of colours a gradient is resolved to.
 const lutN = 1024
 
-// gradLUT is a gradient resolved to lutN premultiplied colours.
-type gradLUT struct {
-	c [lutN]uint32     // packed B, G, R, A
-	d *[lutN][4]uint16 // B, G, R, A in 1/256 levels, when dithered
+// GradientTable holds the premultiplied colours that a gradient is painted
+// with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
+// canvases that paint elsewhere, such as on a GPU, and are to look the
+// same as a Surface.
+//
+// Experimental: new in 0.5.
+type GradientTable struct {
+	// Colors are the colours, with blue in the lowest byte, then green,
+	// red and alpha.
+	Colors [1024]uint32
+	// Fine is nil unless the gradient is dithered. Then the colour is that
+	// of this table: blue, green, red and alpha in 1/256 levels, to which
+	// the pixel's threshold is added. The thresholds repeat every four
+	// pixels; for the first four rows and columns of a surface they are
+	//
+	//	  8 136  40 168
+	//	200  72 232 104
+	//	 56 184  24 152
+	//	248 120 216  88
+	Fine *[1024][4]uint16
 }
 
 // bayer4 is the 4×4 ordered-dither threshold matrix, in 1/256 levels.
@@ -106,12 +122,12 @@ var bayer4 = [4][4]uint32{
 }
 
 // at returns the colour at t in [0, 1] for device pixel (x, y).
-func (l *gradLUT) at(t float64, x, y int) uint32 {
+func (l *GradientTable) at(t float64, x, y int) uint32 {
 	i := lutIndex(t)
-	if l.d == nil {
-		return l.c[i]
+	if l.Fine == nil {
+		return l.Colors[i]
 	}
-	v := &l.d[i]
+	v := &l.Fine[i]
 	th := bayer4[y&3][x&3]
 	a := min(255, (uint32(v[3])+th)>>8)
 	b := min(a, (uint32(v[0])+th)>>8)
@@ -120,9 +136,25 @@ func (l *gradLUT) at(t float64, x, y int) uint32 {
 	return b | g<<8 | r<<16 | a<<24
 }
 
-// gradientLUT resolves stops to lutN premultiplied colours. It returns
-// nil when the gradient paints nothing.
-func gradientLUT(stops []Stop, unpremul, dither bool) *gradLUT {
+// GradientTableOptions are the fields of a gradient, such as a
+// [LinearGradient], that a GradientTable depends on besides the stops.
+//
+// Experimental: new in 0.5.
+type GradientTableOptions struct {
+	Unpremultiplied bool
+	Dither          bool
+}
+
+// NewGradientTable returns the colours of a gradient with these stops. A nil
+// opt stands for a gradient that sets neither field. It returns nil when
+// there are no stops, as such a gradient paints nothing.
+//
+// Experimental: new in 0.5.
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable {
+	var set GradientTableOptions
+	if opt != nil {
+		set = *opt
+	}
 	if len(stops) == 0 {
 		return nil
 	}
@@ -144,18 +176,18 @@ func gradientLUT(stops []Stop, unpremul, dither bool) *gradLUT {
 	col := make([]rgba, len(stops))
 	for i, s := range stops {
 		c := rgba{float64(s.Color.R), float64(s.Color.G), float64(s.Color.B), float64(s.Color.A)}
-		if !unpremul {
+		if !set.Unpremultiplied {
 			a := c[3] / 255
 			c[0], c[1], c[2] = c[0]*a, c[1]*a, c[2]*a
 		}
 		col[i] = c
 	}
-	lut := new(gradLUT)
-	if dither {
-		lut.d = new([lutN][4]uint16)
+	lut := new(GradientTable)
+	if set.Dither {
+		lut.Fine = new([lutN][4]uint16)
 	}
 	j := 0 // stops[j] is the last stop at or before t
-	for i := range lut.c {
+	for i := range lut.Colors {
 		t := float64(i) / (lutN - 1)
 		for j+1 < len(off) && off[j+1] <= t {
 			j++
@@ -172,18 +204,18 @@ func gradientLUT(stops []Stop, unpremul, dither bool) *gradLUT {
 				c[k] = col[j][k] + (col[j+1][k]-col[j][k])*f
 			}
 		}
-		if unpremul {
+		if set.Unpremultiplied {
 			a := c[3] / 255
 			c[0], c[1], c[2] = c[0]*a, c[1]*a, c[2]*a
 		}
 		r, g, b, a := uint32(c[0]+0.5), uint32(c[1]+0.5), uint32(c[2]+0.5), uint32(c[3]+0.5)
 		r, g, b = min(r, a), min(g, a), min(b, a)
-		lut.c[i] = b | g<<8 | r<<16 | a<<24
-		if lut.d != nil {
+		lut.Colors[i] = b | g<<8 | r<<16 | a<<24
+		if lut.Fine != nil {
 			// The thresholds average 128/256, so a pixel's mean is the
 			// exact value.
 			q := func(v float64) uint16 { return uint16(min(65535, math.Round(v*256))) }
-			lut.d[i] = [4]uint16{q(c[2]), q(c[1]), q(c[0]), q(c[3])}
+			lut.Fine[i] = [4]uint16{q(c[2]), q(c[1]), q(c[0]), q(c[3])}
 		}
 	}
 	return lut
@@ -230,7 +262,7 @@ func putOver(d []byte, src uint32, k uint8) {
 
 // linearPainter: t is affine in device coordinates, t = ax*x + ay*y + c.
 type linearPainter struct {
-	lut       *gradLUT
+	lut       *GradientTable
 	ax, ay, c float64
 	spread    Spread
 }
@@ -254,7 +286,7 @@ func (p *linearPainter) span(s *Surface, x, y int, cov []uint8) {
 // radialPainter solves the two-circle equation per pixel in gradient
 // space.
 type radialPainter struct {
-	lut    *gradLUT
+	lut    *GradientTable
 	inv    Affine // device to gradient space
 	c0     Point
 	r0, dr float64
@@ -316,7 +348,7 @@ func (p *radialPainter) span(s *Surface, x, y int, cov []uint8) {
 }
 
 type conicPainter struct {
-	lut    *gradLUT
+	lut    *GradientTable
 	inv    Affine
 	center Point
 	angle  float64
@@ -447,7 +479,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if !(l2 > 0) || math.IsInf(l2, 0) {
 			return nil
 		}
-		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil {
 			return nil
 		}
@@ -464,7 +496,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if g.R0 < 0 || g.R1 < 0 || (g.C0 == g.C1 && g.R0 == g.R1) || !finite(g.C0) || !finite(g.C1) {
 			return nil
 		}
-		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil {
 			return nil
 		}
@@ -472,7 +504,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		dr := g.R1 - g.R0
 		return &radialPainter{lut: lut, inv: inv, c0: g.C0, r0: g.R0, dr: dr, cd: cd, a: cd.Dot(cd) - dr*dr, spread: g.Spread}
 	case ConicGradient:
-		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil || !finite(g.Center) {
 			return nil
 		}

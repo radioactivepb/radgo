@@ -3,6 +3,7 @@ package svg
 import (
 	"math"
 	"strings"
+	"sync"
 
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
@@ -38,7 +39,7 @@ var presentation = map[string]bool{
 	"stroke-width": true, "text-anchor": true, "text-decoration": true,
 	"text-rendering": true, "transform-origin": true, "unicode-bidi": true,
 	"vector-effect": true, "visibility": true, "white-space": true, "word-spacing": true,
-	"writing-mode": true, "text-orientation": true,
+	"writing-mode": true,
 }
 
 // styler computes element styles with the CSS cascade.
@@ -52,9 +53,18 @@ type styleKey struct {
 	parent *cascade.Style
 }
 
+// svgProperties are the standard properties, with the names that SVG 1.1
+// gave the writing modes.
+var svgProperties = sync.OnceValue(func() *property.Registry {
+	r := property.NewRegistry(property.Standard())
+	p := property.Standard().Lookup("writing-mode")
+	r.Add(property.NewProperty(p.Name, p.Syntax().String()+" | lr | lr-tb | rl | rl-tb | tb | tb-rl", p.Initial, p.Inherited))
+	return r
+})
+
 // newStyler collects the document's style sheets.
 func newStyler(root *Element, opts *Options) *styler {
-	c := cascade.New(nil)
+	c := cascade.New(svgProperties())
 	c.Add(cascade.NewSheet(uaSheet, cascade.UserAgent))
 	if opts != nil {
 		c.Add(opts.Sheets...)

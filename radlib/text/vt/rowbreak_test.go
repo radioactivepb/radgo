@@ -73,6 +73,66 @@ func TestBashRowBreakInWrappedPrompt(t *testing.T) {
 	}
 }
 
+// What bash 5.3.15 wrote in the same way, in cases where more than one of the
+// line's logical lines, or its start in the history, has to be known.
+func TestBashRowsOfTheLine(t *testing.T) {
+	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	const line = "echo unfinished input line that is typed and not sent"
+	up := func(n int) string { return "\r\x1b[K\r" + strings.Repeat("\x1b[A\x1b[K\r", n) }
+	for _, c := range []struct {
+		name                  string
+		narrow, rows          int
+		typed, narrower, back string // the drawings at each size
+	}{
+		{
+			"taller than the window", 12, 6, line,
+			"\r\x1b[K\r\x1b[H\x1b[2J" + prompt + "echo unfinis\r\n\rhed input line that is typed and not sent",
+			up(10) + prompt + line,
+		},
+		{
+			"several lines", 31, 40, "echo unfinished input line that\r\n\recho $f",
+			up(1) + prompt + "echo unfinished input\r\n\r line that\r\n\recho $f",
+			up(4) + prompt + "echo unfinished input line that\r\n\recho $f",
+		},
+		{
+			"several lines, one empty", 31, 40, "echo unfinished input line that\r\n\r\n\recho $f",
+			up(2) + prompt + "echo unfinished input\r\n\r line that\r\n\r\n\recho $f",
+			up(5) + prompt + "echo unfinished input line that\r\n\r\n\recho $f",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := vt.NewScreen(127, c.rows, &vt.Options{Scrollback: 100})
+			s.PtySized(127)
+			for i := range 20 {
+				fmt.Fprintf(s, "out%d\r\n", i+10)
+			}
+			s.Write([]byte("\x1b[?2004h" + prompt + c.typed))
+			s.SetShellEditing(true)
+			for range 3 {
+				s.Resize(c.narrow, c.rows)
+				s.PtySized(c.narrow)
+				s.Write([]byte(c.narrower))
+				s.Resize(127, c.rows)
+				s.PtySized(127)
+				s.Write([]byte(c.back))
+			}
+			var all []string
+			for n := s.FirstLine(); n <= s.LastLine(); n++ {
+				var b strings.Builder
+				for _, c := range s.AbsLine(n) {
+					b.WriteString(s.CellText(c))
+				}
+				all = append(all, strings.TrimRight(b.String(), " "))
+			}
+			for i := range 20 {
+				if want := fmt.Sprintf("out%d", i+10); i >= len(all) || all[i] != want {
+					t.Fatalf("no %s in\n%s", want, strings.Join(all, "\n"))
+				}
+			}
+		})
+	}
+}
+
 // What counts as readline's break and what does not.
 func TestRowBreak(t *testing.T) {
 	const at = "\x1b[?2004h$ "
@@ -93,6 +153,7 @@ func TestRowBreak(t *testing.T) {
 		{"moved before the line break", at + "12345678\r\x1b[A\n\rnext", false},
 		{"a command's output", at + "\x1b[?2004l\r1234567890\r\n\rnext", false},
 		{"the alternate screen", at + "\x1b[?1049h\x1b[H1234567890\r\n\rnext", false},
+		{"a line of output, a full one after it", at + "\r\n1234567890\r\n\rnext", false},
 		{"a scroll region", at + "\x1b[1;2r1234567890\r\n\rnext", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

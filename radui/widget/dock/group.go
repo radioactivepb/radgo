@@ -181,6 +181,9 @@ func (g *groupView) openMenu() {
 	var items []*widget.MenuItem
 	items = append(items, d.floatItem(id)...)
 	items = append(items, d.windowItem(id)...)
+	if f := d.m.floatOf(g.n); f != nil {
+		items = append(items, d.frameItems(f)...)
+	}
 	for _, s := range []Side{Start, End, Top, Bottom} {
 		s := s
 		items = append(items, &widget.MenuItem{Label: fmt.Sprintf(d.str("Move to %s"), titleSide(s)), Action: func() { d.moveToEdge(id, s) }})

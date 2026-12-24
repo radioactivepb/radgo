@@ -52,12 +52,29 @@
 // it is shown again; while the dock's window shows a modal dialog they
 // take no input.
 //
-// Floating needs a window.Window host: elsewhere Float reports false and
-// a Layout's floating panels are docked. Dragging a tab out floats it
+// A floating window needs a window.Window host: elsewhere, unless
+// Options.InWindowFloat is set, Float reports false and a Layout's
+// floating panels are docked. Dragging a tab out floats it
 // only where the platform tells a drop from a cancel (see
 // widget.Drag.DroppedOutside); Wayland compositors that do not report a
 // drop on nothing leave the menu as the way to float. Options.NoFloat
 // and Panel.NoFloat keep panels docked.
+//
+// # Floating inside the window
+//
+// An app without a window system to ask for windows (a framebuffer app,
+// a test host) can set Options.InWindowFloat. A floating panel is then
+// drawn over the dock, inside it: it has a title bar, a close button and
+// a corner to resize it, holds tab groups and splits as a floating
+// window does, and stacks above the panels that floated before it. A
+// press on it, or the focus moving into it, brings it to the front. The
+// keyboard does all of this: Tab reaches the title bar and the corner,
+// where the arrow keys (with Shift, in larger steps) move and resize the
+// panel; Enter on the title bar opens its menu, and the group menu has
+// the same Move Window and Resize Window commands beside Dock. F6 goes
+// through its groups after the docked ones. Layout keeps each place
+// (Float.Inside). There is nothing to drag a tab out of, so Float in the
+// group's menu, or Dock.Float, is how a panel starts to float.
 //
 // # Status
 //

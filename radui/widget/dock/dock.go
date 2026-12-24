@@ -38,6 +38,9 @@ type Panel struct {
 // center widget, and lets the user move them. Make one with New; use it
 // from the UI goroutine.
 //
+// Panels float in windows of their own, or inside the dock's window
+// with Options.InWindowFloat where there are no windows to open.
+//
 // A panel moves by dragging its tab, or a whole group by its grip (the
 // handle at the start of the group's header), onto a group's tab strip
 // (a tab, at the gap under the pointer), onto a group's body (its middle
@@ -80,6 +83,8 @@ type Dock struct {
 	retryGen    int
 	trying      *floatWin                     // the float floatPanels opens
 	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
+	lastInside  map[string]FloatRect          // and its place inside the window
+	seenFocus   widget.Widget                 // the focus watchFocus saw last
 	home        *widget.Root                  // the Root the Dock joined last
 }
 
@@ -88,7 +93,8 @@ type Dock struct {
 // empty, too long or repeated ID, or a def that SetLayout would refuse.
 func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def),
-		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{}}
+		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{},
+		lastInside: map[string]FloatRect{}}
 	if opt != nil {
 		d.opt = *opt
 	}
@@ -193,6 +199,7 @@ func (d *Dock) Show(id string) bool {
 			f.active = id
 			if fv := d.floats[f]; fv != nil {
 				fv.setTitle(d)
+				d.raise(f)
 			}
 		}
 		if g.sel != id {
@@ -341,13 +348,25 @@ func (d *Dock) rebuild() {
 	d.groups = map[*node]*groupView{}
 	d.splits = map[*node]*widget.Panes{}
 	d.tree = d.build(d.m.root)
-	kids := []widget.Widget{d.ind}
-	if d.tree != nil {
-		kids = []widget.Widget{d.tree, d.ind}
-	}
-	d.SetChildren(kids...)
+	d.setChildren()
 	d.Relayout()
 	d.syncFloats()
+}
+
+// setChildren puts the docked tree in the Dock, above it the floating
+// panels drawn inside the window in their stacking order, and on top the
+// drop indicator.
+func (d *Dock) setChildren() {
+	var kids []widget.Widget
+	if d.tree != nil {
+		kids = append(kids, d.tree)
+	}
+	for _, f := range d.m.floats {
+		if fv := d.floats[f]; fv != nil && fv.frame != nil {
+			kids = append(kids, fv.frame)
+		}
+	}
+	d.SetChildren(append(kids, d.ind)...)
 }
 
 // paneMin is the smallest a docked area can be made, in logical pixels.
@@ -387,11 +406,15 @@ func (d *Dock) Measure(c widget.Constraints) widget.Size {
 	return c.Clamp(widget.Size{W: c.MaxW, H: c.MaxH})
 }
 
-// Arrange gives the tree and the drop indicator the whole dock
-// (widget.Widget).
+// Arrange gives the tree and the drop indicator the whole dock, and the
+// floating panels inside the window their places in it (widget.Widget).
 func (d *Dock) Arrange() {
 	b := d.Bounds()
 	for _, k := range d.Children() {
+		if fr, ok := k.(*floatFrame); ok {
+			fr.SetRect(d.frameRect(fr.fv.f))
+			continue
+		}
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
 	}
 	// A float waiting for the window opens at once when the window is
@@ -407,7 +430,11 @@ func (d *Dock) Arrange() {
 }
 
 // Paint draws nothing of its own (widget.Widget).
-func (d *Dock) Paint(*widget.Painter) {}
+func (d *Dock) Paint(*widget.Painter) {
+	if len(d.floats) > 0 {
+		d.watchFocus()
+	}
+}
 
 // Event handles F6, Shift+F6 and the group menu keys (widget.Widget).
 func (d *Dock) Event(e widget.Event) bool {
@@ -418,7 +445,7 @@ func (d *Dock) Event(e widget.Event) bool {
 	mods := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	switch {
 	case k.Key == window.KeyF6 && (mods == 0 || mods == window.ModShift):
-		return d.cycleFocus(d.Root(), d.m.root, mods == window.ModShift)
+		return d.cycleFocus(d.Root(), d.roots(), mods == window.ModShift)
 	case k.Key == window.KeyMenu && mods == 0, k.Key == window.KeyF10 && mods == window.ModShift:
 		if g := d.focusedGroup(d.Root()); g != nil {
 			g.openMenu()
@@ -432,12 +459,29 @@ func (d *Dock) Event(e widget.Event) bool {
 // area, and the one F6 focuses.
 type area struct{ in, to widget.Widget }
 
-// areas returns the stops of F6 under root in tree order: each group
+// roots returns the trees shown in the Dock's own window: the docked one,
+// and those of the floating panels drawn inside it, oldest first.
+func (d *Dock) roots() []*node {
+	var in []*floatWin
+	for _, f := range d.m.floats {
+		if fv := d.floats[f]; fv != nil && fv.frame != nil {
+			in = append(in, f)
+		}
+	}
+	slices.SortFunc(in, func(a, b *floatWin) int { return a.seq - b.seq })
+	out := []*node{d.m.root}
+	for _, f := range in {
+		out = append(out, f.root)
+	}
+	return out
+}
+
+// areas returns the stops of F6 under roots in tree order: each group
 // (its tab bar takes the focus), and the center when it can take the
 // focus.
-func (d *Dock) areas(root *node) []area {
+func (d *Dock) areas(roots []*node) []area {
 	var out []area
-	walk(root, func(n *node) bool {
+	each := func(n *node) bool {
 		switch {
 		case !n.leaf():
 		case n.center:
@@ -450,14 +494,17 @@ func (d *Dock) areas(root *node) []area {
 			}
 		}
 		return true
-	})
+	}
+	for _, root := range roots {
+		walk(root, each)
+	}
 	return out
 }
 
 // cycleFocus moves the focus of window r to the next (or previous) area
-// under root.
-func (d *Dock) cycleFocus(r *widget.Root, root *node, back bool) bool {
-	as := d.areas(root)
+// under roots.
+func (d *Dock) cycleFocus(r *widget.Root, roots []*node, back bool) bool {
+	as := d.areas(roots)
 	if r == nil || len(as) == 0 {
 		return false
 	}

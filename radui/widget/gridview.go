@@ -195,6 +195,7 @@ type GridView struct {
 	selected  map[int]bool
 	cursor    int
 	clickTile int       // the tile a ClickActivates press is on, or -1
+	clickLost int       // how many tiles SetCount took away on balance since a press
 	pointerIn bool      // the pointer is over the grid
 	pointerAt gfx.Point // where, in the grid's coordinates
 	anchor    int
@@ -257,6 +258,7 @@ func (g *GridView) SetCount(n int) {
 	if n = max(0, n); n != g.count {
 		g.dnd.held.forget(g.count, n, len(g.secStarts) == 0)
 	}
+	g.clickLost += g.count - n
 	g.count = n
 	for i := range g.selected {
 		if i >= g.count {
@@ -919,12 +921,19 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			return true
 		}
 		if i >= 0 {
-			n := g.count
+			g.clickLost = 0
 			g.pressTile(i, e)
-			// OnSelect may have changed the tiles: i no longer names
-			// the one that was clicked.
-			if e.Clicks == 2 && g.count == n {
+			// If OnSelect took tiles away, i may no longer name the
+			// one that was clicked. Tiles added go after the last, as
+			// when more are loaded (List has the same rule).
+			if e.Clicks == 2 && g.clickLost <= 0 {
+				n := g.count
 				g.activate(i)
+				if g.count != n {
+					// OnActivate opened a folder, say: the press is
+					// not on one of its tiles.
+					g.dnd.press, g.dnd.deferred = -1, false
+				}
 			}
 			return true
 		}

@@ -26,7 +26,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#327): a selection, the line a scrolled-back view is on, and an image no longer move to the prompt when `ResizeAtRedraw` has taken rows above the prompt out of the history for a moment and puts them back.
 - font/shape, image/svg (#314): a font that turns each character into thousands of glyphs can no longer make a small SVG take gigabytes of memory and seconds to minutes to read. `shape.Options.WorkLeft` now also pays for glyphs past four per character, more than real fonts make, so a document's text has at most about four glyphs per character and 131,072 more (with the default `MaxTextChars`); past that, text is drawn without the font's rules. Text in real fonts does not change. With a negative `MaxTextChars` the first text of a document no longer loses the rules that add glyphs.
 - media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times.
-- the error for a folder whose marker is missing says to set Plan.AllowDeletes if it is the right folder.
+- storage/filesync (#344): the error for a folder whose marker is missing says to set Plan.AllowDeletes if it is the right folder.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
@@ -42,8 +42,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - tests (Windows, #366): `TestWinLateDropE2E` no longer leaves a folder in Temp for each case, and runs a case again, up to twice, when a window of another program took the front while it dragged.
 - window (macOS, #377): closing or hiding the window that has the keyboard gives it to the app's frontmost other window. It could be left with no window that had it, so typing went nowhere until one was clicked.
 - window (macOS, #375): a window that another program resizes, minimizes or brings to the front through Accessibility, as window managers do, is redrawn at its new size and tells the app at once. Before, it did so only after the next key press or mouse move.
-- a Tree taken out of the window while late files are on their way, and put back with other nodes, gives them to the node they were let go on. A plain List, Table or GridView whose data is sorted again at the same count with only Refresh or SetCount cannot see that and keeps the row number; SetItems follows the item.
-- With the graphics card (gfx/gpu), a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter (#344).
+- widget (#344): a Tree taken out of the window while late files are on their way, and put back with other nodes, gives them to the node they were let go on. A plain List, Table or GridView whose data is sorted again at the same count with only Refresh or SetCount cannot see that and keeps the row number; SetItems follows the item.
 - gfx/gpu (#344): with the graphics card a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter.
 
 ## 0.5.0 (2026-12-24)

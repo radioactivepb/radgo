@@ -539,8 +539,8 @@ func (s *scarce) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 // Without memory for pages text is drawn as before, and Close frees what
 // there is.
 func TestAtlasScarce(t *testing.T) {
-	d := &scarce{Device: open(t), most: 1} // the canvas
-	p := New(d, 1<<30)
+	d := &scarce{Device: open(t).(*noRead).Device, most: 1} // the canvas
+	p := New(&noRead{d, t}, 1<<30)
 	c := newCanvas(t, p, 40, 20)
 	m := font(1, false)[0]
 	img := gfx.NewSurface(9, 9)

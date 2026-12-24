@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"math"
 	"slices"
 	"sync"
@@ -275,9 +276,9 @@ type Root struct {
 	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
 	// is set, and whether or not FollowSystem is on. See ReducedMotion.
 	ReduceMotion bool
-	reducedLast  bool         // ReducedMotion at the last Frame
-	textLook     textLook     // hostTextLook at the last Frame
-	screen       *gfx.Surface // the framebuffer being painted, in Frame only
+	reducedLast  bool       // ReducedMotion at the last Frame
+	textLook     textLook   // hostTextLook at the last Frame
+	screen       gfx.Canvas // the framebuffer or canvas being painted, in Frame only
 
 	host      Host
 	toasts    *toastStack
@@ -1972,7 +1973,11 @@ func (r *Root) Frame() error {
 	if !r.dirty || pending {
 		return nil
 	}
-	fb := r.host.Framebuffer()
+	canvas := beginFrame(r.host)
+	var fb *gfx.Surface
+	if canvas == nil {
+		fb = r.host.Framebuffer()
+	}
 	full := r.fullRect()
 	scale := r.scale()
 	var dmg region
@@ -1981,13 +1986,17 @@ func (r *Root) Frame() error {
 	}
 	dmg = dmg.clip(full)
 	age := 0
-	if a, ok := r.host.(AgedHost); ok {
+	if canvas != nil {
+		if canvas.Kept() {
+			age = 1
+		}
+	} else if a, ok := r.host.(AgedHost); ok {
 		age = a.FramebufferAge()
 	}
 	// The last frame's pixels: kept by the host, or still in the
 	// framebuffer when it is the one shown last.
 	var prev *gfx.Surface
-	if fc, ok := r.host.(FrameCopier); ok {
+	if fc, ok := r.host.(FrameCopier); ok && canvas == nil {
 		if prev = fc.PreviousFrame(); prev != nil && (prev.W != fb.W || prev.H != fb.H) {
 			prev = nil
 		}
@@ -1995,7 +2004,7 @@ func (r *Root) Frame() error {
 	if prev == nil && age == 1 {
 		prev = fb
 	}
-	blits, dmg, moved := r.planShifts(prev != nil, scale, dmg)
+	blits, dmg, moved := r.planShifts(prev != nil || canvas != nil && age == 1, scale, dmg)
 	if len(dmg) == 0 && len(moved) == 0 {
 		dmg = region{full} // dirty without saying where: be safe
 	}
@@ -2025,11 +2034,19 @@ func (r *Root) Frame() error {
 		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
 	}
 	for _, b := range blits {
-		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
+		if canvas != nil {
+			canvas.CopyArea(image.Rect(b.sx, b.sy, b.sx+b.w, b.sy+b.h), image.Pt(b.dx, b.dy))
+		} else {
+			fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
+		}
 	}
-	r.onScreen(fb, func() {
+	var c gfx.Canvas = canvas
+	if canvas == nil {
+		c = fb
+	}
+	r.onScreen(c, func() {
 		for _, rect := range paint {
-			r.paintRegion(fb, rect)
+			r.paintRegion(c, rect)
 		}
 	})
 	changed := append(region(nil), dmg...).addAll(moved)
@@ -2069,6 +2086,22 @@ type FrameInfo struct {
 	// the host's buffer was older than the last frame, and areas a
 	// scroll moved by copying, are not in it.
 	Painted []gfx.Rect
+}
+
+// CanvasHost hosts can have a frame drawn on a canvas of their own, such as
+// the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or
+// nil if this frame is for the Framebuffer.
+//
+// Experimental: new in 0.5.
+type CanvasHost interface {
+	BeginFrame() window.FrameCanvas
+}
+
+func beginFrame(h any) window.FrameCanvas {
+	if ch, ok := h.(CanvasHost); ok {
+		return ch.BeginFrame()
+	}
+	return nil
 }
 
 // AgedHost hosts report how old their framebuffer's contents are

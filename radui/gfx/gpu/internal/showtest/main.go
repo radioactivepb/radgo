@@ -443,7 +443,7 @@ func (s *shower) show(times *frame, p *present.Picture, n int, at float64) error
 	})
 	// Only what red can't have touched could be left out, so all of it is
 	// copied.
-	s.chain.Copy(f, p, s.canvas, []image.Rectangle{all})
+	s.chain.Copy(f, p, []image.Rectangle{all}, present.Part{Texture: s.canvas, From: all})
 	k, err := s.card.Submit(f)
 	if err != nil {
 		return err

@@ -359,7 +359,7 @@ func (f *fixture) show(p *Picture, damage ...image.Rectangle) []image.Rectangle 
 	f.t.Helper()
 	var fr device.Frame
 	src := &fakeTexture{size: p.Size}
-	f.chain.Copy(&fr, p, src, damage)
+	f.chain.Copy(&fr, p, damage, Part{Texture: src, From: image.Rectangle{Max: p.Size}})
 	var rs []image.Rectangle
 	for _, o := range fr.Ops {
 		if o.Copy.Src != src || o.Copy.Dst != p.Texture.Texture || o.Copy.At != o.Copy.Rect.Min {

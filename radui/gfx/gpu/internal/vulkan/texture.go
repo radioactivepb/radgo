@@ -236,6 +236,9 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	k := buffer{handle: *h, size: size}
 	var err error
 	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
+	if wish != 0 && usedUp(err) { // there can be little of the kind wished for
+		k.memory, err = d.allocate(b, *req, 0, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
+	}
 	if err == nil {
 		b.Call(d.dv.BindBufferMemory, d.dev, k.handle, k.memory, 0).Check()
 		mp, m := chelper.New[uint64](b)

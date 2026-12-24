@@ -60,7 +60,8 @@ func (d *Device) prepare(f *frame) error {
 	}
 	if old := f.staging; size > old.size {
 		err := d.retry(func() (err error) {
-			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferStorage, 0)
+			// Pixels read tables from it, so it is best near the card.
+			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferStorage, memoryDeviceLocal)
 			return err
 		})
 		if err != nil {

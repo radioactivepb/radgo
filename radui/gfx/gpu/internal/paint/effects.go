@@ -306,14 +306,34 @@ func needs(steps []gfx.FilterStep, buffer, box image.Rectangle) []image.Rectangl
 	return need
 }
 
-// lastMatrix returns the place of the last colour matrix, or -1.
-func lastMatrix(steps []gfx.FilterStep) int {
-	i := len(steps) - 1
-	for i >= 0 && steps[i].Matrix == nil {
-		i--
+// strength returns how much steps can multiply a difference between two
+// pixels that goes into them. A matrix works on colours divided by their
+// alpha, and one that changes the alpha can make a colour bright that was
+// next to nothing.
+func strength(steps []gfx.FilterStep) float64 {
+	all := 1.0
+	for _, x := range steps {
+		if x.Matrix == nil {
+			continue
+		}
+		if [5]float64(x.Matrix[15:]) != [5]float64{3: 1} {
+			return math.Inf(1)
+		}
+		most := 0.0
+		for row := range 3 {
+			sum := 0.0
+			for _, v := range x.Matrix[5*row:][:4] {
+				sum += math.Abs(float64(v))
+			}
+			most = max(most, sum)
+		}
+		all *= max(most, 1)
 	}
-	return i
+	return all
 }
+
+// strong is the strength from which on the blurs before are exact.
+const strong = 2.5
 
 // filtered runs steps on in, which holds what needs says of buffer, and
 // returns box. Outside of buffer is transparent, or with mirror, a blur
@@ -321,13 +341,12 @@ func lastMatrix(steps []gfx.FilterStep) int {
 func (c *Canvas) filtered(in target, buffer image.Rectangle, mirror bool, steps []gfx.FilterStep, box image.Rectangle, anchor image.Point) (target, bool) {
 	need := needs(steps, buffer, box)
 	// Contrast and the like multiply differences, so the blurs before a
-	// matrix are exact, also when it is that of a layer around this.
-	exact := lastMatrix(steps)
+	// strong matrix are exact, also when it is that of a layer around this.
+	around := 1.0
 	for i := range c.layers {
-		if lastMatrix(c.layers[i].steps) >= 0 {
-			exact = len(steps)
-		}
+		around *= strength(c.layers[i].steps)
 	}
+	exact := func(i int) bool { return around*strength(steps[i+1:]) > strong }
 	cur, ok := in, true
 	for i := 0; i < len(steps) && ok; {
 		x, j := steps[i], i+1
@@ -350,13 +369,13 @@ func (c *Canvas) filtered(in target, buffer image.Rectangle, mirror bool, steps 
 			s.shift, s.alpha = x.Offset, true
 			end := &finish{premultiplied(x.Color), cur}
 			if x.Sigma > 0 {
-				out, ok = c.blurred(need[j], s, x.Sigma, i < exact, at, end)
+				out, ok = c.blurred(need[j], s, x.Sigma, exact(i), at, end)
 			} else {
 				s.mirror = false
 				out, ok = c.enlarge(need[j], s, 1, image.Point{}, end)
 			}
 		default:
-			out, ok = c.blurred(need[j], s, x.Sigma, i < exact, at, nil)
+			out, ok = c.blurred(need[j], s, x.Sigma, exact(i), at, nil)
 		}
 		if cur.texture != in.texture {
 			c.release(&cur)

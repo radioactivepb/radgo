@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 	"slices"
 	"strings"
@@ -257,6 +258,154 @@ func TestEncoderFiles(t *testing.T) {
 	}
 	if snr := 10 * math.Log10(signal/noise); snr < 12 {
 		t.Errorf("WebM: only %.1f dB over the noise", snr)
+	}
+}
+
+// TestContainerTimes seeks in files whose times are not those of the samples:
+// mkvmerge puts several packets in a block, of which only the first has a
+// time, and FFmpeg is wrong for a short block after a long one.
+func TestContainerTimes(t *testing.T) {
+	plain, _ := decodeAll(t, open(t, readFile(t, "mono.ogg")))
+	for _, name := range []string{"laced.mka", "laced-ms.mka", "copied.webm"} {
+		r := openMKV(t, bytes.NewReader(readFile(t, name)))
+		want, damaged := decodeAll(t, r)
+		// They do not say where the last packet is cut.
+		if damaged != 0 || len(want) < len(plain) || !slices.Equal(want[:len(plain)], plain) {
+			t.Errorf("%s: %d samples, want %d; %d errors", name, len(want), len(plain), damaged)
+			continue
+		}
+		checkSeeks(t, name, r, want)
+		checkSeek(t, name, r, want, 9000, true)
+		if !r.measured || r.laced != (name != "copied.webm") {
+			t.Errorf("%s: laced: %v", name, r.laced)
+		}
+	}
+}
+
+// noPos is a Seeker that does not say where a packet was.
+type noPos struct{ *matroska.Reader }
+
+func (n noPos) ReadPacket() (media.Packet, error) {
+	p, err := n.Reader.ReadPacket()
+	p.Pos = -1
+	return p, err
+}
+
+func TestNoPos(t *testing.T) {
+	d, err := matroska.NewReader(bytes.NewReader(readFile(t, "copied.webm")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := trackReader(t, noPos{d}, nil)
+	want, _ := decodeAll(t, r)
+	checkSeeks(t, "no Pos", r, want)
+	if r.laced {
+		t.Error("taken for laced")
+	}
+}
+
+// chain joins Ogg files of random streams with these setups. A stream has n
+// packets.
+func chain(t testing.TB, n int, setups ...func(s *synth) []byte) []byte {
+	var file []byte
+	for i, setup := range setups {
+		s := newSynth(1, 1)
+		s.channels, s.rate, s.blocks = 1, 48000, [2]int{8, 11}
+		var b bytes.Buffer
+		w := ogg.NewPageWriter(&b)
+		headers := [][]byte{s.ident(), comments(), setup(s)}
+		for j, p := range append(headers, make([][]byte, n)...) {
+			pg := &ogg.Page{Serial: uint32(i + 1), Sequence: uint32(j), Data: p}
+			if j >= len(headers) {
+				pg.Data = []byte{0} // silence
+				pg.Granule = int64(j-len(headers)) * 128
+			}
+			if j == 0 {
+				pg.Flags = ogg.FlagBOS
+			}
+			if j == len(headers)+n-1 {
+				pg.Flags = ogg.FlagEOS
+			}
+			pg.Segments = append(bytes.Repeat([]byte{255}, len(pg.Data)/255), byte(len(pg.Data)%255))
+			if err := w.WritePage(pg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file = append(file, b.Bytes()...)
+	}
+	return file
+}
+
+// largeSetup is a setup header of 66 bytes with as many codebook entries as
+// asked for, and a mark to make it differ.
+func largeSetup(entries, mark int) func(*synth) []byte {
+	return func(*synth) []byte {
+		var w bitWriter
+		w.bytes("\x05vorbis")
+		w.put(0, 8)
+		w.put(0x564342, 24)
+		w.put(4, 16) // values in a vector
+		w.put(uint64(entries), 24)
+		length := bits.Len(uint(entries - 1))
+		w.put(1, 1) // ordered: all codewords have the same length
+		w.put(uint64(length-1), 5)
+		w.put(uint64(entries), bits.Len(uint(entries)))
+		w.put(1, 4)
+		w.put(uint64(mark), 32)
+		w.put(0, 32)
+		w.put(0, 4)
+		w.put(0, 1)
+		w.put(0, lookupValues(entries, 4))
+		w.put(0, 6+16)
+		w.put(0, 6) // a floor of kind 1 without points between the ends
+		w.put(1, 16)
+		w.put(0, 5+2)
+		w.put(8, 4)
+		w.put(0, 6) // a residue
+		w.put(2, 16)
+		w.put(0, 3*24+6+8+3+1)
+		w.put(0, 6+16+1+1+2+3*8) // a mapping
+		w.put(0, 6+1+16+16+8)    // a mode
+		w.put(1, 1)
+		return w.b
+	}
+}
+
+// TestChainedHeaders: the headers of the streams of a chained file cost
+// time, and a read must not take long for a file of nothing else.
+func TestChainedHeaders(t *testing.T) {
+	read := func(file []byte) (samples, most int, err error) {
+		r, err := NewReader(bytes.NewReader(file), &Options{Chained: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := maxWork
+		for buf := make([]float32, 8192); err == nil; {
+			var n int
+			n, err = r.ReadFloat32(buf)
+			samples += n
+			most = max(most, at-r.work)
+			at = r.work
+		}
+		return samples, most, err
+	}
+	var same, different, small []func(*synth) []byte
+	for i := range 300 {
+		same = append(same, largeSetup(1<<20, 0))
+		different = append(different, largeSetup(1<<16, i))
+		small = append(small, largeSetup(1<<10, i))
+	}
+	// One setup is read once.
+	if n, most, err := read(chain(t, 1, same...)); n != 0 || err != io.EOF || most > 0 {
+		t.Errorf("the same setup: %d samples, %v, work %d", n, err, most)
+	}
+	// Others end the file when there is no sound.
+	if n, _, err := read(chain(t, 1, different...)); n != 0 || !errors.Is(err, ErrTooLarge) {
+		t.Errorf("large setups: %d samples, %v", n, err)
+	}
+	// Short pieces of sound with their own setup are fine.
+	if n, _, err := read(chain(t, 41, small...)); n != 300*40*128 || err != io.EOF {
+		t.Errorf("small setups: %d samples, %v", n, err)
 	}
 }
 

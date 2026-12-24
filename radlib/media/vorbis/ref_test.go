@@ -103,8 +103,37 @@ func testFFmpeg(t *testing.T, rate int) {
 					length, decoders = -1, decoders[1:]
 				}
 				compare(t, name, path, length, 2e-6, decoders...)
+				if ch <= 2 {
+					testRemuxed(t, name, path)
+				}
 			}
 		}
+	}
+}
+
+// testRemuxed seeks in Matroska files that FFmpeg and, if it is installed,
+// mkvmerge make of an Ogg file.
+func testRemuxed(t *testing.T, name, path string) {
+	t.Helper()
+	out := path + ".mka"
+	cmds := [][]string{{"ffmpeg", "-v", "error", "-y", "-i", path, "-c", "copy", "-f", "matroska", out}}
+	if _, err := exec.LookPath("mkvmerge"); err == nil {
+		cmds = append(cmds, []string{"mkvmerge", "-q", "-o", out, path},
+			[]string{"mkvmerge", "-q", "--timestamp-scale", "1000000", "-o", out, path},
+			[]string{"mkvmerge", "-q", "--disable-lacing", "-o", out, path})
+	}
+	for _, c := range cmds {
+		run(t, c[0], c[1:]...)
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := openMKV(t, bytes.NewReader(b))
+		want, damaged := decodeAll(t, r)
+		if damaged != 0 {
+			t.Errorf("%s, %v: %d errors", name, c[:4], damaged)
+		}
+		checkSeeks(t, name+", "+strings.Join(c[:4], " "), r, want)
 	}
 }
 

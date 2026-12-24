@@ -382,7 +382,6 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		var err error
 		if t.doc != nil {
 			tell() // before the documents' changes
-
 			err = t.doc.Apply(t.v, t.es)
 		} else {
 			// Also after an error: the file may have been written.

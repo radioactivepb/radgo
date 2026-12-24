@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/testutil"
@@ -405,9 +407,9 @@ func TestTreeRowDisclose(t *testing.T) {
 	})
 }
 
-// TestRows checks that trees and tables name their rows, for without them
+// TestRowsE2E checks that trees and tables name their rows, for without them
 // VoiceOver calls them empty (#246).
-func TestRows(t *testing.T) {
+func TestRowsE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}
@@ -525,10 +527,159 @@ func TestRows(t *testing.T) {
 	})
 }
 
-// TestRowsGone replaces a tree while a row of it has the keyboard and an
+// TestTableCellsE2E checks a table whose rows open and close, a part of whose
+// rows is in the tree, as an assistive technology sees it from outside:
+// rows know their place among all, cells have their column and a text, and
+// what is out of view can be asked to scroll into it (#249).
+func TestTableCellsE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		o := observe(t, "AXRowExpanded")
+		if o == nil {
+			return
+		}
+		defer o.close()
+
+		// Rows 41 to 43 of 100, the last out of view; the first is open.
+		box := gfx.Rect{W: 200, H: 20}
+		nodes := map[uint64]*a11y.Node{
+			1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2}},
+			2: {ID: 2, Role: a11y.RoleTable, Name: "Sizes", Children: []uint64{3, 4, 5}, Bounds: gfx.Rect{W: 200, H: 60}, Grid: &a11y.Grid{Rows: 100, Cols: 2}},
+			3: {ID: 3, Role: a11y.RoleColumnHeader, Name: "Name", Bounds: box},
+			4: {ID: 4, Role: a11y.RoleColumnHeader, Name: "Size", Bounds: box},
+			5: {ID: 5, Role: a11y.RoleNone, Children: []uint64{10, 20, 30}, Bounds: gfx.Rect{Y: 20, W: 200, H: 40}},
+		}
+		for i, name := range []string{"src", "main.go", "util.go"} {
+			id := uint64(10 * (i + 1))
+			b := gfx.Rect{Y: float64(20 * (i + 1)), W: 200, H: 20}
+			row := &a11y.Node{ID: id, Role: a11y.RoleTableRow, Name: name + ", 1 KB", Level: min(i+1, 2), Row: 41 + i, Rows: 100, Bounds: b, Children: []uint64{id + 1, id + 2}}
+			if i == 0 {
+				row.States, row.Actions = a11y.Expandable|a11y.Expanded, []a11y.Action{a11y.Collapse}
+			}
+			if i == 2 {
+				row.States = a11y.Offscreen
+			}
+			nodes[id] = row
+			for c, s := range []string{name, "1 KB"} {
+				k := id + 1 + uint64(c)
+				nodes[k] = &a11y.Node{ID: k, Role: a11y.RoleTableCell, Name: s, States: row.States & a11y.Offscreen, Cell: &a11y.Cell{Row: 40 + i, Col: c},
+					Bounds: gfx.Rect{X: float64(100 * c), Y: b.Y, W: 100, H: 20}, Actions: []a11y.Action{a11y.Click}}
+			}
+		}
+		ad.Update(1, &a11y.Tree{Root: 1, Nodes: nodes})
+		pump(app, 50*time.Millisecond)
+
+		rows := axAttr(axAttr(axAttr(o.app, "AXWindows").Send("objectAtIndex:", 0), "AXChildren").Send("objectAtIndex:", 0), "AXRows")
+		if n := rows.SendUint("count"); n != 100 {
+			t.Errorf("%d rows, want 100: VoiceOver takes a row's AXIndex for its place among them", n)
+			return
+		}
+		src, last := rows.Send("objectAtIndex:", 40), rows.Send("objectAtIndex:", 42)
+		outline := axAttr(src, "AXParent")
+		if r, sub := axAttr(outline, "AXRole").GoString(), axAttr(src, "AXSubrole").GoString(); r != "AXOutline" || sub != "AXOutlineRow" {
+			t.Errorf("a table of rows that open is %q of %q", r, sub)
+		}
+		if n := axAttr(outline, "AXVisibleRows").SendUint("count"); n != 2 {
+			t.Errorf("%d rows in view, want 2", n)
+		}
+		if i, l := axAttr(last, "AXIndex").Send("integerValue"), axAttr(last, "AXDisclosureLevel").Send("integerValue"); i != 42 || l != 1 {
+			t.Errorf("the last row has index %d and level %d, want 42 and 1", i, l)
+		}
+		if n := axAttr(src, "AXDisclosedRows").SendUint("count"); n != 2 {
+			t.Errorf("src discloses %d rows, want 2", n)
+		}
+		cells := axAttr(last, "AXChildren")
+		if n := cells.SendUint("count"); n != 2 {
+			t.Errorf("%d cells, want 2", n)
+			return
+		}
+		size := cells.Send("objectAtIndex:", 1)
+		text := axAttr(size, "AXChildren").Send("objectAtIndex:", 0)
+		if r, s := axAttr(size, "AXRole").GoString(), axAttr(text, "AXValue").GoString(); r != "AXCell" || s != "1 KB" {
+			t.Errorf("the second cell is %q with %q", r, s)
+		}
+		t.Logf("table:\n%s\nrow:\n%s\ncell:\n%s", axDump(outline), axDump(last), axDump(size))
+
+		act := func(e darwin.ID, name string) {
+			if err := int32(ffi.Call(darwin.Func("AXUIElementPerformAction"), uintptr(e), uintptr(darwin.String(name)))); err != 0 {
+				t.Errorf("%s: error %d", name, err)
+			}
+			pump(app, 50*time.Millisecond)
+		}
+		for _, c := range []struct {
+			what string
+			e    darwin.ID
+			act  string
+			want a11y.Request
+		}{
+			{"row", last, "AXScrollToVisible", a11y.Request{Window: 1, Node: 30, Kind: a11y.ScrollIntoView}},
+			{"cell", size, "AXScrollToVisible", a11y.Request{Window: 1, Node: 32, Kind: a11y.ScrollIntoView}},
+			{"text", text, "AXScrollToVisible", a11y.Request{Window: 1, Node: 32, Kind: a11y.ScrollIntoView}},
+			{"cell", size, "AXPress", a11y.Request{Window: 1, Node: 32, Kind: a11y.DoAction, Action: a11y.Click}},
+		} {
+			var names darwin.ID
+			ffi.Call(darwin.Func("AXUIElementCopyActionNames"), uintptr(c.e), uintptr(unsafe.Pointer(&names)))
+			if !names.SendBool("containsObject:", darwin.String(c.act)) {
+				t.Errorf("%s: actions %s, want %s", c.what, names.Send("description").GoString(), c.act)
+			}
+			names.Release()
+			reqs = nil
+			act(c.e, c.act)
+			if len(reqs) != 1 || reqs[0] != c.want {
+				t.Errorf("%s, %s: requests %+v, want %+v", c.what, c.act, reqs, c.want)
+			}
+		}
+		// A table of 100,000 rows that scrolls: each step has a new array.
+		nodes[2].Grid.Rows = 100_000
+		start := time.Now()
+		for i := range 50 {
+			for k := range 3 {
+				row := *nodes[uint64(10*(k+1))]
+				row.Row, row.Rows = 5000+i+k, 100_000
+				nodes[row.ID] = &row
+			}
+			ad.Update(1, &a11y.Tree{Root: 1, Nodes: nodes})
+		}
+		if d := time.Since(start) / 50; d > 20*time.Millisecond {
+			t.Errorf("a step in a table of 100,000 rows takes %v", d)
+		} else {
+			t.Logf("a step in a table of 100,000 rows takes %v", d)
+		}
+		ad.Remove(1)
+	})
+}
+
+// TestRowsGoneE2E replaces a tree while a row of it has the keyboard and an
 // assistive technology holds the row and its cell, as VoiceOver does when
 // another tab opens. The app must live on: a test version of #246 did not.
-func TestRowsGone(t *testing.T) {
+func TestRowsGoneE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}
@@ -598,10 +749,10 @@ func TestRowsGone(t *testing.T) {
 	})
 }
 
-// TestSetFocus checks that an assistive technology can move the keyboard
+// TestSetFocusE2E checks that an assistive technology can move the keyboard
 // focus to an element that takes it, a text area or not, and that the
 // adapter's own updates of the focus make no request (#244).
-func TestSetFocus(t *testing.T) {
+func TestSetFocusE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
 		t.Skip("set RADUI_E2E=1 to open real windows")
 	}

@@ -22,16 +22,22 @@ const (
 	axDisclose
 	// axText: the element answers for its text (nsaxtext.go).
 	axText
+	// axReveal: the element takes the action AXScrollToVisible, which
+	// VoiceOver asks for when its cursor goes to a row out of view (#249).
+	axReveal
 )
 
 // actionMask returns the action bits of n's element. Expand and Collapse
 // set the same bit, so a row that opens or closes keeps its element.
-// Only tree items take them this way: an expander's header is a
+// Only the rows of a tree take them this way: an expander's header is a
 // disclosure triangle, which VoiceOver presses (Click).
 func actionMask(n *Node) uint8 {
 	var m uint8
 	if hasAXText(n) {
 		m |= axText
+	}
+	if n.Row > 0 || n.Role == RoleTableCell && n.Cell != nil {
+		m |= axReveal
 	}
 	for _, act := range n.Actions {
 		switch act {
@@ -44,12 +50,28 @@ func actionMask(n *Node) uint8 {
 		case ShowMenu:
 			m |= axShowMenu
 		case Expand, Collapse:
-			if n.Role == RoleTreeItem {
+			if treeRow(n) {
 				m |= axDisclose
 			}
 		}
 	}
 	return m
+}
+
+// treeRow reports whether n is a row of a tree: of a Tree, or of a table
+// whose rows open and close.
+func treeRow(n *Node) bool {
+	return n.Role == RoleTreeItem || n.Role == RoleTableRow && n.Level > 0
+}
+
+// hasTreeRows reports whether table n of t has rows that open and close.
+// macOS calls such a table an outline, as it does a tree. The rows may be
+// in nodes without a role.
+func hasTreeRows(t *Tree, n *Node) bool {
+	return slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c != n && (treeRow(c) || c.Role == RoleNone && hasTreeRows(t, c))
+	})
 }
 
 // discloseAction turns setAccessibilityDisclosed: with argument arg (a
@@ -68,13 +90,16 @@ func discloseAction(n *Node, arg uintptr) (Action, bool) {
 	return act, true
 }
 
-// settable is what an assistive technology may set on an element.
+// settable is what an assistive technology may set on an element, and ask
+// of it.
 type settable struct {
 	focus, selection, text, disclosed bool
+	mask                              uint8 // the actions it offers
 }
 
 func settableOf(n *Node) settable {
-	return settable{canFocus(n), canSelectText(n), canSetText(n), actionMask(n)&axDisclose != 0}
+	m := actionMask(n)
+	return settable{canFocus(n), canSelectText(n), canSetText(n), m&axDisclose != 0, m}
 }
 
 // canFocus reports whether n takes the keyboard focus now.
@@ -99,21 +124,52 @@ func bareCells(t *Tree, n *Node) bool {
 	})
 }
 
-// rowParents returns, for the rows of a tree with these levels, the index
-// of the row each is under, -1 for none: the nearest one before it of a
-// lower level. A row whose parent is scrolled out of view has none.
-func rowParents(levels []int) []int {
+// rowParents returns, for rows with these levels at these places, the
+// index of the row each is under, -1 for none: the nearest one before it
+// of a lower level. Level 0 is a row outside any tree. A row whose parent
+// is scrolled out of view has none, also when a row further up, such as
+// the first of the tree, is there.
+func rowParents(levels, places []int) []int {
+	order := make([]int, len(levels))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return places[a] - places[b] })
 	out := make([]int, len(levels))
 	var open []int // the rows the next one may be under
-	for i, l := range levels {
-		for len(open) > 0 && levels[open[len(open)-1]] >= l {
+	for k, i := range order {
+		if k > 0 && places[i] != places[order[k-1]]+1 {
+			open = open[:0]
+		}
+		for len(open) > 0 && levels[open[len(open)-1]] >= levels[i] {
 			open = open[:len(open)-1]
 		}
 		out[i] = -1
+		if levels[i] == 0 {
+			continue
+		}
 		if len(open) > 0 {
 			out[i] = open[len(open)-1]
 		}
 		open = append(open, i)
+	}
+	return out
+}
+
+// maxAllRows bounds the rows of a table that VoiceOver is given places
+// for; the array takes eight bytes and a retain for each.
+const maxAllRows = 1 << 20
+
+// allRows returns the elements for all count rows of a table: rows at
+// their places, and filler at the others. When there are too many it
+// returns only rows.
+func allRows[E any](rows []E, places []int, count int, filler E) []E {
+	if count > maxAllRows {
+		return rows
+	}
+	out := slices.Repeat([]E{filler}, count)
+	for i, p := range places {
+		out[p] = rows[i]
 	}
 	return out
 }

@@ -246,3 +246,26 @@ func TestConcurrentShape(t *testing.T) {
 		t.Errorf("concurrent shaping of %q differs", s)
 	}
 }
+
+func TestOptionsWork(t *testing.T) {
+	f := loadTestFont(t)
+	text := []rune("office لا")
+	want := Shape(f, text, nil)
+	work := 1 << 20
+	if got := Shape(f, text, &Options{Work: &work}); !slices.Equal(got, want) {
+		t.Errorf("with work to spare: %v, want %v", got, want)
+	}
+	used := 1<<20 - work
+	if used < len(want) || used > 1000*len(text) {
+		t.Errorf("%d work for %d characters", used, len(text))
+	}
+	for _, left := range []int{0, 1, -5} {
+		work = left
+		if got := Shape(f, text, &Options{Work: &work}); len(got) == 0 {
+			t.Errorf("work %d: no glyphs", left)
+		}
+		if work != 0 {
+			t.Errorf("work %d: %d left", left, work)
+		}
+	}
+}

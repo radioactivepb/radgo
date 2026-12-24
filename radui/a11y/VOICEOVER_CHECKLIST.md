@@ -181,6 +181,8 @@ is that the role, name, value and state are all there and right.
 48. With the VoiceOver cursor on "src", VO-\ opens it ("expanding src")
     and closes it again; "main.go" under it is at "level 1". Then open
     another tab while the keyboard is on a row: the app goes on.
+48b. In the big list, VO-Down past the last row in view: the list scrolls
+    along and each row is read once, in order (issue #249).
 49. The reorder list: rows "1. Write the plan" ... reachable.
 
 ## H. Data tab
@@ -188,7 +190,11 @@ is that the role, name, value and state are all there and right.
 50. "Data" tab. Table: "table" with column headers "Name", "Size",
     "Kind" (sort buttons) and rows "file-000.txt, 1, text" etc.
     VO-Shift-Down, then VO-Down: each row is read once, and VO-Space
-    selects the one the cursor is on.
+    selects the one the cursor is on. VO-Right goes on to the row's
+    other cells. Going down past the last row in view scrolls the table,
+    and no row is left out or read twice (issue #249).
+50b. In a TreeTable: rows that have others under them say "collapsed" or
+    "expanded", and VO-\ opens and closes them (issue #249).
 51. VO-Space on the "Size" header. Expected: rows re-sort; header hint
     "sorted ascending".
 52. Splitter between table and form: "splitter" with a value; VO

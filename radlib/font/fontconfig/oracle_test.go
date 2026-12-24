@@ -66,7 +66,7 @@ func TestOracleFcPattern(t *testing.T) {
 			}
 			// fc-pattern runs the pattern rules only.
 			q := p.pattern()
-			cfg.run(q, false)
+			cfg.run(q, nil, false)
 			r := renderingOf(q)
 			if gotR, wantR := renderLine(r), strings.TrimSpace(rendLine); gotR != wantR {
 				t.Errorf("%s:lang=%s rendering\n got %s\nwant %s", g, lang, gotR, wantR)
@@ -241,6 +241,83 @@ func TestOracleEditPlace(t *testing.T) {
 		got := cfg.Substitute(Pattern{Families: strings.Split(tc.in, ",")})
 		if want := strings.TrimSpace(string(out)); strings.Join(got, ",") != want {
 			t.Errorf("%s on %s: got %q, want %q", tc.rule, tc.in, got, want)
+		}
+	}
+}
+
+// TestOracleRuleOrder compares tests between edits and in <alias> with
+// fc-pattern (#396).
+func TestOracleRuleOrder(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	t.Setenv("FONTCONFIG_FILE", file)
+	for _, tc := range orderCases {
+		if err := os.WriteFile(file, []byte("<fontconfig>"+tc.rules+"</fontconfig>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(bin, "-c", "--format", "%{family}", tc.in).Output()
+		if err != nil {
+			t.Fatalf("%s: fc-pattern %s: %v", tc.rules, tc.in, err)
+		}
+		got := cfg.Substitute(Pattern{Families: strings.Split(tc.in, ",")})
+		if want := strings.TrimSpace(string(out)); strings.Join(got, ",") != want {
+			t.Errorf("%s on %s: got %q, want %q", tc.rules, tc.in, got, want)
+		}
+	}
+}
+
+// TestOracleFontRulePatternTests compares font rules that test the
+// pattern with fc-match (#396), which needs a font to match.
+func TestOracleFontRulePatternTests(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-match")
+	if err != nil {
+		t.Skip("fc-match not installed")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "fonts.conf")
+	t.Setenv("FONTCONFIG_FILE", file)
+	for _, tc := range fontTestCases {
+		conf := "<fontconfig><dir>/usr/share/fonts</dir><cachedir>" + filepath.Join(dir, "cache") + "</cachedir>" + tc.rules + "</fontconfig>"
+		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := tc.in.Families[0]
+		if tc.in.Lang != "" {
+			name += ":lang=" + tc.in.Lang
+		}
+		cmd := exec.Command(bin, "--format", "%{family[0]}|%{rgba}", name)
+		cmd.Env = append(os.Environ(), "FC_LANG=en")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: fc-match %s: %v", tc.rules, name, err)
+		}
+		face, got, _ := strings.Cut(string(out), "|")
+		if face == "" {
+			t.Skip("no font in /usr/share/fonts")
+		}
+		want := ""
+		if r := cfg.Rendering(tc.in, face).Subpixel; r != SubpixelUnset {
+			want = strconv.Itoa(int(r) - 1)
+		}
+		if got != want {
+			t.Errorf("%s on %s (%s): rgba %q, fc-match %q", tc.rules, name, face, want, got)
 		}
 	}
 }

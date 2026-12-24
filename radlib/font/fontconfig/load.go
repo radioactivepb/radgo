@@ -335,12 +335,17 @@ func (l *loader) parseFile(name string, data []byte, depth int) error {
 				return err
 			}
 		case "alias":
-			l.cfg.rules = append(l.cfg.rules, parseAlias(n)...)
+			rules, why := parseAlias(n)
+			l.cfg.rules = append(l.cfg.rules, rules...)
+			if why != "" {
+				l.skip(name, n.line, "<alias>: "+why)
+			}
 		case "match":
 			r, ok, why := parseMatch(n)
 			if ok {
 				l.cfg.rules = append(l.cfg.rules, r)
-			} else if why != "" {
+			}
+			if why != "" {
 				l.skip(name, n.line, "<match>: "+why)
 			}
 		case "selectfont":

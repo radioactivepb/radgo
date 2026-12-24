@@ -78,6 +78,32 @@ func TestSubstituteWorkBudgetBytes(t *testing.T) {
 	timed(t, "Rendering", 300*time.Millisecond, func() { c.Rendering(Pattern{Families: []string{"x"}}, "") })
 }
 
+// One rule that alternates tests and edits over long lists, or an alias
+// with many families and <test>s, is many rules' work: the budget ends it.
+func TestWorkBudgetWithinRule(t *testing.T) {
+	const all = `<test name="family" qual="all" compare="not_contains"><string>zz</string></test>`
+	var b strings.Builder
+	b.WriteString(head + `<match><edit name="family" mode="assign">`)
+	for i := range maxValues {
+		fmt.Fprintf(&b, "<string>%04d%s</string>", i, strings.Repeat("a", 996))
+	}
+	b.WriteString("</edit>" + strings.Repeat(all+`<edit name="weight"><int>1</int></edit>`, 20_000))
+	b.WriteString(`<edit name="family" mode="prepend_first"><string>Late</string></edit></match></fontconfig>`)
+	alias := head + `<alias>` + strings.Repeat("<family>x</family>", 20_000) + strings.Repeat(all, 20_000) +
+		`<prefer><family>Y</family></prefer></alias></fontconfig>`
+	for _, data := range []string{b.String(), alias} {
+		c, err := Parse("rule.conf", []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		timed(t, "Substitute", 300*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+		if len(got) == 0 || got[0] == "Late" {
+			t.Errorf("Substitute = %d names: a rule past the work budget went on", len(got))
+		}
+	}
+}
+
 // Including one directory over and over listed it every time (89 s for
 // 20,000 includes of a directory of 9,999 files). Spellings of the same
 // directory and links to it are read once too.

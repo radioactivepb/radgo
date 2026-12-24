@@ -777,3 +777,125 @@ func TestPromptClearCutInBreak(t *testing.T) {
 		}
 	}
 }
+
+// wholeWide reports a wide character that lost its second half.
+func wholeWide(t *testing.T, s *Screen) {
+	t.Helper()
+	for n := s.FirstLine(); n <= s.LastLine(); n++ {
+		l := s.AbsLine(n)
+		for x, c := range l {
+			if c.Width == 2 && (x+1 >= len(l) || l[x+1].Width != 0) {
+				t.Errorf("line %d, column %d: %q has no second half", n, x, s.CellText(c))
+			}
+		}
+	}
+}
+
+// Rows of a job's output that a redraw held back and put into the history
+// again are laid out as Resize lays lines out: wide characters keep both
+// halves, a coloured bar reaches the new edge and takes one row, blanks
+// that can be seen stay, and a wrapped line is joined without the blank a
+// wide character left at the end of a row (#307).
+func TestPutBackLaysRowsOutAsResizeDoes(t *testing.T) {
+	const job = "status 漢字\r\n\x1b[44mbar\x1b[K\x1b[m\r\ncafe\u0301 漢\r\n" +
+		"u\x1b[4m   \x1b[m\r\nabcdefghijklmnopqrs漢x\r\none\r\ntwo\r\n"
+	want := []string{"$", "status 漢字", "bar", "caf\u00e9 漢", "u", "abcdefghijklmnopqrs漢x", "one", "$"} // the shell erased "two"
+	for _, cols := range []int{12, 24} {
+		s := NewScreen(20, 2, &Options{Scrollback: 100})
+		s.PtySized(20)
+		s.SetShellEditing(true)
+		s.Write([]byte("\x1b[?2004h$ \r\n" + job))
+		s.ResizeAtRedraw(cols, 2)
+		s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r$ ")) // the shell goes up a row
+		s.PtySized(cols)
+		s.SettleRedraw()
+		wholeWide(t, s)
+		if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%d columns: got %q, want %q", cols, got, want)
+		}
+		bars, under := 0, 0
+		for n := s.FirstLine(); n <= s.LastLine(); n++ {
+			l := s.AbsLine(n)
+			if l[0].Style.BG != 0 || l[len(l)-1].Style.BG != 0 {
+				bars++
+				if l[0].Rune != 'b' || l[len(l)-1].Style.BG == 0 {
+					t.Errorf("%d columns: line %d of the bar: %v", cols, n, l)
+				}
+			}
+			for _, c := range l {
+				if c.Style.Attr&AttrUnderline != 0 {
+					under++
+				}
+			}
+		}
+		if bars != 1 || under != 3 {
+			t.Errorf("%d columns: %d rows of the bar, %d underlined blanks", cols, bars, under)
+		}
+	}
+}
+
+// What a narrower Resize cut off a job's rows at bash's prompt comes back
+// when bash draws again, also the second half of a wide character and
+// blanks that can be seen. The job left its last line unended, so bash
+// draws on that row (#307).
+func TestRestoreCutKeepsWideCharsAndBlanks(t *testing.T) {
+	for _, c := range []struct{ name, job, want string }{
+		{"wide characters", strings.Repeat("日本", 12), strings.Repeat("日本", 10)},
+		{"reverse blanks", "a" + strings.Repeat(" ", 28) + "\x1b[7m     \x1b[m" + strings.Repeat(" ", 6) + "end", "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(40, 8, &Options{Scrollback: 100})
+			s.PtySized(40)
+			s.Write([]byte("\x1b[?2004h$ \r\n" + c.job))
+			reversed := func() (k int) {
+				for n := s.FirstLine(); n <= s.LastLine(); n++ {
+					for _, c := range s.AbsLine(n) {
+						if c.Style.Attr&AttrReverse != 0 {
+							k++
+						}
+					}
+				}
+				return k
+			}
+			before := reversed()
+			s.SetShellEditing(true)
+			s.Resize(30, 8)
+			s.PtySized(30)
+			s.Write([]byte("\r\x1b[K\r$ "))
+			wholeWide(t, s)
+			if got := logicalLines(s); !strings.Contains(strings.Join(got, ""), c.want) {
+				t.Errorf("text is gone: %q", got)
+			}
+			if k := reversed(); k != before {
+				t.Errorf("%d reversed blanks, want %d", k, before)
+			}
+		})
+	}
+}
+
+// Cutting a row loses something unless only blanks go that are there to
+// fill it: those at the end of a line, and in a row that goes on in the next
+// the plain ones, which reflower.keep pads it with.
+func TestCutLoses(t *testing.T) {
+	for _, c := range []struct {
+		name, in string
+		k        int
+		want     bool
+	}{
+		{"text", "abcdef", 4, true},
+		{"blanks", "abcd", 4, false},
+		{"text before blanks", "abcde", 4, true},
+		{"a bar", "\x1b[44mab\x1b[K", 4, false},
+		{"underlined blanks", "abcd\x1b[4m  ", 4, true},
+		{"a wrapped row", "abcdefghijx", 4, true},
+		{"a wrapped row ending in blanks", "abcd      x", 4, false},
+		{"a wrapped row ending in coloured blanks", "abcd\x1b[44m      x", 4, true},
+		{"a wide character that did not fit", "abcdefghi漢", 9, false},
+	} {
+		s := NewScreen(10, 3, nil)
+		s.Write([]byte(c.in))
+		if got := cutLoses(s.AbsLine(0), c.k); got != c.want {
+			t.Errorf("%s: %q cut to %d: %v", c.name, c.in, c.k, got)
+		}
+	}
+}

@@ -22,9 +22,19 @@
 // Closing the window while the document is on its way to the printer
 // waits for that.
 // This needs a running window.App, whose loop shows the panel: without
-// one Widget and PDF return ErrUnavailable. The panel has no preview,
-// since the document is only made once the user has chosen. "Save as
-// PDF" in it works, and is not kept in Setup.
+// one Widget and PDF return ErrUnavailable. "Save as PDF" in it works,
+// and is not kept in Setup.
+//
+// The panel has a preview of the pages. For that the document is made
+// before the panel opens, also when the user then cancels: PDF reads its
+// document first, and Widget lays the content out for the paper the
+// panel starts with, and again, on the calling goroutine, for each paper
+// or orientation the user tries (each once, as long as it is among the
+// last four). Options.PDF.Decorate is called for each of them. The
+// preview keeps pages inside the printer's margins, so they can look a
+// little smaller than they print. There is no preview when Widget has no
+// window to hang the panel on, unless Options.PDF sets Size, and when
+// another print panel with one is open.
 //
 // # Quick start
 //
@@ -71,7 +81,8 @@
 // stable. Linux (and other Unix systems with the XDG portal), macOS
 // (new in 0.4) and Windows (Widget only) are implemented. On macOS the
 // panel and printing are tested with real windows, but only to a file:
-// no page has come out of a printer yet. The portal path
+// no page has come out of a printer yet. The preview in the panel is
+// new and has not run on a Mac yet. The portal path
 // is tested against a fake portal on a private bus, including the PDF
 // reaching it through the passed file; it has not run against a real
 // xdg-desktop-portal or printer, so which settings a backend returns
@@ -233,7 +244,12 @@ func Widget(ctx context.Context, content widget.Widget, opt *Options) (*Setup, e
 	if content == nil {
 		return nil, errors.New("print: Widget needs content")
 	}
-	return run(ctx, opt, job{content: content, write: func(setup *Setup, w io.Writer) error {
+	return run(ctx, opt, widgetJob(content, opt))
+}
+
+func widgetJob(content widget.Widget, opt *Options) job {
+	fixed := opt != nil && opt.PDF != nil && opt.PDF.Size != (pdf.Size{})
+	return job{content: content, fixed: fixed, write: func(setup *Setup, w io.Writer) error {
 		var po pdfexport.Options
 		if opt != nil && opt.PDF != nil {
 			po = *opt.PDF
@@ -247,28 +263,36 @@ func Widget(ctx context.Context, content widget.Widget, opt *Options) (*Setup, e
 			}
 		}
 		return pdfexport.Write(w, content, &po)
-	}})
+	}}
 }
 
 // PDF shows the print dialog and prints the PDF read from doc as it is:
 // the dialog's paper choice does not change its pages. It reads doc
-// only after the user has chosen to print. It returns as Widget does,
-// or an error from reading doc.
+// only after the user has chosen to print, except on macOS, where it
+// reads all of doc before the dialog opens, for the preview. It returns
+// as Widget does, or an error from reading doc.
 func PDF(ctx context.Context, doc io.Reader, opt *Options) (*Setup, error) {
 	if doc == nil {
 		return nil, errors.New("print: PDF needs a document")
 	}
-	return run(ctx, opt, job{write: func(_ *Setup, w io.Writer) error {
+	return run(ctx, opt, pdfJob(doc))
+}
+
+func pdfJob(doc io.Reader) job {
+	return job{fixed: true, write: func(_ *Setup, w io.Writer) error {
 		_, err := io.Copy(w, doc)
 		return err
-	}})
+	}}
 }
 
 // job is what to print: write makes the PDF once the dialog has given
-// the setup; content is the widget for Widget (nil for PDF), which the
-// Windows path paints as images instead.
+// the setup, and on macOS for the preview in it too; content is the
+// widget for Widget (nil for PDF), which the Windows path paints as
+// images instead. fixed says that write makes the same PDF for every
+// setup.
 type job struct {
 	content widget.Widget
+	fixed   bool
 	write   func(*Setup, io.Writer) error
 }
 

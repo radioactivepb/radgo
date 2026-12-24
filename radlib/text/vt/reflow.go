@@ -274,14 +274,34 @@ type editStash struct {
 	at     int64    // the line the first of them is on now
 }
 
+// spills reports whether keep adds a row for the cursor, which waits at the
+// right edge of its own to wrap. The shell counts it as on the next row.
+func (st *editStash) spills() bool {
+	l := st.rows[st.cy]
+	return st.cx >= len(l) && !(st.cy < len(st.rows)-1 && wrappedLine(l))
+}
+
+// row returns the one of the rows that line n is now, or nil if it is none
+// of them.
+func (st *editStash) row(n int64) []Cell {
+	i := n - st.at
+	if i > int64(st.cy) && st.spills() {
+		if i--; i == int64(st.cy) {
+			return nil // the row that keep has added
+		}
+	}
+	if i < 0 || i >= int64(len(st.rows)) {
+		return nil
+	}
+	return st.rows[i]
+}
+
 // uncut returns a copy of line n as the shell wrote it, when l, what is
 // there now, is what is left of it after a Resize cut it. Otherwise it
 // returns nil.
 func (st *editStash) uncut(n int64, l []Cell) []Cell {
-	if i := n - st.at; i >= 0 && i < int64(len(st.rows)) {
-		if o := st.rows[i]; len(o) > len(l) && cutOf(l, o) {
-			return append([]Cell(nil), o...)
-		}
+	if o := st.row(n); len(o) > len(l) && cutOf(l, o) {
+		return append([]Cell(nil), o...)
 	}
 	return nil
 }
@@ -290,8 +310,8 @@ func (st *editStash) uncut(n int64, l []Cell) []Cell {
 // (writes is Screen.writes), its rows are as the shell wrote them whatever
 // a Resize has made of them.
 func (st *editStash) asWritten(n int64, l []Cell, writes uint64) []Cell {
-	if i := n - st.at; st.writes == writes && i >= 0 && i < int64(len(st.rows)) {
-		return append([]Cell(nil), st.rows[i]...)
+	if o := st.row(n); o != nil && st.writes == writes {
+		return append([]Cell(nil), o...)
 	}
 	return st.uncut(n, l)
 }

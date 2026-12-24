@@ -627,7 +627,7 @@ An AppImage installs no desktop entry, so on Wayland the program should set its 
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 ```
 
-Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. If another Archive step writes the same file, [Builder.Run](<#Builder.Run>) fails when the later one is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Bool"></a>
 ### func (\*Builder) Bool
@@ -654,7 +654,7 @@ CacheDir returns the absolute cache directory.
 func (b *Builder) Checksums(name string, from ...*Step) *Step
 ```
 
-Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. There can be one: as a second would overwrite the file, [Builder.Run](<#Builder.Run>) fails when it is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
 ### func (\*Builder) Cmd

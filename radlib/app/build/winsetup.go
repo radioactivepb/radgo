@@ -179,13 +179,7 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 	s.Inputs("go.mod", "go.sum")
 	s.invalid = checkSetupApp(&a)
 	for _, t := range targets {
-		if other := b.setups[out[t]]; other != "" {
-			s.invalid = fmt.Errorf("step %q writes %s too; give the App another name", other, out[t])
-		}
-		if b.setups == nil {
-			b.setups = map[string]string{}
-		}
-		b.setups[out[t]] = name
+		s.claim(out[t], "give the App another name")
 	}
 	for _, t := range targets {
 		s.Outputs(out[t])

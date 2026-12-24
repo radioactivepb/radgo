@@ -492,6 +492,11 @@ type ScrollView struct {
 	// scrolls, by the user or by ScrollTo.
 	OnScroll func(offset gfx.Point)
 	s        scrollState
+	// plain makes the view stand aside for its child, which gets the
+	// view's own constraints and bounds. pad is space kept around the
+	// content, scrolled with it. Both are a Dialog's (dialogbody.go).
+	plain bool
+	pad   Insets
 }
 
 // NewScrollView returns a vertically scrolling view of w.
@@ -555,8 +560,11 @@ func (sv *ScrollView) Measure(c Constraints) Size {
 	if len(sv.children) == 0 {
 		return c.Clamp(Size{})
 	}
-	s := MeasureChild(sv.children[0], sv.contentConstraints(c))
-	return c.Clamp(s)
+	if sv.plain {
+		return MeasureChild(sv.children[0], c)
+	}
+	s := MeasureChild(sv.children[0], sv.contentConstraints(c.Deflate(sv.pad)))
+	return c.Clamp(Size{s.W + sv.pad.H(), s.H + sv.pad.V()})
 }
 
 // Arrange sizes the content: at least the view, and its natural size
@@ -566,7 +574,15 @@ func (sv *ScrollView) Arrange() {
 		return
 	}
 	view := sv.Size()
-	cs := MeasureChild(sv.children[0], sv.contentConstraints(Tight(view)).withMin(view, sv.s))
+	if sv.plain {
+		sv.children[0].WidgetBase().SetRect(sv.Bounds())
+		sv.s.content, sv.s.view = view, view
+		sv.s.clampNow()
+		return
+	}
+	in := Size{max(0, view.W-sv.pad.H()), max(0, view.H-sv.pad.V())}
+	cs := MeasureChild(sv.children[0], sv.contentConstraints(Tight(in)).withMin(in, sv.s))
+	cs.W, cs.H = cs.W+sv.pad.H(), cs.H+sv.pad.V()
 	cs.W, cs.H = max(cs.W, view.W), max(cs.H, view.H)
 	if !sv.s.h {
 		cs.W = view.W
@@ -574,7 +590,7 @@ func (sv *ScrollView) Arrange() {
 	if !sv.s.v {
 		cs.H = view.H
 	}
-	sv.children[0].WidgetBase().SetRect(gfx.Rect{W: cs.W, H: cs.H})
+	sv.children[0].WidgetBase().SetRect(sv.pad.Shrink(gfx.Rect{W: cs.W, H: cs.H}))
 	sv.s.content, sv.s.view = cs, view
 	sv.s.clampNow()
 }
@@ -615,9 +631,16 @@ func (sv *ScrollView) ScrollIntoView(w Widget) {
 	sv.showRect(w.WidgetBase().WindowRect())
 }
 
+// contentOrigin returns where the content's top left is, in window
+// coordinates.
+func (sv *ScrollView) contentOrigin() gfx.Point {
+	r, off := sv.WindowRect(), sv.ChildOffset()
+	return gfx.Point{X: r.X + off.X, Y: r.Y + off.Y}
+}
+
 // showRect scrolls so that wr, in window coordinates, is visible with a
 // little space around it.
 func (sv *ScrollView) showRect(wr gfx.Rect) {
-	cr := sv.children[0].WidgetBase().WindowRect()
-	sv.s.reveal(gfx.Rect{X: wr.X - cr.X - 8, Y: wr.Y - cr.Y - 8, W: wr.W + 16, H: wr.H + 16})
+	o := sv.contentOrigin()
+	sv.s.reveal(gfx.Rect{X: wr.X - o.X - 8, Y: wr.Y - o.Y - 8, W: wr.W + 16, H: wr.H + 16})
 }

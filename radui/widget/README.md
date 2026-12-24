@@ -583,6 +583,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (d \*Dialog) Access(c \*AccessContext)](<#Dialog.Access>)
   - [func (d \*Dialog) AddButton(label string, kind ButtonKind, fn func() bool) \*Button](<#Dialog.AddButton>)
   - [func (d \*Dialog) AddCancelButton(label string, fn func()) \*Button](<#Dialog.AddCancelButton>)
+  - [func (d \*Dialog) Arrange()](<#Dialog.Arrange>)
   - [func (d \*Dialog) Close()](<#Dialog.Close>)
   - [func (d \*Dialog) Event(e Event) bool](<#Dialog.Event>)
   - [func (d \*Dialog) Measure(c Constraints) Size](<#Dialog.Measure>)
@@ -7984,6 +7985,8 @@ type Detacher interface {
 
 Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content), add its buttons with AddButton and AddCancelButton, which close it themselves, and show it with Root.ShowDialog. Root.Alert, Confirm and Prompt build and show common dialogs.
 
+A dialog taller than its window keeps the title and the buttons in view and scrolls the body: with the wheel, the arrow keys, Page Up and Page Down, and by moving the focus to a widget in it. A body that scrolls by itself (a ScrollView, a List, a Column with a growing one) is made lower instead, until it is only a few lines high.
+
 ```go
 type Dialog struct {
     Base
@@ -8080,6 +8083,15 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button
 ```
 
 AddCancelButton adds a button labelled label after the dialog's other buttons and returns it; "" labels it with the Root's Strings.Cancel ("Cancel" in English) when shown. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
+
+<a name="Dialog.Arrange"></a>
+### func (\*Dialog) Arrange
+
+```go
+func (d *Dialog) Arrange()
+```
+
+Arrange fits the title, the body and the buttons into the panel (Widget).
 
 <a name="Dialog.Close"></a>
 ### func (\*Dialog) Close
@@ -16823,7 +16835,7 @@ ShowDialog shows d centered over the content and focuses its first focusable wid
 func (r *Root) ShowDialogWindow(d *Dialog) error
 ```
 
-ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; content taller than that is cut off at the bottom, as dialogs do not scroll. d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
+ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; the body of a dialog taller than that scrolls, as in a dialog that is taller than r's window (see Dialog). d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
 

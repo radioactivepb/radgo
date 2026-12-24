@@ -71,7 +71,45 @@ type codeComp struct {
 	list         *List
 	layer        *Layer
 	m            *fuzzy.Matcher
+	guard        codeGuard // the word and the ranges the items replace
+	recheck      bool      // checkCompletions is posted
 }
+
+// codeGuard follows the text [lo, hi) that a completion list, or the ask
+// for one, is about, and notes what a program did to it (#469). Edits the
+// editor makes for the user at the caret move it; any other change to
+// that text means that an item would replace something it was not offered
+// for.
+type codeGuard struct {
+	lo, hi int
+	tail   int  // where a program first inserted at hi, or -1
+	broken bool // a program changed the text in [lo, hi)
+}
+
+// change moves g through ch; own says the editor made it for the user.
+func (g *codeGuard) change(ch buffer.Change, own bool) {
+	if !own {
+		switch {
+		case ch.Removed > 0 && ch.Off < g.hi && ch.Off+ch.Removed > g.lo,
+			ch.Inserted > 0 && g.lo <= ch.Off && ch.Off < g.hi:
+			g.broken = true
+		case ch.Inserted > 0 && ch.Off == g.hi && (g.tail < 0 || ch.Off < g.tail):
+			// Behind the caret until the caret is past it: a program
+			// may insert here and move the caret back (a closing
+			// bracket).
+			g.tail = ch.Off
+		}
+	}
+	g.lo = codeAdjust(g.lo, ch, false)
+	g.hi = codeAdjust(g.hi, ch, own)
+	if g.tail >= 0 {
+		g.tail = codeAdjust(g.tail, ch, own)
+	}
+}
+
+// lost reports whether, with the caret at p, what would be replaced is no
+// longer what was being completed.
+func (g *codeGuard) lost(p int) bool { return g.broken || g.tail >= 0 && p > g.tail }
 
 // codeWordRune reports whether r is part of a word for completion.
 func codeWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -116,7 +154,7 @@ func (c *CodeEditor) Complete() {
 	p := c.caret.Offset()
 	// An asynchronous answer (ShowCompletions later) maps its item
 	// ranges through the edits recorded here since (#316, #49).
-	c.compAsk = codeAsk{off: p, ok: true}
+	c.compAsk = codeAsk{off: p, ok: true, guard: codeGuard{lo: p, hi: p, tail: -1}}
 	if items := c.OnComplete(p); items != nil {
 		c.ShowCompletions(p, items)
 	}
@@ -132,13 +170,19 @@ func (c *CodeEditor) Complete() {
 // again to replace a list the server marked incomplete.
 //
 // The list is dropped, and one showing is kept, when it no longer fits
-// the text: the caret has gone before offset or off its line, or what
-// was typed since is not a word. As more of the word is typed the list
+// the text: the caret has gone before offset or off its line, what was
+// typed since is not a word, or the caret is past text that the program
+// has since inserted at it. As more of the word is typed the list
 // narrows to the items that fuzzily match it, best first, and it closes
 // when none match, when the caret leaves the word or when the editor
-// loses the keyboard. Up, Down, Page Up and Page Down choose an item;
-// Enter, Tab or a click inserts it; Escape closes the list. Items past
-// the 5000th are dropped.
+// loses the keyboard. It closes too when the program selects text or
+// moves the caret out of the word (Select, SelectAll, GoToLine), or
+// changes the word or other text that an item would replace (Replace,
+// Undo, an edit on the Buffer and so on); edits elsewhere leave it
+// open. Once any of that has happened no item is inserted: the key that
+// would have taken one goes to the editor. Up, Down, Page Up and Page
+// Down choose an item; Enter, Tab or a click inserts it; Escape closes
+// the list. Items past the 5000th are dropped.
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	c.flush()
 	if len(items) == 0 {
@@ -155,7 +199,9 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	// dropped. Deleting text there (Backspace) moves offset back.
 	a, asked := c.compAsk, offset
 	since := a.ok && a.off == offset
-	if since && a.reset {
+	// So is an answer when the caret is now past text that a program
+	// inserted at it, which an item would replace as if it were typed.
+	if since && (a.reset || a.guard.lost(p)) {
 		return
 	}
 	if since && !a.lost {
@@ -164,7 +210,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 				(offset < cut || offset == cut && ch.Inserted > 0) {
 				return
 			}
-			offset = codeAdjust(offset, ch, false)
+			offset = codeAdjust(offset, ch.Change, false)
 		}
 	}
 	if r == nil || c.readOnly || c.Theme() == nil || c.hasSelection() ||
@@ -191,6 +237,12 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 		if ok {
 			cp.starts[i] = c.runeOff(c.clampOff(start))
 			cp.ends[i] = c.runeOff(c.clampOff(max(start, end)))
+		}
+	}
+	cp.guard = codeGuard{lo: cp.word, hi: p, tail: -1}
+	for i, s := range cp.starts {
+		if s >= 0 {
+			cp.guard.lo, cp.guard.hi = min(cp.guard.lo, s), max(cp.guard.hi, cp.ends[i])
 		}
 	}
 	c.comp = cp
@@ -268,18 +320,27 @@ type codeAsk struct {
 	off     int
 	ok      bool
 	lost    bool // more than codeAskChanges changes were made
-	reset   bool // SetText replaced the text: answers are dropped
-	changes []buffer.Change
+	reset   bool // SetText, a drop or a screen reader's edit: answers are dropped
+	changes []codeChange
+	guard   codeGuard // the caret, for what a program inserts there
+}
+
+// codeChange is a change made since an ask; own says the editor made it
+// for the user.
+type codeChange struct {
+	buffer.Change
+	own bool
 }
 
 // mapRange moves an item range [start, end), in the text at the ask,
 // through the changes made since. End past the ask's offset takes in
 // text typed at the caret since; End at the offset stays before it, as
 // Start at the offset does. Start before the offset moves on with text
-// inserted right before it, staying at the word's start. ok is false
-// when a change replaced text across either end, or the whole range,
-// or deleted all of a range that was not empty, so the range no longer
-// means anything.
+// inserted right before it, staying at the word's start. End does not
+// take in what a program inserts at it. ok is false when a change
+// replaced text across either end, or the whole range, or deleted all
+// of a range that was not empty, so the range no longer means
+// anything.
 func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 	startAfter, after, empty := start < a.off, end > a.off, start == end
 	for _, ch := range a.changes {
@@ -290,47 +351,68 @@ func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 				return 0, 0, false
 			}
 		}
-		start = codeAdjust(start, ch, startAfter && ch.Removed == 0)
-		end = codeAdjust(end, ch, after)
+		start = codeAdjust(start, ch.Change, startAfter && ch.Removed == 0)
+		end = codeAdjust(end, ch.Change, after && ch.own)
 	}
 	return start, end, start < end || empty
 }
 
 // adjustCompletions moves the list's offsets through a change.
 func (c *CodeEditor) adjustCompletions(ch buffer.Change) {
-	if a := &c.compAsk; a.ok && !a.lost {
-		if len(a.changes) == codeAskChanges {
-			a.lost, a.changes = true, nil
-		} else {
-			a.changes = append(a.changes, ch)
+	own := c.ownEdit
+	if a := &c.compAsk; a.ok {
+		a.guard.change(ch, own)
+		if !a.lost {
+			if len(a.changes) == codeAskChanges {
+				a.lost, a.changes = true, nil
+			} else {
+				a.changes = append(a.changes, codeChange{ch, own})
+			}
 		}
 	}
 	cp := c.comp
 	if cp == nil {
 		return
 	}
+	cp.guard.change(ch, own)
 	cp.word = codeAdjust(cp.word, ch, false)
 	for i, s := range cp.starts {
 		if s >= 0 {
 			cp.starts[i] = codeAdjust(s, ch, false)
-			cp.ends[i] = codeAdjust(cp.ends[i], ch, true)
+			cp.ends[i] = codeAdjust(cp.ends[i], ch, own)
 		}
+	}
+	// A program's edit need not come with an event, and its caret may
+	// still move: look once it is done, so that a stale list goes away.
+	if r := c.root; r != nil && !cp.recheck {
+		cp.recheck = true
+		r.Post(func() {
+			cp.recheck = false
+			if c.comp == cp && c.root == r {
+				c.checkCompletions()
+			}
+		})
 	}
 }
 
-// checkCompletions closes the list when the caret has left the word,
-// and narrows it to what was typed (after each event).
+// checkCompletions closes the list when the caret has left the word or
+// the program changed what the list is for, and narrows it to what was
+// typed. It runs after each event, after the program moves the caret or
+// edits, and before a key or a click acts on the list, which may come
+// after neither.
 func (c *CodeEditor) checkCompletions() {
 	cp := c.comp
 	if cp == nil {
 		return
 	}
+	c.flush()
 	p := c.caret.Offset()
-	if c.hasSelection() || c.readOnly || p < cp.word || p-cp.word > codeWordReach ||
+	if c.hasSelection() || c.readOnly || cp.guard.lost(p) || p < cp.word || p-cp.word > codeWordReach ||
 		c.buf.LineOf(p) != c.buf.LineOf(cp.word) || !codeAllWord(c.slice(cp.word, p)) {
 		c.CloseCompletions()
 		return
 	}
+	cp.guard.hi = max(cp.guard.hi, p)
 	if c.refilterCompletions(false) {
 		c.placeCompletions()
 	}
@@ -458,6 +540,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 		c.Complete()
 		return true
 	}
+	c.checkCompletions() // the program may have moved the caret or edited
 	cp := c.comp
 	if cp == nil || m != 0 {
 		return false
@@ -489,7 +572,13 @@ func (c *CodeEditor) acceptCompletion(i int) {
 	if cp == nil || i < 0 || i >= len(cp.hits) {
 		return
 	}
+	// A click comes to the list, not through the editor's events: look
+	// again, and take the clicked item only if it is still offered.
 	k := cp.hits[i]
+	c.checkCompletions()
+	if c.comp != cp || !slices.Contains(cp.hits, k) {
+		return
+	}
 	it := cp.items[k]
 	p := c.caret.Offset()
 	a, b := cp.word, p

@@ -101,13 +101,13 @@ func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, e
 	b.Call(d.dv.CreateImage, d.dev, uint64(ip), 0, uint64(hp)).Check()
 	rp, req := chelper.New[memoryRequirements](b)
 	b.Call(d.dv.GetImageMemoryRequirements, d.dev, 0, uint64(rp)).Load(1, hp)
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return nil, d.problem(err)
 	}
 	t := &texture{d: d, size: image.Pt(w, h), format: f, target: target, image: *h1}
 	if err := d.bind(b, t, *req); err != nil {
 		d.destroy(b, dead{image: t.image, view: t.view, memory: t.memory})
-		b.Run()
+		d.run(b, 0)
 		return nil, d.problem(err)
 	}
 	return t, nil
@@ -123,7 +123,7 @@ func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) erro
 	*v = imageViewCreateInfo{SType: 15, Image: t.image, ViewType: 1, Format: formats[t.format], SubresourceRange: wholeImage}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.dv.CreateImageView, d.dev, uint64(vp), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	t.view = *h
@@ -150,7 +150,8 @@ func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need u
 	*a = memoryAllocateInfo{SType: 5, PNext: dp, AllocationSize: req.Size, MemoryTypeIndex: uint32(kind)}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.dv.AllocateMemory, d.dev, uint64(ap), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	// The driver may clear the memory, or move other memory out of the way.
+	if err := d.run(b, int(req.Size)); err != nil {
 		return 0, err
 	}
 	return *h, nil
@@ -200,10 +201,9 @@ func (d *Device) retry(f func() error) error {
 	if err == nil || !usedUp(err) || d.Err() != nil {
 		return err
 	}
-	for len(d.flying) > 0 {
-		if d.flying[0].ticket.Wait(gpuTimeout); d.collect() != nil {
-			return d.Err()
-		}
+	// Frames that the card isn't done with in time keep their memory.
+	if _, err := d.await(0); err != nil {
+		return err
 	}
 	for _, x := range d.free {
 		x.shrink()
@@ -230,7 +230,7 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	b.Call(d.dv.CreateBuffer, d.dev, uint64(ip), 0, uint64(hp)).Check()
 	rp, req := chelper.New[memoryRequirements](b)
 	b.Call(d.dv.GetBufferMemoryRequirements, d.dev, 0, uint64(rp)).Load(1, hp)
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return buffer{}, d.problem(err)
 	}
 	k := buffer{handle: *h, size: size}
@@ -240,12 +240,12 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 		b.Call(d.dv.BindBufferMemory, d.dev, k.handle, k.memory, 0).Check()
 		mp, m := chelper.New[uint64](b)
 		b.Call(d.dv.MapMemory, d.dev, k.memory, 0, ^uint64(0), 0, uint64(mp)).Check()
-		if err = b.Run(); err == nil {
+		if err = d.run(b, size); err == nil {
 			k.mapped = *m
 			return k, nil
 		}
 	}
 	d.destroy(b, dead{buffer: k.handle, memory: k.memory})
-	b.Run()
+	d.run(b, 0)
 	return buffer{}, d.problem(err)
 }

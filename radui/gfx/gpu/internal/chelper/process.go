@@ -338,13 +338,16 @@ func (p *Process) end(err error) error {
 	if !errors.Is(err, io.EOF) { // else the exit status says more
 		p.setErr(fmt.Errorf("%w: %w", ErrEnded, err))
 	}
-	p.stop(err)
+	// The caller has waited long enough: a helper that is stuck in the
+	// kernel must not hold it up further.
+	p.stop(err, 100*time.Millisecond)
 	return p.Err()
 }
 
 // stop kills the helper unless it ends by itself: it may be about to say
-// why. A process stuck in the kernel is left behind.
-func (p *Process) stop(err error) {
+// why. It waits for the end as long as patience says; a process stuck in
+// the kernel is left behind.
+func (p *Process) stop(err error, patience time.Duration) {
 	if errors.Is(err, io.EOF) {
 		select {
 		case <-p.done:
@@ -355,7 +358,7 @@ func (p *Process) stop(err error) {
 	p.proc.Kill()
 	select {
 	case <-p.done:
-	case <-time.After(time.Second):
+	case <-time.After(patience):
 		p.setErr(fmt.Errorf("%w: %w", ErrEnded, err))
 	}
 }
@@ -381,7 +384,7 @@ func (p *Process) Close() error {
 	case <-p.done:
 	case <-time.After(300 * time.Millisecond):
 	}
-	p.stop(nil)
+	p.stop(nil, time.Second)
 	p.runMu.Lock()
 	defer p.runMu.Unlock()
 	p.closeSockets()

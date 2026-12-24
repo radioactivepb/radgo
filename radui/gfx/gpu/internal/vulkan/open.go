@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -45,6 +44,7 @@ type Device struct {
 	maxStream                  int
 	driver                     uint32
 	layouts                    []layout
+	lim                        limits
 	share                      bool // NewShared works
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
@@ -63,11 +63,11 @@ type Device struct {
 	serial    uint64   // of the last submitted frame
 	mark      uint64   // see texture.mark
 	dying     []dead
+	wake      func() // see Ready
+	waking    bool   // a goroutine will call wake
 }
 
 var _ device.Device = (*Device)(nil)
-
-const openTimeout = 30 * time.Second // the driver may compile its own shaders first
 
 // Open starts a helper process, loads Vulkan there and opens a card.
 func Open(o Options) (*Device, error) {
@@ -75,7 +75,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits}
 	if err := d.open(o); err != nil {
 		p.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
@@ -96,7 +96,6 @@ func (d *Device) open(o Options) error {
 		return fs[slices.IndexFunc(fs, func(f fn) bool { return f.Name == name })], nil
 	})
 	b := d.p.NewBatch()
-	b.Timeout = openTimeout
 	defer b.Free()
 	if err := d.createInstance(b); err != nil {
 		return err
@@ -107,7 +106,14 @@ func (d *Device) open(o Options) error {
 	if err := d.createDevice(b); err != nil {
 		return err
 	}
-	return d.createLayouts(b)
+	if err := d.createLayouts(b); err != nil {
+		return err
+	}
+	d.lim = cardLimits
+	if d.info.Software {
+		d.lim = softwareLimits
+	}
+	return nil
 }
 
 func (d *Device) createInstance(b *chelper.Batch) error {
@@ -119,7 +125,7 @@ func (d *Device) createInstance(b *chelper.Batch) error {
 	*info = instanceCreateInfo{SType: 1, PApplicationInfo: ap}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.vk.CreateInstance, uint64(ip), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	if *version < version13 {
@@ -152,7 +158,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	*n = maxCards
 	lp, list := chelper.Slice[uint64](b, maxCards)
 	b.Call(d.vk.EnumeratePhysicalDevices, d.instance, uint64(np), uint64(lp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	count, err := chelper.Count(n, maxCards)
@@ -232,7 +238,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	*qn = maxFamilies
 	qp, families := chelper.Slice[queueFamilyProperties](b, maxFamilies)
 	b.Call(d.vk.GetPhysicalDeviceQueueFamilyProperties, phys, uint64(qnp), uint64(qp))
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return nil, err
 	}
 	p := &props.Properties
@@ -318,7 +324,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.vk.CreateDevice, d.phys, uint64(ip), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	d.dev, d.memory = *h, *mem
@@ -339,7 +345,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 
 func (d *Device) createLayouts(b *chelper.Batch) error {
 	// The calls that look the functions up are still in the batch.
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	b.Reset()
@@ -388,7 +394,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 			b.Call(d.dv.CreateShaderModule, d.dev, uint64(mp), 0, uint64(hp)).Check()
 		}
 	}
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	d.queue, d.pool, d.setLayout, d.layout = *queue, *poolH, *setH, *layH
@@ -400,17 +406,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 		return err
 	}
 	d.dummy = t
-	// The pipelines that windows usually need. Not every one has LCD text,
-	// but making its pipeline in a frame would hold that up for
-	// milliseconds.
-	usual := []pipelineKey{
-		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
-		{device.Effects, device.Replace, device.BGRA8},
-	}
-	if d.info.DualSource {
-		usual = append(usual, pipelineKey{device.PaintLCD, device.Blend{Src: device.One, Dst: device.OneMinusSrc1Color}, device.BGRA8})
-	}
-	for _, k := range usual {
+	for _, k := range usualPipelines(d.info.DualSource) {
 		if _, err := d.pipeline(b, k); err != nil {
 			return err
 		}

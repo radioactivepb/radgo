@@ -666,6 +666,7 @@ func TestFreeAlone(t *testing.T) {
 // A card that never finishes a frame is a lost one.
 func TestSlow(t *testing.T) {
 	d := open(t)
+	d.lim.frame = 300 * time.Millisecond
 	d.dv.WaitForFences = fakes(t, d, "fakeTimeout")[0]
 	x := texture2(t, d, device.R8, 5, 5, false)
 	if err := d.Read(x, whole(x), make([]byte, 25), 5); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
@@ -688,7 +689,7 @@ func TestSlow(t *testing.T) {
 	k := f.Private.(*frame)
 	k.ticket.fd = fd // never ready
 	newFrame(t, d)
-	k.sent = k.sent.Add(-gpuTimeout)
+	k.sent = k.sent.Add(-d.lim.frame)
 	if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "didn't draw") {
 		t.Errorf("NewFrame = %v", err)
 	}

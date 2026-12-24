@@ -4,10 +4,15 @@
 package device
 
 import (
+	"errors"
 	"image"
 	"time"
 	"unsafe"
 )
+
+// ErrBusy means that the card is still at work on as many frames as may be
+// in flight. The device goes on; [Device.Ready] says when to try again.
+var ErrBusy = errors.New("device: the card is busy with earlier frames")
 
 // Format is a texture's pixel format.
 type Format uint8
@@ -56,8 +61,13 @@ type Device interface {
 	// NewTexture makes a texture. Only a target can be drawn on.
 	NewTexture(f Format, w, h int, target bool) (Texture, error)
 	// NewFrame returns an empty frame for this device. It waits if the
-	// card is several frames behind.
+	// card is several frames behind, and returns [ErrBusy] when that takes
+	// seconds.
 	NewFrame() (*Frame, error)
+	// Ready reports whether NewFrame would return without waiting. If it
+	// wouldn't and wake isn't nil, wake is called once from another
+	// goroutine when it is time to ask again.
+	Ready(wake func()) (bool, error)
 	// Submit sends the frame off without waiting for the card. The frame
 	// belongs to the device from then on, also after an error. Frames are
 	// drawn in the order they were submitted.

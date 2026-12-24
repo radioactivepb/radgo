@@ -81,7 +81,6 @@ func (d *Device) prepare(f *frame) error {
 				continue
 			}
 			b := d.p.NewBatch()
-			b.Timeout = openTimeout
 			_, err := d.pipeline(b, k)
 			b.Free()
 			if err != nil {
@@ -157,7 +156,14 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		b.Call(d.dv.GetSemaphoreFdKHR, d.dev, uint64(gp), uint64(fp)).Check()
 		fd = b.SendFD(fp)
 	}
-	if err := b.Run(); err != nil {
+	// The bytes to copy, and textures that the card has not used yet.
+	n := at
+	for _, t := range f.textures {
+		if t.last == 0 {
+			n += t.size.X * t.size.Y * t.format.Size()
+		}
+	}
+	if err := d.run(b, n); err != nil {
 		var c *chelper.CallError
 		if errors.As(err, &c) && c.Func == d.dv.GetSemaphoreFdKHR.Name {
 			return d.fail(err) // the card has the frame already
@@ -169,7 +175,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		if err = d.problem(err); d.Err() == nil {
 			b.Reset()
 			b.Call(d.dv.ResetCommandBuffer, f.cb, 0).Check()
-			if err := b.Run(); err != nil {
+			if err := d.run(b, 0); err != nil {
 				return d.fail(err)
 			}
 		}
@@ -181,7 +187,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		if t.fd, err = fd.Take(); err != nil {
 			return d.fail(err)
 		}
-	} else if err := d.wait(b, fencesP, 1); err != nil {
+	} else if err := d.wait(b, fencesP, 1, time.Now()); err != nil {
 		return err
 	}
 	d.serial++
@@ -365,12 +371,12 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 	b.Reset()
 	p, fence := chelper.New[uint64](b)
 	*fence = f.fence
-	if err := d.wait(b, p, 1); err != nil {
+	if err := d.wait(b, p, 1, f.sent); err != nil {
 		return err
 	}
 	b.Reset()
 	b.Call(d.p.Memcpy(), uint64(mem.Ptr), buf.mapped, uint64(size))
-	if err := b.Run(); err != nil {
+	if err := d.run(b, size); err != nil {
 		return d.fail(err)
 	}
 	for y := range r.Dy() {

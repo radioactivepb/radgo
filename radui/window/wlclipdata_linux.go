@@ -51,15 +51,8 @@ func (b *wlBackend) setClipboardData(data map[string][]byte) error {
 			closeFD(fd)
 		}
 	}
-	src.OnCancelled = func() {
-		src.Destroy()
-		if c.src == src {
-			c.src = nil
-		}
-	}
-	// The old source goes when it is cancelled, as in setClipboard.
-	c.src, c.text, c.data = src, string(text), data
-	c.dev.SetSelection(src, b.serial)
+	c.text, c.data = string(text), data
+	b.setSelection(src)
 	if bad != nil {
 		return unsupportedTypes(bad)
 	}

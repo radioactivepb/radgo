@@ -357,6 +357,8 @@ func TestViewKeyLayout(t *testing.T) {
 		{"French à", "", "", window.KeyUnknown, 0, fr0, "à", "à"},
 		{"Russian Alt+c", "", "", window.KeyUnknown, alt, ruC, "", "\x1bс"},
 		{"Russian Ctrl+c", "", "", window.KeyUnknown, ctrl, ruC, "", "\x03"},
+		{"Russian Ctrl+a beside AZERTY", "", "", window.KeyA, ctrl, lay(window.KeyQ, 'й', 'Й', 'й', 0), "", "\x01"},
+		{"Russian Ctrl+/ beside Dvorak", "", "", window.KeySlash, ctrl, lay(window.KeyLeftBracket, 'х', 'Х', 'х', 0), "", "\x1f"},
 		{"German Ctrl+Shift+7", "", "", window.Key7, ctrl | shift, de7, "", "\x1f"},
 		{"US Ctrl+^", "", "", window.Key6, ctrl | shift, lay(window.Key6, '6', '^', '^', shift), "", "\x1e"},
 		{"US Ctrl+_", "", "", window.KeyMinus, ctrl | shift, lay(window.KeyMinus, '-', '_', '_', shift), "", "\x1f"},

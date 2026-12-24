@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"os"
@@ -32,7 +33,7 @@ func sample() *drawing.Drawing {
 		&drawing.Ellipse{Style: w, Center: drawing.Point{X: 14, Y: 8}, MajorAxis: drawing.Point{X: 2}, Ratio: 0.5, StartParam: 0, EndParam: 2 * math.Pi},
 		&drawing.Spline{Style: w, Degree: 3, ControlPoints: []drawing.Point{{X: 1, Y: 8}, {X: 2, Y: 10}, {X: 3, Y: 7}, {X: 4, Y: 9}}, Knots: []float64{0, 0, 0, 0, 1, 1, 1, 1}},
 		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 1, Y: 4}, Height: 0.125, Value: "MOTOR M1 480V ±5% Ω", TextStyle: "P2C_Arial", WidthScale: 0.9},
-		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 6, Y: 4}, Align: drawing.Point{X: 6, Y: 4.5}, Height: 0.1, Rotation: 90, Oblique: 15, Value: "TB1-14", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle},
+		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 6.05, Y: 4.2709}, Align: drawing.Point{X: 6, Y: 4.5}, Height: 0.1, Rotation: 90, Oblique: 15, Value: "TB1-14", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle},
 		&drawing.Hatch{Style: drawing.Style{Layer: "WIRES", ACI: drawing.ACIByLayer}, Loops: [][]drawing.Vertex{
 			{{P: drawing.Point{X: 0, Y: 0}}, {P: drawing.Point{X: 1, Y: 0}}, {P: drawing.Point{X: 1, Y: 1}}, {P: drawing.Point{X: 0, Y: 1}}},
 			{{P: drawing.Point{X: 0.25, Y: 0.25}}, {P: drawing.Point{X: 0.75, Y: 0.25}, Bulge: 1}, {P: drawing.Point{X: 0.25, Y: 0.75}}},
@@ -42,7 +43,10 @@ func sample() *drawing.Drawing {
 }
 
 // normalize maps what Write stores to what the test reader reports.
-func normalize(d *drawing.Drawing) {
+func normalize(d *drawing.Drawing) { normalizeAs(d, R2000) }
+
+// normalizeAs is normalize for a version.
+func normalizeAs(d *drawing.Drawing, v Version) {
 	for i, e := range d.Entities {
 		st := e.EntityStyle()
 		if st.Layer == "0" {
@@ -53,11 +57,17 @@ func normalize(d *drawing.Drawing) {
 		}
 		// Read gives the palette colour of an index from 1 to 255, as
 		// cad/dxf's Read does.
-		st.Color = drawing.Color{}
-		if st.ACI > 0 && st.ACI < 256 {
+		trueColor := st.TrueColor && v >= R2004 && st.ACI != 7
+		if trueColor && st.ACI == drawing.ACIByBlock {
+			st.ACI = drawing.NearestACI(st.Color) // ENC index 0 says nothing
+		}
+		if !trueColor {
+			st.Color = drawing.Color{}
+		}
+		if !trueColor && st.ACI > 0 && st.ACI < 256 {
 			st.Color = drawing.ACIColor(st.ACI)
 		}
-		st.TrueColor = false
+		st.TrueColor = trueColor
 		if st.Lineweight > 0 {
 			st.Lineweight = drawing.Lineweights()[lwIndex(st.Lineweight)]
 			if st.Lineweight == 0 {
@@ -87,6 +97,9 @@ func normalize(d *drawing.Drawing) {
 			}
 			if t.HAlign == 0 && t.VAlign == 0 {
 				t.Align = drawing.Point{}
+			} else { // Write works out where it starts, and how large it is
+				at := placeText(t, textStyleOf(d, t.TextStyle), t.WidthScale)
+				t.Insert, t.Height, t.WidthScale, t.Rotation = at.start, at.height, at.width, at.rotation
 			}
 			t.Rotation = deg(rad(t.Rotation))
 			t.Oblique = deg(rad(t.Oblique))
@@ -107,19 +120,32 @@ func normalize(d *drawing.Drawing) {
 		}
 	}
 	for i := range d.Layers {
-		d.Layers[i] = storedLayer(d.Layers[i])
+		d.Layers[i] = storedLayerAs(d.Layers[i], v)
 	}
+}
+
+// textStyleOf returns the style that Write takes for the name.
+func textStyleOf(d *drawing.Drawing, name string) drawing.TextStyle {
+	for _, s := range d.TextStyles {
+		if key(s.Name) == key(cmp.Or(name, "Standard")) {
+			return s
+		}
+	}
+	return drawing.TextStyle{FontFile: "arial.ttf"}
 }
 
 // roundTrip writes d, reads it back with the test reader, verifies
 // every object and returns the decoded drawing.
 func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 	t.Helper()
-	var buf bytes.Buffer
-	if err := Write(&buf, d, nil); err != nil {
-		t.Fatal(err)
-	}
-	f, err := readDWG(buf.Bytes())
+	return roundTripAs(t, d, "")
+}
+
+// roundTripAs is roundTrip for a version.
+func roundTripAs(t testing.TB, d *drawing.Drawing, v Version) (*drawing.Drawing, []byte) {
+	t.Helper()
+	b := mustWriteAs(t, d, v)
+	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +156,7 @@ func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 	if err := f.verifyAll(); err != nil {
 		t.Fatal(err)
 	}
-	return got, buf.Bytes()
+	return got, b
 }
 
 func TestRoundTrip(t *testing.T) {
@@ -250,7 +276,7 @@ func TestWriteErrors(t *testing.T) {
 			t.Errorf("%s: wrote %d bytes", name, buf.Len())
 		}
 	}
-	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1018"}); !errors.Is(err, ErrUnsupported) {
+	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1021"}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("version: %v", err)
 	}
 	if err := Write(&bytes.Buffer{}, nil, nil); !errors.Is(err, ErrInvalid) {
@@ -268,7 +294,12 @@ func TestParseVersion(t *testing.T) {
 			t.Errorf("%q: %v %v", s, v, err)
 		}
 	}
-	for _, s := range []string{"", "R2004", "AC1018", "R14"} {
+	for _, s := range []string{"R2004", "r2004", " 2004 ", "AC1018", "ac1018"} {
+		if v, err := ParseVersion(s); v != R2004 || err != nil {
+			t.Errorf("%q: %v %v", s, v, err)
+		}
+	}
+	for _, s := range []string{"", "R2007", "AC1021", "R14"} {
 		if _, err := ParseVersion(s); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: %v", s, err)
 		}
@@ -331,7 +362,7 @@ func TestConcurrentWrites(t *testing.T) {
 // need more bytes.
 func TestLargeDrawing(t *testing.T) {
 	n := 300000
-	if testing.Short() {
+	if quick() {
 		n = 20000
 	}
 	d := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
@@ -364,3 +395,8 @@ func TestLongStrings(t *testing.T) {
 		t.Fatalf("value %q", v)
 	}
 }
+
+// quick reports whether the long tests take fewer cases: with -short, and with
+// the race detector, which makes them ten times as slow and has nothing to
+// find in them, as they use one goroutine.
+func quick() bool { return testing.Short() || raceEnabled }

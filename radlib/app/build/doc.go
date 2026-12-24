@@ -81,7 +81,9 @@
 // [Builder.MacApp] and [Builder.Archive] package an Exe step's binaries
 // ([Step.Binary]) with app/pack and the standard archive formats;
 // [Builder.Checksums], [Builder.Sign] and [Builder.Publish] make a
-// release. [Builder.Group] names a set of steps. Every one returns a
+// release. [Builder.Licenses] collects the license notices of what is
+// linked into the programs, for the packages to ship.
+// [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
 // build.go.
 //

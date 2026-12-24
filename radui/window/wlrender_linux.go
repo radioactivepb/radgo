@@ -33,6 +33,7 @@ type wlRender struct {
 	// the last frame. asked is the same for the current frame.
 	wanted, asked bool
 	waiting       bool        // for a buffer; frameReady is set when it is there
+	decorated     bool        // what r was made for
 	canvas        FrameCanvas // of the frame that was begun
 	size          image.Point // of that frame's buffer
 	content       image.Rectangle
@@ -63,8 +64,12 @@ func (b *wlBackend) renderDisplay(r Renderer) render.Display {
 // startRender changes ww to its Renderer if that is ready.
 func (ww *wlWindow) startRender() bool {
 	g := &ww.gpu
+	decorated := ww.csd && ww.popup == nil
 	if g.r != nil {
-		return true
+		if g.decorated == decorated {
+			return true
+		}
+		ww.stopRender() // its pictures are of the wrong kind
 	}
 	if ww.w.renderer == nil || g.never || ww.hidden || time.Now().Before(g.after) {
 		return false
@@ -76,13 +81,13 @@ func (ww *wlWindow) startRender() bool {
 		return false
 	}
 	r, err := d.NewWindow(ww.surface, render.WindowOptions{
-		Translucent: ww.w.translucent, Decorated: ww.csd && ww.popup == nil,
+		Translucent: ww.w.translucent, Decorated: decorated,
 	})
 	if err != nil {
 		ww.renderFailed(err)
 		return false
 	}
-	g.r, g.err = r, nil // nil and nil while it is being readied
+	g.r, g.decorated, g.err = r, decorated, nil // nil and nil while it is being readied
 	return r != nil
 }
 

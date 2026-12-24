@@ -1485,3 +1485,40 @@ func TestRenderX11(t *testing.T) {
 		t.Error("the Renderer was opened")
 	}
 }
+
+// A dialog or tool window has the Renderer of the window that it belongs to.
+func TestRenderOwned(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	d, err := f.w.App().NewWindow(Options{Title: "dialog", Width: 80, Height: 60, Owner: f.w, Modal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.events()
+	if d.BeginFrame() == nil {
+		t.Fatalf("no canvas for the dialog; %+v", d.RendererInfo())
+	}
+	if rw := f.r.window(); rw.s.ID() != d.be.(*wlWindow).surface.ID() {
+		t.Error("the render window isn't the dialog's")
+	}
+}
+
+// When the compositor leaves the decorations to the app after all, or takes
+// them over, the pictures must be of the other kind.
+func TestRenderDecorationsChange(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{serverDeco: true}, Options{Width: 160, Height: 90})
+	f.frame()
+	ww := f.w.be.(*wlWindow)
+	for i, csd := range []bool{true, false} {
+		old := f.r.window()
+		ww.csd = csd
+		f.frame()
+		rw := f.r.window()
+		if old.closes != 1 || rw == old || rw.options.Decorated != csd {
+			t.Fatalf("change %d: closed %d times, options %+v", i, old.closes, rw.options)
+		}
+		if e := rw.ends[len(rw.ends)-1]; (e.border != nil) != csd {
+			t.Errorf("change %d: border %v", i, e.border != nil)
+		}
+	}
+}

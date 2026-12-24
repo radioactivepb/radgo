@@ -92,6 +92,8 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 
 Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In\-window dialogs stay the default.
 
+On macOS, set Root.DialogSheets as well to show those windows as sheets, attached under the title bar of the window they belong to (window.Options.Sheet). It is off by default, and ignored on other platforms. A sheet has no title bar, so the dialog needs a Cancel button or OnCancel (Escape, Command\-W); it cannot be moved or resized by the user. ShowDialog then uses a sheet in a fullscreen window too. A window shows one sheet at a time: a second dialog of the same Root waits, unseen, until the first closes (the input still goes to the one on the screen), and a dialog shown from a sheet is a sheet on it.
+
 The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Real Linux desktops are untested (see window's "Owned and modal windows").
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
@@ -744,6 +746,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FocusWithinWatcher](<#FocusWithinWatcher>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
 - [type FrameInfo](<#FrameInfo>)
@@ -1123,6 +1126,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Actions() []\*Action](<#Root.Actions>)
   - [func (r \*Root) AddActions(actions ...\*Action)](<#Root.AddActions>)
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
+  - [func (r \*Root) AfterClose(fn func()) (stop func())](<#Root.AfterClose>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
@@ -10547,6 +10551,21 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 type FocusEvent struct{ Focused bool }
 ```
 
+<a name="FocusWithinWatcher"></a>
+## type FocusWithinWatcher
+
+FocusWithinWatcher is implemented by widgets that act when the keyboard focus comes into them or leaves them, such as a panel that slides away when the focus leaves it. A FocusEvent tells only the focused widget itself; this tells the widgets around it.
+
+FocusWithinChanged(true) is called when the focus came to the widget or one inside it, and FocusWithinChanged(false) when it then left, for another widget or for none (a click on something that cannot take the focus). Both are called at the Root's next Frame, not during the move, so a handler may change the tree; a widget that got and lost the focus between two frames is told false only. A menu, popover or dialog that takes the focus above the widget does not count as leaving it: the widget hears of it only if the focus is elsewhere once that layer is gone. Removing the focused widget from the tree does not count either, until the focus moves again, and a widget that is itself removed is told nothing. A window that loses the desktop's focus keeps its focused widget, so nothing is called.
+
+Experimental: new in 0.6.
+
+```go
+type FocusWithinWatcher interface {
+    FocusWithinChanged(within bool)
+}
+```
+
 <a name="FontStyle"></a>
 ## type FontStyle
 
@@ -15950,6 +15969,18 @@ type Root struct {
     // the window is fullscreen, or the dialog's window does not open.
     // The zero value keeps in-window dialogs. Experimental.
     DialogWindows bool
+    // DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+    // and so every ShowDialog while DialogWindows is on) as macOS
+    // sheets, attached under the window's title bar
+    // (window.Options.Sheet). A sheet has no title bar and no close
+    // button: give the dialog a Cancel button or OnCancel, which Escape
+    // runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+    // It has no effect on other platforms, and none on dialogs drawn
+    // inside the window. Dialogs shown from a sheet are sheets on it.
+    // Off by default.
+    //
+    // Experimental: new in 0.6, and not yet tried by hand on a Mac.
+    DialogSheets bool
 
     // Transitions plays the built-in transitions: Tabs fade between
     // pages, an Expander slides open and closed, and toasts slide in.
@@ -16100,6 +16131,17 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func())
 ```
 
 After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
+
+<a name="Root.AfterClose"></a>
+### func (\*Root) AfterClose
+
+```go
+func (r *Root) AfterClose(fn func()) (stop func())
+```
+
+AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
+
+Experimental: new in 0.6.
 
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert
@@ -16904,6 +16946,8 @@ func (r *Root) ShowDialogWindow(d *Dialog) error
 ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; content taller than that is cut off at the bottom, as dialogs do not scroll. d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
+
+With DialogSheets on, the window is a sheet on macOS: it has no title bar, cannot be moved or resized by the user (it still grows with its content), and a second dialog of r waits until the first closes.
 
 Experimental: dialog windows are new in 0.3, tried by hand only on Windows 11 and macOS; see "Dialog windows" in the package doc.
 

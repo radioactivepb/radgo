@@ -356,7 +356,7 @@ type Cell struct {
 func (c Cell) Spacer() bool
 ```
 
-Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next: it is not part of the text.
+Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next, or one of those left by a block of sized text (see Options.TextSizing): it is not part of the text.
 
 <a name="ClipboardRequest"></a>
 ## type ClipboardRequest

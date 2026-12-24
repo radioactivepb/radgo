@@ -65,6 +65,10 @@ Branch `v0.6`.
 - a11y, widget (macOS, #272): VoiceOver goes on past the last row in view of a list whose rows are widgets (`List.Row`), and VO-End and VO-Home reach the last and first row of any list, which is shown to it as a table of one column, still called a list.
 - apps/notes (#404): Notes shows its own icon when run as an AppImage on Wayland.
 - widget/terminal (#360): new, Experimental `Options.TextSizing` draws text of other sizes, such as headings and superscripts, that programs send with kitty's text sizing protocol. Off by default.
+- widget/print (#171, macOS, Experimental), **behaviour change**: the print panel shows a preview of the pages, which follows the paper and the orientation for a `Widget`. The document is therefore made before the panel opens: `PDF` reads all of its document first, and a PDF that cannot be printed is an error before the panel comes up; `Widget` lays its content out once for each paper the user tries. No preview without a parent window.
+- widget/dock (#96, Experimental): a floating window holds splits; every Dock keeps to its MaxDepth, MaxNodes and MaxFloats limits, moves and floats included. `Options.InWindowFloat` floats panels inside the window where there are no windows of their own. `Options.Documents` shows documents as panels in the center. `Options.AutoHide` hides panels in strips at the sides. `dock.Group` lets panels move between the docks of an app's windows.
+- widget (#96): new `FocusWithinWatcher` for widgets that need to know when the focus enters or leaves them, and `Root.AfterClose`.
+- window, widget (#96, macOS, Experimental): `window.Options.Sheet` and `widget.Root.DialogSheets` show dialogs as macOS sheets. Off by default.
 
 ## Unreleased (0.5.1)
 

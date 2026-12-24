@@ -19,6 +19,7 @@ func TestPortLostCodes(t *testing.T) {
 		errorDevNotExist,
 		errorNoSuchDevice,
 		errorDeviceRemoved,
+		syscall.ERROR_FILE_NOT_FOUND,
 		syscall.ERROR_ACCESS_DENIED, // seen after a replug (#371)
 	} {
 		err := s.aborted(code)
@@ -55,6 +56,8 @@ func TestPortLostControl(t *testing.T) {
 		{errorGenFailure, errorBadCommand, true},
 		{errorBadCommand, errorNoSuchDevice, true},
 		{errorOperationAborted, errorGenFailure, true},
+		{errorIODevice, errorIODevice, true},
+		{errorIODevice, nil, false},
 		{syscall.ERROR_ACCESS_DENIED, nil, false},
 		{errorGenFailure, nil, false},
 		{errorBadCommand, nil, false},
@@ -75,14 +78,18 @@ func TestPortLostControl(t *testing.T) {
 		}
 	}
 	closed := &sysPort{closed: true}
+	if err := closed.lostErr(errorGenFailure, func() error { return errorOperationAborted }); err != errorGenFailure {
+		t.Errorf("status request cancelled by Close: %v, want the first error alone", err)
+	}
 	if err := closed.lost(errorOperationAborted); err != os.ErrClosed {
 		t.Errorf("abort after Close = %v, want os.ErrClosed", err)
 	}
 }
 
-// Every method's error goes through lost. The handle is not a serial port,
-// so each request fails; what matters here is that the error keeps its
-// code and is not called a lost port, since the handle is still good.
+// The handle is not a serial port, so each request fails; the error must
+// keep its code and not be called a lost port, since the handle is still
+// good. (That each method's error reaches lost is Port.wrap's work, the
+// same on every system; TestPortLostAtHangup shows it on Linux.)
 func TestControlErrorsKeepCode(t *testing.T) {
 	h, err := syscall.Open("NUL", syscall.O_RDWR, 0)
 	if err != nil {

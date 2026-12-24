@@ -166,6 +166,11 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 		return nil
 	}
 	g.canvas = c
+	// A framebuffer that was asked for and not presented is given up. Its
+	// buffer may be freed once a frame of the Renderer is shown.
+	if ww.cur != nil {
+		ww.cur.frame, ww.cur = 0, nil
+	}
 	return c
 }
 

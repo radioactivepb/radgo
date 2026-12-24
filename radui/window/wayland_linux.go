@@ -613,10 +613,11 @@ func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 }
 
 func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
+	// Also with a buffer in hand: the Renderer may have come since.
+	ww.stopRender()
 	if ww.cur != nil {
 		return ww.cur.view, nil
 	}
-	ww.stopRender()
 	fw, fh, m, t, bw, bh := ww.bufferLayout()
 	fits := func(sb *shmBuffer) bool { return sb.w == bw && sb.h == bh }
 	for {

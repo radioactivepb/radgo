@@ -20,17 +20,51 @@ type CellStyle struct {
 	// Color is the text's colour and Fill the background's, as "RRGGBB",
 	// or "" for the default.
 	Color, Fill string
-	// Align is "left", "center", "right" or "justify", and VAlign "top",
-	// "middle" or "bottom"; "" places text and numbers as usual.
-	Align, VAlign string
-	Wrap          bool   // break long text into lines
-	Border        string // "RRGGBB" of a thin line around the cell, or "" for none
+	// Align places text across the cell and VAlign from top to bottom;
+	// AlignDefault and VAlignDefault place text and numbers as usual.
+	Align  Align
+	VAlign VAlign
+	Wrap   bool   // break long text into lines
+	Border string // "RRGGBB" of a thin line around the cell, or "" for none
 	// BorderTop, BorderRight, BorderBottom and BorderLeft are "RRGGBB"
 	// of a thin line on one side of the cell, or "". A side with "" has
 	// Border's line. ReadSpreadsheet gives Border when all four sides
 	// have a line of one colour, and the sides otherwise.
 	BorderTop, BorderRight, BorderBottom, BorderLeft string
 }
+
+// Align is a cell's horizontal text alignment: "", "left", "center",
+// "right" or "justify".
+//
+// Experimental: new in 0.6.
+type Align string
+
+// Horizontal alignments.
+//
+// Experimental: new in 0.6.
+const (
+	AlignDefault Align = ""        // text left, numbers right
+	AlignLeft    Align = "left"    // at the left
+	AlignCenter  Align = "center"  // in the middle
+	AlignRight   Align = "right"   // at the right
+	AlignJustify Align = "justify" // from edge to edge
+)
+
+// VAlign is a cell's vertical text alignment: "", "top", "middle" or
+// "bottom".
+//
+// Experimental: new in 0.6.
+type VAlign string
+
+// Vertical alignments.
+//
+// Experimental: new in 0.6.
+const (
+	VAlignDefault VAlign = ""       // as usual
+	VAlignTop     VAlign = "top"    // at the top
+	VAlignMiddle  VAlign = "middle" // in the middle
+	VAlignBottom  VAlign = "bottom" // at the bottom
+)
 
 // maxFontSize is the largest font size written, in points.
 const maxFontSize = 1000
@@ -59,12 +93,12 @@ func (s *CellStyle) properties() (string, error) {
 		}
 	}
 	switch s.Align {
-	case "", "left", "center", "right", "justify":
+	case AlignDefault, AlignLeft, AlignCenter, AlignRight, AlignJustify:
 	default:
 		return "", fmt.Errorf("unknown alignment %q", s.Align)
 	}
 	switch s.VAlign {
-	case "", "top", "middle", "bottom":
+	case VAlignDefault, VAlignTop, VAlignMiddle, VAlignBottom:
 	default:
 		return "", fmt.Errorf("unknown vertical alignment %q", s.VAlign)
 	}
@@ -95,14 +129,15 @@ func (s *CellStyle) properties() (string, error) {
 	if s.Wrap {
 		cell.WriteString(` fo:wrap-option="wrap"`)
 	}
-	if s.VAlign != "" {
-		cell.WriteString(` style:vertical-align="` + s.VAlign + `"`)
+	if s.VAlign != VAlignDefault {
+		cell.WriteString(` style:vertical-align="` + string(s.VAlign) + `"`)
 	}
-	if a := s.Align; a != "" {
-		switch a {
-		case "left":
+	if s.Align != AlignDefault {
+		a := string(s.Align)
+		switch s.Align {
+		case AlignLeft:
 			a = "start"
-		case "right":
+		case AlignRight:
 			a = "end"
 		}
 		// Without "fix" the value's type decides.
@@ -277,11 +312,11 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 		if v := c.attr(nsFO, "background-color"); v != "" {
 			look.Fill = color(v) // "" for "transparent"
 		}
-		switch v := c.attr(nsStyle, "vertical-align"); v {
-		case "top", "middle", "bottom":
+		switch v := VAlign(c.attr(nsStyle, "vertical-align")); v {
+		case VAlignTop, VAlignMiddle, VAlignBottom:
 			look.VAlign = v
 		case "automatic":
-			look.VAlign = ""
+			look.VAlign = VAlignDefault
 		}
 		if v := c.attr(nsFO, "wrap-option"); v != "" {
 			look.Wrap = v == "wrap"
@@ -307,13 +342,13 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 	if p := st.para; p != nil && st.cell.attr(nsStyle, "text-align-source") != "value-type" {
 		switch p.attr(nsFO, "text-align") {
 		case "start", "left":
-			look.Align = "left"
+			look.Align = AlignLeft
 		case "end", "right":
-			look.Align = "right"
+			look.Align = AlignRight
 		case "center":
-			look.Align = "center"
+			look.Align = AlignCenter
 		case "justify":
-			look.Align = "justify"
+			look.Align = AlignJustify
 		}
 	}
 }

@@ -44,6 +44,16 @@ type diagSet struct {
 	diags   []Diagnostic
 }
 
+// PullsDiagnostics reports whether pulled diagnostics reach
+// DocumentOptions.OnDiagnostics: Options.PullDiagnostics is set and the
+// server answers Document.PullDiagnostics. Code that was handed a Client,
+// and did not make its Options, asks here whether it should pull.
+//
+// Experimental: new in 0.6.
+func (c *Client) PullsDiagnostics() bool {
+	return c.opt.PullDiagnostics && c.caps != nil && c.caps.PullDiagnostics
+}
+
 // PullDiagnostics asks for the document's diagnostics
 // (textDocument/diagnostic). The client remembers the server's result ID
 // and sends it with the next pull, so that the server can answer that

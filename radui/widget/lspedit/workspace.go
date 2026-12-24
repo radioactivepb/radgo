@@ -111,9 +111,11 @@ type Workspace struct {
 }
 
 // NewWorkspace starts a server with start, off the UI goroutine. start
-// gets the Options the workspace needs (OnApplyEdit), fills in its own
+// gets the Options the workspace needs (OnApplyEdit) with Snippets and
+// PullDiagnostics set, as the bindings handle both, fills in its own
 // fields, such as RootURI and ClientName, and returns lsp.Start (or
-// lsp.NewClient) with them. It is called again for each restart.
+// lsp.NewClient) with them. It may clear those two to turn them off. It is
+// called again for each restart.
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
 	w := newWorkspace(r, start, opt)
 	w.launch()
@@ -210,9 +212,10 @@ func (w *Workspace) launch() {
 		return // OnStatus closed or restarted
 	}
 	cur := new(atomic.Pointer[lsp.Client]) // this start's client, once start returns
-	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
-		return w.applyEdit(ctx, gen, cur.Load(), e)
-	}}
+	opt := &lsp.Options{Snippets: true, PullDiagnostics: true,
+		OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
+			return w.applyEdit(ctx, gen, cur.Load(), e)
+		}}
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.startCancel, w.startedC = cancel, cur
 	w.wg.Add(1)

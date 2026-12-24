@@ -78,6 +78,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) FilesChanged(uris ...URI) error](<#Client.FilesChanged>)
   - [func (c \*Client) Notify(ctx context.Context, method string, params any) error](<#Client.Notify>)
   - [func (c \*Client) Open(uri URI, languageID string, b \*buffer.Buffer, opt \*DocumentOptions) (\*Document, error)](<#Client.Open>)
+  - [func (c \*Client) PullsDiagnostics() bool](<#Client.PullsDiagnostics>)
   - [func (c \*Client) Server() ServerInfo](<#Client.Server>)
   - [func (c \*Client) SetSettings(ctx context.Context, settings any) error](<#Client.SetSettings>)
   - [func (c \*Client) Shutdown(ctx context.Context) error](<#Client.Shutdown>)
@@ -460,6 +461,17 @@ func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *Documen
 ```
 
 Open opens the document uri, whose text is b, with the server: it sends didOpen and from then on didChange for every edit of b, until Close. languageID is the LSP language identifier, such as "go" or "cpp". A URI can be open once at a time.
+
+<a name="Client.PullsDiagnostics"></a>
+### func (\*Client) PullsDiagnostics
+
+```go
+func (c *Client) PullsDiagnostics() bool
+```
+
+PullsDiagnostics reports whether pulled diagnostics reach DocumentOptions.OnDiagnostics: Options.PullDiagnostics is set and the server answers Document.PullDiagnostics. Code that was handed a Client, and did not make its Options, asks here whether it should pull.
+
+Experimental: new in 0.6.
 
 <a name="Client.Server"></a>
 ### func (\*Client) Server
@@ -1025,7 +1037,7 @@ ResolveCodeAction asks for the rest of an action (codeAction/resolve), usually i
 func (d *Document) ResolveCodeLens(l *CodeLens) *Pending[*CodeLens]
 ```
 
-ResolveCodeLens asks for a lens's Command (codeLens/resolve). The answer keeps the original's Range and Span, which refer to the text of the CodeLenses request, also when the Pending's Version is newer. A lens that has a Command already, or a server that does not resolve lenses, gives a copy of l back, and the Pending's Version is that of the CodeLenses request. l is not used after the call returns.
+ResolveCodeLens asks for a lens's Command (codeLens/resolve). The answer keeps the original's Range and Span, which refer to the text of the CodeLenses request, also when the Pending's Version is newer: map them from the Version of the CodeLenses request, not from this one. A lens that has a Command already, or a server that does not resolve lenses, gives a copy of l back, and the Pending's Version is that of the CodeLenses request. l is not used after the call returns.
 
 Experimental: new in 0.6.
 
@@ -1247,7 +1259,9 @@ type FoldingRange struct {
     // StartLine and EndLine are the first and last line of the fold,
     // counted from 0 as the buffer counts them (buffer.Snapshot.LineOf).
     // The usual way to fold keeps StartLine in view and hides the lines
-    // after it up to EndLine.
+    // after it up to EndLine. EndLine can hold text to keep, such as
+    // "} else {" (the client does not ask for whole-line folds); a
+    // program may then fold only up to the line before it.
     StartLine, EndLine int
     // Span is the same in byte offsets of the Pending's Version, to the
     // character where the server says one; without, from the end of

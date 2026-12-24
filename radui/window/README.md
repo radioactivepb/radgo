@@ -35,6 +35,20 @@ for app.Running() {
 
 SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window. These are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager). On Windows and macOS the owned\-window tests read positions, on GitHub's runners and on a real Windows 11 PC and Mac; the rest of that code has no test of its own and has not been tried by hand, nor have real compositors and window managers.
 
+### Opening as it was
+
+Options.Maximized opens a window maximized, with Width and Height as the size it goes back to. App.OpenSession has the desktop itself remember the windows that have an Options.SessionName:
+
+```
+id, err := app.OpenSession(saved) // saved is "" the first time
+if err == nil && id != saved {
+	save(id)
+}
+w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
+```
+
+Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions against a fake compositor only.
+
 ### Debugging input on macOS
 
 With RADUI\_COCOA\_DEBUG=1 in the environment, a program prints each input method and keyboard call it gets from macOS to standard error. Text typed into a password field is not printed, only how long it is. Text typed anywhere else is, and so are window titles: read the log before sending it to someone.
@@ -162,6 +176,7 @@ func main() {
   - [func (a \*App) Monitors() ([]Monitor, error)](<#App.Monitors>)
   - [func (a \*App) NewCursor(img image.Image, hot image.Point) (Cursor, error)](<#App.NewCursor>)
   - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
+  - [func (a \*App) OpenSession(id string) (string, error)](<#App.OpenSession>)
   - [func (a \*App) Poll() iter.Seq[Event]](<#App.Poll>)
   - [func (a \*App) PollTimeout(timeout time.Duration) iter.Seq[Event]](<#App.PollTimeout>)
   - [func (a \*App) Post(e Event)](<#App.Post>)
@@ -409,6 +424,14 @@ var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so th
 
 ```go
 var ErrNoPopups = errors.New("window: popups not supported")
+```
+
+<a name="ErrNoSessions"></a>ErrNoSessions is returned by App.OpenSession where the desktop does not remember windows. It matches errors.ErrUnsupported.
+
+Experimental: new in 0.6.
+
+```go
+var ErrNoSessions error = unsupportedError("window: the desktop has no window sessions")
 ```
 
 <a name="ErrUnsupported"></a>ErrUnsupported is returned on platforms without a backend.
@@ -693,6 +716,23 @@ func (a *App) NewWindow(o Options) (*Window, error)
 NewWindow opens a window of o's size (Width and Height in logical units, 640 by 480 where not positive) and returns it. Call it on the goroutine that called NewApp.
 
 It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, with an error after App.Close, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
+
+<a name="App.OpenSession"></a>
+### func (\*App) OpenSession
+
+```go
+func (a *App) OpenSession(id string) (string, error)
+```
+
+OpenSession has the desktop remember the app's windows, those opened with Options.SessionName, from one run to the next: which of place, size, workspace, maximized and the like, and for how long, is the desktop's choice. Call it after NewApp and before the first NewWindow.
+
+id is what an earlier run got from OpenSession, or "" for a new session. The result is the id to save for the next run. It differs from id when the desktop has forgotten that session (or id is no valid one): the windows then open as new ones. Desktops don't know each other's sessions, so an app used under several saves an id for each value of XDG\_CURRENT\_DESKTOP.
+
+An app has one session. A second copy of the app that opens the session of the first takes it over: the first one's windows stay as they are, and are no longer remembered. So give each copy a session of its own, or let only one copy run (package app/instance).
+
+It waits for the desktop's answer, for at most 2 seconds. On Wayland it needs xdg\-session\-management\-v1; without that, on X11, macOS and Windows, the error is ErrNoSessions, which matches errors.ErrUnsupported, and SessionName does nothing.
+
+Experimental: new in 0.6. Checked against a fake compositor only.
 
 <a name="App.Poll"></a>
 ### func (\*App) Poll
@@ -1880,7 +1920,7 @@ Options configure a new window. Sizes are in logical units, which the window's S
 
 The zero Options make a 640 by 480 window with no title and no size limits.
 
-Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical.
+Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical. Where the compositor suggests a largest size, usually the screen without its panels, a window opens no larger than that, unless its smallest size is; SetSize can still ask for more.
 
 ```go
 type Options struct {
@@ -1979,6 +2019,31 @@ type Options struct {
     //
     // Experimental: new in 0.3.
     Positioned bool
+    // Maximized opens the window maximized, without showing it at its normal
+    // size first. Width and Height are the size it goes back to. As after
+    // SetMaximized, the window manager may refuse; State says what it did,
+    // on X11 only once events have come in.
+    //
+    // Experimental: new in 0.6.
+    Maximized bool
+    // SessionName names the window in the app's session (App.OpenSession),
+    // such as "main": the desktop then opens it with the size and state it
+    // had when a window of that name was closed last, and in its old place
+    // where the desktop thinks that right. What it remembers goes before
+    // Width, Height and Maximized, which are for the first time. Names are
+    // UTF-8 text of at most 1024 bytes, and NewWindow fails for the name
+    // of another open window, a hidden one included. Empty, or without a
+    // session, the window is not remembered.
+    //
+    // Experimental: new in 0.6.
+    SessionName string
+    // SessionOwnSize opens a remembered window at Width x Height all the
+    // same, for an app that saves its windows' sizes itself: the desktop's
+    // may be older. The place and a maximized, fullscreen or tiled state are
+    // still the desktop's. Ignored without SessionName.
+    //
+    // Experimental: new in 0.6.
+    SessionOwnSize bool
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on

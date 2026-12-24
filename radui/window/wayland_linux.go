@@ -89,6 +89,8 @@ type wlBackend struct {
 	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
 
 	renderers map[*render.Renderer]render.Display // by display; nil ones don't work here
+
+	session wlSession // wlsession_linux.go
 }
 
 type scrollAccum struct {
@@ -277,6 +279,7 @@ func (b *wlBackend) close() {
 			d.Close()
 		}
 	}
+	b.closeSession()
 	b.closeTouch()
 	b.closePointerLock()
 	if b.cursorDev != nil {
@@ -350,6 +353,8 @@ type wlWindow struct {
 	presents   uint64              // frames presented
 	age        int                 // of the current buffer's contents
 
+	place wlPlace // sizes and session (wlsession_linux.go)
+
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
 	csd                                     bool
@@ -420,6 +425,10 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		}
 		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
 	}
+	ww.place.ownSize = o.SessionOwnSize
+	if err := ww.openMaximized(o, false); err != nil {
+		return nil, err
+	}
 	if err := ww.surface.Commit(); err != nil { // asks for the first configure
 		return nil, err
 	}
@@ -427,6 +436,9 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		if err := b.conn.Dispatch(); err != nil {
 			return nil, err
 		}
+	}
+	if err := ww.openMaximized(o, true); err != nil {
+		return nil, err
 	}
 	w.wantFrame()
 	return ww, nil
@@ -460,8 +472,12 @@ func (ww *wlWindow) makeToplevel(title string) error {
 			}
 		}
 	}
+	ww.top.OnConfigureBounds = func(w, h int32) { ww.place.boundW, ww.place.boundH = int(w), int(h) }
 	ww.top.OnClose = func() { b.app.push(CloseEvent{w}) }
 	ww.xsurf.OnConfigure = func(uint32) { ww.applyConfigure() }
+	if err := ww.joinSession(); err != nil {
+		return err
+	}
 	if title != "" {
 		ww.top.SetTitle(title)
 	}
@@ -525,13 +541,18 @@ func (ww *wlWindow) applyConfigure() {
 	w := ww.w
 	first := !ww.configured
 	ww.configured = true
+	ww.keepFloatSize()
 	nw, nh := w.width, w.height
-	if ww.keepSetSize() {
+	if first && ww.ownSessionSize() {
+		nw, nh = ww.ownSize(first)
+	} else if ww.keepSetSize() {
 		// The compositor repeats the size of its last configure while
 		// the window floats; SetSize has replaced it.
 	} else if ww.pendW > 0 && ww.pendH > 0 {
 		// The configured size is the window geometry, title bar included.
 		nw, nh = ww.pendW, max(1, ww.pendH-ww.titleH())
+	} else {
+		nw, nh = ww.ownSize(first)
 	}
 	nw, nh = ww.fitScale(nw, nh, w.scale)
 	if nw != w.width || nh != w.height || first {
@@ -839,6 +860,7 @@ func (ww *wlWindow) close() {
 	if ww.top != nil {
 		ww.top.Destroy()
 	}
+	ww.leaveSession() // after its toplevel
 	if ww.popup != nil {
 		ww.popup.Destroy()
 	}

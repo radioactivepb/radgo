@@ -57,6 +57,25 @@
 // and Mac; the rest of that code has no test of its own and has not been
 // tried by hand, nor have real compositors and window managers.
 //
+// # Opening as it was
+//
+// Options.Maximized opens a window maximized, with Width and Height as the
+// size it goes back to. App.OpenSession has the desktop itself remember the
+// windows that have an Options.SessionName:
+//
+//	id, err := app.OpenSession(saved) // saved is "" the first time
+//	if err == nil && id != saved {
+//		save(id)
+//	}
+//	w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
+//
+// Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland
+// compositors without xdg-session-management-v1), the names do nothing; an
+// app that wants its size back there saves Size and State itself. These are
+// experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11
+// with Openbox and, for Windows, under Wine; sessions against a fake compositor
+// only.
+//
 // # Debugging input on macOS
 //
 // With RADUI_COCOA_DEBUG=1 in the environment, a program prints each

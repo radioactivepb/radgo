@@ -245,9 +245,9 @@ func TestOtherFolderAfterKill(t *testing.T) {
 	}
 }
 
-// A step that was noted before the sync was killed is over. If the old version
-// comes back then, it is an edit like any other.
-func TestBroughtBackAfterNoted(t *testing.T) {
+// notedPair has a sync that is killed after it has replaced a on B, and noted
+// that, and before it has noted the same of b.
+func notedPair(t *testing.T) *memPair {
 	p := newMemPair(t, 1)
 	p.save(p.a, "a", "old")
 	p.save(p.a, "b", "old b")
@@ -280,11 +280,162 @@ func TestBroughtBackAfterNoted(t *testing.T) {
 	if f, _, _, _ := p.s.st.load(); f["a"].side[B].size != int64(len("newer")) {
 		t.Fatal("not noted")
 	}
+	return p
+}
+
+// A step that was noted before the sync was killed is over. If the old version
+// comes back then, it is an edit like any other.
+func TestBroughtBackAfterNoted(t *testing.T) {
+	p := notedPair(t)
 	p.save(p.a, "a", "old")
 	for range 3 {
 		p.later()
 	}
 	if f := p.b.files(false); f["a"] != "old" || f["b"] != "newer b" || len(f) != 2 {
 		t.Errorf("B:\n%s", show(f))
+	}
+}
+
+// What the user of B deletes stays deleted, although a journal still has an
+// entry about a file at that place.
+func TestDeletedAfterKill(t *testing.T) {
+	gone := func(t *testing.T, p *memPair, path string) {
+		t.Helper()
+		for range 3 {
+			p.later()
+		}
+		for i, d := range []*memDisk{p.a, p.b} {
+			if _, ok := d.files(false)[path]; ok {
+				t.Errorf("%s came back on %v", path, Side(i))
+			}
+		}
+	}
+	t.Run("the new version, after the step was noted", func(t *testing.T) {
+		p := notedPair(t)
+		p.b.removeAll("a")
+		gone(t, p, "a")
+	})
+	t.Run("while B cannot be read", func(t *testing.T) {
+		for n := 0; ; n++ {
+			p := newMemPair(t, 1)
+			p.mkdir(p.a, "d")
+			p.save(p.a, "d/x", "the x")
+			p.save(p.a, "d/y", "y")
+			p.later()
+			p.later()
+			p.now = p.now.Add(time.Hour)
+			p.a.removeAll("d/x")
+			if !p.killAt(n) {
+				break
+			}
+			p.hook = func(side Side, op string, paths ...string) error {
+				if side == B && op == "list" && paths[0] == "d" {
+					return fs.ErrPermission
+				}
+				return nil
+			}
+			p.later()
+			p.hook = nil
+			gone(t, p, "d/x")
+		}
+	})
+	// Without a kill: the entry stays while the folder of the file is gone, as
+	// somebody may have renamed that.
+	t.Run("a file had the name of the folder", func(t *testing.T) {
+		p := folderPair(t)
+		p.s.opt.MaxDeletes = -1
+		d := p.a.root.kids["d"].clone()
+		p.a.removeAll("d")
+		p.save(p.a, "d", "a file")
+		p.later()
+		p.later()
+		p.a.removeAll("d")
+		p.a.root.kids["d"] = d
+		p.a.settle()
+		p.later()
+		p.want("d/1", "content 1")
+		p.b.removeAll("d/1")
+		gone(t, p, "d/1")
+	})
+}
+
+// B gets an older copy, after which its folder d is there again. From then on
+// that is the right one, and what was in the journal about the other is over.
+func TestOlderCopyAfterDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(p *memPair)
+		want int // files and folders
+	}{
+		{"deleted again", func(p *memPair) { p.b.removeAll("d") }, 4},
+		{"edited", func(p *memPair) { p.save(p.b, "d/1", "edited") }, 11},
+		{"renamed", func(p *memPair) { p.rename(p.b, "d", "e") }, 11},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := folderPair(t)
+			p.s.opt.MaxDeletes = -1
+			older := p.b.root.clone()
+			p.a.removeAll("d")
+			if _, err := p.later(); err != nil {
+				t.Fatal(err)
+			}
+			p.b.root = older
+			p.b.settle()
+			if _, err := p.later(); err != nil { // d is new on A
+				t.Fatal(err)
+			}
+			tc.do(p)
+			for range 3 {
+				p.later()
+			}
+			for i, d := range []*memDisk{p.a, p.b} {
+				if f := d.files(false); len(f) != tc.want {
+					t.Errorf("%v:\n%s", Side(i), show(f))
+				}
+			}
+		})
+	}
+}
+
+// The drive of B is out after a killed sync, and the old version is back on A.
+// That is not a reason to fill the empty folder in its place.
+func TestEmptiedAfterKill(t *testing.T) {
+	t.Run("marked", func(t *testing.T) { emptiedAfterKill(t, false) })
+	t.Run("a state of 0.4, without markers", func(t *testing.T) { emptiedAfterKill(t, true) })
+}
+
+func emptiedAfterKill(t *testing.T, unmarked bool) {
+	stops := 0
+	for n := 0; ; n++ {
+		p := newMemPair(t, 1)
+		p.save(p.a, "x", "the x")
+		p.later()
+		p.later()
+		old := p.a.root.clone()
+		p.save(p.a, "x", "newer x")
+		if !p.killAt(n) {
+			break
+		}
+		noted := false
+		if f, _, _, _ := p.s.st.load(); f["x"].side[A].size == int64(len("newer x")) {
+			noted = true // so x was edited on A since
+		}
+		if unmarked {
+			if err := p.s.st.write(&batch{marks: marks{{}, {}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.a.root.kids["x"] = old.kids["x"]
+		p.b.root = p.b.node(kindDir)
+		_, err := p.later()
+		var stop *DeleteError
+		if errors.As(err, &stop) {
+			stops++
+		} else if !noted {
+			t.Errorf("killed at %d: %v\n%s", n, err, show(p.b.files(false)))
+		}
+	}
+	if stops == 0 {
+		t.Error("no stop")
 	}
 }

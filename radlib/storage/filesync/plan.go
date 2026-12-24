@@ -229,7 +229,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err := pl.recovery(journal); err != nil {
 		return nil, err
 	}
-	if p.over, err = pl.cutOff(journal, p.marks); err != nil {
+	if p.over, p.elsewhere, err = pl.cutOff(journal, p.marks); err != nil {
 		return nil, err
 	}
 	pl.base = baseTree(files)

@@ -178,7 +178,7 @@ func (x *executor) all(p *Plan) error {
 	x.prog.Stage = Applying
 
 	// The journal of what will be moved aside goes to disk before anything
-	// is. Entries of earlier runs stay while their files do.
+	// is. Entries of earlier runs stay while they may be of use, see cutOff.
 	p.dropped = append(p.dropped, p.spared...)
 	x.batch.files = dropped(p)
 	// What is gone may have gone in a run that was killed. A power cut must
@@ -188,7 +188,7 @@ func (x *executor) all(p *Plan) error {
 		x.dirty(B, dirOf(q))
 	}
 	for _, a := range p.over {
-		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+		if x.gone(a.side, a.held, a.kind) == nil {
 			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}

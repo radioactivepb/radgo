@@ -80,14 +80,18 @@ func (pl *planner) recovery(journal []aside) error {
 // looks like the doing of this side's user. So the record goes, and nothing is
 // deleted or replaced for what is there now.
 //
-// It returns the entries of the journal that are of no more use.
-func (pl *planner) cutOff(journal []aside, marks [2]mark) (over []aside, err error) {
+// It returns the entries of the journal that are of no more use. Those of a
+// folder without its marker are about another drive. They stay until that
+// folder is taken for the right one, see marker.end: after that, a file of its
+// own can have the same path and content.
+func (pl *planner) cutOff(journal []aside, marks [2]mark) (over, elsewhere []aside, err error) {
 	for _, a := range journal {
 		if pl.found[heldAt{a.side, path.Base(a.held)}] {
 			continue // perhaps in a folder that was renamed
 		}
 		if !pl.marked[a.side] {
-			continue // on another drive
+			elsewhere = append(elsewhere, a)
+			continue
 		}
 		// If the step was noted, the record is about the new version.
 		rec := pl.files[a.path]
@@ -100,7 +104,7 @@ func (pl *planner) cutOff(journal []aside, marks [2]mark) (over []aside, err err
 			continue // the next run may know
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !there {
 			delete(pl.files, a.path)
@@ -108,7 +112,7 @@ func (pl *planner) cutOff(journal []aside, marks [2]mark) (over []aside, err err
 		}
 		over = append(over, a)
 	}
-	return over, nil
+	return over, elsewhere, nil
 }
 
 // hasStill reports whether a side has the file of a record at p, by any

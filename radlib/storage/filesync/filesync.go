@@ -267,16 +267,18 @@ type Plan struct {
 	// back; apply it and plan again. Sync does both.
 	Recovery bool
 
-	owner   *Syncer
-	gen     uint64
-	steps   []*step
-	temps   [2][]string // unfinished copies to remove
-	over    []aside     // of the journal: the files that are not aside any more
-	found   [2][]string // markers
-	marks   [2]mark     // what the state expects
-	marked  [2]bool     // whether the folders have it
-	dropped []string    // paths whose records go first
-	spared  []string    // the same, but not if the plan is refused
+	owner *Syncer
+	gen   uint64
+	steps []*step
+	temps [2][]string // unfinished copies to remove
+	over  []aside     // of the journal: the files that are not aside any more
+	// elsewhere are the entries about a folder that is not there now.
+	elsewhere []aside
+	found     [2][]string // markers
+	marks     [2]mark     // what the state expects
+	marked    [2]bool     // whether the folders have it
+	dropped   []string    // paths whose records go first
+	spared    []string    // the same, but not if the plan is refused
 	// Moves that the state is to remember, and those that are over.
 	addMoved, delMoved []moved
 	roots              [2]node

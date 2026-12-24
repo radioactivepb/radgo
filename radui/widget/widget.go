@@ -605,8 +605,13 @@ func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
 		r = r.Inset(-overflowMargin)
 	default:
 		// Letters can reach a little past their advance, and so past a label
-		// measured by it, more so where strokes are widened (macOS).
-		r = r.Inset(-1)
+		// measured by it, more so where strokes are widened (macOS), and
+		// further in a synthetic italic.
+		reach := 1.0
+		if l, ok := b.self.(leaner); ok {
+			reach += l.inkReach()
+		}
+		r = r.Inset(-reach)
 	}
 	b.root.damageFrom(top, r)
 }

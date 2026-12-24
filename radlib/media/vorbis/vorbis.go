@@ -116,6 +116,7 @@ var (
 
 	errSetupEnd    = badSetup("a header ends too early")
 	errBooks       = fmt.Errorf("%w: more than %d codebook entries", ErrTooLarge, maxEntries)
+	errWork        = fmt.Errorf("%w: too many streams with new headers and too little sound", ErrTooLarge)
 	errChange      = fmt.Errorf("%w: the sample rate or the channels change", ErrUnsupported)
 	errNotSeekable = errs.Kind("vorbis: input is not seekable", audio.ErrNotSeekable)
 	errDamaged     = errs.Kind("vorbis: damaged data", audio.ErrDamaged)
@@ -132,9 +133,16 @@ type Options struct {
 	// chained Ogg file, such as the next song of a radio station, instead
 	// of returning io.EOF. A stream with another sample rate or number of
 	// channels ends it with an error that matches ErrUnsupported. Such a
-	// Reader has no Length and cannot seek.
+	// Reader has no Length and cannot seek. A file with many streams that
+	// have different setup headers but next to no sound ends with an error
+	// that matches ErrTooLarge.
 	Chained bool
 }
+
+// maxWork is how much work the setup headers of a chained file may make
+// before there is sound: about 50 ms. A codebook entry counts as 1, and each
+// sample earns as much again. Those of known encoders come to about 40,000.
+const maxWork = 1 << 20
 
 // maxGap is the most silence, in samples per channel, that replaces
 // missing data.
@@ -155,6 +163,8 @@ type Reader struct {
 	f     audio.Format
 	order []uint8
 	dec   *decoder
+	setup []byte // the header that dec was made from
+	work  int    // what the headers of the next streams of a chained file may cost
 
 	// ahead is the packet after those that were decoded, unless aheadErr is
 	// set. The last packet has to be known as such, since its end is cut.
@@ -168,8 +178,13 @@ type Reader struct {
 	hide   int64
 	next   int64 // position of the next packet's first sample
 	known  int64 // up to here, or next if that is later, a gap was noticed
+	bias   int64 // how much too late the container's times are, see measure
 	want   int64 // samples before this position are dropped
 	length int64 // -1 if unknown
+
+	measured bool  // bias and laced are known
+	primed   int64 // Pos of the packet that prime decoded
+	laced    bool  // packets share a block of the container, and only the first has a time
 
 	silence int64 // samples of silence to give out
 	off, n  int   // then these of dec.out
@@ -356,6 +371,7 @@ func (d *Reader) packet() error {
 	d.silence -= min(max(d.want-d.next, 0), d.silence)
 	d.off, d.n = int(min(max(d.want-start, 0), int64(n))), n
 	d.next = start + int64(d.dec.n)
+	d.work = min(d.work+d.dec.n, maxWork)
 	if v == loud {
 		return d.damage(errPacket)
 	}

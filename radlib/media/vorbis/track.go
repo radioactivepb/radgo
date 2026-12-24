@@ -1,6 +1,7 @@
 package vorbis
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -41,14 +42,14 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	if d.dec != nil && (id.rate != d.dec.id.rate || id.channels != d.dec.id.channels) {
 		return errChange
 	}
-	s, err := parseSetup(h[2], id.channels)
-	if err != nil {
+	if d.dec != nil && id == d.dec.id && bytes.Equal(h[2], d.setup) {
+		d.dec.restart() // as in most chained files
+	} else if err := d.build(id, h[2]); err != nil {
 		return err
 	}
-	d.dec = newDecoder(id, s)
 	d.id, d.scale = t.ID, t.Timescale
 	d.exact = d.scale == int64(id.rate)
-	d.blind = d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, s)
+	d.blind = d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, d.dec.setup)
 	d.group = d.group[:0]
 	for _, x := range d.dm.Tracks() {
 		d.group = append(d.group, x.ID)
@@ -80,6 +81,30 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 		}
 		d.length = max(n, 0)
 	}
+	return nil
+}
+
+// build makes the decoder for new headers.
+func (d *Reader) build(id ident, header []byte) error {
+	left, first := limits, d.dec == nil
+	if first {
+		d.work = maxWork
+	} else {
+		left = budget{min(left.entries, d.work), min(left.vectors, 4*d.work)}
+	}
+	s, err := parseSetup(header, id.channels, left)
+	if err == errBooks && left != limits {
+		return errWork
+	}
+	if err != nil {
+		return err
+	}
+	if !first {
+		if d.work -= s.work + decoderWork(id); d.work < 0 {
+			return errWork
+		}
+	}
+	d.dec, d.setup = newDecoder(id, s), header
 	return nil
 }
 
@@ -162,6 +187,7 @@ func (d *Reader) prime() {
 	for d.dec.last == 0 && (d.aheadErr == nil || errors.Is(d.aheadErr, errDamaged)) {
 		if d.aheadErr == nil {
 			d.dec.decode(d.ahead.Data)
+			d.primed = d.ahead.Pos
 		}
 		pts := d.ahead.PTS
 		if d.fetch(); d.aheadErr != nil {
@@ -219,7 +245,8 @@ func (d *Reader) gap(p *media.Packet) int64 {
 // In an Ogg file it is exact: the samples are the same as in a decode from
 // the start. Matroska rounds times, mostly to a millisecond. The position is
 // then exact as well for the block sizes that all known encoders use, if
-// there is no gap in the times before it.
+// there is no gap in the times before it. The first SeekFrame reads some
+// packets at the start of such a file, to compare its times with them.
 func (d *Reader) SeekFrame(frame int64) error {
 	sk, ok := d.dm.(media.Seeker)
 	if !ok || d.chained {
@@ -238,7 +265,16 @@ func (d *Reader) SeekFrame(frame int64) error {
 	// The first packets can be from before the start, and media/ogg leaves out
 	// one that ends at the time itself, which the very first does.
 	floor := media.ToDuration(min(d.zero0, 0)-1, d.scale)
-	for back := int64(d.dec.id.blocks[1]); ; back = back*4 + rate {
+	back := int64(d.dec.id.blocks[1])
+	if !d.exact {
+		if err := d.measure(sk, floor); err != nil {
+			return err
+		}
+		if d.laced {
+			back *= 8 // to come before the start of another block of the container
+		}
+	}
+	for ; ; back = back*4 + rate {
 		// The packet that is found first gives no samples, so it has to be
 		// one before the position. The place that the container goes to is
 		// checked, and an earlier one tried if need be.
@@ -247,11 +283,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 			at = max(media.ToDuration(d.zero0, d.scale)+media.ToDuration(n, rate), floor)
 		}
 		if err := seek(sk, d.id, at); err != nil {
-			if cannotSeek(err) {
-				return errNotSeekable
-			}
-			d.err = fmt.Errorf("vorbis: %w", err)
-			return d.err
+			return d.seekError(err)
 		}
 		d.zero = d.zero0
 		d.known, d.off, d.n, d.silence = 0, 0, 0, 0
@@ -261,7 +293,16 @@ func (d *Reader) SeekFrame(frame int64) error {
 		if d.aheadErr != nil && at > floor {
 			continue // the end by the container's times, maybe not by the packets
 		}
-		d.next = d.place()
+		switch {
+		case d.exact:
+			d.next = d.place()
+		case at == floor:
+			d.next = 0
+		case !d.align():
+			continue
+		default:
+			d.next = d.place()
+		}
 		if d.next <= want || at == floor {
 			d.want = want
 			return nil
@@ -272,7 +313,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 // place returns the position of the first sample of the packet in ahead,
 // which is the middle of the block before it.
 func (d *Reader) place() int64 {
-	pos := d.samples(d.ahead.PTS)
+	pos := d.samples(d.ahead.PTS) - d.bias
 	if d.exact || d.dec.last == 0 {
 		return pos
 	}
@@ -282,6 +323,80 @@ func (d *Reader) place() int64 {
 	base := int64(d.dec.last-d.dec.first) / 4
 	n := pos - base + step/2
 	return base + n - (n%step+step)%step
+}
+
+// measure finds out, once, how the times of a container that rounds them
+// relate to the samples. Such a container can put several packets in a block,
+// and only that has a time in the file; those of the other packets are worked
+// out from the block sizes. Also mkvmerge counts some samples for the first
+// packet, which has none. So the packets at the start are counted, and their
+// times compared where a block begins. The caller has to seek after that.
+func (d *Reader) measure(sk media.Seeker, floor time.Duration) error {
+	if d.measured {
+		return nil
+	}
+	if err := seek(sk, d.id, floor); err != nil {
+		return d.seekError(err)
+	}
+	d.measured = true
+	d.zero = d.zero0
+	d.fetch()
+	const packets, blocks = 400, 32
+	last, count, sum, n := 0, int64(0), int64(0), int64(0)
+	shared, pos := false, d.ahead.Pos-1
+	for i := 0; i < packets && n < blocks && d.aheadErr == nil; i++ {
+		size := d.dec.blockSize(d.ahead.Data)
+		switch {
+		case d.ahead.Pos == pos:
+			shared = true
+		case last > 0:
+			off := d.samples(d.ahead.PTS) - count
+			if off >= d.slack() || off <= -d.slack() {
+				i = packets // something is missing
+				break
+			}
+			if size >= last { // see align
+				sum += off
+				n++
+			}
+		}
+		if size > 0 {
+			if last > 0 {
+				count += int64(last+size) / 4
+			}
+			last = size
+		}
+		pos = d.ahead.Pos
+		d.fetch()
+	}
+	d.laced = shared && n > 0 // else Pos says nothing
+	if n > 0 {
+		d.bias = sum / n
+	}
+	return nil
+}
+
+// align decodes on, after prime, to a packet with a time of its own that can
+// be trusted. FFmpeg writes a wrong one for a short block after a long one, by
+// 448 samples for the usual sizes. align reports whether there is a packet.
+func (d *Reader) align() bool {
+	for d.aheadErr == nil && (d.laced && d.ahead.Pos == d.primed || d.dec.blockSize(d.ahead.Data) < d.dec.last) {
+		if d.dec.decode(d.ahead.Data) == broken {
+			return false
+		}
+		d.fetch()
+	}
+	return d.aheadErr == nil
+}
+
+// seekError returns an error of seek for the caller of SeekFrame, and keeps
+// it for the next read when the Reader has moved.
+func (d *Reader) seekError(err error) error {
+	if cannotSeek(err) {
+		return errNotSeekable
+	}
+	d.err = fmt.Errorf("vorbis: %w", err)
+	return d.err
 }
 
 // seek is sk.Seek. A Seeker that refuses a time below 0 gets 0.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,9 @@ func TestImageWorkPaid(t *testing.T) {
 // in a file or shared memory object that is gone after it cost the program
 // as much as writing it, so an animation passed that way is not stopped.
 func TestImageWorkOfFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("images are not read from files on Windows")
+	}
 	dir := t.TempDir()
 	old := shmDir
 	shmDir = dir
@@ -149,6 +153,9 @@ func TestImageWorkOfFiles(t *testing.T) {
 
 // A file with more data than the pixels asked for is not read whole.
 func TestImageFileReadsWhatItNeeds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("images are not read from files on Windows")
+	}
 	name := filepath.Join(t.TempDir(), "big")
 	if err := os.WriteFile(name, make([]byte, 1<<20), 0o600); err != nil {
 		t.Fatal(err)

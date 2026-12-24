@@ -496,7 +496,8 @@ valid.
   releases it.
 - `AddToSelection`, `RemoveFromSelection`: `UIA_E_INVALIDOPERATION`.
   `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: the elements of
-  the links the range touches. `GetEnclosingElement`: the link that holds
+  the links the range touches, but not of
+  a link that holds the whole range (its enclosing element). `GetEnclosingElement`: the link that holds
   the whole range, else the text's element.
 
 Offsets: the model counts bytes of UTF-8; UIA counts UTF-16 units. One

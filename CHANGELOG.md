@@ -57,7 +57,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#271, macOS): other scripts are drawn with the fonts macOS uses for them (San Francisco for Arabic, Hebrew, Armenian, Georgian and the scripts of India); Chinese and Japanese with Hiragino Sans GB, since the PingFang of macOS is not among the fonts apps can open. Arial Unicode MS drew 18 of them; it now draws only what no other font has.
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
-- gfx/pdfcanvas (#293): text in a font whose license forbids embedding it is now drawn as sharp shapes and can be copied and searched in the PDF, instead of being drawn as pictures with no text. In PDFs with fonts drawn as shapes, Latin and other proportional text no longer copies with words broken apart or run together.
+- gfx/pdfcanvas (#293): text in a font whose license forbids embedding it is now drawn as sharp shapes and can be copied and searched in the PDF, instead of being drawn as pictures with no text. In PDFs with fonts drawn as shapes, Latin and other proportional text no longer copies with words broken apart or run together. Such PDFs are large, about 700 KB for a full page of text (#301).
 ## Unreleased (0.4.2)
 
 ### RadLib

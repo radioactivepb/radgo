@@ -12,7 +12,7 @@ import (
 // blankMaxAdvance its widest glyph.
 const (
 	blankUnitsPerEm = 1000
-	blankMaxAdvance = 4 * blankUnitsPerEm
+	blankMaxAdvance = 16 * blankUnitsPerEm
 )
 
 // blankSfnt returns a TrueType font of empty glyphs, made here rather

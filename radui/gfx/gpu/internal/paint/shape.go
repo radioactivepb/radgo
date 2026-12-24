@@ -1,8 +1,12 @@
 package paint
 
-import "image"
+import (
+	"image"
 
-// shape is the coverage of a drawing in device pixels, in one of three
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+// shape is the coverage of a drawing in device pixels, in one of these
 // forms: a rectangle that is covered fully, a table with the coverage of
 // each pixel, or runs.
 type shape struct {
@@ -14,6 +18,11 @@ type shape struct {
 
 	pix    []uint8 // the table: rows of box
 	stride int
+
+	// mask is set if the table is a part of it as it is, so that the atlas
+	// may have it. from is where box.Min is in it.
+	mask *gfx.Mask
+	from image.Point
 }
 
 type form uint8
@@ -22,6 +31,7 @@ const (
 	runsForm form = iota
 	rectForm
 	tableForm
+	lcdForm // a table with three coverages a pixel; only drawn
 )
 
 // run is a part of a row.

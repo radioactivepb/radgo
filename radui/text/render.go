@@ -187,7 +187,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		}
 	}
 	adj := r.adjustment(fg, solid, mode != 0)
-	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
+	if solid && knowsLCD(c) { // others may not
 		switch r.Subpixel {
 		case SubpixelRGB:
 			mode |= modeRGB
@@ -241,6 +241,16 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
 	}
+}
+
+// knowsLCD reports whether c draws LCD masks in colour: a gfx.Surface, or
+// a canvas that says so.
+func knowsLCD(c gfx.Canvas) bool {
+	if _, ok := c.(*gfx.Surface); ok {
+		return true
+	}
+	k, ok := c.(interface{ LCDText() bool })
+	return ok && k.LCDText()
 }
 
 // snapUnit rounds a device coordinate to 1/256 pixel before it is split

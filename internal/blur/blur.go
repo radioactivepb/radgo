@@ -1,6 +1,7 @@
-// Package blur is the box and Gaussian blur core shared by gfx and
-// gfx/filtergraph: plans that approximate a Gaussian with three box
-// blurs (or a true kernel for small σ), and passes over 8-bit planes.
+// Package blur is the box and Gaussian blur core shared by gfx,
+// gfx/filtergraph and radui's GPU canvas: plans that approximate a
+// Gaussian with three box blurs (or a true kernel for small σ), passes
+// over 8-bit planes, and the same blurs as kernels for a graphics card.
 package blur
 
 import "math"
@@ -19,9 +20,10 @@ type Plan struct {
 }
 
 // New plans a blur of standard deviation sigma pixels, capped at
-// MaxSigma; ok is false when sigma is not positive.
+// MaxSigma; ok is false when sigma is not positive, or so small that its
+// square is zero.
 func New(sigma float64) (Plan, bool) {
-	if !(sigma > 0) {
+	if !(sigma > 0 && sigma*sigma > 0) { // the weights would be 0/0
 		return Plan{}, false
 	}
 	sigma = min(sigma, MaxSigma)

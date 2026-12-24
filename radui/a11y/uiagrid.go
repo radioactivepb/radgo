@@ -51,12 +51,17 @@ func count32(v int) int32 { return int32(max(0, min(int64(v), math.MaxInt32))) }
 func cellSpan(v int) int { return max(1, v) }
 
 // patternsAt is patternsOf with what depends on where the node is:
-// ScrollItem under a node that scrolls, and GridItem and TableItem only
-// for a cell of a grid.
+// ScrollItem under a node that scrolls, GridItem and TableItem only for
+// a cell of a grid, and TextChild only for a link in a text.
 func (s *uiaSnap) patternsAt(id uint64, n *Node) ifaceSet {
 	set := patternsOf(n)
 	if set&setOf(uiGridItem, uiTableItem) != 0 && s.gridOf(id) == 0 {
 		set &^= setOf(uiGridItem, uiTableItem)
+	}
+	if set.has(uiTextChild) {
+		if _, _, ok := s.linkText(id); !ok {
+			set &^= setOf(uiTextChild)
+		}
 	}
 	if id != s.tree.Root && s.ancestor(id, func(p *Node) bool { return p.Scroll != nil }) != 0 {
 		set |= setOf(uiScrollItem)

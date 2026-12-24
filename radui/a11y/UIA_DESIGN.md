@@ -373,6 +373,7 @@ Two different questions are kept apart:
 | GridItem (10007) | `IGridItemProvider` `d02541f1-fb81-4d64-ae32-f520f8a6dbd1` | `get_Row`, `get_Column`, `get_RowSpan`, `get_ColumnSpan`, `get_ContainingGrid` | `Cell != nil` on a cell with a grid above it | section 4.4 |
 | Table (10012) | `ITableProvider` `9c860395-97b3-490a-b52a-858cc22af166` | `GetRowHeaders(SAFEARRAY**)`, `GetColumnHeaders(SAFEARRAY**)`, `get_RowOrColumnMajor` | `Grid != nil` | section 4.4 |
 | TableItem (10013) | `ITableItemProvider` `b9734fa6-771f-4d78-9c90-2517999349cd` | `GetRowHeaderItems(SAFEARRAY**)`, `GetColumnHeaderItems(SAFEARRAY**)` | as GridItem | section 4.4 |
+| TextChild (10029) | `ITextChildProvider` `4c2de2b9-c88f-4f88-a111-f1d336b7d1a9` | `get_TextContainer(IRawElementProviderSimple**)`, `get_TextRange(ITextRangeProvider**)` | role Link, in its parent's `Text.Runs` | the parent, and the link's range in it (#316) |
 
 Interface pages:
 [IInvokeProvider](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nn-uiautomationcore-iinvokeprovider),
@@ -594,7 +595,7 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleImage` | Image (50006) | |
 | `RoleTooltip` | ToolTip (50022) | |
 | `RoleStatusBar` | StatusBar (50017) | |
-| `RoleLink` | Hyperlink (50005) | Invoke |
+| `RoleLink` | Hyperlink (50005) | Invoke; TextChild in a text |
 | `RoleTable` | Table (50036) | Selection, Scroll, Grid, Table |
 | `RoleTableRow` | DataItem (50029) | SelectionItem when `Selectable` |
 | `RoleTableCell` | DataItem (50029) | GridItem, TableItem; Invoke when it offers `Click` |

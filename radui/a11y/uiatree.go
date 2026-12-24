@@ -358,6 +358,10 @@ func patternsOf(n *Node) ifaceSet {
 	if n.Scroll != nil {
 		s |= setOf(uiScroll)
 	}
+	// A link; patternsAt also wants it in a text.
+	if n.Role == RoleLink {
+		s |= setOf(uiTextChild)
+	}
 	if n.Grid != nil {
 		s |= setOf(uiGrid, uiTable)
 	}
@@ -390,6 +394,8 @@ func patternIface(id int32) (ifaceIndex, bool) {
 		return uiSelection, true
 	case uiaTextPatternID:
 		return uiText, true
+	case uiaTextChildPatternID:
+		return uiTextChild, true
 	case uiaScrollPatternID:
 		return uiScroll, true
 	case uiaScrollItemPatternID:

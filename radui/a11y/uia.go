@@ -63,6 +63,7 @@ const (
 	uiaGridItemPatternID       = 10007
 	uiaTablePatternID          = 10012
 	uiaTableItemPatternID      = 10013
+	uiaTextChildPatternID      = 10029
 	uiaScrollItemPatternID     = 10017
 	uiaSelectionItemPatternID  = 10010
 	uiaTextPatternID           = 10014
@@ -263,6 +264,7 @@ var (
 	iidIGridItemProvider   = guid{0xd02541f1, 0xfb81, 0x4d64, [8]byte{0xae, 0x32, 0xf5, 0x20, 0xf8, 0xa6, 0xdb, 0xd1}}
 	iidITableProvider      = guid{0x9c860395, 0x97b3, 0x490a, [8]byte{0xb5, 0x2a, 0x85, 0x8c, 0xc2, 0x2a, 0xf1, 0x66}}
 	iidITableItemProvider  = guid{0xb9734fa6, 0x771f, 0x4d78, [8]byte{0x9c, 0x90, 0x25, 0x17, 0x99, 0x93, 0x49, 0xcd}}
+	iidITextChildProvider  = guid{0x4c2de2b9, 0xc88f, 0x4f88, [8]byte{0xa1, 0x11, 0xf1, 0xd3, 0x36, 0xb7, 0xd1, 0xa9}}
 )
 
 // ifaceSet is a set of interfaces, one bit per ifaceIndex.
@@ -319,7 +321,7 @@ var rolePatterns = [...]ifaceSet{
 	RoleImage:         0,
 	RoleTooltip:       0,
 	RoleStatusBar:     0,
-	RoleLink:          setOf(uiInvoke),
+	RoleLink:          setOf(uiInvoke, uiTextChild),
 	RoleTable:         setOf(uiSelection, uiScroll, uiGrid, uiTable),
 	RoleTableRow:      setOf(uiSelectionItem),
 	RoleTableCell:     setOf(uiInvoke, uiGridItem, uiTableItem),

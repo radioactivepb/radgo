@@ -389,3 +389,71 @@ func TestUIALinkAndHeadingOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestUIALinkTextChild: a link in a text is an embedded object with
+// TextChild, naming its container and its range there; another link has
+// none (#316).
+func TestUIALinkTextChild(t *testing.T) {
+	r := newRig(t)
+	const link, alone = 100, 101
+	tr := testTree()
+	n := tr.Nodes[7]
+	n.Text = &Text{Value: "Plain a new link end", Runs: []TextRun{
+		{Start: 6, End: 8, Link: link},
+		{Start: 8, End: 11, Attrs: TextBold, Link: link},
+		{Start: 11, End: 16, Link: link},
+	}}
+	n.Children = []uint64{link}
+	tr.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "a new link"}
+	tr.Nodes[alone] = &Node{ID: alone, Role: RoleLink, Name: "alone"}
+	tr.Nodes[3].Children = append(tr.Nodes[3].Children, alone)
+	r.ad.Update(1, tr)
+	r.flush()
+
+	if p := r.pattern(r.element(r.root(rigHWND), alone), uiaTextChildPatternID); p != 0 {
+		t.Error("a link outside a text has TextChild")
+	}
+	el := r.element(r.root(rigHWND), link)
+	tc := r.pattern(el, uiaTextChildPatternID)
+	if tc == 0 {
+		t.Fatal("the link in a text has no TextChild")
+	}
+	out := testMem.alloc(ptrSize)
+	if hr := hresult(comCall(tc, 3, out)); hr != sOK { // get_TextContainer
+		t.Fatalf("get_TextContainer: %#x", hr)
+	}
+	if id := r.nodeID(r.keep(readWord(out))); id != 7 {
+		t.Errorf("container is node %d", id)
+	}
+	if hr := hresult(comCall(tc, 4, out)); hr != sOK { // get_TextRange
+		t.Fatalf("get_TextRange: %#x", hr)
+	}
+	rg := r.keep(readWord(out))
+	text := testMem.alloc(ptrSize)
+	if hr := hresult(comCall(rg, 12, uintptr(math.MaxUint32), text)); hr != sOK { // GetText(-1)
+		t.Fatalf("GetText: %#x", hr)
+	}
+	if got, _ := bstrString(readWord(text), 100); got != "a new link" {
+		t.Errorf("range text %q", got)
+	}
+	outside.freeBSTR(readWord(text))
+	comCall(rg, 11, out) // GetEnclosingElement
+	if id := r.nodeID(r.keep(readWord(out))); id != link {
+		t.Errorf("the range is in node %d", id)
+	}
+
+	// The link leaves the text: the pattern goes with it.
+	tr2 := testTree()
+	n = tr2.Nodes[7]
+	n.Text = &Text{Value: "Plain end"}
+	n.Children = []uint64{link}
+	tr2.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "a new link"}
+	r.ad.Update(1, tr2)
+	r.flush()
+	if p := r.pattern(el, uiaTextChildPatternID); p != 0 {
+		t.Error("TextChild outlives the link's text")
+	}
+	if hr := hresult(comCall(tc, 4, out)); hr != uiaEInvalidOperation {
+		t.Errorf("get_TextRange of a link gone from the text: %#x", hr)
+	}
+}

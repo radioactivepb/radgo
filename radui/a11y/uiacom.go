@@ -76,6 +76,7 @@ const (
 	uiGridItem
 	uiTable
 	uiTableItem
+	uiTextChild
 	nIfaces
 )
 
@@ -233,6 +234,10 @@ func init() {
 	def(uiTableItem, "ITableItemProvider", &iidITableItemProvider,
 		m("GetRowHeaderItems", oPtr),
 		m("GetColumnHeaderItems", oPtr),
+	)
+	def(uiTextChild, "ITextChildProvider", &iidITextChildProvider,
+		m("get_TextContainer", oPtr),
+		m("get_TextRange", oPtr),
 	)
 	bindMethods()
 }

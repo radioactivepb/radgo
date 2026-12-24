@@ -401,6 +401,59 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 	return giveRanges(a, 0, objs...)
 }
 
+// linkText is the element whose text holds link id, its parent, and the
+// link's place in that text.
+func (s *uiaSnap) linkText(id uint64) (uint64, textLink, bool) {
+	p := s.parent[id]
+	n := s.node(p)
+	if n == nil || !patternsOf(n).has(uiText) {
+		return 0, textLink{}, false
+	}
+	links := textLinks(n.Text)
+	i := slices.IndexFunc(links, func(l textLink) bool { return l.id == id })
+	if i < 0 {
+		return 0, textLink{}, false
+	}
+	return p, links[i], true
+}
+
+// textContainer is ITextChildProvider::get_TextContainer: the element
+// whose text holds the link. An embedded object in a text has TextChild,
+// as in the browsers (#316).
+func textContainer(o *comObject, a *callArgs) uintptr {
+	c, hr := pattern(o, uiTextChild, false)
+	if hr != sOK {
+		return uintptr(hr)
+	}
+	p, _, ok := c.s.linkText(c.id)
+	if !ok {
+		return uintptr(uiaEElementNotAvailable)
+	}
+	give(a, 0, c.w.objFor(c.s, p), uiSimple)
+	return uintptr(sOK)
+}
+
+// textChildRange is ITextChildProvider::get_TextRange: the link's text
+// in its container's.
+func textChildRange(o *comObject, a *callArgs) uintptr {
+	c, hr := pattern(o, uiTextChild, false)
+	if hr != sOK {
+		return uintptr(hr)
+	}
+	p, l, ok := c.s.linkText(c.id)
+	if !ok {
+		return uintptr(uiaEElementNotAvailable)
+	}
+	n := c.s.node(p)
+	s := n.Text.Value
+	q := newRangeObj(c.w, p, n.Role, byteToU16(s, l.start), byteToU16(s, l.end))
+	if q == nil {
+		return uintptr(eOutOfMemory)
+	}
+	give(a, 0, q, uiTextRange)
+	return uintptr(sOK)
+}
+
 // textRangeFromChild is RangeFromChild(element): the text of a link.
 func textRangeFromChild(o *comObject, a *callArgs) uintptr {
 	c, hr := pattern(o, uiText, false)

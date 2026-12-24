@@ -63,6 +63,9 @@ func bindTextMethods(set func(ifaceIndex, string, func(*comObject, *callArgs) ui
 		return uintptr(sOK)
 	})
 
+	set(uiTextChild, "get_TextContainer", textContainer)
+	set(uiTextChild, "get_TextRange", textChildRange)
+
 	set(uiTextRange, "Clone", rangeClone)
 	set(uiTextRange, "Compare", rangeCompare)
 	set(uiTextRange, "CompareEndpoints", rangeCompareEndpoints)

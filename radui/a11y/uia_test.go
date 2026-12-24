@@ -127,6 +127,9 @@ ITableProvider 9c860395-97b3-490a-b52a-858cc22af166
 ITableItemProvider b9734fa6-771f-4d78-9c90-2517999349cd
 	GetRowHeaderItems 2 2 2
 	GetColumnHeaderItems 2 2 2
+ITextChildProvider 4c2de2b9-c88f-4f88-a111-f1d336b7d1a9
+	get_TextContainer 2 2 2
+	get_TextRange 2 2 2
 `
 
 type goldenMethod struct {
@@ -272,6 +275,7 @@ RowOrColumnMajor_RowMajor 0
 UIA_ScrollPatternNoScroll -1
 UIA_SelectionItemPatternId 10010
 UIA_TextPatternId 10014
+UIA_TextChildPatternId 10029
 UIA_TogglePatternId 10015
 UIA_ToolTipOpenedEventId 20000
 UIA_MenuOpenedEventId 20003
@@ -406,8 +410,8 @@ var ourIDs = map[string]int64{
 	"UIA_ValuePatternId": uiaValuePatternID, "UIA_RangeValuePatternId": uiaRangeValuePatternID,
 	"UIA_ScrollPatternId": uiaScrollPatternID, "UIA_ExpandCollapsePatternId": uiaExpandCollapsePatternID,
 	"UIA_SelectionItemPatternId": uiaSelectionItemPatternID, "UIA_TextPatternId": uiaTextPatternID,
-	"UIA_TogglePatternId": uiaTogglePatternID,
-	"UIA_GridPatternId":   uiaGridPatternID, "UIA_GridItemPatternId": uiaGridItemPatternID,
+	"UIA_TogglePatternId": uiaTogglePatternID, "UIA_TextChildPatternId": uiaTextChildPatternID,
+	"UIA_GridPatternId": uiaGridPatternID, "UIA_GridItemPatternId": uiaGridItemPatternID,
 	"UIA_TablePatternId": uiaTablePatternID, "UIA_TableItemPatternId": uiaTableItemPatternID,
 	"UIA_ScrollItemPatternId":                     uiaScrollItemPatternID,
 	"UIA_ScrollHorizontalScrollPercentPropertyId": uiaScrollHorizontalScrollPercentPropertyID,

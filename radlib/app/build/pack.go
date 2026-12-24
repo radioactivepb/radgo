@@ -594,7 +594,9 @@ type ArchiveOptions struct {
 // Archive adds a step that writes one archive per target of exe:
 // OutDir/NAME-VERSION-OS-ARCH.zip for Windows, .tar.gz otherwise, each
 // holding a folder of the same name with the binary and Files. The step
-// depends on exe and is cacheable. It panics like [Builder.Step].
+// depends on exe and is cacheable. If another Archive step writes the same
+// file, [Builder.Run] fails when the later one is to run. It panics like
+// [Builder.Step].
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 	o := ArchiveOptions{}
 	if opt != nil {
@@ -638,6 +640,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(o)).Inputs(o.Files...)
 	s.invalid = checkVersion(o.Version)
 	for _, t := range info.targets {
+		s.claim(path(t), "give one of them another Version or program name")
 		s.Outputs(path(t))
 	}
 	return s

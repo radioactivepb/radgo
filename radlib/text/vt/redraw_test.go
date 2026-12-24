@@ -781,7 +781,7 @@ func TestResizeAtRedrawRowAbovePrompt(t *testing.T) {
 // after the first Write must not hide that the break is readline's own, or
 // the next resize wraps the line apart and bash goes up into the output.
 func TestPromptClearCutInBreak(t *testing.T) {
-	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	const prompt = "\x1b[32malice@alpha\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
 	up := "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 4) + "\r"
 	for _, cut := range []string{"", "\r", "\r\n", "\r\n\r"} {
 		s := NewScreen(127, 4, &Options{Scrollback: 100})

@@ -32,7 +32,7 @@ The lock is on a file next to the socket (flock, or LockFileEx on Windows), and 
 
 ### Programs with a loop of their own
 
-A program that hands messages to its own loop, such as a window's, should call Reply only once it has acted on a message. When that loop has ended, it calls StopListening, then saves, then calls Close. A later launch whose message was not acted on then waits for the lock and runs in its place, so the file the user opened is not lost. Start waits 30 seconds; when saving takes longer, it returns an error.
+A program that hands messages to its own loop, such as a window's, should call Reply only once it has acted on a message, and call RequireReply so that a hung loop is not answered for. When that loop has ended, it calls StopListening, then saves, then calls Close. A later launch whose message was not acted on then waits for the lock and runs in its place, so the file the user opened is not lost. Start waits 30 seconds; when saving takes longer, it returns an error.
 
 ### Windows
 
@@ -94,6 +94,7 @@ func main() {
   - [func Start(id string, args []string) (\*Instance, error)](<#Start>)
   - [func (in \*Instance) Close() error](<#Instance.Close>)
   - [func (in \*Instance) Messages() \<\-chan \*Message](<#Instance.Messages>)
+  - [func (in \*Instance) RequireReply()](<#Instance.RequireReply>)
   - [func (in \*Instance) StopListening()](<#Instance.StopListening>)
 - [type Message](<#Message>)
   - [func NewMessage(args []string) Message](<#NewMessage>)
@@ -124,7 +125,7 @@ var (
 func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 ```
 
-Call sends m to the running instance for id and returns its reply. o may be nil.
+Call sends m to the running instance for id and returns its reply. o may be nil. Give ctx a deadline: an instance with RequireReply that hangs never answers.
 
 The error matches ErrNotRunning when the instance can't be reached, or closes the connection before any of its answer arrives: it is quitting or has ended, so it has not answered m. A reply that is cut off, and a ctx that is done once connected, do not match it.
 
@@ -143,12 +144,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/app/instance"
 )
 
 func main() {
-	reply, err := instance.Call(context.Background(), "org.example.App", nil,
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	reply, err := instance.Call(ctx, "org.example.App", nil,
 		instance.Message{Data: []byte("status")})
 	if errors.Is(err, instance.ErrNotRunning) {
 		fmt.Println("not running")
@@ -204,7 +208,7 @@ func Start(id string, args []string) (*Instance, error)
 
 Start takes the lock for id or, if another instance has it, sends it args (with NewMessage) and returns ErrRunning once it has answered, so the caller can exit.
 
-When the other instance ends, or stops listening (StopListening), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments (before 0.4 it did). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning.
+When the other instance ends, or stops listening (StopListening), before it has answered, Start waits for the lock, takes its place and returns the new Instance; or, when another launch got there first, sends that one the arguments. All of this takes at most 30 seconds. When the instance that holds the lock can't be reached or doesn't answer in that time, the error says why and does not match ErrRunning, since nobody may have the arguments (before 0.4 it did). An instance that has taken them counts as having answered when it then calls Close without a Reply, and also after 25 seconds without one (see Reply), so one that hangs just after taking them gives ErrRunning. One that has RequireReply counts only when it has called Reply.
 
 <a name="Instance.Close"></a>
 ### func (\*Instance) Close
@@ -213,7 +217,7 @@ When the other instance ends, or stops listening (StopListening), before it has 
 func (in *Instance) Close() error
 ```
 
-Close stops listening and releases the lock. It interrupts connections that are still waiting to read a message, so a peer whose message Close cuts off is dropped: its Call fails, and the program never sees the message. Messages already delivered keep their reply path, and unanswered ones get an empty reply, so a program may act on a message and close without a Reply. After StopListening, they have had no answer and Close only releases the lock.
+Close stops listening and releases the lock. It interrupts connections that are still waiting to read a message, so a peer whose message Close cuts off is dropped: its Call fails, and the program never sees the message. Messages already delivered keep their reply path, and unanswered ones get an empty reply, so a program may act on a message and close without a Reply. After StopListening, they have had no answer and Close only releases the lock. With RequireReply, unanswered messages get no answer here either.
 
 <a name="Instance.Messages"></a>
 ### func (\*Instance) Messages
@@ -223,6 +227,17 @@ func (in *Instance) Messages() <-chan *Message
 ```
 
 Messages delivers what later launches send. It is closed by StopListening and by Close. Read it promptly: senders wait (up to their timeout) until a message is taken.
+
+<a name="Instance.RequireReply"></a>
+### func (\*Instance) RequireReply
+
+```go
+func (in *Instance) RequireReply()
+```
+
+RequireReply says that this program calls Reply for every message it has acted on, so that no answer is ever made up for it. A message without a Reply then gets none: not after 25 seconds and not when Close is called. Its sender waits until its own time is up, and its error does not match ErrRunning; when the instance ends or closes while it still waits, it gets an error matching ErrNotRunning, and Start takes over. So a program that hangs with a later launch's file in hand no longer passes for one that opened it. Call it before the first receive from Messages. The connection of a message that is never answered stays open until Close or StopListening.
+
+Experimental: new in 0.5.
 
 <a name="Instance.StopListening"></a>
 ### func (\*Instance) StopListening
@@ -272,7 +287,7 @@ NewMessage returns a Message holding args, the working directory and the activat
 func (m *Message) Reply(data []byte)
 ```
 
-Reply answers the message; the sender's Call returns data. A message not answered within 25 seconds, or by the time the instance closes, gets an empty reply. Answering more than once does nothing, and so does answering after StopListening.
+Reply answers the message; the sender's Call returns data. A message not answered within 25 seconds, or by the time the instance closes, gets an empty reply, unless the instance has RequireReply. Answering more than once does nothing, and so does answering after StopListening.
 
 <a name="Options"></a>
 ## type Options

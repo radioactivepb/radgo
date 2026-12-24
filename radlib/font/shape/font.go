@@ -87,8 +87,9 @@ type Font struct {
 	coords []int16
 	vars   *varstore.Instance
 
-	mu    sync.Mutex
-	plans map[string]*plan
+	mu       sync.Mutex
+	plans    map[string]*plan
+	planSize int // the sizes of plans added up (plan.size)
 
 	cmapCache dmCache
 }

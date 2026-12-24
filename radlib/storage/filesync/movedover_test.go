@@ -286,6 +286,36 @@ func TestMovedOverThenBroughtBack(t *testing.T) {
 	}
 }
 
+// The sync that deletes x on B is killed, and B's user moves x over y before the
+// next one. That one drops the record of x, but still learns of y from it.
+func TestMovedOverAfterKill(t *testing.T) {
+	moved := 0
+	for n := 0; ; n++ {
+		p := settledPair(t, true)
+		p.lose(p.a, "x")
+		if !p.killAt(n) {
+			break
+		}
+		if p.b.files(false)["x"] == "" {
+			continue
+		}
+		moved++
+		p.lose(p.b, "y")
+		p.rename(p.b, "x", "y")
+		for range 4 {
+			p.later()
+		}
+		for i, d := range []*memDisk{p.a, p.b} {
+			if f := d.files(false); f["y"] != "xxxx" || f["x"] != "" {
+				t.Errorf("killed at %d, %v:\n%s", n, Side(i), show(f))
+			}
+		}
+	}
+	if moved == 0 {
+		t.Error("nothing was moved")
+	}
+}
+
 // Two files saved right after each other can have the same time on every
 // Windows drive. After both are synced, B's user deletes one and gives its name
 // to the other, and the sync of that is cut off. This is what TestRealCrash

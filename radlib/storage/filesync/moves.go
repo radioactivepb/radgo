@@ -111,8 +111,8 @@ func (pl *planner) unconfirmed(list []suspect) map[string]*record {
 	var files map[string]*record
 	for _, s := range list {
 		rec := pl.files[s.path]
-		if s.it.hash != nil && *s.it.hash == rec.hash {
-			continue
+		if rec == nil || s.it.hash != nil && *s.it.hash == rec.hash {
+			continue // a new file by now, see cutOff, or as it was
 		}
 		if files == nil {
 			files = make(map[string]*record)

@@ -229,12 +229,16 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err := pl.recovery(journal); err != nil {
 		return nil, err
 	}
+	p.Recovery = len(pl.steps) > 0
+	var suspects []suspect
+	if !p.Recovery {
+		suspects = pl.movedOver() // before cutOff, which forgets some that are gone
+	}
 	if p.over, p.elsewhere, err = pl.cutOff(journal, p.marks); err != nil {
 		return nil, err
 	}
 	pl.base = baseTree(files)
-	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
-		suspects := pl.movedOver()
+	if !p.Recovery {
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
 		}

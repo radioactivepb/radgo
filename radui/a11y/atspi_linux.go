@@ -1236,6 +1236,11 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 		if !t.root && t.n.Level > 0 {
 			attrs["level"] = strconv.Itoa(t.n.Level)
 		}
+		if !t.root {
+			if pos, size, ok := placeInList(t.n); ok {
+				attrs["posinset"], attrs["setsize"] = strconv.Itoa(pos), strconv.Itoa(size)
+			}
+		}
 		return "a{ss}", []any{attrs}, nil, true
 	case "GetApplication":
 		return "(so)", []any{[]any{a.bus.c.Name, rootPath}}, nil, true
@@ -1254,10 +1259,30 @@ func atspiRole(t target) uint32 {
 		return roleMap[RoleDialog]
 	}
 	r := t.n.Role
+	if staticList(t) {
+		return 31 // list
+	}
 	if int(r) < len(roleMap) {
 		return roleMap[r]
 	}
 	return 67 // unknown
+}
+
+// staticList reports whether t is a list that is only read, such as a
+// document's bulleted list: it takes no focus and nothing in it can be
+// picked. AT-SPI calls that a list, and one to choose from a list box.
+func staticList(t target) bool {
+	n := t.n
+	if n.Role != RoleList || n.States&(Focusable|MultiSelect) != 0 || len(n.Children) == 0 || t.w == nil {
+		return false
+	}
+	for _, id := range n.Children {
+		c := t.w.tree.Nodes[id]
+		if c == nil || c.Role != RoleListItem || c.States&Selectable != 0 || len(c.Actions) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var roleMap = [...]uint32{
@@ -1272,7 +1297,7 @@ var roleMap = [...]uint32{
 }
 
 var roleNames = map[uint32]string{
-	75: "application", 23: "frame", 39: "panel", 29: "label", 83: "heading", 43: "push button",
+	31: "list", 75: "application", 23: "frame", 39: "panel", 29: "label", 83: "heading", 43: "push button",
 	62: "toggle button", 7: "check box", 44: "radio button", 79: "entry", 61: "text", 40: "password text",
 	51: "slider", 42: "progress bar", 98: "list box", 32: "list item", 65: "tree", 91: "tree item",
 	38: "page tab list", 37: "page tab", 34: "menu bar", 33: "menu", 35: "menu item", 8: "check menu item",

@@ -18,6 +18,10 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo, a
 
 Experimental, new in 0.4: Text.Runs says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. None of this has been heard with Orca, Narrator or VoiceOver yet. Package widget's RichEditor gives its text this way.
 
+### Lists
+
+A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter does not pass them on. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. None of this has been heard with Orca, Narrator or VoiceOver yet.
+
 ### Scrolling and tables
 
 Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
@@ -300,8 +304,9 @@ type Node struct {
     Level    int    // heading level, or tree item depth from 1
     // Row is which row of a list, tree or table the node is, from 1, and
     // Rows how many there are, also counting those with no node because
-    // they are out of view; 0 when not known. Only the macOS adapter
-    // uses them. Experimental: new in 0.5.
+    // they are out of view; 0 when not known. The macOS adapter uses them
+    // for trees and tables, and the Windows and Linux adapters give a
+    // list item's as its position in the list. Experimental: new in 0.5.
     Row, Rows int
 
     // Refuses are the requests this node can't carry out although its

@@ -952,7 +952,9 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
 		// So does a heading its level.
-		if n.Value == nil && p.valueKind != valNumber {
+		// A list item with more in it than its text's links is a group,
+		// named by that text: a value as well would be read twice.
+		if n.Value == nil && p.valueKind != valNumber && !(n.Role == RoleListItem && p.role == "AXGroup") {
 			p.valueKind, p.str = valString, t.Value
 			if static && n.Name != t.Value {
 				p.label = n.Name
@@ -1018,7 +1020,7 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleList:
 		return "AXList", "", false
 	case RoleListItem:
-		if len(n.Children) == 0 {
+		if len(n.Children) == 0 || onlyTextLinks(n) {
 			return "AXStaticText", "", true
 		}
 		return "AXGroup", "", false

@@ -64,6 +64,14 @@ type Adapter struct {
 	timer  *time.Timer        // sends the held ones; nil when none are
 
 	closeOnce sync.Once
+	closing   atomic.Bool   // Close is ending the connections itself
+	lost      atomic.Bool   // the accessibility bus went away
+	done      chan struct{} // closed by end
+	endOnce   sync.Once
+	// activeMu is held while OnActive is called from the session bus's
+	// reader or for a lost bus, so that no activity is reported after
+	// the loss.
+	activeMu sync.Mutex
 }
 
 // terminalHold is how long a terminal's text events wait for more output.
@@ -93,11 +101,15 @@ type conn struct {
 	mu      sync.Mutex
 	replies map[uint32]chan *dbus.Message
 	handle  func(*dbus.Message)
+	ended   func() // if set, runs on the reader when it ends
 	done    chan struct{}
 }
 
-func newConn(c *dbus.Conn, handle func(*dbus.Message)) *conn {
-	k := &conn{c: c, replies: map[uint32]chan *dbus.Message{}, handle: handle, done: make(chan struct{})}
+// newConn starts reading c. ended, if not nil, is called on the reader
+// goroutine when the connection can no longer be read, whether close
+// ended it or the bus did; close waits for it to return.
+func newConn(c *dbus.Conn, handle func(*dbus.Message), ended func()) *conn {
+	k := &conn{c: c, replies: map[uint32]chan *dbus.Message{}, handle: handle, ended: ended, done: make(chan struct{})}
 	go k.read()
 	return k
 }
@@ -106,13 +118,25 @@ func (k *conn) read() {
 	defer close(k.done)
 	for {
 		m, err := k.c.Read()
+		var tooLarge *dbus.TooLargeError
+		if errors.As(err, &tooLarge) {
+			k.skipped(tooLarge.Header)
+			continue
+		}
 		if err != nil {
+			// Leave the bus also when it is the stream that is broken
+			// and not the socket: nothing would answer from here on.
+			// First, as it fails a write that holds mu.
+			k.c.Close()
 			k.mu.Lock()
 			for s, ch := range k.replies {
 				close(ch)
 				delete(k.replies, s)
 			}
 			k.mu.Unlock()
+			if k.ended != nil {
+				k.ended()
+			}
 			return
 		}
 		if m.Type == dbus.MethodReturn || m.Type == dbus.Error {
@@ -126,6 +150,27 @@ func (k *conn) read() {
 			continue
 		}
 		k.handle(m)
+	}
+}
+
+// skipped handles a message that was too large and was dropped unread,
+// which leaves the connection usable: the call it answers fails, and a
+// method call that wants a reply gets an error. m is its header.
+func (k *conn) skipped(m *dbus.Message) {
+	switch m.Type {
+	case dbus.MethodReturn, dbus.Error:
+		k.mu.Lock()
+		ch := k.replies[m.ReplySerial]
+		delete(k.replies, m.ReplySerial)
+		k.mu.Unlock()
+		if ch != nil {
+			ch <- &dbus.Message{Type: dbus.Error, ErrorName: dbus.ErrNameLimitsExceeded}
+		}
+	case dbus.MethodCall:
+		// Sender is empty when the header fields were too large too.
+		if m.Flags&dbus.FlagNoReply == 0 && m.Sender != "" {
+			k.c.ReplyErrorMessage(m, dbus.ErrNameLimitsExceeded, "message too large")
+		}
 	}
 }
 
@@ -242,7 +287,8 @@ func (k *conn) close() {
 // after Open returned has no effect.
 //
 // The adapter runs its own goroutines until Close, one reading each
-// bus. Callbacks in opt run on them: OnRequest on the accessibility
+// bus (see Done for what happens when the accessibility bus goes
+// away). Callbacks in opt run on them: OnRequest on the accessibility
 // bus's reader, OnActive on that one or on the session bus's reader,
 // so OnActive may run at the same time as OnRequest. A nil opt means
 // the zero Options; *opt is copied, and its zero fields mean the
@@ -252,7 +298,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if ctx.Err() != nil {
 		return nil, cancelled(ctx)
 	}
-	a := &Adapter{o: resolve(opt), windows: map[uint32]*window{}}
+	a := &Adapter{o: resolve(opt), windows: map[uint32]*window{}, done: make(chan struct{})}
 	// fail undoes what was done so far (close is the teardown) and
 	// returns err, or the context's error when ctx is done: a failure
 	// caused by giving up is not "no service".
@@ -280,7 +326,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if err != nil {
 		return fail(nil, fmt.Errorf("%w: %v", ErrUnsupported, err))
 	}
-	a.session = newConn(sc, a.sessionMessage)
+	a.session = newConn(sc, a.sessionMessage, nil)
 	addr := os.Getenv("AT_SPI_BUS_ADDRESS")
 	if addr == "" {
 		vs, err := a.session.callCtx(ctx, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "")
@@ -297,7 +343,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 				bc.Close()
 				return fail(a.session.close, fmt.Errorf("%w: %w", ErrUnsupported, err))
 			}
-			a.bus = newConn(bc, a.serve)
+			a.bus = newConn(bc, a.serve, a.busEnded)
 		}
 	}
 	if err != nil {
@@ -331,8 +377,47 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 }
 
 // Active reports whether assistive technologies are listening, so that
-// building trees is worth it.
-func (a *Adapter) Active() bool { return a.status.Load() || a.queried.Load() }
+// building trees is worth it. It is false once the accessibility bus
+// has gone away (Done).
+func (a *Adapter) Active() bool { return !a.lost.Load() && (a.status.Load() || a.queried.Load()) }
+
+// Done returns a channel that is closed when the adapter no longer
+// serves: the accessibility bus went away (its daemon crashed or was
+// restarted, or the connection to it broke), or Close was called. Each
+// call returns the same channel. Any goroutine may call it.
+//
+// When the bus goes away the adapter stays safe to use: Active is
+// false from then on, Update, Remove and Announce do nothing, and
+// OnActive is called with false if Active was true. The adapter does
+// not reconnect. Call Close, and Open a new one when the service is
+// back.
+//
+// Only the accessibility bus counts. Losing the session bus leaves the
+// adapter serving, but it no longer hears when the desktop turns
+// assistive technologies on or off (org.a11y.Status). A registry
+// (at-spi2-registryd) that restarts on a bus that stays up is not
+// noticed.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return a.done }
+
+func (a *Adapter) end() { a.endOnce.Do(func() { close(a.done) }) }
+
+// busEnded runs on the accessibility bus's reader when it ends. It may
+// run before Open has returned.
+func (a *Adapter) busEnded() {
+	if a.closing.Load() {
+		return // Close ends Done once it has closed everything
+	}
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
+	was := a.Active()
+	a.lost.Store(true)
+	a.end()
+	if was && a.o.OnActive != nil {
+		a.o.OnActive(false)
+	}
+}
 
 func (a *Adapter) setActive() {
 	if !a.queried.Swap(true) && !a.status.Load() && a.o.OnActive != nil {
@@ -349,6 +434,11 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 		return
 	}
 	changed, _ := vs[1].(map[string]any)
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
+	if a.lost.Load() {
+		return // nothing to listen to any more
+	}
 	on := a.status.Load()
 	for _, p := range []string{"IsEnabled", "ScreenReaderEnabled"} {
 		if v, ok := changed[p].(bool); ok {
@@ -368,6 +458,8 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 // Options.OnRequest). Do not use the adapter afterwards.
 func (a *Adapter) Close() {
 	a.closeOnce.Do(func() {
+		a.closing.Store(true)
+		defer a.end()
 		if a.bus != nil {
 			a.bus.c.CallValues("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Unembed", "(so)", true,
 				[]any{a.bus.c.Name, rootPath})
@@ -385,8 +477,12 @@ func (a *Adapter) Close() {
 // must not change it afterwards. Events for the differences from the
 // previous tree are sent when assistive technologies listen; for the
 // first tree, that the window is there and, if it is active, that it and
-// its focused node have the keyboard.
+// its focused node have the keyboard. Once the accessibility bus has
+// gone away (Done) it does nothing.
 func (a *Adapter) Update(win uint32, t *Tree) {
+	if a.lost.Load() {
+		return
+	}
 	a.events.Lock()
 	defer a.events.Unlock()
 	a.mu.RLock()
@@ -538,6 +634,9 @@ func (a *Adapter) dropHeld(drop func(heldText) bool) {
 // that, but others wait in Remove for a running callback, so portable
 // apps must not (see Options.OnRequest).
 func (a *Adapter) Remove(win uint32) {
+	if a.lost.Load() {
+		return
+	}
 	a.events.Lock()
 	defer a.events.Unlock()
 	a.dropHeld(func(h heldText) bool { return h.win == win })

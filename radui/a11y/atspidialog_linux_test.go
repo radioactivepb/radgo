@@ -35,7 +35,7 @@ func TestModalWindowRootIsDialog(t *testing.T) {
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
 
 	a.Update(1, sampleTree("OK", "", 2))
-	<-cl.sig // the window is added
+	cl.skipWindow()
 	dlg := sampleTree("Delete", "", 2)
 	dlg.Nodes[1].Name = "Delete file?"
 	dlg.Nodes[1].States = Modal // not yet active

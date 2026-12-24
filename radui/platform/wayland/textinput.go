@@ -10,6 +10,7 @@ package wayland
 const (
 	ContentPurposeNormal   = 0
 	ContentPurposePassword = 8
+	ContentPurposeTerminal = 13
 	ContentHintNone        = 0
 	ContentHintHidden      = 0x40 // hidden_text
 	ContentHintSensitive   = 0x80 // sensitive_data

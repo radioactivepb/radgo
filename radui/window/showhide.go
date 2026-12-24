@@ -61,7 +61,7 @@ func (w *Window) Show() {
 	}
 	w.hidden = false
 	w.be.show()
-	w.frameReady = true
+	w.wantFrame()
 	w.showOwned()
 }
 

@@ -295,6 +295,13 @@ type TextInputSpec struct {
 	Cursor, Anchor int
 	Multiline      bool
 	Password       bool // input methods should not learn or predict
+	// Terminal says that the field is a terminal, where capitals, spelling
+	// and prediction are in the way and an on-screen keyboard is best with
+	// keys such as Tab and Ctrl. Only Wayland passes it on. Password wins
+	// over it.
+	//
+	// Experimental: new in 0.5.
+	Terminal bool
 }
 
 // Target returns the window the event is for (Event).

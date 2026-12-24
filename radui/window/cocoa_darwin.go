@@ -939,7 +939,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	b.windows = append(b.windows, cw)
 	w.width, w.height = 0, 0 // so sync reports the first size
 	cw.sync()
-	w.frameReady = true
+	w.wantFrame()
 	return cw, nil
 }
 
@@ -961,7 +961,7 @@ func (cw *cocoaWindow) sync() {
 		w.width, w.height = nw, nh
 		fw, fh := w.FramebufferSize()
 		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
-		w.frameReady = true
+		w.wantFrame()
 	}
 	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0

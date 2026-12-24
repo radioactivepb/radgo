@@ -219,7 +219,7 @@ func (b *wlBackend) touchEnded(id int32, p *wlTouchPoint, kind TouchKind) {
 			p.ww.decoTouch(b.serial, p.x, p.y, false)
 		} else if p.ww.press != partNone {
 			p.ww.press = partNone
-			p.ww.w.frameReady = true
+			p.ww.w.wantFrame()
 		}
 		return
 	}

@@ -411,7 +411,7 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 			return nil, err
 		}
 	}
-	w.frameReady = true
+	w.wantFrame()
 	return ww, nil
 }
 
@@ -522,7 +522,7 @@ func (ww *wlWindow) applyConfigure() {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
-	w.frameReady = true // decorations may need redrawing too
+	w.wantFrame() // decorations may need redrawing too
 	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
 	ww.sendMinSize()
 	ww.sendMaxSize()
@@ -564,7 +564,7 @@ func (ww *wlWindow) updateScale() {
 		ww.b.app.push(ScaleEvent{w, s})
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
-		w.frameReady = true
+		w.wantFrame()
 	}
 	ww.updateSubpixel() // outputs may have changed, at the same scale
 }
@@ -771,6 +771,9 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 func (ww *wlWindow) setTitle(t string) {
 	if ww.top != nil {
 		ww.top.SetTitle(t)
+	}
+	if ww.titleH() > 0 {
+		ww.w.wantFrame() // the title bar is ours
 	}
 }
 

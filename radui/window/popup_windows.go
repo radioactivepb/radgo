@@ -102,7 +102,7 @@ func (b *winBackend) newPopup(w *Window, pw *winWindow, o PopupOptions) (*winWin
 	ww.hwnd = h
 	b.windows = append(b.windows, ww)
 	ww.apply(o, pl)
-	w.frameReady = true
+	w.wantFrame()
 	return ww, nil
 }
 
@@ -172,7 +172,7 @@ func (ww *winWindow) apply(o PopupOptions, pl devicePopup) {
 		fw, fh := w.FramebufferSize()
 		w.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
-	w.frameReady = true
+	w.wantFrame()
 }
 
 func (ww *winWindow) reposition(o PopupOptions) bool {

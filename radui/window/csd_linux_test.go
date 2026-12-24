@@ -260,3 +260,87 @@ func TestCSDBufferFractional(t *testing.T) {
 		}
 	}
 }
+
+// A new title is drawn by RadUI there, so it needs a frame.
+func TestCSDTitleNeedsFrame(t *testing.T) {
+	ww := testCSDWindow()
+	ww.setTitle("new")
+	if !ww.w.needsFrame {
+		t.Error("no frame for a new title")
+	}
+}
+
+// The close button's highlight needs a frame, also when the pointer's
+// events come with it (#288).
+func TestCSDNeedsFrame(t *testing.T) {
+	a, _ := newFakeApp()
+	w, err := a.NewWindow(Options{Width: 300, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ww := &wlWindow{w: w, b: &wlBackend{app: a}, csd: true}
+	ww.b.ptrX, ww.b.ptrY = decoMargin+280, decoMargin+decoTitle+10
+	ww.pointerMoved()
+	for range a.PollTimeout(0) {
+	}
+	if w.NeedsFrame() {
+		t.Error("needs a frame with the pointer over the content")
+	}
+	ww.b.ptrY = decoMargin + 10
+	ww.pointerMoved()
+	n := 0
+	for range a.PollTimeout(0) {
+		n++
+	}
+	if n == 0 || !w.NeedsFrame() {
+		t.Errorf("%d events, NeedsFrame %v", n, w.NeedsFrame())
+	}
+	w.Present()
+	if w.NeedsFrame() {
+		t.Error("needs a frame after Present")
+	}
+}
+
+func TestContentType(t *testing.T) {
+	for _, c := range []struct {
+		sp            TextInputSpec
+		hint, purpose uint32
+	}{
+		{TextInputSpec{}, 0, 0},
+		{TextInputSpec{Multiline: true, Terminal: true}, 0x200, 13},
+		{TextInputSpec{Terminal: true, Password: true}, 0xc0, 8},
+	} {
+		if h, p := contentType(&c.sp); h != c.hint || p != c.purpose {
+			t.Errorf("%+v: hint %#x purpose %d", c.sp, h, p)
+		}
+	}
+}
+
+// The title bar and the shadow end inside a pixel at many scales; the
+// content's pixels stay as they are.
+func TestCSDContentUntouched(t *testing.T) {
+	for _, scale := range []float64{1, 1.1, 1.25, 1.3, 1.5, 1.7, 2} {
+		for _, maximized := range []bool{false, true} {
+			ww := testCSDWindow()
+			ww.w.scale, ww.maximized = scale, maximized
+			ww.hover, ww.press = partClose, partClose
+			fw, fh, m, tp := ww.layout()
+			s := gfx.NewSurface(fw+2*m, fh+tp+2*m)
+			content := gfx.NewSurfaceFrom(s.Pix[(m+tp)*s.Stride+m*4:], fw, fh, s.Stride)
+			want := gfx.RGB(10, 120, 200)
+			content.Clear(want)
+			ww.drawDecorations(s)
+			bad := 0
+			for y := range fh {
+				for x := range fw {
+					if content.Pixel(x, y) != want {
+						bad++
+					}
+				}
+			}
+			if bad > 0 {
+				t.Errorf("scale %v, maximized %v: %d pixels of the content changed", scale, maximized, bad)
+			}
+		}
+	}
+}

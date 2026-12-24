@@ -447,7 +447,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
 	ww.sync()
-	w.frameReady = true
+	w.wantFrame()
 	return ww, nil
 }
 
@@ -478,7 +478,7 @@ func (ww *winWindow) sync() {
 		w.width, w.height = nw, nh
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
-		w.frameReady = true
+		w.wantFrame()
 	}
 	ww.syncState()
 	ww.checkMonitor()
@@ -535,7 +535,11 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		dc := win32.BeginPaint(h, &ps)
 		ww.paint(dc)
 		win32.EndPaint(h, &ps)
-		w.frameReady = true
+		if ww.presented {
+			w.frameReady = true // the last frame was put back
+		} else {
+			w.wantFrame()
+		}
 		return 0, true
 	case win32.WM_SIZE:
 		ww.sync()

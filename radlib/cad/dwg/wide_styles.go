@@ -157,7 +157,7 @@ func (w *bitWriter) visualStyle() {
 	short(50)
 	w.cmcValue(cmcByLayer << 24)
 	w.text([]byte("strokes_ogs.tif"))
-	// 71 bits that were not taken apart. They are the same in every file.
+	// 71 bits that were not taken apart. They are the same in nearly every style.
 	w.bits(0x4C, 7)
 	w.bits(0x8120280901501501, 64)
 }

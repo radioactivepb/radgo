@@ -83,7 +83,7 @@
 // R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032): files
 // that Write makes have not yet been opened in AutoCAD, or in any other program,
 // because no AutoCAD newer than 2004 was at hand. They follow drawings that
-// AutoCAD saved in these versions, section by section and object by object;
+// AutoCAD saved in these versions, as far as they could be compared;
 // PROVENANCE.md lists what is still different and why. Check one before you
 // depend on them, or use R2000 or R2004, which later versions of AutoCAD are
 // made to open too.

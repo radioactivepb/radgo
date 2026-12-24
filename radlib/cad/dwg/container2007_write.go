@@ -3,6 +3,7 @@ package dwg
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"math/bits"
 	"unicode/utf16"
@@ -280,7 +281,7 @@ func (b *builder) writeContainer2007(secs []*section) ([]byte, error) {
 				continue
 			}
 			if total += len(s.data); total > math.MaxInt32/2 {
-				return nil, errFileSize
+				return nil, fmt.Errorf("%w: more than 1 GiB of data", ErrInvalid)
 			}
 			first[name] = len(w.out)
 			lists[name] = w.dataPages(s.data, layouts2007[name])

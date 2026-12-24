@@ -90,18 +90,23 @@ func (b *builder) section(start, end [16]byte, w, hs *bitWriter) []byte {
 	return sizedSection(start, end, w.bytes(), b.ver >= r2010)
 }
 
+// cutUTF16 returns the first max units of u, or one less where that would cut a
+// surrogate pair.
+func cutUTF16(u []uint16, max int) []uint16 {
+	if len(u) <= max {
+		return u
+	}
+	if max > 0 && u[max-1]&0xFC00 == 0xD800 && u[max]&0xFC00 == 0xDC00 {
+		max--
+	}
+	return u[:max]
+}
+
 // wideEEDString is eedString for R2007 and later: a 16-bit length, then
 // UTF-16 (§28 p. 261). As there, a string is cut to 255 units, never inside a
 // surrogate pair.
 func wideEEDString(dst []byte, s []byte) []byte {
-	u := utf16Of(s)
-	if len(u) > 255 {
-		n := 255
-		if u[n-1]&0xFC00 == 0xD800 && u[n]&0xFC00 == 0xDC00 {
-			n--
-		}
-		u = u[:n]
-	}
+	u := cutUTF16(utf16Of(s), 255)
 	dst = append(dst, 0, byte(len(u)), byte(len(u)>>8))
 	for _, c := range u {
 		dst = append(dst, byte(c), byte(c>>8))
@@ -148,7 +153,11 @@ func (w *bitWriter) viewVars(hs *bitWriter) {
 	for _, v := range []float64{1, 2, 6, 2, 50, 0} { // unknown, STEPSPERSEC .. CAMERAHEIGHT
 		w.bd(v)
 	}
-	w.rc(0) // SOLIDHIST
+	history := byte(1) // SOLIDHIST: the releases differ, as in XCLIPFRAME
+	if w.ver >= r2013 {
+		history = 0
+	}
+	w.rc(history)
 	w.rc(1) // SHOWHIST
 	for _, v := range []float64{0.25, 4, 1.5707963267948966, 1.5707963267948966, 0, 0} {
 		w.bd(v) // PSOLWIDTH .. LOFTMAG2

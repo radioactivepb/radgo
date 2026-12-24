@@ -36,6 +36,7 @@ Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line 
 
 - Anything bright with four straight sides can be taken for the sheet: a window pane, a table top. On a light desk a long line of the drawing can be taken for a side, when a threshold already gives four sides that way.
 - Something as bright as the paper that touches the sheet can become part of the outline, and two sheets pushed together with hardly a gap can be taken for one.
+- On a light desk, a large rectangle inside the sheet that is lighter than the paper around it, such as a white label on cream paper, can be taken for the sheet: it looks like a sheet on a mat.
 - Sheets turned more than about 20 degrees that also run out of the photo are often not found.
 - Process takes no context and cannot be cancelled.
 - Peak memory is several times the input's pixel count (about 7 bytes per pixel measured on a 16\-megapixel image, so roughly 1 GB at the default DefaultMaxPixels limit); lower Options.MaxPixels for untrusted input on small machines. A negative MaxPixels removes the limit, for trusted input only.
@@ -236,7 +237,7 @@ It first takes the largest bright region that a quadrilateral fits. Where no lev
 
 It returns false rather than a doubtful outline: when no sheet edge is visible (a scan, or a photo cropped to the paper), when four sides are not all in the photo, when g is nil or malformed, or when it has more than DefaultMaxPixels pixels. One exception: a sheet found by its brightness, on a desk clearly darker than it, may run out of the photo, and a side of the outline then lies along the photo's edge. FindSheet tells which sides those are.
 
-It can still be wrong. A light box, a window pane or a table top looks like a sheet too, and so do two sheets pushed together with hardly a gap. An outline found by its brightness can take in something as bright as the paper that touches it, or stop at the edge of a hard shadow, and a side can lie a few pixels off where the edge of something else runs very close to the paper's.
+It can still be wrong. A light box, a window pane or a table top looks like a sheet too, and so do two sheets pushed together with hardly a gap. An outline found by its brightness can take in something as bright as the paper that touches it, or stop at the edge of a hard shadow, and a side can lie a few pixels off where the edge of something else runs very close to the paper's. On a light desk a large rectangle inside the sheet that is lighter than the paper around it can be taken for the sheet, as it looks like a sheet on a mat.
 
 Safe for concurrent use as long as nothing writes to g.
 

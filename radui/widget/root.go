@@ -2416,14 +2416,9 @@ func (r *Root) Handle(ev window.Event) {
 				r.keepWindow(true)
 			}
 			// Also at the old size: a window that Show brings back on
-			// Wayland has nothing on it until the next frame (#319).
+			// Wayland has nothing on it until the next frame (#319), and
+			// one that changes its renderer has lost what it showed.
 			r.damageAll()
-		}
-		if _, ok := ev.(window.ResizeEvent); ok {
-			// Also with the size it had: the window has lost what it showed
-			// (it was hidden, or its graphics card went away).
-			r.damageAll()
-			r.dirty = true
 		}
 		r.Layout()
 	case window.CloseEvent:

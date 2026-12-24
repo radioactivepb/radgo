@@ -295,3 +295,7 @@ func (d *Device) message(i, to uintptr, size *uintptr) {
 		d.queue.call(queueGetMessage, i, to, uintptr(unsafe.Pointer(size)))
 	}
 }
+
+// Lose makes the device lost, as when the card is taken out or its driver
+// starts again. It is for tests.
+func (d *Device) Lose(err error) { d.fail(err) }

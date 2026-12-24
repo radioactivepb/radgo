@@ -40,6 +40,7 @@ Branch `v0.6`.
 - tests (#381): `radlib/font/fontconfig` no longer fails on a KDE desktop, where one test read the computer's own `kdeglobals`.
 - text/vt (#327): a selection, the line a scrolled-back view is on, and an image no longer move to the prompt when `ResizeAtRedraw` has taken rows above the prompt out of the history for a moment and puts them back.
 - font/shape, image/svg (#314): a font that turns each character into thousands of glyphs can no longer make a small SVG take gigabytes of memory and seconds to minutes to read. `shape.Options.WorkLeft` now also pays for glyphs past four per character, more than real fonts make, so a document's text has at most about four glyphs per character and 131,072 more (with the default `MaxTextChars`); past that, text is drawn without the font's rules. Text in real fonts does not change. With a negative `MaxTextChars` the first text of a document no longer loses the rules that add glyphs.
+- media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
@@ -52,6 +53,7 @@ Branch `v0.6`.
 - gfx/gpu (#373, Linux): a graphics driver that crashes while the card is being opened no longer leaves the window with the CPU renderer for good. It counts as one more loss of the card, and the window goes back to the card after some seconds.
 - window (#353, Wayland): a menu opened right after `Show`, or before a new window's first frame, no longer ends the program under GNOME ("Invalid popup parent window"). Such a popup comes up after its parent's first frame; until then `FramePending` is true for it.
 - window (#353, Wayland): RadUI's title bar no longer leaves a see-through row of pixels at the bottom of a maximized window, or in the bar's own edges, at scales such as 110 % and 167 %.
+- tests (Windows, #366): `TestWinLateDropE2E` no longer leaves a folder in Temp for each case, and runs a case again, up to twice, when a window of another program took the front while it dragged.
 
 ## 0.5.0 (2026-12-24)
 

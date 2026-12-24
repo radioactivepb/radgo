@@ -14,11 +14,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.6)
-
-### RadUI
-- widget/dock (#96, Experimental): a floating window holds splits as well as tab groups. Drop a panel on a side of a group in it, or near its edge, to split it; the group menu moves panels within the window and, with the new Move to Window, into another one. `Layout` keeps the areas (`Float.Group` may have `Children`; radgo 0.5 refuses such a layout, and reads one without splits as before). The focus on a panel's content in a floating window is no longer lost when the dock's layout changes.
-
 ## Unreleased (0.5)
 
 ### RadLib

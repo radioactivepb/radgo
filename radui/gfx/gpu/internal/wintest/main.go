@@ -43,10 +43,11 @@ func main() {
 	wait := flag.Duration("wait", 2*time.Second, "time before the first scene, to move the window to a screen")
 	still := flag.Duration("still", 1500*time.Millisecond, "how long still scenes stay")
 	rounds := flag.Int("rounds", 1, "how often to run the scenes; the memory in use is reported after each round")
+	grey := flag.Bool("grey", false, "antialias text in grey, as in the pictures of -out, to compare the two")
 	only := flag.String("only", "", "run only the scenes with this in their name")
 	flag.Parse()
 
-	t := &test{out: *out, still: *still, full: *full, only: *only, rounds: *rounds, size: [2]int{*w, *h}}
+	t := &test{out: *out, still: *still, full: *full, only: *only, grey: *grey, rounds: *rounds, size: [2]int{*w, *h}}
 	if !*cpu {
 		t.renderer = gpu.New(gpu.Options{})
 	}
@@ -65,6 +66,9 @@ type test struct {
 	only     string
 	size     [2]int
 	rounds   int
+	round    int
+	grey     bool
+	themes   map[string]*widget.Theme
 
 	list   *widget.List
 	tabs   *widget.Tabs
@@ -91,6 +95,7 @@ func (t *test) run(wait time.Duration) error {
 	t.started = time.Now()
 	build := func(r *widget.Root) widget.Widget {
 		t.root, t.win = r, r.Window()
+		t.theme(widget.Light, 0)
 		r.OnFrame = func(f widget.FrameInfo) {
 			t.frames, t.began = append(t.frames, f.Duration), append(t.began, f.Start)
 			if i := t.win.RendererInfo(); fmt.Sprint(i) != fmt.Sprint(t.info) {
@@ -150,13 +155,15 @@ type scene struct {
 	cpu   bool // the graphics card need not draw it at the end
 }
 
+const settle = 500 * time.Millisecond
+
 func (t *test) next(scenes []scene) {
 	for len(scenes) > 0 && !strings.Contains(scenes[0].name, t.only) {
 		scenes = scenes[1:]
 	}
 	if len(scenes) == 0 {
 		t.memory()
-		if t.rounds--; t.rounds > 0 {
+		if t.round++; t.round < t.rounds {
 			t.next(t.scenes())
 			return
 		}
@@ -184,8 +191,9 @@ func (t *test) next(scenes []scene) {
 		}
 		rest := time.Duration(0)
 		if s.still {
-			rest = t.still
-			t.picture(s.name)
+			// What was scrolled comes to rest first.
+			rest = settle + t.still
+			t.root.After(settle, func() { t.picture(s.name) })
 		}
 		t.root.After(rest, func() {
 			if s.end != nil {
@@ -241,12 +249,20 @@ func (t *test) wheel(dy float64) {
 }
 
 func (t *test) theme(s widget.Scheme, scrim float64) {
-	th, err := widget.NewTheme(s)
-	if err != nil {
-		t.fail("%v", err)
-		return
+	key := fmt.Sprint(s, scrim)
+	th := t.themes[key]
+	if th == nil {
+		var err error
+		if th, err = widget.NewTheme(s); err != nil {
+			t.fail("%v", err)
+			return
+		}
+		th.ScrimBlur, th.NoSubpixelText = scrim, t.grey
+		if t.themes == nil {
+			t.themes = map[string]*widget.Theme{}
+		}
+		t.themes[key] = th
 	}
-	th.ScrimBlur = scrim
 	t.root.SetTheme(th)
 }
 
@@ -273,7 +289,7 @@ func (t *test) scenes() []scene {
 			t.fail("a second window: %v", err)
 		}
 	}
-	return []scene{
+	all := []scene{
 		{name: "start", took: 2 * sec, begin: func() { t.tabs.Select(1) }, still: true},
 		{name: "scroll list", took: 3 * sec, begin: func() { t.tabs.Select(2) }, each: down(9)},
 		{name: "scroll by fractions", took: 3 * sec, each: down(2.3), still: true},
@@ -325,6 +341,11 @@ func (t *test) scenes() []scene {
 		{name: "helper killed", took: sec, begin: func() { show(gradient)(); t.kill() }, each: each, cpu: true, still: true},
 		{name: "after that", took: 8 * sec, each: each},
 	}
+	if t.round >= 2 {
+		// A card that is lost more often is given up.
+		all = slices.DeleteFunc(all, func(s scene) bool { return s.name == "helper killed" || s.name == "after that" })
+	}
+	return all
 }
 
 // kill ends the process that runs the graphics driver, as if that had

@@ -2,6 +2,7 @@ package svg
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
@@ -86,6 +88,7 @@ func TestFontFaceMatching(t *testing.T) {
 		{name: "unicode-range", css: face("X", mono, "unicode-range:U+41-5A, U+3?") + face("Y", dv), family: "X, Y", text: "Ha1", want: []string{m, d, m}},
 		{name: "later rules win", css: face("X", dv) + face("X", mono, "unicode-range:U+61"), family: "X", text: "Ha", want: []string{d, m}},
 		{name: "a failed face falls back to an earlier one", css: face("X", dv) + face("X", "url(data:,x)"), family: "X", text: "H", want: []string{d}},
+		{name: "many failed faces", css: face("X", dv) + face("X", mono, "unicode-range:U+61") + strings.Repeat(face("X", "url(data:,x)"), 100), family: "X", text: "HaH1a", want: []string{d, m, d, d, m}},
 		{name: "only the best descriptors", css: face("X", dv, "font-weight:400", "unicode-range:U+48") + face("X", mono, "font-weight:700", "unicode-range:U+61") + face("Y", noto),
 			family: "X, Y", attrs: `font-weight="700"`, text: "Aa", want: []string{n, m}},
 		{name: "weight 400 takes 500 first", css: face("X", dv, "font-weight:300") + face("X", mono, "font-weight:500"), family: "X", text: "H", want: []string{m}},
@@ -110,6 +113,37 @@ func TestFontFaceMatching(t *testing.T) {
 		if got := faceNames(t, tc.fonts, tc.css, tc.family, tc.attrs, tc.text); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A character no face of a large group has does not ask each of them
+// (#320): 8 families of 512 faces cost little more than of 1.
+func TestFontFaceManyRanges(t *testing.T) {
+	lookUp := func(faces int) time.Duration {
+		var css strings.Builder
+		req := FontRequest{Weight: 400, Stretch: 100}
+		for f := range 8 {
+			name := fmt.Sprintf("f%d", f)
+			req.Families = append(req.Families, name)
+			css.WriteString(face(name, "url(data:,)", "unicode-range:U+0-10FFFF"))
+			css.WriteString(strings.Repeat(face(name, "url(data:,)", "unicode-range:U+1"), faces-1))
+		}
+		root, err := ParseElement(strings.NewReader(textHead + `<style>` + css.String() + `</style></svg>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), img: &imageBudget{bytes: maxImageBytes}}
+		fr := c.fontRules()
+		start := time.Now()
+		for r := range rune(30_000) {
+			if f, _ := c.listFace(fr, req, 0x4E00+r, 0); f != nil {
+				t.Fatalf("a face for %U", 0x4E00+r)
+			}
+		}
+		return time.Since(start)
+	}
+	if one, many := lookUp(1), lookUp(512); many > 20*one+100*time.Millisecond {
+		t.Errorf("512 faces in a family took %v, 1 took %v", many, one)
 	}
 }
 
@@ -264,6 +298,28 @@ func TestFontFaceHostile(t *testing.T) {
 	t.Log("100,000 rules and ranges:", time.Since(start))
 }
 
+// woff2Zeros is a WOFF2 file with one table of n zero bytes, whose header
+// does not say how large the font is. n is 128 to 16383.
+func woff2Zeros(t *testing.T, n int) []byte {
+	t.Helper()
+	comp, err := brotli.Encode(make([]byte, n), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := make([]byte, 48, 64+len(comp))
+	copy(f, "wOF2")
+	binary.BigEndian.PutUint32(f[4:], 0x00010000)
+	binary.BigEndian.PutUint16(f[12:], 1) // tables
+	binary.BigEndian.PutUint32(f[20:], uint32(len(comp)))
+	f = append(f, 0, byte(n>>7|0x80), byte(n&0x7f)) // cmap, not transformed, of n bytes
+	f = append(f, comp...)
+	for len(f)%4 != 0 {
+		f = append(f, 0)
+	}
+	binary.BigEndian.PutUint32(f[8:], uint32(len(f)))
+	return f
+}
+
 // TestFontFaceBudget checks that fonts count against the byte budget,
 // packed and unpacked, and against the faces a document may open.
 func TestFontFaceBudget(t *testing.T) {
@@ -282,6 +338,23 @@ func TestFontFaceBudget(t *testing.T) {
 		}
 		if c.img.bytes < 0 || tc.ok && c.img.bytes >= tc.left-int64(len(packed)) {
 			t.Errorf("%d bytes left: %d after", tc.left, c.img.bytes)
+		}
+	}
+	// A font that claims more than what is left is turned down unread:
+	// only the file counts (#320). One that claims to fit and unpacks to
+	// more takes half of what is left.
+	for _, tc := range []struct {
+		name       string
+		font       []byte
+		left, want int64
+	}{
+		{"larger than what is left", packed, 100, 100},
+		{"claims nothing", woff2Zeros(t, 4000), 4010, 2005},
+		{"claims nothing, one byte left", woff2Zeros(t, 4000), 1, 0},
+	} {
+		c := &conv{img: &imageBudget{bytes: int64(len(tc.font)) + tc.left}, textChars: &n}
+		if f := c.parseFont(tc.font); f != nil || c.img.bytes != tc.want {
+			t.Errorf("%s: loaded %v, %d bytes left, want %d", tc.name, f != nil, c.img.bytes, tc.want)
 		}
 	}
 	var css, texts strings.Builder

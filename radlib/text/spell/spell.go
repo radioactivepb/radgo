@@ -125,13 +125,22 @@ func (d *Dictionary) Warnings() []string { return slices.Clone(d.warnings) }
 // punctuation is not removed (see Misspellings for running text), but
 // trailing periods of abbreviations are handled.
 func (d *Dictionary) Check(word string) bool {
-	w, ok := d.cs.encode(word)
-	if !ok {
-		return false
+	ok, _ := d.check(word)
+	return ok
+}
+
+// check is Check that also says whether a wrong word is one that Remove,
+// or the dictionary, forbids, in this or another capitalization.
+func (d *Dictionary) check(word string) (ok, forbidden bool) {
+	w, enc := d.cs.encode(word)
+	if !enc {
+		return false, false
 	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	return d.spell(&ctx{budget: checkBudget}, w, nil)
+	var info int
+	ok = d.spell(&ctx{budget: checkBudget}, w, &info)
+	return ok, !ok && info&spellForbidden != 0
 }
 
 // Suggest returns up to 15 corrections for a misspelled word, best
@@ -283,26 +292,46 @@ func (d *Dictionary) Words(text string, yield func(word string, start int) bool)
 // English dictionary; Check still reports those as wrong, and Remove
 // marks them again. Where Japanese, Chinese, Korean, Thai and other
 // letters written without spaces join a word the dictionary can check,
-// only that part is looked at. Add brings no new script in.
+// only that part is looked at, and the others only for what Remove
+// forbade. Add brings no new script in.
 func (d *Dictionary) Misspellings(text string) []Misspelling {
 	var out []Misspelling
-	d.Words(text, func(w string, start int) bool {
-		if strings.IndexFunc(w, unicode.IsLetter) < 0 || d.Check(w) {
+	add := func(w string, start int) {
+		out = append(out, Misspelling{Start: start, End: start + len(w), Word: w})
+	}
+	var look func(w string, start int) bool
+	look = func(w string, start int) bool {
+		if strings.IndexFunc(w, unicode.IsLetter) < 0 {
 			return true
 		}
-		parts := d.ownParts(w)
-		if parts == nil {
-			if !d.foreign(w) {
-				out = append(out, Misspelling{Start: start, End: start + len(w), Word: w})
+		ok, forbidden := d.check(w)
+		if ok {
+			return true
+		}
+		var pieces []piece
+		if !forbidden {
+			pieces = d.pieces(w)
+		}
+		if pieces == nil {
+			if forbidden || !d.foreign(w) {
+				add(w, start)
 			}
 			return true
 		}
-		for _, p := range parts {
-			if part := w[p[0]:p[1]]; !d.Check(part) {
-				out = append(out, Misspelling{Start: start + p[0], End: start + p[1], Word: part})
+		for _, p := range pieces {
+			part := w[p.start:p.end]
+			if p.unspaced {
+				if _, forbidden := d.check(part); forbidden {
+					add(part, start+p.start)
+				}
+				continue
 			}
+			// Words drops the apostrophes and periods that joined the
+			// part to the letters cut off.
+			d.Words(part, func(u string, i int) bool { return look(u, start+p.start+i) })
 		}
 		return true
-	})
+	}
+	d.Words(text, look)
 	return out
 }

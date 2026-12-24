@@ -88,7 +88,7 @@ type Font struct {
 	vars   *varstore.Instance
 
 	mu       sync.Mutex
-	plans    map[string]*plan
+	plans    map[planID]*plan
 	planSize int // the sizes of plans added up (plan.size)
 
 	cmapCache    dmCache
@@ -100,7 +100,7 @@ type Font struct {
 // (sfnt.Font.Instance), shaping applies that instance's variations; see
 // "Variable fonts" in the package documentation.
 func NewFont(f *sfnt.Font) *Font {
-	sf := &Font{sf: f, upem: int32(f.UnitsPerEm()), plans: map[string]*plan{}}
+	sf := &Font{sf: f, upem: int32(f.UnitsPerEm()), plans: map[planID]*plan{}}
 	sf.gdef = parseGDEF(data(f.Table("GDEF")))
 	sf.gsub = parseLayout(data(f.Table("GSUB")), false)
 	sf.gpos = parseLayout(data(f.Table("GPOS")), true)

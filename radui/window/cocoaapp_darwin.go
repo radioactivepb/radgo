@@ -28,7 +28,8 @@ var appDelegateMethods = []darwin.Method{
 	{Sel: selReopen, Types: "B@:@B"}, // BOOL (NSApplication *, BOOL), as dnd_darwin.go spells BOOL
 	{Sel: selLook, Types: "v@:@"},    // void (NSNotification *)
 	{Sel: selOcclusion, Types: "v@:@"},
-	{Sel: selWindow, Types: "v@:@"}, // void (NSNotification *)
+	{Sel: selWindow, Types: "v@:@"},  // void (NSNotification *)
+	{Sel: selRefresh, Types: "v@:@"}, // void (CADisplayLink *)
 }
 
 // appDelegate is NSApp's delegate while the backend runs. NSApp is one
@@ -37,11 +38,12 @@ var appDelegateMethods = []darwin.Method{
 // either takes the delegate down, so only the last App opened gets
 // ReopenEvents. RunApp, and apps in general, make one App.
 type appDelegate struct {
-	obj    darwin.ID // retained: NSApp holds its delegate weakly
-	reopen darwin.SEL
-	look   darwin.SEL
-	window darwin.SEL
-	remove func() // unregisters take
+	obj     darwin.ID // retained: NSApp holds its delegate weakly
+	reopen  darwin.SEL
+	look    darwin.SEL
+	window  darwin.SEL
+	refresh darwin.SEL // of the windows' display links (cocoaclock_darwin.go)
+	remove  func()     // unregisters take
 }
 
 // setAppDelegate makes and installs the delegate. It must run before
@@ -59,7 +61,7 @@ func (b *cocoaBackend) setAppDelegate() {
 	}
 	d := &b.delegate
 	d.obj = cls.Send("alloc").Send("init")
-	d.reopen = darwin.Sel(selReopen)
+	d.reopen, d.refresh = darwin.Sel(selReopen), darwin.Sel(selRefresh)
 	d.remove = darwin.HandleRecorded(func(c darwin.Call) bool { return b.takeAppCall(c) })
 	b.nsapp.Send("setDelegate:", d.obj)
 	if darwin.SetReply(selWindow, darwin.Reply{Record: true}) == nil {
@@ -154,6 +156,12 @@ func (b *cocoaBackend) takeAppCall(c darwin.Call) bool {
 		b.app.push(reopenFromCall(c.Ints))
 	case c.Sel == d.look && b.desk != nil:
 		b.desk.refresh()
+	case c.Sel == d.refresh:
+		for _, cw := range b.windows {
+			if l := cw.clock.link; l != 0 && uintptr(l) == c.Ints[2] {
+				cw.clock.tick()
+			}
+		}
 	}
 	return true
 }

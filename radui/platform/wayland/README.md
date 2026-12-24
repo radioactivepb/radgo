@@ -347,6 +347,7 @@ func main() {
   - [func (s \*Surface) Frame() (\*Callback, error)](<#Surface.Frame>)
   - [func (s \*Surface) SetBufferScale(scale int32) error](<#Surface.SetBufferScale>)
   - [func (s \*Surface) SetInputRegion(r \*Region) error](<#Surface.SetInputRegion>)
+  - [func (s \*Surface) SetOpaqueRegion(r \*Region) error](<#Surface.SetOpaqueRegion>)
 - [type SwipeGesture](<#SwipeGesture>)
   - [func (g \*SwipeGesture) Destroy() error](<#SwipeGesture.Destroy>)
   - [func (g \*SwipeGesture) Dispatch(op uint16, m \*Decoder) error](<#SwipeGesture.Dispatch>)
@@ -3478,6 +3479,15 @@ func (s *Surface) SetInputRegion(r *Region) error
 ```
 
 SetInputRegion sets where the surface takes pointer and touch input. nil means everywhere (the default); an empty region means nowhere. The region is copied, so it may be destroyed right away.
+
+<a name="Surface.SetOpaqueRegion"></a>
+### func (\*Surface) SetOpaqueRegion
+
+```go
+func (s *Surface) SetOpaqueRegion(r *Region) error
+```
+
+SetOpaqueRegion says which part of the surface is opaque, so that the compositor needn't draw what is behind it; what is transparent there all the same comes out wrong. nil means nothing (the default). It takes effect with the next Commit. The region is copied, so it may be destroyed right away.
 
 <a name="SwipeGesture"></a>
 ## type SwipeGesture

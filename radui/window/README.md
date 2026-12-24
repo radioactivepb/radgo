@@ -83,6 +83,10 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, on GitHub's runners.
 
+### Translucent windows
+
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can. All of this is for Wayland so far. Experimental: checked against a fake compositor and with KWin 5.27 without a screen.
+
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
@@ -335,6 +339,7 @@ func main() {
   - [func (w \*Window) RequestAttention() bool](<#Window.RequestAttention>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
   - [func (w \*Window) ScreenPosition() (x, y int, ok bool)](<#Window.ScreenPosition>)
+  - [func (w \*Window) SetBlur(on bool) bool](<#Window.SetBlur>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
@@ -351,6 +356,7 @@ func main() {
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) SetTitleBarAreas(areas ...TitleBarArea)](<#Window.SetTitleBarAreas>)
+  - [func (w \*Window) SetTranslucent(on bool)](<#Window.SetTranslucent>)
   - [func (w \*Window) Show()](<#Window.Show>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
@@ -363,6 +369,7 @@ func main() {
   - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
   - [func (w \*Window) ToolWindow() bool](<#Window.ToolWindow>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
+  - [func (w \*Window) Translucent() bool](<#Window.Translucent>)
   - [func (w \*Window) UnlockPointer()](<#Window.UnlockPointer>)
   - [func (w \*Window) Visible() bool](<#Window.Visible>)
 - [type WindowState](<#WindowState>)
@@ -2111,11 +2118,11 @@ type Options struct {
     // Experimental: new in 0.5.
     Renderer Renderer
     // Translucent says that the app wants what is behind the window to
-    // show through, where it leaves the background partly transparent. A
-    // Renderer needs to know that when the window opens; on a window
-    // without it, such pixels come out dark. The CPU renderer on Wayland
-    // goes by the pixels alone. It changes nothing on X11, macOS and
-    // Windows.
+    // show through, where it leaves the background partly transparent. On
+    // a window without it, such pixels come out dark when a Renderer draws
+    // them. The CPU renderer on Wayland goes by the pixels alone. It
+    // changes nothing on X11, macOS and Windows. SetTranslucent changes it
+    // later, and SetBlur blurs what shows through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -3530,6 +3537,21 @@ ok is false for a popup (see Position), a closed or hidden window, and on Waylan
 
 A window manager that adds an invisible border to frames (Windows 10 and later, for the resize border) includes it, so a window at the left edge of a monitor may report a slightly negative x. Pass the value back to SetScreenPosition unchanged to put the window back.
 
+<a name="Window.SetBlur"></a>
+### func (\*Window) SetBlur
+
+```go
+func (w *Window) SetBlur(on bool) bool
+```
+
+SetBlur asks the desktop to blur what is behind the window, from the next frame on, or to stop. It shows where the app leaves the content partly transparent, so the window should be translucent (Options.Translucent, SetTranslucent).
+
+It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, is the desktop's choice.
+
+It works on Wayland, on desktops with ext\-background\-effect\-v1 or KDE's own protocol. Elsewhere, for a popup and for a closed window, it does nothing and returns false.
+
+Experimental: new in 0.6.
+
 <a name="Window.SetClipboard"></a>
 ### func (\*Window) SetClipboard
 
@@ -3720,6 +3742,21 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 
 SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
 
+<a name="Window.SetTranslucent"></a>
+### func (\*Window) SetTranslucent
+
+```go
+func (w *Window) SetTranslucent(on bool)
+```
+
+SetTranslucent says from the next frame on whether what is behind the window is to show through where the app leaves the background partly transparent. It is Options.Translucent for a window that is open, for an app whose opacity is a setting or changes with the focus.
+
+After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
+
+It changes something only on Wayland. It does nothing for a popup, which is always translucent, and for a closed window.
+
+Experimental: new in 0.6.
+
 <a name="Window.Show"></a>
 ### func (\*Window) Show
 
@@ -3839,6 +3876,17 @@ func (w *Window) Toplevel() *Window
 ```
 
 Toplevel returns the top\-level window above a popup, or w itself.
+
+<a name="Window.Translucent"></a>
+### func (\*Window) Translucent
+
+```go
+func (w *Window) Translucent() bool
+```
+
+Translucent reports what Options.Translucent or the last SetTranslucent said. It is true for a popup.
+
+Experimental: new in 0.6.
 
 <a name="Window.UnlockPointer"></a>
 ### func (\*Window) UnlockPointer

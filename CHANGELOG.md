@@ -50,6 +50,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a dialog taller than its window (a long Alert, Confirm or Prompt, an opened Expander) keeps its title and buttons in view and scrolls its body; dialogs in windows of their own do too. (#426)
 - widget: wrapped text in a Form or Grid stays inside it: columns too wide for the grid are narrowed, the growing ones first. (#427)
 - widget: a Dropdown's menu opens at the current choice, and Down and Up go on from there. It closes with its dropdown, and an open menu closes when a dialog comes up. Cut and Copy in the context menu no longer empty the clipboard when the selection is gone. (#429)
+- widget (#97): while a `CodeEditor`'s completion list is open, moving the keyboard elsewhere, as a command palette does, now works; typing went on into the editor before.
 
 ## 0.5.1 (2026-12-24)
 

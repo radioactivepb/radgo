@@ -750,6 +750,7 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 	move(&s.prompt.at.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.cleared.at)
 	if s.editStash != nil {
 		move(&s.editStash.at)
 	}
@@ -836,6 +837,7 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	move(&s.prompt.at.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.cleared.at)
 	for _, p := range track {
 		move(&p.Line)
 	}

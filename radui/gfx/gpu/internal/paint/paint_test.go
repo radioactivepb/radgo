@@ -665,7 +665,7 @@ func TestTurned(t *testing.T) {
 	}
 }
 
-// An LCD mask is painted in grey until text has a shader of its own.
+// An LCD mask is painted in grey in a layer.
 func TestGreyMask(t *testing.T) {
 	d := open(t)
 	p := New(d, 1<<20)
@@ -675,8 +675,10 @@ func TestGreyMask(t *testing.T) {
 	m := &gfx.Mask{Pix: []uint8{255, 255, 255, 90, 0, 0, 0, 0, 0, 1, 1, 1}, Stride: 6, W: 2, H: 2, LCD: true}
 	begin(t, c)
 	c.Clear(gfx.RGB(255, 255, 255))
+	c.SaveLayer(1, gfx.SrcOver)
 	c.DrawMask(m, 3, 1, gfx.RGB(0, 0, 0))
 	c.DrawMask(m, -1, 1, gfx.RGB(0, 0, 0))
+	c.Restore()
 	end(t, c)
 	got := read(t, c)
 	at(t, got, 3, 1, gfx.RGB(0, 0, 0))

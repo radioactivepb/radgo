@@ -20,8 +20,10 @@
 // Two things that an app draws itself can differ. Text on a canvas that the
 // app declared opaque (window.Options without Translucent) is antialiased
 // in colour, if the desktop wants that, whether or not something opaque was
-// painted under it. And blurs with a very large radius that feed further
-// filters can be off by more than a level or two in a few pixels.
+// painted under it; in a translucent window, menus included, it is so where
+// an opaque solid colour is under it, but not on opaque pictures and
+// gradients. And blurs with a very large radius that feed further filters
+// can be off by more than a level or two in a few pixels.
 //
 // # What it needs
 //

@@ -18,7 +18,7 @@ type Canvas struct {
 	// Opaque says that what the canvas is shown on can't be seen through,
 	// such as a window without a translucent background, and that it is
 	// painted all over with opaque colours. LCD text is then drawn in
-	// colour.
+	// colour everywhere, and else only on solid opaque colours.
 	Opaque bool
 
 	p     *Painter
@@ -33,8 +33,11 @@ type Canvas struct {
 
 	layers []layer
 
-	backdrop     device.Texture // see SaveBackdrop
-	backdropUsed bool           // by this frame
+	opaque opaqueArea // of the canvas, unless it is Opaque
+
+	backdrop       device.Texture // see SaveBackdrop
+	backdropUsed   bool           // by this frame
+	backdropOpaque opaqueArea
 
 	tables   map[uint64]uint32 // where the frame has gradients' tables
 	uploaded map[*picture]bool // again, see Painter.picture
@@ -49,7 +52,8 @@ type Canvas struct {
 	shape, inner shape
 	rest         shape
 	build        builder
-	mean         gfx.Mask // of an LCD mask that is drawn in grey
+	mean         gfx.Mask // an LCD mask that is drawn in grey, or partly so
+	mixed        []uint8  // its coverages in the second case
 	path         gfx.Path
 	words        []uint32
 }
@@ -112,6 +116,7 @@ func (c *Canvas) Resize(w, h int) error {
 	c.size = image.Pt(w, h)
 	c.base.box = image.Rect(0, 0, w, h)
 	c.base.filled, c.saved = false, false
+	c.opaque.reset()
 	c.resetState()
 	return nil
 }
@@ -180,6 +185,7 @@ func (c *Canvas) settle() {
 		c.saved = c.base.filled
 	} else {
 		c.base.filled = c.saved
+		c.opaque.reset()
 	}
 }
 
@@ -569,9 +575,16 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	if x0 >= -most && y0 >= -most && x0 < x1 && y0 < y1 {
 		o := image.Rect(int(x0), int(y0), int(x1), int(y1))
 		if b := o.Intersect(c.st.clip); !b.Empty() {
-			if col, ok := paint.(gfx.Color); ok && m.LCD && c.colourText() {
-				c.drawLCD(m, o.Min, b, col)
-				return
+			if col, ok := paint.(gfx.Color); ok && m.LCD {
+				all, some := c.colourText(b)
+				if all {
+					c.drawLCD(m, o.Min, b, col, false)
+					return
+				}
+				if some {
+					c.drawLCD(c.greyOutside(m, o.Min, b), b.Min, b, col, true)
+					return
+				}
 			}
 			s, from := &c.shape, b.Min.Sub(o.Min)
 			if m.LCD {
@@ -785,6 +798,12 @@ func (c *Canvas) clear(t *target, col uint32) {
 	}
 	if t.drawn = t.box; col == 0 {
 		t.drawn = image.Rectangle{}
+	}
+	if t == &c.base {
+		c.opaque.reset()
+		if col>>24 == 255 && !c.Opaque {
+			c.opaque.add(t.box, c.size)
+		}
 	}
 	clear(c.pass.Draws)
 	c.pass.Draws = c.pass.Draws[:0]

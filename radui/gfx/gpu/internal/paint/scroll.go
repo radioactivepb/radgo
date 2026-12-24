@@ -30,5 +30,6 @@ func (c *Canvas) CopyArea(r image.Rectangle, at image.Point) {
 		defer c.p.giveBack(t)
 	}
 	c.f.Copy(c.base.texture, to, from, r)
+	c.opaque.copy(to, &c.opaque, image.Rectangle{Min: to, Max: to.Add(r.Size())}.Sub(by), c.size)
 	c.base.drawn = c.base.drawn.Union(image.Rectangle{Min: to, Max: to.Add(r.Size())})
 }

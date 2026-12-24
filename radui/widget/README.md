@@ -16648,6 +16648,8 @@ SetFocus moves keyboard focus to w (nil clears it). If the field that had the fo
 
 Every ScrollView around w scrolls to show it. A press of a pointer button or finger moves the focus without scrolling.
 
+A w that is hidden or disabled, itself or through an ancestor, gets no input, so the focus stays where it is: show or enable it first.
+
 <a name="Root.SetFollowSystem"></a>
 ### func (\*Root) SetFollowSystem
 

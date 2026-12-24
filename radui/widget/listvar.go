@@ -459,6 +459,7 @@ func (l *List) syncVar() {
 	r := l.root
 	r.hold()
 	defer r.release()
+	defer l.keepFocus()()
 	th := l.Theme()
 	ready := th != nil && l.rect.W > 0 && l.rect.H > 0
 	// Heights hold for one width and one theme (its fonts and sizes).

@@ -196,6 +196,15 @@ type DropEvent struct {
 	Mimes  []string // DropEnter
 	Mime   string   // DropDrop
 	Data   []byte   // DropDrop
+	// Action, on DropDrop, is what the source is told: DragCopy, or
+	// DragMove when it may delete its own copy, which the app then has to
+	// keep. A move comes only after AcceptDropMove; and on Windows, for
+	// anything but files, from a source that offers nothing else.
+	//
+	// Experimental: new in 0.5.
+	Action DragAction
+
+	late *moveDrop // a move whose source is still to be told
 	// Released is set on the DropMove that says the drag was let go and
 	// its DropDrop or DropLeave will follow. AcceptDrop does nothing
 	// after it. Only on Windows, and only when the source has yet to

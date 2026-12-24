@@ -112,7 +112,7 @@ type step struct {
 	// follows is the Copy or Replace, one of needs, that brings what this
 	// Replace removes to its new place. See moves.
 	follows *step
-	moved   []moved // Delete: what the state remembers of moves from there
+	family  *family // Delete, Replace: what the state remembers of moves of the file
 
 	equal [2]*item // a hidden step: files found to be equal, now first recorded
 
@@ -190,7 +190,7 @@ type planner struct {
 	dropped []string // paths whose records go
 	spared  []string // and these, if the plan is not refused
 	renames []*step
-	found   map[heldAt]bool // see Plan
+	found   map[heldAt]bool // of our files moved aside, by the name without folder
 
 	moved    []moved    // from the state: moves that an earlier run may not have finished
 	addMoved []moved    // moves of this plan
@@ -211,38 +211,48 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool), moved: moved}
+	pl := &planner{run: r, files: files, taken: make(map[string]bool), moved: moved}
 	for i := range pl.sides {
 		if pl.sides[i], err = r.scan(ctx, Side(i)); err != nil {
 			return nil, err
 		}
 	}
-	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode, journal: journal}
+	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode}
 	if p.marks, err = s.st.loadMarks(); err != nil {
 		return nil, err
 	}
 	for i, sc := range pl.sides {
 		p.temps[i] = sc.temps
-		p.found.marks[i] = sc.marks
+		p.found[i] = sc.marks
 		pl.marked[i] = p.marks[i].fits(sc.marks)
 	}
 	if err := pl.recovery(journal); err != nil {
 		return nil, err
 	}
-	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
+	p.Recovery = len(pl.steps) > 0
+	var suspects []suspect
+	if !p.Recovery {
+		suspects = pl.movedOver() // before cutOff, which forgets some that are gone
+	}
+	if p.over, p.elsewhere, err = pl.cutOff(journal, p.marks); err != nil {
+		return nil, err
+	}
+	pl.base = baseTree(files)
+	if !p.Recovery {
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
 		}
 		if err := pl.moves(); err != nil {
 			return nil, err
 		}
+		p.doubted = pl.unconfirmed(suspects)
 		p.Deletes = pl.deletes
 		if p.Stop, p.Replaces, err = pl.stop(files); err != nil {
 			return nil, err
 		}
 	}
 	pl.order()
-	p.steps, p.dropped, p.found.held, p.marked = pl.steps, pl.dropped, pl.found, pl.marked
+	p.steps, p.dropped, p.marked = pl.steps, pl.dropped, pl.marked
 	p.addMoved, p.delMoved, p.spared = pl.addMoved, pl.delMoved, pl.spared
 	for _, st := range pl.steps {
 		if !st.hidden {
@@ -417,12 +427,40 @@ func (pl *planner) children(p string, x [2]*item, base *baseNode, dep *step) err
 	if err != nil {
 		return err
 	}
-	for _, c := range list {
+	for i, c := range list {
+		if i%batchFiles == 0 {
+			pl.warm(list[i:min(i+batchFiles, len(list))])
+		}
 		if _, err := pl.merge(join(p, c.name), c.x, c.base, c.dep); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// warm prepares the files that merge is going to read, or most of them.
+func (pl *planner) warm(list []child) {
+	var files [2][]string
+	for _, c := range list {
+		a, b := c.x[A], c.x[B]
+		if a == nil || b == nil || a.kind != kindFile || b.kind != kindFile || a.blocked || b.blocked {
+			continue
+		}
+		for i, it := range c.x {
+			reads := a.size == b.size
+			if c.base.kind() == kindFile {
+				reads = it.size == c.base.rec.side[i].size && !pl.settled(Side(i), it, c.base.rec)
+			}
+			if reads {
+				files[i] = append(files[i], it.path)
+			}
+		}
+	}
+	for side, list := range files {
+		if len(list) > 0 {
+			pl.trees[side].warm(pl.ctx, list)
+		}
+	}
 }
 
 // mergeKids is children for a folder that one side lacks. It reports on
@@ -938,13 +976,20 @@ func (pl *planner) hash(side Side, it *item) (digest, error) {
 	return h, nil
 }
 
+// settled reports whether a file certainly is as at the last sync, by its
+// looks alone.
+func (pl *planner) settled(side Side, it *item, rec *record) bool {
+	st := rec.side[side]
+	return st.looksLike(it.node) && st.seen == 0 && !pl.s.opt.Checksum && !it.mayBeOther()
+}
+
 // unchanged reports whether a file still has the content of the last sync.
 func (pl *planner) unchanged(side Side, it *item, rec *record) (bool, error) {
 	st := rec.side[side]
 	if it.size != st.size {
 		return false, nil
 	}
-	if st.looksLike(it.node) && st.seen == 0 && !pl.s.opt.Checksum && !it.mayBeOther() {
+	if pl.settled(side, it, rec) {
 		h := rec.hash
 		it.hash = &h
 		pl.same[side]++
@@ -973,7 +1018,7 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 		}
 		old := rec.side[i]
 		n.side[i] = pl.stampOf(it)
-		if old.looksLike(it.node) && it.seen >= old.seen {
+		if old.seen >= 0 && old.looksLike(it.node) && it.seen >= old.seen {
 			// The file already looked like this at old.seen, so its last
 			// clock tick is over once settleAfter has gone by. It takes
 			// longer until the system has surely written it to disk.
@@ -1070,13 +1115,13 @@ func (pl *planner) overwritten(side Side) (int, error) {
 			sizes[st.dst.size] = true
 		}
 	}
-	found, _, err := pl.brings(side, sizes)
+	found, _, err := pl.arrivals(side, sizes)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, st := range list {
-		if !found[st.base] {
+		if len(found[st.base]) == 0 {
 			n++
 		}
 	}

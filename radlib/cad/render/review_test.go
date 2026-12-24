@@ -65,6 +65,9 @@ func TestLongLine(t *testing.T) {
 	if err := drawTo(bg, c, zigzag(50000, 3, "")); err != nil || c.pieces < 50000 || c.most > 2*batch+10 {
 		t.Errorf("%v: %+v", err, c)
 	}
+	if testing.Short() {
+		return
+	}
 	c = &counter{}
 	d := zigzag(200000, 1, "D") // five million dashes
 	if err := drawTo(bg, c, d); err != nil || c.pieces/2 > maxDashes+maxDashes/10 || c.pieces/2 < maxDashes*9/10 || c.most > 2*batch+10 {

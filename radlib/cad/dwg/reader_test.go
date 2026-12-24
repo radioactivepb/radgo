@@ -20,8 +20,7 @@ import (
 var testChecks = &strictChecks{
 	file: func(f *rdFile, d *drawing.Drawing) error {
 		// §22: template data holds MEASUREMENT, 1 for millimetres.
-		r := f.recs[4]
-		tp := f.b[r[0] : r[0]+r[1]]
+		tp := f.template
 		if len(tp) != 4 || tp[0] != 0 || tp[1] != 0 {
 			return fmt.Errorf("template % x", tp)
 		}
@@ -69,14 +68,14 @@ var testChecks = &strictChecks{
 				return err
 			}
 		}
-		if lo, err := f.obj(layout, -1); err != nil || f.classes[lo.typ].dxf != "LAYOUT" {
+		if lo, err := f.obj(layout, -1); err != nil || !f.isLayout(lo.typ) {
 			return fmt.Errorf("model space layout %X: %v", layout, err)
 		}
 		return nil
 	},
 }
 
-// readDWG parses a whole R2000 file with the strict reader.
+// readDWG parses a whole file with the strict reader.
 func readDWG(b []byte) (*rdFile, error) {
 	lim := ReadOptions{MaxFileSize: math.MaxInt64, MaxObjects: math.MaxInt32, MaxEntities: math.MaxInt32, MaxVertices: math.MaxInt32}
 	f, err := parseFile(b, lim, true)
@@ -86,6 +85,31 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.chk = testChecks
 	f.work = math.MaxInt64
 
+	if f.ver >= R2004 {
+		if f.ver == r2007 { // open2007 has no strict form
+			if f.template, err = sectionAgain(b, f.ver, secTemplate); err != nil {
+				return nil, err
+			}
+			return f, f.allObjects(4)
+		}
+		if f.ver >= r2007 { // the same container but for two fields
+			b = bytes.Clone(b)
+			copy(b, R2004)
+			b[0x0B] = 0
+		}
+		secs, err := checkContainer(b)
+		if err != nil {
+			return nil, err
+		}
+		f.template = secs["AcDb:Template"]
+		if err := f.allObjects(4); err != nil {
+			return f, err
+		}
+		if f.ver >= r2007 {
+			return f, nil
+		}
+		return f, f.checkSections(secs)
+	}
 	for i := 0; i < 5; i++ {
 		if _, ok := f.recs[i]; !ok {
 			return nil, fmt.Errorf("no locator %d", i)
@@ -95,39 +119,53 @@ func readDWG(b []byte) (*rdFile, error) {
 	if r := f.recs[3]; r != [2]int{} {
 		return nil, fmt.Errorf("unknown section at %v", r)
 	}
-	// The objects follow the classes and one long.
-	objStart := f.recs[1][0] + f.recs[1][1] + 4
+	f.template = b[f.recs[4][0] : f.recs[4][0]+f.recs[4][1]]
 
 	// §14.2: preview area.
 	if at := f.imageAt; at != 0 {
-		if at+37 > len(b) || !bytes.Equal(b[at:at+16], sentImageStart[:]) ||
-			b[at+20] != 0 || !bytes.Equal(b[at+21:at+37], sentImageEnd[:]) {
+		if at+37 > len(b) || !emptyPreview(b[at:at+37]) {
 			return nil, fmt.Errorf("preview area")
 		}
 	}
+	// The objects follow the classes and one long.
+	return f, f.allObjects(f.recs[1][0] + f.recs[1][1] + 4)
+}
 
-	// §20: every object in the map.
+// emptyPreview says whether p is a preview area without an image.
+func emptyPreview(p []byte) bool {
+	return len(p) == 37 && bytes.Equal(p[:16], sentImageStart[:]) && le32(p[16:]) == 1 &&
+		p[20] == 0 && bytes.Equal(p[21:], sentImageEnd[:])
+}
+
+// allObjects decodes every object in the map (§20). The first one starts
+// at objStart.
+func (f *rdFile) allObjects(objStart int) error {
 	f.objs = map[uint64]objInfo{}
-	minAt := len(b)
+	minAt := len(f.b)
 	for h, at := range f.omap {
 		o, err := f.readObject(at)
 		if err != nil {
-			return nil, fmt.Errorf("object %X at %#x: %w", h, at, err)
+			return fmt.Errorf("object %X at %#x: %w", h, at, err)
 		}
 		if o.handle != h {
-			return nil, fmt.Errorf("object at %#x has handle %X, map says %X", at, o.handle, h)
+			return fmt.Errorf("object at %#x has handle %X, map says %X", at, o.handle, h)
 		}
 		f.objs[h] = objInfo{typ: o.typ, at: at, owner: o.owner, entity: o.entity}
 		minAt = min(minAt, at)
+		if f.ver >= R2004 && f.ver < r2007 {
+			if err := o.checkR2004(); err != nil {
+				return fmt.Errorf("object %X of type %#x: %w", h, o.typ, err)
+			}
+		}
 	}
 	if len(f.omap) > 0 && minAt != objStart {
-		return nil, fmt.Errorf("objects start at %#x, expected %#x", minAt, objStart)
+		return fmt.Errorf("objects start at %#x, expected %#x", minAt, objStart)
 	}
 	seed := f.hv("HANDSEED")
 	for h := range f.objs {
 		if h >= seed {
-			return nil, fmt.Errorf("handle %X not below HANDSEED %X", h, seed)
+			return fmt.Errorf("handle %X not below HANDSEED %X", h, seed)
 		}
 	}
-	return f, nil
+	return nil
 }

@@ -28,6 +28,31 @@
 // Grapheme clusters and character widths come from unicode/segment and
 // unicode/width, and sixel decoding from image/sixel.
 //
+// # Text of other sizes
+//
+// With [Options.TextSizing] programs can send text of other sizes, by
+// kitty's text sizing protocol (OSC 66). A piece of text then takes a
+// block of cells, up to 49 wide and 7 high. [Screen.SizedText] says of
+// each of them which text and size it is and where in the block the cell
+// lies; a front end draws the text once over the block, cut to the cells
+// that hold it. The rows of a block can be partly in the history. Copying
+// and searching find the text once, in the block's first cell.
+//
+// Writing over or erasing a cell of a block removes the block. What of it
+// is in the history already stays there, and a block that scrolls down
+// partly off the screen keeps the rows still on it. Resize keeps the text:
+// blocks of one row wrap like a wide character, and rows with taller ones
+// stay as they are when the new width has room for them. If it has not,
+// their text becomes normal text. A block can be left cut where Resize cuts
+// rows: on the alternate screen, at the bottom, and where the shell draws
+// again.
+//
+// One text has at most 4096 bytes, as the protocol says; a longer one is
+// shown at the normal size. A Screen keeps 16 MiB of different texts and
+// sizes, with 128 bytes counted for each besides its text, which is about
+// 130,000 short ones. Those that no cell refers to are reclaimed, and if
+// that does not make room, new text is shown at the normal size.
+//
 // # Security
 //
 // Everything Write receives is untrusted: a program on another machine

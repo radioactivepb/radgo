@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -33,6 +34,7 @@ var mainQueue = make(chan func())
 func TestMain(m *testing.M) {
 	// No test may reach a printer.
 	beforeRun = func(darwin.ID) error { return errors.New("print: test without a file to print to") }
+	restore := keepUserSettings()
 	done := make(chan int)
 	go func() { done <- testutil.IsolatedRun(m) }()
 	for {
@@ -40,8 +42,45 @@ func TestMain(m *testing.M) {
 		case f := <-mainQueue:
 			f()
 		case code := <-done:
+			if !restore() {
+				code = max(code, 1)
+			}
 			os.Exit(code)
 		}
+	}
+}
+
+// keepUserSettings keeps the user's print settings from the tests that
+// open a panel (keepPrintSettings). The function it returns puts them back
+// and reports whether it could.
+func keepUserSettings() (restore func() bool) {
+	if os.Getenv("RADUI_E2E") == "" {
+		return func() bool { return true }
+	}
+	run := func(args ...string) ([]byte, error) {
+		out, err := exec.Command("defaults", args...).Output()
+		if err != nil {
+			err = fmt.Errorf("defaults %q: %w", args, err)
+		}
+		return out, err
+	}
+	dir, err := os.MkdirTemp("", "radui-print-settings-")
+	var back func() error
+	if err == nil {
+		back, err = keepPrintSettings(run, dir)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "print tests: cannot save the print settings, so none run:", err)
+		os.Exit(1)
+	}
+	fmt.Fprintln(os.Stderr, "print tests: your print settings are saved in", dir)
+	return func() bool {
+		if err := back(); err != nil {
+			fmt.Fprintf(os.Stderr, "print tests: could NOT put your print settings back, they are still in %s: %v\n", dir, err)
+			return false
+		}
+		os.RemoveAll(dir)
+		return true
 	}
 }
 

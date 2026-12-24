@@ -363,7 +363,11 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 
 	var handles [device.NumShaders][2]*uint64
 	for i, s := range shaders {
-		for j, code := range [][]byte{s.vertex, s.fragment} {
+		for j, name := range s {
+			code, err := compiled.ReadFile("shaders/" + name + ".spv")
+			if err != nil {
+				return err
+			}
 			mp, m := chelper.New[shaderModuleCreateInfo](b)
 			*m = shaderModuleCreateInfo{SType: 16, CodeSize: uint64(len(code)), PCode: b.Bytes(code)}
 			var hp ptr
@@ -384,8 +388,10 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 	}
 	d.dummy = t
 	// The pipelines that every window needs.
-	for _, bl := range []device.Blend{device.Over, device.Replace} {
-		if _, err := d.pipeline(b, pipelineKey{device.Fill, bl, device.BGRA8}); err != nil {
+	for _, k := range []pipelineKey{
+		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
+	} {
+		if _, err := d.pipeline(b, k); err != nil {
 			return err
 		}
 	}

@@ -3,22 +3,20 @@
 package vulkan
 
 import (
-	_ "embed"
+	"embed"
 	"errors"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-var (
-	//go:embed shaders/fill.vert.spv
-	fillVert []byte
-	//go:embed shaders/fill.frag.spv
-	fillFrag []byte
-)
+//go:embed shaders/*.spv
+var compiled embed.FS
 
-var shaders = [device.NumShaders]struct{ vertex, fragment []byte }{
-	device.Fill: {fillVert, fillFrag},
+// shaders are the files of the vertex and the fragment shader.
+var shaders = [device.NumShaders][2]string{
+	device.Paint:     {"paint.vert", "paint.frag"},
+	device.Composite: {"paint.vert", "composite.frag"},
 }
 
 type pipelineKey struct {

@@ -95,8 +95,9 @@ type CompletionItem struct {
 	SortText                      string `json:"sortText,omitempty"`
 	FilterText                    string `json:"filterText,omitempty"`
 	InsertText                    string `json:"insertText,omitempty"`
-	// InsertTextFormat is 2 for a snippet, which the client did not ask
-	// for but some servers send anyway: Text removes the placeholders.
+	// InsertTextFormat is 2 for a snippet, which servers send when
+	// Options.Snippets asks for them (and some always): Text removes the
+	// placeholders, Snippet keeps them as tab stops.
 	InsertTextFormat int `json:"insertTextFormat,omitempty"`
 	// TextEdit replaces a range with its NewText; the client takes the
 	// insert range of an InsertReplaceEdit.

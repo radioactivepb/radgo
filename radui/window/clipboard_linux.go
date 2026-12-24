@@ -166,10 +166,7 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 				c.psrc = nil
 			}
 		}
-		if c.psrc != nil {
-			c.psrc.Destroy()
-		}
-		c.psrc, c.ptext = src, s
+		c.psrc, c.ptext = src, s // the old source goes when it is cancelled
 		c.pdev.SetSelection(src, b.serial)
 		return
 	}
@@ -192,9 +189,9 @@ func (b *wlBackend) setClipboard(primary bool, s string) {
 			c.src = nil
 		}
 	}
-	if c.src != nil {
-		c.src.Destroy()
-	}
+	// The source before it is destroyed when the compositor cancels it,
+	// not here: with it gone first there would be no clipboard for a
+	// moment, for others to read or a clipboard manager to fill (#284).
 	c.src, c.text = src, s
 	c.dev.SetSelection(src, b.serial)
 }

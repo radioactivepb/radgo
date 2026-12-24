@@ -132,6 +132,7 @@ type View struct {
 	// escapes" until its TextEvent says what the layout typed.
 	kitty    *keys.Key
 	kittyFlg uint8
+	kittyLay bool // its code came from a KeyLayout
 	// kpKey is a keypad digit or decimal key whose press may still get a
 	// TextEvent, and kpCode the kitty codes the keypad keys were pressed
 	// as, for their releases. presses counts key presses.
@@ -593,7 +594,8 @@ func isModKey(k window.Key) bool {
 
 // flushKitty sends a held kitty key press with the text the layout
 // typed (text, "" when no TextEvent came), and its code from that text
-// when it is one character. A keypad key keeps its own code.
+// when it is one character. A keypad key keeps its own code, and so does
+// one whose KeyLayout gave it.
 func (v *View) flushKitty(text string) {
 	k := v.kitty
 	if k == nil {
@@ -602,7 +604,7 @@ func (v *View) flushKitty(text string) {
 	v.kitty = nil
 	if text != "" {
 		k.Text = text
-		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && keys.KittyKeypadText(k.Code) == "" {
+		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && !v.kittyLay && keys.KittyKeypadText(k.Code) == "" {
 			k.Code = unicode.ToLower(r)
 		}
 	}
@@ -625,7 +627,7 @@ func (v *View) keypadText(text string) {
 	v.kpCode[v.kpKey] = code
 	v.kpKey = window.KeyUnknown
 	if m := v.c.scr.Modes(); v.kitty == nil && m.KeyFlags&vt.KeyAllAsEscapes != 0 {
-		v.kitty, v.kittyFlg = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags
+		v.kitty, v.kittyFlg, v.kittyLay = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags, false
 	}
 	if v.kitty != nil {
 		v.kitty.Code = code
@@ -712,34 +714,42 @@ func (v *View) key(e *widget.KeyEvent) bool {
 			return true
 		}
 	}
-	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && typesText(code) &&
-		!e.Mods.Has(window.ModCtrl) && !(e.Mods.Has(window.ModAlt) && !isMac) && !e.Mods.Has(window.ModSuper) {
+	char, macOption := isChar(e), isMac && e.Mods.Has(window.ModAlt)
+	mods := keyMods(e.Mods)
+	if char {
+		mods = charMods(e, macOption)
+	} else if isMac {
+		mods.Alt = false
+	}
+	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && (char || typesText(code)) &&
+		!mods.Ctrl && !mods.Alt && !mods.Super {
 		// The layout's character comes with the TextEvent: hold the
 		// press until then (or until the key's release).
-		mods := keyMods(e.Mods)
-		if isMac {
-			mods.Alt = false
+		var k keys.Key
+		if char {
+			k = charKitty(e, mods)
+		} else {
+			k = keys.KittyKey(code, mods)
+			k.Shifted, k.Base = 0, 0
+			if e.Repeat {
+				k.Event = keys.Repeat
+			}
 		}
-		k := keys.KittyKey(code, mods)
-		k.Shifted, k.Base = 0, 0
-		if e.Repeat {
-			k.Event = keys.Repeat
-		}
-		v.kitty, v.kittyFlg = &k, m.KeyFlags
+		v.kitty, v.kittyFlg, v.kittyLay = &k, m.KeyFlags, char
 		v.input()
 		v.c.clearSel()
 		return true
 	}
-	out, drop := encodeKey(e, m, isMac && e.Mods.Has(window.ModAlt))
+	out, drop := encodeKey(e, m, macOption)
 	if out == nil && !drop {
 		// Plain typing comes as a TextEvent; anything else sends
 		// nothing but is still the program's key.
-		return evdevOf(e.Key) != 0 && !isModKey(e.Key)
+		return (char || evdevOf(e.Key) != 0) && !isModKey(e.Key)
 	}
 	v.dropText = drop
 	v.input()
 	v.c.clearSel()
-	if runtime.GOOS == "windows" && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
+	if runtime.GOOS == "windows" && !char && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
 		v.altGr, v.dropText = out, false
 		return true
 	}
@@ -751,6 +761,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	v.flushAltGr()
 	v.flushKitty("")
+	v.dropText = false // its text would have come before the release
 	v.kpKey = window.KeyUnknown
 	kp := v.kpCode[e.Key]
 	delete(v.kpCode, e.Key)
@@ -759,13 +770,19 @@ func (v *View) keyRelease(e *widget.KeyEvent) bool {
 		return false
 	}
 	code := evdevOf(e.Key)
-	if code == 0 {
+	if code == 0 && !isChar(e) {
 		return false
 	}
 	k := keys.KittyKey(code, keyMods(e.Mods))
-	k.Shifted, k.Base = 0, 0 // alternate keys are not reported (US layout only)
+	k.Shifted, k.Base = 0, 0 // not known without a KeyLayout
+	if isChar(e) {
+		k = charKitty(e, keyMods(e.Mods))
+	}
 	if kp != 0 {
 		k.Code = kp
+		if kp == keypadNav[e.Key].kitty {
+			k.Mods = navMods(e.Mods)
+		}
 	}
 	k.Event = keys.Release
 	if b, ok := keys.EncodeKitty(k, m.KeyFlags); ok && len(b) > 0 {

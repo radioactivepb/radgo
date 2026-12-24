@@ -485,6 +485,7 @@ const (
     IDC_NO          = 32648
     IDC_HAND        = 32649
     IDC_APPSTARTING = 32650
+    IDC_HELP        = 32651
 
     IDI_APPLICATION = 32512
 )
@@ -1003,6 +1004,12 @@ const (
 
 ```go
 const NOTIFYICON_VERSION_4 = 4
+```
+
+<a name="TOUNICODE_KEEP_STATE"></a>TOUNICODE\_KEEP\_STATE is ToUnicodeEx's flag that leaves the keyboard state unchanged (Windows 10, version 1607, and later). The Windows headers give it no name.
+
+```go
+const TOUNICODE_KEEP_STATE = 0x4
 ```
 
 <a name="FromLParam"></a>

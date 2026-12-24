@@ -42,6 +42,13 @@ import (
 // whole number of notches (touchpads, high-resolution wheels): XI2 does
 // not say what kind of device scrolled.
 //
+// The libinput driver says that fingers left a touchpad with a scroll
+// valuator that has not changed, the sign that GTK 3 goes by too; it
+// becomes the ScrollEvent with End. Only a value that did not change since
+// the last event counts (Scroller.Stop): a queued event can be as new as
+// a queried one. XI2 does not say that a scroll is a finger's, but a
+// wheel does not send such events.
+//
 // Popup grabs take the master of the latest XI2 button press in the
 // app's windows (the pointer that clicked), else the client pointer read
 // at start. The client pointer is not re-read: XISetClientPointer sends
@@ -189,9 +196,15 @@ func (b *x11Backend) xiPointer(ww *x11Window, de *x11.DeviceEvent) {
 		b.xiPress = de.Device
 	}
 	var dx, dy float64
-	scrolled := false
+	scrolled, stop := false, false
 	if code == x11.EvMotionNotify {
+		stop = b.scroll.Stop(de) // before Scroll takes the values
 		dx, dy, scrolled = b.scroll.Scroll(de)
+	}
+	_, hasX := de.Valuator(0)
+	_, hasY := de.Valuator(1)
+	if stop && !hasX && !hasY {
+		b.xiScrollEnd(ww, de, ie)
 	}
 	if b.dndPointer(ww, code, ie) || b.skipPointer(ww, code, ie) {
 		return
@@ -202,14 +215,41 @@ func (b *x11Backend) xiPointer(ww *x11Window, de *x11.DeviceEvent) {
 		ww.button(ie, code == x11.EvButtonPress)
 		return
 	}
-	_, hasX := de.Valuator(0)
-	_, hasY := de.Valuator(1)
 	if hasX || hasY || !de.HasValuators() {
 		ww.motion(ie)
 	}
 	if scrolled && (dx != 0 || dy != 0) {
 		x, y := ww.pos(ie)
 		precise := dx != math.Trunc(dx) || dy != math.Trunc(dy)
-		b.app.push(ScrollEvent{ww.w, dx, dy, precise, x, y, b.keys.mods(ie.State)})
+		b.app.push(ScrollEvent{Window: ww.w, DX: dx, DY: dy, Precise: precise, X: x, Y: y, Mods: b.keys.mods(ie.State), Time: b.clock.at(de.Time)})
+		if b.xiScrolls == nil {
+			b.xiScrolls = map[uint16]xiScroll{}
+		}
+		b.xiScrolls[de.Source] = xiScroll{de.Event, x, y}
 	}
+}
+
+// xiScroll is where a device last scrolled: the window's id and the
+// pointer's position in it.
+type xiScroll struct {
+	win  uint32
+	x, y float64
+}
+
+// xiScrollEnd ends the scroll that de's device made, in the window that
+// was told of it: the stop may come over another of the app's windows.
+func (b *x11Backend) xiScrollEnd(ww *x11Window, de *x11.DeviceEvent, ie x11.InputEvent) {
+	s, ok := b.xiScrolls[de.Source]
+	if !ok {
+		return // no scroll the app knows of, or its end already
+	}
+	delete(b.xiScrolls, de.Source)
+	to := b.windows[s.win]
+	if to == nil {
+		return
+	}
+	if to == ww {
+		s.x, s.y = ww.pos(ie)
+	}
+	b.app.push(ScrollEvent{Window: to.w, Precise: true, X: s.x, Y: s.y, Mods: b.keys.mods(ie.State), Time: b.clock.at(de.Time), End: true})
 }

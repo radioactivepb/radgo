@@ -24,6 +24,42 @@ type selection struct {
 	unit   int
 	a, b   vt.Pos
 	wa, wb vt.Pos
+	// before are the cells left of a, b, wa and wb, while a resize keeps
+	// all of them on their text: see resized.
+	before [4]vt.Pos
+	kept   [4]bool // which of before are in use
+}
+
+// bounds returns the selection's boundaries, in the order of before.
+func (s *selection) bounds() [4]*vt.Pos { return [4]*vt.Pos{&s.a, &s.b, &s.wa, &s.wb} }
+
+// track returns the positions the screen keeps on their text when it
+// resizes.
+func (s *selection) track() []*vt.Pos {
+	if !s.on {
+		return nil
+	}
+	var track []*vt.Pos
+	for i, p := range s.bounds() {
+		track = append(track, p)
+		if s.kept[i] = p.Col > 0; s.kept[i] {
+			s.before[i] = vt.Pos{Line: p.Line, Col: p.Col - 1}
+			track = append(track, &s.before[i])
+		}
+	}
+	return track
+}
+
+// resized is called when the screen has a new size, cols wide. It keeps
+// positions on a cell, so a boundary right of the last column is given as
+// that column, where the cell before it is too.
+func (s *selection) resized(cols int) {
+	for i, p := range s.bounds() {
+		if s.kept[i] && p.Col == cols-1 && *p == s.before[i] {
+			p.Col = cols
+		}
+	}
+	s.kept = [4]bool{}
 }
 
 // ordered returns the selection's start and end boundaries.
@@ -103,6 +139,7 @@ func (c *core) extendSel(p gfx.Point) {
 		a = vt.Pos{Line: cell.Line, Col: edge}
 		b = a
 	}
+	c.sel.kept = [4]bool{} // a size that is still waiting has the old ones
 	// Keep the unit the selection started on whole.
 	if a.Less(c.sel.wa) {
 		c.sel.a, c.sel.b = c.sel.wb, a

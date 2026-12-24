@@ -147,13 +147,21 @@ func TestTerminalScrollEvents(t *testing.T) {
 	if got, want := events(), []string{`insert 6 7 "done\n$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("output and prompt: %q, want %q", got, want)
 	}
+	// Typed letters don't wait, however fast they come.
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ l"))
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ ls"))
+	for _, want := range [][]string{{`insert 13 1 "l"`}, {`insert 14 1 "s"`}} {
+		if got := events(); !reflect.DeepEqual(got, want) {
+			t.Errorf("typed: %q, want %q", got, want)
+		}
+	}
 	// What waits goes out before the keyboard leaves, and not after the
 	// window is gone.
-	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ x"))
-	away := screen(RoleTerminal, "$ run\ndone\n$ x")
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ ls\nx"))
+	away := screen(RoleTerminal, "$ run\ndone\n$ ls\nx")
 	away.Focus = 1
 	a.Update(1, away)
-	if got, want := events(), []string{`insert 13 1 "x"`}; !reflect.DeepEqual(got, want) {
+	if got, want := events(), []string{`insert 15 2 "\nx"`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("before the focus moves: %q, want %q", got, want)
 	}
 	a.events.Lock()
@@ -161,7 +169,7 @@ func TestTerminalScrollEvents(t *testing.T) {
 		t.Error("events still wait after they were sent")
 	}
 	a.events.Unlock()
-	a.Update(1, screen(RoleTerminal, "$ gone"))
+	a.Update(1, screen(RoleTerminal, "$ gone\n$ "))
 	a.Remove(1)
 	a.events.Lock()
 	if len(a.held) != 0 || a.timer != nil {

@@ -84,6 +84,21 @@
 // same with and without. Its rules are based in part on the work of the
 // FreeType Team (https://freetype.org, see NOTICE).
 //
+// # Synthetic italic
+//
+// Some families have no italic, among them GNOME's Cantarell, the UI font
+// on a desktop that names none. Asked for their italic, a Catalog
+// (UIItalic, and Family with italic set) gives the upright font slanted by
+// 0.2 about the baseline, as fontconfig has Pango draw it on Linux
+// (Font.SyntheticSlant). Its glyphs and advances are the upright ones, so
+// text measures and wraps the same. Hinting, subpixel text and variable
+// font instances work as for any font; colour glyphs stay upright. Only
+// the first Font of the list is slanted: a character it lacks comes from
+// its fallback upright, where a browser would slant that too. A synthetic
+// italic is not a drawn one: letters keep their upright shapes, and the
+// last of a line leans past the line's width by up to a fifth of the
+// ascent, which whoever clips text to its measured width must allow for.
+//
 // # Line breaking
 //
 // Lines wrap at the break opportunities of UAX #14

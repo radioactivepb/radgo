@@ -138,6 +138,11 @@ func (b *Base) SetLabel(s string) {
 // Root returns the Root the widget is attached to, or nil.
 func (b *Base) Root() *Root { return b.root }
 
+// keyLost reports whether the key release the widget is handling is not
+// the user's: the window lost the keyboard with the key down. It ends the
+// press, but is no click.
+func (b *Base) keyLost() bool { return b.root != nil && b.root.keyLost }
+
 // Theme returns the theme the widget paints with: its own (SetTheme,
 // SetThemeFunc), else its parent's, else the Root's. A layer opened for
 // a widget (a menu, a popover) inherits that widget's theme. It is nil

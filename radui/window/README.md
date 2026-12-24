@@ -912,7 +912,7 @@ const (
 <a name="ButtonEvent"></a>
 ## type ButtonEvent
 
-ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On macOS a release that got lost (another program's or the system's own loop took it) is reported at the next move or press, at a position far outside the window. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
+ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On Windows it reports it at a position far outside the window, so that it is no click. On macOS a release that got lost (another program's or the system's own loop took it) is reported there too, at the next move or press. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
 
 ```go
 type ButtonEvent struct {
@@ -1612,6 +1612,8 @@ String returns a short name such as "A", "F5" or "Enter".
 
 KeyEvent reports a key press, release or auto\-repeat. Keys still down when the window loses focus are reported released before the FocusEvent, and a release whose press happened before the window had focus is not reported.
 
+A release reported because the focus went ends the press and should not act on it: package widget's buttons don't click then.
+
 ```go
 type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
@@ -1626,6 +1628,7 @@ type KeyEvent struct {
     Pressed bool // false for a release
     Repeat  bool // a press repeated while the key is held
     Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+    // contains filtered or unexported fields
 }
 ```
 

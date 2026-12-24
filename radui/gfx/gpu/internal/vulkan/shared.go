@@ -113,7 +113,7 @@ func (d *Device) findLayouts() error {
 	pp, props := chelper.New[formatProperties2](b)
 	*props = formatProperties2{SType: 1000059002, PNext: lp}
 	b.Call(d.vk.GetPhysicalDeviceFormatProperties2, d.phys, formatBGRA8, uint64(pp))
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return d.problem(err)
 	}
 	n, err := chelper.Count(&list.DrmFormatModifierCount, maxModifiers)
@@ -139,7 +139,7 @@ func (d *Device) findLayouts() error {
 		*limits[i] = imageFormatProperties2{SType: 1000059003, PNext: op}
 		results[i] = b.Call(d.vk.GetPhysicalDeviceImageFormatProperties2, d.phys, uint64(ip), uint64(rp))
 	}
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return d.problem(err)
 	}
 	d.layouts = []layout{}
@@ -210,11 +210,11 @@ func (d *Device) newShared(w, h int, can []layout) (*Shared, error) {
 	pp, props := chelper.New[imageDrmFormatModifierPropertiesEXT](b)
 	props.SType = 1000158005
 	b.Call(d.dv.GetImageDrmFormatModifierPropertiesEXT, d.dev, 0, uint64(pp)).Load(1, hp).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		if *handle != 0 && usedUp(err) {
 			b.Reset()
 			d.destroy(b, dead{image: *handle})
-			b.Run()
+			d.run(b, 0)
 		}
 		return nil, d.problem(err)
 	}
@@ -228,7 +228,7 @@ func (d *Device) newShared(w, h int, can []layout) (*Shared, error) {
 		if d.Err() == nil {
 			b.Reset()
 			d.destroy(b, dead{image: t.image, memory: t.memory})
-			b.Run()
+			d.run(b, 0)
 		}
 		return nil, d.problem(err)
 	}
@@ -261,7 +261,7 @@ func (d *Device) export(b *chelper.Batch, t *texture, s *Shared, req memoryRequi
 	*n = -1
 	b.Call(d.dv.GetMemoryFdKHR, d.dev, uint64(gp), uint64(fp)).Check()
 	fd := b.SendFD(fp)
-	if err := b.Run(); err != nil {
+	if err := d.run(b, int(req.Size)); err != nil {
 		return err
 	}
 	if s.FD, err = fd.Take(); err != nil {

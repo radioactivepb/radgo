@@ -42,8 +42,30 @@ type pushConstants struct {
 
 const pushSize = 32
 
+// usualPipelines are the pipelines of all that package paint draws. Open
+// makes them: it runs in the background, while a frame that waits for a
+// pipeline holds up the app, and some drivers take long to make one.
+func usualPipelines(dualSource bool) []pipelineKey {
+	const none, src, dst = device.Zero, device.SrcAlpha, device.DstAlpha
+	const one, noSrc, noDst = device.One, device.OneMinusSrcAlpha, device.OneMinusDstAlpha
+	// The blend modes that the card can blend. Targets are all BGRA8.
+	var ks []pipelineKey
+	for _, b := range []device.Blend{
+		device.Over, device.Replace, {Src: dst, Dst: none}, {Src: noDst, Dst: none}, {Src: dst, Dst: noSrc},
+		{Src: noDst, Dst: one}, {Src: none, Dst: src}, {Src: none, Dst: noSrc}, {Src: noDst, Dst: src},
+		{Src: noDst, Dst: noSrc}, {Src: one, Dst: one},
+	} {
+		ks = append(ks, pipelineKey{device.Paint, b, device.BGRA8})
+	}
+	ks = append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8})
+	if dualSource {
+		ks = append(ks, pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
+	}
+	return ks
+}
+
 // pipeline returns the pipeline for k. Making one can take the driver
-// milliseconds, so the usual ones are made by Open.
+// long, so the usual ones are made by Open.
 func (d *Device) pipeline(b *chelper.Batch, k pipelineKey) (uint64, error) {
 	if h, ok := d.pipelines[k]; ok {
 		return h, nil
@@ -91,6 +113,7 @@ func (d *Device) pipeline(b *chelper.Batch, k pipelineKey) (uint64, error) {
 	}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.dv.CreateGraphicsPipelines, d.dev, 0, 1, uint64(ip), 0, uint64(hp)).Check()
+	b.Timeout = d.lim.pipeline
 	if err := b.Run(); err != nil {
 		return 0, err
 	}

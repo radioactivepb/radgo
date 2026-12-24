@@ -141,7 +141,8 @@ func (pl *planner) hasStill(side Side, p string, rec *record) (bool, error) {
 	if it.kind != kindFile || it.size != st.size {
 		return false, nil
 	}
-	if st.looksLike(it.node) {
+	// Without file numbers, one that the killed run put there may look the same.
+	if st.id != 0 && st.looksLike(it.node) {
 		return true, nil
 	}
 	h, err := pl.hash(side, it)

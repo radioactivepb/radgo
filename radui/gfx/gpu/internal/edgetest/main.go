@@ -16,6 +16,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"image/png"
@@ -78,7 +79,7 @@ func run(cpu bool, length, load time.Duration, out string) error {
 		select {
 		case err := <-done:
 			if err != nil {
-				return err
+				return errors.Join(err, r.save(out))
 			}
 			r.print(frames, length)
 			return r.save(out)
@@ -113,7 +114,7 @@ func run(cpu bool, length, load time.Duration, out string) error {
 			fmt.Printf("graphics card: %v %q, scale %g\n", i.GPU, i.Card, w.Scale())
 			r.scale = w.Scale()
 			h := win32.HWND(w.Native())
-			go func() { done <- r.drag(h, length) }()
+			go func() { done <- r.drag(win32.HWND(behind.Native()), h, length) }()
 		} else if !started && time.Since(begin) > 20*time.Second {
 			return fmt.Errorf("the card doesn't draw: %v", i.Err)
 		}
@@ -181,9 +182,16 @@ func keyPressed() bool {
 	return false
 }
 
-func (r *report) drag(h win32.HWND, length time.Duration) error {
+func (r *report) drag(behind, h win32.HWND, length time.Duration) error {
 	runtime.LockOSThread() // GDI's objects belong to a thread
 	defer runtime.UnlockOSThread()
+	// Windows doesn't let a program that was started in the background take
+	// the foreground, but its windows may stay in front of all others.
+	for _, h := range []win32.HWND{behind, h} {
+		if err := win32.SetWindowPos(h, win32.HWND_TOPMOST, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE); err != nil {
+			return err
+		}
+	}
 	win32.SetForegroundWindow(h)
 	time.Sleep(500 * time.Millisecond)
 	at := win32.ClientToScreen(h, win32.Point{})
@@ -205,6 +213,7 @@ func (r *report) drag(h win32.HWND, length time.Duration) error {
 		return err
 	}
 	if r.still.line == 0 {
+		r.worst = []look{r.still}
 		return fmt.Errorf("the window isn't to be seen on the screen, or something is in front of it: %+v, first pixels %v", r.still, r.still.pic.Pix[:24])
 	}
 	old, _ := win32.GetCursorPos()

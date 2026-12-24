@@ -30,6 +30,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose; since the last release's ID change it did nothing, "Quit" included.
 - sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
 - sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
+- font/fontconfig: an edit lands at the same value as in fontconfig when a `<match>` has several `<test>`s on one property (the first one places it), after an earlier `assign` in the same rule, and after a test with another `target` than its rule's (#182).
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.

@@ -100,9 +100,10 @@ func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	w := c.cellW()
 	if end := c.buf.LineEnd(ln); off < end {
 		_, n := c.buf.RuneAt(off)
-		if x2 := c.caretX(ln, off+n); x2 != x {
-			w = math.Abs(x2 - x)
-			x = min(x, x2)
+		r := c.row(ln)
+		x1, x2 := c.spanX(r, ln, off, off+n) // the character, without hints
+		if x2 != x1 {
+			w, x = math.Abs(x2-x1), min(x1, x2)
 		}
 	}
 	wr := c.WindowRect()
@@ -119,6 +120,9 @@ func (c *CodeEditor) textAt(p gfx.Point) (off int, ok bool) {
 	_, oy := c.origin()
 	ln, ok := c.rowAt(p.Y - oy)
 	if !ok {
+		return 0, false
+	}
+	if _, ok := c.hintUnder(p); ok {
 		return 0, false
 	}
 	off = c.offsetAt(p)

@@ -167,6 +167,7 @@ func (c *CodeEditor) adjustMarks(ch buffer.Change) {
 func (c *CodeEditor) clearMarks() {
 	c.markSets, c.decoSets, c.tokens = nil, nil, nil
 	c.folds = nil
+	c.hints, c.hintCols = nil, 0
 	c.recountFolds()
 }
 
@@ -556,6 +557,9 @@ func (c *CodeEditor) tipAt(p gfx.Point) string {
 		}
 	}
 	ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
+	if h, ok := c.hintUnder(p); ok {
+		return h.h.Tooltip
+	}
 	if p.X < c.gutterW() {
 		for _, s := range c.markSets {
 			j := sort.Search(len(s.marks), func(i int) bool { return s.marks[i].off >= ls })
@@ -584,7 +588,7 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 		return
 	}
 	s := ""
-	if len(c.markSets) > 0 || len(c.decoSets) > 0 {
+	if len(c.markSets) > 0 || len(c.decoSets) > 0 || len(c.hints) > 0 {
 		s = c.tipAt(p)
 	}
 	// No tip over a popup of the editor's, the completion list included.
@@ -724,8 +728,7 @@ func codeScanBracket(snap buffer.Snapshot, q int, self, other byte, forward bool
 // paintBracket draws the box around a matched bracket at off on line
 // ln, laid out as row, whose top is y.
 func (c *CodeEditor) paintBracket(p *Painter, row *codeRow, ln, off int, ox, y float64) {
-	x0 := row.caretAt(c.srcToDisp(row, ln, off))
-	x1 := row.caretAt(c.srcToDisp(row, ln, off+1))
+	x0, x1 := c.spanX(row, ln, off, off+1)
 	if x1 < x0 {
 		x0, x1 = x1, x0
 	}

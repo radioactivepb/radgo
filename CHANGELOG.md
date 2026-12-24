@@ -17,16 +17,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5.2)
 
 ### RadLib
-- font/fontconfig: as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face (#396).
-- font/fontconfig: `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup (#396).
+- font/fontconfig (#396): as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face.
+- font/fontconfig (#396): `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
 - widget/widgettest (#326): Element.Text of a password field is "", as its documentation says; it was one bullet for each character.
 - widget (#312): a screen reader now says a RichEditor's pictures by their alternative text; a linked picture was a link without a name.
-- widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles.
+- widget (#353): a double click on a GridView tile no longer activates another tile when OnSelect has changed the tiles. Only removed tiles cancel one, and a press that opened a folder no longer drags or picks its tiles.
 - widget (#313): while a program's own drag was still open, dropped on a program that never answers, a drag from another program that uses RadUI was taken for it: the old `Items` showed, nothing was dropped and the other program was told that the drop had worked. A drag now offers a type of its process's own through the desktop, and a drag from another program that carries only `Items` is refused. A program built with an older RadUI is offered that type as ordinary data, so a target there that takes anything gets an empty drop.
-- widget, widget/chart, widget/emojipicker (#352): a widget that is not shown (on a tab not selected, a closed toast, a widget taken out of its window) no longer keeps the fonts of the theme it was last drawn with until it is shown again, about 33 MB for each old theme on a desktop. A function given to `Base.SetThemeFunc` also runs again once its widget has left its tree and joined one again, and a `TextArea` or `RichEditor` added again lays its text out anew.
+- widget, widget/chart, widget/emojipicker, widget/terminal (#352): a widget that is not shown (on a tab not selected, a closed toast, a widget taken out of its window) no longer keeps the fonts of the theme it was last drawn with until it is shown again, about 33 MB for each old theme on a desktop. A function given to `Base.SetThemeFunc` also runs again once its widget has left its tree and joined one again, and a `TextArea` or `RichEditor` added again lays its text out anew if the fonts have changed.
 
 ## 0.5.1 (2026-12-24)
 

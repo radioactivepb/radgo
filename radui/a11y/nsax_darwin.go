@@ -753,7 +753,11 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 				place = n.Row - 1
 			}
 			count = max(count, n.Rows, place+1)
-			rows, elems, levels, places = append(rows, k), append(elems, w.elems[id]), append(levels, n.Level), append(places, place)
+			level := n.Level
+			if n.Role == RoleHeading {
+				level = 0 // a heading's level is not a depth in the tree
+			}
+			rows, elems, levels, places = append(rows, k), append(elems, w.elems[id]), append(levels, level), append(places, place)
 			if n.States&Offscreen == 0 {
 				visible = append(visible, k)
 			}
@@ -790,7 +794,7 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		e.count, e.cols = count, cols
 	}
 	below := make([][]darwin.ID, len(rows))
-	for i, up := range rowParents(levels) {
+	for i, up := range rowParents(levels, places) {
 		r, by := elems[i], darwin.ID(0)
 		if up >= 0 {
 			by = rows[up]

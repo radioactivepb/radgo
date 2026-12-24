@@ -124,17 +124,30 @@ func bareCells(t *Tree, n *Node) bool {
 	})
 }
 
-// rowParents returns, for the rows of a tree with these levels, the index
-// of the row each is under, -1 for none: the nearest one before it of a
-// lower level. A row whose parent is scrolled out of view has none.
-func rowParents(levels []int) []int {
+// rowParents returns, for rows with these levels at these places, the
+// index of the row each is under, -1 for none: the nearest one before it
+// of a lower level. Level 0 is a row outside any tree. A row whose parent
+// is scrolled out of view has none, also when a row further up, such as
+// the first of the tree, is there.
+func rowParents(levels, places []int) []int {
+	order := make([]int, len(levels))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return places[a] - places[b] })
 	out := make([]int, len(levels))
 	var open []int // the rows the next one may be under
-	for i, l := range levels {
-		for len(open) > 0 && levels[open[len(open)-1]] >= l {
+	for k, i := range order {
+		if k > 0 && places[i] != places[order[k-1]]+1 {
+			open = open[:0]
+		}
+		for len(open) > 0 && levels[open[len(open)-1]] >= levels[i] {
 			open = open[:len(open)-1]
 		}
 		out[i] = -1
+		if levels[i] == 0 {
+			continue
+		}
 		if len(open) > 0 {
 			out[i] = open[len(open)-1]
 		}
@@ -151,7 +164,7 @@ const maxAllRows = 1 << 20
 // their places, and filler at the others. When there are too many it
 // returns only rows.
 func allRows[E any](rows []E, places []int, count int, filler E) []E {
-	if count <= len(rows) || count > maxAllRows {
+	if count > maxAllRows {
 		return rows
 	}
 	out := slices.Repeat([]E{filler}, count)

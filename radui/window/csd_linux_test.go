@@ -344,3 +344,34 @@ func TestCSDContentUntouched(t *testing.T) {
 		}
 	}
 }
+
+// A maximized window has no pixel that the desktop shows through, at any
+// scale that wp_fractional_scale_v1 can name from 100 % to 300 % (#353).
+func TestCSDMaximizedOpaque(t *testing.T) {
+	ww := testCSDWindow()
+	ww.maximized = true
+	for s120 := 120; s120 <= 360; s120++ {
+		s := float64(s120) / 120
+		ww.w.scale = s
+		for n := 1; n <= 2600; n++ {
+			ww.w.width, ww.w.height = n, n
+			fw, fh, m, tp, bw, bh := ww.bufferLayout()
+			if m != 0 || fw != bw || tp+fh != bh || bh > max(scaled(n+decoTitle, s), fh) || tp < scaled(decoTitle, s)-1 || tp > scaled(decoTitle, s)+1 {
+				t.Fatalf("scale %d/120, side %d: content %dx%d after a bar of %d in %dx%d", s120, n, fw, fh, tp, bw, bh)
+			}
+		}
+		for n := 126; n < 136; n++ { // with every fraction of a pixel at the edges
+			ww.w.width, ww.w.height = n, n-120
+			_, _, _, tp, bw, bh := ww.bufferLayout()
+			d := gfx.NewSurface(bw, bh)
+			ww.drawDecorations(d)
+			for y := range tp {
+				for x := range bw {
+					if c := d.Pixel(x, y); c.A != 255 {
+						t.Fatalf("scale %d/120, %dx%d: %v at %d,%d of a bar of %dx%d", s120, n, n-120, c, x, y, bw, tp)
+					}
+				}
+			}
+		}
+	}
+}

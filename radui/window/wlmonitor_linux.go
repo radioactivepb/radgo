@@ -203,6 +203,7 @@ func (ww *wlWindow) setSize(width, height int) error {
 		// Kept for Show, whose first configure usually leaves the
 		// size to the client.
 		ww.sizeSet = true
+		ww.place.floatW, ww.place.floatH = width, height // if it comes back maximized
 		w := ww.w
 		if width != w.width || height != w.height {
 			w.width, w.height = width, height

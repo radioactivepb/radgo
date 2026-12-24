@@ -122,14 +122,21 @@ func (d *display) open() error {
 			return err
 		}
 		d.number = number
-		if card, d.opening, d.err = d.cards.open(number, d); d.err != nil {
-			return d.err
+		if card, d.opening, err = d.cards.open(number, d); err != nil {
+			if !passing(err) || errors.Is(err, render.ErrUnsupported) {
+				d.err = err
+			}
+			return err
 		}
 	}
 	if d.opening != nil {
 		var err error
 		if card, err = d.cards.opened(d.opening); err != nil {
-			d.opening, d.err = nil, unsupported(err)
+			d.opening = nil
+			if passing(err) {
+				return err // the window asks again after a while
+			}
+			d.err = unsupported(err)
 			return d.err
 		}
 	}

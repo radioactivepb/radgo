@@ -206,9 +206,12 @@ type Options struct {
 	// rule tried and per glyph returned, and for a font far larger than
 	// real ones what it lists to plan the shaping) and stops applying the
 	// font's rules once that runs out, as it does at its own limit; the
-	// text is still returned as glyphs. Ordinary text takes up to a few
-	// hundred per character. Calls that share a WorkLeft must not run at
-	// the same time.
+	// text is still returned as glyphs. Glyphs past four per character of
+	// the call's text, more than real fonts make on average, take 64 each,
+	// so that all calls together return at most four glyphs per character
+	// and one more per 64 of *WorkLeft, or little over. Ordinary text takes
+	// up to a few hundred per character. Calls that share a WorkLeft must
+	// not run at the same time.
 	//
 	// Experimental: new in 0.5.
 	WorkLeft *int
@@ -234,6 +237,16 @@ const (
 	maxOpsFactor = 65536
 	maxOpsMin    = 524288
 	maxOpsMax    = 0x1FFFFFFF
+)
+
+// What growth costs a caller that sets Options.WorkLeft: freeGrowth glyphs
+// per character cost no more than the rules that make them, and each one
+// past that growthWork, for the memory that it takes here and in the
+// caller. Of the fonts tried, Noto Nastaliq Urdu makes the most of running
+// text, 1.5 glyphs per character; single characters can have more.
+const (
+	freeGrowth = 4
+	growthWork = 64
 )
 
 // Shape shapes text. Glyph clusters are indices into text.
@@ -311,9 +324,14 @@ func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) (out []Glyph)
 		spare = left
 		maxOps = min(maxOps, left)
 		// HarfBuzz's own limit on growth: enough for real fonts.
-		maxLen = min(maxLen, n+left, max(n*64, 16384))
+		maxLen = min(maxLen, n+min(left, maxLen), max(n*64, 16384), n*freeGrowth+left/growthWork)
 		defer func() {
-			*opt.WorkLeft = left - min(left, maxOps-max(b.maxOps, 0)+max(len(out), n)+planCost)
+			// A buffer that grew too far was filled too, although its
+			// glyphs are dropped.
+			glyphs := max(len(out), n, b.overLen)
+			extra := int64(max(glyphs-n*freeGrowth, 0)) * (growthWork - 1)
+			used := maxOps - max(b.maxOps, 0) + glyphs + planCost
+			*opt.WorkLeft = left - int(min(int64(left), int64(used)+extra))
 		}()
 	}
 	*b = buffer{

@@ -252,6 +252,8 @@ Tracks are found from the beginning\-of\-stream pages. Chained files (a new grou
 
 In a file that was cut, the first packets of a track can be from before its start: their times are less than 0.
 
+Pages with a wrong checksum are skipped. What they held is missing, and so is a packet that was only partly on them; the packets after it keep their times, so the gap shows there.
+
 ```go
 type Reader struct {
 

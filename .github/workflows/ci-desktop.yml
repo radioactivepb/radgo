@@ -42,7 +42,7 @@
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
 # linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
-# there. main, v0.5, ci/* branches, pull requests, the nightly run and a
+# there. main, v0.6, ci/* branches, pull requests, the nightly run and a
 # dispatch run every job.
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
@@ -193,7 +193,7 @@ jobs:
           # Work branches: linux-amd64 is the only Linux job (see the header).
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             case "$GITHUB_REF" in
-            refs/heads/main | refs/heads/v0.5 | refs/heads/ci/*) ;;
+            refs/heads/main | refs/heads/v0.6 | refs/heads/ci/*) ;;
             *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
             esac
           fi
@@ -244,6 +244,80 @@ jobs:
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
           exit $rc
+
+  # The Wayland end-to-end tests (radgo #355) under headless sway: real
+  # windows, a virtual pointer, a fake input method and screen captures.
+  # Five of them need wlroots' protocols and skip elsewhere, so the last
+  # step fails if one of them did not run. The X11 end-to-end tests skip
+  # here (no DISPLAY); Forgejo runs them under Xvfb.
+  wayland:
+    name: linux-wayland
+    needs: plan
+    if: contains(needs.plan.outputs.pkgs, 'radui')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Go version from go.mod's toolchain line
+        id: gover
+        run: echo "go=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.gover.outputs.go }}
+          cache-dependency-path: go.mod
+      - name: install sway and a font
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends sway fonts-dejavu-core
+      - name: start headless sway
+        # A seat must be configured before sway 1.9 locks the pointer. The
+        # damage test compares the window with the screen pixel for pixel,
+        # so it needs its window at the size it asked for: floating.
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          cat > "$RUNNER_TEMP/sway.cfg" <<'EOF'
+          xwayland disable
+          seat * pointer_constraint enable
+          output HEADLESS-1 resolution 1024x768
+          default_border none
+          for_window [app_id="radui-damage-e2e"] floating enable, border none
+          EOF
+          WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+            nohup sway -c "$RUNNER_TEMP/sway.cfg" > "$RUNNER_TEMP/sway.log" 2>&1 &
+          for i in $(seq 50); do
+            sock=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null || true)
+            if [ -n "$sock" ] && [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then break; fi
+            sleep 0.2
+          done
+          if [ -z "$sock" ] || [ ! -S "$XDG_RUNTIME_DIR/wayland-1" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
+          {
+            echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+            echo "WAYLAND_DISPLAY=wayland-1"
+            echo "SWAYSOCK=$sock"
+          } >> "$GITHUB_ENV"
+      - name: go test (RADUI_E2E=1)
+        # -p 1: the two packages share one screen and one pointer.
+        env:
+          RADUI_E2E: "1"
+          CGO_ENABLED: "0"
+        run: |
+          rc=0
+          go test -json -count=1 -p 1 -timeout 10m -run 'E2E' ./radui/window ./radui/widget > "$RUNNER_TEMP/test.json" || rc=$?
+          scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" linux-wayland | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
+          for t in TestClipboardE2E TestIMEE2E TestWaylandPointerLockE2E TestDamageE2E TestPopupMenusE2E; do
+            if ! { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+              jq -e -s --arg t "$t" 'any(.[]; .Test == $t and .Action == "pass")' > /dev/null; then
+              echo "FAILED-TEST $t did not pass or did not run"
+              rc=1
+            fi
+          done
+          exit $rc
+      - name: sway log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/sway.log"
 
   test:
     name: ${{ matrix.name }}

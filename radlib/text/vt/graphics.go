@@ -74,11 +74,13 @@ const (
 	// bound is the byte limit (see imageLimit): 10000 x 10000 x 4 is past
 	// the default one, so there this only stops very thin images.
 	maxImageSide  = 10000
-	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image, at least: see payloadLimit
+	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image, at least: see dataLimit
 	maxImages     = 4096     // images kept; past it the oldest are dropped
 	maxPlacements = 4096     // placements, and virtual ones, each
 	maxPlaceCells = 1000     // columns or rows asked for one placement
 	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
+	// maxKittyCtrl is room for the control data of a kitty command.
+	maxKittyCtrl = 64 << 10
 	// maxKittyInt bounds every number in a kitty graphics command, so sums
 	// of two stay inside an int on 32-bit systems.
 	maxKittyInt = 1 << 30
@@ -224,13 +226,46 @@ func (s *Screen) imageLimit() int64 {
 	return min(int64(s.maxImageBytes), maxImageSide*maxImageSide*4)
 }
 
-// payloadLimit is the most bytes one image may take as it is sent, once
-// decoded from base64: room for the largest image without compression,
-// and with a small image budget still maxPayload.
+// payloadLimit is the most bytes of a file read for one image: room for the
+// largest image without compression, and with a small image budget still
+// maxPayload.
 func (s *Screen) payloadLimit() int64 { return max(s.imageLimit(), maxPayload) }
 
-// base64Limit is payloadLimit in base64.
-func (s *Screen) base64Limit() int64 { return (s.payloadLimit() + 2) / 3 * 4 }
+// dataLimit is the most bytes the data of c's image may take in a command
+// or inflated: maxPayload, or what its pixels need if they are not a PNG
+// and need more. So only a command that asks for a large image can have a
+// large one's memory (#265). limit is imageLimit.
+func (c *kittyCmd) dataLimit(limit int64) int64 {
+	pixels := *c
+	pixels.compress = 0
+	n, _ := pixels.rawSize(limit)
+	return max(n, maxPayload)
+}
+
+// base64Limit is the most base64 that c may come with. zlib makes data it
+// can't compress a little larger.
+func (s *Screen) base64Limit(c *kittyCmd) int64 {
+	if c.medium != 'd' {
+		return (maxPayload + 2) / 3 * 4 // a file's name
+	}
+	n := c.dataLimit(s.imageLimit())
+	if c.compress == 'z' && n > maxPayload {
+		n += n >> 10
+	}
+	return (n + 2) / 3 * 4
+}
+
+// apcLimit gives a kitty command room for the image it asks for, or for
+// what is still to come of one sent in chunks.
+func (s *Screen) apcLimit(head []byte) int {
+	c := s.gfx.pending
+	if c == nil {
+		if c, _ = cutKitty(head); c == nil || !c.sendsImage() {
+			return 0
+		}
+	}
+	return int(s.base64Limit(c)) - len(s.gfx.pendingBuf) + maxKittyCtrl
+}
 
 // fitsLimit reports whether a w by h image, at bpp bytes a pixel, is
 // within limit bytes.
@@ -406,6 +441,7 @@ type kittyCmd struct {
 	virtual   bool  // U=1
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
+	used      int   // bytes of its data that the image took (see decodeImage)
 }
 
 func parseKitty(ctrl string) *kittyCmd {
@@ -479,19 +515,57 @@ func parseKitty(ctrl string) *kittyCmd {
 	return c
 }
 
-// apc handles an APC string; only kitty graphics (starting with G) is known.
-func (s *Screen) apc(data []byte) {
+// sendsImage reports whether c comes with image data.
+func (c *kittyCmd) sendsImage() bool {
+	return c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f'
+}
+
+// cutKitty splits an APC string into a kitty command and its payload. c is
+// nil for another string, and for control data over maxKittyCtrl.
+func cutKitty(data []byte) (c *kittyCmd, payload []byte) {
 	if len(data) == 0 || data[0] != 'G' {
+		return nil, nil
+	}
+	data = data[1:]
+	n := bytes.IndexByte(data[:min(len(data), maxKittyCtrl)], ';')
+	switch {
+	case n >= 0:
+		return parseKitty(string(data[:n])), data[n+1:]
+	case len(data) <= maxKittyCtrl:
+		return parseKitty(string(data)), nil
+	}
+	return nil, nil
+}
+
+// apcDropped answers a kitty command that got too long. An image sent in
+// chunks ends with it.
+func (s *Screen) apcDropped(head []byte) {
+	if len(head) == 0 || head[0] != 'G' {
 		return
 	}
-	ctrl, payload, _ := bytes.Cut(data[1:], []byte{';'})
-	c := parseKitty(string(ctrl))
+	g := &s.gfx
+	c := g.pending
+	g.pending, g.pendingBuf = nil, nil
+	if c == nil {
+		c, _ = cutKitty(head)
+	}
+	if c != nil {
+		s.kittyReply(c, errImageTooLarge.Error())
+	}
+}
+
+// apc handles an APC string; only kitty graphics (starting with G) is known.
+func (s *Screen) apc(data []byte) {
+	c, payload := cutKitty(data)
+	if c == nil {
+		return
+	}
 	g := &s.gfx
 
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
 		g.pendingBuf = append(g.pendingBuf, payload...)
-		if int64(len(g.pendingBuf)) > s.base64Limit() {
+		if int64(len(g.pendingBuf)) > s.base64Limit(g.pending) {
 			first := g.pending
 			g.pending, g.pendingBuf = nil, nil
 			s.kittyReply(first, "EFBIG:image too large")
@@ -502,7 +576,7 @@ func (s *Screen) apc(data []byte) {
 		}
 		c, payload = g.pending, g.pendingBuf
 		g.pending, g.pendingBuf = nil, nil
-	} else if c.more && (c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f') {
+	} else if c.more && c.sendsImage() {
 		g.pending = c
 		g.pendingBuf = append([]byte(nil), payload...)
 		return
@@ -636,7 +710,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	}
 	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
-	consume := func() bool { return false }
+	consume := func(int) bool { return false }
 	switch c.medium {
 	case 'd':
 	case 'f', 't', 's':
@@ -656,7 +730,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
 	img, err := decodeImage(c, raw, s.imageLimit())
-	if err == nil && consume() {
+	if err == nil && consume(c.used) {
 		// The program made the object for this one image, so its bytes
 		// are paid for as if they had been written.
 		s.payWork(int64(len(raw)))
@@ -678,15 +752,18 @@ func (c *kittyCmd) rawSize(limit int64) (n int64, ok bool) {
 
 // decodeImage turns transmitted data into pixels. An image whose pixels,
 // as RGBA, would take more than limit bytes is refused before anything
-// its size depends on is allocated. It adds the work done to c.work.
+// its size depends on is allocated. It adds the work done to c.work, and
+// sets c.used to how many bytes of the data the image took.
 func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 	if c.compress == 'z' {
-		zr, err := zlib.NewReader(bytes.NewReader(raw))
+		sent := bytes.NewReader(raw)
+		zr, err := zlib.NewReader(sent)
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
 		}
-		// Neither format needs more than limit bytes of data, so a
-		// stream that inflates past it is refused, not cut short.
+		// Neither format needs more data than this, so a stream that
+		// inflates past it is refused, not cut short.
+		limit := min(limit, c.dataLimit(limit))
 		raw, err = io.ReadAll(io.LimitReader(zr, limit+1))
 		c.work += int64(len(raw))
 		if err != nil {
@@ -695,6 +772,7 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		if int64(len(raw)) > limit {
 			return nil, errImageTooLarge
 		}
+		c.used = int(sent.Size()) - sent.Len()
 	}
 
 	var pix *image.RGBA
@@ -717,9 +795,13 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
 			c.work += int64(cfg.Width) * int64(cfg.Height) * 8
 		}
-		im, err := png.Decode(bytes.NewReader(raw))
+		r := bytes.NewReader(raw)
+		im, err := png.Decode(r)
 		if err != nil {
 			return nil, fmt.Errorf("EBADPNG:%v", err)
+		}
+		if c.compress != 'z' {
+			c.used = len(raw) - r.Len()
 		}
 		if p, ok := im.(*image.RGBA); ok && p.Rect.Min == (image.Point{}) {
 			pix = p // an opaque PNG in colour: no second copy
@@ -737,6 +819,9 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		}
 		if len(raw) < c.w*c.h*bpp {
 			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))
+		}
+		if c.compress != 'z' {
+			c.used = c.w * c.h * bpp
 		}
 		pix = image.NewRGBA(image.Rect(0, 0, c.w, c.h))
 		c.work += int64(len(pix.Pix))
@@ -769,13 +854,13 @@ var shmDir = "/dev/shm"
 // object named in the payload. Program output chooses the name, and this
 // runs on the UI goroutine, so it must never block and never touch
 // anything but a regular file. consume removes a temp file or shm object;
-// the caller runs it once the data has decoded as an image, so output
-// can't be used to delete other programs' files. No more than limit bytes
-// are read.
+// the caller runs it once the data has decoded as an image, with how many
+// bytes of it that took, so output can't be used to delete other programs'
+// files. No more than limit bytes are read as data.
 //
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.
-func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func() bool, err error) {
+func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func(used int) bool, err error) {
 	if !fileMedium {
 		// Before anything looks at the path: on Windows \\server\share
 		// would make the system sign in to a server of the output's
@@ -784,7 +869,8 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	}
 	path := name
 	if c.medium == 's' {
-		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		// glibc keeps named semaphores there too, as sem.NAME.
+		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || strings.HasPrefix(name, "sem.") {
 			return nil, nil, fmt.Errorf("EINVAL:bad shared memory name")
 		}
 		path = filepath.Join(shmDir, name)
@@ -835,21 +921,50 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
 	}
 	data = data[:n]
-	consume = func() bool { return false }
+	consume = func(int) bool { return false }
 	switch c.medium {
 	case 's':
+		// Nearly any object holds the pixels of some small picture, so it
+		// must also have the size of this one (#358). One that stays is not
+		// paid for: a program that sends many gets EBUSY after a while.
+		page := int64(os.Getpagesize())
+		rest := st.Size() - int64(len(data))
+		if c.off != 0 || !ownFile(st) || rest < 0 || rest >= page {
+			break
+		}
+		tail := make([]byte, rest)
+		if _, err := io.ReadFull(f, tail); err != nil {
+			break
+		}
 		// Remove the name in the shared memory directory, as shm_unlink
-		// does, never what it resolved to: if the name was swapped for a
-		// link since the check above, only the link goes (#374).
-		consume = func() bool { return os.Remove(shmName) == nil }
+		// does, never what it resolved to (#374).
+		consume = func(used int) bool {
+			fits := int64(used) == st.Size() || st.Size()%page == 0 && st.Size()-int64(used) < page &&
+				allZero(data[used:]) && allZero(tail)
+			if !fits {
+				return false
+			}
+			// Decoding took a while: the name must still be this object's.
+			now, err := os.Lstat(shmName)
+			return err == nil && os.SameFile(now, st) && os.Remove(shmName) == nil
+		}
 	case 't':
 		// Only delete temp files that look like they were made for this
 		// protocol, as the kitty specification requires.
 		if strings.Contains(path, "tty-graphics-protocol") && inTempDir(path) {
-			consume = func() bool { return os.Remove(path) == nil }
+			consume = func(int) bool { return os.Remove(path) == nil }
 		}
 	}
 	return data, consume, nil
+}
+
+func allZero(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // inTempDir reports whether a resolved path is in a temporary directory.

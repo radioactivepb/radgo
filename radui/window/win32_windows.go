@@ -140,6 +140,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
+// GetMessageTime is when the message being handled was posted, in
+// milliseconds since the system started; radlib has no wrapper.
+var procGetMessageTime = win32.NewDLL("user32.dll").Proc("GetMessageTime")
+
 type winBackend struct {
 	app     *App
 	inst    win32.HINSTANCE
@@ -149,6 +153,7 @@ type winBackend struct {
 	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
+	clock   msClock // of scroll events
 
 	focus    *winWindow
 	keysDown []keyDown
@@ -386,6 +391,7 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+	ownerDown  bool // hidden by Windows while its owner is minimized
 
 	// Input methods (ime_windows.go), UI thread only.
 	ime   imeGate        // whether the input method is attached
@@ -442,7 +448,11 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if b.desk != nil {
 		b.desk.styleWindow(ww)
 	}
-	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
+	show := int32(win32.SW_SHOWNORMAL)
+	if o.Maximized {
+		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
+	}
+	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
@@ -490,6 +500,7 @@ func (ww *winWindow) syncState() {
 		Fullscreen: ww.fullscreen,
 		Minimized:  win32.IsIconic(ww.hwnd),
 	})
+	ww.w.setSuspended(win32.IsIconic(ww.hwnd) || ww.ownerDown)
 }
 
 // pos converts client pixels to logical coordinates.
@@ -545,6 +556,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.sync()
 		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
+	case wmShowWindow:
+		if down := winOwnerDown(ww.ownerDown, lp); down != ww.ownerDown {
+			ww.ownerDown = down
+			w.setSuspended(down || win32.IsIconic(h))
+		}
+		return 0, false // DefWindowProc hides or shows it
 	case win32.WM_ENTERSIZEMOVE:
 		if !ww.sizeMove {
 			ww.sizeMove = true
@@ -680,7 +697,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		p := win32.ScreenToClient(h, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
 		x, y := ww.pos(p.X, p.Y)
 		v := float64(d) / win32.WHEEL_DELTA
-		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods()}
+		t, _, _ := procGetMessageTime.Call() // of the message being handled
+		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods(), Time: b.clock.at(uint32(t))}
 		if msg == win32.WM_MOUSEWHEEL {
 			ev.DY = -v // the wheel turned away from the user scrolls up
 		} else {
@@ -861,29 +879,7 @@ func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
 	}
-	id := uint16(win32.IDC_ARROW)
-	switch ww.cursor {
-	case CursorText:
-		id = win32.IDC_IBEAM
-	case CursorPointer:
-		id = win32.IDC_HAND
-	case CursorCrosshair:
-		id = win32.IDC_CROSS
-	case CursorMove:
-		id = win32.IDC_SIZEALL
-	case CursorWait:
-		id = win32.IDC_WAIT
-	case CursorNotAllowed:
-		id = win32.IDC_NO
-	case CursorResizeEW:
-		id = win32.IDC_SIZEWE
-	case CursorResizeNS:
-		id = win32.IDC_SIZENS
-	case CursorResizeNESW:
-		id = win32.IDC_SIZENESW
-	case CursorResizeNWSE:
-		id = win32.IDC_SIZENWSE
-	}
+	id := cursorTable[resolveCursor(ww.cursor, func(c Cursor) bool { return cursorTable[c].idc != 0 })].idc
 	c, _ := win32.LoadCursor(0, win32.MakeIntResource(id))
 	b.cursors[ww.cursor] = c
 	return c

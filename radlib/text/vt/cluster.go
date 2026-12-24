@@ -45,7 +45,7 @@ func (s *Screen) ClusterText(r rune) string {
 		return string(r)
 	}
 	if isSized(r) {
-		if r%sizedIndex != 0 {
+		if r%sizedIndex != 0 || r == sizedPad {
 			return ""
 		}
 		return s.sizedKey(r).text
@@ -61,6 +61,9 @@ func (s *Screen) ClusterText(r rune) string {
 func (s *Screen) Base(r rune) rune {
 	if !IsCluster(r) {
 		return r
+	}
+	if r == sizedPad {
+		return ' '
 	}
 	if isSized(r) {
 		b, _ := utf8.DecodeRuneInString(s.sizedKey(r).text)
@@ -148,6 +151,9 @@ func (s *Screen) combine(r, mark rune) rune {
 // so a screen whose table is all in use scans its cells once per many
 // entries asked for, not once for each.
 func (s *Screen) refill(wait *int) {
+	if s.keepRefs {
+		return
+	}
 	if *wait > 0 {
 		*wait--
 		return

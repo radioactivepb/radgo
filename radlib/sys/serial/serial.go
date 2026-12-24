@@ -237,9 +237,9 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 // an error matching os.ErrClosed after Close.
 //
 // When the device goes away (a USB adapter unplugged), the platforms
-// differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF,
-// not wrapped, as io.Reader asks, so err == io.EOF holds; macOS does the
-// same on pseudo-terminals, and has not been run with an adapter. On
+// differ. On Linux and macOS Read returns 0 and a bare io.EOF, not
+// wrapped, as io.Reader asks, so err == io.EOF holds; on macOS this has
+// been run on pseudo-terminals only, not with an adapter. On
 // Windows there is no end of file: the driver fails the pending read, and
 // Read returns an error matching ErrPortLost. Either way, Close the port
 // and Open it again.

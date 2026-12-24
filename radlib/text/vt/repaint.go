@@ -73,6 +73,7 @@ type gridState struct {
 	lines           [][]Cell
 	cols, rows      int
 	top, bot        int
+	left, right     int
 	cur             cursor
 	tabs, dirty     []bool
 	shift, scrolled int
@@ -96,11 +97,12 @@ type savedPos struct {
 
 // grid returns the grid in use.
 func (s *Screen) grid() gridState {
-	return gridState{s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot, s.cur, s.tabs, s.dirty, s.shift, s.scrolled, s.lastAtEdge}
+	return gridState{s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot, s.left, s.right, s.cur, s.tabs, s.dirty, s.shift, s.scrolled, s.lastAtEdge}
 }
 
 func (s *Screen) setGrid(g gridState) {
 	s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot = g.hist, g.lines, g.cols, g.rows, g.top, g.bot
+	s.left, s.right = g.left, g.right
 	s.cur, s.tabs, s.dirty, s.shift, s.scrolled, s.lastAtEdge = g.cur, g.tabs, g.dirty, g.shift, g.scrolled, g.lastAtEdge
 }
 
@@ -199,7 +201,7 @@ func (s *Screen) newGrid(cols, rows int) {
 	cur.x, cur.y, cur.wrapNext = min(cur.x, cols-1), min(cur.y, rows-1), false
 	g := gridState{
 		hist: history{limit: s.hist.limit, total: s.hist.total},
-		cols: cols, rows: rows, bot: rows - 1, cur: cur, dirty: make([]bool, rows),
+		cols: cols, rows: rows, bot: rows - 1, right: cols - 1, cur: cur, dirty: make([]bool, rows),
 	}
 	for range rows {
 		g.lines = append(g.lines, blankLine(cols, Style{}))
@@ -345,6 +347,7 @@ func (s *Screen) takeRepaint() {
 	s.dirty = make([]bool, r.rows)
 	s.shellEditing = editing
 	s.primary.lines = live.lines
+	s.left, s.right = live.left, live.right
 	s.cur, s.top, s.bot, s.lastAtEdge = live.cur, live.top, live.bot, live.lastAtEdge
 	s.markAllDirty()
 	for _, p := range r.pos.track {
@@ -369,6 +372,7 @@ func (s *Screen) sameLookup(live gridState, top Pos) bool {
 		return false
 	}
 	g := l.grid
+	g.left, g.right = live.left, live.right
 	g.lines, g.cur, g.top, g.bot, g.lastAtEdge = live.lines, live.cur, live.top, live.bot, live.lastAtEdge
 	s.setGrid(g)
 	s.setPositions(&l.pos)
@@ -454,7 +458,7 @@ func (s *Screen) restorePositions() {
 // Text without its blanks: a pseudo console adds and drops blanks and row
 // ends where it rewraps, but not characters.
 
-func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' }
+func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' && c.Rune != sizedPad }
 
 func textless(l []Cell) bool {
 	for _, c := range l {

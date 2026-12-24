@@ -1,12 +1,12 @@
 package vt
 
-// collectRefs frees the cluster, sized text and link ids no cell refers to: on either
-// screen, in the history (see history.stored), in the line kept for the shell, in what a
-// repaint keeps (see repaint), or (for links) in a saved or current
-// cursor. Freed ids go back to their table's free
-// list. It runs only when a table is full (see refill); if it frees less
-// than an eighth of a table, that table waits for an eighth of its size
-// in misses before the next collection.
+// collectRefs frees the cluster, sized text and link ids no cell refers to:
+// on either screen, in the history (see history.stored), in the line kept
+// for the shell, in what a repaint keeps (see repaint), or (for links) in a
+// saved or current cursor. Freed ids go back to their table's free list. It
+// runs only when a table is full (see refill); if it frees less than an
+// eighth of a table, that table waits for an eighth of its size in misses
+// before the next collection.
 func (s *Screen) collectRefs() {
 	ct, lt := &s.clusters, &s.links
 	usedC := make([]bool, len(ct.text))

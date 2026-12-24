@@ -114,6 +114,44 @@ func TestTitleBarWithoutCustomTitleBar(t *testing.T) {
 	}
 }
 
+// The bar becomes an ordinary row and a title bar again with the window's
+// decorations, by the TitleBarEvent alone.
+func TestTitleBarFollowsDecorations(t *testing.T) {
+	app := titleBarX11App(t)
+	w, err := app.NewWindow(window.Options{Title: "T", Width: 300, Height: 200, CustomTitleBar: true, Undecorated: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	bar := NewTitleBar(NewLabel("Notes"))
+	r.SetContent(Column(bar, NewLabel("body")))
+	var seen []bool
+	r.OnEvent = func(ev window.Event) {
+		if e, ok := ev.(window.TitleBarEvent); ok {
+			seen = append(seen, e.Custom)
+		}
+	}
+	check := func(what string, custom bool) {
+		t.Helper()
+		for ev := range app.PollTimeout(0) {
+			r.Handle(ev)
+		}
+		r.Layout()
+		// The areas may stay while they count for nothing.
+		if bar.buttons.Hidden() == custom || custom && len(w.TitleBarAreas()) == 0 {
+			t.Errorf("%s: buttons hidden %v, areas %v", what, bar.buttons.Hidden(), w.TitleBarAreas())
+		}
+	}
+	check("opened without", false)
+	w.SetDecorations(true)
+	check("on", true)
+	w.SetDecorations(false)
+	check("off", false)
+	if len(seen) != 2 || !seen[0] || seen[1] {
+		t.Errorf("OnEvent got %v, want on and off", seen)
+	}
+}
+
 // A layer drawn inside the window over the bar (a toast, an in-window
 // dialog or menu) is a client area after the bar's own, so presses on
 // it reach it; it leaves the areas when popped, and a layer away from

@@ -1,6 +1,9 @@
 package vt
 
-import "unicode/utf8"
+import (
+	"bytes"
+	"unicode/utf8"
+)
 
 // handler receives decoded actions from the parser.
 type handler interface {
@@ -303,6 +306,7 @@ func (ps *parser) csiByte(b byte) {
 const (
 	// An OSC is usually tiny, but OSC 52 carries clipboard text. One that
 	// grows past this is dropped whole: half a clipboard is worse than none.
+	// One with an iTerm2 image may be as long as maxStr.
 	maxOSC = 8 << 20
 	// A DCS or APC (an image) can be large. One that grows past this is
 	// dropped whole too: a cut-off image or query means nothing. It is
@@ -316,6 +320,9 @@ const (
 	keepOSC = 64 << 10
 	keepStr = 1 << 20
 )
+
+// itermFilePrefix starts an OSC with an iTerm2 image in it.
+var itermFilePrefix = []byte("1337;File=")
 
 // release drops the string buffers if a big string grew them. The
 // handlers copy what they keep, so nothing refers to them.
@@ -388,10 +395,12 @@ func (ps *parser) stringByte(b byte) {
 				// each user of the string cleans it for its own needs.
 				return
 			}
-			if len(ps.osc) < maxOSC {
+			switch {
+			case ps.oscOver:
+			case len(ps.osc) < maxOSC || len(ps.osc) < maxStr && bytes.HasPrefix(ps.osc, itermFilePrefix):
 				ps.osc = append(ps.osc, b)
-			} else {
-				ps.oscOver = true
+			default:
+				ps.oscOver, ps.osc = true, nil
 			}
 		case stDCS, stAPC:
 			ps.addStr([]byte{b})

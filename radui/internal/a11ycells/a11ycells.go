@@ -3,7 +3,7 @@
 // rows just out of view, without an exported API on either side (radgo
 // #65, #249). UI Automation's grid patterns need cells, and VoiceOver
 // reads a table by them; its cursor goes from row to row, so it needs the
-// next one before that shows. What Orca reads from a table with cells has
+// next one before that shows, also of a list whose rows are widgets (#272). What Orca reads from a table with cells has
 // not been checked, so on Linux Want stays nil: a row is one node there.
 //
 // The package has no platform code and builds everywhere.

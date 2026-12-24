@@ -83,6 +83,8 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, on GitHub's runners.
 
+With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorations take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is new in 0.6 and experimental: checked with KWin 5.27, Mutter 46, Weston 13 and, on X11, Openbox, all without a screen.
+
 ### Translucent windows
 
 A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can. All of this is for Wayland so far. Experimental: checked against a fake compositor and with KWin 5.27 without a screen.
@@ -246,7 +248,9 @@ func main() {
   - [func ParseKey(name string) (Key, bool)](<#ParseKey>)
   - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e KeyEvent) NavKey() Key](<#KeyEvent.NavKey>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
+- [type KeyLayout](<#KeyLayout>)
 - [type MenuEvent](<#MenuEvent>)
   - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
@@ -298,6 +302,8 @@ func main() {
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
 - [type TitleBarArea](<#TitleBarArea>)
+- [type TitleBarEvent](<#TitleBarEvent>)
+  - [func (e TitleBarEvent) Target() \*Window](<#TitleBarEvent.Target>)
 - [type TitleBarPart](<#TitleBarPart>)
 - [type TouchEvent](<#TouchEvent>)
   - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
@@ -315,6 +321,7 @@ func main() {
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
   - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
+  - [func (w \*Window) Decorations() bool](<#Window.Decorations>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
   - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
   - [func (w \*Window) Focused() bool](<#Window.Focused>)
@@ -350,6 +357,7 @@ func main() {
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
+  - [func (w \*Window) SetDecorations(on bool) bool](<#Window.SetDecorations>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
   - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
   - [func (w \*Window) SetKeepAbove(on bool) bool](<#Window.SetKeepAbove>)
@@ -1614,7 +1622,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard; on Windows the layout itself names it by a Latin letter.
 
 ```go
 type Key uint16
@@ -1808,7 +1816,8 @@ type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
     Window *Window
     // Key is the logical key for the current layout (what is printed on
-    // the key), or KeyUnknown.
+    // the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+    // Lock on and off alike; NavKey says when it navigates.
     Key Key
     // Code is the platform's physical key code (evdev code on Linux,
     // virtual key code on macOS, scan code on Windows with 0x100 added
@@ -1817,8 +1826,26 @@ type KeyEvent struct {
     Pressed bool // false for a release
     Repeat  bool // a press repeated while the key is held
     Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+    // Layout is what the key means on the active layout beyond Key, for
+    // programs such as terminals. A made-up event may leave it zero.
+    //
+    // Experimental: new in 0.6.
+    Layout KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (KeyEvent) NavKey
+
+```go
+func (e KeyEvent) NavKey() Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for: KeyHome for KeyKP7, Up for 8, Page Up for 9, Left for 4, Right for 6, End for 1, Down for 2, Page Down for 3, Insert for 0 and Delete for the decimal key. For any other key, KeyKP5 included, and for a keypad key that types instead, it returns e.Key.
+
+A keypad key navigates with Num Lock off, and with Shift while Num Lock is on; that Shift only chose the key, so leave it out of e.Mods then. A press whose Layout is known navigates exactly when it types nothing (Layout.Typed is 0), as some layouts type a character even with Num Lock off or with Shift. A release has no Typed, so Mods alone decide for it, whatever its press did. The keypad of macOS has no Num Lock and always types: there NavKey returns e.Key.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Target"></a>
 ### func (KeyEvent) Target
@@ -1828,6 +1855,41 @@ func (e KeyEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="KeyLayout"></a>
+## type KeyLayout
+
+KeyLayout says what a key means on the active keyboard layout, beyond KeyEvent.Key, which has names for the keys of a US keyboard only. Most programs need none of it: text comes as TextEvents, and shortcuts are matched with Shortcut. It is for programs that tell another one about keys, such as terminals.
+
+A character is 0 where the key types none: a navigation or modifier key, a dead key, or a key that types more than one character.
+
+Experimental: new in 0.6.
+
+```go
+type KeyLayout struct {
+    // Position is the key that is in this place on a US keyboard, whatever
+    // the layout: the key right of P is KeyLeftBracket, also where it
+    // types "ü".
+    Position Key
+    // Plain is the character the key types with no modifier held, and
+    // Shifted the one it types with Shift alone. Of the lock keys, Num
+    // Lock counts and Caps Lock does not.
+    Plain, Shifted rune
+    // Typed is, for a press, the character the key types with the
+    // modifiers held now, leaving out those that make it a shortcut (Ctrl,
+    // Alt and Super, unless the layout chooses characters with them, as
+    // AltGr and the Mac's Option do). It is also set when no TextEvent
+    // follows: Alt with the French layout's 0 key gives "à". Dead keys
+    // pressed before play no part. It is 0 for a release.
+    Typed rune
+    // Consumed is, for a press, the modifiers in Mods that the layout used
+    // up for Typed: without one of them the key would type something else.
+    // Shift is consumed with a letter, but not with Home. AltGr, which
+    // Mods has only on Windows (as Ctrl and Alt), is consumed there when
+    // it types a character. It is 0 for a release.
+    Consumed Mods
+}
+```
 
 <a name="MenuEvent"></a>
 ## type MenuEvent
@@ -2122,6 +2184,20 @@ type Options struct {
     // traffic-light buttons and moves the window only from the drag
     // areas. It is ignored for popups.
     CustomTitleBar bool
+    // PreferSystemTitleBar, with CustomTitleBar, has the app draw the title
+    // bar only where the desktop draws none for it: under GNOME on Wayland,
+    // for example. On X11, Windows and macOS, and on Wayland under KDE and
+    // others with xdg-decoration, the window then has the system's title
+    // bar. Window.CustomTitleBar says which it is, right from the start, and
+    // a TitleBarEvent when it changes. Ignored without CustomTitleBar.
+    //
+    // Experimental: new in 0.6.
+    PreferSystemTitleBar bool
+    // Undecorated opens the window without a title bar and border; see
+    // Window.SetDecorations, which changes it later.
+    //
+    // Experimental: new in 0.6.
+    Undecorated bool
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
     // PenEvent), for apps that handle TouchEvent and PenEvent
@@ -2860,6 +2936,31 @@ type TitleBarArea struct {
 }
 ```
 
+<a name="TitleBarEvent"></a>
+## type TitleBarEvent
+
+TitleBarEvent reports that the app has to draw the title bar from now on, or no longer: Window.CustomTitleBar has changed. That happens with SetDecorations and, in a window with Options.PreferSystemTitleBar, when the desktop takes the title bar over or gives it up. Package widget's TitleBar follows it.
+
+Experimental: new in 0.6.
+
+```go
+type TitleBarEvent struct {
+    // Window is the window the event concerns; Custom is what its
+    // CustomTitleBar reports now.
+    Window *Window
+    Custom bool
+}
+```
+
+<a name="TitleBarEvent.Target"></a>
+### func (TitleBarEvent) Target
+
+```go
+func (e TitleBarEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
 <a name="TitleBarPart"></a>
 ## type TitleBarPart
 
@@ -3127,7 +3228,18 @@ Closed reports whether the window has been closed and destroyed.
 func (w *Window) CustomTitleBar() bool
 ```
 
-CustomTitleBar reports whether the window was opened with Options.CustomTitleBar.
+CustomTitleBar reports whether the app draws the window's title bar: it was opened with Options.CustomTitleBar, and neither has the desktop a title bar for it that Options.PreferSystemTitleBar prefers, nor is it without decorations (SetDecorations). A TitleBarEvent reports a change.
+
+<a name="Window.Decorations"></a>
+### func (\*Window) Decorations
+
+```go
+func (w *Window) Decorations() bool
+```
+
+Decorations reports whether the window is to have a title bar and border: what Options.Undecorated or the last SetDecorations said. It is false for a popup.
+
+Experimental: new in 0.6.
 
 <a name="Window.DisableTextInput"></a>
 ### func (\*Window) DisableTextInput
@@ -3697,6 +3809,21 @@ func (w *Window) SetCursor(c Cursor)
 
 SetCursor changes the pointer image while it is over the window: a standard Cursor, or one made with App.NewCursor (a cursor released with App.ReleaseCursor shows as CursorDefault).
 
+<a name="Window.SetDecorations"></a>
+### func (\*Window) SetDecorations
+
+```go
+func (w *Window) SetDecorations(on bool) bool
+```
+
+SetDecorations takes the window's title bar and border away, or puts them back, while it is open; Options.Undecorated opens it without. Without decorations nobody draws a title bar, so CustomTitleBar is false, and the window has no edges to resize it by; what the desktop itself has for moving and resizing, such as dragging with the Super key held, still works.
+
+The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
+
+It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+
+Experimental: new in 0.6.
+
 <a name="Window.SetFullscreen"></a>
 ### func (\*Window) SetFullscreen
 
@@ -3858,7 +3985,7 @@ SetTitle changes the window title.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 ```
 
-SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
+SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
 
 <a name="Window.SetTranslucent"></a>
 ### func (\*Window) SetTranslucent

@@ -187,16 +187,18 @@ func winLayout(hkl uintptr, vk, code uint32, key Key, held Mods) KeyLayout {
 		// Ctrl and Alt together choose characters (AltGr), either alone
 		// does not.
 		if m.Has(ModCtrl | ModAlt) {
-			if r := winChar(vk, code, m, hkl); r >= 0x20 {
+			if r, dead := winChar(vk, code, m, hkl); dead || r >= 0x20 {
 				return r
 			}
 		}
-		return winChar(vk, code, m&^(ModCtrl|ModAlt), hkl)
+		r, _ := winChar(vk, code, m&^(ModCtrl|ModAlt), hkl)
+		return r
 	})
 }
 
-// winChar returns the character a key types with modifiers m, or 0.
-func winChar(vk, scan uint32, m Mods, hkl uintptr) rune {
+// winChar returns the character a key types with modifiers m, or 0, and
+// whether it is a dead key.
+func winChar(vk, scan uint32, m Mods, hkl uintptr) (r rune, dead bool) {
 	var state [256]byte
 	if m.Has(ModShift) {
 		state[win32.VK_SHIFT] = 0x80
@@ -212,11 +214,11 @@ func winChar(vk, scan uint32, m Mods, hkl uintptr) rune {
 	}
 	var buf [8]uint16
 	n := win32.ToUnicodeEx(vk, scan&0xFF, &state, buf[:], win32.TOUNICODE_KEEP_STATE, hkl)
-	if n < 1 || n > 2 { // nothing, or a dead key (-1)
-		return 0
+	if n < 1 || n > 2 {
+		return 0, n < 0
 	}
 	if r := utf16.Decode(buf[:n]); len(r) == 1 {
-		return r[0]
+		return r[0], false
 	}
-	return 0
+	return 0, false
 }

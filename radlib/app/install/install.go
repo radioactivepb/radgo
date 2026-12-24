@@ -62,7 +62,9 @@ type Options struct {
 	// (Linux: ~/.local/share/<ID>; Windows:
 	// %LOCALAPPDATA%\Programs\<Name>). It must be absolute and must not
 	// be a root, the home folder, a standard folder (Documents,
-	// ~/.config, ...) or a folder that holds one.
+	// ~/.config, ...) or a folder that holds one. On Windows it, and the
+	// default folder, must be on a local drive: where the default is on a
+	// share, set Dir.
 	Dir string
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.

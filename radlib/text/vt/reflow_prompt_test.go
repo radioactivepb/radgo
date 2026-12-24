@@ -2,6 +2,7 @@ package vt
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -184,5 +185,100 @@ func TestReflowBashLineDrawnForAnotherWidth(t *testing.T) {
 	feed(s, "\r\x1b[K"+end)
 	if got, want := strings.Join(logicalLines(s), "\n"), top+"\n"+end; got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A job printed at the prompt in a window one row high, which is then made
+// taller twice with nothing written in between: the prompt's row comes back
+// from the history at the first, and is kept with the job's row at the
+// second, which gets back what the first cut off it. Also with older lines
+// that each new width numbers anew, and that fall out of a short history
+// (#308).
+func TestReflowKeepsPromptRowPulledFromHistory(t *testing.T) {
+	older := strings.Repeat("an older line that wraps when narrow\r\n", 6)
+	for _, c := range []struct {
+		name, prompt string
+		zsh          bool
+	}{
+		{"133 marks", "\x1b[?2004h\x1b]133;A\a$ cmd\r\n", false},
+		{"zsh without marks", "\x1b[J$ cmd\x1b[?2004h\r\n", true},
+	} {
+		for _, job := range []string{"JOB", "JOBJOBJOBJOB", "JOB45"} {
+			for _, back := range []int{3, 8, 100} {
+				s := NewScreen(20, 1, &Options{Scrollback: back})
+				s.SetEraseStartsPrompt(c.zsh)
+				s.Write([]byte(older + c.prompt + job))
+				s.SetShellEditing(true)
+				for _, size := range [][2]int{{5, 2}, {20, 3}, {5, 4}, {20, 5}} {
+					s.Resize(size[0], size[1])
+					got := logicalLines(s)
+					i := slices.Index(got, "$ cmd")
+					// Narrow, the job's row is cut until it is widened.
+					want := job[:min(len(job), size[0])]
+					if i < 0 || i+1 >= len(got) || !strings.HasPrefix(got[i+1], want) {
+						t.Errorf("%s, %q, %d lines of history, %v: got %q", c.name, job, back, size, got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Rows of a job's output that a Resize cut at the prompt, and that the
+// shell does not draw again, are whole after whatever sizes follow: ones
+// too low to hold them all, and ones taken as the shell redraws, which
+// cuts the history's own rows too (#308).
+func TestReflowCutRowsSurviveLaterSizes(t *testing.T) {
+	const job = "JOB-ABCDEFGHIJKLMN"
+	for _, c := range []struct {
+		name  string
+		rows  int
+		sizes [][2]int
+		// redraw is the size taken as the shell draws again, after them.
+		redraw [2]int
+	}{
+		{"low windows", 4, [][2]int{{10, 1}, {20, 1}, {20, 6}}, [2]int{}},
+		{"redraw wider", 4, [][2]int{{10, 4}}, [2]int{30, 4}},
+		{"redraw lower", 4, [][2]int{{10, 4}}, [2]int{10, 2}},
+		{"redraw at the same size", 4, [][2]int{{10, 4}}, [2]int{10, 4}},
+		{"redraw from one row", 4, [][2]int{{10, 1}}, [2]int{30, 4}},
+	} {
+		s := NewScreen(20, c.rows, &Options{Scrollback: 100})
+		s.PtySized(20)
+		s.Write([]byte("\x1b[?2004h\x1b]133;A\a$ cmd\r\n" + job + "\r\n"))
+		s.SetShellEditing(true)
+		for _, size := range c.sizes {
+			s.Resize(size[0], size[1])
+			s.PtySized(size[0])
+		}
+		if w := c.redraw[0]; w > 0 {
+			s.ResizeAtRedraw(w, c.redraw[1])
+			s.Write([]byte("\r\x1b[K$ "))
+			s.PtySized(w)
+			s.SettleRedraw()
+		}
+		s.Resize(20, 6)
+		if got := logicalLines(s); !slices.Contains(got, job) {
+			t.Errorf("%s: got %q", c.name, got)
+		}
+	}
+}
+
+// Cut rows that start in the middle of a line in the history are laid out
+// with the start of that line: the lines before it, which wait to be laid
+// out at the new width, must end at the end of one. Reading them crashed
+// (#308).
+func TestReflowCutRowsFromTheMiddleOfALine(t *testing.T) {
+	s := NewScreen(17, 2, &Options{Scrollback: 20})
+	s.Write([]byte("\n"))
+	s.SetShellEditing(true)
+	s.Resize(7, 3)
+	s.Write([]byte("\x1b[A" + strings.Repeat("x", 32) + "\x1b[2J"))
+	s.ResizeAtRedraw(5, 4)
+	s.Write([]byte("\n\x1b]133;A\a"))
+	s.FinishResize()
+	got := strings.Join(logicalLines(s), "")
+	if n := strings.Count(got, "x"); n == 0 {
+		t.Errorf("got %q", logicalLines(s))
 	}
 }

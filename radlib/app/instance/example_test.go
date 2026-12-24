@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/app/instance"
 )
@@ -30,7 +31,9 @@ func Example() {
 
 // A command-line remote control: ask the running app a question.
 func ExampleCall() {
-	reply, err := instance.Call(context.Background(), "org.example.App", nil,
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	reply, err := instance.Call(ctx, "org.example.App", nil,
 		instance.Message{Data: []byte("status")})
 	if errors.Is(err, instance.ErrNotRunning) {
 		fmt.Println("not running")

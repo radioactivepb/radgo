@@ -341,7 +341,7 @@ var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 var ErrMalformed = errors.New("pdf: malformed file")
 ```
 
-<a name="ErrNotEmbeddable"></a>ErrNotEmbeddable is returned by LoadFont for fonts whose license flags forbid embedding.
+<a name="ErrNotEmbeddable"></a>ErrNotEmbeddable is returned, possibly wrapped, by LoadFont and AddFont for fonts whose license flags (fsType in the OS/2 table) do not let a Writer embed them: restricted license embedding, no subsetting (a Writer only embeds subsets) or bitmap embedding only (a Writer embeds outlines). Test for it with errors.Is.
 
 ```go
 var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
@@ -1017,7 +1017,7 @@ Info is a document's metadata, shown by viewers in document properties.
 type Info struct {
     Title, Author, Subject, Keywords string
     Creator                          string    // the application that made the content
-    Producer                         string    // the library that wrote the PDF; default "radlib-go doc/pdf"
+    Producer                         string    // the library that wrote the PDF; default "radgo doc/pdf"
     Created                          time.Time // zero means now
 }
 ```
@@ -2068,7 +2068,9 @@ page 1: "Quarterly report\n\nSee example.com"
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error)
 ```
 
-AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. A variable font's instance other than the default one (see sfnt.Font.Instance) cannot be embedded yet, because sfnt's subsets hold the default instance's outlines: the error wraps errors.ErrUnsupported.
+AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. An instance of a variable TrueType font (see sfnt.Font.Instance) is embedded as a font of its own with the instance's outlines and widths; an instance of a font with CFF outlines cannot be, and the error wraps errors.ErrUnsupported.
+
+The font's own license flags, fsType in its OS/2 table, are honoured, and a refusal wraps ErrNotEmbeddable. A font is refused if its only usage permission is restricted license embedding (where it also grants preview and print or editable embedding, that wins), or if it forbids subsetting or allows only its bitmaps to be embedded. A font without an OS/2 table is accepted.
 
 <a name="Writer.AddOutline"></a>
 ### func (\*Writer) AddOutline
@@ -2202,7 +2204,7 @@ JPEG stores a JPEG file as is (the PDF DCTDecode filter), which keeps it small a
 func (w *Writer) LoadFont(data []byte) (*Font, error)
 ```
 
-LoadFont loads a TrueType or OpenType font (the first font of a collection) for embedding. Only the glyphs drawn are embedded. A font with CFF2 outlines (a variable OpenType font) cannot be embedded yet: the error wraps errors.ErrUnsupported.
+LoadFont loads a TrueType or OpenType font (the first font of a collection) for embedding. Only the glyphs drawn are embedded. A font with CFF2 outlines (a variable OpenType font) cannot be embedded yet: the error wraps errors.ErrUnsupported. A font whose license does not allow embedding is refused with an error wrapping ErrNotEmbeddable.
 
 <details><summary>Example</summary>
 <p>

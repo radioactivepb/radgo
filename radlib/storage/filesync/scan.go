@@ -50,6 +50,7 @@ type scanned struct {
 	files int      // files that take part in the sync
 	temps []string // our unfinished copies
 	held  []string // our files and folders moved aside
+	marks []string // our markers, less the name's first part
 }
 
 // scan lists one side.
@@ -100,10 +101,19 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				continue // "._." is for the drive's top folder
 			}
 			if rest, ours := strings.CutPrefix(owner, reserved+r.s.st.pair+"-"); mine && sidecar && ours && n.kind == kindFile &&
-				(strings.HasPrefix(rest, "t") || strings.HasPrefix(rest, "h")) {
+				(strings.HasPrefix(rest, "t") || strings.HasPrefix(rest, "h") || strings.HasPrefix(rest, "m")) {
 				// macOS did not take it along when the file got its name. It
 				// holds no content, and it would stay for ever.
 				out.temps = append(out.temps, p)
+				continue
+			}
+			if isMarkFile(n) {
+				// That of another pair does not matter here. Below the top it
+				// comes from a folder that was copied to there, as a rule, and
+				// goes with it: see executor.rmdir.
+				if pair, id, ok := cutMark(n.name); ok && pair == r.s.st.pair && j.it == out.root {
+					out.marks = append(out.marks, id)
+				}
 				continue
 			}
 			if entries++; entries > r.s.opt.MaxEntries {
@@ -158,8 +168,7 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				it.blocked = true
 				if err := t.checkName(n.name); err != nil && !isHeld(n.err) {
 					// Windows lists files named "aux" or "a." that other
-					// systems or programs made, but does not open them. It
-					// does open "nul.txt", unless somebody holds it.
+					// systems or programs made, but does not open them.
 					it.rule = true
 					r.skip(side, p, err)
 				} else if n.err != nil && !errors.Is(n.err, fs.ErrNotExist) {
@@ -171,6 +180,25 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 		}
 	}
 	return out, nil
+}
+
+// at returns what is at p, or nil, and whether p is hidden because something
+// cannot be read. Unlike find, it sees what is left alone by rule: a link at
+// p says that the file is gone.
+func (s *scanned) at(p string) (it *item, hidden bool) {
+	it = s.root
+	for more := true; more && it != nil; {
+		if it.blocked && !it.rule {
+			return nil, true
+		}
+		var name string
+		name, p, more = strings.Cut(p, "/")
+		it = it.kids[name]
+	}
+	if it != nil && it.blocked && !it.rule {
+		return nil, true
+	}
+	return it, false
 }
 
 // probe finds out what a name that is not in side's listing of dir is on

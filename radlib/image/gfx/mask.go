@@ -1,6 +1,7 @@
 package gfx
 
 import (
+	"encoding/binary"
 	"image"
 	"math"
 )
@@ -156,7 +157,7 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 		pix = make([]uint8, n)
 	} else {
 		pix = pix[:n]
-		clear(pix) // render writes only the inked run of each row
+		clear(pix) // render writes only the covered spans of each row
 	}
 	*dst = Mask{Pix: pix, Stride: box.Dx(), W: box.Dx(), H: box.Dy(), X: box.Min.X, Y: box.Min.Y}
 	z.r.reset(frame, box)
@@ -165,6 +166,111 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 	}
 	z.r.render(nil, p.Rule, maskPainter{dst})
 	return dst
+}
+
+// Runs rasterizes a fill of p as a Surface does, but calls f with the
+// coverage as it is found instead of painting it. It is for canvases that
+// paint elsewhere, such as on a GPU, and treat the inside of a shape and
+// its edges differently.
+//
+// m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels
+// of the whole target and clip the part to paint, such as the damaged
+// area. The coverages are exactly those with which a Surface that has
+// these bounds fills p under this clip rectangle, so a pixel does not
+// depend on clip. Under other bounds, and from RasterizeClip, it can
+// differ by float rounding when p reaches out of them: by a level, or more
+// for coordinates in the trillions. Without antialiasing a
+// Surface fills the pixels with a coverage of 128 or more. There is no
+// limit on the size of p; scratch memory grows with the width of its part
+// inside bounds times the height of its part inside clip.
+//
+// Each call of f describes the pixels x0 to x1-1 of row y. A nil cov means
+// that p covers all of them fully; otherwise cov holds the coverage of
+// each, from 1 to 254. Runs are as long as they can be and come top to
+// bottom and left to right; pixels without coverage are left out. cov is
+// valid only until f returns, and f must neither change it nor use z.
+//
+// The result is false if p has no area at all, not even outside of clip,
+// such as a path of moves. A Surface then paints nothing, also in the blend
+// modes that clear what a shape doesn't cover.
+//
+// Runs allocates nothing once z's buffers have grown.
+//
+// Experimental: new in 0.5.
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
+	if p == nil || p.Empty() {
+		return false
+	}
+	if !(tol > 0) { // NaN too, as in Surface.tol
+		tol = DefaultTolerance
+	}
+	z.polys = p.flattenInto(z.polys, m, tol)
+	return z.r.runs(z.polys, p.Rule, bounds, clip, f)
+}
+
+// StrokeRuns is Runs for the outline that Surface.Stroke paints along p
+// with style st. Unlike Runs it allocates, to build the outline.
+//
+// Experimental: new in 0.5.
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
+	if p == nil || p.Empty() {
+		return false
+	}
+	if !(tol > 0) { // NaN too, as in Surface.tol
+		tol = DefaultTolerance
+	}
+	return z.r.runs(strokeOutline(p, st, m, tol), NonZero, bounds, clip, f)
+}
+
+// runs rasterizes device polygons in the frame Surface.fillPolys uses. It
+// reports whether there are any.
+func (r *rasterizer) runs(polys []polyline, rule FillRule, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
+	box, ok := polyBounds(polys)
+	if !ok {
+		return false
+	}
+	frame := box.Intersect(bounds)
+	vis := frame.Intersect(clip)
+	if vis.Empty() {
+		return true
+	}
+	r.reset(frame, vis)
+	for _, pl := range polys {
+		r.addPoly(pl.pts)
+	}
+	r.render(nil, rule, runPainter{f})
+	return true
+}
+
+// runPainter hands coverage to a function as runs (see Rasterizer.Runs).
+type runPainter struct {
+	f func(y, x0, x1 int, cov []uint8)
+}
+
+func (p runPainter) span(_ *Surface, x, y int, cov []uint8) {
+	for i := 0; i < len(cov); {
+		j := i + 1
+		switch cov[i] {
+		case 0:
+			for j < len(cov) && cov[j] == 0 {
+				j++
+			}
+		case 255:
+			for j+8 <= len(cov) && binary.LittleEndian.Uint64(cov[j:]) == math.MaxUint64 {
+				j += 8
+			}
+			for j < len(cov) && cov[j] == 255 {
+				j++
+			}
+			p.f(y, x+i, x+j, nil)
+		default:
+			for j < len(cov) && cov[j] != 0 && cov[j] != 255 {
+				j++
+			}
+			p.f(y, x+i, x+j, cov[i:j:j])
+		}
+		i = j
+	}
 }
 
 // maskPainter stores coverage into a mask.

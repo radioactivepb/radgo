@@ -32,7 +32,11 @@ func Inspect(w Widget) WidgetInfo {
 	if r == nil {
 		return info
 	}
-	n, c := r.describeAccess(w, b.WindowRect(), 0)
+	top := w
+	for p := top.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+		top = p
+	}
+	n, c := r.describeAccess(w, b.WindowRect(), r.accessView(top), 0)
 	if !c.labelsChild {
 		if b.accBusy && n.Role == a11y.RoleNone {
 			n.Role = a11y.RoleGroup // as AccessTree: a busy container gets a node

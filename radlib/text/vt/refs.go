@@ -1,7 +1,7 @@
 package vt
 
 // collectRefs frees the cluster and link ids no cell refers to: on either
-// screen, in the history, in the line kept for the shell, in what a
+// screen, in the history (see history.stored), in the line kept for the shell, in what a
 // repaint keeps (see repaint), or (for links) in a saved or current
 // cursor. Freed ids go back to their table's free
 // list. It runs only when a table is full (see refill); if it frees less
@@ -43,17 +43,14 @@ func (s *Screen) collectRefs() {
 	markLink(s.cur.link)
 	markRune(s.lastCell)
 	markRune(s.lastRune)
-	for i := 0; i < s.hist.n; i++ {
-		s.hist.line(i).eachRef(markRune, markLink)
-	}
+	markStored := func(cl *cline) { cl.eachRef(markRune, markLink) }
+	s.hist.stored(markStored)
 	if r := &s.rep; r.on {
 		markLines(r.other.lines)
 		markLines(r.own)
 		markLink(r.other.cur.link)
 		markLink(r.pos.saved.link)
-		for i := range r.other.hist.n {
-			r.other.hist.line(i).eachRef(markRune, markLink)
-		}
+		r.other.hist.stored(markStored)
 	}
 	if c := s.hist.cache; c != nil {
 		for i := range c {

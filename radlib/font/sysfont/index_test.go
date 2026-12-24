@@ -99,6 +99,37 @@ func TestIndexMatch(t *testing.T) {
 	}
 }
 
+func TestIndexMatchText(t *testing.T) {
+	_, fonts := coverageFonts(t)
+	x := NewIndex(fonts, nil)
+	for _, c := range []struct {
+		text     string
+		families []string
+		want     string // "" for no font
+	}{
+		{"ﬁ", []string{"Inter"}, "Cantarell"},
+		{"AV", []string{"Inter"}, "Inter"},
+		{"Aﬁ", []string{"Inter", "DejaVu Sans"}, "DejaVu Sans"}, // Inter has only the A
+		{"Kﬁ", []string{"DejaVu Sans"}, ""},                     // each in a font, no font with both
+		{"b", nil, ""},
+		{"", []string{"Inter"}, "Inter"},
+		{"", nil, fonts[0].Family},
+	} {
+		f, ok := x.MatchText(c.text, c.families, 400, false)
+		if f.Family != c.want || ok != (c.want != "") {
+			t.Errorf("MatchText(%q, %q) = %q %v, want %q", c.text, c.families, f.Family, ok, c.want)
+		}
+	}
+	for _, r := range []rune{-1, 0xD800, 0x110000} { // not U+FFFD, which DejaVu Sans has
+		if f, ok := x.Match(r, nil, 400, false); ok {
+			t.Errorf("Match(%#x) = %q", r, f.Family)
+		}
+	}
+	if _, ok := NewIndex(nil, nil).MatchText("", nil, 400, false); ok {
+		t.Error("a font from no fonts")
+	}
+}
+
 func TestIndexCacheBound(t *testing.T) {
 	_, fonts := coverageFonts(t)
 	c := NewIndex(fonts, nil)

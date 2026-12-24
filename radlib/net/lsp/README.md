@@ -41,7 +41,7 @@ The server is untrusted, but what it runs is not held back: a language server ma
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, watching files (FilesChanged tells the server of the program's own changes), dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -63,6 +63,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) Done() \<\-chan struct\{\}](<#Client.Done>)
   - [func (c \*Client) Err() error](<#Client.Err>)
   - [func (c \*Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessage, error)](<#Client.ExecuteCommand>)
+  - [func (c \*Client) FilesChanged(uris ...URI) error](<#Client.FilesChanged>)
   - [func (c \*Client) Notify(ctx context.Context, method string, params any) error](<#Client.Notify>)
   - [func (c \*Client) Open(uri URI, languageID string, b \*buffer.Buffer, opt \*DocumentOptions) (\*Document, error)](<#Client.Open>)
   - [func (c \*Client) Server() ServerInfo](<#Client.Server>)
@@ -378,6 +379,19 @@ func (c *Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessa
 ```
 
 ExecuteCommand runs a server command (workspace/executeCommand) and returns its result as JSON text (null for none).
+
+<a name="Client.FilesChanged"></a>
+### func (\*Client) FilesChanged
+
+```go
+func (c *Client) FilesChanged(uris ...URI) error
+```
+
+FilesChanged tells the server that the program has changed the files at uris on disk (workspace/didChangeWatchedFiles), as after ApplyFile. Without it a server keeps what it read of a file that no Document holds, and answers about old text. It goes out after the messages already queued and does not wait for the server. It does nothing without uris, and returns the client's error once it has ended.
+
+The client watches no files itself, so call it too after saving a file that no Document holds any more. It reports them as changed, not as created or deleted.
+
+Experimental: new in 0.5.
 
 <a name="Client.Notify"></a>
 ### func (\*Client) Notify

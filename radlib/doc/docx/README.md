@@ -110,7 +110,7 @@ Sales rose **12%** this quarter.
 ## Index
 
 - [Variables](<#variables>)
-- [func FieldNames() \[\]string](<#FieldNames>)
+- [func FieldNames() []string](<#FieldNames>)
 - [type Block](<#Block>)
 - [type Comment](<#Comment>)
 - [type Document](<#Document>)

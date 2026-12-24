@@ -114,7 +114,7 @@ func (d realDisk) files(all bool) map[string]string {
 			}
 			return nil
 		}
-		if isSidecar(path) {
+		if _, _, ok := cutMark(e.Name()); ok || isSidecar(path) {
 			return nil
 		}
 		switch {
@@ -129,6 +129,20 @@ func (d realDisk) files(all bool) map[string]string {
 		return nil
 	})
 	return out
+}
+
+// marks returns the paths of all markers.
+func (d realDisk) marks() (list []string) {
+	filepath.WalkDir(d.dir, func(path string, e fs.DirEntry, err error) error {
+		if err == nil {
+			if _, _, ok := cutMark(e.Name()); ok {
+				rel, _ := filepath.Rel(d.dir, path)
+				list = append(list, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	return list
 }
 
 // isSidecar reports whether a file is one that macOS keeps beside another one
@@ -187,11 +201,10 @@ func newRealWorld(t testing.TB, seed int64) *world {
 	dir := tempDir(t)
 	// The sync gets a clock that jumps ahead, so it may take the last step
 	// of the disk's clock for over when it is not. Where the steps are long,
-	// two saves of the same size would then look the same. And where nothing
-	// but the size and that time is known of a file, as on exFAT and FAT, one
-	// file moved over another would too, which is among the known limits.
+	// or a change time does not help, two saves of the same size would then
+	// look the same. On Windows, saves within up to 16 ms have the same time.
 	var saves *atomic.Int64
-	if coarseTimes(t, dir) {
+	if coarseTimes(t, dir) || !realChangeTimes(realDisk{dir: dir}) {
 		saves = new(atomic.Int64)
 	}
 	var f [2]Folder

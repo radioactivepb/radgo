@@ -212,6 +212,9 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	keep := ww.buffers[:0]
 	for _, sb := range ww.buffers {
 		if sb.busy {
+			// What it shows is older than the Renderer's frames, which the
+			// age of a framebuffer doesn't count.
+			sb.frame = 0
 			keep = append(keep, sb)
 		} else {
 			sb.destroy()

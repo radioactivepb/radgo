@@ -162,10 +162,12 @@
 //
 // A sync that is stopped in the middle of a move can leave a side with the
 // file in both places. If one of the two is then deleted there, the other one
-// stays and is copied back in the sync after the next. It does not stay if the
-// new one was edited since: then that is the file, and the old copy goes. Two
-// files that are really there twice, as after both users moved one, can both go
-// if each user deletes another one.
+// stays and is copied back in the sync after the next. If the new one was
+// edited since, that is the file, and the old copy goes, unless it is the edited
+// one that is deleted. Files that are really there twice, as after both users
+// moved one, can both go if each user deletes another one. And where a sync that
+// was stopped had moved several files of equal content, it can take one for the
+// other: then a deletion may take one more of them along.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

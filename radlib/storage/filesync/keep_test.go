@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // cutSync runs a sync that is canceled or killed at a random step, or not at
@@ -401,6 +403,176 @@ func TestKeptOldPlaceOfEqualFiles(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Error("nothing was checked")
+	}
+}
+
+// equalMoves has n equal files moved from d to e on A, in a sync that is cut off
+// after x copies. Then one that B does not have yet is moved on to z, and the
+// next sync is cut off as well.
+func equalMoves(t *testing.T, n, x int) *memPair {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "d")
+	for i := range n {
+		p.save(p.a, fmt.Sprintf("d/%02d", i), "same")
+		p.save(p.a, fmt.Sprintf("other%02d", i), fmt.Sprint("other ", i))
+	}
+	p.later()
+	p.later()
+	p.rename(p.a, "d", "e")
+	p.cutWhen(p.b, fmt.Sprintf("e/%02d", x-1), "same")
+	p.rename(p.a, fmt.Sprintf("e/%02d", x), "z")
+	p.cutWhen(p.b, fmt.Sprintf("e/%02d", 2*x), "same")
+	return p
+}
+
+// Files of equal content that are moved together stay files of their own.
+func TestEqualFilesMovedOn(t *testing.T) {
+	t.Run("B deletes the new places", func(t *testing.T) {
+		p := equalMoves(t, 6, 2)
+		n := 0
+		for q := range p.b.files(false) {
+			if strings.HasPrefix(q, "d/") && q != "d/" {
+				n++
+			}
+		}
+		if n != 6 {
+			t.Fatalf("%d of d left", n)
+		}
+		p.b.removeAll("e")
+		p.ends(map[string]int{"same": 6})
+	})
+	t.Run("A deletes all", func(t *testing.T) {
+		p := equalMoves(t, 60, 1)
+		p.a.removeAll("e")
+		p.a.removeAll("z")
+		if pl, err := p.s.Plan(ctx); err != nil || pl.Stop == nil || pl.Deletes[B] != 60 {
+			t.Errorf("Deletes %v, stop %v, %v", pl.Deletes, pl.Stop, err)
+		}
+	})
+	t.Run("other ones deleted meanwhile", func(t *testing.T) {
+		p := movePair(t, 0)
+		p.mkdir(p.a, "d")
+		p.save(p.a, "d/1", "one")
+		p.save(p.a, "d/2", "one")
+		p.later()
+		p.later()
+		p.rename(p.b, "r/f", "d/5")
+		p.cutWhen(p.a, "d/5", "one")
+		p.a.removeAll("d/5") // and keeps r/f
+		p.rename(p.a, "d", "e")
+		p.ends(map[string]int{"one": 3})
+	})
+}
+
+// Nobody deletes anything, so nothing may stop the sync.
+func TestNoStopWhenMovedOn(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "r")
+	for i := range 12 {
+		p.save(p.a, fmt.Sprintf("r/%02d", i), fmt.Sprintf("content %02d", i))
+		p.save(p.a, fmt.Sprintf("o%02d", i), fmt.Sprintf("other %02d", i))
+	}
+	p.later()
+	p.later()
+	p.rename(p.a, "r", "q")
+	p.cutWhen(p.b, "q/11", "content 11")
+	p.rename(p.b, "q", "z")
+	if pl, err := p.s.Plan(ctx); err != nil || pl.Stop != nil || pl.Deletes != [2]int{} {
+		t.Errorf("Deletes %v, stop %v, %v", pl.Deletes, pl.Stop, err)
+	}
+	p.ends(map[string]int{"content 00": 1, "content 11": 1})
+}
+
+// Both users have moved the file, and something cannot be read for a while.
+func TestMovedOnUnseen(t *testing.T) {
+	hide := func(p *memPair, side Side, op, path string) {
+		t.Helper()
+		p.hook = func(s Side, o string, paths ...string) error {
+			if s == side && o == op && paths[0] == path {
+				return fs.ErrPermission
+			}
+			return nil
+		}
+		if _, err := p.later(); err == nil {
+			t.Error("everything could be read")
+		}
+		p.hook = nil
+	}
+	for _, keep := range []time.Duration{0, -1} {
+		// A still has the file in q, which the next run does not see. So the
+		// moves are not over with that run.
+		p := movePair(t, keep)
+		p.rename(p.a, "r/f", "q/f")
+		p.cutWhen(p.b, "q/f", "one")
+		p.rename(p.b, "q/f", "z/f")
+		p.cutWhen(p.a, "z/f", "one")
+		hide(p, A, "list", "q")
+		p.a.removeAll("z/f")
+		p.ends(map[string]int{"one": 1})
+
+		// Nobody can tell yet that the new file on B is this one. It must not
+		// be there twice in the end.
+		p = movePair(t, keep)
+		p.rename(p.a, "r/f", "q/f")
+		p.cutWhen(p.b, "q/f", "one")
+		p.rename(p.b, "q/f", "z/f")
+		hide(p, B, "open", "z/f")
+		p.ends(map[string]int{"one": 1})
+	}
+}
+
+// The folders of a move that was cut off get names that differ only in case.
+func TestKeptOldPlaceRespelled(t *testing.T) {
+	for _, tc := range []struct{ folder, deleted string }{
+		{"q", "Q/f"}, {"q", "r/f"}, {"r", "q/f"}, {"r", "R/f"},
+	} {
+		for _, cut := range []bool{false, true} {
+			t.Run(fmt.Sprint(tc, cut), func(t *testing.T) {
+				p := movePair(t, 0)
+				p.a.fold, p.b.fold = true, true
+				p.rename(p.a, "r/f", "q/f")
+				p.cutWhen(p.b, "q/f", "one")
+				p.rename(p.a, tc.folder, strings.ToUpper(tc.folder))
+				if cut { // the new name gets to B, and no more
+					p.cutWhen(p.b, strings.ToUpper(tc.folder)+"/other", "other in "+tc.folder)
+				}
+				p.b.removeAll(tc.deleted)
+				p.ends(map[string]int{"one": 1})
+			})
+		}
+	}
+}
+
+// Version 0.4 kept the moves under a key without the content.
+func TestMovesOf04(t *testing.T) {
+	for _, deleted := range []string{"", "q/f", "r/f"} {
+		p := movePair(t, 0)
+		p.rename(p.a, "r/f", "q/f")
+		p.cutWhen(p.b, "q/f", "one")
+		list := p.moves()
+		if len(list) != 1 {
+			t.Fatal(list)
+		}
+		if err := p.s.st.db.Update(func(tx *kv.Tx) error {
+			b, err := tx.Bucket(bucketMoved)
+			if err != nil {
+				return err
+			}
+			v, _, err := b.Get(list[0].key())
+			if err != nil {
+				return err
+			}
+			if err := b.Delete(list[0].key()); err != nil {
+				return err
+			}
+			return b.Put(pathKey(list[0].side.String(), list[0].from+"\x00"+list[0].to), v)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if deleted != "" {
+			p.b.removeAll(deleted)
+		}
+		p.ends(map[string]int{"one": 1})
 	}
 }
 

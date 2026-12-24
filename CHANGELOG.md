@@ -19,7 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/instance (#214): new, Experimental `Instance.RequireReply`, for a program that replies to every message it acts on. No empty reply is then sent for it, not after 25 seconds and not at `Close`, so a later launch does not take a hung copy for one that opened its file.
 
 ### RadUI
-- widget, apps/notes (#214): with `SingleInstance`, a later launch no longer exits in silence when the running copy's window is hung, which lost the file once that copy was ended. It now reports an error after 30 seconds, and takes over if the hung copy ends before that.
+- widget, apps/notes (#214): with `SingleInstance`, a later launch no longer exits in silence when the running copy's window is hung, which lost the file once that copy was ended. `RunApp` now returns an error after 30 seconds (Notes prints it and ends), and the later launch takes over if the hung copy ends before that. A `Call` without a deadline to a hung RadUI app now waits until that app ends.
 
 ## 0.4.1 (2026-12-23)
 

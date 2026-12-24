@@ -125,7 +125,7 @@ var (
 func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 ```
 
-Call sends m to the running instance for id and returns its reply. o may be nil.
+Call sends m to the running instance for id and returns its reply. o may be nil. Give ctx a deadline: an instance with RequireReply that hangs never answers.
 
 The error matches ErrNotRunning when the instance can't be reached, or closes the connection before any of its answer arrives: it is quitting or has ended, so it has not answered m. A reply that is cut off, and a ctx that is done once connected, do not match it.
 
@@ -144,12 +144,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/app/instance"
 )
 
 func main() {
-	reply, err := instance.Call(context.Background(), "org.example.App", nil,
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	reply, err := instance.Call(ctx, "org.example.App", nil,
 		instance.Message{Data: []byte("status")})
 	if errors.Is(err, instance.ErrNotRunning) {
 		fmt.Println("not running")
@@ -232,7 +235,7 @@ Messages delivers what later launches send. It is closed by StopListening and by
 func (in *Instance) RequireReply()
 ```
 
-RequireReply says that this program calls Reply for every message it has acted on, so that no answer is ever made up for it. A message without a Reply then gets none: not after 25 seconds and not when Close is called. Its sender waits until its own time is up, and its error does not match ErrRunning; when the instance ends or closes while it still waits, it gets an error matching ErrNotRunning, and Start takes over. So a program that hangs with a later launch's file in hand no longer passes for one that opened it. Call it before the first receive from Messages.
+RequireReply says that this program calls Reply for every message it has acted on, so that no answer is ever made up for it. A message without a Reply then gets none: not after 25 seconds and not when Close is called. Its sender waits until its own time is up, and its error does not match ErrRunning; when the instance ends or closes while it still waits, it gets an error matching ErrNotRunning, and Start takes over. So a program that hangs with a later launch's file in hand no longer passes for one that opened it. Call it before the first receive from Messages. The connection of a message that is never answered stays open until Close or StopListening.
 
 Experimental: new in 0.5.
 

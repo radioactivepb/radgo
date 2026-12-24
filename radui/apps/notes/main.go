@@ -58,6 +58,11 @@ func main() {
 	if errors.Is(err, instance.ErrRunning) {
 		return
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// Another copy holds the lock and does not answer. A second one
+		// on the same folder and settings would save over it.
+		log.Fatal("Notes is already running but does not respond: ", err)
+	}
 	if err != nil {
 		log.Print("single instance: ", err) // carry on without it
 	}

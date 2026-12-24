@@ -128,7 +128,8 @@ type Message struct {
 
 // Reply answers the message; the sender's Call returns data. A message
 // not answered within 25 seconds, or by the time the instance closes,
-// gets an empty reply, unless the instance has RequireReply. Answering more than once does nothing, and so
+// gets an empty reply, unless the instance has RequireReply.
+// Answering more than once does nothing, and so
 // does answering after StopListening.
 func (m *Message) Reply(data []byte) {
 	if m.reply == nil {
@@ -465,7 +466,8 @@ func writeFrame(w io.Writer, b []byte) error {
 // while it still waits, it gets an error matching ErrNotRunning, and
 // Start takes over. So a program that hangs with a later launch's file
 // in hand no longer passes for one that opened it. Call it before the
-// first receive from Messages.
+// first receive from Messages. The connection of a message that is never
+// answered stays open until Close or StopListening.
 //
 // Experimental: new in 0.5.
 func (in *Instance) RequireReply() { in.mustReply.Store(true) }
@@ -521,7 +523,8 @@ func NewMessage(args []string) Message {
 }
 
 // Call sends m to the running instance for id and returns its reply. o
-// may be nil.
+// may be nil. Give ctx a deadline: an instance with RequireReply that
+// hangs never answers.
 //
 // The error matches ErrNotRunning when the instance can't be reached, or
 // closes the connection before any of its answer arrives: it is quitting

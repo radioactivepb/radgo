@@ -140,10 +140,28 @@ func TestScriptFallback(t *testing.T) {
 		}
 	}
 
-	// A font of the fallback list that has the script comes first.
-	c = lettersCatalog(t, lettersFamily{"AAA", myanmar, false}, lettersFamily{"Noto Sans Myanmar", myanmar, false})
+	// Simplified Chinese before Japanese, though the Chinese font has more
+	// scripts: a word is drawn with one font.
+	hans, hant, ja, ko := lettersOf(t, "zh-cn"), lettersOf(t, "zh-tw"), lettersOf(t, "ja"), lettersOf(t, "ko")
+	both := ""
+	for _, r := range hans + hant + ja + ko {
+		if !strings.ContainsRune(both, r) {
+			both += string(r)
+		}
+	}
+	c = lettersCatalog(t, lettersFamily{"AAA Japanese", ja + "国時", false}, lettersFamily{"Chinese", both, false})
 	fonts, err := c.load([]string{"DejaVu Sans"}, 400)
 	if err != nil {
+		t.Fatal(err)
+	}
+	face := NewFace(14, fonts...)
+	if a, b := face.pick("国"), face.pick("们"); a != b || !b.Has('们') {
+		t.Errorf("国 and 们 come from two fonts")
+	}
+
+	// A font of the fallback list that has the script comes first.
+	c = lettersCatalog(t, lettersFamily{"AAA", myanmar, false}, lettersFamily{"Noto Sans Myanmar", myanmar, false})
+	if fonts, err = c.load([]string{"DejaVu Sans"}, 400); err != nil {
 		t.Fatal(err)
 	}
 	if got := drawnWith(t, c, fonts, "my"); got != "Noto Sans Myanmar" || len(fonts) != 2 {

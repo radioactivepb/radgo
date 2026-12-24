@@ -183,6 +183,9 @@ func (x *Index) Fonts(r rune) []Font {
 // to NewIndex. Only the cmaps of the named families are read when one of
 // them contains r.
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool) {
+	if !utf8.ValidRune(r) {
+		return Font{}, false
+	}
 	return x.MatchText(string(r), families, weight, italic)
 }
 

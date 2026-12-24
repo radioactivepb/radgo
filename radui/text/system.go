@@ -37,8 +37,7 @@ type Catalog struct {
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 
 	// For the scripts that the fonts of fallbackFamilies lack.
-	indexed []sysfont.Font    // all but those that cannot draw a script
-	index   *sysfont.Index    // over indexed; made when a script needs a font
+	index   *sysfont.Index    // over all; made when a script needs a font
 	scripts map[string]string // family by lang, for the scripts looked for; "" for none
 }
 

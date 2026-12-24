@@ -694,14 +694,18 @@ func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 		a.emit(path, evObject, "TextAttributesChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 	if o.Value != n.Value {
-		ov := o.Value
-		if terminal {
+		var at int
+		var del, ins string
+		if !terminal {
+			at, del, ins = textChange(o.Value, n.Value)
+		} else {
+			ov, oc := o.Value, o.Caret
 			if gone := scrolledOff(ov, n.Value); gone != "" {
 				a.emit(path, evObject, "TextChanged", "delete", 0, int32(utf8.RuneCountInString(gone)), dbus.Variant{Sig: "s", Value: eventText(gone)})
-				ov = ov[len(gone):]
+				ov, oc = ov[len(gone):], max(0, oc-len(gone))
 			}
+			at, del, ins = terminalChange(ov, n.Value, oc, n.Caret)
 		}
-		at, del, ins := textChange(ov, n.Value)
 		if del != "" {
 			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
 		}

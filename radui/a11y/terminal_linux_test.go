@@ -130,6 +130,14 @@ func TestTerminalScrollEvents(t *testing.T) {
 	if got, want := events(), []string{`delete 0 4 "one\n"`, `insert 8 8 "\nfile\n$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("terminal: %q, want %q", got, want)
 	}
+	// Output above a prompt that is drawn again reaches the caret, which
+	// Orca looks at (radgo #259).
+	a.Update(1, screen(RoleTerminal, "$ \nfile\n$ "))
+	events()
+	a.Update(1, screen(RoleTerminal, "file\nout\n$ "))
+	if got, want := events(), []string{`delete 0 3 "$ \n"`, `delete 5 2 "$ "`, `insert 5 6 "out\n$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("output above the prompt: %q, want %q", got, want)
+	}
 	// Any other text has no top that lines go off.
 	a.Update(2, screen(RoleTextArea, before))
 	a.Update(2, screen(RoleTextArea, after))

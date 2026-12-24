@@ -76,6 +76,65 @@ func TestTerminalScroll(t *testing.T) {
 	}
 }
 
+// Output that no key press led to is spoken by Orca only if the caret is
+// at the end of the insert, so a terminal's insert reaches the caret
+// (radgo #259). "|" is the caret.
+func TestTerminalChangeCaret(t *testing.T) {
+	for _, c := range []struct {
+		name, old, new string
+		del, ins       string
+	}{
+		{"line on an empty row", "$ x\n|\n\n", "$ x\na\n|\n", "\n", "a\n"},
+		{"lines on empty rows", "$ x\n|\n\n\n\n", "$ x\na\nb\n|\n\n", "\n\n", "a\nb\n"},
+		{"output above the prompt", "x\n$ |", "x\na\n$ |", "$ ", "a\n$ "},
+		{"output above a typed command", "x\n$ ls|", "x\na\n$ ls|", "$ ls", "a\n$ ls"},
+		{"characters", "é\n日|", "é\nü\n日|", "日", "ü\n日"},
+
+		{"output and a prompt", "$ x\n|\n\n", "$ x\na\n$ |", "\n\n", "a\n$ "},
+		{"typed", "$ a|c\n", "$ ab|c\n", "", "b"},
+		{"suggestion", "$ l|\n", "$ l|s\n", "", "s"},
+		// The caret stays in its row: nothing was printed.
+		{"progress above the prompt", "50%\n$ |", "51%\n$ |", "0", "1"},
+		{"changed before the caret", "$ ab|\n", "$ xb|\n", "a", "x"},
+		// Too much between: a full-screen program.
+		{"far above", "a\nb\nc|\nd", "x\nb\nc\nd|", "a", "x"},
+		{"lines erased above", "a\nb|\nc\nd", "b\nc|\nd", "a\n", ""},
+	} {
+		cut := func(s string) (string, int) {
+			i := strings.Index(s, "|")
+			return s[:i] + s[i+1:], i
+		}
+		ov, oc := cut(c.old)
+		nv, nc := cut(c.new)
+		at, del, ins := terminalChange(ov, nv, oc, nc)
+		if del != c.del || ins != c.ins {
+			t.Errorf("%s: %q, %q; want %q, %q", c.name, del, ins, c.del, c.ins)
+		}
+		b := bytesAt(ov, at)
+		if got := ov[:b] + ins + ov[b+len(del):]; got != nv {
+			t.Errorf("%s: gives %q, want %q", c.name, got, nv)
+		}
+	}
+	// Carets anywhere, also outside the text or inside a character.
+	rng := rand.New(rand.NewSource(1))
+	parts := []string{"\n", "\n", "$ ", "a", "é", "日"}
+	gen := func() (s string) {
+		for range rng.Intn(9) {
+			s += parts[rng.Intn(len(parts))]
+		}
+		return s
+	}
+	for range 50000 {
+		ov, nv := gen(), gen()
+		oc, nc := rng.Intn(len(ov)+3)-1, rng.Intn(len(nv)+3)-1
+		at, del, ins := terminalChange(ov, nv, oc, nc)
+		b := bytesAt(ov, at)
+		if got := ov[:b] + ins + ov[b+len(del):]; got != nv || !utf8.ValidString(ins) || !utf8.ValidString(del) {
+			t.Fatalf("%q at %d to %q at %d: %d %q %q", ov, oc, nv, nc, at, del, ins)
+		}
+	}
+}
+
 // The events always turn the old text into the new one, and are never
 // longer than those of a plain change. The lines dropped are the fewest
 // that line up, with the last row if it can, as a search at every offset

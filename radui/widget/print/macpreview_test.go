@@ -139,3 +139,18 @@ func TestLayoutsWidgetAgain(t *testing.T) {
 		t.Errorf("%d pages of A5, %d of A4", pages[pdf.A5], pages[pdf.A4])
 	}
 }
+
+func TestMacPageOrient(t *testing.T) {
+	for _, tc := range []struct {
+		w, h   float64
+		rotate int
+		want   int
+	}{
+		{595, 842, 0, 1}, {842, 595, 0, 2}, {595, 842, 90, 2}, {842, 595, 270, 1},
+		{595, 842, 180, 1}, {595, 842, -90, 2}, {500, 500, 90, 0},
+	} {
+		if got := macPageOrient(tc.w, tc.h, tc.rotate); got != tc.want {
+			t.Errorf("%vx%v turned %d: %d, want %d", tc.w, tc.h, tc.rotate, got, tc.want)
+		}
+	}
+}

@@ -71,7 +71,9 @@ func (f *Face) fontMetrics(fo *Font) Metrics {
 // Glyph is one positioned glyph of shaped text.
 type Glyph struct {
 	// Font is the font the glyph comes from (a fallback, possibly) and
-	// ID the glyph in it. Advance is how far the pen moves after it.
+	// ID the glyph in it. For a font that is fitted to its size, such as
+	// San Francisco, it is not the Font of Face.Fonts but its instance
+	// for this size. Advance is how far the pen moves after it.
 	Font    *Font
 	ID      sfnt.GlyphID
 	X, Y    float64 // where to draw it, relative to the start of the run, y down

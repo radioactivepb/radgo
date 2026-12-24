@@ -104,10 +104,17 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 	}
 	sf := d.sf.Instance(axes)
 	nc := sf.NormalizedCoords()
-	if nc == nil {
+	// An optical size chosen by the caller, also the default one, is kept
+	// at every size of text, so such a font is not the one without it.
+	_, chosen := axes["opsz"]
+	chosen = chosen && d.sized
+	if nc == nil && !chosen {
 		return d
 	}
-	key := make([]byte, 0, 2*len(nc))
+	key := make([]byte, 0, 2*len(nc)+1)
+	if chosen {
+		key = append(key, 1)
+	}
 	for _, c := range nc {
 		v := uint16(int16(math.Round(c * 16384)))
 		key = append(key, byte(v>>8), byte(v))

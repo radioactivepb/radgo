@@ -119,6 +119,18 @@ func TestSystemFontBySize(t *testing.T) {
 	if own := fonts[0].Instance(map[string]float64{"opsz": 70}); shape(80, own).Font != own {
 		t.Error("a size the app chose was changed")
 	}
+	// Also where it is the axis's default, and without changing the font of
+	// the theme, whatever came first.
+	own := fonts[0].Instance(map[string]float64{"wght": 700, "opsz": 100})
+	if shape(80, own).Font != own || shape(80, bold[0]).Font == own {
+		t.Error("the default optical size, chosen by the app, was changed")
+	}
+	if again, err := c.UI(700); err != nil || again[0] != bold[0] {
+		t.Errorf("UI(700) is another font than before, %v", err)
+	}
+	if own := fonts[0].Instance(map[string]float64{"opsz": 100}); shape(80, own).Font != own {
+		t.Error("the default instance at an optical size chosen by the app was changed")
+	}
 	// The advances: the font's own, and the track's.
 	for size, track := range map[float64]float64{4: 100, 6: 100, 9: 50, 12: 0, 12.5: -5, 13: -10, 40: -10} {
 		g := shape(size, fonts[0])
@@ -213,5 +225,32 @@ func TestSanFranciscoWidths(t *testing.T) {
 				t.Errorf("weight %d, size %v: %s %.3f, want %.3f", weight, face.Size, what, got[i], want)
 			}
 		}
+	}
+}
+
+// A file whose outlines cannot be read is not the UI font: the text would
+// be blank (#227).
+func TestSystemFontWithoutOutlines(t *testing.T) {
+	c := macCatalog(t)
+	p := filepath.Join(macFontDir, "SFNS.ttf")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be := binary.BigEndian
+	for i := range int(be.Uint16(b[4:])) {
+		if rec := b[12+16*i:]; string(rec[:4]) == "loca" {
+			clear(b[be.Uint32(rec[8:]):][:be.Uint32(rec[12:])])
+		}
+	}
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fonts, err := c.UI(400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fonts[0].sized {
+		t.Error("a font without outlines draws the UI")
 	}
 }

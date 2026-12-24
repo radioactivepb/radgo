@@ -56,7 +56,8 @@ func ScanFonts() *Catalog {
 // cannot be parsed is skipped.
 //
 // On macOS the UI font is San Francisco, which a Face fits to its size as
-// the system does; Helvetica Neue is the first fallback. For the text of
+// the system does; its companions for other scripts and Helvetica Neue are
+// the first fallbacks. For the text of
 // radui 0.4 use Family("Helvetica Neue", weight, false).
 func (c *Catalog) UI(weight int) ([]*Font, error) {
 	return c.ui(weight, false)
@@ -64,14 +65,16 @@ func (c *Catalog) UI(weight int) ([]*Font, error) {
 
 // ui is UI, upright or italic.
 func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
-	name := "SFNS.ttf"
+	names := []string{"SFNS.ttf"}
 	if italic {
-		name = "SFNSItalic.ttf"
+		names = []string{"SFNSItalic.ttf", "SFNS.ttf"}
 	}
-	for _, f := range c.all {
-		if f.Path != filepath.Join(macFontDir, name) {
+	for _, name := range names {
+		i := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return f.Path == filepath.Join(macFontDir, name) })
+		if i < 0 {
 			continue
 		}
+		f := c.all[i]
 		if sf, err := c.open(f.Path, f.Index, weight); err == nil && sf.fits() {
 			// Its companions for other scripts, before the Georgian of
 			// Helvetica Neue.
@@ -91,7 +94,7 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 func (f *Font) fits() bool {
 	var o sfnt.Outline
 	for _, r := range "Aag0" {
-		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil {
+		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
 			return false
 		}
 	}
@@ -99,7 +102,7 @@ func (f *Font) fits() bool {
 }
 
 // Family returns the installed family name, in the style closest to weight
-// and italic, then the same fallbacks as UI. It returns an error when the
+// and italic, then fallbacks for what it lacks, as UI does. It returns an error when the
 // family is not installed or cannot be parsed.
 //
 // Experimental: new in 0.5.

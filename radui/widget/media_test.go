@@ -350,3 +350,17 @@ func TestMediaSeekBarDurationClampsBuffered(t *testing.T) {
 		t.Errorf("buffered %v..%v after SetDuration(50s), want within 0..50s", a, b)
 	}
 }
+
+// Without a duration there is nowhere to seek to (radgo #257).
+func TestSeekBarRefusesValue(t *testing.T) {
+	s := NewSeekBar(0, nil)
+	r, _ := newTestRoot(t, 300, 40, s)
+	for _, d := range []time.Duration{0, time.Minute} {
+		s.SetDuration(d)
+		for _, n := range r.AccessTree("Demo").Nodes {
+			if n.Value != nil && n.Refuses.Has(a11y.SetValue) != (d == 0) {
+				t.Errorf("duration %v: refuses %b", d, n.Refuses)
+			}
+		}
+	}
+}

@@ -41,6 +41,8 @@
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.
 //
+// # Status
+//
 // Experimental: new in 0.5.
 package gpu
 

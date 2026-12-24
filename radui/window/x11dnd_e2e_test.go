@@ -24,6 +24,7 @@ type dndApp struct {
 	mu      sync.Mutex
 	accept  string
 	move    bool // accept with AcceptDropMove
+	refuse  bool // call MoveFailed on a dropped move
 	drag    map[string][]byte
 	started chan bool
 	// stall, when set, is how long the loop sleeps in its handler of
@@ -50,6 +51,7 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 			for e := range a.PollTimeout(10 * time.Millisecond) {
 				d.mu.Lock()
 				accept, move, drag, stall, onMove := d.accept, d.move, d.drag, d.stall, d.onMove
+				refuse := d.refuse
 				if _, ok := e.(PointerEvent); ok {
 					d.stall = 0
 				} else {
@@ -64,6 +66,9 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 						} else {
 							e.Window.AcceptDrop(accept)
 						}
+					}
+					if e.Kind == DropDrop && refuse {
+						e.MoveFailed()
 					}
 				case ButtonEvent:
 					if e.Pressed && drag != nil && !onMove {
@@ -343,6 +348,24 @@ func TestX11DropE2E(t *testing.T) {
 			t.Errorf("move %v: DropDrop %q %q %v", move, dr.Mime, dr.Data, dr.Action)
 		}
 	}
+
+	// A move that the app could not take after all: the source is told
+	// that the drop was not accepted, so it keeps the data.
+	app.mu.Lock()
+	app.refuse = true
+	app.mu.Unlock()
+	p.send(id, p.as.EnterMsg(id, src, 5, types[:3]))
+	p.send(id, p.as.PositionMsg(id, src, 115, 115, 0, p.as.ActionMove))
+	app.drop(t, DropEnter)
+	p.msg(t, x11.DndStatus)
+	p.send(id, p.as.DropMsg(id, src, 0))
+	if fin := p.msg(t, x11.DndFinished); fin.Accept {
+		t.Errorf("finished %+v after MoveFailed: want not accepted", fin)
+	}
+	app.drop(t, DropDrop)
+	app.mu.Lock()
+	app.move, app.refuse = false, false
+	app.mu.Unlock()
 
 	// Nothing accepted: the drop is refused and reported as a leave.
 	app.set("", nil)

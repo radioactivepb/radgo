@@ -2,6 +2,7 @@ package vt
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -184,5 +185,41 @@ func TestReflowBashLineDrawnForAnotherWidth(t *testing.T) {
 	feed(s, "\r\x1b[K"+end)
 	if got, want := strings.Join(logicalLines(s), "\n"), top+"\n"+end; got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A job printed at the prompt in a window one row high, which is then made
+// taller twice with nothing written in between: the prompt's row comes back
+// from the history at the first, and is kept with the job's row at the
+// second, which gets back what the first cut off it. Also with older lines
+// that each new width numbers anew, and that fall out of a short history
+// (#308).
+func TestReflowKeepsPromptRowPulledFromHistory(t *testing.T) {
+	older := strings.Repeat("an older line that wraps when narrow\r\n", 6)
+	for _, c := range []struct {
+		name, prompt string
+		zsh          bool
+	}{
+		{"133 marks", "\x1b[?2004h\x1b]133;A\a$ cmd\r\n", false},
+		{"zsh without marks", "\x1b[J$ cmd\x1b[?2004h\r\n", true},
+	} {
+		for _, job := range []string{"JOB", "JOBJOBJOBJOB", "JOB45"} {
+			for _, back := range []int{3, 8, 100} {
+				s := NewScreen(20, 1, &Options{Scrollback: back})
+				s.SetEraseStartsPrompt(c.zsh)
+				s.Write([]byte(older + c.prompt + job))
+				s.SetShellEditing(true)
+				for _, size := range [][2]int{{5, 2}, {20, 3}, {5, 4}, {20, 5}} {
+					s.Resize(size[0], size[1])
+					got := logicalLines(s)
+					i := slices.Index(got, "$ cmd")
+					// Narrow, the job's row is cut until it is widened.
+					want := job[:min(len(job), size[0])]
+					if i < 0 || i+1 >= len(got) || !strings.HasPrefix(got[i+1], want) {
+						t.Errorf("%s, %q, %d lines of history, %v: got %q", c.name, job, back, size, got)
+					}
+				}
+			}
+		}
 	}
 }

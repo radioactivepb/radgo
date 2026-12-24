@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- text/vt (#308): the prompt's row is no longer lost when the window is made taller twice while a job's output stands below it, with nothing written in between, and the prompt had scrolled into the history before.
 - text/vt (#307): output that a job printed at the prompt keeps the second half of a wide character and its coloured, underlined or reversed blanks when it is put back into the history at a redraw, which RadUI's terminal uses, or after a `Resize` under bash. A coloured bar goes on to the new right edge as at any `Resize`, and a wide character at the end of a row no longer leaves a blank in the middle of its line.
 - app/crash (#295, Windows): `Recorder.Close` and `Report.Delete` no longer fail with "being used by another process" when a second copy of the program looks at the same file at that moment, as one that is just starting does.
 - text/spell (#268): `Misspellings`, and with it RadUI's spelling line, no longer marks words in a script that no word of the dictionary uses, such as Japanese with an en-US dictionary. Where Japanese, Chinese, Korean or Thai letters are joined to a word of the dictionary's script, only that word is checked.

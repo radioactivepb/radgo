@@ -101,27 +101,27 @@ func TestPlanSharedLookupList(t *testing.T) {
 	}
 }
 
-// Options.Work sees what a plan costs beyond what real fonts make it cost
+// Options.WorkLeft sees what a plan costs beyond what real fonts make it cost
 // (#309).
 func TestPlanChargedToWork(t *testing.T) {
 	tags, user := manyFeatures(40)
 	f := loadTestFont(t)
 	f.gsub, f.gpos = parseLayout(gsubShared(tags, 1, 30000, 30000, false), false), nil
 	work := 100
-	if got := Shape(f, []rune("a"), &Options{Features: user, Work: &work}); len(got) != 1 {
+	if got := Shape(f, []rune("a"), &Options{Features: user, WorkLeft: &work}); len(got) != 1 {
 		t.Fatalf("with little work left: %d glyphs", len(got))
 	}
 	if work != 0 {
 		t.Errorf("with little work left: %d left, want 0", work)
 	}
 	work = 1 << 20
-	Shape(f, []rune("a"), &Options{Features: user, Work: &work})
+	Shape(f, []rune("a"), &Options{Features: user, WorkLeft: &work})
 	used := 1<<20 - work
 	if used < maxPlanLookups-planFreeLookups || used > maxPlanLookups {
 		t.Errorf("the first call took %d work, want about %d", used, maxPlanLookups-planFreeLookups)
 	}
 	work = 1 << 20
-	Shape(f, []rune("a"), &Options{Features: user, Work: &work})
+	Shape(f, []rune("a"), &Options{Features: user, WorkLeft: &work})
 	if used := 1<<20 - work; used > 100 {
 		t.Errorf("with the plan cached, a call took %d work", used)
 	}
@@ -129,8 +129,8 @@ func TestPlanChargedToWork(t *testing.T) {
 	// A real font's plan takes none.
 	g := loadTestFont(t)
 	first, second := 1<<20, 1<<20
-	Shape(g, []rune("fi"), &Options{Work: &first})
-	Shape(g, []rune("fi"), &Options{Work: &second})
+	Shape(g, []rune("fi"), &Options{WorkLeft: &first})
+	Shape(g, []rune("fi"), &Options{WorkLeft: &second})
 	if first != second {
 		t.Errorf("a real font's first call left %d work, its second %d", first, second)
 	}

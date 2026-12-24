@@ -79,7 +79,7 @@ type plan struct {
 	morxFlags []uint32 // per chain of the font's morx table
 
 	// visits is the most lookup numbers read from one table's features
-	// to make the plan, and cost what Options.Work pays for it each time
+	// to make the plan, and cost what Options.WorkLeft pays for it each time
 	// if it was cut short.
 	visits, cost int
 }
@@ -240,7 +240,7 @@ const (
 )
 
 // planFreeLookups is how many lookup numbers per table a plan may read
-// without a charge to Options.Work: more than real fonts have.
+// without a charge to Options.WorkLeft: more than real fonts have.
 const planFreeLookups = 1024
 
 // size is what a cached plan keeps, in lookups or about as much.
@@ -259,7 +259,7 @@ type planID struct {
 
 // planFor returns the plan for props and user features. A new plan costs
 // what the font's features list, and cost is what to take from
-// Options.Work for it: spare is what is left of that. A plan that spare
+// Options.WorkLeft for it: spare is what is left of that. A plan that spare
 // cuts short is cached too, and costs the same each time, so that what a
 // call gets and pays does not hang on whether such a plan was cached.
 func (f *Font) planFor(props segmentProps, user []Feature, spare int) (p *plan, cost int) {

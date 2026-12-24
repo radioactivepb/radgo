@@ -32,9 +32,9 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model.
+Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers and flat writing are new in 0.5.)
 
-Not supported: presentations and drawings, encrypted files, writing flat XML files, and recalculating formulas.
+Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
 ### Status
 
@@ -46,6 +46,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [Variables](<#variables>)
 - [func ReadText(r io.ReaderAt, size int64, opt \*Options) (\*docx.Document, error)](<#ReadText>)
 - [func ReadTextFile(name string, opt \*Options) (\*docx.Document, error)](<#ReadTextFile>)
+- [func WriteFlatText(w io.Writer, d \*docx.Document) error](<#WriteFlatText>)
 - [func WriteText(w io.Writer, d \*docx.Document) error](<#WriteText>)
 - [type Cell](<#Cell>)
   - [func (c Cell) Bool() (bool, bool)](<#Cell.Bool>)
@@ -59,6 +60,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func ReadSpreadsheet(r io.ReaderAt, size int64, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheet>)
   - [func ReadSpreadsheetFile(name string, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheetFile>)
   - [func (s \*Spreadsheet) Write(w io.Writer) error](<#Spreadsheet.Write>)
+  - [func (s \*Spreadsheet) WriteFlat(w io.Writer) error](<#Spreadsheet.WriteFlat>)
 
 
 ## Constants
@@ -90,7 +92,9 @@ var ErrTooLarge = errors.New("odf: document too large")
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 ```
 
-ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
+ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, comments, headers and footers, and the document properties. Tracked deletions are left out.
+
+Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.5.)
 
 Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
 
@@ -138,6 +142,17 @@ Title words
 </p>
 </details>
 
+<a name="WriteFlatText"></a>
+## func WriteFlatText
+
+```go
+func WriteFlatText(w io.Writer, d *docx.Document) error
+```
+
+WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times; past 512 MiB of pictures WriteFlatText returns an error wrapping ErrTooLarge.
+
+Experimental: new in 0.5.
+
 <a name="WriteText"></a>
 ## func WriteText
 
@@ -145,9 +160,9 @@ Title words
 func WriteText(w io.Writer, d *docx.Document) error
 ```
 
-WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
+WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; headers and footers; comments, as annotations; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
 
-Left out, as ReadText does not read them: headers and footers, sections after the first (the last section's page is used, as Document.Write does), comments, and table styles. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it, as Document.Write does. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+The page, headers and footers are those of the last section (Document.Section); earlier sections are not written. Left out, as ReadText does not read them: table styles. Comments that no run marks are left out; ODF comments hold paragraphs and lists only, so headings in one are written as paragraphs and a table's cells as paragraphs in turn, and headers and footers hold no comments or notes. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
 
 Images whose size is 0 are shown at their pixel size at 96 dpi; those that are not PNG, JPEG or GIF and have no size are 1 inch square.
 
@@ -420,5 +435,16 @@ func main() {
 
 </p>
 </details>
+
+<a name="Spreadsheet.WriteFlat"></a>
+### func (\*Spreadsheet) WriteFlat
+
+```go
+func (s *Spreadsheet) WriteFlat(w io.Writer) error
+```
+
+WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file.
+
+Experimental: new in 0.5.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

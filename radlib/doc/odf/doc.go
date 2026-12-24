@@ -26,10 +26,13 @@
 //	err = ss.Write(f)
 //
 // Both write the parts ReadText and ReadSpreadsheet read, so a written
-// file reads back to the same model.
+// file reads back to the same model. Text documents have their comments,
+// headers and footers, read and written. WriteFlatText and
+// Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
+// (Comments, headers, footers and flat writing are new in 0.5.)
 //
-// Not supported: presentations and drawings, encrypted files, writing
-// flat XML files, and recalculating formulas.
+// Not supported: presentations and drawings, encrypted files, and
+// recalculating formulas.
 //
 // # Status
 //

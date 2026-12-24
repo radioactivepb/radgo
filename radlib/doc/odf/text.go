@@ -28,8 +28,15 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // reads headings, paragraphs with character formatting resolved
 // through styles, lists (nesting, numbering, start values), links,
 // tables with merged cells, images, footnotes and endnotes, sections
-// and indexes, and the document properties. Tracked deletions,
-// comments, headers and footers are left out.
+// and indexes, comments, headers and footers, and the document
+// properties. Tracked deletions are left out.
+//
+// Comments (annotations) are Document.Comments, marked in the text by
+// runs with CommentStart and CommentEnd, as docx.Read gives them. A
+// document with headers or footers has a Document.Section with its
+// page, header and footer, from the master page the document starts
+// with; their page numbers and page counts are runs with Run.Field set.
+// (Comments, headers and footers are new in 0.5.)
 //
 // Repeat counts let a tiny file describe vast tables, so a table cell
 // that is repeated, or sits in a repeated row, is read once and the
@@ -52,7 +59,10 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	t := &textReader{p: p, doc: &docx.Document{}, styles: newStyles(p)}
 	t.readMeta()
 	t.readPage()
+	t.ends = map[string]bool{}
+	annotationEnds(body, t.ends)
 	t.doc.Blocks = t.blocks(body, nil)
+	t.readHeaders(body)
 	if t.tooLarge {
 		return nil, ErrTooLarge
 	}
@@ -75,6 +85,14 @@ type textReader struct {
 	cells    map[*node]cachedCell
 	charged  int
 	tooLarge bool
+
+	// ends are the names of the annotations that have an end; open maps
+	// those started to their comment. inComment and inHeader are set
+	// while reading a comment or a header or footer.
+	ends      map[string]bool
+	open      map[string]int
+	inComment bool
+	inHeader  bool
 }
 
 type cachedCell struct {
@@ -285,6 +303,15 @@ func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Blo
 			add(collapse(k.text))
 			continue
 		}
+		if t.inHeader && k.space == nsText && (k.name == "page-number" || k.name == "page-count") {
+			r := rp.run()
+			r.Text, r.Link, r.Field = collapse(k.textContent()), link, "PAGE"
+			if k.name == "page-count" {
+				r.Field = "NUMPAGES"
+			}
+			out = append(out, r)
+			continue
+		}
 		switch k.space {
 		case nsText:
 			switch k.name {
@@ -337,7 +364,7 @@ func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Blo
 				out = append(out, t.inline(k, rp, k.attr(nsXlink, "href"), extra)...)
 			}
 		case nsOffice:
-			// office:annotation (comments) is left out.
+			out = append(out, t.annotation(k, link)...)
 		}
 	}
 	return out
@@ -532,7 +559,8 @@ func mergeRuns(in []docx.Run) []docx.Run {
 }
 
 func plain(r docx.Run) bool {
-	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0
+	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 && r.Field == "" &&
+		r.CommentStart == 0 && r.CommentEnd == 0
 }
 
 func same(a, b docx.Run) bool {

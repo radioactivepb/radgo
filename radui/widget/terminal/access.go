@@ -14,6 +14,7 @@ func (c *core) access(ac *widget.AccessContext, editable bool) {
 	n := ac.Node
 	n.Role = a11y.RoleTerminal
 	n.States |= a11y.Focusable | a11y.Multiline
+	n.Refuses = a11y.KindsOf(a11y.SetText, a11y.InsertText, a11y.DeleteText, a11y.SetSelection)
 	if editable {
 		n.States |= a11y.Editable
 	} else {

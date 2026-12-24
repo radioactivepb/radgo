@@ -104,7 +104,7 @@ func settableOf(n *Node) settable {
 
 // canFocus reports whether n takes the keyboard focus now.
 func canFocus(n *Node) bool {
-	return n.States&Focusable != 0 && n.States&Disabled == 0
+	return n.States&Focusable != 0 && accepts(n, DoAction)
 }
 
 // focusRequest reports whether setAccessibilityFocused: with argument arg

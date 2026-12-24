@@ -48,19 +48,25 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint) {
 	if paint == nil {
 		return
 	}
-	m := s.st.xf
+	s.composePolys(strokeOutline(p, st, s.st.xf, s.tol()), NonZero, paint)
+}
+
+// strokeOutline returns the device polygons whose non-zero union is the
+// stroke of p under m, flattened to tol device pixels. There are none
+// when m has no usable scale.
+func strokeOutline(p *Path, st StrokeStyle, m Affine, tol float64) []polyline {
 	sc := m.scale()
 	if sc == 0 || math.IsNaN(sc) || math.IsInf(sc, 0) {
-		return
+		return nil
 	}
-	tol := s.tol() / sc
+	tol /= sc
 	polys := strokePolys(dashLines(p.flatten(Identity, tol), st.Dash, st.DashOffset), st, tol)
 	for i := range polys {
 		for j, q := range polys[i].pts {
 			polys[i].pts[j] = m.Apply(q)
 		}
 	}
-	s.composePolys(polys, NonZero, paint)
+	return polys
 }
 
 // strokePolys converts polylines into fill polygons whose union is the

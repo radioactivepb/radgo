@@ -138,6 +138,11 @@ func TestAccessTree(t *testing.T) {
 	if p == nil || p.Text == nil || strings.Contains(p.Text.Value, "secret") || len([]rune(p.Text.Value)) != 6 {
 		t.Errorf("password %+v", p)
 	}
+	// A password can be set as a whole, but not edited or selected (radgo
+	// #257).
+	if want := a11y.KindsOf(a11y.InsertText, a11y.DeleteText, a11y.SetSelection); p.Refuses != want || f.Refuses != 0 {
+		t.Errorf("password refuses %b, field %b", p.Refuses, f.Refuses)
+	}
 
 	// Requests.
 	r.HandleAccess(a11y.Request{Node: b.ID, Kind: a11y.DoAction, Action: a11y.Click})

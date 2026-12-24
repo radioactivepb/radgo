@@ -27,12 +27,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - font/shape, image/svg (#314): a font that turns each character into thousands of glyphs can no longer make a small SVG take gigabytes of memory and seconds to minutes to read. `shape.Options.WorkLeft` now also pays for glyphs past four per character, more than real fonts make, so a document's text has at most about four glyphs per character and 131,072 more (with the default `MaxTextChars`); past that, text is drawn without the font's rules. Text in real fonts does not change. With a negative `MaxTextChars` the first text of a document no longer loses the rules that add glyphs.
 - media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times.
 - storage/filesync (#344): the error for a folder whose marker is missing says to set Plan.AllowDeletes if it is the right folder.
-- sys/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose; since the last release's ID change it did nothing, "Quit" included.
 - sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
-- sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
-- font/fontconfig: an edit lands at the same value as in fontconfig when a `<match>` has several `<test>`s on one property (the first one places it), after an earlier `assign` in the same rule, and after a test with another `target` than its rule's (#182).
-- font/sfnt: `Font.SubsetInstance`'s error for a glyph the font does not have wraps `ErrMalformed`, as `SubsetRenumbered`'s does, besides `ErrNoGlyph`, and reads the same.
-- font/sysfont: `Index.MatchText` no longer looks for characters that need no glyph (controls, line breaks, invalid UTF-8, default ignorables such as ZWJ and variation selectors), so that "A\n" finds a font.
+- font/fontconfig (#182): an edit lands at the same value as in fontconfig when a `<match>` has several `<test>`s on one property (the first one places it), after an earlier `assign` in the same rule, and after a test with another `target` than its rule's.
+- font/sfnt (#344): `Font.SubsetInstance`'s error for a glyph the font does not have wraps `ErrMalformed`, as `SubsetRenumbered`'s does, besides `ErrNoGlyph`, and reads the same.
+- font/sysfont (#344): `Index.MatchText` no longer looks for characters that need no glyph (controls, line breaks, invalid UTF-8, default ignorables such as ZWJ and variation selectors), so that "A\n" finds a font.
 - text/vt (#151): what a background job printed under a prompt of bash with an OSC 133 mark is one text again when the window is made wider: a word that went on in the next row no longer keeps a gap in it, also when copied. An image on such rows stays with its text.
 
 ### RadUI

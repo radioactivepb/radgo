@@ -100,6 +100,11 @@ var ErrNoPopups = errors.New("window: popups not supported")
 // dismissed it. Popups close with their parent, and must be closed
 // topmost first.
 //
+// On Wayland a popup over a window that has shown no frame yet (a new one,
+// or one just shown again) comes up after that frame. Until then its
+// FramePending is true, Position is a guess, and frames drawn for it are
+// dropped; a ResizeEvent then asks for the first one.
+//
 // Sizes in o are logical units. NewPopup returns ErrNoPopups where the
 // platform has no popups, an error if w is closed or hidden (Hide), the app's
 // error if it has one, or the backend's. Call it on the goroutine that called NewApp.

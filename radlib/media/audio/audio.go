@@ -1,8 +1,8 @@
 // Package audio holds what the audio decoders (media/wav, media/flac,
-// media/mp3) share: the description of a stream, the channel layout, and
-// the small interfaces that decoders, filters and playback use to pass
-// samples along. It has no codec code; open a file with the package of its
-// format.
+// media/mp3, media/vorbis) share: the description of a stream, the channel
+// layout, and the small interfaces that decoders, filters and playback use
+// to pass samples along. It has no codec code; open a file with the package
+// of its format.
 //
 // # Samples and frames
 //

@@ -17,6 +17,12 @@ type handler interface {
 	osc(data []byte)
 	dcs(data []byte)
 	apc(data []byte)
+	// apcLimit is how long the APC string that begins with head, its
+	// first maxStr bytes, may get. Less than maxStr counts as maxStr.
+	apcLimit(head []byte) int
+	// apcDropped is told of an APC string that got too long, with what
+	// was kept of it. apc is not called for it.
+	apcDropped(head []byte)
 }
 
 type pstate uint8
@@ -93,8 +99,8 @@ type parser struct {
 	osc     []byte
 	str     []byte // DCS/APC payload
 	strEsc  bool   // saw ESC inside a string state, expecting '\'
-	maxStr  int    // see the constant of that name
-	strOver bool   // the DCS or APC outgrew maxStr and will be dropped
+	strMax  int    // how long str may get, once it has reached maxStr; 0 before
+	strOver bool   // the DCS or APC outgrew that and will be dropped
 	escOver bool   // the escape sequence had too many intermediates
 	oscBEL  bool   // the OSC being dispatched ended with BEL, not ST
 	oscOver bool   // the OSC outgrew maxOSC and will be dropped
@@ -103,7 +109,7 @@ type parser struct {
 	utf8len int
 }
 
-func newParser(h handler) *parser { return &parser{h: h, maxStr: maxStr} }
+func newParser(h handler) *parser { return &parser{h: h} }
 
 // asciiFastPath hands runs of printable ASCII in the ground state to the
 // handler in one call. Tests turn it off to compare with the byte at a
@@ -128,11 +134,7 @@ func (ps *parser) write(data []byte) {
 				j++
 			}
 			if j > i {
-				if room := ps.maxStr - len(ps.str); room >= j-i {
-					ps.str = append(ps.str, data[i:j]...)
-				} else {
-					ps.strOver = true
-				}
+				ps.addStr(data[i:j])
 				i = j - 1
 				continue
 			}
@@ -259,7 +261,7 @@ func (ps *parser) escape(b byte) {
 		}
 		ps.str = ps.str[:0]
 		ps.strEsc = false
-		ps.strOver = false
+		ps.strOver, ps.strMax = false, 0
 	case b == 'X' || b == '^':
 		ps.state = stString
 		ps.strEsc = false
@@ -308,10 +310,10 @@ const (
 	maxOSC = 8 << 20
 	// A DCS or APC (an image) can be large. One that grows past this is
 	// dropped whole too: a cut-off image or query means nothing. It is
-	// room for the largest image payload, base64 encoded, and its control
-	// data; more could never be used. A Screen with a larger image budget
-	// has more: see parser.maxStr.
-	maxStr = (maxPayload+2)/3*4 + 64<<10
+	// room for an image payload of maxPayload, base64 encoded, and its
+	// control data. Only an image that says it needs more gets more: see
+	// Screen.apcLimit.
+	maxStr = (maxPayload+2)/3*4 + maxKittyCtrl
 
 	// Buffers bigger than these are let go once their string ends, so a
 	// screen doesn't hold on to its biggest image or clipboard forever.
@@ -331,6 +333,33 @@ func (ps *parser) release() {
 	if cap(ps.str) > keepStr {
 		ps.str = nil
 	}
+}
+
+// addStr adds to a DCS or APC string. One that gets too long is let go of
+// at once: it will be dropped, and may never end.
+func (ps *parser) addStr(b []byte) {
+	if ps.strOver {
+		return
+	}
+	if ps.strMax == 0 {
+		n := max(min(maxStr-len(ps.str), len(b)), 0)
+		ps.str = append(ps.str, b[:n]...)
+		if b = b[n:]; len(b) == 0 {
+			return
+		}
+		ps.strMax = maxStr
+		if ps.state == stAPC {
+			ps.strMax = max(maxStr, ps.h.apcLimit(ps.str))
+		}
+	}
+	if len(b) > ps.strMax-len(ps.str) {
+		if ps.state == stAPC {
+			ps.h.apcDropped(ps.str)
+		}
+		ps.str, ps.strOver = nil, true
+		return
+	}
+	ps.str = append(ps.str, b...)
 }
 
 func (ps *parser) stringByte(b byte) {
@@ -374,11 +403,7 @@ func (ps *parser) stringByte(b byte) {
 				ps.oscOver, ps.osc = true, nil
 			}
 		case stDCS, stAPC:
-			if len(ps.str) < ps.maxStr {
-				ps.str = append(ps.str, b)
-			} else {
-				ps.strOver = true
-			}
+			ps.addStr([]byte{b})
 		}
 	}
 }

@@ -50,7 +50,7 @@ func TestIssue215PopupGrabUsesPressSerial(t *testing.T) {
 
 	// The parent top-level, already mapped.
 	pw := &Window{app: app, width: 300, height: 200, scale: 1}
-	pww := &wlWindow{b: b, w: pw, entered: map[uint32]bool{}, bufferScale: 1, configured: true}
+	pww := &wlWindow{mapped: true, b: b, w: pw, entered: map[uint32]bool{}, bufferScale: 1, configured: true}
 	pww.surface = &wayland.Surface{}
 	c.Register(&pww.surface.Proxy, pww.surface)
 	pww.xsurf = &wayland.XdgSurface{}

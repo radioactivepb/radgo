@@ -6,7 +6,9 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -26,6 +28,26 @@ const (
 // WindowNameAt is windowNameAt for TestWinLateDropE2E.
 var WindowNameAt = windowNameAt
 
+// Foreground is the process and the class of the window that has the
+// keyboard; 0 when no window does.
+func Foreground() (pid int, class string) {
+	var id uint32
+	if h := win32.GetForegroundWindow(); h != 0 {
+		procForegroundPID.Call(uintptr(h), uintptr(unsafe.Pointer(&id)))
+	}
+	return int(id), ForegroundClass()
+}
+
+var procForegroundPID = win32.NewDLL("user32.dll").Proc("GetWindowThreadProcessId")
+
+// ForegroundClass is the class of the window that has the keyboard, whose
+// title is nobody's business.
+func ForegroundClass() string {
+	var buf [256]uint16
+	n, _, _ := procClassName.Call(uintptr(win32.GetForegroundWindow()), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return syscall.UTF16ToString(buf[:min(int(n), len(buf))])
+}
+
 // lateSourceVtbl is the IDropSource of TestLateDropSourceProcess: a
 // variable of the package, since OLE holds its address and a goroutine's
 // stack moves.
@@ -41,6 +63,14 @@ func TestLateDropSourceProcess(t *testing.T) {
 	var x, y, w, h int32
 	if n, _ := fmt.Sscan(os.Getenv(lateSourceEnv), &x, &y, &w, &h); n != 4 {
 		t.Skip("only for TestWinLateDropE2E")
+	}
+	// TestMain gave this process a runtime directory of its own, which it
+	// has no use for and cannot remove later: the test kills it, or it
+	// ends with os.Exit (#366).
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); strings.HasPrefix(filepath.Base(dir), "radui-rt") {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintln(os.Stderr, "late drop source:", err) // t.Error would not be seen
+		}
 	}
 	runtime.LockOSThread() // until the process ends
 	_ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)

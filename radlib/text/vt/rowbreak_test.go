@@ -187,3 +187,78 @@ func TestRowBreak(t *testing.T) {
 		}
 	}
 }
+
+// allRows is the text of the history and the screen, a line for each row.
+func allRows(s *vt.Screen) string {
+	var all []string
+	for n := s.FirstLine(); n <= s.LastLine(); n++ {
+		var b strings.Builder
+		for _, c := range s.AbsLine(n) {
+			b.WriteString(s.CellText(c))
+		}
+		all = append(all, strings.TrimRight(b.String(), " "))
+	}
+	return strings.Join(all, "\n")
+}
+
+// A pasted loop under a prompt of two rows, of which bash draws only the last
+// again. When the loop no longer fits in the window, bash 5.3 clears it.
+func TestBashClearsUnderPromptOfTwoRows(t *testing.T) {
+	const cmd = "for f in a b c d; do\r\n\recho one unfinished line $f\r\n\recho two unfinished line $f\r\n\recho three\r\n\rdone"
+	const up4 = "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r"
+	s := vt.NewScreen(80, 14, &vt.Options{Scrollback: 100})
+	s.PtySized(80)
+	s.Write([]byte("K1\r\nK2\r\nK3\r\nK4\r\nK5\r\n\x1b[?2004hme@host ~/dir\r\r\n$ " + cmd))
+	s.SetShellEditing(true)
+	for _, c := range []struct {
+		cols  int
+		clear string
+	}{{60, ""}, {8, "\x1b[H\x1b[2J"}} {
+		s.Resize(c.cols, 14)
+		s.PtySized(c.cols)
+		s.Write([]byte(up4 + c.clear + "$ " + cmd))
+	}
+	if got := allRows(s); !strings.HasPrefix(got, "K1\nK2\nK3\nK4\nK5\nme@host") {
+		t.Errorf("got\n%s", got)
+	}
+}
+
+// What a background job prints below the prompt can end in a line break like
+// readline's, or in none. Resize may take it for the line being edited, but
+// when the shell draws again further down, it is whole.
+func TestJobOutputAtPromptStaysWhole(t *testing.T) {
+	const long = "Downloading a file with a long name to somewhere END1"
+	for _, c := range []struct{ name, job string }{
+		{"progress", long + "\r\n\r 10%\r 20%"},
+		{"rows that end in LF CR", long + "\r\n\r" + strings.ReplaceAll(long, "1", "2") + "\r\n\rnext"},
+		{"unbroken text", long + strings.ReplaceAll(long, "1", "2") + long},
+	} {
+		for _, rows := range []int{4, 12} {
+			t.Run(fmt.Sprintf("%s/%d", c.name, rows), func(t *testing.T) {
+				s := vt.NewScreen(60, rows, &vt.Options{Scrollback: 100})
+				s.PtySized(60)
+				s.Write([]byte("out1\r\nout2\r\n\x1b[?2004h$ " + c.job))
+				s.SetShellEditing(true)
+				for range 2 {
+					for _, cols := range []int{40, 20, 60} {
+						s.Resize(cols, rows)
+						s.PtySized(cols)
+						s.Write([]byte("\r\x1b[K\r$ "))
+					}
+				}
+				got := strings.ReplaceAll(allRows(s), "\n", "")
+				if !strings.Contains(got, "out1") || !strings.Contains(got, "out2") {
+					t.Errorf("output is gone:\n%s", allRows(s))
+				}
+				got = strings.ReplaceAll(got, " ", "")
+				want := strings.Count(c.job, "somewhere END")
+				if c.name == "unbroken text" {
+					want-- // bash erases the row its cursor is on
+				}
+				if n := strings.Count(got, "somewhereEND"); n < want {
+					t.Errorf("%d of %d lines are whole:\n%s", n, want, allRows(s))
+				}
+			})
+		}
+	}
+}

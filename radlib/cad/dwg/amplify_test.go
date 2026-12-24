@@ -92,7 +92,7 @@ func TestReadRepeatedObjects(t *testing.T) {
 		"both, with pages of one byte": file(900, 900, 0, bytes.Repeat([]byte{1}, 2<<20)),
 		"both, and no more":            file(900, 900, 0, nil),
 	}
-	if !testing.Short() {
+	if !quick() {
 		noise := make([]byte, 4<<20) // so that the file may decompress to more
 		rand.New(rand.NewSource(1)).Read(noise)
 		cases["both, in a large file"] = file(4000, 4000, 255<<20, noise) // allocated 6.7 GB
@@ -159,7 +159,7 @@ func TestReadCostR2004(t *testing.T) { testReadCost(t, R2004, 30) }
 
 func testReadCost(t *testing.T, ver Version, most float64) {
 	n := 50000
-	if testing.Short() {
+	if quick() {
 		n = 5000
 	}
 	each := func(e func(i int) drawing.Entity) *drawing.Drawing {

@@ -55,7 +55,7 @@ func TestExpandSampleObjects(t *testing.T) {
 		x := newExpansion(f, f.tab)
 		for _, h := range slices.Sorted(maps.Keys(f.omap)) {
 			f.work, f.verts, f.claimed = 1<<40, f.vertsMax, nil
-			o, err := f.anyObj(h, -1)
+			o, err := f.obj(h, -1)
 			if err != nil {
 				t.Fatal(err)
 			}

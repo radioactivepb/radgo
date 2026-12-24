@@ -3,6 +3,7 @@ package docx
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +24,126 @@ type Section struct {
 	// "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
 	// section break types). Write ignores other values.
 	Break string
+	// Columns lays the section's text out in columns; the zero value is
+	// one column.
+	//
+	// Experimental: new in 0.6.
+	Columns Columns
+	// Borders draws lines around the section's pages; the zero value
+	// draws none.
+	//
+	// Experimental: new in 0.6.
+	Borders PageBorders
 }
+
+// Columns is a section's text columns. In a section with columns Write sizes
+// tables, and text boxes of zero Width, to a column, the narrowest one when
+// they are unequal, and shrinks only pictures wider than the widest column.
+//
+// Experimental: new in 0.6.
+type Columns struct {
+	// Count is the number of equal columns, at most 45; 0 and 1 mean one.
+	// It is not used when Widths is set.
+	Count int
+	// Spacing is the gap between equal columns in points; 0 means 36
+	// (Word's default) and a negative value no gap.
+	Spacing float64
+	// Line draws a line between the columns.
+	Line bool
+	// Widths, when it holds two columns or more, gives unequal columns
+	// from left to right (at most 45).
+	Widths []Column
+}
+
+// Column is one of a section's unequal columns.
+//
+// Experimental: new in 0.6.
+type Column struct {
+	Width float64 // in points
+	Space float64 // the gap after it, in points; not used on the last
+}
+
+// PageBorders are the lines around a section's pages.
+//
+// Experimental: new in 0.6.
+type PageBorders struct {
+	Top, Left, Bottom, Right Border
+	// FromPage measures each Border.Space from the page's edge (Word's
+	// default when it adds borders); otherwise from the text.
+	FromPage bool
+	// Pages says which pages of the section have the borders.
+	Pages BorderPages
+}
+
+// BorderPages says which pages of a section have its page borders: ""
+// all, "first" or "notFirst".
+//
+// Experimental: new in 0.6.
+type BorderPages string
+
+// Pages with borders.
+//
+// Experimental: new in 0.6.
+const (
+	PagesAll      BorderPages = ""         // every page
+	PagesFirst    BorderPages = "first"    // the first only
+	PagesNotFirst BorderPages = "notFirst" // all but the first
+)
+
+// Border is one line of a page border.
+//
+// Experimental: new in 0.6.
+type Border struct {
+	// Style is the kind of line; BorderNone means no line. Write leaves
+	// out a line with a value that has no constant (the picture borders
+	// are not supported).
+	Style BorderStyle
+	// Width is the line's width in points, 0.25 to 12; 0 means 0.5.
+	Width float64
+	// Color is RRGGBB hex, "" for automatic.
+	Color string
+	// Space is the distance from the page's edge or the text (see
+	// PageBorders.FromPage) in points, 0 to 31.
+	Space float64
+}
+
+// BorderStyle is a page border's kind of line, by its Word name in
+// ST_Border: "single", "double", "dotted", "dashed", "wave" and so on.
+//
+// Experimental: new in 0.6.
+type BorderStyle string
+
+// Line styles.
+//
+// Experimental: new in 0.6.
+const (
+	BorderNone                   BorderStyle = ""                       // no line
+	BorderSingle                 BorderStyle = "single"                 // one line
+	BorderThick                  BorderStyle = "thick"                  // one thick line
+	BorderDouble                 BorderStyle = "double"                 // two lines
+	BorderDotted                 BorderStyle = "dotted"                 // dots
+	BorderDashed                 BorderStyle = "dashed"                 // dashes
+	BorderDotDash                BorderStyle = "dotDash"                // dots and dashes
+	BorderDotDotDash             BorderStyle = "dotDotDash"             // two dots and a dash
+	BorderTriple                 BorderStyle = "triple"                 // three lines
+	BorderThinThickSmallGap      BorderStyle = "thinThickSmallGap"      // a thin and a thick line, small gap
+	BorderThickThinSmallGap      BorderStyle = "thickThinSmallGap"      // a thick and a thin line, small gap
+	BorderThinThickThinSmallGap  BorderStyle = "thinThickThinSmallGap"  // a thick line between thin ones, small gaps
+	BorderThinThickMediumGap     BorderStyle = "thinThickMediumGap"     // a thin and a thick line, medium gap
+	BorderThickThinMediumGap     BorderStyle = "thickThinMediumGap"     // a thick and a thin line, medium gap
+	BorderThinThickThinMediumGap BorderStyle = "thinThickThinMediumGap" // a thick line between thin ones, medium gaps
+	BorderThinThickLargeGap      BorderStyle = "thinThickLargeGap"      // a thin and a thick line, large gap
+	BorderThickThinLargeGap      BorderStyle = "thickThinLargeGap"      // a thick and a thin line, large gap
+	BorderThinThickThinLargeGap  BorderStyle = "thinThickThinLargeGap"  // a thick line between thin ones, large gaps
+	BorderWave                   BorderStyle = "wave"                   // a wavy line
+	BorderDoubleWave             BorderStyle = "doubleWave"             // two wavy lines
+	BorderDashSmallGap           BorderStyle = "dashSmallGap"           // dashes with small gaps
+	BorderDashDotStroked         BorderStyle = "dashDotStroked"         // a line of slanted strokes
+	BorderThreeDEmboss           BorderStyle = "threeDEmboss"           // raised in relief
+	BorderThreeDEngrave          BorderStyle = "threeDEngrave"          // cut in relief
+	BorderOutset                 BorderStyle = "outset"                 // raised
+	BorderInset                  BorderStyle = "inset"                  // sunken
+)
 
 // HeaderFooter holds the three kinds of header (or footer) a section can
 // show. Read resolves Word's inheritance (a section without its own
@@ -172,6 +292,8 @@ func (rd *reader) section(sp *elem, rels map[string]opc.Rel) *Section {
 		s.Page.Header = twipAttr(m, "header")
 		s.Page.Footer = twipAttr(m, "footer")
 	}
+	s.Borders = readBorders(sp.child("pgBorders"))
+	s.Columns = readColumns(sp.child("cols"))
 	var refs sectRefs
 	n := 0
 	for _, k := range sp.kids {
@@ -364,7 +486,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 			if ftr {
 				tag = "footer"
 			}
-			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr))
+			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr, dw.sectionTextWidth(s)))
 		}
 	}
 	size := s.Page.Size
@@ -397,6 +519,8 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	fmt.Fprintf(b, `<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`,
 		twips(size.Width), twips(size.Height), orient,
 		twips(m.Top), twips(m.Right), twips(m.Bottom), twips(m.Left), hd, ft, twips(m.Gutter))
+	writeBorders(b, s.Borders)
+	writeColumns(b, s.Columns)
 	if titlePg {
 		b.WriteString("<w:titlePg/>")
 	}
@@ -411,8 +535,10 @@ func (m PageMargins) valid() PageMargins {
 }
 
 // hfRef returns the relationship ID, from the main part, of the part
-// holding blocks, writing the part the first time.
-func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
+// holding blocks, writing the part the first time. Its tables and pictures
+// are sized to width, the text width of the page of the first section that
+// uses it, whatever columns that section has.
+func (dw *docWriter) hfRef(blocks []Block, ftr bool, width float64) string {
 	key := hfKey{n: len(blocks), ftr: ftr}
 	if len(blocks) > 0 {
 		key.first = &blocks[0]
@@ -434,10 +560,10 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	}
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
-	saved, savedMarks := dw.part, dw.noMarks
-	dw.part, dw.noMarks = name, true
+	saved, savedMarks, savedW := dw.part, dw.noMarks, dw.textW
+	dw.part, dw.noMarks, dw.textW = name, true, width
 	dw.blocks(&b, blocks)
-	dw.part, dw.noMarks = saved, savedMarks
+	dw.part, dw.noMarks, dw.textW = saved, savedMarks, savedW
 	if len(blocks) == 0 {
 		b.WriteString("<w:p/>")
 	} else if _, ok := blocks[len(blocks)-1].(*Table); ok {
@@ -491,4 +617,232 @@ func (d *Document) usesEvenOdd() bool {
 		}
 	}
 	return false
+}
+
+// maxColumns is the most columns Word takes in a section.
+const maxColumns = 45
+
+// borderStyles are the line styles of ST_Border; the others are pictures.
+var borderStyles = map[BorderStyle]bool{
+	BorderSingle:                 true,
+	BorderThick:                  true,
+	BorderDouble:                 true,
+	BorderDotted:                 true,
+	BorderDashed:                 true,
+	BorderDotDash:                true,
+	BorderDotDotDash:             true,
+	BorderTriple:                 true,
+	BorderThinThickSmallGap:      true,
+	BorderThickThinSmallGap:      true,
+	BorderThinThickThinSmallGap:  true,
+	BorderThinThickMediumGap:     true,
+	BorderThickThinMediumGap:     true,
+	BorderThinThickThinMediumGap: true,
+	BorderThinThickLargeGap:      true,
+	BorderThickThinLargeGap:      true,
+	BorderThinThickThinLargeGap:  true,
+	BorderWave:                   true,
+	BorderDoubleWave:             true,
+	BorderDashSmallGap:           true,
+	BorderDashDotStroked:         true,
+	BorderThreeDEmboss:           true,
+	BorderThreeDEngrave:          true,
+	BorderOutset:                 true,
+	BorderInset:                  true,
+}
+
+// clampPt returns v within lo and hi; NaN gives lo.
+func clampPt(v, lo, hi float64) float64 {
+	if !(v > lo) {
+		return lo
+	}
+	return min(v, hi)
+}
+
+// columnList returns the unequal columns to write, nil when the columns
+// are equal.
+func (c Columns) columnList() []Column {
+	if len(c.Widths) < 2 {
+		return nil
+	}
+	return c.Widths[:min(len(c.Widths), maxColumns)]
+}
+
+// spacing is the gap between equal columns.
+func (c Columns) spacing() float64 {
+	switch {
+	case c.Spacing == 0:
+		return 36
+	case c.Spacing < 0:
+		return 0
+	}
+	return clampPt(c.Spacing, 0, 1584)
+}
+
+// width is the narrowest column's width in a text area textW wide: what has
+// no width of its own, as a table, would else run over the next column.
+func (c Columns) width(textW float64) float64 {
+	if list := c.columnList(); list != nil {
+		w := textW
+		for _, col := range list {
+			if col.Width > 0 {
+				w = min(w, col.Width)
+			}
+		}
+		return w
+	}
+	n := min(c.Count, maxColumns)
+	if n < 2 {
+		return textW
+	}
+	if w := (textW - float64(n-1)*c.spacing()) / float64(n); w > 0 {
+		return w
+	}
+	return textW / float64(n)
+}
+
+// widest is the widest column's width, the limit for a picture: shrinking
+// one that fits its column is worse than one overflowing a narrower column.
+func (c Columns) widest(textW float64) float64 {
+	w := 0.0
+	for _, col := range c.columnList() {
+		if col.Width > w {
+			w = col.Width
+		}
+	}
+	if w > 0 {
+		return min(w, textW)
+	}
+	return c.width(textW)
+}
+
+// multi reports more than one column.
+func (c Columns) multi() bool { return c.Count > 1 || len(c.Widths) > 1 }
+
+func writeColumns(b *bytes.Buffer, c Columns) {
+	if !c.multi() {
+		return
+	}
+	sep := ""
+	if c.Line {
+		sep = ` w:sep="1"`
+	}
+	if list := c.columnList(); list != nil {
+		fmt.Fprintf(b, `<w:cols w:num="%d"%s w:equalWidth="0">`, len(list), sep)
+		for i, col := range list {
+			fmt.Fprintf(b, `<w:col w:w="%d"`, twips(clampPt(col.Width, 1, 1584)))
+			if i < len(list)-1 {
+				fmt.Fprintf(b, ` w:space="%d"`, twips(clampPt(col.Space, 0, 1584)))
+			}
+			b.WriteString("/>")
+		}
+		b.WriteString("</w:cols>")
+		return
+	}
+	if c.Count < 2 {
+		return
+	}
+	fmt.Fprintf(b, `<w:cols w:num="%d" w:space="%d"%s/>`, min(c.Count, maxColumns), twips(c.spacing()), sep)
+}
+
+func readColumns(e *elem) Columns {
+	var c Columns
+	if e == nil {
+		return c
+	}
+	line := xmlTrue(e.attr("sep"))
+	if v := e.attr("equalWidth"); v != "" && !xmlTrue(v) {
+		for _, k := range e.kids {
+			if k.name == "col" && len(c.Widths) < maxColumns {
+				c.Widths = append(c.Widths, Column{Width: twipAttr(k, "w"), Space: twipAttr(k, "space")})
+			}
+		}
+		if len(c.Widths) < 2 {
+			return Columns{}
+		}
+		c.Line = line
+		return c
+	}
+	n, err := strconv.Atoi(e.attr("num"))
+	if err != nil || n < 2 {
+		return c
+	}
+	c.Count, c.Line = min(n, maxColumns), line
+	c.Spacing = 36
+	if v := e.attr("space"); v != "" {
+		if c.Spacing = twipAttr(e, "space"); c.Spacing == 0 {
+			c.Spacing = -1
+		}
+	}
+	return c
+}
+
+func writeBorders(b *bytes.Buffer, p PageBorders) {
+	var lines strings.Builder
+	for i, br := range [4]Border{p.Top, p.Left, p.Bottom, p.Right} {
+		if !borderStyles[br.Style] {
+			continue
+		}
+		width := br.Width
+		if width == 0 {
+			width = 0.5
+		}
+		color := "auto"
+		if c := strings.TrimPrefix(br.Color, "#"); len(c) == 6 && isHex(c) {
+			color = strings.ToUpper(c)
+		}
+		fmt.Fprintf(&lines, `<w:%s w:val="%s" w:sz="%d" w:space="%d" w:color="%s"/>`,
+			[4]string{"top", "left", "bottom", "right"}[i], br.Style,
+			int(math.Round(clampPt(width, 0.25, 12)*8)), int(math.Round(clampPt(br.Space, 0, 31))), color)
+	}
+	if lines.Len() == 0 {
+		return
+	}
+	b.WriteString("<w:pgBorders")
+	switch p.Pages {
+	case PagesFirst:
+		b.WriteString(` w:display="firstPage"`)
+	case PagesNotFirst:
+		b.WriteString(` w:display="notFirstPage"`)
+	}
+	if p.FromPage {
+		b.WriteString(` w:offsetFrom="page"`)
+	}
+	b.WriteString(">" + lines.String() + "</w:pgBorders>")
+}
+
+func readBorders(e *elem) PageBorders {
+	var p PageBorders
+	if e == nil {
+		return p
+	}
+	line := func(name string) Border {
+		k := e.child(name)
+		if k == nil || !borderStyles[BorderStyle(k.attr("val"))] {
+			return Border{}
+		}
+		br := Border{Style: BorderStyle(k.attr("val"))}
+		if v, err := strconv.ParseFloat(k.attr("sz"), 64); err == nil && v > 0 {
+			br.Width = clampPt(v/8, 0.25, 12)
+		}
+		if v, err := strconv.ParseFloat(k.attr("space"), 64); err == nil && v > 0 {
+			br.Space = clampPt(v, 0, 31)
+		}
+		if c := k.attr("color"); len(c) == 6 && isHex(c) {
+			br.Color = c
+		}
+		return br
+	}
+	p.Top, p.Left, p.Bottom, p.Right = line("top"), line("left"), line("bottom"), line("right")
+	if p.Top == (Border{}) && p.Left == (Border{}) && p.Bottom == (Border{}) && p.Right == (Border{}) {
+		return PageBorders{}
+	}
+	p.FromPage = e.attr("offsetFrom") == "page"
+	switch e.attr("display") {
+	case "firstPage":
+		p.Pages = PagesFirst
+	case "notFirstPage":
+		p.Pages = PagesNotFirst
+	}
+	return p
 }

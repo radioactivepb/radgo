@@ -80,7 +80,7 @@
 // 2004 opens what Write makes of the same kinds of drawing: every entity,
 // true colours, 3,300 entities, 12 sheets. No other version has been tried.
 // Text that is not left-aligned started at its alignment point in files of
-// radgo 0.4 and before, until it was edited; [Write] tells how its place is
+// radgo 0.5.0 and before, until it was edited; [Write] tells how its place is
 // found now. Read is not tested on R2000 files that AutoCAD wrote.
 //
 // R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032) are read,

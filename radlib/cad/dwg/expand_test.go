@@ -1017,15 +1017,15 @@ func TestExpandLists(t *testing.T) {
 	}
 }
 
-// sampled says if a test runs the case with these names: with -short one in n
-// of them, always the same ones.
+// sampled says if a test runs the case with these names: where quick says
+// so one in n of them, always the same ones.
 func sampled(n uint32, names ...string) bool {
 	h := fnv.New32a()
 	for _, s := range names {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}
-	return !testing.Short() || h.Sum32()>>7%n == 0
+	return !quick() || h.Sum32()>>7%n == 0
 }
 
 // FuzzReadExpand changes bytes of the objects of a file with all that Expand

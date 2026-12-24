@@ -456,13 +456,13 @@ func TestReadOutOfPlane(t *testing.T) {
 				s = poly
 			}
 			for en, ext := range exts {
-				if ver != R2000 && en != "mirrored" && (testing.Short() || en != "tilted") {
+				if ver != R2000 && en != "mirrored" && (quick() || en != "tilted") {
 					continue
 				}
-				if testing.Short() && ver != R2000 && ver != r2018 {
+				if quick() && ver != R2000 && ver != r2018 {
 					continue
 				}
-				if testing.Short() && en != "world" && en != "mirrored" && en != "tilted" && en != "zero" {
+				if quick() && en != "world" && en != "mirrored" && en != "tilted" && en != "zero" {
 					continue
 				}
 				for name, edit := range edits {
@@ -540,7 +540,7 @@ func TestReadCorruptOutOfPlane(t *testing.T) {
 	t.Parallel()
 	for _, ver := range []Version{R2000, r2018} {
 		s := newSeenFile(t, ver, false)
-		if ver == r2018 && testing.Short() {
+		if ver == r2018 && quick() {
 			continue
 		}
 		for _, kind := range seenKinds {

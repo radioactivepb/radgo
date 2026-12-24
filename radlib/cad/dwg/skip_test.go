@@ -78,10 +78,9 @@ func TestSkipUnsupported(t *testing.T) {
 	}
 }
 
-// The common data of an entity can hold what Read refuses in R2000 and R2004
-// files: a picture of it, and the handle of a plot style.
-func TestSkipUnsupportedCommon(t *testing.T) {
-	t.Parallel()
+// The common data of an entity can hold a picture of it, and the handle of a
+// plot style, which Read passes over.
+func TestReadPictureAndPlotStyle(t *testing.T) {
 	b, line, layer := lineFile(t)
 	file := func(picture, cut int, plotStyle bool) []byte {
 		bu := &builder{ver: R2004}
@@ -123,11 +122,9 @@ func TestSkipUnsupportedCommon(t *testing.T) {
 		return replace(t, b, line, p[k:len(p)-2])
 	}
 	for name, p := range map[string][]byte{"picture": file(20, 0, false), "plot style": file(0, 0, true)} {
-		if _, err := Read(bytes.NewReader(p), nil); !errors.Is(err, ErrUnsupported) {
-			t.Errorf("%s: %v by default", name, err)
-		}
-		if d, left, err := skipping(p); err != nil || len(d.Entities) != 0 || left["LINE"] != 1 {
-			t.Errorf("%s: %v, %v", name, left, err)
+		d, err := Read(bytes.NewReader(p), nil)
+		if err != nil || len(d.Entities) != 1 || d.Entities[0].(*drawing.Line).P2 != (drawing.Point{X: 5, Y: 6}) {
+			t.Errorf("%s: %+v, %v", name, d, err)
 		}
 	}
 	if _, _, err := skipping(file(1<<30, 1<<30-4, false)); !errors.Is(err, ErrFormat) {

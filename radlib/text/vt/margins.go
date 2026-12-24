@@ -1,5 +1,7 @@
 package vt
 
+import uw "git.radon.win/radon/radgo/radlib/unicode/width"
+
 // Left and right margins: DECSLRM (CSI Pl ; Pr s) while mode 69 (DECLRMM)
 // is on, and what moves columns: DECIC, DECDC, DECBI, DECFI, SL and SR.
 // Screen.left and right are the margins, inclusive, and the edges of the
@@ -114,6 +116,28 @@ func (s *Screen) moveRows(top, bot, n int) {
 		s.buf.lines[y][s.cols-1].Wrapped = false
 		s.dirty[y] = true
 	}
+}
+
+// repeats is how often to print lastRune for a program that wants it n
+// times (REP). Between margins that are close together almost every one of
+// them would scroll the region. Once the rows are full that changes nothing,
+// so whole rows are taken off.
+func (s *Screen) repeats(n int) int {
+	if !s.margined() {
+		return n
+	}
+	row := s.right - s.left + 1
+	switch {
+	case s.lastRune >= 0x1f1e6 && s.lastRune <= 0x1f1ff:
+		row = row / 2 * 2 // two make a flag, which is two cells wide
+	case uw.Rune(s.lastRune) == 2:
+		row /= 2
+	}
+	// From outside of the margins the cursor comes to them within a row.
+	if full := s.cols + row*(s.rows+1); n > full {
+		n -= (n - full) / row * row
+	}
+	return n
 }
 
 // cutColumns blanks the wide characters that a margin goes through.

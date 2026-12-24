@@ -37,7 +37,8 @@ func (s *Screen) print(r rune) {
 		}
 	}
 	if s.cur.wrapNext && s.autowrap {
-		if !s.margined() {
+		// The margins can have gone since the cursor reached theirs.
+		if !s.margined() && s.cur.x == s.cols-1 {
 			s.buf.lines[s.cur.y][s.cols-1].Wrapped = true
 		}
 		s.nextLine()
@@ -314,8 +315,9 @@ func (s *Screen) edgeSpacer() Cell {
 
 // openGap moves the cells of the cursor's row from column x on n to the
 // right, for a character printed in insert mode, and leaves blanks at x.
+// Left and right of the margins that is not done, as in xterm.
 func (s *Screen) openGap(x, n int) {
-	if x < s.cols {
+	if x >= s.left && x <= s.right {
 		s.insertCells(s.cur.y, x, n)
 	}
 }

@@ -383,7 +383,7 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	}
 	s.indexN(p.Rows - 1)
 	s.dirty[s.cur.y] = true
-	s.cur.x = min(s.cur.x+p.Cols, s.cols-1)
+	s.cur.x = min(s.cur.x+p.Cols, s.edge())
 	s.cur.wrapNext = false
 	return true
 }

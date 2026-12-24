@@ -89,6 +89,7 @@ var printable = map[uint32][2]byte{
 	71: {'7', '7'}, 72: {'8', '8'}, 73: {'9', '9'},
 	75: {'4', '4'}, 76: {'5', '5'}, 77: {'6', '6'},
 	79: {'1', '1'}, 80: {'2', '2'}, 81: {'3', '3'}, 82: {'0', '0'},
+	117: {'=', '='},
 }
 
 // IsModifier reports whether the key, an evdev code, only changes

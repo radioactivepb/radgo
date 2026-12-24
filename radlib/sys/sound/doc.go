@@ -1,7 +1,7 @@
 // Package sound plays sound on the computer's output device, with no C
 // code. It takes the samples of any audio.Source: a decoder such as
-// media/mp3, media/vorbis, media/flac or media/wav, a filter of
-// media/audio/dsp, or samples the program makes itself.
+// media/mp3, media/opus, media/vorbis, media/flac or media/wav, a filter
+// of media/audio/dsp, or samples the program makes itself.
 //
 // Play runs a source from its own goroutine and has what a music player
 // or a notification sound needs:

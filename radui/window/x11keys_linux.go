@@ -8,14 +8,19 @@ import (
 	"strings"
 	"unicode"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 )
 
-// x11Keymap turns X11 core key events into keysyms, following the rules
-// of the X protocol's "Keyboards" section (groups, Shift, Lock, Num Lock),
-// with level three (AltGr) read from the extra columns an XKB server puts
-// in the core mapping.
+// x11Keymap turns X11 core key events into keysyms. With the XKB map it
+// follows XKB: each key's groups, their key types and the modifiers those
+// use up, as libX11 does. Without it, it follows the rules of the X
+// protocol's "Keyboards" section (groups, Shift, Lock, Num Lock), with
+// level three (AltGr) read from the extra columns an XKB server puts in
+// the core mapping. The modifier masks come from the modifier mapping
+// either way.
 type x11Keymap struct {
+	xmap    *x11.XKBMap // nil when the server has no XKB
 	min     uint8
 	per     int
 	syms    []uint32
@@ -134,13 +139,13 @@ func (k *x11Keymap) group(state uint16) int {
 // level three.
 func (k *x11Keymap) levels(kc uint8, state uint16) (uint32, uint32) {
 	col := k.column(kc)
+	// This is only for a server whose XKB map (xmap) cannot be had.
 	// Columns as XKB lays out the core mapping: G1L1 G1L2 G2L1 G2L2
 	// G1L3 G1L4 G2L3 G2L4, then groups three and four. This is a
 	// heuristic: it is what Xorg's XKB writes when groups one and two
 	// both have four levels (the common case with AltGr layouts). A key
 	// whose first group has two levels and second has four shifts the
-	// columns, and its level-three symbols can come out wrong; reading
-	// the real layout needs the XKB extension, which this slice skips.
+	// columns, and its level-three symbols can come out wrong.
 	starts := [4]int{0, 2, 8, 10}
 	g := k.group(state)
 	i := starts[g]
@@ -155,15 +160,78 @@ func (k *x11Keymap) levels(kc uint8, state uint16) (uint32, uint32) {
 	return k.pair(col, 0) // an empty group falls back to the first
 }
 
+// xkbSym looks a key up in the XKB map, as XkbTranslateKeyCode does: the
+// state's group, brought into the key's groups by the key's own rule,
+// chooses the key type, and the type's modifiers choose the level. It also
+// returns the modifiers the type used up.
+func (k *x11Keymap) xkbSym(kc uint8, group int, mods uint8) (sym uint32, consumed uint8) {
+	key := &k.xmap.Keys[kc]
+	n := key.Groups()
+	if n == 0 {
+		return 0, 0
+	}
+	if group >= n {
+		switch key.GroupInfo & 0xc0 {
+		case 0x40: // XkbClampIntoRange
+			group = n - 1
+		case 0x80: // XkbRedirectIntoRange
+			if group = int(key.GroupInfo&0x30) >> 4; group >= n {
+				group = 0
+			}
+		default: // XkbWrapIntoRange
+			group %= n
+		}
+	}
+	t := &k.xmap.Types[key.Types[group]]
+	level, preserve := 0, uint8(0)
+	for _, e := range t.Entries {
+		if mods&t.Mods == e.Mods {
+			level, preserve = int(e.Level), e.Preserve
+			break
+		}
+	}
+	consumed = t.Mods &^ preserve
+	if i := group*key.Width + level; level < key.Width && i < len(key.Syms) {
+		return key.Syms[i], consumed
+	}
+	return 0, consumed
+}
+
+// xkbGroup is the layout group XKB puts in a state.
+func xkbGroup(state uint16) int { return int(state>>13) & 3 }
+
 // base is the keysym for KeyEvent.Key: the key's unshifted symbol in the
 // current group.
 func (k *x11Keymap) base(kc uint8, state uint16) uint32 {
+	if k.xmap != nil {
+		sym, _ := k.xkbSym(kc, xkbGroup(state), 0)
+		return sym
+	}
 	a, _ := k.levels(kc, state&^(x11Shift|x11Lock|k.level3))
 	return a
 }
 
+// key is the Key of a keycode under state (see linuxKey).
+func (k *x11Keymap) key(kc uint8, state uint16) Key {
+	return linuxKey(uint32(max(kc, 8))-8, func(code uint32, group int) uint32 {
+		s := state
+		if group >= 0 {
+			s = uint16(group) << 13
+		}
+		return k.base(uint8(code+8), s)
+	})
+}
+
 // lookup is the keysym a key types under state.
 func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
+	if k.xmap != nil {
+		sym, consumed := k.xkbSym(kc, xkbGroup(state), uint8(state))
+		// Caps Lock capitalises where the key type did not look at it.
+		if state&x11Lock != 0 && consumed&x11Lock == 0 {
+			sym = xkb.ToUpper(sym)
+		}
+		return sym
+	}
 	a, b := k.levels(kc, state)
 	shift := state&x11Shift != 0
 	lock := state&x11Lock != 0
@@ -202,12 +270,26 @@ func (k *x11Keymap) layout(kc uint8, state uint16, pressed bool) KeyLayout {
 		pos = evdevPosition(uint32(kc) - 8)
 	}
 	return layoutOf(pos, k.mods(state), pressed, func(m Mods, others bool) rune {
-		s := state & (3<<13 | k.mode) // the group
-		if others {
-			s |= state & k.level3
+		s := state & (3 << 13) // the group
+		if k.xmap == nil {
+			// Mode_switch shares AltGr's modifier on most layouts, and
+			// AltGr is not held for Plain and Shifted.
+			s |= state & k.mode &^ k.level3
+		}
+		if others { // AltGr and the like (Mod3, Mod5), as on Wayland
+			s |= state & (k.level3 | 1<<5 | 1<<7) &^ (k.alt | k.super | k.num)
 		}
 		if m&ModShift != 0 {
 			s |= x11Shift
+		}
+		if m&ModCtrl != 0 {
+			s |= x11Control
+		}
+		if m&ModAlt != 0 {
+			s |= state & k.alt
+		}
+		if m&ModSuper != 0 {
+			s |= state & k.super
 		}
 		if m&ModCapsLock != 0 {
 			s |= x11Lock

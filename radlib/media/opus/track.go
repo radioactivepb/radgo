@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -38,6 +39,7 @@ type track struct {
 	packet  []byte // the current one
 	start   int64  // its place, by its time
 	timed   int64  // its duration in the container's time, or -1
+	vague   bool   // start is not known, but the packet is one of the first
 	missing int64  // samples that an unreadable packet has
 
 	// ahead says that next was called already: what it gave is to be given
@@ -59,6 +61,14 @@ type link struct {
 	zero    int64 // the time of the first packet
 	started bool  // zero is known
 	base    int64 // the frame that it begins with
+
+	// Some MP4 files, such as those of GStreamer, have the times of the
+	// sound without what is to be dropped: the first packets are shorter by
+	// that, down to 0. early says so, once settled is set.
+	settled bool
+	early   bool
+	first   int64 // the time of the first packet in the file
+	sum     int64 // samples in the packets that have this time
 }
 
 func (t *track) link() *link { return &t.links[t.cur] }
@@ -101,6 +111,14 @@ func (l *link) samples(ticks int64) int64 {
 		return ticks
 	}
 	return media.FromDuration(media.ToDuration(ticks, l.scale), SampleRate)
+}
+
+// ticks turns samples into a time of the container.
+func (l *link) ticks(samples int64) int64 {
+	if l.scale == SampleRate {
+		return samples
+	}
+	return media.FromDuration(media.ToDuration(samples, SampleRate), l.scale)
 }
 
 // place turns the time of a packet into its place. Containers round times to
@@ -165,17 +183,38 @@ func (t *track) take(p *media.Packet) {
 	l := t.link()
 	if !l.started {
 		l.zero, l.started = p.PTS, true
+		l.first, l.sum, l.settled = p.PTS, 0, t.exact
 		if t.cur == 0 && t.exact && t.length > 0 && l.zero > 0 {
 			t.length = max(t.length-l.zero, 0) // a recording of a broadcast
 		}
 	}
+	if !l.settled {
+		l.settle(p)
+	}
 	t.packet = p.Data
 	t.start = l.place(p.PTS)
+	t.vague = !t.exact && (l.early || !l.settled) && p.PTS <= l.first
 	t.missing = min(max(l.samples(p.Duration), 0), maxPacket)
 	t.timed = p.Duration
 	if t.timed == 0 && !t.exact {
 		t.timed = -1 // not known
 	}
+}
+
+// settle counts the samples up to the first packet with a later time than the
+// one at the start. If that time is too early, zero is moved.
+func (l *link) settle(p *media.Packet) {
+	if p.PTS > l.first {
+		l.settled = true
+		n := l.sum - l.samples(p.PTS-l.first)
+		if n > 2*SampleRate/l.scale+2 { // more than rounding
+			l.early = true
+			l.zero -= l.ticks(n)
+		}
+		return
+	}
+	l.sum += int64(max(ogg.OpusPacketSamples(p.Data), 0))
+	l.settled = l.sum > math.MaxUint16+maxPacket // no file drops that much
 }
 
 // other looks whether the packet of another track is that of a stream that
@@ -216,6 +255,9 @@ func (t *track) other(id int) (linked bool, err error) {
 // gap returns how many samples are missing before the current packet, and
 // goes on from its place if that is not to be filled in.
 func (t *track) gap() int64 {
+	if t.vague {
+		return 0
+	}
 	n := t.start - t.at
 	// Pauses are left out in some containers. Times that vary a little
 	// are those of a live recording.
@@ -228,7 +270,7 @@ func (t *track) gap() int64 {
 	}
 	if n >= least || n <= -least {
 		l := t.link() // the times jump
-		l.zero += media.FromDuration(media.ToDuration(n, SampleRate), l.scale)
+		l.zero += l.ticks(n)
 	}
 	return 0
 }
@@ -255,10 +297,24 @@ func (t *track) seek(frame int64) error {
 	if !ok {
 		return errNotSeekable
 	}
-	if !t.links[0].started {
+	if l := t.link(); t.exact && !l.started {
 		// The time of the first packet is needed.
 		if err := t.peek(); err != nil && !errors.Is(err, errDamaged) && err != io.EOF {
 			return err
+		}
+	} else if !l.settled {
+		// The one of the packets after it as well.
+		if err := t.rewind(sk, l.id, -l.scale, l.scale); err != nil {
+			return err
+		}
+		t.ahead, l.started = false, false
+		for !l.settled {
+			_, err := t.next()
+			if err == io.EOF || errors.Is(err, errDamaged) {
+				l.settled = true
+			} else if err != nil {
+				return err
+			}
 		}
 	}
 	cur := len(t.links) - 1
@@ -274,30 +330,23 @@ func (t *track) seek(frame int64) error {
 	for back := int64(0); ; back = 4*back + 960 {
 		// The time to ask for is one without what is dropped at the start,
 		// and the containers go back by the preroll or do not.
-		ticks := l.zero + media.FromDuration(media.ToDuration(goal-l.skip-back, SampleRate), l.scale)
+		ticks := l.zero + l.ticks(goal-l.skip-back)
 		if goal-back <= 0 {
 			ticks = min(l.zero, 0) - l.scale
 		}
-		err := sk.Seek(l.id, media.ToDuration(ticks, l.scale))
-		if err != nil && ticks < 0 && !cannotSeek(err) {
-			err = sk.Seek(l.id, 0) // it may refuse a time below 0
-		}
-		if err != nil {
-			if cannotSeek(err) {
-				return errNotSeekable
-			}
-			return fmt.Errorf("opus: %w", err)
+		if err := t.rewind(sk, l.id, ticks, l.scale); err != nil {
+			return err
 		}
 		t.want = frame
 		t.enter(cur)
 		t.ahead = false
 		first := goal-back <= 0
 		links, known := len(t.links), t.known
-		err = t.peek()
+		err := t.peek()
 		if err != nil && err != io.EOF && err != errNext && !errors.Is(err, errDamaged) {
 			return err
 		}
-		if err == nil && !t.aheadLinked && (first || t.start <= goal) {
+		if err == nil && !t.aheadLinked && (first || t.start <= goal && !t.vague) {
 			t.at = max(t.start, 0)
 			if first {
 				t.at = 0
@@ -313,6 +362,21 @@ func (t *track) seek(frame int64) error {
 			t.links, t.known = t.links[:links], known
 		}
 	}
+}
+
+// rewind makes the container go to a time.
+func (t *track) rewind(sk media.Seeker, id int, ticks, scale int64) error {
+	err := sk.Seek(id, media.ToDuration(ticks, scale))
+	if err != nil && ticks < 0 && !cannotSeek(err) {
+		err = sk.Seek(id, 0) // it may refuse a time below 0
+	}
+	switch {
+	case err == nil:
+		return nil
+	case cannotSeek(err):
+		return errNotSeekable
+	}
+	return fmt.Errorf("opus: %w", err)
 }
 
 // cannotSeek reports whether err, from the Seek of a demuxer, says that its

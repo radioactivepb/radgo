@@ -112,6 +112,10 @@ func run(o options) error {
 		}
 	}
 	s := &shower{options: o, conn: conn, shm: shm, timing: timing, layouts: map[string]int{}}
+	// The outputs' names come after binding them.
+	if err := conn.Roundtrip(); err != nil {
+		return err
+	}
 	var show *present.Display
 	if !o.shm {
 		if o.implicit {

@@ -95,6 +95,9 @@ const (
 	// draws the result, for blend modes and clips that the card can't
 	// blend. The gfx.BlendMode is in bits 16 to 20 of the flags.
 	Composite
+	// Effects runs one pass of a blur, shadow or colour filter on the
+	// texture [Image], as the paint's words say.
+	Effects
 	NumShaders
 )
 

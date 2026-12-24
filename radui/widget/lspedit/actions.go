@@ -304,11 +304,11 @@ func localPath(u lsp.URI) (string, error) {
 // to asked's, nil for what the server has now), and to files inside
 // folders. Every edit is checked before any is made: a file outside
 // folders, a file that an editor holds while its server is not running,
-// a file named twice, a document opened or closed since the server was
-// asked, one whose text for the edit is unknown, or edits that no longer
-// fit an open document refuse the whole edit. Files are written before
-// documents change; a failure while writing files can still leave some
-// of them changed.
+// a file named twice, a document closed since the server was asked, or
+// opened since unless the edit names its version, one whose text for the
+// edit is unknown, or edits that no longer fit an open document refuse
+// the whole edit. Files are written before documents change; a failure
+// while writing files can still leave some of them changed.
 func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, asked map[*lsp.Document]int32, bound []*Binding, folders []string) error {
 	if asked == nil {
 		asked = serverVersions(c)
@@ -358,13 +358,14 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, aske
 			return fmt.Errorf("not applied, because %s is open twice", u)
 		}
 		if d := docs[key]; d != nil {
-			// The server read nothing of a document opened since, and
-			// versions start again when one is opened anew.
+			// The server may have read nothing of a document opened
+			// since. One it names a version of it has read, but versions
+			// start again when a document is opened anew.
 			av, then := asked[d]
-			if !then {
+			fv, ok := we.Versions[u]
+			if !then && (!ok || wasOpen[key]) {
 				return fmt.Errorf("not applied, because %s was opened after the server was asked", u)
 			}
-			fv, ok := we.Versions[u]
 			switch {
 			case ok:
 			case key == ownKey:

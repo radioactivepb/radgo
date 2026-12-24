@@ -3,6 +3,7 @@ package lspedit
 import (
 	"slices"
 	"sync"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 )
@@ -50,9 +51,16 @@ func serverVersions(c *lsp.Client) map[*lsp.Document]int32 {
 	return m
 }
 
-// commands are the server commands of a Workspace that run now. A server
-// may send edits while it runs one (workspace/applyEdit), which are for
-// the texts it had when the command reached it, or later ones.
+// commandGrace is how long a command still counts as running after its
+// answer. A server need not wait for the answer to its edit before it
+// answers the command (pylsp does not), and the answer can then overtake
+// the edit on its way to askedBy.
+const commandGrace = 500 * time.Millisecond
+
+// commands are the server commands of a Workspace that run now, or were
+// answered less than commandGrace ago. A server may send edits while it
+// runs one (workspace/applyEdit), which are for the texts it had when the
+// command reached it, or later ones.
 type commands struct {
 	mu      sync.Mutex
 	running []*runningCommand
@@ -71,10 +79,13 @@ func (cs *commands) add(c *lsp.Client) *runningCommand {
 	return x
 }
 
-func (cs *commands) remove(x *runningCommand) {
-	cs.mu.Lock()
-	cs.running = slices.DeleteFunc(cs.running, func(y *runningCommand) bool { return y == x })
-	cs.mu.Unlock()
+// answered forgets x after commandGrace.
+func (cs *commands) answered(x *runningCommand) {
+	time.AfterFunc(commandGrace, func() {
+		cs.mu.Lock()
+		cs.running = slices.DeleteFunc(cs.running, func(y *runningCommand) bool { return y == x })
+		cs.mu.Unlock()
+	})
 }
 
 // applied moves the commands' versions past an edit of the server's own

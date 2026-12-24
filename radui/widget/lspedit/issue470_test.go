@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -412,6 +413,74 @@ func TestTwoCommandsEdit(t *testing.T) {
 	if ok, why := serverEdit(t, h, f, map[string]any{"changes": map[lsp.URI]any{testURI: []any{
 		map[string]any{"range": rng(2, 4, 2, 9), "newText": "total"}}}}); !ok {
 		t.Error(why)
+	}
+}
+
+// A server may answer a command right after it sent the command's edit,
+// without waiting for the edit's answer.
+func TestCommandAnsweredBeforeEdit(t *testing.T) {
+	for range 30 {
+		h, ws, ed, other, b, f, _, _ := commandSetup(t)
+		started, release := make(chan struct{}, 1), make(chan struct{})
+		sent := make(chan *jsonrpc.Pending, 1)
+		f.handle("workspace/executeCommand", func(json.RawMessage) (any, error) {
+			started <- struct{}{}
+			<-release
+			var res any
+			p, err := f.conn.Start(context.Background(), "workspace/applyEdit", map[string]any{"edit": countEdit(otherURI, 2, true)}, &res)
+			sent <- p
+			return nil, err
+		})
+		b.Actions()[4].Run()
+		choose(t, h, "Run it")
+		wait470(t, "the command", started)
+		typeAbove(other)
+		until(t, h, "didChange", func() bool {
+			return ws.Client().Documents()[0].ServerVersion()+ws.Client().Documents()[1].ServerVersion() == 4
+		})
+		close(release)
+		p := <-sent
+		done := make(chan struct{})
+		go func() { p.Wait(); close(done) }()
+		until(t, h, "the edit", func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if ed.Text() != srcA || other.Text() != "// two, a longer line\n// one\n"+srcB {
+			t.Fatalf("changed: %q %q", ed.Text(), other.Text())
+		}
+	}
+}
+
+// An edit that names the version of a document opened while the command
+// runs is for that text: the document was not open before.
+func TestCommandEditVersionedDocumentOpenedMeanwhile(t *testing.T) {
+	h, ws, _, _, b, f, started, release := commandSetup(t)
+	defer close(release)
+	b.Actions()[4].Run()
+	choose(t, h, "Run it")
+	wait470(t, "the command", started)
+	const uri = lsp.URI("file:///w/c.go")
+	third := widget.NewCodeEditor()
+	third.SetText(srcB)
+	if _, err := ws.Attach(third, uri, "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(v int) map[string]any {
+		return map[string]any{"documentChanges": []any{map[string]any{
+			"textDocument": map[string]any{"uri": uri, "version": v},
+			"edits":        []any{map[string]any{"range": rng(2, 8, 2, 13), "newText": "total"}}}}}
+	}
+	// Version 0 is what gopls says of the file on the disk.
+	if ok, _ := serverEdit(t, h, f, edit(0)); ok || third.Text() != srcB {
+		t.Errorf("an edit for the file was applied: %q", third.Text())
+	}
+	if ok, why := serverEdit(t, h, f, edit(1)); !ok || !strings.Contains(third.Text(), "total") {
+		t.Errorf("not applied: %q, text %q", why, third.Text())
 	}
 }
 

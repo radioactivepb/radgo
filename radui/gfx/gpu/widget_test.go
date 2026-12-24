@@ -431,7 +431,7 @@ func (p *pair) theme(name string, s widget.Scheme, scrimBlur float64) {
 }
 
 // picture is a gradient with hard edges to look at scaled.
-func picture() *gfx.Surface {
+func testPattern() *gfx.Surface {
 	s := gfx.NewSurface(60, 40)
 	for y := range s.H {
 		for x := range s.W {
@@ -478,7 +478,7 @@ func gallery(root *widget.Root) widget.Widget {
 		widget.NewProgressBar(0.6),
 		widget.Row(widget.NewDropdown([]string{"Small", "Medium", "Large"}, 1, nil), widget.NewCountBadge(7), widget.NewChip("Chip"), widget.NewAvatar("Ada Lovelace")),
 		widget.NewBanner(widget.BannerKind(0), "A banner that says something."),
-		widget.Row(widget.NewImage(picture()), widget.NewColorButton(gfx.RGB(30, 140, 200), nil)),
+		widget.Row(widget.NewImage(testPattern()), widget.NewColorButton(gfx.RGB(30, 140, 200), nil)),
 		widget.NewColorPicker(gfx.RGB(200, 60, 120), nil),
 		widget.NewParagraph(strings.Repeat("Wrapped text that goes on for several lines, so that the view can scroll. ", 8)),
 	).WithPadding(widget.Pad(10)).WithAlign(widget.AlignStretch)

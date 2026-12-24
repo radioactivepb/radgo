@@ -769,7 +769,7 @@ func TestRenderBeginGivesUp(t *testing.T) {
 	if rw.closes != 1 {
 		t.Errorf("the render window was closed %d times", rw.closes)
 	}
-	f.info(false, "window: the compositor gives no buffer back")
+	f.info(false, "window: the screen gives no picture back")
 	if !resized(f.events(), f.w) {
 		t.Error("no ResizeEvent asks for a new frame")
 	}

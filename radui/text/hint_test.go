@@ -611,7 +611,7 @@ func BenchmarkHint(b *testing.B) {
 			id := dv.glyph('g')
 			b.ReportAllocs()
 			for range b.N {
-				r.glyphMask(glyphKey{font: dv, id: id, size: 13 * 64, mode: uint8(hint)})
+				r.glyphMask(dv, glyphKey{id: id, size: 13 * 64, mode: uint8(hint)})
 			}
 		})
 	}

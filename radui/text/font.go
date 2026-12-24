@@ -6,15 +6,19 @@ import (
 	"math"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 )
 
+var fontSerial atomic.Uint64 // the last Font.serial given out
+
 // Font is a parsed font file. It is immutable and safe to share between
 // faces, layouts and goroutines.
 type Font struct {
+	serial  uint64 // names the Font in caches that must not keep it alive
 	sf      *sfnt.Font
 	upem    float64
 	family  string
@@ -235,7 +239,7 @@ func newFont(sf *sfnt.Font) *Font {
 	if fam == "" {
 		fam = sf.Name(sfnt.NameFamily)
 	}
-	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	f := &Font{serial: fontSerial.Add(1), sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
 	f.script = newScriptMetrics(sf.Table("OS/2"), upem)
 	if c := colorglyph.New(sf); c.HasColor() {
 		f.col = c

@@ -185,6 +185,7 @@ type RichText struct {
 	// block is the kind of block DocView shows the paragraph in, for
 	// screen readers.
 	block a11y.TextBlock
+	acc   richTextAccess
 
 	onAttach func()   // DocView: runs when the paragraph joins a Root's tree
 	marks    [][2]int // a FindBar's matches in Text, filled with Theme.Highlight

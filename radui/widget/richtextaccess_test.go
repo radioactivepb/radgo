@@ -125,11 +125,30 @@ func TestRichTextAccessPicture(t *testing.T) {
 	}
 }
 
+// A linked picture with no alternative text reads as its address, where
+// its link is.
+func TestRichTextAccessLinkedPicture(t *testing.T) {
+	pic := &InlineImage{Image: image.NewRGBA(image.Rect(0, 0, 20, 10))}
+	rt := NewRichText(Plain("x "), Span{Image: pic, Link: "http://q"}, Plain(" y"))
+	r, _ := newTestRoot(t, 400, 200, rt)
+	tr := r.AccessTree("x")
+	n, l := find(tr, a11y.RoleLabel, "x http://q y"), find(tr, a11y.RoleLink, "http://q")
+	if n == nil || l == nil {
+		t.Fatal("no text or no link")
+	}
+	if got := runText(n); !reflect.DeepEqual(got, []string{"http://q:L"}) || n.Text.Runs[0].Link != l.ID {
+		t.Errorf("runs %q", got)
+	}
+}
+
 // Only the lines in view have places, so that a long text costs little.
 func TestRichTextAccessLinesInView(t *testing.T) {
 	rt := NewRichText(Plain(strings.Repeat("line\n", 2000)))
 	sv := NewScrollView(rt)
 	r, _ := newTestRoot(t, 300, 200, sv)
+	if n := len(Inspect(rt).Access.Text.Lines); n == 0 || n > 20 {
+		t.Errorf("Inspect has %d lines", n)
+	}
 	for _, y := range []float64{0, 5000} {
 		sv.ScrollTo(gfx.Point{Y: y})
 		var tx *a11y.Text

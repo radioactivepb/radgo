@@ -55,10 +55,13 @@ type nestedNode struct{ parent, n *a11y.Node }
 // AccessRequest and must stay the same for the same part; bounds are in
 // the widget's coordinates. It returns the node to fill in.
 func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node {
-	n := &a11y.Node{ID: c.wid | uint64(uint32(key+1)), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
+	n := &a11y.Node{ID: c.virtualID(key), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
 	c.virtual = append(c.virtual, n)
 	return n
 }
+
+// virtualID is the ID of the node Virtual makes for key.
+func (c *AccessContext) virtualID(key int) uint64 { return c.wid | uint64(uint32(key+1)) }
 
 // FocusVirtual says that when the widget has the keyboard focus, the
 // virtual node key is what is focused (the hovered menu item, the
@@ -145,7 +148,6 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	}
 	t.Nodes[win.ID] = win
 	r.accChanged = append(r.accChanged, win.ID)
-	view := r.windowRect()
 	tops := r.accTops[:0:0]
 	if r.content != nil {
 		tops = append(tops, r.content)
@@ -154,12 +156,7 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		tops = append(tops, l.Widget)
 	}
 	for _, w := range tops {
-		// A layer in a popup window is visible where that window is,
-		// which may reach past the top-level window (radgo #36).
-		clip := view
-		if l := r.nativeLayer(w); l != nil && l.win != nil && !l.win.Closed() {
-			clip = r.popupView(l)
-		}
+		clip := r.accessView(w)
 		if f := r.accessWalk(t, win, w, gfx.Point{}, clip, false); f != 0 && t.Focus == 0 {
 			t.Focus = f
 		}
@@ -272,6 +269,16 @@ func (r *Root) describeAccess(w Widget, wr, clip gfx.Rect, id uint64) (*a11y.Nod
 		}
 	}
 	return n, c
+}
+
+// accessView is the visible area for the content or layer top. A layer in
+// a popup window is visible where that window is, which may reach past
+// the top-level window (radgo #36).
+func (r *Root) accessView(top Widget) gfx.Rect {
+	if l := r.nativeLayer(top); l != nil && l.win != nil && !l.win.Closed() {
+		return r.popupView(l)
+	}
+	return r.windowRect()
 }
 
 // accessWalk adds w's subtree to t under parent and returns the focused

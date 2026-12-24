@@ -2,12 +2,65 @@ package widget
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 )
+
+// richTextAccess is what a RichText tells screen readers, but for what
+// moves with scrolling and selecting. It is built once for each layout.
+type richTextAccess struct {
+	lay     *text.RichLayout
+	heading int
+	block   a11y.TextBlock
+	wid     uint64 // the widget's part of the link nodes' IDs
+
+	text  string
+	pics  accText
+	runs  []a11y.TextRun
+	parts []accPart
+}
+
+// accPart is the node of a link or a picture.
+type accPart struct {
+	key  int // the index of its first span
+	link bool
+	name string
+	box  gfx.Rect
+}
+
+// accSpan is the text of span k that screen readers get: a picture's
+// alternative text. A linked picture with none is named by its link, so
+// that the link is found in the text.
+func (t *RichText) accSpan(k int) string {
+	s := &t.spans[k]
+	if s.shown() && s.Link != nil && strings.TrimSpace(s.Text) == "" {
+		return linkName(s.Link)
+	}
+	return s.Text
+}
+
+// access returns t.acc, built anew when the text has changed. The slices
+// go into the accessibility tree, so they are not changed later.
+func (t *RichText) access(c *AccessContext) *richTextAccess {
+	a := &t.acc
+	if a.lay != nil && a.lay == t.lay && a.heading == t.HeadingLevel && a.block == t.block && a.wid == c.wid {
+		return a
+	}
+	*a = richTextAccess{lay: t.lay, heading: t.HeadingLevel, block: t.block, wid: c.wid, pics: t.accText()}
+	var b strings.Builder
+	for k := range t.spans {
+		b.WriteString(t.accSpan(k))
+	}
+	a.text = b.String()
+	var links []int
+	a.parts, links = t.accParts()
+	a.runs = t.accRuns(c, links)
+	return a
+}
 
 // Access describes the paragraph as a label holding its text, with its
 // links as link nodes and its pictures as image nodes named by their
@@ -18,19 +71,24 @@ import (
 func (t *RichText) Access(c *AccessContext) {
 	n := c.Node
 	n.Role = a11y.RoleLabel
-	n.Name = joinSpans(t.spans)
 	if t.HeadingLevel > 0 {
 		n.Role, n.Level = a11y.RoleHeading, t.HeadingLevel
 	}
-	at := t.accText()
-	n.Text = &a11y.Text{Value: n.Name, Caret: at.fromText(t.caret)}
+	acc := t.access(c)
+	n.Name = acc.text
+	n.Text = &a11y.Text{Value: acc.text, Runs: acc.runs, Caret: acc.pics.fromText(t.caret), Lines: t.accLines(c, acc.pics)}
 	a, b := t.Selection()
-	n.Text.SelStart, n.Text.SelEnd = at.fromText(a), at.fromText(b)
+	n.Text.SelStart, n.Text.SelEnd = acc.pics.fromText(a), acc.pics.fromText(b)
 	if !t.Selectable {
 		n.Refuses = a11y.KindsOf(a11y.SetSelection)
 	}
-	n.Text.Runs = t.accRuns(t.accLinks(c))
-	n.Text.Lines = t.accLines(c, at)
+	for _, p := range acc.parts {
+		v := c.Virtual(p.key, p.box)
+		v.Role, v.Name = a11y.RoleImage, p.name
+		if p.link {
+			v.Role, v.Actions = a11y.RoleLink, []a11y.Action{a11y.Click}
+		}
+	}
 }
 
 // AccessRequest follows a link, or selects text.
@@ -49,13 +107,20 @@ func (t *RichText) AccessRequest(key int, r a11y.Request) bool {
 	return true
 }
 
-// accLinks adds the nodes of the links and pictures, and returns the
-// link node of each span, or nil when nothing is laid out. Neighbouring
-// spans of text with the same target, such as a link with a bold word,
-// are one link.
-func (t *RichText) accLinks(c *AccessContext) []uint64 {
+// accParts returns the links and pictures, and for each span the key of
+// its link's node or -1; nil when the text has no link or no layout.
+// Neighbouring spans of text with the same target, such as a link with a
+// bold word, are one link.
+func (t *RichText) accParts() (parts []accPart, links []int) {
 	if t.lay == nil {
-		return nil
+		return nil, nil
+	}
+	has := false
+	for k := range t.spans {
+		has = has || t.spans[k].Link != nil || t.spans[k].shown()
+	}
+	if !has {
+		return nil, nil
 	}
 	boxes := map[int]gfx.Rect{} // of the links' spans
 	for _, ln := range t.lay.Lines {
@@ -70,50 +135,41 @@ func (t *RichText) accLinks(c *AccessContext) []uint64 {
 			boxes[r.Span] = box
 		}
 	}
-	ids := make([]uint64, len(t.spans))
+	links = make([]int, len(t.spans))
 	for k := 0; k < len(t.spans); k++ {
 		s := &t.spans[k]
+		links[k] = -1
 		if s.Link == nil {
 			if box, ok := t.lay.InlineRect(k); ok && s.shown() && strings.TrimSpace(s.Text) != "" {
-				n := c.Virtual(k, box)
-				n.Role = a11y.RoleImage
-				n.Name = s.Text
+				parts = append(parts, accPart{key: k, name: s.Text, box: box})
 			}
 			continue
 		}
-		first, box, name := k, boxes[k], s.Text
-		if !s.shown() {
-			for k+1 < len(t.spans) && !t.spans[k+1].shown() && t.spans[k+1].Link != nil && linkEq(t.spans[k+1].Link, s.Link) {
-				k++
-				name += t.spans[k].Text
-				if b := boxes[k]; box.Empty() {
-					box = b
-				} else if !b.Empty() {
-					box = union(box, b)
-				}
+		p := accPart{key: k, link: true, name: t.accSpan(k), box: boxes[k]}
+		links[k] = k
+		for !s.shown() && k+1 < len(t.spans) && !t.spans[k+1].shown() && t.spans[k+1].Link != nil && linkEq(t.spans[k+1].Link, s.Link) {
+			k++
+			links[k] = p.key
+			p.name += t.spans[k].Text
+			if b := boxes[k]; p.box.Empty() {
+				p.box = b
+			} else if !b.Empty() {
+				p.box = union(p.box, b)
 			}
-		} else if strings.TrimSpace(name) == "" {
-			name = linkName(s.Link)
 		}
-		n := c.Virtual(first, box)
-		n.Role = a11y.RoleLink
-		n.Name = name
-		n.Actions = []a11y.Action{a11y.Click}
-		for i := first; i <= k; i++ {
-			ids[i] = n.ID
-		}
+		parts = append(parts, p)
 	}
-	return ids
+	return parts, links
 }
 
-// accRuns are the runs of the text, with the link nodes of the spans.
+// accRuns are the runs of the text, with links from accParts.
 // They are never nil, which says that the text can have formatting.
-func (t *RichText) accRuns(links []uint64) []a11y.TextRun {
+func (t *RichText) accRuns(c *AccessContext, links []int) []a11y.TextRun {
 	runs := []a11y.TextRun{}
 	pos := 0
 	for k := range t.spans {
 		s := &t.spans[k]
-		r := a11y.TextRun{Start: pos, End: pos + len(s.Text), Heading: t.HeadingLevel, Block: t.block}
+		r := a11y.TextRun{Start: pos, End: pos + len(t.accSpan(k)), Heading: t.HeadingLevel, Block: t.block}
 		pos = r.End
 		if !s.shown() {
 			switch s.Style {
@@ -130,8 +186,8 @@ func (t *RichText) accRuns(links []uint64) []a11y.TextRun {
 				r.Attrs |= a11y.TextStrikethrough
 			}
 		}
-		if k < len(links) {
-			r.Link = links[k]
+		if links != nil && links[k] >= 0 {
+			r.Link = c.virtualID(links[k])
 		}
 		if r.Start == r.End || r == (a11y.TextRun{Start: r.Start, End: r.End}) {
 			continue
@@ -156,14 +212,14 @@ func (t *RichText) accLines(c *AccessContext, at accText) []a11y.TextLine {
 		return nil
 	}
 	var out []a11y.TextLine
-	for k := range t.lay.Lines {
+	first := sort.Search(len(t.lay.Lines), func(k int) bool {
+		return c.origin.Y+t.lay.Lines[k].Y+t.lay.Lines[k].Descent > c.clip.Y
+	})
+	for k := first; k < len(t.lay.Lines); k++ {
 		ln := &t.lay.Lines[k]
 		box := gfx.Rect{X: c.origin.X + ln.X, Y: c.origin.Y + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent}
 		if box.Y >= c.clip.Y+c.clip.H {
 			break
-		}
-		if box.Y+box.H <= c.clip.Y {
-			continue
 		}
 		start, end := at.fromText(ln.Start), at.fromText(t.lay.LineEnd(k))
 		xs := t.lay.LineCarets(k)
@@ -204,7 +260,7 @@ func (t *RichText) accText() accText {
 	pos := 0
 	for k := range t.spans {
 		if s := &t.spans[k]; s.shown() {
-			out = append(out, accPicture{pos, len(s.Text)})
+			out = append(out, accPicture{pos, len(t.accSpan(k))})
 			pos += len(text.ObjectReplacement)
 		} else {
 			pos += len(s.Text)

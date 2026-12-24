@@ -112,6 +112,28 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 		}
 		return out
 	}
+	// A Tree's selection is kept by node (Refresh), so after a move it
+	// stands: row arithmetic would select other nodes, such as the
+	// children of a folder the app moved (#323).
+	t.followHook = func(rows []int, _ int) func() (int, bool) {
+		first, sel := t.placeOf(rows[0]), t.selected[rows[0]]
+		return func() (int, bool) {
+			i := t.rowOf(first)
+			if i < 0 {
+				return -1, true
+			}
+			if !sel {
+				// A cursor row outside the selection was moved (Alt+arrow).
+				clear(t.selected)
+				t.selected[i] = true
+			}
+			if !t.selected[i] {
+				return -1, true // OnMove selected another
+			}
+			t.cursor, t.anchor = i, i
+			return i, true
+		}
+	}
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {
 			return 0
@@ -151,8 +173,54 @@ func (t *Tree[N]) SetRoots(roots []N) {
 	t.Refresh()
 }
 
+// treePlace names a row by its node and which of that node's rows it
+// is (Children may put a node in more than one place), to find it again
+// after the rows changed. ok is unset for no row.
+type treePlace[N comparable] struct {
+	node N
+	nth  int
+	ok   bool
+}
+
+func (t *Tree[N]) placeOf(i int) (p treePlace[N]) {
+	if i < 0 || i >= len(t.flat) {
+		return p
+	}
+	p.node, p.ok = t.flat[i].node, true
+	for _, r := range t.flat[:i] {
+		if r.node == p.node {
+			p.nth++
+		}
+	}
+	return p
+}
+
+// rowOf returns p's row, else its node's first row, or -1.
+func (t *Tree[N]) rowOf(p treePlace[N]) int {
+	first := -1
+	if !p.ok {
+		return first
+	}
+	for i, r := range t.flat {
+		if r.node != p.node {
+			continue
+		}
+		if p.nth == 0 {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+		p.nth--
+	}
+	return first
+}
+
 // Refresh rebuilds the visible rows after the hierarchy changed,
-// keeping expansion and, where the nodes still exist, the selection.
+// keeping expansion and, where the nodes still exist, the selection, the
+// keyboard cursor and the anchor of a Shift range. A cursor whose node
+// is gone goes to the first selected row, else to row 0. The view does
+// not scroll.
 func (t *Tree[N]) Refresh() {
 	// The selected nodes as a set: looking every row up in a slice of
 	// them takes rows x selected steps, a second for each expand with
@@ -174,6 +242,7 @@ func (t *Tree[N]) Refresh() {
 	if t.holdsRows() {
 		was = t.rowNodes()
 	}
+	cursor, anchor := t.placeOf(t.cursor), t.placeOf(t.anchor)
 	t.flatten()
 	var now func(int) int
 	if t.holdsRows() {
@@ -190,14 +259,34 @@ func (t *Tree[N]) Refresh() {
 		}
 	}
 	clear(t.selected)
+	firstSel := -1
 	if len(sel) > 0 {
 		for i, r := range t.flat {
 			if _, ok := sel[r.node]; ok {
 				t.selected[i] = true
+				if firstSel < 0 {
+					firstSel = i
+				}
 			}
 		}
 	}
 	t.List.replaceRows(len(t.flat), now)
+	// The cursor and the anchor follow their nodes, as in
+	// ListOf.SetItems: left on their rows, Enter would activate another
+	// node than the one selected (#323).
+	if cursor.ok {
+		if t.cursor = t.rowOf(cursor); t.cursor < 0 {
+			t.cursor = max(firstSel, 0)
+		}
+	}
+	if anchor.ok {
+		if t.anchor = t.rowOf(anchor); t.anchor < 0 {
+			t.anchor = firstSel
+		}
+		if t.anchor < 0 {
+			t.anchor = t.cursor
+		}
+	}
 	if t.rowsChanged != nil {
 		t.rowsChanged()
 	}
@@ -327,19 +416,15 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 	} else {
 		delete(t.expanded, n)
 	}
-	// Keep the cursor on the same node.
-	var cur N
-	hasCur := t.cursor < len(t.flat)
-	if hasCur {
-		cur = t.flat[t.cursor].node
-	}
+	// Refresh keeps the cursor and the anchor on their nodes. A collapse
+	// that hides the cursor's node leaves the cursor on its row.
+	row, cur, anc := t.cursor, t.placeOf(t.cursor), t.placeOf(t.anchor)
 	t.Refresh()
-	if hasCur {
-		for i, r := range t.flat {
-			if r.node == cur {
-				t.cursor, t.anchor = i, i
-			}
-		}
+	if cur.ok && t.rowOf(cur) < 0 {
+		t.cursor = min(row, max(0, t.count-1))
+	}
+	if t.rowOf(anc) < 0 {
+		t.anchor = t.cursor
 	}
 	if t.OnExpand != nil {
 		t.OnExpand(n, open)

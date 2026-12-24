@@ -179,6 +179,29 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	l.List.moveHook = func(rows []int, to int) {
 		l.items = MoveRows(l.items, rows, to)
 	}
+	// An OnMove of the embedded List may set the items in yet another
+	// order (SetItems): the moved items are selected where they are then.
+	l.List.followHook = func(rows []int, start int) func() (int, bool) {
+		was := slices.Clone(l.items) // moveHook has moved them
+		return func() (int, bool) {
+			if slices.Equal(l.items, was) {
+				return 0, false // by row
+			}
+			now := rowsNow(was, l.items)
+			at := make([]int, len(rows))
+			for k := range at {
+				if at[k] = now(start + k); at[k] < 0 {
+					return 0, false // new values: by row
+				}
+			}
+			clear(l.List.selected)
+			for _, i := range at {
+				l.List.selected[i] = true
+			}
+			l.List.cursor, l.List.anchor = at[0], at[0]
+			return at[0], true
+		}
+	}
 	l.List.movedHook = func(rows []int, to int) {
 		l.bound.report(slices.Clone(l.items), func() []T { return slices.Clone(l.items) }, func(items []T) {
 			if l.OnMove != nil {

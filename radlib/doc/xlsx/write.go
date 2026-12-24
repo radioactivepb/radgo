@@ -485,7 +485,7 @@ func (w *Writer) Close() error {
 		return err
 	}
 	app := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" +
-		`<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>radlib-go doc/xlsx</Application></Properties>`
+		`<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>radgo doc/xlsx</Application></Properties>`
 	if err := create(p, "docProps/app.xml", ctApp, []byte(app)); err != nil {
 		return err
 	}

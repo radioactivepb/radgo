@@ -146,8 +146,12 @@ func actionTarget(o *comObject) (uiaCall, hresult) {
 	return c, sOK
 }
 
-// request queues r for the node; a full queue is UIA_E_TIMEOUT.
+// request queues r for the node, unless the node refuses it; a full
+// queue is UIA_E_TIMEOUT. Every request goes through here.
 func (c uiaCall) request(r Request) uintptr {
+	if !accepts(c.n, r.Kind) {
+		return uintptr(uiaEInvalidOperation)
+	}
 	r.Window, r.Node = c.w.win, c.id
 	select {
 	case c.w.ad.reqs <- uiaQueued{rec: c.w, r: r}:

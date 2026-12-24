@@ -68,10 +68,87 @@ func TestTerminalScroll(t *testing.T) {
 			[]edit{{true, 0, "one\n"}, {true, 4, " 50%"}, {false, 4, "100% done\n$"}}},
 		{"characters", "ä日\nzwei\n$", "zwei\n$ x\nü", []edit{{true, 0, "ä日\n"}, {false, 6, " x\nü"}}},
 		{"equal lines", "a\ny\ny\ny\ny", "y\ny\ny\ny\nb", []edit{{true, 0, "a\n"}, {false, 7, "\nb"}}},
+		// An editor's status and command rows stay below the text.
+		{"fixed rows", "one\ntwo\nthree\nfile 1,1\n:", "two\nthree\nnext\nfile 2,1\n:",
+			[]edit{{true, 0, "one\n"}, {true, 10, "file 1"}, {false, 10, "next\nfile 2"}}},
+		{"fixed rows, two gone", "a\nb\nc\nd\ns 1\n-- INSERT --", "c\nd\ne\nf\ns 3\n-- INSERT --",
+			[]edit{{true, 0, "a\nb\n"}, {true, 4, "s 1"}, {false, 4, "e\nf\ns 3"}}},
 		{"cleared", "one\ntwo\n$ clear", "$ \n\n", []edit{{true, 0, "one\ntwo\n$ clear"}, {false, 0, "$ \n\n"}}},
 	} {
 		if got := terminalEdits(c.old, c.new); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// Output that no key press led to is spoken by Orca only if the caret is
+// at the end of the insert, so a terminal's insert reaches the caret
+// (radgo #259). "|" is the caret.
+func TestTerminalChangeCaret(t *testing.T) {
+	for _, c := range []struct {
+		name, old, new string
+		del, ins       string
+	}{
+		{"line on an empty row", "$ x\n|\n\n", "$ x\na\n|\n", "\n", "a\n"},
+		{"lines on empty rows", "$ x\n|\n\n\n\n", "$ x\na\nb\n|\n\n", "\n\n", "a\nb\n"},
+		{"output above the prompt", "x\n$ |", "x\na\n$ |", "$ ", "a\n$ "},
+		{"output above a typed command", "x\n$ ls|", "x\na\n$ ls|", "$ ls", "a\n$ ls"},
+		{"characters", "é\n日|", "é\nü\n日|", "日", "ü\n日"},
+
+		{"an empty line at the end", "$ x\n|\n\n\n\n\n", "$ x\na\n\n|\n\n\n", "\n\n", "a\n\n"},
+		{"a prompt of two rows", "x\n\n~/dir\n$ |", "x\na\n\n~/dir\n$ |", "\n~/dir\n$ ", "a\n\n~/dir\n$ "},
+
+		{"more than the screen", "$ x\na\n|\n\n", "c\nd\ne\n|", "$ x\na\n\n\n", "c\nd\ne\n"},
+		{"more than the full screen", "a\nb\n|", "c\nd\n|", "a\nb\n", "c\nd\n"},
+
+		{"output and a prompt", "$ x\n|\n\n", "$ x\na\n$ |", "\n\n", "a\n$ "},
+		{"typed", "$ a|c\n", "$ ab|c\n", "", "b"},
+		{"suggestion", "$ l|\n", "$ l|s\n", "", "s"},
+		// The caret stays in its row: nothing was printed.
+		{"progress above the prompt", "50%\n$ |", "51%\n$ |", "0", "1"},
+		{"changed before the caret", "$ ab|\n", "$ xb|\n", "a", "x"},
+		// Down in a menu: Orca says the caret's row, if the insert does
+		// not reach the caret.
+		{"menu marker", "Pick:\n> |a\n  b\n  c", "Pick:\n  a\n> |b\n  c", "> a\n ", "  a\n>"},
+		{"number in the row left", "L1 a|\nb\nc", "L2 a\nb|\nc", "1", "2"},
+		// A full-screen program draws its rows again.
+		{"some rows changed", "top 1\nx\ny 1\n|", "top 2\nx\ny 2\n|", "1\nx\ny 1", "2\nx\ny 2"},
+		{"pager", "a\nb\n:|", "c\nd\n:|", "a\nb", "c\nd"},
+		// Too much between: a full-screen program.
+		{"far above", "a\nb\nc|\nd", "x\nb\nc\nd|", "a", "x"},
+		{"lines erased above", "a\nb|\nc\nd", "b\nc|\nd", "a\n", ""},
+	} {
+		cut := func(s string) (string, int) {
+			i := strings.Index(s, "|")
+			return s[:i] + s[i+1:], i
+		}
+		ov, oc := cut(c.old)
+		nv, nc := cut(c.new)
+		at, del, ins := terminalChange(ov, nv, oc, nc)
+		if del != c.del || ins != c.ins {
+			t.Errorf("%s: %q, %q; want %q, %q", c.name, del, ins, c.del, c.ins)
+		}
+		b := bytesAt(ov, at)
+		if got := ov[:b] + ins + ov[b+len(del):]; got != nv {
+			t.Errorf("%s: gives %q, want %q", c.name, got, nv)
+		}
+	}
+	// Carets anywhere, also outside the text or inside a character.
+	rng := rand.New(rand.NewSource(1))
+	parts := []string{"\n", "\n", "$ ", "a", "é", "日", "\xff", "\xe6"}
+	gen := func() (s string) {
+		for range rng.Intn(9) {
+			s += parts[rng.Intn(len(parts))]
+		}
+		return s
+	}
+	for range 50000 {
+		ov, nv := gen(), gen()
+		oc, nc := rng.Intn(len(ov)+3)-1, rng.Intn(len(nv)+3)-1
+		at, del, ins := terminalChange(ov, nv, oc, nc)
+		b := bytesAt(ov, at)
+		if got := ov[:b] + ins + ov[b+len(del):]; got != nv {
+			t.Fatalf("%q at %d to %q at %d: %d %q %q", ov, oc, nv, nc, at, del, ins)
 		}
 	}
 }
@@ -153,6 +230,25 @@ func TestTerminalScrollRandom(t *testing.T) {
 			gone := strings.Join(text[:s], "\n") + "\n"
 			if len(gone)+size(ov[len(gone):], nv) < size(ov, nv) {
 				want = gone
+			}
+		}
+		if want == "" { // the most rows from the top, above rows that stay
+			best := 0
+			s = 0
+			for n := 1; n <= m; n++ {
+				k := 0
+				for n+k <= m && k < len(nl) && text[n+k] == nl[k] {
+					k++
+				}
+				if k > best {
+					s, best = n, k
+				}
+			}
+			if s > 0 {
+				gone := strings.Join(text[:s], "\n") + "\n"
+				if len(gone)+size(ov[len(gone):], nv) < size(ov, nv) {
+					want = gone
+				}
 			}
 		}
 		got := scrolledOff(ov, nv)

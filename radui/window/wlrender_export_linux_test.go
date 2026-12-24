@@ -17,3 +17,6 @@ func (x *RenderTest) FailReady(e error) { x.f.r.readyErr = e }
 func (x *RenderTest) Kinds() []string   { return x.f.kinds() }
 func (x *RenderTest) Events() []Event   { return x.f.events() }
 func (x *RenderTest) Opening(on bool)   { x.f.r.opening = on }
+
+// Popups returns the number of open popups of the window.
+func (x *RenderTest) Popups() int { return len(x.f.w.children) }

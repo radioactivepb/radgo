@@ -88,10 +88,14 @@ func TestDrawGlyphsCFF2Fallback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// U+65E5 in the test font is two boxes: two closed subpaths
-			// filled per glyph.
-			if n := bytes.Count(content, []byte("\nh\n")); n < 2*len(xs) {
-				t.Errorf("content closes %d subpaths for %d CFF2 glyphs, want at least %d:\n%s", n, len(xs), 2*len(xs), content)
+			// Each CFF2 glyph places its outline, which is in the file
+			// once; U+65E5 in the test font is two boxes, two closed
+			// subpaths.
+			if n := bytes.Count(content, []byte(" Do\n")); n < len(xs) {
+				t.Errorf("content places %d outlines for %d CFF2 glyphs:\n%s", n, len(xs), content)
+			}
+			if n := bytes.Count(buf.Bytes(), []byte("\nh\n")); n < 2 {
+				t.Errorf("the file closes %d subpaths, want at least 2", n)
 			}
 			chars, err := pg.Chars()
 			if err != nil {

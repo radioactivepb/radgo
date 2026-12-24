@@ -19,3 +19,15 @@ type Canvas interface {
 	CopyArea(r image.Rectangle, to image.Point)
 	LCDText() bool
 }
+
+// BackdropCanvas is a Canvas that can keep a copy of its pixels from frame to
+// frame, for what stays the same under something that changes.
+type BackdropCanvas interface {
+	// SaveBackdrop keeps a copy of all pixels as they are now. It reports
+	// whether it could.
+	SaveBackdrop() bool
+	// DrawBackdrop copies the pixels r back, whatever the transform and the
+	// clip. It reports false when nothing is kept: a canvas drops the copy
+	// after a frame that hasn't used it.
+	DrawBackdrop(r image.Rectangle) bool
+}

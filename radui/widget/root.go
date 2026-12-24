@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -302,8 +303,11 @@ type Root struct {
 	damaged    region
 	// backdrop is the window below the top modal layer, blurred, while
 	// Theme.ScrimBlur is set; backdropOK says it is current.
-	backdrop   *gfx.Surface
-	backdropOK bool
+	// A canvas that can (render.BackdropCanvas) keeps it itself, and
+	// backdropKept says that that one is current.
+	backdrop     *gfx.Surface
+	backdropOK   bool
+	backdropKept bool
 	// hist holds the damage of the last frames, newest first, for
 	// redrawing framebuffers that are older than the last frame.
 	hist      [3]region
@@ -681,14 +685,14 @@ func (r *Root) damage(rect gfx.Rect) {
 	}
 	r.damaged = r.damaged.add(rect)
 	r.dirty = true
-	r.backdropOK = false
+	r.backdropOK, r.backdropKept = false, false
 }
 
 // damageAll repaints the whole window.
 func (r *Root) damageAll() {
 	r.damaged = region{r.fullRect()}
 	r.dirty = true
-	r.backdropOK = false
+	r.backdropOK, r.backdropKept = false, false
 }
 
 // damageFrom records damage from a widget under top, a tree's root.
@@ -2153,7 +2157,9 @@ type FrameInfo struct {
 
 // CanvasHost hosts can have a frame drawn on a canvas of their own, such as
 // the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or
-// nil if this frame is for the Framebuffer.
+// nil if this frame is for the Framebuffer. A host that has a
+// *window.Window embedded is one by that; if its Framebuffer isn't the
+// window's, its BeginFrame must return nil.
 //
 // Experimental: new in 0.5.
 type CanvasHost interface {
@@ -2224,25 +2230,48 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
-	defer r.paintDragImage(c, region)
-	m := r.blurModal()
-	if m < 0 {
+	if m := r.blurModal(); m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
-		return
+	} else {
+		// Below a blurred scrim: the cached blurred backdrop, then the
+		// modal layer and those above it.
+		region = r.paintBackdrop(c, region, m)
+		r.paintLayers(c, region, m, len(r.layers), false)
 	}
-	// Below a blurred scrim: the cached blurred backdrop, then the modal
-	// layer and those above it.
+	r.paintDragImage(c, region)
+}
+
+// paintBackdrop paints the content and layers[:m], blurred, inside region.
+// It returns the region to paint the rest in, which is larger when it had
+// to use all of c.
+func (r *Root) paintBackdrop(c gfx.Canvas, region gfx.Rect, m int) gfx.Rect {
 	w, h := c.Size()
+	scale := r.scale()
+	blurred := func(c gfx.Canvas) {
+		r.paintLayers(c, r.fullRect(), 0, m, true)
+		c.Save()
+		c.ResetClip()
+		c.SetTransform(gfx.Identity)
+		c.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(r.theme.ScrimBlur * scale)})
+		c.Restore()
+	}
+	if b, ok := c.(render.BackdropCanvas); ok {
+		at := image.Rect(int(math.Round(region.X*scale)), int(math.Round(region.Y*scale)),
+			int(math.Round((region.X+region.W)*scale)), int(math.Round((region.Y+region.H)*scale)))
+		if r.backdropKept && b.DrawBackdrop(at) {
+			return region
+		}
+		blurred(c)
+		r.backdropKept = b.SaveBackdrop()
+		return r.fullRect()
+	}
 	if !r.backdropOK || r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 			r.backdrop = gfx.NewSurface(w, h)
 		}
-		r.paintLayers(r.backdrop, r.fullRect(), 0, m, true)
-		sigma := r.theme.ScrimBlur * r.scale()
-		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
+		blurred(r.backdrop)
 		r.backdropOK = true
 	}
-	scale := r.scale()
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -2250,7 +2279,7 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	c.SetTransform(gfx.Identity)
 	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
 	c.Restore()
-	r.paintLayers(c, region, m, len(r.layers), false)
+	return region
 }
 
 // paintLayers paints the part of the window inside region (logical

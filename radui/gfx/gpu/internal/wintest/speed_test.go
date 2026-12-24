@@ -119,6 +119,21 @@ var speedCases = []speedCase{
 			s.Invalidate()
 		}
 	}},
+	{"blurred", func(r *widget.Root) (widget.Widget, func(time.Duration)) {
+		th := *r.Theme()
+		th.ScrimBlur = 8
+		r.SetTheme(&th)
+		s := &stage{kind: gradient}
+		open := false
+		return s, func(at time.Duration) {
+			if !open {
+				open = true
+				r.Alert("A dialog", "The window behind it is blurred.", nil)
+			}
+			s.at = at
+			s.Invalidate()
+		}
+	}},
 	{"charts", func(r *widget.Root) (widget.Widget, func(time.Duration)) {
 		a, b := chart.NewSeries("A", &chart.SeriesOptions{Capacity: 300}), chart.NewSeries("B", &chart.SeriesOptions{Capacity: 300})
 		add := func(at time.Duration) {

@@ -44,6 +44,8 @@ type widgetHost struct {
 	chain  *testChain
 	copies int // CopyArea calls
 	full   int // frames whose canvas wasn't kept
+
+	backdrops [2]int // how often one was saved and drawn
 }
 
 func (h *widgetHost) Size() (int, int)        { return h.w, h.h }
@@ -82,7 +84,22 @@ type cardHost struct{ *widgetHost }
 // countCopies notes what the Root copies for a scroll.
 type countCopies struct {
 	render.Canvas
+	render.BackdropCanvas
 	n *int
+	b *[2]int
+}
+
+func (c countCopies) SaveBackdrop() bool {
+	c.b[0]++
+	return c.BackdropCanvas.SaveBackdrop()
+}
+
+func (c countCopies) DrawBackdrop(r image.Rectangle) bool {
+	ok := c.BackdropCanvas.DrawBackdrop(r)
+	if ok {
+		c.b[1]++
+	}
+	return ok
 }
 
 func (c countCopies) CopyArea(r image.Rectangle, to image.Point) {
@@ -102,7 +119,7 @@ func (h cardHost) BeginFrame() window.FrameCanvas {
 	if !c.Kept() {
 		h.full++
 	}
-	return countCopies{c, &h.copies}
+	return countCopies{c, c.(render.BackdropCanvas), &h.copies, &h.backdrops}
 }
 
 func (h cardHost) PresentDamage(rs ...gfx.Rect) error {
@@ -604,4 +621,40 @@ func TestWidgetsDialog(t *testing.T) {
 			p.wait("after resize", 100*time.Millisecond)
 		}
 	})
+}
+
+// The blurred window behind a dialog is drawn once, and again when it
+// changes.
+func TestWidgetsBackdrop(t *testing.T) {
+	var labels []*widget.Label
+	p := newPair(t, 420, 320, 1.25, false, func(*widget.Root) widget.Widget {
+		l := widget.NewLabel("Behind the dialog")
+		labels = append(labels, l)
+		return widget.Column(widget.NewHeading("Title"), l, widget.NewButton("Button", nil)).WithPadding(widget.Pad(10))
+	})
+	p.theme("blur", widget.Light, 6)
+	was := p.gh.backdrops
+	step := func(what string, saved, drawn bool) {
+		t.Helper()
+		b := p.gh.backdrops
+		if (b[0] != was[0]) != saved || (b[1] != was[1]) != drawn {
+			t.Errorf("%s: backdrops saved and drawn: %v, before %v", what, b, was)
+		}
+		was = b
+	}
+	step("no dialog", false, false)
+	p.both("dialog", func(r *widget.Root) { r.Confirm("Delete file?", "This cannot be undone.", "Delete", "", nil) })
+	step("dialog", true, false)
+	r := p.find(a11y.RoleButton, "Delete")
+	p.move("hover", r.X+r.W/2, r.Y+r.H/2)
+	p.wait("hovered", 300*time.Millisecond)
+	step("hover", false, true)
+	i := 0
+	p.both("change behind", func(*widget.Root) { labels[i].SetText("Changed behind it"); i++ })
+	step("change behind", true, false)
+	p.move("leave", 2, 2)
+	step("leave", false, true)
+	p.key("escape", window.KeyEscape)
+	p.wait("gone", 100*time.Millisecond)
+	step("closed", false, false)
 }

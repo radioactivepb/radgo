@@ -406,6 +406,7 @@ type kittyCmd struct {
 	virtual   bool  // U=1
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
+	used      int   // bytes of its data that the image took (see decodeImage)
 }
 
 func parseKitty(ctrl string) *kittyCmd {
@@ -636,7 +637,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	}
 	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
-	consume := func() bool { return false }
+	consume := func(int) bool { return false }
 	switch c.medium {
 	case 'd':
 	case 'f', 't', 's':
@@ -656,7 +657,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
 	img, err := decodeImage(c, raw, s.imageLimit())
-	if err == nil && consume() {
+	if err == nil && consume(c.used) {
 		// The program made the object for this one image, so its bytes
 		// are paid for as if they had been written.
 		s.payWork(int64(len(raw)))
@@ -678,10 +679,12 @@ func (c *kittyCmd) rawSize(limit int64) (n int64, ok bool) {
 
 // decodeImage turns transmitted data into pixels. An image whose pixels,
 // as RGBA, would take more than limit bytes is refused before anything
-// its size depends on is allocated. It adds the work done to c.work.
+// its size depends on is allocated. It adds the work done to c.work, and
+// sets c.used to how many bytes of the data the image took.
 func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 	if c.compress == 'z' {
-		zr, err := zlib.NewReader(bytes.NewReader(raw))
+		sent := bytes.NewReader(raw)
+		zr, err := zlib.NewReader(sent)
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
 		}
@@ -695,6 +698,7 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		if int64(len(raw)) > limit {
 			return nil, errImageTooLarge
 		}
+		c.used = int(sent.Size()) - sent.Len()
 	}
 
 	var pix *image.RGBA
@@ -717,9 +721,13 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
 			c.work += int64(cfg.Width) * int64(cfg.Height) * 8
 		}
-		im, err := png.Decode(bytes.NewReader(raw))
+		r := bytes.NewReader(raw)
+		im, err := png.Decode(r)
 		if err != nil {
 			return nil, fmt.Errorf("EBADPNG:%v", err)
+		}
+		if c.compress != 'z' {
+			c.used = len(raw) - r.Len()
 		}
 		if p, ok := im.(*image.RGBA); ok && p.Rect.Min == (image.Point{}) {
 			pix = p // an opaque PNG in colour: no second copy
@@ -737,6 +745,9 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		}
 		if len(raw) < c.w*c.h*bpp {
 			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))
+		}
+		if c.compress != 'z' {
+			c.used = c.w * c.h * bpp
 		}
 		pix = image.NewRGBA(image.Rect(0, 0, c.w, c.h))
 		c.work += int64(len(pix.Pix))
@@ -769,13 +780,13 @@ var shmDir = "/dev/shm"
 // object named in the payload. Program output chooses the name, and this
 // runs on the UI goroutine, so it must never block and never touch
 // anything but a regular file. consume removes a temp file or shm object;
-// the caller runs it once the data has decoded as an image, so output
-// can't be used to delete other programs' files. No more than limit bytes
-// are read.
+// the caller runs it once the data has decoded as an image, with how many
+// bytes of it that took, so output can't be used to delete other programs'
+// files. No more than limit bytes are read as data.
 //
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.
-func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func() bool, err error) {
+func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func(used int) bool, err error) {
 	if !fileMedium {
 		// Before anything looks at the path: on Windows \\server\share
 		// would make the system sign in to a server of the output's
@@ -835,21 +846,45 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
 	}
 	data = data[:n]
-	consume = func() bool { return false }
+	consume = func(int) bool { return false }
 	switch c.medium {
 	case 's':
+		// Nearly any object holds the pixels of some small picture, so it
+		// must also look as if it was made for this one (#358).
+		page := int64(os.Getpagesize())
+		rest := st.Size() - int64(len(data))
+		if c.off != 0 || !ownFile(st) || rest < 0 || rest >= page {
+			break
+		}
+		tail := make([]byte, rest)
+		if _, err := io.ReadFull(f, tail); err != nil {
+			break
+		}
 		// Remove the name in the shared memory directory, as shm_unlink
 		// does, never what it resolved to: if the name was swapped for a
 		// link since the check above, only the link goes (#374).
-		consume = func() bool { return os.Remove(shmName) == nil }
+		consume = func(used int) bool {
+			fits := int64(used) == st.Size() || st.Size()%page == 0 && st.Size()-int64(used) < page &&
+				allZero(data[used:]) && allZero(tail)
+			return fits && os.Remove(shmName) == nil
+		}
 	case 't':
 		// Only delete temp files that look like they were made for this
 		// protocol, as the kitty specification requires.
 		if strings.Contains(path, "tty-graphics-protocol") && inTempDir(path) {
-			consume = func() bool { return os.Remove(path) == nil }
+			consume = func(int) bool { return os.Remove(path) == nil }
 		}
 	}
 	return data, consume, nil
+}
+
+func allZero(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // inTempDir reports whether a resolved path is in a temporary directory.

@@ -69,7 +69,8 @@ func TestWaylandDropFinish(t *testing.T) {
 			return ev
 		}
 		wait(DropEnter)
-		c.send(dev, 4) // drop
+		c.send(id, 2, uint32(1)) // action: copy
+		c.send(dev, 4)           // drop
 		if ev := wait(tc.end); string(ev.Data) != tc.data {
 			t.Errorf("%s: data %q, want %q", tc.name, ev.Data, tc.data)
 		}

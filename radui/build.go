@@ -53,7 +53,7 @@ It is built on radui-go and radlib-go, in pure Go.`,
 			Permissions: append([]string{"--filesystem=xdg-documents"}, pack.FlatpakPermissions...),
 		},
 		Files: []string{"apps/notes/README.md"},
-		Release: &build.ForgejoRelease{
+		Release: &build.Release{
 			Server: "https://git.radon.win",
 			Repo:   "radon/radui-go",
 			// Not "v" + version: those tags are radui-go's own releases.

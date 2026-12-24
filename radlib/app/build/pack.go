@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,8 +26,21 @@ import (
 
 // DefaultAppImageRuntimeURL is where [Builder.AppImage] downloads the
 // AppImage type 2 runtime from when no RuntimeDir is given; %s is the
-// architecture name (x86_64, aarch64, i686, armhf).
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-%s"
+// architecture name (x86_64, aarch64, i686, armhf). It names one dated
+// release, whose runtimes are checked against SHA-256 sums built into
+// this package. A later version of this package may name a newer one.
+const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+
+// runtimeRelease is the type2-runtime release that
+// DefaultAppImageRuntimeURL names, and runtimeSHA256 its files' sums.
+const runtimeRelease = "20251108"
+
+var runtimeSHA256 = map[string]string{
+	"x86_64":  "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+	"aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+	"i686":    "e72ea0b140a0a16e680713238a6f30aad278b62c4ca17919c554864124515498",
+	"armhf":   "e9060d37577b8a29914ec12d8740add24e19ff29012fb1fa0f60daf62db0688d",
+}
 
 // maxRuntimeSize bounds a downloaded AppImage runtime (they are about
 // 1 MB).
@@ -80,11 +95,35 @@ func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
 	if a.ReleaseDate.IsZero() {
 		a.ReleaseDate = b.SourceDate()
 	}
+	a.LinuxFiles = b.absValues(a.LinuxFiles)
+	a.Resources = b.absValues(a.Resources)
 	return a
 }
 
+// absValues returns a copy of m with its paths made absolute against the
+// project root.
+func (b *Builder) absValues(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = b.abs(v, ".")
+	}
+	return out
+}
+
+// values returns the values of m in the order of its keys.
+func values(m map[string]string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, m[k])
+	}
+	return out
+}
+
 // AppImageOptions configure [Builder.AppImage]. The zero value uses the
-// app's icons and downloads the runtime once into the cache.
+// app's icons and downloads the pinned runtime once into the cache.
 type AppImageOptions struct {
 	// Icons replace App.Icons for the AppImage; nil keeps them. Linux
 	// icon themes stop at 512 pixels.
@@ -102,11 +141,10 @@ type AppImageOptions struct {
 	// (x86_64, aarch64, i686, armhf) to the lowercase hex SHA-256 of
 	// its runtime file, and a runtime whose hash differs fails the
 	// step, whether it was downloaded, already in the cache or found in
-	// RuntimeDir. Without it a downloaded runtime is trusted on the
-	// strength of TLS alone, and the default URL is a release that is
-	// rebuilt in place; the runtime becomes the start of every AppImage
-	// shipped, so release builds should pin it here or keep vetted
-	// copies in RuntimeDir.
+	// RuntimeDir. The runtimes of DefaultAppImageRuntimeURL are checked
+	// without it. A runtime from another RuntimeURL or from RuntimeDir
+	// is trusted as it is unless named here; it becomes the start of
+	// every AppImage shipped.
 	RuntimeSHA256 map[string]string
 	// UpdateInfo is embedded for AppImageUpdate (see pack.AppImageOptions).
 	UpdateInfo string
@@ -153,9 +191,9 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 			return a.AppImage(out[t], &pack.AppImageOptions{Runtime: rt, Executable: exe.Binary(t), UpdateInfo: o.UpdateInfo, ModTime: b.SourceDate()})
 		})
 	})
-	s.DependOn(exe).Key(appKey(a, o))
+	s.DependOn(exe).Key(appKey(a, o), DefaultAppImageRuntimeURL)
 	s.invalid = checkVersion(a.Version)
-	s.Inputs(a.Icons...)
+	s.Inputs(a.Icons...).Inputs(values(a.LinuxFiles)...)
 	if o.RuntimeDir != "" {
 		s.Inputs(o.RuntimeDir)
 	}
@@ -170,6 +208,13 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
+	cache := filepath.Join(b.cacheDir, "appimage")
+	if o.RuntimeDir == "" && o.RuntimeURL == "" {
+		if want == "" {
+			want = runtimeSHA256[arch]
+		}
+		cache = filepath.Join(cache, runtimeRelease)
+	}
 	pinned := func(p string) error {
 		if want == "" {
 			return nil
@@ -190,7 +235,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 		}
 		return p, pinned(p)
 	}
-	p := filepath.Join(b.cacheDir, "appimage", name)
+	p := filepath.Join(cache, name)
 	if _, err := os.Stat(p); err == nil {
 		return p, pinned(p)
 	}
@@ -348,8 +393,9 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		})
 		return err
 	})
-	s.DependOn(exe).Key(appKey(a, o)).Inputs(a.Icons...)
+	s.DependOn(exe).Key(appKey(a, o)).Inputs(a.Icons...).Inputs(values(a.LinuxFiles)...)
 	s.Outputs(filepath.Join(dir, a.ID+".json"), filepath.Join(dir, "app"))
+	s.flatpak = &flatpakInfo{manifest: filepath.Join(dir, a.ID+".json"), id: a.ID, name: a.Name, version: a.Version, arch: flatpakArch(o.Target.Arch)}
 	return s
 }
 
@@ -359,13 +405,18 @@ type MacAppOptions struct {
 	// Icons replace App.Icons; nil keeps them. .icns sizes are 16, 32,
 	// 64, 128, 256, 512 and 1024 pixels.
 	Icons []string
+	// Sign, when not nil, is called with the finished bundle's path, to
+	// sign it (codesign, on a Mac) and, if wanted, to notarize and
+	// staple it. The step reruns when Sign is added or removed, but not
+	// when it only does something else; -f reruns it.
+	Sign func(ctx context.Context, r *Run, bundle string) error
 }
 
 // MacApp adds a step that writes OutDir/Name.app from exe's darwin
 // builds: one build is used as is, several (amd64 and arm64) are merged
 // into a universal binary first (pack.Universal). The bundle is ad-hoc
 // signed by the Go linker, which runs locally; Developer ID signing and
-// notarization need Apple's tools on a Mac, after this step. app is
+// notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is
 // copied and completed as for [Builder.AppImage] when the step is made;
 // the step depends on exe and is
 // cacheable like [Builder.AppImage]. It panics if exe has no darwin
@@ -398,11 +449,19 @@ func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptio
 		if err != nil {
 			return err
 		}
-		_, err = a.Bundle(b.outDir)
+		bundle, err := a.Bundle(b.outDir)
+		if err == nil && o.Sign != nil {
+			err = o.Sign(ctx, r, bundle)
+		}
 		return err
 	})
-	s.DependOn(exe).Key(appKey(a, o)).Inputs(a.Icons...)
+	s.DependOn(exe).Key(appKey(a, o.Icons, o.Sign != nil)).Inputs(a.Icons...).Inputs(values(a.Resources)...)
 	s.Outputs(filepath.Join(b.outDir, a.Name+".app"))
+	arch := "universal"
+	if len(targets) == 1 {
+		arch = targets[0].Arch
+	}
+	s.mac = &macInfo{bundle: filepath.Join(b.outDir, a.Name+".app"), name: a.Name, version: a.Version, arch: arch}
 	return s
 }
 

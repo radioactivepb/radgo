@@ -141,6 +141,12 @@ type ExeOptions struct {
 	// linker takes one resource section only. An empty
 	// OriginalFilename is the program's file name.
 	Windows *WinResources
+	// GUI links the programs built for Windows for the GUI subsystem
+	// (-ldflags=-H=windowsgui), so that opening one does not also open
+	// a console window. It has no effect on other platforms.
+	// [Builder.App] sets it unless the program is a command-line one
+	// (pack.App.Terminal).
+	GUI bool
 }
 
 // exeInfo is what an Exe step builds.
@@ -186,8 +192,13 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 			if len(o.Tags) > 0 {
 				args = append(args, "-tags", strings.Join(o.Tags, ","))
 			}
-			if len(ldflags) > 0 {
-				args = append(args, "-ldflags", strings.Join(ldflags, " "))
+			flags := ldflags
+			if o.GUI && t.OS == "windows" {
+				// First, so that an -H in LDFlags wins.
+				flags = append([]string{"-H=windowsgui"}, flags...)
+			}
+			if len(flags) > 0 {
+				args = append(args, "-ldflags", strings.Join(flags, " "))
 			}
 			args = append(append(args, o.Flags...), pkg)
 			if t.OS == "windows" && o.Windows != nil {

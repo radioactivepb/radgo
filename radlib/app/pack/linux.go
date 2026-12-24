@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -245,6 +246,24 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	}
 	if best >= 0 {
 		rootIcon = filepath.Join(prefix, "share/icons/hicolor", fmt.Sprintf("%dx%d", sizes[best], sizes[best]), "apps", a.ID+".png")
+	}
+	// Last, so that they can replace what was written above.
+	for _, dst := range slices.Sorted(maps.Keys(a.LinuxFiles)) {
+		rel := filepath.FromSlash(dst)
+		if !filepath.IsLocal(rel) {
+			return "", fmt.Errorf("pack: LinuxFiles path %q leaves the package", dst)
+		}
+		mode := os.FileMode(0o644)
+		if strings.HasPrefix(path.Clean(dst), "bin/") {
+			mode = 0o755
+		}
+		b, err := os.ReadFile(a.LinuxFiles[dst])
+		if err != nil {
+			return "", err
+		}
+		if err := put(rel, b, mode); err != nil {
+			return "", err
+		}
 	}
 	return rootIcon, fixDirs(prefix)
 }

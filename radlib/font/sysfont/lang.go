@@ -140,15 +140,10 @@ func (x *Index) lacks(family, letters string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	fonts := x.named(family)
-next:
 	for _, i := range fonts {
-		set := x.set(i)
-		for _, r := range letters {
-			if !set.Contains(r) {
-				continue next
-			}
+		if x.containsAll(i, letters) {
+			return false
 		}
-		return false
 	}
 	return len(fonts) > 0
 }

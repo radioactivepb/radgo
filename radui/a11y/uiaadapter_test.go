@@ -954,6 +954,9 @@ func TestUIAPatternsOf(t *testing.T) {
 		{Node{Role: RoleComboBox, States: HasPopup, Text: &Text{}}, setOf(uiExpandCollapse, uiValue)},
 		{Node{Role: RoleList}, setOf(uiSelection)},
 		{Node{Role: RoleLabel, Actions: []Action{Click}}, 0},
+		// Read-only text has no Value: its name is the text already.
+		{Node{Role: RoleLabel, Name: "a", Text: &Text{Value: "a"}}, setOf(uiText)},
+		{Node{Role: RoleHeading, Name: "a", Text: &Text{Value: "a"}}, setOf(uiText)},
 	}
 	for _, c := range cases {
 		if got := patternsOf(&c.n); got != c.want {

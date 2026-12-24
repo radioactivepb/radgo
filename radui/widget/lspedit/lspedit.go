@@ -347,10 +347,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		items := make([]widget.CompletionItem, 0, len(l.Items))
 		for i := range l.Items {
 			it := &l.Items[i]
-			w := widget.CompletionItem{Label: it.Label, Detail: it.Detail, Text: it.Text(), Filter: it.FilterText, Data: it}
-			if it.LabelDetail != "" {
-				w.Detail = strings.TrimSpace(it.LabelDetail + " " + it.Detail)
-			}
+			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: it}
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
 			}
@@ -360,6 +357,29 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		b.lists++
 	})
 	return nil
+}
+
+// rowDetail is the text beside a completion's label, made from the
+// server's labelDetails detail and its detail. gopls puts a function's
+// signature in both ("(a int) error" and "func(a int) error"), with the
+// import path it would add after detail ("(from \"fmt\")"), so a detail
+// that starts with the first adds only what follows it. Others split the
+// two, as clangd does with parameters and return type.
+func rowDetail(labelDetail, detail string) string {
+	l := strings.TrimSpace(labelDetail)
+	if l == "" {
+		return detail
+	}
+	d := strings.TrimSpace(detail)
+	// "func(a int)" says no more than "(a int)", and gopls's bare
+	// "func" before an import path says nothing.
+	if rest, ok := strings.CutPrefix(d, "func"); ok && (strings.HasPrefix(rest, "(") || strings.HasPrefix(rest, " (from ")) {
+		d = strings.TrimSpace(rest)
+	}
+	if rest, ok := strings.CutPrefix(d, l); ok && (rest == "" || rest[0] == ' ') {
+		return l + rest
+	}
+	return strings.TrimSpace(l + " " + d)
 }
 
 // completed applies a chosen item's additional edits (an import), after

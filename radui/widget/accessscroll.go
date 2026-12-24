@@ -107,7 +107,7 @@ func (r *Root) accessReveal(w Widget, key int) {
 // laid out.
 func (r *Root) accessPart(w Widget, key int) gfx.Rect {
 	id := r.accessIDOf(w)
-	_, c := r.describeAccess(w, w.WidgetBase().WindowRect(), id)
+	_, c := r.describeAccess(w, w.WidgetBase().WindowRect(), gfx.Rect{}, id)
 	for _, v := range c.virtual {
 		if v.ID == id|uint64(uint32(key+1)) {
 			return v.Bounds
@@ -121,7 +121,10 @@ func (sv *ScrollView) accScroll() *scrollState { return &sv.s }
 func (l *List) accScroll() *scrollState { return &l.s }
 
 func (l *List) accReveal(key int) {
-	if key < l.count {
+	if l.accRow != nil {
+		key = l.accRow(key)
+	}
+	if key >= 0 && key < l.count {
 		l.ScrollToRow(key)
 	}
 }
@@ -220,7 +223,7 @@ func (t *TabBar) accReveal(key int) { t.reveal(key) }
 type tableCellIDs struct {
 	aid  uint32
 	next uint32
-	keys map[[2]int]uint32 // {row, column index} of the cells in the tree
+	keys map[[2]int]uint32 // {the row's key, column index} of the cells in the tree
 	at   map[uint32][2]int // the same, the other way round
 }
 
@@ -229,9 +232,9 @@ type tableCellIDs struct {
 func (t *Table) accTable() *Table { return t }
 
 // accessCells starts the cells of a new walk of the rows, and returns a
-// function that adds the cells of one row, whose node is row and whose
-// place in the list is box.
-func (t *Table) accessCells(c *AccessContext) func(i int, row *a11y.Node, box gfx.Rect) {
+// function that adds the cells of row i, whose node is row, with the key
+// rowKey, and whose place in the list is box.
+func (t *Table) accessCells(c *AccessContext) func(i, rowKey int, row *a11y.Node, box gfx.Rect) {
 	ids, r := &t.cellIDs, c.root
 	if ids.aid == 0 {
 		ids.aid = lastAID.Add(1)
@@ -248,9 +251,9 @@ func (t *Table) accessCells(c *AccessContext) func(i int, row *a11y.Node, box gf
 			cols = append(cols, k)
 		}
 	}
-	return func(i int, row *a11y.Node, box gfx.Rect) {
+	return func(i, rowKey int, row *a11y.Node, box gfx.Rect) {
 		for pos, col := range cols {
-			at := [2]int{i, col}
+			at := [2]int{rowKey, col}
 			key, ok := old[at]
 			if !ok {
 				if ids.next == math.MaxUint32 {
@@ -268,6 +271,7 @@ func (t *Table) accessCells(c *AccessContext) func(i int, row *a11y.Node, box gf
 			n := &a11y.Node{
 				ID:      uint64(ids.aid)<<32 | uint64(key),
 				Role:    a11y.RoleTableCell,
+				States:  row.States & a11y.Offscreen,
 				Bounds:  moved(b, c.origin.X, c.origin.Y),
 				Cell:    &a11y.Cell{Row: i, Col: pos},
 				Actions: []a11y.Action{a11y.Click},
@@ -280,8 +284,8 @@ func (t *Table) accessCells(c *AccessContext) func(i int, row *a11y.Node, box gf
 	}
 }
 
-// cellRow returns the list and row that a request for the cell key is
-// carried out on, or nil for a cell that is gone.
+// cellRow returns the list and the key of the row that a request for the
+// cell key is carried out on, or nil for a cell that is gone.
 func (t *Table) cellRow(key uint32) (Widget, int) {
 	at, ok := t.cellIDs.at[key]
 	if !ok || t.list.self == nil {

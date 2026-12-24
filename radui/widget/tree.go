@@ -71,6 +71,7 @@ type Tree[N comparable] struct {
 	checks   treeChecks[N]
 	expanded map[N]bool
 	flat     []treeRow[N]
+	accIDs   treeAccKeys[N]
 	indent   float64
 	// In a TreeTable: colSpan returns where the tree column starts,
 	// laid out left to right, and its width, and rowsChanged is called
@@ -95,6 +96,8 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
 	t.List.s.onScroll = t.List.scrolled // as NewList sets it (#309)
 	t.PaintRow = t.paintRow
+	t.accKeys = func() func(int) int { return t.accIDs.walk(t.flat) }
+	t.accRow = func(key int) int { return t.accIDs.row(t.flat, key) }
 	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
 	t.editBoxHook = t.editBox
 	t.springHook = t.springOpen

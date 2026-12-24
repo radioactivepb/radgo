@@ -30,7 +30,7 @@ files=(
   CaseFolding.txt SpecialCasing.txt ScriptExtensions.txt PropertyValueAliases.txt
   PropertyAliases.txt extracted/DerivedBinaryProperties.txt
   emoji/emoji-variation-sequences.txt ArabicShaping.txt IndicSyllabicCategory.txt
-  IndicPositionalCategory.txt
+  IndicPositionalCategory.txt VerticalOrientation.txt
 )
 for f in "${files[@]}"; do
   curl -fsSL -o "$dir/$(basename "$f")" "$base/ucd/dev/$f"

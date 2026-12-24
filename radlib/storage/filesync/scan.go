@@ -50,6 +50,7 @@ type scanned struct {
 	files int      // files that take part in the sync
 	temps []string // our unfinished copies
 	held  []string // our files and folders moved aside
+	marks []string // our markers, less the name's first part
 }
 
 // scan lists one side.
@@ -100,10 +101,21 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				continue // "._." is for the drive's top folder
 			}
 			if rest, ours := strings.CutPrefix(owner, reserved+r.s.st.pair+"-"); mine && sidecar && ours && n.kind == kindFile &&
-				(strings.HasPrefix(rest, "t") || strings.HasPrefix(rest, "h")) {
+				(strings.HasPrefix(rest, "t") || strings.HasPrefix(rest, "h") || strings.HasPrefix(rest, "m")) {
 				// macOS did not take it along when the file got its name. It
 				// holds no content, and it would stay for ever.
 				out.temps = append(out.temps, p)
+				continue
+			}
+			if pair, id, ok := cutMark(n.name); ok && n.kind == kindFile {
+				switch {
+				case pair != r.s.st.pair:
+					j.it.ours = true // the folder is one of another pair
+				case j.it == out.root:
+					out.marks = append(out.marks, id)
+				default: // the user copied a whole folder into itself
+					out.temps = append(out.temps, p)
+				}
 				continue
 			}
 			if entries++; entries > r.s.opt.MaxEntries {

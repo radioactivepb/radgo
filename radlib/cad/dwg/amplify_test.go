@@ -146,7 +146,9 @@ func TestReadRepeatedEntries(t *testing.T) {
 
 // What Read allocates for files made of the things that cost it most for
 // their bytes. ReadOptions and Read document the figure.
-func TestReadCostR2004(t *testing.T) {
+func TestReadCostR2004(t *testing.T) { testReadCost(t, R2004, 30) }
+
+func testReadCost(t *testing.T, ver Version, most float64) {
 	n := 50000
 	if testing.Short() {
 		n = 5000
@@ -199,21 +201,21 @@ func TestReadCostR2004(t *testing.T) {
 		}(),
 		"one text": {Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: strings.Repeat("é", 4000)}}},
 	} {
-		files[name] = mustWriteAs(t, d, R2004)
+		files[name] = mustWriteAs(t, d, ver)
 	}
-	b, line, layer := lineFile(t)
+	b, line, layer := lineFileAs(t, ver)
 	for name, k := range map[string]int{"knots": 1 << 15, "too many knots": 20 * n} {
-		files[name] = mustWriteAs(t, &drawing.Drawing{Entities: []drawing.Entity{&drawing.Spline{Degree: 1, Knots: make([]float64, k+2), ControlPoints: make([]drawing.Point, k)}}}, R2004)
+		files[name] = mustWriteAs(t, &drawing.Drawing{Entities: []drawing.Entity{&drawing.Spline{Degree: 1, Knots: make([]float64, k+2), ControlPoints: make([]drawing.Point, k)}}}, ver)
 	}
 	for name, k := range map[string]int{"equal points": 1 << 16, "too many equal points": 40 * n} {
-		files[name] = replace(t, b, line, lwObject(R2004, typeLwpolyline, line, layer, func(w *bitWriter) {
+		files[name] = replace(t, b, line, lwObject(ver, typeLwpolyline, line, layer, func(w *bitWriter) {
 			w.bs(0)
 			w.bl(int32(k))
 			lwPoints(w, make([]drawing.Point, k)...)
 		}))
 	}
 	for name, p := range files {
-		err := readCost(t, name, p, 30)
+		err := readCost(t, name, p, most)
 		if tooMany := strings.HasPrefix(name, "too many"); tooMany && !errors.Is(err, ErrTooLarge) || !tooMany && err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

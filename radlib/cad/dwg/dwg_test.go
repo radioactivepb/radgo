@@ -130,11 +130,8 @@ func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 // roundTripAs is roundTrip for a version.
 func roundTripAs(t testing.TB, d *drawing.Drawing, v Version) (*drawing.Drawing, []byte) {
 	t.Helper()
-	var buf bytes.Buffer
-	if err := Write(&buf, d, &Options{Version: v}); err != nil {
-		t.Fatal(err)
-	}
-	f, err := readDWG(buf.Bytes())
+	b := mustWriteAs(t, d, v)
+	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +142,7 @@ func roundTripAs(t testing.TB, d *drawing.Drawing, v Version) (*drawing.Drawing,
 	if err := f.verifyAll(); err != nil {
 		t.Fatal(err)
 	}
-	return got, buf.Bytes()
+	return got, b
 }
 
 func TestRoundTrip(t *testing.T) {

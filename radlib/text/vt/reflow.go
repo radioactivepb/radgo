@@ -756,6 +756,24 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line > newLast })
 }
 
+// cutLoses reports whether cutting l to k cells loses something of it: all
+// counts but the blanks reflower.line drops at the end of a line.
+func cutLoses(l []Cell, k int) bool {
+	end := len(l)
+	if end > 0 && isSpacer(l[end-1]) {
+		end--
+	} else if end > 0 && !l[end-1].Wrapped {
+		fill := blank(Style{})
+		if isFill(l[end-1]) {
+			fill = l[end-1]
+		}
+		for end > k && l[end-1] == fill {
+			end--
+		}
+	}
+	return end > k
+}
+
 // cutOf reports whether row is l as reflower.keep puts it into a row of
 // another width, and not written over since.
 func cutOf(row, l []Cell) bool {

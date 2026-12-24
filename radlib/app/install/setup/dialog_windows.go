@@ -51,7 +51,6 @@ var procTaskDialogIndirect = win32.NewDLL("comctl32.dll").Proc("TaskDialogIndire
 
 const (
 	tdfAllowCancel   = 0x0008
-	tdfChecked       = 0x0100
 	tdfMarquee       = 0x0400
 	tdfCanMinimize   = 0x8000
 	tdfSizeToContent = 0x01000000
@@ -61,10 +60,11 @@ const (
 	tdnButtonClicked = 2
 	tdnVerification  = 8
 
-	tdmNavigatePage = 0x400 + 101
-	tdmClickButton  = 0x400 + 102
-	tdmSetMarquee   = 0x400 + 107
-	tdmEnableButton = 0x400 + 111
+	tdmNavigatePage      = 0x400 + 101
+	tdmClickButton       = 0x400 + 102
+	tdmSetMarquee        = 0x400 + 107
+	tdmEnableButton      = 0x400 + 111
+	tdmClickVerification = 0x400 + 113
 
 	idCancel = 2
 	idYes    = 100
@@ -175,6 +175,9 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 			win32.SendMessage(win32.HWND(h), tdmSetMarquee, 1, 0)
 			win32.SendMessage(win32.HWND(h), tdmEnableButton, idCancel, 0)
 		}
+		if raw.checked {
+			win32.SendMessage(win32.HWND(h), tdmClickVerification, 1, 0)
+		}
 		if msg == tdnCreated {
 			d.h = h
 			close(d.ready)
@@ -213,6 +216,10 @@ type rawPage struct {
 	cfg   []byte
 	keep  []any
 	busy  bool
+	// checked says to tick the box once the page is there. Not with
+	// TDF_VERIFICATION_FLAG_CHECKED: a box that starts ticked that way
+	// is announced as not ticked by UI Automation until its first change.
+	checked bool
 	plain string // for a message box when there is no task dialog; "" if p asks something
 	// plainIcon is the icon of that box.
 	plainIcon uint32
@@ -245,7 +252,7 @@ func (r *rawPage) str(s string) uintptr {
 func (r *rawPage) label(s string) uintptr { return r.str(strings.ReplaceAll(s, "&", "&&")) }
 
 func newRawPage(p page) *rawPage {
-	r := &rawPage{busy: p.busy}
+	r := &rawPage{busy: p.busy, checked: p.checked && p.check != ""}
 	if !p.busy && (p.yes == "" || p.cancel == "") { // with only "Close" to say no, it tells
 		r.plain = strings.TrimSpace(strings.TrimSpace(p.heading+"\n\n"+p.text) + "\n\n" + p.details)
 		r.plainIcon = 0x40 // MB_ICONINFORMATION
@@ -256,9 +263,6 @@ func newRawPage(p page) *rawPage {
 	flags := uint32(tdfAllowCancel | tdfCanMinimize | tdfSizeToContent)
 	if p.busy {
 		flags = tdfMarquee | tdfCanMinimize | tdfSizeToContent
-	}
-	if p.checked {
-		flags |= tdfChecked
 	}
 	var inst, ico uintptr
 	switch p.icon {

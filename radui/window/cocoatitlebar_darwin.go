@@ -90,6 +90,12 @@ func (cw *cocoaWindow) syncTitleStyle() {
 		// then isn't zoomed any more.
 		cw.win.Send("setFrame:display:", was.frame, true)
 		cw.restyled = true
+		// A title bar that comes back lies over the content: the window
+		// has the size it had, so AppKit doesn't lay it out again.
+		size := cw.win.SendRect("contentRectForFrameRect:", was.frame).Size
+		if v := cw.win.Send("contentView"); v.SendRect("frame").Size != size {
+			v.Send("setFrameSize:", size)
+		}
 	} else {
 		cw.win.Send("setFrame:display:", cw.frameFor(was), true)
 	}

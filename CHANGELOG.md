@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.6`.
 
 ### RadLib
+- text/vt (#333): new, Experimental `PromptMark.Out` says where a command's output starts (the OSC 133 C mark), also when it starts with blank lines.
 
 ### RadUI
 

@@ -172,8 +172,7 @@ func (d *Dock) SetLayout(l Layout) error {
 	if err := d.m.apply(&l, d.lim); err != nil {
 		return err
 	}
-	d.conceal(false)
-	d.rebuild()
+	d.rebuildTree(true)
 	return nil
 }
 
@@ -181,8 +180,7 @@ func (d *Dock) SetLayout(l Layout) error {
 func (d *Dock) ResetLayout() {
 	def := cloneLayout(d.def)
 	if err := d.m.apply(&def, d.lim); err == nil {
-		d.conceal(false)
-		d.rebuild()
+		d.rebuildTree(true)
 	}
 }
 
@@ -195,7 +193,9 @@ func (d *Dock) Shown(id string) bool { return d.m.shown(id) }
 
 // Show opens panel id where it was last, or selects its tab when it is
 // open, and reports whether the panel exists. An auto-hidden panel
-// slides out and takes the focus, when the Dock is in a Root.
+// slides out and takes the keyboard focus, when the Dock is in a Root,
+// as it goes away once the focus is elsewhere: do not show one unasked
+// while the user types or a dialog is open.
 func (d *Dock) Show(id string) bool {
 	if d.panels[id] == nil {
 		return false
@@ -311,15 +311,25 @@ func (d *Dock) syncSizes() {
 
 // rebuild makes the widgets for the model's tree again: Panes for the
 // splits, a groupView for each group, and the center.
-func (d *Dock) rebuild() {
+func (d *Dock) rebuild() { d.rebuildTree(false) }
+
+// rebuildTree is rebuild; away also puts the flyout away.
+func (d *Dock) rebuildTree(away bool) {
 	// The focus survives: on a widget that is in the new tree too (a
-	// panel's content, the center), or on the header of the group that
-	// now holds the panel whose header had it.
+	// panel's content, the center), on the header of the group that
+	// now holds the panel whose header had it, or on the strip tab of
+	// the panel whose content had it.
 	r := d.Root()
 	var focus widget.Widget
-	headerOf := ""
+	headerOf, contentOf := "", ""
 	if r != nil {
 		focus = r.Focus()
+		for _, p := range d.order {
+			if focus != nil && p.Content != nil && isIn(focus, p.Content) {
+				contentOf = p.ID
+				break
+			}
+		}
 		if g := d.focusedGroup(); g != nil {
 			headerOf = g.n.sel
 		} else if t := d.focusedStripTab(); t != nil {
@@ -344,11 +354,13 @@ func (d *Dock) rebuild() {
 		}
 		if focus.WidgetBase().Root() == r {
 			r.SetFocus(focus)
+		} else if contentOf != "" {
+			d.focusStripTab(contentOf)
 		}
 	}()
 	d.dockNoFloat()
-	if f := d.fly; f != nil && (!d.m.hidden(f.id) || d.m.group(f.id).edge != f.side) {
-		d.dropFlyout() // pinned, closed or on another strip
+	if f := d.fly; f != nil && (away || !d.m.hidden(f.id) || d.m.group(f.id).edge != f.side) {
+		d.dropFlyout() // put away, pinned, closed or on another strip
 	}
 	d.groups = map[*node]*groupView{}
 	d.splits = map[*node]*splitView{}

@@ -252,24 +252,13 @@ func (d *Dock) AutoHideGroup(id string) bool {
 }
 
 // autoHide unpins panels ids. Focus that was in one of them goes to its
-// strip tab.
+// strip tab (rebuild).
 func (d *Dock) autoHide(ids []string) bool {
 	d.syncSizes()
-	had := ""
-	if r := d.Root(); r != nil && r.Focus() != nil {
-		for _, id := range ids {
-			if p := d.panels[id]; p != nil && p.Content != nil && isIn(r.Focus(), p.Content) {
-				had = id
-			}
-		}
-	}
 	if !d.m.hide(ids) {
 		return false
 	}
 	d.rebuild()
-	if had != "" {
-		d.focusStripTab(had)
-	}
 	return true
 }
 

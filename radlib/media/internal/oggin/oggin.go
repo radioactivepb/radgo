@@ -94,12 +94,14 @@ func (g *gate) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// seekGate is a gate for input that can seek. A seek, of which there are
-// few for each packet, starts the count again, so that ogg.Reader.Seek can
-// look through a file of any size.
+// seekGate is a gate for input that can seek. A seek starts the count
+// again, so that ogg.Reader.Seek can look through a file of any size.
 type seekGate struct {
 	*gate
 	s io.Seeker
 }
 
-func (g seekGate) Seek(off int64, whence int) (int64, error) { return g.s.Seek(off, whence) }
+func (g seekGate) Seek(off int64, whence int) (int64, error) {
+	g.left, g.match = MaxHeader, 0
+	return g.s.Seek(off, whence)
+}

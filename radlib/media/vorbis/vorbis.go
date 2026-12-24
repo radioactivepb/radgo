@@ -73,7 +73,7 @@
 //
 // # Untrusted input
 //
-// Memory does not depend on what the file claims: a Reader needs less than
+// Memory does not depend on what the file claims: an open Reader has less than
 // 60 MB for the largest setup that it accepts, and about 1 MB for a usual
 // one. A setup header over 1 MiB, or one with more than 2^20 codebook
 // entries, is refused with ErrTooLarge; those of known encoders are about a
@@ -148,7 +148,7 @@ type Reader struct {
 	id      int   // of the track
 	scale   int64 // its Timescale
 	exact   bool  // the times are in samples
-	cuts    bool  // the Duration of the last packet says what of it to drop
+	blind   bool  // but wrong between the first and the last, see sameModes
 	group   []int // the tracks that belong to the same part of a chained file
 	chained bool
 
@@ -167,6 +167,7 @@ type Reader struct {
 	zero   int64 // the same, adjusted when the times jump
 	hide   int64
 	next   int64 // position of the next packet's first sample
+	known  int64 // up to here, or next if that is later, a gap was noticed
 	want   int64 // samples before this position are dropped
 	length int64 // -1 if unknown
 
@@ -318,7 +319,7 @@ func (d *Reader) packet() error {
 
 	p := d.ahead
 	if d.dec.last > 0 && d.dec.blockSize(p.Data) > 0 {
-		if g := d.gap(&p); g > 0 {
+		if g := d.gap(&p); g > 0 && d.samples(p.PTS)-d.slack() >= d.known {
 			d.dec.reset() // the block before this one is missing
 		} else if g < 0 {
 			d.zero = p.PTS - d.ticks(d.next)
@@ -336,6 +337,9 @@ func (d *Reader) packet() error {
 		return d.damage(errPacket)
 	}
 	if !gapless {
+		// Where it ends depends on the size of the block before it, at most
+		// here. The next packet tells.
+		d.known = d.samples(p.PTS) + int64(d.dec.id.blocks[1]+d.dec.last)/4
 		return d.damage(errGap)
 	}
 
@@ -345,7 +349,7 @@ func (d *Reader) packet() error {
 			d.zero = p.PTS - d.ticks(d.next+d.silence)
 		}
 	}
-	if d.cuts && p.Duration < int64(n) && (d.aheadErr == io.EOF || d.aheadErr == errNext) {
+	if d.exact && !d.blind && p.Duration < int64(n) && d.aheadErr != nil && !errors.Is(d.aheadErr, errDamaged) {
 		n = int(max(p.Duration, 0))
 	}
 	start := d.next + d.silence

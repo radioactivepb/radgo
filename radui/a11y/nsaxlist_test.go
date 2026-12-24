@@ -35,3 +35,27 @@ func TestListItemTextMacOS300(t *testing.T) {
 		t.Errorf("dialog text %q", got)
 	}
 }
+
+// A document's list stays a list on macOS, although its items say how
+// many they are: as a table's row, an item with a link would show the
+// link alone (#300, #272).
+func TestDocumentListIsNoTable300(t *testing.T) {
+	tr := &Tree{Nodes: map[uint64]*Node{
+		2: {ID: 2, Role: RoleList, Children: []uint64{3, 4}},
+		3: {ID: 3, Role: RoleListItem, Name: "•", Row: 1, Rows: 2, Text: &Text{Value: "•"}},
+		4: {ID: 4, Role: RoleListItem, Name: "• b", Row: 2, Rows: 2, Text: &Text{Value: "• b"}},
+	}}
+	if listTable(tr, tr.Nodes[2]) {
+		t.Error("a document's list is a table")
+	}
+	if !documentList(tr, tr.Nodes[2]) {
+		t.Error("a document's list is not marked as one")
+	}
+	tr.Nodes[3].Text, tr.Nodes[4].Text = nil, nil
+	if !listTable(tr, tr.Nodes[2]) {
+		t.Error("a list of rows is no table")
+	}
+	if documentList(tr, tr.Nodes[2]) {
+		t.Error("a list of rows is marked as a document's")
+	}
+}

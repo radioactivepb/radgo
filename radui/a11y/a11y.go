@@ -89,11 +89,12 @@
 // A RoleListItem's Row and Rows are its place in its list, from 1, and
 // the list's size: Windows serves them as PositionInSet and SizeOfSet
 // and Linux as the posinset and setsize attributes; the macOS adapter
-// does not pass them on. A list that takes no focus and has nothing to
-// pick, such as a document's bulleted list, is AT-SPI's list, and others
-// its list box. A list item may have a Text, which then begins with its
-// marker, as a DocView's does. None of this has been heard with Orca,
-// Narrator or VoiceOver yet.
+// shows only a list to pick from by them, as a table (see below), and
+// does not say a document's item's place. A list that takes no focus and
+// has nothing to pick, such as a document's bulleted list, is AT-SPI's
+// list, and others its list box. A list item may have a Text, which then
+// begins with its marker, as a DocView's does. None of this has been
+// heard with Orca, Narrator or VoiceOver yet.
 //
 // # Scrolling and tables
 //
@@ -119,7 +120,7 @@
 // The macOS adapter shows a RoleList as a table of one column, called a
 // list, if its items have Node.Rows, because VoiceOver goes past the last
 // child of a native list only where that is a table. A list whose items
-// don't say how many they are stays a list.
+// don't say how many they are, or have a Text, stays a list.
 //
 // # Opening and the context
 //
@@ -561,9 +562,9 @@ type Node struct {
 	// Row is which row of a list, tree or table the node is, from 1, and
 	// Rows how many there are, also counting those with no node because
 	// they are out of view; 0 when not known. The macOS adapter uses them
-	// for trees and tables and shows a list whose items have Rows as a
-	// table; the Windows and Linux adapters give a list item's as its
-	// position in the list. Experimental: new in 0.5.
+	// for trees, tables and lists (see "Scrolling and tables"), and the
+	// Windows and Linux adapters give a list item's as its position in the
+	// list. Experimental: new in 0.5.
 	Row, Rows int
 
 	// Refuses are the requests this node can't carry out although its

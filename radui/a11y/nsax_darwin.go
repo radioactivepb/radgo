@@ -742,6 +742,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
+	if documentList(w.tree, n) {
+		p.subrole = "AXContentList"
+	}
 	rowCell := false // a cell of a row, not of a calendar
 	switch {
 	case table:

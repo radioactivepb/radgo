@@ -135,6 +135,9 @@ func TestDisplaysNoCard(t *testing.T) {
 // Windows on several goroutines draw with the same card at the same time,
 // also the same pictures.
 func TestDisplaysAtOnce(t *testing.T) {
+	probe := newFixture(t, 1)
+	probe.window(render.WindowOptions{}).Close() // skips the test without a driver
+	probe.d.Close()
 	const w, h, frames = 120, 90, 25
 	a := newFixture(t, 2)
 	shared := []*gfx.Surface{pattern(300, 260, 1), pattern(20, 20, 2), pattern(64, 9, 3)}

@@ -15,7 +15,8 @@ import (
 
 // SystemFonts loads the platform's default sans-serif UI font closest to
 // weight (400 regular, 700 bold), followed by installed fallback fonts
-// with wide coverage, ready for NewFace. A variable font with a weight
+// with wide coverage and one for each further script that an installed
+// font has, ready for NewFace. A variable font with a weight
 // axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is
 // drawn at weight, clamped to the axis. It scans the
 // font directories on every call, so call it once and keep the result. It
@@ -34,6 +35,10 @@ type Catalog struct {
 	opened map[string]*Font            // by path#index; weights are its Instances
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
+
+	// For the scripts that the fonts of fallbackFamilies lack.
+	index   *sysfont.Index    // over all; made when a script needs a font
+	scripts map[string]string // family by lang, for the scripts looked for; "" for none
 }
 
 // ScanFonts scans the platform font directories and returns the Catalog.
@@ -151,7 +156,8 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 }
 
 // loadStyle loads the first installed family of primary, then those of
-// first and fallbackFamilies as its fallbacks.
+// first and fallbackFamilies as its fallbacks, and then a font for each
+// of fallbackScripts that none of these has.
 func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
@@ -180,6 +186,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 	for _, fam := range slices.Concat(first, fallbackFamilies) {
 		load([]string{fam})
 	}
+	out = append(out, c.scriptFonts(out, weight)...)
 	// Last resort: the first installed family whose font opens. A file
 	// that cannot be read or parsed is skipped, as UI documents (#213).
 	if len(out) == 0 {

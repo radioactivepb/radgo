@@ -20,7 +20,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - font/fontconfig (#396): as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face.
 - font/fontconfig (#396): `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup.
 - media/ogg (#440): after a `Seek` in a Vorbis file with packets larger than a page, the first packet has the right time and duration, and the last ones are no longer early by the part that is cut off the end.
-- the line of #11 comes with the hand-over [skip ci]
+- cad/dwg (#11, Experimental): text that is centred, right-aligned, fitted or placed by its top, middle or bottom sits where it should in AutoCAD. AutoCAD draws it from the start that the file gives, and `Write` stored the alignment point there, so it began at that point until it was edited. `Write` now works out the start, and the width factor of fitted text, with the widths of Arial; for other fonts it is a guess unless `Text.Insert` or `WidthScale` already fits. Files with left-aligned text only are the same byte for byte.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

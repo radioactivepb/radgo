@@ -10,8 +10,8 @@ import (
 	"image/jpeg"
 	"strconv"
 
-	"git.radon.win/radon/radgo/radlib/image/exif"
 	"git.radon.win/radon/radgo/radlib/image/jpegmeta"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 // iTerm2's inline images: OSC 1337 ; File = arguments : base64, or in parts
@@ -136,8 +136,7 @@ func (s *Screen) showItermFile(f *itermFile) {
 	if f.bad || !s.workLeft() {
 		return
 	}
-	pix, work, err := decodePicture(f.data, s.imageLimit())
-	s.addWork(work)
+	pix, err := s.decodePicture(f.data)
 	if err != nil {
 		return
 	}
@@ -158,8 +157,8 @@ func (s *Screen) showItermFile(f *itermFile) {
 	p := &Placement{Src: pix.Rect}
 	p.W, p.H = s.itermSize(pix.Rect.Dx(), pix.Rect.Dy(), width, height, keep)
 	cols, rows := (p.W+s.cellW-1)/s.cellW, (p.H+s.cellH-1)/s.cellH
-	if cols > maxPlaceCells || rows > maxPlaceCells {
-		return
+	if !stay && s.gfx.work.debt+s.scrollWork(rows-1) > s.workLimit() {
+		return // place would refuse it, with the old picture gone already
 	}
 	p.Image = &Image{ID: s.gfx.newID(), Pix: pix, own: true}
 	s.replaceOwn(cols, rows)
@@ -170,7 +169,8 @@ func (s *Screen) showItermFile(f *itermFile) {
 
 // itermSize is the size in pixels at which to show a picture of w by h: in
 // the box that width and height ask for, or without stretching (keep) as
-// large as fits in it, and never wider than the screen.
+// large as fits in it. It is never wider than what is right of the cursor,
+// and never larger than a placement can be.
 func (s *Screen) itermSize(w, h int, width, height string, keep bool) (int, int) {
 	screenW := s.cols * s.cellW
 	bw := itermLength(width, s.cellW, screenW)
@@ -189,11 +189,17 @@ func (s *Screen) itermSize(w, h int, width, height string, keep bool) (int, int)
 			bw = mulDiv(w, bh, h)
 		}
 	}
-	if bw > screenW {
+	if most := min(s.cols-s.cur.x, maxPlaceCells) * s.cellW; bw > most {
 		if keep {
-			bh = mulDiv(bh, screenW, bw)
+			bh = mulDiv(bh, most, bw)
 		}
-		bw = screenW
+		bw = most
+	}
+	if most := maxPlaceCells * s.cellH; bh > most {
+		if keep {
+			bw = mulDiv(bw, most, bh)
+		}
+		bh = most
 	}
 	return max(bw, 1), max(bh, 1)
 }
@@ -221,64 +227,123 @@ func itermLength(v string, cell, screen int) int {
 	return 0
 }
 
-// maxJPEGScans bounds the scans of a progressive JPEG. Real ones have
-// around ten, and a scan of a few bytes can go over all of the image.
-const maxJPEGScans = 100
+var errNoPicture = errors.New("not a PNG, JPEG, GIF or uncompressed TIFF")
 
-var errNoPicture = errors.New("not a PNG, JPEG or GIF")
-
-// decodePicture decodes a PNG, a JPEG, upright as its EXIF data says, or the
-// first picture of a GIF. One whose pixels, as RGBA, take more than limit
-// bytes is refused before it is decoded. work is what it took, done in vain
-// or not.
-func decodePicture(raw []byte, limit int64) (pix *image.RGBA, work int64, err error) {
+// decodePicture decodes a PNG, a JPEG, upright as its EXIF data says, the
+// first picture of a GIF, or the first page of a TIFF without compression,
+// which is what chafa sends. One whose pixels, as RGBA, take more than the
+// limit is refused before it is decoded. The work counts, done in vain or
+// not.
+func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
+	limit := s.imageLimit()
 	fits := func(w, h int) bool {
-		return w <= maxImageSide && h <= maxImageSide && fitsLimit(w, h, 4, limit)
+		return w > 0 && h > 0 && w <= maxImageSide && h <= maxImageSide && fitsLimit(w, h, 4, limit)
 	}
 	var img image.Image
 	var canvas image.Rectangle
+	turn := 1
 	switch {
 	case bytes.HasPrefix(raw, []byte("\x89PNG")):
 		c := &kittyCmd{format: 100}
 		png, err := decodeImage(c, raw, limit)
+		s.addWork(c.work)
 		if err != nil {
-			return nil, c.work, err
+			return nil, err
 		}
-		return png.Pix, c.work, nil
+		return png.Pix, nil
 	case bytes.HasPrefix(raw, []byte("\xff\xd8")):
 		info, err := jpegmeta.Parse(bytes.NewReader(raw))
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		scans := bytes.Count(raw, []byte{0xff, 0xda})
-		if !fits(info.Width, info.Height) || scans > maxJPEGScans {
-			return nil, 0, errImageTooLarge
+		turn = info.Orientation
+		cost := measureJPEG(raw)
+		if !fits(info.Width, info.Height) || cost.scans > cost.maxScans() || cost.memory(turn > 1) > 4*limit {
+			return nil, errImageTooLarge
 		}
-		// As for a PNG, and going over the image for each scan.
-		work = int64(info.Width) * int64(info.Height) * int64(8+scans)
+		if !s.chargeWork(cost.work()) {
+			return nil, errImageBusy
+		}
 		if img, err = jpeg.Decode(bytes.NewReader(raw)); err != nil {
-			return nil, work, err
+			return nil, err
 		}
-		img = exif.Orient(img, info.Orientation)
 		canvas = img.Bounds()
 	case bytes.HasPrefix(raw, []byte("GIF8")):
 		cfg, err := gif.DecodeConfig(bytes.NewReader(raw))
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		if !fits(cfg.Width, cfg.Height) {
-			return nil, 0, errImageTooLarge
+			return nil, errImageTooLarge
 		}
-		work = int64(cfg.Width) * int64(cfg.Height) * 8
+		s.addWork(int64(cfg.Width) * int64(cfg.Height) * 8)
 		if img, err = gif.Decode(bytes.NewReader(raw)); err != nil {
-			return nil, work, err
+			return nil, err
 		}
 		// The first picture can be smaller than the whole.
 		canvas = image.Rect(0, 0, cfg.Width, cfg.Height)
+	case bytes.HasPrefix(raw, []byte("II*\x00")), bytes.HasPrefix(raw, []byte("MM\x00*")):
+		d := tiff.Decoder{MaxPixels: int(limit / 4)}
+		f, err := d.Open(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil {
+			return nil, err
+		}
+		if len(f.Pages) == 0 || f.Pages[0].Compression != tiff.CompressionNone || f.Pages[0].BitsPerSample > 8 {
+			return nil, errNoPicture
+		}
+		page := &f.Pages[0]
+		if !fits(page.Width, page.Height) {
+			return nil, errImageTooLarge
+		}
+		s.addWork(int64(page.Width)*int64(page.Height)*8 + int64(len(raw)))
+		if img, err = f.Decode(0); err != nil {
+			return nil, err
+		}
+		canvas = img.Bounds()
 	default:
-		return nil, 0, errNoPicture
+		return nil, errNoPicture
 	}
-	pix = image.NewRGBA(image.Rect(0, 0, canvas.Dx(), canvas.Dy()))
+	pix := image.NewRGBA(image.Rect(0, 0, canvas.Dx(), canvas.Dy()))
 	draw.Draw(pix, pix.Rect, img, canvas.Min, draw.Src)
-	return pix, work, nil
+	return turnRGBA(pix, turn), nil
+}
+
+// turnRGBA returns pix as the EXIF orientation o says to show it.
+func turnRGBA(pix *image.RGBA, o int) *image.RGBA {
+	if o <= 1 || o > 8 {
+		return pix
+	}
+	w, h := pix.Rect.Dx(), pix.Rect.Dy()
+	size := image.Rect(0, 0, w, h)
+	if o >= 5 {
+		size = image.Rect(0, 0, h, w)
+	}
+	dst := image.NewRGBA(size)
+	// Where the first pixel goes, and from there the next one in its row
+	// (dx) and in its column (dy).
+	right, down := 4*(dst.Rect.Dx()-1), dst.Stride*(dst.Rect.Dy()-1)
+	var at, dx, dy int
+	switch o {
+	case 2: // mirrored
+		at, dx, dy = right, -4, dst.Stride
+	case 3: // upside down
+		at, dx, dy = right+down, -4, -dst.Stride
+	case 4:
+		at, dx, dy = down, 4, -dst.Stride
+	case 5:
+		at, dx, dy = 0, dst.Stride, 4
+	case 6: // turned to the right
+		at, dx, dy = right, dst.Stride, -4
+	case 7:
+		at, dx, dy = right+down, -dst.Stride, -4
+	case 8: // to the left
+		at, dx, dy = down, -dst.Stride, 4
+	}
+	for y := range h {
+		row := pix.Pix[y*pix.Stride:][:4*w]
+		for x, to := 0, at+y*dy; x < len(row); x, to = x+4, to+dx {
+			copy(dst.Pix[to:to+4], row[x:x+4])
+		}
+	}
+	return dst
 }

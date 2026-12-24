@@ -55,8 +55,9 @@
 //     (pixels painted over and over stop being drawn).
 //   - Work on images: decoding, reading files, copying frames and
 //     scrolling rows for a tall image is counted as bytes of pixels, a
-//     PNG two to four times, a JPEG or GIF about the same and a sixel
-//     twice. After an allowance of 256 MiB (four times
+//     PNG two to four times, a JPEG, GIF or TIFF about the same and a
+//     sixel twice. A JPEG counts for each of its scans, and may have 4,
+//     or 30 if it is progressive. After an allowance of 256 MiB (four times
 //     Options.MaxImageBytes if that is more), each byte written pays
 //     for 256 bytes and each second for 256 MiB. Past that a kitty
 //     command gets EBUSY and a sixel or iTerm2 image is not drawn. Data

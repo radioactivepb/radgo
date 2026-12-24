@@ -168,6 +168,7 @@ func (c *CodeEditor) clearMarks() {
 	c.markSets, c.decoSets, c.tokens = nil, nil, nil
 	c.folds = nil
 	c.hints, c.hintCols = nil, 0
+	c.lenses, c.lensHot, c.lensDown, c.lensRight = nil, nil, nil, 0
 	c.recountFolds()
 }
 

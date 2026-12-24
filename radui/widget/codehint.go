@@ -163,10 +163,23 @@ func (c *CodeEditor) InlayHints() []InlayHint {
 // with hints.
 func (c *CodeEditor) measureHints() {
 	tw := c.tabWidth()
+	lines := c.buf.LineCount()
+	start := c.lineStarts(len(c.hints))
 	for i := 0; i < len(c.hints); {
-		ln := c.buf.LineOf(c.hints[i].off)
-		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
-		next := c.nextLineStart(ln)
+		// The line of the next hint, at or after the last one's.
+		off := c.hints[i].off
+		var ln int
+		if len(c.hints) < 64 {
+			ln = c.buf.LineOf(off)
+		} else {
+			ln = sort.Search(lines, func(k int) bool { return start(k) > off }) - 1
+		}
+		ls, next := start(ln), c.buf.Len()+1
+		le := c.buf.Len()
+		if ln+1 < lines {
+			next = start(ln + 1)
+			le = next - 1 // a "\r" counted in does no harm
+		}
 		cells, n := 0, 0
 		for ; i < len(c.hints) && c.hints[i].off < next; i++ {
 			if n++; n <= codeLineHints {
@@ -174,8 +187,13 @@ func (c *CodeEditor) measureHints() {
 			}
 		}
 		// A line has no more columns than tw times its bytes.
-		if le-ls <= codeLongLine && (le-ls)*tw+cells > max(c.hintCols, c.maxCols) {
-			c.hintCols = max(c.hintCols, columns(c.lineText(ln), tw)+cells)
+		if widest := max(c.hintCols, c.maxCols); le-ls <= codeLongLine && (le-ls)*tw+cells > widest {
+			// Read the line, and count its columns only if its tabs
+			// could make it the widest.
+			s := c.lineText(ln)
+			if len(s)+(tw-1)*strings.Count(s, "\t")+cells > widest {
+				c.hintCols = max(c.hintCols, columns(s, tw)+cells)
+			}
 		}
 	}
 }

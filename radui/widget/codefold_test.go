@@ -42,6 +42,7 @@ func checkFolded(t testing.TB, c *CodeEditor) {
 		if c.lineHidden(ln) {
 			t.Fatalf("nextLine gave hidden line %d", ln)
 		}
+		top += c.lensAbove(ln)
 		if got := c.lineTop(ln); got != top {
 			t.Fatalf("lineTop(%d) = %v, want %v", ln, got, top)
 		}
@@ -242,6 +243,14 @@ func TestCodeEditorFoldEdits(t *testing.T) {
 		t.Fatalf("Backspace: folded %v", c.Folded())
 	}
 	checkFolded(t, c)
+	// A range is still found after typing at the start of its first line.
+	c.SetText(foldSrc)
+	c.SetFoldRanges(foldRanges)
+	c.Select(c.buf.LineStart(9), c.buf.LineStart(9))
+	typeText(r, "// ")
+	if !c.Fold(9) || !slices.Equal(c.Folded(), []int{9}) || !c.ToggleFold(9) || !c.ToggleFold(9) {
+		t.Fatalf("fold after typing at column 0: %v", c.Folded())
+	}
 	// Removing a whole range removes it.
 	c.SetText(foldSrc)
 	if c.FoldRanges() != nil {

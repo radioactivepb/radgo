@@ -1,8 +1,8 @@
 # Vendored resvg tests
 
-`tests` holds a copy of 71 of the test files of
+`tests` holds a copy of 79 of the test files of
 [resvg](https://github.com/linebender/resvg) (`crates/resvg/tests/tests`,
-commit d08bae066591076d8a77abf5b834ad19b91ea9c2): 42 filter cases and 29
+commit d08bae066591076d8a77abf5b834ad19b91ea9c2): 42 filter cases and 37
 text cases, each an SVG and the reference PNG that resvg renders at 300
 px wide. They are not changed. `TestResvgVendored` renders them and
 requires every one to match, so filters and text are checked without
@@ -28,6 +28,11 @@ COLR version 1, under the same OFL) and
 bitmaps, Apache License 2.0, `fonts/NotoColorEmojiCBDT-LICENSE_APACHE.txt`)
 are resvg's own subsets of Noto Color Emoji, unchanged. Copyright 2013
 and 2021 Google Inc.
+
+`fonts/MPLUS1p-Regular.subset.ttf` is M PLUS 1p from the same place, cut
+down the same way to `--text='日本「。ー'`, for the tests of vertical text
+in `vertical_test.go`. OFL 1.1 (`fonts/MPLUS1p-LICENSE-OFL.txt`).
+Copyright 2016 The M+ Project Authors.
 
 The text cases were chosen to use only these fonts, and ASCII text and
 the emoji in them. To add

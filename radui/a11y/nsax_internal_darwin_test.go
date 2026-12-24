@@ -34,6 +34,23 @@ func TestAXDisclosureTriangle(t *testing.T) {
 	}
 }
 
+// Formatted read-only text stays static text with its text as the value,
+// and a heading keeps its level as the value.
+func TestAXReadOnlyText(t *testing.T) {
+	tx := &Text{Value: "Big day", Runs: []TextRun{}}
+	if p := propsOf(&Node{Role: RoleLabel, Name: "Big day", Text: tx}, parentBox); p.role != "AXStaticText" ||
+		p.valueKind != valString || p.str != "Big day" || p.label != "" || !p.text {
+		t.Errorf("label: %+v", p)
+	}
+	if p := propsOf(&Node{Role: RoleLabel, Name: "Notes", Text: tx}, parentBox); p.str != "Big day" || p.label != "Notes" {
+		t.Errorf("label with a name of its own: %+v", p)
+	}
+	if p := propsOf(&Node{Role: RoleHeading, Level: 2, Name: "Big day", Text: tx}, parentBox); p.role != "AXHeading" ||
+		p.valueKind != valNumber || p.num != 2 || p.label != "Big day" || !p.text {
+		t.Errorf("heading: %+v", p)
+	}
+}
+
 // A toast is announced when it appears and when its text changes, not
 // on every update.
 func TestAXAnnouncement(t *testing.T) {

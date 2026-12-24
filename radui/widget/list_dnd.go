@@ -24,6 +24,7 @@ const springDelay = 700 * time.Millisecond
 type listDnd struct {
 	pressX   float64 // where the press was, x
 	outRows  []int   // the rows of the drag this list started, while it runs
+	outDrag  *Drag   // the drag of outRows
 	show     bool    // a drop indicator is shown
 	at       DropAt  // where
 	indent   float64 // the gap line's indent (a Tree's depth)
@@ -66,16 +67,20 @@ func (l *List) beginDragOut(pos gfx.Point) bool {
 	if d.Label == "" {
 		d.Label = l.dragLabel(rows[0])
 	}
-	l.dnd.outRows = rows
+	oldRows, oldDrag := l.dnd.outRows, l.dnd.outDrag
+	l.dnd.outRows, l.dnd.outDrag = rows, d
 	end := d.endHook
 	d.endHook = func() {
-		l.dnd.outRows = nil
+		// Not the rows of the drag that BeginDrag ends this one for.
+		if l.dnd.outDrag == d {
+			l.dnd.outRows, l.dnd.outDrag = nil, nil
+		}
 		if end != nil {
 			end()
 		}
 	}
 	if !r.BeginDrag(d) {
-		l.dnd.outRows = nil
+		l.dnd.outRows, l.dnd.outDrag = oldRows, oldDrag
 		return false
 	}
 	return true

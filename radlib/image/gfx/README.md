@@ -321,6 +321,15 @@ Then returns the transform that applies m first and n second.
 
 BlendMode is how drawing combines with what is already there: the Porter\-Duff operators and the blend modes of the W3C Compositing and Blending spec, which are the HTML canvas's globalCompositeOperation values and CSS's mix\-blend\-mode.
 
+Five of them, Src, SrcIn, SrcOut, DstIn and DstAtop, also clear what the shape doesn't cover, in all of the clip, as they do on an HTML canvas: FillRect with Src leaves nothing but that rectangle. To replace only the pixels of a rectangle, by a see\-through colour for example, clip to it and call Clear, which is also faster:
+
+```
+c.Save()
+c.ClipRect(r)
+c.Clear(color)
+c.Restore()
+```
+
 ```go
 type BlendMode uint8
 ```
@@ -330,14 +339,14 @@ type BlendMode uint8
 ```go
 const (
     SrcOver    BlendMode = iota // "source-over", the default
-    Src                         // "copy"
-    SrcIn                       // "source-in"
-    SrcOut                      // "source-out"
+    Src                         // "copy"; clears the rest of the clip
+    SrcIn                       // "source-in"; clears the rest of the clip
+    SrcOut                      // "source-out"; clears the rest of the clip
     SrcAtop                     // "source-atop"
     DstOver                     // "destination-over"
-    DstIn                       // "destination-in"
+    DstIn                       // "destination-in"; clears the rest of the clip
     DstOut                      // "destination-out"
-    DstAtop                     // "destination-atop"
+    DstAtop                     // "destination-atop"; clears the rest of the clip
     Xor                         // "xor"
     Plus                        // "lighter"
     Multiply                    // the rest are blend modes over source-over
@@ -358,6 +367,45 @@ const (
 )
 ```
 
+<details><summary>Example</summary>
+<p>
+
+Src clears the rest of the clip, so a clip and Clear replace the pixels of a rectangle.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+func main() {
+	c := gfx.NewSurface(3, 1)
+	c.Clear(gfx.RGB(255, 0, 0))
+	c.Save()
+	c.ClipRect(gfx.Rect{W: 1, H: 1})
+	c.Clear(gfx.RGBA(0, 0, 255, 128))
+	c.Restore()
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+
+	c.SetBlendMode(gfx.Src)
+	c.FillRect(gfx.Rect{W: 1, H: 1}, gfx.RGBA(0, 0, 255, 128))
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+}
+```
+
+#### Output
+
+```
+#0000ff80 #ff0000 #ff0000
+#0000ff80 #00000000 #00000000
+```
+
+</p>
+</details>
+
 <a name="Canvas"></a>
 ## type Canvas
 
@@ -376,6 +424,8 @@ type Canvas interface {
     // the layer at Restore.
     SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
     SetAlpha(float64)
+    // SetBlendMode sets how what is drawn from now on is put on what is
+    // there. Some modes clear all of the clip around it: see BlendMode.
     SetBlendMode(BlendMode)
     Transform() Affine
     SetTransform(Affine)
@@ -389,6 +439,8 @@ type Canvas interface {
     ClipPath(*Path)
     ResetClip()
 
+    // Clear replaces every pixel in the clip by the color, whatever the
+    // opacity and the blend mode.
     Clear(Color)
     FillRect(Rect, Paint)
     Fill(*Path, Paint)

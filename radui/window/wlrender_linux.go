@@ -164,7 +164,7 @@ func (ww *wlWindow) redraw() {
 	w := ww.w
 	fw, fh := w.FramebufferSize()
 	ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
-	w.frameReady = true
+	w.wantFrame()
 }
 
 // renderLayout returns the size of the buffer and the place of the content

@@ -35,6 +35,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) Headless() int](<#Reader.Headless>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
   - [func (rd \*Reader) Serial(track int) uint32](<#Reader.Serial>)
@@ -252,6 +253,8 @@ Tracks are found from the beginning\-of\-stream pages. Chained files (a new grou
 
 In a file that was cut, the first packets of a track can be from before its start: their times are less than 0.
 
+Pages with a wrong checksum are skipped. What they held is missing, and so is a packet that was only partly on them; the packets after it keep their times, so the gap shows there.
+
 ```go
 type Reader struct {
 
@@ -347,6 +350,15 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 ```
 
 NewReaderOptions is NewReader with limits on what the Reader loads into memory; nil means the defaults, as for NewReader. The limits apply from the first page.
+
+<a name="Reader.Headless"></a>
+### func (\*Reader) Headless
+
+```go
+func (rd *Reader) Headless() int
+```
+
+Headless returns how many streams were left out so far because the page that begins them, and says what they hold, is damaged or missing. In a chained file that can be a whole song. A recording that starts in the middle of a stream counts as well.
 
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket

@@ -296,6 +296,21 @@ func (r *Region) Subtract(x, y, w, h int32) error {
 	return r.Send(2, func(e *Encoder) { e.Int(x); e.Int(y); e.Int(w); e.Int(h) })
 }
 
+// SetOpaqueRegion says which part of the surface is opaque, so that the
+// compositor needn't draw what is behind it; what is transparent there all
+// the same comes out wrong. nil means nothing (the default). It takes effect
+// with the next Commit. The region is copied, so it may be destroyed right
+// away.
+func (s *Surface) SetOpaqueRegion(r *Region) error {
+	return s.Send(4, func(e *Encoder) {
+		if r == nil {
+			e.Uint(0)
+		} else {
+			e.Uint(r.id)
+		}
+	})
+}
+
 // SetInputRegion sets where the surface takes pointer and touch input.
 // nil means everywhere (the default); an empty region means nowhere.
 // The region is copied, so it may be destroyed right away.

@@ -13,6 +13,8 @@ package testfont
 
 import (
 	"embed"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/text"
@@ -77,4 +79,26 @@ func Fonts() (Set, error) {
 func LineGap() (*text.Font, error) {
 	once.Do(load)
 	return gap, setErr
+}
+
+// Install puts LineGap's font, whose family "Inter Gap Test" has no
+// italic, where a font scan finds the user's own fonts under the home
+// directory home, so that a text.Catalog can be asked for its synthetic
+// italic. The caller points HOME and LOCALAPPDATA at home and empties
+// XDG_DATA_HOME.
+func Install(home string) error {
+	b, err := files.ReadFile("testdata/inter-gap.otf")
+	if err != nil {
+		return err
+	}
+	for _, d := range []string{".fonts", "Library/Fonts", "Microsoft/Windows/Fonts"} {
+		d = filepath.Join(home, d)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(d, "inter-gap.otf"), b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

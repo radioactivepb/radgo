@@ -480,3 +480,21 @@ func TestInModal(t *testing.T) {
 		t.Error("still in a modal window after it closed")
 	}
 }
+
+// The End of a finger scroll that the app was shown gets through to a
+// window that is held back, without one it was not shown does not (#282).
+func TestSheetScrollEnd(t *testing.T) {
+	a, _ := newFakeApp()
+	w, _ := a.NewWindow(Options{})
+	end := ScrollEvent{Window: w, Precise: true, End: true}
+	a.push(ScrollEvent{Window: w, DY: 1, Precise: true})
+	pollAll(a)
+	w.sheet = true
+	a.push(ScrollEvent{Window: w, DY: 1, Precise: true})
+	a.push(end)
+	a.push(ScrollEvent{Window: w, DY: 1, Precise: true})
+	a.push(end) // no second one
+	if got := pollAll(a); !reflect.DeepEqual(got, []Event{end}) {
+		t.Errorf("got %#v", got)
+	}
+}

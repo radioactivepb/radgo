@@ -1,6 +1,6 @@
 # RadUI (radgo)
 
-Versions: radgo 0.4.x = RadLib/RadUI 2.2.x; see ../MIGRATING.md.
+Versions: RadLib and RadUI have radgo's version. How the old repos' versions map to it: ../MIGRATING.md.
 
 **RadUI** is a Go UI toolkit built on [RadLib](../radlib/README.md), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
@@ -215,7 +215,7 @@ How the loop behaves:
 | `TextEvent` | Text produced by typing, after the layout, modifiers, dead keys and compose sequences. Use this for text input and `KeyEvent` for shortcuts. |
 | `PointerEvent` | Motion, enter and leave, in logical units relative to the content area. |
 | `ButtonEvent` | A mouse button press or release with its position. |
-| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input. |
+| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input, and `End` says when the fingers left the touchpad (not on Windows). |
 | `TouchEvent` | A finger on a touchscreen went down, moved, up or was cancelled, with its `ID`. The first finger is also reported as the pointer and left button unless `Options.NoTouchEmulation` is set. |
 | `PenEvent` | A pen came into range, moved, touched, lifted or left, with `Pressure`, `TiltX`, `TiltY`, `Eraser` and `BarrelButton`; also reported as the pointer unless `NoTouchEmulation`. |
 | `GestureEvent` | A touchpad pinch (`Scale`, `Rotation`), swipe or hold. Package widget turns two touchscreen fingers into pinches itself. |
@@ -259,6 +259,11 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 `StateEvent`, followed by a `ResizeEvent` when the size changes. The
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
+
+A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
+can be seen (minimized, covered, on another workspace, screen locked),
+so that an app can stop blinking and animating; on X11 and Windows that
+is little more than minimized. It is experimental.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
@@ -403,7 +408,8 @@ the app drives its own player. Package `widget/icon` has the matching
 media icons.
 
 `RichText` is a wrapped paragraph of spans in several styles (bold,
-italic, monospace, sizes, colours, backgrounds, underline, strikethrough
+italic (slanted from the upright letters where the system's font has no
+italic), monospace, sizes, colours, backgrounds, underline, strikethrough
 and links), selectable and copyable. It sits on `text.LayoutRich`, which
 lays out styled spans with the same line breaking, bidi and hit testing
 as plain text:
@@ -820,6 +826,7 @@ go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
+go run ./examples/lists                # long lists of text and of widgets, to try with a screen reader
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 go run ./examples/lspedit file.go      # a code editor with language servers from a table (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
@@ -965,8 +972,8 @@ useful under a headless compositor.
   `gfx.Surface` and is what `image/svg` uses; they are not part of
   `gfx.Filter` or `SaveFilterLayer`.
   Text gamma correction and stem darkening (text package, "Text
-  rendering") cover text in one colour drawn upright under 1024 device
-  pixels; gradient-filled, rotated and very large text is blended
+  rendering") cover text in one colour, not rotated or skewed, under 1024
+  device pixels; gradient-filled, rotated and very large text is blended
   without them.
 
 ## Testing

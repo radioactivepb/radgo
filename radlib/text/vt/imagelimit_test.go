@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -157,8 +158,9 @@ func TestLargeImageBudgetPerImage(t *testing.T) {
 	}
 }
 
-// The room for an image as it is sent grows with the budget, to what the
-// largest image takes without compression, and never under the default.
+// The room for an image read from a file grows with the budget, to what the
+// largest image takes without compression, and never under the default. So
+// does the room in a command that asks for the largest image as pixels.
 func TestPayloadLimit(t *testing.T) {
 	for _, tc := range []struct {
 		budget int
@@ -174,14 +176,17 @@ func TestPayloadLimit(t *testing.T) {
 			t.Errorf("budget %d: payload limit %d, want %d", tc.budget, got, tc.want)
 		}
 		enc := int64(base64.StdEncoding.EncodedLen(int(tc.want)))
-		if got := int64(s.parser.maxStr); got < enc || s.base64Limit() < enc {
-			t.Errorf("budget %d: %d bytes of string, %d in chunks, too few for %d in base64", tc.budget, got, s.base64Limit(), enc)
+		side := int(math.Sqrt(float64(s.imageLimit() / 4)))
+		enc = min(enc, int64(base64.StdEncoding.EncodedLen(side*side*4)))
+		ctrl := fmt.Sprintf("Ga=t,f=32,s=%d,v=%d;", side, side)
+		if got := int64(max(s.apcLimit([]byte(ctrl)), maxStr)); got < enc || s.base64Limit(parseKitty(ctrl[1:len(ctrl)-1])) < enc {
+			t.Errorf("budget %d: %d bytes of string, too few for %d in base64", tc.budget, got, enc)
+		}
+		if got := s.apcLimit([]byte(ctrl)); tc.want == maxPayload && got > maxStr {
+			t.Errorf("budget %d: %d bytes of string, more than the usual %d", tc.budget, got, maxStr)
 		}
 		if !s.chargeWork(maxPayload) {
 			t.Errorf("budget %d: no frame work allowed", tc.budget)
 		}
-	}
-	if s := NewScreen(10, 5, nil); s.parser.maxStr != maxStr {
-		t.Errorf("default string limit %d, want %d", s.parser.maxStr, maxStr)
 	}
 }

@@ -22,6 +22,10 @@ import (
 //
 // In a file that was cut, the first packets of a track can be from before
 // its start: their times are less than 0.
+//
+// Pages with a wrong checksum are skipped. What they held is missing, and so
+// is a packet that was only partly on them; the packets after it keep their
+// times, so the gap shows there.
 type Reader struct {
 	rs     io.ReadSeeker
 	pr     *PageReader
@@ -61,6 +65,9 @@ type Reader struct {
 	held, pastHeld int64
 	farthest       int64 // the largest page position read
 
+	headless int    // see Headless
+	stray    uint32 // serial number of the last one of them
+
 	// Duration is the length of the longest track NewReader found, from
 	// the last granule position of each stream (Track.Duration), or 0
 	// when unknown: r is not an io.ReadSeeker, or no stream's last page
@@ -68,6 +75,12 @@ type Reader struct {
 	// after NewReader returns are not counted.
 	Duration time.Duration
 }
+
+// Headless returns how many streams were left out so far because the page
+// that begins them, and says what they hold, is damaged or missing. In a
+// chained file that can be a whole song. A recording that starts in the
+// middle of a stream counts as well.
+func (rd *Reader) Headless() int { return rd.headless }
 
 // DefaultMaxPacket is the packet size limit, in bytes, used when
 // Reader.MaxPacket is zero (16 MiB).
@@ -95,6 +108,8 @@ type stream struct {
 	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
 	resume    bool  // after a seek: drop complete packets on the first page
+	seq       int64 // sequence number of the last page, -1 if that says nothing
+	lost      bool  // pages are missing since the granule position gran
 	group     int   // the chain group the stream belongs to
 	bosPos    int64 // position of its BOS page
 	replay    int   // header packets to drop when its BOS page is read again
@@ -331,7 +346,12 @@ func (rd *Reader) readPage() error {
 	s := rd.st[pg.Serial]
 	if s == nil {
 		if pg.Flags&FlagBOS == 0 {
-			return nil // stray page of an unknown stream
+			// A stray page of an unknown stream.
+			if rd.headless == 0 || rd.stray != pg.Serial {
+				rd.stray = pg.Serial
+				rd.headless++
+			}
+			return nil
 		}
 		if s = rd.seen(pg); s == nil {
 			if rd.sawData {
@@ -369,6 +389,13 @@ func (rd *Reader) streamPage(s *stream, pg *Page) error {
 		}
 		return nil
 	}
+	if pg.Flags&FlagBOS != 0 {
+		s.seq = -1
+	}
+	if s.seq >= 0 && int32(pg.Sequence-uint32(s.seq)) > 1 {
+		rd.gap(s)
+	}
+	s.seq = int64(pg.Sequence)
 	parts, lastComplete := pg.Packets()
 	if s.resume {
 		s.resume = false
@@ -479,6 +506,22 @@ func (rd *Reader) streamPage(s *stream, pg *Page) error {
 	return nil
 }
 
+// gap tells s that pages are missing before the one being read (#384).
+func (rd *Reader) gap(s *stream) {
+	s.partial = nil // its end is lost
+	if !s.ready || s.resume {
+		return
+	}
+	if s.gran == noGran && !s.begin {
+		s.dropPending() // nothing says their time
+	}
+	rd.flushStream(s)
+	s.lost = true
+	if s.vorbis != nil {
+		s.vorbis.Reset()
+	}
+}
+
 // seen returns the stream whose BOS page pg is, read again after a Seek
 // back past it (a later group of a chained file), made ready to replay:
 // the header packets it has are dropped instead of adding a track again.
@@ -493,6 +536,7 @@ func (rd *Reader) seen(pg *Page) *stream {
 	x.skipCont = false
 	x.resume = false
 	x.gran = noGran
+	x.lost = false
 	x.begin = true
 	if x.vorbis != nil {
 		x.vorbis.Reset()
@@ -756,6 +800,8 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 	}
 	start := end - sum
 	switch {
+	case s.gran != noGran && s.lost:
+		start = max(start, s.gran)
 	case s.gran != noGran:
 		start = s.gran // the previous page's granule is authoritative
 	case s.oldTheora && start == -1:
@@ -767,7 +813,7 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		start = 0
 		s.onlyPage = true // also after a Seek of another track
 	}
-	s.begin = false
+	s.begin, s.lost = false, false
 	t := start
 	for i := range s.pending {
 		p := &s.pending[i]
@@ -780,12 +826,17 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 			}
 		}
 		p.Duration = rd.scale(s, d)
-		p.Key = s.codec != media.CodecTheora || (len(p.Data) > 0 && p.Data[0]&0x40 == 0)
+		p.Key = s.isKey(p.Data)
 		t += durs[i]
 	}
 	s.gran = end
 	rd.queue = append(rd.queue, s.pending...)
 	s.dropPending()
+}
+
+// isKey reports whether a packet can be decoded without those before it.
+func (s *stream) isKey(p []byte) bool {
+	return s.codec != media.CodecTheora || len(p) > 0 && p[0]&0x40 == 0
 }
 
 // scale converts granule units to the track's timescale.
@@ -812,7 +863,7 @@ func (rd *Reader) flushStream(s *stream) {
 			d = 0
 		}
 		p.Duration = rd.scale(s, d)
-		p.Key = true
+		p.Key = s.isKey(p.Data)
 		t += d
 	}
 	s.gran = t

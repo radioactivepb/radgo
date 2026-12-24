@@ -47,15 +47,14 @@ func TestStateE2E(t *testing.T) {
 	wait("first configure", func(WindowState) bool { return true })
 	normalW, normalH := w.Size()
 
-	w.SetFullscreen(true)
-	wait("fullscreen", func(s WindowState) bool {
+	// A tiling compositor may give the window the whole output before it
+	// is asked for fullscreen, so a tiled window need not grow.
+	grown := func(s WindowState) bool {
 		fw, fh := w.Size()
-		return s.Fullscreen && (fw > normalW || fh > normalH)
-	})
-	fw, fh := w.Size()
-	if fw <= normalW && fh <= normalH {
-		t.Errorf("fullscreen size %dx%d, was %dx%d", fw, fh, normalW, normalH)
+		return fw > normalW || fh > normalH || s.Tiled && fw == normalW && fh == normalH
 	}
+	w.SetFullscreen(true)
+	wait("fullscreen", func(s WindowState) bool { return s.Fullscreen && grown(s) })
 	w.SetFullscreen(false)
 	wait("leaving fullscreen", func(s WindowState) bool { return !s.Fullscreen })
 

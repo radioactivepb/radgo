@@ -83,28 +83,32 @@ func TestEffectsE2E(t *testing.T) {
 		if custom {
 			name = "custom title bar"
 		}
-		t.Run(name, func(t *testing.T) { saved = append(saved, effectsE2E(t, custom)) })
+		t.Run(name, func(t *testing.T) { onMain(func() { saved = append(saved, effectsE2E(t, custom)) }) })
 	}
 	if out := os.Getenv("RADUI_EFFECTS_PNG"); out != "" && len(saved) > 0 && len(saved[0]) > 0 {
 		saveFxPicture(t, out, saved)
 	}
 }
 
+// effectsE2E runs on macOS's main thread, so it must not call t.Fatal.
 func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 	a := NewApp()
 	if a.Err() != nil {
-		t.Fatal(a.Err())
+		t.Error(a.Err())
+		return
 	}
 	defer a.Close()
 	back, err := a.NewWindow(Options{Title: "stripes", Width: fxW + 2*fxMargin, Height: fxH + 2*fxMargin + 40,
 		Positioned: true, ScreenX: fxBackX, ScreenY: fxTop})
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	front, err := a.NewWindow(Options{Title: "effects", Width: fxW, Height: fxH, CustomTitleBar: custom,
 		Positioned: true, ScreenX: fxBackX + fxMargin, ScreenY: fxTop + fxMargin})
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	back.SetKeepAbove(true)
 	front.SetKeepAbove(true)
@@ -136,7 +140,8 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 		at := fxContentOnScreen(front)
 		shot, err := screenshot.Area(context.Background(), at, nil)
 		if err != nil {
-			t.Fatalf("%s: %v", what, err)
+			t.Errorf("%s: %v", what, err)
+			return
 		}
 		saved = append(saved, shot.Image)
 		s := float64(shot.Image.Rect.Dx()) / fxW

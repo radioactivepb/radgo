@@ -38,6 +38,10 @@ func (e unsupportedError) Is(target error) bool { return target == errors.ErrUns
 // Where the compositor suggests a largest size, usually the screen without
 // its panels, a window opens no larger than that, unless its smallest size
 // is; SetSize can still ask for more.
+//
+// On Windows a window without an Owner or Positioned opens no larger than
+// the work area of its monitor, frame included, and no MinWidth or
+// MinHeight keeps a window larger than that.
 type Options struct {
 	// Title is the window's title; it can be changed with SetTitle.
 	Title  string

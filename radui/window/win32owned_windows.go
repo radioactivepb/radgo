@@ -120,7 +120,7 @@ func (ww *winWindow) releaseOwner() {
 	}
 	ww.own.holding = false
 	ow.own.modals--
-	if ow.own.modals == 0 && !ow.destroyed {
+	if ow.own.modals == 0 && !ow.destroyed && !ow.b.dialogHolds(ow) {
 		win32.EnableWindow(ow.hwnd, true)
 	}
 }

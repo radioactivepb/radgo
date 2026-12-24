@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
+	"git.radon.win/radon/radgo/radui/internal/lostkey"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -318,6 +319,8 @@ type Root struct {
 	lastScale float64
 	lastZoom  float64
 
+	hoverMoved bool // something scrolled since the last updateHover
+
 	focus      Widget
 	hover      []Widget // pointer chain, outermost first
 	hoverGen   int      // counts updateHover runs, so one can tell it was overtaken
@@ -327,6 +330,7 @@ type Root struct {
 	pointer    gfx.Point
 	inWindow   bool
 	winFocus   bool
+	keyLost    bool // the key release being handled is not the user's
 	mods       window.Mods
 	cursor     window.Cursor
 	lastClick  struct {
@@ -854,6 +858,9 @@ func (r *Root) Focus() Widget { return r.focus }
 //
 // Every ScrollView around w scrolls to show it. A press of a pointer
 // button or finger moves the focus without scrolling.
+//
+// A w that is hidden or disabled, itself or through an ancestor, gets no
+// input, so the focus stays where it is: show or enable it first.
 func (r *Root) SetFocus(w Widget) { r.userFocus(w, true) }
 
 // pressFocus is SetFocus for the moves a press makes, by the Root or by
@@ -866,6 +873,9 @@ func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
 
 // userFocus is SetFocus; reveal as for setFocusReveal.
 func (r *Root) userFocus(w Widget, reveal bool) {
+	if w != nil && !takesInput(w) {
+		return
+	}
 	if !reveal && w != nil && w != r.focus {
 		defer func() {
 			if r.focus == w {
@@ -998,8 +1008,14 @@ func canFocus(w Widget, r *Root) bool {
 	if !b.focusable || b.root != r || r == nil {
 		return false
 	}
-	for x := w; x != nil; x = x.WidgetBase().parent {
-		if xb := x.WidgetBase(); xb.hidden || xb.disabled {
+	return takesInput(w)
+}
+
+// takesInput reports whether neither w nor an ancestor is hidden or
+// disabled.
+func takesInput(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if b := w.WidgetBase(); b.hidden || b.disabled {
 			return false
 		}
 	}
@@ -1064,8 +1080,11 @@ func (r *Root) inScope(w Widget) bool {
 }
 
 // WindowFocused reports whether the window has keyboard focus; a focused
-// widget draws its caret or ring only then.
-func (r *Root) WindowFocused() bool { return r.winFocus }
+// widget draws its caret or ring only then. It is already false while a
+// widget gets the release of a key that was down when the window lost the
+// keyboard: that release ends the press, and a widget that acts on a
+// release (a button) should not act on it.
+func (r *Root) WindowFocused() bool { return r.winFocus && !r.keyLost }
 
 func (r *Root) focusScope() Widget {
 	for i := len(r.layers) - 1; i >= 0; i-- {
@@ -2083,6 +2102,9 @@ func (r *Root) Frame() error {
 	for i := 0; i < 3; i++ {
 		r.Layout()
 		r.followAnchors()
+		if r.hoverMoved {
+			r.updateHover() // widgets scrolled under a still pointer
+		}
 		if !r.needLayout {
 			break
 		}
@@ -2573,6 +2595,8 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.KeyEvent:
 		r.mods = e.Mods
+		defer func(was bool) { r.keyLost = was }(r.keyLost)
+		r.keyLost = lostkey.Is(e)
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
@@ -2838,6 +2862,7 @@ func (r *Root) bubble(w Widget, e PointerEvent) Widget {
 // widgets that were sent an Enter and no Leave yet, and an update that a
 // nested one overtook stops.
 func (r *Root) updateHover() {
+	r.hoverMoved = false
 	var target Widget
 	if r.inWindow && r.capture == nil {
 		target = r.hitTest(r.pointer)

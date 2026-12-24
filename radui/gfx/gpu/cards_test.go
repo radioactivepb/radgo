@@ -42,8 +42,8 @@ func TestDisplaysShareCard(t *testing.T) {
 	c.d.Close()
 	x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
 	z := d.window(render.WindowOptions{}) // comes later
-	if x.card != y.card || x.card != z.card || x.painter == y.painter || len(helpers(t)) != 1 || a.d.opens() != 1 {
-		t.Fatalf("%d helpers, opened %d times", len(helpers(t)), a.d.opens())
+	if x.card != y.card || x.card != z.card || x.painter == y.painter || testCards.Load() != 1 || a.d.opens() != 1 {
+		t.Fatalf("%d cards, opened %d times", testCards.Load(), a.d.opens())
 	}
 	card := x.card
 	a.d.cards.mu.Lock()

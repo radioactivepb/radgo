@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +58,11 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 				path, err := exec.LookPath(sh.shell)
 				if err != nil {
 					t.Skip(sh.shell + " is not installed")
+				}
+				if sh.shell == "bash" && oldBash() {
+					if lines > 1 {
+						t.Skip("this bash does not know a paste in brackets")
+					}
 				}
 				// Not t.TempDir: the shell can still be writing its history
 				// file when the test ends.
@@ -159,8 +166,10 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 					t.Error("output is gone")
 				}
 				// (A line that does not fit in the window can leave copies
-				// of its top in the history.)
-				if n := strings.Count(text, "echo unfinished"); n != 1 && rows == 30 {
+				// of its top in the history. Neither does bash 3.2 erase all
+				// of its old drawing, in any terminal.)
+				old := sh.shell == "bash" && oldBash()
+				if n := strings.Count(text, "echo unfinished"); n == 0 || n > 1 && rows == 30 && !old {
 					t.Errorf("the typed line is there %d times", n)
 				}
 				if t.Failed() {
@@ -170,3 +179,10 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 		}
 	}
 }
+
+// oldBash reports whether bash is older than version 4, as macOS's own is.
+var oldBash = sync.OnceValue(func() bool {
+	out, err := exec.Command("bash", "-c", "echo $BASH_VERSINFO").Output()
+	v, err2 := strconv.Atoi(strings.TrimSpace(string(out)))
+	return err == nil && err2 == nil && v < 4
+})

@@ -74,6 +74,81 @@ func (pl *planner) recovery(journal []aside) error {
 	return pl.writtenLate()
 }
 
+// cutOff finds the files that an interrupted run removed or replaced, without
+// having noted it. A user may have brought the old one back on the other side
+// since: that one then looks as it did at the last sync, and what the run did
+// looks like the doing of this side's user. So the record goes, and nothing is
+// deleted or replaced for what is there now.
+//
+// It returns the entries of the journal that are of no more use. Those of a
+// folder without its marker are about another drive. They stay until that
+// folder is taken for the right one, see marker.end: after that, a file of its
+// own can have the same path and content.
+func (pl *planner) cutOff(journal []aside, marks [2]mark) (over, elsewhere []aside, err error) {
+	for _, a := range journal {
+		if pl.found[heldAt{a.side, path.Base(a.held)}] {
+			continue // perhaps in a folder that was renamed
+		}
+		if !pl.marked[a.side] {
+			elsewhere = append(elsewhere, a)
+			continue
+		}
+		// If the step was noted, the record is about the new version.
+		rec := pl.files[a.path]
+		if a.hash == (digest{}) || rec == nil || rec.kind != kindFile || rec.hash != a.hash || marks[a.side].cur == "" {
+			over = append(over, a)
+			continue
+		}
+		there, err := pl.hasStill(a.side, a.path, rec)
+		if err == errBlocked {
+			continue // the next run may know
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if !there {
+			delete(pl.files, a.path)
+			pl.spared = append(pl.spared, a.path)
+		}
+		over = append(over, a)
+	}
+	return over, elsewhere, nil
+}
+
+// hasStill reports whether a side has the file of a record at p, by any
+// spelling.
+func (pl *planner) hasStill(side Side, p string, rec *record) (bool, error) {
+	it, blocked := pl.sides[side].find(p)
+	if blocked {
+		return false, errBlocked
+	}
+	if it == nil {
+		for d := dirOf(p); d != ""; d = dirOf(d) {
+			if up, _ := pl.sides[side].find(d); up != nil && up.kind != kindDir {
+				return false, nil
+			}
+		}
+		n, err := pl.trees[side].lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, errBlocked
+		}
+		it = &item{node: n, path: p}
+	}
+	st := rec.side[side]
+	if it.kind != kindFile || it.size != st.size {
+		return false, nil
+	}
+	// Without file numbers, one that the killed run put there may look the same.
+	if st.id != 0 && st.looksLike(it.node) {
+		return true, nil
+	}
+	h, err := pl.hash(side, it)
+	return h == rec.hash, err
+}
+
 // block marks the path p as not to be touched, whether it is there or not.
 func (s *scanned) block(p string) {
 	it := s.root
@@ -147,7 +222,7 @@ func (x *executor) superseded(st *step) (bool, error) {
 	return h == st.restore.hash, err
 }
 
-// forgetHeld drops the record of st.Path if it is about the file that st is
+// forgetHeld drops the record of st's file if it is about the file that st is
 // to put back, which has the content hash h, while another file has the name
 // by now. That one may be the user's. With the record it would pass for the
 // file of the last sync, and be deleted if the other side has none.
@@ -158,14 +233,19 @@ func (x *executor) superseded(st *step) (bool, error) {
 // What is aside may also be a new version that was on its way in. Then n,
 // what has the name, still is the file of the last sync.
 func (x *executor) forgetHeld(st *step, h digest, n node) error {
-	rec, err := x.recorded(st.Path)
+	p := st.Path
+	rec, err := x.recorded(p)
+	if err == nil && rec == nil {
+		p = st.restore.path // the state has the folder's old name or spelling
+		rec, err = x.recorded(p)
+	}
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash != h && rec.hash != st.restore.hash {
 		return err
 	}
 	if h != rec.hash && n.kind == kindFile && rec.side[st.Side].looksLike(n) {
 		return nil
 	}
-	x.remember(st.Path, nil)
+	x.remember(p, nil)
 	return x.commit()
 }
 

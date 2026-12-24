@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- font/outlinetext (#235): text reads when a printer driver has cut every letter into several polygons. Before, a letter in pieces had no counter, so "D" read as "U" and "O" as "C"; its counters, solidity and fill now come from a raster of the pieces together, and polygons are one shape only when their outlines touch, not just their boxes (much faster on pages of many overlapping shapes). Symbols stay as drawn: a ring that is a circle inside and out is no "O" (unless the template font's "O" is one), and a corner or contact of strips is no letter. Lettering is also read better when the template font is not the drawing's. Fewer doubtful readings come out: words partly read, lettering wider or narrower than the font with letters that do not read (a logo), and weak touching pairs give no run. A counter drawn as a polygon of its own, inside the letter's outline, still cuts a hole, also when the outline is drawn twice for bold. No API change.
 
 ### RadUI
 - window (macOS, #231): a drop from another application that is let go right after it came over the window arrives. About one in forty was lost, because the app had not yet said that it takes the drag. Over a window that takes nothing the pointer now shows the copy sign for about a frame, and an application whose drag is dropped in that moment is told it was copied. The app also gets a `DropMove` for the place of the drop, so what it accepts there counts.

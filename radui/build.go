@@ -69,6 +69,8 @@ It is built on radgo, in pure Go.`,
 			Permissions: append([]string{"--filesystem=xdg-documents"}, pack.FlatpakPermissions...),
 		},
 		Files: []string{"apps/notes/README.md", "../LICENSE", "../NOTICE"},
+		// The setup program for Windows (experimental in app/build).
+		WindowsInstaller: &build.WindowsInstallerOptions{},
 		Release: &build.Release{
 			Server: "https://git.radon.win",
 			Repo:   "radon/radgo",

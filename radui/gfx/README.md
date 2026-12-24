@@ -98,6 +98,8 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type GradientTable](<#GradientTable>)
+  - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
@@ -575,6 +577,28 @@ func Sepia(a float64) FilterFunc
 Sepia is CSS sepia(): 1 is fully sepia.
 
 It calls [gfx.Sepia](<#Sepia>).
+
+<a name="GradientTable"></a>
+## type GradientTable
+
+GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
+
+It is an alias of [gfx.GradientTable](<#GradientTable>).
+
+```go
+type GradientTable = gfx.GradientTable
+```
+
+<a name="NewGradientTable"></a>
+### func NewGradientTable
+
+```go
+func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable
+```
+
+NewGradientTable returns the colours of a gradient with these fields. It returns nil when there are no stops, as such a gradient paints nothing.
+
+It calls [gfx.NewGradientTable](<#NewGradientTable>).
 
 <a name="Join"></a>
 ## type Join

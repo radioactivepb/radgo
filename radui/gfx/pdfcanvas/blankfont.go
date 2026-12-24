@@ -8,20 +8,28 @@ import (
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
-// blankUnitsPerEm is the em of the blank font, in font units.
-const blankUnitsPerEm = 1000
+// blankUnitsPerEm is the em of the blank font, in font units, and
+// blankMaxAdvance its widest glyph.
+const (
+	blankUnitsPerEm = 1000
+	blankMaxAdvance = 16 * blankUnitsPerEm
+)
 
-// blankSfnt returns a TrueType font with one glyph, an empty .notdef one
-// em wide, made here rather than read from a file. Glyphs whose font
-// doc/pdf cannot embed are drawn as paths, and their text is written
-// with this font's empty glyph over them: invisible, but there for copy,
-// search and screen readers (#320). doc/pdf gives glyph 0 drawn with
-// each text a code of its own, so one glyph carries any text.
+// blankSfnt returns a TrueType font of empty glyphs, made here rather
+// than read from a file: glyph n is n font units wide, up to
+// blankMaxAdvance. Glyphs whose font doc/pdf does not embed are drawn as
+// paths, and their text is written over them with the blank glyph as wide
+// as the real one: invisible, but there for copy, search and screen
+// readers (#320). The widths matter: viewers find words and columns from
+// them, and break Latin text apart if every glyph is an em wide (#293).
+// doc/pdf gives a glyph drawn with different texts a code for each, so
+// these carry any text.
 var blankSfnt = sync.OnceValues(func() (*sfnt.Font, error) {
 	return sfnt.Parse(blankFontData())
 })
 
 func blankFontData() []byte {
+	const numGlyphs = blankMaxAdvance + 1
 	be := binary.BigEndian
 	head := make([]byte, 54)
 	be.PutUint32(head[0:], 0x00010000) // version
@@ -39,17 +47,20 @@ func blankFontData() []byte {
 	be.PutUint32(hhea[0:], 0x00010000)
 	be.PutUint16(hhea[4:], 880)                  // ascender
 	be.PutUint16(hhea[6:], uint16(0xFFFF-120+1)) // descender
-	be.PutUint16(hhea[10:], blankUnitsPerEm)     // advanceWidthMax
+	be.PutUint16(hhea[10:], blankMaxAdvance)     // advanceWidthMax
 	be.PutUint16(hhea[18:], 1)                   // caretSlopeRise
-	be.PutUint16(hhea[34:], 1)                   // numberOfHMetrics
+	be.PutUint16(hhea[34:], numGlyphs)           // numberOfHMetrics
 
 	maxp := make([]byte, 32)
 	be.PutUint32(maxp[0:], 0x00010000)
-	be.PutUint16(maxp[4:], 1)  // numGlyphs
+	be.PutUint16(maxp[4:], numGlyphs)
 	be.PutUint16(maxp[14:], 1) // maxZones
 
-	hmtx := []byte{blankUnitsPerEm >> 8, blankUnitsPerEm & 0xFF, 0, 0}
-	loca := make([]byte, 8) // glyph 0 is empty: offsets 0 and 0
+	hmtx := make([]byte, 4*numGlyphs) // advance, left side bearing 0
+	for i := range numGlyphs {
+		be.PutUint16(hmtx[4*i:], uint16(i))
+	}
+	loca := make([]byte, 4*(numGlyphs+1)) // every glyph is empty: all 0
 	post := make([]byte, 32)
 	be.PutUint32(post[0:], 0x00030000) // no glyph names
 

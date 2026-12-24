@@ -41,10 +41,20 @@ var shellRC = map[string]string{
 	"bash3": "bind 'set enable-bracketed-paste off'\nPS1='rad@go $ '\n",
 	// A prompt theme: two lines, a right-hand part, colours.
 	"zsh3": "PROMPT=$'%F{blue}rad@go%f ~/a/long/working/directory %F{green}main%f\\n%F{red}>%f '\nRPROMPT='%F{yellow}[right]%f'\n",
+	// A zsh that draws its prompt a second time for each size, at once or
+	// a little later (radgo #218).
+	"zsh/twice":      "PROMPT='rad@go %# '\n" + drawTwice + "0\n",
+	"zsh2/twice":     "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\n" + drawTwice + "0\n",
+	"zsh/twicelate":  "PROMPT='rad@go %# '\n" + drawTwice + "2\n",
+	"zsh2/twicelate": "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\n" + drawTwice + "15\n",
 	// A shell with no line editor: it draws nothing again, and gets
 	// what any program that is not a known shell gets.
 	"dash": "PS1='rad@go $ '\n",
 }
+
+// drawTwice is for a .zshrc; the hundredths of a second that zsh waits
+// before the second drawing go after it.
+const drawTwice = "zmodload zsh/zselect\nTRAPWINCH() { zselect -t $again; zle && zle reset-prompt }\nagain="
 
 // noCompinit keeps Ubuntu's /etc/zsh/zshrc from running compinit, which
 // stops with a question where others can write to a folder of zsh's, as on
@@ -57,7 +67,7 @@ const noCompinit = "skip_global_compinit=1"
 func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	t.Helper()
 	needPty(t)
-	name := strings.TrimRight(kind, "23")
+	name := strings.TrimRight(strings.Split(kind, "/")[0], "23")
 	path, err := exec.LookPath(name)
 	if err != nil {
 		t.Skip(name + " is not installed")
@@ -738,5 +748,72 @@ func TestViewTallLineTypedKeyByKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// zsh with a TRAPWINCH that calls reset-prompt draws its prompt twice for
+// each size, the second time maybe after the next size was given. It then
+// goes up by the rows of a drawing that is no longer there, and none of the
+// output above may be erased (radgo #218). A copy of the prompt may stay.
+func TestViewResizeKeepsOutputDrawnTwice(t *testing.T) {
+	for _, kind := range []string{"zsh/twice", "zsh2/twice", "zsh/twicelate", "zsh2/twicelate"} {
+		for tn, line := range map[string]string{"empty": "", "wraps": longLine(30)} {
+			for pn, pace := range map[string]time.Duration{"frames": 4 * time.Millisecond, "slow": 40 * time.Millisecond} {
+				t.Run(kind+"/"+tn+"/"+pn, func(t *testing.T) {
+					t.Parallel()
+					r := newShellRig(t, kind, line)
+					for range 2 {
+						r.drag(rigMinW, rigMinH, 16, pace)
+						r.frames(200 * time.Millisecond)
+						r.drag(rigW, rigH, 16, pace)
+						r.frames(100 * time.Millisecond)
+					}
+					r.settle()
+					got := r.text() + "\n"
+					for i := 10; i < 50; i++ {
+						if w := fmt.Sprintf("line %d of the output\n", i); !strings.Contains(got, w) {
+							t.Fatalf("%q is gone:\n%s", w, tail(got, 60))
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// What a background job prints without any line break goes on in the row
+// of the prompt, and looks like something typed. The rows of it that are in
+// the history when the window gets larger are not the shell's: it counts
+// fewer in its own drawing (radgo #151).
+func TestViewResizeKeepsJobOutputWithoutLineBreak(t *testing.T) {
+	for _, kind := range []string{"bash", "bash2", "bash3", "zsh", "zsh2"} {
+		for tn, line := range map[string]string{"empty": "", "wraps": longLine(30)} {
+			t.Run(kind+"/"+tn, func(t *testing.T) {
+				t.Parallel()
+				r := newShellRig(t, kind, "")
+				r.v.Send([]byte("(sleep 1; for i in $(seq 100 399); do printf 'q%s,' $i; done; sleep 5) &\r"))
+				r.frames(200 * time.Millisecond)
+				if line != "" {
+					r.v.Send([]byte(line))
+					r.waitFor(line)
+				}
+				r.drag(300, 60, 6, 4*time.Millisecond)
+				r.waitFor("q399,")
+				r.frames(300 * time.Millisecond)
+				r.drag(rigW, rigH, 6, 4*time.Millisecond)
+				r.settle()
+				// The shell erases as many rows as its drawing had, which
+				// are the last of the output now.
+				all, gone := strings.ReplaceAll(r.text(), "\n", ""), 0
+				for i := 100; i < 400; i++ {
+					if !strings.Contains(all, fmt.Sprintf("q%d,", i)) {
+						gone++
+					}
+				}
+				if gone > 60 {
+					t.Errorf("%d of 300 pieces are gone:\n%s", gone, tail(r.text(), 20))
+				}
+			})
+		}
 	}
 }

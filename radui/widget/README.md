@@ -3558,9 +3558,9 @@ type AppOptions struct {
     // holds the lock then, or sending to it fails in another way, RunApp
     // returns an error that does not match instance.ErrRunning (and
     // wraps the sending error), so main reports it rather than exiting
-    // as if the running copy had the arguments. A copy whose UI
-    // goroutine hangs for 25 seconds with the arguments in hand counts
-    // as having them.
+    // as if the running copy had the arguments. So it does for a copy
+    // whose UI goroutine hangs with the arguments in hand (from 0.5;
+    // before, it counted as having them after 25 seconds).
     //
     // The lock ends when RunApp returns, so save what the next copy
     // reads before that: in Root.OnClose, and before calling App.Quit,
@@ -6674,7 +6674,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -9144,7 +9144,8 @@ type Drag struct {
     // so; another application may report a move where the user did not
     // ask for one (see window.DragEndEvent). A drag whose source window
     // closes first ends then, with what a drop in this process did, or
-    // DragNone.
+    // DragNone. One that was dropped on a program that never answers ends
+    // with DragNone when the window begins another (Root.BeginDrag).
     OnEnd func(action window.DragAction)
     // contains filtered or unexported fields
 }
@@ -9283,7 +9284,9 @@ type Dragger interface {
     // AcceptDrop tells the desktop which type a drop over the window
     // would take ("" for none). StartDrag starts dragging data (MIME
     // type to contents) out of the window and reports whether the drag
-    // began.
+    // began. Each drag that began ends with one window.DragEndEvent, and
+    // in the order they began: one still open when the next begins ends
+    // first.
     AcceptDrop(mime string)
     StartDrag(data map[string][]byte) bool
 }
@@ -9981,7 +9984,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10309,7 +10312,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -13362,6 +13365,8 @@ SetItems replaces the items (items is copied) and redraws the rows. It is the wa
 
 The selection is kept by value: items that were selected stay selected wherever they now are, and selected items that are gone are dropped, without calling OnSelect. Equal items are told apart by occurrence: if the k\-th item equal to v was selected, the k\-th item equal to v in the new items is selected, if there is one. The cursor stays on its item the same way, or else goes to the first item equal to it, the first selected row, or row 0. So SetItems(l.Items()) changes nothing, and a list without Multi never ends up with more than one selected row. Values that are not equal to themselves (a float NaN) never match, so they lose their selection.
 
+A drag of the list's rows goes on with the same items, told apart the same way. It moves nothing if the pressed item of a reorder is gone, and no longer reorders if all the items of a drag of OnDragStart are.
+
 <a name="MarkdownView"></a>
 ## type MarkdownView
 
@@ -15674,7 +15679,7 @@ NewRichText returns a paragraph of spans.
 func (t *RichText) Access(c *AccessContext)
 ```
 
-Access describes the paragraph as a label holding its text, with its links as link nodes and its pictures as image nodes named by their alternative text (pictures with none are decorative and left out; a linked picture is a link node). In the label's text each picture reads as its alternative text.
+Access describes the paragraph as a label holding its text, with its links as link nodes and its pictures as image nodes named by their alternative text (pictures with none are decorative and left out; a linked picture is a link node). In the label's text each picture reads as its alternative text. The text says what is bold, italic, struck through, code or a heading.
 
 <a name="RichText.AccessRequest"></a>
 ### func (\*RichText) AccessRequest
@@ -15683,7 +15688,7 @@ Access describes the paragraph as a label holding its text, with its links as li
 func (t *RichText) AccessRequest(key int, r a11y.Request) bool
 ```
 
-AccessRequest follows a link.
+AccessRequest follows a link, or selects text.
 
 <a name="RichText.Arrange"></a>
 ### func (\*RichText) Arrange
@@ -16106,6 +16111,8 @@ func (r *Root) BeginDrag(d *Drag) bool
 
 BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running.
 
+A drag that left the window and was let go is over when a later one begins, even if the program it was dropped on has not said what it did with it (Wayland sets no time limit for that): its OnEnd gets DragNone, so a source that moves keeps its data. While its end may still be on its way, BeginDrag returns false instead.
+
 <a name="Root.Clipboard"></a>
 ### func (\*Root) Clipboard
 
@@ -16221,7 +16228,7 @@ Dragging returns the drag running in or over the window, or nil. A drag that was
 func (r *Root) DropTarget() Widget
 ```
 
-DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves.
+DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves. While a drop waits for its data (window.DropEvent.Released) and no drag runs, it is the widget that was dropped on.
 
 <a name="Root.Focus"></a>
 ### func (\*Root) Focus
@@ -22678,7 +22685,7 @@ type TextLink struct {
 
 TextRenderingHost is implemented by hosts that say how text should be fitted to their screen's pixels: the values for text.Renderer's fields of the same names. The Root asks before each frame and repaints everything when the answer changes. The subpixel order is used only for what Frame paints into the host's own framebuffer.
 
-A \*window.Window needs no such method: for one the Root follows the desktop's text settings on Linux and the BSDs (sysfont.Rendering) and the screen the window is on (window.Window.Subpixel). Without either, as in tests with an offscreen host, text is drawn unhinted in grey.
+A \*window.Window needs no such method: for one the Root follows the desktop's text settings on Linux and the BSDs (sysfont.Rendering), hints always on Windows and never on macOS, and asks which subpixels the screen has (window.Window.Subpixel). Without either, as in tests with an offscreen host, text is drawn unhinted in grey.
 
 Experimental: new in 0.4.
 
@@ -22798,10 +22805,10 @@ type Theme struct {
     NoTextGamma, NoStemDarkening bool
     // NoTextHinting and NoSubpixelText switch off fitting letters to the
     // screen's pixels, which windows do on Linux and the BSDs where the
-    // desktop's settings ask for it: hinting (text.Renderer.Hinting)
+    // desktop's settings ask for it, and on Windows: hinting (text.Renderer.Hinting)
     // keeps the tops and bottoms of letters on whole pixels, and subpixel
     // antialiasing (text.Renderer.Subpixel) uses the red, green and blue
-    // stripes of the screen's pixels. Set NoSubpixelText in an app that
+    // stripes of the screen's pixels, on Windows where ClearType is on. Set NoSubpixelText in an app that
     // draws text into surfaces of its own while painting and then scales
     // or saves them. Screenshots, printing and export never have subpixel
     // text. Experimental: new in 0.4.

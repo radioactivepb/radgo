@@ -67,7 +67,7 @@ func esc(s string) string { return opc.Escape(s) }
 func metaXML(title, subject, author, created, modified string) []byte {
 	var b strings.Builder
 	b.WriteString(xmlHeader)
-	b.WriteString(`<office:document-meta ` + xmlns + ` office:version="1.3"><office:meta><meta:generator>radlib-go doc/odf</meta:generator>`)
+	b.WriteString(`<office:document-meta ` + xmlns + ` office:version="1.3"><office:meta><meta:generator>radgo doc/odf</meta:generator>`)
 	el := func(tag, v string) {
 		if v != "" {
 			b.WriteString("<" + tag + ">" + esc(v) + "</" + tag + ">")

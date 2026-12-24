@@ -71,6 +71,7 @@ type Tree[N comparable] struct {
 	checks   treeChecks[N]
 	expanded map[N]bool
 	flat     []treeRow[N]
+	accIDs   treeAccKeys[N]
 	indent   float64
 	// In a TreeTable: colSpan returns where the tree column starts,
 	// laid out left to right, and its width, and rowsChanged is called
@@ -95,6 +96,8 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
 	t.List.s.onScroll = t.List.scrolled // as NewList sets it (#309)
 	t.PaintRow = t.paintRow
+	t.accKeys = func() func(int) int { return t.accIDs.walk(t.flat) }
+	t.accRow = func(key int) int { return t.accIDs.row(t.flat, key) }
 	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
 	t.editBoxHook = t.editBox
 	t.springHook = t.springOpen
@@ -165,7 +168,17 @@ func (t *Tree[N]) Refresh() {
 	if editing {
 		editNode = t.flat[t.rename.row].node
 	}
+	// A press or a drag names rows by number; they follow their nodes
+	// (#306).
+	var was []N
+	if t.holdsRows() {
+		was = t.rowNodes()
+	}
 	t.flatten()
+	var now func(int) int
+	if t.holdsRows() {
+		now = rowsNow(was, t.rowNodes())
+	}
 	if editing {
 		// The rename follows its node to its new row, or ends with it.
 		row := slices.IndexFunc(t.flat, func(r treeRow[N]) bool { return r.node == editNode })
@@ -184,10 +197,19 @@ func (t *Tree[N]) Refresh() {
 			}
 		}
 	}
-	t.List.SetCount(len(t.flat))
+	t.List.replaceRows(len(t.flat), now)
 	if t.rowsChanged != nil {
 		t.rowsChanged()
 	}
+}
+
+// rowNodes returns the node on each row.
+func (t *Tree[N]) rowNodes() []N {
+	out := make([]N, len(t.flat))
+	for i, r := range t.flat {
+		out[i] = r.node
+	}
+	return out
 }
 
 func (t *Tree[N]) hasKids(n N) bool {

@@ -8,6 +8,10 @@ import "git.radon.win/radon/radgo/radui/gfx"
 // their cell's width and sit in its height by AlignSelf (centered by
 // default). Hidden children take no cell.
 //
+// When the columns are wider than the grid may be, those with a ColGrow
+// weight give way first, so that text in them wraps, and then the widest
+// of the others.
+//
 // The zero Grid is usable: one column, with the theme's spacing.
 //
 // In a right-to-left subtree (see Base.SetDirection) the layout is the
@@ -105,7 +109,86 @@ func (g *Grid) measureCells(w, h float64) []Widget {
 		g.colW[i%cols] = max(g.colW[i%cols], s.W)
 		g.rowH[i/cols] = max(g.rowH[i/cols], s.H)
 	}
+	if narrow := g.narrowColumns(w); narrow != nil {
+		clear(g.rowH)
+		for i, c := range cells {
+			if b := c.WidgetBase(); narrow[i%cols] {
+				s := MeasureChild(c, Loose(Size{max(0, g.colW[i%cols]-b.Margin.H()), h}))
+				g.sizes[i] = Size{s.W + b.Margin.H(), s.H + b.Margin.V()}
+			}
+			g.rowH[i/cols] = max(g.rowH[i/cols], g.sizes[i].H)
+		}
+	}
 	return cells
+}
+
+// gridLeast is the width, in logical pixels, that the columns that do not
+// grow leave free for each one that does, if it asks for that much.
+const gridLeast = 80
+
+// narrowColumns makes the columns fit in w and reports which ones it
+// narrowed; nil when they fit as they are.
+func (g *Grid) narrowColumns(w float64) []bool {
+	cg, _ := g.gaps()
+	cols := len(g.colW)
+	room := w - cg*float64(cols-1)
+	total := 0.0
+	for _, x := range g.colW {
+		total += x
+	}
+	if total <= room+wrapSlack {
+		return nil
+	}
+	room = max(0, room)
+	// The growing columns have their weights in grow, the others 1 in keep.
+	grow, keep := make([]float64, cols), make([]float64, cols)
+	least := 0.0
+	for i, x := range g.colW {
+		if i < len(g.ColGrow) && g.ColGrow[i] > 0 {
+			grow[i] = g.ColGrow[i]
+			least += min(x, gridLeast, room/float64(cols))
+		} else {
+			keep[i] = 1
+		}
+	}
+	narrow := make([]bool, cols)
+	used := shareWidth(g.colW, keep, room-least, narrow)
+	shareWidth(g.colW, grow, room-used, narrow)
+	return narrow
+}
+
+// shareWidth narrows the columns with a weight until they fit in room: a
+// column that asks for less than its share by weight keeps its width, and
+// the others share the rest. It marks those it narrowed and returns the
+// width of all of them.
+func shareWidth(colW, weight []float64, room float64, narrow []bool) float64 {
+	left, sum, used := room, 0.0, 0.0
+	for i, w := range weight {
+		if w > 0 {
+			sum += w
+			used += colW[i]
+		}
+	}
+	if used <= room {
+		return used
+	}
+	kept := make([]bool, len(colW))
+	for again := true; again; {
+		again = false
+		for i, w := range weight {
+			if w > 0 && !kept[i] && colW[i]*sum <= left*w {
+				kept[i], again = true, true
+				left -= colW[i]
+				sum -= w
+			}
+		}
+	}
+	for i, w := range weight {
+		if w > 0 && !kept[i] {
+			colW[i], narrow[i] = left*w/sum, true
+		}
+	}
+	return room
 }
 
 // Measure returns the size the Grid wants within c (Widget).

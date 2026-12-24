@@ -29,6 +29,7 @@ type Chain struct {
 	back   *texture // the buffer
 	size   image.Point
 	whole  bool // the buffer has the last frame shown
+	missed bool // but the window doesn't
 	damage []image.Rectangle
 	dirty  []rect
 	params presentParameters
@@ -155,7 +156,7 @@ func (c *Chain) Copy(f *device.Frame, damage []image.Rectangle, parts ...device.
 // Show shows the buffer, once the card has drawn what was submitted.
 func (c *Chain) Show() error {
 	c.dirty = c.dirty[:0]
-	if len(c.damage) != 1 || c.damage[0].Size() != c.size {
+	if !c.missed && (len(c.damage) != 1 || c.damage[0].Size() != c.size) {
 		for _, r := range c.damage {
 			c.dirty = append(c.dirty, rect{int32(r.Min.X), int32(r.Min.Y), int32(r.Max.X), int32(r.Max.Y)})
 		}
@@ -198,13 +199,19 @@ func (c *Chain) present() error {
 	}
 	// Without waiting for the screen: Windows puts the windows together at
 	// its own pace, and the window's frames have theirs.
-	err := c.chain.try("Present1", swapPresent1, 0, 0, uintptr(unsafe.Pointer(&c.params)))
+	r := c.chain.call(swapPresent1, 0, 0, uintptr(unsafe.Pointer(&c.params)))
 	c.d.report()
-	if err != nil {
+	if err := check("Present1", r); err != nil {
 		return c.d.lost(err)
 	}
+	c.missed = uint32(r) == statusOccluded
 	return nil
 }
+
+// Missed reports whether Windows left out the last frame, which it does while
+// nobody could see it: the screen is locked or off. The next one shown, or
+// Repaint, brings all of the picture.
+func (c *Chain) Missed() bool { return c.missed }
 
 // Finish waits until the card has done everything so far, what was shown
 // included, or until the time is up.

@@ -185,6 +185,13 @@ func (d *Device) create(adapter object, driver uintptr, debug bool) error {
 	if d.dxgi, err = d.dev.query(&idDXGIDevice); err != nil {
 		return err
 	}
+	// Present waits for the card when this many frames of all windows are
+	// under way, 3 unless told otherwise, and other Apps would wait with it.
+	// Each window has a lower limit of its own.
+	const most = 16
+	if err := d.dxgi.try("SetMaximumFrameLatency", dxgiSetMaximumFrameLatency, most); err != nil {
+		return err
+	}
 	if debug {
 		d.queue, _ = d.dev.query(&idInfoQueue) // without it nothing is logged
 	}

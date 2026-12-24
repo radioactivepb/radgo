@@ -58,6 +58,8 @@ const (
 	devCreateRasterizerState    = 22
 	devGetRemovedReason         = 39
 
+	dxgiSetMaximumFrameLatency = 12
+
 	// ID3D11DeviceContext1
 	ctxVSSetConstantBuffers  = 7
 	ctxPSSetShaderResources  = 8
@@ -124,6 +126,7 @@ const (
 // Results that mean something else than a mistake.
 const (
 	outOfMemory      = 0x8007000e
+	statusOccluded   = 0x087a0001 // no error
 	notFound         = 0x887a0002 // DXGI_ERROR_NOT_FOUND
 	sdkLayersMissing = 0x887a002d
 

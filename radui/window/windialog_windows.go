@@ -65,7 +65,7 @@ func (b *winBackend) runDialog() {
 	b.oleEnter() // COM stays while the dialog uses it, though the app closes
 	b.dialog = d
 	b.modal++
-	_ = win32.SetTimer(b.msgWin, modalTimer, uint32(max(d.owner.interval.Milliseconds(), 1)))
+	_ = win32.SetTimer(b.msgWin, modalTimer, uint32(max(d.owner.pace.interval.Milliseconds(), 1)))
 	ev := showFileDialog(d.w, d.owner.hwnd, d.id, d.fd)
 	_ = win32.KillTimer(b.msgWin, modalTimer)
 	b.modal--

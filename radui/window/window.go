@@ -199,7 +199,7 @@ type Options struct {
 	// Renderer draws the window and its popups; nil is the CPU renderer,
 	// which also draws whenever this one can't (see Window.RendererInfo).
 	// Package gfx/gpu has one that uses the graphics card. It works on
-	// Wayland, for apps that use package widget or draw their frames with
+	// Wayland and, except for popups, on Windows, for apps that use package widget or draw their frames with
 	// Window.BeginFrame, and is ignored elsewhere. All windows should share
 	// one. A window with an Owner uses the owner's unless it is given
 	// another one or CPURenderer.

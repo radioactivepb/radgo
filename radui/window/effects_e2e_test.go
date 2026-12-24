@@ -19,7 +19,11 @@ import (
 // and looks at the screen through the upper one: opaque, see-through,
 // blurred, opaque again. It needs RADUI_E2E=1 and about 10 seconds, on macOS
 // also the Screen Recording permission; without that only the window's
-// settings are checked. RADUI_EFFECTS_PNG=FILE saves what it saw.
+// settings are checked. RADUI_EFFECTS_PNG=FILE saves what it saw. Where
+// TestedRenderer is set it runs with that too.
+
+// TestedRenderer draws with the graphics card (effects_gpu_test.go).
+var TestedRenderer Renderer
 
 const (
 	fxStripe       = 16 // logical; far less than the blur reaches
@@ -44,9 +48,13 @@ func fxDrawBack(w *Window) {
 
 // fxDrawFront fills the panel, and the rest with black of the given alpha.
 func fxDrawFront(w *Window, alpha uint8) {
-	s := w.Framebuffer()
+	var s gfx.Canvas = w.BeginFrame()
+	if s == nil {
+		s = w.Framebuffer()
+	}
+	_, h := w.FramebufferSize()
 	s.Clear(gfx.RGBA(0, 0, 0, alpha))
-	s.FillRect(gfx.Rect{W: fxPanel * w.Scale(), H: float64(s.H)}, gfx.RGB(60, 120, 60))
+	s.FillRect(gfx.Rect{W: fxPanel * w.Scale(), H: float64(h)}, gfx.RGB(60, 120, 60))
 	w.Present()
 }
 
@@ -83,7 +91,12 @@ func TestEffectsE2E(t *testing.T) {
 		if custom {
 			name = "custom title bar"
 		}
-		t.Run(name, func(t *testing.T) { onMain(func() { saved = append(saved, effectsE2E(t, custom)) }) })
+		t.Run(name, func(t *testing.T) { onMain(func() { saved = append(saved, effectsE2E(t, custom, nil)) }) })
+		if TestedRenderer != nil {
+			t.Run(name+", card", func(t *testing.T) {
+				onMain(func() { saved = append(saved, effectsE2E(t, custom, TestedRenderer)) })
+			})
+		}
 	}
 	if out := os.Getenv("RADUI_EFFECTS_PNG"); out != "" && len(saved) > 0 && len(saved[0]) > 0 {
 		saveFxPicture(t, out, saved)
@@ -91,7 +104,7 @@ func TestEffectsE2E(t *testing.T) {
 }
 
 // effectsE2E runs on macOS's main thread, so it must not call t.Fatal.
-func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
+func effectsE2E(t *testing.T, custom bool, card Renderer) (saved []*image.RGBA) {
 	a := NewApp()
 	if a.Err() != nil {
 		t.Error(a.Err())
@@ -104,7 +117,7 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 		t.Error(err)
 		return
 	}
-	front, err := a.NewWindow(Options{Title: "effects", Width: fxW, Height: fxH, CustomTitleBar: custom,
+	front, err := a.NewWindow(Options{Title: "effects", Width: fxW, Height: fxH, CustomTitleBar: custom, Renderer: card,
 		Positioned: true, ScreenX: fxBackX + fxMargin, ScreenY: fxTop + fxMargin})
 	if err != nil {
 		t.Error(err)
@@ -126,6 +139,21 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 				fxDrawFront(front, alpha)
 			}
 		}
+	}
+	if card != nil {
+		for end := time.Now().Add(20 * time.Second); !front.RendererInfo().GPU && time.Now().Before(end); {
+			front.wantFrame()
+			run(100 * time.Millisecond)
+		}
+		if i := front.RendererInfo(); !i.GPU {
+			t.Errorf("the card doesn't draw: %v", i.Err)
+			return
+		}
+		defer func() {
+			if i := front.RendererInfo(); !i.GPU {
+				t.Errorf("the card stopped drawing: %v", i.Err)
+			}
+		}()
 	}
 	if fxBlurNeedsFocus && !fxActive(front) {
 		run(300 * time.Millisecond) // it has to be on the screen for this

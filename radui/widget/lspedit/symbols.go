@@ -20,6 +20,7 @@ type Symbol struct {
 	Deprecated bool
 	// Container names the symbols around this one, such as "point" for
 	// a field of it, outermost first with dots between; empty at the top.
+	// A very long one is cut.
 	Container string
 	// Depth is how many symbols are around this one.
 	Depth int
@@ -32,6 +33,10 @@ type Symbol struct {
 	version int32
 }
 
+// maxContainer bounds Symbol.Container, which would grow with each level
+// of a tree of long names.
+const maxContainer = 1000
+
 // Symbols asks the server for the symbols of the file and calls done with
 // them on the UI goroutine, in the server's order with those inside a
 // symbol after it (a tree, flattened). The error matches lsp.ErrUnsupported
@@ -41,8 +46,13 @@ type Symbol struct {
 //
 // Experimental: new in 0.6.
 func (b *Binding) Symbols(done func([]Symbol, error)) {
+	b.symbols(done)
+}
+
+// symbols is Symbols, and returns what cancels the request.
+func (b *Binding) symbols(done func([]Symbol, error)) (cancel func()) {
 	if b.closed {
-		return
+		return func() {}
 	}
 	doc := b.doc
 	if doc == nil {
@@ -51,7 +61,7 @@ func (b *Binding) Symbols(done func([]Symbol, error)) {
 				done(nil, lsp.ErrClosed)
 			}
 		})
-		return
+		return func() {}
 	}
 	p := doc.Symbols()
 	wait(b, p, func(list []lsp.DocumentSymbol, err error) {
@@ -75,9 +85,12 @@ func (b *Binding) Symbols(done func([]Symbol, error)) {
 				}
 				out = append(out, Symbol{Name: s.Name, Detail: s.Detail, Kind: s.Kind, Deprecated: s.Deprecated,
 					Container: in, Depth: depth, Start: start, End: end, doc: doc, version: v})
-				name := s.Name
+				if len(s.Children) == 0 {
+					continue
+				}
+				name := cutText(s.Name, maxContainer)
 				if container != "" {
-					name = container + "." + name
+					name = cutText(container+"."+name, maxContainer)
 				}
 				add(s.Children, name, depth+1)
 			}
@@ -85,6 +98,7 @@ func (b *Binding) Symbols(done func([]Symbol, error)) {
 		add(list, "", 0)
 		done(out, nil)
 	})
+	return p.Cancel
 }
 
 // GoToSymbol selects the name of s, a symbol that Symbols gave, and gives
@@ -108,10 +122,20 @@ func (b *Binding) GoToSymbol(s Symbol) bool {
 }
 
 // showSymbols is the Go to Symbol action: a list to search the file's
-// symbols in.
+// symbols in. Using it again before the answer replaces the first ask, and
+// an answer that comes after the user has typed on shows nothing, as the
+// list would take the keys.
 func (b *Binding) showSymbols() {
-	b.Symbols(func(syms []Symbol, err error) {
+	b.symSeq++
+	seq, asked := b.symSeq, b.doc.Version()
+	replace(&b.symCancel, b.symbols(func(syms []Symbol, err error) {
+		if seq != b.symSeq {
+			return
+		}
+		b.symCancel = nil
 		switch {
+		case b.doc.Version() != asked:
+			return
 		case err != nil:
 			b.toast("Go to Symbol: " + errText(err))
 			return
@@ -134,6 +158,11 @@ func (b *Binding) showSymbols() {
 		}
 		p := widget.NewCommandPalette(cmds)
 		p.Placeholder = "Go to symbol"
+		if b.symPalette != nil {
+			b.symPalette.Close()
+		}
+		b.symPalette = p
+		p.OnClose = func() { b.symPalette = nil }
 		b.r.ShowCommandPalette(p)
-	})
+	}))
 }

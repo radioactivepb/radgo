@@ -19,6 +19,10 @@ import (
 // past it are inserted as plain text.
 const maxSnippetText = 4 << 20
 
+// maxSnippetTime bounds the time spent on that, on the UI goroutine: a
+// snippet can also take many steps to make little text, or none.
+const maxSnippetTime = 200 * time.Millisecond
+
 // widgetSnippet is s as CodeEditor takes it.
 func widgetSnippet(s lsp.Snippet) *widget.Snippet {
 	out := &widget.Snippet{Text: s.Text, Stops: make([]widget.SnippetStop, len(s.Stops))}

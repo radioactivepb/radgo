@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -94,6 +95,10 @@ type Options struct {
 	// to know. Nil shows such a lens as plain text. It runs on the UI
 	// goroutine.
 	//
+	// The name and the arguments are the server's choice, and can come
+	// from the file that is open: do only commands you know, and check
+	// their arguments, before running a program or changing a file.
+	//
 	// Experimental: new in 0.6.
 	OnCommand func(cmd lsp.Command)
 }
@@ -132,6 +137,10 @@ type Binding struct {
 	foldsSet, hintsSet, lensesSet bool
 	// A refresh of these waits for the UI goroutine.
 	refreshDiag, refreshHints, refreshLens atomic.Bool
+
+	symSeq     int                    // counts uses of Go to Symbol
+	symPalette *widget.CommandPalette // its latest list
+	symCancel  func()                 // cancels its request
 
 	saved   savedHooks
 	actions []*widget.Action
@@ -405,14 +414,15 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		b.incomplete = l.IsIncomplete
 		items := make([]widget.CompletionItem, 0, len(l.Items))
 		var vars func(string) (string, bool)
-		snippetRoom := maxSnippetText
+		snippetRoom, snippetTime := maxSnippetText, time.Duration(0)
 		for i := range l.Items {
 			it := &l.Items[i]
 			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: it}
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
 			}
-			if it.InsertTextFormat == 2 && !b.opt.NoSnippets && snippetRoom > 0 {
+			if it.InsertTextFormat == 2 && !b.opt.NoSnippets && snippetRoom > 0 && snippetTime < maxSnippetTime {
+				began := time.Now()
 				if vars == nil {
 					vars = b.snippetVars(off)
 				}
@@ -421,6 +431,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 						w.Snippet, w.Text = widgetSnippet(sn), sn.Text
 					}
 				}
+				snippetTime += time.Since(began)
 			}
 			items = append(items, w)
 		}
@@ -492,6 +503,9 @@ func (b *Binding) completed(w widget.CompletionItem) {
 // signatureInside shows signature help when a snippet has put the caret
 // right inside a call, as typing its "(" would have.
 func (b *Binding) signatureInside() {
+	if b.doc == nil {
+		return // Options.OnCommand or an edit's OnChange detached it
+	}
 	caps := b.c.Capabilities()
 	if b.opt.NoSignatureHelp || !caps.SignatureHelp {
 		return
@@ -506,7 +520,7 @@ func (b *Binding) signatureInside() {
 // the server's, or one of the editor's that servers name.
 func (b *Binding) completionCommand(cmd lsp.Command) {
 	switch {
-	case cmd.Command == "" || b.c == nil:
+	case cmd.Command == "" || b.doc == nil:
 	case slices.Contains(b.c.Capabilities().ExecuteCommands, cmd.Command):
 		b.runCommand(cmd)
 	case cmd.Command == "editor.action.triggerParameterHints":
@@ -639,7 +653,11 @@ func (b *Binding) runCommand(cmd lsp.Command) {
 	}
 	go func() {
 		if _, err := c.ExecuteCommand(b.ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
-			b.r.Post(func() { b.toast(cmd.Title + ": " + errText(err)) })
+			b.r.Post(func() {
+				if !b.closed {
+					b.toast(firstLine(cmd.Title) + ": " + errText(err))
+				}
+			})
 		}
 	}()
 }

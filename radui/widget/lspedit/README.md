@@ -311,6 +311,10 @@ type Options struct {
     // to know. Nil shows such a lens as plain text. It runs on the UI
     // goroutine.
     //
+    // The name and the arguments are the server's choice, and can come
+    // from the file that is open: do only commands you know, and check
+    // their arguments, before running a program or changing a file.
+    //
     // Experimental: new in 0.6.
     OnCommand func(cmd lsp.Command)
 }
@@ -449,6 +453,7 @@ type Symbol struct {
     Deprecated bool
     // Container names the symbols around this one, such as "point" for
     // a field of it, outermost first with dots between; empty at the top.
+    // A very long one is cut.
     Container string
     // Depth is how many symbols are around this one.
     Depth int

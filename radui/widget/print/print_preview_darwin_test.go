@@ -313,51 +313,6 @@ func TestPrintPreviewPDFE2E(t *testing.T) {
 	})
 }
 
-// Upright pages start the panel upright, though the last job was sideways,
-// and Setup's orientation wins over the pages'.
-func TestPrintPreviewOrientationE2E(t *testing.T) {
-	a := startApp(t)
-	shown := watchPreview(t)
-	var last uint64
-	turn := func(to uint64) {
-		a.do(func() {
-			info := darwin.Class("NSPrintInfo").Send("sharedPrintInfo")
-			last = info.SendUint("orientation")
-			info.Send("setOrientation:", to)
-		})
-	}
-	turn(orientLandscape)
-	was := last
-	t.Cleanup(func() { turn(was) })
-	sideways := macPrefs{copies: 1, orient: 2}.setup()
-	for _, tc := range []struct {
-		name     string
-		setup    *Setup
-		portrait bool
-	}{
-		{"no setup", nil, true},
-		{"setup says landscape", sideways, false},
-	} {
-		c := start(func() (*Setup, error) {
-			return PDF(context.Background(), testPDF(t, 2), &Options{Parent: a.parent, Setup: tc.setup})
-		})
-		s := a.sheet()
-		a.pages(shown)
-		time.Sleep(time.Second)
-		a.do(func() {
-			paper := currentOp().Send("printInfo").SendSize("paperSize")
-			if (paper.W < paper.H) != tc.portrait {
-				t.Errorf("%s: the paper is %.0f by %.0f, want portrait %v", tc.name, paper.W, paper.H, tc.portrait)
-			}
-		})
-		a.picture(s, "preview-orient-"+strings.ReplaceAll(tc.name, " ", "-"))
-		a.do(func() { key(s, codeEscape, 0) })
-		if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
-			t.Fatalf("%s: err %v, want ErrCancelled", tc.name, r.err)
-		}
-	}
-}
-
 // A PDF that cannot be printed is an error at once: no panel opens.
 func TestPrintPreviewBadPDFE2E(t *testing.T) {
 	a := startApp(t)

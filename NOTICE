@@ -933,6 +933,7 @@ Package map
   radui/platform/wayland          wayland-protocols, see U2         MIT (Expat), one HPND
   radui/platform/wayland/staging  wayland-protocols staging, see U3 MIT (Expat)
   radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
+  radui/gfx/gpu/internal/vulkan   names, values and struct layouts of the Vulkan headers, see U7  Apache-2.0 or MIT
   radui/text (hint.go, darken.go, subpixel.go)  FreeType 2.13.2 auto-hinter,
                                   darkening curve and LCD filter weights  FreeType License, see U6
 
@@ -1096,3 +1097,15 @@ documentation of a product distributed in binary form states that the
 software is based in part of the work of the FreeType Team, so a program
 that includes radui/text (every program with a RadUI window does) must
 say so.
+
+U7. Vulkan headers (radui/gfx/gpu/internal/vulkan)
+--------------------------------------------------
+The names, values and struct layouts in radui/gfx/gpu/internal/vulkan are
+those of the Vulkan API, checked against vulkan_core.h of the
+Vulkan-Headers (https://github.com/KhronosGroup/Vulkan-Headers). No text of
+the headers is copied. They carry this notice:
+
+    Copyright 2015-2024 The Khronos Group Inc.
+    SPDX-License-Identifier: Apache-2.0
+
+and are also offered under the MIT license.

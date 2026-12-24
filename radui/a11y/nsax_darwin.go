@@ -858,8 +858,12 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// keeps it as AXValue, with the text as its description, so
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
-		if n.Value == nil {
+		// So does a heading its level.
+		if n.Value == nil && p.valueKind != valNumber {
 			p.valueKind, p.str = valString, t.Value
+			if static && n.Name != t.Value {
+				p.label = n.Name
+			}
 		}
 		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 		if lo == hi {

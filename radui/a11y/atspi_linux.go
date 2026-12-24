@@ -1365,7 +1365,9 @@ func atspiStates(t target) (lo, hi uint32) {
 		set(sCollapsed)
 	}
 	if t.n.Text != nil {
-		set(sSelectableText)
+		if accepts(t.n, SetSelection) {
+			set(sSelectableText)
+		}
 		if s&Editable != 0 && s&Multiline == 0 {
 			set(sSingleLine)
 		}

@@ -40,6 +40,8 @@ var maxSized = 1 << 20
 
 // SizeAlign says where in its block text goes that is smaller than it (see
 // SizedText).
+//
+// Experimental: new in 0.6.
 type SizeAlign uint8
 
 const (
@@ -54,6 +56,8 @@ const (
 // With Num and Den above 0 the text is drawn at Scale*Num/Den times the
 // normal size, in the part of the block that VAlign and HAlign say. If it is
 // still too wide for its block, how to make it fit is up to the front end.
+//
+// Experimental: new in 0.6.
 type SizedText struct {
 	Text           string
 	Scale, Width   int // 1 to 7; Width is in cells of the size Scale
@@ -104,6 +108,8 @@ func (s *Screen) sizedKey(r rune) *sizedKey {
 // SizedText returns the block of sized text that c, a cell of s, belongs to.
 // It is false for a cell of normal text, and always so when
 // Options.TextSizing is not set.
+//
+// Experimental: new in 0.6.
 func (s *Screen) SizedText(c Cell) (SizedText, bool) {
 	if !isSized(c.Rune) {
 		return SizedText{}, false
@@ -164,8 +170,11 @@ func (t *sizedTable) collect(used []bool) {
 		return
 	}
 	t.wait = 0
-	if n := max(len(t.keys)/8, 1); len(t.free) < n || t.bytes > maxSizedBytes/8*7 {
+	if n := max(len(t.keys)/8, 1); len(t.free) < n {
 		t.wait = n
+	}
+	if t.bytes > maxSizedBytes/8*7 {
+		t.wait = max(t.wait, 1<<12) // a few long texts can fill it
 	}
 }
 

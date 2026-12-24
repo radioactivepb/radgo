@@ -49,7 +49,9 @@ type Options struct {
 	// have a Rune that is no character: ask Screen.SizedText of each cell.
 	// False, the default, shows such text at the normal size, in cells
 	// like any other, and programs that ask are told that sizes are not
-	// supported. (Experimental)
+	// supported.
+	//
+	// Experimental: new in 0.6.
 	TextSizing bool
 
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name

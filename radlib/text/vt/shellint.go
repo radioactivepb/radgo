@@ -461,7 +461,7 @@ func (s *Screen) inEdit(n int64) bool {
 // after a full one goes on with its line, as if the terminal had wrapped it.
 func (s *Screen) rowBreak() {
 	e, here := &s.edit, s.hist.total+int64(s.cur.y)
-	if s.cur.x != 0 || s.top > 0 || s.bot < s.rows-1 || !s.atReadline() || !s.inEdit(e.at) {
+	if s.cur.x != 0 || s.top > 0 || s.bot < s.rows-1 || s.margined() || !s.atReadline() || !s.inEdit(e.at) {
 		return
 	}
 	if e.full && s.cur.y > 0 && e.at == here-1 {

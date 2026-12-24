@@ -1,9 +1,10 @@
 // Package vt implements a terminal emulator core: an escape sequence
 // parser and a screen model that understands the subset of xterm a shell
 // and common TUI programs need, with scrollback and reflow, selection and
-// search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and
-// sixel images, and the kitty keyboard protocol's modes. Package keys,
-// below it, turns key presses into the bytes a terminal sends.
+// search, OSC 8 links, OSC 133 shell integration marks, left and right
+// margins, kitty graphics and sixel images, and the kitty keyboard
+// protocol's modes. Package keys, below it, turns key presses into the
+// bytes a terminal sends.
 //
 // The front end owns the pty. It feeds the program's output to
 // [Screen.Write], writes what [Options.OnReply] receives back to the pty,

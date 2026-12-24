@@ -82,6 +82,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
 - gfx/pdfcanvas (#293): text in a font whose license forbids embedding it is now drawn as sharp shapes and can be copied and searched in the PDF, instead of being drawn as pictures with no text. In PDFs with fonts drawn as shapes, Latin and other proportional text no longer copies with words broken apart or run together. Such PDFs are large, about 700 KB for a full page of text (#301).
+## Unreleased (0.4.3)
+
+### RadUI
+- widget (#319, Wayland): a window that `Show` or `Activate` brings back after `Hide` is drawn at once. It stayed invisible until something in it asked for a redraw, for example in an app that closes to the tray.
+
 ## 0.4.2 (2026-12-24)
 
 Release notes: [release/v0.4.2-notes.md](release/v0.4.2-notes.md).

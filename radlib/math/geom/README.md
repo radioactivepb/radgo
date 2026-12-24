@@ -64,7 +64,7 @@ geom uses the mathematical convention, x to the right and y up. "Counter\-clockw
 
 geom has two levels of precision and never hides an epsilon:
 
-1. Predicates are exact. [Orient2D](<#Orient2D>), [Orient](<#Orient>), [InCircle](<#InCircle>) and every decision built only on them ([Ring.Locate](<#Ring.Locate>), [Ring.Winding](<#Ring.Winding>), [ConvexHull](<#ConvexHull>), [Segment.Contains](<#Segment.Contains>), the Kind of [Segment.Intersect](<#Segment.Intersect>), [Polygon.Validate](<#Polygon.Validate>), [Polygon.Triangulate](<#Polygon.Triangulate>)) give the answer exact arithmetic on the float64 inputs would give, for every finite input. A floating\-point filter with Shewchuk's error bounds decides the common case; math/big decides the rest.
+1. Predicates are exact. [Orient2D](<#Orient2D>), [Orient](<#Orient>), [InCircle](<#InCircle>) and every decision built only on them ([Ring.Locate](<#Ring.Locate>), [Ring.Winding](<#Ring.Winding>), [ConvexHull](<#ConvexHull>), [Segment.Contains](<#Segment.Contains>), the Kind of [Segment.Intersect](<#Segment.Intersect>), [Polygon.Validate](<#Polygon.Validate>), [Polygon.Triangulate](<#Polygon.Triangulate>)) give the answer exact arithmetic on the float64 inputs would give, for every finite input. A floating\-point filter with Shewchuk's error bounds decides the common case; math/big decides the rest. Which hits [CubicBez.IntersectCubic](<#CubicBez.IntersectCubic>) returns is exact, too (see there for coordinates of extremely different sizes).
 2. Constructions are rounded. A computed point (an intersection, a point on a curve, a centroid) is the float64 result of a documented formula and can be off by a few units in the last place (more for nearly parallel lines or tangential curve hits).
 
 Functions that approximate curves take an explicit tolerance in coordinate units (the maximum distance between the curve and its approximation, or the error of a length).
@@ -90,7 +90,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). [Polygon.Triangulate](<#Polygon.Triangulate>) is checked for an exact cover of the polygon on random and fuzzed input. Hashes of fixed sets of results are compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. Cubic\-cubic intersection is planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). [Polygon.Triangulate](<#Polygon.Triangulate>) is checked for an exact cover of the polygon on random and fuzzed input. Hashes of fixed sets of results are compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. [CubicBez.IntersectCubic](<#CubicBez.IntersectCubic>) is checked against a search that shares no code with it, on random and on nearly equal curves, and each hit with 600\-bit Newton steps.
 
 <details><summary>Example</summary>
 <p>
@@ -172,6 +172,7 @@ inside boundary outside
   - [func (c CubicBez) Eval(t float64) Point](<#CubicBez.Eval>)
   - [func (c CubicBez) Flatten(tol float64, dst []Point) []Point](<#CubicBez.Flatten>)
   - [func (c CubicBez) Inflections() []float64](<#CubicBez.Inflections>)
+  - [func (c CubicBez) IntersectCubic(d CubicBez, overlapTol float64) (hits []CurveHit, overlap bool)](<#CubicBez.IntersectCubic>)
   - [func (c CubicBez) IntersectLine(l Line) []CurveHit](<#CubicBez.IntersectLine>)
   - [func (c CubicBez) IntersectSegment(s Segment) []CurveHit](<#CubicBez.IntersectSegment>)
   - [func (c CubicBez) Length(tol float64) float64](<#CubicBez.Length>)
@@ -981,6 +982,74 @@ func (c CubicBez) Inflections() []float64
 ```
 
 Inflections returns the parameters in (0, 1) where the curvature of c changes sign, at most 2, sorted.
+
+<a name="CubicBez.IntersectCubic"></a>
+### func (CubicBez) IntersectCubic
+
+```go
+func (c CubicBez) IntersectCubic(d CubicBez, overlapTol float64) (hits []CurveHit, overlap bool)
+```
+
+IntersectCubic returns the points where c and d meet, sorted by T (then U): the solutions of c(T) = d(U) with both parameters in [0, 1]. Each pair of parameters is one hit, however the curves meet there (a crossing, a touch, a common end or a cusp), so a point that a loop passes twice gives a hit for each time. There are at most 9 unless overlap is true.
+
+The hits are exact for the control points as given: every hit is a true solution, none is missed and none is listed twice, no matter how close together they are or how nearly equal the curves. Only the results are rounded: T and U are within 2^\-53 of the exact parameters, and exactly 0 or 1 at a curve's end. So hits closer than that can have equal T and U.
+
+Exact also means that near misses are not hits, at any overlapTol. Curves that pass each other by one unit in the last place do not meet. In this IntersectCubic differs from [CubicBez.IntersectLine](<#CubicBez.IntersectLine>) and [CubicBez.IntersectSegment](<#CubicBez.IntersectSegment>), which also find touches and ends that are off by rounding only. A crossing is safe: the halves that Split returns have the same point at the cut, so when one of them misses a crossing there, the other has it. But rounded control points can turn a touch into no hit or two close ones, and an end calculated to lie on the other curve, such as d.P0 = c.Eval(t), is a hit only about half the time. To find ends that lie on the other curve within a distance, ask [CubicBez.Nearest](<#CubicBez.Nearest>) about each of the four ends; an end that also crosses the other curve is then found both ways.
+
+overlap is true when c and d share a piece of positive length: they are parts of one curve, or both are straight and cover a common part of one line. hits then holds only the parameters at the two ends of the shared piece, not other points where the curves may meet. (Straight curves can turn back and pass an end more than once; then every pair of parameters there is a hit, at most 12.)
+
+overlapTol is for overlaps only. Parts of one curve, such as those that Split and Sub return, have rounded control points, so exactly they rarely overlap: they miss each other or cross at random points. With an overlapTol above 0, pieces count as shared, too, when c and d run along them within overlapTol of each other all the way, the parameter of one a linear function of the other's, from an end of c or d to another and over a distance of more than 4·overlapTol. A good value is 1e\-12 times the largest coordinate, or more if the parts were computed with larger errors. That a piece is within overlapTol is proven (up to rounding of a few units in the last place); that every such piece is found is not. If overlapTol is 0, negative or not finite, only exact overlaps count.
+
+A curve that is a single point is taken to be there at parameter 0 only. A non\-finite control point gives no hits. Coordinates more than 2^200 times smaller than the largest one can be rounded, to multiples of 2^\-256 of it; a curve that is all that small can become a point.
+
+Curves whose control points a line separates take well under a microsecond. For others IntersectCubic calculates with whole numbers of hundreds to thousands of bits. That takes about 0.1 ms, and up to about 20 ms for the slowest input that a search for slow ones found.
+
+Experimental: new in 0.6.
+
+<details><summary>Example</summary>
+<p>
+
+Two curves that cross, and two parts of one curve.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	c := geom.CubicBez{P0: geom.Pt(0, 0), P1: geom.Pt(1, 3), P2: geom.Pt(3, -3), P3: geom.Pt(4, 0)}
+	d := geom.CubicBez{P0: geom.Pt(0, 1), P1: geom.Pt(2, 1), P2: geom.Pt(2, -1), P3: geom.Pt(4, -1)}
+	hits, _ := c.IntersectCubic(d, 0)
+	for _, h := range hits {
+		fmt.Printf("c at %.3f meets d at %.3f in (%.3f, %.3f)\n", h.T, h.U, h.P.X, h.P.Y)
+	}
+
+	// Sub rounds, so ask for shared pieces with a small tolerance.
+	ends, overlap := c.Sub(0, 0.6).IntersectCubic(c.Sub(0.3, 1), 1e-12)
+	fmt.Println(overlap)
+	for _, h := range ends {
+		fmt.Printf("%.3f %.3f\n", h.T, h.U)
+	}
+}
+```
+
+#### Output
+
+```
+c at 0.232 meets d at 0.162 in (0.831, 0.860)
+c at 0.500 meets d at 0.500 in (2.000, 0.000)
+c at 0.768 meets d at 0.838 in (3.169, -0.860)
+true
+0.500 0.000
+1.000 0.429
+```
+
+</p>
+</details>
 
 <a name="CubicBez.IntersectLine"></a>
 ### func (CubicBez) IntersectLine

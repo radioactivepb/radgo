@@ -2,7 +2,11 @@
 
 package window
 
-import "testing"
+import (
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
 
 // TestMacKeyLayout reads keys on the US layout (#277).
 func TestMacKeyLayout(t *testing.T) {
@@ -14,6 +18,10 @@ func TestMacKeyLayout(t *testing.T) {
 	}
 	skip := false
 	onMain(func() {
+		if err := darwin.Load(); err != nil {
+			t.Error(err)
+			return
+		}
 		if l := macLayout(a, ModAlt, true); l.Typed != 'å' {
 			t.Logf("Option+A is %+v", l)
 			skip = true

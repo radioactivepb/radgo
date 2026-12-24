@@ -130,7 +130,7 @@ func EncodeModifyOther(code rune, m Mods, level uint8) []byte {
 			if c >= 'A' && c <= 'Z' {
 				c += 'a' - 'A'
 			}
-			if _, has := ctrlByte(byte(c)); has {
+			if _, has := ctrlByte(byte(c)); has && c != '?' { // xterm sends Ctrl+? this way
 				return nil
 			}
 		}

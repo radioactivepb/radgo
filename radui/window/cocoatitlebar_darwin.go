@@ -28,13 +28,71 @@ import (
 
 const styleFullSizeContentView = 1 << 15
 
-// customTitleStyle sets up win for a custom title bar.
-func customTitleStyle(win darwin.ID) {
-	win.Send("setStyleMask:", win.SendUint("styleMask")|styleFullSizeContentView)
-	win.Send("setTitlebarAppearsTransparent:", true)
-	win.Send("setTitleVisibility:", uint64(1)) // NSWindowTitleHidden
-	win.Send("setMovable:", false)             // only the app's drag areas move it
+// titleStyle is who draws a window's title bar.
+type titleStyle uint8
+
+const (
+	titleSystem titleStyle = iota
+	titleCustom            // the app, around the traffic lights
+	// titleNone is a custom one without the traffic lights. A window
+	// without NSWindowStyleMaskTitled would not take the keyboard, unless
+	// it is of a class that says it can, and has square corners.
+	titleNone
+)
+
+func (w *Window) titleStyle() titleStyle {
+	switch {
+	case w.undecorated:
+		return titleNone
+	case w.customTitle:
+		return titleCustom
+	}
+	return titleSystem
 }
+
+// setTitleStyle sets up win for st.
+func setTitleStyle(win darwin.ID, st titleStyle) {
+	mask, hidden := win.SendUint("styleMask")&^styleFullSizeContentView, uint64(0)
+	if st != titleSystem {
+		mask, hidden = mask|styleFullSizeContentView, 1 // NSWindowTitleHidden
+	}
+	win.Send("setStyleMask:", mask)
+	win.Send("setTitlebarAppearsTransparent:", st != titleSystem)
+	win.Send("setTitleVisibility:", hidden)
+	win.Send("setMovable:", st == titleSystem) // else only the app's drag areas move it
+	for i := uint64(0); i < 3; i++ {           // close, minimize, zoom
+		win.Send("standardWindowButton:", i).Send("setHidden:", st == titleNone)
+	}
+}
+
+func (cw *cocoaWindow) decorationsChanged() {
+	cw.w.setSystemTitleBar(true)
+	cw.sync()
+	cw.w.wantFrame()
+}
+
+var _ decorationsBackend = (*cocoaWindow)(nil)
+
+// syncTitleStyle gives the window the frame it is to have. In fullscreen,
+// where it has none, that waits until it is back.
+func (cw *cocoaWindow) syncTitleStyle() {
+	st := cw.w.titleStyle()
+	if st == cw.title || cw.parent != nil || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
+		return
+	}
+	cw.title = st
+	zoomed := cw.win.SendBool("isZoomed")
+	content, frame := cw.view.SendRect("frame").Size, cw.win.SendRect("frame")
+	setTitleStyle(cw.win, st)
+	if !zoomed {
+		// The content keeps its size, and the window its top edge.
+		f := cw.win.SendRect("frameRectForContentRect:", darwin.Rect{Origin: frame.Origin, Size: content})
+		f.Origin = darwin.Point{X: frame.Origin.X, Y: frame.Origin.Y + frame.Size.H - f.Size.H}
+		cw.win.Send("setFrame:display:", f, true)
+	}
+}
+
+const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 
 // titleBarPress handles a press on a TitleBarDrag area and reports
 // whether it did; such a press must not also go to -sendEvent:.

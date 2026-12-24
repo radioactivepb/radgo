@@ -314,6 +314,8 @@ func TestModifyOtherKeys(t *testing.T) {
 		{"ctrl+,", ',', Mods{Ctrl: true}, "\x1b[27;5;44~", "\x1b[27;5;44~"},
 		{"ctrl+1", '1', Mods{Ctrl: true}, "\x1b[27;5;49~", "\x1b[27;5;49~"},
 		{"ctrl+shift+1", '!', cs, "\x1b[27;6;33~", "\x1b[27;6;33~"},
+		{"ctrl+shift+6", '^', cs, "", "\x1b[27;6;94~"},
+		{"ctrl+shift+/", '?', cs, "\x1b[27;6;63~", "\x1b[27;6;63~"},
 		{"ctrl+2", '2', Mods{Ctrl: true}, "", "\x1b[27;5;50~"},
 		{"esc", 0x1b, Mods{}, "", ""},
 		{"ctrl+esc", 0x1b, Mods{Ctrl: true}, "", "\x1b[27;5;27~"},

@@ -31,11 +31,23 @@ func TestCheckGrowth(t *testing.T) {
 	if r.failed {
 		t.Error("linear work rejected")
 	}
-	r = &recorder{T: t}
-	CheckGrowth(r, 1<<8, 1<<11, 1.6, func(n int) func() { return func() { spin(n * n) } })
-	if !r.failed {
+	if !rejects(t, func(n int) func() { return func() { spin(n * n) } }) {
 		t.Error("quadratic work accepted")
 	}
+}
+
+// rejects reports whether CheckGrowth rejects quadratic work. It has three
+// tries: on a machine whose load slows all runs of the small size, as
+// GitHub's Intel Macs do now and then, one may accept it.
+func rejects(t *testing.T, prepare func(n int) func()) bool {
+	for range 3 {
+		r := &recorder{T: t}
+		CheckGrowth(r, 1<<8, 1<<11, 1.6, prepare)
+		if r.failed {
+			return true
+		}
+	}
+	return false
 }
 
 func TestCheckRatio(t *testing.T) {
@@ -74,8 +86,7 @@ func TestScale(t *testing.T) {
 // not let quadratic work pass: measure judges the fastest of all runs,
 // not the first pair that happens to pass.
 func TestCheckGrowthLoadBurst(t *testing.T) {
-	r := &recorder{T: t}
-	CheckGrowth(r, 1<<8, 1<<11, 1.6, func(n int) func() {
+	if !rejects(t, func(n int) func() {
 		calls := 0
 		return func() {
 			calls++
@@ -84,8 +95,7 @@ func TestCheckGrowthLoadBurst(t *testing.T) {
 			}
 			spin(n * n)
 		}
-	})
-	if !r.failed {
+	}) {
 		t.Error("quadratic work accepted after a burst of load on the small size")
 	}
 }

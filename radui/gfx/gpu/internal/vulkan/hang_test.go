@@ -5,6 +5,7 @@ package vulkan
 import (
 	"errors"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -191,4 +192,66 @@ func TestUsualPipelines(t *testing.T) {
 		t.Errorf("drawing made %d more pipelines than Open's %d", n-before, before)
 	}
 	t.Logf("%d pipelines", before)
+}
+
+// A lost device ends its helper, so that the driver and the card's memory
+// don't wait for Close.
+func TestLostEndsHelper(t *testing.T) {
+	ended := func(t *testing.T, d *Device) {
+		t.Helper()
+		if d.Err() == nil {
+			t.Fatal("not lost")
+		}
+		select {
+		case <-d.p.Done():
+		case <-time.After(5 * time.Second):
+			t.Error("the helper still runs")
+		}
+	}
+	t.Run("device lost", func(t *testing.T) {
+		d := open(t)
+		d.dv.QueueSubmit = fakes(t, d, "fakeDeviceLost")[0]
+		d.Submit(newFrame(t, d))
+		ended(t, d)
+	})
+	t.Run("too slow", func(t *testing.T) {
+		d := open(t)
+		submit(t, d, newFrame(t, d))
+		d.dv.WaitForFences = fakes(t, d, "fakeTimeout")[0]
+		d.flying[0].sent = time.Now().Add(-time.Hour)
+		d.NewFrame()
+		ended(t, d)
+	})
+}
+
+// A device can be lost and closed at once, from several goroutines.
+func TestCloseLost(t *testing.T) {
+	for range 3 {
+		d := open(t)
+		var wg sync.WaitGroup
+		for _, f := range []func(){
+			func() { d.fail(errSlow) }, d.Close, d.Close,
+			func() {
+				for {
+					f, err := d.NewFrame()
+					if err != nil {
+						return
+					}
+					d.Submit(f)
+				}
+			},
+		} {
+			wg.Add(1)
+			go func() { defer wg.Done(); f() }()
+		}
+		wg.Wait()
+		select {
+		case <-d.p.Done():
+		default:
+			t.Error("Close returned before the helper ended")
+		}
+		if _, err := d.NewFrame(); err == nil {
+			t.Error("NewFrame worked")
+		}
+	}
 }

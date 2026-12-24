@@ -51,8 +51,10 @@ type Device struct {
 	setLayout, layout          uint64
 	modules                    [device.NumShaders][2]uint64
 
-	errMu sync.Mutex
-	err   error
+	errMu  sync.Mutex
+	err    error
+	ending sync.Once
+	ended  chan struct{} // closed when a lost or closed device's helper is gone
 
 	mu        sync.Mutex // held during calls of the driver
 	batch     *chelper.Batch
@@ -75,9 +77,9 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, ended: make(chan struct{})}
 	if err := d.open(o); err != nil {
-		p.Close()
+		d.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
 	}
 	return d, nil
@@ -425,7 +427,9 @@ func (d *Device) Err() error {
 	d.errMu.Lock()
 	defer d.errMu.Unlock()
 	if d.err == nil {
-		d.err = d.p.Err()
+		if d.err = d.p.Err(); d.err != nil {
+			d.end() // the helper ended by itself
+		}
 	}
 	return d.err
 }
@@ -436,19 +440,33 @@ func (d *Device) fail(err error) error {
 	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = fmt.Errorf("vulkan: %w", err)
+		d.end()
 	}
 	return d.err
+}
+
+// end ends the helper of a device that is lost or closed, and with it all
+// that the driver holds, the card's memory too: nobody may call Close for
+// a long time. It has a goroutine of its own, since this can take a while
+// and the caller may hold d.mu.
+func (d *Device) end() {
+	d.ending.Do(func() {
+		go func() {
+			defer close(d.ended)
+			d.p.Close() // cuts off a call that is running, which holds d.mu
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			for _, f := range d.flying {
+				f.ticket.finish()
+			}
+			d.flying = nil
+		}()
+	})
 }
 
 // Close ends the helper process, and with it all that the driver holds. It
 // cuts off a call that is running.
 func (d *Device) Close() {
 	d.fail(errors.New("the device is closed"))
-	d.p.Close()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, f := range d.flying {
-		f.ticket.finish()
-	}
-	d.flying = nil
+	<-d.ended
 }

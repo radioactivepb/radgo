@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,8 +19,12 @@ import (
 // change only tasks that carry it.
 const taskMarker = "radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service)"
 
-// taskKeyPrefix precedes the event key in RegistrationInfo/Documentation.
+// taskKeyPrefix precedes the event keys in RegistrationInfo/Documentation.
 const taskKeyPrefix = "urn:radgo:service:"
+
+// maxTaskKeys bounds the keys a task carries: its own and those of the
+// registrations it replaced while the program ran.
+const maxTaskKeys = 8
 
 const taskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 
@@ -38,9 +43,9 @@ type taskInfo struct {
 	Source      string `xml:"Source,omitempty"`
 	Description string `xml:"Description,omitempty"`
 	// Documentation is free text to the Task Scheduler, meant for a URI:
-	// here taskKeyPrefix and the key of the events that ask the running
-	// program to stop or reload. (The task's Data element takes only an
-	// XML element, not text.)
+	// here taskKeyPrefix and the keys, separated by commas, of the events
+	// that ask the running program to stop or reload. (The task's Data
+	// element takes only an XML element, not text.)
 	Documentation string `xml:"Documentation,omitempty"`
 }
 
@@ -146,18 +151,46 @@ func taskEventKey(words []string) string {
 	return hex.EncodeToString(h[:16])
 }
 
+// runningKey returns the first of a task's keys whose stop event exists, or
+// "". The newest key comes first. The others are signalled only without it:
+// they may be out of date, and by now name another service's program.
+func runningKey(keys []string, exists func(event string) bool) string {
+	for _, k := range keys {
+		if exists(stopEventName(k)) {
+			return k
+		}
+	}
+	return ""
+}
+
+// The events through which Stop and Reload reach Run. Local names are per
+// logon session, and an event made without a security descriptor opens
+// only to its user, the system and (from an elevated program)
+// administrators: other users cannot signal it. A call from another
+// session of the same user does not reach it either.
+func stopEventName(key string) string   { return `Local\radgo-service-stop-` + key }
+func reloadEventName(key string) string { return `Local\radgo-service-reload-` + key }
+
 // logonTaskXML is the definition of c's task for the user sid. c has
-// passed validate and checkTaskConfig.
-func logonTaskXML(c *Config, sid string) (string, error) {
+// passed validate and checkTaskConfig. running holds the keys of the task
+// this one replaces while its program runs: that program listens under
+// the path and arguments it was started with, not the new ones.
+func logonTaskXML(c *Config, sid string, running ...string) (string, error) {
 	words := append(append([]string(nil), c.Exec...), c.Args...)
 	var args []string
 	for _, w := range words[1:] {
 		args = append(args, escapeArg(w))
 	}
+	keys := []string{taskEventKey(words)}
+	for _, k := range running {
+		if len(keys) < maxTaskKeys && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
 	t := taskDef{
 		Version:          "1.2",
 		Namespace:        taskNamespace,
-		RegistrationInfo: taskInfo{Source: taskMarker, Description: c.Description, Documentation: taskKeyPrefix + taskEventKey(words)},
+		RegistrationInfo: taskInfo{Source: taskMarker, Description: c.Description, Documentation: taskKeyPrefix + strings.Join(keys, ",")},
 		Principals:       []taskPrincipal{{ID: "Author", UserID: sid, LogonType: "InteractiveToken", RunLevel: "LeastPrivilege"}},
 		Settings: taskSettings{
 			MultipleInstancesPolicy: "IgnoreNew",
@@ -187,9 +220,9 @@ func logonTaskXML(c *Config, sid string) (string, error) {
 
 // readTask is what a registered task's XML says.
 type readTask struct {
-	own       bool   // written by this package
-	autoStart bool   // has an enabled logon trigger
-	key       string // of the stop and reload events
+	own       bool     // written by this package
+	autoStart bool     // has an enabled logon trigger
+	keys      []string // of the stop and reload events
 }
 
 func parseTaskXML(s string) (readTask, error) {
@@ -208,9 +241,11 @@ func parseTaskXML(s string) (readTask, error) {
 			r.autoStart = true
 		}
 	}
-	if key, ok := strings.CutPrefix(t.RegistrationInfo.Documentation, taskKeyPrefix); ok {
-		if k, err := hex.DecodeString(key); err == nil && len(k) == 16 {
-			r.key = key
+	if list, ok := strings.CutPrefix(t.RegistrationInfo.Documentation, taskKeyPrefix); ok {
+		for _, key := range strings.Split(list, ",") {
+			if k, err := hex.DecodeString(key); err == nil && len(k) == 16 && len(r.keys) < maxTaskKeys {
+				r.keys = append(r.keys, key)
+			}
 		}
 	}
 	return r, nil

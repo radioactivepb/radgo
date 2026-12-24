@@ -94,7 +94,7 @@ for name,sub,restart in (("prog420",2,{"restart_marker_blocks":3}),("prog422",1,
 
 # A scan for each component: with restart markers, and with a component
 # sampled 2 where another is sampled 4.
-for name,suffix,w,h,fac,ri,seed in (("seq420","restart",37,29,[(2,2),(1,1),(1,1)],3,144),("seq421","scans",16,16,[(4,1),(2,1),(1,1)],0,3)):
+for name,suffix,w,h,fac,ri,seed in (("seq420","restart",37,29,[(2,2),(1,1),(1,1)],3,144),("seq421","scans",16,16,[(4,1),(2,1),(2,1)],0,3)):
     scans,one=make(w,h,fac,ri,seed)
     a,b=f"{out}/{name}.jpg",f"{out}/{name}_{suffix}.jpg"
     open(a,"wb").write(one); open(b,"wb").write(scans)

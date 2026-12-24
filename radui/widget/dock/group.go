@@ -46,8 +46,11 @@ func newGroupView(d *Dock, n *node) *groupView {
 		if i >= 0 && i < len(n.panels) {
 			n.sel = n.panels[i]
 			g.showBody()
-			if fv := d.floats[n.float]; n.float != nil && fv != nil {
-				fv.setTitle(d)
+			if f := d.m.floatOf(n); f != nil {
+				f.active = n.sel
+				if fv := d.floats[f]; fv != nil {
+					fv.setTitle(d)
+				}
 			}
 			d.changed()
 		}
@@ -177,6 +180,7 @@ func (g *groupView) openMenu() {
 	d := g.d
 	var items []*widget.MenuItem
 	items = append(items, d.floatItem(id)...)
+	items = append(items, d.windowItem(id)...)
 	for _, s := range []Side{Start, End, Top, Bottom} {
 		s := s
 		items = append(items, &widget.MenuItem{Label: fmt.Sprintf(d.str("Move to %s"), titleSide(s)), Action: func() { d.moveToEdge(id, s) }})

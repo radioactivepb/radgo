@@ -37,11 +37,17 @@
 // when the user drags its tab out of every window, or picks Float in the
 // group's menu; Dock.Float does it from code. The window stays above the
 // dock's window, is left out of the task bar, and hides and closes with
-// it. Dragging a tab onto a floating window adds it there as a tab;
-// dragging it back onto the dock, or Dock in the menu, docks it again.
-// The window's close button closes its panels (each OnClose may refuse;
-// a NoClose panel is docked). Layout keeps each floating window's size,
-// and on X11, Windows and macOS its place and monitor. A Dock taken out
+// it. A floating window takes dropped panels as the dock does, so it can
+// hold tab groups and splits (Float.Group): a drop on a group's tabs or
+// middle adds a tab, one on its sides or near the window's edge splits
+// it. In the menu, Move to Window moves a panel into another floating
+// window, and the Move to Start, End, Top and Bottom commands of a panel
+// in a window with other panels move it within that window. F6 moves
+// between a window's groups. Dragging a panel back onto the dock, or
+// Dock in the menu, docks it again. The window's close button closes its
+// panels (each OnClose may refuse; a NoClose panel is docked). Layout
+// keeps each floating window's areas and size, and on X11, Windows and
+// macOS its place and monitor. A Dock taken out
 // of its window closes its floating windows, and opens them again when
 // it is shown again; while the dock's window shows a modal dialog they
 // take no input.

@@ -55,7 +55,7 @@ func str(m *model) string {
 	w(m.root)
 	for _, f := range m.floats {
 		b.WriteString("; ")
-		w(f.group)
+		w(f.root)
 	}
 	return b.String()
 }
@@ -308,7 +308,11 @@ func TestApplyRefuses(t *testing.T) {
 		{"center with panels", Layout{Root: Node{Center: true, Panels: []string{"a"}}}, ErrBadLayout},
 		{"split with panels", Layout{Root: Node{Panels: []string{"a"}, Children: []Node{{}}}}, ErrBadLayout},
 		{"axis", Layout{Root: Node{Axis: 7}}, ErrBadLayout},
-		{"float split", Layout{Floating: []Float{{Group: Node{Children: []Node{{}}}}}}, ErrBadLayout},
+		{"float split with panels", Layout{Floating: []Float{{Group: Node{Panels: []string{"a"}, Children: []Node{{}}}}}}, ErrBadLayout},
+		{"float center below", Layout{Floating: []Float{{Group: Node{Children: []Node{{Center: true}}}}}}, ErrBadLayout},
+		{"float axis", Layout{Floating: []Float{{Group: Node{Children: []Node{{Axis: 9}}}}}}, ErrBadLayout},
+		{"deep float", Layout{Floating: []Float{{Group: deep}}}, ErrTooLarge},
+		{"wide float", Layout{Floating: []Float{{Group: wide}}}, ErrTooLarge},
 		{"float center", Layout{Floating: []Float{{Group: Node{Center: true}}}}, ErrBadLayout},
 		{"two centers across floats", Layout{Root: Node{Center: true}, Floating: []Float{{Group: Node{Center: true}}}}, ErrBadLayout},
 		{"deep", Layout{Root: deep}, ErrTooLarge},
@@ -597,7 +601,7 @@ func TestFloatRedock(t *testing.T) {
 	m.float([]string{"b"}, "b", win)
 	m.close("b")
 	m.show("b")
-	if len(m.floats) != 1 || m.floats[0].win != win || m.group("b").float == nil {
+	if len(m.floats) != 1 || m.floats[0].win != win || m.floatOf(m.group("b")) == nil {
 		t.Errorf("b did not float again: %s", str(m))
 	}
 	// Unless floating is off.

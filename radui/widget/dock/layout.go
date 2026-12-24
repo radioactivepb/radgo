@@ -87,11 +87,13 @@ type Node struct {
 	Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
 }
 
-// Float is one floating window of a Layout: one tab group and its
-// window.
+// Float is one floating window of a Layout: its areas and its window.
 type Float struct {
-	// Group is the window's tab group: a Node with Panels and no
-	// Children.
+	// Group is what the window holds: a tab group (a Node with Panels
+	// and no Children), or a split with Children, as Layout.Root is,
+	// but without a Center. Splits in a floating window are
+	// Experimental and new in 0.6: a Dock of radgo 0.5 or earlier
+	// refuses a Layout that has one with ErrBadLayout.
 	Group Node `toml:"group" json:"group"`
 	// Window is the window's size, and its position where the platform
 	// tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
@@ -121,7 +123,9 @@ type Layout struct {
 }
 
 // LayoutVersion is the Layout format a Dock writes. SetLayout refuses a
-// later one.
+// later one. Splits in a floating window (Float.Group) did not change
+// it: a layout without them is read by radgo 0.5 as before, and one
+// with them is refused there with ErrBadLayout.
 const LayoutVersion = 1
 
 // Limits on a Layout given to SetLayout, which may come from a settings
@@ -137,7 +141,7 @@ const (
 	// depth 1.
 	DefaultMaxDepth = 16
 	// DefaultMaxNodes is how many Nodes Layout.Root and every Float's
-	// Group may hold together.
+	// Group may hold together, the Nodes under each included.
 	DefaultMaxNodes = 256
 	// DefaultMaxFloats is how many floating windows a Layout may have.
 	DefaultMaxFloats = 32
@@ -149,7 +153,7 @@ var (
 	// ErrBadLayout: the layout is not one a Dock can show, such as a
 	// Version above LayoutVersion, two Center nodes, a Center with
 	// panels, a split with panels, an Axis other than Horizontal or
-	// Vertical, or a floating group with Children.
+	// Vertical, or a Center in a floating window.
 	ErrBadLayout = errors.New("dock: bad layout")
 	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
 	// or MaxFloats.
@@ -192,15 +196,9 @@ func check(l *Layout, lim limits) error {
 	if err := c.node(&l.Root, 1); err != nil {
 		return err
 	}
+	c.floating = true
 	for i := range l.Floating {
-		g := &l.Floating[i].Group
-		if len(g.Children) > 0 {
-			return fmt.Errorf("%w: floating window %d is split", ErrBadLayout, i)
-		}
-		if g.Center {
-			return fmt.Errorf("%w: floating window %d holds the center", ErrBadLayout, i)
-		}
-		if err := c.node(g, 1); err != nil {
+		if err := c.node(&l.Floating[i].Group, 1); err != nil {
 			return err
 		}
 	}
@@ -208,9 +206,10 @@ func check(l *Layout, lim limits) error {
 }
 
 type checker struct {
-	lim     limits
-	nodes   int
-	centers int
+	lim      limits
+	nodes    int
+	centers  int
+	floating bool // in a floating window's tree
 }
 
 func (c *checker) node(n *Node, depth int) error {
@@ -225,6 +224,9 @@ func (c *checker) node(n *Node, depth int) error {
 		return fmt.Errorf("%w: axis %d", ErrBadLayout, n.Axis)
 	}
 	if n.Center {
+		if c.floating {
+			return fmt.Errorf("%w: a floating window holds the center", ErrBadLayout)
+		}
 		c.centers++
 		if c.centers > 1 {
 			return fmt.Errorf("%w: two centers", ErrBadLayout)

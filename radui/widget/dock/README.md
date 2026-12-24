@@ -30,7 +30,7 @@ if err := d.SetLayout(settings.Dock); err != nil {
 
 ### Floating panels
 
-A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the user drags its tab out of every window, or picks Float in the group's menu; Dock.Float does it from code. The window stays above the dock's window, is left out of the task bar, and hides and closes with it. Dragging a tab onto a floating window adds it there as a tab; dragging it back onto the dock, or Dock in the menu, docks it again. The window's close button closes its panels (each OnClose may refuse; a NoClose panel is docked). Layout keeps each floating window's size, and on X11, Windows and macOS its place and monitor. A Dock taken out of its window closes its floating windows, and opens them again when it is shown again; while the dock's window shows a modal dialog they take no input.
+A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the user drags its tab out of every window, or picks Float in the group's menu; Dock.Float does it from code. The window stays above the dock's window, is left out of the task bar, and hides and closes with it. A floating window takes dropped panels as the dock does, so it can hold tab groups and splits (Float.Group): a drop on a group's tabs or middle adds a tab, one on its sides or near the window's edge splits it. In the menu, Move to Window moves a panel into another floating window, and the Move to Start, End, Top and Bottom commands of a panel in a window with other panels move it within that window. F6 moves between a window's groups. Dragging a panel back onto the dock, or Dock in the menu, docks it again. The window's close button closes its panels (each OnClose may refuse; a NoClose panel is docked). Layout keeps each floating window's areas and size, and on X11, Windows and macOS its place and monitor. A Dock taken out of its window closes its floating windows, and opens them again when it is shown again; while the dock's window shows a modal dialog they take no input.
 
 Floating needs a window.Window host: elsewhere Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
 
@@ -89,14 +89,14 @@ const (
     // depth 1.
     DefaultMaxDepth = 16
     // DefaultMaxNodes is how many Nodes Layout.Root and every Float's
-    // Group may hold together.
+    // Group may hold together, the Nodes under each included.
     DefaultMaxNodes = 256
     // DefaultMaxFloats is how many floating windows a Layout may have.
     DefaultMaxFloats = 32
 )
 ```
 
-<a name="LayoutVersion"></a>LayoutVersion is the Layout format a Dock writes. SetLayout refuses a later one.
+<a name="LayoutVersion"></a>LayoutVersion is the Layout format a Dock writes. SetLayout refuses a later one. Splits in a floating window (Float.Group) did not change it: a layout without them is read by radgo 0.5 as before, and one with them is refused there with ErrBadLayout.
 
 ```go
 const LayoutVersion = 1
@@ -111,7 +111,7 @@ var (
     // ErrBadLayout: the layout is not one a Dock can show, such as a
     // Version above LayoutVersion, two Center nodes, a Center with
     // panels, a split with panels, an Axis other than Horizontal or
-    // Vertical, or a floating group with Children.
+    // Vertical, or a Center in a floating window.
     ErrBadLayout = errors.New("dock: bad layout")
     // ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
     // or MaxFloats.
@@ -124,7 +124,7 @@ var (
 
 Dock lays out Panels in tab groups and splits around an optional center widget, and lets the user move them. Make one with New; use it from the UI goroutine.
 
-A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A tinted area shows where it goes. Every move is also a command in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center.
+A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A floating window takes drops in the same way, so it can hold splits. A tinted area shows where it goes. Moves are also commands in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center.
 
 ```go
 type Dock struct {
@@ -290,7 +290,7 @@ Event handles F6, Shift\+F6 and the group menu keys (widget.Widget).
 func (d *Dock) Float(id string) bool
 ```
 
-Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
+Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. A panel that shares a floating window with others moves out of it into its own. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
 
 <details><summary>Example</summary>
 <p>
@@ -355,7 +355,7 @@ Measure takes the room it is given (widget.Widget).
 func (d *Dock) Move(id, next string, side Side) bool
 ```
 
-Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. It reports whether the panel moved.
+Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. next may be in a floating window: the panel then moves into that window. It reports whether the panel moved.
 
 <a name="Dock.Paint"></a>
 ### func (\*Dock) Paint
@@ -400,7 +400,7 @@ ResetLayout goes back to the default layout New was given.
 func (d *Dock) SetLayout(l Layout) error
 ```
 
-SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels, a floating group with splits), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
+SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels or in a floating window), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
 
 <a name="Dock.SetTitle"></a>
 ### func (\*Dock) SetTitle
@@ -432,12 +432,15 @@ Shown reports whether panel id is open: docked or floating.
 <a name="Float"></a>
 ## type Float
 
-Float is one floating window of a Layout: one tab group and its window.
+Float is one floating window of a Layout: its areas and its window.
 
 ```go
 type Float struct {
-    // Group is the window's tab group: a Node with Panels and no
-    // Children.
+    // Group is what the window holds: a tab group (a Node with Panels
+    // and no Children), or a split with Children, as Layout.Root is,
+    // but without a Center. Splits in a floating window are
+    // Experimental and new in 0.6: a Dock of radgo 0.5 or earlier
+    // refuses a Layout that has one with ErrBadLayout.
     Group Node `toml:"group" json:"group"`
     // Window is the window's size, and its position where the platform
     // tells (widget.SavedWindow); Maximized and Fullscreen are ignored.

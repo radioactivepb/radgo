@@ -54,11 +54,15 @@ func checkModel(t *testing.T, m *model) {
 		}
 	}
 	w(m.root, nil)
+	docked := centers
 	for _, f := range m.floats {
-		if f.group.float != f || len(f.group.panels) == 0 {
+		if m.floatOf(f.root) != f || len(panelsIn(f.root)) == 0 || f.root.size != 0 || f.root.fill {
 			t.Fatalf("bad float in %s", str(m))
 		}
-		w(f.group, nil)
+		w(f.root, nil)
+	}
+	if centers != docked {
+		t.Fatalf("a center floats in %s", str(m))
 	}
 	if want := map[bool]int{true: 1, false: 0}[m.center]; centers != want {
 		t.Fatalf("%d centers in %s", centers, str(m))
@@ -88,6 +92,10 @@ func fuzzSeeds(f *testing.F) {
 		{},
 		{Root: Node{Axis: widget.Horizontal, Children: []Node{{Panels: []string{"a", "b"}, Selected: "b", Size: 200}, {Center: true, Fill: true}, {Axis: widget.Vertical, Children: []Node{{Panels: []string{"c"}}, {Panels: []string{"d"}}}}}}},
 		{Root: Node{Center: true}, Floating: []Float{{Group: Node{Panels: []string{"e", "a"}}, Window: widget.SavedWindow{Width: 300, Height: 200}}}, Closed: []string{"b"}},
+		{Root: Node{Center: true}, Floating: []Float{{Group: Node{Axis: widget.Vertical, Children: []Node{
+			{Panels: []string{"a"}, Size: 1, Fill: true},
+			{Children: []Node{{Panels: []string{"b", "c"}, Selected: "c"}, {Panels: []string{"d"}, Size: 90}}},
+		}}}}},
 	} {
 		b, err := toml.Marshal(l)
 		if err != nil {
@@ -156,7 +164,7 @@ func FuzzMoves(f *testing.F) {
 			id := ids5[int(ops[i+1])%5]
 			next := ids5[int(ops[i+2])%5]
 			side := Side(ops[i+2] / 5 % 5)
-			switch ops[i] % 8 {
+			switch ops[i] % 10 {
 			case 0:
 				m.move(id, next, side)
 			case 1:
@@ -178,6 +186,14 @@ func FuzzMoves(f *testing.F) {
 			case 7:
 				if c := m.centerNode(); c != nil {
 					m.drop([]string{id}, id, target{group: c, side: side})
+				}
+			case 8:
+				if f := m.floatOf(m.group(next)); f != nil {
+					m.drop([]string{id}, id, target{float: f, side: side})
+				}
+			case 9:
+				if f := m.floatOf(m.group(next)); f != nil && side != Tab {
+					m.drop([]string{id}, id, target{group: m.group(next), side: side})
 				}
 			}
 			checkModel(t, m)

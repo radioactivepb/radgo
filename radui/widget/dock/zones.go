@@ -2,6 +2,7 @@ package dock
 
 import (
 	"fmt"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -43,25 +44,47 @@ type zone struct {
 	rect gfx.Rect
 }
 
+// surface is where panels can be dropped: the dock, or a floating
+// window's content.
+type surface struct {
+	d     *Dock
+	w     widget.Widget // gives the coordinates
+	root  *node         // the areas shown
+	float *floatWin     // nil for the dock
+}
+
 // zoneAt returns where panels ids dropped at pos (the dock's
 // coordinates) go; ok is false where they cannot go.
-func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
-	b := d.Bounds()
-	rtl := d.Direction() == widget.DirRTL
+func (d *Dock) zoneAt(pos gfx.Point, ids []string) (zone, bool) {
+	return surface{d: d, w: d, root: d.m.root}.zoneAt(pos, ids)
+}
+
+// zoneAt returns where panels ids dropped at pos (s.w's coordinates)
+// go; ok is false where they cannot go.
+func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
+	d := s.d
+	b := s.w.WidgetBase().Bounds()
+	rtl := s.w.WidgetBase().Direction() == widget.DirRTL
 	physical := func(left bool) Side { // Start is the left in a left-to-right layout
 		if left != rtl {
 			return Start
 		}
 		return End
 	}
-	strip := func(r gfx.Rect, s Side) gfx.Rect {
+	// strip is the part of r on side at that a new group would take:
+	// in a floating window it gets one n-th, in the dock at most
+	// DefaultSize.
+	strip := func(r gfx.Rect, at Side, n int) gfx.Rect {
 		w := min(float64(DefaultSize), r.W/3)
 		h := min(float64(DefaultSize), r.H/3)
-		left := (s == Start) != rtl
+		if s.float != nil {
+			w, h = r.W/float64(n), r.H/float64(n)
+		}
+		left := (at == Start) != rtl
 		switch {
-		case s == Top:
+		case at == Top:
 			return gfx.Rect{X: r.X, Y: r.Y, W: r.W, H: h}
-		case s == Bottom:
+		case at == Bottom:
 			return gfx.Rect{X: r.X, Y: r.Y + r.H - h, W: r.W, H: h}
 		case left:
 			return gfx.Rect{X: r.X, Y: r.Y, W: w, H: r.H}
@@ -71,7 +94,7 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	// A group, or the center.
 	var hit *node
 	var r gfx.Rect
-	walk(d.m.root, func(n *node) bool {
+	walk(s.root, func(n *node) bool {
 		if !n.leaf() {
 			return true
 		}
@@ -84,7 +107,7 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		if w == nil {
 			return true
 		}
-		wr := d.rectOf(w)
+		wr := rectIn(w, s.w)
 		if contains(wr, pos) {
 			hit, r = n, wr
 			return false
@@ -93,24 +116,43 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	})
 	// A tab strip, even along the dock's edge.
 	if g := d.groups[hit]; g != nil && hit != nil && pos.Y < r.Y+g.header() {
-		hr := d.rectOf(g.tabs)
+		hr := rectIn(g.tabs, s.w)
 		hr.H = max(hr.H, g.header())
 		i := g.gapAt(pos.X - hr.X)
 		x := hr.X + g.gapX(i)
 		return zone{target{group: hit, side: Tab, index: i}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
 	}
-	// The dock's edges.
+	// The edges of the dock, or of the floating window.
+	onEdge, side := true, Tab
 	switch {
 	case pos.X < edgeZone:
-		s := physical(true)
-		return zone{target{side: s}, strip(b, s)}, true
+		side = physical(true)
 	case pos.X >= b.W-edgeZone:
-		s := physical(false)
-		return zone{target{side: s}, strip(b, s)}, true
+		side = physical(false)
 	case pos.Y < edgeZone:
-		return zone{target{side: Top}, strip(b, Top)}, true
+		side = Top
 	case pos.Y >= b.H-edgeZone:
-		return zone{target{side: Bottom}, strip(b, Bottom)}, true
+		side = Bottom
+	default:
+		onEdge = false
+	}
+	// A floating window's edge is no drop zone when it holds nothing
+	// but what is dragged.
+	if onEdge && s.float != nil && !slices.ContainsFunc(panelsIn(s.root), func(id string) bool { return !contains1(ids, id) }) {
+		onEdge = false
+	}
+	if onEdge {
+		n := 2
+		if !s.root.leaf() && s.root.axis == side.axis() {
+			// One more than the areas that stay.
+			n = 1
+			for _, k := range s.root.kids {
+				if slices.ContainsFunc(panelsIn(k), func(id string) bool { return !contains1(ids, id) }) {
+					n++
+				}
+			}
+		}
+		return zone{target{float: s.float, side: side}, strip(b, side, n)}, true
 	}
 	if hit == nil {
 		return zone{}, false
@@ -128,12 +170,12 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		if own {
 			return zone{}, false // beside itself
 		}
-		s := nearest(fx, fy, physical)
-		return zone{target{group: hit, side: s}, strip(r, s)}, true
+		at := nearest(fx, fy, physical)
+		return zone{target{group: hit, side: at}, strip(r, at, 2)}, true
 	}
 	// The center: its sides only.
-	s := nearest((pos.X-r.X)/r.W, (pos.Y-r.Y)/r.H, physical)
-	return zone{target{group: hit, side: s}, strip(r, s)}, true
+	at := nearest((pos.X-r.X)/r.W, (pos.Y-r.Y)/r.H, physical)
+	return zone{target{group: hit, side: at}, strip(r, at, 2)}, true
 }
 
 // nearest returns the side of a box whose edge is nearest to the point
@@ -158,9 +200,9 @@ func contains(r gfx.Rect, p gfx.Point) bool {
 
 func contains1(s []string, v string) bool { return indexOf(s, v) >= 0 }
 
-// rectOf returns w's rectangle in the dock's coordinates.
-func (d *Dock) rectOf(w widget.Widget) gfx.Rect {
-	wr, dr := w.WidgetBase().WindowRect(), d.WindowRect()
+// rectIn returns w's rectangle in base's coordinates.
+func rectIn(w, base widget.Widget) gfx.Rect {
+	wr, dr := w.WidgetBase().WindowRect(), base.WidgetBase().WindowRect()
 	return gfx.Rect{X: wr.X - dr.X, Y: wr.Y - dr.Y, W: wr.W, H: wr.H}
 }
 
@@ -232,6 +274,11 @@ func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	if !ok {
 		return
 	}
+	d.dropped(it, z)
+}
+
+// dropped moves the panels of a drag to zone z, telling the app.
+func (d *Dock) dropped(it *dragItems, z zone) {
 	title := ""
 	if p := d.panels[it.sel]; p != nil {
 		title = p.Title

@@ -43,8 +43,9 @@ type Panel struct {
 // (a tab, at the gap under the pointer), onto a group's body (its middle
 // adds a tab, its outer quarters split that side), onto the center's
 // sides, or to within 16 logical pixels of the dock's edge (a new group
-// along that whole edge). A tinted area shows where it goes. Every move
-// is also a command in the group's menu (the "⋯" button at the end of
+// along that whole edge). A floating window takes drops in the same
+// way, so it can hold splits. A tinted area shows where it goes. Moves
+// are also commands in the group's menu (the "⋯" button at the end of
 // its header, also Shift+F10 or the Menu key on a tab), and F6 and
 // Shift+F6 move the focus between the groups and the center.
 type Dock struct {
@@ -151,7 +152,7 @@ func (d *Dock) Layout() Layout {
 
 // SetLayout restores l. On error nothing changes: ErrBadLayout for a
 // layout it refuses (a Version above LayoutVersion, two centers, a
-// center with panels, a floating group with splits), ErrTooLarge for
+// center with panels or in a floating window), ErrTooLarge for
 // one over the limits. Unknown panel IDs are dropped, the first of a
 // repeated one kept, bad sizes reset, and panels l does not name go
 // where the default layout puts them.
@@ -187,9 +188,17 @@ func (d *Dock) Show(id string) bool {
 	if d.m.show(id) {
 		d.rebuild()
 	}
-	if g := d.m.group(id); g != nil && g.sel != id {
-		g.sel = id
-		d.rebuild()
+	if g := d.m.group(id); g != nil {
+		if f := d.m.floatOf(g); f != nil {
+			f.active = id
+			if fv := d.floats[f]; fv != nil {
+				fv.setTitle(d)
+			}
+		}
+		if g.sel != id {
+			g.sel = id
+			d.rebuild()
+		}
 	}
 	return true
 }
@@ -207,7 +216,8 @@ func (d *Dock) Close(id string) bool {
 
 // Move puts panel id beside panel next's group (side Start, End, Top or
 // Bottom), or into it as the tab after next (Tab); with next "" it goes
-// along the dock's edge on side. It reports whether the panel moved.
+// along the dock's edge on side. next may be in a floating window: the
+// panel then moves into that window. It reports whether the panel moved.
 func (d *Dock) Move(id, next string, side Side) bool {
 	d.syncSizes()
 	if !d.m.move(id, next, side) {
@@ -273,33 +283,58 @@ func (d *Dock) syncSizes() {
 	}
 }
 
-// rebuild makes the widgets for the model's tree again: Panes for the
+// keptFocus is the focus of a window before a rebuild: the dock's, or
+// a floating one's.
+type keptFocus struct {
+	r        *widget.Root
+	focus    widget.Widget
+	headerOf string // the panel whose group's header had it, or ""
+}
+
+// keepFocus records the focus of the window with Root r.
+func (d *Dock) keepFocus(r *widget.Root) keptFocus {
+	k := keptFocus{r: r}
+	if r != nil {
+		k.focus = r.Focus()
+		if g := d.focusedGroup(r); g != nil {
+			k.headerOf = g.n.sel
+		}
+	}
+	return k
+}
+
+// restoreFocus puts a window's focus back after a rebuild took it: on a
+// widget that is in the window's new tree too (a panel's content, the
+// center), or on the header of the group that now holds the panel whose
+// header had it.
+func (d *Dock) restoreFocus(k keptFocus) {
+	r := k.r
+	if r == nil || k.focus == nil || r.Focus() != nil {
+		return
+	}
+	if k.headerOf != "" {
+		if g := d.groups[d.m.group(k.headerOf)]; g != nil && g.Root() == r {
+			r.SetFocus(g.tabs)
+			return
+		}
+	}
+	if k.focus.WidgetBase().Root() == r {
+		r.SetFocus(k.focus)
+	}
+}
+
+// rebuild makes the widgets for the model's trees again: Panes for the
 // splits, a groupView for each group, and the center.
 func (d *Dock) rebuild() {
-	// The focus survives: on a widget that is in the new tree too (a
-	// panel's content, the center), or on the header of the group that
-	// now holds the panel whose header had it.
-	r := d.Root()
-	var focus widget.Widget
-	headerOf := ""
-	if r != nil {
-		focus = r.Focus()
-		if g := d.focusedGroup(); g != nil {
-			headerOf = g.n.sel
+	kept := []keptFocus{d.keepFocus(d.Root())}
+	for _, fv := range d.floats {
+		if fv.root != nil {
+			kept = append(kept, d.keepFocus(fv.root))
 		}
 	}
 	defer func() {
-		if r == nil || focus == nil || r.Focus() != nil {
-			return
-		}
-		if headerOf != "" {
-			if g := d.groups[d.m.group(headerOf)]; g != nil && g.Root() == r {
-				r.SetFocus(g.tabs)
-				return
-			}
-		}
-		if focus.WidgetBase().Root() == r {
-			r.SetFocus(focus)
+		for _, k := range kept {
+			d.restoreFocus(k)
 		}
 	}()
 	d.dockNoFloat()
@@ -383,9 +418,9 @@ func (d *Dock) Event(e widget.Event) bool {
 	mods := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	switch {
 	case k.Key == window.KeyF6 && (mods == 0 || mods == window.ModShift):
-		return d.cycleFocus(mods == window.ModShift)
+		return d.cycleFocus(d.Root(), d.m.root, mods == window.ModShift)
 	case k.Key == window.KeyMenu && mods == 0, k.Key == window.KeyF10 && mods == window.ModShift:
-		if g := d.focusedGroup(); g != nil {
+		if g := d.focusedGroup(d.Root()); g != nil {
 			g.openMenu()
 			return true
 		}
@@ -397,11 +432,12 @@ func (d *Dock) Event(e widget.Event) bool {
 // area, and the one F6 focuses.
 type area struct{ in, to widget.Widget }
 
-// areas returns the stops of F6 in tree order: each group (its tab bar
-// takes the focus), and the center when it can take the focus.
-func (d *Dock) areas() []area {
+// areas returns the stops of F6 under root in tree order: each group
+// (its tab bar takes the focus), and the center when it can take the
+// focus.
+func (d *Dock) areas(root *node) []area {
 	var out []area
-	walk(d.m.root, func(n *node) bool {
+	walk(root, func(n *node) bool {
 		switch {
 		case !n.leaf():
 		case n.center:
@@ -418,10 +454,10 @@ func (d *Dock) areas() []area {
 	return out
 }
 
-// cycleFocus moves the focus to the next (or previous) area.
-func (d *Dock) cycleFocus(back bool) bool {
-	r := d.Root()
-	as := d.areas()
+// cycleFocus moves the focus of window r to the next (or previous) area
+// under root.
+func (d *Dock) cycleFocus(r *widget.Root, root *node, back bool) bool {
+	as := d.areas(root)
 	if r == nil || len(as) == 0 {
 		return false
 	}
@@ -471,9 +507,9 @@ func isIn(w, a widget.Widget) bool {
 	return false
 }
 
-// focusedGroup returns the group whose header holds the focus, or nil.
-func (d *Dock) focusedGroup() *groupView {
-	r := d.Root()
+// focusedGroup returns the group whose header holds the focus of window
+// r, or nil.
+func (d *Dock) focusedGroup(r *widget.Root) *groupView {
 	if r == nil || r.Focus() == nil {
 		return nil
 	}
@@ -516,12 +552,53 @@ func sideName(s Side) string {
 	return "a tab"
 }
 
-// moveToEdge moves panel id along the dock's edge on side, from the
-// group menu.
+// moveToEdge moves panel id to side, from the group menu: in a floating
+// window that holds other panels too, along that window's edge; else
+// along the dock's edge (which docks a floating panel).
 func (d *Dock) moveToEdge(id string, side Side) {
 	p := d.panels[id]
 	if p == nil {
 		return
 	}
-	d.userMove(func() bool { return d.m.move(id, "", side) }, fmt.Sprintf(d.str("%s moved to %s"), p.Title, sideName(side)))
+	d.userMove(func() bool {
+		if f := d.m.floatOf(d.m.group(id)); f != nil && len(panelsIn(f.root)) > 1 {
+			return d.m.drop([]string{id}, id, target{float: f, side: side})
+		}
+		return d.m.move(id, "", side)
+	}, fmt.Sprintf(d.str("%s moved to %s"), p.Title, sideName(side)))
+}
+
+// windowItem returns the group menu's item that moves panel id into
+// another floating window, as a tab: the way there without dragging.
+func (d *Dock) windowItem(id string) []*widget.MenuItem {
+	if !d.canFloat([]string{id}) {
+		return nil
+	}
+	own := d.m.floatOf(d.m.group(id))
+	var sub []*widget.MenuItem
+	for _, f := range d.m.floats {
+		if f == own {
+			continue
+		}
+		to := f.title()
+		p := d.panels[to]
+		if p == nil {
+			continue
+		}
+		sub = append(sub, &widget.MenuItem{Label: p.Title, Action: func() { d.moveToWindow(id, to) }})
+	}
+	if len(sub) == 0 {
+		return nil
+	}
+	return []*widget.MenuItem{{Label: d.str("Move to Window"), Submenu: sub}}
+}
+
+// moveToWindow moves panel id into panel next's group, from the group
+// menu.
+func (d *Dock) moveToWindow(id, next string) {
+	p := d.panels[id]
+	if p == nil {
+		return
+	}
+	d.userMove(func() bool { return d.m.move(id, next, Tab) }, fmt.Sprintf(d.str("%s moved"), p.Title))
 }

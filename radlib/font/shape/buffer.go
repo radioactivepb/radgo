@@ -1,5 +1,7 @@
 package shape
 
+import "git.radon.win/radon/radgo/radlib/font/internal/ignorable"
+
 // Unicode property bits kept per glyph (HarfBuzz's unicode_props).
 const (
 	upropsGenCat       = 0x001F
@@ -82,6 +84,7 @@ type buffer struct {
 	serial      uint32
 	maxOps      int
 	maxLen      int
+	overLen     int // the length that went past maxLen; 0 when none did
 	successful  bool
 	randomState uint32
 
@@ -202,6 +205,7 @@ func (b *buffer) copyGlyph() {
 func (b *buffer) checkLen() {
 	if len(b.out) > b.maxLen {
 		b.successful = false
+		b.overLen = max(b.overLen, len(b.out))
 	}
 }
 
@@ -630,7 +634,7 @@ func (b *buffer) setUnicodeProps(g *glyphInfo) {
 	props := uint16(gc)
 	if u >= 0x80 {
 		b.scratch |= scratchHasNonASCII
-		if isDefaultIgnorable(u) {
+		if ignorable.Default(u) {
 			b.scratch |= scratchHasDefaultIgnorables
 			props |= upropsIgnorable
 			switch {

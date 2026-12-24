@@ -23,9 +23,11 @@ Two things that an app draws itself can differ. Text on a canvas that the app de
 
 ### What it needs
 
-Nothing is linked in or shipped with the app, which remains one static file. The system's Vulkan driver is written in C and runs in a process of its own, a helper of a few hundred bytes of machine code that the app starts through the system's program loader. The two share memory. If a driver crashes, the helper dies and the window goes on with the CPU renderer. The helper ends when the last window closes, or with the app. It protects from drivers that crash or hang, not from hostile ones: it runs with the rights of the user, as the app does.
+Nothing is linked in or shipped with the app, which remains one static file. The system's Vulkan driver is written in C and runs in a process of its own, a helper of a few hundred bytes of machine code that the app starts through the system's program loader. The two share memory. If a driver crashes, the helper dies and the window goes on with the CPU renderer. After some seconds it goes back to the card by itself, unless that is lost again and again in a short time. The helper ends when the last window closes, or with the app. It protects from drivers that crash or hang, not from hostile ones: it runs with the rights of the user, as the app does.
 
 The card is opened in the background when the first window appears, so an app starts as fast as without it; the CPU renderer draws until then.
+
+### Status
 
 Experimental: new in 0.5.
 

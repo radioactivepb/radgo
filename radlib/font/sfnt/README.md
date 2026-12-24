@@ -547,7 +547,7 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error)
 
 SubsetInstance is SubsetRenumbered for the instance f of a variable font (see Instance): the result is a static TrueType font whose glyph i draws order[i] as f does, with f's advance. Composite glyphs are written as plain outlines, so no glyphs are appended, and the hinting programs are left out. A glyph that cannot be read draws nothing. The result has no name table (San Francisco's has 50 kB), and OS/2 and hhea stay the default instance's.
 
-It returns an error wrapping ErrUnsupported for a font without TrueType outlines.
+It returns an error wrapping ErrUnsupported for a font without TrueType outlines. It returns one wrapping ErrMalformed, as SubsetRenumbered does, when order is empty, has more than 65,535 glyphs or names a glyph the font does not have (that error also wraps ErrNoGlyph), when the head or hhea table is missing or short, and when the outlines would take more than 128 MiB.
 
 Experimental: new in 0.5.
 

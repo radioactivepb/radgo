@@ -32,8 +32,8 @@ Grapheme clusters and character widths come from unicode/segment and unicode/wid
 Everything Write receives is untrusted: a program on another machine (over ssh) controls it. Write must not panic on it, and what it keeps is bounded:
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
-- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (the largest image payload in base64; more when Options.MaxImageBytes is over 64 MiB), is dropped whole. The parser lets go of a big string's buffer once the string ends.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long.
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times and a sixel twice. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
@@ -687,7 +687,10 @@ type Options struct {
     // at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
     // is refused before it is decoded. Up to this limit a small
     // compressed file can ask for all of it, and decoding can take four
-    // times the image's size for a moment. Zero or negative means
+    // times the image's size for a moment. A PNG sent in the output
+    // itself may take 64 MiB, and sixel text 85 MiB, however large the
+    // budget is; a program can send a larger PNG as a file (t=f, see
+    // FileMedia), without zlib around it. Zero or negative means
     // DefaultMaxImageBytes (there is no "no limit" setting, unlike the
     // MaxSize fields of other packages).
     MaxImageBytes int
@@ -697,7 +700,11 @@ type Options struct {
     // default, refuses them: a program on another machine (over ssh) could
     // otherwise make the terminal read this machine's files. Only regular
     // files outside /proc, /sys and /dev are ever read, without following
-    // a symlink after it was checked. SetFileMedia changes it later.
+    // a symlink after it was checked. As the protocol asks, a shared
+    // memory object is removed once its image is decoded, but only if it
+    // belongs to the user and is exactly as large as the image, or filled
+    // with zeros to a whole page. Output that knows an object's name can
+    // still have it removed. SetFileMedia changes it later.
     FileMedia bool
 
     // Version is the answer to XTVERSION (CSI > q), conventionally a name
@@ -847,6 +854,12 @@ type PromptMark struct {
     Ran     bool // a command ran (133 C)
     Exit    int
     HasExit bool
+    // Out is where the command's output starts (the 133 C mark), also
+    // when it starts with blank lines. Without Ran, Out.Line is -1; it is
+    // below FirstLine if that row is no longer in the history.
+    //
+    // Experimental: new in 0.6.
+    Out Pos
 }
 ```
 

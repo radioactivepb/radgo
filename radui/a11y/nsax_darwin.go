@@ -730,6 +730,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
+	if documentList(w.tree, n) {
+		p.subrole = "AXContentList"
+	}
 	rowCell := false // a cell of a row, not of a calendar
 	switch {
 	case table:
@@ -991,9 +994,6 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	}
 	var static bool
 	p.role, p.subrole, static = axRole(n)
-	if documentList(w.tree, n) {
-		p.subrole = "AXContentList"
-	}
 	checked := func() {
 		p.valueKind = valNumber
 		switch {

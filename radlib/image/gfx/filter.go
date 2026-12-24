@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 )
 
 // Filter is a chain of filter functions applied in order, as in CSS's
@@ -50,7 +50,7 @@ func matrixFunc(m [20]float64) FilterFunc { return FilterFunc{kind: filterMatrix
 // Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 func Blur(sigma float64) FilterFunc {
 	s, ok := amount(sigma, 0, MaxBlurSigma)
-	if !ok || s == 0 {
+	if !ok || s*s == 0 { // too small to be a blur
 		return FilterFunc{}
 	}
 	return FilterFunc{kind: filterBlur, sigma: s}
@@ -175,7 +175,11 @@ func DropShadow(offset Point, blur float64, c Color) FilterFunc {
 		return FilterFunc{}
 	}
 	off := Point{max(-MaxFilterReach, min(offset.X, MaxFilterReach)), max(-MaxFilterReach, min(offset.Y, MaxFilterReach))}
-	return FilterFunc{kind: filterShadow, sigma: b / 2, offset: off, color: c}
+	sigma := b / 2
+	if sigma*sigma == 0 {
+		sigma = 0
+	}
+	return FilterFunc{kind: filterShadow, sigma: sigma, offset: off, color: c}
 }
 
 // reach is how far, in device pixels, the filter can move content.
@@ -201,7 +205,7 @@ func (f Filter) reach() int {
 type FilterStep struct {
 	Matrix *[20]float64 // as for ColorMatrix, or nil
 	Sigma  float64      // of a blur or a shadow
-	Pad    int          // how far that blur spreads
+	Pad    int          // the mirrored border that BackdropFilter adds for that blur
 	Shadow bool
 	Offset image.Point // of the shadow, in whole pixels
 	Color  Color       // of the shadow

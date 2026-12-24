@@ -35,3 +35,16 @@ func TestNew(t *testing.T) {
 		t.Fatalf("sigma not capped: pad %d", p.Pad)
 	}
 }
+
+// Squares of tiny sigmas are zero, which would make weights of 0/0.
+func TestTiny(t *testing.T) {
+	for _, sigma := range []float64{1e-200, 1e-170, 5e-324} {
+		if p, ok := New(sigma); ok {
+			t.Errorf("sigma %v: a plan %+v", sigma, p)
+		}
+	}
+	p, ok := New(1e-150)
+	if !ok || p.Kernel[p.Pad] != 1 {
+		t.Errorf("sigma 1e-150: %+v", p)
+	}
+}

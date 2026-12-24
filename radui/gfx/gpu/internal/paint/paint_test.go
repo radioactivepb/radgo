@@ -23,17 +23,25 @@ import (
 // RADUI_GPU_TEST is as in the tests of package vulkan.
 var need = os.Getenv("RADUI_GPU_TEST")
 
+// validate turns on the validation layers, if they are installed, for this
+// and all later devices: once, so that tests can run in parallel.
+var validate = sync.OnceFunc(func() {
+	b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
+	if err != nil {
+		return
+	}
+	os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
+	if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
+		os.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+	} else {
+		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
+	}
+})
+
 func open(t testing.TB) device.Device {
 	t.Helper()
-	if tt, ok := t.(*testing.T); ok {
-		if b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-			if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
-				tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
-			} else {
-				tt.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
-			}
-		}
+	if _, ok := t.(*testing.T); ok {
+		validate()
 	}
 	o := vulkan.Options{Software: true}
 	if need != "need" {
@@ -213,6 +221,7 @@ func TestRandom(t *testing.T) {
 func TestRandomEffects(t *testing.T) {
 	const w, h, limit = 200, 150, 4
 	d := open(t)
+	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -232,7 +241,7 @@ func TestRandomEffects(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
-	if bad > total/1000 {
+	if bad > total/20000 {
 		t.Error("too many")
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 )
 
 func TestFilterColorFunctions(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
@@ -73,7 +74,7 @@ func (c *Canvas) effect(box image.Rectangle, s source, under device.Texture, pas
 		bits |= alphaBit
 	}
 	w := append(c.words[:0], pass, bits)
-	w = appendPoint(w, box.Min, s.domain.Min, s.domain.Max, s.in.box.Min, s.in.box.Max, s.in.box.Min, s.shift)
+	w = appendPoint(w, box.Min, s.domain.Min, s.domain.Max, s.in.box.Min, s.in.box.Max, s.shift)
 	w = append(append(w, uint32(s.pad)), more...)
 	c.words = w
 	at := device.Add(&c.f.Paints, w...)
@@ -84,7 +85,7 @@ func (c *Canvas) effect(box image.Rectangle, s source, under device.Texture, pas
 	d.Textures[device.Image], d.Textures[device.Below] = s.in.texture, under
 	p.Draws = append(p.Draws, d)
 	c.pass = nil // nothing else goes into this one
-	return target{x, box, true}, true
+	return target{texture: x, box: box, filled: true}, true
 }
 
 // gather averages blocks of f x f pixels, the first of which begins at
@@ -125,7 +126,7 @@ func (c *Canvas) enlarge(box image.Rectangle, s source, f int, anchor image.Poin
 	}
 	more := appendPoint([]uint32{uint32(f)}, anchor)
 	more = append(more, fin.colour)
-	more = appendPoint(more, fin.under.box.Min, fin.under.box.Max, fin.under.box.Min)
+	more = appendPoint(more, fin.under.box.Min, fin.under.box.Max)
 	return c.effect(box, s, fin.under.texture, enlargePass, bits, more)
 }
 
@@ -138,8 +139,9 @@ func (c *Canvas) matrices(box image.Rectangle, s source, steps []gfx.FilterStep)
 			bits = 0
 		}
 		for _, v := range x.Matrix {
-			// float32 must not make infinities of huge entries, whose
-			// results are clamped anyway.
+			// float32 must not make infinities of huge entries. Results
+			// are clamped, so only where huge terms should cancel out
+			// does this come out other than on a Surface.
 			const most = 1e12
 			more = append(more, math.Float32bits(float32(max(-most, min(v, most)))))
 		}
@@ -147,15 +149,54 @@ func (c *Canvas) matrices(box image.Rectangle, s source, steps []gfx.FilterStep)
 	return c.effect(box, s, nil, matrixPass, bits, more)
 }
 
-// support returns how far a blur of sigma reads from a pixel. For a blur
-// that averages blocks first this is a little more than gfx's padding.
+// support returns how far a blur of sigma reads from a pixel.
 func support(sigma float64) int {
-	f, k := gfx.BlurKernel(sigma)
-	r := len(k) / 2
+	f, k := blurcore.Kernel(sigma, false)
+	return reach(f, k)
+}
+
+// reach is support for weights on blocks of f x f pixels: a pixel of a
+// blur that averages blocks first samples two, which take in whole ones.
+func reach(f int, weights []float32) int {
+	r := len(weights) / 2
 	if f > 1 {
 		r = (r + 2) * f
 	}
 	return r
+}
+
+// farthest returns how far from where they show the steps read.
+func farthest(steps []gfx.FilterStep) int {
+	far := 0
+	for _, x := range steps {
+		if x.Matrix == nil {
+			far += support(x.Sigma)
+		}
+		if x.Shadow {
+			far += max(x.Offset.X, -x.Offset.X, x.Offset.Y, -x.Offset.Y)
+		}
+	}
+	return far
+}
+
+// reached returns around what the steps can make something of a layer on
+// which only r has been drawn. It reports false if one of them makes
+// something of nothing.
+func reached(steps []gfx.FilterStep, r image.Rectangle) (image.Rectangle, bool) {
+	for _, x := range steps {
+		switch {
+		case x.Matrix != nil:
+			if x.Matrix[19] > 0 {
+				return r, false
+			}
+		case r.Empty():
+		case x.Shadow:
+			r = r.Union(r.Add(x.Offset).Inset(-support(x.Sigma)))
+		default:
+			r = r.Inset(-support(x.Sigma))
+		}
+	}
+	return r, true
 }
 
 func floorDiv(a, b int) int {
@@ -164,6 +205,14 @@ func floorDiv(a, b int) int {
 		q--
 	}
 	return q
+}
+
+// cells returns the blocks of f x f pixels, counted from pixel 0, that
+// scaling back up samples for the pixels of r.
+func cells(r image.Rectangle, f int) image.Rectangle {
+	first := func(x int) int { return floorDiv(2*x+1-f, 2*f) }
+	n := min(f, 2) // at full size a pixel is its block
+	return image.Rect(first(r.Min.X), first(r.Min.Y), first(r.Max.X-1)+n, first(r.Max.Y-1)+n)
 }
 
 // some keeps a box that nothing is in from having no pixels.
@@ -175,11 +224,11 @@ func some(r image.Rectangle, at image.Point) image.Rectangle {
 }
 
 // blurred returns box of s, blurred with a Gaussian of standard deviation
-// sigma as gfx's blurPix does it, and then finished. anchor is a corner of
-// the blocks that large blurs average first. It must not move with the
+// sigma about as gfx's blurPix does it, and then finished. anchor is a corner
+// of the blocks that large blurs average first. It must not move with the
 // clip, so that a part that is repainted gets the same pixels.
 func (c *Canvas) blurred(box image.Rectangle, s source, sigma float64, anchor image.Point, end *finish) (target, bool) {
-	f, k := gfx.BlurKernel(sigma)
+	f, k := blurcore.Kernel(sigma, false)
 	r := len(k) / 2
 	across, down := image.Pt(1, 0), image.Pt(0, 1)
 	// What can be other than transparent.
@@ -210,24 +259,22 @@ func (c *Canvas) blurred(box image.Rectangle, s source, sigma float64, anchor im
 		defer c.release(&v)
 		return c.enlarge(box, sourceOf(v), 1, image.Point{}, end)
 	}
-	// The blocks that box samples, two in each direction, and those that
-	// can hold something.
-	first := func(x, a int) int { return floorDiv(2*(x-a)+1-f, 2*f) }
-	cells := image.Rect(first(box.Min.X, anchor.X), first(box.Min.Y, anchor.Y), first(box.Max.X-1, anchor.X)+2, first(box.Max.Y-1, anchor.Y)+2)
+	// The blocks that box samples, and those that can hold something.
+	blocks := cells(box.Sub(anchor), f)
 	full := image.Rect(floorDiv(foot.Min.X-anchor.X, f), floorDiv(foot.Min.Y-anchor.Y, f),
 		floorDiv(foot.Max.X-1-anchor.X, f)+1, floorDiv(foot.Max.Y-1-anchor.Y, f)+1)
-	wide := some(cells.Inset(-r).Intersect(full), cells.Min)
+	wide := some(blocks.Inset(-r).Intersect(full), blocks.Min)
 	small, ok := c.gather(wide, s, f, nil, image.Point{}, anchor)
 	if !ok {
 		return small, false
 	}
 	defer c.release(&small)
-	h, ok := c.gather(image.Rect(cells.Min.X, wide.Min.Y, cells.Max.X, wide.Max.Y), sourceOf(small), 1, k, across, image.Point{})
+	h, ok := c.gather(image.Rect(blocks.Min.X, wide.Min.Y, blocks.Max.X, wide.Max.Y), sourceOf(small), 1, k, across, image.Point{})
 	if !ok {
 		return h, false
 	}
 	defer c.release(&h)
-	v, ok := c.gather(cells, sourceOf(h), 1, k, down, image.Point{})
+	v, ok := c.gather(blocks, sourceOf(h), 1, k, down, image.Point{})
 	if !ok {
 		return v, false
 	}
@@ -331,80 +378,6 @@ func (s *shape) move(by image.Point) {
 		r.y, r.x0, r.x1 = r.y+int32(by.Y), r.x0+int32(by.X), r.x1+int32(by.X)
 	}
 	s.box = s.box.Add(by)
-}
-
-// maskSigma returns the sigma to blur a shadow's shape with. A Surface
-// blurs it at full size with three boxes, which come out a little narrower
-// than the Gaussian, while blurPix makes up for that when it averages
-// blocks first. So ask it for the boxes' width.
-func maskSigma(sigma float64) float64 {
-	d := math.Floor(sigma*3*math.Sqrt(2*math.Pi)/4 + 0.5)
-	boxes := math.Sqrt((d*d - 1) / 4)
-	if int(d)%2 == 0 {
-		boxes = math.Sqrt((3*d*d + 2*d - 2) / 12)
-	}
-	if f, _ := gfx.BlurKernel(boxes); f > 1 {
-		return boxes
-	}
-	return sigma
-}
-
-func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx.Color) {
-	if p == nil || p.Empty() || !finite(offset) || !c.ready() {
-		return
-	}
-	sigma, pad := 0.0, 0
-	if blur > 0 {
-		sigma = min(blur/2, gfx.MaxBlurSigma)
-		steps, _ := gfx.Filter{gfx.Blur(sigma)}.Steps()
-		sigma = maskSigma(sigma)
-		pad = max(steps[0].Pad, support(sigma))
-	}
-	// The shape is rasterized as far as it can reach the clip, in the
-	// same way under any clip, but for a shadow as wide as textures can
-	// be, which loses what is farther out.
-	by := image.Pt(whole(offset.X), whole(offset.Y))
-	visible := c.st.clip.Sub(by)
-	view := cut(visible.Inset(-pad), visible, c.p.dev.Info().MaxTexture)
-	s := &c.shape
-	s.reset()
-	if !c.ras.Runs(p, c.st.xf, gfx.DefaultTolerance, c.base.box.Sub(by).Inset(-pad), view, s.add) {
-		return
-	}
-	if col.A == 0 {
-		s.reset()
-	}
-	if s.box.Empty() {
-		c.fill(s, nil) // which clears in some modes
-		return
-	}
-	if sigma == 0 {
-		s.move(by)
-		c.fill(s, col)
-		return
-	}
-	// Its coverage in white, and that blurred and coloured.
-	cover := target{box: s.box}
-	defer c.release(&cover)
-	out := s.box.Add(by).Inset(-pad).Intersect(c.st.clip)
-	var res target
-	defer c.release(&res)
-	if !out.Empty() {
-		c.draw(&cover, s, brush{word: 0xffffffff}, device.Paint, device.Over)
-		c.pass = nil
-		if c.err != nil {
-			return
-		}
-		cover.box = cover.box.Add(by)
-		var ok bool
-		if res, ok = c.blurred(out, sourceOf(cover), sigma, image.Point{}, &finish{colour: premultiplied(col)}); !ok {
-			return
-		}
-	}
-	s.setRect(out)
-	c.compose(s, func(t *target, _ image.Rectangle) (brush, bool) {
-		return brush{flags: device.Blit, image: res.texture, at: t.box.Min.Sub(res.box.Min)}, true
-	})
 }
 
 func (c *Canvas) BackdropFilter(p *gfx.Path, f gfx.Filter) {

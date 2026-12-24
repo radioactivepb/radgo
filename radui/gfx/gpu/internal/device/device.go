@@ -143,6 +143,8 @@ const (
 	Conic  uint32 = 4 << 2
 	Sample uint32 = 5 << 2
 	Grid   uint32 = 6 << 2
+	// A colour, covered as far as a blurred shape in the image is.
+	Blurred uint32 = 7 << 2
 
 	// Layered scales the colour by the coverage and then by the opacity,
 	// not by their product: the two round differently.

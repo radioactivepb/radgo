@@ -21,7 +21,7 @@ bool within(ivec2 p, ivec2 from, ivec2 to) {
 // fetch.
 uint bits;
 int pad;
-ivec2 from, to, shift, heldFrom, heldTo, first;
+ivec2 from, to, shift, heldFrom, heldTo; // the texture's first is heldFrom
 
 // reflected brings i, which is at least -pad, into [0, n), repeating the
 // pixel at the edge.
@@ -42,22 +42,40 @@ uvec4 source(ivec2 q) {
 	}
 	q -= shift; // a shadow's offset
 	if (!within(q, heldFrom, heldTo)) return uvec4(0);
-	uvec4 c = fetch(image, q - first);
+	uvec4 c = fetch(image, q - heldFrom);
 	return (bits & alphaOnly) != 0 ? c.aaaa : c;
 }
 
 // gathered averages a block of pixels, or convolves a row or column of
 // them with the weights, which are whole numbers that add up to 1<<24.
 uvec4 gathered(uint p, ivec2 q) {
-	int f = number(p + 17), taps = number(p + 18);
+	int f = number(p + 15), taps = number(p + 16);
 	uvec4 sum = uvec4(0);
 	if (taps > 0) {
-		ivec2 dir = point(p + 19);
+		ivec2 dir = point(p + 17);
+		uint weight = p + 21;
 		q -= dir * (taps / 2);
-		for (int i = 0; i < taps; i++) sum += source(q + dir * i) * words[p + 23 + uint(i)];
+		// The taps from a to z fall on what is held, inside the domain, and
+		// need no checks. Only a mirrored edge has something beyond them.
+		ivec2 lo = max(from, heldFrom + shift), hi = min(to, heldTo + shift);
+		int a = 0, z = 0;
+		if (within(q * (1 - dir), lo * (1 - dir), hi * (1 - dir) + dir)) {
+			ivec2 near = (lo - q) * dir, far = (hi - q) * dir;
+			a = clamp(near.x + near.y, 0, taps);
+			z = clamp(far.x + far.y, a, taps);
+		}
+		ivec2 start = q - shift - heldFrom;
+		for (int i = a; i < z; i++) sum += fetch(image, start + dir * i) * words[weight + uint(i)];
+		if ((bits & mirrored) != 0) {
+			for (int i = 0; i < taps; i++) {
+				if (i == a) i = z;
+				if (i < taps) sum += source(q + dir * i) * words[weight + uint(i)];
+			}
+		}
+		if ((bits & alphaOnly) != 0) sum = sum.aaaa;
 		return sum + (1u << 23) >> 24;
 	}
-	q = point(p + 21) + q * f;
+	q = point(p + 19) + q * f;
 	for (int y = 0; y < f; y++)
 		for (int x = 0; x < f; x++) sum += source(q + ivec2(x, y));
 	uint n = uint(f * f);
@@ -68,8 +86,8 @@ uvec4 gathered(uint p, ivec2 q) {
 // weights, as blurPix does. Then it may colour a shadow and put the
 // input on it.
 uvec4 enlarged(uint p, ivec2 q) {
-	int f = number(p + 17);
-	ivec2 t = 2 * (q - point(p + 18)) + 1 - f;
+	int f = number(p + 15);
+	ivec2 t = 2 * (q - point(p + 16)) + 1 - f;
 	ivec2 i = (t + 65536 * f) / (2 * f) - 32768; // rounded down
 	uvec2 w = uvec2(t - 2 * f * i) * uint(128 / f);
 	uvec4 c;
@@ -81,10 +99,10 @@ uvec4 enlarged(uint p, ivec2 q) {
 		c = top * (256 - w.y) + bottom * w.y + 32768 >> 16;
 	}
 	if ((bits & tinted) == 0) return c;
-	uint colour = words[p + 20];
+	uint colour = words[p + 18];
 	c = scale(uvec4(colour >> 16, colour >> 8, colour, colour >> 24) & 255u, c.a);
-	if ((bits & overInput) != 0 && within(q, point(p + 21), point(p + 23))) {
-		uvec4 d = fetch(below, q - point(p + 25));
+	if ((bits & overInput) != 0 && within(q, point(p + 19), point(p + 21))) {
+		uvec4 d = fetch(below, q - point(p + 19));
 		c = d + scale(c, 255 - d.a);
 	}
 	return c;
@@ -100,11 +118,11 @@ uvec4 filtered(uint p, ivec2 q) {
 		float a = float(c.a) / 255;
 		v = vec4(vec3(c.rgb) / 255 / a, a);
 	}
-	int n = number(p + 17);
+	int n = number(p + 15);
 	for (int k = 0; k < n; k++) {
 		vec4 r;
 		for (int row = 0; row < 4; row++) {
-			uint m = p + 18 + uint(20 * k + 5 * row);
+			uint m = p + 16 + uint(20 * k + 5 * row);
 			float x = uintBitsToFloat(words[m]) * v.r + uintBitsToFloat(words[m + 1]) * v.g +
 				uintBitsToFloat(words[m + 2]) * v.b + uintBitsToFloat(words[m + 3]) * v.a + uintBitsToFloat(words[m + 4]);
 			r[row] = x > 0 ? min(x, 1) : 0;
@@ -120,8 +138,8 @@ void main() {
 	bits = words[p + 1];
 	from = point(p + 4), to = point(p + 6);
 	heldFrom = point(p + 8), heldTo = point(p + 10);
-	first = point(p + 12), shift = point(p + 14);
-	pad = number(p + 16);
+	shift = point(p + 12);
+	pad = number(p + 14);
 	uvec4 c;
 	switch (words[p]) {
 	case gather: c = gathered(p, q); break;

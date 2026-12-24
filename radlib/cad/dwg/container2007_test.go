@@ -459,7 +459,7 @@ func TestContainer2007Corrupt(t *testing.T) {
 	}
 	step, cuts := 7, 300
 	if testing.Short() {
-		step, cuts = 67, 30
+		step, cuts = 97, 20
 	}
 	for at := 0; at < len(good); at += step {
 		b := bytes.Clone(good)

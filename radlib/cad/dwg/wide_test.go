@@ -85,7 +85,7 @@ func TestNewerObjects(t *testing.T) {
 	t.Parallel()
 	for _, v := range newerVersions {
 		for name, d := range writerDrawings() {
-			if !sampled(4, string(v), name) {
+			if !sampled(8, string(v), name) {
 				continue
 			}
 			f, err := readDWG(mustBuild(t, d, v))

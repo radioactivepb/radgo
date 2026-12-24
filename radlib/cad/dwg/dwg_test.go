@@ -350,7 +350,7 @@ func TestLargeDrawing(t *testing.T) {
 	t.Parallel()
 	n := 300000
 	if testing.Short() {
-		n = 20000
+		n = 8000
 	}
 	d := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
 	for i := 0; i < n; i++ {

@@ -144,8 +144,8 @@ func main() {
 - [type Rasterizer](<#Rasterizer>)
   - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
   - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
-  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.Runs>)
-  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.StrokeRuns>)
+  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.Runs>)
+  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.StrokeRuns>)
 - [type Rect](<#Rect>)
   - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
   - [func (r Rect) Contains(p Point) bool](<#Rect.Contains>)
@@ -1235,7 +1235,7 @@ RasterizeClip is RasterizeMaskClip writing into dst, reusing dst and the Rasteri
 ### func (\*Rasterizer) Runs
 
 ```go
-func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
 ```
 
 Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as it is found instead of painting it. It is for canvases that paint elsewhere, such as on a GPU, and treat the inside of a shape and its edges differently.
@@ -1243,6 +1243,8 @@ Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as 
 m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels of the whole target and clip the part to paint, such as the damaged area. The coverages are exactly those with which a Surface that has these bounds fills p under this clip rectangle, so a pixel does not depend on clip. Under other bounds, and from RasterizeClip, it can differ by float rounding when p reaches out of them: by a level, or more for coordinates in the trillions. Without antialiasing a Surface fills the pixels with a coverage of 128 or more. There is no limit on the size of p; scratch memory grows with the width of its part inside bounds times the height of its part inside clip.
 
 Each call of f describes the pixels x0 to x1\-1 of row y. A nil cov means that p covers all of them fully; otherwise cov holds the coverage of each, from 1 to 254. Runs are as long as they can be and come top to bottom and left to right; pixels without coverage are left out. cov is valid only until f returns, and f must neither change it nor use z.
+
+The result is false if p has no area at all, not even outside of clip, such as a path of moves. A Surface then paints nothing, also in the blend modes that clear what a shape doesn't cover.
 
 Runs allocates nothing once z's buffers have grown.
 
@@ -1291,7 +1293,7 @@ func main() {
 ### func (\*Rasterizer) StrokeRuns
 
 ```go
-func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
 ```
 
 StrokeRuns is Runs for the outline that Surface.Stroke paints along p with style st. Unlike Runs it allocates, to build the outline.

@@ -27,8 +27,9 @@ type Painter struct {
 	size     int // of the pictures
 	spare    []spare
 	tables   map[uint64][]uint32
-	frames   int    // being drawn
-	clock    uint64 // counts frames
+	open     map[*Canvas]uint64 // the clock when each open frame began
+	dead     []device.Texture   // to be freed when no frame is open
+	clock    uint64             // counts frames
 }
 
 // Surface.Pix is open to everyone, so only the contents tell whether the
@@ -41,7 +42,7 @@ type pictureKey struct {
 type picture struct {
 	texture device.Texture
 	size    int
-	used    uint64  // clock
+	used    uint64  // clock; open frames that began later don't have it
 	by      *Canvas // whose frame uploads it and isn't submitted yet
 }
 
@@ -55,48 +56,87 @@ type spare struct {
 func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(),
-		pictures: map[pictureKey]*picture{}, tables: map[uint64][]uint32{},
+		pictures: map[pictureKey]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 	}
 }
 
-func (p *Painter) begin() {
+func (p *Painter) begin(c *Canvas) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.frames++
 	p.clock++
+	p.open[c] = p.clock
 }
 
 // end is the end of c's frame. ok means that it was submitted.
 func (p *Painter) end(c *Canvas, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.frames--
+	delete(p.open, c)
 	p.settle(c, ok)
-	if p.frames > 0 {
-		return // a frame may use what would go
+	if len(p.open) == 0 {
+		for _, t := range p.dead {
+			t.Free()
+		}
+		p.dead = nil
 	}
+	const frames = 60
+	p.freeSpares(p.clock - min(p.clock, frames))
+	if p.size > p.limit {
+		p.evict(p.limit * 3 / 4) // less, so that this doesn't happen in every frame
+	}
+}
+
+// unused returns the clock before which nothing was used by an open frame.
+func (p *Painter) unused() uint64 {
+	first := p.clock + 1
+	for _, k := range p.open {
+		first = min(first, k)
+	}
+	return first
+}
+
+// freeSpares frees the spare textures that weren't used since the clock
+// was at before.
+func (p *Painter) freeSpares(before uint64) {
+	before = min(before, p.unused())
 	p.spare = slices.DeleteFunc(p.spare, func(s spare) bool {
-		const frames = 60
-		if p.clock-s.used <= frames {
+		if s.used >= before {
 			return false
 		}
 		s.texture.Free()
 		return true
 	})
-	if p.size <= p.limit {
-		return
-	}
-	keys := make([]pictureKey, 0, len(p.pictures))
-	for k := range p.pictures {
-		keys = append(keys, k)
+}
+
+// evict drops pictures, those first that weren't used for longest, until
+// the others have at most size bytes.
+func (p *Painter) evict(size int) {
+	var keys []pictureKey
+	unused := p.unused()
+	for k, x := range p.pictures {
+		if x.used < unused {
+			keys = append(keys, k)
+		}
 	}
 	slices.SortFunc(keys, func(a, b pictureKey) int { return cmp.Compare(p.pictures[a].used, p.pictures[b].used) })
 	for _, k := range keys {
-		if p.size <= p.limit*3/4 {
-			break // so that this doesn't happen in every frame
+		if p.size <= size {
+			break
 		}
-		p.drop(k)
+		p.forget(k).Free()
 	}
+}
+
+// newTexture makes a texture, if need be with the memory of textures that
+// no open frame uses.
+func (p *Painter) newTexture(w, h int, target bool) (device.Texture, error) {
+	t, err := p.dev.NewTexture(device.BGRA8, w, h, target)
+	if err == nil || p.dev.Err() != nil {
+		return t, err
+	}
+	p.freeSpares(p.clock + 1)
+	p.evict(0)
+	return p.dev.NewTexture(device.BGRA8, w, h, target)
 }
 
 // settle notes that c's uploads are on their way, or that they are lost.
@@ -106,16 +146,16 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 			continue
 		}
 		if x.by = nil; !ok {
-			p.drop(k)
+			p.dead = append(p.dead, p.forget(k)) // another frame may have uploaded it for itself
 		}
 	}
 }
 
-func (p *Painter) drop(k pictureKey) {
+func (p *Painter) forget(k pictureKey) device.Texture {
 	x := p.pictures[k]
-	x.texture.Free()
 	p.size -= x.size
 	delete(p.pictures, k)
+	return x.texture
 }
 
 // Close frees the textures. No canvas may be in use.
@@ -123,7 +163,7 @@ func (p *Painter) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k := range p.pictures {
-		p.drop(k)
+		p.forget(k).Free()
 	}
 	for _, s := range p.spare {
 		s.texture.Free()
@@ -149,11 +189,12 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, error) {
 	defer p.mu.Unlock()
 	x := p.pictures[k]
 	if x == nil {
-		t, err := p.dev.NewTexture(device.BGRA8, s.W, s.H, false)
+		t, err := p.newTexture(s.W, s.H, false)
 		if err != nil {
 			return nil, err
 		}
-		x = &picture{texture: t, size: s.W * s.H * 4, by: c}
+		const least = 64 << 10 // a card gives out no less
+		x = &picture{texture: t, size: max(s.W*s.H*4, least), by: c}
 		p.pictures[k] = x
 		p.size += x.size
 		uploadPicture(c.f, t, s, true)
@@ -199,7 +240,7 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 		p.spare = slices.Delete(p.spare, best, best+1)
 		return t, nil
 	}
-	return p.dev.NewTexture(device.BGRA8, w, h, true)
+	return p.newTexture(w, h, true)
 }
 
 func area(t device.Texture) int { return t.Size().X * t.Size().Y }

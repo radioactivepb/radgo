@@ -36,9 +36,7 @@ func TestDropdownOf(t *testing.T) {
 		t.Fatalf("focus %T, want the DropdownOf", r.Focus())
 	}
 	press(r, window.KeySpace, 0)
-	for range 3 { // the menu opens with no row highlighted
-		press(r, window.KeyDown, 0)
-	}
+	press(r, window.KeyDown, 0) // the menu opens at the choice
 	press(r, window.KeyEnter, 0)
 	if v, _ := d.SelectedItem(); !slices.Equal(got, []time.Duration{24 * time.Hour}) || v != 24*time.Hour {
 		t.Fatalf("OnChange got %v, SelectedItem %v; want [24h]", got, v)
@@ -254,7 +252,6 @@ func TestValueListsInnerCallbacks(t *testing.T) {
 	r2, _ := newTestRoot(t, 300, 300, Column(d).WithAlign(AlignStart))
 	d.Focus()
 	press(r2, window.KeySpace, 0)
-	press(r2, window.KeyDown, 0)
 	press(r2, window.KeyDown, 0)
 	press(r2, window.KeyEnter, 0)
 	if !slices.Equal(vals, []string{"b"}) || !slices.Equal(idx, []int{1}) {

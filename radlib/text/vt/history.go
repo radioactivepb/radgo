@@ -60,7 +60,7 @@ const (
 	// cells start but how many there are.
 	clineASCII
 	clineLong     // there are more cells than fit in off
-	clineWide     // some cells are not of Width 1
+	clineWide     // some cells are not of Width 1, or of a block of sized text
 	clineSpacer   // the last cell is a spacer
 	clineBlankEnd // the last cell of text (a spacer is none) is a blank as erasing leaves it
 	clineStray    // a cell before the last is marked Wrapped, or is or was a spacer
@@ -204,7 +204,7 @@ func (h *history) encodeCells(l []Cell, k int, tail Color) cline {
 			if i < len(l)-1 && (c.Wrapped || c.Rune == 0 && c.Width == 1) {
 				flags |= clineStray
 			}
-			if c.Width != 1 {
+			if c.Width != 1 || isSized(c.Rune) {
 				flags |= clineWide
 			}
 			cells = append(cells, cellOther, f)

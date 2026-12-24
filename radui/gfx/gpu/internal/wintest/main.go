@@ -45,10 +45,11 @@ func main() {
 	still := flag.Duration("still", 1500*time.Millisecond, "how long still scenes stay")
 	rounds := flag.Int("rounds", 1, "how often to run the scenes; the memory in use is reported after each round")
 	grey := flag.Bool("grey", false, "antialias text in grey, as in the pictures of -out, to compare the two")
+	check := flag.Bool("check", false, "compare the screen with the CPU renderer's picture in the still scenes; nothing may cover the window (only on Windows)")
 	only := flag.String("only", "", "run only the scenes with this in their name")
 	flag.Parse()
 
-	t := &test{out: *out, still: *still, full: *full, only: *only, grey: *grey, rounds: *rounds, size: [2]int{*w, *h}}
+	t := &test{out: *out, check: *check, still: *still, full: *full, only: *only, grey: *grey, rounds: *rounds, size: [2]int{*w, *h}}
 	if !*cpu {
 		t.renderer = gpu.New(nil)
 	}
@@ -62,6 +63,7 @@ type test struct {
 	root     *widget.Root
 	renderer *gpu.Renderer
 	out      string
+	check    bool
 	still    time.Duration
 	full     bool
 	only     string
@@ -225,17 +227,60 @@ func (t *test) report(name string, took time.Duration) {
 func (t *test) picture(name string) {
 	name = strings.ReplaceAll(name, " ", "-")
 	log.Print("STILL ", name)
-	if t.out == "" {
+	if t.out == "" && !t.check {
 		return
 	}
 	w, h := t.win.FramebufferSize()
 	s := gfx.NewSurface(w, h)
 	s.Scale(t.win.Scale(), t.win.Scale())
 	t.root.Paint(s)
+	t.save(name+"-cpu", s)
+	if !t.check {
+		return
+	}
+	got, err := onScreen(t.win)
+	if err != nil {
+		t.fail("%s: %v", name, err)
+		return
+	}
+	t.save(name+"-screen", got)
+	// Menus and the second windows cover the picture.
+	if name != "menu" && name != "two-windows" && name != "see-through-window" {
+		t.compare(name, got, s)
+	}
+}
+
+// compare fails the test if the window doesn't look as the CPU draws it.
+func (t *test) compare(name string, got, want *gfx.Surface) {
+	const most = 4 // levels of 255
+	n, worst := 0, 0
+	for y := range want.H {
+		for x := range want.W {
+			off := 0
+			for k := range 3 {
+				d := int(got.Pix[y*got.Stride+4*x+k]) - int(want.Pix[y*want.Stride+4*x+k])
+				off = max(off, d, -d)
+			}
+			if off > most {
+				n++
+			}
+			worst = max(worst, off)
+		}
+	}
+	log.Printf("%s: the screen differs from the CPU's picture by at most %d levels", name, worst)
+	if n > want.W*want.H/100000 {
+		t.fail("%s: %d pixels of the screen differ by more than %d levels", name, n, most)
+	}
+}
+
+func (t *test) save(name string, s *gfx.Surface) {
+	if t.out == "" {
+		return
+	}
 	err := os.MkdirAll(t.out, 0o755)
 	if err == nil {
 		var f *os.File
-		if f, err = os.Create(filepath.Join(t.out, name+"-cpu.png")); err == nil {
+		if f, err = os.Create(filepath.Join(t.out, name+".png")); err == nil {
 			err = errors.Join(png.Encode(f, s), f.Close())
 		}
 	}

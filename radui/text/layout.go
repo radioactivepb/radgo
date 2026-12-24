@@ -426,7 +426,7 @@ measure:
 			}
 			adv := run.Advance
 			if k < len(run.Glyphs) {
-				adv = run.Glyphs[k].X
+				adv = run.Glyphs[k].X - run.Glyphs[k].lean
 			}
 			if len(fit) > 0 && x+adv > w {
 				break measure

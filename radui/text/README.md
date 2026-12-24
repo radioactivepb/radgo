@@ -43,6 +43,10 @@ Light text is text in a colour as bright as grey 144 or brighter; the Renderer d
 
 Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "slight" hinting of Linux desktops: a small autohinter moves the tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels and their crossbars to where they are sharpest. It ignores the font's own hints and never changes a width or an advance, so layouts are the same with and without. Its rules are based in part on the work of the FreeType Team (https://freetype.org, see NOTICE).
 
+### Synthetic italic
+
+Some families have no italic, among them GNOME's Cantarell, the UI font on a desktop that names none. Asked for their italic, a Catalog (UIItalic, and Family with italic set) gives the upright font slanted by 0.2 about the baseline, as fontconfig has Pango draw it on Linux (Font.SyntheticSlant). Its glyphs and advances are the upright ones, so text measures and wraps the same. A variable font with an ital axis, or a slnt axis that leans right, is set to that instead. Hinting, subpixel text and variable font instances work as for any font; colour glyphs stay upright. Only the first Font of the list is slanted: a character it lacks comes from its fallback upright, where a browser would slant that too. A synthetic italic is not a drawn one: letters keep their upright shapes, and the last of a line leans past the line's width by up to a fifth of the ascent, which whoever clips text to its measured width must allow for.
+
 ### Line breaking
 
 Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. Where these scripts wrap may change in any release, as the lists and the algorithm follow ICU. The package adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters. The widgets and the accessibility tree find words with the same lists, and the tag leaves them out there too: a double click then selects one character.
@@ -121,6 +125,7 @@ func main() {
   - [func (f \*Font) IsColor() bool](<#Font.IsColor>)
   - [func (f \*Font) IsColorGlyph(id sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
+  - [func (f \*Font) SyntheticSlant() float64](<#Font.SyntheticSlant>)
 - [type Glyph](<#Glyph>)
 - [type GlyphDrawer](<#GlyphDrawer>)
 - [type Hinting](<#Hinting>)
@@ -172,7 +177,7 @@ const ObjectReplacement = "\uFFFC"
 func GlyphPath(g Glyph, size, x, y float64) *gfx.Path
 ```
 
-GlyphPath returns the outline of g at the given em size, with its pen at (x, y) on the baseline, in logical pixels with y down.
+GlyphPath returns the outline of g at the given em size, with its pen at (x, y) on the baseline, in logical pixels with y down. It is slanted as g's Font is drawn (Font.SyntheticSlant).
 
 <a name="Align"></a>
 ## type Align
@@ -222,7 +227,7 @@ ScanFonts scans the platform font directories and returns the Catalog. It does n
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
 ```
 
-Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. It returns an error when the family is not installed or cannot be parsed.
+Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. Where italic is wanted and the family has no italic or oblique style, nor an axis for one, the first Font is a synthetic italic of an upright one (Font.SyntheticSlant). It returns an error when the family is not installed or cannot be parsed.
 
 Experimental: new in 0.5.
 
@@ -255,7 +260,7 @@ On macOS the UI font is San Francisco, which a Face fits to its size as the syst
 func (c *Catalog) UIItalic(weight int) ([]*Font, error)
 ```
 
-UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic, its upright style comes first. Errors are as for UI.
+UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic or oblique style, nor an axis for one, as GNOME's Cantarell, the first Font is its upright style slanted to stand in for one (a synthetic italic, see Font.SyntheticSlant). Errors are as for UI.
 
 <a name="ColorRange"></a>
 ## type ColorRange
@@ -595,6 +600,17 @@ func (f *Font) Sfnt() *sfnt.Font
 ```
 
 Sfnt returns the underlying font file.
+
+<a name="Font.SyntheticSlant"></a>
+### func (\*Font) SyntheticSlant
+
+```go
+func (f *Font) SyntheticSlant() float64
+```
+
+SyntheticSlant returns how far f's glyphs are leaned to stand in for an italic: the shift to the right per unit of height above the baseline. It is 0 for a Font drawn as its file has it, a real italic included, and above 0 for the synthetic italic that a Catalog gives where italic is wanted and the family has none.
+
+Such a Font has the glyphs, advances and Sfnt of the upright one, so text measures and breaks as it does upright. The Renderer and GlyphPath slant its outlines, though not its colour glyphs. A GlyphDrawer that draws Sfnt's glyphs itself must slant them by this much, about each glyph's own origin (Glyph.X already allows for the offsets of marks). Experimental: new in 0.6.
 
 <a name="Glyph"></a>
 ## type Glyph

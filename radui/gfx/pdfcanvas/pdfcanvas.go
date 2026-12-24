@@ -30,6 +30,9 @@
 // doc/pdf directly. A Canvas and its Document are for one goroutine at a
 // time, and the canvas draws only until the writer is closed.
 //
+// A synthetic italic (text.Font.SyntheticSlant) is written as the upright
+// font, one subset for both, sheared about each line's baseline.
+//
 // # Known limits
 //
 // The page text (what search, copy and screen readers get) comes from
@@ -91,13 +94,15 @@ type Options struct {
 // embedded fonts and images. Make one per pdf.Writer. It holds a small
 // record per embedded image, not the images.
 type Document struct {
-	w     *pdf.Writer
-	fonts map[*text.Font]*pdf.Font
-	bad   map[*text.Font]bool // no outlines to embed or draw: drawn the usual way
+	w *pdf.Writer
+	// By font file, so that a synthetic italic (text.Font.SyntheticSlant)
+	// shares the upright font's subset.
+	fonts map[*sfnt.Font]*pdf.Font
+	bad   map[*sfnt.Font]bool // no outlines to embed or draw: drawn the usual way
 	// paths are the fonts doc/pdf does not embed, for their license
 	// (#293) or their format (#320), whose glyphs DrawGlyphs draws as
 	// paths under invisible text in blank.
-	paths  map[*text.Font]bool
+	paths  map[*sfnt.Font]bool
 	blank  *pdf.Font // blankSfnt, once embedded; see textFont
 	images map[imageKey]*pdf.Image
 }
@@ -132,8 +137,8 @@ func keyOf(s *gfx.Surface) (k imageKey, ok bool) {
 
 // NewDocument returns a Document drawing with w.
 func NewDocument(w *pdf.Writer) *Document {
-	return &Document{w: w, fonts: map[*text.Font]*pdf.Font{}, bad: map[*text.Font]bool{},
-		paths: map[*text.Font]bool{}, images: map[imageKey]*pdf.Image{}}
+	return &Document{w: w, fonts: map[*sfnt.Font]*pdf.Font{}, bad: map[*sfnt.Font]bool{},
+		paths: map[*sfnt.Font]bool{}, images: map[imageKey]*pdf.Image{}}
 }
 
 // Writer returns the PDF writer the Document draws with. Close it, not the
@@ -141,27 +146,28 @@ func NewDocument(w *pdf.Writer) *Document {
 func (d *Document) Writer() *pdf.Writer { return d.w }
 
 func (d *Document) font(f *text.Font) *pdf.Font {
-	if pf := d.fonts[f]; pf != nil {
+	sf := f.Sfnt()
+	if pf := d.fonts[sf]; pf != nil {
 		return pf
 	}
-	if d.bad[f] || d.paths[f] || f.IsColor() {
+	if d.bad[sf] || d.paths[sf] || f.IsColor() {
 		return nil
 	}
-	pf, err := d.w.AddFont(f.Sfnt())
+	pf, err := d.w.AddFont(sf)
 	if err != nil {
 		// doc/pdf refuses a font whose license forbids embedding
 		// (pdf.ErrNotEmbeddable, #293), and cannot subset some formats,
 		// such as the CFF2 outlines of Fedora's Noto Sans CJK
 		// (errors.ErrUnsupported, #320). Either way the outlines are
 		// drawn as paths instead, and the text kept.
-		if (errors.Is(err, errors.ErrUnsupported) || errors.Is(err, pdf.ErrNotEmbeddable)) && f.Sfnt().HasOutlines() {
-			d.paths[f] = true
+		if (errors.Is(err, errors.ErrUnsupported) || errors.Is(err, pdf.ErrNotEmbeddable)) && sf.HasOutlines() {
+			d.paths[sf] = true
 		} else {
-			d.bad[f] = true
+			d.bad[sf] = true
 		}
 		return nil
 	}
-	d.fonts[f] = pf
+	d.fonts[sf] = pf
 	return pf
 }
 
@@ -643,21 +649,32 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 	tf := run.Glyphs[0].Font
 	pf := c.doc.font(tf)
 	if pf == nil {
-		if c.doc.paths[tf] {
+		if c.doc.paths[tf.Sfnt()] {
 			return c.drawGlyphPaths(run, texts, x, y, col)
 		}
 		return false
 	}
 	upem := float64(tf.Sfnt().UnitsPerEm())
 	k := upem / run.Size // pixels to font units
+	slant := tf.SyntheticSlant()
 	gs := make([]pdf.Glyph, len(run.Glyphs))
 	pen := 0.0
 	for i, g := range run.Glyphs {
 		gs[i] = pdf.Glyph{ID: g.ID, XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k, Text: texts[i]}
+		// The shear below is about the run's baseline, the Renderer's
+		// about each glyph's own.
+		gs[i].XOffset -= slant * gs[i].YOffset
 		pen += g.Advance
 	}
 	o := m.Apply(gfx.Point{X: x, Y: y})
 	c.page.SetFillColor(c.color(col))
+	if slant != 0 {
+		// A synthetic italic: the upright font, sheared about the
+		// baseline (y points down).
+		c.page.Save()
+		defer c.page.Restore()
+		c.page.Transform(pdf.Matrix{1, 0, -slant, 1, slant * o.Y, 0})
+	}
 	c.page.Glyphs(pf, run.Size*m.A, o.X, o.Y, gs)
 	return true
 }

@@ -50,7 +50,7 @@ func TestFindPageClutter(t *testing.T) {
 			s.Shadow, s.ShadowAngle, s.ShadowSoft, s.ShadowAt = 0.25, 70, 0, Point{450, 375}
 		}, true},
 	} {
-		if testing.Short() && i%3 != 0 {
+		if testing.Short() && i%5 != 0 {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestFindPageRandom(t *testing.T) {
 	t.Parallel()
 	n, right := 24, 0
 	if testing.Short() {
-		n = 6
+		n = 3
 	}
 	for i := range n {
 		r := rand.New(rand.NewSource(int64(i)))
@@ -139,7 +139,7 @@ func TestNoFrames(t *testing.T) {
 	t.Parallel()
 	for i, roll := range []float64{4, 0, 38} {
 		if testing.Short() && i > 0 {
-			break
+			return
 		}
 		g := drawTurned(800, 600, roll, 0.2*float64(i%2), 3, 1, func(x, y float64) float64 {
 			switch {
@@ -173,6 +173,9 @@ func TestOverlappingSheets(t *testing.T) {
 	t.Parallel()
 	const w, h = 340, 240
 	for i, d := range []float64{60, 100, 160} {
+		if testing.Short() && i > 0 {
+			break
+		}
 		g := drawTurned(800, 600, 3, 0.3, 3, int64(i), func(x, y float64) float64 {
 			switch {
 			case inBox(x, y, d/2, d/3, w, h):
@@ -298,7 +301,7 @@ func TestRolledSheetTurned(t *testing.T) {
 // to the bit, unless a whole one is clearly better.
 func TestBrightOutlineKept(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name string
 		s    scene
 		kept bool
@@ -309,6 +312,9 @@ func TestBrightOutlineKept(t *testing.T) {
 		{"runs out at the bottom", scene{ShiftY: 0.25, Roll: 5, Tilt: 8, Fill: 0.75}, true},
 		{"corner outside", scene{ShiftY: 0.13, Roll: -9, Tilt: 8, Fill: 0.75}, false},
 	} {
+		if testing.Short() && i%2 != 0 {
+			continue
+		}
 		s := c.s
 		s.Noise, s.Seed = 4, 1
 		if s.W, s.H = 600, 450; s.Roll*s.Roll > 400 {

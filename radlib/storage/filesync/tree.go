@@ -143,7 +143,8 @@ type stamp struct {
 	// fall in the same clock tick as the one before it, and the file is read
 	// again on the next run. Then seen is a time (Unix nanoseconds, our
 	// clock) at which the file already looked like this and reading its
-	// content had not begun; for a file we wrote, when it was in place.
+	// content had not begun; for a file we wrote, when it was in place. Or it
+	// is readAgain.
 	seen int64
 	// unsure means that the file could not be made durable, so a power cut
 	// may still take it away or damage it. Until it is settled, its absence
@@ -167,6 +168,11 @@ const (
 func newStamp(n node, seen time.Time) stamp {
 	return stamp{size: n.size, mtime: n.mtime, ctime: n.ctime, id: n.id, seen: seen.UnixNano()}
 }
+
+// readAgain is a stamp.seen for a file whose content is not known to be that
+// of the record, though its size and time are. Unlike doubt, it keeps them:
+// they tell which files may have been moved over this one.
+const readAgain = -1
 
 // noTime is a time that no file has.
 const noTime = math.MinInt64

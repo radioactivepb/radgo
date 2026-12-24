@@ -220,8 +220,9 @@
 // Options.Undecorated and SetDecorations take the title bar and border away
 // altogether, also while the window is open. Window.CustomTitleBar says
 // whether the app has to draw a bar now, and a TitleBarEvent when that
-// changes. All of this is new in 0.6 and experimental: checked with KWin 5.27,
-// Mutter 46, Weston 13 and, on X11, Openbox, all without a screen.
+// changes. All of this is new in 0.6 and experimental: checked with KDE Plasma
+// 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13
+// and, on X11, Openbox.
 //
 // # Translucent windows
 //

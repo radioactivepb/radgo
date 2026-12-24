@@ -544,9 +544,13 @@ func (t *Tree[N]) Event(e Event) bool {
 					_, h := t.rowSpan(i)
 					box, _ := t.checkBox(i, gfx.Rect{H: h}, x0+18)
 					if px >= box.X-2 && px < box.X+box.W+2 {
+						p := t.placeOf(i)
 						t.List.Event(e)       // select it too
 						t.rename.slowRow = -1 // a click on the box renames nothing
-						t.toggleRow(i)
+						// OnSelect may have changed the rows (#324).
+						if j := t.rowOf(p); j >= 0 {
+							t.toggleRow(j)
+						}
 						return true
 					}
 				}

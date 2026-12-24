@@ -763,7 +763,8 @@ func (l *List) Event(e Event) bool {
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
-			if t := l.table; t != nil && e.Button == window.ButtonLeft {
+			// OnSelect may have removed the row (#324).
+			if t := l.table; t != nil && e.Button == window.ButtonLeft && i < l.count {
 				if c := t.colAt(e.Pos.X); c >= 0 {
 					t.curCol = c
 				}
@@ -898,6 +899,9 @@ func (l *List) dragTo(pos gfx.Point) {
 		l.dragging = true
 		if !l.selected[l.pressRow] {
 			l.pick(l.pressRow, 0, false)
+			if !l.dragging {
+				return // OnSelect changed the rows and ended it
+			}
 		}
 	}
 	l.dragPos = pos
@@ -975,14 +979,14 @@ func (l *List) moveSelection(down bool) {
 // activate calls the activate hook and OnActivate for row i and
 // reports whether either handled it. A section header is not activated.
 func (l *List) activate(i int) bool {
-	if l.IsSectionHeader(i) {
+	if i >= l.count || l.IsSectionHeader(i) {
 		return false
 	}
 	handled := false
 	if l.activateHook != nil {
 		handled = l.activateHook(i)
 	}
-	if l.OnActivate != nil {
+	if l.OnActivate != nil && i < l.count { // the hook may remove rows
 		l.OnActivate(i)
 		handled = true
 	}

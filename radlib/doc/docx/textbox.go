@@ -85,7 +85,11 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 	if f == nil {
 		fmt.Fprintf(b, `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="%d" cy="%d"/>%s`, cx, cy, docPr)
 	} else {
-		fmt.Fprintf(b, `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>`, 251658240+n)
+		behind := 0
+		if f.Behind {
+			behind = 1
+		}
+		fmt.Fprintf(b, `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="%d" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>`, 251658240+n, behind)
 		hFrom := "column"
 		if f.HFrom == "margin" || f.HFrom == "page" {
 			hFrom = f.HFrom
@@ -218,16 +222,36 @@ func countTextBoxes(e *elem) int {
 	return n
 }
 
+// themed reports what a drawing leaves to the theme: only its VML copy,
+// when there is one, states those colours plainly.
+type themed struct{ fill, line bool }
+
 // boxGeometry reads the size, position and look of the one text box of a
 // drawing or VML picture.
-func boxGeometry(e *elem) TextBox {
+func boxGeometry(e *elem) (TextBox, themed) {
 	if d := e.child("inline"); d != nil {
 		return drawingBox(d, false)
 	}
 	if d := e.child("anchor"); d != nil {
 		return drawingBox(d, true)
 	}
-	return vmlBox(e)
+	return vmlBox(e), themed{}
+}
+
+// wordShapeBox returns the drawing of an mc:Choice that holds one text
+// box in a WordprocessingShape, else nil. Such a drawing says more than
+// its VML fallback, so it is the one to read.
+func wordShapeBox(choice *elem) *elem {
+	d := choice.child("drawing")
+	if d == nil || len(choice.kids) != 1 || countTextBoxes(d) != 1 {
+		return nil
+	}
+	for _, k := range d.kids {
+		if (k.name == "inline" || k.name == "anchor") && k.path("graphic", "graphicData", "wsp", "txbx", "txbxContent") != nil {
+			return d
+		}
+	}
+	return nil
 }
 
 func emuAttr(e *elem, name string) float64 {
@@ -238,35 +262,102 @@ func emuAttr(e *elem, name string) float64 {
 	return min(v/emuPerPoint, maxBoxSize)
 }
 
-func drawingBox(d *elem, float bool) TextBox {
+// keepTextArea grows a box whose insets are smaller than the ones Write
+// gives every box, so that its text has the room it had. A size of 0 (the
+// default) stays.
+func (t *TextBox) keepTextArea(left, top, right, bottom float64) {
+	grow := func(size *float64, by float64) {
+		if *size > 0 {
+			*size = min(*size+by, maxBoxSize)
+		}
+	}
+	grow(&t.Width, max(0, boxInset-left)+max(0, boxInset-right))
+	grow(&t.Height, max(0, boxInsetV-top)+max(0, boxInsetV-bottom))
+}
+
+func drawingBox(d *elem, float bool) (TextBox, themed) {
 	var t TextBox
+	var th themed
 	ext := d.child("extent")
 	t.Width, t.Height = emuAttr(ext, "cx"), emuAttr(ext, "cy")
 	wsp := d.find("wsp")
-	if float && wsp.path("bodyPr", "spAutoFit") != nil {
+	body := wsp.child("bodyPr")
+	if float && body.child("spAutoFit") != nil {
 		t.Height = 0 // the box follows its text
 	}
+	inset := func(name string, def float64) float64 {
+		if v, err := strconv.ParseFloat(body.attr(name), 64); err == nil && v >= 0 {
+			return v / emuPerPoint
+		}
+		return def
+	}
+	t.keepTextArea(inset("lIns", boxInset), inset("tIns", boxInsetV), inset("rIns", boxInset), inset("bIns", boxInsetV))
 	if sp := wsp.child("spPr"); sp != nil {
-		t.Fill = sp.path("solidFill", "srgbClr").attr("val")
+		// A shape's style refers to the theme for what spPr leaves out.
+		styled := func(ref string) bool {
+			idx := wsp.path("style", ref).attr("idx")
+			return idx != "" && idx != "0"
+		}
+		// plain returns the colour of a solid fill stated as one.
+		plain := func(fill *elem) string {
+			c := fill.child("srgbClr").attr("val")
+			if c == "" {
+				c = fill.child("sysClr").attr("lastClr")
+			}
+			if c == "" {
+				c = vmlColors[fill.child("prstClr").attr("val")] // the same names
+			}
+			if hexColor(c) == "" {
+				return ""
+			}
+			return c
+		}
+		// other reports a fill that is neither none nor solid.
+		other := func(e *elem) bool {
+			return e.child("gradFill") != nil || e.child("pattFill") != nil || e.child("blipFill") != nil || e.child("grpFill") != nil
+		}
+		switch solid := sp.child("solidFill"); {
+		case sp.child("noFill") != nil:
+		case solid != nil:
+			t.Fill = plain(solid)
+			th.fill = t.Fill == ""
+		default:
+			th.fill = other(sp) || styled("fillRef")
+		}
 		switch ln := sp.child("ln"); {
 		case ln.child("noFill") != nil:
 			t.Outline = "none"
-		default:
-			if c := ln.path("solidFill", "srgbClr").attr("val"); c != "000000" {
+		case ln.child("solidFill") != nil:
+			c := plain(ln.child("solidFill"))
+			th.line = c == ""
+			if c != "000000" {
 				t.Outline = c
 			}
-		}
-		if t.Fill != "" && hexColor(t.Fill) == "" {
-			t.Fill = ""
-		}
-		if t.Outline != "none" && hexColor(t.Outline) == "" {
-			t.Outline = ""
+		case other(ln) || styled("lnRef"):
+			th.line = true
+		default:
+			t.Outline = "none" // DrawingML draws no line unasked
 		}
 	}
 	if !float {
-		return t
+		return t, th
 	}
-	f := &BoxPosition{}
+	f := &BoxPosition{Behind: xmlTrue(d.attr("behindDoc"))}
+	// child also looks into mc:AlternateContent, where Word keeps a
+	// position in percent next to one any reader knows.
+	child := func(name string) *elem {
+		if c := d.child(name); c != nil {
+			return c
+		}
+		for _, k := range d.kids {
+			if k.name == "AlternateContent" {
+				if c := k.path("Fallback", name); c != nil {
+					return c
+				}
+			}
+		}
+		return nil
+	}
 	pos := func(p *elem) (from, align string, offset float64) {
 		if p == nil {
 			return "", "", 0
@@ -285,8 +376,8 @@ func drawingBox(d *elem, float bool) TextBox {
 		}
 		return from, "", offset
 	}
-	f.HFrom, f.HAlign, f.X = pos(d.child("positionH"))
-	f.VFrom, f.VAlign, f.Y = pos(d.child("positionV"))
+	f.HFrom, f.HAlign, f.X = pos(child("positionH"))
+	f.VFrom, f.VAlign, f.Y = pos(child("positionV"))
 	if !boxAlign[f.HAlign] {
 		f.HAlign = ""
 	}
@@ -294,16 +385,38 @@ func drawingBox(d *elem, float bool) TextBox {
 		f.VAlign = ""
 	}
 	switch {
-	case d.child("wrapNone") != nil:
+	case child("wrapNone") != nil:
 		f.Wrap = "none"
-	case d.child("wrapTopAndBottom") != nil:
+	case child("wrapTopAndBottom") != nil:
 		f.Wrap = "topAndBottom"
 	}
 	t.Float = f
-	return t
+	return t, th
 }
 
 var boxAlign = map[string]bool{"left": true, "center": true, "right": true, "top": true, "bottom": true}
+
+// vmlColors are the colour names VML takes from HTML, and orange.
+var vmlColors = map[string]string{
+	"aqua": "00FFFF", "black": "000000", "blue": "0000FF", "fuchsia": "FF00FF",
+	"gray": "808080", "green": "008000", "lime": "00FF00", "maroon": "800000",
+	"navy": "000080", "olive": "808000", "orange": "FFA500", "purple": "800080",
+	"red": "FF0000", "silver": "C0C0C0", "teal": "008080", "white": "FFFFFF",
+	"yellow": "FFFF00",
+}
+
+// vmlColor returns a VML colour ("red", "#f60", "#4472c4 [3204]") as
+// RRGGBB, "" when it is none of these.
+func vmlColor(v string) string {
+	v, _, _ = strings.Cut(strings.TrimSpace(v), " ")
+	if c, ok := vmlColors[strings.ToLower(v)]; ok {
+		return c
+	}
+	if len(v) == 4 && v[0] == '#' {
+		v = string([]byte{'#', v[1], v[1], v[2], v[2], v[3], v[3]})
+	}
+	return hexColor(v)
+}
 
 // vmlBox reads the geometry of the VML shape that holds a text box.
 func vmlBox(e *elem) TextBox {
@@ -331,34 +444,50 @@ func vmlBox(e *elem) TextBox {
 		return clampPt(parseCSSLength(v), 0, maxBoxSize)
 	}
 	t.Width, t.Height = size(style["width"]), size(style["height"])
-	if style["position"] == "absolute" && strings.Contains(sh.find("textbox").attr("style"), "mso-fit-shape-to-text:t") {
+	textbox := sh.find("textbox")
+	if style["position"] == "absolute" && strings.Contains(textbox.attr("style"), "mso-fit-shape-to-text:t") {
 		t.Height = 0
 	}
-	color := func(v string) string {
-		v, _, _ = strings.Cut(v, " ") // "#4472c4 [3204]"
-		switch v {
-		case "white":
-			return "FFFFFF"
-		case "black":
-			return "000000"
+	insets := [4]float64{boxInset, boxInsetV, boxInset, boxInsetV} // left, top, right, bottom
+	for i, v := range strings.SplitN(textbox.attr("inset"), ",", 4) {
+		if v = strings.TrimSpace(v); v != "" {
+			insets[i] = clampPt(parseCSSLength(v), 0, maxBoxSize)
 		}
-		return hexColor(v)
 	}
+	t.keepTextArea(insets[0], insets[1], insets[2], insets[3])
 	off := func(v string) bool { return v == "f" || v == "false" }
-	if !off(sh.attr("filled")) && sh.attr("fillcolor") != "" {
-		t.Fill = color(sh.attr("fillcolor"))
+	// VML shapes are white with a black line unless they say otherwise,
+	// in an attribute or in a child element.
+	fill, stroke := sh.child("fill"), sh.child("stroke")
+	if !off(sh.attr("filled")) && !off(fill.attr("on")) {
+		c := sh.attr("fillcolor")
+		if c == "" {
+			c = fill.attr("color")
+		}
+		if c == "" && fill.attrNS("relationships", "id") == "" { // not a picture
+			c = "white"
+		}
+		t.Fill = vmlColor(c)
 	}
-	if off(sh.attr("stroked")) {
+	if off(sh.attr("stroked")) || off(stroke.attr("on")) {
 		t.Outline = "none"
-	} else if c := color(sh.attr("strokecolor")); c != "000000" {
-		t.Outline = c
+	} else {
+		c := sh.attr("strokecolor")
+		if c == "" {
+			c = stroke.attr("color")
+		}
+		if c = vmlColor(c); c != "000000" {
+			t.Outline = c
+		}
 	}
 	if style["position"] != "absolute" {
 		return t
 	}
+	z, _ := strconv.ParseFloat(style["z-index"], 64)
 	f := &BoxPosition{
-		X: signedPt(parseCSSLength(style["margin-left"])),
-		Y: signedPt(parseCSSLength(style["margin-top"])),
+		X:      signedPt(parseCSSLength(style["margin-left"])),
+		Y:      signedPt(parseCSSLength(style["margin-top"])),
+		Behind: z < 0,
 	}
 	from := func(v string) string {
 		if v == "page" || v == "margin" {
@@ -374,8 +503,12 @@ func vmlBox(e *elem) TextBox {
 	if a := style["mso-position-vertical"]; boxAlign[a] {
 		f.VAlign, f.Y = a, 0
 	}
-	if sh.child("wrap").attr("type") == "topAndBottom" {
+	// No w10:wrap is no wrapping.
+	switch sh.child("wrap").attr("type") {
+	case "topAndBottom":
 		f.Wrap = "topAndBottom"
+	case "", "none":
+		f.Wrap = "none"
 	}
 	t.Float = f
 	return t

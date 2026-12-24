@@ -50,6 +50,7 @@ func (d *Document) Write(w io.Writer) error {
 		// images, as the page size did before sections.
 		dw.textW = dw.sectionTextWidth(last)
 	}
+	dw.fullW = dw.textW
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
 	p.AddRel("", opc.RelExtendedProps, "docProps/app.xml", false)
@@ -184,8 +185,10 @@ type docWriter struct {
 	drawingID int
 	bookmarks map[string]bool
 	bmID      int
-	// textW is the text width of the page, for tables and images.
-	textW float64
+	// textW is the width tables and images are sized to where they are
+	// written; fullW is the page's text width, which headers and footers
+	// keep whatever columns the section that writes them has.
+	textW, fullW float64
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
 	hfParts []hfPart
@@ -220,8 +223,9 @@ func twips(pt float64) int { return int(math.Round(pt * 20)) }
 func esc(s string) string { return opc.Escape(s) }
 
 // body writes the body's blocks. In a section with columns, tables,
-// images and text boxes are sized to the column; elsewhere to the last
-// section's text width, as before columns.
+// images and text boxes are sized to the widest column (which column a
+// block lands in is not known); elsewhere to the last section's text
+// width, as before columns.
 func (dw *docWriter) body(b *bytes.Buffer, blocks []Block, last *Section) {
 	full := dw.textW
 	for len(blocks) > 0 {

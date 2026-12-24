@@ -158,8 +158,9 @@ type Run struct {
 	// TextBox is the content of a text box or shape anchored at this run
 	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
 	// the two Word writes for each box) and nests them at most 8 deep;
-	// Write writes a text box (since 0.5; see TextBox). Text and Markdown
-	// leave text boxes out; TextWith and MarkdownWith include them.
+	// Write writes a text box (since 0.6; see TextBox). Text and Markdown
+	// leave text boxes out, except that Markdown keeps their pictures;
+	// TextWith and MarkdownWith include them.
 	//
 	// Experimental: new in 0.3.
 	TextBox *TextBox
@@ -171,10 +172,16 @@ type Run struct {
 // Word has no text boxes inside text boxes, footnotes, endnotes or
 // comments: there the content is written as ordinary paragraphs after the
 // run's paragraph. Comment markers and note references inside a box, which
-// Word does not have either, are left out. A picture inside a box that
-// Read finds is returned as a run of the paragraph the box is anchored in,
-// not in the box's Blocks. Geometry, Fill and Outline are new in 0.5 and
-// Experimental.
+// Word does not have either, are left out. A picture inside a box is a
+// run in the box's Blocks; before 0.6, Read returned it as a run of the
+// paragraph the box is anchored in. Markdown without
+// TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline
+// are new in 0.6 and Experimental.
+//
+// Read takes a box's size, place and look from its DrawingML drawing, and
+// from the VML copy only the colours the drawing leaves to the theme. Write
+// gives every box Word's default margins around the text, so Read makes a
+// box with smaller ones larger by the difference.
 //
 // Experimental: new in 0.3.
 type TextBox struct {
@@ -196,7 +203,7 @@ type TextBox struct {
 
 // BoxPosition places a floating text box.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type BoxPosition struct {
 	// X and Y are the box's top-left corner, in points from the origin
 	// that HFrom and VFrom name.
@@ -212,8 +219,10 @@ type BoxPosition struct {
 	HAlign, VAlign string
 	// Wrap is how text goes around the box: "" on both sides,
 	// "topAndBottom" above and below only, or "none" (the box lies in
-	// front of the text).
+	// front of the text, or behind it with Behind).
 	Wrap string
+	// Behind puts the box behind the text rather than in front of it.
+	Behind bool
 }
 
 // Comment is a reviewer comment.
@@ -232,11 +241,11 @@ type Comment struct {
 	// comment it answers, so adding a reply needs no new markers. A Parent
 	// that names no comment is ignored.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Parent int
 	// Done marks a comment (and its thread) as resolved.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Done bool
 }
 

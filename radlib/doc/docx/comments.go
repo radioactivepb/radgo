@@ -85,7 +85,7 @@ func (rd *reader) commentReference(e *elem, ctx *paraCtx, link string) {
 
 // textBoxes reads the text boxes of a drawing or VML shape: each
 // txbxContent not inside another one becomes a TextBox run.
-func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run) {
+func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run, fallback *elem) {
 	if ctx.inInstr() {
 		return
 	}
@@ -93,7 +93,17 @@ func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run) {
 	// size; the boxes of a group do not have their own.
 	var shape TextBox
 	if countTextBoxes(e) == 1 {
-		shape = boxGeometry(e)
+		var th themed
+		shape, th = boxGeometry(e)
+		if pict := fallback.child("pict"); pict != nil && (th.fill || th.line) && countTextBoxes(pict) == 1 {
+			vml := vmlBox(pict)
+			if th.fill {
+				shape.Fill = vml.Fill
+			}
+			if th.line {
+				shape.Outline = vml.Outline
+			}
+		}
 	}
 	var walk func(e *elem)
 	walk = func(e *elem) {

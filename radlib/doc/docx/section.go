@@ -27,19 +27,20 @@ type Section struct {
 	// Columns lays the section's text out in columns; the zero value is
 	// one column.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Columns Columns
 	// Borders draws lines around the section's pages; the zero value
 	// draws none.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Borders PageBorders
 }
 
 // Columns is a section's text columns. Write sizes tables and images of a
-// section with columns to the column.
+// section with columns to the column, the widest one when they are
+// unequal.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type Columns struct {
 	// Count is the number of equal columns, at most 45; 0 and 1 mean one.
 	// It is not used when Widths is set.
@@ -56,7 +57,7 @@ type Columns struct {
 
 // Column is one of a section's unequal columns.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type Column struct {
 	Width float64 // in points
 	Space float64 // the gap after it, in points; not used on the last
@@ -64,7 +65,7 @@ type Column struct {
 
 // PageBorders are the lines around a section's pages.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type PageBorders struct {
 	Top, Left, Bottom, Right Border
 	// FromPage measures each Border.Space from the page's edge (Word's
@@ -77,7 +78,7 @@ type PageBorders struct {
 
 // Border is one line of a page border.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type Border struct {
 	// Style is the line's Word name: "single", "double", "dotted",
 	// "dashed", "thick", "dotDash", "wave", "triple" and the other line
@@ -506,10 +507,10 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	}
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
-	saved, savedMarks := dw.part, dw.noMarks
-	dw.part, dw.noMarks = name, true
+	saved, savedMarks, savedW := dw.part, dw.noMarks, dw.textW
+	dw.part, dw.noMarks, dw.textW = name, true, dw.fullW
 	dw.blocks(&b, blocks)
-	dw.part, dw.noMarks = saved, savedMarks
+	dw.part, dw.noMarks, dw.textW = saved, savedMarks, savedW
 	if len(blocks) == 0 {
 		b.WriteString("<w:p/>")
 	} else if _, ok := blocks[len(blocks)-1].(*Table); ok {
@@ -607,16 +608,21 @@ func (c Columns) spacing() float64 {
 	return clampPt(c.Spacing, 0, 1584)
 }
 
-// width is the narrowest column's width in a text area textW wide.
+// width is the widest column's width in a text area textW wide: shrinking
+// a picture that fits its column is worse than one overflowing a narrower
+// column.
 func (c Columns) width(textW float64) float64 {
 	if list := c.columnList(); list != nil {
-		w := textW
+		w := 0.0
 		for _, col := range list {
-			if col.Width > 0 {
-				w = min(w, col.Width)
+			if col.Width > w {
+				w = col.Width
 			}
 		}
-		return w
+		if w > 0 {
+			return min(w, textW)
+		}
+		return textW
 	}
 	n := min(c.Count, maxColumns)
 	if n < 2 {

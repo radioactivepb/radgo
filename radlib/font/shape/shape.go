@@ -57,6 +57,7 @@ package shape
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -197,6 +198,18 @@ type Options struct {
 	// that the font does not support.
 	NotFoundVS    sfnt.GlyphID
 	UseNotFoundVS bool
+
+	// Work, when not nil, bounds the work of several calls together, for
+	// text set in fonts that cannot be trusted: a font can make every
+	// call, however short its text, cost some 20 ms and grow to
+	// 65,536 glyphs.
+	// Each call takes what it uses from *Work (about one per rule tried
+	// and per glyph returned, and for a font far larger than real ones
+	// what it lists to plan the shaping) and stops applying the font's
+	// rules once that runs out, as it does at its own limit; the text is still
+	// returned as glyphs. Ordinary text takes up to a few hundred per
+	// character.
+	Work *int
 }
 
 // Glyph is one positioned glyph of the output, in visual order.
@@ -267,7 +280,7 @@ func putBuffer(b *buffer) {
 	bufferPool.Put(b)
 }
 
-func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) []Glyph {
+func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) (out []Glyph) {
 	defer putBuffer(b)
 	if opt == nil {
 		opt = &Options{}
@@ -288,14 +301,27 @@ func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) []Glyph {
 		}
 	}
 	n := len(info)
+	maxLen := max(n*maxLenFactor, maxLenMin)
+	maxOps := int(min(max(int64(n)*maxOpsFactor, maxOpsMin), maxOpsMax))
+	spare, planCost := math.MaxInt, 0
+	if opt.Work != nil {
+		left := max(*opt.Work, 0)
+		spare = left
+		maxOps = min(maxOps, left)
+		// HarfBuzz's own limit on growth: enough for real fonts.
+		maxLen = min(maxLen, n+left, max(n*64, 16384))
+		defer func() {
+			*opt.Work = left - min(left, maxOps-max(b.maxOps, 0)+max(len(out), n)+planCost)
+		}()
+	}
 	*b = buffer{
 		info: info, out: b.out[:0], pos: b.pos[:0], posBufs: b.posBufs, dir: props.dir, script: props.script, clusterLevel: opt.ClusterLevel,
 		bot: opt.BeginningOfText, eot: opt.EndOfText,
 		preserveDI: opt.PreserveDefaultIgnorables, removeDI: opt.RemoveDefaultIgnorables,
 		noDotted: opt.NoDottedCircle, invisible: uint32(opt.Invisible), notFound: uint32(opt.NotFound),
 		notFoundVS: -1, successful: true, randomState: 1,
-		maxLen: max(n*maxLenFactor, maxLenMin),
-		maxOps: int(min(max(int64(n)*maxOpsFactor, maxOpsMin), maxOpsMax)),
+		maxLen: maxLen,
+		maxOps: maxOps,
 	}
 	if opt.UseNotFoundVS {
 		b.notFoundVS = int64(opt.NotFoundVS)
@@ -305,10 +331,11 @@ func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) []Glyph {
 	if n == 0 {
 		return nil
 	}
-	p := f.planFor(props, opt.Features)
+	p, cost := f.planFor(props, opt.Features, spare)
+	planCost = cost
 	c := &shapeCtx{plan: p, font: f, b: b, user: opt.Features}
 	c.shape()
-	out := make([]Glyph, len(b.info))
+	out = make([]Glyph, len(b.info))
 	for i := range b.info {
 		gi, gp := &b.info[i], &b.pos[i]
 		out[i] = Glyph{ID: sfnt.GlyphID(gi.cp), Cluster: gi.cluster,

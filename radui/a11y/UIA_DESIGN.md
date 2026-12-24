@@ -460,10 +460,12 @@ valid.
 - Units
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-textunit:
   Character 0, Format 1, Word 2, Line 3, Paragraph 4, Page 5, Document 6):
-  Character (grapheme cluster), Word, Line (from `Text.Lines`; hard line
+  Character (grapheme cluster), Word (with the spaces after it, as in Word
+  and the browsers), Line (from `Text.Lines`; hard line
   breaks when `Lines` is empty), Document. Format is the stretch between
   places where a run of `Text.Runs` starts or ends (a line break stays
-  with the text it ends), and falls to Word without runs, Paragraph
+  with the text it ends, and a link is never split: Narrator says "link"
+  for each unit), and falls to Word without runs, Paragraph
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
@@ -476,10 +478,14 @@ valid.
 - `FindText`: NULL range with `S_OK` when not found.
 - `GetAttributeValue`, for a text with `Runs`: FontWeight,
   IsItalic, StrikethroughStyle, FontName (only `monospace`, for code),
-  StyleId (headings, lists, quotes) and AnnotationTypes (spelling
+  StyleId (headings, lists, quotes; a text whose element is itself a
+  heading only says it by HeadingLevel, or Narrator reads the level
+  twice) and AnnotationTypes (spelling
   error). A range with more than one value answers
   `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
-  of nothing else. `FindAttribute` searches the same attributes.
+  of nothing else, and white space at the end only in a range of white
+  space, because a word unit has the spaces after it (Narrator+F on a
+  bold word). `FindAttribute` searches the same attributes.
 - `IsReadOnly` is served for every text, with or without runs, and says
   what `IValueProvider::get_IsReadOnly` says. Narrator called a field
   without it "read-only" (Windows 11, Dec 23, 2026).
@@ -492,7 +498,8 @@ valid.
   releases it.
 - `AddToSelection`, `RemoveFromSelection`: `UIA_E_INVALIDOPERATION`.
   `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: the elements of
-  the links the range touches. `GetEnclosingElement`: the link that holds
+  the links the range touches, but not of
+  a link that holds the whole range (its enclosing element). `GetEnclosingElement`: the link that holds
   the whole range, else the text's element.
 
 Offsets: the model counts bytes of UTF-8; UIA counts UTF-16 units. One
@@ -557,8 +564,8 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleNone` | not exposed | children take its place |
 | `RoleWindow` | Window (50032) | the root: host provider adds the Window pattern and window properties |
 | `RoleGroup` | Group (50026) | |
-| `RoleLabel` | Text (50020) | |
-| `RoleHeading` | Text (50020) | `HeadingLevel` from `Level` |
+| `RoleLabel` | Text (50020) | Text when the node has a `Text`; no Value, as the name is the text |
+| `RoleHeading` | Text (50020) | `HeadingLevel` from `Level`; Text as for `RoleLabel` |
 | `RoleButton` | Button (50000) | Invoke; ExpandCollapse when `Expandable`/`HasPopup` |
 | `RoleToggleButton` | Button (50000) | Toggle (`Pressed`) |
 | `RoleCheckBox` | CheckBox (50002) | Toggle |

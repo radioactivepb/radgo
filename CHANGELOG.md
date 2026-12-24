@@ -13,7 +13,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
-## Unreleased (0.4.3)
+## 0.4.3 (2026-12-24)
+
+Release notes: [release/v0.4.3-notes.md](release/v0.4.3-notes.md).
 
 ### RadUI
 - text, widget (#329): fonts that a program no longer uses leave memory. Each glyph kept for drawing again held its font's whole file, so an app that switched between light and dark with `NewTheme` and `SetTheme` grew by the size of the system's UI fonts at every switch, some 33 MB on a desktop. The example of `App.SetTheme` now switches with `WithScheme`, which doesn't read the fonts again.

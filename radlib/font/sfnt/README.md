@@ -602,6 +602,38 @@ type Info struct {
     PSName    string // PostScript name
     Style     Style
     CFF       bool // outlines are CFF rather than glyf
+
+    // Monospaced reports that the font's 'i', 'l', 'W', '0', full stop
+    // and space are all equally wide (at a variable font's default), as
+    // text in a terminal needs. It is measured from the advances, not
+    // read from Style.FixedPitch, which not every fixed-width font sets.
+    // A font whose other characters are twice as wide, such as a CJK
+    // "Mono" font, is monospaced. A font that lacks one of those
+    // characters, as emoji and symbol fonts do, is not.
+    //
+    // Experimental: new in 0.6.
+    Monospaced bool
+    // Color reports a font with a table of colour glyphs: COLR, CBDT
+    // with CBLC, sbix or SVG. Plain bitmaps (EBDT) do not count. Package
+    // font/color draws all of them but SVG.
+    //
+    // Experimental: new in 0.6.
+    Color bool
+    // Variable reports a variable font: one whose Font.Axes is not nil.
+    //
+    // Experimental: new in 0.6.
+    Variable bool
+    // MinWeight and MaxWeight are the range of a variable font's weight
+    // (wght) axis, rounded, in the units of Style.Weight; Style.Weight is
+    // the weight of its default instance, and Font.Instance draws the
+    // others. Both are 0 for a font without a weight axis, and for one
+    // whose axis cannot be taken as weights: one that leaves out
+    // Style.Weight or goes outside 1 to 1000 (Skia on macOS has 0.48 to
+    // 3.2), or a font with neither a gvar nor a CFF2 table to change its
+    // outlines.
+    //
+    // Experimental: new in 0.6.
+    MinWeight, MaxWeight int
 }
 ```
 
@@ -612,7 +644,7 @@ type Info struct {
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error)
 ```
 
-ReadInfo reads the names and style of font i in a font file or collection, loading only the table directory, the name table and the headers of a few others. It also returns the number of fonts in the file. This is much cheaper than Parse for scanning many fonts. It refuses what Parse refuses for missing or unsupported tables, such as a CFF2 table of another major version, so that a font it accepts can be opened (a font whose glyph data is corrupt can still fail Parse). If r has a Size() int64 method, its result is taken as the file size.
+ReadInfo reads the names and style of font i in a font file or collection, and what kind of font it is, loading only the table directory, the name table and small parts of a few others. It also returns the number of fonts in the file. This is much cheaper than Parse for scanning many fonts. It refuses what Parse refuses for missing or unsupported tables, such as a CFF2 table of another major version, so that a font it accepts can be opened (a font whose glyph data is corrupt can still fail Parse). If r has a Size() int64 method, its result is taken as the file size.
 
 <a name="Metrics"></a>
 ## type Metrics

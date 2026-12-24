@@ -323,6 +323,9 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	var best isheet.Viewport
 	own := true
 	err = f.walk(br, func(eo *rdObj) error {
+		if eo.lacks != nil && !f.lim.SkipUnsupported {
+			return eo.lacks
+		}
 		if !eo.entity {
 			return formatErr("object %X of type %#x in a sheet", eo.handle, eo.typ)
 		}

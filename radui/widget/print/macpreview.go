@@ -64,19 +64,3 @@ func (l *layouts) at(s *Setup) ([]byte, error) {
 	}
 	return b.Bytes(), nil
 }
-
-// macPageOrient is the orientation, as macPrefs has it, of a page whose
-// box is w by h and that is shown turned by rotate degrees. 0 is a square
-// page, which names none.
-func macPageOrient(w, h float64, rotate int) int {
-	if rotate%180 != 0 {
-		w, h = h, w
-	}
-	switch {
-	case w > h:
-		return 2
-	case w < h:
-		return 1
-	}
-	return 0
-}

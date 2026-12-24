@@ -34,9 +34,7 @@
 // preview keeps pages inside the printer's margins, so they can look a
 // little smaller than they print. There is no preview when Widget has no
 // window to hang the panel on, unless Options.PDF sets Size, and when
-// another print panel with one is open. The panel starts in the
-// orientation of the first page where the pages never change (PDF, or
-// Options.PDF.Size), unless Setup names one.
+// another print panel with one is open.
 //
 // # Quick start
 //

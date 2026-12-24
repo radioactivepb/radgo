@@ -131,7 +131,6 @@ type macJob struct {
 	panel    darwin.ID // retained NSPrintPanel
 	preview  macPreview
 	follows  bool      // the preview is to follow the paper; set by openPanel
-	orient   int       // of the pages, if they never change; 0 else
 	doc      darwin.ID // retained PDFDocument
 	op       darwin.ID // retained NSPrintOperation that runOp is to run
 	unhold   func()    // undoes mainloop's Hold for the running operation
@@ -193,9 +192,6 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 		}
 		if err != nil && j.fixed {
 			return nil, err // the same whatever the user chooses
-		}
-		if j.fixed {
-			m.orient = pageOrient(m.preview.doc)
 		}
 	}
 	if derr := loop.Do(ctx, func() { sheet, err = m.openPanel(!j.fixed) }); derr != nil {
@@ -400,11 +396,6 @@ func (m *macJob) panelWindow() darwin.ID {
 // whether it did. Without a window it leaves that to runPanel. relay says
 // that the document depends on the paper.
 func (m *macJob) openPanel(relay bool) (sheet bool, err error) {
-	// Pages that never change start the panel their way up, not the way of
-	// the last job, unless Setup says.
-	if m.orient != 0 && macPrefsFromSetup(m.o.Setup).orient == 0 {
-		m.setPrefs(macPrefs{orient: m.orient})
-	}
 	opts := uint64(panelCopies | panelPageRange | panelPaperSize | panelOrientation)
 	win := m.panelWindow()
 	if (win != 0 || !relay) && m.startPreview(relay) {
@@ -549,15 +540,6 @@ func loadPDF(data []byte) (doc darwin.ID, most darwin.Size, err error) {
 		most.H = max(most.H, max(r.Size.W, r.Size.H))
 	}
 	return doc, most, nil
-}
-
-// pageOrient is macPageOrient of doc's first page.
-func pageOrient(doc darwin.ID) int {
-	pool := darwin.PoolPush()
-	defer darwin.PoolPop(pool)
-	page := doc.Send("pageAtIndex:", uint64(0))
-	size := page.SendRect("boundsForBox:", cropBox).Size
-	return macPageOrient(size.W, size.H, int(int64(page.SendUint("rotation"))))
 }
 
 // startJob prints the document, whose pages take paper of size, with the

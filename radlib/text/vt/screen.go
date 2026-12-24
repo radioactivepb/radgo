@@ -276,6 +276,8 @@ type Screen struct {
 	redrawSign        RedrawSign     // see SetRedrawSign
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
+	textSizing        bool           // Options.TextSizing
+	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
 	links             linkTable      // OSC 8 links in cells (links.go)
 	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
@@ -362,7 +364,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	}
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
-		pointerKnown: o.PointerShapeKnown}
+		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes
 	}
@@ -597,6 +599,13 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 	shift := 0
 	if cur != nil && cur.y >= rows {
 		shift = cur.y - rows + 1
+	}
+	if s.sized.any {
+		from := shift
+		if b == s.primary {
+			from = -maxSizedRows // those above go into the history
+		}
+		s.cutSized(b, from, cols, rows+shift-from)
 	}
 	if b == s.primary {
 		for y := 0; y < shift; y++ {

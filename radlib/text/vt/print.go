@@ -1,6 +1,8 @@
 package vt
 
 import (
+	"slices"
+
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	uw "git.radon.win/radon/radgo/radlib/unicode/width"
 )
@@ -8,7 +10,8 @@ import (
 // Printing: characters into cells, wide characters, combining marks and
 // grapheme clusters.
 
-func (s *Screen) print(r rune) {
+// textBegins is called before a character is drawn.
+func (s *Screen) textBegins(r rune) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
@@ -18,6 +21,10 @@ func (s *Screen) print(r rune) {
 	if s.prompt.first {
 		s.drawingBegins(r)
 	}
+}
+
+func (s *Screen) print(r rune) {
+	s.textBegins(r)
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -42,6 +49,9 @@ func (s *Screen) print(r rune) {
 		s.index()
 	}
 	s.cur.wrapNext = false
+	if s.sized.any {
+		s.skipSized(w)
+	}
 	if w == 2 && s.cur.x == s.cols-1 {
 		if s.cols < 2 {
 			return
@@ -56,6 +66,9 @@ func (s *Screen) print(r rune) {
 		s.setCell(s.cur.x, s.cur.y, spacer(s.cur.style))
 		s.cur.x = 0
 		s.index()
+		if s.sized.any {
+			s.skipSized(w)
+		}
 	}
 put:
 	line := s.buf.lines[s.cur.y]
@@ -105,6 +118,11 @@ func (s *Screen) printASCII(run []byte) {
 		y, x := s.cur.y, s.cur.x
 		line := s.buf.lines[y]
 		n := min(len(run), s.cols-x)
+		if s.sized.any && slices.ContainsFunc(line[x:x+n], func(c Cell) bool { return isSized(c.Rune) }) {
+			s.print(rune(run[0]))
+			run = run[1:]
+			continue
+		}
 		if x > 0 && line[x].Width == 0 && line[x-1].Width == 2 {
 			line[x-1] = blank(line[x-1].Style)
 		}
@@ -293,6 +311,10 @@ func (s *Screen) attachMark(r rune) {
 		return
 	}
 	line := s.buf.lines[s.cur.y]
+	if isSized(line[x].Rune) {
+		s.markSized(x, s.cur.y, r)
+		return
+	}
 	if line[x].Rune == ' ' && s.lastRune != ' ' {
 		return
 	}
@@ -305,6 +327,9 @@ func (s *Screen) attachMark(r rune) {
 // character printed in insert mode, and leaves blanks at x. Wide
 // characters the move would cut in half are blanked.
 func (s *Screen) openGap(line []Cell, x, n int) {
+	if s.sized.any {
+		s.moveSized(s.cur.y, x, min(n, s.cols-x))
+	}
 	s.splitWide(line, x)
 	copy(line[min(x+n, len(line)):], line[x:])
 	for i := x; i < min(x+n, len(line)); i++ {
@@ -317,6 +342,9 @@ func (s *Screen) openGap(line []Cell, x, n int) {
 // it overwrites.
 func (s *Screen) setCell(x, y int, c Cell) {
 	line := s.buf.lines[y]
+	if isSized(line[x].Rune) && line[x].Rune != c.Rune {
+		s.eraseSized(x, y)
+	}
 	old := line[x]
 	if old.Width == 2 && x+1 < s.cols && c.Width != 2 {
 		line[x+1] = blank(old.Style)

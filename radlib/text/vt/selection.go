@@ -16,6 +16,9 @@ func (s *Screen) isWordRune(r rune) bool {
 	if sep == "" {
 		sep = DefaultWordSeparators
 	}
+	if isSized(r) {
+		r = s.Base(r)
+	}
 	return r != ' ' && r != 0 && !strings.ContainsRune(sep, r)
 }
 

@@ -3,6 +3,7 @@ package lsp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -93,8 +94,6 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 		}
 		r := &DiagnosticReport{}
 		id := w.ResultID
-		// Anything but "unchanged" is a full report: gopls sends an
-		// empty kind.
 		if w.Kind == "unchanged" {
 			if prevID == "" {
 				return nil, errors.New("an unchanged report without a previous result")
@@ -102,7 +101,10 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 			r.Unchanged = true
 			r.Diagnostics = slices.Clone(prev)
 		} else {
-			r.Diagnostics = w.diagnostics(d.c.opt.MaxItems)
+			var err error
+			if r.Diagnostics, _, err = w.diagnostics(d.c.opt.MaxItems); err != nil {
+				return nil, err
+			}
 		}
 		jobs := make([]spanJob, len(r.Diagnostics))
 		for i := range r.Diagnostics {
@@ -117,22 +119,31 @@ func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport] {
 
 // fullReport is one document's part of a diagnostic report.
 type fullReport struct {
-	Kind     string            `json:"kind"`
-	ResultID string            `json:"resultId"`
-	Items    []json.RawMessage `json:"items"`
+	Kind     string          `json:"kind"`
+	ResultID string          `json:"resultId"`
+	Items    json.RawMessage `json:"items"`
 }
 
-// diagnostics decodes at most most items; a bad one is left out.
-func (r *fullReport) diagnostics(most int) []Diagnostic {
-	items := r.Items[:min(len(r.Items), most)]
-	out := make([]Diagnostic, 0, len(items))
+// diagnostics decodes at most most items, and says whether there were
+// more. A bad item is left out. A report that is not a full one, which
+// gopls may give an empty kind, is an error: taken as a full one it
+// would clear the diagnostics.
+func (r *fullReport) diagnostics(most int) (out []Diagnostic, cut bool, err error) {
+	if r.Kind != "full" && (r.Kind != "" || r.Items == nil) {
+		return nil, false, fmt.Errorf("unknown kind of report %.40q", r.Kind)
+	}
+	items, err := elements(r.Items, most)
+	if cut = errors.Is(err, ErrTooLarge); err != nil && !cut {
+		return nil, false, err
+	}
+	out = make([]Diagnostic, 0, len(items))
 	for _, x := range items {
 		var g Diagnostic
 		if json.Unmarshal(x, &g) == nil {
 			out = append(out, g)
 		}
 	}
-	return out
+	return out, cut, nil
 }
 
 // storePulled keeps the result of pull number seq, unless that of a later
@@ -232,8 +243,10 @@ func (d *Document) relatedReports(r *DiagnosticReport, related map[URI]json.RawM
 		if u.Normalize() == d.key || json.Unmarshal(related[u], &f) != nil || f.Kind == "unchanged" {
 			continue
 		}
-		cut := len(f.Items) > max(left, 0)
-		diags := f.diagnostics(max(left, 0))
+		diags, cut, err := f.diagnostics(max(left, 0))
+		if err != nil {
+			continue
+		}
 		left -= len(diags)
 		if cut && len(diags) == 0 {
 			continue // an empty list would say that it has none

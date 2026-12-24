@@ -35,6 +35,7 @@ type AccessContext struct {
 
 	root     *Root
 	origin   gfx.Point // the widget's top left in window coordinates
+	clip     gfx.Rect  // the visible area, in window coordinates
 	wid      uint64
 	virtual  []*a11y.Node
 	focusKey int // virtual node that has the focus when the widget does, or -1
@@ -54,10 +55,13 @@ type nestedNode struct{ parent, n *a11y.Node }
 // AccessRequest and must stay the same for the same part; bounds are in
 // the widget's coordinates. It returns the node to fill in.
 func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node {
-	n := &a11y.Node{ID: c.wid | uint64(uint32(key+1)), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
+	n := &a11y.Node{ID: c.virtualID(key), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
 	c.virtual = append(c.virtual, n)
 	return n
 }
+
+// virtualID is the ID of the node Virtual makes for key.
+func (c *AccessContext) virtualID(key int) uint64 { return c.wid | uint64(uint32(key+1)) }
 
 // FocusVirtual says that when the widget has the keyboard focus, the
 // virtual node key is what is focused (the hovered menu item, the
@@ -144,7 +148,6 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	}
 	t.Nodes[win.ID] = win
 	r.accChanged = append(r.accChanged, win.ID)
-	view := r.windowRect()
 	tops := r.accTops[:0:0]
 	if r.content != nil {
 		tops = append(tops, r.content)
@@ -153,12 +156,7 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		tops = append(tops, l.Widget)
 	}
 	for _, w := range tops {
-		// A layer in a popup window is visible where that window is,
-		// which may reach past the top-level window (radgo #36).
-		clip := view
-		if l := r.nativeLayer(w); l != nil && l.win != nil && !l.win.Closed() {
-			clip = r.popupView(l)
-		}
+		clip := r.accessView(w)
 		if f := r.accessWalk(t, win, w, gfx.Point{}, clip, false); f != 0 && t.Focus == 0 {
 			t.Focus = f
 		}
@@ -234,10 +232,10 @@ func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 // describeAccess builds w's own node, wr being its window rectangle:
 // its Access, then its Label, form label, Tooltip and validation
 // message. The caller adds states, children and virtual nodes (c).
-func (r *Root) describeAccess(w Widget, wr gfx.Rect, id uint64) (*a11y.Node, *AccessContext) {
+func (r *Root) describeAccess(w Widget, wr, clip gfx.Rect, id uint64) (*a11y.Node, *AccessContext) {
 	b := w.WidgetBase()
 	n := &a11y.Node{ID: id, Bounds: wr}
-	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, wid: id, focusKey: -1}
+	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, clip: clip, wid: id, focusKey: -1}
 	if a, ok := w.(Accessible); ok {
 		a.Access(c)
 	}
@@ -273,6 +271,16 @@ func (r *Root) describeAccess(w Widget, wr gfx.Rect, id uint64) (*a11y.Node, *Ac
 	return n, c
 }
 
+// accessView is the visible area for the content or layer top. A layer in
+// a popup window is visible where that window is, which may reach past
+// the top-level window (radgo #36).
+func (r *Root) accessView(top Widget) gfx.Rect {
+	if l := r.nativeLayer(top); l != nil && l.win != nil && !l.win.Closed() {
+		return r.popupView(l)
+	}
+	return r.windowRect()
+}
+
 // accessWalk adds w's subtree to t under parent and returns the focused
 // node in it, or 0. at is the child origin of w's parent in window
 // coordinates; clip is the visible area.
@@ -296,7 +304,7 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	disabled = disabled || b.disabled
 	id := r.accessIDOf(w)
 	r.accessWidgets[b.aid] = w
-	n, c := r.describeAccess(w, wr, id)
+	n, c := r.describeAccess(w, wr, clip, id)
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
 	states := a11y.State(0)
@@ -456,7 +464,9 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		z := r.zoom() // the request is in the host's logical pixels
 		req.X, req.Y = req.X/z, req.Y/z
 	}
+	below := len(r.layers)
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
+		r.accessOpened(w, below)
 		return
 	}
 	switch {
@@ -473,6 +483,22 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		}
 	case req.Kind == a11y.ScrollIntoView:
 		r.accessReveal(w, key)
+	}
+}
+
+// accessOpened has the focus go to w when the popup closes that a request
+// to w opened, if any: a layer of w's above the first below ones. A click
+// focuses w before it opens the popup, and so do the keys, but a request
+// moves no focus, which would end where it was before, or nowhere (#249).
+func (r *Root) accessOpened(w Widget, below int) {
+	if !canFocus(w, r) {
+		return
+	}
+	for _, l := range r.layers[min(below, len(r.layers)):] {
+		if l.Owner == w && !l.passive && !l.Overlay {
+			l.prevFocus = w
+			return // a layer above it goes back into it
+		}
 	}
 }
 
@@ -911,27 +937,54 @@ func (l *List) Access(c *AccessContext) {
 	}, l.accessHook)
 }
 
+// accMaxMore is the most rows out of view, on each side, that a tree has
+// nodes for (Root.accMore).
+const accMaxMore = 100
+
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
+	from, to := first, last // the rows in view
+	var ends []int          // other rows to have, where VoiceOver's cursor can jump to
+	if c.root.accMore && l.Row == nil {
+		// A page more on each side, for a screen reader's cursor to go
+		// on to.
+		page := min(last-first, accMaxMore)
+		first, last = max(first-page, 0), min(last+page, l.count)
+		if role != a11y.RoleListItem { // a list's rows are read in turn
+			ends = []int{0, l.count - 1}
+		}
+	}
+	key := func(i int) int { return i }
+	if l.accKeys != nil {
+		key = l.accKeys()
+	}
 	sticky, sr := l.stickyRow()
-	var cells func(int, *a11y.Node, gfx.Rect)
+	var cells func(i, key int, n *a11y.Node, box gfx.Rect)
 	// Rows made of widgets already have their content in the tree.
 	if t := l.table; t != nil && l.Row == nil && c.root.accCells {
 		cells = t.accessCells(c)
 	}
-	for i := first; i < last; i++ {
+	row := func(i int) {
 		y, h := l.rowSpan(i)
 		b := gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h}
 		if i == sticky {
 			b = sr
 		}
-		n := c.Virtual(i, b)
+		k := key(i)
+		n := c.Virtual(k, b)
 		n.Role = role
 		n.Name = name(i)
+		n.Row, n.Rows = i+1, l.count
+		if i != sticky && (i < from || i >= to) {
+			n.States |= a11y.Offscreen
+		}
+		if i == l.cursor {
+			c.FocusVirtual(k)
+		}
 		if l.IsSectionHeader(i) {
 			n.Role = a11y.RoleHeading
 			n.Level = 2
-			continue
+			return
 		}
 		n.States |= a11y.Selectable
 		if l.selected[i] {
@@ -942,15 +995,22 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			more(i, n)
 		}
 		if cells != nil {
-			cells(i, n, b)
+			cells(i, k, n, b)
 		}
 	}
-	if sticky >= 0 && (sticky < first || sticky >= last) {
-		n := c.Virtual(sticky, sr)
-		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
+	if len(ends) > 0 && first > 0 {
+		row(ends[0])
 	}
-	if l.cursor >= first && l.cursor < last {
-		c.FocusVirtual(l.cursor)
+	for i := first; i < last; i++ {
+		row(i)
+	}
+	if len(ends) > 0 && last < l.count {
+		row(ends[1])
+	}
+	if sticky >= 0 && (sticky < first || sticky >= last) && !slices.Contains(ends, sticky) {
+		n := c.Virtual(key(sticky), sr)
+		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
+		n.Row, n.Rows = sticky+1, l.count
 	}
 }
 
@@ -1014,11 +1074,97 @@ func (t *Tree[N]) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
-	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
-		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
+	i := key
+	if key >= 0 {
+		if i = t.accRow(key); i < 0 {
+			return true // the row is gone
+		}
+	}
+	if i >= 0 && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
+		t.SetExpanded(t.flat[i].node, r.Action == a11y.Expand)
 		return true
 	}
-	return t.List.AccessRequest(key, r)
+	return t.List.AccessRequest(i, r)
+}
+
+// treeAccKeys numbers the rows of a tree for assistive technologies by
+// their nodes, so that a row stays the same one when another above it
+// opens or closes (#249). As with a table's cells, a number is given out
+// when a row comes into the tree, kept while it stays there, and not used
+// again.
+type treeAccKeys[N comparable] struct {
+	next int
+	keys map[treeAccRow[N]]int
+	at   map[int]treeAccPlace[N]
+}
+
+// treeAccRow is a row: its node, the key of the row it is under, -1 for
+// none, for Children may put a node in more than one place, and which one
+// of them it is, should they be under the same row.
+type treeAccRow[N comparable] struct {
+	node    N
+	up, nth int
+}
+
+// treeAccPlace is a row and where it was in the last walk.
+type treeAccPlace[N comparable] struct {
+	id  treeAccRow[N]
+	row int
+}
+
+func (k *treeAccKeys[N]) walk(flat []treeRow[N]) func(i int) int {
+	old := k.keys
+	k.keys, k.at = map[treeAccRow[N]]int{}, map[int]treeAccPlace[N]{}
+	done := map[int]int{} // the rows' keys
+	var walk func(i int) int
+	walk = func(i int) int {
+		if i >= len(flat) {
+			return -2 - i // the rows changed under the list
+		}
+		if key, ok := done[i]; ok {
+			return key
+		}
+		id := treeAccRow[N]{node: flat[i].node, up: -1}
+		if p := flat[i].parent; p >= 0 {
+			id.up = walk(p) // also when it is out of view
+		}
+		for {
+			if _, dup := k.keys[id]; !dup {
+				break
+			}
+			id.nth++
+		}
+		key, ok := old[id]
+		if !ok {
+			if k.next >= math.MaxInt32 {
+				k.next = 0 // after two billion rows
+			}
+			key = k.next
+			k.next++
+		}
+		k.keys[id], k.at[key], done[i] = key, treeAccPlace[N]{id, i}, key
+		return key
+	}
+	return walk
+}
+
+// row returns the row key is for, or -1.
+func (k *treeAccKeys[N]) row(flat []treeRow[N], key int) int {
+	was, ok := k.at[key]
+	if !ok {
+		return -1
+	}
+	up := -1
+	if was.id.up >= 0 {
+		if up = k.row(flat, was.id.up); up < 0 {
+			return -1
+		}
+	}
+	is := func(r treeRow[N]) bool { return r.node == was.id.node && r.parent == up }
+	if was.row < len(flat) && is(flat[was.row]) {
+		return was.row
+	}
+	return slices.IndexFunc(flat, is)
 }
 
 // Access describes the Tabs to assistive technology (Accessible).

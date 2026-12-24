@@ -89,6 +89,18 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), del, ins
 }
 
+// clearedAbove reports whether the rows above the caret's went away with
+// nothing written, as by Ctrl+L: what is left of the text, ov, and nv
+// differ only in empty rows below the caret, the byte nc of nv. Told as
+// a scroll, Orca would hear of the empty rows alone. The caret's row is
+// told of anew instead, so that Orca reads the prompt and what is typed
+// (radgo #275).
+func clearedAbove(ov, nv string, nc int) bool {
+	nc = charStart(nv, nc)
+	return ov != nv && strings.Trim(nv[nc:], " \n") == "" && rowsAbove(nv, nc) == "" &&
+		strings.HasPrefix(ov, nv[:nc]) && strings.Trim(ov[nc:], " \n") == ""
+}
+
 // cutAtCaret drops the empty rows below the caret, a character offset,
 // from the text ins that a terminal inserted at character at. Orca wants
 // the caret at the end of what it reads, and with an event of their own

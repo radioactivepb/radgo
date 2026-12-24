@@ -43,3 +43,6 @@ layout feature:
   needs `libfreetype.so.6` 2.13.2 and describes the format; CI does not run
   it. The values are FreeType's output for the fonts above, under their
   licenses.
+- `sf-widths.csv`: CoreText's width of "The quick brown fox jumps over
+  0123456789", ascent and descent in the system font at 9 to 34 points,
+  regular and semibold, on macOS 27.3. No font data.

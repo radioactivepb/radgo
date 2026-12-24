@@ -11,10 +11,9 @@ import (
 type ancQuery uint8
 
 const (
-	ancWritingMode ancQuery = iota // writing-mode, "inherit" skipped
-	ancSpace                       // xml:space
-	ancLang                        // xml:lang or lang
-	ancDominant                    // dominant-baseline, "inherit" skipped
+	ancSpace    ancQuery = iota // xml:space
+	ancLang                     // xml:lang or lang
+	ancDominant                 // dominant-baseline, "inherit" skipped
 )
 
 type ancKey struct {
@@ -30,12 +29,8 @@ type ancVal struct {
 // own reads q from e alone.
 func (q ancQuery) own(e *Element) (string, bool) {
 	switch q {
-	case ancWritingMode, ancDominant:
-		name := "writing-mode"
-		if q == ancDominant {
-			name = "dominant-baseline"
-		}
-		if v, ok := e.attr(name); ok {
+	case ancDominant:
+		if v, ok := e.attr("dominant-baseline"); ok {
 			v = strings.ToLower(strings.TrimSpace(v))
 			if v != "inherit" {
 				return v, true

@@ -139,7 +139,9 @@ const (
 const glyphSegsPerChar = 32
 
 // shapeWorkPerChar sets the bound on a document's shaping work likewise.
-// Ordinary text takes about 10.
+// Ordinary text takes about 10. It bounds the glyphs as well, at about four
+// per character and one per character that MaxTextChars allows, since
+// shape.Options.WorkLeft pays for growth past that.
 const shapeWorkPerChar = 64
 
 // maxGlyphLoads bounds the different glyphs a document draws.
@@ -1646,6 +1648,7 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 		if thicken {
 			bold = boldStrength(sp.size, m.upem)
 		}
+		k.glyphs = make([]placedGlyph, 0, j-i)
 		for _, g := range gs[i:j] {
 			k.glyphs = append(k.glyphs, placedGlyph{face: it.face, id: g.ID,
 				x: (x + float64(g.XOffset)) * scale, y: -(y + float64(g.YOffset)) * scale, scale: scale,

@@ -855,6 +855,7 @@ type cocoaWindow struct {
 	cursor    Cursor
 	inContent bool
 	held      []Button
+	fingers   bool // a touchpad scroll the app knows of has not ended
 
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
@@ -864,6 +865,10 @@ type cocoaWindow struct {
 	keepAbove bool         // SetKeepAbove(true)
 	grab      bool
 	dismissed bool
+
+	// seenVisible: the window has been on screen since it opened or was
+	// shown (macSuspended).
+	seenVisible bool
 
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
@@ -931,6 +936,11 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
+	if o.Maximized {
+		// Before the window is on the screen, so it is not seen growing.
+		// AppKit keeps the frame it has now to go back to.
+		win.Send("zoom:", darwin.ID(0))
+	}
 	if startsDown(o) { // its owner is minimized: shown when it is restored
 		w.hidden, w.hiddenByOwner = true, true
 	} else {
@@ -971,6 +981,7 @@ func (cw *cocoaWindow) sync() {
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
 	cw.followMinimize(w.state.Minimized) // cocoaowned_darwin.go
+	cw.syncSuspended()
 	cw.checkScreen()
 }
 
@@ -1178,7 +1189,9 @@ func (cw *cocoaWindow) leave() {
 
 func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	x, y, inside := cw.pos(ev)
-	if !inside && len(cw.held) == 0 {
+	phase := ev.SendUint("phase")
+	// The end of a scroll the app was told of counts from outside too.
+	if !inside && len(cw.held) == 0 && !(cw.fingers && phase&nsPhaseOver != 0) {
 		return
 	}
 	dx, dy := ev.SendFloat("scrollingDeltaX"), ev.SendFloat("scrollingDeltaY")
@@ -1186,12 +1199,14 @@ func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	if precise {
 		dx, dy = dx/10, dy/10 // points to lines, matching the Wayland backend
 	}
-	if dx == 0 && dy == 0 {
+	end, momentum, report := cocoaScroll(phase, ev.SendUint("momentumPhase"), dx != 0 || dy != 0, &cw.fingers)
+	if !report {
 		return
 	}
+	at := time.Duration(ev.SendFloat("timestamp") * float64(time.Second)) // since the system started
 	// AppKit's deltas are content motion (positive y moves content down,
 	// which scrolls up); ours are scroll direction.
-	cw.b.app.push(ScrollEvent{cw.w, -dx, -dy, precise, x, y, cw.b.mods})
+	cw.b.app.push(ScrollEvent{Window: cw.w, DX: -dx, DY: -dy, Precise: precise, X: x, Y: y, Mods: cw.b.mods, Time: at, End: end, Momentum: momentum})
 }
 
 func (cw *cocoaWindow) applyCursor() {
@@ -1207,31 +1222,11 @@ func (cw *cocoaWindow) applyCursor() {
 			return
 		}
 	}
-	name := "arrowCursor"
-	switch cw.cursor {
-	case CursorText:
-		name = "IBeamCursor"
-	case CursorPointer:
-		name = "pointingHandCursor"
-	case CursorCrosshair:
-		name = "crosshairCursor"
-	case CursorMove:
-		name = "openHandCursor"
-	case CursorNotAllowed:
-		name = "operationNotAllowedCursor"
-	case CursorResizeEW:
-		name = "resizeLeftRightCursor"
-	case CursorResizeNS:
-		name = "resizeUpDownCursor"
-	case CursorResizeNESW:
-		name = "_windowResizeNorthEastSouthWestCursor"
-	case CursorResizeNWSE:
-		name = "_windowResizeNorthWestSouthEastCursor"
-	}
 	cls := darwin.Class("NSCursor")
-	if !cls.SendBool("respondsToSelector:", darwin.Sel(name)) {
-		name = "arrowCursor"
-	}
+	name := cursorTable[resolveCursor(cw.cursor, func(c Cursor) bool {
+		n := cursorTable[c].ns
+		return n != "" && cls.SendBool("respondsToSelector:", darwin.Sel(n))
+	})].ns
 	cls.Send(name).Send("set")
 }
 

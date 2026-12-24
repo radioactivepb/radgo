@@ -72,11 +72,8 @@ func (d *Document) CodeLenses() *Pending[[]CodeLens] {
 		return map[string]any{"textDocument": map[string]any{"uri": d.uri}}
 	}
 	return request(d, "textDocument/codeLens", params, func(raw json.RawMessage, t *docsync.Text, v int32) ([]CodeLens, error) {
-		var list []json.RawMessage
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, err
-		}
-		if err := d.tooMany(len(list)); err != nil {
+		list, err := elements(raw, d.c.opt.MaxItems)
+		if err != nil {
 			return nil, err
 		}
 		out := make([]CodeLens, 0, len(list))
@@ -99,7 +96,8 @@ func (d *Document) CodeLenses() *Pending[[]CodeLens] {
 
 // ResolveCodeLens asks for a lens's Command (codeLens/resolve). The
 // answer keeps the original's Range and Span, which refer to the text of
-// the CodeLenses request, also when the Pending's Version is newer. A
+// the CodeLenses request, also when the Pending's Version is newer: map
+// them from the Version of the CodeLenses request, not from this one. A
 // lens that has a Command already, or a server that does not resolve
 // lenses, gives a copy of l back, and the Pending's Version is that of
 // the CodeLenses request. l is not used after the call returns.
@@ -115,7 +113,7 @@ func (d *Document) ResolveCodeLens(l *CodeLens) *Pending[*CodeLens] {
 		return failed[*CodeLens](d.Version(), err)
 	}
 	params := func(func(int) Position) any { return json.RawMessage(body) }
-	return request(d, "codeLens/resolve", params, func(raw json.RawMessage, _ *docsync.Text, _ int32) (*CodeLens, error) {
+	return requestWith(d, "codeLens/resolve", params, true, func(raw json.RawMessage, _ *docsync.Text, _ int32) (*CodeLens, error) {
 		var r CodeLens
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err

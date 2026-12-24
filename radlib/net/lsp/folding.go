@@ -25,7 +25,9 @@ type FoldingRange struct {
 	// StartLine and EndLine are the first and last line of the fold,
 	// counted from 0 as the buffer counts them (buffer.Snapshot.LineOf).
 	// The usual way to fold keeps StartLine in view and hides the lines
-	// after it up to EndLine.
+	// after it up to EndLine. EndLine can hold text to keep, such as
+	// "} else {" (the client does not ask for whole-line folds); a
+	// program may then fold only up to the line before it.
 	StartLine, EndLine int
 	// Span is the same in byte offsets of the Pending's Version, to the
 	// character where the server says one; without, from the end of
@@ -51,11 +53,8 @@ func (d *Document) FoldingRanges() *Pending[[]FoldingRange] {
 		return map[string]any{"textDocument": map[string]any{"uri": d.uri}}
 	}
 	return request(d, "textDocument/foldingRange", params, func(raw json.RawMessage, t *docsync.Text, _ int32) ([]FoldingRange, error) {
-		var list []json.RawMessage
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, err
-		}
-		if err := d.tooMany(len(list)); err != nil {
+		list, err := elements(raw, d.c.opt.MaxItems)
+		if err != nil {
 			return nil, err
 		}
 		out := make([]FoldingRange, 0, len(list))

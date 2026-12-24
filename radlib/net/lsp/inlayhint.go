@@ -143,11 +143,8 @@ func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint] {
 		return map[string]any{"textDocument": map[string]any{"uri": d.uri}, "range": Range{at(start), at(end)}}
 	}
 	return request(d, "textDocument/inlayHint", params, func(raw json.RawMessage, t *docsync.Text, v int32) ([]InlayHint, error) {
-		var list []json.RawMessage
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, err
-		}
-		if err := d.tooMany(len(list)); err != nil {
+		list, err := elements(raw, d.c.opt.MaxItems)
+		if err != nil {
 			return nil, err
 		}
 		out := make([]InlayHint, 0, len(list))
@@ -197,7 +194,7 @@ func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint] {
 		return failed[*InlayHint](d.Version(), err)
 	}
 	params := func(func(int) Position) any { return json.RawMessage(body) }
-	return request(d, "inlayHint/resolve", params, func(raw json.RawMessage, t *docsync.Text, v int32) (*InlayHint, error) {
+	return requestWith(d, "inlayHint/resolve", params, true, func(raw json.RawMessage, t *docsync.Text, v int32) (*InlayHint, error) {
 		var r InlayHint
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err

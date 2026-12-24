@@ -300,6 +300,12 @@ func (p *Pending[T]) Version() int32 { return p.version.Load() }
 // answer into a T, given the text that answer's positions refer to and
 // its version.
 func request[T any](d *Document, method string, params func(at func(off int) Position) any, decode func(raw json.RawMessage, t *docsync.Text, v int32) (T, error)) *Pending[T] {
+	return requestWith(d, method, params, false, decode)
+}
+
+// requestWith is request; with must set, an answer of null is an error
+// and not the zero value.
+func requestWith[T any](d *Document, method string, params func(at func(off int) Position) any, must bool, decode func(raw json.RawMessage, t *docsync.Text, v int32) (T, error)) *Pending[T] {
 	v := d.sync.Version()
 	if d.closed.Load() {
 		return failed[T](v, ErrClosed)
@@ -354,7 +360,11 @@ func request[T any](d *Document, method string, params func(at func(off int) Pos
 				return
 			}
 			if isNull(raw) {
-				p.finish(*new(T), nil)
+				var err error
+				if must {
+					err = fmt.Errorf("lsp: %s: the server answered null", method)
+				}
+				p.finish(*new(T), err)
 				return
 			}
 			res, err := decode(raw, t, w)

@@ -116,6 +116,20 @@ func decodeSymbols(raw []byte) ([]symbolWire, error) {
 	return list, nil
 }
 
+// wireRange is a range that remembers that it did not decode:
+// encoding/json would leave it at the start of the document.
+type wireRange struct {
+	Range
+	bad bool
+}
+
+func (r *wireRange) UnmarshalJSON(b []byte) error {
+	r.bad = json.Unmarshal(b, &r.Range) != nil
+	return nil
+}
+
+func (r *wireRange) ok() bool { return r != nil && !r.bad }
+
 // symbolWire is both a DocumentSymbol and a SymbolInformation (or
 // WorkspaceSymbol) as servers send them.
 type symbolWire struct {
@@ -124,13 +138,13 @@ type symbolWire struct {
 	Kind           SymbolKind   `json:"kind"`
 	Deprecated     bool         `json:"deprecated"`
 	Tags           []int        `json:"tags"`
-	Range          *Range       `json:"range"`
-	SelectionRange *Range       `json:"selectionRange"`
+	Range          *wireRange   `json:"range"`
+	SelectionRange *wireRange   `json:"selectionRange"`
 	Children       []symbolWire `json:"children"`
 	ContainerName  string       `json:"containerName"`
 	Location       *struct {
-		URI   URI    `json:"uri"`
-		Range *Range `json:"range"`
+		URI   URI        `json:"uri"`
+		Range *wireRange `json:"range"`
 	} `json:"location"`
 	Data json.RawMessage `json:"data"`
 }
@@ -152,13 +166,13 @@ func symbols(list []symbolWire, depth int, left *int) ([]DocumentSymbol, error) 
 		w := &list[i]
 		s := DocumentSymbol{Name: w.Name, Detail: w.Detail, Kind: w.Kind, Deprecated: w.deprecated(), ContainerName: w.ContainerName}
 		switch {
-		case w.Range != nil:
-			s.Range, s.SelectionRange = *w.Range, *w.Range
-			if w.SelectionRange != nil {
-				s.SelectionRange = *w.SelectionRange
+		case w.Range.ok():
+			s.Range, s.SelectionRange = w.Range.Range, w.Range.Range
+			if w.SelectionRange.ok() {
+				s.SelectionRange = w.SelectionRange.Range
 			}
-		case w.Location != nil && w.Location.Range != nil:
-			s.Range, s.SelectionRange = *w.Location.Range, *w.Location.Range
+		case w.Location != nil && w.Location.Range.ok():
+			s.Range, s.SelectionRange = w.Location.Range.Range, w.Location.Range.Range
 		default:
 			continue // it has no place
 		}
@@ -263,8 +277,8 @@ func (c *Client) WorkspaceSymbols(ctx context.Context, query string) ([]Workspac
 		}
 		s := WorkspaceSymbol{Name: w.Name, Kind: w.Kind, Deprecated: w.deprecated(), ContainerName: w.ContainerName,
 			Location: Location{URI: w.Location.URI}, Data: w.Data}
-		if w.Location.Range != nil {
-			s.Location.Range = *w.Location.Range
+		if w.Location.Range.ok() {
+			s.Location.Range = w.Location.Range.Range
 		}
 		out = append(out, s)
 	}

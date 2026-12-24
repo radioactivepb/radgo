@@ -125,7 +125,7 @@ func (s *Step) Key(values ...string) *Step {
 // write one file the later run would win, and neither would notice, so
 // the second step made is invalid; hint says how to change build.go.
 func (s *Step) claim(path, hint string) {
-	if other := s.b.writers[path]; other != "" {
+	if other := s.b.writers[path]; other != "" && other != s.name {
 		if s.invalid == nil {
 			s.invalid = fmt.Errorf("step %q writes %s too; %s", other, path, hint)
 		}

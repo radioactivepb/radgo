@@ -215,7 +215,7 @@ func ScanFonts() *Catalog
 
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
 
-On a Mac where no PingFang is installed (macOS 15 and later keep theirs where it cannot be read), it also takes the PingFang.ttc that macOS has downloaded, where there is one that can be drawn with. Behind other fonts it draws only Chinese and Japanese text, not symbols. No other font macOS downloaded is taken.
+On a Mac where no PingFang is installed (macOS 15 and later keep theirs where it cannot be read), it also takes the PingFang.ttc that macOS has downloaded, where there is one that can be drawn with. Behind other fonts it draws only Chinese and Japanese text, not symbols, and it does not ask for the tall lines its file does: a line with Chinese is as tall as the first font makes it, unless that is one with very little room above or below the baseline. Loaded with Family as the first font, it keeps its own lines. No other font macOS downloaded is taken.
 
 <a name="Catalog.Family"></a>
 ### func (\*Catalog) Family

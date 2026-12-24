@@ -55,8 +55,11 @@ type Catalog struct {
 // On a Mac where no PingFang is installed (macOS 15 and later keep theirs
 // where it cannot be read), it also takes the PingFang.ttc that macOS has
 // downloaded, where there is one that can be drawn with. Behind other fonts
-// it draws only Chinese and Japanese text, not symbols. No other font macOS
-// downloaded is taken.
+// it draws only Chinese and Japanese text, not symbols, and it does not ask
+// for the tall lines its file does: a line with Chinese is as tall as the
+// first font makes it, unless that is one with very little room above or
+// below the baseline. Loaded with Family as the first font, it keeps its own
+// lines. No other font macOS downloaded is taken.
 func ScanFonts() *Catalog {
 	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
 		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
@@ -217,7 +220,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	f := c.opened[base]
 	if f == nil {
 		f = newFont(sf)
-		f.sized, f.cjkOnly = systemSized(path), path == c.pingFang
+		f.sized, f.pingFang = systemSized(path), path == c.pingFang
 		c.opened[base] = f
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's

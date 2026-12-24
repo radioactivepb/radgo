@@ -301,7 +301,7 @@ func (f *Face) pick(g string) *Font {
 	// font that does.
 	if pres := presentation(g, base); pres != 0 {
 		for i, fo := range f.Fonts {
-			if i > 0 && fo.cjkOnly && !cjkText(base) {
+			if i > 0 && fo.pingFang && !cjkText(base) {
 				continue
 			}
 			if fo.IsColor() == (pres > 0) && fo.hasAll(g) {
@@ -310,7 +310,7 @@ func (f *Face) pick(g string) *Font {
 		}
 	}
 	for i, fo := range f.Fonts {
-		if i > 0 && fo.cjkOnly && !cjkText(base) {
+		if i > 0 && fo.pingFang && !cjkText(base) {
 			if last == nil && fo.Has(base) {
 				last = fo
 			}

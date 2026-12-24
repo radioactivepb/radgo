@@ -28,6 +28,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/install (#233, Windows): in the setup window, a Desktop box that starts ticked is no longer announced by UI Automation, and so by screen readers, as not ticked.
 
 ### RadUI
+- widget/lspedit (#270): a completion row no longer shows gopls's signature twice.
 - examples/widgets (#240): the Theme tab's Accent field shows the accent the window has, also when it comes from the desktop, and the emoji button is no longer as tall as the text area.
 - platform/wayland (#256): the bindings of xdg-activation-v1 (`Activation`, `ActivationToken`) and xdg-dialog-v1 (`WmDialog`, `Dialog`) have moved here from `staging` and are now Stable. The names in `staging` stay as aliases. Session management and blur stay in `staging`, where a program with its own Wayland windows may use them.
 - widget (#209): a drop on a program that never answers no longer blocks further drags from the window (on Wayland for good, on X11 for up to 10 s). The next `Root.BeginDrag`, a second or more after the old drag left the window, ends that one; its `OnEnd` gets `DragNone`. The end of an earlier drag, also of a raw `Root.StartDrag`, no longer ends the one that runs by then.

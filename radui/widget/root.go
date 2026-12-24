@@ -2378,8 +2378,13 @@ func (r *Root) Handle(ev window.Event) {
 			r.needLayout = true
 			return
 		}
-		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
-			r.keepWindow(true)
+		if _, ok := ev.(window.ResizeEvent); ok {
+			if r.keepWindow != nil {
+				r.keepWindow(true)
+			}
+			// Also at the old size: a window that Show brings back on
+			// Wayland has nothing on it until the next frame (#319).
+			r.damageAll()
 		}
 		r.Layout()
 	case window.CloseEvent:

@@ -1,12 +1,14 @@
 package widget
 
 import (
+	"image/color"
 	"math/rand"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/text/diff"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
@@ -424,6 +426,153 @@ func TestCodeEditorFoldAccess(t *testing.T) {
 	}
 }
 
+// What assistive technology sets as the whole value changes only what it
+// changed: the folded lines, which it saw as "…", stay.
+func TestCodeEditorFoldSetText(t *testing.T) {
+	const src = "x := 1\nfunc f() {\n\ta()\n\tb()\n}\ny := 2"
+	const two = "x := 1\nfunc f() {\n\ta()\n}\nfunc g() {\n\tb()\n}\ny := 2"
+	const same = "if a {\n\ta()\n}\nif a {\n\tb()\n}\nif a {\n\tc()\n}"
+	const dots = "// see below…\n// hidden one\n// hidden two\ncode()"
+	f := []FoldRange{{Start: 1, End: 3}}
+	ff := []FoldRange{{Start: 1, End: 2}, {Start: 4, End: 5}}
+	fff := []FoldRange{{Start: 0, End: 1}, {Start: 3, End: 4}, {Start: 6, End: 7}}
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	rep := func(p ...string) func(string) string { return strings.NewReplacer(p...).Replace }
+	both := rep("x :=", "X :=", "y :=", "Y :=")
+	for _, tc := range []struct {
+		name, src string
+		folds     []FoldRange
+		edit      func(string) string
+		want      string // "" when the request is refused
+	}{
+		{"nothing", src, f, rep(), src},
+		{"one change", src, f, rep("x :=", "X :="), rep("x :=", "X :=")(src)},
+		{"both sides", src, f, both, both(src)},
+		{"the fold's line and below", src, f, rep("f()", "h()", "y :=", "Y :="), rep("f()", "h()", "y :=", "Y :=")(src)},
+		{"typed after the …", src, f, rep("…", "… // f", "y :=", "Y :="), "x := 1\nfunc f() {\n\ta()\n\tb() // f\n}\nY := 2"},
+		{"typed before the …", src, f, rep("{…", "{ // f…", "y :=", "Y :="), "x := 1\nfunc f() { // f\n\ta()\n\tb()\n}\nY := 2"},
+		{"two folds, between", two, ff, rep("g()", "h()"), rep("g()", "h()")(two)},
+		{"two folds, around the first", two, ff, rep("x :=", "X :=", "g()", "h()"), rep("x :=", "X :=", "g()", "h()")(two)},
+		{"CRLF read back as LF", crlf(src), f, rep("\r\n", "\n"), crlf(src)},
+		{"CRLF set as LF with changes", crlf(src), f, func(s string) string { return both(strings.ReplaceAll(s, "\r\n", "\n")) + "\nz" }, crlf(both(src) + "\nz")},
+		{"LF set as CRLF with changes", src, f, func(s string) string { return crlf(both(s)) }, both(src)},
+		{"the user's … deleted", dots, []FoldRange{{Start: 0, End: 2}},
+			func(s string) string { return strings.Replace(s, "…", "", 1) }, "// see below\n// hidden one\n// hidden two\ncode()"},
+		{"the user's … deleted on a fold's line", "a… b {\n\tc\n}", []FoldRange{{Start: 0, End: 1}},
+			rep("a… b", "a b"), "a b {\n\tc\n}"},
+		{"the fold's … deleted", src, f, rep("…", ""), "x := 1\nfunc f() {\n}\ny := 2"},
+		{"the fold's … deleted, the user's kept", "a… b {\n\tc\n}", []FoldRange{{Start: 0, End: 1}},
+			rep("{…", "{"), "a… b {\n}"},
+		{"the fold's … deleted, another … elsewhere", src + " // …", f, rep("{…", "{", "x :=", "X :="), "X := 1\nfunc f() {\n}\ny := 2 // …"},
+		{"one of three alike deleted", same, fff, func(s string) string {
+			i := strings.Index(s, "}\nif a {…") + len("}\nif a {")
+			return s[:i] + s[i+len("…"):]
+		}, "if a {\n\ta()\n}\nif a {\n}\nif a {\n\tc()\n}"},
+		{"lines moved", two, ff, rep("x := 1\nfunc f() {…\n}\n", "func f() {…\n}\nx := 1\n"), "func f() {\n\ta()\n}\nx := 1\nfunc g() {\n\tb()\n}\ny := 2"},
+		{"all replaced", src, f, func(string) string { return "z" }, "z"},
+		{"moved, and one taken out", two, ff, func(string) string { return "}\nfunc g() {\n}\nfunc f() {…\nx := 1" }, "?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, r, _ := newTestCode(t, tc.src)
+			c.SetFoldRanges(tc.folds)
+			c.FoldAll()
+			changes := 0
+			c.OnChange = func() { changes++ }
+			n := codeAccessNode(t, r)
+			set := tc.edit(n.Text.Value)
+			ok := c.AccessRequest(-1, a11y.Request{Node: n.ID, Kind: a11y.SetText, Str: set})
+			got := c.Text()
+			switch {
+			case tc.want == "?":
+				// Either way, no folded line may go unless its "…" did.
+				if ok && strings.Count(got, "\ta()")+strings.Count(got, "\tb()") < 1 {
+					t.Fatalf("set %q: got %q", set, got)
+				}
+			case !ok || got != tc.want:
+				t.Fatalf("set %q\ngot  %v %q\nwant %q", set, ok, got, tc.want)
+			}
+			checkFolded(t, c)
+			if got == tc.src {
+				return
+			}
+			if changes != 1 {
+				t.Errorf("OnChange called %d times", changes)
+			}
+			c.Undo()
+			if c.Text() != tc.src {
+				t.Errorf("one Undo gives %q", c.Text())
+			}
+		})
+	}
+}
+
+// Whatever is set, as long as it has each "…" still, every folded line
+// stays, at its "…".
+func TestCodeEditorFoldSetTextRandom(t *testing.T) {
+	words := []string{"a", "b", " ", "\n", "{", "}", "x()", "é", ".", "\t"}
+	for seed := int64(0); seed < 300; seed++ {
+		rnd := rand.New(rand.NewSource(seed))
+		var sb strings.Builder
+		for i := 0; i < 80; i++ {
+			sb.WriteString(words[rnd.Intn(len(words))])
+		}
+		c, r, _ := newTestCode(t, sb.String())
+		var folds []FoldRange
+		for i := 0; i < 5; i++ {
+			a := rnd.Intn(c.buf.LineCount())
+			folds = append(folds, FoldRange{Start: a, End: a + 1 + rnd.Intn(3)})
+		}
+		c.SetFoldRanges(folds)
+		c.FoldAll()
+		c.accBuild()
+		old, cuts := c.accText, slices.Clone(c.accCut)
+		var hidden []string
+		for _, h := range cuts {
+			hidden = append(hidden, c.slice(h.a, h.b))
+		}
+		parts := strings.Split(old, codeEllipsis)
+		for k := rnd.Intn(6) + 1; k > 0; k-- {
+			i := rnd.Intn(len(parts))
+			p := []rune(parts[i])
+			a := rnd.Intn(len(p) + 1)
+			b := a + rnd.Intn(min(len(p)-a, 8)+1)
+			ins := ""
+			for n := rnd.Intn(4); n > 0; n-- {
+				ins += words[rnd.Intn(len(words))]
+			}
+			parts[i] = string(p[:a]) + ins + string(p[b:])
+		}
+		set := strings.Join(parts, codeEllipsis)
+		want := parts[0]
+		for i, h := range hidden {
+			want += h + parts[i+1]
+		}
+		n := codeAccessNode(t, r)
+		r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.SetText, Str: set})
+		if c.Text() != want {
+			t.Fatalf("seed %d: was %q set %q\ngot  %q\nwant %q", seed, old, set, c.Text(), want)
+		}
+		// With the diff failing, too.
+		edits, ok := codeAccEdits(old, set, cuts, &diff.Options{MaxElements: 1})
+		got := old
+		for i := len(edits) - 1; i >= 0; i-- {
+			e := edits[i]
+			got = got[:e.Off] + string(e.Text) + got[e.Off+e.Len:]
+		}
+		if !ok || got != set {
+			t.Fatalf("seed %d, no diff: %v %q, want %q", seed, ok, got, set)
+		}
+	}
+}
+
+// A "…" too few in a text too large to compare leaves the value alone.
+func TestCodeEditorFoldSetTextRefused(t *testing.T) {
+	cuts := []codeHidden{{at: 3}}
+	if edits, ok := codeAccEdits("a {…\n}", "a {\n}", cuts, &diff.Options{MaxElements: 1}); ok {
+		t.Fatalf("edits %v", edits)
+	}
+}
+
 // Random folding, moving and editing never hides the caret or leaves
 // the rows out of step, whatever ranges the program gives.
 func TestCodeEditorFoldRandom(t *testing.T) {
@@ -577,4 +726,73 @@ func TestCodeEditorFoldTab(t *testing.T) {
 		}
 	}
 	checkFolded(t, c)
+}
+
+// Folding over the selection's anchor moves it out of the hidden lines,
+// towards the caret.
+func TestCodeEditorFoldAnchor(t *testing.T) {
+	for _, how := range []string{"chevron", "Fold", "FoldAll", "SetFolded"} {
+		for _, below := range []bool{true, false} {
+			c, r, _ := newTestCode(t, foldSrc)
+			c.SetFoldRanges(foldRanges)
+			anchor := c.buf.LineStart(4) + 3
+			caret := c.buf.LineStart(8)
+			want := "}\n" // lines 7 and on, up to the caret
+			if !below {
+				caret = c.buf.LineStart(2) + 4
+				want = " one() {"
+			}
+			c.Select(anchor, caret)
+			r.Frame()
+			switch how {
+			case "chevron":
+				wr := c.WindowRect()
+				_, oy := c.origin()
+				click(r, wr.X+c.gutterW()-c.foldColW()/2-1, wr.Y+oy+c.lineTop(2)+c.lineH()/2)
+			case "Fold":
+				c.Fold(2)
+			case "FoldAll":
+				c.FoldAll()
+			case "SetFolded":
+				c.SetFolded([]int{2})
+			}
+			if how == "FoldAll" && below {
+				want = "}\n"
+			}
+			if got := c.SelectedText(); got != want {
+				t.Errorf("%s, caret below %v: selected %q, want %q", how, below, got, want)
+			}
+		}
+	}
+}
+
+// The "…" of a closed fold shows selected when the selection holds the
+// lines it stands for.
+func TestCodeEditorFoldSelectedMark(t *testing.T) {
+	c, r, h := newTestCode(t, foldSrc)
+	c.SetFoldRanges(foldRanges)
+	c.Fold(2)
+	pixel := func(anchor, caret int) color.Color {
+		t.Helper()
+		c.Select(anchor, caret)
+		c.blinkOn = false
+		c.Invalidate()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		m, wr := c.foldMark(2), c.WindowRect()
+		return h.Framebuffer().At(int(wr.X+m.X+3), int(wr.Y+m.Y+3))
+	}
+	end, after := c.buf.LineEnd(2), c.buf.LineStart(8)
+	plain := pixel(0, 0)
+	for _, s := range [][2]int{{end, after}, {0, c.buf.Len()}, {after, c.buf.LineStart(2)}, {c.buf.LineStart(4), c.buf.LineStart(9)}} {
+		if pixel(s[0], s[1]) == plain {
+			t.Errorf("%v: the … does not show selected", s)
+		}
+	}
+	for _, s := range [][2]int{{0, end}, {after, c.buf.Len()}} {
+		if pixel(s[0], s[1]) != plain {
+			t.Errorf("%v: the … shows selected", s)
+		}
+	}
 }

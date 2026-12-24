@@ -401,3 +401,93 @@ func TestCodeEditorLensDeleted(t *testing.T) {
 		checkFolded(t, c)
 	}
 }
+
+// Page Down and Page Up go by height where lenses take rows of the view:
+// every line is wholly in view at one press or another.
+func TestCodeEditorLensPaging(t *testing.T) {
+	const lines = 400
+	for _, every := range []int{1, 3, 5, 10, 20} {
+		for _, folds := range []bool{false, true} {
+			for _, start := range []int{0, 7, 19} {
+				c, r, _ := newTestCode(t, strings.Repeat("line\n", lines-1)+"end")
+				var l []CodeLens
+				for i := 0; i < lines; i += every {
+					l = append(l, CodeLens{Line: i, Title: "1 reference"})
+				}
+				c.SetCodeLenses(l)
+				if folds {
+					var f []FoldRange
+					for i := 30; i+6 < lines; i += 23 {
+						f = append(f, FoldRange{Start: i, End: i + 5})
+					}
+					c.SetFoldRanges(f)
+					c.FoldAll()
+				}
+				for _, key := range []window.Key{window.KeyPageDown, window.KeyPageUp} {
+					down := key == window.KeyPageDown
+					from, to := 0, c.buf.Len()
+					if !down {
+						from, to = to, from
+					}
+					c.Select(from, from)
+					step := window.KeyDown
+					if !down {
+						step = window.KeyUp
+					}
+					for range start {
+						press(r, step, 0)
+					}
+					r.Frame()
+					// The lines in view before the first press.
+					seen := map[int]bool{}
+					look := func() {
+						_, oy := c.origin()
+						for ln := c.lineAtY(0); ln < c.buf.LineCount() && oy+c.lineTop(ln) < c.rect.H; ln = c.nextLine(ln) {
+							if y := oy + c.lineTop(ln); y >= -0.5 && y+c.lineH() <= c.rect.H+0.5 {
+								seen[ln] = true
+							}
+						}
+					}
+					look()
+					first, last, presses := lines, 0, 0
+					for ln := range seen {
+						first, last = min(first, ln), max(last, ln)
+					}
+					for ; c.caret.Offset() != to; presses++ {
+						if presses > lines/4 {
+							t.Fatalf("every %d folds %v start %d down %v: no end", every, folds, start, down)
+						}
+						press(r, key, 0)
+						r.Frame()
+						look()
+					}
+					for ln := 0; ln < lines; ln = c.nextLine(ln) {
+						passed := down && ln >= first || !down && ln <= last
+						if passed && !seen[ln] {
+							t.Fatalf("every %d folds %v start %d down %v: line %d never in view", every, folds, start, down, ln)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// A list set between the press and the release does not lose the click.
+func TestCodeEditorLensPressOutlastsNewList(t *testing.T) {
+	c, r, _ := newTestCode(t, "a\nfunc f() {\n}")
+	old, fresh := 0, 0
+	c.SetCodeLenses([]CodeLens{{Line: 1, Title: "run test", OnClick: func() { old++ }}})
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	_, boxes := c.lensRects(1)
+	p := gfx.Point{X: boxes[0].X + boxes[0].W/2, Y: boxes[0].Y + boxes[0].H/2}
+	ev := &PointerEvent{Kind: PointerDown, Pos: p, Button: window.ButtonLeft}
+	c.Event(ev)
+	c.SetCodeLenses([]CodeLens{{Line: 1, Title: "run test", OnClick: func() { fresh++ }}})
+	c.Event(&PointerEvent{Kind: PointerUp, Pos: p, Button: window.ButtonLeft})
+	if old != 0 || fresh != 1 {
+		t.Fatalf("old ran %d times, new %d", old, fresh)
+	}
+}

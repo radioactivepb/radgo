@@ -75,6 +75,9 @@ type codeSnippet struct {
 	prim       int // the span of cur last selected or typed in
 	target     int // the span the editor's own edit is in, or -1
 	history    bool
+	// atStart and atEnd count the bytes an undo or redo inserted right
+	// before and after the snippet: its own, if they were deleted there.
+	atStart, atEnd int
 	// saved are the stops' ranges at the texts the snippet has had, the
 	// oldest first, and at the one it has now. An undo or redo takes its
 	// ranges from there: the change alone does not tell in which of two
@@ -452,6 +455,9 @@ func (c *CodeEditor) adjustSnippet(ch buffer.Change) {
 	case sn.history && sn.spanAt(off, cut) >= 0:
 		k = sn.spanAt(off, cut)
 	case cut <= sn.start:
+		if sn.history && ch.Removed == 0 && off == sn.start {
+			sn.atStart += ch.Inserted
+		}
 		sn.start += delta
 		sn.end += delta
 		for i := range sn.spans {
@@ -460,6 +466,9 @@ func (c *CodeEditor) adjustSnippet(ch buffer.Change) {
 		}
 		return
 	case off >= sn.end:
+		if sn.history && ch.Removed == 0 && off == sn.end {
+			sn.atEnd += ch.Inserted
+		}
 		return
 	default:
 		if k = sn.spanAt(off, cut); k < 0 {
@@ -502,10 +511,25 @@ func (c *CodeEditor) snippetHistory(redo bool) func() {
 		return func() {}
 	}
 	c.saveSnippet(sn) // a program's edit may have come since
-	sn.history = true
+	sn.history, sn.atStart, sn.atEnd = true, 0, 0
 	return func() {
 		sn.history = false
-		if c.snip == sn && !c.restoreSnippet(sn, redo) {
+		if c.snip != sn {
+			return
+		}
+		if sn.atStart > 0 || sn.atEnd > 0 {
+			// Text that came back at an end of the snippet is the
+			// snippet's own if it had that text before: then the change
+			// was outside the current stop, and ends the mode. Else it
+			// is a program's, such as an import.
+			sn.start, sn.end = sn.start-sn.atStart, sn.end+sn.atEnd
+			if c.restoreSnippet(sn, redo) {
+				c.EndSnippet()
+				return
+			}
+			sn.start, sn.end = sn.start+sn.atStart, sn.end-sn.atEnd
+		}
+		if !c.restoreSnippet(sn, redo) {
 			c.EndSnippet()
 		}
 	}

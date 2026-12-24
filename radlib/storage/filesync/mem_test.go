@@ -178,6 +178,8 @@ func (t memTree) close() error           { return nil }
 func (t memTree) same(a, b node) bool    { return a.ref != nil && a.ref == b.ref }
 func (t memTree) checkName(string) error { return nil }
 
+func (t memTree) warm([]string) {}
+
 func (t memTree) sidecars() bool { return t.d.sidecars }
 
 func (t memTree) list(p string) ([]node, error) {

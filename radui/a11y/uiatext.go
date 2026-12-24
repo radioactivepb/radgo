@@ -595,9 +595,22 @@ func rangeExpand(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
+	if caretAtEditEnd(&rc, a.i32(0)) {
+		return uintptr(sOK)
+	}
 	st, en := enclosing(rc.tx, a.i32(0), rc.bs)
 	rc.setBytes(st, en)
 	return uintptr(sOK)
+}
+
+// caretAtEditEnd reports whether expanding the range to unit must leave
+// it empty: an empty range at the end of an editable text has no
+// character to expand to. WPF, the Win32 edit control's proxy and
+// AccessKit answer so; a character before the caret instead reads as one
+// after it (#317). Other units, and text that cannot be edited, keep the
+// last unit (enclosing).
+func caretAtEditEnd(rc *rangeCtx, unit int32) bool {
+	return unit == textUnitCharacter && rc.bs == rc.be && rc.bs == len(rc.s) && !valueReadOnly(rc.c.n)
 }
 
 func rangeFindText(o *comObject, a *callArgs) uintptr {

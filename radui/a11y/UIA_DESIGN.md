@@ -469,6 +469,9 @@ valid.
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
+  At the end of a text a range expands to the last unit, with one
+  exception (#317): an empty range at the end of an editable text stays
+  empty for Character, as in WPF, the Win32 edit control and AccessKit.
 - `GetText(max)`, `GetBoundingRectangles` (one rectangle per visual line
   touched, from `TextLine.Bounds` and `X`; empty array when `Lines` is
   empty), `GetEnclosingElement`, `Clone`, `Compare`, `CompareEndpoints`,

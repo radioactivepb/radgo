@@ -974,6 +974,68 @@ func TestUIAPatternsOf(t *testing.T) {
 	}
 }
 
+// TestUIACaretAtEditEnd: at the end of a text that can be edited the
+// caret has no character after it, so expanding it to one leaves it
+// empty, as WPF, the Win32 edit proxy and AccessKit do (#317). The
+// character before it is still a step back away, and a text that cannot
+// be edited keeps its last character.
+func TestUIACaretAtEditEnd(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		states State
+		caret  int
+		want   string
+	}{
+		{"end of an editable text", Editable, 3, ""},
+		{"inside an editable text", Editable, 1, "n"},
+		{"end of a read-only text", Editable | ReadOnly, 3, "e"},
+		{"end of a text that is not editable", 0, 3, "e"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			tr := testTree()
+			n := tr.Nodes[7]
+			n.States = c.states | Focusable
+			n.Text = &Text{Value: "one", Caret: c.caret, SelStart: c.caret, SelEnd: c.caret}
+			r.ad.Update(1, tr)
+			r.flush()
+			tp := r.pattern(r.element(r.root(rigHWND), 7), uiaTextPatternID)
+			out := testMem.alloc(ptrSize)
+			if hr := hresult(comCall(tp, 3, out)); hr != sOK { // GetSelection
+				t.Fatalf("GetSelection: %#x", hr)
+			}
+			sa := readWord(out)
+			rg := arrayWords(sa)[0]
+			clientAddRef(rg)
+			r.keep(rg)
+			outside.destroyArray(sa)
+			text := func() string {
+				t.Helper()
+				if hr := hresult(comCall(rg, 12, uintptr(math.MaxUint32), out)); hr != sOK { // GetText(-1)
+					t.Fatalf("GetText: %#x", hr)
+				}
+				s, _ := bstrString(readWord(out), 100)
+				outside.freeBSTR(readWord(out))
+				return s
+			}
+			if hr := hresult(comCall(rg, 6, textUnitCharacter)); hr != sOK { // ExpandToEnclosingUnit
+				t.Fatalf("ExpandToEnclosingUnit: %#x", hr)
+			}
+			if got := text(); got != c.want {
+				t.Errorf("character at the caret %q, want %q", got, c.want)
+			}
+			if c.want == "" {
+				// The character before the caret, as after Backspace.
+				moved := testMem.alloc(4)
+				comCall(rg, 14, textEndpointStart, textUnitCharacter, uintptr(math.MaxUint32), moved) // MoveEndpointByUnit
+				if got := text(); got != "e" {
+					t.Errorf("one character back from the end %q, want e", got)
+				}
+			}
+		})
+	}
+}
+
 // TestUIAUnits: unit boundaries in bytes.
 func TestUIAUnits(t *testing.T) {
 	tx := &Text{Value: "ab cd\ne\u0301f"}

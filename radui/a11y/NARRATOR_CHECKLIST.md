@@ -58,6 +58,10 @@ repeats a few steps with the 386 build (x86 emulation).
 8. Type "hello world" in a text field. Left: Narrator reads the
    character. Ctrl+Left: the word. Narrator+I (read current line): the
    line. y/n
+   Then, with Narrator's "announce words as I type" and "announce
+   letters, numbers and punctuation" on, type " one " and press
+   Backspace twice. Narrator says "one" after the space and each
+   character that Backspace removed (#317). y/n
 9. Tab to a password field and type. Narrator says "password" and never
    the text. y/n
 10. Expand and collapse a tree item with Right and Left. "Expanded" and

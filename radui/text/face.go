@@ -56,6 +56,7 @@ func (f *Face) Metrics() Metrics {
 }
 
 func (f *Face) fontMetrics(fo *Font) Metrics {
+	fo = fo.atSize(f.Size)
 	m := fo.metrics
 	k := f.Size / fo.upem
 	return Metrics{
@@ -70,7 +71,9 @@ func (f *Face) fontMetrics(fo *Font) Metrics {
 // Glyph is one positioned glyph of shaped text.
 type Glyph struct {
 	// Font is the font the glyph comes from (a fallback, possibly) and
-	// ID the glyph in it. Advance is how far the pen moves after it.
+	// ID the glyph in it. For a font that is fitted to its size, such as
+	// San Francisco, it is not the Font of Face.Fonts but its instance
+	// for this size. Advance is how far the pen moves after it.
 	Font    *Font
 	ID      sfnt.GlyphID
 	X, Y    float64 // where to draw it, relative to the start of the run, y down
@@ -227,15 +230,19 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 			PreContext: contextBefore(s, it.a), PostContext: contextAfter(s, it.b),
 			RemoveDefaultIgnorables: true,
 		}
-		k := f.Size / it.font.upem
-		for _, g := range shape.Shape(it.font.shapeFont(), runes, &opt) {
+		font := it.font.atSize(f.Size)
+		k, track := f.Size/font.upem, font.tracking(f.Size)
+		for _, g := range shape.Shape(font.shapeFont(), runes, &opt) {
 			dx := float64(g.XOffset) * k
 			adv := float64(g.XAdvance) * k
+			if g.XAdvance != 0 { // not a mark
+				adv += track * k
+			}
 			if s[offs[g.Cluster]] == '\t' {
 				adv *= f.tabWidth() // shaped as a space
 			}
 			run.Glyphs = append(run.Glyphs, Glyph{
-				Font: it.font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
+				Font: font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
 				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
 			})
 			x += adv

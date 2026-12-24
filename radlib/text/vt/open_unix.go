@@ -7,6 +7,9 @@ import (
 	"syscall"
 )
 
+// fileMedium says that images can be sent as files or shared memory here.
+const fileMedium = true
+
 // openMedium opens a file named in a kitty graphics command.
 // O_NONBLOCK: opening a FIFO nobody writes to would otherwise hang.
 // O_NOFOLLOW: the path must still be what was just checked.

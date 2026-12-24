@@ -333,6 +333,44 @@ type hfKey struct {
 	ftr   bool
 }
 
+func hfKeyOf(blocks []Block, ftr bool) hfKey {
+	key := hfKey{n: len(blocks), ftr: ftr}
+	if len(blocks) > 0 {
+		key.first = &blocks[0]
+	}
+	return key
+}
+
+// hfWidths returns, for each header and footer part, the narrowest text
+// width of the sections that use it. A page that its margins cover does
+// not count.
+func (dw *docWriter) hfWidths(last *Section) map[hfKey]float64 {
+	ws := map[hfKey]float64{}
+	add := func(s *Section) {
+		w := dw.sectionTextWidth(s)
+		if w <= 0 {
+			return
+		}
+		for f, hf := range [2]HeaderFooter{s.Header, s.Footer} {
+			for _, blocks := range [3][]Block{hf.Default, hf.First, hf.Even} {
+				k := hfKeyOf(blocks, f == 1)
+				if old, ok := ws[k]; !ok || w < old {
+					ws[k] = w
+				}
+			}
+		}
+	}
+	for _, bl := range dw.doc.Blocks {
+		if p, ok := bl.(*Paragraph); ok && p.SectionEnd != nil {
+			add(p.SectionEnd)
+		}
+	}
+	if last != nil {
+		add(last)
+	}
+	return ws
+}
+
 // sectPr writes a section's properties. The page falls back to the
 // writer's defaults where the section leaves it zero.
 func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
@@ -411,12 +449,10 @@ func (m PageMargins) valid() PageMargins {
 }
 
 // hfRef returns the relationship ID, from the main part, of the part
-// holding blocks, writing the part the first time.
+// holding blocks, writing the part the first time, with its tables and
+// images fitted to the narrowest text area of the sections that share it.
 func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
-	key := hfKey{n: len(blocks), ftr: ftr}
-	if len(blocks) > 0 {
-		key.first = &blocks[0]
-	}
+	key := hfKeyOf(blocks, ftr)
 	if id, ok := dw.hfIDs[key]; ok {
 		return id
 	}
@@ -434,10 +470,13 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	}
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
-	saved, savedMarks := dw.part, dw.noMarks
+	saved, savedMarks, savedW := dw.part, dw.noMarks, dw.textW
 	dw.part, dw.noMarks = name, true
+	if width := dw.hfWidth[key]; width > 0 {
+		dw.textW = width
+	}
 	dw.blocks(&b, blocks)
-	dw.part, dw.noMarks = saved, savedMarks
+	dw.part, dw.noMarks, dw.textW = saved, savedMarks, savedW
 	if len(blocks) == 0 {
 		b.WriteString("<w:p/>")
 	} else if _, ok := blocks[len(blocks)-1].(*Table); ok {

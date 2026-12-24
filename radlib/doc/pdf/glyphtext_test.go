@@ -89,9 +89,10 @@ func testGlyphsPerUseText(t *testing.T, path string) {
 	}
 }
 
-// TestGlyphsPerUseTextFull draws one glyph with more distinct texts than
-// a font has codes. Close must still succeed, and once the code table is
-// full every further use draws the same glyph with its first code.
+// A font in the file takes 65,535 codes, one for each glyph and text.
+// Past that a further copy of the font takes the rest, so that no text is
+// ever wrong for want of a code (#301; the blank font radui writes the text
+// of outlines in has many such pairs).
 func TestGlyphsPerUseTextFull(t *testing.T) {
 	sf, err := sfnt.Parse(mustReadFile(t, "../../font/sfnt/testdata/dejavu-subset.ttf"))
 	if err != nil {
@@ -109,23 +110,70 @@ func TestGlyphsPerUseTextFull(t *testing.T) {
 	for i := range gs {
 		gs[i] = Glyph{ID: d, XAdvance: 1, Text: strconv.Itoa(i)}
 	}
-	codes := make([]uint16, n)
+	w.NewPage(A4).Glyphs(f, 1, 10, 10, gs)
+	fonts := map[*Font]bool{}
 	for i, g := range gs {
-		codes[i] = f.code(g)
-	}
-	if len(f.order) > 0xFFFF {
-		t.Fatalf("%d codes, more than 65,535", len(f.order))
-	}
-	for i, c := range codes {
-		if int(c) >= len(f.order) || f.order[c] != d {
-			t.Fatalf("use %d: code %d does not draw glyph %v", i, c, d)
+		p, c := f.code(g)
+		fonts[p] = true
+		if len(p.order) > 0xFFFF {
+			t.Fatalf("%d codes in one font, more than 65,535", len(p.order))
 		}
-		if i >= len(f.order)-1 && c != codes[0] {
-			t.Fatalf("use %d after the table filled: code %d, want the first code %d", i, c, codes[0])
+		if int(c) >= len(p.order) || p.order[c] != d || p.text[c] != g.Text {
+			t.Fatalf("use %d: code %d is glyph %v with text %q, want %v with %q", i, c, p.order[c], p.text[c], d, g.Text)
 		}
 	}
-	w.NewPage(A4).Glyphs(f, 1, 10, 10, gs[:100])
+	if len(fonts) != 2 {
+		t.Errorf("%d fonts in the file, want 2", len(fonts))
+	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The text of a page whose codes run over several copies of a font reads
+// as it was written, missing characters and repeats included.
+func TestGlyphsFontCopiesText(t *testing.T) {
+	sf, err := sfnt.Parse(mustReadFile(t, "../../font/sfnt/testdata/dejavu-subset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := NewWriter(&buf, nil)
+	w.maxCodes = 4 // .notdef and three more
+	f, err := w.AddFont(sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := w.NewPage(A4)
+	// Characters the font lacks and a glyph with two texts are among them.
+	const line = "abcdefgh abcdefgh 日本 日本"
+	var gs []Glyph
+	for _, r := range line {
+		id := sf.GlyphIndex(r)
+		gs = append(gs, Glyph{ID: id, XAdvance: float64(sf.AdvanceWidth(id)), Text: string(r)})
+	}
+	gs = append(gs, Glyph{ID: sf.GlyphIndex('a'), XAdvance: 2000, Text: "A"})
+	c.Glyphs(f, 12, 10, 20, gs)
+	c.Glyphs(f, 12, 10, 40, gs)
+	if len(w.fonts) < 3 {
+		t.Fatalf("%d fonts in the file, want several", len(w.fonts))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rd, err := Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, err := rd.Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pg.Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := line + "A\n" + line + "A"; strings.TrimSpace(got) != want {
+		t.Errorf("page text %q, want %q", got, want)
 	}
 }

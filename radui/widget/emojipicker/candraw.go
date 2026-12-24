@@ -3,6 +3,7 @@ package emojipicker
 import (
 	"strings"
 	"unicode/utf8"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 	"git.radon.win/radon/radgo/radui/text"
@@ -52,7 +53,7 @@ func firstRune(s string) (first, rest string) {
 // with the picker's face. It keeps each answer.
 type filter struct {
 	show  func(*emoji.Emoji) bool // Options.Show; nil for CanDraw
-	face  *text.Face              // for CanDraw
+	face  weak.Pointer[text.Face] // for CanDraw; weak, not to keep its fonts
 	known map[*emoji.Emoji]bool
 }
 
@@ -63,10 +64,11 @@ func newFilter(show func(*emoji.Emoji) bool) *filter {
 // setFace sets the face CanDraw checks with. A new face forgets the
 // CanDraw answers; Options.Show answers are kept.
 func (f *filter) setFace(face *text.Face) {
-	if face == f.face {
+	w := weak.Make(face)
+	if w == f.face {
 		return
 	}
-	f.face = face
+	f.face = w
 	if f.show == nil {
 		clear(f.known)
 	}
@@ -84,10 +86,11 @@ func (f *filter) ok(e *emoji.Emoji) bool {
 	if f.show != nil {
 		v = f.show(e)
 	} else {
-		if f.face == nil {
+		face := f.face.Value()
+		if face == nil {
 			return false // not known yet: no answer is kept
 		}
-		v = CanDraw(f.face, e.String())
+		v = CanDraw(face, e.String())
 	}
 	f.known[e] = v
 	return v

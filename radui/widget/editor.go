@@ -62,6 +62,7 @@ type editor struct {
 	layW    float64
 	layRTL  bool // laid out for a right-to-left owner
 	layOK   bool
+	dropped bool // releaseFonts dropped a layout (current)
 
 	blinkOn   bool
 	blinkStop func()
@@ -257,7 +258,11 @@ func clusterStart(s string, i int) int {
 }
 
 func (ed *editor) face() *text.Face {
-	t := ed.owner.Theme()
+	return ed.faceIn(ed.owner.Theme())
+}
+
+// faceIn is the face the text has in theme t, nil without one.
+func (ed *editor) faceIn(t *Theme) *text.Face {
 	if t == nil {
 		return nil
 	}
@@ -676,7 +681,7 @@ func (ed *editor) move(to int, extend bool) {
 
 // vertical moves the caret a line up (-1) or down (+1).
 func (ed *editor) vertical(dir int, extend bool) {
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return
 	}
@@ -951,7 +956,7 @@ func lineLast(l interface {
 
 // pointer handles a press, drag or release at p in layout coordinates.
 func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return false
 	}
@@ -1029,7 +1034,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 // coordinates is drawn: the part in view.
 func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, bottom float64) {
 	t := p.Theme
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return
 	}
@@ -1096,7 +1101,7 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 
 // caretRect returns the caret rectangle in layout coordinates.
 func (ed *editor) caretRect() gfx.Rect {
-	if ed.lay == nil {
+	if ed.current() == nil {
 		return gfx.Rect{}
 	}
 	cx, top, bot := ed.lay.Caret(ed.toDisplay(ed.caret))
@@ -1221,10 +1226,17 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
 		Sep(),
 		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
-			r.SetClipboard(ed.selectedText())
-			ed.insert("", kindNone)
+			// The program may have set the text while the menu was open.
+			if ed.hasSelection() {
+				r.SetClipboard(ed.selectedText())
+				ed.insert("", kindNone)
+			}
 		})},
-		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() {
+			if ed.hasSelection() {
+				r.SetClipboard(ed.selectedText())
+			}
+		})},
 		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
 		Sep(),
 		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {

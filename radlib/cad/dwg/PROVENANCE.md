@@ -190,7 +190,7 @@ no other DWG reader, its code or its documentation.
 | Lineweight codes | read.go `style`, `readLayer` | lineweight.go (see Observed). On a layer any code but 0 to 23 reads as the default |
 | Layer states | read.go `readLayer` | tables.go `layerFlags`. A negative colour also reads as off, as DXF group 62 has it (Autodesk DXF Reference, LAYER); no such DWG file was seen |
 | Strings: Windows-1252 for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for Windows-1252. The DWG code page (§3.2.5) has no table in the spec, so it is not used |
-| Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
+| Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style; the start and width of aligned TEXT are those Write worked out) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
 | Limits: file size, object map entries, entities, vertices, decode work 4 x file size + 1 MiB | read.go | This package's choice (radlib hostile-input rule) |
 
 ## Other sources
@@ -266,6 +266,17 @@ cad/dxf's file of the same drawing (Josh, 2026-12-23).
 
 AUDIT of that DXF had reported a sheet's own viewport on another layer than
 0 ("Paperspace vport layer"), so `Write` puts it on 0.
+
+AutoCAD draws a TEXT from the start and the width factor in the file. A
+file that had the alignment point as the start showed all right-aligned,
+centred, middle and fitted text starting there. `Write` works both out as
+AutoCAD does, see textstart.go. Four texts that AutoCAD placed itself give a
+height of 1466 units for the capitals of Arial, where the em is 2048, and the
+sum of the advance widths without kerning, to 0.002 units of the drawing
+(`TestAlignedText`). The widths are those of Liberation Sans, which is made to
+match Arial. Where top, bottom and middle put the baseline is taken from the
+DXF Reference and the font; only the middle beside a horizontal centre was
+seen, and that the alignment "middle" (4) is half the height up is a guess.
 
 AutoCAD also writes these, which `Write` does not: a sixth locator with
 the auxiliary header, a maintenance version in the file header, and

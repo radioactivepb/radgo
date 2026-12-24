@@ -56,6 +56,10 @@ type Font struct {
 	insts   map[string]*list.Element // of *instEntry
 	instLRU list.List
 
+	// cjkOnly is set for a font that, as a fallback, draws only the
+	// characters of cjkText (pingfang.go).
+	cjkOnly bool
+
 	// San Francisco (optical.go): sized is whether the font is fitted to
 	// the size of the text, axes the values an Instance was asked for.
 	sized          bool
@@ -130,7 +134,7 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
-	g.def, g.sized, g.axes = d, d.sized, maps.Clone(axes)
+	g.def, g.sized, g.cjkOnly, g.axes = d, d.sized, d.cjkOnly, maps.Clone(axes)
 	if d.insts == nil {
 		d.insts = map[string]*list.Element{}
 	}

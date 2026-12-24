@@ -44,7 +44,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.2.x | 0.4.x | `v0.4.1` | `main` |
 
 - **`main` = the 0.4.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
-- **`v0.5` = the 0.5.0 integration line, cut from `main` when the work on 0.5 starts.** Work branches are then `v0.5-<issue>-<slug>`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` and `v0.4` ended with their releases.
+- **`v0.5` = the 0.5.0 integration line, cut from `main` on Dec 23, 2026 (v0.4.1).** Work branches are `v0.5-<issue>-<slug>`, cut from `v0.5`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` and `v0.4` ended with their releases.
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
@@ -77,6 +77,12 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - The release review (Dec 23) found no blockers; its small leftovers are #222, #223 and #224.
 - Moved to 0.5: #37, #160, #185, #209, #212, #214, #216, #217, #218, #222 to #224, #227 (San Francisco as the UI font on macOS), #230 to #233.
 - Not merged on purpose: `v0.4-160-prompt-lt`, `v0.4-7-win-diag` (diagnosis only), `v0.4-105-cli-live-redraw` (a probe, #118).
+
+### 0.5.x (`v0.5`)
+
+- Started Dec 23, 2026 on Josh's word (8:32 PM CT). The work is milestone v0.5.0; the split into pieces is in PLAN.md.
+- No Windows PC is free: use GitHub's Windows runners, and add what needs a real one to `/mnt/project-files/plans/radgo-0.5/windows-pc-later.md`.
+- Nothing that changes how text or controls look merges before Josh has seen it.
 
 ### Other open items
 

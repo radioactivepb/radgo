@@ -17,7 +17,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 
+- font/sysfont (#260): `Index.MatchText` finds an installed font that has every character of a text, such as a few letters of a script (experimental).
+
 ### RadUI
+
+- text (#260): text in a script that none of the usual fallback fonts has is drawn with an installed font that has it, on Linux the one the system's own settings name for the script. Myanmar, Bengali, Tamil, Ethiopic, Tibetan and other scripts drew as boxes on Linux even where fonts for them were installed.
 
 ## 0.4.1 (2026-12-23)
 

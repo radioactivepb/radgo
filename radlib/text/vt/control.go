@@ -41,6 +41,9 @@ func (s *Screen) execute(b byte) {
 			}
 		}
 		s.index()
+		if d := &s.prompt; d.moved {
+			d.before, d.after = d.after, Pos{Line: s.hist.total + int64(s.cur.y)}
+		}
 		s.cur.wrapNext = false
 		if s.modes.Newline {
 			s.cur.x = 0
@@ -527,7 +530,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case '@': // ICH
 		s.insertBlanks(p.get(0, 1))
 	case 'A', 'k': // CUU
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
+		s.cursorUp(p.get(0, 1))
 		s.cur.wrapNext = false
 	case 'B', 'e': // CUD, VPR
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
@@ -543,7 +546,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'F': // CPL
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
+		s.cursorUp(p.get(0, 1))
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'G', '`': // CHA, HPA
@@ -896,6 +899,7 @@ func (s *Screen) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
+			s.backToPrompt()
 			s.redrawStarts(RedrawErasesScreen)
 			s.redrawStarts(RedrawErases)
 		}
@@ -904,12 +908,14 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 		// An erase below the prompt being edited is not a new prompt:
 		// zsh erases there before it lists completions.
+		s.drawnAgain()
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
+			sized := s.prompt.set && s.prompt.sized && s.atPrompt()
 			s.promptStarts(false)
-			s.prompt.own, s.prompt.first = s.promptOwn, true
+			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
 		}
 		s.inErase = true
 		s.eraseLine(0)

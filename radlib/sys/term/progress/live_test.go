@@ -279,3 +279,100 @@ func TestLiveTooShort(t *testing.T) {
 		return strings.Contains(strings.Join(l, "\n"), "alpha") && strings.Contains(strings.Join(l, "\n"), "gamma")
 	})
 }
+
+// shortDisplay shows three bars in a window that is then made one row
+// high, so that their top is out of reach. clock moves the display's
+// time on.
+func shortDisplay(t *testing.T) (d *Display, tm *termtest.Term, bars []*Bar, clock func(time.Duration)) {
+	t.Helper()
+	d, tm = liveDisplay(t, 50, 10)
+	var ahead time.Duration // guarded by d.mu
+	d.mu.Lock()
+	d.now = func() time.Time { return time.Now().Add(ahead) }
+	d.mu.Unlock()
+	for _, l := range []string{"alpha", "beta", "gamma"} {
+		bars = append(bars, d.Bar(l, 10, nil))
+	}
+	tm.WaitText(wait, "gamma")
+	tm.Resize(50, 1)
+	return d, tm, bars, func(by time.Duration) {
+		d.mu.Lock()
+		ahead += by
+		d.mu.Unlock()
+	}
+}
+
+// inOrder reports whether each of want starts one line of l, in order.
+func inOrder(l []string, want ...string) bool {
+	n := 0
+	for _, r := range l {
+		for i, w := range want {
+			if strings.HasPrefix(r, w) {
+				if i != n {
+					return false
+				}
+				n++
+			}
+		}
+	}
+	return n == len(want)
+}
+
+// Finished bars and Writer lines wait while the bars' top is out of
+// reach, also when all the bars have ended (#127).
+func TestLiveHold(t *testing.T) {
+	d, tm, bars, _ := shortDisplay(t)
+	drawn := len(tm.Raw())
+	w := d.Writer()
+	for i, b := range bars {
+		if n, err := fmt.Fprintf(w, "log %d\npart %d ", i, i); n != 13 || err != nil {
+			t.Fatalf("Write: %d, %v", n, err)
+		}
+		b.Done()
+	}
+	time.Sleep(settleWait + 200*time.Millisecond)
+	if more := string(tm.Raw()[drawn:]); strings.Contains(more, "log") || strings.Contains(more, "✓") {
+		t.Errorf("written into a window of one row: %q", more)
+	}
+	tm.Resize(50, 20)
+	tm.WaitFor(wait, "the held lines", func(l []string) bool {
+		return inOrder(l, "log 0", "✓ alpha", "part 0 log 1", "✓ beta", "part 1 log 2", "✓ gamma")
+	})
+	d.Close()
+	tm.WaitFor(wait, "the partial line last", func(l []string) bool { return inOrder(l, "✓ gamma", "part 2") })
+}
+
+// Held output is written when the bars have waited long enough, with no
+// call to the display, and when more than maxHeld is held.
+func TestLiveHoldEnds(t *testing.T) {
+	d, tm, bars, clock := shortDisplay(t)
+	fmt.Fprintln(d.Writer(), "waits")
+	bars[0].Done()
+	clock(patience)
+	// The lines scroll off the window's one row: look at what was sent.
+	sent := func(text string) {
+		t.Helper()
+		tm.WaitFor(wait, text+" sent", func([]string) bool { return strings.Contains(string(tm.Raw()), text) })
+	}
+	sent("waits")
+	sent("✓ alpha")
+
+	d, tm, _, _ = shortDisplay(t)
+	drawn := len(tm.Raw())
+	fmt.Fprintln(d.Writer(), "first")
+	if strings.Contains(string(tm.Raw()[drawn:]), "first") {
+		t.Error("not held")
+	}
+	line := strings.Repeat("x", 1<<10-1) + "\n"
+	for range maxHeld/len(line) + 1 {
+		d.Writer().Write([]byte(line))
+	}
+	d.mu.Lock()
+	n := d.heldSize
+	d.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d bytes still held", n)
+	}
+	sent("first")
+	sent("xxxx")
+}

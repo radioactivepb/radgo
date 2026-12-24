@@ -61,6 +61,11 @@ const settleWait = 300 * time.Millisecond
 // in the rows it has.
 const patience = 3 * time.Second
 
+// maxHeld is the most output, in bytes, that is held back while the
+// bars wait (see patience): above it the display writes, so that a
+// program that logs a lot does not fill memory.
+const maxHeld = 1 << 20
+
 // Options configure a [Display]. A nil *Options means the zero value.
 type Options struct {
 	// Out is where the display draws; nil means os.Stderr. Live needs an
@@ -110,10 +115,14 @@ type Display struct {
 	frame   int
 	drawn   bool         // the region shows rows
 	partial live.Partial // Writer output after its last line break
-	closed  bool
-	closing bool // Close runs
-	stop    context.CancelFunc
-	done    chan struct{}
+	// Finished bars and Writer lines held back while the bars wait, in
+	// the order they came, and their size.
+	held     []heldOutput
+	heldSize int
+	closed   bool
+	closing  bool // Close runs
+	stop     context.CancelFunc
+	done     chan struct{}
 }
 
 // Bar is one line of a Display: a bar when its total is known, or a
@@ -128,10 +137,36 @@ type Bar struct {
 	done, total int64
 	text        string
 	ended       bool
+	endAt       time.Time
 	failed      string
 	start       time.Time
 	samples     []sample
 	lastPlain   time.Time
+}
+
+// heldOutput is a finished bar, formatted when it is written as the
+// window may be wider again by then, or else Writer lines.
+type heldOutput struct {
+	bar  *Bar
+	text []byte
+}
+
+// heldLines takes the lines Writer completes while output is held.
+type heldLines struct{ d *Display }
+
+func (h heldLines) WriteAbove(p []byte) error {
+	d := h.d
+	if n := len(d.held); n == 0 || d.held[n-1].bar != nil {
+		d.held = append(d.held, heldOutput{})
+	}
+	last := &d.held[len(d.held)-1]
+	n := len(last.text)
+	last.text = append(last.text, p...)
+	if len(p) > 0 && p[len(p)-1] != '\n' {
+		last.text = append(last.text, '\n') // a long line, cut
+	}
+	d.heldSize += len(last.text) - n
+	return nil
 }
 
 type sample struct {
@@ -249,7 +284,8 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 		case <-t.C:
 			d.mu.Lock()
 			d.frame++
-			if !d.region.Resizing() {
+			// Held output does not wait for a resize past its time.
+			if !d.region.Resizing() || len(d.held) > 0 && d.now().Sub(d.waiting) >= patience {
 				d.draw()
 			}
 			// A draw, this one or another, may have found the
@@ -284,7 +320,8 @@ func (d *Display) Bar(label string, total int64, opt *BarOptions) *Bar {
 func (d *Display) Spinner(label string) *Bar { return d.Bar(label, -1, nil) }
 
 // Writer returns a writer whose lines appear above the bars. It is safe
-// for concurrent use.
+// for concurrent use. In a window too short for the bars the lines may
+// show a few seconds late (see the package comment).
 func (d *Display) Writer() io.Writer { return displayWriter{d} }
 
 type displayWriter struct{ d *Display }
@@ -297,15 +334,22 @@ func (w displayWriter) Write(p []byte) (int, error) {
 		// Only whole lines go above the bars; the rest waits for its
 		// line break, Close, or live.MaxPartial bytes.
 		n := len(p)
-		err := d.partial.Write(d.region, p)
-		return n, err
+		if len(d.held) == 0 && !d.holding() {
+			err := d.partial.Write(d.region, p)
+			return n, err
+		}
+		// Behind what is held already; draw writes it all once it may.
+		d.partial.Write(heldLines{d}, p)
+		d.draw()
+		return n, nil
 	}
 	return d.out.Write(p)
 }
 
 // Close draws a last time and stops the display. Bars that are done
-// stay as lines, and so do bars that are not. Later changes to bars are
-// ignored.
+// stay as lines, and so do bars that are not. Output held back for a
+// window too short for the bars is written first. Later changes to bars
+// are ignored.
 func (d *Display) Close() error {
 	d.mu.Lock()
 	if d.closed || d.closing {
@@ -335,11 +379,13 @@ func (d *Display) Close() error {
 	if d.drawn {
 		err = d.region.Clear()
 	}
+	out := d.takeHeld()
 	if t := d.partial.Take(); t != nil {
 		rows = append([]string{string(t)}, rows...)
 	}
-	if len(rows) > 0 && err == nil {
-		err = d.region.WriteAbove([]byte(strings.Join(rows, "\n")))
+	out = append(out, strings.Join(rows, "\n")...)
+	if len(out) > 0 && err == nil {
+		err = d.region.WriteAbove(out)
 	}
 	if d.hide {
 		io.WriteString(d.out, "\x1b[?25h")
@@ -404,6 +450,7 @@ func (b *Bar) end(failed string) {
 		return
 	}
 	b.ended, b.failed = true, failed
+	b.endAt = d.now()
 	if d.closed {
 		return
 	}
@@ -421,14 +468,9 @@ func (b *Bar) end(failed string) {
 		return
 	}
 	if d.live {
-		// Clear first, so the region does not redraw the old rows below
-		// the finished line.
-		if d.drawn {
-			d.region.Clear()
-			d.drawn = false
-		}
-		d.region.WriteAbove([]byte(d.line(b, d.region.Cols())))
-		d.draw()
+		d.held = append(d.held, heldOutput{bar: b})
+		d.heldSize += len(b.label) + len(b.failed)
+		d.draw() // writes it, now or when the bars need not wait
 	} else {
 		d.plainLine(b)
 	}
@@ -477,16 +519,64 @@ func (d *Display) plainLine(b *Bar) {
 	io.WriteString(d.out, ansi.Strip(d.line(b, 0))+"\n")
 }
 
-// draw redraws the live bars. Called with d.mu held.
+// holding reports whether output is to be held back: the top of the
+// rows drawn is above the window, or was and the size has not settled
+// since, and the time the bars wait for that is not up. Called with
+// d.mu held.
+func (d *Display) holding() bool {
+	if !d.drawn || d.heldSize > maxHeld {
+		return false
+	}
+	// During a resize the region cannot always tell (tmux), so a wait
+	// that has begun goes on until the size settles.
+	if !(!d.waiting.IsZero() && d.region.Resizing()) && !d.region.OutOfReach() {
+		return false
+	}
+	if d.waiting.IsZero() {
+		d.waiting = d.now()
+	}
+	return d.now().Sub(d.waiting) < patience
+}
+
+// takeHeld returns the held output as lines and forgets it. Called with
+// d.mu held.
+func (d *Display) takeHeld() []byte {
+	var out []byte
+	for _, h := range d.held {
+		if h.bar != nil {
+			out = append(out, d.line(h.bar, d.region.Cols())+"\n"...)
+		}
+		out = append(out, h.text...)
+	}
+	d.held, d.heldSize = nil, 0
+	return out
+}
+
+// draw writes the held output, unless it has to wait, and redraws the
+// live bars. Called with d.mu held.
 func (d *Display) draw() {
 	if d.closed || d.region == nil {
 		return
 	}
+	holding := d.holding()
+	if !holding && len(d.held) > 0 {
+		// Clear first, so the region does not redraw the old rows below
+		// the finished lines.
+		if d.drawn {
+			d.region.Clear()
+			d.drawn = false
+		}
+		d.region.WriteAbove(d.takeHeld())
+	}
 	rows := d.lines(true)
+	if holding && (len(rows) == 0 || d.region.Resizing()) {
+		return // not even cleared: that would leave the copy
+	}
 	if len(rows) == 0 {
 		if d.drawn {
 			d.region.Clear() // not when empty: it would erase the line
 			d.drawn = false
+			d.waiting = time.Time{}
 		}
 		return
 	}

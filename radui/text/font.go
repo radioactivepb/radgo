@@ -56,6 +56,11 @@ type Font struct {
 	insts   map[string]*list.Element // of *instEntry
 	instLRU list.List
 
+	// pingFang is set for the downloaded PingFang (pingfang.go), which
+	// behind other fonts draws only the characters of cjkText and asks no
+	// more of a line than pingFangAscent and pingFangDescent.
+	pingFang bool
+
 	// San Francisco (optical.go): sized is whether the font is fitted to
 	// the size of the text, axes the values an Instance was asked for.
 	sized          bool
@@ -140,7 +145,7 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
-	g.def, g.sized, g.axes = d, d.sized, maps.Clone(axes)
+	g.def, g.sized, g.pingFang, g.axes = d, d.sized, d.pingFang, maps.Clone(axes)
 	if d.insts == nil {
 		d.insts = map[string]*list.Element{}
 	}

@@ -65,6 +65,8 @@ Options.CustomTitleBar opens a window without the system's title bar, keeping it
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
 
+Window.RequestClipboard reads in the background: the window goes on while the other program sends, and the answer comes as a ClipboardEvent. Its limit is on the time in which nothing comes, not on the whole. Experimental: checked against a fake Wayland compositor and an X server without a desktop.
+
 ### Touch, pens and gestures
 
 TouchEvents report each finger on a touchscreen, PenEvents a stylus (pressure, tilt, the barrel button and the eraser) and GestureEvents a touchpad pinch. Unless Options.NoTouchEmulation is set the first finger, and a pen's tip, are also reported as the mouse pointer with the left button, so a tap is a click; package widget adds panning, two\-finger pinches and long\-press right clicks on top. App.TouchInput says whether the backend reports touches: X11 does not (it has no XInput 2.2 touch; the X server's own pointer emulation is what X11 users get). This is experimental: Wayland is checked against a fake compositor only (no touchscreen, tablet or touchpad), and the Windows (WM\_POINTER, the precision\-touchpad pinch as Control and the wheel) and macOS (tablet and magnify events) code is built and vetted only.
@@ -178,6 +180,9 @@ func main() {
 - [type Button](<#Button>)
 - [type ButtonEvent](<#ButtonEvent>)
   - [func (e ButtonEvent) Target() \*Window](<#ButtonEvent.Target>)
+- [type ClipboardEvent](<#ClipboardEvent>)
+  - [func (e ClipboardEvent) Target() \*Window](<#ClipboardEvent.Target>)
+- [type ClipboardRequest](<#ClipboardRequest>)
 - [type CloseEvent](<#CloseEvent>)
   - [func (e CloseEvent) Target() \*Window](<#CloseEvent.Target>)
 - [type ColorScheme](<#ColorScheme>)
@@ -269,6 +274,7 @@ func main() {
   - [func (w \*Window) Activate(token string) bool](<#Window.Activate>)
   - [func (w \*Window) App() \*App](<#Window.App>)
   - [func (w \*Window) BeginFrame() FrameCanvas](<#Window.BeginFrame>)
+  - [func (w \*Window) CancelClipboard(id int)](<#Window.CancelClipboard>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
   - [func (w \*Window) ClipboardData(mime string) ([]byte, bool)](<#Window.ClipboardData>)
   - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
@@ -303,6 +309,7 @@ func main() {
   - [func (w \*Window) RendererInfo() RendererInfo](<#Window.RendererInfo>)
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
   - [func (w \*Window) RequestAttention() bool](<#Window.RequestAttention>)
+  - [func (w \*Window) RequestClipboard(q ClipboardRequest) int](<#Window.RequestClipboard>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
   - [func (w \*Window) ScreenPosition() (x, y int, ok bool)](<#Window.ScreenPosition>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
@@ -360,6 +367,14 @@ const (
 )
 ```
 
+<a name="DefaultClipboardStall"></a>DefaultClipboardStall is ClipboardRequest.Stall's default.
+
+Experimental: new in 0.6.
+
+```go
+const DefaultClipboardStall = 10 * time.Second
+```
+
 <a name="ModPrimary"></a>ModPrimary is the platform's main shortcut modifier: Command (ModSuper) on macOS, Control (ModCtrl) on Linux and Windows. "Primary" in a shortcut string (ParseShortcut) means this modifier.
 
 Some Mac shortcuts stay on Control and are written with "Ctrl", not "Primary": tab switching (Ctrl\+Tab, Ctrl\+Page Up/Down), and Ctrl\+Space, which macOS takes for the input source switch. "Primary\+Tab" is Command\+Tab on a Mac, which the system takes for app switching.
@@ -369,6 +384,18 @@ const ModPrimary = ModCtrl
 ```
 
 ## Variables
+
+<a name="ErrNoClipboardData"></a>Errors a ClipboardEvent carries.
+
+Experimental: new in 0.6.
+
+```go
+var (
+    ErrNoClipboardData   = errors.New("window: the clipboard has nothing of the types asked for")
+    ErrClipboardStalled  = errors.New("window: the clipboard's owner stopped sending")
+    ErrClipboardTooLarge = errors.New("window: the clipboard's data is over 64 MiB")
+)
+```
 
 <a name="ErrDialogCancelled"></a>Errors a FileDialogEvent carries.
 
@@ -515,7 +542,7 @@ func (a *App) Clipboard() (text string, ok bool)
 
 Clipboard returns the clipboard's text, waiting briefly for the application that owns it to send it. ok is false when the clipboard holds no text, or the owner did not send it in time.
 
-The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way.
+The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way. Window.RequestClipboard reads without a wait.
 
 <a name="App.ClipboardData"></a>
 ### func (\*App) ClipboardData
@@ -935,6 +962,67 @@ func (e ButtonEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="ClipboardEvent"></a>
+## type ClipboardEvent
+
+ClipboardEvent is the answer to Window.RequestClipboard.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardEvent struct {
+    // Window is the window that asked, ID what RequestClipboard returned
+    // and Primary the request's.
+    Window  *Window
+    ID      int
+    Primary bool
+    // Type is the one of the request's types that was read, and Data its
+    // contents, which can be empty and are the app's to keep.
+    Type string
+    Data []byte
+    // Err is nil when the read worked, ErrNoClipboardData when the
+    // clipboard has none of the types, ErrClipboardStalled when its owner
+    // stopped sending, ErrClipboardTooLarge when it sent more than 64
+    // MiB, or another error. Data is nil then: a part is not reported.
+    Err error
+    // contains filtered or unexported fields
+}
+```
+
+<a name="ClipboardEvent.Target"></a>
+### func (ClipboardEvent) Target
+
+```go
+func (e ClipboardEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
+<a name="ClipboardRequest"></a>
+## type ClipboardRequest
+
+ClipboardRequest says what Window.RequestClipboard reads. The zero value reads the clipboard's text.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardRequest struct {
+    // Types are the MIME types wanted, best first; the first one that
+    // the clipboard has is read. Empty means MimeText, which gives the
+    // text as UTF-8 whatever form the owner offers it in.
+    Types []string
+    // Primary reads the primary selection instead of the clipboard. It
+    // holds text only.
+    Primary bool
+    // Stall is how long the clipboard's owner may send nothing before
+    // the read fails with ErrClipboardStalled; an owner that keeps
+    // sending has all the time it needs. Zero means
+    // DefaultClipboardStall, and a negative value no limit, which leaves
+    // the end to CancelClipboard. Linux only: see RequestClipboard.
+    Stall time.Duration
+}
+```
 
 <a name="CloseEvent"></a>
 ## type CloseEvent
@@ -2781,6 +2869,17 @@ Only an app that calls BeginFrame has its frames drawn by the Renderer.
 
 Experimental: new in 0.5.
 
+<a name="Window.CancelClipboard"></a>
+### func (\*Window) CancelClipboard
+
+```go
+func (w *Window) CancelClipboard(id int)
+```
+
+CancelClipboard ends a read that RequestClipboard began; no ClipboardEvent comes for it any more. It does nothing for an ID that was answered, or that is another window's.
+
+Experimental: new in 0.6.
+
 <a name="Window.Clipboard"></a>
 ### func (\*Window) Clipboard
 
@@ -3319,6 +3418,23 @@ func main() {
 
 </p>
 </details>
+
+<a name="Window.RequestClipboard"></a>
+### func (\*Window) RequestClipboard
+
+```go
+func (w *Window) RequestClipboard(q ClipboardRequest) int
+```
+
+RequestClipboard asks for the clipboard's contents and returns at once. The answer comes as a ClipboardEvent with the returned ID, also when there is nothing to read; meanwhile the window goes on drawing and taking input, whatever the program that owns the clipboard does. Clipboard and ClipboardData wait for that program instead, and give up after a few seconds in all.
+
+What the user types after asking for a paste can so arrive before the data: note where the paste goes when asking for it.
+
+Several requests can run at once, and are answered in any order. CancelClipboard ends one, and closing the window all of its own.
+
+Only Wayland and X11 read in the background. On Windows and macOS the contents are read during the call, as ClipboardData does, and the event is queued then: there the data is as a rule with the system already.
+
+Experimental: new in 0.6.
 
 <a name="Window.Scale"></a>
 ### func (\*Window) Scale

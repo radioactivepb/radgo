@@ -381,6 +381,8 @@ type Root struct {
 	batch   int
 
 	dialogs map[int]func(window.FileDialogEvent)
+	// clipReads are RequestClipboard's callbacks by ID.
+	clipReads map[int]func(window.ClipboardEvent)
 
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
@@ -2586,6 +2588,13 @@ func (r *Root) Handle(ev window.Event) {
 	case window.FileDialogEvent:
 		if done := r.dialogs[e.ID]; done != nil {
 			delete(r.dialogs, e.ID)
+			done(e)
+		} else if r.OnEvent != nil {
+			r.OnEvent(e)
+		}
+	case window.ClipboardEvent:
+		if done := r.clipReads[e.ID]; done != nil {
+			delete(r.clipReads, e.ID)
 			done(e)
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)

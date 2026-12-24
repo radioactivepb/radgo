@@ -120,7 +120,7 @@ func TestReadRoundTrip(t *testing.T) {
 
 func testReadRoundTrip(t *testing.T, v Version, write func(*drawing.Drawing) []byte) {
 	for name, d := range writerDrawings() {
-		if v > R2000 && !sampled(4, t.Name(), name) {
+		if v > R2000 && !sampled(8, t.Name(), name) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

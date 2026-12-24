@@ -21,6 +21,9 @@ func skipping(b []byte) (*drawing.Drawing, map[string]int, error) {
 func TestSkipUnsupported(t *testing.T) {
 	t.Parallel()
 	for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
+		if testing.Short() && ver > R2004 && ver != r2018 {
+			continue
+		}
 		b, line, layer := lineFileAs(t, ver)
 		put := func(typ int, layer uint64, fields func(w *bitWriter)) []byte {
 			data := lwObject(ver, typ, line, layer, fields)

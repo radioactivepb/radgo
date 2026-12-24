@@ -560,8 +560,18 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		if z == oldTotal+int64(last) && a >= oldTotal {
 			keepFrom, keepTo = a, z
 			stash = s.editStash
-			if n := int(z - a + 1); stash != nil && (stash.writes != s.writes || n < len(stash.rows) || n > len(stash.rows)+1) {
-				stash = nil // written to since: the shell has drawn it again
+			if stash != nil {
+				// keep may have added a row for a cursor that waited at
+				// the right edge.
+				if n := int(z - stash.at + 1); stash.writes != s.writes || a > stash.at || n < len(stash.rows) || n > len(stash.rows)+1 {
+					stash = nil // written to since: the shell has drawn it again
+				} else if a < stash.at {
+					// Rows above it are kept too now, as when the prompt's
+					// first rows have come back from the history. A stash
+					// made anew would have the others as they were cut.
+					head := copyLines(b.lines[a-oldTotal : stash.at-oldTotal])
+					stash.rows, stash.cy = append(head, stash.rows...), stash.cy+len(head)
+				}
 			}
 			if stash == nil {
 				stash = &editStash{writes: s.writes, cy: int(curPos.Line - a), cx: curPos.Col}

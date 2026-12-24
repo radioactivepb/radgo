@@ -59,7 +59,8 @@ type Options struct {
 }
 
 // Renderer draws windows with the graphics card. All windows that are to
-// use it should share one, since each opens the card for itself. It is a
+// use it should share one, since each Renderer opens the card for itself.
+// They can belong to several window.Apps on different goroutines. It is a
 // [window.Renderer]. A nil Renderer stands for the CPU renderer.
 //
 // Experimental: new in 0.5.

@@ -1387,7 +1387,7 @@ func (c *CodeEditor) sync(reveal bool) {
 		return
 	}
 	lh, pad := c.lineH(), c.pad()
-	if reveal {
+	if reveal && c.root != nil { // OnScroll may have removed it
 		p := c.caret.Offset()
 		ln := c.buf.LineOf(p)
 		x := c.caretX(ln, p) // lays the line out, so its width is known

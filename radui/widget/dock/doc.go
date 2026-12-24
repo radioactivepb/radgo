@@ -53,8 +53,39 @@
 // drop on nothing leave the menu as the way to float. Options.NoFloat
 // and Panel.NoFloat keep panels docked.
 //
+// # Documents
+//
+// With Options.Documents the center area holds panels, as an IDE's
+// editor area does, and Options.Center, if set, shows while it is empty.
+// The app opens and removes panels while it runs with Dock.AddPanel and
+// Dock.RemovePanel; a Panel with Document set opens in the center, and
+// closing it removes it (to ask about unsaved changes first, see
+// RemovePanel). Dock.SetModified marks a tab with a dot, and
+// Dock.ActiveDocument names the document that commands such as Save
+// apply to.
+//
+// The user tabs documents together, splits the center into several
+// groups (drag a tab to a side of a group, or "Split to End" and "Split
+// to Bottom" in its menu), and drags panels in and out of the area.
+// Within 16 logical pixels inside the area's edge a drop goes beside the
+// whole area instead of splitting a group in it, as a side of the empty
+// center does; the middle of the empty center opens the panel there.
+//
+// Dock.Layout lists the documents by ID where they are. To have them
+// back at the next start, set Options.NewPanel: SetLayout calls it for
+// each ID the Dock does not have (at most Options.MaxPanels of them), so
+// an ID should say what to open, such as a file's path, within MaxIDLen
+// bytes. SetLayout and ResetLayout never remove an open document.
+//
+//	d := dock.New(tools, def, &dock.Options{Documents: true, Center: welcome, NewPanel: openDocument})
+//	d.SetLayout(settings.Dock)          // opens the saved documents
+//	if d.Panel(path) == nil {
+//		d.AddPanel(openDocument(path)) // and one from the command line
+//	}
+//	d.Show(path)
+//
 // # Status
 //
-// Experimental: new in 0.3 (radgo #42); the API may change before it is
-// marked stable.
+// Experimental: new in 0.3 (radgo #42), documents in 0.6 (radgo #96);
+// the API may change before it is marked stable.
 package dock

@@ -419,6 +419,9 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 	if g.float != nil && len(g.panels) == len(ids) {
 		return true // floats alone already
 	}
+	if !d.m.canFloat() {
+		return false // a layout with more could not be restored
+	}
 	if w := r.Window(); w != nil && !w.Visible() {
 		return false
 	}

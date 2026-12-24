@@ -32,11 +32,22 @@ type Panel struct {
 	// OnClose, if set, is called when the user closes the panel; false
 	// keeps it open. Dock.Close does not call it.
 	OnClose func() bool
+	// Document marks a document of a Dock with Options.Documents (without
+	// it, this does nothing): it opens in the center area, and closing it
+	// removes it from the Dock, as RemovePanel does, where another panel
+	// stays closed for Show. A layout never drops an open document: one
+	// it does not name goes to the center. Experimental: new in 0.6.
+	Document bool
+	// Modified shows a dot on the panel's tab, for unsaved changes;
+	// change it with Dock.SetModified once the panel is in a Dock.
+	// Experimental: new in 0.6.
+	Modified bool
 }
 
 // Dock lays out Panels in tab groups and splits around an optional
-// center widget, and lets the user move them. Make one with New; use it
-// from the UI goroutine.
+// center widget, and lets the user move them. With Options.Documents the
+// center area holds panels too (see the package's "Documents" section).
+// Make one with New; use it from the UI goroutine.
 //
 // A panel moves by dragging its tab, or a whole group by its grip (the
 // handle at the start of the group's header), onto a group's tab strip
@@ -66,6 +77,10 @@ type Dock struct {
 	splits map[*node]*widget.Panes
 	ind    *indicator
 	focus  int // the group F6 moved to last
+	// With Options.Documents: the document used last, and the widget of
+	// an empty center without Options.Center.
+	active string
+	blank  widget.Widget
 
 	floats  map[*floatWin]*floatView // the floating windows as shown
 	pending bool                     // a float waits for its window to open
@@ -83,8 +98,9 @@ type Dock struct {
 }
 
 // New returns a Dock of panels laid out as def; panels def does not
-// name start closed. It panics on programmer errors: a nil panel, an
-// empty, too long or repeated ID, or a def that SetLayout would refuse.
+// name start closed, except documents, which go to the center. It
+// panics on programmer errors: a nil panel, an empty, too long or
+// repeated ID, or a def that SetLayout would refuse.
 func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def),
 		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{}}
@@ -106,8 +122,16 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 		d.order = append(d.order, p)
 		ids = append(ids, p.ID)
 	}
-	d.m = newModel(ids, d.opt.Center != nil)
+	d.m = newModel(ids, d.opt.Center != nil || d.opt.Documents)
 	d.m.noFloat = d.opt.NoFloat
+	if d.m.tabbed = d.opt.Documents; d.m.tabbed {
+		d.m.lim = d.lim // see register
+	}
+	for _, p := range panels {
+		if p.Document && d.opt.Documents {
+			d.m.docs[p.ID] = true
+		}
+	}
 	if err := d.m.apply(&def, d.lim); err != nil {
 		panic(fmt.Sprintf("dock: default layout: %v", err))
 	}
@@ -151,11 +175,20 @@ func (d *Dock) Layout() Layout {
 
 // SetLayout restores l. On error nothing changes: ErrBadLayout for a
 // layout it refuses (a Version above LayoutVersion, two centers, a
-// center with panels, a floating group with splits), ErrTooLarge for
-// one over the limits. Unknown panel IDs are dropped, the first of a
-// repeated one kept, bad sizes reset, and panels l does not name go
-// where the default layout puts them.
+// center with panels without Options.Documents, a floating group with
+// splits), ErrTooLarge for one over the limits. Unknown panel IDs are
+// made by Options.NewPanel, else dropped, the first of a repeated one
+// kept, bad sizes reset, and panels l does not name go where the default
+// layout puts them (open documents to the center).
 func (d *Dock) SetLayout(l Layout) error {
+	if d.opt.NewPanel != nil {
+		if err := check(&l, d.lim); err != nil {
+			return err
+		}
+		if err := d.create(&l); err != nil {
+			return err
+		}
+	}
 	if err := d.m.apply(&l, d.lim); err != nil {
 		return err
 	}
@@ -191,12 +224,16 @@ func (d *Dock) Show(id string) bool {
 		g.sel = id
 		d.rebuild()
 	}
+	d.activate(id)
 	return true
 }
 
 // Close closes panel id without asking its OnClose, and reports
-// whether it was open.
+// whether it was open. A Document is removed (RemovePanel).
 func (d *Dock) Close(id string) bool {
+	if d.isDoc(d.panels[id]) {
+		return d.RemovePanel(id)
+	}
 	d.syncSizes()
 	if !d.m.close(id) {
 		return false
@@ -207,12 +244,16 @@ func (d *Dock) Close(id string) bool {
 
 // Move puts panel id beside panel next's group (side Start, End, Top or
 // Bottom), or into it as the tab after next (Tab); with next "" it goes
-// along the dock's edge on side. It reports whether the panel moved.
+// along the dock's edge on side. A side of a group in the center area
+// (Options.Documents) splits the area. It reports whether the panel
+// moved; it does not where the move would pass Options.MaxDepth or
+// MaxNodes.
 func (d *Dock) Move(id, next string, side Side) bool {
 	d.syncSizes()
 	if !d.m.move(id, next, side) {
 		return false
 	}
+	d.activate(id)
 	d.rebuild()
 	return true
 }
@@ -320,11 +361,8 @@ const paneMin = 48
 
 func (d *Dock) build(n *node) widget.Widget {
 	if n.leaf() {
-		if n.center {
-			if d.opt.Center != nil {
-				return d.opt.Center
-			}
-			return nil
+		if n.center && len(n.panels) == 0 {
+			return d.placeholder()
 		}
 		if len(n.panels) == 0 {
 			return nil
@@ -404,7 +442,7 @@ func (d *Dock) areas() []area {
 	walk(d.m.root, func(n *node) bool {
 		switch {
 		case !n.leaf():
-		case n.center:
+		case n.center && len(n.panels) == 0:
 			if c := d.opt.Center; c != nil && firstFocusable(c) != nil {
 				out = append(out, area{c, firstFocusable(c)})
 			}
@@ -493,6 +531,13 @@ func (d *Dock) closeByUser(id string) {
 		return
 	}
 	if p.OnClose != nil && !p.OnClose() {
+		return
+	}
+	if d.panels[id] != p {
+		return // OnClose removed it
+	}
+	if d.isDoc(p) {
+		d.removeByUser(p)
 		return
 	}
 	d.userMove(func() bool { return d.m.close(id) }, fmt.Sprintf(d.str("%s closed"), p.Title))

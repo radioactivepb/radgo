@@ -22,7 +22,11 @@ import (
 // Excel 365 shows it: older Excel, LibreOffice and most other programs
 // show #VALUE! in the cell.
 //
-// Experimental: new in 0.5.
+// WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is
+// over 32,767 characters, and a sheet holds at most 65,536 cells with a
+// picture, as many as CellImages reads.
+//
+// Experimental: new in 0.6.
 type CellImage struct {
 	// Col and Row are the cell, filled by Sheet.CellImages; WriteRow
 	// places the picture by its position among the values and ignores
@@ -57,43 +61,82 @@ type cellPicture struct {
 	alt   string
 }
 
-// cellImage writes a cell whose value is a picture.
-func (s *SheetWriter) cellImage(ref string, img CellImage, st *Style) error {
+// rowPictures registers the pictures among a row's values and returns the
+// number of each, in column order. On an error it registers none.
+func (s *SheetWriter) rowPictures(values []any) ([]int, error) {
+	var out []int
+	before := len(s.w.pictures)
+	for _, v := range values {
+		if sv, ok := v.(Styled); ok {
+			v = sv.Value
+		}
+		img, ok := v.(CellImage)
+		if !ok {
+			continue
+		}
+		var n int
+		var err error
+		if s.nCellImages+len(out) >= maxImages {
+			err = errors.New("xlsx: too many images")
+		} else {
+			n, err = s.w.addPicture(img)
+		}
+		if err != nil {
+			for _, p := range s.w.pictures[before:] {
+				delete(s.w.pictureIdx, p)
+			}
+			s.w.pictures = s.w.pictures[:before]
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	s.nCellImages += len(out)
+	return out, nil
+}
+
+// addPicture returns the number, from 1, of the workbook's rich value for
+// the picture, adding one when it is new.
+func (w *Writer) addPicture(img CellImage) (int, error) {
 	_, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
 	if err != nil {
-		return fmt.Errorf("xlsx: cell image: %v", err)
+		return 0, fmt.Errorf("xlsx: cell image: %v", err)
 	}
 	if format != "png" && format != "jpeg" {
-		return fmt.Errorf("xlsx: image format %s is not PNG or JPEG", format)
+		return 0, fmt.Errorf("xlsx: image format %s is not PNG or JPEG", format)
 	}
 	if utf16Len(img.AltText) > maxAltText {
-		return errors.New("xlsx: image description too long")
+		return 0, errors.New("xlsx: image description too long")
 	}
 	h := sha256.Sum256(img.Data)
-	mp := s.w.mediaParts[h]
+	mp := w.mediaParts[h]
 	if mp == nil {
 		mp = &mediaPart{data: bytes.Clone(img.Data)}
-		if s.w.mediaParts == nil {
-			s.w.mediaParts = map[[sha256.Size]byte]*mediaPart{}
+		if w.mediaParts == nil {
+			w.mediaParts = map[[sha256.Size]byte]*mediaPart{}
 		}
-		s.w.mediaParts[h] = mp
+		w.mediaParts[h] = mp
 	}
 	key := cellPicture{media: mp, ext: format, alt: img.AltText}
-	n, ok := s.w.pictureIdx[key]
+	n, ok := w.pictureIdx[key]
 	if !ok {
-		if len(s.w.pictures) >= maxImages {
-			return errors.New("xlsx: too many images")
+		if len(w.pictures) >= maxImages {
+			return 0, errors.New("xlsx: too many images")
 		}
-		s.w.pictures = append(s.w.pictures, key)
-		n = len(s.w.pictures)
-		if s.w.pictureIdx == nil {
-			s.w.pictureIdx = map[cellPicture]int{}
+		w.pictures = append(w.pictures, key)
+		n = len(w.pictures)
+		if w.pictureIdx == nil {
+			w.pictureIdx = map[cellPicture]int{}
 		}
-		s.w.pictureIdx[key] = n
+		w.pictureIdx[key] = n
 	}
+	return n, nil
+}
+
+// pictureCell writes a cell whose value is the workbook's picture n.
+func (s *SheetWriter) pictureCell(col, row, n int, st *Style) {
+	s.maxCol = max(s.maxCol, col)
 	// vm counts the value metadata blocks from 1.
-	s.buf.WriteString(`<c r="` + ref + `"` + s.styleAttr(st, false, false) + ` t="e" vm="` + strconv.Itoa(n) + `"><v>#VALUE!</v></c>`)
-	return nil
+	s.buf.WriteString(`<c r="` + CellName(col, row) + `"` + s.styleAttr(st, false, false) + ` t="e" vm="` + strconv.Itoa(n) + `"><v>#VALUE!</v></c>`)
 }
 
 // writeCellImages writes the parts that hold the pictures in cells:
@@ -189,9 +232,10 @@ func (w *Writer) writeCellImages(p *opc.Writer) error {
 // CellImages returns the pictures that are values of the sheet's cells
 // (not those placed over them, which Images returns), in file order. The
 // sheet and the parts describing the pictures are read on each call, with
-// the limits of Images.
+// the limits of Images. Cells that hold the same picture share its Data:
+// copy it before changing it.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (s *Sheet) CellImages() ([]CellImage, error) {
 	rich, err := s.wb.richImages()
 	if err != nil || len(rich) == 0 {
@@ -234,42 +278,53 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 				col, row = c, r
 			}
 			vm, err := strconv.Atoi(attr(se, "vm"))
-			pic, ok := rich[vm]
-			if err != nil || !ok || row < 0 || row >= MaxRows || col >= MaxCols || !pkg.Has(pic.target) {
+			if err != nil || vm < 1 || vm > len(rich) || rich[vm-1] == nil || row < 0 || row >= MaxRows || col >= MaxCols {
 				continue
 			}
 			if len(out) >= maxImages {
 				return out, fmt.Errorf("%w: more than %d images", ErrTooLarge, maxImages)
 			}
-			if rd.budget -= int64(len(pic.alt)); rd.budget < 0 {
-				return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-			}
-			img := CellImage{Col: col, Row: row, AltText: pic.alt, ContentType: pkg.ContentType(pic.target)}
-			if !s.wb.noImages {
-				b, ok := rd.data[partKey(pic.target)]
-				if !ok {
-					if b, err = rd.read(pkg, pic.target); err != nil {
-						if errors.Is(err, ErrTooLarge) {
-							err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-						}
-						return out, err
-					}
-					rd.data[partKey(pic.target)] = b
+			// What the cells share counts, and is read, once.
+			pic := rich[vm-1]
+			if !pic.read {
+				pic.read = true
+				if rd.budget -= int64(len(pic.alt)); rd.budget < 0 {
+					return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
 				}
-				img.Data = b
+				pic.contentType = pkg.ContentType(pic.target)
+				if !s.wb.noImages {
+					b, ok := rd.data[partKey(pic.target)]
+					if !ok {
+						if b, err = rd.read(pkg, pic.target); err != nil {
+							if errors.Is(err, ErrTooLarge) {
+								err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
+							}
+							return out, err
+						}
+						rd.data[partKey(pic.target)] = b
+					}
+					pic.data = b
+				}
 			}
-			out = append(out, img)
+			out = append(out, CellImage{Col: col, Row: row, AltText: pic.alt, ContentType: pic.contentType, Data: pic.data})
 		}
 	}
 }
 
-// richImage is the picture a value metadata block stands for.
-type richImage struct{ target, alt string }
+// richImage is the picture of one rich value.
+type richImage struct {
+	target, alt string
+	// The rest is filled when the first cell using it is read.
+	read        bool
+	contentType string
+	data        []byte
+}
 
-// richImages returns the pictures of the workbook's rich values by the
-// number a cell's vm attribute gives; none when the workbook has no
-// pictures in cells.
-func (wb *Workbook) richImages() (map[int]richImage, error) {
+// richImages returns the pictures of the workbook's value metadata blocks:
+// the one at vm-1, or nil, for a cell's vm attribute; none when the
+// workbook has no pictures in cells. Blocks naming the same rich value
+// share its richImage.
+func (wb *Workbook) richImages() ([]*richImage, error) {
 	if wb.metadataPart == "" || wb.valueRelPart == "" || wb.richValuePart == "" || wb.structurePart == "" {
 		return nil, nil
 	}
@@ -356,17 +411,52 @@ func (wb *Workbook) richImages() (map[int]richImage, error) {
 			}
 		}
 	}
+	// Each relationship and rich value is resolved once: any number of
+	// blocks and cells can name one.
+	relTargets := make([]string, len(rels.Rel))
+	for i, r := range rels.Rel {
+		for _, a := range r.Attrs {
+			if a.Name.Local == "id" {
+				relTargets[i] = targets[a.Value]
+			}
+		}
+		if !wb.pkg.Has(relTargets[i]) {
+			relTargets[i] = ""
+		}
+	}
+	resolve := func(n int) *richImage {
+		rv := values.Rv[n]
+		if rv.S < 0 || rv.S >= len(shapes) {
+			return nil
+		}
+		sh := shapes[rv.S]
+		if sh.image < 0 || sh.image >= len(rv.V) {
+			return nil
+		}
+		j, err := strconv.Atoi(strings.TrimSpace(rv.V[sh.image]))
+		if err != nil || j < 0 || j >= len(relTargets) || relTargets[j] == "" {
+			return nil
+		}
+		pic := &richImage{target: relTargets[j]}
+		// An escaped character takes up to 7 bytes.
+		if sh.alt >= 0 && sh.alt < len(rv.V) && len(rv.V[sh.alt]) <= 7*maxAltText {
+			pic.alt = unescapeX(rv.V[sh.alt])
+		}
+		return pic
+	}
+	pics := make([]*richImage, len(values.Rv))
+	resolved := make([]bool, len(values.Rv))
 	richType := 0
 	for i, t := range meta.Types {
 		if t.Name == "XLRICHVALUE" {
 			richType = i + 1
 		}
 	}
-	out := map[int]richImage{}
 	for _, f := range meta.Future {
 		if f.Name != "XLRICHVALUE" {
 			continue
 		}
+		out := make([]*richImage, len(meta.Values))
 		for i, bk := range meta.Values {
 			for _, rc := range bk.Rc {
 				if rc.T != richType || rc.V < 0 || rc.V >= len(f.Blocks) || f.Blocks[rc.V].Rvb == nil {
@@ -376,32 +466,17 @@ func (wb *Workbook) richImages() (map[int]richImage, error) {
 				if n < 0 || n >= len(values.Rv) {
 					continue
 				}
-				rv := values.Rv[n]
-				if rv.S < 0 || rv.S >= len(shapes) {
-					continue
+				if !resolved[n] {
+					pics[n], resolved[n] = resolve(n), true
 				}
-				sh := shapes[rv.S]
-				if sh.image < 0 || sh.image >= len(rv.V) {
-					continue
-				}
-				j, err := strconv.Atoi(strings.TrimSpace(rv.V[sh.image]))
-				if err != nil || j < 0 || j >= len(rels.Rel) {
-					continue
-				}
-				var pic richImage
-				for _, a := range rels.Rel[j].Attrs {
-					if a.Name.Local == "id" {
-						pic.target = targets[a.Value]
-					}
-				}
-				if sh.alt >= 0 && sh.alt < len(rv.V) && len(rv.V[sh.alt]) <= 4*maxAltText {
-					pic.alt = unescapeX(rv.V[sh.alt])
-				}
-				if pic.target != "" {
-					out[i+1] = pic
+				if pics[n] != nil {
+					out[i] = pics[n]
 				}
 			}
 		}
+		// A workbook has one such list; more would cost the blocks' count
+		// times theirs.
+		return out, nil
 	}
-	return out, nil
+	return nil, nil
 }

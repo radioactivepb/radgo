@@ -19,7 +19,7 @@ import (
 // with replies (the older kind, Comment, it calls a note). [MS-XLSX]
 // describes the parts that hold them.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type Thread struct {
 	Col, Row int // 0-based
 	// Posts are the comment and the replies to it, oldest first.
@@ -30,7 +30,7 @@ type Thread struct {
 
 // Post is one message of a Thread.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type Post struct {
 	// Author is the name shown with the message.
 	Author string
@@ -50,6 +50,9 @@ const (
 	threadNotice = "[Threaded comment]\n\nYour version of Excel allows you to read this threaded comment; however, any edits to it will get removed if the file is opened in a newer version of Excel. Learn more: https://go.microsoft.com/fwlink/?linkid=870924\n\n"
 	// maxAuthor is the longest author name of a post, in UTF-16 units.
 	maxAuthor = 255
+	// maxThreadID is the longest ID of a message or person read; a GUID in
+	// braces takes 38.
+	maxThreadID = 64
 )
 
 // AddThread adds a threaded comment to a cell. A cell has one thread or
@@ -57,7 +60,7 @@ const (
 // older Excel and LibreOffice among them, show the plain note that is
 // written with each thread, holding all its messages.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (s *SheetWriter) AddThread(t Thread) error {
 	if s.w.closed {
 		return ErrClosed
@@ -173,7 +176,7 @@ func writePersons(p *opc.Writer, persons []string) error {
 // all, Threads returns an error wrapping ErrTooLarge and the threads read
 // before it.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (s *Sheet) Threads() ([]Thread, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
@@ -224,12 +227,21 @@ func readPersons(pkg *opc.Reader, part string) (map[string]string, error) {
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "person" {
 			// Longer names than Write takes are not real.
-			if name := attr(se, "displayName"); len(name) <= 4*maxAuthor {
-				names[strings.ToUpper(attr(se, "id"))] = name
+			if name, id := attr(se, "displayName"), threadID(attr(se, "id")); len(name) <= 4*maxAuthor && id != "" {
+				names[id] = name
 			}
 		}
 	}
 	return names, nil
+}
+
+// threadID returns an ID in upper case, or "" for one too long to be real
+// (they are GUIDs): IDs are kept while reading, outside the text budget.
+func threadID(s string) string {
+	if len(s) > maxThreadID {
+		return ""
+	}
+	return strings.ToUpper(s)
 }
 
 type threadReader struct {
@@ -303,7 +315,7 @@ func (rd *threadReader) read(pkg *opc.Reader, part string) error {
 					return fmt.Errorf("%w: more than %d comments", ErrTooLarge, maxImages)
 				}
 				rd.posts++
-				post := Post{Author: rd.names[strings.ToUpper(attr(se, "personId"))], Text: unescapeX(text.String())}
+				post := Post{Author: rd.names[threadID(attr(se, "personId"))], Text: unescapeX(text.String())}
 				if dt := attr(se, "dT"); dt != "" {
 					for _, layout := range []string{"2006-01-02T15:04:05.999999999", time.RFC3339Nano} {
 						if at, err := time.Parse(layout, dt); err == nil {
@@ -315,13 +327,13 @@ func (rd *threadReader) read(pkg *opc.Reader, part string) error {
 				if rd.budget -= int64(len(post.Text) + len(post.Author)); rd.budget < 0 {
 					return fmt.Errorf("%w: comment text", ErrTooLarge)
 				}
-				if parent := strings.ToUpper(attr(se, "parentId")); parent != "" {
+				if parent := threadID(attr(se, "parentId")); parent != "" {
 					if i, ok := rd.byID[parent]; ok {
 						rd.out[i].Posts = append(rd.out[i].Posts, post)
 						continue
 					}
 				}
-				if id := strings.ToUpper(attr(se, "id")); id != "" {
+				if id := threadID(attr(se, "id")); id != "" {
 					rd.byID[id] = len(rd.out)
 				}
 				rd.out = append(rd.out, Thread{Col: place.FromCol, Row: place.FromRow, Posts: []Post{post}, Done: xmlBool(attr(se, "done"))})

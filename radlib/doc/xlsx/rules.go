@@ -33,7 +33,7 @@ const (
 
 // The other rule types Write supports.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 const (
 	RuleIconSet           RuleType = "iconSet"           // an icon from Icons
 	RuleContainsText      RuleType = "containsText"      // the cell has Text in it
@@ -54,12 +54,12 @@ const (
 // TimePeriod is when the dates of a RuleTimePeriod rule are, seen from
 // the day the workbook is looked at. Weeks start on Sunday.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type TimePeriod string
 
 // Time periods.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 const (
 	Today     TimePeriod = "today"
 	Yesterday TimePeriod = "yesterday"
@@ -75,7 +75,7 @@ const (
 
 // IconSet puts an icon in each cell, chosen by the cell's value.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type IconSet struct {
 	// Set is Excel's name of the icons: "3Arrows", "3ArrowsGray",
 	// "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs",
@@ -165,35 +165,36 @@ type Rule struct {
 
 	// Icons describes a RuleIconSet.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Icons *IconSet
 	// Text is what a RuleContainsText, RuleNotContainsText,
 	// RuleBeginsWith or RuleEndsWith rule looks for, without regard to
-	// case, at most 255 characters. Write builds the rule's formula from
-	// it; when Text is "" (Excel rules that look for another cell's
-	// text), Formulas[0] is written as the formula.
+	// case, at most 255 characters; in the two contains rules each ?, *
+	// and ~ counts twice, as the formula must escape it. Write builds the
+	// rule's formula from Text; when Text is "" (Excel rules that look for
+	// another cell's text), Formulas[0] is written as the formula.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Text string
 	// Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
 	// 10); with Percent set it is a percentage of the cells, 1 to 100.
 	// Bottom picks the lowest values instead of the highest.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Rank int
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Percent, Bottom bool
 	// A RuleAboveAverage rule picks values above the average; with Below
 	// set, below it. EqualAverage includes the average itself. StdDev, 1
 	// to 3, asks for that many standard deviations from the average.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Below, EqualAverage bool
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	StdDev int
 	// Period is when the dates of a RuleTimePeriod rule are.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Period TimePeriod
 }
 
@@ -1068,7 +1069,12 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 		attrs += ` operator="` + op + `"`
 		switch {
 		case r.Text != "":
-			if utf16Len(r.Text) > maxRuleText {
+			n := utf16Len(r.Text)
+			if r.Type == RuleContainsText || r.Type == RuleNotContainsText {
+				// The string SEARCH takes holds a ~ before each of these.
+				n += strings.Count(r.Text, "~") + strings.Count(r.Text, "*") + strings.Count(r.Text, "?")
+			}
+			if n > maxRuleText {
 				return fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText)
 			}
 			attrs += ` text="` + opc.Escape(r.Text) + `"`

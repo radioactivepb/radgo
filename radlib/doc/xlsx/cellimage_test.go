@@ -1,11 +1,15 @@
 package xlsx
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
 )
@@ -111,5 +115,216 @@ func TestCellImagesLibreOffice(t *testing.T) {
 	csv := string(soffice.Convert(t, "cellimages.xlsx", data, "csv"))
 	if !strings.Contains(csv, "first,#VALUE!") {
 		t.Errorf("csv %q", csv)
+	}
+}
+
+// A refused row leaves nothing behind: the workbook is the one written
+// without it.
+func TestCellImageRefusedRow(t *testing.T) {
+	png, jpg := testPNG(t, 4, 4), testJPEG(t, 4, 4)
+	write := func(refused bool) []byte {
+		var b bytes.Buffer
+		w := NewWriter(&b, &WriterOptions{Created: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+		s, _ := w.NewSheet("S")
+		if err := s.WriteRow("h1", "h2"); err != nil {
+			t.Fatal(err)
+		}
+		if refused {
+			// Each row also has values that must not stay.
+			for _, bad := range []CellImage{
+				{},
+				{Data: []byte("GIF89a")},
+				{Data: png, AltText: strings.Repeat("x", 32768)},
+			} {
+				err := s.WriteStyledRow(&Style{Bold: true}, "a long text only in this row", Link{URL: "https://example.com/"},
+					CellImage{Data: jpg, AltText: "of the refused row"}, bad, 1)
+				if err == nil {
+					t.Fatalf("accepted %d bytes", len(bad.Data))
+				}
+				if s.NextRow() != 1 {
+					t.Fatalf("NextRow %d after a refused row", s.NextRow())
+				}
+			}
+		}
+		if err := s.WriteRow("after", CellImage{Data: png, AltText: "kept"}); err != nil {
+			t.Fatal(err)
+		}
+		s.AutoFit()
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	got := write(true)
+	if !bytes.Equal(got, write(false)) {
+		t.Errorf("refused rows changed the workbook: %s", partOf(t, got, "xl/worksheets/sheet1.xml"))
+	}
+	s := openBytes(t, got).Sheets[0]
+	rows, err := s.ReadAll()
+	if err != nil || len(rows) != 2 || rows[1][0] != "after" {
+		t.Errorf("rows %q %v", rows, err)
+	}
+}
+
+// A sheet takes as many pictured cells as CellImages reads, and no more.
+func TestCellImageCount(t *testing.T) {
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("S")
+	pic := CellImage{Data: testPNG(t, 1, 1)}
+	row := make([]any, 1024)
+	for i := range row {
+		row[i] = pic
+	}
+	for range maxImages/len(row) - 1 {
+		if err := s.WriteRow(row...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.WriteRow(row[1:]...); err != nil {
+		t.Fatal(err)
+	}
+	if s.WriteRow(pic, pic) == nil {
+		t.Error("two pictures where one fits")
+	}
+	if err := s.WriteRow(pic); err != nil {
+		t.Fatal(err)
+	}
+	if s.WriteRow(Styled{Value: pic}) == nil {
+		t.Error("accepted one picture too many")
+	}
+	// Another sheet has its own count.
+	s2, _ := w.NewSheet("T")
+	if err := s2.WriteRow(pic); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := openBytes(t, b.Bytes()).Sheets[0].CellImages()
+	if err != nil || len(got) != maxImages {
+		t.Errorf("read %d pictures, %v", len(got), err)
+	}
+}
+
+func TestCellImageLongAltText(t *testing.T) {
+	// Each of these is written as 7 bytes.
+	alt := strings.Repeat("\x01", maxAltText)
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("S")
+	if err := s.WriteRow(CellImage{Data: testPNG(t, 1, 1), AltText: alt}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := openBytes(t, b.Bytes()).Sheets[0].CellImages()
+	if err != nil || len(got) != 1 || got[0].AltText != alt {
+		t.Errorf("description lost: %d pictures, %v", len(got), err)
+	}
+}
+
+// richWorkbook is a workbook made by hand whose only sheet has the given
+// cells and one picture, described by alt.
+type richWorkbook struct {
+	cells    string // c elements
+	future   string // futureMetadata elements
+	blocks   int    // value metadata blocks, all naming the first
+	alt      string
+	relAttrs string // more attributes of the rich value relationship
+}
+
+const richBlock = `<bk><extLst><ext><rvb i="%d"/></ext></extLst></bk>`
+
+func (r richWorkbook) open(t *testing.T) *Sheet {
+	if r.cells == "" {
+		r.cells = `<c r="A1" t="e" vm="1"/>`
+	}
+	if r.future == "" {
+		r.future = `<futureMetadata name="XLRICHVALUE">` + fmt.Sprintf(richBlock, 0) + `</futureMetadata>`
+	}
+	const rels = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+	rel := func(id, typ, target string) string {
+		return `<Relationship Id="` + id + `" Type="x/` + typ + `" Target="` + target + `"/>`
+	}
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for name, content := range map[string]string{
+		"[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/></Types>`,
+		"_rels/.rels":         rels + rel("r", "officeDocument", "xl/workbook.xml") + `</Relationships>`,
+		"xl/workbook.xml":     `<workbook xmlns:r="x"><sheets><sheet name="S" r:id="s"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": rels + rel("s", "worksheet", "s.xml") + rel("m", "sheetMetadata", "m.xml") +
+			rel("a", "richValueRel", "rr.xml") + rel("b", "rdRichValue", "rv.xml") + rel("c", "rdRichValueStructure", "st.xml") + `</Relationships>`,
+		"xl/s.xml": `<worksheet><sheetData><row r="1">` + r.cells + `</row></sheetData></worksheet>`,
+		"xl/m.xml": `<metadata><metadataTypes><metadataType name="XLRICHVALUE"/></metadataTypes>` + r.future +
+			`<valueMetadata>` + strings.Repeat(`<bk><rc t="1" v="0"/></bk>`, max(r.blocks, 1)) + `</valueMetadata></metadata>`,
+		"xl/rv.xml":            `<rvData><rv s="0"><v>0</v><v>` + r.alt + `</v></rv><rv s="0"><v>0</v><v>second</v></rv></rvData>`,
+		"xl/st.xml":            `<rvStructures><s t="_localImage"><k n="_rvRel:LocalImageIdentifier"/><k n="Text"/></s></rvStructures>`,
+		"xl/rr.xml":            `<richValueRels><rel ` + r.relAttrs + ` id="i"/></richValueRels>`,
+		"xl/_rels/rr.xml.rels": rels + rel("i", "image", "i.png") + `</Relationships>`,
+		"xl/i.png":             "png",
+	} {
+		f, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(f, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return openBytes(t, b.Bytes()).Sheets[0]
+}
+
+// A description is decoded once, however many value metadata blocks name
+// its picture, and the cells that show it share it.
+func TestCellImagesSharedDescription(t *testing.T) {
+	s := richWorkbook{
+		cells:  `<c r="A1" t="e" vm="1"/><c r="B1" t="e" vm="1000"/>`,
+		blocks: 1000,
+		alt:    "_x0041_" + strings.Repeat("y", 131000),
+	}.open(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, err := s.CellImages()
+	runtime.ReadMemStats(&after)
+	if err != nil || len(got) != 2 || len(got[0].AltText) != 131001 || got[1].AltText != got[0].AltText || string(got[1].Data) != "png" {
+		t.Fatalf("%d pictures, %v", len(got), err)
+	}
+	// A copy for each block would be over 128 MiB.
+	if n := after.TotalAlloc - before.TotalAlloc; n > 32<<20 {
+		t.Errorf("allocated %d MiB", n>>20)
+	}
+}
+
+// Only the first list of rich value blocks is used: following every one for
+// every cell block takes the product of the two.
+func TestCellImagesOneFutureMetadata(t *testing.T) {
+	list := func(i int) string {
+		return `<futureMetadata name="XLRICHVALUE">` + fmt.Sprintf(richBlock, i) + `</futureMetadata>`
+	}
+	got, err := richWorkbook{alt: "first", future: list(0) + list(1)}.open(t).CellImages()
+	if err != nil || len(got) != 1 || got[0].AltText != "first" {
+		t.Errorf("%+v %v", got, err)
+	}
+}
+
+// A relationship's attributes are read once, not for every block.
+func TestCellImagesManyAttributes(t *testing.T) {
+	var attrs strings.Builder
+	for i := range 150_000 {
+		fmt.Fprintf(&attrs, `a%d="" `, i)
+	}
+	s := richWorkbook{blocks: 150_000, relAttrs: attrs.String()}.open(t)
+	start := time.Now()
+	if got, err := s.CellImages(); err != nil || len(got) != 1 {
+		t.Fatalf("%d pictures, %v", len(got), err)
+	}
+	// Reading them for every block takes over 40 seconds.
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

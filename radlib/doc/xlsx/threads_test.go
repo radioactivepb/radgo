@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"archive/zip"
 	"bytes"
 	"io"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
 )
 
@@ -129,4 +131,60 @@ func TestThreadsLibreOffice(t *testing.T) {
 			t.Errorf("note %q", n.Text)
 		}
 	}
+}
+
+// IDs are kept outside the text budget, so only ones the size of a GUID
+// are: longer ones join no replies.
+func TestThreadsLongIDs(t *testing.T) {
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("S")
+	if err := s.AddThread(Thread{Posts: []Post{{Author: "a", Text: "one"}, {Author: "a", Text: "two"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wb := openBytes(t, b.Bytes())
+	got, err := wb.Sheets[0].Threads()
+	if err != nil || len(got) != 1 || len(got[0].Posts) != 2 || got[0].Posts[0].Author != "a" {
+		t.Fatalf("GUIDs: %+v %v", got, err)
+	}
+	if id := guid("thread"); threadID(id) != id {
+		t.Errorf("GUID %q not kept", id)
+	}
+
+	long := strings.Repeat("A", maxThreadID+1)
+	rd := &threadReader{byID: map[string]int{}, budget: 1 << 20}
+	part := `<ThreadedComments><threadedComment ref="A1" id="` + long + `"><text>one</text></threadedComment>` +
+		`<threadedComment ref="A1" id="b" parentId="` + long + `"><text>two</text></threadedComment></ThreadedComments>`
+	if err := rd.read(onePart(t, "t.xml", part), "t.xml"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rd.out) != 2 || len(rd.byID) != 1 {
+		t.Errorf("%d threads, %d IDs kept", len(rd.out), len(rd.byID))
+	}
+}
+
+// onePart is a package holding one part.
+func onePart(t *testing.T, name, content string) *opc.Reader {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, p := range [][2]string{{"[Content_Types].xml", "<Types/>"}, {name, content}} {
+		f, err := z.Create(p[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(f, p[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := opc.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
 }

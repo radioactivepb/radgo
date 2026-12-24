@@ -33,6 +33,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - tests (#355): GitHub CI runs the Wayland end-to-end tests under headless sway. On a compositor without a virtual pointer (KWin) the clipboard and pointer lock tests skip instead of failing, and the X11 monitor test skips on Xwayland.
 - widget/terminal (#311): a selection up to the end of a line no longer loses its last character when the window gets so narrow that the line's text ends at the right edge.
 - copying again no longer leaves a moment without a clipboard or primary selection, in which another program could read nothing or a clipboard manager put something else there.
+- gfx/gpu (#372, Linux): repainting a whole window with a large background picture takes less of the processor. The renderer checks whether the picture is still the same on up to four cores: for 4K about 1 ms where it took 4 to 6 on the same machine.
 
 ## 0.5.0 (2026-12-24)
 

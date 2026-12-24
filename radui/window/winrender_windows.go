@@ -21,6 +21,8 @@ type winRender struct {
 	windowRender
 	shown   bool        // the Renderer drew the frame that the window shows
 	shownAt image.Point // that frame's size
+	edge    uint32      // the colour of its bottom right corner, while the user drags an edge
+	hasEdge bool
 }
 
 // While the user drags an edge, the new frame must be in the window before
@@ -143,7 +145,7 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 		// The window grew and the app hasn't drawn the new size yet. What
 		// the window showed is still there; dc may be clipped to the rest.
 		all := win32.GetDC(ww.hwnd)
-		color, ok := win32.GetPixel(all, int32(min(fw, w)-1), int32(min(fh, h)-1))
+		color, ok := ww.edgeColor(all, w, h)
 		win32.ReleaseDC(ww.hwnd, all)
 		if ok {
 			fillRects(dc, rs, color)
@@ -155,6 +157,41 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 	}
 	ok, err = r.Repaint()
 	return ok && err == nil
+}
+
+// cover fills what the window has grown by with the colour of its corner,
+// as soon as it has grown: Windows shows it in black until something is
+// drawn there, and the app's next frame takes some milliseconds.
+func (ww *winWindow) cover() {
+	if g := &ww.gpu; g.r == nil || !g.shown {
+		return
+	}
+	rc, err := win32.GetClientRect(ww.hwnd)
+	if err != nil {
+		return
+	}
+	w, h := int(rc.Width()), int(rc.Height())
+	rs := uncovered(ww.gpu.shownAt.X, ww.gpu.shownAt.Y, w, h)
+	if len(rs) == 0 {
+		return
+	}
+	dc := win32.GetDC(ww.hwnd)
+	if color, ok := ww.edgeColor(dc, w, h); ok {
+		fillRects(dc, rs, color)
+		win32.GdiFlush()
+	}
+	win32.ReleaseDC(ww.hwnd, dc)
+}
+
+// edgeColor returns the colour of the bottom right corner of what the
+// Renderer drew last, in a window of w x h pixels that dc is for. Reading it
+// waits for the card, so during a drag that is done once.
+func (ww *winWindow) edgeColor(dc win32.HDC, w, h int) (uint32, bool) {
+	g := &ww.gpu
+	if !g.hasEdge || !ww.sizeMove {
+		g.edge, g.hasEdge = win32.GetPixel(dc, int32(min(g.shownAt.X, w)-1), int32(min(g.shownAt.Y, h)-1))
+	}
+	return g.edge, g.hasEdge
 }
 
 func (ww *winWindow) rendererInfo() RendererInfo {

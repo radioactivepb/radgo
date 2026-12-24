@@ -356,6 +356,12 @@ type DeleteError struct {
     // that were only moved. An Emptied folder that has its marker was most
     // likely emptied by the user.
     //
+    // Unmarked is also false while no marker is expected yet: before the
+    // first sync with this version over a state file of 0.4, before the
+    // first Apply, and where none could be written. An Emptied folder may
+    // then just not be mounted. That first sync cannot check its folders,
+    // so run it with the right ones in place.
+    //
     // If the user says that it is the right folder, AllowDeletes gives it a
     // new marker. If that cannot be written just then, as when the disk is
     // full, the next sync asks again. If it is not the right folder, but is to
@@ -632,7 +638,8 @@ type Plan struct {
     // Deletes is how many files each side would lose, indexed by A and B.
     // A file that was moved, so that its content stays, does not count.
     Deletes [2]int
-    // Replaces is how many files on each side would be replaced.
+    // Replaces is how many files on each side would be replaced, indexed
+    // by A and B.
     Replaces [2]int
     // Stop is why Apply will refuse the plan while AllowDeletes is false,
     // or nil.

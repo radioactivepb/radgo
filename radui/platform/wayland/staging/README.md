@@ -116,6 +116,8 @@ const BackgroundEffectBlur = 1
 
 Activation is [wayland.Activation].
 
+Deprecated: use [wayland.Activation] instead.
+
 ```go
 type Activation = wayland.Activation
 ```
@@ -189,6 +191,8 @@ func main() {
 ## type ActivationToken
 
 ActivationToken is [wayland.ActivationToken].
+
+Deprecated: use [wayland.ActivationToken] instead.
 
 ```go
 type ActivationToken = wayland.ActivationToken
@@ -277,6 +281,8 @@ GetBackgroundEffect creates the effect object for s. A surface may have only one
 ## type Dialog
 
 Dialog is [wayland.Dialog].
+
+Deprecated: use [wayland.Dialog] instead.
 
 ```go
 type Dialog = wayland.Dialog
@@ -648,6 +654,8 @@ Rename gives the toplevel a new name in the session, keeping its state.
 ## type WmDialog
 
 WmDialog is [wayland.WmDialog].
+
+Deprecated: use [wayland.WmDialog] instead.
 
 ```go
 type WmDialog = wayland.WmDialog

@@ -47,7 +47,9 @@ type Sheet struct {
 // gap. An outline found by its brightness can take in something as bright
 // as the paper that touches it, or stop at the edge of a hard shadow, and
 // a side can lie a few pixels off where the edge of something else runs
-// very close to the paper's.
+// very close to the paper's. On a light desk a large rectangle inside the
+// sheet that is lighter than the paper around it can be taken for the
+// sheet, as it looks like a sheet on a mat.
 //
 // Safe for concurrent use as long as nothing writes to g.
 func FindPage(g *image.Gray) ([4]Point, bool) {

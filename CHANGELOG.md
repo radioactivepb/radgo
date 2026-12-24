@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- text/vt (#126): `Resize` to another width no longer lays out the whole history again. It counts how many rows each line takes and lays out the screen; the rest is laid out when it is looked at. A step of a drag with 100,000 lines of history took 105 to 183 ms and takes 0.4 to 9 ms, depending on the text; with 10,000 lines 12 to 19 ms became 0.1 to 1.2 ms. The rows, their numbers and the positions on them are the same as before. A single line that fills the history and goes on in the screen is still laid out each time.
 
 ### RadUI
 

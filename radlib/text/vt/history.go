@@ -539,6 +539,10 @@ func (h *history) pop() []Cell {
 // call.
 func (h *history) line(i int) *cline {
 	if h.cold != nil {
+		if h.cold.laid > h.cold.len()/coldShare {
+			h.settle()
+			return h.ringLine(i)
+		}
 		if i < h.cold.len() {
 			return h.cold.line(i)
 		}

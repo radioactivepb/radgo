@@ -312,7 +312,8 @@ func TestCodeEditorSnippetCompletion(t *testing.T) {
 	if done != 1 || !c.SnippetActive() {
 		t.Fatalf("done %d, active %v", done, c.SnippetActive())
 	}
-	// Completion while typing in the stop: Tab is the list's.
+	// Completion while typing in the stop: Tab is the list's after
+	// Ctrl+Space.
 	c.AutoComplete = true
 	c.OnComplete = func(int) []CompletionItem { return []CompletionItem{{Label: "value"}} }
 	c.OnCompleted = nil
@@ -324,7 +325,7 @@ func TestCodeEditorSnippetCompletion(t *testing.T) {
 	if c.CompletionsShown() || !c.SnippetActive() {
 		t.Fatal("Escape did not close only the list")
 	}
-	c.Complete()
+	press(r, window.KeySpace, window.ModCtrl)
 	press(r, window.KeyTab, 0)
 	wantSnip(t, c, "package p\n\nimport \"fmt\"\n\nPrintln(value[])")
 	press(r, window.KeyTab, 0)
@@ -687,5 +688,40 @@ func TestCodeEditorSnippetUndoAtEnds(t *testing.T) {
 	first := c.snip.spans[c.snip.stops[0][0]]
 	if got := c.slice(first.start, first.end); got != "pkg" {
 		t.Fatalf("stop 1 is %q of %q", got, c.Text())
+	}
+}
+
+// Tab is the snippet's while a list that opened by itself shows: it must
+// not insert anything on the way to the next stop. It is the list's once
+// the arrows have moved the highlight (and after Ctrl+Space, see
+// TestCodeEditorSnippetCompletion). Enter takes the item.
+func TestCodeEditorSnippetTabWithList(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	list := func() {
+		t.Helper()
+		c.SetText("")
+		c.InsertSnippet(0, 0, codeSnip("f(«1:a», «2:b»)«0:»"))
+		typeText(r, "x")
+		c.ShowCompletions(c.caret.Offset(), []CompletionItem{{Label: "xml"}, {Label: "x509"}})
+		if !c.CompletionsShown() {
+			t.Fatal("no list")
+		}
+	}
+	list()
+	press(r, window.KeyTab, 0)
+	wantSnip(t, c, "f(x, [b])")
+	if c.CompletionsShown() {
+		t.Fatal("the list stayed")
+	}
+	list()
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyTab, 0)
+	if got := c.Text(); got == "f(x, b)" || !c.SnippetActive() {
+		t.Fatalf("after Down, Tab gave %q, active %v", got, c.SnippetActive())
+	}
+	list()
+	press(r, window.KeyEnter, 0)
+	if got := c.Text(); got == "f(x, b)" || !c.SnippetActive() {
+		t.Fatalf("Enter gave %q, active %v", got, c.SnippetActive())
 	}
 }

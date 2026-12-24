@@ -164,8 +164,15 @@ func TestTerminalScrollEvents(t *testing.T) {
 	a.Update(1, at("$ a\nhi\n$ clear\n\n\n", 15))
 	events()
 	a.Update(1, at("$ \n\n\n\n\n", 2))
-	if got, want := events(), []string{`delete 0 14 "$ a\nhi\n$ clear"`, `insert 0 2 "$ "`, `insert 2 2 "\n\n"`}; !reflect.DeepEqual(got, want) {
+	if got, want := events(), []string{`delete 0 14 "$ a\nhi\n$ clear"`, `insert 0 2 "$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("clear: %q, want %q", got, want)
+	}
+	// So is Ctrl+L at an empty prompt, once: one insert.
+	a.Update(1, at("$ a\nhi\n$ \n\n\n", 9))
+	events()
+	a.Update(1, at("$ \n\n\n\n\n", 2))
+	if got, want := events(), []string{`delete 0 9 "$ a\nhi\n$ "`, `insert 0 2 "$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Ctrl+L: %q, want %q", got, want)
 	}
 	// Output that scrolls away before it was told of is not lost.
 	a.Update(1, screen(RoleTerminal, "1\n2\n3\n"))

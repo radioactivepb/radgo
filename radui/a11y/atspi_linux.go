@@ -848,16 +848,11 @@ func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 		if del != "" {
 			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
 		}
-		rest := ""
 		if terminal {
-			ins, rest = cutAtCaret(ins, at, runes(n.Value, n.Caret))
+			ins = cutAtCaret(ins, at, runes(n.Value, n.Caret))
 		}
-		for _, ins := range []string{ins, rest} {
-			if ins != "" {
-				k := utf8.RuneCountInString(ins)
-				a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(k), dbus.Variant{Sig: "s", Value: eventText(ins)})
-				at += k
-			}
+		if ins != "" {
+			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: eventText(ins)})
 		}
 	}
 	if o.Caret != n.Caret || o.Value != n.Value {

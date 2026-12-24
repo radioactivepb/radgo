@@ -50,7 +50,11 @@ type kept struct {
 	size, mtime int64
 	when        int64 // Unix nanoseconds, our clock
 	hash        digest
+	born        int64 // passed.total at that time, or unborn
 }
+
+// unborn is for an old version from a time when passed was not counted.
+const unborn = -1
 
 const stateVersion = 1
 
@@ -237,6 +241,41 @@ func (s *state) has(p string) (ok bool, err error) {
 	return ok, stateErr(err)
 }
 
+// loadMarks reads which markers the folders should have.
+func (s *state) loadMarks() (m [2]mark, err error) {
+	for i := range m {
+		if err := s.meta("mark"+Side(i).String(), func(d *dec) { m[i] = mark{cur: d.str(), next: d.str()} }); err != nil {
+			return m, err
+		}
+	}
+	return m, nil
+}
+
+// loadPassed reads the time that went by from sync to sync.
+func (s *state) loadPassed() (c passed, err error) {
+	err = s.meta("clock", func(d *dec) { c = passed{total: d.int(), last: d.int(), back: d.int(), counted: d.int()} })
+	return c, err
+}
+
+// meta reads one value of the bucket "meta", if it is there.
+func (s *state) meta(key string, fn func(d *dec)) error {
+	return stateErr(s.db.View(func(tx *kv.Tx) error {
+		b, err := tx.Bucket(bucketMeta)
+		if err != nil {
+			return err
+		}
+		v, ok, err := b.Get([]byte(key))
+		if err != nil || !ok {
+			return err
+		}
+		d := &dec{b: v}
+		if fn(d); d.bad {
+			return ErrState
+		}
+		return nil
+	}))
+}
+
 // loadKept reads the list of old versions.
 func (s *state) loadKept() (old []kept, err error) {
 	err = s.db.View(func(tx *kv.Tx) error { return s.scanKept(tx, &old) })
@@ -247,6 +286,10 @@ func (s *state) scanKept(tx *kv.Tx, old *[]kept) error {
 	return s.scan(tx, bucketKept, func(k []byte, d *dec) {
 		o := kept{side: Side(d.uint() & 1), path: d.str(), size: d.int(), mtime: d.int(), when: d.int()}
 		d.hash(&o.hash)
+		o.born = unborn
+		if len(d.b) > 0 {
+			o.born = d.int()
+		}
 		*old = append(*old, o)
 	})
 }
@@ -261,11 +304,13 @@ type batch struct {
 	// delMoved goes first.
 	delMoved []moved
 	addMoved []moved
+	marks    marks
+	clock    *passed // nil: no change
 }
 
 func (b *batch) empty() bool {
 	return len(b.files) == 0 && len(b.addHeld) == 0 && len(b.delHeld) == 0 && len(b.addKept) == 0 && len(b.delKept) == 0 &&
-		len(b.delMoved) == 0 && len(b.addMoved) == 0
+		len(b.delMoved) == 0 && len(b.addMoved) == 0 && b.marks == marks{} && b.clock == nil
 }
 
 // pathKey is the key of a path: the path, or its hash when that is too long
@@ -298,6 +343,30 @@ func (s *state) write(b *batch) error {
 		moves, err := tx.Bucket(bucketMoved)
 		if err != nil {
 			return err
+		}
+		meta, err := tx.Bucket(bucketMeta)
+		if err != nil {
+			return err
+		}
+		for i, m := range b.marks {
+			if m != nil {
+				var e enc
+				e.str(m.cur)
+				e.str(m.next)
+				if err := meta.Put([]byte("mark"+Side(i).String()), e.b); err != nil {
+					return err
+				}
+			}
+		}
+		if c := b.clock; c != nil {
+			var e enc
+			e.int(c.total)
+			e.int(c.last)
+			e.int(c.back)
+			e.int(c.counted)
+			if err := meta.Put([]byte("clock"), e.b); err != nil {
+				return err
+			}
 		}
 		for _, m := range b.delMoved {
 			if err := moves.Delete(pathKey(m.side.String(), m.from+"\x00"+m.to)); err != nil {
@@ -368,6 +437,7 @@ func (s *state) write(b *batch) error {
 			e.int(k.mtime)
 			e.int(k.when)
 			e.b = append(e.b, k.hash[:]...)
+			e.int(k.born)
 			if err := old.Put(pathKey(k.side.String(), k.path), e.b); err != nil {
 				return err
 			}

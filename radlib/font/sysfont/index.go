@@ -3,8 +3,10 @@ package sysfont
 import (
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/font/internal/ignorable"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
@@ -181,20 +183,56 @@ func (x *Index) Fonts(r rune) []Font {
 // font; in each case it picks the face closest to weight and italic, as
 // Match does, and among equally close faces the first in the slice given
 // to NewIndex. Only the cmaps of the named families are read when one of
-// them contains r.
+// them contains r. r is looked for also where MatchText would pass over
+// it: Match of a joiner such as U+200D returns a font that has it.
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool) {
 	if !utf8.ValidRune(r) {
 		return Font{}, false
 	}
-	return x.MatchText(string(r), families, weight, italic)
+	return x.match(string(r), families, weight, italic)
 }
 
 // MatchText is Match for text: it returns a font that contains every
 // character of s, or false where no single font does. A few letters of a
-// script find a font for the script. An empty s is in every font.
+// script find a font for the script.
+//
+// Characters that need no glyph are not looked for: the C0 and C1
+// controls (with tab and newline) and DEL, the line and paragraph
+// separators, bytes that are not valid UTF-8 (a U+FFFD written in s is
+// looked for), and the default ignorable characters that font/shape
+// hides, such as ZWJ, ZWNJ, variation selectors, bidi marks, the soft
+// hyphen and the byte order mark. An s that is empty or has only such
+// characters is in every font.
 //
 // Experimental: new in 0.5.
 func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool) {
+	return x.match(drawn(s), families, weight, italic)
+}
+
+// drawn returns s without the characters that need no glyph.
+func drawn(s string) string {
+	var b strings.Builder
+	kept := 0 // s[:kept] is in b or was left out
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		// A size of 1 tells an invalid byte from a U+FFFD in s.
+		if r == utf8.RuneError && n == 1 || unicode.IsControl(r) ||
+			r == '\u2028' || r == '\u2029' || ignorable.Default(r) {
+			b.WriteString(s[kept:i])
+			kept = i + n
+		}
+		i += n
+	}
+	if kept == 0 {
+		return s
+	}
+	b.WriteString(s[kept:])
+	return b.String()
+}
+
+// match returns a font that contains every rune of s, which is valid
+// UTF-8 or has been through drawn.
+func (x *Index) match(s string, families []string, weight int, italic bool) (Font, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var cand []int

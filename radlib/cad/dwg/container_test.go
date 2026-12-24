@@ -71,6 +71,9 @@ func mustContainer(t testing.TB, secs []*section) []byte {
 // mustContainerAs is mustContainer for a version.
 func mustContainerAs(t testing.TB, secs []*section, v Version) []byte {
 	t.Helper()
+	if v == r2007 {
+		return container2007(secs)
+	}
 	b := mustContainer(t, secs)
 	if v >= r2007 {
 		copy(b, v)
@@ -519,10 +522,21 @@ func fixObjectCRCs(f *rdFile, objects []byte) {
 	}
 }
 
-// r2004Sections takes the sections of a file that Write made out of it, for
-// writeContainer.
+// r2004Sections takes the sections of a file that Write or mustBuild made out
+// of it, for mustContainerAs.
 func r2004Sections(t testing.TB, b []byte) []*section {
 	t.Helper()
+	if string(b[:6]) == string(r2007) {
+		c, err := open2007(b, math.MaxInt64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secs, err := sectionsOf(c, c.order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return secs
+	}
 	c, err := openContainer(b, math.MaxInt64, true)
 	if err != nil {
 		t.Fatal(err)

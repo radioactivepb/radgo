@@ -12,19 +12,24 @@ import (
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
-// readCost reads the R2004 file b with the default limits, and checks that
+// readCost reads the file b, of R2004 or later, with the default limits, and checks that
 // Read allocates at most most bytes for each byte that the pages of the
 // file decompress to, which is how the documentation of Read bounds it, and
 // 1 MiB for the fixed costs of a small file.
 func readCost(t *testing.T, name string, b []byte, most float64) error {
 	t.Helper()
-	c, err := openContainer(b, 1<<30, false)
+	c, err := openSections(b, Version(b[:6]), 1<<30, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var size int64
 	for _, s := range []string{secHeader, secClasses, secHandles, secObjects} {
-		size += int64(c.secs[s].size)
+		switch c := c.(type) {
+		case *reader2007:
+			size += int64(c.secs[s].size)
+		case *containerReader:
+			size += int64(c.secs[s].size)
+		}
 	}
 	runtime.GC()
 	var m0, m1 runtime.MemStats

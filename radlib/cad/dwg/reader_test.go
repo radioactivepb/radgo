@@ -86,6 +86,12 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.work = math.MaxInt64
 
 	if f.ver >= R2004 {
+		if f.ver == r2007 { // open2007 has no strict form
+			if f.template, err = sectionAgain(b, f.ver, secTemplate); err != nil {
+				return nil, err
+			}
+			return f, f.allObjects(4)
+		}
 		if f.ver >= r2007 { // the same container but for two fields
 			b = bytes.Clone(b)
 			copy(b, R2004)

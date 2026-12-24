@@ -29,13 +29,13 @@ func TestPinnedR2004(t *testing.T) {
 	}
 }
 
-// replace gives the object with handle h of an R2004 file other data.
+// replace gives the object with handle h of a file of R2004 or later other data.
 func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
 	t.Helper()
 	return craft(t, b, map[uint64][]byte{h: data}, 0, 0)
 }
 
-// craft gives objects of an R2004 file other data, or adds them. It adds
+// craft gives objects of a file of R2004 or later other data, or adds them. It adds
 // n more entries to the object map, all at the start of the section, and
 // makes the section size bytes long if it is shorter, with zeros that take
 // no pages in the file.
@@ -82,6 +82,9 @@ func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
 		}
 	}
 	b = mustContainerAs(t, secs, f.ver)
+	if size == 0 {
+		return b
+	}
 	r := takeApart(t, b)
 	at := r.section(secObjects)
 	if size <= int(le32(r.secMap[at:])) {

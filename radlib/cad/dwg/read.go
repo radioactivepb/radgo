@@ -91,6 +91,29 @@ type ReadOptions struct {
 	// counts as one more. Zero means DefaultMaxVertices; a negative
 	// value means no limit.
 	MaxVertices int
+	// SkipUnsupported makes Read leave out the model space entities that
+	// the drawing model cannot hold, such as an INSERT, MTEXT or a line
+	// with a Z coordinate, where it otherwise returns ErrUnsupported. That
+	// is what cad/dxf's Read does with the types it does not know. A
+	// damaged file is still ErrFormat, and what
+	// concerns the whole file still ErrUnsupported: its version,
+	// encryption, and in R2000 files the entities linked in short form or
+	// by relative handles.
+	//
+	// Experimental: may change or be removed in a minor release.
+	SkipUnsupported bool
+	// Skipped, if not nil, is where Read puts how many entities
+	// SkipUnsupported left out, by the name of their type in DXF
+	// ("INSERT", "MTEXT", "LINE"; a type that the file does not name is
+	// "type" and its number): a new map, or nil if there were none.
+	// A POLYLINE counts once, without its vertices.
+	// Read sets it only when it returns a drawing, so set it to nil before
+	// Read uses the options again, and do not use options with Skipped in two
+	// calls at once. The names of types that other programs made come from
+	// the file; they can be long, or hold any character.
+	//
+	// Experimental: may change or be removed in a minor release.
+	Skipped *map[string]int
 }
 
 // ReadFile reads the DWG file at path, as [Read] does.
@@ -340,10 +363,10 @@ func limit(v, def int) int {
 // checkVersion checks the version ID (§3.2.1 p. 19).
 func checkVersion(b []byte) error {
 	switch v := string(b[:6]); {
-	case v == string(R2000), v == string(R2004), v == string(r2010), v == string(r2013), v == string(r2018):
+	case v == string(R2000), v == string(R2004), v == string(r2007), v == string(r2010), v == string(r2013), v == string(r2018):
 		return nil
 	case strings.HasPrefix(v, "AC1") && len(strings.Trim(v[3:], "0123456789")) == 0:
-		return fmt.Errorf("%w: version %s (%s, %s, %s, %s and %s are read)", ErrUnsupported, v, R2000, R2004, r2010, r2013, r2018)
+		return fmt.Errorf("%w: version %s (%s, %s, %s, %s, %s and %s are read)", ErrUnsupported, v, R2000, R2004, r2007, r2010, r2013, r2018)
 	}
 	return fmt.Errorf("%w: not a DWG file", ErrFormat)
 }
@@ -378,7 +401,8 @@ type rdObj struct {
 	ltype   uint64
 	layer   uint64
 	lweight int
-	eedAt   int // bit position of the extended data in main
+	eedAt   int   // bit position of the extended data in main
+	lacks   error // why Read refuses the entity, if its common data say so
 	f       *rdFile
 }
 
@@ -405,12 +429,10 @@ type objInfo struct {
 
 type rdFile struct {
 	ver      Version
-	b        []byte           // what object offsets count in: the file, or the objects section of R2004
-	con      *containerReader // R2004 only
+	b        []byte // what object offsets count in: the file, or from R2004 on the objects section
 	lim      ReadOptions
-	strict   bool        // the test reader: check every value Write fixes
-	exact    bool        // a test of files that others wrote: check the end of every object
-	skipped  map[int]int // tests: if not nil, unsupported entities are left out and counted here, by type
+	strict   bool // the test reader: check every value Write fixes
+	exact    bool // a test of files that others wrote: check the end of every object
 	chk      *strictChecks
 	hdr      map[string]any
 	classes  map[int]rdClass
@@ -509,21 +531,39 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	return f, nil
 }
 
-// sectionsR2004 opens the container of an R2004 file and returns three of
-// its sections. From then on f.b is the section of the objects.
+// sectionReader reads the sections of a file from R2004 on, each once: a
+// containerReader, or for R2007 a reader2007.
+type sectionReader interface {
+	section(name string) ([]byte, error)
+	// backed says how many bytes of a section that was read are in the
+	// file; the others belong to pages of zeros, which are not stored.
+	backed(name string) int64
+}
+
+// openSections opens the container of the file b of version ver.
+func openSections(b []byte, ver Version, max int64, strict bool) (sectionReader, error) {
+	if ver == r2007 {
+		return open2007(b, max)
+	}
+	return openContainer(b, max, strict)
+}
+
+// sectionsR2004 opens the container of a file from R2004 on and returns
+// three of its sections. From then on f.b is the section of the objects.
 func (f *rdFile) sectionsR2004() (header, classes, omap []byte, err error) {
-	if f.con, err = openContainer(f.b, f.lim.MaxFileSize, f.strict); err != nil {
+	con, err := openSections(f.b, f.ver, f.lim.MaxFileSize, f.strict)
+	if err != nil {
 		return nil, nil, nil, err
 	}
 	for _, s := range []struct {
 		name string
 		to   *[]byte
 	}{{secHeader, &header}, {secClasses, &classes}, {secHandles, &omap}, {secObjects, &f.b}} {
-		if *s.to, err = f.con.section(s.name); err != nil {
+		if *s.to, err = con.section(s.name); err != nil {
 			return nil, nil, nil, err
 		}
 	}
-	f.backed = f.con.secs[secObjects].backed
+	f.backed = con.backed(secObjects)
 	return header, classes, omap, nil
 }
 
@@ -845,10 +885,16 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 	o.entity = f.isEntity(o.typ)
 	if o.entity {
 		if r.bit() { // a graphic image
-			if f.ver < r2010 {
-				return nil, unsupported("entity %X has a graphic image", o.handle)
+			n := uint64(0)
+			if f.ver >= r2010 {
+				n = r.bll()
+			} else {
+				n = uint64(uint32(r.rl()))
 			}
-			r.skip(int(min(r.bll(), math.MaxInt32)))
+			r.skip(int(min(n, math.MaxInt32)))
+			if f.ver < r2007 {
+				o.lacks = unsupported("entity %X has a graphic image", o.handle)
+			}
 		}
 		o.mode = r.bb()
 		o.reactors = int(r.bl())
@@ -870,7 +916,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		more := 0 // handles after the linetype, all hard pointers
 		if ps := r.bb(); ps == 3 {
 			if f.ver < r2007 {
-				return nil, unsupported("entity %X has a plot style handle", o.handle)
+				o.lacks = unsupported("entity %X has a plot style handle", o.handle)
 			}
 			more++
 		}
@@ -982,13 +1028,39 @@ func (f *rdFile) isEntity(typ int) bool {
 	case typ > 0 && typ < 0x2A:
 		return true
 	case typ == 0x2B || typ == 0x4A: // OLEFRAME, OLE2FRAME
-		return f.ver >= r2007
+		return f.ver >= r2007 || f.lim.SkipUnsupported
+	case typ == typeProxyEntity:
+		return f.lim.SkipUnsupported
 	}
 	switch typ {
 	case 0x2C, 0x2D, 0x2E, 0x2F, 0x4D, 0x4E:
 		return true
 	}
 	return false
+}
+
+// typeNames are the DXF names of the entities with a fixed type (§20.3
+// pp. 104-105) that a block can hold.
+var typeNames = map[int]string{
+	0x01: "TEXT", 0x02: "ATTRIB", 0x03: "ATTDEF", 0x07: "INSERT", 0x08: "INSERT", // MINSERT
+	0x0F: "POLYLINE", 0x10: "POLYLINE", 0x11: "ARC", 0x12: "CIRCLE", 0x13: "LINE",
+	0x14: "DIMENSION", 0x15: "DIMENSION", 0x16: "DIMENSION", 0x17: "DIMENSION",
+	0x18: "DIMENSION", 0x19: "DIMENSION", 0x1A: "DIMENSION",
+	0x1B: "POINT", 0x1C: "3DFACE", 0x1D: "POLYLINE", 0x1E: "POLYLINE", 0x1F: "SOLID",
+	0x20: "TRACE", 0x21: "SHAPE", 0x22: "VIEWPORT", 0x23: "ELLIPSE", 0x24: "SPLINE",
+	0x25: "REGION", 0x26: "3DSOLID", 0x27: "BODY", 0x28: "RAY", 0x29: "XLINE",
+	0x2B: "OLEFRAME", 0x2C: "MTEXT", 0x2D: "LEADER", 0x2E: "TOLERANCE", 0x2F: "MLINE",
+	0x4A: "OLE2FRAME", typeLwpolyline: "LWPOLYLINE", typeHatch: "HATCH", typeProxyEntity: "ACAD_PROXY_ENTITY",
+}
+
+// typeName is the DXF name of an entity type, that of its class if it has
+// one, or its number if the file does not name it.
+func (f *rdFile) typeName(typ int) string {
+	name := typeNames[typ]
+	if typ >= 500 {
+		name = f.classes[typ].dxf
+	}
+	return cmp.Or(name, "type "+strconv.Itoa(typ))
 }
 
 // isLayout reports whether objects of type typ are LAYOUTs: by the fixed
@@ -1058,8 +1130,17 @@ func (o *rdObj) done() error {
 }
 
 // obj decodes the object with handle h, which must have type typ (any
-// type if typ < 0).
+// type if typ < 0) and nothing that Read refuses.
 func (f *rdFile) obj(h uint64, typ int) (*rdObj, error) {
+	o, err := f.anyObj(h, typ)
+	if err == nil && o.lacks != nil {
+		return nil, o.lacks
+	}
+	return o, err
+}
+
+// anyObj is obj for objects that may have lacks set.
+func (f *rdFile) anyObj(h uint64, typ int) (*rdObj, error) {
 	at, ok := f.omap[h]
 	if !ok {
 		return nil, formatErr("no object %X", h)
@@ -1625,6 +1706,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	if err != nil {
 		return nil, err
 	}
+	var skipped map[string]int
 	err = f.walk(ms, func(o *rdObj) error {
 		h := o.handle
 		if !o.entity || o.mode != 2 {
@@ -1634,8 +1716,11 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 			return fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
 		}
 		e, err := f.entity(o, t)
-		if f.skipped != nil && errors.Is(err, ErrUnsupported) {
-			f.skipped[o.typ]++
+		if f.lim.SkipUnsupported && errors.Is(err, ErrUnsupported) {
+			if skipped == nil {
+				skipped = map[string]int{}
+			}
+			skipped[f.typeName(o.typ)]++
 			return nil
 		}
 		if err != nil {
@@ -1656,6 +1741,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	}
 	if d.Layouts, err = f.layouts(); err != nil {
 		return nil, err
+	}
+	if f.lim.Skipped != nil {
+		*f.lim.Skipped = skipped
 	}
 	return d, nil
 }
@@ -1766,7 +1854,8 @@ type rdBlock struct {
 	owned                            []uint64 // R2004: all its entities, in place of first and last
 }
 
-// walk calls fn for the objects of the block b in their order: those that
+// walk calls fn for the objects of the block b, which may have lacks set, in
+// their order: those that
 // follow each other by their next handles (§20.4.2 p. 107), or for R2004
 // those the record lists.
 func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
@@ -1775,7 +1864,7 @@ func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
 			if err := f.claim(h); err != nil {
 				return err
 			}
-			o, err := f.obj(h, -1)
+			o, err := f.anyObj(h, -1)
 			if err != nil {
 				return err
 			}
@@ -1791,7 +1880,7 @@ func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
 		if loop.seen(h) {
 			return formatErr("entity list loops")
 		}
-		o, err := f.obj(h, -1)
+		o, err := f.anyObj(h, -1)
 		if err != nil {
 			return err
 		}
@@ -1969,7 +2058,7 @@ func planar(thickness float64, ext [3]float64) error {
 // entity decodes one model space entity.
 func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	st, err := f.style(o, t)
-	if err != nil {
+	if err := cmp.Or(err, o.lacks); err != nil {
 		return nil, err
 	}
 	m := o.main

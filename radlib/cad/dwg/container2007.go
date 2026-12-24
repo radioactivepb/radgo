@@ -58,6 +58,7 @@ type section2007 struct {
 	encryption, encoding uint64
 	hash                 uint64
 	list                 []byte // the page entries, 56 bytes each
+	backed               int64  // what section read from pages, without the zeros that have none
 }
 
 func le64(b []byte) uint64 { return binary.LittleEndian.Uint64(b) }
@@ -233,6 +234,9 @@ func (c *reader2007) readSectionMap(m []byte) error {
 	return nil
 }
 
+// backed is how much of a section that section returned came from pages.
+func (c *reader2007) backed(name string) int64 { return c.secs[name].backed }
+
 // section returns the data of a section, joined from its pages (§5.2
 // p. 40, §5.4 pp. 49-50).
 func (c *reader2007) section(name string) ([]byte, error) {
@@ -302,6 +306,7 @@ func (c *reader2007) section(name string) ([]byte, error) {
 			return nil, err
 		}
 		out = out[:min(int64(len(out)), size)]
+		s.backed += int64(len(out) - from)
 	}
 	if int64(len(out)) < size {
 		if err := zero(size); err != nil {

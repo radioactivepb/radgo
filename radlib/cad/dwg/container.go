@@ -451,6 +451,9 @@ func (c *containerReader) decompress(dst, src []byte, size int64) ([]byte, error
 	return lzDecompress(dst, src, int(size))
 }
 
+// backed is how much of a section that section returned came from pages.
+func (c *containerReader) backed(name string) int64 { return c.secs[name].backed }
+
 // take counts n bytes against the limit.
 func (c *containerReader) take(n int64) error {
 	if n > c.left {

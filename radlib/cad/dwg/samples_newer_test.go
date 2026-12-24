@@ -14,7 +14,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/cad/dxf"
 )
 
-// TestNewerSamples reads drawings that AutoCAD 2010 and later saved.
+// TestNewerSamples reads drawings that AutoCAD 2007 and later saved.
 // DWG_SAMPLES_NEWER names a directory with a directory for each version, by
 // its ID, of DWG files, some beside a DXF file of the same drawing. The
 // files are not in the repository, so the test is skipped without them.
@@ -23,12 +23,13 @@ func TestNewerSamples(t *testing.T) {
 	if dir == "" {
 		t.Skip("DWG_SAMPLES_NEWER is not set")
 	}
-	for _, v := range []Version{r2010, r2013, r2018} {
+	for _, v := range []Version{r2007, r2010, r2013, r2018} {
 		files, err := filepath.Glob(filepath.Join(dir, string(v), "*.dwg"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("%s: %d files, %v", v, len(files), err)
 		}
-		read, same, stopped, stops := 0, 0, 0, map[string]int{}
+		read, same, skips, stopped, stops := 0, 0, 0, 0, map[string]int{}
+		left := map[string]int{}
 		for _, name := range files {
 			t.Run(string(v)+"/"+filepath.Base(name), func(t *testing.T) {
 				b, err := os.ReadFile(name)
@@ -51,6 +52,21 @@ func TestNewerSamples(t *testing.T) {
 						same++
 					}
 				}
+				var out map[string]int
+				all, err := Read(bytes.NewReader(b), &ReadOptions{SkipUnsupported: true, Skipped: &out})
+				if err != nil || len(all.Entities) != len(d.Entities) {
+					t.Errorf("SkipUnsupported: %v", err)
+				} else {
+					skips++
+				}
+				n := 0
+				for name, k := range out {
+					left[name] += k
+					n += k
+				}
+				if n != skipped {
+					t.Errorf("%d left out, want %d: %v", n, skipped, out)
+				}
 				if _, err := Read(bytes.NewReader(b), nil); errors.Is(err, ErrUnsupported) {
 					stopped++
 					_, why, _ := strings.Cut(err.Error(), "unsupported: ")
@@ -60,7 +76,8 @@ func TestNewerSamples(t *testing.T) {
 				}
 			})
 		}
-		t.Logf("%s: %d files, %d read, %d as their DXF; Read stops at something unsupported in %d: %v", v, len(files), read, same, stopped, stops)
+		t.Logf("%s: %d files, %d read, %d as their DXF, %d read with SkipUnsupported, without %v; by default Read stops at something unsupported in %d: %v",
+			v, len(files), read, same, skips, left, stopped, stops)
 	}
 }
 
@@ -73,10 +90,21 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.ver == r2007 { // the sections that Read leaves alone too
+		c, err := open2007(b, DefaultMaxFileSize)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range c.order {
+			if s, err := c.section(name); err != nil || uint64(len(s)) != c.secs[name].size {
+				t.Errorf("section %q: %d bytes of %d, %v", name, len(s), c.secs[name].size, err)
+			}
+		}
+	}
 	f.exact = true
 	f.work *= 4
 	// As the header, with every check on.
-	hd, err := f.con.sectionAgain(b, secHeader)
+	hd, err := sectionAgain(b, f.ver, secHeader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,15 +122,16 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 		}
 		f.objs[h] = objInfo{typ: o.typ, at: at, owner: o.owner, entity: o.entity}
 	}
-	f.skipped = map[int]int{}
+	var left map[string]int
+	f.lim.SkipUnsupported, f.lim.Skipped = true, &left
 	d, err = f.toDrawing()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.verts, f.work, f.claimed = f.vertsMax, 100*f.backed, nil
-	for _, n := range f.skipped {
+	for _, n := range left {
 		skipped += n
 	}
+	f.verts, f.work, f.claimed = f.vertsMax, 100*f.backed, nil
 	bad := map[string]int{}
 	for h, i := range f.objs {
 		o, err := f.obj(h, -1)
@@ -136,8 +165,8 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 }
 
 // sectionAgain reads a section of the file b once more.
-func (c *containerReader) sectionAgain(b []byte, name string) ([]byte, error) {
-	c, err := openContainer(b, 1<<30, false)
+func sectionAgain(b []byte, ver Version, name string) ([]byte, error) {
+	c, err := openSections(b, ver, 1<<30, false)
 	if err != nil {
 		return nil, err
 	}

@@ -930,6 +930,33 @@ func TestWinRenderPaintAfterDroppedFrame(t *testing.T) {
 	f.pixel(f.w, 320, 240, winEdgeColor)        // beyond it
 }
 
+// While the user sizes the window, a new size is drawn at once and not after
+// the next refresh.
+func TestWinSizingDoesNotWait(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.frame()
+	f.ui(func() { win32.SendMessage(f.ww.hwnd, win32.WM_ENTERSIZEMOVE, 0, 0) })
+	for i := range 3 {
+		f.draw(f.begin(), winFrameColor)
+		f.present()
+		if !f.w.FramePending() {
+			t.Fatal("no wait after a frame")
+		}
+		f.setSize(240+i, 170)
+		if f.w.FramePending() {
+			t.Error("a new size waits for the refresh")
+		}
+	}
+	f.ui(func() { win32.SendMessage(f.ww.hwnd, win32.WM_EXITSIZEMOVE, 0, 0) })
+	f.draw(f.begin(), winFrameColor)
+	f.present()
+	f.setSize(260, 170)
+	if !f.w.FramePending() {
+		t.Error("a new size doesn't wait though nobody sizes the window")
+	}
+	f.settle()
+}
+
 // While the user sizes the window, the frame is waited for, so that it is in
 // the window before the window has its next size.
 func TestWinRenderFinish(t *testing.T) {

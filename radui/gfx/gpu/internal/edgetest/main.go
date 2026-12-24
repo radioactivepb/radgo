@@ -124,6 +124,8 @@ func run(cpu bool, length, load time.Duration, out string) error {
 
 func draw(c gfx.Canvas, w *window.Window) {
 	fw, fh := w.Size()
+	c.Save() // the framebuffer keeps its state
+	defer c.Restore()
 	c.Scale(w.Scale(), w.Scale()) // the canvas has the screen's pixels
 	c.Clear(gfx.RGB(20, 40, 220))
 	c.FillRect(gfx.Rect{X: float64(fw - line), W: line, H: float64(fh)}, gfx.RGB(255, 230, 0))

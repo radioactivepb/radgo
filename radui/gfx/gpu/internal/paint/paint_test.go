@@ -26,9 +26,13 @@ var need = os.Getenv("RADUI_GPU_TEST")
 func open(t testing.TB) device.Device {
 	t.Helper()
 	if tt, ok := t.(*testing.T); ok {
-		if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
+		if b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
 			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-			tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+			if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
+				tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+			} else {
+				tt.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
+			}
 		}
 	}
 	o := vulkan.Options{Software: true}

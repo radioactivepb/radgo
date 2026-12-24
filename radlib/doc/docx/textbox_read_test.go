@@ -226,8 +226,8 @@ func TestColumnsHeaderWidth(t *testing.T) {
 	}
 }
 
-// A header is sized to the page of the section that writes it, not to the
-// last section's.
+// A header is sized to the page of its own section, not to the last
+// section's; one that sections share fits the narrowest of them.
 func TestHeaderWidthLandscape(t *testing.T) {
 	hdr := []Block{Para(Picture(testPNG(t), "image/png", 640, 72, "banner"))}
 	land := &Section{Page: PageSetup{Size: PageSize{Width: 792, Height: 612}, Landscape: true}, Header: HeaderFooter{Default: hdr}}
@@ -235,7 +235,13 @@ func TestHeaderWidthLandscape(t *testing.T) {
 	d.Add(&Paragraph{Runs: []Run{Text("wide")}, SectionEnd: land}, Para(Text("tall")))
 	d.Section = &Section{Page: PageSetup{Size: Letter}, Header: HeaderFooter{Default: hdr}}
 	back := readBytes(t, writeDoc(t, d))
-	if img := pictureOf(t, back.Section.Header.Default); img.Width != 640 || img.Height != 72 {
+	if img := pictureOf(t, back.Section.Header.Default); img.Width != 468 || math.Abs(img.Height-72*468.0/640) > 0.01 {
+		t.Errorf("shared header picture %vx%v", img.Width, img.Height)
+	}
+
+	d.Section.Header.Default = []Block{Para(Text("tall"))}
+	back = readBytes(t, writeDoc(t, d))
+	if img := pictureOf(t, back.Blocks[0].(*Paragraph).SectionEnd.Header.Default); img.Width != 640 || img.Height != 72 {
 		t.Errorf("header picture %vx%v", img.Width, img.Height)
 	}
 }

@@ -11,8 +11,9 @@ import (
 )
 
 // ticket is a [device.Ticket]. The card raises the device's event to the
-// frame's number when it is done. It doesn't do that for a frame that it
-// gave up, so the command buffer is asked too.
+// frame's number when it is done, which ends a wait. The next frame does so
+// too if the card gave this one up, so only the command buffer's status says
+// how the frame went.
 type ticket struct {
 	d     *Device
 	value uint64 // of the event
@@ -27,6 +28,10 @@ type ticket struct {
 // turn is how long a wait for the event lasts before the command buffer and
 // the device are asked.
 const turn = 50 * time.Millisecond
+
+// lag is the pause before the status is asked again when the event has come:
+// it follows a moment later.
+const lag = 50 * time.Microsecond
 
 func (t *ticket) Done() bool { return t.Wait(0) }
 
@@ -50,7 +55,11 @@ func (t *ticket) Wait(timeout time.Duration) bool {
 			break
 		}
 		ms := (min(left, turn) + time.Millisecond - 1) / time.Millisecond
-		t.event.SendBool("waitUntilSignaledValue:timeoutMS:", t.value, uint64(ms))
+		signaled := false
+		pooled(func() { signaled = t.event.SendBool("waitUntilSignaledValue:timeoutMS:", t.value, uint64(ms)) })
+		if signaled {
+			time.Sleep(min(lag, left))
+		}
 	}
 	t.mu.Lock()
 	t.waiting--
@@ -64,7 +73,7 @@ func (t *ticket) Wait(timeout time.Duration) bool {
 // look reports whether the frame is done, or the device lost. The error
 // says why the card gave the frame up.
 func (t *ticket) look() (done bool, err error) {
-	if t.d.Err() != nil || t.event.SendUint("signaledValue") >= t.value {
+	if t.d.Err() != nil {
 		return true, nil
 	}
 	switch t.d.drawStatus(t.buffer) {
@@ -97,7 +106,7 @@ func (t *ticket) scheduled() {
 	}
 	t.waiting++
 	t.mu.Unlock()
-	t.buffer.Send("waitUntilScheduled")
+	pooled(func() { t.buffer.Send("waitUntilScheduled") })
 	t.mu.Lock()
 	t.waiting--
 	t.tidy()

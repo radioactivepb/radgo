@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -485,9 +486,9 @@ func TestBusy(t *testing.T) {
 			t.Fatal("not everybody is told when to ask again")
 		}
 	}
-	for _, k := range list {
-		k.event.Send("setSignaledValue:", 1)
-	}
+	d.mu.Lock()
+	d.drawStatus = func(objc.ID) uint64 { return statusCompleted }
+	d.mu.Unlock()
 	if ok, err := d.Ready(nil, nil); !ok || err != nil {
 		t.Errorf("Ready = %v, %v when the frames are done", ok, err)
 	}
@@ -598,16 +599,42 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-// A frame that the card gives up makes the device lost.
+// A frame that the card gives up makes the device lost, also when a later
+// one has raised the event over its number.
 func TestGivenUp(t *testing.T) {
-	d := open(t)
-	d.drawStatus = func(objc.ID) uint64 { return statusError }
-	k := stuck(t, d, 1)[0]
-	if !k.Wait(time.Second) {
-		t.Error("the frame isn't done")
+	for _, later := range []bool{false, true} {
+		d := open(t)
+		d.drawStatus = func(objc.ID) uint64 { return statusError }
+		k := stuck(t, d, 1)[0]
+		if later {
+			k.event.Send("setSignaledValue:", 2)
+		}
+		if !k.Wait(time.Second) {
+			t.Error("the frame isn't done")
+		}
+		if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "gave a frame up") {
+			t.Errorf("a later frame is done %v: NewFrame = %v", later, err)
+		}
 	}
-	if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "gave a frame up") {
-		t.Errorf("NewFrame = %v", err)
+}
+
+// The event can come before the command buffer's status. Until that says how
+// the frame went, it isn't done.
+func TestStatusLags(t *testing.T) {
+	d := open(t)
+	var status atomic.Uint64
+	d.drawStatus = func(objc.ID) uint64 { return status.Load() }
+	k := stuck(t, d, 1)[0]
+	k.event.Send("setSignaledValue:", 1)
+	if k.Wait(5 * time.Millisecond) {
+		t.Error("done without a status")
+	}
+	time.AfterFunc(20*time.Millisecond, func() { status.Store(statusCompleted) })
+	if !k.Wait(5*time.Second) || k.failed() != nil {
+		t.Errorf("not done: %v", k.failed())
+	}
+	if ok, err := d.Drawn(k, nil, nil); !ok || err != nil {
+		t.Errorf("Drawn = %v, %v", ok, err)
 	}
 }
 

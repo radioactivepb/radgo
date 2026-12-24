@@ -22,6 +22,13 @@ import (
 // compares bytes and counts characters only up to the change, so a big
 // text costs no copies.
 func textChange(ov, nv string) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+}
+
+// commonEnds returns the bytes ov and nv have in common at their start
+// and, after that, at their end, both in whole characters.
+func commonEnds(ov, nv string) (p, s int) {
 	// Each end is moved to a byte that starts a character in both
 	// texts. Any byte that is not a continuation byte does, whatever
 	// comes before it (also in invalid UTF-8), so the shared prefix and
@@ -29,7 +36,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	// Compare blocks first (string comparison is vectorised), then
 	// bytes: a keystroke in a 10 MB text compares 10 MB.
 	const block = 4096
-	p := 0
 	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
 		p += block
 	}
@@ -39,7 +45,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
 		p--
 	}
-	s := 0
 	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
 		s += block
 	}
@@ -49,14 +54,30 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
 		s--
 	}
+	return p, s
+}
+
+// terminalChange is textChange for a terminal whose carets are at the
+// bytes oc and nc. When output moved the caret down, the change reaches
+// up to the caret, although the line break before it, or the prompt, was
+// there before: Orca speaks output that no key press led to only if the
+// caret is right at its end (radgo #259).
+func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	oc, nc = charStart(ov, oc), charStart(nv, nc)
+	if end := len(nv) - s; p < end && end < nc &&
+		strings.Count(nv[end:nc], "\n") <= 1 && // no more than a line break and the prompt
+		strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") {
+		s = len(nv) - nc
+	}
 	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
 }
 
 // scrolledOff returns the lines, with their breaks, that went off the
 // top of a terminal's text when ov became nv, or "" when saying so would
-// not make the change shorter. The rest of the change is
-// textChange(ov[len(gone):], nv): for output on a full screen only the
-// new lines, not the whole screen again (radgo #250; from RadTerm).
+// not make the change shorter. The rest of the change is that from
+// ov[len(gone):] to nv: for output on a full screen only the new lines,
+// not the whole screen again (radgo #250; from RadTerm).
 func scrolledOff(ov, nv string) (gone string) {
 	size := func(ov string) int {
 		_, del, ins := textChange(ov, nv)

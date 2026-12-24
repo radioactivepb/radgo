@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
+- a11y (Linux, #259): Orca reads a terminal's output that no key press led to also while the screen is not full yet. It read only the prompt after it, or nothing.
 
 ## 0.4.1 (2026-12-23)
 

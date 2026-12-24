@@ -40,13 +40,12 @@ import (
 // Frames are drawn into a top-down 32-bit DIB section per window (the
 // same premultiplied BGRA layout as gfx.Surface, so the Surface aliases
 // the DIB bits) and copied to the window with BitBlt, damage rectangles
-// only when given. Present paces frames with a timer at the monitor's
-// refresh rate.
+// only when given. After Present the next frame waits for the compositor's
+// clock (frameclock.go), or for a timer when that doesn't run.
 //
-// Known limits: during a live resize the app draws at the modal loop's
-// timer rate (the monitor's refresh rate, at most about 100 Hz), and the
-// app's code runs while Windows is inside the drag, so an app that takes
-// long over a frame makes the drag stutter. Other modal loops (the
+// Known limits: during a live resize the app's code runs while Windows is
+// inside the drag, so an app that takes long over a frame makes the drag
+// stutter. Other modal loops (the
 // system menu, window menus) still stop drawing until they end. Input
 // methods compose inline (ime_windows.go). Popups are in
 // popup_windows.go, OLE drag and drop is in dnd_windows.go and the UI
@@ -154,7 +153,10 @@ type winBackend struct {
 	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
-	clock   msClock // of scroll events
+
+	refreshes frameClock
+
+	clock msClock // of scroll events
 
 	renderers  renderDisplays[render.Display]
 	renderWake chan struct{} // a Renderer may be ready (winrender_windows.go)
@@ -232,6 +234,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 	}
 	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}, ui: ui, renderWake: make(chan struct{}, 1)}
 	ui.pump = b.pump
+	b.refreshes.refresh, b.refreshes.wake = waitForRefresh, b.wake
 	h, err := createWindow(&msgWindow{b}, func(tok uintptr) (win32.HWND, error) {
 		return win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, tok)
 	})
@@ -248,7 +251,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	switch msg {
 	case msgWake:
-		m.b.modalTick() // App.Post during a live resize
+		m.b.modalTick() // App.Post or a refresh of the screen during a live resize
 		return 0, true
 	case msgLateDrop:
 		m.b.startFetches()
@@ -326,14 +329,13 @@ func (b *winBackend) ready() (next time.Duration, ok bool) {
 	next = b.ui.wait.left(now)
 	for _, ww := range b.windows {
 		ww.pollRender()
-		if !ww.frameWait {
+		if !ww.pace.waiting {
 			continue
 		}
-		if !now.Before(ww.nextFrame) {
-			ww.frameWait = false
+		if left, due := ww.pace.due(&b.refreshes, now); due {
 			ww.w.frameReady = true
-		} else if d := ww.nextFrame.Sub(now); next < 0 || d < next {
-			next = d
+		} else if next < 0 || left < next {
+			next = left
 		}
 	}
 	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor()
@@ -373,11 +375,8 @@ type winWindow struct {
 	fbW, fbH  int
 	presented bool
 
-	gpu winRender // winrender_windows.go
-
-	frameWait bool
-	nextFrame time.Time
-	interval  time.Duration
+	gpu  winRender // winrender_windows.go
+	pace framePace
 
 	cursor    Cursor
 	plock     winLock // pointer lock (winpointerlock_windows.go)
@@ -415,7 +414,7 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
+	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, pace: framePace{interval: time.Second / 60}}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)
 	if ownerDPI > 0 {
@@ -475,7 +474,7 @@ func (ww *winWindow) refreshRate() {
 	hz := win32.GetDeviceCaps(dc, win32.VREFRESH)
 	win32.ReleaseDC(ww.hwnd, dc)
 	if hz >= 24 && hz <= 1000 {
-		ww.interval = time.Second / time.Duration(hz)
+		ww.pace.interval = time.Second / time.Duration(hz)
 	}
 }
 
@@ -576,7 +575,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if !ww.sizeMove {
 			ww.sizeMove, ww.gpu.hasEdge = true, false
 			b.modal++
-			ms := uint32(max(ww.interval.Milliseconds(), 1))
+			ms := uint32(max(ww.pace.interval.Milliseconds(), 1))
 			_ = win32.SetTimer(h, modalTimer, ms) // without it the app draws only on WM_SIZE
 		}
 		return 0, true
@@ -1007,19 +1006,11 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
 	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
-	ww.wait()
+	ww.pace.wait(&ww.b.refreshes)
 	return nil
 }
 
-// wait has the next frame wait for its time.
-func (ww *winWindow) wait() {
-	if !ww.frameWait {
-		ww.frameWait = true
-		ww.nextFrame = time.Now().Add(ww.interval)
-	}
-}
-
-func (ww *winWindow) pending() bool { return ww.frameWait }
+func (ww *winWindow) pending() bool { return ww.pace.waiting }
 
 func (ww *winWindow) close() {
 	b := ww.b

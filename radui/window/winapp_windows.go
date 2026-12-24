@@ -131,7 +131,7 @@ func (h winWin) reposition(o PopupOptions) (ok bool) {
 	return ok
 }
 func (h winWin) pending() (wait bool) {
-	if h.ww.gpu.wanted && !h.ww.frameWait {
+	if h.ww.gpu.wanted && !h.ww.pace.waiting {
 		h.call(func() { wait = h.ww.renderPending() })
 	}
 	return wait || h.ww.pending()

@@ -93,7 +93,8 @@ func ExampleRasterizer() {
 func ExampleRasterizer_Runs() {
 	var z gfx.Rasterizer
 	p := gfx.NewPath().Rect(gfx.Rect{X: 1.5, Y: 0, W: 100, H: 2})
-	z.Runs(p, gfx.Identity, 0, image.Rect(0, 0, 1000, 1000), func(y, x0, x1 int, cov []uint8) {
+	window := image.Rect(0, 0, 1000, 1000)
+	z.Runs(p, gfx.Identity, 0, window, window, func(y, x0, x1 int, cov []uint8) {
 		fmt.Println(y, x0, x1, cov)
 	})
 	// Output:

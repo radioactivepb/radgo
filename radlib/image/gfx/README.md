@@ -142,6 +142,8 @@ func main() {
 - [type Rasterizer](<#Rasterizer>)
   - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
   - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
+  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.Runs>)
+  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.StrokeRuns>)
 - [type Rect](<#Rect>)
   - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
   - [func (r Rect) Contains(p Point) bool](<#Rect.Contains>)
@@ -238,7 +240,7 @@ var Transparent = Color{}
 ```
 
 <a name="Affine"></a>
-## type Affine
+## type [Affine](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L73>)
 
 Affine is a 2D affine transform. It maps (x, y) to (A\*x \+ C\*y \+ E, B\*x \+ D\*y \+ F), the same convention as HTML canvas and PostScript.
 
@@ -247,7 +249,7 @@ type Affine struct{ A, B, C, D, E, F float64 }
 ```
 
 <a name="Rotate"></a>
-### func Rotate
+### func [Rotate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L86>)
 
 ```go
 func Rotate(rad float64) Affine
@@ -256,7 +258,7 @@ func Rotate(rad float64) Affine
 Rotate returns a rotation by rad radians; positive angles turn clockwise on screen because y points down.
 
 <a name="Scale"></a>
-### func Scale
+### func [Scale](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L82>)
 
 ```go
 func Scale(sx, sy float64) Affine
@@ -265,7 +267,7 @@ func Scale(sx, sy float64) Affine
 Scale returns a scale about the origin.
 
 <a name="Translate"></a>
-### func Translate
+### func [Translate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L79>)
 
 ```go
 func Translate(x, y float64) Affine
@@ -274,7 +276,7 @@ func Translate(x, y float64) Affine
 Translate returns a translation.
 
 <a name="Affine.Apply"></a>
-### func (Affine) Apply
+### func (Affine) [Apply](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L92>)
 
 ```go
 func (m Affine) Apply(p Point) Point
@@ -283,7 +285,7 @@ func (m Affine) Apply(p Point) Point
 Apply transforms a point.
 
 <a name="Affine.Det"></a>
-### func (Affine) Det
+### func (Affine) [Det](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L109>)
 
 ```go
 func (m Affine) Det() float64
@@ -292,7 +294,7 @@ func (m Affine) Det() float64
 Det returns the determinant of the linear part.
 
 <a name="Affine.Invert"></a>
-### func (Affine) Invert
+### func (Affine) [Invert](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L112>)
 
 ```go
 func (m Affine) Invert() (inv Affine, ok bool)
@@ -301,7 +303,7 @@ func (m Affine) Invert() (inv Affine, ok bool)
 Invert returns the inverse transform. ok is false if m is singular.
 
 <a name="Affine.Then"></a>
-### func (Affine) Then
+### func (Affine) [Then](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L97>)
 
 ```go
 func (m Affine) Then(n Affine) Affine
@@ -310,7 +312,7 @@ func (m Affine) Then(n Affine) Affine
 Then returns the transform that applies m first and n second.
 
 <a name="BlendMode"></a>
-## type BlendMode
+## type [BlendMode](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L13>)
 
 BlendMode is how drawing combines with what is already there: the Porter\-Duff operators and the blend modes of the W3C Compositing and Blending spec, which are the HTML canvas's globalCompositeOperation values and CSS's mix\-blend\-mode.
 
@@ -352,7 +354,7 @@ const (
 ```
 
 <a name="Canvas"></a>
-## type Canvas
+## type [Canvas](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/canvas.go#L6-L45>)
 
 Canvas is the drawing interface apps program against. \*Surface is the CPU implementation; a GPU renderer can implement the same interface later without apps changing.
 
@@ -400,7 +402,7 @@ type Canvas interface {
 ```
 
 <a name="Cap"></a>
-## type Cap
+## type [Cap](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/stroke.go#L15>)
 
 Cap is how an open stroke ends.
 
@@ -419,7 +421,7 @@ const (
 ```
 
 <a name="Color"></a>
-## type Color
+## type [Color](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L6-L8>)
 
 Color is a straight (not premultiplied) 8\-bit RGBA color.
 
@@ -430,7 +432,7 @@ type Color struct {
 ```
 
 <a name="ParseColor"></a>
-### func ParseColor
+### func [ParseColor](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/colortext.go#L15>)
 
 ```go
 func ParseColor(s string) (Color, error)
@@ -473,7 +475,7 @@ func main() {
 </details>
 
 <a name="RGB"></a>
-### func RGB
+### func [RGB](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L11>)
 
 ```go
 func RGB(r, g, b uint8) Color
@@ -482,7 +484,7 @@ func RGB(r, g, b uint8) Color
 RGB returns an opaque color.
 
 <a name="RGBA"></a>
-### func RGBA
+### func [RGBA](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L14>)
 
 ```go
 func RGBA(r, g, b, a uint8) Color
@@ -491,7 +493,7 @@ func RGBA(r, g, b, a uint8) Color
 RGBA returns a color with straight alpha.
 
 <a name="Color.AppendText"></a>
-### func (Color) AppendText
+### func (Color) [AppendText](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/colortext.go#L28>)
 
 ```go
 func (c Color) AppendText(b []byte) []byte
@@ -500,7 +502,7 @@ func (c Color) AppendText(b []byte) []byte
 AppendText appends c as lower\-case CSS hex text to b: "\#rrggbb" when c is opaque, "\#rrggbbaa" otherwise.
 
 <a name="Color.MarshalText"></a>
-### func (Color) MarshalText
+### func (Color) [MarshalText](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/colortext.go#L43>)
 
 ```go
 func (c Color) MarshalText() ([]byte, error)
@@ -509,7 +511,7 @@ func (c Color) MarshalText() ([]byte, error)
 MarshalText implements encoding.TextMarshaler, so a Color is written as "\#rrggbb" or "\#rrggbbaa" in JSON, TOML, YAML and other text formats. It never fails.
 
 <a name="Color.RGBA"></a>
-### func (Color) RGBA
+### func (Color) [RGBA](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L23>)
 
 ```go
 func (c Color) RGBA() (r, g, b, a uint32)
@@ -518,7 +520,7 @@ func (c Color) RGBA() (r, g, b, a uint32)
 RGBA implements color.Color, returning premultiplied 16\-bit components.
 
 <a name="Color.String"></a>
-### func (Color) String
+### func (Color) [String](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/colortext.go#L24>)
 
 ```go
 func (c Color) String() string
@@ -527,7 +529,7 @@ func (c Color) String() string
 String returns c as CSS hex text, the form [Color.MarshalText](<#Color.MarshalText>) writes.
 
 <a name="Color.UnmarshalText"></a>
-### func (\*Color) UnmarshalText
+### func (\*Color) [UnmarshalText](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/colortext.go#L47>)
 
 ```go
 func (c *Color) UnmarshalText(text []byte) error
@@ -536,7 +538,7 @@ func (c *Color) UnmarshalText(text []byte) error
 UnmarshalText implements encoding.TextUnmarshaler, accepting what [ParseColor](<#ParseColor>) accepts. On error c is left unchanged.
 
 <a name="Color.WithAlpha"></a>
-### func (Color) WithAlpha
+### func (Color) [WithAlpha](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L20>)
 
 ```go
 func (c Color) WithAlpha(a uint8) Color
@@ -545,7 +547,7 @@ func (c Color) WithAlpha(a uint8) Color
 WithAlpha returns c with its alpha replaced.
 
 <a name="ConicGradient"></a>
-## type ConicGradient
+## type [ConicGradient](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L67-L73>)
 
 ConicGradient sweeps once around Center, clockwise on screen, starting at Angle radians from the positive x axis (the HTML canvas's createConicGradient). CSS's "from" angle, measured from the top, is Angle = from \- π/2.
 
@@ -560,7 +562,7 @@ type ConicGradient struct {
 ```
 
 <a name="FillRule"></a>
-## type FillRule
+## type [FillRule](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L6>)
 
 FillRule decides which points are inside a self\-overlapping path.
 
@@ -580,7 +582,7 @@ const (
 ```
 
 <a name="Filter"></a>
-## type Filter
+## type [Filter](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L15>)
 
 Filter is a chain of filter functions applied in order, as in CSS's filter and backdrop\-filter properties. Colour functions work on unpremultiplied sRGB values from 0 to 1 and clamp each result to that range, as browsers do for the CSS shorthand functions. Lengths are in device pixels.
 
@@ -589,7 +591,7 @@ type Filter []FilterFunc
 ```
 
 <a name="FilterFunc"></a>
-## type FilterFunc
+## type [FilterFunc](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L20-L26>)
 
 FilterFunc is one step of a Filter. Make one with Blur, Brightness, Contrast, Grayscale, HueRotate, Invert, Opacity, Saturate, Sepia, ColorMatrix or DropShadow.
 
@@ -600,7 +602,7 @@ type FilterFunc struct {
 ```
 
 <a name="Blur"></a>
-### func Blur
+### func [Blur](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L51>)
 
 ```go
 func Blur(sigma float64) FilterFunc
@@ -609,7 +611,7 @@ func Blur(sigma float64) FilterFunc
 Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 
 <a name="Brightness"></a>
-### func Brightness
+### func [Brightness](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L61>)
 
 ```go
 func Brightness(a float64) FilterFunc
@@ -618,7 +620,7 @@ func Brightness(a float64) FilterFunc
 Brightness is CSS brightness(): 0 is black, 1 unchanged, above 1 brighter.
 
 <a name="ColorMatrix"></a>
-### func ColorMatrix
+### func [ColorMatrix](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L161>)
 
 ```go
 func ColorMatrix(m [20]float64) FilterFunc
@@ -627,7 +629,7 @@ func ColorMatrix(m [20]float64) FilterFunc
 ColorMatrix is SVG's feColorMatrix type="matrix": rows for red, green, blue and alpha, each with four weights and an offset, over unpremultiplied values from 0 to 1. A matrix with a non\-finite entry is ignored.
 
 <a name="Contrast"></a>
-### func Contrast
+### func [Contrast](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L70>)
 
 ```go
 func Contrast(a float64) FilterFunc
@@ -636,7 +638,7 @@ func Contrast(a float64) FilterFunc
 Contrast is CSS contrast(): 0 is grey, 1 unchanged.
 
 <a name="DropShadow"></a>
-### func DropShadow
+### func [DropShadow](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L172>)
 
 ```go
 func DropShadow(offset Point, blur float64, c Color) FilterFunc
@@ -645,7 +647,7 @@ func DropShadow(offset Point, blur float64, c Color) FilterFunc
 DropShadow is CSS drop\-shadow(): the input's alpha, offset, blurred with a standard deviation of blur/2 and coloured c, drawn under it.
 
 <a name="Grayscale"></a>
-### func Grayscale
+### func [Grayscale](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L80>)
 
 ```go
 func Grayscale(a float64) FilterFunc
@@ -654,7 +656,7 @@ func Grayscale(a float64) FilterFunc
 Grayscale is CSS grayscale(): 1 is fully grey.
 
 <a name="HueRotate"></a>
-### func HueRotate
+### func [HueRotate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L125>)
 
 ```go
 func HueRotate(rad float64) FilterFunc
@@ -663,7 +665,7 @@ func HueRotate(rad float64) FilterFunc
 HueRotate is CSS hue\-rotate(), by rad radians.
 
 <a name="Invert"></a>
-### func Invert
+### func [Invert](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L139>)
 
 ```go
 func Invert(a float64) FilterFunc
@@ -672,7 +674,7 @@ func Invert(a float64) FilterFunc
 Invert is CSS invert(): 1 is fully inverted.
 
 <a name="Opacity"></a>
-### func Opacity
+### func [Opacity](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L149>)
 
 ```go
 func Opacity(a float64) FilterFunc
@@ -681,7 +683,7 @@ func Opacity(a float64) FilterFunc
 Opacity is CSS opacity() as a filter function: it scales alpha by a.
 
 <a name="Saturate"></a>
-### func Saturate
+### func [Saturate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L111>)
 
 ```go
 func Saturate(s float64) FilterFunc
@@ -690,7 +692,7 @@ func Saturate(s float64) FilterFunc
 Saturate is CSS saturate(): 0 is grey, 1 unchanged, above 1 oversaturated.
 
 <a name="Sepia"></a>
-### func Sepia
+### func [Sepia](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L95>)
 
 ```go
 func Sepia(a float64) FilterFunc
@@ -699,7 +701,7 @@ func Sepia(a float64) FilterFunc
 Sepia is CSS sepia(): 1 is fully sepia.
 
 <a name="Join"></a>
-## type Join
+## type [Join](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/stroke.go#L6>)
 
 Join is how two stroked segments meet.
 
@@ -718,7 +720,7 @@ const (
 ```
 
 <a name="LinearGradient"></a>
-## type LinearGradient
+## type [LinearGradient](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L34-L40>)
 
 LinearGradient varies along the line from Start to End, given in user coordinates (the transform at the time of drawing applies). Stops are used in order; an offset smaller than the one before is raised to it, so two stops at one offset make a hard edge. With no stops, or with Start equal to End, nothing is painted.
 
@@ -735,7 +737,7 @@ type LinearGradient struct {
 ```
 
 <a name="Mask"></a>
-## type Mask
+## type [Mask](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L13-L27>)
 
 Mask is an 8\-bit coverage image, such as a rasterized glyph. Pixel (i, j) of the mask sits at device offset (X\+i, Y\+j) from the point it is drawn at, so X and Y place the mask relative to its origin (for a glyph, the pen position on the baseline).
 
@@ -758,7 +760,7 @@ type Mask struct {
 ```
 
 <a name="BlurMask"></a>
-### func BlurMask
+### func [BlurMask](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/blur.go#L17>)
 
 ```go
 func BlurMask(m *Mask, sigma float64) *Mask
@@ -767,7 +769,7 @@ func BlurMask(m *Mask, sigma float64) *Mask
 BlurMask returns m blurred with a Gaussian of standard deviation sigma (in pixels), grown to hold the spread. It returns m itself when sigma is not positive.
 
 <a name="RasterizeMask"></a>
-### func RasterizeMask
+### func [RasterizeMask](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L38>)
 
 ```go
 func RasterizeMask(p *Path, m Affine, tol float64) *Mask
@@ -778,7 +780,7 @@ RasterizeMask fills p, transformed by m, into a mask that covers exactly the pix
 Each call allocates a new mask and scratch buffers; a Rasterizer reuses them.
 
 <a name="RasterizeMaskClip"></a>
-### func RasterizeMaskClip
+### func [RasterizeMaskClip](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L58>)
 
 ```go
 func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
@@ -789,7 +791,7 @@ RasterizeMaskClip is RasterizeMask limited to the device pixels in clip: the mas
 Pixels inside clip do not depend on clip (as Surface drawing does not depend on its clip): for a path RasterizeMask accepts (16384 pixels or less each way), the mask is exactly RasterizeMask's cut to clip, so masks for clips that overlap agree bit for bit where they overlap. Getting this costs work and scratch memory in proportion to the path's width times clip's height. A larger path, which RasterizeMask refuses, is computed as Fill computes it on a surface whose bounds are clip: memory and work follow clip, and pixels for different clips can differ by float rounding (one coverage level).
 
 <a name="Paint"></a>
-## type Paint
+## type [Paint](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/color.go#L66-L68>)
 
 Paint is what a shape is filled or stroked with: a Color, LinearGradient, RadialGradient, ConicGradient or Pattern.
 
@@ -800,7 +802,7 @@ type Paint interface {
 ```
 
 <a name="Path"></a>
-## type Path
+## type [Path](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L27-L36>)
 
 Path is a sequence of subpaths made of lines and Bézier curves. The zero value is an empty path that fills with the NonZero rule.
 
@@ -813,7 +815,7 @@ type Path struct {
 ```
 
 <a name="NewPath"></a>
-### func NewPath
+### func [NewPath](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L39>)
 
 ```go
 func NewPath() *Path
@@ -822,7 +824,7 @@ func NewPath() *Path
 NewPath returns an empty path.
 
 <a name="Path.Arc"></a>
-### func (\*Path) Arc
+### func (\*Path) [Arc](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L159>)
 
 ```go
 func (p *Path) Arc(cx, cy, r, start, end float64) *Path
@@ -831,7 +833,7 @@ func (p *Path) Arc(cx, cy, r, start, end float64) *Path
 Arc adds a circular arc centred on (cx, cy) from angle start to angle end, in radians, measured clockwise on screen from the positive x axis. The arc runs in the direction of end\-start. If a subpath is open, a line joins its current point to the start of the arc; otherwise the arc starts one.
 
 <a name="Path.Bounds"></a>
-### func (\*Path) Bounds
+### func (\*Path) [Bounds](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L202>)
 
 ```go
 func (p *Path) Bounds() Rect
@@ -840,7 +842,7 @@ func (p *Path) Bounds() Rect
 Bounds returns the bounding box of the path's points, including control points, so it may be larger than the drawn shape.
 
 <a name="Path.Circle"></a>
-### func (\*Path) Circle
+### func (\*Path) [Circle](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L132>)
 
 ```go
 func (p *Path) Circle(cx, cy, r float64) *Path
@@ -849,7 +851,7 @@ func (p *Path) Circle(cx, cy, r float64) *Path
 Circle adds a closed circle.
 
 <a name="Path.Clone"></a>
-### func (\*Path) Clone
+### func (\*Path) [Clone](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L355>)
 
 ```go
 func (p *Path) Clone() *Path
@@ -858,7 +860,7 @@ func (p *Path) Clone() *Path
 Clone returns a copy of the path, for transforming without changing the original.
 
 <a name="Path.Close"></a>
-### func (\*Path) Close
+### func (\*Path) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L102>)
 
 ```go
 func (p *Path) Close() *Path
@@ -867,7 +869,7 @@ func (p *Path) Close() *Path
 Close closes the current subpath with a straight line to its start.
 
 <a name="Path.CubicTo"></a>
-### func (\*Path) CubicTo
+### func (\*Path) [CubicTo](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L93>)
 
 ```go
 func (p *Path) CubicTo(c1x, c1y, c2x, c2y, x, y float64) *Path
@@ -876,7 +878,7 @@ func (p *Path) CubicTo(c1x, c1y, c2x, c2y, x, y float64) *Path
 CubicTo adds a cubic Bézier with control points (c1x, c1y) and (c2x, c2y).
 
 <a name="Path.CurrentPoint"></a>
-### func (\*Path) CurrentPoint
+### func (\*Path) [CurrentPoint](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L52>)
 
 ```go
 func (p *Path) CurrentPoint() Point
@@ -885,7 +887,7 @@ func (p *Path) CurrentPoint() Point
 CurrentPoint returns the end of the last segment.
 
 <a name="Path.Ellipse"></a>
-### func (\*Path) Ellipse
+### func (\*Path) [Ellipse](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L121>)
 
 ```go
 func (p *Path) Ellipse(cx, cy, rx, ry float64) *Path
@@ -894,7 +896,7 @@ func (p *Path) Ellipse(cx, cy, rx, ry float64) *Path
 Ellipse adds a closed ellipse centred on (cx, cy).
 
 <a name="Path.Empty"></a>
-### func (\*Path) Empty
+### func (\*Path) [Empty](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L49>)
 
 ```go
 func (p *Path) Empty() bool
@@ -903,7 +905,7 @@ func (p *Path) Empty() bool
 Empty reports whether the path has no segments.
 
 <a name="Path.LineTo"></a>
-### func (\*Path) LineTo
+### func (\*Path) [LineTo](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L75>)
 
 ```go
 func (p *Path) LineTo(x, y float64) *Path
@@ -912,7 +914,7 @@ func (p *Path) LineTo(x, y float64) *Path
 LineTo adds a straight line. Without a current subpath it starts one at the current point.
 
 <a name="Path.MoveTo"></a>
-### func (\*Path) MoveTo
+### func (\*Path) [MoveTo](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L55>)
 
 ```go
 func (p *Path) MoveTo(x, y float64) *Path
@@ -921,7 +923,7 @@ func (p *Path) MoveTo(x, y float64) *Path
 MoveTo starts a new subpath at (x, y).
 
 <a name="Path.QuadTo"></a>
-### func (\*Path) QuadTo
+### func (\*Path) [QuadTo](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L84>)
 
 ```go
 func (p *Path) QuadTo(cx, cy, x, y float64) *Path
@@ -930,7 +932,7 @@ func (p *Path) QuadTo(cx, cy, x, y float64) *Path
 QuadTo adds a quadratic Bézier with control point (cx, cy).
 
 <a name="Path.Rect"></a>
-### func (\*Path) Rect
+### func (\*Path) [Rect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L112>)
 
 ```go
 func (p *Path) Rect(r Rect) *Path
@@ -939,7 +941,7 @@ func (p *Path) Rect(r Rect) *Path
 Rect adds a closed rectangle.
 
 <a name="Path.Reset"></a>
-### func (\*Path) Reset
+### func (\*Path) [Reset](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L42>)
 
 ```go
 func (p *Path) Reset()
@@ -948,7 +950,7 @@ func (p *Path) Reset()
 Reset empties the path, keeping its storage and fill rule.
 
 <a name="Path.RoundRect"></a>
-### func (\*Path) RoundRect
+### func (\*Path) [RoundRect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L136>)
 
 ```go
 func (p *Path) RoundRect(r Rect, rad float64) *Path
@@ -957,7 +959,7 @@ func (p *Path) RoundRect(r Rect, rad float64) *Path
 RoundRect adds a closed rectangle with circular corners of radius rad, clamped to half the shorter side.
 
 <a name="Path.Transform"></a>
-### func (\*Path) Transform
+### func (\*Path) [Transform](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L192>)
 
 ```go
 func (p *Path) Transform(m Affine) *Path
@@ -966,7 +968,7 @@ func (p *Path) Transform(m Affine) *Path
 Transform applies m to every point of the path in place.
 
 <a name="Path.Walk"></a>
-### func (\*Path) Walk
+### func (\*Path) [Walk](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L331>)
 
 ```go
 func (p *Path) Walk(fn func(op PathOp, pts []Point))
@@ -975,7 +977,7 @@ func (p *Path) Walk(fn func(op PathOp, pts []Point))
 Walk calls fn for each element of the path in order, with its points (see PathOp). It is for drawing paths with another backend, such as a PDF or SVG writer; fn must not keep pts.
 
 <a name="PathOp"></a>
-## type PathOp
+## type [PathOp](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/path.go#L318>)
 
 PathOp is one element of a path, as Path.Walk reports it.
 
@@ -996,7 +998,7 @@ const (
 ```
 
 <a name="Pattern"></a>
-## type Pattern
+## type [Pattern](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L79-L84>)
 
 Pattern paints an image. Transform maps the image's pixel coordinates to user coordinates (the transform at the time of drawing applies on top); the zero Affine means the identity. RepeatX and RepeatY tile it; elsewhere outside the image nothing is painted. The image is sampled bilinearly unless Nearest is set.
 
@@ -1010,7 +1012,7 @@ type Pattern struct {
 ```
 
 <a name="Point"></a>
-## type Point
+## type [Point](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L9>)
 
 Point is a 2D point or vector.
 
@@ -1019,7 +1021,7 @@ type Point struct{ X, Y float64 }
 ```
 
 <a name="Pt"></a>
-### func Pt
+### func [Pt](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L12>)
 
 ```go
 func Pt(x, y float64) Point
@@ -1028,7 +1030,7 @@ func Pt(x, y float64) Point
 Pt is shorthand for Point\{x, y\}.
 
 <a name="Point.Add"></a>
-### func (Point) Add
+### func (Point) [Add](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L15>)
 
 ```go
 func (p Point) Add(q Point) Point
@@ -1037,7 +1039,7 @@ func (p Point) Add(q Point) Point
 Add returns p\+q.
 
 <a name="Point.Cross"></a>
-### func (Point) Cross
+### func (Point) [Cross](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L27>)
 
 ```go
 func (p Point) Cross(q Point) float64
@@ -1046,7 +1048,7 @@ func (p Point) Cross(q Point) float64
 Cross returns the z component of the cross product of p and q.
 
 <a name="Point.Dot"></a>
-### func (Point) Dot
+### func (Point) [Dot](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L24>)
 
 ```go
 func (p Point) Dot(q Point) float64
@@ -1055,7 +1057,7 @@ func (p Point) Dot(q Point) float64
 Dot returns the dot product of p and q.
 
 <a name="Point.Len"></a>
-### func (Point) Len
+### func (Point) [Len](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L30>)
 
 ```go
 func (p Point) Len() float64
@@ -1064,7 +1066,7 @@ func (p Point) Len() float64
 Len returns the distance from the origin to p.
 
 <a name="Point.Lerp"></a>
-### func (Point) Lerp
+### func (Point) [Lerp](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L33>)
 
 ```go
 func (p Point) Lerp(q Point, t float64) Point
@@ -1073,7 +1075,7 @@ func (p Point) Lerp(q Point, t float64) Point
 Lerp returns the point a fraction t of the way from p to q.
 
 <a name="Point.Mul"></a>
-### func (Point) Mul
+### func (Point) [Mul](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L21>)
 
 ```go
 func (p Point) Mul(k float64) Point
@@ -1082,7 +1084,7 @@ func (p Point) Mul(k float64) Point
 Mul returns p scaled by k.
 
 <a name="Point.Sub"></a>
-### func (Point) Sub
+### func (Point) [Sub](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L18>)
 
 ```go
 func (p Point) Sub(q Point) Point
@@ -1091,7 +1093,7 @@ func (p Point) Sub(q Point) Point
 Sub returns p\-q.
 
 <a name="RadialGradient"></a>
-## type RadialGradient
+## type [RadialGradient](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L47-L56>)
 
 RadialGradient is the HTML canvas's two\-circle gradient: offset 0 is the circle (C0, R0) and offset 1 the circle (C1, R1), and the colour at a point comes from the largest circle in between, or beyond under Spread, that passes through it. Points no such circle reaches are not painted. A plain radial gradient has C0 == C1 and R0 == 0; see Radial.
 
@@ -1109,7 +1111,7 @@ type RadialGradient struct {
 ```
 
 <a name="Radial"></a>
-### func Radial
+### func [Radial](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L59>)
 
 ```go
 func Radial(c Point, r float64, stops ...Stop) RadialGradient
@@ -1118,7 +1120,7 @@ func Radial(c Point, r float64, stops ...Stop) RadialGradient
 Radial returns the radial gradient of radius r around c.
 
 <a name="Rasterizer"></a>
-## type Rasterizer
+## type [Rasterizer](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L72-L75>)
 
 A Rasterizer fills paths into masks like RasterizeMask and RasterizeMaskClip, but keeps its scratch buffers (flattened points, the coverage accumulator) between calls and can write into a caller's mask, so rasterizing many glyphs or shapes allocates only when one needs more room than any before it.
 
@@ -1174,7 +1176,7 @@ true
 </details>
 
 <a name="Rasterizer.Rasterize"></a>
-### func (\*Rasterizer) Rasterize
+### func (\*Rasterizer) [Rasterize](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L84>)
 
 ```go
 func (z *Rasterizer) Rasterize(dst *Mask, p *Path, m Affine, tol float64) *Mask
@@ -1183,7 +1185,7 @@ func (z *Rasterizer) Rasterize(dst *Mask, p *Path, m Affine, tol float64) *Mask
 Rasterize is RasterizeMask writing into dst. dst's Pix is reused when it has the capacity (its old contents are overwritten) and its fields are set to describe the new mask, which is returned; a nil dst means allocate a new Mask. When nothing is covered it returns nil and leaves dst (if not nil) with no width or height, keeping Pix's capacity for the next call. The mask shares dst's Pix, so to keep one mask while rasterizing the next, pass a different dst (or nil).
 
 <a name="Rasterizer.RasterizeClip"></a>
-### func (\*Rasterizer) RasterizeClip
+### func (\*Rasterizer) [RasterizeClip](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L90>)
 
 ```go
 func (z *Rasterizer) RasterizeClip(dst *Mask, p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
@@ -1191,8 +1193,75 @@ func (z *Rasterizer) RasterizeClip(dst *Mask, p *Path, m Affine, tol float64, cl
 
 RasterizeClip is RasterizeMaskClip writing into dst, reusing dst and the Rasterizer's buffers as Rasterize does.
 
+<a name="Rasterizer.Runs"></a>
+### func (\*Rasterizer) [Runs](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L195>)
+
+```go
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+```
+
+Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as it is found instead of painting it. It is for canvases that paint elsewhere, such as on a GPU, and treat the inside of a shape and its edges differently.
+
+m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels of the whole target and clip the part to paint, such as the damaged area. The coverages are exactly those with which a Surface that has these bounds fills p under this clip rectangle, so a pixel does not depend on clip; it can differ by a level under other bounds, and from RasterizeClip, when p reaches out of them. Without antialiasing a Surface fills the pixels with a coverage of 128 or more. There is no limit on the size of p; scratch memory grows with the width of its part inside bounds times the height of its part inside clip.
+
+Each call of f describes the pixels x0 to x1\-1 of row y. A nil cov means that p covers all of them fully; otherwise cov holds the coverage of each, from 1 to 254. Runs are as long as they can be and come top to bottom and left to right; pixels without coverage are left out. cov is valid only until f returns, and f must neither change it nor use z.
+
+Runs allocates nothing once z's buffers have grown.
+
+Experimental: new in 0.5.
+
+<details><summary>Example</summary>
+<p>
+
+Runs gives the edges of a shape as coverage and its inside as plain stretches of pixels.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+func main() {
+	var z gfx.Rasterizer
+	p := gfx.NewPath().Rect(gfx.Rect{X: 1.5, Y: 0, W: 100, H: 2})
+	window := image.Rect(0, 0, 1000, 1000)
+	z.Runs(p, gfx.Identity, 0, window, window, func(y, x0, x1 int, cov []uint8) {
+		fmt.Println(y, x0, x1, cov)
+	})
+}
+```
+
+#### Output
+
+```
+0 1 2 [128]
+0 2 101 []
+0 101 102 [128]
+1 1 2 [128]
+1 2 101 []
+1 101 102 [128]
+```
+
+</p>
+</details>
+
+<a name="Rasterizer.StrokeRuns"></a>
+### func (\*Rasterizer) [StrokeRuns](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L210>)
+
+```go
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+```
+
+StrokeRuns is Runs for the outline that Surface.Stroke paints along p with style st. Unlike Runs it allocates, to build the outline.
+
+Experimental: new in 0.5.
+
 <a name="Rect"></a>
-## type Rect
+## type [Rect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L36>)
 
 Rect is an axis\-aligned rectangle given by its top\-left corner and size.
 
@@ -1201,7 +1270,7 @@ type Rect struct{ X, Y, W, H float64 }
 ```
 
 <a name="RectFrom"></a>
-### func RectFrom
+### func [RectFrom](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L66>)
 
 ```go
 func RectFrom(r image.Rectangle) Rect
@@ -1210,7 +1279,7 @@ func RectFrom(r image.Rectangle) Rect
 RectFrom converts an integer rectangle.
 
 <a name="Rect.Contains"></a>
-### func (Rect) Contains
+### func (Rect) [Contains](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L58>)
 
 ```go
 func (r Rect) Contains(p Point) bool
@@ -1219,7 +1288,7 @@ func (r Rect) Contains(p Point) bool
 Contains reports whether p lies in r. Like image.Point.In, the left and top edges are inside and the right and bottom edges are not, so adjacent rectangles never both contain a point. An empty r contains nothing.
 
 <a name="Rect.Empty"></a>
-### func (Rect) Empty
+### func (Rect) [Empty](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L39>)
 
 ```go
 func (r Rect) Empty() bool
@@ -1228,7 +1297,7 @@ func (r Rect) Empty() bool
 Empty reports whether r has no area.
 
 <a name="Rect.Inset"></a>
-### func (Rect) Inset
+### func (Rect) [Inset](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L63>)
 
 ```go
 func (r Rect) Inset(d float64) Rect
@@ -1237,7 +1306,7 @@ func (r Rect) Inset(d float64) Rect
 Inset shrinks r by d on every side (grows it when d is negative).
 
 <a name="Rect.Intersect"></a>
-### func (Rect) Intersect
+### func (Rect) [Intersect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L45>)
 
 ```go
 func (r Rect) Intersect(s Rect) Rect
@@ -1246,7 +1315,7 @@ func (r Rect) Intersect(s Rect) Rect
 Intersect returns the overlap of r and s, or a zero Rect.
 
 <a name="Rect.Max"></a>
-### func (Rect) Max
+### func (Rect) [Max](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/geom.go#L42>)
 
 ```go
 func (r Rect) Max() Point
@@ -1255,7 +1324,7 @@ func (r Rect) Max() Point
 Max returns the bottom\-right corner.
 
 <a name="Resample"></a>
-## type Resample
+## type [Resample](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/resample.go#L7>)
 
 Resample selects the filter DrawImageResampled and Resize use to sample an image.
 
@@ -1291,7 +1360,7 @@ const (
 ```
 
 <a name="Spread"></a>
-## type Spread
+## type [Spread](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L15>)
 
 Spread says what a gradient paints beyond its first and last stop.
 
@@ -1310,7 +1379,7 @@ const (
 ```
 
 <a name="Stop"></a>
-## type Stop
+## type [Stop](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/paint.go#L9-L12>)
 
 Stop is a colour at an offset along a gradient, from 0 to 1.
 
@@ -1322,7 +1391,7 @@ type Stop struct {
 ```
 
 <a name="StrokeStyle"></a>
-## type StrokeStyle
+## type [StrokeStyle](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/stroke.go#L25-L40>)
 
 StrokeStyle describes a stroke. The zero value is a 1\-pixel\-wide stroke with miter joins and butt caps.
 
@@ -1346,7 +1415,7 @@ type StrokeStyle struct {
 ```
 
 <a name="Surface"></a>
-## type Surface
+## type [Surface](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L17-L32>)
 
 Surface is a premultiplied B, G, R, A framebuffer plus drawing state: a transform and a clip rectangle, saved and restored as a stack.
 
@@ -1366,7 +1435,7 @@ type Surface struct {
 ```
 
 <a name="FromImage"></a>
-### func FromImage
+### func [FromImage](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L356>)
 
 ```go
 func FromImage(img image.Image) *Surface
@@ -1375,7 +1444,7 @@ func FromImage(img image.Image) *Surface
 FromImage copies any image into a new surface.
 
 <a name="NewSurface"></a>
-### func NewSurface
+### func [NewSurface](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L52>)
 
 ```go
 func NewSurface(w, h int) *Surface
@@ -1384,7 +1453,7 @@ func NewSurface(w, h int) *Surface
 NewSurface allocates a transparent w×h surface.
 
 <a name="NewSurfaceFrom"></a>
-### func NewSurfaceFrom
+### func [NewSurfaceFrom](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L67>)
 
 ```go
 func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
@@ -1393,7 +1462,7 @@ func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
 NewSurfaceFrom wraps existing pixel memory, such as a shared\-memory buffer, without copying it. pix must hold at least stride\*(h\-1)\+w\*4 bytes in premultiplied B, G, R, A order.
 
 <a name="Resize"></a>
-### func Resize
+### func [Resize](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/resample.go#L62>)
 
 ```go
 func Resize(src *Surface, w, h int, r Resample) *Surface
@@ -1440,7 +1509,7 @@ func main() {
 </details>
 
 <a name="Surface.Alpha"></a>
-### func (\*Surface) Alpha
+### func (\*Surface) [Alpha](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L66>)
 
 ```go
 func (s *Surface) Alpha() float64
@@ -1449,7 +1518,7 @@ func (s *Surface) Alpha() float64
 Alpha returns the opacity set by SetAlpha, which keeps it to the nearest 1/255.
 
 <a name="Surface.At"></a>
-### func (\*Surface) At
+### func (\*Surface) [At](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L328>)
 
 ```go
 func (s *Surface) At(x, y int) color.Color
@@ -1458,7 +1527,7 @@ func (s *Surface) At(x, y int) color.Color
 At implements image.Image, returning a premultiplied color.RGBA.
 
 <a name="Surface.BackdropFilter"></a>
-### func (\*Surface) BackdropFilter
+### func (\*Surface) [BackdropFilter](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L394>)
 
 ```go
 func (s *Surface) BackdropFilter(p *Path, f Filter)
@@ -1467,7 +1536,7 @@ func (s *Surface) BackdropFilter(p *Path, f Filter)
 BackdropFilter runs f over what is already drawn inside p (filled under the current transform, non\-zero or even\-odd by its rule) and puts the result back in its place, as CSS's backdrop\-filter does for an element's border box. The filter sees the pixels inside p's bounding box, with blurs mirroring them at its edges. The clip applies; alpha and blend mode do not.
 
 <a name="Surface.BlendMode"></a>
-### func (\*Surface) BlendMode
+### func (\*Surface) [BlendMode](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L78>)
 
 ```go
 func (s *Surface) BlendMode() BlendMode
@@ -1476,7 +1545,7 @@ func (s *Surface) BlendMode() BlendMode
 BlendMode returns the mode set by SetBlendMode.
 
 <a name="Surface.Blur"></a>
-### func (\*Surface) Blur
+### func (\*Surface) [Blur](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/blur.go#L36>)
 
 ```go
 func (s *Surface) Blur(r image.Rectangle, sigma float64)
@@ -1485,7 +1554,7 @@ func (s *Surface) Blur(r image.Rectangle, sigma float64)
 Blur blurs the pixels inside r (device pixels, within the clip) with a Gaussian of standard deviation sigma, as CSS's blur() filter does; pixels outside r count as transparent. The transform, path clip, alpha and blend mode do not apply.
 
 <a name="Surface.Bounds"></a>
-### func (\*Surface) Bounds
+### func (\*Surface) [Bounds](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L325>)
 
 ```go
 func (s *Surface) Bounds() image.Rectangle
@@ -1494,7 +1563,7 @@ func (s *Surface) Bounds() image.Rectangle
 Bounds implements image.Image.
 
 <a name="Surface.Clear"></a>
-### func (\*Surface) Clear
+### func (\*Surface) [Clear](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L176>)
 
 ```go
 func (s *Surface) Clear(c Color)
@@ -1503,7 +1572,7 @@ func (s *Surface) Clear(c Color)
 Clear sets every pixel inside the clip to c, replacing what was there.
 
 <a name="Surface.Clip"></a>
-### func (\*Surface) Clip
+### func (\*Surface) [Clip](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L143>)
 
 ```go
 func (s *Surface) Clip() image.Rectangle
@@ -1512,7 +1581,7 @@ func (s *Surface) Clip() image.Rectangle
 Clip returns the bounds of the current clip in device pixels. After ClipPath, pixels inside it may still be partly or wholly clipped.
 
 <a name="Surface.ClipPath"></a>
-### func (\*Surface) ClipPath
+### func (\*Surface) [ClipPath](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/clip.go#L27>)
 
 ```go
 func (s *Surface) ClipPath(p *Path)
@@ -1521,7 +1590,7 @@ func (s *Surface) ClipPath(p *Path)
 ClipPath intersects the clip with the inside of p (by its fill rule), transformed by the current transform. Edges are anti\-aliased: a pixel half inside gets half of what is drawn on it. An empty path clips everything. A path that covers whole pixels, such as a rectangle on pixel edges, costs no more than ClipRect.
 
 <a name="Surface.ClipRect"></a>
-### func (\*Surface) ClipRect
+### func (\*Surface) [ClipRect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L133>)
 
 ```go
 func (s *Surface) ClipRect(r Rect)
@@ -1530,7 +1599,7 @@ func (s *Surface) ClipRect(r Rect)
 ClipRect intersects the clip with r, given in user coordinates. The clip is always a device\-pixel rectangle: under a rotation or skew it becomes the bounding box of the transformed r, and its edges round to whole pixels.
 
 <a name="Surface.ColorModel"></a>
-### func (\*Surface) ColorModel
+### func (\*Surface) [ColorModel](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L322>)
 
 ```go
 func (s *Surface) ColorModel() color.Model
@@ -1539,7 +1608,7 @@ func (s *Surface) ColorModel() color.Model
 ColorModel implements image.Image.
 
 <a name="Surface.Concat"></a>
-### func (\*Surface) Concat
+### func (\*Surface) [Concat](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L118>)
 
 ```go
 func (s *Surface) Concat(m Affine)
@@ -1548,7 +1617,7 @@ func (s *Surface) Concat(m Affine)
 Concat applies m before the current transform, so later drawing coordinates pass through m first.
 
 <a name="Surface.CopyFrom"></a>
-### func (\*Surface) CopyFrom
+### func (\*Surface) [CopyFrom](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L370>)
 
 ```go
 func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int)
@@ -1557,7 +1626,7 @@ func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int)
 CopyFrom copies the w×h pixels at (sx, sy) of src to (dx, dy) of s, clipped to both surfaces and ignoring transform, clip and blending. src may be s itself, with overlapping rectangles, as when scrolling.
 
 <a name="Surface.DrawImage"></a>
-### func (\*Surface) DrawImage
+### func (\*Surface) [DrawImage](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/image.go#L12>)
 
 ```go
 func (s *Surface) DrawImage(src *Surface, dst Rect)
@@ -1566,7 +1635,7 @@ func (s *Surface) DrawImage(src *Surface, dst Rect)
 DrawImage draws all of src scaled into dst, given in user coordinates, with source\-over blending. When the result lands on whole device pixels at 1:1 scale the pixels are copied directly; otherwise they are sampled with bilinear filtering and the edges are anti\-aliased.
 
 <a name="Surface.DrawImageResampled"></a>
-### func (\*Surface) DrawImageResampled
+### func (\*Surface) [DrawImageResampled](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/resample.go#L54>)
 
 ```go
 func (s *Surface) DrawImageResampled(src *Surface, dst Rect, r Resample)
@@ -1579,7 +1648,7 @@ The filter's footprint follows the current transform. For a rotated or skewed dr
 The work per destination pixel grows with the area of source it covers, so shrinking an image to a small fraction of its size costs about as much as reading it once. For a rotated or skewed draw the filter reads at most 64 source pixels along each axis of the bounding box for each destination pixel. A footprint wider or taller than that (a strong shrink combined with rotation, or a nearly singular transform, whose bounding box can span the whole source) is sampled at 64 evenly spaced pixels per axis instead of read in full: the cost stays bounded, but fine detail in the source can alias where an exact filter would have averaged it out. Axis\-aligned draws are always filtered in full.
 
 <a name="Surface.DrawMask"></a>
-### func (\*Surface) DrawMask
+### func (\*Surface) [DrawMask](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/mask.go#L286>)
 
 ```go
 func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint)
@@ -1590,7 +1659,7 @@ DrawMask paints paint through mask m with its origin at device pixel (x, y). The
 A nil mask, or one with no width or no height, has no shape and draws nothing in any blend mode, as Fill does for an empty path. Any other mask is composed even where its coverage is zero or it lies outside the clip, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the rest of the clip.
 
 <a name="Surface.DrawShadow"></a>
-### func (\*Surface) DrawShadow
+### func (\*Surface) [DrawShadow](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/blur.go#L62>)
 
 ```go
 func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color)
@@ -1601,7 +1670,7 @@ DrawShadow paints the blurred shadow of p, filled under the current transform, o
 Like Fill, an empty path draws nothing in any blend mode. A shadow of a non\-empty path is composed even when c is transparent or the shadow cannot reach the clip, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the clip as Fill with a transparent colour does.
 
 <a name="Surface.Fill"></a>
-### func (\*Surface) Fill
+### func (\*Surface) [Fill](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L243>)
 
 ```go
 func (s *Surface) Fill(p *Path, paint Paint)
@@ -1612,7 +1681,7 @@ Fill fills the path with its fill rule.
 An empty path (nil, no verbs, or only moves) has no shape and draws nothing in any blend mode. Any other path is composed even where it covers no pixels or the paint is transparent, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the rest of the clip. DrawMask and DrawShadow follow the same rule.
 
 <a name="Surface.FillRect"></a>
-### func (\*Surface) FillRect
+### func (\*Surface) [FillRect](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L218>)
 
 ```go
 func (s *Surface) FillRect(r Rect, paint Paint)
@@ -1621,7 +1690,7 @@ func (s *Surface) FillRect(r Rect, paint Paint)
 FillRect fills r. Rectangles that land on whole device pixels take a fast path; others are anti\-aliased like any path.
 
 <a name="Surface.Pixel"></a>
-### func (\*Surface) Pixel
+### func (\*Surface) [Pixel](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L347>)
 
 ```go
 func (s *Surface) Pixel(x, y int) Color
@@ -1630,7 +1699,7 @@ func (s *Surface) Pixel(x, y int) Color
 Pixel returns the straight\-alpha color at (x, y).
 
 <a name="Surface.ResetClip"></a>
-### func (\*Surface) ResetClip
+### func (\*Surface) [ResetClip](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L139>)
 
 ```go
 func (s *Surface) ResetClip()
@@ -1639,7 +1708,7 @@ func (s *Surface) ResetClip()
 ResetClip makes the clip the whole surface, or inside a layer, the whole layer.
 
 <a name="Surface.ResetState"></a>
-### func (\*Surface) ResetState
+### func (\*Surface) [ResetState](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L104>)
 
 ```go
 func (s *Surface) ResetState()
@@ -1648,7 +1717,7 @@ func (s *Surface) ResetState()
 ResetState drops every saved state and unfinished layer, and resets the transform to the identity, the clip to the whole surface, the alpha to 1 and the blend mode to SrcOver.
 
 <a name="Surface.Restore"></a>
-### func (\*Surface) Restore
+### func (\*Surface) [Restore](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L91>)
 
 ```go
 func (s *Surface) Restore()
@@ -1657,7 +1726,7 @@ func (s *Surface) Restore()
 Restore pops the state saved by the matching Save, and composites the layer begun by a matching SaveLayer. Extra calls are ignored.
 
 <a name="Surface.Rotate"></a>
-### func (\*Surface) Rotate
+### func (\*Surface) [Rotate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L127>)
 
 ```go
 func (s *Surface) Rotate(rad float64)
@@ -1666,7 +1735,7 @@ func (s *Surface) Rotate(rad float64)
 Rotate rotates subsequent drawing by rad radians, clockwise on screen.
 
 <a name="Surface.Save"></a>
-### func (\*Surface) Save
+### func (\*Surface) [Save](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L87>)
 
 ```go
 func (s *Surface) Save()
@@ -1675,7 +1744,7 @@ func (s *Surface) Save()
 Save pushes the current transform, clip, alpha and blend mode.
 
 <a name="Surface.SaveFilterLayer"></a>
-### func (\*Surface) SaveFilterLayer
+### func (\*Surface) [SaveFilterLayer](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/filter.go#L358>)
 
 ```go
 func (s *Surface) SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
@@ -1684,7 +1753,7 @@ func (s *Surface) SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
 SaveFilterLayer is SaveLayer with a filter run over the layer before it is composited at the matching Restore, as for CSS's filter property. Content up to the filter's reach (at most MaxFilterReach) outside the clip is drawn too, so that it can blur or cast a shadow into view; the result is clipped as usual.
 
 <a name="Surface.SaveLayer"></a>
-### func (\*Surface) SaveLayer
+### func (\*Surface) [SaveLayer](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L100>)
 
 ```go
 func (s *Surface) SaveLayer(alpha float64, mode BlendMode)
@@ -1693,7 +1762,7 @@ func (s *Surface) SaveLayer(alpha float64, mode BlendMode)
 SaveLayer saves the state, like Save, and sends drawing to a transparent offscreen layer until the matching Restore, which composites the layer onto what was below with opacity alpha (0 to 1) and mode, through the clip in effect at SaveLayer. This is group opacity and blending, as for CSS opacity and mix\-blend\-mode. Inside the layer, alpha and blend mode start at 1 and SrcOver.
 
 <a name="Surface.Scale"></a>
-### func (\*Surface) Scale
+### func (\*Surface) [Scale](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L124>)
 
 ```go
 func (s *Surface) Scale(sx, sy float64)
@@ -1702,7 +1771,7 @@ func (s *Surface) Scale(sx, sy float64)
 Scale scales subsequent drawing.
 
 <a name="Surface.Set"></a>
-### func (\*Surface) Set
+### func (\*Surface) [Set](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L337>)
 
 ```go
 func (s *Surface) Set(x, y int, c color.Color)
@@ -1711,7 +1780,7 @@ func (s *Surface) Set(x, y int, c color.Color)
 Set implements draw.Image. It replaces the pixel and ignores the clip.
 
 <a name="Surface.SetAlpha"></a>
-### func (\*Surface) SetAlpha
+### func (\*Surface) [SetAlpha](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L57>)
 
 ```go
 func (s *Surface) SetAlpha(a float64)
@@ -1720,7 +1789,7 @@ func (s *Surface) SetAlpha(a float64)
 SetAlpha sets the opacity applied to everything drawn from now on, from 0 to 1 (the canvas's globalAlpha). Clear ignores it. It is part of the state Save and Restore keep.
 
 <a name="Surface.SetAntialias"></a>
-### func (\*Surface) SetAntialias
+### func (\*Surface) [SetAntialias](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L49>)
 
 ```go
 func (s *Surface) SetAntialias(on bool)
@@ -1729,7 +1798,7 @@ func (s *Surface) SetAntialias(on bool)
 SetAntialias turns anti\-aliasing of filled and stroked paths on (the default) or off. With it off, a pixel is painted fully when the shape covers at least half of it and not at all otherwise, which keeps thin horizontal and vertical lines crisp (SVG shape\-rendering: crispEdges). Save and Restore keep the setting.
 
 <a name="Surface.SetBlendMode"></a>
-### func (\*Surface) SetBlendMode
+### func (\*Surface) [SetBlendMode](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/layer.go#L70>)
 
 ```go
 func (s *Surface) SetBlendMode(m BlendMode)
@@ -1738,7 +1807,7 @@ func (s *Surface) SetBlendMode(m BlendMode)
 SetBlendMode sets how drawing combines with the pixels below. Clear ignores it. It is part of the state Save and Restore keep.
 
 <a name="Surface.SetTransform"></a>
-### func (\*Surface) SetTransform
+### func (\*Surface) [SetTransform](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L114>)
 
 ```go
 func (s *Surface) SetTransform(m Affine)
@@ -1747,7 +1816,7 @@ func (s *Surface) SetTransform(m Affine)
 SetTransform replaces the current transform.
 
 <a name="Surface.Size"></a>
-### func (\*Surface) Size
+### func (\*Surface) [Size](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L84>)
 
 ```go
 func (s *Surface) Size() (w, h int)
@@ -1756,7 +1825,7 @@ func (s *Surface) Size() (w, h int)
 Size returns the surface size in pixels.
 
 <a name="Surface.Stroke"></a>
-### func (\*Surface) Stroke
+### func (\*Surface) [Stroke](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/stroke.go#L44>)
 
 ```go
 func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint)
@@ -1765,7 +1834,7 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint)
 Stroke draws the outline of p. The width is in user units, so the current transform scales and skews it.
 
 <a name="Surface.Transform"></a>
-### func (\*Surface) Transform
+### func (\*Surface) [Transform](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L111>)
 
 ```go
 func (s *Surface) Transform() Affine
@@ -1774,7 +1843,7 @@ func (s *Surface) Transform() Affine
 Transform returns the current transform.
 
 <a name="Surface.Translate"></a>
-### func (\*Surface) Translate
+### func (\*Surface) [Translate](<https://git.radon.win/radon/radgo/blob/main/radlib/image/gfx/surface.go#L121>)
 
 ```go
 func (s *Surface) Translate(x, y float64)

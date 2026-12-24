@@ -97,65 +97,8 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 	if dst != nil {
 		*dst = Mask{Pix: dst.Pix[:0]}
 	}
-	frame, box, ok := z.flatten(p, m, tol, clip)
-	if !ok {
-		return nil
-	}
-	if dst == nil {
-		dst = new(Mask)
-	}
-	n := box.Dx() * box.Dy()
-	pix := dst.Pix[:0]
-	if cap(pix) < n {
-		pix = make([]uint8, n)
-	} else {
-		pix = pix[:n]
-		clear(pix) // render writes only the covered spans of each row
-	}
-	*dst = Mask{Pix: pix, Stride: box.Dx(), W: box.Dx(), H: box.Dy(), X: box.Min.X, Y: box.Min.Y}
-	z.render(frame, box, p.Rule, maskPainter{dst})
-	return dst
-}
-
-// Runs rasterizes the part of p inside clip as RasterizeClip does, but
-// calls f with the coverage as it is found instead of storing a mask, for
-// renderers that paint the inside of a shape and its edges differently.
-//
-// Each call describes pixels x0 to x1-1 of device row y. A nil cov means
-// that p covers all of them fully; otherwise cov holds the coverage of
-// each, from 1 to 254. Runs are as long as they can be and come top to
-// bottom and left to right; pixels without coverage are left out. The
-// coverages are exactly those in RasterizeClip's mask, p's fill rule
-// included, and f is not called where that returns nil, so not for a
-// part inside clip wider or taller than 16384 pixels either. A pixel
-// that a Surface fills without antialiasing is one with a coverage of
-// 128 or more.
-//
-// cov is valid only until f returns, and f must neither change it nor
-// use z. Runs allocates nothing once z's buffers have grown.
-//
-// Experimental: new in 0.5.
-func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
-	if frame, box, ok := z.flatten(p, m, tol, &clip); ok {
-		z.render(frame, box, p.Rule, runPainter{f})
-	}
-}
-
-// render fills the polygons that flatten left in z.
-func (z *Rasterizer) render(frame, vis image.Rectangle, rule FillRule, pt painter) {
-	z.r.reset(frame, vis)
-	for _, pl := range z.polys {
-		z.r.addPoly(pl.pts)
-	}
-	z.r.render(nil, rule, pt)
-}
-
-// flatten leaves p's polygons in z.polys and returns the frame to
-// rasterize them in and the part of it to paint (see rasterizer). It
-// reports false when there is nothing to paint or the part is too large.
-func (z *Rasterizer) flatten(p *Path, m Affine, tol float64, clip *image.Rectangle) (frame, box image.Rectangle, ok bool) {
 	if p == nil || p.Empty() {
-		return
+		return nil
 	}
 	if tol <= 0 {
 		tol = DefaultTolerance
@@ -175,23 +118,23 @@ func (z *Rasterizer) flatten(p *Path, m Affine, tol float64, clip *image.Rectang
 		}
 	}
 	if !(x0 < x1 && y0 < y1) {
-		return
+		return nil
 	}
-	// frame is the extent coverage is computed over and box the part
-	// painted. Coverage inside box is the same for any box within frame
+	// frame is the extent coverage is computed over and vis the part
+	// stored. Coverage inside vis is the same for any vis within frame
 	// (see rasterizer), so a frame that does not depend on clip makes the
 	// mask clip-invariant: the path's pixel bounds, RasterizeMask's frame.
 	// A path past the size limit has no RasterizeMask to agree with, and
 	// its bounds would cost memory in proportion to its width, so it is
 	// framed by clip (as Fill frames it on a surface whose bounds are
 	// clip).
-	frame = image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1)))
+	frame := image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1)))
 	fits := x1-x0 <= 1<<14 && y1-y0 <= 1<<14
-	box = frame
+	box := frame
 	if clip != nil {
 		box = frame.Intersect(*clip)
 		if box.Empty() {
-			return
+			return nil
 		}
 		if !fits {
 			frame = box
@@ -202,15 +145,94 @@ func (z *Rasterizer) flatten(p *Path, m Affine, tol float64, clip *image.Rectang
 			fits = cx1-cx0 <= 1<<14 && cy1-cy0 <= 1<<14
 		}
 	}
-	return frame, box, fits
+	if !fits {
+		return nil
+	}
+	if dst == nil {
+		dst = new(Mask)
+	}
+	n := box.Dx() * box.Dy()
+	pix := dst.Pix[:0]
+	if cap(pix) < n {
+		pix = make([]uint8, n)
+	} else {
+		pix = pix[:n]
+		clear(pix) // render writes only the covered spans of each row
+	}
+	*dst = Mask{Pix: pix, Stride: box.Dx(), W: box.Dx(), H: box.Dy(), X: box.Min.X, Y: box.Min.Y}
+	z.r.reset(frame, box)
+	for _, pl := range z.polys {
+		z.r.addPoly(pl.pts)
+	}
+	z.r.render(nil, p.Rule, maskPainter{dst})
+	return dst
 }
 
-// maskPainter stores coverage into a mask.
-type maskPainter struct{ m *Mask }
+// Runs rasterizes a fill of p as a Surface does, but calls f with the
+// coverage as it is found instead of painting it. It is for canvases that
+// paint elsewhere, such as on a GPU, and treat the inside of a shape and
+// its edges differently.
+//
+// m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels
+// of the whole target and clip the part to paint, such as the damaged
+// area. The coverages are exactly those with which a Surface that has
+// these bounds fills p under this clip rectangle, so a pixel does not
+// depend on clip; it can differ by a level under other bounds, and from
+// RasterizeClip, when p reaches out of them. Without antialiasing a
+// Surface fills the pixels with a coverage of 128 or more. There is no
+// limit on the size of p; scratch memory grows with the width of its part
+// inside bounds times the height of its part inside clip.
+//
+// Each call of f describes the pixels x0 to x1-1 of row y. A nil cov means
+// that p covers all of them fully; otherwise cov holds the coverage of
+// each, from 1 to 254. Runs are as long as they can be and come top to
+// bottom and left to right; pixels without coverage are left out. cov is
+// valid only until f returns, and f must neither change it nor use z.
+//
+// Runs allocates nothing once z's buffers have grown.
+//
+// Experimental: new in 0.5.
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+	if p == nil || p.Empty() {
+		return
+	}
+	if tol <= 0 {
+		tol = DefaultTolerance
+	}
+	z.polys = p.flattenInto(z.polys, m, tol)
+	z.r.runs(z.polys, p.Rule, bounds, clip, f)
+}
 
-func (p maskPainter) span(_ *Surface, x, y int, cov []uint8) {
-	i := (y-p.m.Y)*p.m.Stride + x - p.m.X
-	copy(p.m.Pix[i:i+len(cov)], cov)
+// StrokeRuns is Runs for the outline that Surface.Stroke paints along p
+// with style st. Unlike Runs it allocates, to build the outline.
+//
+// Experimental: new in 0.5.
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+	if p == nil || p.Empty() {
+		return
+	}
+	if tol <= 0 {
+		tol = DefaultTolerance
+	}
+	z.r.runs(strokeOutline(p, st, m, tol), NonZero, bounds, clip, f)
+}
+
+// runs rasterizes device polygons in the frame Surface.fillPolys uses.
+func (r *rasterizer) runs(polys []polyline, rule FillRule, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+	box, ok := polyBounds(polys)
+	if !ok {
+		return
+	}
+	frame := box.Intersect(bounds)
+	vis := frame.Intersect(clip)
+	if vis.Empty() {
+		return
+	}
+	r.reset(frame, vis)
+	for _, pl := range polys {
+		r.addPoly(pl.pts)
+	}
+	r.render(nil, rule, runPainter{f})
 }
 
 // runPainter hands coverage to a function as runs (see Rasterizer.Runs).
@@ -242,6 +264,14 @@ func (p runPainter) span(_ *Surface, x, y int, cov []uint8) {
 		}
 		i = j
 	}
+}
+
+// maskPainter stores coverage into a mask.
+type maskPainter struct{ m *Mask }
+
+func (p maskPainter) span(_ *Surface, x, y int, cov []uint8) {
+	i := (y-p.m.Y)*p.m.Stride + x - p.m.X
+	copy(p.m.Pix[i:i+len(cov)], cov)
 }
 
 // DrawMask paints paint through mask m with its origin at device pixel

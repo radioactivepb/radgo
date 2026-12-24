@@ -39,6 +39,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (#353, Wayland): a menu opened right after `Show`, or before a new window's first frame, no longer ends the program under GNOME ("Invalid popup parent window"). Such a popup comes up after its parent's first frame; until then `FramePending` is true for it.
 - window (#353, Wayland): RadUI's title bar no longer leaves a see-through row of pixels at the bottom of a maximized window, or in the bar's own edges, at scales such as 110 % and 167 %.
 - tests (Windows, #366): `TestWinLateDropE2E` no longer leaves a folder in Temp for each case, and runs a case again, up to twice, when a window of another program took the front while it dragged.
+- window (macOS, #377): closing or hiding the window that has the keyboard gives it to the app's frontmost other window. It could be left with no window that had it, so typing went nowhere until one was clicked.
 
 ## 0.5.0 (2026-12-24)
 

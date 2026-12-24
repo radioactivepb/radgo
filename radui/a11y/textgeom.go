@@ -62,11 +62,18 @@ func commonEnds(ov, nv string) (p, s int) {
 // up to the caret, although the line break before it, or the prompt, was
 // there before: Orca speaks output that no key press led to only if the
 // caret is right at its end (radgo #259).
+//
+// Only added text is output. A change that also replaces some is left as
+// it is: a menu whose marker moves down looks the same otherwise, and
+// Orca would read the row left too. So a line written over and then
+// ended, or a full screen of which no row is left, may stay unread.
 func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	p, s := commonEnds(ov, nv)
 	oc, nc = charStart(ov, oc), charStart(nv, nc)
 	if end := len(nv) - s; p < end && end < nc &&
-		strings.Count(nv[end:nc], "\n") <= 1 && // no more than a line break and the prompt
+		strings.Trim(ov[p:len(ov)-s], " \n") == "" &&
+		// No more than empty rows and the prompt, of one or two rows.
+		strings.Count(strings.TrimLeft(nv[end:nc], " \n"), "\n") <= 1 &&
 		strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") {
 		s = len(nv) - nc
 	}

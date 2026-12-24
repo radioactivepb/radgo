@@ -7,14 +7,14 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// keyLog is a custom widget that lists the key releases it gets and
+// lostKeyLog is a custom widget that lists the key releases it gets and
 // whether the window had the keyboard then.
-type keyLog struct {
+type lostKeyLog struct {
 	Button
 	ups []bool
 }
 
-func (l *keyLog) Event(e Event) bool {
+func (l *lostKeyLog) Event(e Event) bool {
 	if k, ok := e.(*KeyEvent); ok && !k.Pressed {
 		l.ups = append(l.ups, l.Root().WindowFocused())
 	}
@@ -42,7 +42,7 @@ func TestLostKeyDoesNotClick(t *testing.T) {
 	chip.OnClick = act
 	img := &docLinkImage{d: &DocView{OnLink: func(any) { act() }}, link: "x"}
 	img.SetFocusable(true)
-	custom := &keyLog{}
+	custom := &lostKeyLog{}
 	custom.SetFocusable(true)
 	r, _ := newTestRoot(t, 300, 300, Column(btn, chip, img, custom))
 	key := func(down bool, code uint32) {

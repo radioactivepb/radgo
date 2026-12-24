@@ -59,7 +59,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 		true,  // REGENMODE
 		true,  // FILLMODE
 		false, // QTEXTMODE
-		true,  // PSLTSCALE
+		false, // PSLTSCALE: dashes in drawing units on a sheet too, as cad/dxf writes
 		false, // LIMCHECK
 	} {
 		w.bit(b)

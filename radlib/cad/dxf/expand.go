@@ -272,7 +272,7 @@ func (p *parser) block(rec []pair) error {
 	name := ""
 	for _, g := range rec {
 		if g.code == 2 {
-			name = strings.ToUpper(p.text(g.val))
+			name = strings.ToUpper(p.name(g.val))
 			break
 		}
 	}
@@ -309,7 +309,7 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 	in := &expand.Insert{Style: st, Cols: 1, Rows: 1}
 	for _, g := range rec {
 		if g.code == 2 {
-			in.Block = p.text(g.val)
+			in.Block = p.name(g.val)
 			break
 		}
 	}
@@ -403,7 +403,7 @@ func (p *parser) attribute(kind string, inBlock bool, st drawing.Style, rec []pa
 	if tag {
 		for _, g := range own {
 			if g.code == 2 {
-				t.Value = p.text(g.val)
+				t.Value = carets.Replace(p.text(g.val))
 			}
 		}
 	}
@@ -444,7 +444,7 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 		case 1, 3:
 			raw.WriteString(g.val)
 		case 7:
-			if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
+			if s := p.name(g.val); !strings.EqualFold(s, "Standard") {
 				t.TextStyle = s
 			}
 		case 11, 21, 31, 50:

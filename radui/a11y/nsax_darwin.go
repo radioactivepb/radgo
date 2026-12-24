@@ -44,7 +44,8 @@ type Adapter struct {
 	classes map[uint8]darwin.ID
 	views   map[darwin.ID]bool // content view classes given accessibilityFocusedUIElement
 	unhook  func()
-	replies focusReplies // what each window's view answers for its focused element
+	replies focusReplies  // what each window's view answers for its focused element
+	done    chan struct{} // closed by Close
 }
 
 type axRef struct {
@@ -229,6 +230,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		return nil, fmt.Errorf("a11y: %w", err)
 	}
 	return &Adapter{
+		done:    make(chan struct{}),
 		o:       o,
 		force:   forcedActive(),
 		windows: map[uint32]*axWindow{},
@@ -365,6 +367,15 @@ func (a *Adapter) Remove(win uint32) {
 	a.release(win, w)
 }
 
+// Done returns a channel that is closed when the adapter no longer
+// serves. NSAccessibility has no connection that can be lost, so only
+// Close closes it (the Linux adapter also does when its accessibility
+// bus goes away). Each call returns the same channel. Any goroutine may
+// call it.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return a.done }
+
 // Close releases every element and, for each window still open, takes
 // them off its view, as Remove does. Call it on the main thread, and
 // not from OnRequest or OnActive (see Options.OnRequest).
@@ -373,6 +384,7 @@ func (a *Adapter) Close() {
 		return
 	}
 	a.closed = true
+	defer close(a.done)
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	if a.unhook != nil {

@@ -86,6 +86,15 @@ func (a *Adapter) Announce(win uint32, text string, p Politeness) { a.u.Announce
 // Options.OnRequest).
 func (a *Adapter) Remove(win uint32) { a.u.Remove(win) }
 
+// Done returns a channel that is closed when the adapter no longer
+// serves. UI Automation has no connection that can be lost, so only
+// Close closes it (the Linux adapter also does when its accessibility
+// bus goes away). Each call returns the same channel. Any goroutine may
+// call it.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return a.u.Done() }
+
 // Close stops the adapter. It does not wait for UI Automation; the
 // adapter's elements are disconnected afterwards on its own thread. No
 // OnRequest or OnActive starts after Close returns. Only the first call

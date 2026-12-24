@@ -95,7 +95,16 @@ func (t *RichText) Access(c *AccessContext) {
 func (t *RichText) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.SetSelection && t.Selectable {
 		at := t.accText()
-		t.Select(at.toText(r.Start), at.toText(r.End))
+		a, b := at.toText(r.Start), at.toText(r.End)
+		// A selection of a part of a picture's alternative text has the
+		// picture: its lower end goes before it (#310).
+		switch {
+		case r.Start < r.End:
+			a = at.before(r.Start)
+		case r.End < r.Start:
+			b = at.before(r.End)
+		}
+		t.Select(a, b)
 		return true
 	}
 	if key < 0 || key >= len(t.spans) || t.spans[key].Link == nil || r.Kind != a11y.DoAction || r.Action != a11y.Click {
@@ -284,7 +293,7 @@ func (at accText) fromText(i int) int {
 }
 
 // toText is the reverse. An offset inside an alternative text is after
-// the picture, so that a selection of a part of it has the picture.
+// the picture, so that a selection that ends there has it; see before.
 func (at accText) toText(i int) int {
 	for _, p := range at {
 		if i <= p.at {
@@ -296,4 +305,20 @@ func (at accText) toText(i int) int {
 		i += len(text.ObjectReplacement) - p.alt
 	}
 	return i
+}
+
+// before is toText, but with an offset inside an alternative text before
+// the picture, for where a selection begins.
+func (at accText) before(i int) int {
+	d := 0 // how much longer the alternative texts so far are
+	for _, p := range at {
+		if i <= p.at+d {
+			break
+		}
+		if i < p.at+d+p.alt {
+			return p.at
+		}
+		d += p.alt - len(text.ObjectReplacement)
+	}
+	return at.toText(i)
 }

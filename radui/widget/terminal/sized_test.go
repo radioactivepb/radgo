@@ -149,6 +149,19 @@ func TestSizedCursor(t *testing.T) {
 	}
 }
 
+// TestSizedRowEnd checks that the cells left at the end of a row where a
+// block did not fit are drawn as blanks and are no text.
+func TestSizedRowEnd(t *testing.T) {
+	g := newGridW(&Options{TextSizing: true})
+	h := harness(t, g, 200, 200, widget.Dark)
+	c := g.c
+	c.write([]byte(strings.Repeat("x", c.cols-2) + "\x1b]66;s=3;big\x1b\\"))
+	h.Frame()
+	if s, want := string(c.textMap().text), strings.Repeat("x", c.cols-2)+"big"; s != want {
+		t.Errorf("text %q, want %q", s, want)
+	}
+}
+
 // TestSizedFit checks the width text is laid out with: that of its cells,
 // or of its block when that is less.
 func TestSizedFit(t *testing.T) {

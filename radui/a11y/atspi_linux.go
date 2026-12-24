@@ -57,7 +57,27 @@ type Adapter struct {
 	windows map[uint32]*window
 	order   []uint32
 
+	// events is held while events are sent, so that those of one change
+	// stay together. It is taken before mu.
+	events sync.Mutex
+	held   map[heldText]*Text // what a terminal's events last told of
+	timer  *time.Timer        // sends the held ones; nil when none are
+
 	closeOnce sync.Once
+}
+
+// terminalHold is how long a terminal's text events wait for more output.
+// Orca reads new text only when the caret is at its end, and asks for the
+// caret some milliseconds after the event. A command's output and the
+// prompt after it often come as two updates 1 ms apart: Orca would find
+// the caret behind the prompt and leave the output out (radgo #259). It
+// is counted from the first change, so output that goes on is told of
+// this often, and is too short to be noticed.
+const terminalHold = 50 * time.Millisecond
+
+type heldText struct {
+	win uint32
+	id  uint64
 }
 
 type window struct {
@@ -353,6 +373,10 @@ func (a *Adapter) Close() {
 			a.bus.close()
 		}
 		a.session.close()
+		// Last, as events that wait for a stuck bus end with it.
+		a.events.Lock()
+		a.dropHeld(func(heldText) bool { return true })
+		a.events.Unlock()
 	})
 }
 
@@ -362,8 +386,15 @@ func (a *Adapter) Close() {
 // first tree, that the window is there and, if it is active, that it and
 // its focused node have the keyboard.
 func (a *Adapter) Update(win uint32, t *Tree) {
-	a.mu.Lock()
+	a.events.Lock()
+	defer a.events.Unlock()
+	a.mu.RLock()
 	old := a.windows[win]
+	a.mu.RUnlock()
+	if old != nil && (t.Focus != old.tree.Focus || activeWindow(t) != activeWindow(old.tree)) {
+		a.sendHeld() // what was written before the keyboard went elsewhere
+	}
+	a.mu.Lock()
 	// A tree made from the one this window has carries its changes:
 	// patch the parent links and compare only the changed nodes.
 	incremental := old != nil && t.Prev != nil && t.Prev == old.tree
@@ -423,12 +454,68 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.diff(win, old, w, ids)
 }
 
+// holdText keeps the events for a terminal's change from o for
+// terminalHold. The caller holds a.events.
+func (a *Adapter) holdText(h heldText, o *Text) {
+	if a.held[h] != nil {
+		return // told of together
+	}
+	if a.held == nil {
+		a.held = map[heldText]*Text{}
+	}
+	a.held[h] = o
+	if a.timer == nil {
+		var t *time.Timer
+		t = time.AfterFunc(terminalHold, func() {
+			a.events.Lock()
+			defer a.events.Unlock()
+			if a.timer == t { // not sent or dropped meanwhile
+				a.sendHeld()
+			}
+		})
+		a.timer = t
+	}
+}
+
+// sendHeld sends the held events of all terminals. The caller holds
+// a.events.
+func (a *Adapter) sendHeld() {
+	held := a.held
+	a.dropHeld(func(heldText) bool { return true })
+	for h, o := range held {
+		a.mu.RLock()
+		var n *Node
+		if w := a.windows[h.win]; w != nil {
+			n = w.tree.Nodes[h.id]
+		}
+		a.mu.RUnlock()
+		if n != nil && n.Text != nil {
+			a.textEvents(nodePath(h.win, h.id), o, n.Text, true)
+		}
+	}
+}
+
+// dropHeld forgets the held events that drop picks. The caller holds
+// a.events.
+func (a *Adapter) dropHeld(drop func(heldText) bool) {
+	held := maps.Clone(a.held)
+	maps.DeleteFunc(held, func(h heldText, _ *Text) bool { return drop(h) })
+	a.held = held
+	if len(held) == 0 && a.timer != nil {
+		a.timer.Stop()
+		a.timer = nil
+	}
+}
+
 // Remove forgets window win and, while assistive technologies listen,
 // tells them the window is gone. A win that is not known is ignored.
 // Do not call it from OnRequest or OnActive: this adapter tolerates
 // that, but others wait in Remove for a running callback, so portable
 // apps must not (see Options.OnRequest).
 func (a *Adapter) Remove(win uint32) {
+	a.events.Lock()
+	defer a.events.Unlock()
+	a.dropHeld(func(h heldText) bool { return h.win == win })
 	a.mu.Lock()
 	w := a.windows[win]
 	index := slices.Index(a.order, win)
@@ -689,7 +776,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
 		}
 		if n.Text != nil && o.Text != nil {
-			a.textEvents(path, o.Text, n.Text, n.Role == RoleTerminal)
+			h := heldText{win, id}
+			if n.Role == RoleTerminal && (o.Text.Value != n.Text.Value || a.held[h] != nil) {
+				a.holdText(h, o.Text)
+			} else {
+				a.textEvents(path, o.Text, n.Text, false)
+			}
 		}
 	}
 	// A new notification (a toast) says it is showing, which is what

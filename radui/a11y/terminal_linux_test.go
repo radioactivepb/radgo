@@ -138,6 +138,37 @@ func TestTerminalScrollEvents(t *testing.T) {
 	if got, want := events(), []string{`delete 0 3 "$ \n"`, `delete 5 2 "$ "`, `insert 5 6 "out\n$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("output above the prompt: %q, want %q", got, want)
 	}
+	// A prompt that comes just after the output is told of with it: Orca
+	// asks for the caret too late to see it between the two.
+	a.Update(1, screen(RoleTerminal, "$ run\n"))
+	events()
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n"))
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ "))
+	if got, want := events(), []string{`insert 6 7 "done\n$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("output and prompt: %q, want %q", got, want)
+	}
+	// What waits goes out before the keyboard leaves, and not after the
+	// window is gone.
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ x"))
+	away := screen(RoleTerminal, "$ run\ndone\n$ x")
+	away.Focus = 1
+	a.Update(1, away)
+	if got, want := events(), []string{`insert 13 1 "x"`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("before the focus moves: %q, want %q", got, want)
+	}
+	a.events.Lock()
+	if len(a.held) != 0 || a.timer != nil {
+		t.Error("events still wait after they were sent")
+	}
+	a.events.Unlock()
+	a.Update(1, screen(RoleTerminal, "$ gone"))
+	a.Remove(1)
+	a.events.Lock()
+	if len(a.held) != 0 || a.timer != nil {
+		t.Error("events wait for a removed window")
+	}
+	a.events.Unlock()
+	a.Update(1, screen(RoleTerminal, before))
 	// Any other text has no top that lines go off.
 	a.Update(2, screen(RoleTextArea, before))
 	a.Update(2, screen(RoleTextArea, after))

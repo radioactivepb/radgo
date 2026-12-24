@@ -40,6 +40,18 @@ func envLanguages(getenv func(string) string) []string {
 	return out
 }
 
+// chosenLanguages returns the languages of a Mac's list that the user can
+// be taken to read. Some Macs list every language macOS has, Chinese and
+// Japanese among them, behind the one chosen; of such a list only the
+// first counts.
+func chosenLanguages(list []string) []string {
+	const most = 12 // more than anyone adds by hand
+	if len(list) > most {
+		return list[:1]
+	}
+	return list
+}
+
 // hanKinds returns how the readers of langs expect Han characters to be
 // drawn, best first: "zh-cn", "zh-tw", "zh-hk" (Hong Kong and Macau),
 // "ja" and "ko". Languages written without them are skipped.

@@ -213,7 +213,7 @@ func (c *Catalog) hanFamily(kind string, weight int) string {
 		own = hkFamilies
 	}
 	match := func(fam string) (string, bool) {
-		f, ok := sysfont.Match(c.all, []string{fam}, weight, false)
+		f, ok := sysfont.Match(c.all, []string{fam}, hanWeight(fam, weight), false)
 		if !ok || strings.EqualFold(f.Family, lastFamily) {
 			return "", false
 		}
@@ -243,6 +243,16 @@ func (c *Catalog) hanFamily(kind string, weight int) string {
 		}
 	}
 	return ""
+}
+
+// hanWeight returns the weight to ask family for where weight is wanted.
+// macOS's Heiti has a Light, which is its regular weight, and a Medium,
+// nearly bold, that Match would take for 400.
+func hanWeight(family string, weight int) int {
+	if weight == 400 && madeFor(family, []string{"Heiti TC", "Heiti SC"}) {
+		return 300
+	}
+	return weight
 }
 
 // madeFor reports whether family is one of families.

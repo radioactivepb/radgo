@@ -41,5 +41,5 @@ func systemLanguages() []string {
 			out = append(out, string(buf[:n]))
 		}
 	}
-	return out
+	return chosenLanguages(out)
 }

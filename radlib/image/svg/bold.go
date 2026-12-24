@@ -65,13 +65,14 @@ type vec struct{ x, y float64 }
 // emboldener thickens glyph outlines. It keeps its buffers from glyph to
 // glyph.
 type emboldener struct {
-	segs []sfnt.Segment
-	pts  []vec // the points of one contour
-	off  []bool
-	dirs []vec // unit direction and length of the edge after each point
-	lens []float64
-	out  []vec // how far each point moves
-	prev []int // the edge that arrives at each point
+	parts []part
+	segs  []sfnt.Segment
+	pts   []vec // the points of one contour
+	off   []bool
+	dirs  []vec // unit direction and length of the edge after each point
+	lens  []float64
+	out   []vec // how far each point moves
+	prev  []int // the edge that arrives at each point
 }
 
 // embolden returns segs with each contour's points moved h font units
@@ -79,47 +80,80 @@ type emboldener struct {
 // number of segments stays the same. The result is good until the next
 // call.
 //
-// All contours move to the same side of their direction of travel, so
-// outer contours grow, holes (which run the other way) shrink, and
-// overlapping contours still cover their union.
+// Outer contours grow and holes, which run the other way, shrink.
+// Contours that run the same way and overlap still cover their union.
 func (b *emboldener) embolden(segs []sfnt.Segment, h float64) []sfnt.Segment {
+	b.segs = append(b.segs[:0], segs...)
+	b.parts = b.parts[:0]
 	// Outer contours run clockwise in TrueType and counterclockwise in
 	// CFF. They enclose more than the holes, so the sign of the whole
 	// area tells which this is.
 	area := 0.0
-	var start, last vec
-	edge := func(p vec) {
-		area += last.x*p.y - p.x*last.y
-		last = p
-	}
-	for i, s := range segs {
-		if s.Op == sfnt.MoveTo {
-			if i > 0 {
-				edge(start)
-			}
-			start = toVec(s.Args[0])
-			last = start
-			continue
-		}
-		for _, p := range s.Args[:argCount(s.Op)] {
-			edge(toVec(p))
-		}
-	}
-	edge(start)
-	side := 1.0
-	if area < 0 {
-		side = -1
-	}
-	b.segs = append(b.segs[:0], segs...)
 	for i := 0; i < len(b.segs); {
 		j := i + 1
 		for j < len(b.segs) && b.segs[j].Op != sfnt.MoveTo {
 			j++
 		}
-		b.contour(b.segs[i:j], h, side)
+		p := partOf(b.segs[i:j])
+		p.lo, p.hi = i, j
+		b.parts = append(b.parts, p)
+		area += p.area
 		i = j
 	}
+	side := 1.0
+	if area < 0 {
+		side = -1
+	}
+	for i := range b.parts {
+		p := &b.parts[i]
+		s := side
+		if p.area*side < 0 && !b.inside(p, side) {
+			s = -side // it runs the wrong way, but is not a hole
+		}
+		b.contour(b.segs[p.lo:p.hi], h, s)
+	}
 	return b.segs
+}
+
+// maxNested bounds the contours that inside compares.
+const maxNested = 64
+
+// inside reports whether a contour can be a hole: whether its box lies in
+// that of an outer contour.
+func (b *emboldener) inside(p *part, side float64) bool {
+	if len(b.parts) > maxNested {
+		return true
+	}
+	for i := range b.parts {
+		q := &b.parts[i]
+		if q.area*side > 0 && q.min.x <= p.min.x && q.min.y <= p.min.y && q.max.x >= p.max.x && q.max.y >= p.max.y {
+			return true
+		}
+	}
+	return false
+}
+
+// part is one contour of a glyph.
+type part struct {
+	lo, hi   int     // its segments
+	area     float64 // twice the area inside its points, signed
+	min, max vec
+}
+
+func partOf(segs []sfnt.Segment) part {
+	start := toVec(segs[0].Args[argCount(segs[0].Op)-1])
+	p, last := part{min: start, max: start}, start
+	for _, s := range segs {
+		for _, a := range s.Args[:argCount(s.Op)] {
+			q := toVec(a)
+			p.area += last.x*q.y - q.x*last.y
+			p.min = vec{min(p.min.x, q.x), min(p.min.y, q.y)}
+			p.max = vec{max(p.max.x, q.x), max(p.max.y, q.y)}
+			last = q
+		}
+	}
+	p.area += last.x*start.y - start.x*last.y
+	return p
 }
 
 func toVec(p sfnt.Point) vec { return vec{float64(p.X), float64(p.Y)} }

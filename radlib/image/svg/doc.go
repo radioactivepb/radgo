@@ -73,7 +73,9 @@
 // as in Chrome; the advances stay. The amount follows the font size in
 // the document's units, where Chrome takes the size on screen. Chrome
 // on Linux draws installed fonts bold only above 600, and this package
-// from 600, as Chrome does web fonts. Colour glyphs stay as they are.
+// from 600, as Chrome does web fonts. Colour glyphs stay as they are. A
+// stroke on such text goes along the thicker outline, so its inner edge
+// lies further out than in Chrome, which strokes the thin one wider.
 // font-synthesis: none turns it off, and the synthetic oblique too.
 //
 // @font-face rules in the document's <style> elements and in
@@ -98,7 +100,9 @@
 // through the middle of the characters, or along their baseline where
 // text is sideways; there dominant-baseline and alignment-baseline
 // apply, and in other vertical text they are ignored, as in resvg.
-// glyph-orientation-vertical is ignored, as in Chrome.
+// glyph-orientation-vertical is ignored, as in Chrome. rotate turns a
+// character about a point on the line, as in resvg; Chrome's point is a
+// little off it.
 //
 // Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
 // becomes a [Glyph] node, after the span's outlines, and is painted by

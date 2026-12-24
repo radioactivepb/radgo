@@ -106,6 +106,11 @@ type textCache struct {
 	// glyphSegsLeft is how many more outline segments the text may
 	// draw (glyphSegsPerChar).
 	glyphSegsLeft int
+	// loadsLeft is how many more glyph outlines may be read, and
+	// shapeWork what is left for the rules of fonts (shape.Options.Work):
+	// a document can bring fonts made to be slow.
+	loadsLeft int
+	shapeWork int
 }
 
 // Per-document bounds on font lookups, shared with the SVG images a
@@ -115,12 +120,21 @@ const (
 	maxFaces     = 64 // font files a document may open
 	maxInstances = 64
 	maxFamilies  = 16
+	// maxFamilyName is the longest family name looked for, in bytes.
+	maxFamilyName = 256
 )
 
 // glyphSegsPerChar sets the bound on the glyph outline segments a
 // document's text draws, SVG images included: this many per character
 // MaxTextChars allows.
 const glyphSegsPerChar = 32
+
+// shapeWorkPerChar sets the bound on a document's shaping work likewise.
+// Ordinary text takes about 10.
+const shapeWorkPerChar = 64
+
+// maxGlyphLoads bounds the different glyphs a document draws.
+const maxGlyphLoads = 1 << 14
 
 // fontCount is how many faces the document has opened.
 func (tc *textCache) fontCount() int { return len(tc.byFile) + len(tc.faces) + tc.nFaces }
@@ -202,12 +216,17 @@ func (c *conv) textCache() *textCache {
 			flowByData: map[string]*flowGeom{},
 		}
 		switch t := c.opts.MaxTextChars; {
-		case t < 0 || t > math.MaxInt/glyphSegsPerChar:
+		case t < 0 || t > math.MaxInt/shapeWorkPerChar:
 			c.tcache.glyphSegsLeft = math.MaxInt
-		case t == 0:
-			c.tcache.glyphSegsLeft = defaultMaxTextChars * glyphSegsPerChar
+			c.tcache.shapeWork = math.MaxInt
+			c.tcache.loadsLeft = math.MaxInt
 		default:
+			if t == 0 {
+				t = defaultMaxTextChars
+			}
 			c.tcache.glyphSegsLeft = t * glyphSegsPerChar
+			c.tcache.shapeWork = t * shapeWorkPerChar
+			c.tcache.loadsLeft = max(maxGlyphLoads, t/8)
 		}
 	}
 	return c.tcache
@@ -243,8 +262,9 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	default:
 		st.synthStyle = st.slant != 0
 	}
-	st.reqKey = strings.Join(st.req.Families, ",") + "|" + strconv.Itoa(st.req.Weight) + "|" +
-		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
+	// No name or language has a NUL, so no two requests share a key.
+	st.reqKey = strings.Join(st.req.Families, "\x00") + "\x00|" + strconv.Itoa(st.req.Weight) + "|" +
+		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang + "\x00"
 	if fr := c.fontRules(); fr != nil && fr.declares(st.req.Families) {
 		// Its faces are this document's own, so is what is cached of them.
 		st.declared = true
@@ -449,6 +469,9 @@ func fontFamilies(vs []css.Value) []string {
 	var cur []string
 	seen := map[string]bool{}
 	add := func(name string) {
+		if len(name) > maxFamilyName {
+			return // hashed for every character
+		}
 		if k := strings.ToLower(name); !seen[k] && len(out) < maxFamilies {
 			seen[k] = true
 			out = append(out, name)
@@ -778,6 +801,9 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 	req := st.req
 	var f *sfnt.Font
 	if st.declared {
+		// The rules may have no font for r: then, as for families that are
+		// not installed, it is the default serif font's turn.
+		req.Families = append(slices.Clip(req.Families), "serif")
 		f, req.Families = c.listFace(c.fontRules(), req, r, st.slant)
 	}
 	uk := st.reqKey + "|" + shape.ScriptOf(r)
@@ -1259,8 +1285,17 @@ func (c *conv) glyphOutline(f *sfnt.Font, id sfnt.GlyphID) []sfnt.Segment {
 	if s, ok := tc.outlines[k]; ok {
 		return s
 	}
+	if tc.glyphSegsLeft <= 0 || tc.loadsLeft <= 0 {
+		return nil
+	}
+	tc.loadsLeft--
 	var segs []sfnt.Segment
 	if err := f.LoadGlyph(id, &tc.scratch); err == nil {
+		if len(tc.scratch.Segments) > tc.glyphSegsLeft {
+			// Past the outline budget, glyphs are left out.
+			tc.glyphSegsLeft = 0
+			return nil
+		}
 		segs = append([]sfnt.Segment(nil), tc.scratch.Segments...)
 	}
 	tc.outlines[k] = segs
@@ -1463,7 +1498,21 @@ func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []
 	opt.PostContext = rs[hi:min(len(rs), hi+8)]
 	opt.BeginningOfText = lo == 0
 	opt.EndOfText = hi == len(rs)
-	return shape.Shape(sf, rs[lo:hi], opt)
+	opt.Work = &c.textCache().shapeWork
+	gs := shape.Shape(sf, rs[lo:hi], opt)
+	if it.upright && it.rtl {
+		// Top to bottom is logical order; the line's is visual order.
+		slices.Reverse(gs)
+		for i := 0; i < len(gs); {
+			j := i + 1
+			for j < len(gs) && gs[j].Cluster == gs[i].Cluster {
+				j++
+			}
+			slices.Reverse(gs[i:j])
+			i = j
+		}
+	}
+	return gs
 }
 
 // clusters appends the clusters of an item from glyphs shaped from

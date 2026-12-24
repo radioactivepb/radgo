@@ -58,6 +58,12 @@ func TestEmbolden(t *testing.T) {
 			t.Errorf("overlap, clockwise %v:\n got %v\nwant %v", cw, got, want)
 		}
 	}
+	// Of two separate squares, one drawn the wrong way, both grow.
+	in2 := contourSegs(square(0, 0, 100, 100, false), square(200, 0, 250, 50, true))
+	want2 := contourSegs(square(-5, -5, 105, 105, false), square(195, -5, 255, 55, true))
+	if got := b.embolden(in2, 5); !slices.Equal(got, want2) {
+		t.Errorf("mixed directions:\n got %v\nwant %v", got, want2)
+	}
 	// A closing point written twice moves once, and a repeated point
 	// with its twin.
 	p := square(0, 0, 10, 10, false)

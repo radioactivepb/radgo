@@ -137,7 +137,7 @@ func (c *conv) hasVerticalGlyph(f *sfnt.Font, r rune) bool {
 	k := vertKey{f, r}
 	v, ok := tc.vertical[k]
 	if !ok {
-		gs := shape.Shape(c.shaper(f), []rune{r}, &shape.Options{Direction: shape.TTB, Script: shape.ScriptOf(r)})
+		gs := shape.Shape(c.shaper(f), []rune{r}, &shape.Options{Direction: shape.TTB, Script: shape.ScriptOf(r), Work: &tc.shapeWork})
 		v = len(gs) != 1 || gs[0].ID != f.GlyphIndex(r)
 		tc.vertical[k] = v
 	}

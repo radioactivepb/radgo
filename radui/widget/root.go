@@ -1321,15 +1321,15 @@ func (r *Root) drop(e window.DropEvent) {
 		// The window takes no other drag while a drop waits, so this
 		// one ends the wait.
 		r.endLate()()
-		r.dropMimes = e.Mimes
+		// No DropTarget is offered a private type, ours or another
+		// program's: a drag that has nothing else is only for the
+		// DragTargets of its own process (#313).
+		r.dropMimes = slices.DeleteFunc(slices.Clone(e.Mimes), isDragMime)
 		r.over = nil
 		if slices.Contains(e.Mimes, ownDragMime) {
 			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
 		if r.over == nil {
-			// No target is offered another program's private type, so a
-			// drag that has nothing else is refused (#313).
-			r.dropMimes = slices.DeleteFunc(slices.Clone(e.Mimes), isDragMime)
 			r.over = &Drag{mimes: r.dropMimes, mime: pickDropMime(r.dropMimes)}
 		}
 		if r.over.Source != nil {

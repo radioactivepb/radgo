@@ -124,3 +124,37 @@ func TestOwnDragType313(t *testing.T) {
 		t.Errorf("types %q: want the process's own type last", types)
 	}
 }
+
+// A drag of ours that comes back through the desktop offers a DropTarget
+// what it offers inside the window: its Files, Text and Data, not the
+// private type. A widget that takes anything would get the session number
+// as its data, and the source would be told of a copy.
+func TestOwnDragBackHidesItsType313(t *testing.T) {
+	const text = "text/plain;charset=utf-8"
+	for _, tc := range []struct{ text, want string }{{"", ""}, {"ours", text}} {
+		a, _ := dnd235Lists(10)
+		a.OnDragStart = func([]int) *Drag { return &Drag{Text: tc.text} }
+		g := &greedy313{}
+		g.SetText(strings.Repeat("greedy ", 4))
+		r, host := dnd235Root(t, 600, 300, Row(a, g))
+		from := dnd235Row(a, 3, 0.5)
+		out := from
+		out.X = 900
+		dnd235Drag(r, from, out, 0, false)
+		if len(host.started) != 1 {
+			t.Fatalf("%q: started %d drags with the desktop", tc.text, len(host.started))
+		}
+		mimes := []string{ownDragMime} // first, as any order may come
+		if tc.text != "" {
+			mimes = append(mimes, text)
+		}
+		gr := g.WindowRect()
+		r.Handle(window.DropEvent{Kind: window.DropEnter, X: gr.X + 2, Y: gr.Y + 2, Mimes: mimes})
+		if r.dropMime != tc.want {
+			t.Errorf("%q: accepted %q, want %q", tc.text, r.dropMime, tc.want)
+		}
+		if r.Dragging() == nil || r.Dragging().Source == nil {
+			t.Errorf("%q: not known as our own drag", tc.text)
+		}
+	}
+}

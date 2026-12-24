@@ -167,6 +167,22 @@ func TestSizedText(t *testing.T) {
 	}
 }
 
+// The cells left at the end of a row where a block did not fit are spacers,
+// and read as blanks. A front end can't tell them from sized text otherwise.
+func TestSizedSpacer(t *testing.T) {
+	s := sizedScreen(10, 5)
+	feed(s, "abcdefgh"+sizedSeq("s=3", "X"))
+	for x, c := range s.Line(0) {
+		_, sized := s.SizedText(c)
+		if c.Spacer() != (x >= 8) || sized || x >= 8 && (s.CellText(c) != " " || s.Base(c.Rune) != ' ') {
+			t.Errorf("column %d: spacer %v, sized %v, text %q", x, c.Spacer(), sized, s.CellText(c))
+		}
+	}
+	if s.Cell(0, 1).Spacer() || s.Cell(1, 2).Spacer() {
+		t.Error("a cell of the block is a spacer")
+	}
+}
+
 // The check of the protocol, and that of libvaxis and OpenTUI (w=1), with
 // the option on and off.
 func TestSizedDetection(t *testing.T) {

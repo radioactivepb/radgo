@@ -94,7 +94,7 @@ func (d *taskDialog) show(p page) *rawPage {
 	raw := newRawPage(p)
 	d.pages = append(d.pages, raw)
 	d.next.Store(raw)
-	d.checked.Store(p.checked)
+	d.checked.Store(false)
 	if !d.opened {
 		d.opened = true
 		d.clicks, d.moved = make(chan click, 16), make(chan struct{}, 16)
@@ -175,6 +175,8 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 			win32.SendMessage(win32.HWND(h), tdmSetMarquee, 1, 0)
 			win32.SendMessage(win32.HWND(h), tdmEnableButton, idCancel, 0)
 		}
+		// The state is what the box says: its notification sets it.
+		d.checked.Store(false)
 		if raw.checked {
 			win32.SendMessage(win32.HWND(h), tdmClickVerification, 1, 0)
 		}
@@ -213,14 +215,14 @@ func dialogCallback(h, msg, wp, lp, _ uintptr) uintptr {
 // pack the structure to 1 byte, which no Go struct can express, so it is
 // written field by field. keep holds the memory it points to.
 type rawPage struct {
-	cfg   []byte
-	keep  []any
-	busy  bool
+	cfg  []byte
+	keep []any
+	busy bool
 	// checked says to tick the box once the page is there. Not with
 	// TDF_VERIFICATION_FLAG_CHECKED: a box that starts ticked that way
 	// is announced as not ticked by UI Automation until its first change.
 	checked bool
-	plain string // for a message box when there is no task dialog; "" if p asks something
+	plain   string // for a message box when there is no task dialog; "" if p asks something
 	// plainIcon is the icon of that box.
 	plainIcon uint32
 }

@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
+- a11y (Linux, #264): a screen reader that is running when a program starts is told which window and widget have the keyboard. Orca said only the window's title, and read nothing of a terminal, until the focus moved.
 
 ## 0.4.1 (2026-12-23)
 

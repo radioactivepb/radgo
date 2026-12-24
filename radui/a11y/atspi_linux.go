@@ -358,7 +358,9 @@ func (a *Adapter) Close() {
 
 // Update replaces window win's tree. The adapter keeps t, so the caller
 // must not change it afterwards. Events for the differences from the
-// previous tree are sent when assistive technologies listen.
+// previous tree are sent when assistive technologies listen; for the
+// first tree, that the window is there and, if it is active, that it and
+// its focused node have the keyboard.
 func (a *Adapter) Update(win uint32, t *Tree) {
 	a.mu.Lock()
 	old := a.windows[win]
@@ -398,6 +400,14 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	}
 	if old == nil {
 		a.emit(rootPath, evObject, "ChildrenChanged", "add", int32(index), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, t.Root)})
+		// The window may have got the keyboard before its first tree:
+		// the adapter is often opened after the window (radgo #264).
+		if r := t.Nodes[t.Root]; r != nil && r.Role == RoleWindow && r.States&Active != 0 {
+			a.emit(nodePath(win, r.ID), evWindow, "Activate", "", 0, 0, dbus.Variant{Sig: "s", Value: r.Name})
+			if f := t.Nodes[t.Focus]; f != nil {
+				a.emit(nodePath(win, f.ID), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			}
+		}
 		return
 	}
 	var ids []uint64

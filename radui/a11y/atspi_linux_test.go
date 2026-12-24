@@ -135,6 +135,26 @@ func TestAdapter(t *testing.T) {
 	if m := <-cl.sig; m.Member != "ChildrenChanged" || m.Path != rootPath {
 		t.Errorf("first signal %s on %s", m.Member, m.Path)
 	}
+	// The window is active already, which only the first tree says (radgo
+	// #264).
+	if m := <-cl.sig; m.Iface != evWindow || m.Member != "Activate" || m.Path != nodePath(7, 1) {
+		t.Errorf("second signal %s.%s on %s", m.Iface, m.Member, m.Path)
+	}
+	m := <-cl.sig
+	if vs, _ := m.Values(); m.Member != "StateChanged" || m.Path != nodePath(7, 2) || vs[0] != "focused" || vs[1] != int32(1) {
+		t.Errorf("third signal %s %v on %s", m.Member, vs, m.Path)
+	}
+	// A window without the keyboard is only added.
+	quiet := sampleTree("OK", "", 2)
+	quiet.Nodes[1].States &^= Active
+	a.Update(8, quiet)
+	a.Remove(8)
+	for _, want := range []string{"add", "remove"} {
+		m := <-cl.sig
+		if vs, _ := m.Values(); m.Member != "ChildrenChanged" || vs[0] != want {
+			t.Errorf("inactive window: %s %v, want %s", m.Member, vs, want)
+		}
+	}
 
 	// The application.
 	if v := cl.prop(app, rootPath, ifAcc, "Name"); v != "test app" {
@@ -291,6 +311,14 @@ func TestAdapter(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("no remove event")
+	}
+}
+
+// skipWindow reads the events of an active window's first tree: the
+// window is added, active, and has a focused node.
+func (c *client) skipWindow() {
+	for range 3 {
+		<-c.sig
 	}
 }
 
@@ -805,7 +833,7 @@ func TestNotificationShowing(t *testing.T) {
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
 	tr := sampleTree("OK", "", 2)
 	a.Update(1, tr)
-	<-cl.sig // the window is added
+	cl.skipWindow()
 
 	next := sampleTree("OK", "", 2)
 	next.Nodes[5] = &Node{ID: 5, Role: RoleAlert, Name: "Saved", Bounds: gfx.Rect{X: 100, Y: 200, W: 100, H: 40}}

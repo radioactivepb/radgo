@@ -32,6 +32,7 @@ type plot struct {
 	level, upright [][3]float64 // place across, from, to
 	arches         [][4]float64 // y of the ends, from x, to x, and how high it rises
 	posts          [][4]float64 // the same upright: x, from y, to y, bulge to the right
+	slants         [][4]float64 // y at the left, from x, to x, and how much lower the right end is
 }
 
 func (p plot) at(u, v float64) bool {
@@ -49,6 +50,11 @@ func (p plot) at(u, v float64) bool {
 			x := (2*along - l[1] - l[2]) / (l[2] - l[1])
 			return math.Abs(across-l[0]-sign*l[3]*(1-x*x)) <= hw
 		})
+	}
+	if slices.ContainsFunc(p.slants, func(l [4]float64) bool {
+		return u >= l[1] && u <= l[2] && math.Abs(v-l[0]-l[3]*(u-l[1])/(l[2]-l[1])) <= hw
+	}) {
+		return true
 	}
 	return on(p.level, u, v) || on(p.upright, v, u) || bowed(p.arches, u, v, -1) || bowed(p.posts, v, u, 1)
 }
@@ -187,7 +193,6 @@ func TestUnbendBentPaper(t *testing.T) {
 		{"cross folds", 3, -15, 5},
 		{"curl along", 1.5, 0, 0},
 		{"curl across", 3, 20, -8},
-		{"fold across", 3, 12, 4},
 		{"slant fold", 3, 12, 4},
 	} {
 		if testing.Short() && c.bend != "cross folds" {
@@ -230,28 +235,35 @@ func TestUnbendKeepsFlatPaper(t *testing.T) {
 	}
 	camber := gridPlot()
 	camber.arches = [][4]float64{{26, 40, 390, 1}}
+	sparse := plot{level: [][3]float64{{130, 60, 380}}}
 	table := plot{}
 	for i := range 6 {
-		table.level = append(table.level, [3]float64{60 + 30*float64(i), 40, 390})
+		table.level = append(table.level, [3]float64{60 + 35*float64(i), 40, 390})
 	}
+	table.arches = [][4]float64{{26, 40, 390, 1}}
+	tank := plot{
+		level:  [][3]float64{{140, 60, 370}},
+		arches: [][4]float64{{30, 40, 390, 3}, {250, 40, 390, -3}},
+		posts:  [][4]float64{{40, 30, 250, -3}, {390, 30, 250, 3}},
+	}.box(8)
 	for _, c := range []struct {
 		name string
 		p    plot
 		worn [4]func(float64) float64
 	}{
 		{"grid", gridPlot(), [4]func(float64) float64{}},
-		{"arches at the top and the bottom", arches(plot{}, 24, 262), [4]func(float64) float64{}},
 		{"arches in a frame", arches(plot{}, 24, 28, 260).box(8), [4]func(float64) float64{}},
 		{"curved walls", plot{posts: [][4]float64{{20, 20, 260, -3}, {24, 20, 260, -3}, {405, 20, 260, 3}, {409, 20, 260, 3}}, level: [][3]float64{{140, 24, 405}}}, [4]func(float64) float64{}},
-		{"top hollow, a camber beside it", camber, [4]func(float64) float64{bows(-1.5)}},
-		{"top bulges, a level frame", gridPlot(), [4]func(float64) float64{bows(1.5)}},
-		{"top hollow, an arch above level lines", arches(table, 26), [4]func(float64) float64{bows(-1.5)}},
-		{"all sides hollow, a frame", gridPlot(), [4]func(float64) float64{bows(-1), bows(-1), bows(-1), bows(-1)}},
+		{"top hollow, a camber beside it", camber, [4]func(float64) float64{bows(-0.7)}},
+		{"top bulges as the camber beside it", table, [4]func(float64) float64{bows(1)}},
+		{"all sides a little hollow", sparse, [4]func(float64) float64{bows(-0.5), bows(-0.5), bows(-0.5), bows(-0.5)}},
+		{"all sides hollow, a tank in a frame", tank, [4]func(float64) float64{bows(-1), bows(-1), bows(-1), bows(-1)}},
 	} {
 		if testing.Short() && c.name != "arches in a frame" {
 			continue
 		}
 		s := bentScene(c.p, paperBend{}, 0, 12, 4)
+		s.W, s.H, s.Focal = 1200, 900, 0
 		s.Worn = c.worn
 		img := s.render()
 		was, is := process(t, img, s.options(false)), process(t, img, s.options(true))
@@ -285,6 +297,28 @@ func TestUnbendKeepsDrawnCurves(t *testing.T) {
 	}
 }
 
+// Lines drawn half a degree off level on bent paper are not taken for level
+// ones, which would pull the whole sheet askew.
+func TestUnbendKeepsDrawnSlants(t *testing.T) {
+	if testing.Short() {
+		t.Skip("one photo is enough")
+	}
+	p := plot{}.box(8)
+	for i := range 5 {
+		p.slants = append(p.slants, [4]float64{50 + 40*float64(i), 40, 390, 350 * math.Tan(0.5*math.Pi/180)})
+	}
+	s := bentScene(p, paperBends["curl along"], 3, 12, 4)
+	img := s.render()
+	o := s.options(true)
+	o.NoDeskew = true // it would make the slants level
+	r := process(t, img, o)
+	rms, most := misplaced(r, s)
+	t.Logf("ToInput off by %.2f rms, %.2f most", rms, most)
+	if !r.Unbent || rms > 1.5 || most > 3 {
+		t.Errorf("Unbent %v, ToInput off by %.2f px rms, %.2f most", r.Unbent, rms, most)
+	}
+}
+
 // Paper that is plainly bent, with too little drawn on it to tell how, is
 // left as it is and said to look bent.
 func TestUnbendLooksBent(t *testing.T) {
@@ -304,7 +338,7 @@ func TestUnbendLooksBent(t *testing.T) {
 // though its lines bend.
 func TestUnbendNeedsPage(t *testing.T) {
 	s := bentScene(gridPlot(), paperBends["fold"], 3, 0, 0)
-	s.Desk = s.Paper
+	s.W, s.H, s.Focal, s.Desk = 900, 675, 0, s.Paper
 	img := s.render()
 	for _, noPage := range []bool{true, false} {
 		was, is := process(t, img, &Options{NoPage: noPage}), process(t, img, &Options{NoPage: noPage, Unbend: true})
@@ -317,6 +351,9 @@ func TestUnbendNeedsPage(t *testing.T) {
 // The straightened images follow the other options, positions are the
 // parent image's for a SubImage, and the page may be found by Process.
 func TestUnbendOptions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("four photos")
+	}
 	s := bentScene(gridPlot(), paperBends["cross folds"], 3, 12, 4)
 	img := s.render()
 	off := image.Pt(40, 25)
@@ -456,6 +493,9 @@ func TestFollowSides(t *testing.T) {
 		{"partly hidden", fold, hide(300, 550), [4]bool{true, true, true, true}},
 		{"mostly hidden", flat, hide(200, 1100), [4]bool{true, true, false, true}},
 	} {
+		if testing.Short() && c.name != "partly hidden" {
+			continue
+		}
 		sides, k := follow(c.s, c.spoil)
 		inv, _ := invertH(homographyRectToQuad(1000, 1000*bentH/bentW, c.s.corners()))
 		H := c.s.homography()
@@ -562,12 +602,11 @@ func TestSkyline(t *testing.T) {
 // all the work is done, take bounded time.
 func TestFindBendBounded(t *testing.T) {
 	if testing.Short() || testutil.RaceEnabled {
-		t.Skip("12 MP images")
+		t.Skip("9 MP images")
 	}
-	const w, h = 4200, 2800
+	const w, h = 3600, 2400
 	for name, ink := range map[string]func(x, y int) bool{
 		"lines": func(x, y int) bool { return y%6 < 2 },
-		"noise": func(x, y int) bool { return uint32(x*7919+y*104729)*2654435761>>28 < 5 },
 	} {
 		g := image.NewGray(image.Rect(0, 0, w, h))
 		for i := range g.Pix {

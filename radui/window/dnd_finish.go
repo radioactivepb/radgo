@@ -42,6 +42,10 @@ func (a *App) finishDrops(closing *Window) {
 // DragMove, that it could not take what was dropped after all, so the
 // source keeps it. It does nothing for any other event, or later.
 //
+// Only Wayland and X11 wait for it (X11 from version 5 of the source's
+// XDND). On Windows a source that offers only a move has been told
+// already when the DropDrop comes, so there the app must keep the Data.
+//
 // Experimental: new in 0.5.
 func (e DropEvent) MoveFailed() {
 	if e.late != nil {

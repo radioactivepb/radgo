@@ -129,7 +129,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process and tried twice by hand with VoiceOver: a short check passed (1.0), and a longer one (0.3) found faults, which are fixed since but not heard again), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
-| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1 and xdg-dialog-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
+| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1, xdg-dialog-v1 and, Experimental, linux-dmabuf-v1, presentation-time and linux-drm-syncobj-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
@@ -677,8 +677,8 @@ png.Encode(f, s) // *Surface is an image.Image and a draw.Image
   `ClipPath` with any path, anti-aliased. A path clip that covers whole
   pixels (a rectangle on pixel edges) costs no more than `ClipRect`.
 - **`Canvas`** is the interface with all of the drawing calls. `*Surface`
-  implements it. Code that draws through `Canvas` will work with a GPU
-  backend when there is one.
+  implements it. Code that draws through `Canvas` also draws on the
+  graphics card, where package `gfx/gpu` is turned on.
 - **Paint** is a `Color`, `LinearGradient`, `RadialGradient` (the
   canvas's two-circle gradient; `gfx.Radial` for the plain kind),
   `ConicGradient` or `Pattern` (an image, optionally tiled). Gradients

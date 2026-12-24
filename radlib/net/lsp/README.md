@@ -389,7 +389,7 @@ func (c *Client) FilesChanged(uris ...URI) error
 
 FilesChanged tells the server that the program has changed the files at uris on disk (workspace/didChangeWatchedFiles), as after ApplyFile. Without it a server keeps what it read of a file that no Document holds, and answers about old text. It goes out after the messages already queued and does not wait for the server. It does nothing without uris, and returns the client's error once it has ended.
 
-The client watches no files itself.
+The client watches no files itself, so call it too after saving a file that no Document holds any more. It reports them as changed, not as created or deleted.
 
 Experimental: new in 0.5.
 

@@ -196,7 +196,9 @@ func (d *Dock) openFloats() {
 	}
 	for _, f := range failed {
 		for _, id := range panelsIn(f.root) {
-			d.m.redock(id)
+			if !d.m.redock(id) {
+				d.m.close(id) // no room for it docked
+			}
 		}
 	}
 	d.rebuild()
@@ -262,8 +264,8 @@ func (d *Dock) retryFloats(wait time.Duration) {
 func (d *Dock) dockNoFloat() {
 	for _, f := range slices.Clone(d.m.floats) {
 		for _, id := range panelsIn(f.root) {
-			if p := d.panels[id]; p != nil && p.NoFloat {
-				d.m.redock(id)
+			if p := d.panels[id]; p != nil && p.NoFloat && !d.m.redock(id) {
+				d.m.close(id) // no room for it docked
 			}
 		}
 	}
@@ -404,6 +406,7 @@ func (d *Dock) Redock(id string) bool {
 	if !d.redock(id) {
 		return false
 	}
+	d.activate(id)
 	d.rebuild()
 	return true
 }
@@ -435,7 +438,13 @@ func (d *Dock) redockByUser(id string) {
 	if p := d.panels[id]; p != nil {
 		title = p.Title
 	}
-	d.userMove(func() bool { return d.redock(id) }, fmt.Sprintf(d.str("%s docked"), title))
+	d.userMove(func() bool {
+		if !d.redock(id) {
+			return false
+		}
+		d.activate(id)
+		return true
+	}, fmt.Sprintf(d.str("%s docked"), title))
 }
 
 // at is a point on the desktop, in window.Window.ScreenPosition's
@@ -480,6 +489,7 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 	d.rebuild()
 	d.trying = nil
 	if fv := d.floats[f]; fv != nil && fv.open() {
+		d.activate(sel)
 		return true
 	}
 	d.m.load(old) // back where they were
@@ -538,7 +548,7 @@ func (d *Dock) floatItem(id string) []*widget.MenuItem {
 	if d.Floating(id) {
 		return []*widget.MenuItem{{Label: d.str("Dock"), Action: func() { d.redockByUser(id) }}}
 	}
-	if !d.canFloat([]string{id}) || len(d.m.floats) >= d.m.lim.floats {
+	if !d.canFloat([]string{id}) || !d.m.floatFits([]string{id}) {
 		return nil
 	}
 	return []*widget.MenuItem{{Label: d.str("Float"), Action: func() { d.floatByUser([]string{id}, id, nil) }}}
@@ -575,7 +585,9 @@ func (d *Dock) droppedOutside(ids []string, sel string, x, y int, ok bool) {
 	if ok {
 		p = &at{x, y}
 	}
-	d.floatByUser(ids, sel, p)
+	if ids = d.present(ids); len(ids) > 0 {
+		d.floatByUser(ids, sel, p)
+	}
 }
 
 // floatBox is a floating window's content: its groups and splits, and
@@ -657,11 +669,15 @@ func (b *floatBox) surface() surface {
 // panels of dr; ok is false for a drag the float does not take.
 func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (z zone, it *dragItems, ok bool) {
 	it, ok = dr.Items.(*dragItems)
-	if !ok || it.d != b.d || !b.d.canFloat(it.ids) || b.d.floats[b.fv.f] != b.fv {
+	if !ok || it.d != b.d || b.d.floats[b.fv.f] != b.fv {
 		return zone{}, nil, false
 	}
-	z, ok = b.surface().zoneAt(pos, it.ids)
-	return z, it, ok
+	ids := b.d.present(it.ids)
+	if !b.d.canFloat(ids) {
+		return zone{}, nil, false
+	}
+	z, ok = b.surface().zoneAt(pos, ids)
+	return z, it, ok && b.d.m.fits(ids, it.sel, z.t)
 }
 
 // DragOver shows where a drag of the dock's panels would go in the

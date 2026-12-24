@@ -61,3 +61,42 @@ func ExampleDock_Float() {
 	// Output:
 	// false false true
 }
+
+// An IDE's editor area: with Options.Documents the center holds
+// documents as panels, added and removed while the app runs. NewPanel
+// makes the documents of a saved layout again at the next start.
+func ExampleDock_AddPanel() {
+	document := func(id string) *dock.Panel {
+		return &dock.Panel{ID: id, Title: id, Content: widget.NewCodeEditor(), Document: true}
+	}
+	options := &dock.Options{
+		Documents: true,
+		Center:    widget.NewLabel("Open a file to edit it."), // while none is open
+		NewPanel:  document,
+	}
+	def := dock.Layout{Root: dock.Node{Center: true}}
+	d := dock.New(nil, def, options)
+	for _, name := range []string{"main.go", "dock.go", "doc.go"} {
+		if err := d.AddPanel(document(name)); err != nil {
+			fmt.Println(err)
+		}
+	}
+	d.Move("doc.go", "main.go", dock.End) // a second document group
+	d.SetModified("doc.go", true)
+	saved := d.Layout() // keep it with the app's settings
+
+	next := dock.New(nil, def, options) // the next start
+	if err := next.SetLayout(saved); err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, group := range next.Layout().Root.Children {
+		fmt.Println(group.Panels)
+	}
+	next.Close("doc.go") // removes the document
+	fmt.Println(next.Panel("doc.go") == nil, next.Layout().Root.Panels)
+	// Output:
+	// [main.go dock.go]
+	// [doc.go]
+	// true [main.go dock.go]
+}

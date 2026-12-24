@@ -90,10 +90,10 @@ func moreRules() []Rule {
 		{Type: RuleNotContainsBlanks, Style: red},
 		{Type: RuleContainsErrors, Style: red},
 		{Type: RuleNotContainsErrors, Style: red},
-		{Type: RuleTimePeriod, Period: LastWeek, Style: red},
+		{Type: RuleTimePeriod, Period: PeriodLastWeek, Style: red},
 		{Type: RuleIconSet, Icons: &IconSet{}},
-		{Type: RuleIconSet, Icons: &IconSet{Set: "5Arrows", Reverse: true, HideValue: true}},
-		{Type: RuleIconSet, Icons: &IconSet{Set: "4Rating",
+		{Type: RuleIconSet, Icons: &IconSet{Set: Icons5Arrows, Reverse: true, HideValue: true}},
+		{Type: RuleIconSet, Icons: &IconSet{Set: Icons4Rating,
 			Thresholds: []Threshold{{"num", "0"}, {"num", "5"}, {"formula", "$A$1+10"}, {"percentile", "90"}},
 			Strict:     []bool{false, true, false, false}}},
 	}

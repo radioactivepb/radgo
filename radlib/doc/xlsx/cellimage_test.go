@@ -335,3 +335,38 @@ func TestCellImagesLongTarget(t *testing.T) {
 		t.Errorf("allocated %d MiB", n>>20)
 	}
 }
+
+// WriteRow takes a *CellImage as it takes a CellImage, and a nil one as an
+// empty cell.
+func TestCellImagePointer(t *testing.T) {
+	png := testPNG(t, 4, 4)
+	img := CellImage{Data: png, AltText: "logo"}
+	style := &Style{Bold: true}
+	write := func(rows ...[]any) []byte {
+		var b bytes.Buffer
+		w := NewWriter(&b, &WriterOptions{Created: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+		s, _ := w.NewSheet("S")
+		for _, row := range rows {
+			if err := s.WriteRow(row...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.WriteRow(&CellImage{Data: []byte("GIF89a")}); err == nil {
+			t.Error("accepted a GIF")
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	var none *CellImage
+	got := write([]any{&img, none, "after", Styled{Value: &img, Style: style}, Styled{Value: none, Style: style}})
+	want := write([]any{img, nil, "after", Styled{Value: img, Style: style}, Styled{Value: nil, Style: style}})
+	if !bytes.Equal(got, want) {
+		t.Errorf("sheet %s", partOf(t, got, "xl/worksheets/sheet1.xml"))
+	}
+	imgs, err := openBytes(t, got).Sheets[0].CellImages()
+	if err != nil || len(imgs) != 2 || imgs[0].AltText != "logo" {
+		t.Errorf("pictures %d %v", len(imgs), err)
+	}
+}

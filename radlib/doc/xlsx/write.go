@@ -178,8 +178,9 @@ func (s *SheetWriter) Hide() { s.hidden = true }
 
 // WriteRow writes the next row, one value per column from column A.
 // Values can be strings, numbers, bools, time.Time, nil (an empty cell),
-// Formula, Link, CellImage, or Styled to give any of them a style; other
-// types are written as fmt.Sprint text. When it returns an error, such as
+// Formula, Link, CellImage or *CellImage (a nil one is an empty cell), or
+// Styled to give any of them a style; other types are written as
+// fmt.Sprint text. When it returns an error, such as
 // for a CellImage that is not a PNG or JPEG, nothing of the row is written
 // and NextRow does not change.
 func (s *SheetWriter) WriteRow(values ...any) error {
@@ -211,6 +212,13 @@ func (s *SheetWriter) WriteStyledRow(style *Style, values ...any) error {
 		st := style
 		if sv, ok := v.(Styled); ok {
 			v, st = sv.Value, sv.Style
+		}
+		if p, ok := v.(*CellImage); ok {
+			if p != nil {
+				v = *p
+			} else {
+				v = nil
+			}
 		}
 		if _, ok := v.(CellImage); ok {
 			s.pictureCell(col, r, pictures[0], st)

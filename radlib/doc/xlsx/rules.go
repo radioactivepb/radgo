@@ -61,30 +61,56 @@ type TimePeriod string
 //
 // Experimental: new in 0.6.
 const (
-	Today     TimePeriod = "today"
-	Yesterday TimePeriod = "yesterday"
-	Tomorrow  TimePeriod = "tomorrow"
-	Last7Days TimePeriod = "last7Days"
-	ThisWeek  TimePeriod = "thisWeek"
-	LastWeek  TimePeriod = "lastWeek"
-	NextWeek  TimePeriod = "nextWeek"
-	ThisMonth TimePeriod = "thisMonth"
-	LastMonth TimePeriod = "lastMonth"
-	NextMonth TimePeriod = "nextMonth"
+	PeriodToday     TimePeriod = "today"
+	PeriodYesterday TimePeriod = "yesterday"
+	PeriodTomorrow  TimePeriod = "tomorrow"
+	PeriodLast7Days TimePeriod = "last7Days"
+	PeriodThisWeek  TimePeriod = "thisWeek"
+	PeriodLastWeek  TimePeriod = "lastWeek"
+	PeriodNextWeek  TimePeriod = "nextWeek"
+	PeriodThisMonth TimePeriod = "thisMonth"
+	PeriodLastMonth TimePeriod = "lastMonth"
+	PeriodNextMonth TimePeriod = "nextMonth"
+)
+
+// IconSetType is Excel's name of the icons of an IconSet: "3Arrows",
+// "4Rating", "5Quarters" and so on. The number at the start says how many
+// icons it has.
+//
+// Experimental: new in 0.6.
+type IconSetType string
+
+// Icon sets Write supports. Sets added in Excel 2010 (stars, triangles,
+// boxes) are not among them.
+//
+// Experimental: new in 0.6.
+const (
+	Icons3Arrows         IconSetType = "3Arrows"         // three arrows
+	Icons3ArrowsGray     IconSetType = "3ArrowsGray"     // three grey arrows
+	Icons3Flags          IconSetType = "3Flags"          // three flags
+	Icons3TrafficLights1 IconSetType = "3TrafficLights1" // three traffic lights
+	Icons3TrafficLights2 IconSetType = "3TrafficLights2" // three traffic lights with a rim
+	Icons3Signs          IconSetType = "3Signs"          // three signs
+	Icons3Symbols        IconSetType = "3Symbols"        // three symbols in circles
+	Icons3Symbols2       IconSetType = "3Symbols2"       // three symbols
+	Icons4Arrows         IconSetType = "4Arrows"         // four arrows
+	Icons4ArrowsGray     IconSetType = "4ArrowsGray"     // four grey arrows
+	Icons4RedToBlack     IconSetType = "4RedToBlack"     // four circles, red to black
+	Icons4Rating         IconSetType = "4Rating"         // four bar ratings
+	Icons4TrafficLights  IconSetType = "4TrafficLights"  // four traffic lights
+	Icons5Arrows         IconSetType = "5Arrows"         // five arrows
+	Icons5ArrowsGray     IconSetType = "5ArrowsGray"     // five grey arrows
+	Icons5Rating         IconSetType = "5Rating"         // five bar ratings
+	Icons5Quarters       IconSetType = "5Quarters"       // five quartered circles
 )
 
 // IconSet puts an icon in each cell, chosen by the cell's value.
 //
 // Experimental: new in 0.6.
 type IconSet struct {
-	// Set is Excel's name of the icons: "3Arrows", "3ArrowsGray",
-	// "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs",
-	// "3Symbols", "3Symbols2", "4Arrows", "4ArrowsGray", "4RedToBlack",
-	// "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating" or
-	// "5Quarters"; "" means "3TrafficLights1". The number at the start
-	// says how many icons it has. Sets added in Excel 2010 (stars,
-	// triangles, boxes) are not supported.
-	Set string
+	// Set names the icons; "" means Icons3TrafficLights1. Write refuses
+	// a name that has no constant.
+	Set IconSetType
 	// Thresholds are where each icon starts, lowest first, one per icon:
 	// a value gets the icon of the last threshold it reaches. The first
 	// is the lowest icon's and is not compared. Types "num", "percent",
@@ -575,9 +601,9 @@ func (x *xRule) rule(dxf func(int) *Style) Rule {
 		r.Period = TimePeriod(x.TimePeriod)
 	}
 	if is := x.IconSet; is != nil {
-		ic := &IconSet{Set: is.Set, Reverse: xmlBool(is.Reverse), HideValue: is.ShowValue != "" && !xmlBool(is.ShowValue)}
+		ic := &IconSet{Set: IconSetType(is.Set), Reverse: xmlBool(is.Reverse), HideValue: is.ShowValue != "" && !xmlBool(is.ShowValue)}
 		if ic.Set == "" {
-			ic.Set = "3TrafficLights1"
+			ic.Set = Icons3TrafficLights1
 		}
 		strict := false
 		for i := 0; i < len(is.Cfvo) && i < 5; i++ {
@@ -900,25 +926,39 @@ const (
 
 // iconSets are the icon sets of the file format and how many icons each
 // has.
-var iconSets = map[string]int{
-	"3Arrows": 3, "3ArrowsGray": 3, "3Flags": 3, "3TrafficLights1": 3, "3TrafficLights2": 3, "3Signs": 3,
-	"3Symbols": 3, "3Symbols2": 3, "4Arrows": 4, "4ArrowsGray": 4, "4RedToBlack": 4, "4Rating": 4,
-	"4TrafficLights": 4, "5Arrows": 5, "5ArrowsGray": 5, "5Rating": 5, "5Quarters": 5,
+var iconSets = map[IconSetType]int{
+	Icons3Arrows:         3,
+	Icons3ArrowsGray:     3,
+	Icons3Flags:          3,
+	Icons3TrafficLights1: 3,
+	Icons3TrafficLights2: 3,
+	Icons3Signs:          3,
+	Icons3Symbols:        3,
+	Icons3Symbols2:       3,
+	Icons4Arrows:         4,
+	Icons4ArrowsGray:     4,
+	Icons4RedToBlack:     4,
+	Icons4Rating:         4,
+	Icons4TrafficLights:  4,
+	Icons5Arrows:         5,
+	Icons5ArrowsGray:     5,
+	Icons5Rating:         5,
+	Icons5Quarters:       5,
 }
 
 // periodFormulas are the formulas Excel writes for the time periods; @ is
 // the rule's cell.
 var periodFormulas = map[TimePeriod]string{
-	Today:     "FLOOR(@,1)=TODAY()",
-	Yesterday: "FLOOR(@,1)=TODAY()-1",
-	Tomorrow:  "FLOOR(@,1)=TODAY()+1",
-	Last7Days: "AND(TODAY()-FLOOR(@,1)<=6,FLOOR(@,1)<=TODAY())",
-	ThisWeek:  "AND(TODAY()-ROUNDDOWN(@,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(@,0)-TODAY()<=7-WEEKDAY(TODAY()))",
-	LastWeek:  "AND(TODAY()-ROUNDDOWN(@,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(@,0)<(WEEKDAY(TODAY())+7))",
-	NextWeek:  "AND(ROUNDDOWN(@,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(@,0)-TODAY()<(15-WEEKDAY(TODAY())))",
-	ThisMonth: "AND(MONTH(@)=MONTH(TODAY()),YEAR(@)=YEAR(TODAY()))",
-	LastMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0-1)),YEAR(@)=YEAR(EDATE(TODAY(),0-1)))",
-	NextMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0+1)),YEAR(@)=YEAR(EDATE(TODAY(),0+1)))",
+	PeriodToday:     "FLOOR(@,1)=TODAY()",
+	PeriodYesterday: "FLOOR(@,1)=TODAY()-1",
+	PeriodTomorrow:  "FLOOR(@,1)=TODAY()+1",
+	PeriodLast7Days: "AND(TODAY()-FLOOR(@,1)<=6,FLOOR(@,1)<=TODAY())",
+	PeriodThisWeek:  "AND(TODAY()-ROUNDDOWN(@,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(@,0)-TODAY()<=7-WEEKDAY(TODAY()))",
+	PeriodLastWeek:  "AND(TODAY()-ROUNDDOWN(@,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(@,0)<(WEEKDAY(TODAY())+7))",
+	PeriodNextWeek:  "AND(ROUNDDOWN(@,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(@,0)-TODAY()<(15-WEEKDAY(TODAY())))",
+	PeriodThisMonth: "AND(MONTH(@)=MONTH(TODAY()),YEAR(@)=YEAR(TODAY()))",
+	PeriodLastMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0-1)),YEAR(@)=YEAR(EDATE(TODAY(),0-1)))",
+	PeriodNextMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0+1)),YEAR(@)=YEAR(EDATE(TODAY(),0+1)))",
 }
 
 // textFormula returns the formula of a rule that looks for text in cell.
@@ -943,7 +983,7 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 	}
 	name := ic.Set
 	if name == "" {
-		name = "3TrafficLights1"
+		name = Icons3TrafficLights1
 	}
 	n := iconSets[name]
 	if n == 0 {

@@ -17,7 +17,8 @@ import (
 // valid.
 type DocumentOptions struct {
 	// OnDiagnostics receives the server's diagnostics for the document,
-	// on the client's dispatch goroutine. Each Diagnostic's Span holds
+	// on the client's dispatch goroutine; with Options.PullDiagnostics it
+	// receives the pulled ones too. Each Diagnostic's Span holds
 	// byte offsets in the text of version: the version the server named,
 	// or else the version last sent to it. ok is false, and the Spans
 	// zero, when that text is no longer kept (Options.MaxHistory); use
@@ -32,6 +33,15 @@ type DocumentOptions struct {
 	//
 	// Experimental: new in 0.4.
 	OnSemanticTokensRefresh func()
+	// OnDiagnosticsRefresh, OnInlayHintRefresh and OnCodeLensRefresh run
+	// on the client's dispatch goroutine when the server says that
+	// diagnostics pulled, inlay hints or code lenses it gave may be out
+	// of date (workspace/diagnostic/refresh, workspace/inlayHint/refresh
+	// and workspace/codeLens/refresh), as OnSemanticTokensRefresh does
+	// for tokens. Ask again.
+	//
+	// Experimental: new in 0.6.
+	OnDiagnosticsRefresh, OnInlayHintRefresh, OnCodeLensRefresh func()
 }
 
 // Document is one open text document whose text is a buffer.Buffer. The
@@ -52,6 +62,9 @@ type Document struct {
 	unwatch func()
 	closed  atomic.Bool
 	none    bool // the server wants no changes (SyncNone)
+
+	diagMu sync.Mutex
+	diag   diagState
 }
 
 // Open opens the document uri, whose text is b, with the server: it sends
@@ -198,6 +211,13 @@ func (d *Document) diagnostics(version int32, ok bool, diags []Diagnostic) {
 		for i := range diags {
 			diags[i].Span = spanOf(t, diags[i].Range)
 		}
+	}
+	if d.c.opt.PullDiagnostics {
+		d.diagMu.Lock()
+		d.diag.pushed = diagSet{has: true, kept: kept, version: version, diags: diags}
+		d.diagMu.Unlock()
+		d.deliverDiagnostics()
+		return
 	}
 	d.opt.OnDiagnostics(version, kept, diags)
 }

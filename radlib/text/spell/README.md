@@ -299,7 +299,7 @@ Language returns the language code of the affix file (LANG), if any.
 func (d *Dictionary) Misspellings(text string) []Misspelling
 ```
 
-Misspellings returns the misspelled words of a text. Words made only of digits and punctuation are skipped, and so are words in a script that no word of the loaded dictionary uses, such as Japanese with an English dictionary; Check still reports those as wrong, and Remove marks them again. Where Japanese, Chinese, Korean, Thai and other letters written without spaces join a word the dictionary can check, only that part is looked at. Add brings no new script in.
+Misspellings returns the misspelled words of a text. Words made only of digits and punctuation are skipped, and so are words in a script that no word of the loaded dictionary uses, such as Japanese with an English dictionary; Check still reports those as wrong, and Remove marks them again. Where Japanese, Chinese, Korean, Thai and other letters written without spaces join a word the dictionary can check, only that part is looked at, and the others only for what Remove forbade. Add brings no new script in.
 
 <details><summary>Example</summary>
 <p>

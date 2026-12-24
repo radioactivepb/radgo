@@ -230,6 +230,47 @@ func TestRandomEffects(t *testing.T) {
 	}
 }
 
+// A canvas that was larger before keeps its texture, and what is in that
+// outside of the canvas doesn't show anywhere.
+func TestSmallerCanvas(t *testing.T) {
+	p := New(open(t), 1<<26)
+	defer p.Close()
+	c := newCanvas(t, p, 100, 100)
+	defer c.Close()
+	if err := c.Resize(300, 260); err != nil {
+		t.Fatal(err)
+	}
+	begin(t, c)
+	c.Clear(gfx.RGB(255, 0, 255))
+	end(t, c)
+	large := c.Texture()
+	if z := large.Size(); z.X <= 300 || z.Y <= 260 {
+		t.Errorf("no room to grow in %v", z)
+	}
+	if err := c.Resize(200, 150); err != nil {
+		t.Fatal(err)
+	}
+	for seed := range uint64(60) {
+		got, want, _ := draw(t, c, seed, 1000, seed%2 > 0)
+		// As in the tests of the same scenes on a canvas of the right size.
+		if n, worst := difference(got, want, 8); n > 30 {
+			t.Errorf("seed %d: %d pixels, %s", seed, n, worst)
+		}
+	}
+	if c.Texture() != large {
+		t.Error("a smaller canvas has got a new texture")
+	}
+	if err := c.Resize(3000, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Resize(200, 150); err != nil {
+		t.Fatal(err)
+	}
+	if z := c.Texture().Size(); z.X*z.Y > 1<<20 {
+		t.Errorf("a small canvas keeps a texture of %v", z)
+	}
+}
+
 // Drawing in clipped parts gives the pixels of drawing it whole.
 func TestDamage(t *testing.T) {
 	const w, h = 160, 120

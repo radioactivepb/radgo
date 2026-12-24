@@ -42,6 +42,7 @@ func (w *Window) Hide() {
 	w.UnlockPointer()
 	w.hidden = true
 	w.hiddenByOwner = false
+	w.setSuspended(false)
 	w.be.hide()
 }
 

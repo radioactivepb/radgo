@@ -13,7 +13,8 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // which queues a ReopenEvent. The class implements no other delegate
 // method, so AppKit keeps its defaults for the rest (terminate: still
 // ends the process; the app does not quit when its last window closes).
-// The object also observes the notifications of an appearance change.
+// The object also observes the notifications of an appearance change, and
+// of a window's occlusion (cocoasuspend_darwin.go).
 
 const (
 	appDelegateClass = "RaduiAppDelegate"
@@ -24,6 +25,7 @@ const (
 var appDelegateMethods = []darwin.Method{
 	{Sel: selReopen, Types: "B@:@B"}, // BOOL (NSApplication *, BOOL), as dnd_darwin.go spells BOOL
 	{Sel: selLook, Types: "v@:@"},    // void (NSNotification *)
+	{Sel: selOcclusion, Types: "v@:@"},
 }
 
 // appDelegate is NSApp's delegate while the backend runs. NSApp is one
@@ -57,6 +59,7 @@ func (b *cocoaBackend) setAppDelegate() {
 	d.remove = darwin.HandleRecorded(func(c darwin.Call) bool { return b.takeAppCall(c) })
 	b.nsapp.Send("setDelegate:", d.obj)
 	b.observeLook()
+	b.observeOcclusion() // cocoasuspend_darwin.go
 }
 
 // observeLook has the delegate told when the user changes light and dark,

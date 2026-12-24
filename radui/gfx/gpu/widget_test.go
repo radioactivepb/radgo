@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build (linux && (amd64 || arm64)) || windows
 
 package gpu
 
@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -297,12 +298,16 @@ func (p *pair) compare(name string) {
 	if grey > want.W*want.H/8 {
 		p.t.Errorf("%s: %d pixels of %d differ as grey does from LCD text", name, grey, want.W*want.H)
 	}
-	if n <= p.allow {
+	allow := p.allow
+	if runtime.GOOS != "linux" {
+		allow += 3 // their shader compilers round sums in another order
+	}
+	if n <= allow {
 		return
 	}
 	i := at.Y*want.Stride + 4*at.X
 	p.t.Errorf("%s: %d pixels differ by more than 2, at most %d may; %v is %v on the card, %v on the CPU",
-		name, n, p.allow, at, got.Pix[at.Y*got.Stride+4*at.X:][:4], want.Pix[i:i+4])
+		name, n, allow, at, got.Pix[at.Y*got.Stride+4*at.X:][:4], want.Pix[i:i+4])
 	if dir := os.Getenv("RADUI_SNAP"); dir != "" {
 		for suffix, s := range map[string]*gfx.Surface{"card": got, "cpu": want} {
 			file := strings.ReplaceAll(fmt.Sprintf("%s-%s-%s.png", p.t.Name(), name, suffix), "/", "_")

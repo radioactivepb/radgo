@@ -82,6 +82,7 @@ type buffer struct {
 	serial      uint32
 	maxOps      int
 	maxLen      int
+	overLen     int // the length that went past maxLen; 0 when none did
 	successful  bool
 	randomState uint32
 
@@ -202,6 +203,7 @@ func (b *buffer) copyGlyph() {
 func (b *buffer) checkLen() {
 	if len(b.out) > b.maxLen {
 		b.successful = false
+		b.overLen = max(b.overLen, len(b.out))
 	}
 }
 

@@ -182,6 +182,11 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	// An OnMove of the embedded List may set the items in yet another
 	// order (SetItems): the moved items are selected where they are then.
 	l.List.followHook = func(rows []int, start int) func() (int, bool) {
+		if l.List.OnMove == nil {
+			// Nothing runs that could set them. Comparing anyway would
+			// panic on items such as slices in a ListOf[any].
+			return nil
+		}
 		was := slices.Clone(l.items) // moveHook has moved them
 		return func() (int, bool) {
 			if slices.Equal(l.items, was) {

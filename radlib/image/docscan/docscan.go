@@ -86,6 +86,18 @@ type Options struct {
 	// or negative means 4; set NoDespeckle to keep every speck.
 	Despeckle   int
 	NoDespeckle bool
+
+	// Unbend also straightens folds and curl in the paper, which removing
+	// the perspective, one plane for the whole sheet, leaves in. The
+	// paper's edges and the long lines near horizontal and vertical show
+	// how it bends. It is corrected only where the edges themselves are
+	// seen to be bent, against a darker desk, and the lines agree, so that
+	// what is drawn curved on flat paper stays so; Result.Unbent and
+	// Result.LooksBent tell what came of it. Where nothing is corrected,
+	// the images are the same as without Unbend. With NoPage, or when no
+	// page is found, there are no edges to go by and nothing is corrected.
+	// FocalLength35mm, or its default, places the camera over the sheet.
+	Unbend bool
 }
 
 // Result is the cleaned-up document.
@@ -114,16 +126,39 @@ type Result struct {
 	// coordinates (y down, so positive is clockwise on screen).
 	Skew float64
 	// Homography maps an output pixel (x, y, 1) to input pixel
-	// coordinates (row-major 3x3, divide by the third component).
+	// coordinates (row-major 3x3, divide by the third component). It
+	// takes the sheet as one plane: where Unbent is set only ToInput
+	// gives the true place.
 	Homography [9]float64
 	// StrokeWidth is the typical width of ink lines, in output pixels.
 	// It is measured along rows and columns, so lines running at 45
 	// degrees read about √2 times their perpendicular width.
 	StrokeWidth float64
+
+	// Unbent reports that Options.Unbend found the paper folded or curled
+	// and straightened it: Gray, Ink and StrokeWidth are of the
+	// straightened sheet. Long lines drawn slightly curved (by about a
+	// millimetre on an 11x17 inch sheet) can have become straight too.
+	Unbent bool
+	// LooksBent reports that with Options.Unbend the paper looked folded or
+	// curled, but could not be straightened for certain, so it was left as
+	// it is. Unbent and LooksBent are never both set.
+	LooksBent bool
+
+	bend *bend // nil for none
 }
 
-// ToInput maps an output position to the input image.
-func (r *Result) ToInput(p Point) Point { return applyH(r.Homography, p) }
+// ToInput maps an output position to the input image. Where Unbent is set
+// that takes in the straightening, which Homography does not. A Result that
+// Process did not make has none, and ToInput then goes by Homography alone.
+// Safe for concurrent use as long as nothing writes to r.
+func (r *Result) ToInput(p Point) Point {
+	if r.bend != nil {
+		dx, dy := r.bend.shift(p)
+		p = Point{p.X + dx, p.Y + dy}
+	}
+	return applyH(r.Homography, p)
+}
 
 // Process cleans up a photo or scan of a document. It returns
 // ErrTooLarge or ErrEmpty for unusable images and an error for a nil
@@ -184,12 +219,12 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	top, bottom := dist(quad[0], quad[1]), dist(quad[3], quad[2])
 	left, right := dist(quad[0], quad[3]), dist(quad[1], quad[2])
 	aspect := (top + bottom) / (left + right)
+	f35 := o.FocalLength35mm
+	if !(f35 > 0) || !finite(f35) {
+		f35 = DefaultFocalLength35mm
+	}
+	focal := focalPixels(f35, float64(w), float64(h))
 	if res.PageFound {
-		f35 := o.FocalLength35mm
-		if !(f35 > 0) || !finite(f35) {
-			f35 = DefaultFocalLength35mm
-		}
-		focal := focalPixels(f35, float64(w), float64(h))
 		if a := estimateAspect(quad, float64(w), float64(h), focal); a > 0 {
 			res.MeasuredAspect = a
 			aspect = a
@@ -228,18 +263,33 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	}
 	// Output pixel -> src pixel -> input pixel.
 	res.Homography = mulH([9]float64{1, 0, org.X, 0, 1, org.Y, 0, 0, 1}, H)
-	g := warp(src, ow, oh, H)
-	res.Gray = flatten(g)
-	res.Ink = binarize(res.Gray, o.Threshold)
+	res.clean(warp(src, ow, oh, H), &o)
+	if o.Unbend && res.PageFound {
+		b, seen := unbend(src, quad, H, res.Gray, res.Ink, res.StrokeWidth, focal)
+		if b != nil {
+			res.bend, res.Unbent = b, true
+			res.Gray, res.Ink = nil, nil // not held while the new ones are made
+			res.clean(b.warp(src, ow, oh, H), &o)
+		} else {
+			res.LooksBent = seen
+		}
+	}
+	return res, nil
+}
+
+// clean sets Gray, Ink and StrokeWidth from g, the sheet cut out of the
+// photo and laid flat.
+func (r *Result) clean(g *image.Gray, o *Options) {
+	r.Gray = flatten(g)
+	r.Ink = binarize(r.Gray, o.Threshold)
 	if !o.NoDespeckle {
 		n := o.Despeckle
 		if n <= 0 {
 			n = 4
 		}
-		despeckle(res.Ink, n)
+		despeckle(r.Ink, n)
 	}
-	res.StrokeWidth = strokeWidth(res.Ink)
-	return res, nil
+	r.StrokeWidth = strokeWidth(r.Ink)
 }
 
 // outputSize returns the output width and height for a sheet of the

@@ -283,29 +283,58 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 		// The first picture can be smaller than the whole.
 		canvas = image.Rect(0, 0, cfg.Width, cfg.Height)
 	case bytes.HasPrefix(raw, []byte("II*\x00")), bytes.HasPrefix(raw, []byte("MM\x00*")):
-		d := tiff.Decoder{MaxPixels: int(limit / 4)}
-		f, err := d.Open(bytes.NewReader(raw), int64(len(raw)))
-		if err != nil {
-			return nil, err
-		}
-		if len(f.Pages) == 0 || f.Pages[0].Compression != tiff.CompressionNone || f.Pages[0].BitsPerSample > 8 {
-			return nil, errNoPicture
-		}
-		page := &f.Pages[0]
-		if !fits(page.Width, page.Height) {
-			return nil, errImageTooLarge
-		}
-		s.addWork(int64(page.Width)*int64(page.Height)*8 + int64(len(raw)))
-		if img, err = f.Decode(0); err != nil {
+		var err error
+		if img, err = s.decodeTIFF(raw, limit); err != nil {
 			return nil, err
 		}
 		canvas = img.Bounds()
 	default:
 		return nil, errNoPicture
 	}
+	if pix, ok := img.(*image.RGBA); ok && pix.Rect == canvas {
+		return turnRGBA(pix, turn), nil
+	}
 	pix := image.NewRGBA(image.Rect(0, 0, canvas.Dx(), canvas.Dy()))
 	draw.Draw(pix, pix.Rect, img, canvas.Min, draw.Src)
 	return turnRGBA(pix, turn), nil
+}
+
+// maxTIFFPages is how many pages a TIFF can have here. Only the first is
+// shown, but all are looked at, and they can lie over each other in the file.
+const maxTIFFPages = 16
+
+// decodeTIFF decodes the first page of a TIFF without compression.
+func (s *Screen) decodeTIFF(raw []byte, limit int64) (image.Image, error) {
+	size := int64(len(raw))
+	if !s.chargeWork(2 * maxTIFFPages * min(size, 64<<10)) {
+		return nil, errImageBusy
+	}
+	d := tiff.Decoder{MaxPixels: int(limit / 4), MaxPages: maxTIFFPages}
+	f, err := d.Open(bytes.NewReader(raw), size)
+	if err != nil {
+		return nil, err
+	}
+	p := &f.Pages[0]
+	if p.Compression != tiff.CompressionNone || p.BitsPerSample > 8 || p.SamplesPerPixel > 4 {
+		return nil, errNoPicture
+	}
+	// Whole tiles are decoded, however little of them is in the picture.
+	// Their sides are multiples of 16, so only the last ones need go past it.
+	if p.Width > maxImageSide || p.Height > maxImageSide ||
+		p.TileWidth > (p.Width+15)/16*16 || p.TileHeight > (p.Height+15)/16*16 {
+		return nil, errImageTooLarge
+	}
+	across, down := (p.Width+p.TileWidth-1)/p.TileWidth, (p.Height+p.TileHeight-1)/p.TileHeight
+	tile := (int64(p.TileWidth)*int64(p.SamplesPerPixel*p.BitsPerSample) + 7) / 8 * int64(p.TileHeight)
+	pixels := int64(p.Width) * int64(p.Height)
+	// A tile, the bytes it is read from, the picture, and that as RGBA.
+	if pixels*4 > limit || tile+min(2*tile, size)+pixels*8 > 4*limit+64<<10 {
+		return nil, errImageTooLarge
+	}
+	if !s.chargeWork(int64(across)*int64(down)*(tile+1<<10) + pixels*8) {
+		return nil, errImageBusy
+	}
+	return f.Decode(0)
 }
 
 // turnRGBA returns pix as the EXIF orientation o says to show it.

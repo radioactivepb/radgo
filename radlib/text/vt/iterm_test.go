@@ -433,7 +433,7 @@ func TestItermJPEGTime(t *testing.T) {
 		if tt.show == 0 {
 			limit = 3 * time.Second
 		}
-		if n := len(s.Images(0)); n != tt.show || d > limit {
+		if n := len(s.Images(0)); n != tt.show || d > Slowly(limit) {
 			t.Errorf("%s: %d images in %v", tt.name, n, d)
 		}
 	}
@@ -492,6 +492,161 @@ func TestItermJPEGTail(t *testing.T) {
 		if c := measureJPEG(data); c.scans != 3 || c.progressive != (name == "progressive") {
 			t.Errorf("%s: %+v", name, c)
 		}
+	}
+}
+
+// rawTIFF is a TIFF without compression whose strips or tiles all have the
+// same bytes.
+type rawTIFF struct {
+	w, h, samples, bits, photometric, predictor, planar int
+	tileW, tileH                                        int // strips of tileH rows if tileW is 0
+}
+
+// encode returns the file. Each strip or tile has the same n bytes; what is
+// missing of it is 0.
+func (o rawTIFF) encode(n int) []byte {
+	data := make([]byte, n)
+	le := binary.LittleEndian
+	tileW, off, tag, sizes := o.tileW, 324, [][2]int{{322, o.tileW}, {323, o.tileH}}, 325
+	if tileW == 0 {
+		tileW, off, tag, sizes = o.w, 273, [][2]int{{278, o.tileH}}, 279
+	}
+	n = ((o.w + tileW - 1) / tileW) * ((o.h + o.tileH - 1) / o.tileH)
+	if o.planar == 2 {
+		n *= o.samples
+	}
+	const at = 8 + 2 + 12*13 + 4
+	out := append([]byte("II*\x00"), 8, 0, 0, 0)
+	tags := append([][2]int{{256, o.w}, {257, o.h}, {258, o.bits}, {259, 1}, {262, o.photometric}, {277, o.samples},
+		{284, o.planar}, {317, o.predictor}, {338, 2}}, tag...)
+	out = le.AppendUint16(out, 13)
+	add := func(tag, typ, n, v int) {
+		out = le.AppendUint16(le.AppendUint16(out, uint16(tag)), uint16(typ))
+		out = le.AppendUint32(le.AppendUint32(out, uint32(n)), uint32(v))
+	}
+	for _, t := range tags {
+		add(t[0], 4, 1, t[1])
+	}
+	first, second := at, at+4*n
+	if n == 1 {
+		first, second = at+8, len(data)
+	}
+	add(off, 4, n, first)
+	add(sizes, 4, n, second)
+	for len(out) < at-4 {
+		add(60000, 4, 1, 0)
+	}
+	out = le.AppendUint32(out, 0)
+	for range n {
+		out = le.AppendUint32(out, uint32(at+8*n))
+	}
+	for range n {
+		out = le.AppendUint32(out, uint32(len(data)))
+	}
+	return append(out, data...)
+}
+
+// overlappingTIFF has 1024 directories of 4096 entries in 61 KB: each starts
+// one entry after the one before.
+func overlappingTIFF() []byte {
+	le := binary.LittleEndian
+	const n, dirs = 4096, 1024
+	out := append([]byte("II*\x00"), 8, 0, 0, 0)
+	out = le.AppendUint16(out, n)
+	add := func(tag uint32, v uint32) { // of the type LONG
+		out = le.AppendUint32(le.AppendUint32(le.AppendUint32(out, tag|4<<16), 1), v)
+	}
+	for range dirs {
+		add(60000, n<<16) // the count of the next directory
+	}
+	for _, t := range [][2]uint32{{256, 1}, {257, 1}, {258, 8}, {262, 1}, {273, 8}, {279, 1}} {
+		add(t[0], t[1])
+	}
+	for i := range n - 6 {
+		if j := dirs + 6 + i - n; j < 0 {
+			add(60000, 0)
+		} else { // where the directory after j is, or 0 at the end
+			next := uint32(8 + 12*(j+1))
+			if j == dirs-1 {
+				next = 0
+			}
+			out = append(le.AppendUint32(out, next), 0, 0, 0, 0, 0, 0, 0, 0)
+		}
+	}
+	return append(out, 0, 0, 0, 0)
+}
+
+// A few bytes of TIFF can ask for a lot of work: tiles much larger than the
+// picture, samples that are not shown, many directories in the same bytes.
+func TestItermTIFFTime(t *testing.T) {
+	huge := rawTIFF{w: 8, h: 1, samples: 16, bits: 8, photometric: 1, predictor: 2, planar: 1, tileW: 1, tileH: 8388608}
+	four := huge
+	four.samples = 4
+	samples := rawTIFF{w: 4096, h: 4096, samples: 16, bits: 8, photometric: 1, predictor: 2, planar: 1, tileH: 1}
+	most := rawTIFF{w: 4096, h: 4000, samples: 4, bits: 8, photometric: 2, predictor: 2, planar: 1, tileH: 4000}
+	for _, tt := range []struct {
+		name string
+		data []byte
+		n    int
+		show bool
+	}{
+		{"huge tiles, 16 samples", huge.encode(1), 100, false},
+		{"huge tiles", four.encode(1), 100, false},
+		{"16 samples", samples.encode(1), 100, false},
+		{"directories", overlappingTIFF(), 20, false},
+		{"most work", most.encode(4096 * 4000 * 4), 1, true},
+		{"most work with shared strips", rawTIFF{w: 4096, h: 4096, samples: 4, bits: 8, photometric: 2, predictor: 2, planar: 1, tileH: 16}.encode(4096 * 4 * 16), 20, true},
+	} {
+		s := itermScreen(nil)
+		in := []byte(strings.Repeat(itermSeq("inline=1", tt.data), tt.n))
+		start := time.Now()
+		s.Write(in)
+		d := time.Since(start)
+		t.Logf("%s: %d KB, %v", tt.name, len(in)>>10, d)
+		limit := time.Second
+		if tt.show {
+			limit = 10 * time.Second
+		}
+		if shown := len(s.Images(0)) > 0; shown != tt.show || d > Slowly(limit) {
+			t.Errorf("%s: shown %v in %v", tt.name, shown, d)
+		}
+	}
+}
+
+// Decoding a TIFF takes at most four times the limit too.
+func TestItermTIFFMemory(t *testing.T) {
+	const limit = 4 << 20
+	shown := 0
+	for _, side := range []int{300, 1000, 1024} {
+		for _, samples := range []int{1, 3, 4, 16} {
+			for _, planar := range []int{1, 2} {
+				for _, tiles := range []int{0, 16, 512, 1024} {
+					o := rawTIFF{w: side, h: side, samples: samples, bits: 8, photometric: 1, predictor: 2, planar: planar, tileW: tiles, tileH: max(tiles, side)}
+					if samples > 1 && samples < 16 {
+						o.photometric = 2
+					}
+					w := tiles
+					if w == 0 {
+						w = side
+					}
+					data := o.encode(w * o.tileH * samples / []int{1, samples}[planar-1])
+					s := itermScreen(&Options{MaxImageBytes: limit})
+					var a, b runtime.MemStats
+					runtime.ReadMemStats(&a)
+					pix, _ := s.decodePicture(data)
+					runtime.ReadMemStats(&b)
+					if pix != nil {
+						shown++
+					}
+					if n := b.TotalAlloc - a.TotalAlloc; n > 4*limit+512<<10 {
+						t.Errorf("%+v: %d KB", o, n>>10)
+					}
+				}
+			}
+		}
+	}
+	if shown < 40 {
+		t.Errorf("only %d of 96 shown", shown)
 	}
 }
 

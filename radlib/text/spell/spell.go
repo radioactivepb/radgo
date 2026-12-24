@@ -187,6 +187,7 @@ func (d *Dictionary) addRuntime(word string, flags []flag, withFlags bool) bool 
 	wcl := d.cs.clen(w)
 	d.addWord(w, wcl, flags, "", false, captype)
 	d.addHiddenCapitalized(w, wcl, flags, "", captype)
+	d.noteScripts(word)
 	return true
 }
 
@@ -278,11 +279,14 @@ func (d *Dictionary) Words(text string, yield func(word string, start int) bool)
 }
 
 // Misspellings returns the misspelled words of a text. Words made only
-// of digits and punctuation are skipped.
+// of digits and punctuation are skipped, and so are words in a script
+// that no word of the dictionary uses, such as Japanese with an English
+// dictionary; Check still reports those as wrong. A word added with Add
+// brings its script in.
 func (d *Dictionary) Misspellings(text string) []Misspelling {
 	var out []Misspelling
 	d.Words(text, func(w string, start int) bool {
-		if strings.IndexFunc(w, unicode.IsLetter) >= 0 && !d.Check(w) {
+		if strings.IndexFunc(w, unicode.IsLetter) >= 0 && !d.Check(w) && !d.foreign(w) {
 			out = append(out, Misspelling{Start: start, End: start + len(w), Word: w})
 		}
 		return true

@@ -928,10 +928,25 @@ func (l *List) Access(c *AccessContext) {
 	}, l.accessHook)
 }
 
+// accMaxMore is the most rows out of view, on each side, that a tree has
+// nodes for (Root.accMore).
+const accMaxMore = 100
+
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
+	from, to := first, last // the rows in view
+	if c.root.accMore && l.Row == nil {
+		// A page more on each side, for a screen reader's cursor to go
+		// on to.
+		page := min(last-first, accMaxMore)
+		first, last = max(first-page, 0), min(last+page, l.count)
+	}
+	key := func(i int) int { return i }
+	if l.accKeys != nil {
+		key = l.accKeys()
+	}
 	sticky, sr := l.stickyRow()
-	var cells func(int, *a11y.Node, gfx.Rect)
+	var cells func(i, key int, n *a11y.Node, box gfx.Rect)
 	// Rows made of widgets already have their content in the tree.
 	if t := l.table; t != nil && l.Row == nil && c.root.accCells {
 		cells = t.accessCells(c)
@@ -942,9 +957,17 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		if i == sticky {
 			b = sr
 		}
-		n := c.Virtual(i, b)
+		k := key(i)
+		n := c.Virtual(k, b)
 		n.Role = role
 		n.Name = name(i)
+		n.Row, n.Rows = i+1, l.count
+		if i < from || i >= to {
+			n.States |= a11y.Offscreen
+		}
+		if i == l.cursor {
+			c.FocusVirtual(k)
+		}
 		if l.IsSectionHeader(i) {
 			n.Role = a11y.RoleHeading
 			n.Level = 2
@@ -959,15 +982,13 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			more(i, n)
 		}
 		if cells != nil {
-			cells(i, n, b)
+			cells(i, k, n, b)
 		}
 	}
 	if sticky >= 0 && (sticky < first || sticky >= last) {
-		n := c.Virtual(sticky, sr)
+		n := c.Virtual(key(sticky), sr)
 		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
-	}
-	if l.cursor >= first && l.cursor < last {
-		c.FocusVirtual(l.cursor)
+		n.Row, n.Rows = sticky+1, l.count
 	}
 }
 
@@ -1031,11 +1052,78 @@ func (t *Tree[N]) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
-	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
-		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
+	i := key
+	if key >= 0 {
+		i = t.accRow(key)
+	}
+	if i >= 0 && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
+		t.SetExpanded(t.flat[i].node, r.Action == a11y.Expand)
 		return true
 	}
-	return t.List.AccessRequest(key, r)
+	return t.List.AccessRequest(i, r)
+}
+
+// treeAccKeys numbers the rows of a tree for assistive technologies by
+// their nodes, so that a row stays the same one when another above it
+// opens or closes (#249). As with a table's cells, a number is given out
+// when a row comes into the tree, kept while it stays there, and not used
+// again.
+type treeAccKeys[N comparable] struct {
+	next int
+	keys map[treeAccRow[N]]int
+	at   map[int]treeAccPlace[N]
+}
+
+// treeAccRow is a row: its node, and which one of the rows of that node it
+// is, should Children put a node in more than one place.
+type treeAccRow[N comparable] struct {
+	node N
+	nth  int
+}
+
+// treeAccPlace is where a row was in the last walk.
+type treeAccPlace[N comparable] struct {
+	node N
+	row  int
+}
+
+func (k *treeAccKeys[N]) walk(flat []treeRow[N]) func(i int) int {
+	old := k.keys
+	k.keys, k.at = map[treeAccRow[N]]int{}, map[int]treeAccPlace[N]{}
+	return func(i int) int {
+		if i >= len(flat) {
+			return -2 - i // the rows changed under the list
+		}
+		row := treeAccRow[N]{node: flat[i].node}
+		for {
+			if _, dup := k.keys[row]; !dup {
+				break
+			}
+			row.nth++
+		}
+		key, ok := old[row]
+		if !ok {
+			if k.next >= math.MaxInt32 {
+				k.next = 0 // after two billion rows
+			}
+			key = k.next
+			k.next++
+		}
+		k.keys[row], k.at[key] = key, treeAccPlace[N]{row.node, i}
+		return key
+	}
+}
+
+// row returns the row key is for, or -1.
+func (k *treeAccKeys[N]) row(flat []treeRow[N], key int) int {
+	want, ok := k.at[key]
+	if !ok {
+		return -1
+	}
+	if want.row < len(flat) && flat[want.row].node == want.node {
+		return want.row
+	}
+	return slices.IndexFunc(flat, func(r treeRow[N]) bool { return r.node == want.node })
 }
 
 // Access describes the Tabs to assistive technology (Accessible).

@@ -10,10 +10,12 @@
 //
 // # Where it works
 //
-// On Linux with Wayland, on 64-bit x86 and Arm, with a driver for Vulkan
-// 1.3. Elsewhere, and when anything goes wrong, windows are drawn by the
-// CPU renderer as without this package, so an app needs no fallback of its
-// own. [window.Window.RendererInfo] says which one draws and why. Setting
+// On Windows, with a card for Direct3D 11 (feature level 11.0, which cards
+// have had since about 2010). On Linux with Wayland, on 64-bit x86 and Arm,
+// with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong,
+// windows are drawn by the CPU renderer as without this package, so an app
+// needs no fallback of its own. It draws menus and other popups on Windows
+// too. [window.Window.RendererInfo] says which one draws and why. Setting
 // the environment variable RADUI_GPU to off, no, false or 0 turns the
 // package off.
 //
@@ -27,23 +29,30 @@
 //
 // # What it needs
 //
-// Nothing is linked in or shipped with the app, which remains one static
-// file. The system's Vulkan driver is written in C and runs in a process of
+// Nothing is linked in or shipped with the app, which remains one file.
+//
+// On Windows the package calls Direct3D, a part of the system, inside the
+// app. If the driver stops or is updated, the window goes on with the CPU
+// renderer. A driver that crashes the process takes the app along, as it
+// does with every app that draws with the card.
+//
+// On Linux the system's Vulkan driver is written in C and runs in a process of
 // its own, a helper of a few hundred bytes of machine code that the app
 // starts through the system's program loader. The two share memory. If a
 // driver crashes, the helper dies and the window goes on with the CPU
-// renderer. After some seconds it goes back to the card by itself, unless
-// that is lost again and again in a short time. The helper ends when the
-// last window closes, or with the app. It protects from drivers that crash
-// or hang, not from hostile ones: it runs with the rights of the user, as
-// the app does.
+// renderer. The helper ends when the last window closes, or with the app.
+// It protects from drivers that crash or hang, not from hostile ones: it
+// runs with the rights of the user, as the app does.
+//
+// A window that lost the card goes back to it by itself after some seconds,
+// unless that happens again and again in a short time.
 //
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.
 //
 // # Status
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.5, on Windows in 0.6.
 package gpu
 
 import (

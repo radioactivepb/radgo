@@ -50,3 +50,52 @@ var settableMethod = sync.OnceValue(func() []axMethod {
 	}
 	return []axMethod{{allowed, boolType + "@::", cb}}
 })
+
+// actionMethods makes, once, the methods that offer an element's actions
+// by name, for elements with axReveal: NSAccessibility derives the actions
+// an element offers from the accessibilityPerform methods it has, and
+// knows none for AXScrollToVisible.
+var actionMethods = sync.OnceValue(func() []axMethod {
+	perform, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		self := darwin.ID(a.Ints[0])
+		v, ok := axSettables.Load(self)
+		if !ok {
+			return // released
+		}
+		// Sending these only records them, on any thread.
+		name, mask := darwin.ID(a.Ints[2]).GoString(), v.(settable).mask
+		if name == revealAction && mask&axReveal != 0 {
+			self.Send(revealSel)
+		}
+		for _, act := range axActions {
+			if name == act.name && mask&act.bit != 0 {
+				self.Send(act.sel)
+			}
+		}
+	})
+	if err != nil {
+		return nil // no AXScrollToVisible
+	}
+	names, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		out := darwin.Class("NSMutableArray").Send("array")
+		if v, ok := axSettables.Load(darwin.ID(a.Ints[0])); ok {
+			for _, act := range axActions {
+				if v.(settable).mask&act.bit != 0 {
+					out.Send("addObject:", darwin.String(act.name))
+				}
+			}
+			out.Send("addObject:", darwin.String(revealAction))
+		}
+		a.R0 = uintptr(axReturned.keep(out.Retain()))
+	})
+	if err != nil {
+		return nil
+	}
+	return []axMethod{{"accessibilityActionNames", "@@:", names}, {"accessibilityPerformAction:", "v@:@", perform}}
+})
+
+const revealAction = "AXScrollToVisible"

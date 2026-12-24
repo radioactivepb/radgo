@@ -399,7 +399,7 @@ func truncUTF8(s string, n int) string {
 func removeRun(dir, id string) error {
 	var first error
 	for _, ext := range []string{crashExt, newExt, ".log0", ".log1"} {
-		if err := os.Remove(filepath.Join(dir, id+ext)); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
+		if err := removeFile(filepath.Join(dir, id+ext)); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
 			first = err
 		}
 	}

@@ -92,8 +92,8 @@ type Document struct {
 	w     *pdf.Writer
 	fonts map[*text.Font]*pdf.Font
 	bad   map[*text.Font]bool // not embeddable: drawn the usual way
-	// paths are the fonts doc/pdf cannot embed yet (CFF2 outlines, a
-	// variable font's instance) but whose glyphs DrawGlyphs draws as
+	// paths are the fonts doc/pdf cannot embed yet (CFF2 outlines)
+	// but whose glyphs DrawGlyphs draws as
 	// paths under invisible text in blank (#320).
 	paths  map[*text.Font]bool
 	blank  *pdf.Font // blankSfnt, once embedded; see textFont
@@ -148,7 +148,7 @@ func (d *Document) font(f *text.Font) *pdf.Font {
 	pf, err := d.w.AddFont(f.Sfnt())
 	if err != nil {
 		// doc/pdf cannot subset CFF2 outlines, such as Fedora's Noto
-		// Sans CJK, or write a variable font's instance; it says so with
+		// Sans CJK; it says so with
 		// errors.ErrUnsupported. Their outlines are drawn as paths
 		// instead, and their text kept (#320). Other refusals (a license
 		// that forbids embedding) keep the bitmaps with no text.

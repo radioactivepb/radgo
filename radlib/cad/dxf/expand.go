@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
+	"git.radon.win/radon/radgo/radlib/cad/internal/ocs"
 )
 
 // expansion collects blocks and entities for ReadOptions.Expand. Nothing
@@ -312,7 +313,7 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 			break
 		}
 	}
-	tilted := !ok || o.kind == ocsTilted
+	tilted := !ok || o.Tilted()
 	switch kind {
 	case "INSERT", "ACAD_TABLE":
 		if tilted {
@@ -332,10 +333,7 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 		if v, ok := f[42]; ok {
 			sy = v
 		}
-		s, c := expand.Sincos(f[50])
-		in.M = frame(o.vec(c*sx, s*sx), o.vec(-s*sy, c*sy), o.pt(f[10], f[20], f[30]))
-		// The steps turn with the insert, but are not scaled.
-		in.Col, in.Row = o.vec(c*f[44], s*f[44]), o.vec(-s*f[45], c*f[45])
+		in.M, in.Col, in.Row = o.Insert(f[10], f[20], f[30], sx, sy, f[50], f[44], f[45])
 		in.Cols, in.Rows = count(f[70]), count(f[71])
 	case "ACAD_TABLE":
 		f, err := p.fields(rec, 10, 20, 30, 11, 21)
@@ -346,9 +344,9 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 		if l := x.Len(); l > 0 {
 			x = x.Scale(1 / l)
 		} else {
-			x = o.vec(1, 0)
+			x = o.Vec(1, 0)
 		}
-		in.M = frame(x, across(x, &o), o.pt(f[10], f[20], f[30]))
+		in.M = o.Frame(x, o.Point(f[10], f[20], f[30]))
 	default:
 		// The block of a dimension is in world coordinates, but for a copy
 		// that was moved by group 12.
@@ -356,7 +354,7 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 		if err != nil {
 			return nil, err
 		}
-		in.M = expand.Translate(o.pt(f[12], f[22], f[32]))
+		in.M = expand.Translate(o.Point(f[12], f[22], f[32]))
 	}
 	return in, nil
 }
@@ -367,20 +365,6 @@ func count(f float64) int {
 		return 1
 	}
 	return int(min(f, math.MaxInt32))
-}
-
-// frame is the matrix that takes the axes to x and y and the origin to o.
-func frame(x, y, o drawing.Point) expand.Matrix {
-	return expand.Matrix{A: x.X, B: x.Y, C: y.X, D: y.Y, E: o.X, F: o.Y}
-}
-
-// across returns the y axis that goes with the world direction x in the
-// plane of o, which is not tilted.
-func across(x drawing.Point, o *ocs) drawing.Point {
-	if o.kind == ocsMirror {
-		return drawing.Point{X: x.Y, Y: -x.X}
-	}
-	return drawing.Point{X: -x.Y, Y: x.X}
 }
 
 // attribute reads an ATTRIB or ATTDEF. shows is false for one that CAD
@@ -444,7 +428,7 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 		}
 	}
 	o, ok, err := p.extrusion(rec)
-	if err != nil || !ok || o.kind == ocsTilted {
+	if err != nil || !ok || o.Tilted() {
 		return nil, err
 	}
 	f, err := p.fields(rec, 10, 20, 40, 41, 43, 44, 71, 73)
@@ -452,7 +436,7 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 		return nil, err
 	}
 	t := &expand.MText{Style: st, Height: f[40], Width: f[41], Attach: int(f[71]), Spacing: f[44], Exact: f[73] == 2, Drawn: f[43]}
-	x := o.vec(1, 0)
+	x := o.Vec(1, 0)
 	var raw strings.Builder
 	var dir [3]float64
 	for _, g := range rec {
@@ -471,11 +455,11 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 			}
 			if g.code == 50 {
 				s, c := expand.Sincos(v)
-				x, dir = o.vec(c, s), [3]float64{}
+				x, dir = o.Vec(c, s), [3]float64{}
 				continue
 			}
 			dir[g.code/10-1] = v
-			if u, ok := unit3(dir); ok {
+			if u, ok := ocs.Unit(dir); ok {
 				x = drawing.Point{X: u[0], Y: u[1]}
 			}
 		}
@@ -483,7 +467,7 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 	if l := x.Len(); math.Abs(l-1) > 1e-6 {
 		return nil, nil // the lines go up or down
 	}
-	t.M = frame(x, across(x, &o), drawing.Point{X: f[10], Y: f[20]})
+	t.M = o.Frame(x, drawing.Point{X: f[10], Y: f[20]})
 	t.Value = controlCodes(p.decode(raw.String()))
 	if inner != nil {
 		f, err := p.fields(inner, 43, 71, 72)
@@ -540,7 +524,7 @@ func (p *parser) solid(st drawing.Style, rec []pair) (*drawing.Hatch, error) {
 	}
 	var loop []drawing.Vertex
 	for _, c := range corners {
-		loop = append(loop, drawing.Vertex{P: o.pt(f[c], f[c+10], f[c+20])})
+		loop = append(loop, drawing.Vertex{P: o.Point(f[c], f[c+10], f[c+20])})
 	}
 	return &drawing.Hatch{Style: st, Loops: [][]drawing.Vertex{loop}}, nil
 }
@@ -570,7 +554,7 @@ type oldPolyline struct {
 	hidden   bool // the vertices are read and dropped
 	b        *expand.Block
 	pl       *drawing.Polyline
-	o        ocs
+	o        ocs.System
 	z        float64
 	flat     bool       // two-dimensional
 	w        [2]float64 // the widths of vertices that have none
@@ -644,7 +628,7 @@ func (p *parser) endPolyline() error {
 	if !l.tapered {
 		l.pl.LineWidth = max(l.first, 0)
 	}
-	if len(l.pl.Vertices) < 2 || (l.flat && !l.o.vertices(l.pl.Vertices, l.z)) {
+	if len(l.pl.Vertices) < 2 || (l.flat && !l.o.Vertices(l.pl.Vertices, l.z)) {
 		return p.keep(l.b, "POLYLINE", nil)
 	}
 	return p.keep(l.b, "POLYLINE", []expand.Item{{Entity: l.pl}})
@@ -693,98 +677,12 @@ func (p *parser) edges(rec []pair) ([]drawing.Vertex, int, error) {
 		case "1":
 			paths = append(paths, []drawing.Vertex{{P: at}, {P: drawing.Point{X: f[11], Y: f[21]}}})
 		case "2":
-			paths = append(paths, arcEdge(at, f[40], f[50], f[51], f[73] != 0))
+			paths = append(paths, expand.ArcEdge(at, f[40], f[50], f[51], f[73] != 0))
 		default:
 			return nil, n, nil
 		}
 	}
-	return join(paths), n, nil
-}
-
-// arcEdge returns a circular edge. The angles of a clockwise one are
-// measured clockwise.
-func arcEdge(c drawing.Point, r, start, end float64, ccw bool) []drawing.Vertex {
-	sweep := end - start
-	if sweep < 0 {
-		sweep = math.Mod(sweep, 360) + 360
-	}
-	sweep = min(sweep, 360)
-	sign := 1.0
-	if !ccw {
-		sign = -1
-	}
-	n := int(math.Ceil(sweep / 180))
-	var vs []drawing.Vertex
-	for i := 0; i <= n; i++ {
-		v := drawing.Vertex{}
-		s, k := expand.Sincos(sign * (start + sweep*float64(i)/float64(max(n, 1))))
-		v.P = drawing.Point{X: c.X + r*k, Y: c.Y + r*s}
-		if i < n {
-			v.Bulge = sign * math.Tan(sweep/float64(n)*math.Pi/720)
-		}
-		vs = append(vs, v)
-	}
-	return vs
-}
-
-// join makes a ring of paths that follow each other, each in either
-// direction. It returns nil when there is a gap.
-func join(paths [][]drawing.Vertex) []drawing.Vertex {
-	if len(paths) == 0 {
-		return nil
-	}
-	lo, hi := paths[0][0].P, paths[0][0].P
-	for _, l := range paths {
-		for _, v := range l {
-			lo = drawing.Point{X: min(lo.X, v.P.X), Y: min(lo.Y, v.P.Y)}
-			hi = drawing.Point{X: max(hi.X, v.P.X), Y: max(hi.Y, v.P.Y)}
-		}
-	}
-	gap := lo.Dist(hi) / 1000 // more than programs round, less than shows
-	near := func(p drawing.Point, l []drawing.Vertex) float64 {
-		return min(p.Dist(l[0].P), p.Dist(l[len(l)-1].P))
-	}
-	ends := func(l []drawing.Vertex) (a, b drawing.Point) { return l[0].P, l[len(l)-1].P }
-	if len(paths) > 1 {
-		if a, b := ends(paths[0]); near(a, paths[1]) < near(b, paths[1]) {
-			reverse(paths[0])
-		}
-	}
-	var loop []drawing.Vertex
-	first, at := ends(paths[0])
-	loop = append(loop, paths[0][:len(paths[0])-1]...)
-	for _, l := range paths[1:] {
-		if a, b := ends(l); at.Dist(b) < at.Dist(a) {
-			reverse(l)
-		}
-		a, b := ends(l)
-		if !(at.Dist(a) <= gap) {
-			return nil
-		}
-		loop = append(loop, l[:len(l)-1]...)
-		at = b
-	}
-	if !(at.Dist(first) <= gap) {
-		return nil
-	}
-	return loop
-}
-
-// reverse turns a path round, in place.
-func reverse(l []drawing.Vertex) {
-	for i, j := 0, len(l)-1; i < j; i, j = i+1, j-1 {
-		l[i].P, l[j].P = l[j].P, l[i].P
-	}
-	for i, j := 0, len(l)-2; i <= j; i, j = i+1, j-1 {
-		l[i].Bulge, l[j].Bulge = -l[j].Bulge, -l[i].Bulge
-	}
-}
-
-// shxFont reports whether a STYLE's font file is one of AutoCAD's stroke
-// fonts, which it also names without the .shx.
-func shxFont(file string) bool {
-	file = strings.ToLower(file)
-	return strings.HasSuffix(file, ".shx") || (file != "" && !strings.Contains(file, "."))
+	return expand.Join(paths), n, nil
 }
 
 // finishExpansion places the blocks and gives the drawing its entities.

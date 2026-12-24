@@ -14,6 +14,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
+	"git.radon.win/radon/radgo/radlib/cad/internal/ocs"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
@@ -801,7 +802,7 @@ func (p *parser) table(kind string, rec []pair) error {
 				p.styleHeight[u] = height
 				if p.x != nil {
 					look.Height = max(height, 0)
-					look.SHX = shxFont(ts.FontFile)
+					look.SHX = expand.SHXFont(ts.FontFile)
 					p.x.styles[u] = look
 				}
 			}
@@ -978,8 +979,8 @@ func (p *parser) read(kind string, rec []pair) (e drawing.Entity, model bool, er
 
 func (p *parser) readModel(kind string, rec []pair, st drawing.Style) (drawing.Entity, error) {
 	// LINE and SPLINE are in world coordinates; the others need their
-	// extrusion (see ocs.go).
-	var o ocs
+	// extrusion.
+	var o ocs.System
 	var err error
 	if kind != "LINE" && kind != "SPLINE" {
 		var ok bool
@@ -1000,13 +1001,13 @@ func (p *parser) readModel(kind string, rec []pair, st drawing.Style) (drawing.E
 		if err != nil {
 			return nil, err
 		}
-		e = o.circle(st, f[10], f[20], f[30], f[40], kind == "CIRCLE", f[50], f[51])
+		e = o.Circle(st, f[10], f[20], f[30], f[40], kind == "CIRCLE", f[50], f[51])
 	case "ELLIPSE":
 		f, err := p.fields(rec, 10, 20, 11, 21, 31, 40, 41, 42)
 		if err != nil {
 			return nil, err
 		}
-		e = o.ellipse(st, drawing.Point{X: f[10], Y: f[20]}, [3]float64{f[11], f[21], f[31]}, f[40], f[41], f[42])
+		e = o.Ellipse(st, drawing.Point{X: f[10], Y: f[20]}, [3]float64{f[11], f[21], f[31]}, f[40], f[41], f[42])
 	case "LWPOLYLINE":
 		pl := &drawing.Polyline{Style: st}
 		var elev float64
@@ -1071,7 +1072,7 @@ func (p *parser) readModel(kind string, rec []pair, st drawing.Style) (drawing.E
 			}
 		}
 		pl.LineWidth = math.Max(pl.LineWidth, 0)
-		if !o.vertices(pl.Vertices, elev) {
+		if !o.Vertices(pl.Vertices, elev) {
 			return nil, nil
 		}
 		e = pl
@@ -1137,31 +1138,45 @@ func (p *parser) readModel(kind string, rec []pair, st drawing.Style) (drawing.E
 			return nil, err
 		}
 		for _, l := range h.Loops {
-			if !o.vertices(l, f[30]) {
+			if !o.Vertices(l, f[30]) {
 				return nil, nil
 			}
 		}
 		e = h
 	}
-	return e, nil // nil when degenerate after projection (see ocs.circle)
+	return e, nil // nil when degenerate after projection (see ocs.System.Circle)
+}
+
+// extrusion reads the extrusion direction of an entity record. ok is
+// false for a zero extrusion, which fixes no plane: the entity is left
+// out.
+func (p *parser) extrusion(rec []pair) (o ocs.System, ok bool, err error) {
+	f, err := p.fields(rec, 210, 220, 230)
+	if err != nil {
+		return o, false, err
+	}
+	n := [3]float64{f[210], f[220], 1}
+	if z, set := f[230]; set {
+		n[2] = z
+	}
+	o, ok = ocs.New(n)
+	return o, ok, nil
 }
 
 // textEntity reads a TEXT, or an ATTRIB or ATTDEF, which have the same
 // groups but for the vertical alignment, group vcode. It returns nil for
 // one in a tilted plane.
-func (p *parser) textEntity(st drawing.Style, o *ocs, rec []pair, vcode int) (*drawing.Text, error) {
-	if o.kind == ocsTilted {
+func (p *parser) textEntity(st drawing.Style, o *ocs.System, rec []pair, vcode int) (*drawing.Text, error) {
+	if o.Tilted() {
 		return nil, nil // the glyphs would be distorted, not just moved
 	}
 	f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 72, vcode)
 	if err != nil {
 		return nil, err
 	}
-	t := &drawing.Text{Style: st, Insert: o.pt(f[10], f[20], f[30]), Align: o.pt(f[11], f[21], f[31]),
+	t := &drawing.Text{Style: st, Insert: drawing.Point{X: f[10], Y: f[20]}, Align: drawing.Point{X: f[11], Y: f[21]},
 		Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[vcode])}
-	if o.kind == ocsMirror {
-		mirrorText(t)
-	}
+	o.Text(t, f[30], f[31])
 	for _, g := range rec {
 		switch g.code {
 		case 1:

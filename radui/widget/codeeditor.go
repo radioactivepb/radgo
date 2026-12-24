@@ -1249,7 +1249,7 @@ func (c *CodeEditor) sync(reveal bool) {
 	}
 	lh, pad := c.lineH(), c.pad()
 	c.scrollRange()
-	if reveal {
+	if reveal && c.root != nil { // OnScroll may have removed it
 		p := c.caret.Offset()
 		ln := c.buf.LineOf(p)
 		x := c.caretX(ln, p)
@@ -1803,6 +1803,9 @@ func (c *CodeEditor) event(e Event) bool {
 		if e.Kind == PointerDown && e.Button == window.ButtonLeft && e.Clicks <= 1 && c.OnTextClick != nil &&
 			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
 			return true // consumed: the caret and the view stay
+		}
+		if c.root == nil {
+			return true // OnTextClick removed it
 		}
 		if c.pointer(e) {
 			if e.Kind != PointerUp {

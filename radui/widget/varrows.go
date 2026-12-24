@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"weak"
 )
 
 // varRows keeps the heights of a variable-height List (#224): one entry
@@ -29,8 +30,8 @@ type varRows struct {
 	measured int     // rows measured (not counting estimates)
 	total    float64 // the sum of their heights, for the average
 
-	width float64 // the width the rows were measured at
-	theme *Theme  // and the theme
+	width float64             // the width the rows were measured at
+	theme weak.Pointer[Theme] // and the theme, not kept in memory for it
 
 	// The scroll anchor: the view's top is dy below the top of row
 	// anchor (dy may be negative). Heights that change keep that row

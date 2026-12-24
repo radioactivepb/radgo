@@ -48,19 +48,9 @@ func (d *Document) Write(w io.Writer) error {
 	if s := last; s != nil {
 		// The last section's page sets the text width for tables and
 		// images, as the page size did before sections.
-		page := dw.page
-		if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
-			page = s.Page.Size
-		} else if s.Page.Landscape && page.Height > page.Width {
-			page.Width, page.Height = page.Height, page.Width
-		}
-		if m := s.Page.Margins; m != (PageMargins{}) {
-			m = m.valid()
-			dw.textW = page.Width - m.Left - m.Right - m.Gutter
-		} else {
-			dw.textW = page.Width - 2*dw.margin
-		}
+		dw.textW = dw.sectionTextWidth(s)
 	}
+	dw.hfWidth = dw.hfWidths(last)
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
 	p.AddRel("", opc.RelExtendedProps, "docProps/app.xml", false)
@@ -185,10 +175,12 @@ type docWriter struct {
 	drawingID int
 	bookmarks map[string]bool
 	bmID      int
-	// textW is the text width of the page, for tables and images.
+	// textW is the text width of the page, for tables and images; in a
+	// header or footer, of the page of the section it is written for.
 	textW float64
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
+	hfWidth map[hfKey]float64 // text width to fit each part to
 	hfParts []hfPart
 	// evenOdd is set when the document has even-page headers or
 	// footers; hfWritten records, for headers and footers, the kinds a
@@ -207,6 +199,21 @@ type docWriter struct {
 type media struct {
 	name, ct string
 	data     []byte
+}
+
+// sectionTextWidth returns the width between the margins of s's page.
+func (dw *docWriter) sectionTextWidth(s *Section) float64 {
+	page := dw.page
+	if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
+		page = s.Page.Size
+	} else if s.Page.Landscape && page.Height > page.Width {
+		page.Width, page.Height = page.Height, page.Width
+	}
+	if m := s.Page.Margins; m != (PageMargins{}) {
+		m = m.valid()
+		return page.Width - m.Left - m.Right - m.Gutter
+	}
+	return page.Width - 2*dw.margin
 }
 
 func twips(pt float64) int { return int(math.Round(pt * 20)) }

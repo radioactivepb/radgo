@@ -282,7 +282,7 @@ func (c *CodeEditor) CloseCompletions() {
 		return
 	}
 	c.comp = nil
-	// The list's own Root: the editor has none in detachHook.
+	// The list's own Root: the editor has none left in detachHook.
 	if r := cp.list.root; cp.layer != nil && r != nil {
 		r.Pop(cp.layer)
 	}
@@ -301,6 +301,11 @@ func (c *CodeEditor) focusLost() {
 		return
 	}
 	if r == nil || r.buttons == 0 || !cp.list.hovered {
+		// The keyboard is on its way elsewhere, such as to a command
+		// palette: closing the list must not give it back here.
+		if cp.layer != nil {
+			cp.layer.cleared = true
+		}
 		c.CloseCompletions()
 		return
 	}

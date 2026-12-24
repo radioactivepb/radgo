@@ -346,11 +346,12 @@ func (d *Dock) canFloat(ids []string) bool {
 
 // Float moves panel id into a floating window of its own, beside the
 // place it had, and reports whether it floats. A panel that shares a
-// floating window with others moves out of it into its own. It returns false for an
-// unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when
-// the Dock is in no Root, and when the window cannot open: the dock's
-// host is not a window.Window, or its window is hidden. A panel that
-// already floats alone stays as it is (true).
+// floating window with others moves out of it into its own. It returns
+// false for an unknown or closed panel, with Options.NoFloat or
+// Panel.NoFloat, when the Dock is in no Root, when there are
+// Options.MaxFloats windows already, and when the window cannot open:
+// the dock's host is not a window.Window, or its window is hidden. A
+// panel that already floats alone stays as it is (true).
 func (d *Dock) Float(id string) bool {
 	return d.floatPanels([]string{id}, id, nil)
 }
@@ -426,41 +427,18 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 		return false
 	}
 	d.syncSizes()
-	prevSel, at := g.sel, indexOf(g.panels, ids[0])
-	var floating []place // where they were in a floating window
-	if d.m.floatOf(g) != nil {
-		for _, id := range ids {
-			floating = append(floating, d.m.placeOf(id, ids))
-		}
-	}
+	old := d.m.save()
 	f := d.m.float(ids, sel, d.newFloatWin(ids, g, p))
+	if f == nil {
+		return false // one more would be over the limits
+	}
 	d.trying = f
 	d.rebuild()
 	d.trying = nil
 	if fv := d.floats[f]; fv != nil && fv.root != nil {
 		return true
 	}
-	// Undo: back into the group they left when it is still there (a
-	// float they were torn from), else where they were in their
-	// floating window, else docked where they were.
-	switch {
-	case len(g.panels) > 0 && d.m.group(g.panels[0]) == g:
-		d.m.drop(ids, sel, target{group: g, side: Tab, index: min(at, len(g.panels))})
-	case floating != nil:
-		for _, id := range ids {
-			d.m.remove(id)
-		}
-		for i, id := range ids {
-			d.m.restore(id, floating[i])
-		}
-	default:
-		for _, id := range ids {
-			d.m.redock(id)
-		}
-	}
-	if ng := d.m.group(prevSel); ng != nil && contains1(ng.panels, ids[0]) {
-		ng.sel = prevSel
-	}
+	d.m.load(old) // back where they were
 	d.rebuild()
 	return false
 }
@@ -516,7 +494,7 @@ func (d *Dock) floatItem(id string) []*widget.MenuItem {
 	if d.Floating(id) {
 		return []*widget.MenuItem{{Label: d.str("Dock"), Action: func() { d.redockByUser(id) }}}
 	}
-	if !d.canFloat([]string{id}) {
+	if !d.canFloat([]string{id}) || len(d.m.floats) >= d.m.lim.floats {
 		return nil
 	}
 	return []*widget.MenuItem{{Label: d.str("Float"), Action: func() { d.floatByUser([]string{id}, id, nil) }}}

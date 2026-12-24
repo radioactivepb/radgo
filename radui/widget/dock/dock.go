@@ -109,9 +109,14 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	}
 	d.m = newModel(ids, d.opt.Center != nil)
 	d.m.noFloat = d.opt.NoFloat
-	if err := d.m.apply(&def, d.lim); err != nil {
+	if err := check(&def, d.lim); err != nil {
 		panic(fmt.Sprintf("dock: default layout: %v", err))
 	}
+	d.m.set(&def, d.lim)
+	// The default always fits, also with the center it left out.
+	n := d.m.measure()
+	d.lim = limits{max(d.lim.depth, n.depth), max(d.lim.nodes, n.nodes), max(d.lim.floats, n.floats)}
+	d.m.lim = d.lim
 	d.m.def = &d.def
 	d.ind = &indicator{}
 	d.rebuild()
@@ -153,7 +158,8 @@ func (d *Dock) Layout() Layout {
 // SetLayout restores l. On error nothing changes: ErrBadLayout for a
 // layout it refuses (a Version above LayoutVersion, two centers, a
 // center with panels or in a floating window), ErrTooLarge for
-// one over the limits. Unknown panel IDs are dropped, the first of a
+// one over the limits, counting the center and the panels it leaves
+// out. Unknown panel IDs are dropped, the first of a
 // repeated one kept, bad sizes reset, and panels l does not name go
 // where the default layout puts them.
 func (d *Dock) SetLayout(l Layout) error {
@@ -179,7 +185,8 @@ func (d *Dock) Panel(id string) *Panel { return d.panels[id] }
 func (d *Dock) Shown(id string) bool { return d.m.shown(id) }
 
 // Show opens panel id where it was last, or selects its tab when it is
-// open, and reports whether the panel exists.
+// open, and reports whether the panel exists. Where its last place would
+// take the layout over the Options' limits, it is docked as a tab.
 func (d *Dock) Show(id string) bool {
 	if d.panels[id] == nil {
 		return false
@@ -217,7 +224,8 @@ func (d *Dock) Close(id string) bool {
 // Move puts panel id beside panel next's group (side Start, End, Top or
 // Bottom), or into it as the tab after next (Tab); with next "" it goes
 // along the dock's edge on side. next may be in a floating window: the
-// panel then moves into that window. It reports whether the panel moved.
+// panel then moves into that window. It reports whether the panel
+// moved: not when the layout would go over the Options' limits.
 func (d *Dock) Move(id, next string, side Side) bool {
 	d.syncSizes()
 	if !d.m.move(id, next, side) {

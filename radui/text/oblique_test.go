@@ -2,6 +2,7 @@ package text
 
 import (
 	"bytes"
+	"encoding/binary"
 	"math"
 	"os"
 	"path/filepath"
@@ -323,5 +324,71 @@ func TestSyntheticItalicMarks(t *testing.T) {
 	}
 	if !found {
 		t.Error("no mark was raised: the test tests nothing")
+	}
+}
+
+// A variable font that has its italic on an axis is set to that, not
+// slanted, and keeps the weight.
+func TestItalicAxisIsUsed(t *testing.T) {
+	b, err := os.ReadFile("testdata/notosansmono-vf-subset.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The font's width axis (62.5 to 100, 100 by default), renamed.
+	axis := func(tag string, lo, def, hi int32) []byte {
+		out := bytes.Clone(b)
+		i := bytes.Index(out, []byte("wdth\x00\x3e\x80\x00"))
+		if i < 0 {
+			t.Fatal("no wdth axis")
+		}
+		copy(out[i:], tag)
+		for k, v := range []int32{lo, def, hi} {
+			binary.BigEndian.PutUint32(out[i+4+4*k:], uint32(v)<<16)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		tag         string
+		lo, def, hi int32
+		want        float64
+	}{
+		{"slnt", -10, 0, 0, -10},
+		{"slnt", -20, 0, 0, -14},
+		{"ital", 0, 0, 1, 1},
+		{"slnt", 0, 0, 10, 0}, // leans left only: slanted
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "f.ttf"), axis(c.tag, c.lo, c.def, c.hi), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cat := &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{},
+			parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+		fam := cat.all[0].Family
+		for _, weight := range []int{400, 700} {
+			up, err := cat.Family(fam, weight, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			it, err := cat.Family(fam, weight, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := it[0].Sfnt().Style()
+			if up[0].Sfnt().Style().Italic || up[0].SyntheticSlant() != 0 {
+				t.Errorf("%v: upright leans", c)
+			}
+			if st.Weight != weight {
+				t.Errorf("%v: weight %d, want %d", c, st.Weight, weight)
+			}
+			if synthetic := it[0].SyntheticSlant() != 0; synthetic != (c.want == 0) || st.Italic == synthetic {
+				t.Errorf("%v: synthetic %v, italic %v", c, synthetic, st.Italic)
+			}
+			if c.tag == "slnt" && st.ItalicAngle != c.want {
+				t.Errorf("%v: slnt %v", c, st.ItalicAngle)
+			}
+			if again, _ := cat.Family(fam, weight, true); again[0] != it[0] {
+				t.Errorf("%v: a second call gave another Font", c)
+			}
+		}
 	}
 }

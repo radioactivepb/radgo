@@ -111,9 +111,10 @@ func (f *Font) fits() bool {
 
 // Family returns the installed family name, in the style closest to weight
 // and italic, then fallbacks for what it lacks, as UI does. Where italic
-// is wanted and the family has no italic or oblique style, the first Font
-// is a synthetic italic of an upright one (Font.SyntheticSlant). It
-// returns an error when the family is not installed or cannot be parsed.
+// is wanted and the family has no italic or oblique style, nor an axis for
+// one, the first Font is a synthetic italic of an upright one
+// (Font.SyntheticSlant). It returns an error when the family is not
+// installed or cannot be parsed.
 //
 // Experimental: new in 0.5.
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) {
@@ -129,9 +130,10 @@ func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) 
 
 // UIItalic is UI for the italic style: the default sans-serif font's
 // italic closest to weight, then the same fallbacks (which are upright).
-// Where the family has no italic or oblique style, as GNOME's Cantarell,
-// the first Font is its upright style slanted to stand in for one (a
-// synthetic italic, see Font.SyntheticSlant). Errors are as for UI.
+// Where the family has no italic or oblique style, nor an axis for one, as
+// GNOME's Cantarell, the first Font is its upright style slanted to stand
+// in for one (a synthetic italic, see Font.SyntheticSlant). Errors are as
+// for UI.
 func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
 	return c.ui(weight, true)
 }

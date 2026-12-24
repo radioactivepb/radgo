@@ -104,3 +104,62 @@ func TestTextFieldSyntheticItalic(t *testing.T) {
 		t.Errorf("the last letter is cut at the text's box")
 	}
 }
+
+// Moving, hiding and removing a box repaints what a label in it leaned
+// out of the box.
+func TestDamageSyntheticItalicInBox(t *testing.T) {
+	fonts := syntheticItalic(t)
+	h := newAgedHost(400, 90, 1)
+	r := NewRoot(h, testTheme(t, Light).WithFonts(Italic, fonts))
+	label := NewLabel("fill")
+	label.Style, label.FontSize = Italic, 40
+	before, box := NewLabel("before"), Row(label)
+	outer := Row(before, box).WithPadding(Pad(10))
+	r.SetContent(outer)
+	frame := func(what string) {
+		t.Helper()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		want := gfx.NewSurface(h.shown.W, h.shown.H)
+		r.Paint(want)
+		if n, first := diffPixels(want, h.shown); n > 0 {
+			t.Errorf("%s: %d stale pixels, first %s", what, n, first)
+		}
+	}
+	frame("first")
+	before.SetText("b")
+	frame("moved left")
+	before.SetText("before all")
+	frame("moved right")
+	box.SetHidden(true)
+	frame("hidden")
+	box.SetHidden(false)
+	frame("shown")
+	outer.SetChildren(before)
+	frame("removed")
+}
+
+// A scrolled copy does not carry along what a label beside the view leans
+// into it.
+func TestScrollBesideSyntheticItalic(t *testing.T) {
+	fonts := syntheticItalic(t)
+	h := newAgedHost(400, 200, 1)
+	r := NewRoot(h, testTheme(t, Light).WithFonts(Italic, fonts))
+	label := NewLabel("fill")
+	label.Style, label.FontSize = Italic, 60
+	var ws []Widget
+	for i := range 40 {
+		ws = append(ws, NewLabel(strings.Repeat(" ", 12)+strings.Repeat("x", i%7)))
+	}
+	sv := NewScrollView(Column(ws...))
+	sv.Grow = 1
+	r.SetContent(Row(label, sv).WithGap(0))
+	r.Frame()
+	checkShown(t, r, h, "first")
+	for _, y := range []float64{30, 61, 11} {
+		sv.ScrollTo(gfx.Point{Y: y})
+		r.Frame()
+		checkShown(t, r, h, "scroll")
+	}
+}

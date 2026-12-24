@@ -56,12 +56,27 @@ func deskRoot(t *testing.T, w, h int, content widget.Widget) (*widget.Root, *des
 	return r, host
 }
 
+// anyDrop takes the first type it is offered.
+type anyDrop struct{ *widget.Label }
+
+func (anyDrop) AcceptDrop(mimes []string, _ gfx.Point) string {
+	if len(mimes) == 0 {
+		return ""
+	}
+	return mimes[0]
+}
+
+func (anyDrop) Drop(string, []byte, gfx.Point) {}
+
 // A floating window's only tab, dragged with the pointer out of its
 // window and through the desktop onto the main window, docks there
 // (#107). The test plays the desktop between two Roots: it offers the
 // main window exactly the types the drag carried out, so it fails when
 // the drag carries nothing a window can recognize, or the main window
 // does not accept it.
+//
+// The panels' contents take any type a drop offers, as a terminal may: they
+// must not get the panel's drag in place of the dock (#313).
 func TestDragFloatTabToMainWindow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -89,7 +104,7 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			}
 			var ps []*Panel
 			for _, id := range ids5 {
-				ps = append(ps, &Panel{ID: id, Title: "Panel " + id, Content: widget.NewLabel("content " + id)})
+				ps = append(ps, &Panel{ID: id, Title: "Panel " + id, Content: &anyDrop{Label: widget.NewLabel("content " + id)}})
 			}
 			d := New(ps, Layout{Root: lay(t, "H([a b] C [d])")}, &Options{Center: widget.NewTextField("")})
 			mr, mh := deskRoot(t, 800, 600, d)
@@ -136,7 +151,7 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			}
 			// Panels mean nothing to other applications.
 			mimes := slices.Sorted(maps.Keys(fh.started))
-			if len(mimes) != 1 || !strings.HasPrefix(mimes[0], "application/x-radui") {
+			if len(mimes) != 1 || !strings.HasPrefix(mimes[0], "x-radui/") {
 				t.Fatalf("the drag carries %q", mimes)
 			}
 

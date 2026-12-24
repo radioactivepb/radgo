@@ -87,7 +87,10 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 	}
 	text := typesText(code)
 	_, keypad := keypadSym[e.Key]
-	if text && !keypad && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
+	// Under the kitty protocol a keypad key that types is left to its
+	// TextEvent too: the decimal key types "," in many layouts.
+	types := !keypad || m.KeyFlags != 0 && mods.Num && !mods.Shift
+	if text && types && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
 		return nil, false // plain typing: the TextEvent has the layout's character
 	}
 	if m.KeyFlags != 0 {

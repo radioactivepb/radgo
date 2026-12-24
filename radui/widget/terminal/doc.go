@@ -9,7 +9,8 @@
 //     pseudo-terminal (package sys/pty) or any stream: keys, text,
 //     input methods, pastes (bracketed when asked) and mouse reports go
 //     to the program, and its queries are answered from the widget's
-//     palette and size.
+//     palette and size. The pointer takes the shape the program asks for
+//     (OSC 22).
 //
 // Both draw the screen's cells on a grid of one monospace font, with
 // truecolor and 256 colours, bold, faint, italic (drawn upright unless the

@@ -142,6 +142,9 @@ func TestKeyTable(t *testing.T) {
 
 // TestEncodeKey checks what key presses send in the usual modes.
 func TestEncodeKey(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false // a Mac's keypad always types
 	cases := []struct {
 		key   window.Key
 		mods  window.Mods

@@ -177,8 +177,9 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 // of the whole target and clip the part to paint, such as the damaged
 // area. The coverages are exactly those with which a Surface that has
 // these bounds fills p under this clip rectangle, so a pixel does not
-// depend on clip; it can differ by a level under other bounds, and from
-// RasterizeClip, when p reaches out of them. Without antialiasing a
+// depend on clip. Under other bounds, and from RasterizeClip, it can
+// differ by float rounding when p reaches out of them: by a level, or more
+// for coordinates in the trillions. Without antialiasing a
 // Surface fills the pixels with a coverage of 128 or more. There is no
 // limit on the size of p; scratch memory grows with the width of its part
 // inside bounds times the height of its part inside clip.
@@ -196,7 +197,7 @@ func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rec
 	if p == nil || p.Empty() {
 		return
 	}
-	if tol <= 0 {
+	if !(tol > 0) { // NaN too, as in Surface.tol
 		tol = DefaultTolerance
 	}
 	z.polys = p.flattenInto(z.polys, m, tol)
@@ -211,7 +212,7 @@ func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, 
 	if p == nil || p.Empty() {
 		return
 	}
-	if tol <= 0 {
+	if !(tol > 0) { // NaN too, as in Surface.tol
 		tol = DefaultTolerance
 	}
 	z.r.runs(strokeOutline(p, st, m, tol), NonZero, bounds, clip, f)

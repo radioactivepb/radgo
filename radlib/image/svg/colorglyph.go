@@ -89,7 +89,7 @@ func (c *conv) drawsColor(f *sfnt.Font, r rune, p emojiPres) bool {
 	if !c.colorFont(f).HasColor() || f.GlyphIndex(r) == 0 {
 		return false
 	}
-	gs := shape.Shape(c.shaper(f), []rune{r, 0xFE0F, 0x20E3}, nil)
+	gs := shape.Shape(c.shaper(f), []rune{r, 0xFE0F, 0x20E3}, &shape.Options{Work: &c.textCache().shapeWork})
 	return len(gs) > 0 && c.colorFont(f).IsColorGlyph(sfnt.GlyphID(gs[0].ID))
 }
 

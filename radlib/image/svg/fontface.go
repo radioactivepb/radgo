@@ -3,6 +3,7 @@ package svg
 import (
 	"cmp"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ const (
 	// maxGroupFaces bounds the faces with the same descriptors, which
 	// are tried one by one for a character.
 	maxGroupFaces = 512
+	maxGroups     = 64  // descriptor sets per family; the last ones count
 	maxFontLoads  = 256 // fonts read or looked up, loaded or not
 )
 
@@ -164,6 +166,11 @@ func (c *conv) fontRules() *fontRules {
 			g = &faceGroup{faceDesc: face.faceDesc}
 			groups[k] = g
 			fam.groups = append(fam.groups, g)
+			if len(fam.groups) > maxGroups {
+				d := &fam.groups[0].faceDesc
+				delete(groups, groupKey{fam, d.weight, d.stretch, d.style})
+				fam.groups = slices.Delete(fam.groups, 0, 1)
+			}
 		}
 		g.last = i
 		g.faces = append(g.faces, face)
@@ -276,12 +283,21 @@ func (c *conv) declaredFace(fr *fontRules, fam *cssFamily, req FontRequest, r ru
 	if !g.all.has(want) {
 		return nil
 	}
-	// Later rules win.
+	// Later rules win. Faces that failed to load are not looked at again.
+	failed := false
+	defer func() {
+		if failed {
+			g.faces = slices.DeleteFunc(g.faces, func(f *cssFace) bool { return f.tried && f.font == nil })
+		}
+	}()
 	for _, face := range slices.Backward(g.faces) {
 		if !face.ranges.has(want) {
 			continue
 		}
-		if f := c.loadFace(fr, face); f != nil && (r == 0 || f.GlyphIndex(r) != 0) {
+		f := c.loadFace(fr, face)
+		if f == nil {
+			failed = true
+		} else if r == 0 || f.GlyphIndex(r) != 0 {
 			return f
 		}
 	}
@@ -355,10 +371,10 @@ func (c *conv) loadFace(fr *fontRules, face *cssFace) *sfnt.Font {
 		return face.font
 	}
 	tc := c.textCache()
+	face.tried = true
 	if tc.fontCount() >= maxFaces {
 		return nil
 	}
-	face.tried = true
 	for _, src := range face.srcs {
 		if f := c.fetchFont(fr, src); f != nil {
 			// A copy of its own: what a rule says about its face does not
@@ -441,7 +457,7 @@ func (c *conv) parseFont(data []byte) *sfnt.Font {
 		if left <= 0 {
 			return nil // 0 would mean woff's own limit
 		}
-		out, err := woff.Decode(data, int(left))
+		out, _, err := woff.DecodeOptions(data, &woff.Options{MaxSize: int(left), SkipMetadata: true})
 		if err != nil {
 			// A broken file may have been unpacked in part: charge what
 			// it claims to hold, so that many cannot each take the most.
@@ -533,16 +549,19 @@ func fontFace(r *cascade.AtRule) (*cssFace, bool) {
 }
 
 // familyName reads one family name, quoted or as identifiers. A generic
-// family cannot be declared.
+// family cannot be declared. Chrome takes one in quotes, for text that
+// asks for it in quotes, but [FontRequest] does not tell those apart.
 func familyName(v []css.Value) string {
-	if len(v) == 1 && v[0].Type == css.String {
-		return strings.TrimSpace(v[0].Value)
-	}
 	var words []string
 	for _, x := range v {
 		switch x.Type {
 		case css.Ident:
 			words = append(words, x.Value)
+		case css.String:
+			if len(v) != 1 {
+				return ""
+			}
+			words = append(words, strings.TrimSpace(x.Value))
 		case css.Whitespace:
 		default:
 			return ""
@@ -605,21 +624,20 @@ func styleValue(v []css.Value) (faceStyle, bool) {
 	case "italic":
 		return styleItalic, len(v) == 1
 	case "oblique":
-		// The angles only matter when they are both zero.
-		var angles []float64
+		// One angle or a range, 14 degrees when left out. As in Chrome, a
+		// face that leans less counts as upright.
+		n, most := 0, math.Inf(-1)
 		for _, x := range v[1:] {
 			if x.Type == css.Whitespace {
 				continue
 			}
-			if x.Type != css.Dimension {
+			a, ok := angleDeg(x)
+			if !ok || n == 2 {
 				return 0, false
 			}
-			angles = append(angles, x.Num)
+			n, most = n+1, max(most, a)
 		}
-		if len(angles) > 2 {
-			return 0, false
-		}
-		if len(angles) > 0 && angles[0] == 0 && angles[len(angles)-1] == 0 {
+		if n > 0 && most < 14 {
 			return styleNormal, true
 		}
 		return styleOblique, true

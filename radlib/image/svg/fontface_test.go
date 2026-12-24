@@ -71,6 +71,8 @@ func TestFontFaceMatching(t *testing.T) {
 	noto := dataFont(t, variePath, "font/ttf")
 	const d, m, n = "DejaVu Sans", "JetBrains Mono", "Noto Sans"
 	installed := testFonts(t)
+	// The serif is not the first font that has the letters.
+	monoSerif := NewFontSet(installed.fonts, &FontSetOptions{Generic: map[string][]string{"serif": {m}}})
 	for _, tc := range []struct {
 		name, css, family, attrs, text string
 		fonts                          FontSource
@@ -93,7 +95,10 @@ func TestFontFaceMatching(t *testing.T) {
 		{name: "stretch before weight", css: face("X", dv, "font-stretch:condensed", "font-weight:700") + face("X", mono, "font-width:125% 150%"), family: "X", attrs: `font-weight="700" font-stretch="expanded"`, text: "H", want: []string{m}},
 		{name: "normal stretch takes narrower", css: face("X", dv, "font-stretch:condensed") + face("X", mono, "font-stretch:expanded"), family: "X", text: "H", want: []string{d}},
 		{name: "italic", css: face("X", dv) + face("X", mono, "font-style:italic"), family: "X", attrs: `font-style="italic"`, text: "H", want: []string{m}},
-		{name: "italic takes oblique next", css: face("X", dv, "font-style:oblique 10deg") + face("X", mono), family: "X", attrs: `font-style="italic"`, text: "H", want: []string{d}},
+		{name: "italic takes oblique next", css: face("X", dv, "font-style:oblique 20deg") + face("X", mono), family: "X", attrs: `font-style="italic"`, text: "H", want: []string{d}},
+		{name: "a face that hardly leans is upright", css: face("X", dv, "font-style:oblique 0deg 10deg") + face("X", mono, "font-style:italic"), family: "X", attrs: `font-style="oblique"`, text: "H", want: []string{m}},
+		{name: "a rule cannot take a generic family", css: face("'serif'", dv), family: "serif", text: "H", fonts: monoSerif, want: []string{m}},
+		{name: "without a font the serif comes next", css: face("X", "url(data:,x)"), family: "X", text: "Ha", fonts: monoSerif, want: []string{m, m}},
 		{name: "media rules", css: "@media screen{" + face("X", mono) + "}@media print{" + face("X", dv) + "}@supports (color:red){@layer a{" + face("Y", dv) + "}}", family: "X, Y", text: "H", want: []string{m}},
 		{name: "unknown formats and tech are skipped", css: face("X", dv+" format('embedded-opentype'), "+dv+" tech(color-svg), url(data:,x), "+mono+" format(truetype) tech(variations)"), family: "X", text: "H", want: []string{m}},
 		{name: "local needs the full name", css: face("X", "local('DejaVu'), local(NoSuch Face), local('JetBrains Mono Regular'), "+dv), family: "X", text: "H", fonts: installed, want: []string{m}},
@@ -355,5 +360,35 @@ func TestFontFaceEmoji(t *testing.T) {
 		if n != 1 {
 			t.Errorf("%s: %d colour glyphs", fam, n)
 		}
+	}
+}
+
+// TestFontWork checks that fonts a document brings cannot use more than
+// its share of work, however the text is cut up.
+func TestFontWork(t *testing.T) {
+	c := &conv{opts: &Options{Fonts: testFonts(t)}}
+	st := &spanStyle{}
+	k, _ := testFonts(t).match(FontRequest{Families: []string{"DejaVu Sans"}, Weight: 400}, 'H')
+	f := testFonts(t).load(k)
+	ch := &textChunk{spans: []textSpan{{st: st}}}
+	tc := c.textCache()
+	tc.shapeWork = 10
+	for range 20 {
+		if gs := c.shapeRange(ch, []rune("Hi"), shapeItem{end: 2, face: f}, 0, 2); len(gs) != 2 {
+			t.Fatalf("%d glyphs", len(gs))
+		}
+	}
+	if tc.shapeWork != 0 {
+		t.Errorf("%d work left", tc.shapeWork)
+	}
+	// Outlines past the budgets are not even read.
+	id := f.GlyphIndex('H')
+	tc.loadsLeft = 0
+	if c.glyphOutline(f, id) != nil || len(tc.outlines) != 0 {
+		t.Error("outline read past the number of loads")
+	}
+	tc.loadsLeft, tc.glyphSegsLeft = 5, 3
+	if c.glyphOutline(f, id) != nil || len(tc.outlines) != 0 || tc.glyphSegsLeft != 0 {
+		t.Error("outline over the budget kept")
 	}
 }

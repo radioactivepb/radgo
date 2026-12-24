@@ -132,3 +132,24 @@ func TestVerticalOrientationTable(t *testing.T) {
 		}
 	}
 }
+
+// TestVerticalRightToLeft checks that upright Hebrew puts its last letter
+// on top, as Chrome does.
+func TestVerticalRightToLeft(t *testing.T) {
+	doc := buildText(t, `<text x="100" y="0" font-size="40" style="writing-mode:vertical-rl;text-orientation:upright">וש</text>`, nil)
+	top, bottom := [2]float64{1e9, -1e9}, [2]float64{1e9, -1e9} // extent across the line
+	all := textGroups(doc)[0].Children[0].(*Path).Data
+	b := all.Bounds()
+	all.Walk(func(_ gfx.PathOp, pts []gfx.Point) {
+		for _, p := range pts {
+			h := &top
+			if p.Y > b.Y+b.H/2 {
+				h = &bottom
+			}
+			h[0], h[1] = min(h[0], p.X), max(h[1], p.X)
+		}
+	})
+	if top[1]-top[0] < 1.5*(bottom[1]-bottom[0]) {
+		t.Errorf("top %v, bottom %v: shin is not on top of vav", top, bottom)
+	}
+}

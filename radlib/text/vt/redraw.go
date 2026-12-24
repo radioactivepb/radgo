@@ -582,7 +582,14 @@ func (s *Screen) redrawResize() {
 			s.pull = true
 		case total-lo <= heldMax-int64(len(held)):
 			for n := lo; n < total; n++ {
-				held = append(held, append([]Cell(nil), s.AbsLine(n)...))
+				l := s.AbsLine(n)
+				if st := s.editStash; st != nil && s.edit.redraw {
+					// A Resize cut it, and the history is all that keeps it.
+					if o := st.uncut(n, l); o != nil {
+						l = o
+					}
+				}
+				held = append(held, append([]Cell(nil), l...))
 			}
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
@@ -725,50 +732,27 @@ func (s *Screen) settleHeld(last bool) {
 func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 
 // putBack inserts rows above line at, in the history. Rows of the
-// screen above that line go into the history before them. The rows are
-// cut to the width of the screen where they are wider.
+// screen above that line go into the history before them. The rows, which
+// it may change, are laid out at the width of the screen as Resize lays out
+// lines (see reflower): wide characters keep both halves, and a coloured
+// bar stays one that reaches the right edge.
 func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 	h := &s.hist
 	at = min(max(at, s.FirstLine()), h.total+int64(s.cur.y))
-	// Rows that were wrapped into the next are one line again, cut
-	// to the width the screen has now.
-	var lines [][]Cell
-	var line []Cell
+	w := reflower{cols: s.cols}
 	for i, l := range rows {
-		n := len(l)
-		wrapped := n > 0 && l[n-1].Wrapped && i < len(rows)-1
-		if !wrapped {
-			for n > 0 && (l[n-1].Rune == 0 || l[n-1].Rune == ' ') {
-				n--
+		wrapped := wrappedLine(l) && i < len(rows)-1
+		if !wrapped && wrappedLine(l) {
+			// What it went on to is not among these rows.
+			c := &l[len(l)-1]
+			if isSpacer(*c) {
+				*c = blank(c.Style)
 			}
+			c.Wrapped = false
 		}
-		line = append(line, l[:n]...)
-		if wrapped {
-			continue
-		}
-		for first := true; first || len(line) > 0; first = false {
-			k := min(len(line), s.cols)
-			row := blankLine(s.cols, Style{})
-			copy(row, line[:k])
-			line = line[k:]
-			if len(line) > 0 && line[0].Width == 0 && row[k-1].Width == 2 {
-				// The row would end between the halves of a wide character.
-				if style := row[k-1].Style; k > 1 {
-					line = append([]Cell{row[k-1]}, line...)
-					row[k-1] = spacer(style)
-				} else { // one column: no room for it at all
-					line, row[0] = line[1:], blank(style)
-				}
-			}
-			for i := range row {
-				row[i].Wrapped = false
-			}
-			row[s.cols-1].Wrapped = len(line) > 0
-			lines = append(lines, row)
-		}
-		line = line[:0]
+		w.line(l, wrapped, 0, nil)
 	}
-	s.insertRows(at, lines, track)
+	s.insertRows(at, w.scr, track)
 }
 
 // insertRows is putBack for rows as wide as the screen, which stay as they

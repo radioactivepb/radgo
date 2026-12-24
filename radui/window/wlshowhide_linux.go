@@ -32,6 +32,7 @@ func (ww *wlWindow) hide() {
 		ww.dialog = nil
 	}
 	ww.top.Destroy()
+	ww.leaveSession() // after its toplevel
 	ww.xsurf.Destroy()
 	ww.top, ww.xsurf = nil, nil
 	// A new xdg_surface needs a surface with no buffer.
@@ -51,6 +52,7 @@ func (ww *wlWindow) show() {
 	}
 	b := ww.b
 	ww.hidden = false
+	resized, w, h := ww.sizeSet, ww.w.width, ww.w.height
 	ww.csd = b.decoMgr == nil
 	if err := ww.makeToplevel(ww.w.title); err != nil {
 		b.app.fail(err)
@@ -75,6 +77,7 @@ func (ww *wlWindow) show() {
 			return
 		}
 	}
+	ww.afterShow(resized, w, h)
 	ww.remapped = true
 }
 

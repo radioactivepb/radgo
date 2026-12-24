@@ -606,6 +606,9 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if o.Owner != nil {
 		ww.setOwned(o.Owner, w.modal, w.tool)
 	}
+	if o.Maximized {
+		ww.startMaximized()
+	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
 	}
@@ -685,6 +688,13 @@ func (ww *x11Window) sendState(on bool, a1, a2 uint32) {
 
 func (ww *x11Window) setMaximized(on bool) {
 	ww.sendState(on, ww.b.atoms.netWMStateMaxH, ww.b.atoms.netWMStateMaxV)
+}
+
+// startMaximized puts the maximized states into _NET_WM_STATE before the
+// window is first mapped (EWMH), beside those that setOwned set.
+func (ww *x11Window) startMaximized() {
+	at := ww.b.atoms
+	ww.b.c.ChangeProperty32(ww.id, at.netWMState, x11.AtomAtom, ww.keepModal([]uint32{at.netWMStateMaxH, at.netWMStateMaxV})...)
 }
 
 func (ww *x11Window) setFullscreen(on bool) {

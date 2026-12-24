@@ -347,7 +347,7 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 
 | Package | What it does | Checked against |
 |---|---|---|
-| `cad/drawing` | Neutral 2D drawing model: lines, polylines with bulges, arcs, circles, ellipses, splines, text and solid hatches with layers, linetypes, text styles, AutoCAD colour indexes and lineweights. | ACI palette spot values from AutoCAD's table |
+| `cad/drawing` | Neutral 2D drawing model: lines, polylines with bulges, arcs, circles, ellipses, splines, text and solid hatches with layers (colour, lineweight, linetype, off, frozen, locked, not plotted), linetypes, text styles, AutoCAD colour indexes and lineweights. | ACI palette spot values from AutoCAD's table |
 | `cad/dxf` | ASCII DXF writer (R2000 to R2018) and reader for the same entities and tables, bounded for untrusted input. | ezdxf auditor (`DXF_EZDXF=1`), round trips through Read, fuzzed reader |
 | `cad/dwg` | **Experimental.** DWG writer (R2000) for the same entities and tables, and a reader (`Read`) for the files it writes, in the form cad/dxf's reader gives, bounded for untrusted input; clean-room from the ODA spec and drawings saved by AutoCAD 2004. | The spec's worked examples and R14 dumps; a strict form of the reader from the same spec and author (every CRC, section and handle); fuzzed round trips and fuzzed reading; DWG and DXF of one drawing read equal; opened in AutoCAD 2004, the only version tried |
 | `cad/cleanup` | Turns raw vector paths into clean geometry: arcs and circles from flattened curves and Béziers, collinear and overlap merging, joining into chains, union of tiled fills, circle and ellipse fits. | One plotter PDF against its AutoCAD drawing (circles 101/101, lines 95%) |

@@ -87,10 +87,13 @@ type Font struct {
 	coords []int16
 	vars   *varstore.Instance
 
-	mu    sync.Mutex
-	plans map[string]*plan
+	mu       sync.Mutex
+	plans    map[string]*plan
+	planSize int // the sizes of plans added up (plan.size)
 
-	cmapCache dmCache
+	cmapCache    dmCache
+	extentsCache glyphCache[glyphExtents] // where extents load outlines
+	advanceCache glyphCache[int32]        // at instances of TrueType fonts
 }
 
 // NewFont prepares f for shaping. For an instance of a variable font
@@ -264,7 +267,25 @@ func findCmap14(c data) data {
 // hAdvance is the horizontal advance, varied at an instance (HVAR, or
 // the gvar phantom points).
 func (f *Font) hAdvance(g uint32) int32 {
+	// Without HVAR a TrueType instance takes the advance from the varied
+	// glyph.
+	if f.varied && f.hasGlyf {
+		return f.keptAdvance(g)
+	}
 	return int32(f.sf.AdvanceWidth(sfnt.GlyphID(g)))
+}
+
+// keptAdvance is hAdvance, kept for the glyphs the font has.
+func (f *Font) keptAdvance(g uint32) int32 {
+	if int(g) >= f.numGlyphs() {
+		return int32(f.sf.AdvanceWidth(sfnt.GlyphID(g)))
+	}
+	if a := f.advanceCache.get(uint16(g)); a != nil {
+		return *a
+	}
+	a := int32(f.sf.AdvanceWidth(sfnt.GlyphID(g)))
+	f.advanceCache.set(uint16(g), &a)
+	return a
 }
 
 // varDelta returns the delta of a VariationIndex device table's item,
@@ -334,12 +355,32 @@ type extents struct {
 	xBearing, yBearing, width, height int32
 }
 
+// glyphExtents is a cached result of extents.
+type glyphExtents struct {
+	ext extents
+	ok  bool
+}
+
 // extents returns a glyph's ink box: yBearing is the top, height is
 // negative.
 func (f *Font) extents(g uint32) (extents, bool) {
 	if int(g) >= f.numGlyphs() {
 		return extents{}, false
 	}
+	// A TrueType glyph header gives the box at once; the rest costs.
+	if f.bitmaps == nil && f.glyf != nil && !f.varied {
+		return f.readExtents(g)
+	}
+	if e := f.extentsCache.get(uint16(g)); e != nil {
+		return e.ext, e.ok
+	}
+	e, ok := f.readExtents(g)
+	f.extentsCache.set(uint16(g), &glyphExtents{e, ok})
+	return e, ok
+}
+
+// readExtents reads the ink box of glyph g, which the font has.
+func (f *Font) readExtents(g uint32) (extents, bool) {
 	if f.bitmaps != nil {
 		// hb_ot_get_glyph_extents asks sbix and CBDT (largest strike,
 		// as with no ppem set) before COLR and the outlines (#353).

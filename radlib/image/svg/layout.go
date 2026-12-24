@@ -82,7 +82,16 @@ type textCache struct {
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
 	bold      map[*sfnt.Font]bool // faces whose outlines are bold
-	thick     emboldener
+	axes      map[*sfnt.Font][]sfnt.Axis
+	// What the font properties' values parse to, so that a value that
+	// elements inherit, or take from one rule, is read once; and the short
+	// names of the long strings in keys (see intern).
+	families   map[valueKey][]string
+	variations map[valueKey]string
+	features   map[featureKey]featureList
+	ids        map[string]string
+
+	thick emboldener
 	// declared holds the faces that @font-face rules loaded, and their
 	// instances; loads counts the fonts the rules tried to load, and
 	// ruleSets the documents that have rules.
@@ -178,6 +187,32 @@ func (c *conv) sourceFace(req FontRequest, r rune) *sfnt.Font {
 	return f
 }
 
+// valueKey names a computed value by its slice, which elements share and
+// nothing changes; the key holds it, so no other value takes its place.
+type valueKey struct {
+	first *css.Value
+	n     int
+}
+
+func keyOf(vs []css.Value) valueKey {
+	if len(vs) == 0 {
+		return valueKey{}
+	}
+	return valueKey{&vs[0], len(vs)}
+}
+
+// intern gives equal strings one short name, so that a long font list or
+// feature list is not copied into the keys of every element and hashed for
+// every character.
+func (tc *textCache) intern(s string) string {
+	id, ok := tc.ids[s]
+	if !ok {
+		id = strconv.Itoa(len(tc.ids))
+		tc.ids[s] = id
+	}
+	return id
+}
+
 type instKey struct {
 	f                     *sfnt.Font
 	weight, stretch, opsz float64
@@ -204,6 +239,11 @@ func (c *conv) textCache() *textCache {
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
 			bold:       map[*sfnt.Font]bool{},
+			axes:       map[*sfnt.Font][]sfnt.Axis{},
+			families:   map[valueKey][]string{},
+			variations: map[valueKey]string{},
+			features:   map[featureKey]featureList{},
+			ids:        map[string]string{},
 			declared:   map[*sfnt.Font]*cssFace{},
 			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
@@ -241,8 +281,15 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	if !(st.size > 0) || math.IsInf(st.size, 0) {
 		return nil
 	}
+	tc := c.textCache()
+	family := s.Value("font-family")
+	families, ok := tc.families[keyOf(family)]
+	if !ok {
+		families = fontFamilies(family)
+		tc.families[keyOf(family)] = families
+	}
 	st.req = FontRequest{
-		Families: fontFamilies(s.Value("font-family")),
+		Families: slices.Clone(families), // a FontSource gets it
 		Weight:   int(math.Round(numPx(s.Value("font-weight"), 400))),
 		Stretch:  fontStretch(s.Value("font-width")),
 		Lang:     d.inh[i].lang,
@@ -253,7 +300,13 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	case "oblique":
 		st.req.Italic, st.slant = true, 2
 	}
-	st.variations = fontVariations(s.Value("font-variation-settings"))
+	settings := s.Value("font-variation-settings")
+	variations, ok := tc.variations[keyOf(settings)]
+	if !ok {
+		variations = fontVariations(settings)
+		tc.variations[keyOf(settings)] = variations
+	}
+	st.variations = variations
 	st.synthBold = st.req.Weight >= boldThreshold && ident(s, "font-synthesis-weight") != "none"
 	switch ident(s, "font-synthesis-style") {
 	case "none":
@@ -263,7 +316,7 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		st.synthStyle = st.slant != 0
 	}
 	// No name or language has a NUL, so no two requests share a key.
-	st.reqKey = strings.Join(st.req.Families, "\x00") + "\x00|" + strconv.Itoa(st.req.Weight) + "|" +
+	st.reqKey = tc.intern(strings.Join(st.req.Families, "\x00")) + "|" + strconv.Itoa(st.req.Weight) + "|" +
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang + "\x00"
 	if fr := c.fontRules(); fr != nil && fr.declares(st.req.Families) {
 		// Its faces are this document's own, so is what is cached of them.
@@ -272,7 +325,6 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	}
 	// Like browsers and resvg, a family list that names nothing
 	// installed falls back to serif.
-	tc := c.textCache()
 	face, ok := tc.primary[st.reqKey]
 	if !ok {
 		primary := st.req
@@ -286,13 +338,9 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	}
 	st.raw = face
 	st.face = c.instance(face, st)
-	st.features = textFeatures(d, i)
-	var key strings.Builder
-	for _, f := range st.features {
-		key.WriteString(f.Tag + "=" + strconv.Itoa(int(f.Value)) + ";")
-	}
-	key.WriteString(st.req.Lang)
-	st.shapeKey = key.String()
+	fl := c.textFeatures(d, i)
+	st.features = fl.features
+	st.shapeKey = fl.key + "|" + st.req.Lang
 	st.letter = c.spacing(s, "letter-spacing")
 	st.word = c.spacing(s, "word-spacing")
 	st.visible = ident(s, "visibility") == "visible"
@@ -536,40 +584,73 @@ var numericFeatures = map[string]string{
 	"ordinal": "ordn", "slashed-zero": "zero",
 }
 
-// textFeatures collects the OpenType features of element i: small caps,
-// kerning, font-variant-numeric and font-feature-settings, which wins.
-func textFeatures(d *textDoc, i int) []shape.Feature {
+// featureKey is what an element's features come from.
+type featureKey struct {
+	caps              string
+	kern              bool
+	numeric, settings valueKey
+}
+
+// featureList is the features of an element, shared by those that have the
+// same ones, and a short name for them.
+type featureList struct {
+	features []shape.Feature
+	key      string
+}
+
+// textFeatures returns the OpenType features of element i.
+func (c *conv) textFeatures(d *textDoc, i int) featureList {
 	s := d.els[i].s
-	var fs []shape.Feature
-	set := func(tag string, v uint32) {
-		for k := range fs {
-			if fs[k].Tag == tag {
-				fs[k].Value = v
-				return
-			}
+	caps := ident(s, "font-variant-caps")
+	kern := ident(s, "font-kerning") != "none" && !d.inh[i].kernOff
+	numeric, settings := s.Value("font-variant-numeric"), s.Value("font-feature-settings")
+	k := featureKey{caps, kern, keyOf(numeric), keyOf(settings)}
+	tc := c.textCache()
+	fl, ok := tc.features[k]
+	if !ok {
+		fl.features = readFeatures(caps, kern, numeric, settings)
+		var b strings.Builder
+		for _, f := range fl.features {
+			b.WriteString(f.Tag + "=" + strconv.Itoa(int(f.Value)) + ";")
 		}
-		fs = append(fs, shape.Feature{Tag: tag, Value: v})
+		fl.key = tc.intern(b.String())
+		tc.features[k] = fl
 	}
-	switch ident(s, "font-variant-caps") {
+	return fl
+}
+
+// maxTextFeatures bounds the features of an element: fonts have a few
+// dozen, and each one costs for every run of text shaped.
+const maxTextFeatures = 256
+
+// readFeatures collects the features of small caps, kerning,
+// font-variant-numeric and font-feature-settings, which wins.
+func readFeatures(caps string, kern bool, numeric, vs []css.Value) []shape.Feature {
+	var fs []shape.Feature
+	at := map[string]int{} // where each tag is in fs
+	set := func(tag string, v uint32) {
+		if k, ok := at[tag]; ok {
+			fs[k].Value = v
+		} else if len(fs) < maxTextFeatures {
+			at[tag] = len(fs)
+			fs = append(fs, shape.Feature{Tag: tag, Value: v})
+		}
+	}
+	switch caps {
 	case "small-caps":
 		set("smcp", 1)
 	case "all-small-caps":
 		set("smcp", 1)
 		set("c2sc", 1)
 	}
-	kern := ident(s, "font-kerning") != "none"
-	if d.inh[i].kernOff {
-		kern = false
-	}
 	if !kern {
 		set("kern", 0)
 	}
-	for _, v := range cssIdents(s.Value("font-variant-numeric")) {
+	for _, v := range cssIdents(numeric) {
 		if t, ok := numericFeatures[v]; ok {
 			set(t, 1)
 		}
 	}
-	vs := s.Value("font-feature-settings")
 	var tag string
 	val := uint32(1)
 	var settings []shape.Feature
@@ -675,9 +756,21 @@ func validTag(t string) bool {
 	return true
 }
 
+// axes returns f's variation axes, asked for once per font: Axes reads a
+// name for each, too much to do for every character.
+func (c *conv) axes(f *sfnt.Font) []sfnt.Axis {
+	tc := c.textCache()
+	a, ok := tc.axes[f]
+	if !ok {
+		a = f.Axes()
+		tc.axes[f] = a
+	}
+	return a
+}
+
 // instance applies a variable font's weight and width axes.
 func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
-	if f == nil || len(f.Axes()) == 0 {
+	if f == nil || len(c.axes(f)) == 0 {
 		return f
 	}
 	tc := c.textCache()
@@ -720,7 +813,7 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 		return in
 	}
 	loc := map[string]float64{}
-	for _, a := range k.f.Axes() {
+	for _, a := range c.axes(k.f) {
 		switch a.Tag {
 		case "wght":
 			loc["wght"] = k.weight

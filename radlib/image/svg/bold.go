@@ -36,7 +36,7 @@ func (c *conv) isBold(f *sfnt.Font) bool {
 		return b
 	}
 	b = heavy(f)
-	for _, a := range f.Axes() {
+	for _, a := range c.axes(f) {
 		if a.Tag == "wght" {
 			b = a.Max >= boldThreshold
 		}

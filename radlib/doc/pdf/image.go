@@ -117,7 +117,8 @@ func (o *ImageOptions) maxPixels() int64 {
 // with a scan for each component, and some with a component sampled 2 where
 // another is sampled 4. DecodeImage first rewrites such a JPEG, without loss,
 // as a single scan without restart markers. Its samples count twice against
-// Options.MaxDecodeTotal.
+// Options.MaxDecodeTotal. A JPEG whose sampling factors add up to more than
+// 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
 // and Options.MaxDecodeTotal, whether the data has them all or not, and a
@@ -751,18 +752,26 @@ func (d *imageDecoder) jpeg(m *rawImage, parms Dict) (int, error) {
 	case n == 4:
 		data = withAdobe(data, 0)
 	}
+	var recodeErr error
 	if jpegNeedsRecode(data) {
 		// Another pass over the coefficients, which are held meanwhile.
 		if err := d.charge(size); err != nil {
 			return 0, err
 		}
-		if data, err = jpegrecode.Recode(data, d.max); err != nil {
-			return 0, jpegError(err)
+		// Where the rewrite fails, image/jpeg gets the JPEG as it is: it
+		// decodes some that are not to the letter, such as one that
+		// counts a restart interval in the image's MCUs.
+		var out []byte
+		if out, recodeErr = jpegrecode.Recode(data, d.max); recodeErr == nil {
+			data = out
 		}
 	}
 	// An end marker for a JPEG that lost its own; a second one is not read.
 	img, err := jpeg.Decode(io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte{0xff, 0xd9})))
 	if err != nil {
+		if recodeErr != nil {
+			err = recodeErr
+		}
 		return 0, jpegError(err)
 	}
 	m.w, m.h = cfg.Width, cfg.Height

@@ -189,7 +189,7 @@ no other DWG reader, its code or its documentation.
 | LWPOLYLINE, in R2000 and R2004: BS flags; by them BD constant width, BD elevation, BD thickness, 3BD normal; BL points, BL bulges, BL pairs of widths; the first point 2RD, the others 2DD from the one before; bulges BD, widths 2BD. `Write` makes it for R2004 | read.go and entities.go `lwpolyline` | §20.4.85 pp. 204-205; its example (pp. 205-206) decodes in `TestLwpolylineSpecExample`. Type 0x4D from the fixed table (§20.3 p. 105), or a class named LWPOLYLINE (the same page lists it as LWPLINE among the types that vary). Closed is 512 and the linetype running on through the vertices 256, from the AutoCAD files (see "R2004 drawings"); the example has 512 too. The data must end where the RL says, so an unknown flag that adds a field is an error; one that adds none is ignored |
 | Lineweight codes | read.go `style`, `readLayer` | lineweight.go (see Observed). On a layer any code but 0 to 23 reads as the default |
 | Layer states | read.go `readLayer` | tables.go `layerFlags`. A negative colour also reads as off, as DXF group 62 has it (Autodesk DXF Reference, LAYER); no such DWG file was seen |
-| Strings: Windows-1252 for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for Windows-1252. The DWG code page (§3.2.5) has no table in the spec, so it is not used |
+| Strings: the code page of the file header for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for the code pages. The spec has no table of their numbers (§3.2.5 p. 20). In 402 drawings with a DXF file beside them, 28 goes with ANSI_1250 (2), 29 with ANSI_1251 (36) and 30 with ANSI_1252 (364); one more file with 30 says ANSI_936. All other numbers read as Windows-1252, since what they stand for was not seen often enough. None of the drawings has such bytes under 28 or 29 |
 | Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style; the start and width of aligned TEXT are those Write worked out) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
 | Limits: file size, object map entries, entities, vertices, decode work 4 x size + 1 MiB, where the size is the file's or, for R2004, what the pages of its objects hold (not their pages of zeros) | read.go | This package's choice (radlib hostile-input rule) |
 
@@ -500,8 +500,8 @@ entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 10
 (MTEXT in 14, INSERT in 11, a linear dimension in 7, LEADER, POINT and XLINE
 in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101, and what
 it keeps then is, entity by entity and in the same order, all that cad/dxf's Read
-keeps of the 58 DXF files, but for 10 splines that are stored as fit points only. It has 4
-POLYLINEs more, which cad/dxf does not read, so nothing checks those.
+keeps of the 58 DXF files, but for four copies of a spline with a fit tolerance (below). It has 4
+POLYLINEs more, which cad/dxf reads with `Expand` only; there they are the same.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
 in the sections cited above, and:
@@ -529,6 +529,7 @@ What the spec leaves open or has otherwise:
 | LTYPE | The area for texts, 512 bytes, only if a dash has a text (flag 2) | read.go `toDrawing` |
 | ENC with 0x4000, a colour object | No RGB value follows, though 0x8000 is set too. The object, of the class DBCOLOR, holds a CMC with the value and two names | bitread.go `enc`; read.go `bookColor` |
 | SPLINE from R2013 on | The scenario is always 1; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
+| SPLINE scenario 2: BL degree, BD fit tolerance, 3BD start and end tangent, BL points, 3BD points. The control points are not in the file | read.go `entity`, fitspline.go: the cubic through the points with a continuous second derivative; the knots are the distances between points (knot parameter 0), their square roots (1) or 1 apart (2); the tangents are derivatives, and a zero one leaves the end without curvature | §20.4.40 pp. 136-138 for the fields. The curve: ten splines, whose control points in the DXF files beside them agree to 0.01, but for four copies of one with a tolerance of 1, where they are up to 1.2 off. Square roots, and closed splines, not seen in a sample |
 | LWPOLYLINE flag 1024 | From R2010 on a count of numbers for the vertices after that of the bulges, and the numbers after the bulges | read.go `lwpolyline` |
 | Control objects | Null handles among the entries, of deleted ones. The extra byte of the DIMSTYLE control is the count of handles that follow the entries | read.go `toDrawing`; verify_test.go |
 | SEQEND | Some have a null handle more at the end, which nothing announces | read.go `done` |
@@ -568,6 +569,30 @@ in every block, decode to the exact end of their data, strings and handles.
 The names that `ReadOptions.Skipped` counts by are those of the types in §20.3
 pp. 104-105 and of the classes in the file; for the fixed types they are the entity names
 of Autodesk's DXF Reference.
+
+### What Expand reads
+
+All entities in all blocks of the 101 drawings and of the four of R2004 decode
+to the exact end of their data, strings and handles. With `Expand` the 62 that have a DXF
+file beside them give, entity by entity and in the same order, what
+cad/dxf's Read gives with its `Expand`, but for: five LEADERs (below), four MTEXTs
+in tables, whose drawn height the DXF file does not have, four aligned or fitted
+texts, four copies of a spline with a fit tolerance, and the names of 25 proxy
+objects in `Skipped`. No R2000 file with these objects was at hand: there the code
+follows the spec alone.
+
+| Item | Code | Source |
+|---|---|---|
+| INSERT, MINSERT, ATTRIB, ATTDEF, 3D POLYLINE and VERTEX, SOLID, TRACE, 3DFACE, POINT, the DIMENSIONs, LEADER, MTEXT, ACAD_TABLE, HATCH edges: the fields | expand.go | Their items in §20.4 (the page is at each function), but for the rows below |
+| MTEXT: the scale of the background is a BD, where §20.4.46 p. 149 has a BL. | expand.go `mtext` | Drawings with a background, of 2007 to 2018: only so does the text end where its object does |
+| How they show: scales, arrays, ByBlock, layer 0, lines of MTEXT | cad/internal/expand | Autodesk's public DXF Reference; as cad/dxf |
+| INSERT, MINSERT, ACAD_TABLE from R2004 on: the count of attributes | expand.go `insert` | Only there if the bit "has ATTRIBs" is set; the spec has it always |
+| LEADER from R2010 on | expand.go `entity` | No box height and width, which the spec has in all versions |
+| LEADER: the hook, the short last line beside the text | not read | Not in the DWG file: the DXF files have one point more, an arrow size from the end |
+| MTEXT in R2018 | expand.go `mtext` | The bit that the spec calls "annotative" is 1 when it is not: then the repeated fields and columns follow |
+| ATTRIB, ATTDEF of several lines in R2018 | expand.go `embedded` | An MTEXT from its entity mode on; its handles follow that of the text style |
+| ACAD_TABLE from R2010 on | expand.go `insert` | Starts with the fields of an INSERT, then the block's handle; the direction is that of the rotation. No table in the drawings is turned |
+| Names of anonymous blocks | expand.go `blockKey` | `*T` and `*D` without a number, so blocks go by handle |
 
 ## Not settled
 

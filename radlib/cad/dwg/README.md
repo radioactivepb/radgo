@@ -23,7 +23,7 @@ fromDWG, err := dwg.ReadFile("a.dwg", nil)
 fromDXF, err := dxf.ReadFile("a.dxf", nil)
 ```
 
-Read knows the entities that Write makes. Files from other programs read where they hold only what Write stores, and polylines as LWPOLYLINE, the form AutoCAD gives them; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported. When [ReadOptions](<#ReadOptions>).SkipUnsupported is set, Read does as cad/dxf's Read instead: entities at a height or in another plane are projected on the XY plane, and what it does not know is left out and counted. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
+Read knows the entities that Write makes. Files from other programs read where they hold only what Write stores, and polylines as LWPOLYLINE, the form AutoCAD gives them; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported. When [ReadOptions](<#ReadOptions>).SkipUnsupported is set, Read does as cad/dxf's Read instead: entities at a height or in another plane are projected on the XY plane, and what it does not know is left out and counted. [ReadOptions](<#ReadOptions>).Expand also reads blocks, dimensions, MTEXT, tables and more, as the entities that show the same. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
 
 Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities in R2000, and as LWPOLYLINE, as AutoCAD does, in R2004; Read takes both. Colours are colour indexes in R2000; R2004 has true colours too ([drawing.Style] and [drawing.Layer], TrueColor). In both, strings are ASCII, with other characters written as \\U\+XXXX escapes (a surrogate pair of them beyond U\+FFFF), as cad/dxf does for R2000. The strings of the later versions are Unicode, which Read takes as it is. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
 
@@ -39,7 +39,7 @@ Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with
 
 All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD 2004 opens what Write makes of the same kinds of drawing: every entity, true colours, 3,300 entities, 12 sheets. No other version has been tried. Text that is not left\-aligned started at its alignment point in files of radgo 0.5.0 and before, until it was edited; [Write](<#Write>) tells how its place is found now. Read is not tested on R2000 files that AutoCAD wrote.
 
-R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032) are read, not written. Read has been tried on drawings that AutoCAD saved in them: every object this package knows, in every block, decodes to its exact end, and what it holds is what cad/dxf's Read gives for the DXF files beside them, but for the extents and a few small things (see "Drawings of AutoCAD 2007 and later" in PROVENANCE.md). About two in three hold something else in model space, such as MTEXT or an INSERT, for which Read returns ErrUnsupported unless SkipUnsupported is set.
+R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032) are read, not written. Read has been tried on drawings that AutoCAD saved in them: every object this package knows, in every block, decodes to its exact end, and what it holds is what cad/dxf's Read gives for the DXF files beside them, but for the extents and a few small things (see "Drawings of AutoCAD 2007 and later" in PROVENANCE.md). About two in three hold something else in model space, such as MTEXT or an INSERT, for which Read returns ErrUnsupported unless SkipUnsupported or Expand is set. With Expand the 58 of them that have a DXF file beside them, and the four of R2004, give what cad/dxf's Read gives with its Expand, but for what [Read](<#Read>) lists.
 
 ### Lineweights
 
@@ -175,7 +175,7 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
 
 Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2007 (AC1021), 2010 (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the file says which it is. It reads what [Write](<#Write>) stores, also in the versions that Write does not make, so that files can be checked, for example against the DXF of the same drawing: the model space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND entities), LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER, LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header variables, and the sheets (Drawing.Layouts). A sheet is a layout with a paper size and, besides the sheet's own, a viewport that looks straight down on the model without a turn; of several the largest counts, and its scale gives the window for the whole paper. Entities drawn on the sheet itself are skipped, a sheet that is damaged or holds something Write does not store is left out without an error, and so are the other objects of the file (the dimension and multiline styles, for example).
 
-The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches (INSUNITS 1) and unitless (0) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees (so they can differ from the DXF values in the last bits), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth. Up to R2004 bytes outside ASCII, which Write never stores, are read as Windows\-1252; from R2007 on the strings of a file are Unicode. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
+The result follows what cad/dxf's Read returns for the same drawing written as DXF, so the two can be compared: Style.Layer is empty for layer "0", Style.Color is the palette colour of an ACI from 1 to 255, a TEXT that names the Standard style has an empty TextStyle, the Standard style and the ByLayer, ByBlock and Continuous linetypes are left out of the tables, units other than inches (INSUNITS 1) and unitless (0) read as millimetres, \\U\+XXXX escapes are expanded, the TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a TEXT of height 0 takes its style's fixed height. Arc angles, stored in radians, read in degrees (so they can differ from the DXF values in the last bits), and a TEXT width factor of 0, which Write stores as 1, reads as 1. A polyline's constant width is kept in Style.LineWidth. Up to R2004 bytes outside ASCII, which Write never stores, are read by the code page the file names, if that is 1250, 1251 or 1252, and as Windows\-1252 otherwise; from R2007 on the strings of a file are Unicode. Escapes have four hex digits, with characters beyond U\+FFFF as surrogate pairs, as cad/dxf and Write store them.
 
 A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in any case) reads as NoPlot, whatever the file says.
 
@@ -189,11 +189,32 @@ It has also been tried on drawings that AutoCAD 2007 and later saved in the 2007
 
 Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight (the zero Style.Lineweight).
 
-Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, a polyline whose width changes or that has an elevation, an entity with thickness or a non\-default extrusion, a hatch with a gradient, or an encrypted file. Files from other programs commonly hold some of these; [ReadOptions](<#ReadOptions>).SkipUnsupported projects such entities on the XY plane, simplifies them or leaves them out instead, as cad/dxf's Read does. Read returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too, and an object of a file from R2004 on that two blocks or polylines, or one twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are figures for R2000. An LWPOLYLINE takes the least space for its points: a crafted R2000 file of equal ones can cost up to about 50 times its size, up to MaxVertices.
+Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, a polyline whose width changes or that has an elevation, an entity with thickness or a non\-default extrusion, a hatch with a gradient, or an encrypted file. Files from other programs commonly hold some of these; [ReadOptions](<#ReadOptions>).SkipUnsupported projects such entities on the XY plane, simplifies them or leaves them out instead, as cad/dxf's Read does, and Expand also reads blocks and more types. Read returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too, and an object of a file from R2004 on that two blocks or polylines, or one twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are figures for R2000. An LWPOLYLINE takes the least space for its points: a crafted R2000 file of equal ones can cost up to about 50 times its size, up to MaxVertices.
 
-Files from R2004 on are compressed: 20,000 circles cost about 40 times the file size. What a crafted file can cost goes by what its pages decompress to: Read allocates in total up to about 30 times that, plus 2 MB (measured with files of each entity and table that Write makes; circles, layers and knots cost the most, 26 to 30 times, and linetypes without dashes 31 times from R2007 on). The pages decompress to 64 times the file size plus 4 MiB at most, and never to more than MaxFileSize, so for untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps Read under about 250 MB.
+Files from R2004 on are compressed: 20,000 circles cost about 40 times the file size. What a crafted file can cost goes by what its pages decompress to: Read allocates in total up to about 30 times that, plus 2 MB (measured with files of each entity and table that Write makes; circles, layers and knots cost the most, 26 to 30 times, and linetypes without dashes 31 times from R2007 on). The pages decompress to 64 times the file size plus 4 MiB at most, and never to more than MaxFileSize, so for untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps Read under about 250 MB. With Expand, copies of blocks and short lines of MTEXT cost more, up to about 400 bytes for each byte; MaxEntities and MaxVertices bound it.
 
 The header, entity and object CRCs are checked (the spec gives their seeds), and every checksum of the pages of a file from R2004 on; the object map CRCs, and the class section CRC of R2000, are not, because the spec does not give theirs (see PROVENANCE.md).
+
+### Expanding
+
+With [ReadOptions](<#ReadOptions>).Expand, Read also takes the following, in the place they have in the file, as cad/dxf's Read does with its Expand:
+
+- INSERT and MINSERT: the entities of the block, with the insert's scales (which may differ in x and y), rotation, mirroring, array and nested blocks, and its ATTRIB texts. ByBlock colours, linetypes and lineweights become the insert's, and entities on layer 0 come on the insert's layer. If that layer is frozen, all of the block comes on it. The clipping of an insert (XCLIP) is not looked at: all of the block shows. Inserts of an external reference are left out.
+- All kinds of dimension, and tables: the block that holds their picture.
+- MTEXT, and from R2018 on attributes of several lines: one Text for each line. The height, width, slant and colour codes at the start of a line count for all of it; other formatting is dropped, fractions read as 1/2, and columns as one. Where the text wraps by itself, Read estimates the breaks, because it has no fonts.
+- POLYLINE, in two dimensions with bulges and in three as its projection, also with a curve fit, as the points of the curve; meshes are left out.
+- LEADER: its line, without the arrowhead, and straight also where it is a spline.
+- SOLID and TRACE: a solid Hatch. 3DFACE: its visible edges.
+- POINT: a Line without length.
+- ATTDEF outside of blocks: its tag, as CAD programs show it.
+- HATCH with a boundary of lines and circular arcs, if it is solid. A hatch with a pattern, which SkipUnsupported alone reads as if it were solid, is left out.
+- Rational SPLINEs, without their weights, as in cad/dxf.
+
+Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything in a tilted plane where the projection cannot be kept, such as inserts and text, and polylines and hatch paths of fewer than two points, which cad/dxf gives as they are. The variable ATTMODE, which hides or shows all attributes, is not looked at.
+
+The same drawing saved as DXF gives the same entities, but for what only one of the files holds: the short last line of a LEADER beside its text is in the DXF; a SPLINE that passes its fit points at a distance, within a tolerance, goes through them here; the size of the text in table cells can differ, because the DWG says it more exactly; and the start of aligned text and the width of fitted text are what the program that saved the file worked out.
+
+A block is read when something shows it, so damage in one that nothing shows is not noticed, and it does not count against MaxEntities. An insert that names no block is left out; one whose block is no block of the file is ErrFormat. In R2000 and R2004 files Expand also takes common fields that are ErrUnsupported otherwise, because they come with blocks: counts of inserts, entities linked in short form or by relative handles, proxy graphics and plot style handles. These follow the specification and have not been tried on R2000 files that AutoCAD saved.
 
 Read reads all of r into memory first. It is safe for concurrent use.
 
@@ -437,8 +458,10 @@ type ReadOptions struct {
     //
     // Still left out are hatches bounded by edges instead of polylines, as in
     // cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
-    // fewer than two, rational splines, and splines that the file stores as fit
-    // points only. So are curve-fit POLYLINEs; cad/dxf reads no POLYLINE.
+    // fewer than two, and rational splines. A spline that the file stores as fit
+    // points only reads as the cubic through them, also where it may miss them
+    // by a tolerance. Left out too are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
+    // its Expand only.
     //
     // A damaged file is still ErrFormat, and what
     // concerns the whole file still ErrUnsupported: its version,
@@ -447,11 +470,34 @@ type ReadOptions struct {
     //
     // Experimental: may change or be removed in a minor release.
     SkipUnsupported bool
+    // Expand also reads what CAD programs keep in blocks and in entity types
+    // that cad/drawing doesn't model, as entities that it does model: see
+    // "Expanding" at [Read]. The result is that of cad/dxf's Read with its
+    // Expand, but for what is said there.
+    //
+    // Expand includes SkipUnsupported: what cannot be shown even so is left
+    // out and counted in Skipped, and setting both is the same as Expand
+    // alone. It is off by default because the drawing then no longer says
+    // what was a block or a dimension.
+    //
+    // Every copy of a block counts, with all in it, against MaxEntities and
+    // MaxVertices. MaxEntities also limits the blocks that are read, with their
+    // entities, and the work: a file whose copies hold more than four times as
+    // many things to look at is ErrTooLarge even if they give no entity. The
+    // cap on vertices that grows with the file limits what is read from it,
+    // not the copies.
+    //
+    // Experimental: may change or be removed in a minor release.
+    Expand bool
     // Skipped, if not nil, is where Read puts how many entities
-    // SkipUnsupported left out, by the name of their type in DXF
+    // SkipUnsupported or Expand left out, by the name of their type in DXF
     // ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
     // "type" and its number): a new map, or nil if there were none.
-    // A POLYLINE counts once, without its vertices.
+    // A POLYLINE counts once, without its vertices. With Expand, entities in
+    // blocks count once for each copy of the block, invisible entities and
+    // attribute definitions in blocks do not count, DIMENSION stands for all
+    // kinds of dimension, and a file with more than 256 types has the rest
+    // under "other".
     // Read sets it only when it returns a drawing, so set it to nil before
     // Read uses the options again, and do not use options with Skipped in two
     // calls at once. The names of types that other programs made come from

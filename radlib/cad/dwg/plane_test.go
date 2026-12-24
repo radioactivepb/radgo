@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -422,6 +423,7 @@ func seenEntity(kind string) asSeen {
 // With SkipUnsupported an entity anywhere in space gives what cad/dxf's Read
 // gives for the same in DXF, or is left out where that leaves it out.
 func TestReadOutOfPlane(t *testing.T) {
+	t.Parallel()
 	inf := math.Inf(1)
 	exts := map[string][3]float64{"world": worldZ, "mirrored": {0, 0, -1}, "nearly mirrored": {1e-16, 0, -1}, "not of length 1": {0, 0, 2.5},
 		"tilted": {0.3, -0.4, 0.5}, "slightly tilted": {0.01, 0.01, 1}, "edge on": {1, 0, 0}, "zero": {}, "huge": {1e300, 1e300, 1e300}}
@@ -464,6 +466,9 @@ func TestReadOutOfPlane(t *testing.T) {
 					continue
 				}
 				for name, edit := range edits {
+					if !sampled(8, string(ver), kind, en, name) {
+						continue
+					}
 					e := seenEntity(kind)
 					e.ext = ext
 					edit(&e)
@@ -486,6 +491,7 @@ func TestReadOutOfPlane(t *testing.T) {
 
 // By default Read refuses all of them.
 func TestReadOutOfPlaneDefault(t *testing.T) {
+	t.Parallel()
 	for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
 		plain, poly := newSeenFile(t, ver, false), newSeenFile(t, ver, true)
 		for _, kind := range seenKinds {
@@ -497,6 +503,9 @@ func TestReadOutOfPlaneDefault(t *testing.T) {
 				func(e *asSeen) { e.z = 1 },
 				func(e *asSeen) { e.z, e.ext = 1, [3]float64{0, 0, -1} },
 			} {
+				if !sampled(5, string(ver), kind, strconv.Itoa(i)) {
+					continue
+				}
 				e := seenEntity(kind)
 				edit(&e)
 				if _, err := Read(bytes.NewReader(s.with(t, &e)), nil); !errors.Is(err, ErrUnsupported) {
@@ -509,6 +518,7 @@ func TestReadOutOfPlaneDefault(t *testing.T) {
 
 // Nor does it take a text drawn backwards, a pattern, or a width that changes.
 func TestReadLooseDefault(t *testing.T) {
+	t.Parallel()
 	for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
 		plain, poly := newSeenFile(t, ver, false), newSeenFile(t, ver, true)
 		for _, kind := range []string{"TEXT", "HATCH", "LWPOLYLINE", "POLYLINE"} {
@@ -527,6 +537,7 @@ func TestReadLooseDefault(t *testing.T) {
 // Every changed byte of such an entity reads without a panic, to finite
 // numbers, and fails only with this package's errors.
 func TestReadCorruptOutOfPlane(t *testing.T) {
+	t.Parallel()
 	for _, ver := range []Version{R2000, r2018} {
 		s := newSeenFile(t, ver, false)
 		if ver == r2018 && quick() {
@@ -559,6 +570,9 @@ func TestReadCorruptOutOfPlane(t *testing.T) {
 			}
 			for i := range data {
 				for _, x := range []byte{0x01, 0x24, 0x80, 0xFF} {
+					if !sampled(4, kind, strconv.Itoa(i), string(x)) {
+						continue
+					}
 					p := bytes.Clone(data)
 					p[i] ^= x
 					var c []byte
@@ -586,6 +600,7 @@ func TestReadCorruptOutOfPlane(t *testing.T) {
 
 // Counts of a HATCH that its data do not hold.
 func TestReadHatchCounts(t *testing.T) {
+	t.Parallel()
 	for _, ver := range []Version{R2000, R2004, r2018} {
 		s := newSeenFile(t, ver, false)
 		for name, n := range map[string][3]int32{ // gradient colours, source objects, seeds

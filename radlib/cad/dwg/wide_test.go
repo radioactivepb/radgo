@@ -62,6 +62,7 @@ func container2007(secs []*section) []byte {
 }
 
 func TestReadNewerRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, v := range newerVersions {
 		t.Run(string(v), func(t *testing.T) {
 			testReadRoundTrip(t, v, func(d *drawing.Drawing) []byte { return mustBuild(t, d, v) })
@@ -81,8 +82,12 @@ func TestReadNewerRoundTrip(t *testing.T) {
 // Every object the writer builds, decoded by its type, ends where its data,
 // strings and handles do.
 func TestNewerObjects(t *testing.T) {
+	t.Parallel()
 	for _, v := range newerVersions {
 		for name, d := range writerDrawings() {
+			if !sampled(8, string(v), name) {
+				continue
+			}
 			f, err := readDWG(mustBuild(t, d, v))
 			if err != nil {
 				t.Fatalf("%s %s: %v", v, name, err)
@@ -98,8 +103,12 @@ func TestNewerObjects(t *testing.T) {
 }
 
 func TestReadCorruptNewer(t *testing.T) {
+	t.Parallel()
 	for _, v := range newerVersions {
-		testReadCorrupt(t, v)
+		t.Run(string(v), func(t *testing.T) {
+			t.Parallel()
+			testReadCorrupt(t, v)
+		})
 	}
 }
 
@@ -111,12 +120,16 @@ func FuzzReadNewer(f *testing.F) { fuzzReadSections(f, newerVersions...) }
 // a linetype costs a little more for its bytes than in R2004.
 func TestReadCostNewer(t *testing.T) {
 	for _, v := range newerVersions {
+		if testing.Short() && v != r2007 && v != r2018 {
+			continue
+		}
 		t.Run(string(v), func(t *testing.T) { testReadCost(t, v, 33) })
 	}
 }
 
 // Strings of R2007 and later are UTF-16. Escapes in them count too.
 func TestNewerStrings(t *testing.T) {
+	t.Parallel()
 	const s = "Ø 12 é Ω 漢字 \U0001F600"
 	d := &drawing.Drawing{
 		Layers:     []drawing.Layer{{Name: "Wände \U0001F600", ACI: 3}},
@@ -261,6 +274,7 @@ func TestSplitStrings(t *testing.T) {
 
 // LWPOLYLINE of R2010 and later may give each vertex a number.
 func TestReadVertexIDs(t *testing.T) {
+	t.Parallel()
 	ps := []drawing.Point{{X: 1, Y: 2}, {X: 11, Y: 2}, {X: 11, Y: 7.25}}
 	for _, v := range newerVersions {
 		if v < r2010 {
@@ -298,6 +312,7 @@ func TestReadVertexIDs(t *testing.T) {
 // An entity of a colour book refers to a colour object, and keeps the index
 // beside it if that object is no use.
 func TestReadBookColor(t *testing.T) {
+	t.Parallel()
 	const teal = 0x018081
 	for _, v := range newerVersions {
 		b, line, layer := lineFileAs(t, v)

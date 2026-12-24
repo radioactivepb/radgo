@@ -250,12 +250,20 @@ func (m *model) stripIDs(id string) []string {
 // when the user picks it. It reports false for an unknown, closed,
 // floating or already auto-hidden panel, for a document and a panel in
 // the center (Options.Documents), and without Options.AutoHide.
-func (d *Dock) AutoHide(id string) bool { return d.autoHide([]string{id}) }
+func (d *Dock) AutoHide(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.AutoHide(id) }); ok {
+		return done
+	}
+	return d.autoHide([]string{id})
+}
 
 // AutoHideGroup is AutoHide for panel id and every other panel of its
 // group but the documents; on the strip they stay together. It reports
 // whether any panel was unpinned.
 func (d *Dock) AutoHideGroup(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.AutoHideGroup(id) }); ok {
+		return done
+	}
 	if d.m.group(id) == nil {
 		return false
 	}
@@ -265,6 +273,7 @@ func (d *Dock) AutoHideGroup(id string) bool {
 // autoHide unpins panels ids. Focus that was in one of them goes to its
 // strip tab (rebuild).
 func (d *Dock) autoHide(ids []string) bool {
+	d.touched()
 	d.syncSizes()
 	if !d.m.hide(ids) {
 		return false
@@ -276,6 +285,10 @@ func (d *Dock) autoHide(ids []string) bool {
 // Pin puts auto-hidden panel id back in its group, where it was, as the
 // shown tab, and reports whether it was auto-hidden.
 func (d *Dock) Pin(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Pin(id) }); ok {
+		return done
+	}
+	d.touched()
 	d.syncSizes()
 	if !d.m.pin([]string{id}) {
 		return false
@@ -288,6 +301,10 @@ func (d *Dock) Pin(id string) bool {
 // group; id is the shown tab. It reports false when id is not
 // auto-hidden.
 func (d *Dock) PinGroup(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.PinGroup(id) }); ok {
+		return done
+	}
+	d.touched()
 	d.syncSizes()
 	if !d.m.pin(d.m.stripIDs(id)) {
 		return false
@@ -297,7 +314,12 @@ func (d *Dock) PinGroup(id string) bool {
 }
 
 // AutoHidden reports whether panel id is auto-hidden: open, on a strip.
-func (d *Dock) AutoHidden(id string) bool { return d.m.hidden(id) }
+func (d *Dock) AutoHidden(id string) bool {
+	if o := d.lentTo(id); o != nil {
+		return o.AutoHidden(id)
+	}
+	return d.m.hidden(id)
+}
 
 // autoHideByUser unpins panels ids from a menu, tells the app and leaves
 // the focus on the strip tab of the first.
@@ -372,6 +394,7 @@ func (d *Dock) stripItems(id string) []*widget.MenuItem {
 	if len(d.m.stripIDs(id)) > 1 {
 		items = append(items, &widget.MenuItem{Label: d.str("Pin group"), Action: func() { d.pinByUser(d.m.stripIDs(id)) }})
 	}
+	items = append(items, d.linkItems(id)...)
 	if !p.NoClose {
 		items = append(items, &widget.MenuItem{Separator: true},
 			&widget.MenuItem{Label: d.str("Close"), Action: func() { d.closeByUser(id) }})

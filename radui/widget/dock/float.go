@@ -167,7 +167,7 @@ func (d *Dock) openFloats() {
 			fv.root = nil
 			fv.newBox(d)
 		}
-		if r == nil {
+		if r == nil || d.gone {
 			d.pending = true
 			continue
 		}
@@ -276,6 +276,7 @@ func (d *Dock) dockNoFloat() {
 func (d *Dock) Attached() {
 	r := d.Root()
 	d.home = r
+	d.linkAttached(r)
 	for _, fv := range d.floats {
 		if fv.root != nil && fv.owner != r {
 			fv.close()
@@ -368,13 +369,17 @@ func (d *Dock) closeFloat(fv *floatView) {
 	}
 }
 
-// canFloat reports whether panels ids may float.
-func (d *Dock) canFloat(ids []string) bool {
+// canFloat reports whether panels ids of d may float.
+func (d *Dock) canFloat(ids []string) bool { return d.floatable(d, ids) }
+
+// floatable reports whether panels ids of src, d or a Dock linked with
+// it, may join a float of d.
+func (d *Dock) floatable(src *Dock, ids []string) bool {
 	if d.opt.NoFloat || len(ids) == 0 {
 		return false
 	}
 	for _, id := range ids {
-		if p := d.panels[id]; p == nil || p.NoFloat {
+		if p := src.panels[id]; p == nil || p.NoFloat {
 			return false
 		}
 	}
@@ -392,17 +397,28 @@ func (d *Dock) canFloat(ids []string) bool {
 // InWindowFloat), or its window is hidden. A
 // panel that already floats alone stays as it is (true).
 func (d *Dock) Float(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Float(id) }); ok {
+		return done
+	}
+	d.touched()
 	return d.floatPanels([]string{id}, id, nil)
 }
 
 // Floating reports whether panel id is in a floating window.
 func (d *Dock) Floating(id string) bool {
+	if o := d.lentTo(id); o != nil {
+		return o.Floating(id)
+	}
 	return d.m.floatOf(d.m.group(id)) != nil
 }
 
 // Redock docks floating panel id where it was before it floated, or at
 // the dock's End, and reports whether it was floating.
 func (d *Dock) Redock(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Redock(id) }); ok {
+		return done
+	}
+	d.touched()
 	d.syncSizes()
 	if !d.redock(id) {
 		return false
@@ -423,13 +439,20 @@ func (d *Dock) redock(id string) bool {
 	if fv := d.floats[f]; fv != nil {
 		fv.record()
 	}
-	if g.parent == nil && len(g.panels) == 1 {
+	d.noteFloat(id)
+	return d.m.redock(id)
+}
+
+// noteFloat keeps the window of panel id, if it floats alone, for when it
+// floats again.
+func (d *Dock) noteFloat(id string) {
+	if g := d.m.group(id); d.alone(g, []string{id}) {
+		f := d.m.floatOf(g)
 		d.lastWin[id] = f.win
 		if f.inside.Width > 0 {
 			d.lastInside[id] = f.inside
 		}
 	}
-	return d.m.redock(id)
 }
 
 // redockByUser docks panel id from its menu or the float's close
@@ -680,24 +703,25 @@ func (b *floatBox) surface() surface {
 }
 
 // drop returns where a drop at pos (the box's coordinates) puts the
-// panels of dr; ok is false for a drag the float does not take.
-func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (z zone, it *dragItems, ok bool) {
+// panels of dr, and which it moves; ok is false for a drag the float does
+// not take.
+func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (z zone, it *dragItems, ids []string, ok bool) {
 	it, ok = dr.Items.(*dragItems)
-	if !ok || it.d != b.d || b.d.floats[b.fv.f] != b.fv {
-		return zone{}, nil, false
+	if !ok || b.d.floats[b.fv.f] != b.fv {
+		return zone{}, nil, nil, false
 	}
-	ids := b.d.present(it.ids)
-	if !b.d.canFloat(ids) {
-		return zone{}, nil, false
+	ids = b.d.takes(it)
+	if !b.d.floatable(it.d, ids) {
+		return zone{}, nil, nil, false
 	}
 	z, ok = b.surface().zoneAt(pos, ids)
-	return z, it, ok && b.d.m.fits(ids, it.sel, z.t)
+	return z, it, ids, ok && b.d.canDrop(it.d, ids, it.sel, z.t)
 }
 
 // DragOver shows where a drag of the dock's panels would go in the
 // floating window (widget.DragTarget).
 func (b *floatBox) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
-	z, _, ok := b.drop(dr, pos)
+	z, _, _, ok := b.drop(dr, pos)
 	if !ok {
 		b.ind.set(gfx.Rect{})
 		return window.DragNone
@@ -713,10 +737,10 @@ func (b *floatBox) DragLeave(*widget.Drag) { b.ind.set(gfx.Rect{}) }
 // (widget.DragTarget).
 func (b *floatBox) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	b.ind.set(gfx.Rect{})
-	z, it, ok := b.drop(dr, pos)
+	z, it, ids, ok := b.drop(dr, pos)
 	if !ok {
 		return
 	}
-	b.d.dropped(it, z)
+	b.d.dropped(it, ids, z)
 	b.d.raise(b.fv.f)
 }

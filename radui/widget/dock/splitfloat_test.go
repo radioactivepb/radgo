@@ -342,7 +342,7 @@ func TestFloatDropZones(t *testing.T) {
 	d.Redock("b")
 	h.Frame()
 	fv.box.tree.WidgetBase().Arrange()
-	if z, _, ok := fv.box.drop(d.newDrag([]string{"a"}, "a"), gfx.Point{X: 4, Y: 150}); ok {
+	if z, _, _, ok := fv.box.drop(d.newDrag([]string{"a"}, "a"), gfx.Point{X: 4, Y: 150}); ok {
 		t.Errorf("a window's edge took the whole window: %+v", z)
 	}
 }

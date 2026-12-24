@@ -136,8 +136,38 @@
 // Without Options.AutoHide nothing of this shows, and a Layout's
 // unpinned panels are docked.
 //
+// # Linked windows
+//
+// An app with several windows (widget.App.OpenWindow) links their Docks
+// by giving them one Group, and the user moves panels between them: by
+// dragging a tab or a grip from one window onto the other's Dock, or with
+// "Move to <window title>" in a group's menu. The Panel moves, its
+// Content with its state:
+//
+//	shared := &dock.Group{}
+//	main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: shared})
+//	tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
+//
+// Each Dock's Layout names only the panels it holds: save them all, from
+// OnChange, which every Dock a change touched calls. At the next start,
+// SetLayout brings each panel a Layout names to that Dock, whichever
+// window is restored first. A panel's home is the Dock whose New it was
+// given to; when a window closes, the panels it has on loan go back home,
+// and those it lent stay where they are. ResetLayout calls a Dock's own
+// panels home. If the app ends with its main window, call App.Quit from
+// that window's OnClose, so that the windows closing one by one do not
+// send the panels home before the next start:
+//
+//	r.OnClose = func() bool { r.App().Quit(); return true }
+//
+// Docks of different Groups, or of none, take nothing from each other. A
+// Dock refuses a panel whose ID it already has, so two windows of the
+// same kind can each keep a panel "outline".
+//
 // # Status
 //
-// Experimental: new in 0.3 (radgo #42), documents in 0.6 (radgo #96);
-// the API may change before it is marked stable.
+// Experimental: new in 0.3 (radgo #42). New in 0.6 (radgo #96) are split
+// floating windows (Float.Group), Options.InWindowFloat, the center area
+// with Options.Documents, Options.AutoHide and Options.Group, with what
+// belongs to each. The API may change before it is marked stable.
 package dock

@@ -568,6 +568,9 @@ func (s *Screen) apc(data []byte) {
 	}
 	g := &s.gfx
 
+	if c.action == 'd' {
+		g.pending, g.pendingBuf = nil, nil // a delete ends an unfinished upload (#380)
+	}
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
 		g.pendingBuf = append(g.pendingBuf, payload...)

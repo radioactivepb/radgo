@@ -689,6 +689,120 @@ func TestIntersectCubicRoundedParts(t *testing.T) {
 	}
 }
 
+// Near misses are not hits at any overlapTol, and Nearest finds them. A
+// crossing is never lost where a curve is split.
+func TestIntersectCubicNearMiss(t *testing.T) {
+	rng := rand.New(rand.NewPCG(87, 8))
+	at := func(hits []CurveHit, p Point) bool {
+		return slices.ContainsFunc(hits, func(h CurveHit) bool { return h.P.Dist(p) < 1e-8 })
+	}
+	missed, crossings := 0, 0
+	for range 500 * geomStress {
+		c, d := randomCubic(rng), randomCubic(rng)
+		// A line that begins at a computed point of c.
+		p := c.Eval(rng.Float64())
+		l := lineCubic(p, randomCubic(rng).P0)
+		exact, _ := c.IntersectCubic(l, 0)
+		hits, overlap := c.IntersectCubic(l, 1e-9)
+		if overlap || !slices.Equal(hits, exact) {
+			t.Fatalf("overlapTol changes %v to %v, %v\nc=%#v\nd=%#v", exact, hits, overlap, c, l)
+		}
+		if !at(hits, p) {
+			missed++
+		}
+		if _, dist := c.Nearest(l.P0, 1e-12); dist > 1e-9 {
+			t.Fatalf("Nearest: %v is %v from c=%#v", l.P0, dist, c)
+		}
+
+		hits, _ = c.IntersectCubic(d, 0)
+		for _, h := range hits {
+			if math.Abs(c.Tangent(h.T).Cross(d.Tangent(h.U))) < 1e-3 || min(h.T, h.U) < 1e-3 || max(h.T, h.U) > 1-1e-3 {
+				continue
+			}
+			crossings++
+			a, b := c.Split(h.T)
+			ha, _ := a.IntersectCubic(d, 0)
+			hb, _ := b.IntersectCubic(d, 0)
+			if !at(ha, h.P) && !at(hb, h.P) {
+				t.Fatalf("crossing %v lost by splitting c\nc=%#v\nd=%#v", h, c, d)
+			}
+		}
+	}
+	t.Logf("%d of %d computed ends are no hits, %d crossings", missed, 500*geomStress, crossings)
+	if missed == 0 || crossings < 100 {
+		t.Errorf("%d ends missed, %d crossings: the test shows nothing", missed, crossings)
+	}
+}
+
+// The quick test for a line between the hulls must not drop a pair that
+// touches, whatever its own rounding does, or an overlap within tol.
+func TestIntersectCubicHullsTouch(t *testing.T) {
+	rng := rand.New(rand.NewPCG(87, 9))
+	for i := range 5000 {
+		// c is exactly straight, on the line o + k·v; d begins on it and is
+		// otherwise on its left. The products in side do not fit a float64.
+		v := Pt(float64(1+rng.IntN(1<<24)), float64(1+rng.IntN(1<<24)))
+		o := Pt(float64(rng.Int64N(1<<50)), float64(rng.Int64N(1<<50)))
+		on := func(k int) Point { return Pt(o.X+float64(k)*v.X, o.Y+float64(k)*v.Y) }
+		c := CubicBez{on(0), on(100), on(200), on(300)}
+		k := rng.IntN(301)
+		left := func() Point { return on(rng.IntN(300)).Add(Pt(-v.Y, v.X).Mul(float64(1 + rng.IntN(3)))) }
+		d := CubicBez{on(k), left(), left(), left()}
+		if hits, _ := c.IntersectCubic(d, 0); !slices.ContainsFunc(hits, func(h CurveHit) bool { return h.U == 0 }) {
+			t.Fatalf("case %d: no hit at the start of d: %v\nc=%#v\nd=%#v", i, hits, c, d)
+		}
+	}
+	// Straight parallel curves have a gap between the hulls.
+	c := lineCubic(Pt(0, 0), Pt(3, 1))
+	d := c.Transform(Translate(0, 1e-6))
+	if hits, overlap := c.IntersectCubic(d, 2e-6); !overlap || len(hits) != 2 {
+		t.Errorf("lines 1e-6 apart, overlapTol 2e-6: %v, %v", hits, overlap)
+	}
+	if hits, overlap := c.IntersectCubic(d, 0.9e-6); overlap || hits != nil {
+		t.Errorf("lines 1e-6 apart, overlapTol 0.9e-6: %v, %v", hits, overlap)
+	}
+	// A shared piece must be longer than 4·overlapTol.
+	for tol, want := range map[float64]bool{0.7: true, 0.9: false} {
+		if _, overlap := c.IntersectCubic(d, tol); overlap != want {
+			t.Errorf("length %v, overlapTol %v: overlap %v", c.P0.Dist(c.P3), tol, overlap)
+		}
+	}
+}
+
+// Comparisons of p + s·√q against 400-bit floats, and of equal numbers
+// written in two ways.
+func TestSurdCompare(t *testing.T) {
+	rng := rand.New(rand.NewPCG(87, 10))
+	rat := func() *big.Rat { return big.NewRat(rng.Int64N(41)-20, 1+rng.Int64N(6)) }
+	float := func(v surd) *big.Float {
+		f := func() *big.Float { return new(big.Float).SetPrec(400) }
+		r := f().Sqrt(f().SetInt(v.q))
+		return r.Add(r.Mul(r, f().SetRat(v.s)), f().SetRat(v.p))
+	}
+	for range 20000 {
+		v := surd{rat(), rat(), big.NewInt(rng.Int64N(30))}
+		w := surd{rat(), rat(), big.NewInt(rng.Int64N(30))}
+		if rng.IntN(2) == 0 {
+			// Close to v: p moved to make up for the other root.
+			f, _ := float(surd{v.p, v.s, v.q}).Float64()
+			g, _ := float(surd{new(big.Rat), w.s, w.q}).Float64()
+			w.p = big.NewRat(int64(math.Round((f-g)*64)), 64)
+		}
+		want := 0
+		if d := new(big.Float).Sub(float(v), float(w)); d.MantExp(nil) > -300 {
+			want = d.Sign()
+		}
+		if got := v.cmp(w); got != want {
+			t.Fatalf("%v cmp %v = %d, want %d", v, w, got, want)
+		}
+		// s·√q = (s/3)·√(9q)
+		same := surd{v.p, new(big.Rat).Mul(v.s, big.NewRat(1, 3)), new(big.Int).Mul(v.q, big.NewInt(9))}
+		if v.cmp(same) != 0 || same.cmp(v) != 0 {
+			t.Fatalf("%v and %v are not equal", v, same)
+		}
+	}
+}
+
 // Input made to be slow stays fast: coordinates of very different sizes,
 // curves that differ in one of them, common double points and common
 // tangents.

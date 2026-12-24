@@ -153,6 +153,17 @@ func TestIntPolyIrrational(t *testing.T) {
 			t.Errorf("sign %d of x minus a bound %d", s, i)
 		}
 	}
+	// The last p times 3x² − 1, a factor that r's polynomial has, too, but
+	// with its root elsewhere: p is nearly zero at r and not zero.
+	three := intPoly{big.NewInt(-1), new(big.Int), big.NewInt(3)}
+	r = r[0].p.mul(three).roots()
+	if len(r) != 2 || r[1].float() != math.Sqrt(0.5) {
+		t.Fatalf("roots of (2x² − 1)(3x² − 1): %v", r)
+	}
+	r = r[1:]
+	if s := r[0].sign(three.mul(intPoly{new(big.Int).Neg(k), new(big.Int).Lsh(big.NewInt(1), 400)})); s != 1 {
+		t.Errorf("sign %d of 3x² − 1 times x minus a bound", s)
+	}
 	// x³/(x + 1)
 	q := r[0].quotient(intPoly{new(big.Int), new(big.Int), new(big.Int), big.NewInt(1)}, intPoly{big.NewInt(1), big.NewInt(1)})
 	if want := math.Pow(0.5, 1.5) / (1 + math.Sqrt(0.5)); math.Abs(q-want) > 1e-16 {

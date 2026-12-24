@@ -422,9 +422,14 @@ Not guaranteed, or not offered:
 - *Near misses.* There is no tolerance for touches and for ends that
   should lie on the other curve. Rounded input often misses by one unit.
   A tolerance would need a rule for which near points are one, and such a
-  rule is what the old version failed on. Callers can ask `Nearest` about
-  the ends.
-- *Overlaps within tol* (`nearOverlap`). A part made by `Split` or `Sub`
+  rule is what the old version failed on. `IntersectSegment` does accept
+  ends that are off by rounding: of 3000 segments that begin at a computed
+  point of a cubic it finds all, `IntersectCubic` finds half of the same
+  lines as cubics. So the parameter is called overlapTol and not tol, and
+  callers who need such ends ask `Nearest` about all four. Crossings need no
+  tolerance: two halves from `Split` have the same point at the cut, and a
+  curve that crosses there meets at least one of them.
+- *Overlaps within overlapTol*, tol for short here (`nearOverlap`). A part made by `Split` or `Sub`
   is rounded, so exactly it almost never overlaps its curve (0 of 650
   random pairs of parts in the test). Callers need to know, so this is the
   one thing with a tolerance. Two cubics trace one curve

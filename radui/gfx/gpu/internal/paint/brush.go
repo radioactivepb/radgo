@@ -177,8 +177,9 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if most := c.p.dev.Info().MaxTexture; img.W > most || img.H > most {
 		return brush{}, false
 	}
+	part := sampledPart(m, kind, box, image.Pt(img.W, img.H))
 	if m.B == 0 && m.C == 0 {
-		x, origin, err := c.picture(img)
+		x, origin, err := c.picture(img, part)
 		if err != nil {
 			c.fail(err)
 			return brush{}, true
@@ -203,7 +204,7 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if !ok1 || !ok2 {
 		return brush{}, false
 	}
-	x, origin, err := c.picture(img)
+	x, origin, err := c.picture(img, part)
 	if err != nil {
 		c.fail(err)
 		return brush{}, true
@@ -214,10 +215,10 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 }
 
 // picture is Painter.picture for a picture that the frame needs.
-func (c *Canvas) picture(img *gfx.Surface) (device.Texture, image.Point, error) {
-	x, at, err := c.p.picture(c, img)
+func (c *Canvas) picture(img *gfx.Surface, part image.Rectangle) (device.Texture, image.Point, error) {
+	x, at, err := c.p.picture(c, img, part)
 	if err != nil && c.sendOff() {
-		x, at, err = c.p.picture(c, img)
+		x, at, err = c.p.picture(c, img, part)
 	}
 	return x, at, err
 }

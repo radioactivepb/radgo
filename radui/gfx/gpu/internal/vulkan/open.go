@@ -1,0 +1,428 @@
+//go:build linux && (amd64 || arm64)
+
+package vulkan
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+)
+
+// Options for [Open].
+type Options struct {
+	// Card is the device number (major and minor, as in stat's Rdev) of
+	// one of the card's nodes in /dev/dri. Zero takes the best card there
+	// is.
+	Card uint64
+	// Software allows a driver that is only a program.
+	Software bool
+	// Name, if not empty, must be part of the device's name.
+	Name string
+	// Log gets what the driver and Vulkan's layers print.
+	Log func(string)
+}
+
+// Device draws with one graphics card. It is a [device.Device].
+type Device struct {
+	p    *chelper.Process
+	vk   instanceAPI
+	dv   deviceAPI
+	info device.Info
+	// The nodes in /dev/dri, zero if unknown.
+	primary, render uint64
+	extensions      []string
+
+	instance, phys, dev, queue uint64
+	family                     uint32
+	memory                     physicalDeviceMemoryProperties
+	syncFiles                  bool // frames end with a sync_file; else the helper waits
+	pool                       uint64
+	setLayout, layout          uint64
+	modules                    [device.NumShaders][2]uint64
+
+	mu        sync.Mutex
+	err       error
+	closed    bool
+	pipelines map[pipelineKey]uint64
+	dummy     *texture // where a draw has no texture
+	free      []*frame
+	flying    []*frame // submitted, oldest first
+	serial    uint64   // of the last submitted frame
+	dying     []dead
+}
+
+var _ device.Device = (*Device)(nil)
+
+const openTimeout = 30 * time.Second // the driver may compile its own shaders first
+
+// Open starts a helper process, loads Vulkan there and opens a card.
+func Open(o Options) (*Device, error) {
+	p, err := chelper.Start(chelper.Options{Log: o.Log})
+	if err != nil {
+		return nil, err
+	}
+	d := &Device{p: p, pipelines: map[pipelineKey]uint64{}}
+	if err := d.open(o); err != nil {
+		p.Close()
+		return nil, fmt.Errorf("vulkan: %w", err)
+	}
+	return d, nil
+}
+
+func (d *Device) open(o Options) error {
+	lib, err := d.p.Open("libvulkan.so.1")
+	if err != nil {
+		return err
+	}
+	fs, err := lib.Funcs(names(d.vk)...)
+	if err != nil {
+		return err
+	}
+	functions(&d.vk, func(name string) (fn, error) {
+		return fs[slices.IndexFunc(fs, func(f fn) bool { return f.Name == name })], nil
+	})
+	b := d.p.NewBatch()
+	b.Timeout = openTimeout
+	defer b.Free()
+	if err := d.createInstance(b); err != nil {
+		return err
+	}
+	if err := d.chooseCard(b, o); err != nil {
+		return err
+	}
+	if err := d.createDevice(b); err != nil {
+		return err
+	}
+	return d.createLayouts(b)
+}
+
+func (d *Device) createInstance(b *chelper.Batch) error {
+	vp, version := chelper.New[uint32](b)
+	b.Call(d.vk.EnumerateInstanceVersion, uint64(vp)).Check()
+	ap, app := chelper.New[applicationInfo](b)
+	*app = applicationInfo{ApiVersion: version13, PEngineName: b.String("radgo")}
+	ip, info := chelper.New[instanceCreateInfo](b)
+	*info = instanceCreateInfo{SType: 1, PApplicationInfo: ap}
+	hp, h := chelper.New[uint64](b)
+	b.Call(d.vk.CreateInstance, uint64(ip), 0, uint64(hp)).Check()
+	if err := b.Run(); err != nil {
+		return err
+	}
+	if *version < version13 {
+		return errors.New("the Vulkan loader is older than 1.3")
+	}
+	d.instance = *h
+	return nil
+}
+
+// card is what chooseCard learns about a device.
+type card struct {
+	phys            uint64
+	name            string
+	kind            uint32
+	primary, render uint64
+	extensions      []string
+	family          int
+	maxTexture      int
+	dualSource      bool
+	why             error // why it can't be used
+}
+
+const maxCards = 64
+
+func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
+	b.Reset()
+	np, n := chelper.New[uint32](b)
+	*n = maxCards
+	lp, list := chelper.Slice[uint64](b, maxCards)
+	b.Call(d.vk.EnumeratePhysicalDevices, d.instance, uint64(np), uint64(lp)).Check()
+	if err := b.Run(); err != nil {
+		return err
+	}
+	count, err := chelper.Count(n, maxCards)
+	if err != nil {
+		return err
+	}
+	var best *card
+	why := []error{errors.New("no graphics card can be used")}
+	for _, phys := range slices.Clone(list[:count]) {
+		c, err := d.look(b, phys)
+		if err != nil {
+			return err
+		}
+		switch {
+		case c.why != nil:
+		case o.Card != 0 && c.primary != o.Card && c.render != o.Card:
+			c.why = errors.New("another card is wanted")
+		case !o.Software && c.kind == typeCPU:
+			c.why = errors.New("not a graphics card")
+		case !strings.Contains(c.name, o.Name):
+			c.why = errors.New("another name is wanted")
+		case best == nil || rank(c.kind) > rank(best.kind):
+			best = c
+			continue
+		default:
+			continue
+		}
+		why = append(why, fmt.Errorf("%s: %w", c.name, c.why))
+	}
+	if best == nil {
+		return errors.Join(why...)
+	}
+	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
+	d.extensions = best.extensions
+	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
+	return nil
+}
+
+func rank(kind uint32) int {
+	switch kind {
+	case typeDiscrete:
+		return 3
+	case typeIntegrated:
+		return 2
+	case typeCPU:
+		return 0
+	}
+	return 1
+}
+
+// deviceNumber packs a device number as stat does.
+func deviceNumber(major, minor uint64) uint64 {
+	return major&0xfff<<8 | major&^0xfff<<32 | minor&0xff | minor&^0xff<<12
+}
+
+func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
+	const maxExtensions, maxFamilies = 1024, 32
+	b.Reset()
+	dp, drm := chelper.New[physicalDeviceDrmPropertiesEXT](b)
+	drm.SType = 1000353000
+	pp, props := chelper.New[physicalDeviceProperties2](b)
+	*props = physicalDeviceProperties2{SType: 1000059001, PNext: dp}
+	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
+	v13p, v13 := chelper.New[physicalDeviceVulkan13Features](b)
+	v13.SType = 53
+	fp, features := chelper.New[physicalDeviceFeatures2](b)
+	*features = physicalDeviceFeatures2{SType: 1000059000, PNext: v13p}
+	b.Call(d.vk.GetPhysicalDeviceFeatures2, phys, uint64(fp))
+	ep, en := chelper.New[uint32](b)
+	*en = maxExtensions
+	xp, ext := chelper.Slice[extensionProperties](b, maxExtensions)
+	b.Call(d.vk.EnumerateDeviceExtensionProperties, phys, 0, uint64(ep), uint64(xp)).Check()
+	qnp, qn := chelper.New[uint32](b)
+	*qn = maxFamilies
+	qp, families := chelper.Slice[queueFamilyProperties](b, maxFamilies)
+	b.Call(d.vk.GetPhysicalDeviceQueueFamilyProperties, phys, uint64(qnp), uint64(qp))
+	if err := b.Run(); err != nil {
+		return nil, err
+	}
+	p := &props.Properties
+	c := &card{
+		phys: phys, name: text(p.DeviceName[:]), kind: p.DeviceType, family: -1,
+		maxTexture: int(min(p.Limits.MaxImageDimension2D, 1<<16)),
+		dualSource: features.Features.DualSrcBlend != 0,
+	}
+	n, err := chelper.Count(en, maxExtensions)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ext[:n] {
+		c.extensions = append(c.extensions, text(ext[i].ExtensionName[:]))
+	}
+	if slices.Contains(c.extensions, "VK_EXT_physical_device_drm") {
+		if drm.HasPrimary != 0 {
+			c.primary = deviceNumber(uint64(drm.PrimaryMajor), uint64(drm.PrimaryMinor))
+		}
+		if drm.HasRender != 0 {
+			c.render = deviceNumber(uint64(drm.RenderMajor), uint64(drm.RenderMinor))
+		}
+	}
+	if n, err = chelper.Count(qn, maxFamilies); err != nil {
+		return nil, err
+	}
+	const graphics = 1
+	c.family = slices.IndexFunc(families[:n], func(f queueFamilyProperties) bool { return f.QueueFlags&graphics != 0 })
+	switch {
+	case p.ApiVersion < version13 || v13.DynamicRendering == 0:
+		c.why = errors.New("no Vulkan 1.3")
+	case !slices.Contains(c.extensions, "VK_KHR_push_descriptor"):
+		c.why = errors.New("no VK_KHR_push_descriptor")
+	case c.family < 0:
+		c.why = errors.New("it can't draw")
+	}
+	return c, nil
+}
+
+func text(b []byte) string {
+	s, _, _ := strings.Cut(string(b), "\x00")
+	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
+func (d *Device) createDevice(b *chelper.Batch) error {
+	b.Reset()
+	mp, mem := chelper.New[physicalDeviceMemoryProperties](b)
+	b.Call(d.vk.GetPhysicalDeviceMemoryProperties, d.phys, uint64(mp))
+	enable := []string{"VK_KHR_push_descriptor"}
+	sp, sem := chelper.New[externalSemaphoreProperties](b)
+	sem.SType = 1000076001
+	if slices.Contains(d.extensions, "VK_KHR_external_semaphore_fd") {
+		enable = append(enable, "VK_KHR_external_semaphore_fd")
+		ip, info := chelper.New[physicalDeviceExternalSemaphoreInfo](b)
+		*info = physicalDeviceExternalSemaphoreInfo{SType: 1000076000, HandleType: syncFD}
+		b.Call(d.vk.GetPhysicalDeviceExternalSemaphoreProperties, d.phys, uint64(ip), uint64(sp))
+	}
+	np, list := chelper.Slice[ptr](b, len(enable))
+	for i, s := range enable {
+		list[i] = b.String(s)
+	}
+	v13p, v13 := chelper.New[physicalDeviceVulkan13Features](b)
+	*v13 = physicalDeviceVulkan13Features{SType: 53, DynamicRendering: 1}
+	fp, features := chelper.New[physicalDeviceFeatures](b)
+	if d.info.DualSource {
+		features.DualSrcBlend = 1
+	}
+	prio, one := chelper.New[float32](b)
+	*one = 1
+	qp, queue := chelper.New[deviceQueueCreateInfo](b)
+	*queue = deviceQueueCreateInfo{SType: 2, QueueFamilyIndex: d.family, QueueCount: 1, PQueuePriorities: prio}
+	ip, info := chelper.New[deviceCreateInfo](b)
+	*info = deviceCreateInfo{
+		SType: 3, PNext: v13p, QueueCreateInfoCount: 1, PQueueCreateInfos: qp,
+		EnabledExtensionCount: uint32(len(enable)), PpEnabledExtensionNames: np, PEnabledFeatures: fp,
+	}
+	hp, h := chelper.New[uint64](b)
+	b.Call(d.vk.CreateDevice, d.phys, uint64(ip), 0, uint64(hp)).Check()
+	if err := b.Run(); err != nil {
+		return err
+	}
+	d.dev, d.memory = *h, *mem
+	if d.memory.MemoryTypeCount > uint32(len(d.memory.MemoryTypes)) {
+		return errors.New("the driver's list of memory types is broken")
+	}
+	d.syncFiles = sem.ExternalSemaphoreFeatures&exportable != 0
+
+	return functions(&d.dv, func(name string) (fn, error) {
+		f, err := d.p.NewFunc(name)
+		if err == nil {
+			b.Call(d.vk.GetDeviceProcAddr, d.dev, uint64(b.String(name))).Into(f)
+		}
+		return f, err
+	})
+}
+
+func (d *Device) createLayouts(b *chelper.Batch) error {
+	// The calls that look the functions up are still in the batch.
+	if err := b.Run(); err != nil {
+		return err
+	}
+	b.Reset()
+	qp, queue := chelper.New[uint64](b)
+	b.Call(d.dv.GetDeviceQueue, d.dev, uint64(d.family), 0, uint64(qp))
+
+	cp, pool := chelper.New[commandPoolCreateInfo](b)
+	*pool = commandPoolCreateInfo{SType: 39, Flags: 2, QueueFamilyIndex: d.family} // reset each buffer on its own
+	poolP, poolH := chelper.New[uint64](b)
+	b.Call(d.dv.CreateCommandPool, d.dev, uint64(cp), 0, uint64(poolP)).Check()
+
+	// Binding 0 and 1 are the instances and the paints, 2 and up the
+	// textures.
+	bp, binds := chelper.Slice[descriptorSetLayoutBinding](b, 2+device.Slots)
+	for i := range binds {
+		binds[i] = descriptorSetLayoutBinding{
+			Binding: uint32(i), DescriptorType: descriptorStorageBuffer, DescriptorCount: 1,
+			StageFlags: shaderVertex | shaderFragment,
+		}
+		if i >= 2 {
+			binds[i].DescriptorType, binds[i].StageFlags = descriptorSampledImage, shaderFragment
+		}
+	}
+	sp, set := chelper.New[descriptorSetLayoutCreateInfo](b)
+	*set = descriptorSetLayoutCreateInfo{SType: 32, Flags: pushDescriptor, BindingCount: uint32(len(binds)), PBindings: bp}
+	setP, setH := chelper.New[uint64](b)
+	b.Call(d.dv.CreateDescriptorSetLayout, d.dev, uint64(sp), 0, uint64(setP)).Check()
+	rp, push := chelper.New[pushConstantRange](b)
+	*push = pushConstantRange{StageFlags: shaderVertex | shaderFragment, Size: pushSize}
+	lp, layout := chelper.New[pipelineLayoutCreateInfo](b)
+	*layout = pipelineLayoutCreateInfo{SType: 30, SetLayoutCount: 1, PSetLayouts: setP, PushConstantRangeCount: 1, PPushConstantRanges: rp}
+	layP, layH := chelper.New[uint64](b)
+	b.Call(d.dv.CreatePipelineLayout, d.dev, uint64(lp), 0, uint64(layP)).Check()
+
+	var handles [device.NumShaders][2]*uint64
+	for i, s := range shaders {
+		for j, code := range [][]byte{s.vertex, s.fragment} {
+			mp, m := chelper.New[shaderModuleCreateInfo](b)
+			*m = shaderModuleCreateInfo{SType: 16, CodeSize: uint64(len(code)), PCode: b.Bytes(code)}
+			var hp ptr
+			hp, handles[i][j] = chelper.New[uint64](b)
+			b.Call(d.dv.CreateShaderModule, d.dev, uint64(mp), 0, uint64(hp)).Check()
+		}
+	}
+	if err := b.Run(); err != nil {
+		return err
+	}
+	d.queue, d.pool, d.setLayout, d.layout = *queue, *poolH, *setH, *layH
+	for i := range handles {
+		d.modules[i] = [2]uint64{*handles[i][0], *handles[i][1]}
+	}
+	t, err := d.newTexture(device.BGRA8, 1, 1, false)
+	if err != nil {
+		return err
+	}
+	d.dummy = t
+	// The pipelines that every window needs.
+	for _, bl := range []device.Blend{device.Over, device.Replace} {
+		if _, err := d.pipeline(b, pipelineKey{device.Fill, bl, device.BGRA8}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Info returns what is known about the card.
+func (d *Device) Info() device.Info { return d.info }
+
+// Card returns the numbers of the card's nodes in /dev/dri, or zeros.
+func (d *Device) Card() (primary, render uint64) { return d.primary, d.render }
+
+// Err returns why the device is lost, or nil.
+func (d *Device) Err() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lost()
+}
+
+func (d *Device) lost() error {
+	if d.err == nil {
+		d.err = d.p.Err()
+	}
+	return d.err
+}
+
+// fail makes the device lost.
+func (d *Device) fail(err error) error {
+	if d.err == nil {
+		d.err = fmt.Errorf("vulkan: %w", err)
+	}
+	return d.err
+}
+
+// Close ends the helper process, and with it all that the driver holds.
+func (d *Device) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return
+	}
+	d.closed = true
+	d.fail(errors.New("closed"))
+	for _, f := range d.flying {
+		f.ticket.finish()
+	}
+	d.p.Close()
+}

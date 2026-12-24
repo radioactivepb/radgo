@@ -16,7 +16,7 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dwg.Write(w, &d, nil)
 ```
 
-[Read](<#Read>) reads files of both versions back into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing:
+[Read](<#Read>) reads files of both versions back into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing (but for where aligned text starts and how wide it is, which Write works out):
 
 ```
 fromDWG, err := dwg.ReadFile("a.dwg", nil)
@@ -262,7 +262,7 @@ Write does not modify d. It builds the whole file in memory and writes it to out
 
 R2004 stores the true colours of entities and layers, and R2000 the nearest index or the one that is set. An entity with index 7 gets no true colour, as in cad/dxf. A layer with a true colour stores no index: it reads back with the nearest one.
 
-AutoCAD draws a TEXT from the start and at the size that a DWG file gives, and works them out from the alignment only when the text is changed. So Write works them out: the start of a text with an alignment other than left and baseline, the width factor of one with [drawing.AlignFit], and the height of an aligned one (3). It knows the widths of the characters of Arial, the font of the Standard style, up to U\+00FF, and guesses those of other fonts. A start, factor or height that already fits the alignment is kept, so for another font set Text.Insert to the true start of the text, or WidthScale to the true factor.
+AutoCAD draws a TEXT from the start and at the size that a DWG file gives, and works them out from the alignment only when the text is changed. So Write works them out: the start of a text with an alignment other than left and baseline, the width factor of one with [drawing.AlignFit], and the height of an aligned one (3). It knows the widths of the characters of Arial, the font of the Standard style, up to U\+00FF, and guesses those of other fonts. For another font, set Text.Insert to the true start or WidthScale to the true factor: one that is within half as much again of the guess, for a start on the right baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a change of such a text's Value or font, set Insert to Align again, or WidthScale to 0.
 
 Strings are stored as ASCII bytes (neither version has Unicode strings): other characters are written as the \\U\+XXXX escapes DXF readers use (a surrogate pair of them for a character beyond U\+FFFF), and control characters as spaces. Table names (layers, linetypes, text styles) are matched case\-insensitively after this escaping.
 

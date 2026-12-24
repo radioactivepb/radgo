@@ -99,6 +99,30 @@ func TestPlaceText(t *testing.T) {
 	if p := placeText(e, shx, 1); p.start != (drawing.Point{X: 8}) {
 		t.Errorf("SHX: start %v, want 8", p.start)
 	}
+	// One that is not on the right baseline, or too far off, does not, as
+	// one from before the text was changed.
+	for _, ts := range []drawing.TextStyle{shx, {FontFile: "times.ttf"}, arial} {
+		for v, up := range map[drawing.VAlign]float64{drawing.VAlignTop: 1, drawing.VAlignMiddle: 0.5} {
+			e := &drawing.Text{Value: "NOTE", Height: 4, Insert: drawing.Point{X: 100, Y: 50}, Align: drawing.Point{X: 100, Y: 50}, VAlign: v}
+			if p := placeText(e, ts, 1); !near(p.start, drawing.Point{X: 100, Y: 50 - 4*up}) {
+				t.Errorf("%s, vertical alignment %d: start %v", ts.FontFile, v, p.start)
+			}
+		}
+		e := &drawing.Text{Value: "NOTE", Height: 4, Align: drawing.Point{X: 100, Y: 50}, Insert: drawing.Point{X: 100, Y: 50}, VAlign: drawing.VAlignBottom}
+		if p := placeText(e, ts, 1); !(p.start.Y > 50.4) {
+			t.Errorf("%s, bottom: start %v", ts.FontFile, p.start)
+		}
+		e = &drawing.Text{Value: "12345678", Height: 4, Align: drawing.Point{X: 100}, Insert: drawing.Point{X: 87.5}, HAlign: drawing.AlignRight}
+		if p := placeText(e, ts, 1); p.start == e.Insert {
+			t.Errorf("%s: the start of a text half as long is kept", ts.FontFile)
+		}
+	}
+	fit := &drawing.Text{Value: "NOTE", Height: 4, Align: drawing.Point{X: 20}, HAlign: drawing.AlignFit}
+	for has, want := range map[float64]float64{1.1: 1.1, 0.5: 1.25, 1: 1.25} {
+		if p := placeText(fit, shx, has); p.width != want {
+			t.Errorf("SHX, fitted, width factor %v gives %v, want %v", has, p.width, want)
+		}
+	}
 	// Two points in one place, or numbers past what a file holds, do no harm.
 	for _, e := range []*drawing.Text{
 		{Value: "A", Height: 2, HAlign: drawing.AlignFit},
@@ -108,6 +132,33 @@ func TestPlaceText(t *testing.T) {
 	} {
 		if p := placeText(e, arial, 1); !p.sound() {
 			t.Errorf("%+v: %+v", e, p)
+		}
+	}
+}
+
+func TestTextWidth(t *testing.T) {
+	const a, bold = 1366.0 / arialCapital, 1479.0 / arialCapital // the A of Arial
+	for _, c := range []struct {
+		value string
+		ts    drawing.TextStyle
+		width float64
+		known bool
+	}{
+		{"A", drawing.TextStyle{FontFile: "arial.ttf"}, a, true},
+		{"A", drawing.TextStyle{FontFile: `C:\WINDOWS\Fonts\ARIAL.TTF`}, a, true},
+		{"A", drawing.TextStyle{FontFile: "arial.ttf", Family: "Arial", Bold: true}, bold, true},
+		{"A", drawing.TextStyle{FontFile: "arialbd.ttf"}, bold, true},
+		{"A", drawing.TextStyle{FontFile: "x.ttf", Family: "arial"}, a, true},
+		{"A", drawing.TextStyle{FontFile: "times.ttf"}, a, false},
+		{"A", drawing.TextStyle{FontFile: "arial.ttf", Family: "Times New Roman"}, a, false},
+		{"Aé", drawing.TextStyle{FontFile: "romans.shx", Family: "Arial"}, 2, false},
+		{"%%uA%%u", drawing.TextStyle{FontFile: "arial.ttf"}, a, true},
+		{"%%d", drawing.TextStyle{FontFile: "arial.ttf"}, 819.0 / arialCapital, true},
+		{"%%065", drawing.TextStyle{FontFile: "arial.ttf"}, 1139.0 / arialCapital, false},
+		{"Ω", drawing.TextStyle{FontFile: "arial.ttf"}, float64(arialOther) / arialCapital, false},
+	} {
+		if w, known := textWidth(c.value, c.ts); math.Abs(w-c.width) > 1e-12 || known != c.known {
+			t.Errorf("%q in %+v: %v, %v, want %v, %v", c.value, c.ts, w, known, c.width, c.known)
 		}
 	}
 }

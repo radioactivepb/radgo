@@ -32,6 +32,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - font/sfnt (#344): `Font.SubsetInstance`'s error for a glyph the font does not have wraps `ErrMalformed`, as `SubsetRenumbered`'s does, besides `ErrNoGlyph`, and reads the same.
 - font/sysfont (#344): `Index.MatchText` no longer looks for characters that need no glyph (controls, line breaks, invalid UTF-8, default ignorables such as ZWJ and variation selectors), so that "A\n" finds a font.
 - text/vt (#151): what a background job printed under a prompt of bash with an OSC 133 mark is one text again when the window is made wider: a word that went on in the next row no longer keeps a gap in it, also when copied. An image on such rows stays with its text.
+- text/vt (#335): `Resize` keeps the output above a zsh prompt that is taller than the window.
 - text/vt (#335): after output without a line break, the prompt of zsh and fish no longer counts as the end of that output's line. `Resize` could then let the shell erase the output.
 
 ### RadUI

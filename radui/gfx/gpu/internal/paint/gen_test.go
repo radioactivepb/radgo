@@ -138,8 +138,12 @@ func (g *gen) scene(n int) []call {
 	var list []call
 	do := func(f func(c gfx.Canvas), name string, args ...any) { list = append(list, call{name, args, f}) }
 	depth := 0
+	kinds := 20
+	if g.effects {
+		kinds = 22 // so that there are a few
+	}
 	for range n {
-		switch g.IntN(20) {
+		switch g.IntN(kinds) {
 		case 0:
 			do(func(c gfx.Canvas) { c.Save() }, "Save")
 			depth++
@@ -208,12 +212,12 @@ func (g *gen) scene(n int) []call {
 		case 18:
 			on := g.IntN(4) > 0
 			do(func(c gfx.Canvas) { c.(interface{ SetAntialias(bool) }).SetAntialias(on) }, "SetAntialias", on)
-		case 19:
+		case 19, 20, 21:
 			if !g.effects {
 				continue
 			}
-			p, o, b, k := g.path(), g.point(), g.Float64()*12, g.color()
-			f := gfx.Filter{gfx.Blur(g.Float64() * 5), gfx.Contrast(g.Float64() * 2), gfx.DropShadow(gfx.Pt(3, -4), b, k)}[g.IntN(3):]
+			p, o, b, k := g.path(), g.point(), g.sigma()*2, g.color()
+			f := g.filter()
 			switch g.IntN(3) {
 			case 0:
 				do(func(c gfx.Canvas) { c.DrawShadow(p, o.Mul(0.1), b, k) }, "DrawShadow", p, o.Mul(0.1), b, k)
@@ -243,4 +247,61 @@ func (g *gen) mode() gfx.BlendMode {
 		return gfx.BlendMode(g.IntN(int(gfx.Plus) + 1))
 	}
 	return gfx.SrcOver
+}
+
+// sigma returns the standard deviation of a blur: mostly small ones, and
+// sometimes none, hardly any, or the most.
+func (g *gen) sigma() float64 {
+	switch g.IntN(10) {
+	case 0:
+		return 0
+	case 1:
+		return 1e-3
+	case 2:
+		return gfx.MaxBlurSigma
+	case 3, 4:
+		return g.Float64() * 50
+	}
+	return g.Float64() * 8
+}
+
+// filter returns a chain of up to three filter functions of any kind.
+func (g *gen) filter() gfx.Filter {
+	var f gfx.Filter
+	for range 1 + g.IntN(3) {
+		a := g.Float64() * 1.5
+		var x gfx.FilterFunc
+		switch g.IntN(13) {
+		case 0:
+			x = gfx.Brightness(a)
+		case 1:
+			x = gfx.Contrast(a * 1.5)
+		case 2:
+			x = gfx.Grayscale(a)
+		case 3:
+			x = gfx.Sepia(a)
+		case 4:
+			x = gfx.Saturate(a * 2)
+		case 5:
+			x = gfx.HueRotate(a * 4)
+		case 6:
+			x = gfx.Invert(a)
+		case 7:
+			x = gfx.Opacity(a)
+		case 8:
+			// Some make what is transparent visible.
+			var m [20]float64
+			for i := range m {
+				m[i] = g.Float64()*1.4 - 0.6
+			}
+			x = gfx.ColorMatrix(m)
+		case 9, 10:
+			x = gfx.Blur(g.sigma())
+		default:
+			o := g.point()
+			x = gfx.DropShadow(gfx.Pt(o.X/8-9, o.Y/8-9), g.sigma()*2, g.color())
+		}
+		f = append(f, x)
+	}
+	return f
 }

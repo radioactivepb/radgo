@@ -391,6 +391,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 	// The pipelines that every window needs.
 	for _, k := range []pipelineKey{
 		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
+		{device.Effects, device.Replace, device.BGRA8},
 	} {
 		if _, err := d.pipeline(b, k); err != nil {
 			return err

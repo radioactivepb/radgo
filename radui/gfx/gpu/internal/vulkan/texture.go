@@ -221,7 +221,20 @@ type buffer struct {
 	size           int
 }
 
+// newBuffer makes a buffer in memory with the properties in wish, or, since
+// there can be little of that, in any that the helper can write to.
 func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
+	k, err := d.makeBuffer(size, usage, wish)
+	if err != nil && wish != 0 {
+		k, err = d.makeBuffer(size, usage, 0)
+	}
+	if err != nil {
+		return buffer{}, d.problem(err)
+	}
+	return k, nil
+}
+
+func (d *Device) makeBuffer(size int, usage, wish uint32) (buffer, error) {
 	b := d.p.NewBatch()
 	defer b.Free()
 	ip, info := chelper.New[bufferCreateInfo](b)
@@ -231,14 +244,11 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	rp, req := chelper.New[memoryRequirements](b)
 	b.Call(d.dv.GetBufferMemoryRequirements, d.dev, 0, uint64(rp)).Load(1, hp)
 	if err := d.run(b, 0); err != nil {
-		return buffer{}, d.problem(err)
+		return buffer{}, err
 	}
 	k := buffer{handle: *h, size: size}
 	var err error
 	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
-	if wish != 0 && usedUp(err) { // there can be little of the kind wished for
-		k.memory, err = d.allocate(b, *req, 0, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
-	}
 	if err == nil {
 		b.Call(d.dv.BindBufferMemory, d.dev, k.handle, k.memory, 0).Check()
 		mp, m := chelper.New[uint64](b)
@@ -250,5 +260,5 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	}
 	d.destroy(b, dead{buffer: k.handle, memory: k.memory})
 	d.run(b, 0)
-	return buffer{}, d.problem(err)
+	return buffer{}, err
 }

@@ -11,3 +11,5 @@ import (
 func onScreen(*window.Window) (*gfx.Surface, error) {
 	return nil, errors.New("only possible on Windows")
 }
+
+func keepInFront(*window.Window) error { return nil }

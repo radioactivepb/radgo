@@ -747,3 +747,65 @@ func TestCodeEditorSnippetHidesHints(t *testing.T) {
 		t.Fatalf("%d hints shown after it", n)
 	}
 }
+
+// Plain text a program puts in the current stop is not the word being
+// completed: the list goes, and so does an answer still to come, or
+// taking an item would replace that text (#469).
+func TestCodeEditorSnippetProgramPlainCompletion(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	items := []CompletionItem{{Label: "barista"}}
+	c.InsertSnippet(0, 0, codeSnip("f(«1:a», «2:b»)«0:»"))
+	press(r, window.KeyDelete, 0)
+	insert := func() {
+		a, b := c.Selection()
+		c.InsertSnippet(a, b, Snippet{Text: "bar"})
+	}
+
+	c.ShowCompletions(2, items)
+	if !c.CompletionsShown() {
+		t.Fatal("no list")
+	}
+	insert()
+	if c.CompletionsShown() || !c.SnippetActive() {
+		t.Errorf("list %v, snippet %v", c.CompletionsShown(), c.SnippetActive())
+	}
+	wantSnip(t, c, "f(bar[], b)")
+
+	c.Replace(2, 5, "")
+	c.Select(2, 2)
+	c.Complete()
+	insert()
+	c.ShowCompletions(2, items)
+	if c.CompletionsShown() {
+		t.Errorf("a late answer over the program's text in %q", c.Text())
+	}
+}
+
+// Mirrors are the editor's edits and not the user's, so a list in a stop
+// that has one, right after it too, stays while the word is typed, and
+// takes the word in the stop and its mirrors.
+func TestCodeEditorSnippetMirrorCompletion(t *testing.T) {
+	for _, m := range []struct{ snip, want string }{
+		{"f(«1:», «1:»)«0:»", "f(fooBar, fooBar)"},
+		{"f(«1:x»«1:x»)«0:»", "f(fooBarfooBar)"},
+		{"«1:» = «1:»«0:»", "fooBar = fooBar"},
+	} {
+		c, r, _ := newTestCode(t, "")
+		c.OnComplete = func(int) []CompletionItem { return codeCompItems("fooBar") }
+		c.AutoComplete = true
+		c.InsertSnippet(0, 0, codeSnip(m.snip))
+		typeText(r, "f")
+		r.Frame()
+		typeText(r, "o")
+		r.Frame()
+		if !c.CompletionsShown() {
+			t.Errorf("%s: no list in %q", m.snip, c.Text())
+			continue
+		}
+		press(r, window.KeyEnter, 0)
+		if got := c.Text(); got != m.want {
+			t.Errorf("%s: got %q, want %q", m.snip, got, m.want)
+		}
+	}
+}

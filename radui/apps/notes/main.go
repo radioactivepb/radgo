@@ -61,6 +61,11 @@ func main() {
 	if err != nil {
 		log.Print("single instance: ", err) // carry on without it
 	}
+	if inst != nil {
+		// Each message is replied to once its files are open, so a
+		// hung window must not be answered for.
+		inst.RequireReply()
+	}
 
 	setPath := settingsPath()
 	set, err := LoadSettings(setPath)

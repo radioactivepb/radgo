@@ -38,6 +38,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - a11y (Linux, #264): a screen reader that is running when a program starts is told which window and widget have the keyboard. Orca said only the window's title, and read nothing of a terminal, until the focus moved.
 - a11y (Linux, #259): Orca reads a terminal's output that no key press led to also while the screen is not full yet. It read only the prompt after it, or nothing.
 - text (#260): text in a script that none of the usual fallback fonts has is drawn with an installed font that has it, on Linux the one the system's own settings name for the script. Myanmar, Bengali, Tamil, Ethiopic, Tibetan and other scripts drew as boxes on Linux even where fonts for them were installed.
+- text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
+- text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
 
 ## 0.4.1 (2026-12-23)
 

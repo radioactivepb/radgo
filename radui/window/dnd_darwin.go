@@ -339,10 +339,10 @@ func (b *cocoaBackend) finishDrop() {
 	d := &b.dnd
 	ev := DropEvent{Window: d.win.w, Kind: DropLeave, X: d.x, Y: d.y}
 	if d.accepted != "" && d.accepted == d.early {
-		ev.Kind, ev.Mime, ev.Data = DropDrop, d.early, d.data
+		ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.early, d.data, DragCopy
 	} else if d.accepted != "" && d.pb.SendUint("changeCount") == d.pbCount { // else it holds another drag by now
 		if data, ok := readDrop(d.pb, d.accepted, d.types[d.accepted]); ok {
-			ev.Kind, ev.Mime, ev.Data = DropDrop, d.accepted, data
+			ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.accepted, data, DragCopy
 		}
 	}
 	if cocoaDebug {
@@ -381,7 +381,7 @@ func (cw *cocoaWindow) dragPos(sender darwin.ID) (float64, float64) {
 }
 
 // acceptDrop sets what the next draggingUpdated: answers.
-func (cw *cocoaWindow) acceptDrop(mime string) {
+func (cw *cocoaWindow) acceptDrop(mime string, _ bool) {
 	d := &cw.b.dnd
 	if d.own != nil {
 		d.own.accept(cw, mime)

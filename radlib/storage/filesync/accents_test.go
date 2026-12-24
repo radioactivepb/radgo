@@ -92,8 +92,13 @@ func TestAccents(t *testing.T) {
 				step("moved", "moved", "third")
 				move("moved", name)
 				step("moved back", name, "third")
+				mark := on.marks()[0]
+				text, err := os.ReadFile(on.p(mark))
+				if err != nil {
+					t.Fatal(err)
+				}
 				clearFolder(on.dir)
-				p.write(on, "other=1")
+				p.write(on, "other=1", mark+"="+string(text))
 				step("all deleted", "", "")
 				if list := off.files(false); len(list) != 1 {
 					t.Errorf("%s, KeepOld %v, on %v: left on the other side:\n%s", name, keep, side, show(list))

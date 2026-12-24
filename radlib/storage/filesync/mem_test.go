@@ -502,13 +502,13 @@ func (d *memDisk) rename(p, q string) error {
 }
 
 // files returns the content of every file by path, with "/" for folders,
-// without our own files unless all.
+// without our own files unless all. The marker is never among them; see marks.
 func (d *memDisk) files(all bool) map[string]string {
 	out := map[string]string{}
 	var walk func(p string, n *memNode)
 	walk = func(p string, n *memNode) {
 		for name, k := range n.kids {
-			if isReserved(name) && !all {
+			if _, _, ok := cutMark(name); ok || isReserved(name) && !all {
 				continue
 			}
 			q := join(p, name)
@@ -523,6 +523,21 @@ func (d *memDisk) files(all bool) map[string]string {
 	}
 	walk("", d.root)
 	return out
+}
+
+// marks returns the paths of all markers.
+func (d *memDisk) marks() (list []string) {
+	var walk func(p string, n *memNode)
+	walk = func(p string, n *memNode) {
+		for name, k := range n.kids {
+			if _, _, ok := cutMark(name); ok {
+				list = append(list, join(p, name))
+			}
+			walk(join(p, name), k)
+		}
+	}
+	walk("", d.root)
+	return list
 }
 
 func show(m map[string]string) string {

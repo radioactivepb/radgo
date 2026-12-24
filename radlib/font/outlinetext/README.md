@@ -20,17 +20,23 @@ for _, r := range runs {
 }
 ```
 
-Filled shapes that are not text (hatch dots, arrowheads, symbols) are mostly rejected before scoring by two font\-independent shape facts: a template is tried only on a cluster with as many counters (holes) and a similar solidity (area over convex hull area), and a convex blob is never read as two touching letters. Counters that are not rings of their own (an outline joined to its counters by a zero\-width bridge, a glyph split into pieces that share an edge) are also counted, once the edges such input has twice, in opposite directions, cancel. A cluster with more than 8,192 edges, or whose edges retrace into more than 64 loops, keeps the plain ring count instead, so the count stays cheap. See [Options](<#Options>).ShapeTol, MaxPairSolidity and NoHoleMatch.
+Printer drivers may cut every letter into many small polygons, each rounded to its own coordinate grid, so that no piece has the letter's counter as a ring and the edges they share differ. The shape of a letter in several polygons is therefore taken from a fine raster of its pieces together, with hairlines up to Options.TouchEps closed (assemble.go).
+
+Some programs write every ring as a polygon of its own. A polygon inside another one of the same Key without touching it cuts a hole in it, one inside that hole is ink again, and so on. A hole is cut in every copy of an outline drawn twice for bold, but a counter that is itself drawn twice, or one in an island that touches the edge of the hole around it, may be filled.
+
+Filled shapes that are not text (hatch dots, arrowheads, symbols) are mostly rejected before scoring by two font\-independent shape facts: a template is tried only on a cluster with as many counters (holes) and a similar solidity (area over convex hull area), and a convex blob is never read as two touching letters. In a single polygon, a counter joined to the outline by a zero\-width bridge is also counted, once the edges such input has twice, in opposite directions, cancel. See [Options](<#Options>).ShapeTol, MaxPairSolidity and NoHoleMatch.
+
+Doubtful lettering stays out: words of which a good part does not read, and lettering wider or narrower than the template font with letters that do not read (a logo), give no run at all, and a ring that is a circle inside and out is a symbol, not an "O", unless the template font's own "O" is a circle.
 
 The character set is ASCII letters, digits and punctuation plus °±µØΩ²³.
 
 ### Untrusted input
 
-Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline.
+Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline. Comparing the outlines of polygons whose boxes touch has a work limit, but shapes made to be slow can still take many seconds (20,000 squares one inside the other took about 7 on one machine, more on a busy one), so do not rely on it in place of a deadline. Past it, and for two polygons with very many edges side by side, polygons whose boxes touch are joined without a look at their outlines, and one whose box is inside another's makes the whole shape even\-odd: a counter that is a polygon of its own is still a hole, but shapes that only lean over each other are not told apart. A deadline that passes during that work stops it within some hundredths of a second, plus the time to go over one pair of polygons.
 
 ### Status
 
-Experimental: measured on one plotted wiring diagram against the AutoCAD drawing it came from: 218 of 220 labels exact and 98% of words with Arial, 96% of words with only the bundled font. Fonts other than Arial\-like sans serifs (SHX stroke fonts, serif faces) are not supported.
+Experimental: the tests read labels drawn in the bundled Liberation Sans, whole and cut into pieces as a printer driver does; an optional one reads 40 labels in other fonts, and gets 97% of the characters right in FreeSans and 80% in DejaVu Sans. Fonts other than Arial\-like sans serifs (SHX stroke fonts, serif faces) are not supported.
 
 <details><summary>Example</summary>
 <p>
@@ -153,8 +159,10 @@ type Options struct {
     // MinCapH: lines with a smaller cap height are ignored. Zero means no
     // limit.
     MinCapH float64
-    // TouchEps: pieces closer than this belong to the same glyph. Zero
-    // means touching only.
+    // TouchEps: pieces closer than this belong to the same glyph; it is
+    // their outlines that are compared, not their boxes. Zero means
+    // touching only. For letters cut into pieces give the step the
+    // coordinates are rounded to, or a little more.
     TouchEps float64
     // MaxGapEm: a gap between characters wider than this, in em between
     // advance boxes, splits a run. Zero means 1. A gap adds one space per
@@ -199,12 +207,12 @@ type Options struct {
     // NoHoleMatch tries templates whatever their number of counters
     // (holes); by default a template, or a touching pair, is tried only
     // on a cluster with as many holes as it has. Counters are found
-    // both as rings of their own and, for outlines joined to their
-    // counters by a zero-width bridge or glyphs split into pieces that
-    // share an edge, once the edges such input has twice, in opposite
-    // directions, cancel; such input need not set it. A cluster with more
-    // than 8,192 edges, or whose edges retrace into more than 64 loops,
-    // keeps the plain ring count.
+    // in a raster of the pieces of a glyph split into several polygons,
+    // and in a single polygon both as rings of their own and, for outlines
+    // joined to their counters by a zero-width bridge, once the edges such
+    // input has twice, in opposite directions, cancel; such input need not
+    // set it. A polygon with more than 8,192 edges, or whose edges retrace
+    // into more than 64 loops, keeps the plain ring count.
     NoHoleMatch bool
     // Debug, if not nil, receives a line per character cluster tried,
     // each written whole in one Write call. Writes are serialized per
@@ -221,14 +229,20 @@ Poly is one filled path (even\-odd rule, one or more rings) in drawing coordinat
 
 ```go
 type Poly struct {
-    // Rings are the closed outlines. A polygon with a NaN or infinite
-    // coordinate is ignored, and so are touching polygons whose combined
-    // width or height overflows float64.
+    // Rings are the closed outlines. A letter may also come as several
+    // polygons: what any of them fills is ink, except that a polygon inside
+    // another one, without touching it, cuts a hole in it, so a counter may
+    // be a polygon of its own. A polygon with a NaN or infinite coordinate
+    // is ignored, and so are touching polygons whose combined width or
+    // height overflows float64.
     Rings [][]drawing.Point
     Key   string // polygons are only combined with others of the same key (colour/layer)
-    // Strip marks a thin filled strip that may also be a plotted line. Text
-    // made only of strips (e.g. "l", "-", "1") is accepted only next to
-    // other characters.
+    // Strip marks a thin filled strip that may also be a plotted line. A
+    // character that is one bar (e.g. "l", "-") is accepted only next to
+    // other characters, and one that strips form a shape of ("T", "H", or
+    // as well a junction) only next to another like it or a character with
+    // other ink. A character is taken for strips when they are three
+    // quarters of its area or more.
     Strip bool
     Tag   int // caller's index
 }
@@ -340,6 +354,7 @@ type Run struct {
     Key    string
     Tags   []int // polygons consumed
     Score  float64
+    // contains filtered or unexported fields
 }
 ```
 

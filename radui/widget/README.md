@@ -4805,7 +4805,7 @@ danger.SetThemeFunc(func(t *widget.Theme) *widget.Theme {
 })
 ```
 
-f runs again only when the inherited theme changes; it must not modify its argument. nil removes the override.
+f runs again only when the inherited theme changes, or once the widget has left its tree and joined one again; it must not modify its argument. nil removes the override.
 
 <a name="Base.ShowPopover"></a>
 ### func (\*Base) ShowPopover

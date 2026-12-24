@@ -529,6 +529,7 @@ func (r *Root) endDrag() {
 	d := r.drag
 	r.damageDragImage(d)
 	r.drag = nil
+	d.img = nil // a program may keep d: not the font of its label too
 	dragSession.Lock()
 	if dragSession.d == d {
 		dragSession.d = nil

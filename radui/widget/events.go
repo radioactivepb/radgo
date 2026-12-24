@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"time"
+
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -21,6 +23,15 @@ const (
 	PointerUp                        // a button went up
 	PointerScroll                    // wheel or touchpad scroll; see Scroll
 	PointerCancel                    // a capture ended without a release (the widget was removed)
+	// PointerScrollEnd says that fingers left the touchpad: a widget that
+	// scrolls on by itself (kinetic scrolling) starts then, unless
+	// Momentum is set. It has no Scroll, and widgets that do not scroll
+	// on ignore it. It goes to the widget that took the scroll and, if
+	// that one does not use it, up through its parents. Where it comes is
+	// as for window.ScrollEvent's End: never for a wheel, nor on Windows.
+	//
+	// Experimental: new in 0.6.
+	PointerScrollEnd
 )
 
 // PointerEvent is pointer input. Pos is in the receiving widget's
@@ -36,6 +47,15 @@ type PointerEvent struct {
 	Clicks  int       // 1 for a single click, 2 for a double click, ... (PointerDown and PointerUp)
 	Scroll  gfx.Point // lines to scroll, positive right and down (PointerScroll)
 	Precise bool      // Scroll came from a touchpad or other smooth source
+	// Time and Momentum are those of the window.ScrollEvent behind a
+	// PointerScroll or PointerScrollEnd: Time is when it happened, only
+	// good for differences and zero where unknown, as for the pans of a
+	// touchscreen; Momentum says that the system scrolls on by itself
+	// after the fingers left. Zero for other kinds.
+	//
+	// Experimental: new in 0.6.
+	Time     time.Duration
+	Momentum bool
 }
 
 // KeyEvent is a key press, repeat or release, sent to the focused widget

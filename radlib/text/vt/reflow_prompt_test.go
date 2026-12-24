@@ -17,7 +17,7 @@ type twoLinePrompt struct {
 	knows int // the width the shell was last told
 }
 
-const promptTop, promptEnd = "radon@radon ~", "# "
+const promptTop, promptEnd = "alice@alpha ~", "# "
 
 func (p *twoLinePrompt) draw() {
 	feed(p.s, "\r\x1b[J")
@@ -97,7 +97,7 @@ func TestReflowPromptRedrawnInPart(t *testing.T) {
 	s.SetShellEditing(true)
 	feed(s, "\x1b]133;A;redraw=0\a"+promptTop+"\r\n$ ls")
 	s.Resize(8, 8)
-	expectRows(t, s, "radon@ra", "don ~", "$ ls")
+	expectRows(t, s, "alice@al", "pha ~", "$ ls")
 	feed(s, "\r\x1b[K$ ls") // its redraw
 	s.Resize(40, 8)
 	expectRows(t, s, promptTop, "$ ls")

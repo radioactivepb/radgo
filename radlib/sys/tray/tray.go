@@ -35,6 +35,11 @@
 // runs their callbacks; Poll does nothing elsewhere, so a portable
 // program can always call it.
 //
+// A choice made in a menu that SetMenu has just replaced, as when a
+// program refreshes its menu while it is open, runs the callbacks of the
+// item the user saw. A check or radio mark flipped that way is not copied
+// to the new menu, which shows what SetMenu was given.
+//
 // Nothing calls Poll for you: radui does not, and until something does,
 // menu clicks and OnActivate never run on macOS. Call it from the main
 // thread's event loop. In a radui app, a repeating timer on the

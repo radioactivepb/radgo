@@ -68,12 +68,31 @@ func (d *portalDesktop) start() {
 	if d.err != nil {
 		return
 	}
+	// Watched before they are read, so that a change in between is not
+	// lost. It waits in early for the first look (#378).
+	type change struct {
+		ns, key string
+		v       any
+	}
+	var mu sync.Mutex
+	var early []change
+	started := false
+	stop := d.p.Watch(func(ns, key string, v any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !started {
+			early = append(early, change{ns, key, v})
+			return
+		}
+		d.changed(ns, key, v)
+	})
 	// A portal backend can be slow to answer Settings (the portal asks
 	// every backend that implements it); dialogs already go ahead.
 	ctx, cancel := context.WithTimeout(d.ctx, settingsTimeout)
 	defer cancel()
 	cs, err := d.p.ColorScheme(ctx)
 	if err != nil {
+		stop()
 		return // no settings portal; dialogs may still work
 	}
 	look := AppearanceEvent{Scheme: scheme(cs)}
@@ -95,47 +114,55 @@ func (d *portalDesktop) start() {
 	d.motion = motion
 	d.mu.Unlock()
 	d.publish(look)
-	d.p.Watch(func(ns, key string, v any) {
-		d.mu.Lock()
-		look := d.look
-		isMotion := d.motion.set(ns, key, v)
-		look.ReduceMotion = d.motion.reduce()
-		d.mu.Unlock()
-		if ns == gnomeInterface && key == textScalingKey {
-			look.TextScale = textScale(v)
-			d.publish(look)
-			return
-		}
-		if isMotion {
-			d.publish(look)
-			return
-		}
-		if ns != appearanceNS {
-			return
-		}
-		switch key {
-		case "color-scheme":
-			u, _ := v.(uint32)
-			if u > 2 {
-				u = 0
-			}
-			look.Scheme = scheme(portal.ColorScheme(u))
-		case "contrast":
-			u, _ := v.(uint32)
-			look.HighContrast = u == 1
-		case "accent-color":
-			look.HasAccent = false
-			if t, _ := v.([]any); len(t) == 3 {
-				r, _ := t[0].(float64)
-				g, _ := t[1].(float64)
-				b, _ := t[2].(float64)
-				look.Accent, look.HasAccent = unitColor(r, g, b), true
-			}
-		default:
-			return
-		}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, c := range early {
+		d.changed(c.ns, c.key, c.v)
+	}
+	early, started = nil, true
+}
+
+// changed sends the app the look after setting ns/key changed to v.
+func (d *portalDesktop) changed(ns, key string, v any) {
+	d.mu.Lock()
+	look := d.look
+	isMotion := d.motion.set(ns, key, v)
+	look.ReduceMotion = d.motion.reduce()
+	d.mu.Unlock()
+	if ns == gnomeInterface && key == textScalingKey {
+		look.TextScale = textScale(v)
 		d.publish(look)
-	})
+		return
+	}
+	if isMotion {
+		d.publish(look)
+		return
+	}
+	if ns != appearanceNS {
+		return
+	}
+	switch key {
+	case "color-scheme":
+		u, _ := v.(uint32)
+		if u > 2 {
+			u = 0
+		}
+		look.Scheme = scheme(portal.ColorScheme(u))
+	case "contrast":
+		u, _ := v.(uint32)
+		look.HighContrast = u == 1
+	case "accent-color":
+		look.HasAccent = false
+		if t, _ := v.([]any); len(t) == 3 {
+			r, _ := t[0].(float64)
+			g, _ := t[1].(float64)
+			b, _ := t[2].(float64)
+			look.Accent, look.HasAccent = unitColor(r, g, b), true
+		}
+	default:
+		return
+	}
+	d.publish(look)
 }
 
 func (d *portalDesktop) publish(look AppearanceEvent) {

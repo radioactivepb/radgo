@@ -117,6 +117,9 @@ type test struct {
 	qual   qual
 	op     op
 	blanks bool // ignore-blanks="true"
+	// noMark is set for a test of another target than its rule's, such
+	// as target="pattern" in a font rule: it places no edit.
+	noMark bool
 	v      value
 }
 
@@ -218,9 +221,11 @@ func parseTest(n *node, fontRule bool) (test, string) {
 	if !known {
 		return t, "test on " + t.obj
 	}
-	if tt := n.get("target"); tt == "font" && !fontRule {
+	tt := n.get("target")
+	if tt == "font" && !fontRule {
 		return t, "test with target=\"font\" in a pattern rule"
 	}
+	t.noMark = tt == "scan" || tt == "pattern" && fontRule
 	switch n.get("qual") {
 	case "", "any":
 	case "all":
@@ -440,7 +445,11 @@ func (t *test) cost(vals []value) int {
 // and returns its cost in work units (see strCost): the values it looked
 // at or wrote, and the string bytes it compared.
 func (r *rule) apply(p pattern) (cost int) {
-	var at map[string]int // property -> matched value index
+	// at maps a property to the value its edits are placed at, its mark:
+	// the first value matched by the first test on it that matched one (a
+	// later test on the same property only has to pass). A property
+	// without a mark has its edits at the ends of its list.
+	var at map[string]int
 	for i := range r.tests {
 		t := &r.tests[i]
 		cost += t.cost(p[t.obj])
@@ -448,26 +457,28 @@ func (r *rule) apply(p pattern) (cost int) {
 		if !ok {
 			return cost
 		}
-		if at == nil {
-			at = map[string]int{}
+		if _, marked := at[t.obj]; !marked && idx >= 0 && !t.noMark {
+			if at == nil {
+				at = map[string]int{}
+			}
+			at[t.obj] = idx
 		}
-		at[t.obj] = idx
 	}
 	for i := range r.edits {
 		e := &r.edits[i]
 		idx, matched := at[e.obj]
-		if matched && idx < 0 {
-			matched = false
-		}
 		vals := p[e.obj]
-		if matched && idx >= len(vals) { // an earlier edit removed it
+		if matched && idx >= len(vals) { // cut off at maxValues
 			matched = false
 		}
 		var out []value
 		switch {
 		case e.mode == mAssign && matched:
 			out = slices.Concat(vals[:idx], e.values(vals, idx), vals[idx+1:])
-			delete(at, e.obj)
+			// The mark moves to the first of the new values.
+			if len(e.vals) == 0 {
+				delete(at, e.obj)
+			}
 		case e.mode == mAssign || e.mode == mAssignReplace:
 			out = slices.Clone(e.vals)
 			delete(at, e.obj)
@@ -485,6 +496,9 @@ func (r *rule) apply(p pattern) (cost int) {
 			out = slices.Concat(vals, e.vals)
 		case e.mode == mDelete && matched:
 			out = slices.Concat(vals[:idx], vals[idx+1:])
+			// Here and for delete_all fontconfig 2.15 keeps a pointer to
+			// the freed value, and a later edit of the property is
+			// undefined (it can crash); the mark is dropped instead.
 			delete(at, e.obj)
 		default: // delete without a match, delete_all
 			out = nil

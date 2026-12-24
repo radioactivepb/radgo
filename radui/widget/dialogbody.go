@@ -129,6 +129,11 @@ func leastHeight(w Widget, wide float64) float64 {
 		return min(h, max(b.MinH, bodyLeast))
 	}
 	switch w := w.(type) {
+	case *Image: // scales down to the room there is
+		if b.Grow > 0 {
+			return min(h, max(b.MinH, bodyLeast))
+		}
+		return h
 	case *Wizard: // its Column fills it
 		return min(h, max(b.MinH, leastHeight(w.children[0], wide)))
 	case *Padding:

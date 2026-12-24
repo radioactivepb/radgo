@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"slices"
 	"strings"
@@ -193,6 +194,8 @@ func TestDialogScrollingBodies(t *testing.T) {
 		"growing tabs":      {600, Grow(tabs(), 1), bodySqueeze},
 		"list and text":     {500, Column(labelColumn(30), Grow(list(), 1)), bodyScroll},
 		"two shares":        {500, Column(Grow(labelColumn(15), 1), Grow(sv(), 1)), bodyScroll},
+		"growing picture":   {300, Grow(NewImage(image.NewRGBA(image.Rect(0, 0, 500, 500))), 1), bodySqueeze},
+		"captioned picture": {300, Grow(Column(NewLabel("Pump"), Grow(NewImage(image.NewRGBA(image.Rect(0, 0, 500, 500))), 1)), 1), bodySqueeze},
 		"growing column":    {600, Grow(labelColumn(40), 1), bodyScroll},
 		"growing paragraph": {600, Grow(NewParagraph(dialogLines(60)), 1), bodyScroll},
 		"form":              {600, Form("Steps", labelColumn(40), "View", sv()), bodyScroll},

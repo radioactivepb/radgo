@@ -288,17 +288,21 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	w.text([]byte(v.guidFP))
 	w.text([]byte(v.guidVer))
 	if r2004 {
+		var clip byte
+		if wide {
+			clip = 2 // shown, not plotted: observed
+		}
 		// P. 79; values from the Autodesk DXF Reference (HEADER).
-		w.rc(127) // SORTENTS: sort for everything
-		w.rc(0)   // INDEXCTL: no indexes
-		w.rc(1)   // HIDETEXT: text hides and is hidden
-		w.rc(0)   // XCLIPFRAME
-		w.rc(2)   // DIMASSOC: associative dimensions
-		w.rc(0)   // HALOGAP
-		w.bs(257) // OBSCUREDCOLOR: ByEntity
-		w.bs(257) // INTERSECTIONCOLOR: ByEntity
-		w.rc(0)   // OBSCUREDLTYPE: off
-		w.rc(0)   // INTERSECTIONDISPLAY: off
+		w.rc(127)  // SORTENTS: sort for everything
+		w.rc(0)    // INDEXCTL: no indexes
+		w.rc(1)    // HIDETEXT: text hides and is hidden
+		w.rc(clip) // XCLIPFRAME
+		w.rc(2)    // DIMASSOC: associative dimensions
+		w.rc(0)    // HALOGAP
+		w.bs(257)  // OBSCUREDCOLOR: ByEntity
+		w.bs(257)  // INTERSECTIONCOLOR: ByEntity
+		w.rc(0)    // OBSCUREDLTYPE: off
+		w.rc(0)    // INTERSECTIONDISPLAY: off
 		w.text(nil)
 	}
 	hs.handle(hardPointer, h.psRecord)

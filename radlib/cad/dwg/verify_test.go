@@ -205,13 +205,17 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		if wide {
 			m.bs() // grid flags
 			m.bs()
-			for i := 0; i < 3; i++ {
-				o.ref([]int{4, 5, 3}[i]) // background, visual style, sun
+		}
+		o.ref(5) // external reference block
+		if wide {
+			o.ref(4) // background
+			if h := o.ref(5).h; !(f.exact && h == 0) && f.classes[f.objs[h].typ].dxf != "VISUALSTYLE" {
+				return fmt.Errorf("visual style %X", h)
 			}
+			o.ref(3) // sun
 		}
-		for i := 0; i < 3; i++ {
-			o.ref(5)
-		}
+		o.ref(5) // UCSs
+		o.ref(5)
 	case typeAppid:
 		entry()
 		m.rc()

@@ -282,12 +282,12 @@ func (b *builder) writeVport() {
 		m.bs(5) // major grid lines
 	}
 	o.ownerAndXdict(b.h.vportCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
 	if b.ver >= r2007 {
 		o.hs.handle(softPointer, 0) // background
 		o.hs.handle(hardPointer, b.h.visual)
 		o.hs.handle(hardOwner, 0) // sun
 	}
-	o.hs.handle(hardPointer, 0) // external reference block
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
 	b.add(o)

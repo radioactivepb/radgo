@@ -104,10 +104,10 @@ func readDWG(b []byte) (*rdFile, error) {
 		if err := f.allObjects(4); err != nil {
 			return f, err
 		}
-		if err := f.checkSections(secs); err != nil || f.ver >= r2007 {
+		if err := f.checkSections(secs); err != nil {
 			return f, err
 		}
-		return f, f.checkR2004Vars(secs)
+		return f, f.checkVars(secs)
 	}
 	for i := 0; i < 5; i++ {
 		if _, ok := f.recs[i]; !ok {

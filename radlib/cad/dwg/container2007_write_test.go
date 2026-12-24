@@ -3,6 +3,7 @@ package dwg
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -89,6 +90,36 @@ func checkPages2007(b []byte, own bool) error {
 	}
 	if at := len(b) - 0x400; int(le64(h[0x48:]))+0x480 != at || !bytes.Equal(b[at:], page) {
 		return fmt.Errorf("second file header at %#x of %#x bytes", int(le64(h[0x48:]))+0x480, len(b))
+	}
+
+	// The random values (§5.11 p. 60) follow each other in the table, each the
+	// high half first; the encoded ones have ten bits of their own.
+	at := -1
+	for i := 0; i+1 < len(random.table) && at < 0; i++ {
+		if uint64(random.table[i])<<32|uint64(random.table[i+1]) == le64(check[0x10:]) {
+			at = i
+		}
+	}
+	if at < 0 && own { // in one large file of AutoCAD it is not: the table was used up
+		return errors.New("the first random value is not in the table")
+	}
+	var hidden uint64
+	for _, bit := range crcBits {
+		hidden |= 1 << bit
+	}
+	for i, v := range []uint64{le64(h[0xE0:]), le64(h[0x20:]), le64(check[0x10:]), le64(check[0x18:]), le64(check[0x20:]), le64(h[0xF8:]), le64(seq)} {
+		n := at + 2*(i-2)
+		if at < 0 || n < 0 || n+1 >= len(random.table) {
+			continue // it starts again
+		}
+		want := uint64(random.table[n])<<32 | uint64(random.table[n+1])
+		mask := ^hidden
+		if i == 2 || i == 3 || i == 6 {
+			mask = ^uint64(0)
+		}
+		if v&mask != want&mask {
+			return fmt.Errorf("random value %d is %#x, want %#x", i, v, want)
+		}
 	}
 
 	// stored takes a page of n bytes in blocks of k apart.

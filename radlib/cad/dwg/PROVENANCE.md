@@ -331,7 +331,8 @@ Observed in the drawings, beyond the spec:
   the decoded seed fields; other values of CrcSeed are untested.
 - There is a section AcDb:AppInfoHistory, and a last section with no name,
   no data and no pages.
-- The page map is at offset 0 (file offset 0x480).
+- The page map is at offset 0 (file offset 0x480) in most files, as in those of
+  `Write`; in 3 of 24 it is at the end.
 
 ### Writing it
 
@@ -362,7 +363,9 @@ named here; the strict test reader does so for the files that `Write` makes.
 - §5.11 p. 60 takes a random 64-bit value as two numbers of the table, the low
   half first; AutoCAD has the high half first. The values are used in the
   order: seed of the section map, seed of the page map, the two random numbers
-  of the check data, its encoded seed, CrcSeedEncoded, the checking sequence.
+  of the check data, its encoded seed, CrcSeedEncoded, the checking sequence. They follow each other in the table;
+  the place of the first is another one in each file (`Write` always starts right
+  after the padding), and in the largest drawing the table was used up before.
 - §5.2.1.3 and §5.2.1.4 do not say which seed function the two CRCs take: the
   first, `crcSeed1`, for the checking sequence, the second, `crcSeed2`, for the
   compressed file header data.
@@ -576,7 +579,7 @@ What the spec leaves open or has otherwise:
 | STYLE flags (§20.4.56 p. 163) | The first bit is "shape file", the second "vertical": the spec has them the other way round | read.go `toDrawing` |
 | LTYPE | The area for texts, 512 bytes, only if a dash has a text (flag 2) | read.go `toDrawing` |
 | ENC with 0x4000, a colour object | No RGB value follows, though 0x8000 is set too. The object, of the class DBCOLOR, holds a CMC with the value and two names | bitread.go `enc`; read.go `bookColor` |
-| SPLINE from R2013 on | The scenario is always 1; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
+| SPLINE from R2013 on | The scenario is always 1, and the knot parameter 15 without fit points, which `Write` has too; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
 | LWPOLYLINE flag 1024 | From R2010 on a count of numbers for the vertices after that of the bulges, and the numbers after the bulges | read.go `lwpolyline` |
 | Control objects | Null handles among the entries, of deleted ones. The extra byte of the DIMSTYLE control is the count of handles that follow the entries | read.go `toDrawing`; verify_test.go |
 | SEQEND | Some have a null handle more at the end, which nothing announces | read.go `done` |
@@ -602,17 +605,17 @@ dictionary and object that `Write` makes was compared, field by field, with thos
 | AcDb:Template | The description is such a string, not a length of 0 | file.go |
 | AcDb:RevHistory | Four longs, 0, 0, 1, 0 | file2004.go `revHistory` |
 | AcDb:ObjFreeSpace | From R2010 on every number has twice the size, and the offset of the objects is gone: 89 bytes | file2004.go `freeSpace` |
-| AcDb:AuxHeader | The version and maintenance version as in the file header, and 5, 0x893, 5, 0x893 for the four unknown shorts. In R2018 each of the three maintenance versions is a long: 129 bytes | file2004.go `auxHeader` |
-| Header variables | The first unknown string is "m". MAXACTVP is 64. CMATERIAL is the material "ByLayer". The values of CAMERADISPLAY to CSHADOW are the same in nearly every file | header.go; wide_write.go `viewVars` |
+| AcDb:AuxHeader | Three times a version and a maintenance version: that in the file header, then that of the AutoCAD which made the drawing first (22, 46 in most, from a template) and which saved it last. `Write` has the same one in all three. The four "unknown" shorts belong to the last two and look like the versions and builds of Windows: 4 and 0x565 (1381) with 22, 46, 0x206 and 0x23F0 (9200) with 27, 1 and 31, 8, zeros with 33. `Write` has the pair of R2004, 0x206 and 0x23F0, twice, and zeros in R2018, where each of the three maintenance versions is a long: 129 bytes | file2004.go `auxHeader` |
+| Header variables | The first unknown string is "m". MAXACTVP is 64. CMATERIAL is the material "ByLayer". XCLIPFRAME is 2 and SOLIDHIST 0 in most (78 of 89). The other values of CAMERADISPLAY to CSHADOW are the same in every file, but for PSOLWIDTH and PSOLHEIGHT, 0.25 and 4 or 5 and 80 | header.go; wide_write.go `viewVars` |
 | Classes | MATERIAL and VISUALSTYLE too; their DWG version and maintenance version are 23, 14 and 26, 0 | file.go `classDefs` |
 | MATERIAL | The dictionary ACAD_MATERIAL holds ByBlock, ByLayer and Global. The spec does not describe the object: its fields are those of the DXF Reference, in the order and with the bit codes that fit the drawings. Every layer has Global | wide_styles.go `material`; tables.go |
-| VISUALSTYLE | The dictionary ACAD_VISUALSTYLE and the style 2dWireframe, decoded in the same way; the active VPORT and the VIEWPORTs name it. From R2010 on each value is followed by a short of 1. The last 71 bits of the form from R2013 on were not taken apart: they are the same in every drawing and are written as they are | wide_styles.go `visualStyle` |
-| VPORT | Grid flags 3, and the handles in the order background, visual style, sun | tables.go `writeVport` |
+| VISUALSTYLE | The dictionary ACAD_VISUALSTYLE and the style 2dWireframe, decoded in the same way; the active VPORT and the VIEWPORTs name it. From R2010 on each value is followed by a short of 1. The last 71 bits of the form from R2013 on were not taken apart. They have one of two values, the same for 98 in 100 styles, 2dWireframe among them, and are written as they are | wide_styles.go `visualStyle` |
+| VPORT | Grid flags 3. The handles are external reference block, background, visual style, sun, named UCS, base UCS, as in §20.4.64 | tables.go `writeVport` |
 | VIEWPORT | The background and shade plot handles are soft pointers, the sun is a hard owner | layout.go `writeViewport` |
 
-The bits of the four new objects are those of most of the drawings: ByLayer, for
-one, is the same in 11 of 12 (R2010), 26 of 30 (R2013) and 26 of 33 (R2018), and
-2dWireframe in 15 of 22 (R2007), 9 of 12, 24 of 30 and 27 of 32.
+The bits of ByBlock, ByLayer and 2dWireframe are those of most of the drawings:
+ByLayer is the same in 11 of 12 (R2010), 26 of 30 (R2013) and 26 of 33 (R2018),
+and 2dWireframe in 15 of 22 (R2007), 9 of 12, 24 of 30 and 27 of 32.
 
 Different from AutoCAD's files, and why it is harmless:
 
@@ -625,6 +628,8 @@ Different from AutoCAD's files, and why it is harmless:
 | No section AcDb:Security, AcDb:VBAProject, AcDb:Signature | As in R2004 |
 | One visual style; AutoCAD has about 24 | The others are named by nothing in the file |
 | No dictionaries for multileader and table styles, scales, detail and section views; no extension dictionaries | Nothing in the file names them, and the drawing model has no such objects |
+| The material Global has maps at a scale of 1 | AutoCAD's have 0.0008 or 0.0208 there, by the units; no map has a file, so nothing is scaled |
+| PSOLWIDTH and PSOLHEIGHT are 0.25 and 4 for every unit | The size of new 3D walls; many metric drawings have 5 and 80 |
 | Header variables: SKPOLY and MIRRTEXT 1, FILLETRAD and CHAMFERA to C as in R2000, LWDISPLAY on, CMLSTYLE "Standard" | Settings of the drawing, which the user can change; the same as in the R2000 and R2004 files of this package |
 | The four unknown shorts at the end of the header are 0; so is each unknown double of the drawings that differs from file to file | They look like leftovers of the session: no two drawings have the same |
 | Dates, GUIDs, extents, HANDSEED | Of the drawing. Dates and GUIDs are made from nothing but the drawing |

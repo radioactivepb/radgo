@@ -173,10 +173,12 @@ func (b *builder) auxHeader() []byte {
 	rl(0)
 	version()
 	version()
-	if b.ver < r2007 { // AutoCAD 2004's
+	if b.ver < r2018 {
+		// Of Windows, it seems: 6.2 and 9200 (PROVENANCE.md). AutoCAD 2018 and
+		// later leave them out.
 		rs(0x206, 0x23F0, 0x206, 0x23F0)
 	} else {
-		rs(5, 0x893, 5, 0x893)
+		rs(0, 0, 0, 0)
 	}
 	rs(0, 1)
 	rl(0, 0, 0, 0, 0)

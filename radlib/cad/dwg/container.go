@@ -99,7 +99,8 @@ type sectionPage struct {
 }
 
 // streamOrder is the order of the sections in the file (§4.5 p. 30), those
-// that Write makes. R2007 has the same (PROVENANCE.md). The section map has another order (p. 29).
+// that Write makes. R2007 has the same (PROVENANCE.md). The section map has
+// another order (p. 29).
 var streamOrder = []string{secSummaryInfo, secPreview, secFileDepList, secRevHistory, secObjects,
 	secFreeSpace, secTemplate, secHandles, secClasses, secAuxHeader, secHeader}
 

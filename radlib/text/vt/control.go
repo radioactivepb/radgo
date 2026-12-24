@@ -573,12 +573,12 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'J':
 		s.eraseDisplay(p.get(0, 0))
 		if m := p.get(0, 0); m == 0 || m == 2 {
-			s.editErases()
+			s.editErases(false)
 		}
 	case 'K':
 		s.eraseLine(p.get(0, 0))
 		if p.get(0, 0) == 0 {
-			s.editErases()
+			s.editErases(true)
 		}
 	case 'L': // IL
 		if s.cur.y >= s.top && s.cur.y <= s.bot {

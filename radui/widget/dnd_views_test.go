@@ -677,3 +677,126 @@ func TestDropOwnDragOnTextWidgetIsCopy304(t *testing.T) {
 		}
 	}
 }
+
+// lateDrop305 is two lists and a drop from another application on row 2
+// of the second that was let go and waits for its files.
+func lateDrop305(t *testing.T) (r *Root, host *dnd235Host, a, b *List, files *int, ev window.DropEvent) {
+	a, b = dnd235Lists(10)
+	files = new(int)
+	b.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	b.OnDrop = func(d *Drag, _ DropAt, _ window.DragAction) {
+		if d.Source == nil {
+			*files++
+		}
+	}
+	a.OnDragStart = func([]int) *Drag { return &Drag{} }
+	a.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	a.OnDrop = func(d *Drag, _ DropAt, _ window.DragAction) {
+		if d.Source == nil {
+			t.Error("the files reached the other list")
+		}
+	}
+	r, host = dnd235Root(t, 500, 400, Row(a, b).WithPadding(Pad(10)))
+	p := dnd235Row(b, 2, 0.5)
+	ev = window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{window.MimeURIList}}
+	r.Handle(ev)
+	ev.Kind, ev.Released = window.DropMove, true
+	r.Handle(ev)
+	ev.Kind, ev.Released, ev.Mime, ev.Data = window.DropDrop, false, window.MimeURIList, []byte("file:///tmp/a.eml\r\n")
+	return
+}
+
+// #305: files that are still to come reach the list they were dropped
+// on, whatever drags inside the window run or end until they are there.
+func TestLateDropKeepsItsTarget305(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		to      int // the list the drag inside goes to, 0 or 1
+		release bool
+	}{
+		{"ended", 0, true}, {"running", 0, false},
+		{"ended on the waiting list", 1, true}, {"running on the waiting list", 1, false},
+	} {
+		r, _, a, b, files, drop := lateDrop305(t)
+		to := dnd235Row([]*List{a, b}[c.to], 6, 0.8)
+		dnd235Drag(r, dnd235Row(a, 3, 0.5), to, 0, c.release)
+		if !c.release && r.DropTarget() != Widget([]*List{a, b}[c.to]) {
+			t.Errorf("%s: target %v, want the running drag's", c.name, r.DropTarget())
+		}
+		r.Handle(drop)
+		if *files != 1 {
+			t.Errorf("%s: the files reached their list %d times", c.name, *files)
+		}
+		if c.release {
+			if r.DropTarget() != nil || a.dnd.show || b.dnd.show {
+				t.Errorf("%s: a highlight stayed", c.name)
+			}
+			continue
+		}
+		// The running drag goes on as it was.
+		l := []*List{a, b}[c.to]
+		if r.drag == nil || r.DropTarget() != Widget(l) || !l.dnd.show || r.pointer != to {
+			t.Errorf("%s: drag %v target %v shown %v pointer %v", c.name, r.drag, r.DropTarget(), l.dnd.show, r.pointer)
+		}
+	}
+}
+
+// #305: files that don't come end only their own wait.
+func TestLateDropThatFails305(t *testing.T) {
+	r, _, a, b, files, drop := lateDrop305(t)
+	dnd235Drag(r, dnd235Row(a, 3, 0.5), dnd235Row(a, 6, 0.8), 0, false)
+	if !b.dnd.show {
+		t.Error("the waiting list lost its highlight to a drag elsewhere")
+	}
+	r.Handle(window.DropEvent{Kind: window.DropLeave, X: drop.X, Y: drop.Y})
+	if b.dnd.show || r.DropTarget() != Widget(a) || !a.dnd.show {
+		t.Errorf("waiting list shown %v; target %v shown %v, want the running drag's", b.dnd.show, r.DropTarget(), a.dnd.show)
+	}
+	r.Handle(drop) // nothing waits for it
+	if *files != 0 {
+		t.Errorf("delivered %d times after the leave", *files)
+	}
+}
+
+// #305: a list that left the tree or was disabled while it waited gets
+// no files.
+func TestLateDropTargetGone305(t *testing.T) {
+	for _, gone := range []string{"removed", "disabled"} {
+		r, _, a, b, files, drop := lateDrop305(t)
+		if gone == "removed" {
+			r.SetContent(a)
+		} else {
+			b.SetDisabled(true)
+		}
+		r.Layout()
+		r.Handle(drop)
+		if *files != 0 || r.DropTarget() != nil || b.dnd.show {
+			t.Errorf("%s: delivered %d times, target %v, highlight %v", gone, *files, r.DropTarget(), b.dnd.show)
+		}
+	}
+}
+
+// #305: after its 30 seconds the window gives up a waiting drop (a
+// DropLeave) for a new drag from outside, which the host is told of
+// again though it takes the same type. A new drag without that leave
+// ends the wait as well.
+func TestLateDropNewDragFromOutside305(t *testing.T) {
+	for _, leave := range []bool{true, false} {
+		r, host, a, b, files, drop := lateDrop305(t)
+		if leave {
+			r.Handle(window.DropEvent{Kind: window.DropLeave, X: drop.X, Y: drop.Y})
+		}
+		n := len(host.accepted)
+		ev := window.DropEvent{Kind: window.DropEnter, X: drop.X, Y: drop.Y, Mimes: []string{window.MimeURIList}}
+		r.Handle(ev)
+		if len(host.accepted) != n+1 || host.accepted[n] != window.MimeURIList {
+			t.Errorf("leave %v: the new drag's type was not accepted: %q", leave, host.accepted[n:])
+		}
+		ev.Kind, ev.Mime, ev.Data = window.DropDrop, window.MimeURIList, drop.Data
+		r.Handle(ev)
+		r.Handle(drop) // the old files: nothing waits
+		if *files != 1 || b.dnd.show || a.dnd.show || r.DropTarget() != nil {
+			t.Errorf("leave %v: delivered %d times, want once; target %v", leave, *files, r.DropTarget())
+		}
+	}
+}

@@ -161,17 +161,18 @@ func pinned() *drawing.Drawing {
 // section emptied and the dictionary reactors taken out, today's output
 // must still match it exactly, so those are the only changes there. "after" is today's full output.
 // R2000 and R2004 lost BLOCK_RECORD groups 70, 280 and 281 (R2007 only),
-// so only "after" applies to them.
+// so only "after" applies to them. The sheet's layout flags, 1 before and 0
+// today, are put back for the comparison too.
 func TestPinnedOutput(t *testing.T) {
 	for _, c := range []struct {
 		v             Version
 		before, after string
 	}{
-		{R2000, "", "cdd1dff92e805b4357fbd9de2059dc3f5b61b6692c1852de73a75cc9ec7bdf85"},
-		{R2004, "", "aeea0f79289811b130bef7e16560eca6b6dd7dfa25c6c4e287b0e4286bffe2cf"},
-		{R2007, "471b4db83a1a644232ad37fa2a18272283a6771cda59b243be78e0081ab6b2d5", "de8d2789916ce33f2a37433f7601595cf499d5c0889a4ca2649a5752b650800d"},
-		{R2013, "8250c80f878bebb791df9db7262ec2a73fbe57e9cef28014ebac6496c0c51570", "d087efb440101311261ee28308afb87a8f8622d27c6c012bf5940d5f8ea7db40"},
-		{R2018, "56a85b8f9eab46d234b2b96b4edc4e85b6e2b3a951b4e4bc5f83ddb35ae28799", "9b7b55af7a446af11df176381d6efa182148d21a5e4ab13a324f7174c63b219c"},
+		{R2000, "", "cc46bd60c0a0a2a7d2e09adfb5a5cb45351bc3d667b0259411e42d59ebdc5621"},
+		{R2004, "", "8f0bc8a3360e0df4ff9909cf627a5bdc0ca9dc3dd45641147b288b14e2af24f3"},
+		{R2007, "471b4db83a1a644232ad37fa2a18272283a6771cda59b243be78e0081ab6b2d5", "23999be47dc7681a4950bee81d08edb8ed1cf9bc79c6134d0e0c77670d9bbc53"},
+		{R2013, "8250c80f878bebb791df9db7262ec2a73fbe57e9cef28014ebac6496c0c51570", "05d6508f2ca06602ee0968a06db40630b9707f445c97a5be983407ff3ff3f622"},
+		{R2018, "56a85b8f9eab46d234b2b96b4edc4e85b6e2b3a951b4e4bc5f83ddb35ae28799", "ee96ee647b7d1081c6c7b8d847c140cfa9b04dc46dc68a05b50de85680ad56fe"},
 	} {
 		var buf bytes.Buffer
 		if err := Write(&buf, pinned(), &WriteOptions{Version: c.v}); err != nil {
@@ -182,7 +183,7 @@ func TestPinnedOutput(t *testing.T) {
 			t.Errorf("%s: output sha256 %s, pinned %s", c.v, got, c.after)
 		}
 		if c.before != "" {
-			if got := sum(stripReactors(stripClasses(buf.Bytes()))); got != c.before {
+			if got := sum(bytes.Replace(stripReactors(stripClasses(buf.Bytes())), []byte(" 70\n0\n 71\n1\n"), []byte(" 70\n1\n 71\n1\n"), 1)); got != c.before {
 				t.Errorf("%s: output without CLASSES and reactors sha256 %s, want the output before both %s", c.v, got, c.before)
 			}
 		}

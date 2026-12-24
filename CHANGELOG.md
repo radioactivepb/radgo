@@ -20,6 +20,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - font/fontconfig (#396): as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face.
 - font/fontconfig (#396): `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup.
 - media/ogg (#440): after a `Seek` in a Vorbis file with packets larger than a page, the first packet has the right time and duration, and the last ones are no longer early by the part that is cut off the end.
+- the line of #11 comes with the hand-over [skip ci]
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

@@ -15,7 +15,8 @@
 // [Read] reads R2000 files back into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
-// drawing:
+// drawing (but for where aligned text starts and how wide it is, which
+// Write works out):
 //
 //	fromDWG, err := dwg.ReadFile("a.dwg", nil)
 //	fromDXF, err := dxf.ReadFile("a.dxf", nil)
@@ -58,7 +59,9 @@
 // It opens a file of 12 sheets too, each on its tab, and its AUDIT finds
 // no errors. Layers with a weight, a linetype, a colour and a state of
 // their own look and behave as set there too. No other AutoCAD version and
-// no other program has been tried. What the spec leaves open or gets wrong follows
+// no other program has been tried. Text that is not left-aligned started at
+// its alignment point in files of radgo 0.5.0 and before, until it was
+// edited; [Write] tells how its place is found now. What the spec leaves open or gets wrong follows
 // drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2
 // and before crash AutoCAD 2004: write them again. Only R2000 is written

@@ -367,11 +367,20 @@ func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold f
 	if bold > 0 {
 		embolden(r.out.Segments, bold, hinted, &r.pts, &r.idx)
 	}
-	pt := func(p sfnt.Point) (float64, float64) {
+	// A synthetic italic leans by its height above the baseline, the
+	// hinted height where hinting moved it, so stems stay straight.
+	// Colour glyphs are never slanted, not even as outlines.
+	slanted := f.upright != nil && !f.isColorGlyph(id)
+	pt := func(p sfnt.Point) (x, y float64) {
 		if hinted {
-			return float64(p.X)*scale + dx, -float64(r.hint.y(p.Y))/64 + dy
+			x, y = float64(p.X)*scale+dx, -float64(r.hint.y(p.Y))/64+dy
+		} else {
+			x, y = float64(p.X)*scale+dx, -float64(p.Y)*scale+dy
 		}
-		return float64(p.X)*scale + dx, -float64(p.Y)*scale + dy
+		if slanted {
+			x += obliqueSlant * (dy - y)
+		}
+		return x, y
 	}
 	open := false
 	for _, s := range r.out.Segments {
@@ -412,7 +421,8 @@ func (r *Renderer) fillGlyph(c gfx.Canvas, g Glyph, size, x, y float64, paint gf
 }
 
 // GlyphPath returns the outline of g at the given em size, with its pen at
-// (x, y) on the baseline, in logical pixels with y down.
+// (x, y) on the baseline, in logical pixels with y down. It is slanted as
+// g's Font is drawn (Font.SyntheticSlant).
 func GlyphPath(g Glyph, size, x, y float64) *gfx.Path {
 	var r Renderer
 	r.buildPath(g.Font, g.ID, size/g.Font.upem, x, y)

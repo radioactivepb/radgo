@@ -111,6 +111,7 @@ func FuzzScreen(f *testing.F) {
 	f.Add([]byte("\x1b]8;id=a;http://x\x1b\\link\x1b]8;;\x1b\\e\u0301\u0302 \U0001F468\u200d\U0001F469 a\x1b[999999b"), uint8(8), uint8(3))
 	f.Add([]byte("\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b[?2027h\x1b[6n\x1bP+q544e\x1b\\"), uint8(10), uint8(4))
 	f.Add([]byte("\x1b]52;c;aGVsbG8=\x07\x1b]99;i=1:d=0;hi\x1b\\\x1b]1337;SetUserVar=a=Yg==\x07\x1b[22;0t\x1b[#P\x1b[#Q"), uint8(10), uint8(4))
+	f.Add([]byte("\x1b[?69h\x1b[3;9s日本語 wide text\x1b[2;6r\x1b[?6h\x1b[S\x1b[2'}\x1b[3'~\x1b[ @\x1b[2 A\x1b6\x1b9\x1b[4hx\x1b[2;4H\x1bM"), uint8(12), uint8(8))
 	// Each over the fuzz targets' image budget (B1 of the v2-219-vt review).
 	f.Add([]byte("\x1bPq\"1;1;300;300#1!300~-!300~\x1b\\"), uint8(20), uint8(10))
 	f.Add([]byte("\x1b_Ga=T,f=32,s=200,v=200,o=z;eNrtwYEAAAAAw6D5U1/hAFUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwGcR4AAQ==\x1b\\"), uint8(20), uint8(10))

@@ -165,6 +165,9 @@ var hintRanges = []hintRange{
 // hintScripts returns the script of every glyph. Instances of a variable
 // font share their default's.
 func (f *Font) hintScripts() []uint8 {
+	if f.upright != nil {
+		return f.upright.hintScripts()
+	}
 	if f.def != nil {
 		return f.def.hintScripts()
 	}
@@ -258,6 +261,9 @@ func gdefMarks(d []byte, fn func(lo, hi int)) {
 
 // hintData returns the font's metrics per script, measured once.
 func (f *Font) hintData() *[hintScripts]hintMetrics {
+	if f.upright != nil {
+		return f.upright.hintData()
+	}
 	f.hintOnce.Do(func() {
 		var h hinter
 		var o sfnt.Outline

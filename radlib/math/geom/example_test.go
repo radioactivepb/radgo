@@ -249,3 +249,27 @@ func ExampleMinkowskiSum() {
 	// grown: 120
 	// eroded: 72 [[{3.5 3.5} {3.5 6.5} {6.5 6.5} {6.5 3.5}]]
 }
+
+// Two curves that cross, and two parts of one curve.
+func ExampleCubicBez_IntersectCubic() {
+	c := geom.CubicBez{P0: geom.Pt(0, 0), P1: geom.Pt(1, 3), P2: geom.Pt(3, -3), P3: geom.Pt(4, 0)}
+	d := geom.CubicBez{P0: geom.Pt(0, 1), P1: geom.Pt(2, 1), P2: geom.Pt(2, -1), P3: geom.Pt(4, -1)}
+	hits, _ := c.IntersectCubic(d, 0)
+	for _, h := range hits {
+		fmt.Printf("c at %.3f meets d at %.3f in (%.3f, %.3f)\n", h.T, h.U, h.P.X, h.P.Y)
+	}
+
+	// Sub rounds, so ask for shared pieces with a small tolerance.
+	ends, overlap := c.Sub(0, 0.6).IntersectCubic(c.Sub(0.3, 1), 1e-12)
+	fmt.Println(overlap)
+	for _, h := range ends {
+		fmt.Printf("%.3f %.3f\n", h.T, h.U)
+	}
+	// Output:
+	// c at 0.232 meets d at 0.162 in (0.831, 0.860)
+	// c at 0.500 meets d at 0.500 in (2.000, 0.000)
+	// c at 0.768 meets d at 0.838 in (3.169, -0.860)
+	// true
+	// 0.500 0.000
+	// 1.000 0.429
+}

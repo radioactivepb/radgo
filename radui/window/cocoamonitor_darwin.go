@@ -136,7 +136,6 @@ func (cw *cocoaWindow) checkScreen() {
 }
 
 func (cw *cocoaWindow) fullOrZoomed() bool {
-	const styleFullScreen = 1 << 14
 	return cw.win.SendUint("styleMask")&styleFullScreen != 0 || cw.win.SendBool("isZoomed")
 }
 

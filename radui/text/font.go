@@ -3,6 +3,7 @@ package text
 import (
 	"container/list"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"sync"
@@ -50,6 +51,17 @@ type Font struct {
 	instMu  sync.Mutex
 	insts   map[string]*list.Element // of *instEntry
 	instLRU list.List
+
+	// San Francisco (optical.go): sized is whether the font is fitted to
+	// the size of the text, axes the values an Instance was asked for.
+	sized          bool
+	axes           map[string]float64
+	sizesMu        sync.Mutex
+	sizes          map[float64]*Font
+	opszOnce       sync.Once
+	opszLo, opszHi float64
+	trakOnce       sync.Once
+	trak           [][2]float64
 }
 
 // instEntry is one cached Instance.
@@ -107,7 +119,7 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
-	g.def = d
+	g.def, g.sized, g.axes = d, d.sized, maps.Clone(axes)
 	if d.insts == nil {
 		d.insts = map[string]*list.Element{}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,8 +54,58 @@ func ScanFonts() *Catalog {
 // 700 bold). Repeated calls share the parsed fonts. It returns an error
 // when the scan found no fonts or none could be parsed; a font file that
 // cannot be parsed is skipped.
+//
+// On macOS the UI font is San Francisco, which a Face fits to its size as
+// the system does; Helvetica Neue is the first fallback. For the text of
+// radui 0.4 use Family("Helvetica Neue", weight, false).
 func (c *Catalog) UI(weight int) ([]*Font, error) {
-	return c.load(sysfont.SansSerif(), weight)
+	return c.ui(weight, false)
+}
+
+// ui is UI, upright or italic.
+func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
+	fonts, err := c.loadStyle(sysfont.SansSerif(), weight, italic)
+	name := "SFNS.ttf"
+	if italic {
+		name = "SFNSItalic.ttf"
+	}
+	for _, f := range c.all {
+		if f.Path != filepath.Join(macFontDir, name) {
+			continue
+		}
+		if sf, err := c.open(f.Path, f.Index, weight); err == nil && sf.fits() {
+			return append([]*Font{sf}, fonts...), nil
+		}
+	}
+	return fonts, err
+}
+
+// fits reports whether f can be drawn as the system's font: it has letters
+// and an outline for each.
+func (f *Font) fits() bool {
+	var o sfnt.Outline
+	for _, r := range "Aag0" {
+		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Family returns the installed family name, in the style closest to weight
+// and italic, then the same fallbacks as UI. It returns an error when the
+// family is not installed or cannot be parsed.
+//
+// Experimental: new in 0.5.
+func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) {
+	f, ok := sysfont.Match(c.all, []string{name}, weight, italic)
+	if !ok {
+		return nil, fmt.Errorf("text: no font family %q", name)
+	}
+	if _, err := c.open(f.Path, f.Index, weight); err != nil {
+		return nil, fmt.Errorf("text: %w", err)
+	}
+	return c.loadStyle([]string{name}, weight, italic)
 }
 
 // UIItalic is UI for the italic style: the default sans-serif font's
@@ -62,7 +113,7 @@ func (c *Catalog) UI(weight int) ([]*Font, error) {
 // Where the family has no italic, its upright style comes first. Errors
 // are as for UI.
 func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
-	return c.loadStyle(sysfont.SansSerif(), weight, true)
+	return c.ui(weight, true)
 }
 
 // Monospace returns the default monospace font closest to weight, then
@@ -139,6 +190,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	f := c.opened[base]
 	if f == nil {
 		f = newFont(sf)
+		f.sized = systemSized(path)
 		c.opened[base] = f
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's

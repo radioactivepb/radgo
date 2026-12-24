@@ -305,6 +305,17 @@ func TestViewKeypadModes(t *testing.T) {
 	}
 	h.Send(window.KeyEvent{Key: window.KeyKP4})
 
+	// Shift+Page Up scrolls back from the keypad as well.
+	if runtime.GOOS != "darwin" { // NavKey has the real system's answer
+		feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+		top := v.c.top
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Pressed: true, Mods: shift})
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Mods: shift})
+		if v.c.top == top {
+			t.Error("Shift+keypad 9 did not scroll")
+		}
+	}
+
 	// A Mac's keypad has no Num Lock and types, in the application keypad
 	// mode too.
 	isMac = true

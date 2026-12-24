@@ -6,6 +6,9 @@
 // So a picture has the pixels that a Surface gives it. Where the card
 // rounds in its own way they can be off by one level.
 //
+// LCD text is in colour only straight on a canvas that is Opaque, see
+// Canvas.LCDText; a Surface decides that pixel by pixel.
+//
 // Shapes, paints and pictures are read when they are drawn. Whoever draws
 // can change them right after, as with a Surface.
 package paint

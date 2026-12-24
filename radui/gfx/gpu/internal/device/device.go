@@ -95,6 +95,11 @@ const (
 	// draws the result, for blend modes and clips that the card can't
 	// blend. The gfx.BlendMode is in bits 16 to 20 of the flags.
 	Composite
+	// PaintLCD is Paint for a Solid colour with a coverage for each colour
+	// channel: three bytes a pixel, red first, in the texture or the paints.
+	// Its second output, for [OneMinusSrc1Color], is how much of the target
+	// each channel covers. It needs Info.DualSource.
+	PaintLCD
 	NumShaders
 )
 
@@ -156,6 +161,9 @@ const (
 	OneMinusSrcAlpha
 	DstAlpha
 	OneMinusDstAlpha
+	// OneMinusSrc1Color is by the shader's second output, channel by
+	// channel.
+	OneMinusSrc1Color
 	NumFactors
 )
 

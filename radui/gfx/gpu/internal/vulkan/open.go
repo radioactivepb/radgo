@@ -389,9 +389,13 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 	}
 	d.dummy = t
 	// The pipelines that every window needs.
-	for _, k := range []pipelineKey{
+	usual := []pipelineKey{
 		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
-	} {
+	}
+	if d.info.DualSource {
+		usual = append(usual, pipelineKey{device.PaintLCD, device.Blend{Src: device.One, Dst: device.OneMinusSrc1Color}, device.BGRA8})
+	}
+	for _, k := range usual {
 		if _, err := d.pipeline(b, k); err != nil {
 			return err
 		}

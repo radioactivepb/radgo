@@ -15,6 +15,12 @@ import (
 // or End returns. The texture then has the pixels of the last frame, or
 // some of this one: the next frame should draw all of it.
 type Canvas struct {
+	// Opaque says that what the canvas is shown on can't be seen through,
+	// such as a window without a translucent background, and that it is
+	// painted all over with opaque colours. LCD text is then drawn in
+	// colour.
+	Opaque bool
+
 	p     *Painter
 	base  target
 	saved bool // base.filled after the last frame that was sent off
@@ -29,6 +35,7 @@ type Canvas struct {
 
 	tables   map[uint64]uint32 // where the frame has gradients' tables
 	uploaded map[*picture]bool // again, see Painter.picture
+	added    []maskKey         // to the atlas, by this frame
 
 	// For use again.
 	ras          gfx.Rasterizer
@@ -84,7 +91,7 @@ func (c *Canvas) Resize(w, h int) error {
 	}
 	if c.base.texture == nil || c.size != image.Pt(w, h) {
 		c.p.mu.Lock()
-		t, err := c.p.newTexture(w, h, true)
+		t, err := c.p.newTexture(device.BGRA8, w, h, true)
 		c.p.mu.Unlock()
 		if err != nil {
 			return err
@@ -513,13 +520,19 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	if x0 >= -most && y0 >= -most && x0 < x1 && y0 < y1 {
 		o := image.Rect(int(x0), int(y0), int(x1), int(y1))
 		if b := o.Intersect(c.st.clip); !b.Empty() {
+			if col, ok := paint.(gfx.Color); ok && m.LCD && c.LCDText() {
+				c.drawLCD(m, o.Min, b, col)
+				return
+			}
 			s := &c.shape
 			s.form, s.box = tableForm, b
-			if m.LCD {
+			switch {
+			case !m.LCD && c.st.path == nil && c.fromAtlas(s, m, b.Min.Sub(o.Min)):
+			case m.LCD:
 				s.stride = b.Dx()
 				s.cov = grey(s.cov, m, b.Sub(o.Min))
 				s.pix = s.cov
-			} else {
+			default:
 				s.stride = m.Stride
 				s.pix = m.Pix[(b.Min.Y-o.Min.Y)*m.Stride+b.Min.X-o.Min.X:]
 			}

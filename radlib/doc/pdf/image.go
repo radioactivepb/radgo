@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
 
 // DefaultMaxImagePixels is the largest width times height of an image
@@ -106,13 +107,17 @@ func (o *ImageOptions) maxPixels() int64 {
 //
 // JPXDecode and JBIG2Decode are not supported (*UnsupportedFilterError).
 // Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and
-// arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). Nor,
-// because image/jpeg can fail on them, are JPEGs with restart markers in a
-// scan of one component that is sampled more than once per MCU, such as
+// arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). The
+// other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come
+// from the file's reader.
+//
+// image/jpeg fails on some valid JPEGs with a scan of one component that is
+// sampled more than once per MCU: those with restart markers in it, such as
 // progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that
-// with a scan for each component (ErrUnsupportedImage, also when such a
-// file is damaged as well). The other errors wrap ErrMalformed, ErrTooLarge
-// or ErrDecodeBudget, or come from the file's reader.
+// with a scan for each component, and some with a component sampled 2 where
+// another is sampled 4. DecodeImage first rewrites such a JPEG, without loss,
+// as a single scan without restart markers. Its samples count twice against
+// Options.MaxDecodeTotal.
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
 // and Options.MaxDecodeTotal, whether the data has them all or not, and a
@@ -644,12 +649,14 @@ func jpegComps(cfg image.Config) int {
 	return 3
 }
 
-// jpegRestartUnsupported reports whether data is a JPEG that
-// image/jpeg cannot decode because of its restart markers (#144). A scan
-// of one component restarts every so many blocks of that component, but
-// image/jpeg counts the MCUs of the image, which hold several blocks of a
-// component that is sampled more than once in them.
-func jpegRestartUnsupported(data []byte) bool {
+// jpegNeedsRecode reports whether data is a JPEG with a scan of one
+// component that image/jpeg cannot decode, though it is valid (#144). Such a
+// scan restarts every so many blocks of its component, but image/jpeg counts
+// the MCUs of the image, which hold several blocks of a component that is
+// sampled more than once in them. And image/jpeg takes such a scan to have
+// every block of the MCUs that starts inside the image, which is too many for
+// some images when the component is sampled 2 of 4.
+func jpegNeedsRecode(data []byte) bool {
 	var w, h, hmax, vmax, ri int
 	comps := map[byte][2]int{} // sampling factors by component
 	for i := 2; i+4 <= len(data); {
@@ -673,9 +680,13 @@ func jpegRestartUnsupported(data []byte) bool {
 		case marker == 0xdd && len(seg) >= 2:
 			ri = int(seg[0])<<8 | int(seg[1])
 		case marker == 0xda && len(seg) >= 2 && seg[0] == 1:
-			if f := comps[seg[1]]; ri > 0 && f[0]*f[1] > 1 {
+			if f := comps[seg[1]]; f[0] > 0 && f[1] > 0 {
 				blocks := func(size, s, smax int) int { return ((size*s+smax-1)/smax + 7) / 8 }
-				if ri < blocks(w, f[0], hmax)*blocks(h, f[1], vmax) {
+				bw, bh := blocks(w, f[0], hmax), blocks(h, f[1], vmax)
+				mcus := func(size, smax int) int { return (size + 8*smax - 1) / (8 * smax) }
+				if ri > 0 && f[0]*f[1] > 1 && ri < bw*bh ||
+					min(mcus(w, hmax)*f[0], blocks(w, 1, 1)) != bw ||
+					min(mcus(h, vmax)*f[1], blocks(h, 1, 1)) != bh {
 					return true
 				}
 			}
@@ -740,13 +751,18 @@ func (d *imageDecoder) jpeg(m *rawImage, parms Dict) (int, error) {
 	case n == 4:
 		data = withAdobe(data, 0)
 	}
+	if jpegNeedsRecode(data) {
+		// Another pass over the coefficients, which are held meanwhile.
+		if err := d.charge(size); err != nil {
+			return 0, err
+		}
+		if data, err = jpegrecode.Recode(data, d.max); err != nil {
+			return 0, jpegError(err)
+		}
+	}
 	// An end marker for a JPEG that lost its own; a second one is not read.
 	img, err := jpeg.Decode(io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte{0xff, 0xd9})))
 	if err != nil {
-		var f jpeg.FormatError
-		if errors.As(err, &f) && f == "missing 0xff00 sequence" && jpegRestartUnsupported(data) {
-			return 0, fmt.Errorf("%w: JPEG with restart markers in a scan of one subsampled component: %w", ErrUnsupportedImage, err)
-		}
 		return 0, jpegError(err)
 	}
 	m.w, m.h = cfg.Width, cfg.Height

@@ -56,6 +56,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#271, macOS): other scripts are drawn with the fonts macOS uses for them (San Francisco for Arabic, Hebrew, Armenian, Georgian and the scripts of India); Chinese and Japanese with Hiragino Sans GB, since the PingFang of macOS is not among the fonts apps can open. Arial Unicode MS drew 18 of them; it now draws only what no other font has.
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
+## Unreleased (0.4.2)
+
+### RadLib
+- text/vt (#291), **security**, Windows: with `Options.FileMedia` on, a program's output could make Windows look at a network path (an image sent as a file) and so sign in to a server of its choice with the user's name and a hash of the password. Images sent as files were never supported on Windows; they are now refused before anything looks at the path.
+- sys/tray (#297, Linux): a left click on a tray icon that has a menu and no `OnActivate` opens the menu in KDE Plasma. Nothing happened, because Plasma asks the app to act on the click and opens the menu only when the app refuses.
 
 ## Unreleased (0.4.2)
 

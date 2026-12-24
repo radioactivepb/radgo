@@ -11,13 +11,13 @@ Package filesync keeps two folders in step, in both directions: what is new, cha
 It is made for people's documents and photos, so losing nothing comes before everything else:
 
 - A file is replaced or deleted only after it was moved aside, read again, and found to be what both sides had at the last sync.
-- Replaced and deleted versions are kept for 30 days \(Options.KeepOld\) in a folder ".filesync\-old" on their side. A clock that is wrong for a while does not make them go early.
-- A file changed on both sides is kept in both versions. Folder A's keeps the name, B's becomes "name \(conflict 2026\-12\-22\).txt", and both go to both sides. A change beats a deletion.
+- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side. A clock that is wrong for a while does not make them go early.
+- A file changed on both sides is kept in both versions. Folder A's keeps the name, B's becomes "name (conflict 2026\-12\-22).txt", and both go to both sides. A change beats a deletion.
 - A file counts as deleted only when that is certain. What cannot be read is left alone on both sides and reported.
-- A sync that would delete or replace many files, or whose one folder has become empty or is not the one that the last sync left, stops before it changes anything \(DeleteError\).
+- A sync that would delete or replace many files, or whose one folder has become empty or is not the one that the last sync left, stops before it changes anything (DeleteError).
 - Clocks never decide which version wins. They may be wrong.
 - A sync that was interrupted, by a crash or a power cut too, is made good by the next one.
-- A copy gets its name only once it is on disk as a whole. A file that the disk has no room for is reported \(ErrDiskFull\), and the others are synced.
+- A copy gets its name only once it is on disk as a whole. A file that the disk has no room for is reported (ErrDiskFull), and the others are synced.
 
 ### Quick start
 
@@ -54,7 +54,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements have a limit too, a much higher one \(Options.MaxReplaces\): half of the files, for when a program has damaged or emptied them.
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements have a limit too, a much higher one (Options.MaxReplaces): half of the files, for when a program has damaged or emptied them.
 
 Each sync that changes something leaves a new marker at the top of both folders, a small file ".filesync\-\<pair\>\-m\<number\>". If a folder does not have the last one, it is another folder or an older copy, as with a second drive at the same path or after a backup was restored. Then a single file that would be deleted or replaced on the other side because of it is enough for a \*DeleteError; a sync that only adds files goes on. A folder that never could have a marker, as it is only for reading, is not checked. If the marker cannot be written for another reason, such as a full disk, the user is asked again until it can. The markers of a state file that was deleted stay, and can be deleted by hand.
 
@@ -67,7 +67,7 @@ p.AllowDeletes = true
 res, err := s.Apply(ctx, p)
 ```
 
-The old copy of a moved file goes only once the file is at its new place. If it cannot be read or copied there, the old copy stays; Result.Failed has the new place, or the old one with ErrKept, or both. The old copy does go when the new place is one that is not synced, such as an ignored folder or a name that the other side cannot hold; when it is in the way of the new one, as when a file "x" was moved to "x/x"; and when the new place is in a folder that cannot be listed. In the last case it stays if there are no old versions \(Options.KeepOld\), unless another file was saved under the old name.
+The old copy of a moved file goes only once the file is at its new place. If it cannot be read or copied there, the old copy stays; Result.Failed has the new place, or the old one with ErrKept, or both. The old copy does go when the new place is one that is not synced, such as an ignored folder or a name that the other side cannot hold; when it is in the way of the new one, as when a file "x" was moved to "x/x"; and when the new place is in a folder that cannot be listed. In the last case it stays if there are no old versions (Options.KeepOld), unless another file was saved under the old name.
 
 The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync. The time is counted from sync to sync, and one pause counts for a third of KeepOld at most, because the clock may have been wrong before or after it. So whoever syncs rarely keeps old versions, and the space they take, for longer. A sync removes only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
 
@@ -79,21 +79,21 @@ Names that start with ".filesync\-" belong to this package. On drives that canno
 
 ### Limits
 
-A file is read when its size, its times or, where they are reliable, its file number \(inode\) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
+A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
 
-Two files that were saved at almost the same moment have the same time there: within 2 seconds on FAT, and 10 milliseconds on exFAT. When one is moved over the other, the sync notices that the moved one has left its place, and reads the files of that size and time again. It does that also when a file was deleted or edited, and if one of the others cannot be read then, the deletion waits \(ErrKept\). But nothing shows a move when two such files change places, when another one of that size and time takes the old place, or when no sync has noted the moved file at the old place, because it was saved just before or the sync was stopped. Then the folders differ from then on and no sync says so, until one runs with Options.Checksum.
+Two files that were saved at almost the same moment have the same time there: within 2 seconds on FAT, and 10 milliseconds on exFAT. When one is moved over the other, the sync notices that the moved one has left its place, and reads the files of that size and time again. It does that also when a file was deleted or edited, and if one of the others cannot be read then, the deletion waits (ErrKept). But nothing shows a move when two such files change places, when another one of that size and time takes the old place, or when no sync has noted the moved file at the old place, because it was saved just before or the sync was stopped. Then the folders differ from then on and no sync says so, until one runs with Options.Checksum.
 
 A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
 
 A sync that is stopped in the middle of a move can leave a side with the file in both places. If one of the two is then deleted there, the other one stays and is copied back in the sync after the next. If the new one was edited since, that is the file, and the old copy goes, unless it is the edited one that is deleted. Files that are really there twice, as after both users moved one, can both go if each user deletes another one. And where a sync that was stopped had moved several files of equal content, it can take one for the other: then a deletion may take one more of them along.
 
-A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links \(FAT on some systems\), a file that somebody else makes in the very moment between the last check and the rename is lost.
+A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links (FAT on some systems), a file that somebody else makes in the very moment between the last check and the rename is lost.
 
 The checks are against accidents, not attacks: do not sync a folder in which somebody you do not trust can make changes while the sync runs.
 
 ### Status
 
-Experimental: new in 0.4 and not yet used by an app. The API may change when folders on servers \(SFTP, WebDAV\) are added.
+Experimental: new in 0.4 and not yet used by an app. The API may change when folders on servers (SFTP, WebDAV) are added.
 
 <details><summary>Example</summary>
 <p>
@@ -187,32 +187,32 @@ delete B list.txt
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Action](<#Action>)
-  - [func \(a Action\) String\(\) string](<#Action.String>)
+  - [func (a Action) String() string](<#Action.String>)
 - [type DeleteError](<#DeleteError>)
-  - [func \(e \*DeleteError\) Error\(\) string](<#DeleteError.Error>)
-  - [func \(e \*DeleteError\) Unwrap\(\) error](<#DeleteError.Unwrap>)
+  - [func (e \*DeleteError) Error() string](<#DeleteError.Error>)
+  - [func (e \*DeleteError) Unwrap() error](<#DeleteError.Unwrap>)
 - [type DirOptions](<#DirOptions>)
 - [type Folder](<#Folder>)
-  - [func Dir\(path string, opt \*DirOptions\) \(Folder, error\)](<#Dir>)
+  - [func Dir(path string, opt \*DirOptions) (Folder, error)](<#Dir>)
 - [type Op](<#Op>)
-  - [func \(o Op\) String\(\) string](<#Op.String>)
+  - [func (o Op) String() string](<#Op.String>)
 - [type Options](<#Options>)
 - [type Plan](<#Plan>)
-  - [func \(p \*Plan\) Empty\(\) bool](<#Plan.Empty>)
+  - [func (p \*Plan) Empty() bool](<#Plan.Empty>)
 - [type Problem](<#Problem>)
-  - [func \(p Problem\) Error\(\) string](<#Problem.Error>)
-  - [func \(p Problem\) Unwrap\(\) error](<#Problem.Unwrap>)
+  - [func (p Problem) Error() string](<#Problem.Error>)
+  - [func (p Problem) Unwrap() error](<#Problem.Unwrap>)
 - [type Progress](<#Progress>)
 - [type Result](<#Result>)
 - [type Side](<#Side>)
-  - [func \(s Side\) String\(\) string](<#Side.String>)
+  - [func (s Side) String() string](<#Side.String>)
 - [type Stage](<#Stage>)
 - [type Syncer](<#Syncer>)
-  - [func New\(a, b Folder, statePath string, opt \*Options\) \(\*Syncer, error\)](<#New>)
-  - [func \(s \*Syncer\) Apply\(ctx context.Context, p \*Plan\) \(\*Result, error\)](<#Syncer.Apply>)
-  - [func \(s \*Syncer\) Close\(\) error](<#Syncer.Close>)
-  - [func \(s \*Syncer\) Plan\(ctx context.Context\) \(\*Plan, error\)](<#Syncer.Plan>)
-  - [func \(s \*Syncer\) Sync\(ctx context.Context\) \(\*Result, error\)](<#Syncer.Sync>)
+  - [func New(a, b Folder, statePath string, opt \*Options) (\*Syncer, error)](<#New>)
+  - [func (s \*Syncer) Apply(ctx context.Context, p \*Plan) (\*Result, error)](<#Syncer.Apply>)
+  - [func (s \*Syncer) Close() error](<#Syncer.Close>)
+  - [func (s \*Syncer) Plan(ctx context.Context) (\*Plan, error)](<#Syncer.Plan>)
+  - [func (s \*Syncer) Sync(ctx context.Context) (\*Result, error)](<#Syncer.Sync>)
 
 
 ## Constants
@@ -327,7 +327,7 @@ type Action struct {
 ```
 
 <a name="Action.String"></a>
-### func \(Action\) String
+### func (Action) String
 
 ```go
 func (a Action) String() string
@@ -381,7 +381,7 @@ type DeleteError struct {
 ```
 
 <a name="DeleteError.Error"></a>
-### func \(\*DeleteError\) Error
+### func (\*DeleteError) Error
 
 ```go
 func (e *DeleteError) Error() string
@@ -390,7 +390,7 @@ func (e *DeleteError) Error() string
 Error returns the error message.
 
 <a name="DeleteError.Unwrap"></a>
-### func \(\*DeleteError\) Unwrap
+### func (\*DeleteError) Unwrap
 
 ```go
 func (e *DeleteError) Unwrap() error
@@ -477,7 +477,7 @@ const (
 ```
 
 <a name="Op.String"></a>
-### func \(Op\) String
+### func (Op) String
 
 ```go
 func (o Op) String() string
@@ -657,7 +657,7 @@ type Plan struct {
 ```
 
 <a name="Plan.Empty"></a>
-### func \(\*Plan\) Empty
+### func (\*Plan) Empty
 
 ```go
 func (p *Plan) Empty() bool
@@ -679,7 +679,7 @@ type Problem struct {
 ```
 
 <a name="Problem.Error"></a>
-### func \(Problem\) Error
+### func (Problem) Error
 
 ```go
 func (p Problem) Error() string
@@ -688,7 +688,7 @@ func (p Problem) Error() string
 Error returns the problem as readable text.
 
 <a name="Problem.Unwrap"></a>
-### func \(Problem\) Unwrap
+### func (Problem) Unwrap
 
 ```go
 func (p Problem) Unwrap() error
@@ -752,7 +752,7 @@ const (
 ```
 
 <a name="Side.String"></a>
-### func \(Side\) String
+### func (Side) String
 
 ```go
 func (s Side) String() string
@@ -804,7 +804,7 @@ The first sync of a pair deletes nothing: files that are on one side only are co
 Errors include ErrOverlap, ErrOtherPair and ErrState. Close the Syncer after use.
 
 <a name="Syncer.Apply"></a>
-### func \(\*Syncer\) Apply
+### func (\*Syncer) Apply
 
 ```go
 func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error)
@@ -815,7 +815,7 @@ Apply does what a plan of this Syncer says. A path that has changed since the pl
 Errors: \*DeleteError when the plan has a Stop and AllowDeletes is not set, and ErrStalePlan for a plan that was used, is older than the last Apply, or came from another Syncer; both before anything was changed. ErrIncomplete when some paths could not be synced; it matches ErrDiskFull too if that was a reason. When ctx ends, Apply stops with its error; the Result has what was done, and the next sync goes on from there.
 
 <a name="Syncer.Close"></a>
-### func \(\*Syncer\) Close
+### func (\*Syncer) Close
 
 ```go
 func (s *Syncer) Close() error
@@ -824,7 +824,7 @@ func (s *Syncer) Close() error
 Close closes the state file. It waits for a running Plan, Apply or Sync.
 
 <a name="Syncer.Plan"></a>
-### func \(\*Syncer\) Plan
+### func (\*Syncer) Plan
 
 ```go
 func (s *Syncer) Plan(ctx context.Context) (*Plan, error)
@@ -933,7 +933,7 @@ would delete B 3.jpg
 </details>
 
 <a name="Syncer.Sync"></a>
-### func \(\*Syncer\) Sync
+### func (\*Syncer) Sync
 
 ```go
 func (s *Syncer) Sync(ctx context.Context) (*Result, error)

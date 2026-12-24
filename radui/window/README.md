@@ -2729,7 +2729,7 @@ type Window struct {
 func (w *Window) AcceptDrop(mime string)
 ```
 
-AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
+AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none, and so is a type that the drag doesn't offer: see DropEvent.Mimes). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
 
 The window takes a copy: the source keeps what was dragged, also when the user asks for a move, such as with Shift held. A source that only offers a move is refused on Wayland; on Windows it is told of a move, unless it drags files. See AcceptDropMove for an app that takes the thing itself.
 
@@ -3102,7 +3102,7 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
 
-Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
+Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed or hidden (Hide), the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 
 <a name="Window.Owner"></a>
 ### func (\*Window) Owner

@@ -517,6 +517,9 @@ func (r *Root) endDragClosed() {
 	if r.over != nil && r.over.Source != nil && r.over.overOwn {
 		r.over.overOwn, r.over.leftAt = false, r.now() // a window under it closed
 	}
+	if h, ok := r.lateTarget.(dropHolder); ok {
+		h.freeDrop(r.late)
+	}
 	r.over, r.late, r.lateTarget, r.handed = nil, nil, nil, nil
 	d := r.drag
 	if d == nil {

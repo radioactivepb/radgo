@@ -195,6 +195,7 @@ func TestViewKeypad(t *testing.T) {
 		{"\x1b=", "\x1b>", window.KeyKP5, "5", "\x1bOu"},
 		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "\x1bOk"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP5, "5", "5"},
+		{"\x1b[>1u", "\x1b[<u", window.KeyKPDecimal, ",", ","},         // the layout's, not "."
 		{"\x1b[>2u", "\x1b[<u", window.KeyKP5, "5", "5\x1b[53;129:3u"}, // and its release
 		{"\x1b[>8u", "\x1b[<u", window.KeyKP5, "5", "\x1b[57404;129u"},
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPAdd, "+", "\x1b[57413;129;43u"},
@@ -212,6 +213,68 @@ func TestViewKeypad(t *testing.T) {
 		if c.reset != "" {
 			feed(t, h, p, v, c.reset)
 		}
+	}
+}
+
+// TestViewKeypadModes: the keypad's decimal key is KP_Separator where it
+// types ",", its release is the same key as its press, and without Num
+// Lock (or with Shift) the keypad navigates, unless the layout types (#276).
+func TestViewKeypadModes(t *testing.T) {
+	v, h, p := newViewH(t)
+	const num, shift = window.ModNumLock, window.ModShift
+	for _, c := range []struct {
+		mode, reset string
+		key         window.Key
+		mods        window.Mods
+		text, want  string
+	}{
+		// "," on a German layout.
+		{"\x1b[>8u", "\x1b[<u", window.KeyKPDecimal, num, ",", "\x1b[57416;129u"},
+		{"\x1b[>26u", "\x1b[<u", window.KeyKPDecimal, num, ",", "\x1b[57416;129;44u\x1b[57416;129:3u"},
+		{"\x1b[>26u", "\x1b[<u", window.KeyKPDecimal, num, ".", "\x1b[57409;129;46u\x1b[57409;129:3u"},
+		{"\x1b[>2u", "\x1b[<u", window.KeyKPDecimal, num, ",", ",\x1b[44;129:3u"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKPDecimal, num, ",", ",\x1b[57416;129:3u"},
+		// The operators type with and without Num Lock.
+		{"\x1b[>1u", "\x1b[<u", window.KeyKPDivide, 0, "÷", "÷"},
+		// Flags that change no presses leave the application keypad on.
+		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKP5, num, "5", "\x1bOu"},
+		// Navigation.
+		{"", "", window.KeyKP7, 0, "", "\x1b[H"},
+		{"", "", window.KeyKP5, 0, "", "\x1b[E"},
+		{"", "", window.KeyKPDecimal, 0, "", "\x1b[3~"},
+		{"\x1b=", "\x1b>", window.KeyKP8, 0, "", "\x1b[A"},
+		{"", "", window.KeyKP7, num | shift, "", "\x1b[1;2H"},
+		{"\x1b[>1u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u\x1b[57423;1:3u"},
+		{"\x1b[>8u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
+		// Layouts that type all the same: once, and as the digit.
+		{"", "", window.KeyKP7, shift, "7", "7"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, 0, "7", "7\x1b[57406;1:3u"},
+		{"\x1b[>24u", "\x1b[<u", window.KeyKP7, 0, "7", "\x1b[57406;;55u"},
+	} {
+		if c.mode != "" {
+			feed(t, h, p, v, c.mode)
+		}
+		// The backends queue the text with its key: no frame between them.
+		h.Root().Handle(window.KeyEvent{Key: c.key, Pressed: true, Mods: c.mods})
+		if c.text != "" {
+			h.Root().Handle(window.TextEvent{Text: c.text})
+		}
+		h.Frame()
+		h.Send(window.KeyEvent{Key: c.key, Mods: c.mods})
+		h.Send(window.TextEvent{Text: "|"}) // the end
+		if got := p.take(t, len(c.want)+1); got != c.want+"|" {
+			t.Errorf("mode %q, %v, %v, text %q: %q, want %q", c.mode, c.key, c.mods, c.text, got, c.want+"|")
+		}
+		if c.reset != "" {
+			feed(t, h, p, v, c.reset)
+		}
+	}
+	// A navigation key is sent without waiting for its release.
+	h.Send(window.KeyEvent{Key: window.KeyKP4, Pressed: true})
+	h.Frame()
+	if got := p.take(t, 3); got != "\x1b[D" {
+		t.Errorf("KP4 held: %q", got)
 	}
 }
 

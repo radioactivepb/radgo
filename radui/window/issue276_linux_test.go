@@ -89,3 +89,30 @@ func TestX11KeypadText(t *testing.T) {
 		}
 	}
 }
+
+// TestX11KeypadDecimalOSS: the French OSS and BÉPO layouts give the decimal
+// key KP_Delete and a plain ".", not a keypad keysym. Num Lock types it on
+// X11 too, and Num Lock with Shift does not (#276).
+func TestX11KeypadDecimalOSS(t *testing.T) {
+	const shift, num = 1, 1 << 4
+	k := testX11Keymap()
+	col := k.column(87)
+	col[0], col[1] = 0xff9f, '.' // KP_Delete, period
+	for i := 2; i < len(col); i++ {
+		col[i] = 0
+	}
+	app := &App{}
+	b := &x11Backend{app: app, keys: k}
+	ww := &x11Window{w: &Window{app: app}, b: b}
+	for _, c := range []struct {
+		state uint16
+		want  string
+	}{{0, "%s"}, {num, "%s text ."}, {shift, "%s text ."}, {num | shift, "%s"}} {
+		app.queue = nil
+		b.keyLocal(ww, 87, c.state, true, false)
+		b.keyLocal(ww, 87, c.state, false, false)
+		if got, want := keypadEvents(app.queue), fmt.Sprintf(c.want, KeyKPDecimal); got != want {
+			t.Errorf("state %#x: %q, want %q", c.state, got, want)
+		}
+	}
+}

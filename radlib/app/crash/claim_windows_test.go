@@ -3,7 +3,10 @@
 package crash
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -31,5 +34,27 @@ func TestCloseWhileClaimed(t *testing.T) {
 	}
 	if names := files(t, dir); len(names) != 0 {
 		t.Errorf("left: %v", names)
+	}
+}
+
+// Both remove the same run at once: neither gets an error.
+func TestRemoveRunTogether(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 500 {
+		id := fmt.Sprint(i)
+		if err := os.WriteFile(filepath.Join(dir, id+crashExt), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := removeRun(dir, id); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
 	}
 }

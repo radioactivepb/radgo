@@ -32,7 +32,6 @@ Branch `v0.6`.
 - app/pack (#404): App.LinuxFiles, Programs, SVGIcon, GenericName, DesktopKeys and Actions.
 - media/opus (#100, new, Experimental): decode Opus (RFC 6716 and 8251) from .opus files, from tracks of media/matroska and media/mp4, and packet by packet for programs that receive it over a network. Speech, music, up to 8 channels, exact seeking, no gaps between files, and a continuation of the sound for lost packets.
 - math/geom (#87): new, Experimental `CubicBez.IntersectCubic(d, overlapTol)` returns every point where two cubic Béziers meet, each once, decided in exact arithmetic, and reports when the curves share a piece. `overlapTol` only lets rounded parts of one curve count as shared; near misses are not hits (use `CubicBez.Nearest` for ends that should lie on the other curve).
-- nothing to add, media/opus is new in 0.6.
 - media/ogg (#234): new `Reader.Headless` returns how many streams were left out because their first page is damaged or missing.
 
 ### RadUI

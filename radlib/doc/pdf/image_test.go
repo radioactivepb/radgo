@@ -678,3 +678,21 @@ func TestDecodeImageSoftMaskCalGray(t *testing.T) {
 		t.Errorf("got %v, want %v", m.At(0, 0), want)
 	}
 }
+
+// A JPEG that the rewrite refuses but image/jpeg reads is still decoded:
+// one here gives a restart interval in the image's MCUs and no marker.
+func TestDecodeImageJPEGRecodeFallback(t *testing.T) {
+	data, err := os.ReadFile("../../internal/jpegrecode/testdata/prog420.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd := slices.Concat(data[:2], []byte{0xff, 0xdd, 0, 4, 0, 6}, data[2:])
+	if !jpegNeedsRecode(odd) {
+		t.Fatal("the test's JPEG is not rewritten")
+	}
+	img := "/Width 37 /Height 29 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"
+	want := decodeImage(t, nil, dataStream(img, data))
+	if got := decodeImage(t, nil, dataStream(img, odd)); !reflect.DeepEqual(got, want) {
+		t.Error("not the pixels of the JPEG without the interval")
+	}
+}

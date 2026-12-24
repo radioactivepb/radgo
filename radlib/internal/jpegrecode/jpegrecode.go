@@ -62,9 +62,15 @@ type decoder struct {
 // factors are kept; other APP segments and comments are dropped.
 //
 // An image of more than maxPixels pixels is refused before anything is
-// allocated for it. The memory used is about 2 bytes for each sample, plus the
-// result; the time grows with the number of scans times the size of the image,
+// allocated for it. The coefficients take about 2 bytes for each sample; the
+// result can be larger than that, and is held twice while it grows, so a dense
+// image can take some tens of bytes for each pixel. The time grows with the number of scans times the size of the image,
 // so the caller bounds the number of scans (each starts with the bytes ff da).
+//
+// A stream without an end marker is taken as complete, so one that was cut
+// short can come out with wrong pixels and no error: a caller that cares checks
+// for that itself. A frame whose sampling factors add up to more than 10 blocks
+// cannot go into one scan and is refused.
 //
 // The errors are of type jpeg.FormatError and jpeg.UnsupportedError.
 func Recode(data []byte, maxPixels int64) ([]byte, error) {

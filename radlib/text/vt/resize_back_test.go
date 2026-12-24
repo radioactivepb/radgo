@@ -82,3 +82,26 @@ func TestResizeBashKeepsPromptTop(t *testing.T) {
 		t.Errorf("got\n%s", got)
 	}
 }
+
+// The cursor waits at the right edge to wrap, with rows of the line below it.
+// The row that Resize adds for it is none of the line's, and no row may come
+// twice.
+func TestResizeBackBelowFullRow(t *testing.T) {
+	const out = "out0\r\nout1\r\n\x1b]133;A\a\x1b[?2004habc\r\ndefghijk\r\nl\x1b[2A\rZZZZZZZ"
+	for _, sizes := range [][][2]int{{{6, 4}}, {{9, 9}, {8, 4}}, {{6, 1}}, {{5, 1}, {6, 12}}, {{3, 2}, {12, 3}}} {
+		s, _ := newTest(7, 10)
+		s.SetScrollback(100)
+		s.PtySized(7)
+		s.SetShellEditing(true)
+		feed(s, out)
+		for _, z := range append(sizes, [2]int{7, 10}) {
+			s.Resize(z[0], z[1])
+		}
+		got := allText(s)
+		for _, w := range []string{"out0", "out1", "abc", "ZZZZZZZ", "k", "l"} {
+			if n := strings.Count(got, w); n > 1 {
+				t.Errorf("over %v: %q is there %d times:\n%s", sizes, w, n, got)
+			}
+		}
+	}
+}

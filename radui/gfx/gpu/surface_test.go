@@ -24,6 +24,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Tests of display and surface on the software driver, with chains whose
@@ -220,9 +221,12 @@ type testScreen struct {
 	ring   int
 	err    error // of NewChain
 	chains []*testChain
+	moved  uint64 // the compositor uses another card
+	closed int
 }
 
-func (s *testScreen) Card() (uint64, error) { return 1, nil }
+func (s *testScreen) Card() (uint64, error) { return 1 + s.moved, nil }
+func (s *testScreen) Close()                { s.closed++ }
 
 func (s *testScreen) NewChain(card present.Card, _ *wayland.Surface, translucent bool) (chain, error) {
 	if s.err != nil {
@@ -747,10 +751,10 @@ func TestDisplayUsers(t *testing.T) {
 			}
 			f.d.Close()
 		}
-		if e.users != 0 || card.Err() == nil {
-			t.Errorf("%d users and the card is open", e.users)
+		if e.users != 0 {
+			t.Errorf("%d users", e.users)
 		}
-		gone(t)
+		gone(t) // it closes in the background
 		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err == nil {
 			t.Errorf("NewWindow after Close = %v, %v", w, err)
 		}
@@ -891,8 +895,10 @@ func refused(t *testing.T, d render.Display, why string) {
 }
 
 func TestDisplayOff(t *testing.T) {
-	t.Setenv("RADUI_GPU", "off")
-	refused(t, New(Options{}).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
+	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
+		t.Setenv("RADUI_GPU", s)
+		refused(t, New(Options{}).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
+	}
 	gone(t)
 }
 
@@ -930,5 +936,71 @@ func TestNewOptions(t *testing.T) {
 	}
 	if n := New(Options{CacheBytes: 1000}).cacheBytes; n != 1000 {
 		t.Errorf("cache of %d bytes", n)
+	}
+}
+
+// A caller that still holds the canvas when the window closes, such as a
+// Root whose widget closes the window from Paint, must draw nothing, as on
+// a Framebuffer (#158), and not crash.
+func TestCanvasAfterFrame(t *testing.T) {
+	f := newFixture(t, 1)
+	for _, how := range []string{"Close", "End", "Drop"} {
+		s := f.window(render.WindowOptions{})
+		c := begin(t, s, image.Pt(20, 20), image.Rect(0, 0, 20, 20))
+		c.Clear(gfx.RGB(1, 1, 1))
+		switch how {
+		case "Close":
+			s.Close()
+		case "End":
+			end(t, s, nil, nil)
+		case "Drop":
+			s.Drop()
+		}
+		c.FillRect(gfx.Rect{W: 5, H: 5}, gfx.RGB(9, 9, 9))
+		c.DrawShadow(new(gfx.Path).Circle(9, 9, 5), gfx.Pt(1, 1), 4, gfx.RGB(9, 9, 9))
+		c.SaveLayer(0.5, gfx.SrcOver)
+		c.Restore()
+		if how != "Close" {
+			s.Close()
+		}
+	}
+}
+
+// An app that chooses its renderer at run time may pass a nil *Renderer.
+func TestNilRenderer(t *testing.T) {
+	var g *Renderer
+	if o := (window.Options{Renderer: g}); o.Renderer.WindowRenderer() != nil {
+		t.Error("it isn't the CPU renderer")
+	}
+}
+
+// When the compositor changes to another card, its chains fail, and the
+// windows change to that card too.
+func TestDisplayOtherCard(t *testing.T) {
+	for _, moved := range []uint64{0, 1} {
+		t.Run(fmt.Sprint(moved), func(t *testing.T) {
+			f := newFixture(t, 1)
+			s := f.window(render.WindowOptions{})
+			size := image.Pt(20, 20)
+			begin(t, s, size, image.Rectangle{Max: size})
+			end(t, s, nil, nil)
+			first := f.d.engine
+			f.sc.moved = moved
+			f.last().nextErr = present.ErrUnsupported
+			if _, err := s.Ready(size); err == nil || errors.Is(err, render.ErrUnsupported) {
+				t.Fatalf("Ready: %v, want an error that isn't for good", err)
+			}
+			s.Close()
+			s = f.window(render.WindowOptions{})
+			if same := f.d.engine == first; same != (moved == 0) {
+				t.Errorf("moved %d: the same card is open: %v", moved, same)
+			}
+			// One that never worked is for good.
+			f.last().nextErr = present.ErrUnsupported
+			if _, err := s.Ready(size); !errors.Is(err, render.ErrUnsupported) {
+				t.Errorf("Ready: %v, want ErrUnsupported", err)
+			}
+			s.Close()
+		})
 	}
 }

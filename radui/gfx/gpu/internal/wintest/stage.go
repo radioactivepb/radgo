@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
@@ -29,6 +30,7 @@ type stage struct {
 	at   time.Duration
 
 	photo *gfx.Surface
+	line  *text.Layout
 }
 
 func (s *stage) Measure(c widget.Constraints) widget.Size {
@@ -63,8 +65,11 @@ func (s *stage) Paint(p *widget.Painter) {
 		c.Fill(path, gfx.Color{R: 255, G: 255, B: 255, A: 90})
 	case words:
 		p.Fill(b, p.Theme.Window)
+		if s.line == nil {
+			s.line = p.Theme.Body().Layout("Text that fills the whole window and moves by fractions of a pixel, line after line, as in a terminal or an editor.", text.Options{})
+		}
 		for y := -20 + math.Mod(t*30, 18); y < b.H; y += 18 {
-			label(p, 8, y, "Text that fills the whole window and moves by fractions of a pixel, line after line, as in a terminal or an editor.", p.Theme.Text)
+			p.DrawLayout(s.line, 8, y, p.Theme.Text)
 		}
 	case glass:
 		c.Clear(gfx.Color{})

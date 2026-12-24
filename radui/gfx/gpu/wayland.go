@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"strings"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -20,7 +22,8 @@ import (
 func (r *Renderer) setup() {
 	r.inside.Wayland = func(reg *wayland.Registry) render.Display {
 		d := &display{cacheBytes: r.cacheBytes, wake: reg.Conn().Wake}
-		if os.Getenv("RADUI_GPU") == "off" {
+		switch strings.ToLower(os.Getenv("RADUI_GPU")) {
+		case "off", "no", "false", "0":
 			d.err = unsupported(errors.New("it is turned off by RADUI_GPU"))
 			return d
 		}
@@ -35,8 +38,12 @@ func (r *Renderer) setup() {
 
 func unsupported(err error) error { return fmt.Errorf("%w: %w", render.ErrUnsupported, err) }
 
-// A lost card is opened again so many times.
-const reopenings = 2
+// A lost card is opened again so many times, unless it worked for a good
+// while.
+const (
+	reopenings = 2
+	goodWhile  = 5 * time.Minute
+)
 
 // screen and chain are what is needed of a [present.Display] and a
 // [present.Chain], and openCard is how the card is opened. Tests have
@@ -44,6 +51,7 @@ const reopenings = 2
 type screen interface {
 	Card() (uint64, error)
 	NewChain(card present.Card, s *wayland.Surface, translucent bool) (chain, error)
+	Close()
 }
 
 type chain interface {
@@ -73,6 +81,9 @@ type display struct {
 	engine     *engine // nil until the card is open
 	opening    chan opened
 	opens      int
+	opened     time.Time // when it was last opened
+	number     uint64    // of the card that was opened
+	recheck    bool      // the compositor may draw with another card now
 	err        error
 	name       string
 }
@@ -91,13 +102,26 @@ type engine struct {
 
 func (e *engine) drop() {
 	if e.users--; e.users == 0 {
-		e.painter.Close()
-		e.card.Close()
+		go func() { // a driver can take its time to end
+			e.painter.Close()
+			e.card.Close()
+		}()
 	}
 }
 
 // open opens the card in the background and takes it when it is there.
 func (d *display) open() error {
+	if d.recheck && d.engine != nil {
+		number, err := d.show.Card()
+		if err != nil {
+			return err
+		}
+		if number != d.number {
+			d.engine.drop()
+			d.engine, d.opens = nil, 0
+		}
+	}
+	d.recheck = false
 	if d.engine != nil && d.engine.card.Err() != nil {
 		d.engine.drop()
 		d.engine = nil
@@ -106,6 +130,9 @@ func (d *display) open() error {
 		return d.err
 	}
 	if d.opening == nil {
+		if time.Since(d.opened) > goodWhile {
+			d.opens = 0
+		}
 		if d.opens > reopenings {
 			d.err = unsupported(errors.New("the graphics card was lost too often"))
 			return d.err
@@ -114,6 +141,7 @@ func (d *display) open() error {
 		if err != nil {
 			return err
 		}
+		d.number, d.opened = number, time.Now()
 		d.opens++
 		d.opening = make(chan opened, 1)
 		go func(c chan<- opened, open func(vulkan.Options) (*vulkan.Device, error), cacheBytes int) {
@@ -154,6 +182,9 @@ func (d *display) Close() {
 		d.engine.drop()
 		d.engine = nil
 	}
+	if d.show != nil {
+		d.show.Close()
+	}
 	d.err = errors.New("gpu: the connection is closed")
 }
 
@@ -168,20 +199,22 @@ func (d *display) NewWindow(s *wayland.Surface, o render.WindowOptions) (render.
 		return nil, err
 	}
 	d.engine.users++
-	return &surface{engine: d.engine, chain: chain, options: o}, nil
+	return &surface{engine: d.engine, display: d, chain: chain, options: o}, nil
 }
 
 // surface draws a window.
 type surface struct {
 	*engine
+	display *display
 	chain   chain
 	options render.WindowOptions
 	canvas  *paint.Canvas
 	picture *present.Picture // that the frame goes to, nil outside of frames
 	content image.Rectangle
-	border  device.Texture // or nil
-	whole   bool           // the canvas has the last frame shown
-	kept    bool           // whole when the frame began
+	border  []device.Texture // the strips around the content, nil without a border
+	whole   bool             // the canvas has the last frame shown
+	kept    bool             // whole when the frame began
+	shown   bool             // the compositor took a frame
 }
 
 // frame is the canvas during a frame.
@@ -193,14 +226,20 @@ type frame struct {
 func (f frame) Kept() bool { return f.kept }
 
 func (s *surface) problem(err error) error {
-	if errors.Is(err, present.ErrUnsupported) {
+	switch {
+	case errors.Is(err, present.ErrUnsupported) && s.shown:
+		// It did work, so the compositor may have changed to another card.
+		s.display.recheck = true
+	case errors.Is(err, present.ErrUnsupported):
 		return unsupported(err)
+	case errors.Is(err, device.ErrBusy):
+		return fmt.Errorf("%w: %w", render.ErrBusy, err)
 	}
 	return err
 }
 
 func (s *surface) Ready(size image.Point) (bool, error) {
-	if err := s.card.Err(); err != nil {
+	if ok, err := s.card.Ready(s.display.wake); !ok {
 		return false, err
 	}
 	p, err := s.chain.Next(size)
@@ -230,7 +269,7 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 		s.whole = false
 	}
 	if err := s.canvas.Begin(); err != nil {
-		return nil, err
+		return nil, s.problem(err)
 	}
 	s.picture, s.content = p, content
 	s.kept, s.whole = s.whole, false
@@ -241,47 +280,83 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	p := s.picture
 	s.picture = nil
 	all := image.Rectangle{Max: p.Size}
-	if border != nil && (s.border == nil || s.border.Size() != p.Size) {
-		if s.border != nil {
-			s.border.Free()
-		}
-		var err error
-		if s.border, err = s.card.NewTexture(device.BGRA8, p.Size.X, p.Size.Y, false); err != nil {
-			s.border = nil
+	strips := around(all, s.content)
+	if border != nil {
+		if err := s.newBorder(strips); err != nil {
 			s.canvas.End(nil)
 			return err
 		}
 	}
-	if damage == nil || !s.kept || border != nil {
+	if damage == nil || !s.kept {
 		damage = []image.Rectangle{all}
 	} else {
 		for i, r := range damage {
 			damage[i] = r.Add(s.content.Min).Intersect(s.content)
 		}
+		if border != nil {
+			damage = append(damage, strips...)
+		}
 	}
 	t, err := s.canvas.End(func(f *device.Frame) {
-		if border != nil {
-			to := f.Upload(s.border, all, false)
-			for y := range p.Size.Y {
-				copy(to[y*p.Size.X*4:][:p.Size.X*4], border.Pix[y*border.Stride:])
-			}
-		}
 		parts := []present.Part{{Texture: s.canvas.Texture(), From: image.Rectangle{Max: s.content.Size()}, At: s.content.Min}}
-		if s.border != nil {
-			for _, r := range around(all, s.content) {
-				parts = append(parts, present.Part{Texture: s.border, From: r, At: r.Min})
+		for i, x := range s.border {
+			r := strips[i]
+			if r.Empty() {
+				continue
 			}
+			from := image.Rectangle{Max: r.Size()}
+			if border != nil {
+				to, n := f.Upload(x, from, false), r.Dx()*4
+				for y := range r.Dy() {
+					copy(to[y*n:][:n], border.Pix[(r.Min.Y+y)*border.Stride+r.Min.X*4:])
+				}
+			}
+			parts = append(parts, present.Part{Texture: x, From: from, At: r.Min})
 		}
 		s.chain.Copy(f, p, damage, parts...)
 	})
 	if err != nil {
-		return err
+		return s.problem(err)
 	}
 	if err := s.chain.Attach(p, t); err != nil {
 		return err
 	}
-	s.whole = true
+	s.whole, s.shown = true, true
 	return nil
+}
+
+// newBorder makes textures for the strips unless there are fitting ones.
+func (s *surface) newBorder(strips []image.Rectangle) error {
+	fits := s.border != nil
+	for i, x := range s.border {
+		fits = fits && (strips[i].Empty() || x != nil && x.Size() == strips[i].Size())
+	}
+	if fits {
+		return nil
+	}
+	s.freeBorder()
+	s.border = make([]device.Texture, len(strips))
+	for i, r := range strips {
+		if r.Empty() {
+			continue
+		}
+		x, err := s.card.NewTexture(device.BGRA8, r.Dx(), r.Dy(), false)
+		if err != nil {
+			s.freeBorder()
+			return err
+		}
+		s.border[i] = x
+	}
+	return nil
+}
+
+func (s *surface) freeBorder() {
+	for _, x := range s.border {
+		if x != nil {
+			x.Free()
+		}
+	}
+	s.border = nil
 }
 
 // around returns the parts of all outside of in.
@@ -307,8 +382,6 @@ func (s *surface) Close() {
 	if s.canvas != nil {
 		s.canvas.Close()
 	}
-	if s.border != nil {
-		s.border.Free()
-	}
+	s.freeBorder()
 	s.drop()
 }

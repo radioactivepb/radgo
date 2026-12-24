@@ -235,10 +235,7 @@ func (c *Canvas) fail(err error) {
 // large is sent off before more is added to it.
 func (c *Canvas) ready() bool {
 	if c.f == nil {
-		if c.err != nil {
-			return false // Begin has failed
-		}
-		panic("gpu: drawing outside of a frame")
+		return false // before or after a frame, as on a closed window's framebuffer
 	}
 	// The software driver maps memory for every draw, and a process has no
 	// more than some 65,000 mappings.

@@ -59,6 +59,14 @@ func NewDisplay(reg *wayland.Registry) (*Display, error) {
 	return d, nil
 }
 
+// Close gives back what NewDisplay bound. The chains must be closed.
+func (d *Display) Close() {
+	d.dmabuf.Destroy()
+	if d.sync != nil {
+		d.sync.Destroy()
+	}
+}
+
 // Card returns the device number of the card that the compositor draws
 // with. The app should draw with the same one.
 func (d *Display) Card() (uint64, error) {
@@ -112,6 +120,7 @@ type Chain struct {
 	layouts [][]uint64 // those of the last whole feedback, best first
 	mods    []uint64   // in use
 	refused []uint64
+	taken   []uint64 // the compositor has made buffers of these
 
 	pictures []*Picture
 	making   *Picture // the compositor hasn't answered yet
@@ -228,7 +237,7 @@ func (c *Chain) start() error {
 		c.next = tranche{}
 	}
 	f.OnDone = func() {
-		c.layouts, c.coming, c.next = c.coming, nil, tranche{}
+		c.layouts, c.coming, c.next, c.taken = c.coming, nil, tranche{}, nil
 		c.choose()
 	}
 	return nil
@@ -275,6 +284,8 @@ func readTable(fd int, size uint32) []byte {
 // Next returns a picture that the caller may draw on. It is nil without an
 // error if there is none yet: dispatch the connection and ask again, for
 // the same size, since a picture of another size starts from the beginning.
+// That is only so until the compositor has taken a first picture; later ones
+// are there at once, however fast the size changes.
 // An error means that this chain won't work any more.
 func (c *Chain) Next(size image.Point) (*Picture, error) {
 	c.stopWaiting()
@@ -316,51 +327,54 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 	switch {
 	case c.making != nil || c.mods == nil:
 	case len(c.pictures) < maxPictures:
-		if err := c.make(size); err != nil {
+		p, err := c.make(size)
+		if err != nil {
 			c.fail(err)
 			return nil, c.err
 		}
+		return p, nil
 	default:
 		c.wait()
 	}
 	return nil, nil
 }
 
-// make asks the compositor for a buffer.
-func (c *Chain) make(size image.Point) error {
+// make asks the compositor for a buffer. The picture is nil if its answer
+// must be waited for.
+func (c *Chain) make(size image.Point) (*Picture, error) {
 	t, err := c.card.NewShared(size.X, size.Y, c.mods)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	p := &Picture{Texture: t, Size: size, chain: c, stale: []image.Rectangle{{Max: size}}}
 	c.making = p
 	if c.sync == nil {
 		if err := c.canAttach(t.FD); err != nil {
-			return fmt.Errorf("%w: %w", ErrUnsupported, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
 		}
 	} else {
 		if p.line, err = c.newTimeline(); err != nil {
-			return err
+			return nil, err
 		}
 		fd, err := p.line.FD()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		p.remote, err = c.d.sync.ImportTimeline(fd)
 		syscall.Close(fd)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if p.params, err = c.d.dmabuf.CreateParams(); err != nil {
-		return err
+		return nil, err
 	}
 	for i, a := range t.Planes {
 		if err := p.params.Add(t.FD, uint32(i), a.Offset, a.Stride, t.Modifier); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	p.params.OnCreated = func(b *wayland.Buffer) {
+	created := func(b *wayland.Buffer) {
 		p.params.Destroy()
 		p.params, p.buffer, p.made = nil, b, c.frames
 		b.OnRelease = func() {
@@ -371,6 +385,20 @@ func (c *Chain) make(size image.Point) error {
 		c.making = nil
 		c.pictures = append(c.pictures, p)
 	}
+	// A round trip for every new size would leave a window without a picture
+	// for as long as it is being resized.
+	if slices.Contains(c.taken, t.Modifier) {
+		b, err := p.params.CreateImmed(int32(size.X), int32(size.Y), c.format)
+		if err != nil {
+			return nil, err
+		}
+		created(b)
+		return p, nil
+	}
+	p.params.OnCreated = func(b *wayland.Buffer) {
+		c.taken = append(c.taken, t.Modifier)
+		created(b)
+	}
 	p.params.OnFailed = func() {
 		p.asked = false
 		c.making = nil
@@ -379,7 +407,7 @@ func (c *Chain) make(size image.Point) error {
 		c.choose()
 	}
 	p.asked = true
-	return p.params.Create(int32(size.X), int32(size.Y), c.format)
+	return nil, p.params.Create(int32(size.X), int32(size.Y), c.format)
 }
 
 // released reports whether the compositor and its card are done with p.

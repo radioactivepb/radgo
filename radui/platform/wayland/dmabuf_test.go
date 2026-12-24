@@ -100,6 +100,9 @@ func TestDmabufWire(t *testing.T) {
 	p.expect("add", b.ID(), 1, uint32(1), uint32(4096), uint32(512), uint32(0x01234567), uint32(0x89abcdef))
 	noErr(t, b.Create(300, 200, 0x34325258))
 	p.expect("create", b.ID(), 2, int32(300), int32(200), uint32(0x34325258), uint32(0))
+	now, err := b.CreateImmed(300, 200, 0x34325258)
+	noErr(t, err)
+	p.expect("create_immed", b.ID(), 3, now.ID(), int32(300), int32(200), uint32(0x34325258), uint32(0))
 	failed := false
 	var made *wayland.Buffer
 	p.event(b.ID(), 1, nil)

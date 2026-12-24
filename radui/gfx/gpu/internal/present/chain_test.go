@@ -470,12 +470,17 @@ func TestChain(t *testing.T) {
 	if p := f.next(size); p == nil || p.Texture.Modifier != 100 {
 		t.Error("no picture of the new layout")
 	}
-	// Another size: all of them go at once, also one that is on its way.
+	// Another size: all of them go at once. The compositor has taken this
+	// layout, so the new one is there without waiting for its answer.
 	big := image.Pt(300, 200)
 	f.next(big)
-	f.next(big.Add(big))
-	if len(f.chain.pictures) != 0 {
-		t.Errorf("%d pictures of the old size", len(f.chain.pictures))
+	p := f.next(big.Add(big))
+	if p == nil || p.Size != big.Add(big) || p.Texture.Modifier != 100 || len(f.chain.pictures) != 1 || f.chain.making != nil {
+		t.Errorf("picture %v, %d pictures", p, len(f.chain.pictures))
+	}
+	f.wait(f.chain.d.dmabuf.ID(), 1) // so that the next line sees what was sent
+	if n := f.count(p.buffer.ID(), 0); n != 0 {
+		t.Error("the new buffer was destroyed")
 	}
 	line := f.get(big.Add(big)).line.(*fakeTimeline)
 	f.chain.Close()

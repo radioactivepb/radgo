@@ -16221,7 +16221,7 @@ Dragging returns the drag running in or over the window, or nil. A drag that was
 func (r *Root) DropTarget() Widget
 ```
 
-DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves.
+DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves. While a drop waits for its data (window.DropEvent.Released) and no drag runs, it is the widget that was dropped on.
 
 <a name="Root.Focus"></a>
 ### func (\*Root) Focus

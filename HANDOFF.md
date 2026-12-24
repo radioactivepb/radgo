@@ -71,7 +71,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.4.x (`main`)
 
 - **v0.4.0 released Dec 23, 2026** with Josh's yes (Dec 23, 10:34 AM CT).
-- **v0.4.1 released Dec 23, 2026** with Josh's yes (Dec 23, 1:54 PM CT; at 3:56 PM he added the RadTerm issues #250 to #255). Notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md). Fixes from trying 0.4.0 on a real Mac and a Windows PC, fixes that RadTerm needs, and white text on deeper colours for coloured labels, which Josh saw before the merge.
+- **v0.4.1 released Dec 23, 2026** with Josh's yes (Dec 23, 1:54 PM CT; at 3:56 PM he added the RadTerm issues #250 to #255, and at 8:30 PM #258). Notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md). Fixes from trying 0.4.0 on a real Mac and a Windows PC, fixes that RadTerm needs, and white text on deeper colours for coloured labels, which Josh saw before the merge.
 
 - Release notes: [release/v0.4.0-notes.md](release/v0.4.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand. Josh approved the text on Linux and Windows and the colours on macOS by eye. A Mac and a Windows 11 x64 laptop ran the tests of the 0.4 features.
 - The release review (Dec 23) found no blockers; its small leftovers are #222, #223 and #224.

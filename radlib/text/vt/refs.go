@@ -1,7 +1,7 @@
 package vt
 
 // collectRefs frees the cluster and link ids no cell refers to: on either
-// screen, in the history, in the line kept for the shell, in what a
+// screen, in the history (see history.stored), in the line kept for the shell, in what a
 // repaint keeps (see repaint), or (for links) in a saved or current
 // cursor. Freed ids go back to their table's free
 // list. It runs only when a table is full (see refill); if it frees less

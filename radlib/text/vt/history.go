@@ -579,7 +579,7 @@ func (h *history) clear() {
 }
 
 // Trim frees what the screen keeps only to draw its history faster: the
-// decoded lines last shown. A pane out of view has no use for them, and
+// lines last shown, laid out and decoded. A pane out of view has no use for them, and
 // they are decoded again when it is next scrolled back.
 func (s *Screen) Trim() {
 	s.hist.cache = nil

@@ -254,3 +254,41 @@ func BenchmarkResizeNarrower(b *testing.B) {
 		})
 	}
 }
+
+// Looking through a history that was laid out for a narrower window keeps
+// a few rows and not all that were looked at, also when a line that was
+// rewritten on the way is longer than any window.
+func TestColdRowsKept(t *testing.T) {
+	s := NewScreen(100, 30, &Options{Scrollback: 100000})
+	fmt.Fprintf(s, "\x1b[44m%s\x1b[K\x1b[m\r\n", strings.Repeat("0123456789", 30000))
+	for i := range 20000 {
+		fmt.Fprintf(s, "line %d\r\n", i)
+	}
+	for _, cols := range []int{75, 74} { // the text fills its last row at 75
+		s.Resize(cols, 30)
+	}
+	c := s.hist.cold
+	if c == nil {
+		t.Fatal("a change of width laid out the whole history")
+	}
+	for i := range c.src {
+		if n := c.src[i].n; n > 1000 {
+			t.Fatalf("a source row of %d cells", n)
+		}
+	}
+	for offset := s.HistoryLen(); offset > s.HistoryLen()-1200; offset -= 30 {
+		for y := range 30 {
+			s.ViewLine(y, offset)
+		}
+	}
+	if s.hist.cold != c {
+		t.Fatal("a look at a small part laid out the rest")
+	}
+	n := 0
+	for _, l := range c.w.free {
+		n += cap(l)
+	}
+	if n > 20000 {
+		t.Errorf("%d cells kept", n)
+	}
+}

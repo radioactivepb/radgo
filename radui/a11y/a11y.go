@@ -372,7 +372,8 @@ type Value struct {
 	Text                string // how the value reads, if not just the number
 }
 
-// Text is the content of a text field or area. Offsets are in bytes of
+// Text is the content of a text field or area, a terminal, or a label or
+// heading whose text can be read piece by piece. Offsets are in bytes of
 // Value; the adapter converts them to what the platform counts.
 type Text struct {
 	// Value is the whole text and Caret the caret's byte offset in it.
@@ -509,7 +510,7 @@ type Node struct {
 	Children []uint64
 	Actions  []Action
 	Value    *Value // sliders and progress bars
-	Text     *Text  // editable text (never set for RolePassword's content)
+	Text     *Text  // text to go through (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
 	// Refuses are the requests this node can't carry out although its
 	// role, states and content suggest them. A client that asks is told

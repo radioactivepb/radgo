@@ -3,6 +3,7 @@ package lsp
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // TextDocumentSyncKind is how the server wants document changes sent.
@@ -63,6 +64,25 @@ type ServerCapabilities struct {
 	//
 	// Experimental: new in 0.4.
 	SemanticTokenTypes, SemanticTokenModifiers []string
+
+	// PullDiagnostics says the server answers Document.PullDiagnostics.
+	// InterFileDiagnostics says that a change in one document may change
+	// the diagnostics of others, so pull those again too.
+	// DiagnosticIdentifier is the name the server gives its diagnostics.
+	//
+	// Experimental: new in 0.6.
+	PullDiagnostics, InterFileDiagnostics bool
+	DiagnosticIdentifier                  string
+	// InlayHints, FoldingRanges, CodeLens, DocumentSymbols and
+	// WorkspaceSymbols say the server answers the requests of those
+	// names; InlayHintResolve and CodeLensResolve that it resolves single
+	// hints and lenses.
+	//
+	// Experimental: new in 0.6.
+	InlayHints, InlayHintResolve      bool
+	FoldingRanges                     bool
+	CodeLens, CodeLensResolve         bool
+	DocumentSymbols, WorkspaceSymbols bool
 
 	Raw json.RawMessage
 }
@@ -193,6 +213,26 @@ func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
 		p.Full.decode(&fo)
 		c.SemanticTokens, c.SemanticTokensDelta, c.SemanticTokensRange = p.Full.on, fo.Delta, p.Range.on
 	}
+	if p, ok := field[struct {
+		Identifier            string `json:"identifier"`
+		InterFileDependencies bool   `json:"interFileDependencies"`
+	}](m, "diagnosticProvider"); ok {
+		c.PullDiagnostics, c.DiagnosticIdentifier, c.InterFileDiagnostics = true, p.Identifier, p.InterFileDependencies
+	}
+	var resolve struct {
+		ResolveProvider bool `json:"resolveProvider"`
+	}
+	ih := on("inlayHintProvider")
+	ih.decode(&resolve)
+	c.InlayHints, c.InlayHintResolve = ih.on, resolve.ResolveProvider
+	if p, ok := field[struct {
+		ResolveProvider bool `json:"resolveProvider"`
+	}](m, "codeLensProvider"); ok {
+		c.CodeLens, c.CodeLensResolve = true, p.ResolveProvider
+	}
+	c.FoldingRanges = on("foldingRangeProvider").on
+	c.DocumentSymbols = on("documentSymbolProvider").on
+	c.WorkspaceSymbols = on("workspaceSymbolProvider").on
 	if ws, ok := field[struct {
 		WorkspaceFolders struct {
 			Supported bool `json:"supported"`
@@ -226,9 +266,10 @@ func legendNames(legend map[string]json.RawMessage, key string, most int) []stri
 }
 
 // clientCapabilities is what the client tells the server it supports
-// (LSP 3.17). Positions are UTF-16 only; completion has no snippets;
-// workspace edits have no resource operations; nothing is dynamically
-// registered.
+// (LSP 3.17). Positions are UTF-16 only; workspace edits have no resource
+// operations; nothing is dynamically registered. Completion snippets and
+// pull diagnostics are added by offered when Options ask for them: a
+// server changes what it sends once it sees them.
 const clientCapabilities = `{
  "general": {"positionEncodings": ["utf-16"]},
  "workspace": {
@@ -238,7 +279,13 @@ const clientCapabilities = `{
   "executeCommand": {},
   "workspaceFolders": true,
   "configuration": true,
-  "semanticTokens": {"refreshSupport": true}
+  "semanticTokens": {"refreshSupport": true},
+  "inlayHint": {"refreshSupport": true},
+  "codeLens": {"refreshSupport": true},
+  "symbol": {
+   "symbolKind": {"valueSet": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]},
+   "tagSupport": {"valueSet": [1]}
+  }
  },
  "textDocument": {
   "synchronization": {"didSave": true},
@@ -276,6 +323,14 @@ const clientCapabilities = `{
   "formatting": {},
   "rangeFormatting": {},
   "rename": {"prepareSupport": true},
+  "inlayHint": {"resolveSupport": {"properties": ["tooltip", "textEdits", "label.tooltip", "label.location", "label.command"]}},
+  "foldingRange": {"lineFoldingOnly": false, "foldingRangeKind": {"valueSet": ["comment", "imports", "region"]}, "foldingRange": {"collapsedText": true}},
+  "codeLens": {},
+  "documentSymbol": {
+   "symbolKind": {"valueSet": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]},
+   "hierarchicalDocumentSymbolSupport": true,
+   "tagSupport": {"valueSet": [1]}
+  },
   "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}},
   "semanticTokens": {
    "requests": {"range": true, "full": {"delta": true}},
@@ -289,3 +344,18 @@ const clientCapabilities = `{
  },
  "window": {"workDoneProgress": true, "showDocument": {"support": false}}
 }`
+
+// offered is clientCapabilities with what opt asks for.
+func offered(opt *Options) json.RawMessage {
+	s := clientCapabilities
+	if opt.Snippets {
+		s = strings.Replace(s, `"snippetSupport": false`, `"snippetSupport": true`, 1)
+	}
+	if opt.PullDiagnostics {
+		s = strings.Replace(s, `"symbol": {`, `"diagnostics": {"refreshSupport": true},
+  "symbol": {`, 1)
+		s = strings.Replace(s, `"codeLens": {},`, `"codeLens": {},
+  "diagnostic": {"relatedDocumentSupport": true},`, 1)
+	}
+	return json.RawMessage(s)
+}

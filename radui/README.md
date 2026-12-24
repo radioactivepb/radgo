@@ -408,7 +408,8 @@ the app drives its own player. Package `widget/icon` has the matching
 media icons.
 
 `RichText` is a wrapped paragraph of spans in several styles (bold,
-italic, monospace, sizes, colours, backgrounds, underline, strikethrough
+italic (slanted from the upright letters where the system's font has no
+italic), monospace, sizes, colours, backgrounds, underline, strikethrough
 and links), selectable and copyable. It sits on `text.LayoutRich`, which
 lays out styled spans with the same line breaking, bidi and hit testing
 as plain text:
@@ -825,6 +826,7 @@ go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
+go run ./examples/lists                # long lists of text and of widgets, to try with a screen reader
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 go run ./examples/lspedit file.go      # a code editor with language servers from a table (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
@@ -969,8 +971,8 @@ useful under a headless compositor.
   `gfx.Surface` and is what `image/svg` uses; they are not part of
   `gfx.Filter` or `SaveFilterLayer`.
   Text gamma correction and stem darkening (text package, "Text
-  rendering") cover text in one colour drawn upright under 1024 device
-  pixels; gradient-filled, rotated and very large text is blended
+  rendering") cover text in one colour, not rotated or skewed, under 1024
+  device pixels; gradient-filled, rotated and very large text is blended
   without them.
 
 ## Testing

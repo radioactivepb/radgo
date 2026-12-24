@@ -769,23 +769,56 @@ func (s *Screen) Text(a, b Pos) string {
 	return out.String()
 }
 
-// WordAt returns the start and end of the word around p on its line, for
-// double-click selection.
+// wordRows is how many rows WordAt goes over above the one it is asked
+// about, and how many below it.
+const wordRows = 500
+
+// WordAt returns the start and end of the word around p, for double-click
+// selection. A word goes on over rows that were soft-wrapped, so the two can
+// be on different lines. It goes at most 500 lines up and 500 down from p,
+// and cuts a longer word there. When p is not in a word, both are p.
 func (s *Screen) WordAt(p Pos) (Pos, Pos) {
-	line := s.AbsLine(p.Line)
-	if p.Col < 0 || p.Col >= len(line) {
+	if !s.IsWordAt(p) {
 		return p, p
 	}
-	isWord := s.isWordRune
-	if !isWord(line[p.Col].Rune) && line[p.Col].Width != 0 {
-		return p, p
+	a, b := p, p
+	first := max(s.FirstLine(), p.Line-wordRows)
+	for l, x := s.AbsLine(p.Line), p.Col; ; {
+		for x > 0 && s.wordCell(l, x-1) {
+			x--
+		}
+		a.Col = x
+		if x > 0 || a.Line <= first || !s.lineWrapped(a.Line-1) {
+			break
+		}
+		l = s.AbsLine(a.Line - 1)
+		if x = len(l); isSpacer(l[x-1]) {
+			x--
+		}
+		if x == 0 || !s.wordCell(l, x-1) {
+			break
+		}
+		x--
+		a = Pos{a.Line - 1, x}
 	}
-	a, b := p.Col, p.Col
-	for a > 0 && (isWord(line[a-1].Rune) || line[a-1].Width == 0) {
-		a--
+	last := min(s.LastLine(), p.Line+wordRows)
+	for l, x := s.AbsLine(p.Line), p.Col; ; {
+		for x < len(l)-1 && s.wordCell(l, x+1) {
+			x++
+		}
+		b.Col = x
+		end := len(l) // of the row's text: a spacer is none
+		if isSpacer(l[end-1]) {
+			end--
+		}
+		if x < end-1 || b.Line >= last || !wrappedLine(l) {
+			break
+		}
+		if l = s.AbsLine(b.Line + 1); !s.wordCell(l, 0) {
+			break
+		}
+		x = 0
+		b = Pos{Line: b.Line + 1}
 	}
-	for b < len(line)-1 && (isWord(line[b+1].Rune) || line[b+1].Width == 0) {
-		b++
-	}
-	return Pos{p.Line, a}, Pos{p.Line, b}
+	return a, b
 }

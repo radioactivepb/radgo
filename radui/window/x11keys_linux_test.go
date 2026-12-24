@@ -110,3 +110,29 @@ func TestX11Pixels(t *testing.T) {
 		t.Errorf("latin1 %q", latin1("aé✓"))
 	}
 }
+
+// TestX11KeyLayout is TestWaylandKeyLayout for the core keymap (#277).
+func TestX11KeyLayout(t *testing.T) {
+	k := testX11Keymap()
+	const shift, control, alt, num, altgr, group2 = 1, 4, 1 << 3, 1 << 4, 1 << 7, 1 << 13
+	for _, c := range []struct {
+		kc    uint8
+		state uint16
+		want  KeyLayout
+	}{
+		{38, alt, KeyLayout{KeyA, 'a', 'A', 'a', 0}},
+		{38, control | shift, KeyLayout{KeyA, 'a', 'A', 'A', ModShift}},
+		{38, group2 | control | shift, KeyLayout{KeyA, 'ä', 'Ä', 'Ä', ModShift}},
+		{38, altgr | alt, KeyLayout{KeyA, 'a', 'A', 'æ', 0}},
+		{87, num, KeyLayout{KeyKP1, '1', 0, '1', ModNumLock}},
+		{87, num | shift, KeyLayout{KeyKP1, '1', 0, 0, ModShift}},
+		{9, shift, KeyLayout{Position: KeyEscape}},
+	} {
+		if got := k.layout(c.kc, c.state, true); got != c.want {
+			t.Errorf("keycode %d, state %#x: %+v, want %+v", c.kc, c.state, got, c.want)
+		}
+	}
+	if got, want := k.layout(38, shift, false), (KeyLayout{Position: KeyA, Plain: 'a', Shifted: 'A'}); got != want {
+		t.Errorf("release: %+v, want %+v", got, want)
+	}
+}

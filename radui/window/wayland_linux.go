@@ -371,6 +371,7 @@ type wlWindow struct {
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
 	csd                                     bool
+	frame                                   wlFrame // wlframe_linux.go
 	maximized, fullscreen, tiled, activated bool
 	suspended                               bool
 	hover, press                            decoPart
@@ -501,18 +502,16 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	if ww.appID != "" {
 		ww.top.SetAppID(ww.appID)
 	}
+	ww.startFrame()
 	ww.sendMinSize()
 	ww.sendMaxSize()
 	ww.mapped = false
 	ww.sendOwner()
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
-			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
-			mode := uint32(wayland.DecorationServerSide)
-			if ww.w.customTitle {
-				mode = wayland.DecorationClientSide // the app draws the title bar
-			}
-			ww.deco.SetMode(mode)
+			ww.deco.OnConfigure = ww.decoConfigured
+			ww.frame.mode = ww.decoMode()
+			ww.deco.SetMode(ww.frame.mode)
 		}
 	}
 	return nil
@@ -560,7 +559,8 @@ func (ww *wlWindow) applyConfigure() {
 	ww.configured = true
 	ww.keepFloatSize()
 	nw, nh := w.width, w.height
-	if first && ww.ownSessionSize() {
+	ww.applyFrame()
+	if first && ww.ownSessionSize() || ww.frameLeftOther() {
 		nw, nh = ww.ownSize(first)
 	} else if ww.keepSetSize() {
 		// The compositor repeats the size of its last configure while
@@ -758,7 +758,7 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	ww.gpu.fresh = false
 	ww.judge(sb.view, damage)
-	if ww.csd {
+	if ww.ownFrame() {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
 		if k := ww.decoState(); !sb.hasDec || sb.deco != k {
@@ -774,6 +774,9 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	ww.presents++
 	sb.frame, sb.busy = ww.presents, true
+	if _, _, _, _, bw, bh := ww.bufferLayout(); sb.w != bw || sb.h != bh {
+		ww.w.wantFrame() // the title bar came or went while it was drawn
+	}
 	v := sb.viewAt
 	return ww.commitFrame(damage, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]), sb.w, sb.h)
 }
@@ -1105,9 +1108,17 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	var base uint32
 	if b.keymap != nil {
 		base, _ = b.keymap.Lookup(code-8, b.xgroup, 0)
-		key = keyFromKeysym(base)
+		key = linuxKey(code-8, func(code uint32, group int) uint32 {
+			g := b.xgroup
+			if group >= 0 {
+				g = uint32(group)
+			}
+			s, _ := b.keymap.Lookup(code, g, 0)
+			return s
+		})
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code - 8, Pressed: pressed, Repeat: repeat, Mods: b.mods})
+	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code - 8, Pressed: pressed, Repeat: repeat, Mods: b.mods,
+		Layout: b.keyLayout(code-8, pressed)})
 	if !pressed || b.keymap == nil || xkb.IsModifier(base) {
 		return
 	}
@@ -1141,6 +1152,33 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	if text != "" && printable(text) {
 		b.app.push(TextEvent{ww.w, text})
 	}
+}
+
+// keyLayout is the KeyLayout of the key with an evdev code.
+func (b *wlBackend) keyLayout(code uint32, pressed bool) KeyLayout {
+	return layoutOf(evdevPosition(code), b.mods, pressed, func(m Mods, others bool) rune {
+		if b.keymap == nil {
+			return 0
+		}
+		var x uint32
+		if others {
+			x = b.xmods & (xkb.ModMod3 | xkb.ModMod5) // AltGr and the like
+		}
+		for _, v := range [...]struct {
+			m Mods
+			x uint32
+		}{{ModShift, xkb.ModShift}, {ModCtrl, xkb.ModControl}, {ModAlt, xkb.ModMod1}, {ModSuper, xkb.ModMod4},
+			{ModCapsLock, xkb.ModLock}, {ModNumLock, xkb.ModMod2}} {
+			if m&v.m != 0 {
+				x |= v.x
+			}
+		}
+		sym, consumed := b.keymap.Lookup(code, b.xgroup, x)
+		if x&xkb.ModLock != 0 && consumed&xkb.ModLock == 0 {
+			sym = xkb.ToUpper(sym)
+		}
+		return xkb.Rune(sym)
+	})
 }
 
 // trackKey records a key going down or up, and reports whether the

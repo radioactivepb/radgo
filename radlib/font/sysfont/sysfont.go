@@ -1,7 +1,8 @@
 // Package sysfont finds the fonts installed on the system: it scans the
-// platform's font directories, reads each font's names and style without
-// loading its glyphs, and matches requests by family, weight and slant.
-// Index finds the fonts that contain a character, for fallback.
+// platform's font directories, reads each font's names, style and kind
+// (monospaced, coloured, variable: see sfnt.Info) without loading its
+// glyphs, and matches requests by family, weight and slant. Index finds
+// the fonts that contain a character, for fallback.
 //
 // On Linux and the BSDs it follows the user's font settings, read once
 // per process with font/fontconfig (no cgo, no programs run): Dirs adds
@@ -292,7 +293,20 @@ func Families(fonts []Font) []string {
 
 // Match returns the font of the first family in families that is
 // installed, choosing the face closest to weight (400 is regular, 700
-// bold) and italic. As in fontconfig, family names compare
+// bold) and italic.
+//
+// A variable font with a weight axis (MaxWeight above 0) has every weight
+// from MinWeight to MaxWeight: it is as close to weight as the nearest of
+// them. Draw the Font that Match returns at weight, with
+// sfnt.Font.Instance(map[string]float64{"wght": float64(weight)}) (or
+// radui/text.Font.Instance); as it is, it has its default weight,
+// Style.Weight. Among equally close faces one that is that close without
+// its axis comes first, so a static Regular or Bold is chosen over a
+// variable font whose default is another weight. A program that cannot
+// draw other weights can set MinWeight and MaxWeight to 0 in its copy of
+// fonts, and match by default weights only.
+//
+// As in fontconfig, family names compare
 // case-insensitively and without their spaces ("DejaVuSans" is "DejaVu
 // Sans"). Where no font's Family is the name, fonts that Scan found
 // under it as another family name match: a name in another language, or
@@ -364,11 +378,21 @@ func foldRune(r rune) rune {
 
 // closest returns the index, from cand, of the font closest to weight
 // and italic (the first of equally close ones), or -1 if cand is empty.
+//
+// A variable font is as close as the nearest weight of its axis. Of two
+// equally close faces the one that needs less of its axis to be so is
+// closer: a static face needs none, nor does a variable one asked for its
+// default weight, so their order stays what it is without the axis.
 func closest(fonts []Font, cand []int, weight int, italic bool) int {
-	best, bestScore := -1, 0
+	best, bestScore, bestAxis := -1, 0, 0
 	for _, i := range cand {
 		f := fonts[i]
 		score := abs(f.Style.Weight - weight)
+		axis := 0 // how much of the distance the axis takes away
+		if f.MaxWeight > 0 {
+			near := abs(min(max(weight, f.MinWeight), f.MaxWeight) - weight)
+			axis, score = max(score-near, 0), min(score, near)
+		}
 		if f.Style.Italic != italic {
 			score += 10000
 		}
@@ -377,8 +401,8 @@ func closest(fonts []Font, cand []int, weight int, italic bool) int {
 			strings.Contains(strings.ToLower(f.Subfamily), "expanded") {
 			score += 500
 		}
-		if best < 0 || score < bestScore {
-			best, bestScore = i, score
+		if best < 0 || score < bestScore || score == bestScore && axis < bestAxis {
+			best, bestScore, bestAxis = i, score, axis
 		}
 	}
 	return best

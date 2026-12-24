@@ -362,7 +362,7 @@ func TestConcurrentWrites(t *testing.T) {
 // need more bytes.
 func TestLargeDrawing(t *testing.T) {
 	n := 300000
-	if testing.Short() {
+	if quick() {
 		n = 20000
 	}
 	d := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
@@ -395,3 +395,8 @@ func TestLongStrings(t *testing.T) {
 		t.Fatalf("value %q", v)
 	}
 }
+
+// quick reports whether the long tests take fewer cases: with -short, and with
+// the race detector, which makes them ten times as slow and has nothing to
+// find in them, as they use one goroutine.
+func quick() bool { return testing.Short() || raceEnabled }

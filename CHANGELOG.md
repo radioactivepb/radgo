@@ -30,6 +30,8 @@ Branch `v0.6`.
 - app/build (#404, changes to an experimental API): ForgejoRelease is Release and also publishes to GitHub; windows/arm64 is a default target; the AppImage runtime is a pinned release with built-in SHA-256 sums; Flatpaks default to runtime 26.08; Publish refuses a tag made from an untagged version.
 - app/build (#404, fix): Windows programs that are not App.Terminal open no console window.
 - app/pack (#404): App.LinuxFiles, Programs, SVGIcon, GenericName, DesktopKeys and Actions.
+- media/opus (#100, new, Experimental): decode Opus (RFC 6716 and 8251) from .opus files, from tracks of media/matroska and media/mp4, and packet by packet for programs that receive it over a network. Speech, music, up to 8 channels, exact seeking, no gaps between files, and a continuation of the sound for lost packets.
+- media/opus (#100, new, Experimental): decode Opus (RFC 6716 and 8251) from .opus files, from tracks of media/matroska and media/mp4, and packet by packet for programs that receive it over a network. Speech, music, up to 8 channels, exact seeking, no gaps between files, and a continuation of the sound for lost packets.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

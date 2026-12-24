@@ -88,8 +88,9 @@ func TestReadDesktopNoPortal(t *testing.T) {
 }
 
 func TestReadDesktopNoBus(t *testing.T) {
-	// IsolatedMain leaves no session bus.
-	d, err := ReadDesktop(context.Background(), nil)
+	// IsolatedMain leaves no session bus. The empty environment and file
+	// system keep a KDE computer's own kdeglobals out.
+	d, err := ReadDesktop(context.Background(), &DesktopOptions{FS: fstest.MapFS{}, Getenv: env(nil)})
 	if !errors.Is(err, ErrNoDesktop) || d == nil {
 		t.Errorf("ReadDesktop = %+v, %v", d, err)
 	}

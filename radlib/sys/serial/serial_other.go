@@ -16,3 +16,4 @@ func (s *sysPort) setLine(line, bool) error                { return ErrUnsupport
 func (s *sysPort) status() (ModemStatus, error)            { return ModemStatus{}, ErrUnsupported }
 func (s *sysPort) setBreak(bool) error                     { return ErrUnsupported }
 func (s *sysPort) close() error                            { return ErrUnsupported }
+func (s *sysPort) lost(err error) error                    { return err }

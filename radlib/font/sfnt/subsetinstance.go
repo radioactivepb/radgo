@@ -15,8 +15,9 @@ const maxSubsetGlyf = 1 << 27
 // (see Instance): the result is a static TrueType font whose glyph i draws
 // order[i] as f does, with f's advance. Composite glyphs are written as
 // plain outlines, so no glyphs are appended, and the hinting programs are
-// left out. A glyph that cannot be read draws nothing. The names and the tables OS/2 and hhea stay the default
-// instance's.
+// left out. A glyph that cannot be read draws nothing. The result has no
+// name table (San Francisco's has 50 kB), and OS/2 and hhea stay the
+// default instance's.
 //
 // It returns an error wrapping ErrUnsupported for a font without TrueType
 // outlines.
@@ -31,7 +32,7 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	}
 	be := binary.BigEndian
 	tables := map[string][]byte{}
-	for _, name := range []string{"head", "hhea", "OS/2", "name"} {
+	for _, name := range []string{"head", "hhea", "OS/2"} {
 		if t := f.tables[tag(name)]; t != nil {
 			tables[name] = slices.Clone([]byte(t))
 		}

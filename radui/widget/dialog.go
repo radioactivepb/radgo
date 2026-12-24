@@ -9,11 +9,24 @@ import (
 // Dialog whose MaxWidth is zero.
 const DefaultDialogWidth = 560
 
+// dialogPad is the space inside a dialog's panel and dialogGap the space
+// between its title, body and buttons, in logical pixels.
+const (
+	dialogPad = 20
+	dialogGap = 16
+)
+
 // Dialog is a modal panel above the window's content: a title, a body
 // and a row of buttons. Make one with NewDialog (the zero Dialog has no
 // content), add its buttons with AddButton and AddCancelButton, which
 // close it themselves, and show it with Root.ShowDialog. Root.Alert,
 // Confirm and Prompt build and show common dialogs.
+//
+// A dialog taller than its window keeps the title and the buttons in
+// view and scrolls the body: with the wheel, the arrow keys, Page Up and
+// Page Down, and by moving the focus to a widget in it. A body that
+// scrolls by itself (a ScrollView, a List, a Column with a growing one)
+// is made lower instead, until it is only a few lines high.
 type Dialog struct {
 	Base
 	layer *Layer
@@ -33,7 +46,9 @@ type Dialog struct {
 	// still shrinks to fit a smaller window.
 	MaxWidth float64
 	title    string
-	row      *Flex           // the button row
+	row      *Flex       // the button row
+	body     *ScrollView // around the body (dialogbody.go)
+	bodyMode bodyMode
 	defaults []dialogDefault // buttons labelled from the Root's Strings
 }
 
@@ -67,7 +82,8 @@ func NewDialog(title string, body Widget) *Dialog {
 	d := &Dialog{title: title}
 	h := NewHeading(title)
 	d.row = Row(NewSpacer())
-	col := Column(h, body, d.row).WithPadding(Pad(20)).WithGap(16)
+	d.body = newDialogBody(body)
+	col := Column(h, d.body, d.row).WithPadding(Pad(dialogPad)).WithGap(dialogGap)
 	d.SetChildren(col)
 	return d
 }
@@ -146,6 +162,11 @@ func (d *Dialog) Close() {
 
 // Measure returns the size the Dialog wants within c (Widget).
 func (d *Dialog) Measure(c Constraints) Size {
+	if d.body != nil {
+		// The natural size, as if it fits; Arrange chooses.
+		defer d.layBody(d.bodyMode)
+		d.layBody(bodyFits)
+	}
 	w := d.MaxWidth
 	if w <= 0 {
 		w = DefaultDialogWidth
@@ -185,7 +206,9 @@ func (d *Dialog) Event(e Event) bool {
 			d.Default.Click()
 			return true
 		}
+		return d.scrollBody(e)
 	case *PointerEvent:
+		d.scrollBody(e)
 		return true // clicks on the panel itself go nowhere else
 	}
 	return false

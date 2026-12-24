@@ -22,6 +22,13 @@ import (
 // compares bytes and counts characters only up to the change, so a big
 // text costs no copies.
 func textChange(ov, nv string) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+}
+
+// commonEnds returns the bytes ov and nv have in common at their start
+// and, after that, at their end, both in whole characters.
+func commonEnds(ov, nv string) (p, s int) {
 	// Each end is moved to a byte that starts a character in both
 	// texts. Any byte that is not a continuation byte does, whatever
 	// comes before it (also in invalid UTF-8), so the shared prefix and
@@ -29,7 +36,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	// Compare blocks first (string comparison is vectorised), then
 	// bytes: a keystroke in a 10 MB text compares 10 MB.
 	const block = 4096
-	p := 0
 	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
 		p += block
 	}
@@ -39,7 +45,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
 		p--
 	}
-	s := 0
 	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
 		s += block
 	}
@@ -49,14 +54,66 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
 		s--
 	}
-	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+	return p, s
+}
+
+// terminalChange is textChange for a terminal whose carets are at the
+// bytes oc and nc. When the change is output, it reaches up to the
+// caret, although the line break before it, or the prompt, was there
+// before: Orca speaks output that no key press led to only if the caret
+// is right at its end (radgo #259).
+//
+// Other changes can look alike, and Orca would read too much of them: in
+// a menu whose marker moves down, the row left too. So a line written
+// over and then ended is not taken for output.
+func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	oc, nc = charStart(ov, oc), charStart(nv, nc)
+	del, ins = ov[p:len(ov)-s], nv[p:len(nv)-s]
+	if end := len(nv) - s; p < end && end < nc &&
+		// No more than empty rows and the prompt, of one or two rows.
+		strings.Count(strings.TrimLeft(nv[end:nc], " \n"), "\n") <= 1 &&
+		(addsRows(del, ins) && strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") ||
+			screenReplaced(ov, nv, oc, nc)) {
+		s = len(nv) - nc
+		del, ins = ov[p:len(ov)-s], nv[p:nc]
+	}
+	return utf8.RuneCountInString(ov[:p]), del, ins
+}
+
+// addsRows reports whether ins has more rows than del, not counting
+// empty rows at their ends, or replaces only blanks.
+func addsRows(del, ins string) bool {
+	rows := func(s string) int { return strings.Count(strings.TrimRight(s, "\n"), "\n") }
+	return strings.Trim(del, " \n") == "" || rows(ins) > rows(del)
+}
+
+// screenReplaced reports whether so much output came at once that no row
+// is left where it was: the caret is on an empty row in both texts, with
+// nothing below it.
+func screenReplaced(ov, nv string, oc, nc int) bool {
+	empty := func(s string, c int) bool {
+		return c > 0 && s[c-1] == '\n' && strings.Trim(s[c:], " \n") == ""
+	}
+	if !empty(ov, oc) || !empty(nv, nc) {
+		return false
+	}
+	for ov, nv = ov[:oc], nv[:nc]; ov != "" && nv != ""; {
+		var o, n string
+		o, ov, _ = strings.Cut(ov, "\n")
+		n, nv, _ = strings.Cut(nv, "\n")
+		if o == n && o != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // scrolledOff returns the lines, with their breaks, that went off the
 // top of a terminal's text when ov became nv, or "" when saying so would
-// not make the change shorter. The rest of the change is
-// textChange(ov[len(gone):], nv): for output on a full screen only the
-// new lines, not the whole screen again (radgo #250; from RadTerm).
+// not make the change shorter. The rest of the change is that from
+// ov[len(gone):] to nv: for output on a full screen only the new lines,
+// not the whole screen again (radgo #250; from RadTerm).
 func scrolledOff(ov, nv string) (gone string) {
 	size := func(ov string) int {
 		_, del, ins := textChange(ov, nv)

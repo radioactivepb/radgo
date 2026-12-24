@@ -534,8 +534,17 @@ func (b *Binding) runCommand(cmd lsp.Command) {
 	if c == nil {
 		return
 	}
+	ws := b.ws
+	var x *runningCommand
+	if ws != nil {
+		x = ws.commands.add(c) // for the edits it sends
+	}
 	go func() {
-		if _, err := c.ExecuteCommand(b.ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
+		_, err := c.ExecuteCommand(b.ctx, cmd)
+		if ws != nil {
+			ws.commands.remove(x)
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
 			b.r.Post(func() { b.toast(cmd.Title + ": " + errText(err)) })
 		}
 	}()

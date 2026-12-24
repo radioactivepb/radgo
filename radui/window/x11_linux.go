@@ -1669,7 +1669,7 @@ func (b *x11Backend) keyLocal(ww *x11Window, kc uint8, state uint16, pressed, re
 	if kc >= 8 {
 		code = uint32(kc) - 8
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods,
+	b.app.push(KeyEvent{Window: ww.w, Key: b.keys.key(kc, state), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods,
 		Layout: b.keys.layout(kc, state, pressed)})
 	if !pressed || xkb.IsModifier(base) {
 		return

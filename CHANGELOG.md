@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
+- examples/widgets (#240): the Theme tab's Accent field shows the accent the window has, also when it comes from the desktop, and the emoji button is no longer as tall as the text area.
 
 ## 0.4.1 (2026-12-23)
 

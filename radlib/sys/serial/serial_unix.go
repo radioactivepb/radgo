@@ -5,6 +5,7 @@ package serial
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"time"
@@ -178,6 +179,11 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 	n, err := s.f.Read(b)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return n, ErrTimeout
+	}
+	if errors.Is(s.lost(err), ErrPortLost) {
+		// A lost port is the end of the stream, whether the system says so
+		// or fails the read, as macOS does now and then for a revoked tty.
+		return n, io.EOF
 	}
 	return n, err
 }

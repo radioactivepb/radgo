@@ -3,8 +3,11 @@ package vt
 import (
 	"fmt"
 	"math/rand"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 )
 
@@ -33,8 +36,13 @@ func sizedText(s *Screen) string {
 }
 
 // checkSized checks that every cell of a block has its neighbours in it. The
-// rows above the screen may be in the history or gone.
-func checkSized(t *testing.T, s *Screen, what string) {
+// rows above the screen may be in the history or gone, and those below it are.
+//
+// A resize can cut blocks where the shell draws, on the alternate screen and
+// at the bottom. After one only what lies in the cells is checked, and also
+// once a block is cut by the last row, which can move up: it returns whether
+// one is.
+func checkSized(t *testing.T, s *Screen, what string, resized ...bool) (cut bool) {
 	t.Helper()
 	for y := range s.rows {
 		for x, c := range s.Line(y) {
@@ -48,12 +56,17 @@ func checkSized(t *testing.T, s *Screen, what string) {
 			is := func(x, y, d int) bool {
 				return x >= 0 && x < s.cols && y >= 0 && y < s.rows && s.Cell(x, y).Rune == c.Rune+rune(d)
 			}
+			cut = cut || y == s.rows-1 && z.Row < z.Scale-1
+			if len(resized) > 0 && resized[0] {
+				continue
+			}
 			if z.Col > 0 && !is(x-1, y, -1) || z.Col < z.Scale*z.Width-1 && !is(x+1, y, 1) ||
-				z.Row > 0 && y > 0 && !is(x, y-1, -sizedRow) || z.Row < z.Scale-1 && !is(x, y+1, sizedRow) {
+				z.Row > 0 && y > 0 && !is(x, y-1, -sizedRow) || z.Row < z.Scale-1 && y < s.rows-1 && !is(x, y+1, sizedRow) {
 				t.Fatalf("%s: a block is cut at %d,%d:\n%s", what, x, y, sizedText(s))
 			}
 		}
 	}
+	return cut
 }
 
 func TestSizedScreen(t *testing.T) {
@@ -94,10 +107,29 @@ func TestSizedScreen(t *testing.T) {
 		{"insert mode", "xyz\x1b[H\x1b[4h" + sizedSeq("w=3", "ab"), "ab..xyz"},
 		{"IL through it", ab + "\x1b[2;1H\x1b[L", ""},
 		{"IL above", ab + "\x1b[1;1H\x1b[L", "\nA.B.\n...."},
-		{"DL into the history", ab + "\x1b[1;1H\x1b[M", "...."},
+		{"DL into the history", ab + "\x1b[1;1H\x1b[M", ""},
 		{"DL of its first row", "\n" + ab[3:] + "\x1b[2;1H\x1b[M", ""},
 		{"RI", ab + "\x1b[H\x1bM", "\nA.B.\n...."},
+		{"SD out of the screen", ab + "\x1b[4T", "\n\n\n\nA.B."},
 		{"SD out of the region", ab + "\x1b[1;2r\x1b[T", ""},
+		{"IL below", ab + "\x1b[3;1H" + sizedSeq("s=3", "C") + "\x1b[3;1H\x1b[L", "A.B.\n....\n\nC..\n..."},
+		{"RI to the bottom", "\x1b[3;1H" + sizedSeq("s=3", "C") + "\x1b[H\x1bM\x1bM", "\n\n\n\nC.."},
+		{"IL out of the region", "\x1b[2;4r\x1b[3;1H" + sizedSeq("s=2", "C") + "\x1b[2;1H\x1b[L", ""},
+		{"REP", "x" + sizedSeq("s=2", "A") + "\x1b[3b", "xA.\n .."},
+		{"margins: ICH", "\x1b[?69h\x1b[2;8sab" + sizedSeq("w=3", "cd") + "e\x1b[1;2H\x1b[2@", "a  bcd..e"},
+		{"margins: ICH over the right one", "\x1b[?69h\x1b[1;5s" + sizedSeq("w=3", "ab") + "\x1b[1;9H" + sizedSeq("s=2", "Z") + "\x1b[H\x1b[3@", "        Z.\n        .."},
+		{"margins: DCH", "\x1b[?69h\x1b[2;8sab" + sizedSeq("w=3", "cd") + "e\x1b[1;2H\x1b[P", "acd..e"},
+		{"margins: IL", "\x1b[?69h\x1b[3;8s\x1b[1;3H" + sizedSeq("s=2", "AB") + "\x1b[1;3H\x1b[L", "\n  A.B.\n  ...."},
+		{"margins: IL cuts a block at the left one", ab + "\x1b[?69h\x1b[2;8s\x1b[1;2H\x1b[L", "\n  B.\n  .."},
+		{"margins: IL cuts a block at the right one", "\x1b[1;4H" + sizedSeq("s=2", "AB") + "\x1b[?69h\x1b[2;6s\x1b[1;2H\x1b[L", "\n   A.\n   .."},
+		{"margins: DL", "\x1b[?69h\x1b[3;8s\x1b[2;3H" + sizedSeq("s=2", "AB") + "\x1b[1;3H\x1b[M", "  A.B.\n  ...."},
+		{"margins: DL of its first row", "\x1b[?69h\x1b[3;8s\x1b[1;3H" + sizedSeq("s=2", "AB") + "\x1b[1;3H\x1b[M", ""},
+		{"margins: DL beside a block", ab + "\x1b[?69h\x1b[5;9s\x1b[2;5Hxy\x1b[1;5H\x1b[M", "A.B.xy\n...."},
+		{"margins: a block at the right one", "\x1b[?69h\x1b[2;6s\x1b[1;5H" + sizedSeq("s=2", "AB"), "    A.\n B. ..\n .."},
+		{"margins: wraps at the right one", "\x1b[?69h\x1b[2;6s\x1b[1;6H" + sizedSeq("s=2", "AB"), "\n A.B.\n ...."},
+		{"margins: too wide for them", "\x1b[?69h\x1b[2;4s\x1b[1;2H" + sizedSeq("s=2:w=2", "AB"), " AB"},
+		{"margins: DECIC", ab + "\x1b[?69h\x1b[1;8s\x1b[1;1H\x1b['}", ""},
+		{"margins: DECDC of one row", "x" + sizedSeq("w=3", "ab") + "\x1b[?69h\x1b[1;8s\x1b[1;1H\x1b['~", "ab.."},
 		{"DECALN", ab + "\x1b#8\x1b[2J", ""},
 		{"a part", sizedSeq("s=2:w=1:y=1:r=1", "A") + "x", "..x"},
 		{"a wide part", sizedSeq("w=2:c=1", "日") + "x", "日x"},
@@ -185,6 +217,11 @@ func TestSizedCopy(t *testing.T) {
 	if !s.IsWordAt(Pos{0, 3}) {
 		t.Error("not a word")
 	}
+	s.SetWordSeparators("t")
+	if s.IsWordAt(Pos{0, 7}) || !s.IsWordAt(Pos{0, 3}) { // the first t of Title
+		t.Error("the separator t, in a block")
+	}
+	s.SetWordSeparators("")
 	for _, re := range []bool{false, true} {
 		m, err := NewMatcher(Query{Text: "title", Regex: re})
 		if err != nil {
@@ -243,17 +280,16 @@ func TestSizedResize(t *testing.T) {
 		}
 		checkSized(t, s, tt.name)
 	}
-	// The alternate screen is cut, and the text goes on as long as it fits.
+	// The alternate screen is cut.
 	s := sizedScreen(10, 6)
 	feed(s, "\x1b[?1049h"+sizedSeq("s=2", "ab")+"\x1b[1;7H"+sizedSeq("s=2", "cd"))
 	s.Resize(9, 6)
-	if got, want := sizedText(s), "a.b.  c.d\n....  .."; got != want {
+	if got, want := sizedText(s), "a.b.  c.d\n....  ..."; got != want {
 		t.Errorf("alternate screen:\n%s\nwant\n%s", got, want)
 	}
-	checkSized(t, s, "alternate screen")
 }
 
-// letters returns what is not blank of all of the text.
+// sizedLetters returns what is not blank of all of the text.
 func sizedLetters(s *Screen) string {
 	return strings.Join(strings.Fields(s.Text(Pos{Line: s.FirstLine()}, Pos{Line: s.LastLine(), Col: s.cols - 1})), "")
 }
@@ -308,6 +344,7 @@ var sizedPieces = []string{
 	"hello ", "日本", "x", "\r", "\n", "\b", "\t", "\r\n", "\u0301", "\x1b[4h", "\x1b[4l", "\x1b[?7l", "\x1b[?7h", "0123456789abcdefghijk",
 	"\x1b[2@", "\x1b[3P", "\x1b[L", "\x1b[2M", "\x1b[S", "\x1b[2T", "\x1b[2X", "\x1b[K", "\x1b[1K", "\x1b[J", "\x1b[1J", "\x1b[3b", "\x1b[2J",
 	"\x1bD", "\x1bE", "\x1bM", "\x1b[2;3H", "\x1b[H", "\x1b[9;99H", "\x1b[3G", "\x1b[2A", "\x1b[2;5r", "\x1b[r", "\x1b[?1049h", "\x1b[?1049l", "\x1b7", "\x1b8",
+	"\x1b[?69h\x1b[2;7s", "\x1b[?69h\x1b[4;9s", "\x1b[?69l", "\x1b[2'}", "\x1b[2'~", "\x1b[ @", "\x1b[ A", "\x1b[6G", "\x1b6", "\x1b9",
 	"\x1b]133;A\a$ ", "\x1b]133;B\a", "\x1b]133;C\a", "\x1b[3J", "\x1b#8", "\x1bc", "\x1b[?2027h", "👍🏽",
 	sizedSeq("s=2", "AB"), sizedSeq("s=3", "C"), sizedSeq("s=2:w=2", "DE"), sizedSeq("w=3", "FG"), sizedSeq("s=2", "日"), sizedSeq("s=2", "AB"), sizedSeq("s=3:w=2:n=1:d=3", "HIJ"),
 }
@@ -321,6 +358,7 @@ func sizedOps(t *testing.T, d []byte) {
 	s.SetRepaintsOnResize(d[2]&1 != 0)
 	s.SetScrollback(int(d[2]) / 4)
 	in := fmt.Sprintf("%dx%d (%d) ", s.cols, s.rows, d[2])
+	resized := false
 	for d = d[3:]; len(d) > 0; d = d[1:] {
 		if n := int(d[0]) - 240; n < 0 {
 			p := sizedPieces[int(d[0])%len(sizedPieces)]
@@ -328,7 +366,7 @@ func sizedOps(t *testing.T, d []byte) {
 			feed(s, p)
 		} else if n < 8 && len(d) > 2 {
 			cols, rows := int(d[1])%30+1, int(d[2])%12+1
-			d = d[2:]
+			d, resized = d[2:], true
 			if in += fmt.Sprintf(" (%d: to %dx%d) ", n, cols, rows); n < 4 {
 				s.Resize(cols, rows)
 			} else {
@@ -341,7 +379,7 @@ func sizedOps(t *testing.T, d []byte) {
 			in += " (cancel) "
 			s.CancelResize()
 		}
-		checkSized(t, s, fmt.Sprintf("%q", in))
+		resized = checkSized(t, s, fmt.Sprintf("%q", in), resized) || resized
 		for n := s.FirstLine(); n <= s.LastLine(); n++ {
 			for _, c := range s.AbsLine(n) {
 				if z, ok := s.SizedText(c); ok && z.Text == "\uFFFD" {
@@ -405,5 +443,256 @@ func TestSizedLimit(t *testing.T) {
 	s = sizedScreen(10, 4)
 	if feed(s, sizedSeq("s=2", long)); s.sized.any {
 		t.Error("text that is longer than the protocol allows was taken")
+	}
+}
+
+// The history is laid out when it is looked at. The result is the same as
+// laying out all of it each time, blocks and positions included.
+func TestSizedLazy(t *testing.T) {
+	defer func(all bool) { reflowAll = all }(reflowAll)
+	rng := rand.New(rand.NewSource(1))
+	for round := range 400 {
+		var in strings.Builder
+		for range 10 + rng.Intn(60) {
+			switch rng.Intn(9) {
+			case 0:
+				in.WriteString(sizedSeq(fmt.Sprintf("s=%d", 1+rng.Intn(4)), "Head"[:1+rng.Intn(4)]) + strings.Repeat("\r\n", rng.Intn(4)))
+			case 1:
+				in.WriteString(sizedSeq(fmt.Sprintf("w=%d:n=1:d=2", 1+rng.Intn(7)), "small"))
+			case 2:
+				in.WriteString("日本語")
+			case 3:
+				in.WriteString("\x1b[4" + string(rune('0'+rng.Intn(8))) + "m ")
+			case 4:
+				in.WriteString("\r\n")
+			default:
+				in.WriteString("0123456789abcdefghijklmnopqrstuvwxyz"[:1+rng.Intn(36)])
+			}
+		}
+		cols := 7 + rng.Intn(30)
+		var sizes [][2]int
+		for was := cols; len(sizes) == 0 || rng.Intn(3) > 0; {
+			// At the same width the history stays as it is, however it came
+			// to be so.
+			if w := 7 + rng.Intn(40); w != was {
+				sizes, was = append(sizes, [2]int{w, 2 + rng.Intn(6)}), w
+			}
+		}
+		share := rng.Intn(4) == 0
+		look := rng.Intn(3) == 0
+		var s [2]*Screen
+		var at [2][]Pos
+		for i := range s {
+			reflowAll = i == 0
+			s[i] = NewScreen(cols, 4, &Options{TextSizing: true, Scrollback: 1000})
+			s[i].SetRepaintsOnResize(share)
+			feed(s[i], in.String())
+			at[i] = make([]Pos, 20)
+			var track []*Pos
+			for j := range at[i] {
+				at[i][j] = Pos{int64(j * 7919 % int(s[i].LastLine()+1)), j * 31 % cols}
+				track = append(track, &at[i][j])
+			}
+			for n, size := range sizes {
+				s[i].Resize(size[0], size[1], track...)
+				if look && n == 1 {
+					s[i].AbsLine(s[i].FirstLine())
+				}
+			}
+		}
+		what := fmt.Sprintf("round %d, %q, from %d columns to %v", round, in.String(), cols, sizes)
+		if s[0].FirstLine() != s[1].FirstLine() || s[0].LastLine() != s[1].LastLine() {
+			t.Fatalf("%s: %d lines, want %d", what, s[1].LastLine(), s[0].LastLine())
+		}
+		for n := s[0].FirstLine(); n <= s[0].LastLine(); n++ {
+			a, b := s[0].AbsLine(n), s[1].AbsLine(n)
+			for x := range a {
+				za, _ := s[0].SizedText(a[x])
+				zb, _ := s[1].SizedText(b[x])
+				a, b := a[x], b[x]
+				if za != zb || a.Style != b.Style || a.Width != b.Width || a.Wrapped != b.Wrapped || s[0].CellText(a) != s[1].CellText(b) {
+					t.Fatalf("%s: line %d, column %d: %+v %+v, want %+v %+v", what, n, x, b, zb, a, za)
+				}
+			}
+		}
+		for i, s := range s { // where after the text does not matter
+			for j, p := range at[i] {
+				l := s.AbsLine(p.Line)
+				for p.Col > 0 && (p.Col > len(l) || isFill(l[p.Col-1])) {
+					p.Col--
+				}
+				at[i][j] = p
+			}
+		}
+		if !reflect.DeepEqual(at[0], at[1]) {
+			t.Fatalf("%s: positions\n%v, want\n%v", what, at[1], at[0])
+		}
+	}
+}
+
+// Blocks of several rows that were cut by a resize come back from what the
+// shell last wrote, as other text does (first review of #416).
+func TestSizedResizeAtPrompt(t *testing.T) {
+	s := sizedScreen(20, 6)
+	feed(s, sizedSeq("s=2:w=2:n=1:d=2", "abcdefgh")+sizedSeq("s=2:w=2:n=1:d=2", "ijklmnop"))
+	s.Resize(20, 1)
+	if got := sizedLetters(s); got != "abcdefghijklmnop" {
+		t.Errorf("one row: %q", got)
+	}
+
+	s = sizedScreen(40, 12)
+	feed(s, "\x1b[?2004h\x1b]133;A\a$ \r\n"+sizedSeq("s=3", "Title"))
+	s.SetShellEditing(true)
+	s.Resize(12, 2)
+	s.Resize(40, 12)
+	if got := sizedLetters(s); got != "$Title" {
+		t.Errorf("at the prompt: %q", got)
+	}
+}
+
+// While rows are laid out again no id is reclaimed that one of them has: not
+// all of them are where collectRefs looks.
+func TestSizedReflowKeepsClusters(t *testing.T) {
+	setTableLimits(t, 8, 8)
+	s := sizedScreen(24, 12)
+	want, in := "", ""
+	for i := range 7 {
+		want += string(rune('a'+i)) + "\u033d"
+	}
+	feed(s, want+"\r\n")
+	for i := range 4 {
+		in += sizedSeq("s=2:w=2", string(rune('v'+i))+"\u033d") + "\r\n\n"
+	}
+	feed(s, in)
+	s.Resize(3, 24)
+	// There is room for one more. The next ones lose their marks.
+	if got := sizedLetters(s); got != want+"v\u033dwxy" {
+		t.Errorf("%q, want %q", got, want+"v\u033dwxy")
+	}
+}
+
+// Once a screen had sized text, a new width still lays out only what is
+// looked at.
+func TestSizedResizeTime(t *testing.T) {
+	for _, tt := range []struct{ name, in string }{
+		{"after a check for support", "\r" + sizedSeq("w=2", " ") + "\r\x1b[K"},
+		{"with a heading", sizedSeq("s=2", "Title") + "\r\n\r\n"},
+	} {
+		s := NewScreen(200, 50, &Options{TextSizing: true, Scrollback: 60000})
+		feed(s, tt.in)
+		line := strings.Repeat("some words ", 15) + "\r\n"
+		for range 600 {
+			feed(s, strings.Repeat(line, 100))
+		}
+		start := time.Now()
+		for i := range 20 {
+			s.Resize(199-i%2, 50)
+		}
+		if d := time.Since(start); d > Slowly(2*time.Second) { // it was 5 s, and is 10 ms
+			t.Errorf("%s: %v", tt.name, d)
+		}
+	}
+}
+
+// Marks after a block join its text, as many as a cell can have. Each makes
+// a new entry of the table.
+func TestSizedMarks(t *testing.T) {
+	s := sizedScreen(10, 4)
+	in := sizedSeq("s=2", "x") + strings.Repeat("\u0301\u0302", 200_000)
+	start := time.Now()
+	feed(s, in)
+	if d := time.Since(start); d > Slowly(3*time.Second) { // it was 8 s, and is 0.1 s
+		t.Error(d)
+	}
+	z, _ := s.SizedText(s.Cell(0, 0))
+	if n := len([]rune(z.Text)); n != maxRunes {
+		t.Errorf("%d characters, want %d", n, maxRunes)
+	}
+	// Nor do they make a text longer than one can be.
+	s = sizedScreen(10, 4)
+	feed(s, sizedSeq("w=2", strings.Repeat("y", maxSizedText-4))+"\u0301\u0301\u0301")
+	if z, _ = s.SizedText(s.Cell(0, 0)); len(z.Text) != maxSizedText-2 && len(z.Text) != maxSizedText {
+		t.Errorf("%d bytes", len(z.Text))
+	}
+}
+
+// An entry holds its own text, not the whole sequence it came in.
+func TestSizedMemory(t *testing.T) {
+	s := NewScreen(10, 4, &Options{TextSizing: true, Scrollback: 10000})
+	held := func() int {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc)
+	}
+	before := held()
+	for i := range 5000 {
+		feed(s, sizedSeq("s=2", string(rune(0x4e00+i))+strings.Repeat("\u200b", 1300))+"\r\n")
+	}
+	if got := held() - before; got > 8<<20 {
+		t.Errorf("%d bytes held, %d counted", got, s.sized.bytes)
+	}
+	runtime.KeepAlive(s)
+}
+
+// A full table is searched for free entries once in many misses.
+func TestSizedWait(t *testing.T) {
+	defer func(n int) { maxSized = n }(maxSized)
+	maxSized = 80
+	s := sizedScreen(10, 4)
+	for i := range 100 {
+		feed(s, sizedSeq("w=2", fmt.Sprintf("t%d", i))+"\r\n")
+	}
+	if s.sized.wait == 0 || len(s.sized.keys) != 80 {
+		t.Errorf("all in use: wait %d, %d entries", s.sized.wait, len(s.sized.keys))
+	}
+	feed(s, "\x1b[3J")
+	for i := range 11 {
+		feed(s, sizedSeq("w=2", fmt.Sprintf("u%d", i))+"\r")
+	}
+	if z, ok := s.SizedText(s.Cell(0, s.cur.y)); !ok || z.Text != "u10" {
+		t.Errorf("after the wait: %+v", z)
+	}
+
+	// A few long texts can fill it too, with all but one entry free.
+	maxSized = maxSizedBytes / sizedOverhead
+	s = NewScreen(10, 4, &Options{TextSizing: true, Scrollback: 100000})
+	n := maxSizedBytes/(4000+sizedOverhead) + 10
+	for i := range n {
+		feed(s, sizedSeq("w=7", fmt.Sprintf("%06d%s", i, strings.Repeat("x", 3994)))+"\r\n")
+	}
+	if s.sized.wait == 0 {
+		t.Error("long texts: no wait")
+	}
+}
+
+// Positions follow the text when a block becomes normal text, and so does
+// the cursor.
+func TestSizedPositions(t *testing.T) {
+	s := sizedScreen(12, 5)
+	feed(s, "ab"+sizedSeq("s=2", "XYZ")+"cd") // X at 2, Y at 4, Z at 6, c at 8
+	at := []Pos{{0, 1}, {0, 2}, {0, 4}, {0, 5}, {0, 8}, {0, 9}, {0, 11}, {1, 4}}
+	want := []Pos{{0, 1}, {0, 2}, {0, 3}, {0, 3}, {1, 0}, {1, 1}, {1, 3}, {2, 4}}
+	var track []*Pos
+	for i := range at {
+		track = append(track, &at[i])
+	}
+	s.Resize(5, 6, track...)
+	if got := sizedText(s); got != "abXYZ\ncd" {
+		t.Fatalf("%q", got)
+	}
+	if s.cur.y != 1 || s.cur.x != 2 {
+		t.Errorf("cursor at %d,%d", s.cur.x, s.cur.y)
+	}
+	if !reflect.DeepEqual(at, want) {
+		t.Errorf("%v, want %v", at, want)
+	}
+
+	// Blanks before the cursor are text.
+	s = sizedScreen(12, 5)
+	feed(s, sizedSeq("s=2", "XYZ")+"a   ")
+	s.Resize(5, 5)
+	if s.cur.y != 1 || s.cur.x != 2 {
+		t.Errorf("after blanks: cursor at %d,%d\n%s", s.cur.x, s.cur.y, sizedText(s))
 	}
 }

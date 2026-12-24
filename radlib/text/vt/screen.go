@@ -278,6 +278,7 @@ type Screen struct {
 	ul                ulTable        // true underline colours (style.go)
 	textSizing        bool           // Options.TextSizing
 	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
+	keepRefs          bool           // ids are not to be reclaimed now
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
 	links             linkTable      // OSC 8 links in cells (links.go)
 	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
@@ -299,9 +300,13 @@ type Screen struct {
 	buf        *buffer
 	cur        cursor
 	top, bot   int // scroll region, inclusive
-	autowrap   bool
-	insert     bool
-	modes      Modes
+	// The left and right margins, inclusive (margins.go), and whether mode
+	// 69 (DECLRMM) lets DECSLRM set them.
+	left, right int
+	leftRight   bool
+	autowrap    bool
+	insert      bool
+	modes       Modes
 	// graphemeDef is mode 2027's state after a reset (SetGraphemeDefault).
 	graphemeDef bool
 	tabs        []bool
@@ -389,6 +394,8 @@ func (s *Screen) reset() {
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
+	s.leftRight = false
+	s.resetColumns()
 	s.autowrap = true
 	s.insert = false
 	s.modes = Modes{CursorVisible: true, AltScroll: true, GraphemeCluster: s.graphemeDef}
@@ -397,6 +404,7 @@ func (s *Screen) reset() {
 	s.applyCursorLook()
 	s.buf = s.primary
 	s.clearImages(true)
+	s.gfx.file = nil
 	s.resetTabs()
 	s.lastRune = 0
 	s.gb, s.lastCell = 0, 0
@@ -433,6 +441,8 @@ func (s *Screen) softReset() {
 	s.modes.AppCursor = false
 	s.modes.AppKeypad = false
 	s.top, s.bot = 0, s.rows-1
+	s.leftRight = false
+	s.resetColumns()
 	s.cur.style = Style{}
 	s.cur.charset = [4]charset{}
 	s.cur.gl = 0
@@ -582,6 +592,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
 	s.top, s.bot = 0, rows-1
+	s.resetColumns()
 	s.resetTabs()
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()
@@ -598,13 +609,6 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 	shift := 0
 	if cur != nil && cur.y >= rows {
 		shift = cur.y - rows + 1
-	}
-	if s.sized.any {
-		from := shift
-		if b == s.primary {
-			from = -maxSizedRows // those above go into the history
-		}
-		s.cutSized(b, from, cols, rows+shift-from)
 	}
 	if b == s.primary {
 		for y := 0; y < shift; y++ {

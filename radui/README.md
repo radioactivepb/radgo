@@ -408,7 +408,8 @@ the app drives its own player. Package `widget/icon` has the matching
 media icons.
 
 `RichText` is a wrapped paragraph of spans in several styles (bold,
-italic, monospace, sizes, colours, backgrounds, underline, strikethrough
+italic (slanted from the upright letters where the system's font has no
+italic), monospace, sizes, colours, backgrounds, underline, strikethrough
 and links), selectable and copyable. It sits on `text.LayoutRich`, which
 lays out styled spans with the same line breaking, bidi and hit testing
 as plain text:
@@ -969,8 +970,8 @@ useful under a headless compositor.
   `gfx.Surface` and is what `image/svg` uses; they are not part of
   `gfx.Filter` or `SaveFilterLayer`.
   Text gamma correction and stem darkening (text package, "Text
-  rendering") cover text in one colour drawn upright under 1024 device
-  pixels; gradient-filled, rotated and very large text is blended
+  rendering") cover text in one colour, not rotated or skewed, under 1024
+  device pixels; gradient-filled, rotated and very large text is blended
   without them.
 
 ## Testing

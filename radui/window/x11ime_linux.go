@@ -584,14 +584,14 @@ func (b *x11Backend) imeForward(ww *x11Window, ev ibus.Event) {
 	state := uint16(ev.State)
 	pressed := ev.State&ibus.ReleaseMask == 0
 	mods := b.keys.mods(state)
-	base := ev.Keyval
+	base, layout := ev.Keyval, KeyLayout{}
 	if ev.Keycode != 0 && ev.Keycode <= 255-8 {
 		if kc := uint8(ev.Keycode + 8); b.keys.lookup(kc, state) == ev.Keyval {
-			base = b.keys.base(kc, state)
+			base, layout = b.keys.base(kc, state), b.keys.layout(kc, state, pressed)
 		}
 	}
 	ww = imeTop(ww)
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: ev.Keycode, Pressed: pressed, Mods: mods})
+	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: ev.Keycode, Pressed: pressed, Mods: mods, Layout: layout})
 	if !pressed || xkb.IsModifier(ev.Keyval) || mods&(ModCtrl|ModAlt|ModSuper) != 0 {
 		return
 	}

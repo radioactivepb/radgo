@@ -10562,8 +10562,12 @@ const (
     Regular FontStyle = iota
     Bold
     Mono
-    Italic     // the regular family's italic, or upright where it has none
-    BoldItalic // the bold family's italic, or bold
+    // Italic and BoldItalic are the regular and bold families' italics. A
+    // NewTheme slants the upright letters where the system's family has
+    // none (text.Font.SyntheticSlant); a theme of NewThemeFonts, which is
+    // given no italic fonts, draws them upright.
+    Italic
+    BoldItalic
 )
 ```
 
@@ -12170,6 +12174,11 @@ type KeyEvent struct {
     Pressed bool
     Repeat  bool
     Mods    window.Mods
+    // Layout is what the key means on the active layout beyond Key, as in
+    // window.KeyEvent.
+    //
+    // Experimental: new in 0.6.
+    Layout window.KeyLayout
 }
 ```
 

@@ -37,12 +37,14 @@ func (s *Screen) print(r rune) {
 		}
 	}
 	if s.cur.wrapNext && s.autowrap {
-		s.buf.lines[s.cur.y][s.cols-1].Wrapped = true
-		s.cur.x = 0
-		s.index()
+		if !s.margined() {
+			s.buf.lines[s.cur.y][s.cols-1].Wrapped = true
+		}
+		s.nextLine()
 	}
 	s.cur.wrapNext = false
-	if w == 2 && s.cur.x == s.cols-1 {
+	edge := s.edge()
+	if w == 2 && s.cur.x == edge {
 		if s.cols < 2 {
 			return
 		}
@@ -53,22 +55,21 @@ func (s *Screen) print(r rune) {
 			s.splitWide(s.buf.lines[s.cur.y], s.cur.x)
 			goto put
 		}
-		s.setCell(s.cur.x, s.cur.y, spacer(s.cur.style))
-		s.cur.x = 0
-		s.index()
+		s.setCell(s.cur.x, s.cur.y, s.edgeSpacer())
+		s.nextLine()
+		edge = s.edge()
 	}
 put:
-	line := s.buf.lines[s.cur.y]
 	if s.insert {
-		s.openGap(line, s.cur.x, w)
+		s.openGap(s.cur.x, w)
 	}
 	s.setCell(s.cur.x, s.cur.y, Cell{Rune: r, Width: uint8(w), Style: s.cur.style, Link: s.cur.link})
 	if w == 2 {
 		s.setCell(s.cur.x+1, s.cur.y, Cell{Rune: 0, Width: 0, Style: s.cur.style, Link: s.cur.link})
 	}
 	s.lastRune, s.lastCell = r, r
-	if s.cur.x+w >= s.cols {
-		s.cur.x = s.cols - 1
+	if s.cur.x+w > edge {
+		s.cur.x = edge
 		s.cur.wrapNext = s.autowrap
 		s.lastAtEdge = true
 	} else {
@@ -96,15 +97,16 @@ func (s *Screen) printASCII(run []byte) {
 	}
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0
 	for len(run) > 0 {
+		edge := s.edge()
 		if s.gb != segment.GraphemePlain || s.insert || graphics || s.cur.wrapNext ||
-			!s.autowrap && s.cur.x == s.cols-1 {
+			!s.autowrap && s.cur.x == edge {
 			s.print(rune(run[0]))
 			run = run[1:]
 			continue
 		}
 		y, x := s.cur.y, s.cur.x
 		line := s.buf.lines[y]
-		n := min(len(run), s.cols-x)
+		n := min(len(run), edge+1-x)
 		if x > 0 && line[x].Width == 0 && line[x-1].Width == 2 {
 			line[x-1] = blank(line[x-1].Style)
 		}
@@ -124,8 +126,8 @@ func (s *Screen) printASCII(run []byte) {
 		s.dirty[y] = true
 		last := rune(run[n-1])
 		s.lastRune, s.lastCell = last, last
-		if x+n >= s.cols {
-			s.cur.x = s.cols - 1
+		if x+n > edge {
+			s.cur.x = edge
 			s.cur.wrapNext = s.autowrap
 			s.lastAtEdge = true
 		} else {
@@ -222,7 +224,7 @@ func (s *Screen) cluster(r rune, w int) bool {
 // autowrap off, has stayed on the last column. It is -1 when there is none.
 func (s *Screen) prevCell() int {
 	x := s.cur.x - 1
-	if s.cur.wrapNext || s.lastAtEdge && s.cur.x == s.cols-1 {
+	if s.cur.wrapNext || s.lastAtEdge && (s.cur.x == s.right || s.cur.x == s.cols-1) {
 		x = s.cur.x
 	}
 	line := s.buf.lines[s.cur.y]
@@ -243,28 +245,28 @@ func (s *Screen) widen(x int) {
 	y := s.cur.y
 	line := s.buf.lines[y]
 	c := line[x]
-	if x+1 >= s.cols {
+	edge := s.edge()
+	if x+1 > edge {
 		if !s.autowrap || !s.cur.wrapNext || s.cols < 2 {
 			return
 		}
-		s.setCell(x, y, spacer(s.cur.style))
-		s.cur.x, s.cur.wrapNext = 0, false
-		s.index()
-		x, y = 0, s.cur.y
+		s.setCell(x, y, s.edgeSpacer())
+		s.nextLine()
+		x, y, edge = s.cur.x, s.cur.y, s.edge()
 		line = s.buf.lines[y]
 		if s.insert {
-			s.openGap(line, x, 1)
+			s.openGap(x, 1)
 		}
 		s.setCell(x, y, c)
-		s.cur.x = 1
+		s.cur.x = x + 1
 	}
 	if s.insert {
-		s.openGap(line, x+1, 1)
+		s.openGap(x+1, 1)
 	}
 	s.setCell(x+1, y, Cell{Style: c.Style, Link: c.Link})
 	line[x].Width = 2
-	if x+2 >= s.cols {
-		s.cur.x = s.cols - 1
+	if x+2 > edge {
+		s.cur.x = edge
 		s.cur.wrapNext = s.autowrap
 		s.lastAtEdge = true
 	} else {
@@ -301,16 +303,21 @@ func (s *Screen) attachMark(r rune) {
 	s.dirty[s.cur.y] = true
 }
 
-// openGap moves the cells of line from column x on n to the right, for a
-// character printed in insert mode, and leaves blanks at x. Wide
-// characters the move would cut in half are blanked.
-func (s *Screen) openGap(line []Cell, x, n int) {
-	s.splitWide(line, x)
-	copy(line[min(x+n, len(line)):], line[x:])
-	for i := x; i < min(x+n, len(line)); i++ {
-		line[i] = blank(s.cur.style)
+// edgeSpacer is what a wide character that does not fit at the edge leaves
+// there. At a margin that is an ordinary blank, as no line goes on from it.
+func (s *Screen) edgeSpacer() Cell {
+	if s.margined() {
+		return blank(s.cur.style)
 	}
-	s.fixWideEdge(line)
+	return spacer(s.cur.style)
+}
+
+// openGap moves the cells of the cursor's row from column x on n to the
+// right, for a character printed in insert mode, and leaves blanks at x.
+func (s *Screen) openGap(x, n int) {
+	if x < s.cols {
+		s.insertCells(s.cur.y, x, n)
+	}
 }
 
 // setCell writes c at (x, y), clearing the other half of any wide character

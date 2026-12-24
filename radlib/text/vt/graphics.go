@@ -118,6 +118,7 @@ type emptyRows struct {
 	known, alt, down bool
 	base             int64 // the line number of the first row
 	top, bot         int
+	left, right      int
 }
 
 // SetCellPixels tells the screen the size of a cell in pixels, so images
@@ -185,7 +186,8 @@ func (s *Screen) deletePlacements(del func(*Placement) bool) {
 
 // shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
 // up), deleting those pushed outside the region. One that is partly above
-// the top of the screen already goes on moving up.
+// the top of the screen already goes on moving up. With left and right
+// margins only those move that lie between them.
 func (s *Screen) shiftPlacements(top, bot, n int) {
 	if len(s.gfx.placements) == 0 {
 		return
@@ -194,7 +196,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 	base := s.hist.total
 	// Programs scroll a region line by line, mostly with the images
 	// elsewhere: they need not be looked at each time.
-	empty := emptyRows{true, alt, n > 0, base, top, bot}
+	empty := emptyRows{true, alt, n > 0, base, top, bot, s.left, s.right}
 	if s.gfx.empty == empty {
 		return
 	}
@@ -205,6 +207,9 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		row := int(p.line - base)
 		// What is gone at the top does not come back (n > 0).
 		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
+			return false
+		}
+		if s.margined() && (p.Col < s.left || min(p.Col+p.Cols, s.cols)-1 > s.right) {
 			return false
 		}
 		empty = emptyRows{} // it moves, also into rows that were empty

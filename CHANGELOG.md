@@ -20,6 +20,7 @@ Branch `v0.6`.
 
 ### RadLib
 - text/vt (#333): new, Experimental `PromptMark.Out` says where a command's output starts (the OSC 133 C mark), also when it starts with blank lines.
+- decode Vorbis from .ogg files and from tracks of media/ogg and media/matroska (WebM). The whole format, files play without gaps, seeking is exact to the sample, damaged files go on after the damage, and `Options.Chained` follows radio streams from song to song. sys/sound plays it like the other decoders.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

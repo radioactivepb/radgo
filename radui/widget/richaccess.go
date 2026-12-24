@@ -3,9 +3,11 @@ package widget
 import (
 	"slices"
 	"strings"
+	"weak"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // richAccess is what a RichEditor keeps for assistive technologies.
@@ -35,10 +37,16 @@ type axPic struct {
 	name            string
 }
 
+// axLink is a link, or a picture with a node of its own. A picture's
+// target is an axImage.
 type axLink struct {
 	at, key int
 	target  any
 }
+
+// axImage is what a picture is known by. It is weak: a deleted picture
+// is remembered in gone, which must not keep its pixels.
+type axImage = weak.Pointer[InlineImage]
 
 // maxGone bounds the links remembered after an edit took them away.
 const maxGone = 1 << 16
@@ -70,12 +78,19 @@ func (ax *richAccess) shift(a, b, n int) {
 	}
 }
 
-// key returns the node key of the link to target that starts at byte at.
+// key returns the node key of the link to target, or of the picture
+// target, that starts at byte at. A picture that becomes a link gets
+// another node, as adapters do not tell clients of a changed role.
 func (ax *richAccess) key(at int, target any) int {
 	i, ok := slices.BinarySearchFunc(ax.links, at, func(l axLink, at int) int { return l.at - at })
 	if ok {
-		ax.links[i].target = target
-		return ax.links[i].key
+		_, was := ax.links[i].target.(axImage)
+		if _, is := target.(axImage); is == was {
+			ax.links[i].target = target
+			return ax.links[i].key
+		}
+		ax.gone = slices.Insert(ax.gone[:min(len(ax.gone), maxGone-1)], 0, ax.links[i])
+		ax.links = slices.Delete(ax.links, i, i+1)
 	}
 	l := axLink{at, ax.next, target}
 	if k := slices.IndexFunc(ax.gone, func(g axLink) bool { return linkEq(g.target, target) }); k >= 0 {
@@ -188,9 +203,10 @@ func (e *RichEditor) buildAccess() {
 			}
 			// A picture with no alternative text is decoration, as in
 			// RichText. In a link it is part of the link's node.
-			if r.img != nil && r.link == nil && r.alt != "" {
-				key := ax.key(from, r.img)
-				kept = append(kept, axLink{from, key, r.img})
+			if r.img != nil && r.link == nil && strings.TrimSpace(r.alt) != "" {
+				img := weak.Make(r.img)
+				key := ax.key(from, img)
+				kept = append(kept, axLink{from, key, img})
 				ax.pics = append(ax.pics, axPic{from, to, key, r.alt})
 			}
 			last = r.link
@@ -242,8 +258,8 @@ func (e *RichEditor) access(c *AccessContext) {
 		v.Role = a11y.RoleLink
 		// Pictures are named by their alternative text, not U+FFFC.
 		v.Name = strings.ReplaceAll(e.doc.altText(t, s.start, s.end), "\u2028", " ")
-		if url, ok := s.target.(string); ok && strings.TrimSpace(v.Name) == "" {
-			v.Name = url // a picture with no alternative text
+		if strings.TrimSpace(v.Name) == "" && strings.Contains(t[s.start:s.end], text.ObjectReplacement) {
+			v.Name = linkName(s.target) // a picture with no alternative text
 		}
 		if url, ok := s.target.(string); ok {
 			v.Description = url

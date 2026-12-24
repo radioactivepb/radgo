@@ -151,6 +151,10 @@ type exeInfo struct {
 	// winAuto: the Windows resources were filled in by App, so another
 	// resource file in the package skips them instead of failing.
 	winAuto bool
+	// What go build was given that decides which packages are linked,
+	// for [Builder.Licenses].
+	pkg              string
+	tags, flags, env []string
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -200,7 +204,8 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 			return r.run(cmd)
 		})
 	})
-	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat}
+	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat,
+		pkg: pkg, tags: slices.Clone(o.Tags), flags: slices.Clone(o.Flags), env: slices.Clone(o.Env)}
 	if flat {
 		s.exe.targets = []Target{Host()}
 	}

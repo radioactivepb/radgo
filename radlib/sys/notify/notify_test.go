@@ -41,6 +41,7 @@ type fakeServer struct {
 	mu    sync.Mutex
 	calls []notifyCall
 	next  uint32
+	caps  []string // the defaults if nil
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -52,6 +53,11 @@ func newFakeServer(t *testing.T) *fakeServer {
 	f := &fakeServer{bus: bus}
 	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
 		"GetCapabilities": {Out: "as", Call: func(*dbus.Message, []any) ([]any, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.caps != nil {
+				return []any{f.caps}, nil
+			}
 			return []any{[]string{"actions", "body", "sound"}}, nil
 		}},
 		"Notify": {In: "susssasa{sv}i", Out: "u", Call: func(_ *dbus.Message, a []any) ([]any, error) {
@@ -155,6 +161,41 @@ func TestFreedesktop(t *testing.T) {
 	caps, err := n.Capabilities(ctx)
 	if err != nil || len(caps) != 3 {
 		t.Errorf("caps %v %v", caps, err)
+	}
+}
+
+// Body is plain text: a server that reads markup gets it escaped, one that
+// does not gets it as it is, also when it took the other's place (#359).
+func TestBodyMarkup(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(context.Background(), &Options{AppName: "Test", Backend: Freedesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	const (
+		body    = `<a href="https://example.org">a &lt; b</a> & "c"`
+		escaped = `&lt;a href="https://example.org"&gt;a &amp;lt; b&lt;/a&gt; &amp; "c"`
+	)
+	for _, tc := range []struct {
+		caps       []string
+		body, want string
+	}{
+		{[]string{"body"}, body, body},
+		{[]string{"body", "body-markup"}, body, escaped},
+		{[]string{"body", "body-markup"}, "plain 'text'\n", "plain 'text'\n"},
+		{[]string{"body", "body-hyperlinks"}, body, body},
+	} {
+		srv.mu.Lock()
+		srv.caps = tc.caps
+		srv.mu.Unlock()
+		if _, err := n.Send(context.Background(), Notification{Title: "a < b", Body: tc.body}); err != nil {
+			t.Fatal(err)
+		}
+		if c := srv.last(); c.body != tc.want || c.summary != "a < b" {
+			t.Errorf("%v: title %q, body %q, want %q", tc.caps, c.summary, c.body, tc.want)
+		}
 	}
 }
 

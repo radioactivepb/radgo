@@ -103,6 +103,15 @@ func process(t *testing.T, img image.Image, o *Options) *Result {
 	return res
 }
 
+// skipRace skips a test that is slow under the race detector and runs no
+// code concurrently that TestUnbendWorkers does not.
+func skipRace(t *testing.T) {
+	t.Helper()
+	if testutil.RaceEnabled {
+		t.Skip("slow under -race; TestUnbendWorkers runs the same code")
+	}
+}
+
 func sameImages(a, b *Result) bool {
 	return a.Gray.Rect == b.Gray.Rect && bytes.Equal(a.Gray.Pix, b.Gray.Pix) && bytes.Equal(a.Ink.Pix, b.Ink.Pix) && a.StrokeWidth == b.StrokeWidth
 }
@@ -184,6 +193,7 @@ func misplaced(r *Result, s scene) (rms, most float64) {
 // Lines on folded and curled paper come out straight, and ToInput gives the
 // place in the photo.
 func TestUnbendBentPaper(t *testing.T) {
+	skipRace(t)
 	p := gridPlot()
 	for _, c := range []struct {
 		bend          string
@@ -322,6 +332,7 @@ func TestUnbendKeepsDrawnSlants(t *testing.T) {
 // Paper that is plainly bent, with too little drawn on it to tell how, is
 // left as it is and said to look bent.
 func TestUnbendLooksBent(t *testing.T) {
+	skipRace(t)
 	p := plot{level: [][3]float64{{130, 60, 380}}}
 	s := bentScene(p, paperBends["curl along"], 3, 12, 4)
 	img := s.render()
@@ -337,6 +348,7 @@ func TestUnbendLooksBent(t *testing.T) {
 // Without a page there are no edges to go by, and a scan stays as it is
 // though its lines bend.
 func TestUnbendNeedsPage(t *testing.T) {
+	skipRace(t)
 	s := bentScene(gridPlot(), paperBends["fold"], 3, 0, 0)
 	s.W, s.H, s.Focal, s.Desk = 900, 675, 0, s.Paper
 	img := s.render()
@@ -405,6 +417,7 @@ func TestUnbendWorkers(t *testing.T) {
 // Corners that outline no sheet, or lie anywhere, give a result or an error
 // and finite places.
 func TestUnbendWildCorners(t *testing.T) {
+	skipRace(t)
 	s := bentScene(gridPlot(), paperBends["fold"], 3, 12, 4)
 	s.W, s.H, s.Focal = 600, 450, 0
 	img := s.render()
@@ -459,6 +472,7 @@ func TestToInputByHand(t *testing.T) {
 // The sides of the paper are followed to a fraction of a millimetre, past
 // something that hides a part, and are empty where they cannot be seen.
 func TestFollowSides(t *testing.T) {
+	skipRace(t)
 	follow := func(s scene, spoil func(g *image.Gray)) ([4]longLine, float64) {
 		g := s.render()
 		if spoil != nil {

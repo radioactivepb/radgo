@@ -153,14 +153,14 @@ func TestFill(t *testing.T) {
 	want := gfx.NewSurface(w, h)
 	want.Clear(gfx.RGB(200, 210, 220))
 	p := f.Pass(target, device.Clear, [4]float32{200. / 255, 210. / 255, 220. / 255, 1})
-	var list []device.FillInstance
+	var list []device.Instance
 	for range 40 {
 		x, y, dx, dy := rnd.IntN(w+40)-20, rnd.IntN(h+40)-20, 1+rnd.IntN(100), 1+rnd.IntN(100)
 		c := gfx.RGBA(uint8(rnd.Uint32()), uint8(rnd.Uint32()), uint8(rnd.Uint32()), uint8(rnd.Uint32()))
-		q := device.FillInstance{X0: int16(x), Y0: int16(y), X1: int16(x + dx), Y1: int16(y + dy), Color: color(c)}
+		q := device.Instance{X0: int16(x), Y0: int16(y), X1: int16(x + dx), Y1: int16(y + dy), Paint: color(c)}
 		if rnd.IntN(2) == 0 {
 			u, v := rnd.IntN(28), rnd.IntN(28)
-			q.U, q.V, q.Flags = uint16(u), uint16(v), device.HasCoverage
+			q.Coverage, q.Flags = device.At(u, v), device.AtlasCoverage
 			m := &gfx.Mask{Pix: make([]uint8, dx*dy), Stride: dx, W: dx, H: dy}
 			for r := range dy {
 				copy(m.Pix[r*m.Stride:][:dx], mask.Pix[(v+r)*mask.Stride+u:])
@@ -173,7 +173,7 @@ func TestFill(t *testing.T) {
 	}
 	first := device.Add(&f.Instances, list...)
 	p.Draws = append(p.Draws, device.Draw{
-		Shader: device.Fill, Blend: device.Over, Textures: [device.Slots]device.Texture{atlas},
+		Shader: device.Paint, Blend: device.Over, Textures: [device.Slots]device.Texture{atlas},
 		Clip: whole(target), First: first, Count: len(list),
 	})
 	submit(t, d, f)
@@ -181,10 +181,10 @@ func TestFill(t *testing.T) {
 }
 
 func fill(f *device.Frame, p *device.Pass, r, clip image.Rectangle, c gfx.Color, b device.Blend) {
-	i := device.Add(&f.Instances, device.FillInstance{
-		X0: int16(r.Min.X), Y0: int16(r.Min.Y), X1: int16(r.Max.X), Y1: int16(r.Max.Y), Color: color(c),
+	i := device.Add(&f.Instances, device.Instance{
+		X0: int16(r.Min.X), Y0: int16(r.Min.Y), X1: int16(r.Max.X), Y1: int16(r.Max.Y), Paint: color(c),
 	})
-	p.Draws = append(p.Draws, device.Draw{Shader: device.Fill, Blend: b, Clip: clip, First: i, Count: 1})
+	p.Draws = append(p.Draws, device.Draw{Shader: device.Paint, Blend: b, Clip: clip, First: i, Count: 1})
 }
 
 func fillCPU(s *gfx.Surface, r image.Rectangle, c gfx.Color) {
@@ -260,7 +260,7 @@ func TestBlends(t *testing.T) {
 			for k, v := range s {
 				c |= uint32(v*255+0.5) << (8 * k)
 			}
-			n := device.Add(&f.Instances, device.FillInstance{X1: 8, Y1: 8, Color: c})
+			n := device.Add(&f.Instances, device.Instance{X1: 8, Y1: 8, Paint: c})
 			p.Draws = append(p.Draws, device.Draw{Blend: device.Blend{Src: i, Dst: j}, Clip: whole(x), First: n, Count: 1})
 			submit(t, d, f)
 			got := read(t, d, x).Pix[:4]
@@ -438,7 +438,7 @@ func TestMistakes(t *testing.T) {
 	freed.Free()
 	big := image.Rect(0, 0, 11, 10)
 	quad := func(f *device.Frame, w device.Draw) {
-		w.First, w.Count, w.Clip = device.Add(&f.Instances, device.FillInstance{X1: 9, Y1: 9}), 1, whole(x)
+		w.First, w.Count, w.Clip = device.Add(&f.Instances, device.Instance{X1: 9, Y1: 9}), 1, whole(x)
 		p := f.Pass(x, device.Keep, [4]float32{})
 		p.Draws = append(p.Draws, w)
 	}
@@ -787,7 +787,7 @@ func BenchmarkFrame(b *testing.B) {
 				p := f.Pass(x, device.Clear, [4]float32{})
 				first := 0
 				for i := range n {
-					k := device.Add(&f.Instances, device.FillInstance{X0: int16(i % 1900), Y0: int16(i / 1900 * 20), X1: int16(i%1900 + 8), Y1: int16(i/1900*20 + 16), Color: 0xff000000})
+					k := device.Add(&f.Instances, device.Instance{X0: int16(i % 1900), Y0: int16(i / 1900 * 20), X1: int16(i%1900 + 8), Y1: int16(i/1900*20 + 16), Paint: 0xff000000})
 					if i == 0 {
 						first = k
 					}

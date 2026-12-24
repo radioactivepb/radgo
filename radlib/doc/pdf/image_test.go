@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
 
 // pageImage returns the only image that page p draws.
@@ -606,7 +608,7 @@ func TestDecodeImageJPEGNeedsRecode(t *testing.T) {
 			}
 			j += 2 + k
 		}
-		if got := jpegNeedsRecode(d); got != want {
+		if got := jpegrecode.Needed(d); got != want {
 			t.Errorf("restart interval %d: %v, want %v", ri, got, want)
 		}
 	}

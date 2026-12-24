@@ -25,7 +25,8 @@ const (
 
 // Errors returned by a Syncer, usually wrapped; test with errors.Is.
 var (
-	// ErrTooManyDeletes is matched by *DeleteError.
+	// ErrTooManyDeletes is matched by *DeleteError, also when it is about
+	// files that would be replaced.
 	ErrTooManyDeletes = errors.New("filesync: the sync would delete too many files")
 	// ErrIncomplete means that some paths could not be synced; the rest
 	// were. Result.Failed lists them. Syncing again tries them again.
@@ -90,7 +91,7 @@ var (
 )
 
 // DeleteError says that a sync was stopped before it changed anything,
-// because it would delete suspiciously many files. It matches
+// because it would delete or replace suspiciously many files. It matches
 // ErrTooManyDeletes. Show the user the plan, set Plan.AllowDeletes if they
 // agree, and call Apply.
 type DeleteError struct {
@@ -98,12 +99,29 @@ type DeleteError struct {
 	Side Side
 	// Emptied means that the other folder is empty now, as when a drive is
 	// not mounted, or that 3 or more files are missing there and none of the
-	// others is as it was. Otherwise Deletes is over Limit.
+	// others is as it was.
 	Emptied bool
+	// Unmarked means that the other folder lacks the marker that the last
+	// sync left at its top. So it may be another folder or an older copy, as
+	// when a second drive is mounted at the same path, or was restored from a
+	// backup, or somebody deleted the marker. If it is not Emptied too,
+	// Deletes and Replaces are what Side would lose because of it, with files
+	// that were only moved. An Emptied folder that has its marker was most
+	// likely emptied by the user.
+	//
+	// If the user says that it is the right folder, AllowDeletes gives it a
+	// new marker. If it is not, but is to be synced from now on, close the
+	// Syncer and delete the state file: the next sync then deletes and
+	// replaces nothing.
+	Unmarked bool
 	// Deletes is how many files Side would lose, Known how many files
 	// the two folders shared at the last sync.
 	Deletes, Known int
-	// Limit is the limit that Deletes is over, or 0 when Emptied.
+	// Replaces is how many files on Side would be replaced, if that is a
+	// reason for the stop, else 0.
+	Replaces int
+	// Limit is the limit that Replaces is over, or Deletes if Replaces is 0.
+	// It is 0 when Emptied or Unmarked.
 	Limit int
 }
 
@@ -111,6 +129,13 @@ type DeleteError struct {
 func (e *DeleteError) Error() string {
 	if e.Emptied {
 		return fmt.Sprintf("filesync: folder %v holds none of its files as they were, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
+	}
+	if e.Unmarked {
+		return fmt.Sprintf("filesync: folder %v is not as the last sync left it, or another one: its marker is missing or old; because of it, of %d files %d would be deleted from folder %v and %d replaced",
+			e.Side.other(), e.Known, e.Deletes, e.Side, e.Replaces)
+	}
+	if e.Replaces > 0 {
+		return fmt.Sprintf("filesync: %d of %d files would be replaced in folder %v; the limit is %d", e.Replaces, e.Known, e.Side, e.Limit)
 	}
 	return fmt.Sprintf("filesync: %d of %d files would be deleted from folder %v; the limit is %d", e.Deletes, e.Known, e.Side, e.Limit)
 }
@@ -229,11 +254,13 @@ type Plan struct {
 	// Deletes is how many files each side would lose, indexed by A and B.
 	// A file that was moved, so that its content stays, does not count.
 	Deletes [2]int
+	// Replaces is how many files on each side would be replaced.
+	Replaces [2]int
 	// Stop is why Apply will refuse the plan while AllowDeletes is false,
 	// or nil.
 	Stop *DeleteError
-	// AllowDeletes lets Apply go on in spite of Stop. Set it only after
-	// the user has seen what would be deleted.
+	// AllowDeletes lets Apply go on in spite of Stop, whatever the reason.
+	// Set it only after the user has seen what would be deleted or replaced.
 	AllowDeletes bool
 	// Recovery means that an interrupted sync left files moved aside, or
 	// that old versions were changed; see Restore. The plan only puts those
@@ -243,14 +270,22 @@ type Plan struct {
 	owner   *Syncer
 	gen     uint64
 	steps   []*step
-	temps   [2][]string     // unfinished copies to remove
-	journal []aside         // from earlier runs
-	found   map[heldAt]bool // files of ours moved aside, by the name without folder
-	dropped []string        // paths whose records go first
-	spared  []string        // the same, but not if the plan is refused
+	temps   [2][]string // unfinished copies to remove
+	journal []aside     // from earlier runs
+	found   found
+	marks   [2]mark  // what the state expects
+	marked  [2]bool  // whether the folders have it
+	dropped []string // paths whose records go first
+	spared  []string // the same, but not if the plan is refused
 	// Moves that the state is to remember, and those that are over.
 	addMoved, delMoved []moved
 	roots              [2]node
+}
+
+// found is what of ours a plan found in the folders.
+type found struct {
+	held  map[heldAt]bool // moved aside, by the name without folder
+	marks [2][]string     // markers
 }
 
 // Empty reports whether the plan changes no file or folder.
@@ -305,9 +340,15 @@ type Options struct {
 	// last sync, but at least 10 and at most 100. Negative means no limit;
 	// a folder that has become empty still stops the sync.
 	MaxDeletes int
+	// MaxReplaces is how many files a sync may replace on one side without
+	// asking. Zero means half of the files the folders shared at the last
+	// sync, but at least 20. Negative means no limit. A file does not count
+	// if its content goes to another name, as in a row of log files.
+	MaxReplaces int
 	// KeepOld is how long versions that a sync replaced or deleted are
-	// kept, in the folder ".filesync-old" on their side. Zero means
-	// DefaultKeepOld. Negative means that they are not kept; then what a
+	// kept, in the folder ".filesync-old" on their side. It takes at least
+	// three later syncs before one is removed, so they stay longer where
+	// syncs are rare. Zero means DefaultKeepOld. Negative means that they are not kept; then what a
 	// program writes to a file it still has open after the file was
 	// replaced is lost. As a file could have been moved to a folder that
 	// cannot be listed now, deletions then wait until it can, and so do

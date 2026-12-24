@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +68,7 @@ type executor struct {
 		ahead        int64 // of ours, in nanoseconds
 	}
 	oldDir  [2]string // this run's folder of old versions, once made
+	passed  passed    // up to now
 	oldMade [2]map[string]bool
 }
 
@@ -114,6 +116,9 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	for i, t := range r.trees {
 		if !t.same(p.roots[i], r.rootNode[i]) {
 			return res, fmt.Errorf("%w: folder %v is another one now", ErrStalePlan, Side(i))
+		}
+		if r.marksGone(Side(i), p) {
+			return res, fmt.Errorf("%w: folder %v is another one now, or its marker was deleted", ErrStalePlan, Side(i))
 		}
 	}
 	s.gen++
@@ -184,7 +189,7 @@ func (x *executor) all(p *Plan) error {
 		x.dirty(B, dirOf(q))
 	}
 	for _, a := range p.journal {
-		if p.found[heldAt{a.side, path.Base(a.held)}] {
+		if p.found.held[heldAt{a.side, path.Base(a.held)}] {
 			continue // perhaps in a folder that was renamed
 		}
 		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
@@ -221,9 +226,12 @@ func (x *executor) all(p *Plan) error {
 		x.batch.addHeld = append(x.batch.addHeld, *a)
 	}
 	x.batch.delMoved, x.batch.addMoved = p.delMoved, p.addMoved
+	marker := x.newMarker(p)
+	marker.announce()
 	if err := x.commit(); err != nil {
 		return err
 	}
+	marker.begin()
 
 	var fatal error
 	defer x.discard()
@@ -269,6 +277,9 @@ func (x *executor) all(p *Plan) error {
 		if x.cut {
 			fatal = fmt.Errorf("filesync: %w", x.ctx.Err())
 		}
+	}
+	if fatal == nil {
+		marker.end()
 	}
 	// Forget the journal entries whose files are not there.
 	for st, a := range x.held {
@@ -772,6 +783,9 @@ func (x *executor) commit() error {
 			return err
 		}
 	}
+	if len(x.batch.addKept) > 0 {
+		x.batch.clock = &x.passed // what their age is counted from
+	}
 	err := x.s.st.write(&x.batch)
 	x.batch = batch{}
 	return err
@@ -886,7 +900,17 @@ func (x *executor) rmdir(st *step) error {
 		return err
 	}
 	x.dirty(st.Side, dirOf(st.Path))
-	err := x.trees[st.Side].rmdir(st.Path)
+	t := x.trees[st.Side]
+	err := t.rmdir(st.Path)
+	if errors.Is(err, ErrNotEmpty) {
+		// Perhaps the markers of another pair are all that is left.
+		if list, lerr := t.list(st.Path); lerr == nil && !slices.ContainsFunc(list, func(n node) bool { return !isMarkFile(n) }) {
+			for _, n := range list {
+				t.remove(join(st.Path, n.name))
+			}
+			err = t.rmdir(st.Path)
+		}
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -1359,7 +1383,7 @@ func (x *executor) keepOld(side Side, held, p string, hash digest, n node) error
 		return err
 	}
 	x.dirty(side, dirOf(to))
-	x.batch.addKept = append(x.batch.addKept, kept{side: side, path: to, size: n.size, mtime: n.mtime, when: x.s.now().UnixNano(), hash: hash})
+	x.batch.addKept = append(x.batch.addKept, kept{side: side, path: to, size: n.size, mtime: n.mtime, when: x.s.now().UnixNano(), hash: hash, born: x.passed.total})
 	return nil
 }
 
@@ -1462,10 +1486,23 @@ func (x *executor) cleanOld() error {
 	if keep <= 0 {
 		keep = DefaultKeepOld
 	}
-	now := x.s.now()
+	before, err := x.s.st.loadPassed()
+	if err != nil {
+		return err
+	}
+	x.passed = before
+	x.passed.tick(x.s.now().UnixNano(), int64((keep+2)/3))
+	if len(list) > 0 && x.passed.worthSaving(before, keep) {
+		x.batch.clock = &x.passed
+	}
 	dirs := [2]map[string]bool{{}, {}}
 	for _, k := range list {
-		if age := now.Sub(time.Unix(0, k.when)); age < keep {
+		if k.born == unborn {
+			k.born = x.passed.total
+			x.batch.addKept = append(x.batch.addKept, k)
+			continue
+		}
+		if x.passed.total-k.born < int64(keep) {
 			continue
 		}
 		if !oldPath(k.path) {

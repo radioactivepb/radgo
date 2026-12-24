@@ -15,7 +15,8 @@ type Sheet struct {
 	// Cut tells the sides that lie along the photo's edge, with no paper
 	// edge to be seen: top, right, bottom and left, so side i runs from
 	// corner i to the next one. The sheet runs out of the photo there, or
-	// ends right at its edge.
+	// ends right at its edge. FindPage can return an outline with such
+	// sides too.
 	Cut [4]bool
 }
 
@@ -29,7 +30,9 @@ type Sheet struct {
 // light desk, uneven light), it looks for four straight sides, darker
 // outside than inside, around the middle of the photo; the sheet may be
 // turned by any angle. Each side must follow a visible edge for most of
-// its length; a corner may be hidden or a little outside the photo.
+// its length and end at the corners, and nothing else may be found within
+// the outline: a second edge along a side, or a gap or an edge from side
+// to side. One corner may be hidden or a little outside the photo.
 //
 // It returns false rather than a doubtful outline: when no sheet edge is
 // visible (a scan, or a photo cropped to the paper), when four sides are
@@ -39,7 +42,12 @@ type Sheet struct {
 // and a side of the outline then lies along the photo's edge. FindSheet
 // tells which sides those are.
 //
-// A light box, a window pane or a table top looks like a sheet too.
+// It can still be wrong. A light box, a window pane or a table top looks
+// like a sheet too, and so do two sheets pushed together with hardly a
+// gap. An outline found by its brightness can take in something as bright
+// as the paper that touches it, or stop at the edge of a hard shadow, and
+// a side can lie a few pixels off where the edge of something else runs
+// very close to the paper's.
 //
 // Safe for concurrent use as long as nothing writes to g.
 func FindPage(g *image.Gray) ([4]Point, bool) {
@@ -51,9 +59,10 @@ func FindPage(g *image.Gray) ([4]Point, bool) {
 }
 
 // FindSheet is FindPage for sheets that may run out of the photo: it
-// also returns an outline with one side, or two that meet, cut off by the
-// photo's edge, and says which sides those are. Whatever FindPage finds,
-// FindSheet returns with the same corners.
+// also returns an outline with sides cut off by the photo's edge, and says
+// which sides those are: one, or two that meet, where the sheet is found by
+// its straight sides, and up to three where it is found by its brightness.
+// Whatever FindPage finds, FindSheet returns with the same corners.
 //
 // Process does not use an outline FindPage refuses, because the shape of
 // the paper cannot be measured from one with a cut side: the photo's
@@ -123,7 +132,7 @@ func findSheet(g *image.Gray) (s Sheet, whole, ok bool) {
 			r, found = rolledSheet(g, small, f)
 		} else if onBorder(w, h, q) {
 			r, found = edgeSheet(g, small, f)
-			found = found && r.Cut == [4]bool{} && !onBorder(w, h, r.Corners)
+			found = found && r.Cut == [4]bool{}
 		}
 		if found && onEdges(g, r.Corners) > onEdges(g, q)+edgeGain {
 			q = r.Corners
@@ -154,18 +163,19 @@ func onBorder(w, h int, q [4]Point) bool {
 	return false
 }
 
-// alongFrame tells the sides of q (top, right, bottom, left) that lie so
-// near the edge of the w×h photo along most of their length that
-// checkSides could not see an edge there.
+// alongFrame tells the sides of q (top, right, bottom, left) that lie
+// along the edge of the w×h photo for most of their length: so near that
+// checkSides could not see an edge there, but in a small photo no farther
+// off than 1.5% of its longer side.
 func alongFrame(w, h int, q [4]Point) (cut [4]bool) {
 	g := &image.Gray{Rect: image.Rect(0, 0, w, h)}
-	reach := sideReach(g)
+	margin := math.Max(2, math.Min(sideReach(g)+6, 0.015*float64(max(w, h))))
 	for i := range cut {
 		sd, ok := sideOf(q, i)
 		n := 0
 		const samples = 40
 		for k := 0; ok && k < samples; k++ {
-			if sd.probeFits(g, sd.at(0.1+0.8*float64(k)/(samples-1)), reach) {
+			if inImage(g, sd.in(sd.at(0.1+0.8*float64(k)/(samples-1)), -margin)) {
 				n++
 			}
 		}

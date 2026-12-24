@@ -15,14 +15,15 @@ import (
 // finds the strongest straight edges with their bright side towards the
 // middle of the photo. Outlines are put together from them, best
 // supported first, each side is moved onto the edge in the full-size
-// photo, and the first outline that passes checkOutline wins.
+// photo, and checked (see checkOutline). Of those that pass, the one that
+// lies in all the others is the sheet's.
 
 const (
 	// sideK is how many lines per side houghOutlines combines (besides
 	// the photo's edge), and maxOutlines how many outlines it returns:
 	// clutter can give hundreds of lines, and the work grows with the
 	// fourth power of sideK.
-	sideK, maxOutlines = 8, 24
+	sideK, maxOutlines = 8, 64
 	// sideCone is how far, in degrees, a side may be turned from the
 	// photo's directions; sheets turned further are found by rolledSheet.
 	sideCone = 40
@@ -36,21 +37,83 @@ const (
 // edge.
 func edgeSheet(g, small *image.Gray, f int) (Sheet, bool) {
 	v := closeInk(small)
+	return pickOutline(g, v, v, f, func(p Point) Point { return p }, func(Sheet) bool { return true })
+}
+
+// pickOutline returns the sheet in g among the outlines houghOutlines
+// finds in v. small is g reduced by the factor f, ink closed away, back
+// takes a position in v to one in small, and want tells which outlines, in
+// g's pixels, may be the sheet at all.
+//
+// Several outlines can pass checkOutline: when something dark lies next to
+// the sheet, an outline that goes up to it, over a strip of desk, has
+// edges on all sides too. The sheet is then the one that lies in all the
+// others. When there is none, as with two sheets, there is no telling.
+// Outlines with a side that is cut do not count against one without.
+func pickOutline(g, small, v *image.Gray, f int, back func(Point) Point, want func(Sheet) bool) (Sheet, bool) {
+	var tried, passed []Sheet
 	for _, s := range houghOutlines(v) {
 		s = refineOutline(v, s, 4)
-		for i := range s.Corners {
-			s.Corners[i].X *= float64(f)
-			s.Corners[i].Y *= float64(f)
+		for i, p := range s.Corners {
+			p = back(p)
+			s.Corners[i] = Point{p.X * float64(f), p.Y * float64(f)}
 		}
-		if !shapeOK(g, s) {
+		if !want(s) || !shapeOK(g, s) {
 			continue
 		}
 		s = refineOutline(g, s, float64(2*f+2))
-		if checkOutline(g, s, f) {
-			return orderSheet(s), true
+		same := func(off float64) func(Sheet) bool {
+			return func(t Sheet) bool { return t.Cut == s.Cut && maxCornerDist(t.Corners, s.Corners) < off }
+		}
+		if slices.ContainsFunc(tried, same(1)) || slices.ContainsFunc(passed, same(float64(f))) {
+			continue
+		}
+		tried = append(tried, s)
+		if checkOutline(g, small, s, f) {
+			passed = append(passed, s)
 		}
 	}
+	// slack allows for the few pixels between outlines of the same sheet.
+	slack := 0.01 * float64(max(g.Rect.Dx(), g.Rect.Dy()))
+	for _, s := range passed {
+		if slices.ContainsFunc(passed, func(t Sheet) bool {
+			return (t.Cut == [4]bool{} || s.Cut != [4]bool{}) && !liesIn(s.Corners, t, slack)
+		}) {
+			continue
+		}
+		// Of outlines nearly the same, take the best supported.
+		best, bestOn := s, onEdges(g, s.Corners)
+		for _, t := range passed {
+			if t.Cut == s.Cut && maxCornerDist(t.Corners, s.Corners) <= 6*slack {
+				if on := onEdges(g, t.Corners); on > bestOn+edgeGain {
+					best, bestOn = t, on
+				}
+			}
+		}
+		return orderSheet(best), true
+	}
 	return Sheet{}, false
+}
+
+// liesIn reports whether q lies in the outline r, but for slack pixels. A
+// side of r that is cut does not count: the photo ends there, not the
+// sheet, and q may have a corner outside.
+func liesIn(q [4]Point, r Sheet, slack float64) bool {
+	for i := range r.Corners {
+		if r.Cut[i] {
+			continue
+		}
+		sd, ok := sideOf(r.Corners, i)
+		if !ok {
+			return false
+		}
+		for _, p := range q {
+			if (p.X-sd.a.X)*sd.nx+(p.Y-sd.a.Y)*sd.ny < -slack {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // closeInk returns g with dark lines of up to 4 pixels closed away (they
@@ -356,182 +419,6 @@ func shapeOK(g *image.Gray, s Sheet) bool {
 		}
 	}
 	return true
-}
-
-// checkOutline is checkSides for outlines put together from lines, which
-// need stronger proof than those of a bright region: lines cross
-// anywhere, and an outline can be made of the sides of different things.
-// Every side that is not cut must
-//
-//   - follow a dark-to-bright step over most of its length, and near a
-//     side that is cut up to the photo's edge;
-//   - stand out from the steps beside it, which on cloth, wood or
-//     gravel are as large;
-//   - have something darker than the paper beyond it, not just a dark
-//     line: a drawing's border is no sheet.
-//
-// And the outline must be of one thing: no gap may run through it from
-// side to side, as between two sheets or the panes of a window.
-func checkOutline(g *image.Gray, s Sheet, f int) bool {
-	if !shapeOK(g, s) {
-		return false
-	}
-	reach := sideReach(g)
-	const samples = 40
-	var steps, beside [samples]float64
-	var contrast [4]float64
-	for i := range 4 {
-		if s.Cut[i] {
-			continue
-		}
-		sd, ok := sideOf(s.Corners, i)
-		if !ok {
-			return false
-		}
-		good, n, dark := 0, 0, 0
-		// near counts the samples in the last sixth before a cut side.
-		var near, nearGood int
-		for k := range samples {
-			t := 0.03 + 0.94*float64(k)/(samples-1)
-			p := sd.at(t)
-			if !sd.probeFits(g, p, reach) {
-				continue
-			}
-			step, in, out, _ := sd.step(g, p, reach, 1)
-			steps[n] = in - out
-			n++
-			isGood := step >= edgeMinStep
-			if t < 1./6 && s.Cut[(i+3)%4] || t > 5./6 && s.Cut[(i+1)%4] {
-				near++
-				if isGood {
-					nearGood++
-				}
-			}
-			if !isGood {
-				continue
-			}
-			good++
-			// Beyond the widest line closeInk leaves of a drawing.
-			beyond := 0.0
-			for _, d := range [2]float64{9, 15} {
-				if o := sd.in(p, -d*float64(f)); inImage(g, o) {
-					beyond = math.Max(beyond, levelAt(g, o))
-				}
-			}
-			if in-beyond >= step/3 {
-				dark++
-			}
-		}
-		if 2*n < samples || float64(good) < 0.7*float64(n) || 2*dark < good || 2*nearGood < near {
-			return false
-		}
-		slices.Sort(steps[:n])
-		contrast[i] = steps[n/2]
-		// The same along lines beside the side, on the quietest of them:
-		// the paper may have ink and the desk a pattern, but not both.
-		quiet := math.Inf(1)
-		for _, d := range [4]float64{-3, -2, 2, 3} {
-			m := 0
-			for k := range samples {
-				p := sd.in(sd.at(0.1+0.8*float64(k)/(samples-1)), d*(reach+6))
-				if sd.probeFits(g, p, reach) {
-					beside[m], _, _, _ = sd.step(g, p, reach, 1)
-					m++
-				}
-			}
-			if 2*m >= samples {
-				slices.Sort(beside[:m])
-				quiet = math.Min(quiet, beside[m/2])
-			}
-		}
-		if contrast[i] < 2*quiet {
-			return false
-		}
-	}
-	return !splitAcross(g, s, contrast)
-}
-
-// splitAcross reports whether a dark gap runs through s from one side to
-// the opposite one. contrast holds the median step across each side, 0
-// for a side that is cut. Drawings leave a margin, so ink does not do it;
-// a fold is not as dark.
-func splitAcross(g *image.Gray, s Sheet, contrast [4]float64) bool {
-	// Each of along rows across the sheet has across samples; a third of
-	// the rows is in the margin at either end. The paper beside a gap is
-	// looked for up to wide samples away.
-	const across, along, wide = 400, 24, 50
-	q := s.Corners
-	for i := range 4 {
-		if s.Cut[i] || s.Cut[(i+3)%4] || s.Cut == [4]bool{} {
-			continue
-		}
-		// The photo's edge gives no direction for a gap: look along the
-		// two sides that meet in corner i.
-		a, p, b := q[(i+3)%4], q[i], q[(i+1)%4]
-		q[(i+2)%4] = Point{a.X + b.X - p.X, a.Y + b.Y - p.Y}
-		break
-	}
-	H := homographyRectToQuad(1, 1, q)
-	level := math.Min(math.Max(contrast[0], contrast[2]), math.Max(contrast[1], contrast[3])) / 2
-	for dir := range 2 {
-		var rows [along][across]float64
-		for j := range rows {
-			v := 0.0
-			switch k := float64(j % (along / 3)); j / (along / 3) {
-			case 0:
-				v = 0.006 + 0.003*k
-			case 1:
-				v = 0.1 + 0.8*k/(along/3-1)
-			case 2:
-				v = 0.994 - 0.003*k
-			}
-			for i := range rows[j] {
-				p := Point{(float64(i) + 0.5) / across, v}
-				if dir == 1 {
-					p.X, p.Y = p.Y, p.X
-				}
-				if p = applyH(H, p); inImage(g, p) {
-					rows[j][i] = levelAt(g, p)
-				} else {
-					rows[j][i] = math.NaN()
-				}
-			}
-		}
-		// A gap at i: darker by level than the lighter of what is on
-		// either side of it, in nearly every row.
-		for i := 8; i < across-8; i++ {
-			var gap, n [3]int
-			for j := range rows {
-				r := &rows[j]
-				v := math.Max(r[i], math.Max(r[i-1], r[i+1]))
-				if !finite(v) {
-					continue
-				}
-				n[3*j/along]++
-				left, right := 0.0, 0.0
-				for d := 2; d <= wide; d++ {
-					if i >= d && r[i-d] > left {
-						left = r[i-d]
-					}
-					if i+d < across && r[i+d] > right {
-						right = r[i+d]
-					}
-				}
-				if math.Min(left, right)-v >= level {
-					gap[3*j/along]++
-				}
-			}
-			all, seen := true, 0
-			for k := range gap {
-				all = all && 5*gap[k] >= 4*n[k]
-				seen += n[k]
-			}
-			if all && seen > along/2 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // onEdges returns how well the sides of q, as far as they lie in g, are

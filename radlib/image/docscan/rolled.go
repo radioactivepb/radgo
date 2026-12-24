@@ -23,25 +23,9 @@ func rolledSheet(g, small *image.Gray, f int) (Sheet, bool) {
 	if min(t.Rect.Dx(), t.Rect.Dy()) < 16 {
 		return Sheet{}, false
 	}
-	v := closeInk(t)
-	for _, s := range houghOutlines(v) {
-		if s.Cut != [4]bool{} {
-			continue
-		}
-		s = refineOutline(v, s, 4)
-		for i, p := range s.Corners {
-			p = back(p)
-			s.Corners[i] = Point{p.X * float64(f), p.Y * float64(f)}
-		}
-		if !shapeOK(g, s) {
-			continue
-		}
-		s = refineOutline(g, s, float64(2*f+2))
-		if offAxis(s.Corners) >= rolledMin && checkOutline(g, s, f) {
-			return orderSheet(s), true
-		}
-	}
-	return Sheet{}, false
+	return pickOutline(g, closeInk(small), closeInk(t), f, back, func(s Sheet) bool {
+		return s.Cut == [4]bool{} && offAxis(s.Corners) >= rolledMin
+	})
 }
 
 // offAxis returns the smallest angle in degrees between a side of q and

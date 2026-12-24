@@ -719,6 +719,35 @@ func TestCocoaRenderPaceAndPicture(t *testing.T) {
 	})
 }
 
+// When it is time for the next frame but the card is still busy, the window
+// goes on waiting without the app having asked: a resize must not go on.
+func TestCocoaRenderPaceEnds(t *testing.T) {
+	cocoaRenderOnMain(t, func(f *cocoaRenderFixture) {
+		f.frame()
+		f.r.notReady.Store(true)
+		f.cw.frameWait, f.cw.nextFrame = true, time.Now()
+		f.w.frameReady = false
+		f.cw.b.pollState()
+		if f.cw.frameWait || !f.cw.waitsForFrame() || f.w.frameReady {
+			t.Errorf("pace %v, waits %v, ready %v; want only waits", f.cw.frameWait, f.cw.waitsForFrame(), f.w.frameReady)
+		}
+		f.r.notReady.Store(false)
+		f.cw.b.pollState()
+		if f.cw.waitsForFrame() || !f.w.frameReady {
+			t.Errorf("waits %v, ready %v; want only ready", f.cw.waitsForFrame(), f.w.frameReady)
+		}
+		// A frame that was begun before its time doesn't make it wait.
+		f.begin()
+		f.cw.frameWait, f.cw.nextFrame = true, time.Now()
+		f.w.frameReady = false
+		f.cw.b.pollState()
+		if f.cw.waitsForFrame() || !f.w.frameReady {
+			t.Errorf("with a frame begun: waits %v, ready %v", f.cw.waitsForFrame(), f.w.frameReady)
+		}
+		f.present()
+	})
+}
+
 // BeginFrame waits for a wake when the app didn't ask FramePending.
 func TestCocoaRenderBeginWaits(t *testing.T) {
 	cocoaRenderOnMain(t, func(f *cocoaRenderFixture) {

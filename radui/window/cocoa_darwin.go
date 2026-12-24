@@ -288,7 +288,11 @@ func (b *cocoaBackend) pollState() {
 		cw.sync()
 		if cw.frameWait && !now.Before(cw.nextFrame) {
 			cw.frameWait = false
-			cw.w.frameReady = true
+			if cw.gpu.r != nil && cw.gpu.canvas == nil {
+				cw.gpu.waiting = true // pollRender asks whether it has to
+			} else {
+				cw.w.frameReady = true
+			}
 		}
 		cw.pollRender()
 		if cw.win.SendBool("isKeyWindow") {

@@ -32,9 +32,8 @@
 // or orientation the user tries (each once, as long as it is among the
 // last four). Options.PDF.Decorate is called for each of them. The
 // preview keeps pages inside the printer's margins, so they can look a
-// little smaller than they print. There is no preview when Widget has no
-// window to hang the panel on, unless Options.PDF sets Size, and when
-// another print panel with one is open.
+// little smaller than they print. There is no preview without a window to
+// hang the panel on, nor while another print panel with one is open.
 //
 // # Quick start
 //

@@ -313,6 +313,51 @@ func TestPrintPreviewPDFE2E(t *testing.T) {
 	})
 }
 
+// The panel starts as Setup says, or without one as the system does,
+// though the user's last job was otherwise: its orientation, its paper
+// and the preview's agree.
+func TestPrintPreviewStartsAsSetupE2E(t *testing.T) {
+	a := startApp(t)
+	shown := watchPreview(t)
+	var system uint64
+	a.do(func() {
+		system = darwin.Class("NSPrintInfo").Send("sharedPrintInfo").SendUint("orientation")
+	})
+	for _, tc := range []struct {
+		name   string
+		setup  *Setup
+		orient uint64
+	}{
+		{"no-setup", nil, system},
+		{"a4-portrait", macPrefs{orient: 1, paperW: pdf.A4.Width, paperH: pdf.A4.Height}.setup(), orientPortrait},
+		{"a5-landscape", macPrefs{orient: 2, paperW: pdf.A5.Width, paperH: pdf.A5.Height}.setup(), orientLandscape},
+	} {
+		c := start(func() (*Setup, error) {
+			return Widget(context.Background(), widget.NewMarkdownView("Hello."), &Options{Parent: a.parent, Setup: tc.setup})
+		})
+		s := a.sheet()
+		p := a.pages(shown)
+		time.Sleep(time.Second)
+		a.do(func() {
+			op := currentOp()
+			acc := op.Send("printPanel").Send("accessoryControllers").Send("firstObject")
+			for _, info := range []darwin.ID{op.Send("printInfo"), acc.Send("representedObject")} {
+				if info != 0 && info.SendUint("orientation") != tc.orient {
+					t.Errorf("%s: orientation %d, want %d", tc.name, info.SendUint("orientation"), tc.orient)
+				}
+			}
+		})
+		if wide := p.size.W > p.size.H; wide != (tc.orient == orientLandscape) {
+			t.Errorf("%s: the preview's pages are %v", tc.name, p.size)
+		}
+		a.picture(s, "preview-start-"+tc.name)
+		a.do(func() { key(s, codeEscape, 0) })
+		if r := a.result(c); !errors.Is(r.err, ErrCancelled) {
+			t.Fatalf("%s: err %v, want ErrCancelled", tc.name, r.err)
+		}
+	}
+}
+
 // A PDF that cannot be printed is an error at once: no panel opens.
 func TestPrintPreviewBadPDFE2E(t *testing.T) {
 	a := startApp(t)

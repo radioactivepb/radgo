@@ -32,8 +32,8 @@ func turnedOff() error {
 }
 
 // screen is where the windows of a display are shown. Each system has its
-// own, and so have the tests. The variable openCard opens a card by its
-// number.
+// own, and so have the tests. It also has the variable openCard, which opens a
+// card by its number, and the function passing for what that returns.
 type screen interface {
 	// Card returns the number of the graphics card that puts the screen
 	// together: the one to draw on.
@@ -117,14 +117,21 @@ func (d *display) open() error {
 			return err
 		}
 		d.number = number
-		if card, d.opening, d.err = d.cards.open(number, d); d.err != nil {
-			return d.err
+		if card, d.opening, err = d.cards.open(number, d); err != nil {
+			if !passing(err) || errors.Is(err, render.ErrUnsupported) {
+				d.err = err
+			}
+			return err
 		}
 	}
 	if d.opening != nil {
 		var err error
 		if card, err = d.cards.opened(d.opening); err != nil {
-			d.opening, d.err = nil, unsupported(err)
+			d.opening = nil
+			if passing(err) {
+				return err // the window asks again after a while
+			}
+			d.err = unsupported(err)
 			return d.err
 		}
 	}

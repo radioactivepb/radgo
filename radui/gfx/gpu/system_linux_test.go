@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
@@ -28,6 +29,9 @@ var validate = sync.OnceFunc(func() {
 		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1")
 	}
 })
+
+// errCrash is what opening a card returns when its driver crashes.
+var errCrash = chelper.ErrEnded
 
 func openTest(name string, log func(string)) (device.Device, error) {
 	validate()

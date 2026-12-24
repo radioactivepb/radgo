@@ -51,6 +51,26 @@ func compareScreens(t *testing.T, got, want map[string]any, format string, args 
 	}
 }
 
+// bashDrawing is a prompt and a typed line as bash draws them: from scratch,
+// or again after going up. Line breaks of readline's own are among them.
+func bashDrawing(rnd *rand.Rand, cols int) string {
+	var b strings.Builder
+	if rnd.Intn(2) == 0 {
+		b.WriteString("\r\n\x1b[?2004l\r\x1b[?2004h")
+	} else {
+		b.WriteString("\r\x1b[K\r" + strings.Repeat("\x1b[A\x1b[K\r", rnd.Intn(6)))
+	}
+	b.WriteString([]string{"", "\x1b[32m", "漢漢漢漢漢漢漢漢", "job\r\n"}[rnd.Intn(4)] + "$\x1b[0m ")
+	for range rnd.Intn(6) {
+		n := rnd.Intn(3 * cols)
+		if rnd.Intn(2) == 0 {
+			n = cols
+		}
+		b.WriteString(strings.Repeat("x", n) + []string{"\r\n\r", "\r\n\r\n\r", "", "\r\n"}[rnd.Intn(4)])
+	}
+	return b.String()
+}
+
 // Whatever is printed, resized and looked at in whatever order, a history
 // that is laid out when it is looked at is the one that was laid out whole
 // at every step (#126).
@@ -95,6 +115,17 @@ func TestReflowColdIsFullReflow(t *testing.T) {
 		}
 		output(5 + rnd.Intn(300))
 		for range 25 {
+			if rnd.Intn(8) == 0 {
+				editing = !editing
+				both(fmt.Sprint("editing ", editing), func(s *Screen, _ []*Pos) any { s.SetShellEditing(editing); return nil })
+			}
+			if rnd.Intn(4) == 0 {
+				both("pty has the size", func(s *Screen, track []*Pos) any { s.PtySized(cols, track...); return nil })
+			}
+			if rnd.Intn(4) == 0 {
+				line := bashDrawing(rnd, cols)
+				both(fmt.Sprintf("bash %q", line), func(s *Screen, _ []*Pos) any { s.Write([]byte(line)); return nil })
+			}
 			switch rnd.Intn(14) {
 			case 0, 1, 2:
 				output(rnd.Intn(30))
@@ -140,7 +171,17 @@ func TestReflowColdIsFullReflow(t *testing.T) {
 				if rnd.Intn(20) == 0 {
 					cols = 1
 				}
-				both(fmt.Sprintf("resize %dx%d", cols, rows), func(s *Screen, track []*Pos) any { s.Resize(cols, rows, track...); return nil })
+				if !repaints && rnd.Intn(4) == 0 {
+					both(fmt.Sprintf("resize at redraw %dx%d", cols, rows), func(s *Screen, track []*Pos) any {
+						s.ResizeAtRedraw(cols, rows, track...)
+						s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K漢$ "))
+						s.CancelResize()
+						s.Resize(cols, rows, track...)
+						return nil
+					})
+				} else {
+					both(fmt.Sprintf("resize %dx%d", cols, rows), func(s *Screen, track []*Pos) any { s.Resize(cols, rows, track...); return nil })
+				}
 				if s[0].hist.cold != nil {
 					cold++
 				}
@@ -290,5 +331,20 @@ func TestColdRowsKept(t *testing.T) {
 	}
 	if n > 20000 {
 		t.Errorf("%d cells kept", n)
+	}
+}
+
+// A typed line that starts in rows not laid out yet: they are, for the
+// screen starts there then.
+func TestTallLineStartsInColdRows(t *testing.T) {
+	s := NewScreen(80, 6, &Options{Scrollback: 1000})
+	s.Write([]byte(strings.Repeat("output\r\n", 500) + "\x1b[?2004h$ one" + strings.Repeat("\r\n\rnext", 15)))
+	s.SetShellEditing(true)
+	s.Write([]byte("\x1b[?1049h"))
+	s.Resize(60, 6)
+	s.Write([]byte("\x1b[?1049l"))
+	s.Resize(70, 6)
+	if n := s.LastLine(); n != 515 {
+		t.Errorf("the last line is %d, want 515", n)
 	}
 }

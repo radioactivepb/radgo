@@ -211,8 +211,9 @@ func (t *Tray) itemInterface() *dbus.Interface {
 				f, menu := t.o.OnActivate, len(t.o.Menu) > 0
 				t.mu.Unlock()
 				if f == nil && menu {
-					// Plasma pays no attention to ItemIsMenu; it opens the
-					// menu when Activate fails.
+					// Plasma 5.27 pays no attention to ItemIsMenu and opens
+					// the menu only when Activate fails. (6.8 opens it
+					// either way.)
 					return nil, &dbus.CallError{Name: dbus.ErrNameUnknownMethod, Message: "a click opens the menu"}
 				}
 				call(f)

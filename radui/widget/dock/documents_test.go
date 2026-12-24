@@ -655,3 +655,182 @@ func TestDocumentsDefaultCenter(t *testing.T) {
 		checkLay(t, d, want)
 	}
 }
+
+// The focus stays in the Dock, on the tabs, when an added or shown panel
+// covers the content or placeholder that had it.
+func TestDocumentsFocusCovered(t *testing.T) {
+	d, h := docDock(t, Options{}, "a")
+	want := func(what, id string) {
+		t.Helper()
+		h.Frame()
+		if g := d.groups[d.m.group(id)]; g == nil || h.Root().Focus() != g.tabs {
+			t.Errorf("%s: focus on %T, want the tabs of %s", what, h.Root().Focus(), id)
+		}
+	}
+	h.Root().SetFocus(d.Panel("a").Content)
+	d.AddPanel(docPanel("b"))
+	want("AddPanel", "b")
+	h.Root().SetFocus(d.Panel("b").Content)
+	d.Show("a")
+	want("Show", "a")
+	h.Root().SetFocus(d.Panel("a").Content)
+	d.MoveToCenter("t")
+	want("MoveToCenter", "t")
+	h.Root().SetFocus(d.groups[d.m.group("t")].tabs)
+	d.Show("a")
+	h.Root().SetFocus(d.Panel("a").Content)
+	d.Move("b", "", Bottom) // a stays shown and keeps the focus
+	h.Frame()
+	if h.Root().Focus() != d.Panel("a").Content {
+		t.Errorf("a move beside the focus took it: %T", h.Root().Focus())
+	}
+
+	d, h = docDock(t, Options{})
+	h.Root().SetFocus(d.opt.Center)
+	d.AddPanel(docPanel("a"))
+	want("AddPanel over the placeholder", "a")
+
+	hs, _ := fakeTools(t)
+	d.AddPanel(docPanel("b"))
+	d.Float("a")
+	d.m.drop([]string{"b"}, "b", target{group: d.m.group("a"), side: Tab, index: 1})
+	d.rebuild()
+	fh := hs[floatOf(t, d, "b").box]
+	fh.Root().SetFocus(d.Panel("b").Content)
+	d.Show("a")
+	if fh.Root().Focus() != d.groups[d.m.group("a")].tabs {
+		t.Errorf("Show in a float: focus on %T", fh.Root().Focus())
+	}
+}
+
+// Closing the last document with nothing to focus in the center moves
+// the focus to another area, so F6 goes on working.
+func TestDocumentsFocusAfterLast(t *testing.T) {
+	d := New([]*Panel{{ID: "f", Title: "Files"}}, Layout{Root: lay(t, "H([f] C)")}, &Options{Documents: true, Center: widget.NewLabel("empty")})
+	h := widgettest.New(t, d, &widgettest.Options{Width: 800, Height: 600})
+	d.AddPanel(docPanel("a"))
+	h.Frame()
+	h.Root().SetFocus(d.Panel("a").Content)
+	d.Close("a")
+	h.Frame()
+	if h.Root().Focus() != d.groups[d.m.group("f")].tabs {
+		t.Errorf("focus on %T", h.Root().Focus())
+	}
+}
+
+// Panels that a layout at a limit leaves out join a group instead of
+// making a layout that the Dock would refuse at the next start.
+func TestDocumentsLeftOutAtLimit(t *testing.T) {
+	for _, tc := range []struct {
+		opt        Options
+		root, want string
+	}{
+		{Options{MaxDepth: 4}, "V(H([f] V([a] [b])) C)", "V(H([f] V([a] [b])) C[t])"},
+		{Options{MaxNodes: 6}, "V(H([f] C[a]) [b])", "V(H([f] C[a]) [b t*])"},
+	} {
+		d, _ := docDock(t, tc.opt, "a", "b")
+		if err := d.SetLayout(Layout{Root: lay(t, tc.root)}); err != nil {
+			t.Fatal(err)
+		}
+		checkLay(t, d, tc.want)
+		if err := d.SetLayout(d.Layout()); err != nil {
+			t.Errorf("own layout refused: %v", err)
+		}
+	}
+	// The same for floats that Options.NoFloat docks.
+	d, _ := docDock(t, Options{MaxDepth: 3, NoFloat: true}, "b")
+	l := Layout{Root: Node{Axis: widget.Vertical, Children: []Node{lay(t, "H([f] C)"), {Panels: []string{"b"}}}}}
+	l.Floating = []Float{{Group: Node{Panels: []string{"t"}}}}
+	if err := d.SetLayout(l); err != nil {
+		t.Fatal(err)
+	}
+	checkLay(t, d, "V(H([f] C) [b t*])")
+	if err := d.SetLayout(d.Layout()); err != nil {
+		t.Errorf("own layout refused after docking floats: %v", err)
+	}
+}
+
+// Shares are pixels once a divider moved, and 1 each before: areas that
+// join another split of the center keep their part of it.
+func TestDocumentsShares(t *testing.T) {
+	d, h := docDock(t, Options{}, "a", "b", "c", "e")
+	d.Move("b", "a", End)
+	d.Move("c", "b", Bottom)
+	d.Move("e", "c", End)
+	checkLay(t, d, "V(H([f] CH([a] V([b] H([c] [e])))) [t])")
+	h.Frame()
+	d.splits[d.m.centerNode()].SetSizes([]float64{300, 300})
+	d.RemovePanel("b")
+	checkLay(t, d, "V(H([f] CH([a] [c] [e])) [t])")
+	a, c, e := groupRect(t, d, h, "a").W, groupRect(t, d, h, "c").W, groupRect(t, d, h, "e").W
+	if diff := a - 2*c; diff < -16 || diff > 16 || c-e > 2 || e-c > 2 {
+		t.Errorf("widths %v, %v, %v; want a half and two quarters", a, c, e)
+	}
+
+	// A new area beside a whole split of them, and beside a fixed one.
+	m := newModel([]string{"a", "b", "o"}, true)
+	m.tabbed = true
+	for _, fixed := range []bool{false, true} {
+		l := Layout{Root: lay(t, "CH([a] [b])")}
+		l.Root.Children[0].Size, l.Root.Children[1].Size = 300, 500
+		l.Root.Children[0].Fill, l.Root.Children[1].Fill = !fixed, true
+		if err := m.apply(&l, limits{depth: 16, nodes: 256, floats: 32, documents: true}); err != nil {
+			t.Fatal(err)
+		}
+		at, want := m.root, 400.0
+		if fixed {
+			at, want = m.root.kids[0], 500
+		}
+		if n := m.splitInside("o", at, Start); n.size != want {
+			t.Errorf("fixed %v: the new area's share is %v, want %v", fixed, n.size, want)
+		}
+	}
+}
+
+// At a limit the group menu leaves out Float and the edges, which would
+// do nothing.
+func TestDocumentsMenuAtLimit(t *testing.T) {
+	fakeTools(t)
+	d, h := docDock(t, Options{MaxDepth: 3, MaxFloats: 1}, "a", "b")
+	items := func() map[string]bool {
+		h.Frame()
+		h.Root().SetFocus(d.groups[d.m.group("a")].tabs)
+		h.Press(window.KeyF10, window.ModShift)
+		h.Frame()
+		out := map[string]bool{}
+		for _, e := range h.FindAll(a11y.RoleMenuItem, "") {
+			out[e.Name()] = true
+		}
+		h.Press(window.KeyEscape, 0)
+		h.Frame()
+		return out
+	}
+	if got := items(); !got["Float"] || got["Move to End"] || !got["Move to Top"] {
+		t.Errorf("menu at MaxDepth: %v", got)
+	}
+	d.Float("b")
+	if got := items(); got["Float"] {
+		t.Errorf("menu at MaxFloats: %v", got)
+	}
+}
+
+// A group drag goes on with the panels that are left when one of them is
+// removed meanwhile.
+func TestDocumentsDragLosesPanel(t *testing.T) {
+	fakeTools(t)
+	d, _ := docDock(t, Options{}, "a", "b", "c")
+	d.Show("a")
+	if !d.Float("c") || d.ActiveDocument() != "c" {
+		t.Errorf("active after Float: %q", d.ActiveDocument())
+	}
+	d.Show("a")
+	if !d.Redock("c") || d.ActiveDocument() != "c" {
+		t.Errorf("active after Redock: %q", d.ActiveDocument())
+	}
+	ids := []string{"b", "c"}
+	d.RemovePanel("b")
+	d.droppedOutside(ids, "c", 10, 10, true)
+	if !d.Floating("c") {
+		t.Error("the panel that is left did not float")
+	}
+}

@@ -319,7 +319,8 @@ func (d *Dock) syncSizes() {
 func (d *Dock) rebuild() {
 	// The focus survives: on a widget that is in the new tree too (a
 	// panel's content, the center), or on the header of the group that
-	// now holds the panel whose header had it.
+	// now holds the panel whose header had it. With documents, one on a
+	// content that another panel now covers goes to that group's header.
 	r := d.Root()
 	var focus widget.Widget
 	headerOf := ""
@@ -329,6 +330,7 @@ func (d *Dock) rebuild() {
 			headerOf = g.n.sel
 		}
 	}
+	covered := d.coveredFocus(r, focus)
 	defer func() {
 		if r == nil || focus == nil || r.Focus() != nil {
 			return
@@ -341,7 +343,9 @@ func (d *Dock) rebuild() {
 		}
 		if focus.WidgetBase().Root() == r {
 			r.SetFocus(focus)
+			return
 		}
+		covered()
 	}()
 	d.dockNoFloat()
 	d.groups = map[*node]*groupView{}

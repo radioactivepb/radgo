@@ -365,6 +365,7 @@ func (d *Dock) Redock(id string) bool {
 	if !d.redock(id) {
 		return false
 	}
+	d.activate(id)
 	d.rebuild()
 	return true
 }
@@ -432,6 +433,7 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 	d.rebuild()
 	d.trying = nil
 	if fv := d.floats[f]; fv != nil && fv.root != nil {
+		d.activate(sel)
 		return true
 	}
 	// Undo: back into the group they left when it is still there (a
@@ -495,7 +497,7 @@ func (d *Dock) floatItem(id string) []*widget.MenuItem {
 	if d.Floating(id) {
 		return []*widget.MenuItem{{Label: d.str("Dock"), Action: func() { d.redockByUser(id) }}}
 	}
-	if !d.canFloat([]string{id}) {
+	if !d.canFloat([]string{id}) || !d.m.canFloat() {
 		return nil
 	}
 	return []*widget.MenuItem{{Label: d.str("Float"), Action: func() { d.floatByUser([]string{id}, id, nil) }}}
@@ -532,7 +534,9 @@ func (d *Dock) droppedOutside(ids []string, sel string, x, y int, ok bool) {
 	if ok {
 		p = &at{x, y}
 	}
-	d.floatByUser(ids, sel, p)
+	if ids = d.present(ids); len(ids) > 0 {
+		d.floatByUser(ids, sel, p)
+	}
 }
 
 // floatBox is a floating window's content: the group, and a drop
@@ -570,6 +574,8 @@ func (b *floatBox) setGroup(g *groupView) {
 		r.SetFocus(g.tabs)
 	case focus.WidgetBase().Root() == r:
 		r.SetFocus(focus)
+	case b.d.opt.Documents: // on a content another tab now covers
+		r.SetFocus(g.tabs)
 	}
 }
 
@@ -618,7 +624,7 @@ func (b *floatBox) Event(e widget.Event) bool {
 // the float does not take.
 func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (i int, r gfx.Rect, ok bool) {
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != b.d || b.g == nil || !b.d.canFloat(it.ids) || b.d.floats[b.fv.f] != b.fv {
+	if !ok || it.d != b.d || b.g == nil || !b.d.canFloat(b.d.present(it.ids)) || b.d.floats[b.fv.f] != b.fv {
 		return 0, gfx.Rect{}, false
 	}
 	g := b.g

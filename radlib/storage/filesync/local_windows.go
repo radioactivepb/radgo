@@ -1,11 +1,13 @@
 package filesync
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -61,6 +63,67 @@ func isHeld(err error) bool {
 func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
 
 func isNotEmpty(err error) bool { return errors.Is(err, errorDirNotEmpty) }
+
+// lstatIn is r.Lstat without the right to read the file. A virus scanner
+// holds up the first one who opens a new file for reading, for 7 to 9 ms with
+// Microsoft Defender, and r.Lstat does that.
+func lstatIn(r *os.Root, name string) (fs.FileInfo, error) {
+	// With both of these, os asks for no more than the right to look at
+	// attributes. If a later version of Go does not, this is just slower.
+	const noAccess = os.O_WRONLY | os.O_RDWR
+	f, err := r.OpenFile(name, noAccess|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return r.Lstat(name) // for its error
+	}
+	defer f.Close()
+	return f.Stat()
+}
+
+// warmers is how many files a virus scanner is given at once.
+const warmers = 8
+
+// checked is how fast a few files open together that no virus scanner has to
+// check any more, with much to spare.
+const checked = 3 * time.Millisecond
+
+// warm opens the files for a moment, so that a virus scanner checks many of
+// them at the same time. That takes about an eighth of the time. If the first
+// ones open at once, there is nothing to gain from the others.
+func (l *local) warm(ctx context.Context, files []string) {
+	first := files[:min(warmers, len(files))]
+	start := time.Now()
+	l.openAll(ctx, first)
+	if time.Since(start) >= checked {
+		l.openAll(ctx, files[len(first):])
+	}
+}
+
+func (l *local) openAll(ctx context.Context, files []string) {
+	next := make(chan string)
+	var wg sync.WaitGroup
+	for range min(warmers, len(files)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range next {
+				if d, name, err := l.in(p); err == nil {
+					if f, err := d.root.Open(name); err == nil {
+						f.Close()
+					}
+					d.close()
+				}
+			}
+		}()
+	}
+	for _, p := range files {
+		if ctx.Err() != nil {
+			break
+		}
+		next <- p
+	}
+	close(next)
+	wg.Wait()
+}
 
 // retry calls fn again for up to a second while a virus scanner or the
 // search indexer holds the file, as long as d.wait lasts.

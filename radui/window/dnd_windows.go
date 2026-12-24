@@ -533,7 +533,7 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 			return hrOK
 		}
 		if ok {
-			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b})
+			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b, Action: dragAction(hrDragDropSDrop, *eff)})
 			return hrOK
 		}
 	}

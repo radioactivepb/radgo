@@ -935,11 +935,15 @@ const accMaxMore = 100
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
 	from, to := first, last // the rows in view
+	var ends []int          // other rows to have, where VoiceOver's cursor can jump to
 	if c.root.accMore && l.Row == nil {
 		// A page more on each side, for a screen reader's cursor to go
 		// on to.
 		page := min(last-first, accMaxMore)
 		first, last = max(first-page, 0), min(last+page, l.count)
+		if role != a11y.RoleListItem { // a list's rows are read in turn
+			ends = []int{0, l.count - 1}
+		}
 	}
 	key := func(i int) int { return i }
 	if l.accKeys != nil {
@@ -951,7 +955,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 	if t := l.table; t != nil && l.Row == nil && c.root.accCells {
 		cells = t.accessCells(c)
 	}
-	for i := first; i < last; i++ {
+	row := func(i int) {
 		y, h := l.rowSpan(i)
 		b := gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h}
 		if i == sticky {
@@ -971,7 +975,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		if l.IsSectionHeader(i) {
 			n.Role = a11y.RoleHeading
 			n.Level = 2
-			continue
+			return
 		}
 		n.States |= a11y.Selectable
 		if l.selected[i] {
@@ -985,7 +989,16 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			cells(i, k, n, b)
 		}
 	}
-	if sticky >= 0 && (sticky < first || sticky >= last) {
+	if len(ends) > 0 && first > 0 {
+		row(ends[0])
+	}
+	for i := first; i < last; i++ {
+		row(i)
+	}
+	if len(ends) > 0 && last < l.count {
+		row(ends[1])
+	}
+	if sticky >= 0 && (sticky < first || sticky >= last) && !slices.Contains(ends, sticky) {
 		n := c.Virtual(key(sticky), sr)
 		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
 		n.Row, n.Rows = sticky+1, l.count

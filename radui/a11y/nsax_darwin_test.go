@@ -597,11 +597,11 @@ func TestTableCellsE2E(t *testing.T) {
 		pump(app, 50*time.Millisecond)
 
 		rows := axAttr(axAttr(axAttr(o.app, "AXWindows").Send("objectAtIndex:", 0), "AXChildren").Send("objectAtIndex:", 0), "AXRows")
-		if n := rows.SendUint("count"); n != 3 {
-			t.Errorf("%d rows, want 3", n)
+		if n := rows.SendUint("count"); n != 100 {
+			t.Errorf("%d rows, want 100: VoiceOver takes a row's AXIndex for its place among them", n)
 			return
 		}
-		src, last := rows.Send("objectAtIndex:", 0), rows.Send("objectAtIndex:", 2)
+		src, last := rows.Send("objectAtIndex:", 40), rows.Send("objectAtIndex:", 42)
 		outline := axAttr(src, "AXParent")
 		if r, sub := axAttr(outline, "AXRole").GoString(), axAttr(src, "AXSubrole").GoString(); r != "AXOutline" || sub != "AXOutlineRow" {
 			t.Errorf("a table of rows that open is %q of %q", r, sub)
@@ -655,6 +655,22 @@ func TestTableCellsE2E(t *testing.T) {
 			if len(reqs) != 1 || reqs[0] != c.want {
 				t.Errorf("%s, %s: requests %+v, want %+v", c.what, c.act, reqs, c.want)
 			}
+		}
+		// A table of 100,000 rows that scrolls: each step has a new array.
+		nodes[2].Grid.Rows = 100_000
+		start := time.Now()
+		for i := range 50 {
+			for k := range 3 {
+				row := *nodes[uint64(10*(k+1))]
+				row.Row, row.Rows = 5000+i+k, 100_000
+				nodes[row.ID] = &row
+			}
+			ad.Update(1, &a11y.Tree{Root: 1, Nodes: nodes})
+		}
+		if d := time.Since(start) / 50; d > 20*time.Millisecond {
+			t.Errorf("a step in a table of 100,000 rows takes %v", d)
+		} else {
+			t.Logf("a step in a table of 100,000 rows takes %v", d)
 		}
 		ad.Remove(1)
 	})

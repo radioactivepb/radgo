@@ -143,6 +143,24 @@ func rowParents(levels []int) []int {
 	return out
 }
 
+// maxAllRows bounds the rows of a table that VoiceOver is given places
+// for; the array takes eight bytes and a retain for each.
+const maxAllRows = 1 << 20
+
+// allRows returns the elements for all count rows of a table: rows at
+// their places, and filler at the others. When there are too many it
+// returns only rows.
+func allRows[E any](rows []E, places []int, count int, filler E) []E {
+	if count <= len(rows) || count > maxAllRows {
+		return rows
+	}
+	out := slices.Repeat([]E{filler}, count)
+	for i, p := range places {
+		out[p] = rows[i]
+	}
+	return out
+}
+
 // invalidHelp is the macOS help text of a node in the Invalid state:
 // its description followed by "invalid entry". NSAccessibility has no
 // invalid property to set on an element, so the state is said in the

@@ -2,6 +2,9 @@ package dock
 
 import (
 	"errors"
+	"fmt"
+	"math/rand"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -507,12 +510,20 @@ func TestLinkedSetLayout(t *testing.T) {
 	}
 	wantLayout(t, one, "H([a x] C [b])")
 	wantLayout(t, two, "H(C [y])")
-	// Its own panel, lent, stays lent.
-	if err := two.d.SetLayout(Layout{Root: lay(t, "H(C [y x])")}); err != nil {
+	// Its own panel, lent, stays lent when not named, and comes when named.
+	if err := two.d.SetLayout(Layout{Root: lay(t, "H(C [y])")}); err != nil {
 		t.Fatal(err)
 	}
 	if one.d.panels["x"] == nil || two.d.panels["x"] != nil {
-		t.Error("a layout took back its dock's own panel")
+		t.Error("a layout took back a panel it does not name")
+	}
+	if err := two.d.SetLayout(Layout{Root: lay(t, "H(C [y x])")}); err != nil {
+		t.Fatal(err)
+	}
+	wantLayout(t, one, "H([a] C [b])")
+	wantLayout(t, two, "H(C [y x])")
+	if err := one.d.SetLayout(Layout{Root: lay(t, "H([a x] C [b])")}); err != nil {
+		t.Fatal(err)
 	}
 	if err := one.d.SetLayout(Layout{Root: lay(t, "H([a b] C)")}); err != nil {
 		t.Fatal(err)
@@ -595,7 +606,14 @@ func TestLinkedDropOnFloat(t *testing.T) {
 	if fv.box.DragOver(dr, at) != window.DragMove {
 		t.Fatal("refused")
 	}
+	var said []string
+	old := announceOn
+	announceOn = func(_ *widget.Root, msg string) { said = append(said, msg) }
 	fv.box.DragDrop(dr, at, window.DragMove)
+	announceOn = old
+	if !slices.Equal(said, []string{"Panel a moved"}) {
+		t.Errorf("announced %q", said)
+	}
 	if g := two.d.m.group("a"); g == nil || g.float != fv.f {
 		t.Fatalf("a not in the float: %s", layStr(two.d))
 	}
@@ -608,17 +626,45 @@ func TestLinkedDropOnFloat(t *testing.T) {
 	wantLayout(t, one, "H([a b] C)")
 }
 
-// The same *Panel given to two linked docks is in one of them.
+// The same *Panel given to two linked docks is in the one made last,
+// which is its home from then on.
 func TestLinkedSharedPanel(t *testing.T) {
 	g := &Group{}
-	ps, _ := linkedPanels("a", "b")
-	d1 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
-	d2 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
-	if got := layStr(d1); got != "[a b]" || d2.panels["a"] != nil {
-		t.Errorf("d1 %s, d2 %s", got, layStr(d2))
+	ps, _ := linkedPanels("a", "b", "c")
+	d1 := New(ps, Layout{Root: lay(t, "[a b c]")}, &Options{Group: g})
+	d2 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	if got := layStr(d1) + layStr(d2); got != "[c][a b]" {
+		t.Errorf("docks %s", got)
 	}
-	if d2.Panel("a") != ps[0] || !d2.Shown("a") {
-		t.Error("d2 does not find its panel in d1")
+	if d1.Panel("a") != nil || d2.Panel("a") != ps[0] || g.homeOf(ps[0]) != d2 {
+		t.Error("a is not d2's")
+	}
+	// Not one that a third dock has on loan: it stays there.
+	d3 := New(nil, Layout{}, &Options{Group: g})
+	d3.Move("a", "", End)
+	d4 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	if got := layStr(d3) + layStr(d4); got != "[a][b]" || !d4.Shown("a") || d2.Panel("a") != nil {
+		t.Errorf("docks %s", got)
+	}
+	d4.ResetLayout()
+	if got := layStr(d4); got != "[a b]" {
+		t.Errorf("after the reset %s", got)
+	}
+}
+
+// An app that makes a window's dock again from the same Panels, in the
+// same window, sees them in the new one.
+func TestLinkedDockReplacedInWindow(t *testing.T) {
+	fakeWindows(t)
+	g := &Group{}
+	ps, f := linkedPanels("a", "b")
+	mk := func() *Dock { return New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g}) }
+	one := (&linkedWin{d: mk()}).show(t, "One")
+	d2 := mk()
+	one.r.SetContent(d2)
+	one.frame(t)
+	if got := layStr(d2); got != "[a b]" || f["a"].Root() != one.r {
+		t.Errorf("new dock %s, content in %p", got, f["a"].Root())
 	}
 }
 
@@ -659,9 +705,6 @@ func TestLinkedRejoinAfterRemade(t *testing.T) {
 	if d1.panels["a"] != nil || d1.panels["b"] != nil || d2.panels["a"] == nil {
 		t.Errorf("d1 %s, d2 %s", layStr(d1), layStr(d2))
 	}
-	if d1.Panel("a") != ps[0] || !d1.Shown("a") {
-		t.Error("d1 does not find its panel in d2")
-	}
 }
 
 // A panel that floated when it left goes home to a floating window.
@@ -678,5 +721,249 @@ func TestLinkedReturnsToFloat(t *testing.T) {
 	two.r.Close()
 	if g := one.d.m.group("a"); g == nil || g.float == nil || one.d.floats[g.float] == nil {
 		t.Errorf("a: %s", layStr(one.d))
+	}
+}
+
+// Panels that left one group one at a time come home to one group, not to
+// one each.
+func TestLinkedComeHomeTogether(t *testing.T) {
+	for _, order := range [][2]string{{"a", "b"}, {"b", "a"}} {
+		// The first to leave comes back last, and is the one shown.
+		want := map[string]string{"a": "H([a b] C)", "b": "H([a b*] C)"}[order[0]]
+		one, two := twoWindows(t)
+		two.d.Move(order[0], "", End)
+		two.d.Move(order[1], "", Top)
+		two.r.Close()
+		wantLayout(t, one, want)
+	}
+}
+
+// A panel left in a window that closed after its home did comes back when
+// the home's dock is shown again.
+func TestLinkedHomeShownAgain(t *testing.T) {
+	one, two := twoWindows(t)
+	two.d.Move("a", "", End)
+	one.r.Close()
+	two.r.Close()
+	if two.d.panels["a"] == nil {
+		t.Fatal("a went to a closed window")
+	}
+	one.show(t, "Again")
+	if one.d.panels["a"] == nil || two.d.panels["a"] != nil || !one.d.Show("a") {
+		t.Fatalf("a lost: %s", layStr(one.d))
+	}
+	one.frame(t)
+	wantLayout(t, one, "H([a b] C)")
+	if one.field["a"].Root() != one.r {
+		t.Error("the content is not shown")
+	}
+}
+
+// A drag of a dock's own panels over the middle of its empty area is
+// refused as before without a Group.
+func TestUnlinkedEmptyDockUnchanged(t *testing.T) {
+	fakeTools(t)
+	fakeWindows(t)
+	ps, _ := linkedPanels("a")
+	w := (&linkedWin{d: New(ps, Layout{Root: lay(t, "[a]")}, nil)}).show(t, "One")
+	if !w.d.Float("a") || w.d.tree != nil {
+		t.Fatal("Float")
+	}
+	dr := w.d.newDrag([]string{"a"}, "a")
+	if w.d.DragOver(dr, gfx.Point{X: 400, Y: 300}) != window.DragNone {
+		t.Error("accepted in the middle")
+	}
+	if w.d.DragOver(dr, gfx.Point{X: 3, Y: 300}) != window.DragMove {
+		t.Error("refused at the edge")
+	}
+}
+
+// A layout waiting for a panel nobody has yet does not take back one that
+// another dock's layout has taken since.
+func TestLinkedWaitingLayoutTakesNothingBack(t *testing.T) {
+	g := &Group{}
+	one := newLinked(t, g, "H([a b] C)", "a", "b")
+	two := newLinked(t, g, "H(C [x])", "x")
+	if err := one.d.SetLayout(Layout{Root: lay(t, "H([a b later] C)")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := two.d.SetLayout(Layout{Root: lay(t, "H(C [x a])")}); err != nil {
+		t.Fatal(err)
+	}
+	newLinked(t, g, "H([later] C)", "later")
+	wantLayout(t, two, "H(C [x a])")
+}
+
+// A closed window's dock opens no floating window while its panels go.
+func TestLinkedClosedDockOpensNoFloat(t *testing.T) {
+	fakeTools(t)
+	_, two := twoWindows(t)
+	two.d.Float("x")
+	two.d.Move("a", "", End)
+	two.d.floats[two.d.m.group("x").float].root = nil // closed with its owner
+	fake := openTool
+	openTool = func(r *widget.Root, w widget.Widget, o *widget.ToolWindowOptions) (*widget.Root, error) {
+		if r == two.r {
+			t.Error("opened a float on the closed window")
+		}
+		return fake(r, w, o)
+	}
+	two.r.Close()
+}
+
+// randomLinked are the docks of the random tests below.
+var randomLinked = []struct {
+	root string
+	ids  []string
+}{
+	{"H([a b] C [c])", []string{"a", "b", "c"}},
+	{"H(C V([x y] [z]))", []string{"x", "y", "z"}},
+	{"H([p] C)", []string{"p", "q"}}, // q starts closed
+}
+
+var randomIDs = []string{"a", "b", "c", "x", "y", "z", "p", "q"}
+
+// Whatever moves, closes and window closes do, every panel is in one dock,
+// open or closed there, and its home finds it while its window is open.
+func TestLinkedRandomMoves(t *testing.T) {
+	fakeTools(t)
+	fakeWindows(t)
+	for seed := range int64(60) {
+		rnd := rand.New(rand.NewSource(seed))
+		g := &Group{}
+		var ws []*linkedWin
+		var saved []Layout
+		open := []bool{true, true, true}
+		fields := map[string]*widget.TextField{}
+		for _, s := range randomLinked {
+			w := newLinked(t, g, s.root, s.ids...).show(t, "w")
+			for id, f := range w.field {
+				fields[id] = f
+			}
+			ws, saved = append(ws, w), append(saved, w.d.Layout())
+		}
+		var log []string
+		for range 25 {
+			i := rnd.Intn(len(ws))
+			d := ws[i].d
+			id, next := randomIDs[rnd.Intn(len(randomIDs))], randomIDs[rnd.Intn(len(randomIDs))]
+			if rnd.Intn(3) == 0 {
+				next = ""
+			}
+			op := rnd.Intn(12)
+			log = append(log, fmt.Sprintf("%d:%d(%s,%s)", i, op, id, next))
+			switch op {
+			case 0, 1, 2:
+				if open[i] {
+					d.Move(id, next, Side(rnd.Intn(5)))
+				}
+			case 3:
+				d.Close(id)
+			case 4:
+				d.Show(id)
+			case 5:
+				if open[i] {
+					d.Float(id)
+				}
+			case 6:
+				d.Redock(id)
+			case 7:
+				saved[i] = d.Layout()
+			case 8:
+				if err := d.SetLayout(saved[i]); err != nil {
+					t.Fatal(err)
+				}
+			case 9:
+				d.ResetLayout()
+			case 10:
+				if open[i] = !open[i]; open[i] {
+					ws[i].show(t, "again")
+				} else {
+					ws[i].r.Close()
+				}
+			case 11:
+				if items := d.windowItems(id); open[i] && len(items) > 1 {
+					items[1+rnd.Intn(len(items)-1)].Action()
+				}
+			}
+			for _, id := range randomIDs {
+				holders := 0
+				for j, w := range ws {
+					d := w.d
+					n := d.m.group(id)
+					if d.panels[id] == nil {
+						if n != nil || d.m.known[id] {
+							t.Fatalf("seed %d: %s still in the model of %d after %v", seed, id, j, log)
+						}
+						if open[j] && d.own[id] != nil && d.lentTo(id) == nil {
+							t.Fatalf("seed %d: %s lost to its home %d after %v", seed, id, j, log)
+						}
+						continue
+					}
+					holders++
+					if (n == nil) != d.m.closed[id] {
+						t.Fatalf("seed %d: %s in %d neither open nor closed after %v", seed, id, j, log)
+					}
+					if n != nil && n.float == nil && n.sel == id && open[j] && fields[id].Root() != w.r {
+						t.Fatalf("seed %d: %s in %d not shown after %v", seed, id, j, log)
+					}
+				}
+				if holders != 1 {
+					t.Fatalf("seed %d: %s in %d docks after %v", seed, id, holders, log)
+				}
+			}
+		}
+	}
+}
+
+// Any arrangement of the linked docks comes back whole from their saved
+// layouts, in any order, with the docks made first or one at a time.
+func TestLinkedRandomRestore(t *testing.T) {
+	for seed := range int64(300) {
+		rnd := rand.New(rand.NewSource(seed))
+		dock := func(g *Group, i int) *Dock {
+			return newLinked(t, g, randomLinked[i].root, randomLinked[i].ids...).d
+		}
+		g := &Group{}
+		docks := []*Dock{dock(g, 0), dock(g, 1), dock(g, 2)}
+		for range 12 {
+			d := docks[rnd.Intn(len(docks))]
+			id, next := randomIDs[rnd.Intn(len(randomIDs))], randomIDs[rnd.Intn(len(randomIDs))]
+			switch rnd.Intn(6) {
+			case 0:
+				d.Close(id)
+			case 1:
+				d.Show(id)
+			case 2:
+				d.Move(id, "", Start+Side(rnd.Intn(4)))
+			default:
+				d.Move(id, next, Side(rnd.Intn(5)))
+			}
+		}
+		fresh := make([]*Dock, len(docks))
+		g = &Group{}
+		lazy := rnd.Intn(2) == 0
+		for i := range fresh {
+			if !lazy {
+				fresh[i] = dock(g, i)
+			}
+		}
+		order := rnd.Perm(len(docks))
+		for _, i := range order {
+			if lazy {
+				fresh[i] = dock(g, i)
+			}
+			if err := fresh[i].SetLayout(docks[i].Layout()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range fresh {
+			got, want := fresh[i].Layout(), docks[i].Layout()
+			slices.Sort(got.Closed)
+			slices.Sort(want.Closed)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("seed %d, order %v, made one at a time %t: dock %d is %+v, want %+v", seed, order, lazy, i, got, want)
+			}
+		}
 	}
 }

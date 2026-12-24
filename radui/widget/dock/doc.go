@@ -68,9 +68,14 @@
 // Each Dock's Layout names only the panels it holds: save them all, from
 // OnChange, which every Dock a change touched calls. At the next start,
 // SetLayout brings each panel a Layout names to that Dock, whichever
-// window is restored first. When a window closes, the panels it has on
-// loan go back home; those it lent stay where they are. ResetLayout calls
-// a Dock's own panels back.
+// window is restored first. A panel's home is the Dock whose New it was
+// given to; when a window closes, the panels it has on loan go back home,
+// and those it lent stay where they are. ResetLayout calls a Dock's own
+// panels home. If the app ends with its main window, call App.Quit from
+// that window's OnClose, so that the windows closing one by one do not
+// send the panels home before the next start:
+//
+//	r.OnClose = func() bool { r.App().Quit(); return true }
 //
 // Docks of different Groups, or of none, take nothing from each other. A
 // Dock refuses a panel whose ID it already has, so two windows of the

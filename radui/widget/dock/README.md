@@ -44,7 +44,11 @@ main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: sh
 tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
 ```
 
-Each Dock's Layout names only the panels it holds: save them all, from OnChange, which every Dock a change touched calls. At the next start, SetLayout brings each panel a Layout names to that Dock, whichever window is restored first. When a window closes, the panels it has on loan go back home; those it lent stay where they are. ResetLayout calls a Dock's own panels back.
+Each Dock's Layout names only the panels it holds: save them all, from OnChange, which every Dock a change touched calls. At the next start, SetLayout brings each panel a Layout names to that Dock, whichever window is restored first. A panel's home is the Dock whose New it was given to; when a window closes, the panels it has on loan go back home, and those it lent stay where they are. ResetLayout calls a Dock's own panels home. If the app ends with its main window, call App.Quit from that window's OnClose, so that the windows closing one by one do not send the panels home before the next start:
+
+```
+r.OnClose = func() bool { r.App().Quit(); return true }
+```
 
 Docks of different Groups, or of none, take nothing from each other. A Dock refuses a panel whose ID it already has, so two windows of the same kind can each keep a panel "outline".
 
@@ -422,7 +426,7 @@ func (d *Dock) SetLayout(l Layout) error
 
 SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels, a floating group with splits), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
 
-With Options.Group, a linked Dock's panel that l names moves here, and a panel on loan that l does not name goes back to its Dock; a panel of this Dock's own that a linked Dock holds stays there. So the windows of an app, each restoring its Dock's Layout, put every panel back in any order. A panel l names that no linked Dock has yet is taken when one that has it joins, unless this Dock has changed by then.
+With Options.Group, a panel that l names and a linked Dock holds moves here, and a panel on loan here that l does not name goes back to its home. A panel of this Dock's own that is on loan and that l does not name stays where it is. So the windows of an app, each restoring its Dock's Layout, put every panel back in any order. A panel l names that no linked Dock has yet is taken when one that has it joins, unless this Dock has changed by then.
 
 <a name="Dock.SetTitle"></a>
 ### func (\*Dock) SetTitle
@@ -475,9 +479,11 @@ type Float struct {
 
 Group links the Docks of an app's windows, so that the user can move panels between them: by dragging a tab or a group's grip from one Dock onto another, or with "Move to \<window title\>" in a group's menu. Give the same \*Group to New (Options.Group) for each Dock to link; docks of different groups, or of none, refuse each other's panels. The zero value is ready to use. Like a Dock it is for the UI goroutine only.
 
-A Dock takes a linked Dock's panel only if it has no panel of its own or on loan with the same ID, so windows of the same kind, each with a panel "outline", keep theirs. A \*Panel given to New of two linked Docks (a window made again, say) is in one of them: the one that holds it keeps it.
+A panel's home is the Dock whose New it was given to (the last one, if several); in another Dock it is on loan. It goes back home, to the place it left, when the window of the Dock that has it closes. The home Dock's own window may close: the panels it lent stay where the user put them. Dock.ResetLayout also calls a Dock's own panels home and sends back those on loan to it.
 
-When a Dock's window closes, the panels it has on loan go back to their Docks, where they were when they left; the panels it lent stay where the user put them. Nothing moves when the app quits (widget.App.Quit), so the layouts saved then keep every panel in place.
+Nothing moves once widget.App.Quit was called, so the layouts saved then keep every panel in place. An app that ends when its main window closes should call Quit from that window's OnClose: otherwise the windows close one by one, and each sends its borrowed panels home first.
+
+A Dock takes a linked Dock's panel only if it has no panel of its own or on loan with the same ID, so windows of the same kind, each with a panel "outline", keep theirs.
 
 Experimental: new in 0.6.
 
@@ -597,6 +603,7 @@ type Panel struct {
     // OnClose, if set, is called when the user closes the panel; false
     // keeps it open. Dock.Close does not call it.
     OnClose func() bool
+    // contains filtered or unexported fields
 }
 ```
 

@@ -2,6 +2,7 @@ package dock
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -21,20 +22,26 @@ import (
 // different groups, or of none, refuse each other's panels. The zero
 // value is ready to use. Like a Dock it is for the UI goroutine only.
 //
+// A panel's home is the Dock whose New it was given to (the last one, if
+// several); in another Dock it is on loan. It goes back home, to the place
+// it left, when the window of the Dock that has it closes. The home Dock's
+// own window may close: the panels it lent stay where the user put them.
+// Dock.ResetLayout also calls a Dock's own panels home and sends back
+// those on loan to it.
+//
+// Nothing moves once widget.App.Quit was called, so the layouts saved then
+// keep every panel in place. An app that ends when its main window closes
+// should call Quit from that window's OnClose: otherwise the windows close
+// one by one, and each sends its borrowed panels home first.
+//
 // A Dock takes a linked Dock's panel only if it has no panel of its own
 // or on loan with the same ID, so windows of the same kind, each with a
-// panel "outline", keep theirs. A *Panel given to New of two linked
-// Docks (a window made again, say) is in one of them: the one that holds
-// it keeps it.
-//
-// When a Dock's window closes, the panels it has on loan go back to
-// their Docks, where they were when they left; the panels it lent stay
-// where the user put them. Nothing moves when the app quits
-// (widget.App.Quit), so the layouts saved then keep every panel in place.
+// panel "outline", keep theirs.
 //
 // Experimental: new in 0.6.
 type Group struct {
 	docks []*Dock // the members, in the order they joined
+	moves int     // counts takeOut's, for handOver.seq
 }
 
 // windowTitle returns the title of r's window, and whether the user can
@@ -65,6 +72,7 @@ type handOver struct {
 	p       *Panel
 	at      place // where it was
 	closed  bool  // it was closed there
+	seq     int   // larger for one that left later
 	lastWin *widget.SavedWindow
 }
 
@@ -72,40 +80,93 @@ func (g *Group) member(d *Dock) bool { return slices.Contains(g.docks, d) }
 
 // holder returns the member that holds p, or nil.
 func (g *Group) holder(p *Panel) *Dock {
-	for _, d := range g.docks {
-		if d.panels[p.ID] == p {
-			return d
-		}
+	if o := g.lastHolder(p); o != nil && g.member(o) {
+		return o
 	}
 	return nil
 }
 
-// homeOf returns the member New gave p to, or nil.
+// lastHolder returns the Dock given g that holds p, a member or one whose
+// window closed, or nil.
+func (g *Group) lastHolder(p *Panel) *Dock {
+	if o := p.in; o != nil && o.group == g && o.panels[p.ID] == p {
+		return o
+	}
+	return nil
+}
+
+// homeOf returns the member New gave p to last, or nil.
 func (g *Group) homeOf(p *Panel) *Dock {
-	for _, d := range g.docks {
-		if d.own[p.ID] == p {
-			return d
-		}
+	if h := p.home; h != nil && h.own[p.ID] == p && g.member(h) {
+		return h
 	}
 	return nil
 }
 
-// join adds d, and gives the docks whose last SetLayout named panels
-// that were nowhere yet the chance to take them now.
+// onLoan reports whether a member that is not p's home holds p.
+func (g *Group) onLoan(p *Panel) bool {
+	o := g.holder(p)
+	return o != nil && o.own[p.ID] != p
+}
+
+// claim makes d, which New is making of panels ps, their home, and takes
+// from the Docks that had them those d holds: an app may make a window's
+// Dock again from the same Panels.
+func (d *Dock) claim(ps []*Panel) {
+	from := map[*Dock][]string{}
+	var had []*Dock
+	for _, p := range ps {
+		if d.panels[p.ID] != nil {
+			if o := d.group.lastHolder(p); o != nil {
+				if from[o] == nil {
+					had = append(had, o)
+				}
+				from[o] = append(from[o], p.ID)
+			}
+			p.in = d
+		}
+	}
+	for _, o := range had {
+		o.wanted = nil
+		o.takeOut(from[o])
+	}
+	for _, p := range ps {
+		if h := p.home; h != nil && h.group == d.group && h.own[p.ID] == p {
+			delete(h.own, p.ID)
+			delete(h.lent, p.ID)
+		}
+		p.home = d
+	}
+	for _, o := range had {
+		o.rebuild()
+	}
+}
+
+// join adds d, takes back its own panels left in a Dock whose window has
+// closed, and gives the docks whose last SetLayout named panels that were
+// nowhere yet the chance to take them now.
 func (g *Group) join(d *Dock) {
 	if g.member(d) {
 		return
 	}
-	// A panel made again elsewhere while d was away stays there.
-	var dup []string
-	for _, p := range d.order {
-		if g.holder(p) != nil {
-			dup = append(dup, p.ID)
-		}
-	}
 	g.docks = append(g.docks, d)
-	if len(dup) > 0 {
-		d.takeOut(dup)
+	left := map[*Dock][]string{}
+	var from []*Dock
+	for _, id := range slices.Sorted(maps.Keys(d.own)) {
+		o := g.lastHolder(d.own[id])
+		if o == nil || o == d || g.member(o) {
+			continue
+		}
+		if left[o] == nil {
+			from = append(from, o)
+		}
+		left[o] = append(left[o], id)
+	}
+	for _, o := range from {
+		d.putBack(o.takeOut(left[o]))
+		o.rebuild()
+	}
+	if len(from) > 0 {
 		d.rebuild()
 	}
 	for _, o := range slices.Clone(g.docks) {
@@ -139,10 +200,11 @@ func (d *Dock) lentTo(id string) *Dock {
 // list and returns them with where each was. The caller rebuilds d.
 func (d *Dock) takeOut(ids []string) []handOver {
 	d.syncSizes()
+	d.group.moves++
 	out := make([]handOver, len(ids))
 	var open []string
 	for i, id := range ids {
-		out[i] = handOver{p: d.panels[id], closed: d.m.closed[id]}
+		out[i] = handOver{p: d.panels[id], closed: d.m.closed[id], seq: d.group.moves}
 		if g := d.m.group(id); g != nil {
 			open = append(open, id)
 			if g.float != nil && len(g.panels) == 1 {
@@ -184,6 +246,8 @@ func (m *model) forget(id string) {
 // takeIn adds h's panel to d, in no group: the caller places it.
 func (d *Dock) takeIn(h handOver) {
 	id := h.p.ID
+	delete(d.lent, id) // when it is d's own, it is back
+	h.p.in = d
 	d.panels[id] = h.p
 	d.order = append(d.order, h.p)
 	d.m.ids = append(d.m.ids, id)
@@ -197,11 +261,14 @@ func (d *Dock) takeIn(h handOver) {
 // is d's own that comes back, and closed if it was closed where it was.
 // The caller rebuilds d.
 func (d *Dock) putBack(hs []handOver) {
+	// The last to leave comes back first: the place of one that left
+	// before names it, and its own was taken without that one.
+	hs = slices.Clone(hs)
+	slices.SortStableFunc(hs, func(a, b handOver) int { return d.lent[b.p.ID].seq - d.lent[a.p.ID].seq })
 	at := make([]place, len(hs))
 	for i, h := range hs {
 		if l, ok := d.lent[h.p.ID]; ok && d.own[h.p.ID] == h.p {
 			at[i] = l.at
-			delete(d.lent, h.p.ID)
 		}
 		d.takeIn(h)
 	}
@@ -290,7 +357,6 @@ func (d *Dock) bring(src *Dock, ids []string, sel string, t target) bool {
 	}
 	d.syncSizes()
 	for _, h := range src.takeOut(ids) {
-		delete(d.lent, h.p.ID) // it is back
 		d.takeIn(h)
 	}
 	d.m.drop(ids, sel, t)
@@ -469,7 +535,7 @@ func layoutIDs(l *Layout) []string {
 
 // setLinkedLayout is SetLayout for a Dock in a Group. Panels of linked
 // docks that l names move here, and panels on loan that it does not name
-// go back. A panel of d's own that a linked Dock holds stays there, so
+// go back. A panel of d's own that is lent and not named stays there, so
 // that the windows of an app can be restored in any order.
 func (d *Dock) setLinkedLayout(l Layout) error {
 	if err := check(&l, d.lim); err != nil {
@@ -486,7 +552,7 @@ func (d *Dock) setLinkedLayout(l Layout) error {
 			continue
 		}
 		named[id] = true
-		if d.panels[id] != nil || d.own[id] != nil || !g.member(d) {
+		if d.panels[id] != nil || !g.member(d) {
 			continue
 		}
 		i := slices.IndexFunc(g.docks, func(o *Dock) bool {
@@ -508,6 +574,13 @@ func (d *Dock) setLinkedLayout(l Layout) error {
 	for _, src := range sources {
 		for _, h := range src.takeOut(from[src]) {
 			d.takeIn(h)
+		}
+		if src.wanted != nil {
+			// Not to be taken back when src's layout is applied again.
+			names := layoutIDs(src.wanted)
+			if slices.ContainsFunc(from[src], func(id string) bool { return slices.Contains(names, id) }) {
+				src.wanted = nil
+			}
 		}
 	}
 	if g.member(d) {
@@ -590,7 +663,6 @@ func (d *Dock) resetLinked() {
 			also(h)
 		}
 	}
-	clear(d.lent)
 	def := cloneLayout(d.def)
 	if err := d.m.apply(&def, d.lim); err != nil {
 		return

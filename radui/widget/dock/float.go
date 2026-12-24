@@ -683,7 +683,7 @@ func (b *floatBox) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction)
 	it := dr.Items.(*dragItems)
 	d, n := b.d, b.fv.f.group
 	title := ""
-	if p := d.panels[it.sel]; p != nil {
+	if p := it.d.panels[it.sel]; p != nil {
 		title = p.Title
 	}
 	msg := fmt.Sprintf(d.str("%s moved"), title)

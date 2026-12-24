@@ -91,9 +91,8 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		}
 		return true
 	})
-	// A dock left with nothing to show, which only a linked Dock's panels
-	// can be dropped on, takes them anywhere.
-	if d.tree == nil {
+	// A linked dock left with nothing to show takes panels anywhere.
+	if d.tree == nil && d.group != nil {
 		return zone{target{side: End}, gfx.Rect{W: b.W, H: b.H}}, true
 	}
 	// A tab strip, even along the dock's edge.

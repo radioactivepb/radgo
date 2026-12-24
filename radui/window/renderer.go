@@ -14,8 +14,18 @@ import (
 //
 // Experimental: new in 0.5.
 type Renderer interface {
-	WindowRenderer() *render.Renderer
+	WindowRenderer() *render.Renderer // nil for the CPU renderer
 }
+
+// CPURenderer returns a Renderer that stands for the CPU renderer, for a
+// window that has an Owner and shall not use the owner's Renderer.
+//
+// Experimental: new in 0.5.
+func CPURenderer() Renderer { return cpuRenderer{} }
+
+type cpuRenderer struct{}
+
+func (cpuRenderer) WindowRenderer() *render.Renderer { return nil }
 
 // FrameCanvas is what Window.BeginFrame returns to draw a frame on.
 //
@@ -45,8 +55,8 @@ type RendererInfo struct {
 	// Card is the name of the graphics card, once it is known.
 	Card string
 	// Err says why the window's Renderer doesn't draw it. It is nil when it
-	// does, when it hasn't been asked yet or is still being readied, and
-	// for a window without a Renderer.
+	// does, while it is being readied, and for a window without a Renderer.
+	// It is ErrNoBeginFrame if the app doesn't ask for canvases.
 	Err error
 }
 
@@ -85,5 +95,11 @@ func (w *Window) RendererInfo() RendererInfo {
 	}
 	return RendererInfo{Err: errNoRenderer}
 }
+
+// ErrNoBeginFrame is RendererInfo's error for a window whose app draws on
+// Framebuffer and doesn't call BeginFrame.
+//
+// Experimental: new in 0.5.
+var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
 
 var errNoRenderer = errors.New("window: only windows on Wayland can have a Renderer")

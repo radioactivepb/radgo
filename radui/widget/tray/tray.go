@@ -389,8 +389,8 @@ func (t *Tray) convert(items []*widget.MenuItem) []*systray.MenuItem {
 		if sub := t.convert(it.Submenu); len(sub) > 0 {
 			m.Submenu = sub
 		} else {
-			item := it
-			m.OnClick = func() { t.r.Post(func() { t.click(item, check) }) }
+			item, label, action := it, it.Label, it.Action
+			m.OnClick = func() { t.r.Post(func() { t.click(item, label, action, check) }) }
 		}
 		out = append(out, m)
 	}
@@ -398,7 +398,11 @@ func (t *Tray) convert(items []*widget.MenuItem) []*systray.MenuItem {
 }
 
 // click runs item's Action on the UI goroutine and shows what changed.
-func (t *Tray) click(it *widget.MenuItem, check bool) {
+// shown and action are the item's label and Action when the menu that
+// was clicked was made. A click can come from a menu that has since been
+// replaced (#390): if the item now says something else, it is what the
+// user saw that runs.
+func (t *Tray) click(it *widget.MenuItem, shown string, action func(), check bool) {
 	if t.done {
 		return
 	}
@@ -408,8 +412,11 @@ func (t *Tray) click(it *widget.MenuItem, check bool) {
 		// item's state again even if the Action left it as it was.
 		t.force = true
 	}
-	if !it.Disabled && it.Action != nil {
-		it.Action()
+	if it.Label == shown {
+		action = it.Action // it may have been changed without a new menu
+	}
+	if !it.Disabled && action != nil {
+		action()
 	}
 	t.refresh()
 }

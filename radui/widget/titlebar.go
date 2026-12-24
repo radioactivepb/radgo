@@ -38,7 +38,9 @@ import (
 // right end, as Windows, KDE and GNOME's default layout with all three
 // buttons do; GNOME's own button-layout setting is not read. In a window
 // without a custom title bar, or a Root with no window, the bar is an
-// ordinary row without window buttons.
+// ordinary row without window buttons. It turns into one, and back, when
+// window.Options.PreferSystemTitleBar or window.Window.SetDecorations change
+// who draws the title bar.
 //
 // It is a Flex: Gap, Padding, Background and Justify work, and
 // SetChildren and Add keep the window buttons at the end. The close

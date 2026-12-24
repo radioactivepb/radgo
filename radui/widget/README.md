@@ -66,7 +66,7 @@ A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new s
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
 
-Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
+Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. With Num Lock off the keypad's keys are Home, the arrows, Delete and so on to every widget: a press nothing used under its own name (KeyKP7) is sent again as that key (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
@@ -428,6 +428,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*Chip) Text() string](<#Chip.Text>)
   - [func (c \*Chip) ThemeChanged()](<#Chip.ThemeChanged>)
 - [type Choice](<#Choice>)
+- [type ClipboardRequester](<#ClipboardRequester>)
 - [type Clipboarder](<#Clipboarder>)
 - [type CodeDecoration](<#CodeDecoration>)
 - [type CodeEditor](<#CodeEditor>)
@@ -841,6 +842,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Interceptor](<#Interceptor>)
 - [type Justify](<#Justify>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e \*KeyEvent) NavKey() window.Key](<#KeyEvent.NavKey>)
   - [func (e \*KeyEvent) Shortcut(mods window.Mods, key window.Key) bool](<#KeyEvent.Shortcut>)
 - [type Keymap](<#Keymap>)
   - [func NewKeymap(actions ...\*Action) \*Keymap](<#NewKeymap>)
@@ -1164,6 +1166,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
   - [func (r \*Root) ReducedMotion() bool](<#Root.ReducedMotion>)
   - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
+  - [func (r \*Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())](<#Root.RequestClipboard>)
   - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
@@ -6075,6 +6078,22 @@ type Choice[T comparable] struct {
 }
 ```
 
+<a name="ClipboardRequester"></a>
+## type ClipboardRequester
+
+ClipboardRequester is implemented by hosts that read the clipboard in the background, as window.Window does: the answer to RequestClipboard comes as a window.ClipboardEvent with the returned id, through Root.Handle.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardRequester interface {
+    // RequestClipboard starts a read and returns its id.
+    RequestClipboard(window.ClipboardRequest) int
+    // CancelClipboard ends the read with that id.
+    CancelClipboard(id int)
+}
+```
+
 <a name="Clipboarder"></a>
 ## type Clipboarder
 
@@ -6686,7 +6705,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -9996,7 +10015,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10324,7 +10343,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -10546,8 +10565,12 @@ const (
     Regular FontStyle = iota
     Bold
     Mono
-    Italic     // the regular family's italic, or upright where it has none
-    BoldItalic // the bold family's italic, or bold
+    // Italic and BoldItalic are the regular and bold families' italics. A
+    // NewTheme slants the upright letters where the system's family has
+    // none (text.Font.SyntheticSlant); a theme of NewThemeFonts, which is
+    // given no italic fonts, draws them upright.
+    Italic
+    BoldItalic
 )
 ```
 
@@ -12140,7 +12163,7 @@ const (
 <a name="KeyEvent"></a>
 ## type KeyEvent
 
-KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it.
+KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it. A keypad press that navigates (NavKey) and that nothing used is sent a second time, with the navigation key.
 
 ```go
 type KeyEvent struct {
@@ -12154,8 +12177,24 @@ type KeyEvent struct {
     Pressed bool
     Repeat  bool
     Mods    window.Mods
+    // Layout is what the key means on the active layout beyond Key, as in
+    // window.KeyEvent.
+    //
+    // Experimental: new in 0.6.
+    Layout window.KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (\*KeyEvent) NavKey
+
+```go
+func (e *KeyEvent) NavKey() window.Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Shortcut"></a>
 ### func (\*KeyEvent) Shortcut
@@ -12575,7 +12614,7 @@ type LazyStyler interface {
 <a name="List"></a>
 ## type List
 
-List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled).
+List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled). Set Text also with Row: type\-ahead goes by it, and on macOS VoiceOver names a row by it that is out of view, which it otherwise calls by its number.
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
@@ -12764,7 +12803,7 @@ func main() {
 func (l *List) Access(c *AccessContext)
 ```
 
-Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets.
+Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets, on macOS each in a virtual list item.
 
 <a name="List.AccessRequest"></a>
 ### func (\*List) AccessRequest
@@ -14874,6 +14913,15 @@ type PointerEvent struct {
     Clicks  int       // 1 for a single click, 2 for a double click, ... (PointerDown and PointerUp)
     Scroll  gfx.Point // lines to scroll, positive right and down (PointerScroll)
     Precise bool      // Scroll came from a touchpad or other smooth source
+    // Time and Momentum are those of the window.ScrollEvent behind a
+    // PointerScroll or PointerScrollEnd: Time is when it happened, only
+    // good for differences and zero where unknown, as for the pans of a
+    // touchscreen; Momentum says that the system scrolls on by itself
+    // after the fingers left. Zero for other kinds.
+    //
+    // Experimental: new in 0.6.
+    Time     time.Duration
+    Momentum bool
 }
 ```
 
@@ -14897,6 +14945,15 @@ const (
     PointerUp                        // a button went up
     PointerScroll                    // wheel or touchpad scroll; see Scroll
     PointerCancel                    // a capture ended without a release (the widget was removed)
+    // PointerScrollEnd says that fingers left the touchpad: a widget that
+    // scrolls on by itself (kinetic scrolling) starts then, unless
+    // Momentum is set. It has no Scroll, and widgets that do not scroll
+    // on ignore it. It goes to the widget that took the scroll and, if
+    // that one does not use it, up through its parents. Where it comes is
+    // as for window.ScrollEvent's End: never for a wheel, nor on Windows.
+    //
+    // Experimental: new in 0.6.
+    PointerScrollEnd
 )
 ```
 
@@ -15926,6 +15983,14 @@ type Root struct {
     // actions registered with AddActions, then Tab moves focus, the
     // Menu key and Shift+F10 open the focused widget's context menu,
     // Escape dismisses a layer).
+    //
+    // A keypad key keeps its own Key (KeyKP7) here and in every widget
+    // and shortcut first. When none of them used a press that navigates
+    // (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+    // with the navigation key: to the focused widget and its ancestors,
+    // then OnKey and the shortcuts. So OnKey can see one press twice, and
+    // widgets get the release under both names too. macOS's keypad has no
+    // Num Lock, so there this never happens.
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.
@@ -16605,6 +16670,19 @@ func (r *Root) RemoveActions(actions ...*Action)
 ```
 
 RemoveActions takes actions out of the Root's registered actions.
+
+<a name="Root.RequestClipboard"></a>
+### func (\*Root) RequestClipboard
+
+```go
+func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())
+```
+
+RequestClipboard reads the clipboard without making the window wait for the program that owns it (window.Window.RequestClipboard), and calls done with the answer on the UI goroutine. cancel ends the read, after which done is not called; it does nothing once done was called.
+
+When the host is not a ClipboardRequester, the clipboard is read as ClipboardData and PrimarySelection do, and done is called before RequestClipboard returns.
+
+Experimental: new in 0.6.
 
 <a name="Root.ResetZoom"></a>
 ### func (\*Root) ResetZoom
@@ -23241,7 +23319,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorations change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

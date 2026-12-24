@@ -387,6 +387,10 @@ func (c *Canvas) Translate(x, y float64)    { c.Concat(gfx.Translate(x, y)) }
 func (c *Canvas) Scale(sx, sy float64)      { c.Concat(gfx.Scale(sx, sy)) }
 func (c *Canvas) Rotate(rad float64)        { c.Concat(gfx.Rotate(rad)) }
 
+// Clip returns the bounds of the clip in device pixels, as for a Surface.
+// Widgets that draw many cells leave out those outside of it.
+func (c *Canvas) Clip() image.Rectangle { return c.st.clip }
+
 func (c *Canvas) ResetClip() { c.st.clip, c.st.path = c.target().box, nil }
 
 func (c *Canvas) ClipRect(r gfx.Rect) {

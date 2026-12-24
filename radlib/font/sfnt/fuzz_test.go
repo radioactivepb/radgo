@@ -72,7 +72,11 @@ func fuzzBase(f *testing.F, table string, base map[string][]byte) {
 // hold for any input: no panic, glyphs from GlyphIndex exist, outlines
 // are finite and small, and no glyph takes long.
 func checkFont(t *testing.T, b []byte) {
-	ReadInfo(bytes.NewReader(b), 0)
+	if info, _, err := ReadInfo(bytes.NewReader(b), 0); err == nil && (info.MaxWeight != 0 || info.MinWeight != 0) {
+		if w := info.Style.Weight; !info.Variable || info.MinWeight < 1 || info.MinWeight > w || w > info.MaxWeight || info.MaxWeight > 1000 {
+			t.Fatalf("weight %d with a range of %d to %d, variable %v", w, info.MinWeight, info.MaxWeight, info.Variable)
+		}
+	}
 	f, err := Parse(b)
 	if err != nil {
 		return

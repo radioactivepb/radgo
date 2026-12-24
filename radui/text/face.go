@@ -80,7 +80,8 @@ type Glyph struct {
 	Advance float64
 	Cluster int // byte offset in the source string of the character it shows
 	r       rune
-	dx      float64 // X minus the pen position: the shaper's offset (marks)
+	dx      float64 // X minus the pen position: the shaper's offset (marks), and lean
+	lean    float64 // part of dx that keeps a raised glyph in place in a slanted font
 }
 
 // Run is a shaped stretch of text in one direction. Glyphs are in visual
@@ -232,8 +233,17 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 		}
 		font := it.font.atSize(f.Size)
 		k, track := f.Size/font.upem, font.tracking(f.Size)
+		slant := font.SyntheticSlant()
 		for _, g := range shape.Shape(font.shapeFont(), runes, &opt) {
 			dx := float64(g.XOffset) * k
+			// The Renderer slants a glyph about its own origin, so one
+			// that the shaper raised (a mark over its letter) is moved
+			// along the slant to stay where the letter is.
+			lean := 0.0
+			if slant != 0 && g.YOffset != 0 {
+				lean = slant * float64(g.YOffset) * k
+				dx += lean
+			}
 			adv := float64(g.XAdvance) * k
 			if g.XAdvance != 0 { // not a mark
 				adv += track * k
@@ -243,7 +253,7 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 			}
 			run.Glyphs = append(run.Glyphs, Glyph{
 				Font: font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
-				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
+				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx, lean: lean,
 			})
 			x += adv
 		}

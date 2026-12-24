@@ -249,6 +249,7 @@ const (
 	IDC_NO          = 32648
 	IDC_HAND        = 32649
 	IDC_APPSTARTING = 32650
+	IDC_HELP        = 32651
 
 	IDI_APPLICATION = 32512
 )
@@ -327,6 +328,11 @@ const (
 	VK_PROCESSKEY = 0xE5
 	VK_PACKET     = 0xE7
 )
+
+// TOUNICODE_KEEP_STATE is ToUnicodeEx's flag that leaves the keyboard
+// state unchanged (Windows 10, version 1607, and later). The Windows
+// headers give it no name.
+const TOUNICODE_KEEP_STATE = 0x4
 
 // MapVirtualKey map types.
 const (

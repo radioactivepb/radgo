@@ -4,7 +4,9 @@ package a11y_test
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -671,6 +673,174 @@ func TestTableCellsE2E(t *testing.T) {
 			t.Errorf("a step in a table of 100,000 rows takes %v", d)
 		} else {
 			t.Logf("a step in a table of 100,000 rows takes %v", d)
+		}
+		ad.Remove(1)
+	})
+}
+
+// TestListRowsE2E checks a list a part of whose rows is in the tree, as an
+// assistive technology sees it from outside: a table with a place for every
+// row, each with a cell, with the row's widgets in it or a text; and that
+// a row keeps its cell when its widgets come and go (#272).
+func TestListRowsE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		o := observe(t, "AXFocusedUIElementChanged")
+		if o == nil {
+			return
+		}
+		defer o.close()
+
+		// Rows 41 to 43 of 500, of which those from first on and before last
+		// are in view, with a button each. The buttons are recycled.
+		// Row 41 is a section's header.
+		tree := func(first, last, total int) *a11y.Tree {
+			nodes := map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2}},
+				2: {ID: 2, Role: a11y.RoleList, Name: "Tasks", Bounds: gfx.Rect{W: 200, H: 60}},
+			}
+			for i := 41; i <= 43 && i <= total; i++ {
+				id := uint64(i * 10)
+				b := gfx.Rect{Y: float64(20 * (i - 41)), W: 200, H: 20}
+				n := &a11y.Node{ID: id, Role: a11y.RoleListItem, Name: fmt.Sprint("Task ", i), Row: i, Rows: total, Bounds: b, Actions: []a11y.Action{a11y.Click}}
+				if i == 41 {
+					n.Role, n.Level, n.Actions = a11y.RoleHeading, 2, nil
+				} else if i >= first && i < last {
+					k := uint64(1000 + i%2)
+					n.Children = []uint64{k}
+					nodes[k] = &a11y.Node{ID: k, Role: a11y.RoleButton, Name: fmt.Sprint("Edit ", i), Bounds: gfx.Rect{X: 100, Y: b.Y, W: 100, H: 20}, Actions: []a11y.Action{a11y.Click}}
+				} else {
+					n.States = a11y.Offscreen
+				}
+				nodes[id] = n
+				nodes[2].Children = append(nodes[2].Children, id)
+			}
+			return &a11y.Tree{Root: 1, Nodes: nodes}
+		}
+		at := func(a darwin.ID, i int) darwin.ID {
+			if uint64(i) >= a.SendUint("count") {
+				return 0
+			}
+			return a.Send("objectAtIndex:", i)
+		}
+		// step shows a tree, checks what rows 41 to 43 have in their cells
+		// and returns the list.
+		step := func(what string, tr *a11y.Tree, want ...string) darwin.ID {
+			t.Helper()
+			ad.Update(1, tr)
+			pump(app, 50*time.Millisecond)
+			list := at(axAttr(at(axAttr(o.app, "AXWindows"), 0), "AXChildren"), 0)
+			rows := axAttr(list, "AXRows")
+			var got []string
+			for i := 40; i < 43; i++ {
+				row := at(rows, i)
+				cells := axAttr(row, "AXChildren")
+				in := axAttr(at(cells, 0), "AXChildren")
+				kid := at(in, 0)
+				s := axAttr(kid, "AXDescription").GoString()
+				if v := axAttr(kid, "AXValue"); s == "" && v.SendBool("isKindOfClass:", darwin.Class("NSString")) {
+					s = v.GoString()
+				}
+				got = append(got, fmt.Sprint(axAttr(at(cells, 0), "AXRole").GoString(), " ", axAttr(kid, "AXRole").GoString(), " ", s))
+				if x, n := axAttr(row, "AXIndex").SendUint("integerValue"), cells.SendUint("count"); x != uint64(i) || n != 1 {
+					t.Errorf("%s: row %d has index %d and %d cells", what, i, x, n)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: rows %q, want %q", what, got, want)
+			}
+			return list
+		}
+		list := step("two in view", tree(41, 43, 500),
+			"AXCell AXHeading Task 41", "AXCell AXButton Edit 42", "AXCell AXStaticText Task 43")
+		called := darwin.ID(ffi.Call(darwin.Func("NSAccessibilityRoleDescription"), uintptr(darwin.String("AXList")), 0)).GoString()
+		if r, d, n := axAttr(list, "AXRole").GoString(), axAttr(list, "AXRoleDescription").GoString(), axAttr(list, "AXRows").SendUint("count"); r != "AXTable" || d != called || n != 500 {
+			t.Errorf("the list is %q, %q, with %d rows; want an AXTable, %q, with 500", r, d, n, called)
+		}
+		t.Logf("list:\n%s\nrow:\n%s", axDump(list), axDump(at(axAttr(list, "AXRows"), 41)))
+
+		// The client keeps what its cursor is on.
+		row := at(axAttr(list, "AXRows"), 42)
+		cell := at(axAttr(row, "AXChildren"), 0)
+		text := at(axAttr(cell, "AXChildren"), 0)
+		for _, c := range []struct {
+			e    darwin.ID
+			act  string
+			want a11y.Request
+		}{
+			{cell, "AXScrollToVisible", a11y.Request{Window: 1, Node: 430, Kind: a11y.ScrollIntoView}},
+			{text, "AXScrollToVisible", a11y.Request{Window: 1, Node: 430, Kind: a11y.ScrollIntoView}},
+			{text, "AXPress", a11y.Request{Window: 1, Node: 430, Kind: a11y.DoAction, Action: a11y.Click}},
+		} {
+			reqs = nil
+			if err := int32(ffi.Call(darwin.Func("AXUIElementPerformAction"), uintptr(c.e), uintptr(darwin.String(c.act)))); err != 0 {
+				t.Errorf("%s: error %d", c.act, err)
+			}
+			pump(app, 50*time.Millisecond)
+			if len(reqs) != 1 || reqs[0] != c.want {
+				t.Errorf("%s: requests %+v, want %+v", c.act, reqs, c.want)
+			}
+		}
+		same := func(what string) {
+			t.Helper()
+			now := at(axAttr(row, "AXChildren"), 0)
+			if now == 0 || ffi.Call(darwin.Func("CFEqual"), uintptr(now), uintptr(cell))&0xff == 0 {
+				t.Errorf("%s: the row has another cell", what)
+			}
+		}
+		step("scrolled down", tree(43, 44, 500),
+			"AXCell AXHeading Task 41", "AXCell AXStaticText Task 42", "AXCell AXButton Edit 43")
+		same("scrolled down")
+		step("all in view", tree(41, 44, 500),
+			"AXCell AXHeading Task 41", "AXCell AXButton Edit 42", "AXCell AXButton Edit 43")
+		step("back up", tree(41, 43, 500),
+			"AXCell AXHeading Task 41", "AXCell AXButton Edit 42", "AXCell AXStaticText Task 43")
+		same("back up")
+
+		// Emptied, it is a list, and what is kept of its rows leads nowhere.
+		for range 20 {
+			ad.Update(1, tree(41, 43, 0))
+			pump(app, 10*time.Millisecond)
+			for _, e := range []darwin.ID{row, cell, text} {
+				for _, name := range []string{"AXParent", "AXWindow", "AXPosition", "AXChildren", "AXSelected"} {
+					axAttr(e, name)
+				}
+			}
+			if r := axAttr(at(axAttr(at(axAttr(o.app, "AXWindows"), 0), "AXChildren"), 0), "AXRole").GoString(); r != "AXList" {
+				t.Errorf("an empty list is %q", r)
+			}
+			list = step("filled again", tree(41, 44, 500),
+				"AXCell AXHeading Task 41", "AXCell AXButton Edit 42", "AXCell AXButton Edit 43")
+			row = at(axAttr(list, "AXRows"), 42)
+			cell = at(axAttr(row, "AXChildren"), 0)
+			text = at(axAttr(cell, "AXChildren"), 0)
 		}
 		ad.Remove(1)
 	})

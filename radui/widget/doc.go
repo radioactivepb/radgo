@@ -122,7 +122,10 @@
 // on the top layer that takes the keyboard, and goes no further down
 // than a modal layer. The Menu key and Shift+F10 open the context menu
 // (Base.ContextMenu) of the focused widget or its nearest ancestor that
-// has one, at the caret in a text widget. Hiding or disabling the focused widget, or a
+// has one, at the caret in a text widget. With Num Lock off the keypad's
+// keys are Home, the arrows, Delete and so on to every widget: a press
+// nothing used under its own name (KeyKP7) is sent again as that key
+// (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a
 // container around it, moves the focus to the nearest ancestor that
 // can take it (a Tabs whose page was hidden), or clears it.
 //

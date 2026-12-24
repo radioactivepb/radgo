@@ -818,17 +818,26 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 }
 
 // cutLoses reports whether cutting l to k cells loses something of it: all
-// counts but the blanks reflower.line drops at the end of a line.
+// counts but the blanks reflower.line drops at the end of a line, and plain
+// ones where it goes on in the next row. Those can be what reflower.keep
+// padded the row with, and would end up inside a word.
 func cutLoses(l []Cell, k int) bool {
 	end := len(l)
-	if end > 0 && isSpacer(l[end-1]) {
-		end--
-	} else if end > 0 && !l[end-1].Wrapped {
-		fill := blank(Style{})
-		if isFill(l[end-1]) {
-			fill = l[end-1]
-		}
-		for end > k && l[end-1] == fill {
+	if end == 0 {
+		return false
+	}
+	last := l[end-1]
+	if isSpacer(last) {
+		return end-1 > k
+	}
+	wrapped := last.Wrapped
+	last.Wrapped = false
+	fill := blank(Style{})
+	if !wrapped && isFill(last) {
+		fill = last
+	}
+	if last == fill {
+		for end--; end > k && l[end-1] == fill; {
 			end--
 		}
 	}

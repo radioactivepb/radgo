@@ -298,9 +298,25 @@ func (d *Drag) fill(mime string, data []byte) {
 // app while the pointer is in the window (see Drag). The widget that
 // had the press gets a PointerCancel. It reports whether the drag began:
 // false with no button held or a drag already running.
+//
+// A drag that left the window and was let go is over when the next one
+// begins, even if the program it was dropped on has not said what it did
+// with it (Wayland sets no time limit for that): its OnEnd gets DragNone,
+// so a source that moves keeps its data.
 func (r *Root) BeginDrag(d *Drag) bool {
-	if d == nil || r.drag != nil || r.buttons == 0 {
+	if d == nil || r.buttons == 0 {
 		return false
+	}
+	if old := r.drag; old != nil {
+		// While the desktop runs a drag it sends the window no presses, so
+		// with a button held here the old one has been let go.
+		if !old.out || old == d {
+			return false
+		}
+		r.abandonDrag()
+		if r.drag != nil || r.buttons == 0 { // OnEnd began one, or closed the window
+			return false
+		}
 	}
 	dragSession.Lock()
 	dragSession.next++
@@ -422,9 +438,22 @@ func (r *Root) dragOut() {
 		d.noOut = true
 		return
 	}
+	r.handed = append(r.handed, d)
 	r.damageDragImage(d)
 	d.out = true
 	r.buttons = 0
+}
+
+// abandonDrag ends the Root's drag before the desktop has: OnEnd gets what
+// a drop in this process did, if one happened, and DragNone otherwise.
+func (r *Root) abandonDrag() {
+	d := r.drag
+	act := window.DragNone
+	if d.dropped {
+		act = d.done
+	}
+	r.endDrag()
+	d.finish(act)
 }
 
 // dragRelease drops the drag running inside the window.
@@ -482,7 +511,7 @@ func (r *Root) endDragClosed() {
 	if r.over != nil && r.over.Source != nil && r.over.overOwn {
 		r.over.overOwn, r.over.leftAt = false, r.now() // a window under it closed
 	}
-	r.over = nil
+	r.over, r.handed = nil, nil
 	d := r.drag
 	if d == nil {
 		return
@@ -490,12 +519,7 @@ func (r *Root) endDragClosed() {
 	if !d.out {
 		r.setDragTarget(d, nil)
 	}
-	act := window.DragNone
-	if d.dropped {
-		act = d.done
-	}
-	r.endDrag()
-	d.finish(act)
+	r.abandonDrag()
 }
 
 // leaveSlack is how soon after the drag left one of this process's
@@ -505,9 +529,20 @@ func (r *Root) endDragClosed() {
 const leaveSlack = 150 * time.Millisecond
 
 // dragEnded handles the desktop's end of a drag this Root handed out,
-// reporting whether the event was for it.
+// reporting whether the event was for one of BeginDrag. The event does not
+// say which drag it ends, but they end in the order they began (Dragger).
 func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	d := r.drag
+	if len(r.handed) > 0 {
+		h := r.handed[0]
+		r.handed = r.handed[1:]
+		if h == nil {
+			return false // of StartDrag, for Root.OnEvent
+		}
+		if h != d {
+			return true // abandoned before
+		}
+	}
 	if d == nil || !d.out {
 		return false
 	}

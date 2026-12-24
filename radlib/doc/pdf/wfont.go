@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"crypto/md5"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"sort"
@@ -63,8 +64,11 @@ type Font struct {
 	text    map[uint16]string // code to the text it stands for
 }
 
-// ErrNotEmbeddable is returned by LoadFont for fonts whose license flags
-// forbid embedding.
+// ErrNotEmbeddable is returned, possibly wrapped, by LoadFont and AddFont
+// for fonts whose license flags (fsType in the OS/2 table) do not let a
+// Writer embed them: restricted license embedding, no subsetting (a Writer
+// only embeds subsets) or bitmap embedding only (a Writer embeds outlines).
+// Test for it with errors.Is.
 var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 
 // StandardFont returns one of the standard fonts.
@@ -82,7 +86,8 @@ func (w *Writer) StandardFont(name StandardFont) *Font {
 // LoadFont loads a TrueType or OpenType font (the first font of a
 // collection) for embedding. Only the glyphs drawn are embedded. A font
 // with CFF2 outlines (a variable OpenType font) cannot be embedded yet:
-// the error wraps errors.ErrUnsupported.
+// the error wraps errors.ErrUnsupported. A font whose license does not
+// allow embedding is refused with an error wrapping ErrNotEmbeddable.
 func (w *Writer) LoadFont(data []byte) (*Font, error) {
 	sf, err := sfnt.Parse(data)
 	if err != nil {
@@ -96,9 +101,21 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 // TrueType font (see sfnt.Font.Instance) is embedded as a font of its own
 // with the instance's outlines and widths; an instance of a font with CFF
 // outlines cannot be, and the error wraps errors.ErrUnsupported.
+//
+// The font's own license flags, fsType in its OS/2 table, are honoured,
+// and a refusal wraps ErrNotEmbeddable. A font is refused if its only
+// usage permission is restricted license embedding (where it also grants
+// preview and print or editable embedding, that wins), or if it forbids
+// subsetting or allows only its bitmaps to be embedded. A font without an
+// OS/2 table is accepted.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
+	}
+	// Before the formats that cannot be embedded yet: a license refusal
+	// stands whatever the writer learns to embed.
+	if err := checkLicense(sf.Table("OS/2")); err != nil {
+		return nil, err
 	}
 	if sf.NormalizedCoords() != nil && !sf.HasTable("glyf") {
 		return nil, fmt.Errorf("pdf: embedding an instance of a CFF font: %w", errors.ErrUnsupported)
@@ -107,11 +124,6 @@ func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 		// font/sfnt cannot subset CFF2 (variable) outlines; callers
 		// such as radui's pdfcanvas then draw the glyphs as paths.
 		return nil, fmt.Errorf("pdf: embedding CFF2 fonts: %w", errors.ErrUnsupported)
-	}
-	if os2 := sf.Table("OS/2"); len(os2) >= 10 && os2[8]&0x0F == 2 && os2[9]&0x03 == 0 {
-		// fsType "restricted license embedding" without the bitmap or
-		// editable exceptions.
-		return nil, ErrNotEmbeddable
 	}
 	f := &Font{
 		w: w, index: len(w.fonts), ref: w.alloc(), sf: sf,
@@ -122,6 +134,35 @@ func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	f.psName = postScriptName(sf.Name(sfnt.NameID(6)))
 	w.fonts = append(w.fonts, f)
 	return f, nil
+}
+
+// The bits of OS/2 fsType that bear on embedding. Bit 0 is reserved.
+const (
+	fsRestricted   = 0x0002
+	fsPreviewPrint = 0x0004
+	fsEditable     = 0x0008
+	fsNoSubsetting = 0x0100
+	fsBitmapOnly   = 0x0200
+)
+
+// checkLicense reports whether an OS/2 table's fsType lets a Writer embed
+// the font. A table too short to hold fsType restricts nothing.
+func checkLicense(os2 []byte) error {
+	if len(os2) < 10 {
+		return nil
+	}
+	t := binary.BigEndian.Uint16(os2[8:])
+	switch {
+	case t&(fsRestricted|fsPreviewPrint|fsEditable) == fsRestricted:
+		// Of several usage permissions the least restrictive counts, so
+		// restricted forbids only when it stands alone.
+		return ErrNotEmbeddable
+	case t&fsNoSubsetting != 0:
+		return fmt.Errorf("%w: it forbids subsetting (fsType 0x0100)", ErrNotEmbeddable)
+	case t&fsBitmapOnly != 0:
+		return fmt.Errorf("%w: only its bitmaps may be embedded (fsType 0x0200)", ErrNotEmbeddable)
+	}
+	return nil
 }
 
 func postScriptName(s string) string {

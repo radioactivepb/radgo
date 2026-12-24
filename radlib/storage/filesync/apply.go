@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -47,6 +47,7 @@ type executor struct {
 	res   *Result
 	batch batch
 	steps int // since the last commit
+	warm  int // the steps before this one have had their files warmed
 	last  time.Time
 	// waiting are steps whose files are written, but not flushed to disk
 	// and not in place yet. See place.
@@ -152,9 +153,11 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	return res, err
 }
 
-// dropped returns the state change that forgets p.dropped.
+// dropped returns the state change that comes before all others: it forgets
+// p.dropped and writes p.doubted.
 func dropped(p *Plan) map[string]*record {
-	files := make(map[string]*record, len(p.dropped))
+	files := make(map[string]*record, len(p.dropped)+len(p.doubted))
+	maps.Copy(files, p.doubted)
 	for _, q := range p.dropped {
 		files[q] = nil
 	}
@@ -179,7 +182,7 @@ func (x *executor) all(p *Plan) error {
 	x.prog.Stage = Applying
 
 	// The journal of what will be moved aside goes to disk before anything
-	// is. Entries of earlier runs stay while their files do.
+	// is. Entries of earlier runs stay while they may be of use, see cutOff.
 	p.dropped = append(p.dropped, p.spared...)
 	x.batch.files = dropped(p)
 	// What is gone may have gone in a run that was killed. A power cut must
@@ -188,11 +191,8 @@ func (x *executor) all(p *Plan) error {
 		x.dirty(A, dirOf(q))
 		x.dirty(B, dirOf(q))
 	}
-	for _, a := range p.journal {
-		if p.found.held[heldAt{a.side, path.Base(a.held)}] {
-			continue // perhaps in a folder that was renamed
-		}
-		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+	for _, a := range p.over {
+		if x.gone(a.side, a.held, a.kind) == nil {
 			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}
@@ -235,7 +235,7 @@ func (x *executor) all(p *Plan) error {
 
 	var fatal error
 	defer x.discard()
-	for _, st := range p.steps {
+	for i, st := range p.steps {
 		if err := x.ctx.Err(); err != nil {
 			fatal = fmt.Errorf("filesync: %w", err)
 			break
@@ -251,6 +251,9 @@ func (x *executor) all(p *Plan) error {
 		if !st.hidden {
 			x.prog.Side, x.prog.Path = st.Side, st.Path
 			x.report()
+		}
+		if i >= x.warm && st.reads() {
+			x.warmFrom(p.steps, i)
 		}
 		err := x.do(st)
 		if len(x.waiting) > 0 && (isTooManyOpen(err) || errors.Is(err, ErrDiskFull) && err != errNoRoom) {
@@ -325,6 +328,29 @@ func (x *executor) ended(st *step, err error) error {
 		return x.commit()
 	}
 	return nil
+}
+
+// reads says whether a step copies a file whose place is known already.
+func (st *step) reads() bool {
+	return !st.hidden && (st.Op == Copy || st.Op == Replace) && st.after == nil
+}
+
+// warmFrom prepares the next files to be copied, those of steps[i] and after.
+func (x *executor) warmFrom(steps []*step, i int) {
+	var files [2][]string
+	for n := 0; i < len(steps) && n < batchFiles; i++ {
+		if st := steps[i]; st.reads() {
+			from := st.Side.other()
+			files[from] = append(files[from], st.Path)
+			n++
+		}
+	}
+	x.warm = i
+	for side, list := range files {
+		if len(list) > 0 {
+			x.trees[side].warm(x.ctx, list)
+		}
+	}
 }
 
 // waits says whether a step is one that place finishes.
@@ -658,7 +684,7 @@ func (x *executor) finished(st *step) {
 	if st.kept != nil {
 		x.batch.delKept = append(x.batch.delKept, *st.kept)
 	}
-	x.batch.delMoved = append(x.batch.delMoved, st.moved...)
+	x.batch.delMoved = append(x.batch.delMoved, st.family.took()...)
 	if !st.hidden {
 		x.prog.Side, x.prog.Path = st.Side, st.Path
 		x.res.Done = append(x.res.Done, st.Action)
@@ -702,7 +728,7 @@ func (x *executor) remember(p string, r *record) {
 // the clock of the file's own file system: the one of a file server may be
 // off by any amount.
 func (x *executor) settle(side Side, st *stamp) {
-	if st.seen == 0 || st.mtime == noTime {
+	if st.seen <= 0 || st.mtime == noTime {
 		return
 	}
 	if st.unsure {

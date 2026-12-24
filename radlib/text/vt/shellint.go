@@ -342,8 +342,10 @@ type editRows struct {
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
 	// has printed nothing since. answers: with due or redraw, it has erased a
 	// row from column 0 and printed nothing since, as bash does first when it
-	// draws for a new size, and not for Ctrl+L.
-	due, answers bool
+	// draws for a new size, and not for Ctrl+L. byRow: what it erased last
+	// was a single row, as readline does. zsh erases the rest of the screen,
+	// and counts the rows above the one it draws on.
+	due, answers, byRow bool
 }
 
 // breakStep follows the control characters with which readline goes on from
@@ -398,7 +400,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers = 0, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
 }
 
 // restoreCut is called when the shell starts to draw its line again on the
@@ -406,30 +408,32 @@ func (s *Screen) editDraws() {
 // cut them to the new width (see reflower.keep). If that row is not the
 // first of them, those above were not the shell's: a background job can
 // write a line break like readline's, or no line break at all. They get
-// their whole text back, as the shell will not write it again. (If they
-// were the shell's after all, they stay as a copy.)
+// their whole text back, as the shell will not write it again, and under
+// bash a line that went on in the next row is one again in a wider window.
+// (If they were the shell's after all, they stay as a copy.)
 func (s *Screen) restoreCut() {
 	st, total := s.editStash, s.hist.total
 	s.editStash = nil
 	if st == nil || st.at < s.FirstLine() || s.hist.limit < len(st.rows)+s.rows { // see reflow
 		return
 	}
-	n, end, cut := 0, 0, false
+	n, end := 0, 0
 	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
 		row, l := s.AbsLine(st.at+int64(n)), st.rows[n]
 		if !cutOf(row, l) {
 			break // written over since
 		}
-		if cutLoses(l, len(row)) {
-			end, cut = n+1, true
+		if cutLoses(l, len(row)) || s.edit.byRow && wrappedLine(l) && len(l) < len(row) {
+			end = n + 1
 		}
 	}
-	if !cut {
+	if end == 0 {
 		return
 	}
-	at := st.at + int64(end)
-	s.putBack(at, st.rows[:end], nil, nil)
-	s.dropHistory(st.at, at, nil)
+	for s.edit.byRow && end < n && wrappedLine(st.rows[end-1]) {
+		end++ // the rest of that line
+	}
+	s.replaceRows(st.at, st.at+int64(end), st.rows[:end], !s.edit.byRow)
 }
 
 // atReadline reports whether what comes now can be a line editor's: with
@@ -474,9 +478,9 @@ func (s *Screen) rowBreak() {
 // editErases notes an erase from column 0. readline goes up over its old
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
-func (s *Screen) editErases() {
+func (s *Screen) editErases(row bool) {
 	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
-		s.edit.answers = true
+		s.edit.answers, s.edit.byRow = true, row && !s.eraseStartsPrompt
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true

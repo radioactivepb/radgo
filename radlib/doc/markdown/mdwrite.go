@@ -307,30 +307,42 @@ func joins(a, b *Node) bool {
 	if a.Kind == BlockQuote && b.Kind == BlockQuote {
 		return true
 	}
-	if b.Kind != Paragraph && b.Kind != List {
-		return false
+	// Whether b starts with a line that a paragraph takes as its own.
+	continues := false
+	switch b.Kind {
+	case Paragraph:
+		continues = true
+	case Heading:
+		continues = b.Level <= 2 && hasBreak(b) // setext
+	case HTMLBlock:
+		line, _, _ := strings.Cut(b.Literal, "\n")
+		continues = !opensHTMLBlock(strings.TrimLeft(line, " \t"))
 	}
-	// The block a ends in: a list ends in its last item's last block.
-	// (A quote ends its own content.)
-	for a.Kind == List || a.Kind == Item {
+	// The block a ends in: a list ends in its last item's last block, and
+	// a footnote definition in its last. (A quote ends its own content.)
+	nested := false
+	for a.Kind == List || a.Kind == Item || a.Kind == FootnoteDefinition {
 		if a.LastChild == nil {
 			return false
 		}
-		a = a.LastChild
+		a, nested = a.LastChild, true
 	}
 	switch a.Kind {
 	case Table:
-		return b.Kind == Paragraph
+		return b.Kind == Table || continues && b.Kind != HTMLBlock
 	case Paragraph:
 		switch b.Kind {
-		case Paragraph:
-			return true
+		case Table:
+			// A line of a paragraph in a container does not start a
+			// table outside it.
+			return nested
 		case List:
 			// Only a list starting with text, at 1 if ordered, can
 			// follow a paragraph directly.
 			it := b.FirstChild
 			return it != nil && (it.FirstChild == nil || b.List.Ordered && b.List.Start != 1)
 		}
+		return continues
 	}
 	return false
 }

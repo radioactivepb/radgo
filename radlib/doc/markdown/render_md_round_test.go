@@ -155,8 +155,15 @@ func TestRenderMarkdownRoundTripCases(t *testing.T) {
 		{"block after a nested quote", "- - >)\n    >\n  ]\n", "- + > )\n    >\n  \\]\n"},
 		{"paragraphs a dropped note kept apart", "- a\n  [^x]: ___\n  b\n", "- a\n  [^_1]: ___\n  b\n"},
 		{"and quotes, the labels unused", "- > a\n  [^_1]: x\n  > b\n  [^y]:\n  > c[^_2]\n\n[^_2]: n\n", ""},
-		{"a list that cannot interrupt a paragraph", "- ?\n  [^x]:\n  0. )\n", ""},
-		{"a table and a paragraph", "- |a|\n  |-|\n  [^x]:\n  b\n", ""},
+		{"a list that cannot interrupt a paragraph", "- ?\n  [^x]: ___\n  0. )\n", ""},
+		{"a table and a paragraph", "- |a|\n  |-|\n  [^x]: ___\n  b\n", ""},
+		{"a paragraph and a setext heading", "- a\n  [^x]: ___\n  b\n  c\n  ===\n", "- a\n  [^_1]: ___\n  b\n  c\n  ===\n"},
+		{"a paragraph and an HTML block that cannot interrupt it", "- a\n  [^x]: ___\n  <span>\n", "- a\n  [^_1]: ___\n  <span>\n"},
+		{"a paragraph and one that can", "- a\n  <div>\n", "- a\n  <div>\n"},
+		{"a nested paragraph and a table", "- - a\n  [^x]: ___\n  |b|\n  |-|\n", "- + a\n  [^_1]: ___\n  | b |\n  | --- |\n"},
+		{"two tables", "- |a|\n  |-|\n  [^x]: ___\n  |b|\n  |-|\n", ""},
+		{"a table and a setext heading", "- |a|\n  |-|\n  [^x]: ___\n  b\n  c\n  ---\n", ""},
+		{"a table and an HTML block", "- |a|\n  |-|\n  [^x]: ___\n  <span>\n", "- | a |\n  | --- |\n  <span>\n"},
 		{"a link that would be a definition", "[`]: a b`](x)\n", "[`]: a b`](x)\n"},
 		{"a definition but for its line ending", "[`]:`](\n)\n", "[`]:`](\n    <>)\n"},
 		{"a task mark before such a link", "- [x] [<!X]:>]()\n", "- [x] [<!X]:>](<>)\n"},
@@ -189,5 +196,45 @@ func TestRenderMarkdownRoundTripCases(t *testing.T) {
 	d.AppendChild(h)
 	if got := renderMD(t, d, nil); got != "### <a b>\n" {
 		t.Errorf("HTML in a level 3 heading: %q", got)
+	}
+}
+
+// TestRenderMarkdownDroppedDefinitions puts footnote definitions Parse
+// drops between blocks of every kind in a tight list item.
+func TestRenderMarkdownDroppedDefinitions(t *testing.T) {
+	r := rand.New(rand.NewPCG(325, 3))
+	blocks := []string{
+		"a", "a\nb", "# h", "a\nb\n===", "a\nb\n---", "> q", "|a|\n|-|", "|a|\n|-|\n|c|",
+		"- x", "-", "2. x", "1. x", "1.", "<span>", "<div>", "<!-- x -->", "```\nc\n```", "***",
+		"- > q", "- |a|\n  |-|", "- a\n  b", "+ - a", "- [ ] t", "[^k]: k", "[^k]: > k", "a[^k]",
+	}
+	n := 10000
+	if testing.Short() {
+		n = 1000
+	}
+	fails := 0
+	for i := 0; i < n && fails < 10; i++ {
+		var lines []string
+		for j := range 2 + r.IntN(2) {
+			if j > 0 {
+				lines = append(lines, fmt.Sprintf("[^z%d]: ___", j))
+			}
+			lines = append(lines, strings.Split(blocks[r.IntN(len(blocks))], "\n")...)
+		}
+		first, rest := "- ", "  "
+		if r.IntN(3) == 0 {
+			first, rest = "> - ", ">   "
+		}
+		if r.IntN(4) == 0 {
+			first, rest = first+"1. ", rest+"   "
+		}
+		src := first + strings.Join(lines, "\n"+rest) + "\n"
+		if r.IntN(2) == 0 {
+			src += rest[:len(rest)-2] + "- z[^k]\n"
+		}
+		if d := checkRoundTrip(t, src, &GFM); d != "" {
+			fails++
+			t.Errorf("%q\n%s", src, d)
+		}
 	}
 }

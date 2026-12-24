@@ -134,12 +134,11 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 
 // quit is the standard Quit item: it asks every window to close.
 func (m *menuState) quit() {
-	// The ask first: an OnClose that refuses then comes after it and
-	// calls the quit off.
-	m.b.app.push(QuitEvent{})
-	for _, cw := range m.b.windows {
-		m.b.app.push(CloseEvent{cw.w})
+	wins := make([]*Window, len(m.b.windows))
+	for i, cw := range m.b.windows {
+		wins[i] = cw.w
 	}
+	m.b.app.pushQuit(wins)
 }
 
 // appKey reports whether the key press ev (with key and mods as the

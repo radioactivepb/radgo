@@ -80,7 +80,8 @@ type AppSpec struct {
 	// -Dappimage-runtimes=DIR replaces its RuntimeDir.
 	AppImage AppImageOptions
 	// Files are documents that go into every package, relative to the
-	// project root (README, LICENSE): next to the program in the
+	// project root (README, LICENSE), or folders of them, which keep
+	// their name and what is in them. They go next to the program in the
 	// archives and in the setup program's install folder, under
 	// share/doc/ID in the AppImages and the Flatpak, and in
 	// Contents/Resources of the .app. No two may have the same file
@@ -215,7 +216,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		}
 		seen := map[string]bool{}
 		for _, f := range sp.Files {
-			base := filepath.Base(f)
+			base := filepath.Base(b.abs(f, "."))
 			if seen[base] {
 				panic(fmt.Sprintf("build: App: two Files are named %s", base))
 			}
@@ -402,7 +403,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 				wo.Files = map[string]string{}
 			}
 			for _, f := range sp.Files {
-				addIfAbsent(wo.Files, filepath.Base(f), f)
+				addIfAbsent(wo.Files, filepath.Base(b.abs(f, ".")), f)
 			}
 		}
 		drawn := wo.Icons == nil && sp.Icon != nil

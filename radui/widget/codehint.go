@@ -60,6 +60,7 @@ type codeHint struct {
 	off   int
 	shown string
 	h     InlayHint
+	gone  bool // its place was deleted (adjustHints)
 }
 
 // codeInsert is a hint in a laid-out line: n bytes of display text,
@@ -232,39 +233,65 @@ func (h *codeHint) cells() int {
 	return n
 }
 
-// adjustHints moves the hints through a change to the buffer.
-func (c *CodeEditor) adjustHints(ch buffer.Change) {
-	if len(c.hints) == 0 {
+// adjustHints moves the hints through changes to the buffer. As the
+// tokens do (codeTokens.change), it moves only those near each change and
+// keeps a count for those after, so that changes in order through the
+// text, forwards or backwards, pass over each hint once.
+func (c *CodeEditor) adjustHints(cs []buffer.Change) {
+	hs := c.hints
+	if len(hs) == 0 {
 		return
 	}
-	end := ch.Off + ch.Removed
-	order, gone := false, false
-	// Those before the change stay. A replacement of many matches makes a
-	// change for each, so this loop is kept short.
-	first := sort.Search(len(c.hints), func(i int) bool { return c.hints[i].off >= ch.Off })
-	prev := first - 1 // the last hint kept
-	pushed := -1      // the offset where a hint of the text before was, last
-	for i := first; i < len(c.hints); i++ {
-		h := &c.hints[i]
-		if h.off > ch.Off && h.off < end {
-			h.off, gone = -1, true
-			continue
+	// Those from gap on are shift bytes further on than they say.
+	gap, shift := len(hs), 0
+	gone := false
+	for _, ch := range cs {
+		first := sort.Search(len(hs), func(i int) bool {
+			if i >= gap {
+				return hs[i].off+shift >= ch.Off
+			}
+			return hs[i].off >= ch.Off
+		})
+		for ; gap > first; gap-- {
+			hs[gap-1].off -= shift
 		}
-		if !h.h.Leading {
-			pushed = h.off
+		for ; gap < first; gap++ {
+			hs[gap].off += shift
 		}
-		// A Leading hint behind one of the text before goes with it.
-		h.off = codeAdjust(h.off, ch, !h.h.Leading || h.off == pushed)
-		if prev >= 0 && h.off <= c.hints[prev].off {
-			order = order || codeHintOrder(c.hints[prev], *h) > 0
+		end := ch.Off + ch.Removed
+		order := false
+		pushed := -1 // the offset where a hint of the text before was, last
+		j := first
+		for ; j < len(hs) && hs[j].off+shift <= end; j++ {
+			h := &hs[j]
+			off := h.off + shift
+			switch {
+			case h.gone:
+				h.off = codeAdjust(off, ch, false)
+			case off > ch.Off && off < end:
+				h.off, h.gone, gone = ch.Off, true, true
+			default:
+				if !h.h.Leading {
+					pushed = off
+				}
+				// A Leading hint behind one of the text before goes with it.
+				h.off = codeAdjust(off, ch, !h.h.Leading || off == pushed)
+			}
+			order = order || j > first && codeHintOrder(hs[j-1], *h) > 0
 		}
-		prev = i
+		if order {
+			slices.SortStableFunc(hs[first:j], codeHintOrder)
+		}
+		shift += ch.Inserted - ch.Removed
+		for k := first; k < j; k++ {
+			hs[k].off -= shift
+		}
+	}
+	for ; gap < len(hs); gap++ {
+		hs[gap].off += shift
 	}
 	if gone {
-		c.hints = slices.DeleteFunc(c.hints, func(h codeHint) bool { return h.off < 0 })
-	}
-	if order {
-		slices.SortStableFunc(c.hints, codeHintOrder)
+		c.hints = slices.DeleteFunc(hs, func(h codeHint) bool { return h.gone })
 	}
 }
 

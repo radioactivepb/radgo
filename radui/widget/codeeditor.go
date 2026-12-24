@@ -98,7 +98,8 @@ type LazyStyler interface {
 // (SetFoldRanges): the gutter then has a column of chevrons, and a
 // closed fold shows "…" after its first line. The caret is never hidden;
 // going into a fold opens it. Assistive technology is given the text
-// without the folded lines, with "…" where they are.
+// without the folded lines, with "…" where they are; a whole value it
+// sets back keeps the lines of every "…" it still has.
 //
 // Inlay hints (SetInlayHints) show types and parameter names inside
 // lines; they are not part of the text. Code lenses (SetCodeLenses) are
@@ -309,6 +310,9 @@ type CodeEditor struct {
 	// widest line with them.
 	hints    []codeHint
 	hintCols int
+	// moved are the changes the folds, hints and lenses have not taken
+	// yet (codemoves.go).
+	moved []buffer.Change
 	// Code lenses by line (codelens.go), the one under the pointer and
 	// the one pressed, and how far right those drawn reach.
 	lenses            []*codeLens
@@ -364,6 +368,7 @@ func NewCodeEditor() *CodeEditor {
 	c.caret = c.buf.NewMark(0, buffer.After)
 	c.anchor = c.buf.NewMark(0, buffer.After)
 	c.buf.Watch(c.watch)
+	c.buf.WatchEdits(func([]buffer.Change) { c.settle() })
 	c.ContextMenu = c.EditMenu
 	c.s.owner = &c.Base
 	c.s.v, c.s.h = true, true
@@ -766,9 +771,9 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
 	c.adjustMarks(ch)
 	c.adjustCompletions(ch)
-	c.adjustFolds(ch)
-	c.adjustHints(ch)
-	c.adjustLenses(ch)
+	if len(c.folds) > 0 || len(c.hints) > 0 || len(c.lenses) > 0 {
+		c.moved = append(c.moved, ch)
+	}
 	c.viewOK = false
 	c.adjustSnippet(ch)
 	if c.dragUnit > 1 {
@@ -785,6 +790,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 // with the changes since the last flush. It reports whether there were
 // any.
 func (c *CodeEditor) flush() bool {
+	c.settle()
 	if len(c.pending) == 0 {
 		return false
 	}
@@ -1204,6 +1210,54 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 		c.move(c.offsetShownAt(ln, col, tw), extend)
 	}
 	c.preferCol, c.hasPrefer = col, true
+}
+
+// page moves the caret and the view a page down, or up, keeping about a
+// line of what was in view.
+func (c *CodeEditor) page(up, extend bool) {
+	lh := c.lineH()
+	n := max(1, int(c.rect.H/lh)-1)
+	dy := float64(n) * lh
+	if up {
+		n, dy = -n, -dy
+	}
+	if len(c.lenses) > 0 {
+		// Rows of lenses take some of the page: go by height, not by
+		// lines, or lines would be passed without having been in view.
+		dy = max(lh, c.rect.H-lh-c.lensH())
+		if up {
+			dy = -dy
+		}
+		n = c.linesBy(c.shownLine(c.buf.LineOf(c.caret.Offset())), dy)
+	}
+	c.vertical(n, extend)
+	c.s.reveal(gfx.Rect{X: c.s.off.X, Y: c.s.off.Y + dy, W: 1, H: c.rect.H})
+}
+
+// linesBy is how many shown lines the shown line at is from the furthest
+// one whose top is within dy of its own, at least one; past the text, it
+// is one more than there are.
+func (c *CodeEditor) linesBy(at int, dy float64) int {
+	y, k := c.lineTop(at)+dy, c.lineIndex(at)
+	switch {
+	case y < 0:
+		return -(k + 1)
+	case y >= c.textHeight():
+		return c.shownCount() - k
+	}
+	// The row at y may be that of a line's lenses, or start above y.
+	to, _ := c.rowAt(y)
+	j := c.lineIndex(to)
+	if dy > 0 {
+		if c.lineTop(to) > y {
+			j--
+		}
+		return max(1, j-k)
+	}
+	if c.lineTop(to) < y {
+		j++
+	}
+	return min(-1, j-k)
 }
 
 // home goes to the first non-blank character of the line, or to the
@@ -1766,6 +1820,11 @@ func (c *CodeEditor) Paint(p *Painter) {
 			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
 		}
 		if c.closedAt(ln) {
+			// Selected with the lines it stands for.
+			if sa != sb && sb > le && sa < c.buf.LineEnd(c.nextLine(ln)-1) {
+				m := c.foldMark(ln)
+				p.Fill(gfx.Rect{X: m.X, Y: y, W: m.W, H: lh}, sel)
+			}
 			c.paintFoldMark(p, ln)
 		}
 		if len(c.lenses) > 0 {
@@ -2038,12 +2097,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			c.move(c.buf.Len(), shift)
 		}
 	case (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) && m == 0:
-		n := max(1, int(c.rect.H/c.lineH())-1)
-		if e.Key == window.KeyPageUp {
-			n = -n
-		}
-		c.vertical(n, shift)
-		c.s.reveal(gfx.Rect{X: c.s.off.X, Y: c.s.off.Y + float64(n)*c.lineH(), W: 1, H: c.rect.H})
+		c.page(e.Key == window.KeyPageUp, shift)
 	case e.Key == window.KeyHome && m == 0:
 		c.home(shift)
 	case e.Key == window.KeyEnd && m == 0:
@@ -2455,7 +2509,9 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 	}
 	switch r.Kind {
 	case a11y.SetText:
-		c.accSetText(r.Str)
+		if !c.accSetText(r.Str) {
+			return false
+		}
 	case a11y.InsertText:
 		p := clampB(r.Start)
 		c.replace(p, p, r.Str)

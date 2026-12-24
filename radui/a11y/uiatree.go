@@ -433,14 +433,16 @@ func isSelected(n *Node) bool {
 	return n.States&Selected != 0
 }
 
-// valueReadOnly is IValueProvider's read-only flag.
+// valueReadOnly is IValueProvider's read-only flag. It follows the states
+// only: a terminal that refuses SetText is typed in all the same, and
+// should not be read as read-only.
 func valueReadOnly(n *Node) bool {
 	return n.States&Editable == 0 || n.States&(ReadOnly|Disabled) != 0
 }
 
 // rangeReadOnly is IRangeValueProvider's read-only flag.
 func rangeReadOnly(n *Node) bool {
-	return n.Role == RoleProgressBar || n.States&(ReadOnly|Disabled) != 0
+	return !accepts(n, SetValue)
 }
 
 // largeChange is RangeValue's LargeChange: a tenth of the range, at

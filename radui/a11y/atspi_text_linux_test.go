@@ -37,7 +37,7 @@ func TestInvalidUTF8StaysOnBus(t *testing.T) {
 	cl := newClient(t, nil)
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
 	a.Update(7, sampleTree("OK", "caf\xe9 \xe6\x97x", 2))
-	<-cl.sig // the window is added
+	cl.skipWindow()
 
 	field := nodePath(7, 3)
 	if got := cl.call(app, field, ifText, "GetText", "ii", int32(0), int32(-1))[0]; got != "caf\uFFFD \uFFFD\uFFFDx" {

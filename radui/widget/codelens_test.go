@@ -472,3 +472,22 @@ func TestCodeEditorLensPaging(t *testing.T) {
 		}
 	}
 }
+
+// A list set between the press and the release does not lose the click.
+func TestCodeEditorLensPressOutlastsNewList(t *testing.T) {
+	c, r, _ := newTestCode(t, "a\nfunc f() {\n}")
+	old, fresh := 0, 0
+	c.SetCodeLenses([]CodeLens{{Line: 1, Title: "run test", OnClick: func() { old++ }}})
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	_, boxes := c.lensRects(1)
+	p := gfx.Point{X: boxes[0].X + boxes[0].W/2, Y: boxes[0].Y + boxes[0].H/2}
+	ev := &PointerEvent{Kind: PointerDown, Pos: p, Button: window.ButtonLeft}
+	c.Event(ev)
+	c.SetCodeLenses([]CodeLens{{Line: 1, Title: "run test", OnClick: func() { fresh++ }}})
+	c.Event(&PointerEvent{Kind: PointerUp, Pos: p, Button: window.ButtonLeft})
+	if old != 0 || fresh != 1 {
+		t.Fatalf("old ran %d times, new %d", old, fresh)
+	}
+}

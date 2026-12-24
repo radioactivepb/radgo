@@ -520,6 +520,14 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 		if n.Role == RoleTreeItem && n.Level > 0 {
 			return pI4(int32(n.Level))
 		}
+	case uiaPositionInSetPropertyID:
+		if pos, _, ok := placeInList(n); ok {
+			return pI4(count32(pos))
+		}
+	case uiaSizeOfSetPropertyID:
+		if _, size, ok := placeInList(n); ok {
+			return pI4(count32(size))
+		}
 	case uiaIsDialogPropertyID:
 		return pBool(n.Role == RoleDialog || dialogWindow(n))
 	case uiaLiveSettingPropertyID:

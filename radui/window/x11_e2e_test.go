@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/lostkey"
 )
 
 // TestX11E2E drives the X11 backend against a real X server, such as
@@ -245,6 +246,23 @@ func x11E2E(t *testing.T, wantShm bool) {
 		}
 		return ok
 	})
+
+	// The focus goes with a key down: its release is made up. The user's
+	// own releases before it are not.
+	ctl.FakeInput(x11.EvKeyPress, kcA, 0, 0)
+	ctl.Sync()
+	ctl.SetInputFocus(ctl.Screen().Root)
+	ctl.Flush()
+	waitFor("KeyA let go with the focus", func(e Event) bool {
+		k, ok := e.(KeyEvent)
+		if ok && !k.Pressed && k.Key != KeyA && lostkey.Is(e) {
+			t.Errorf("%+v is marked as made up", e)
+		}
+		return ok && lostkey.Is(e) && k.Key == KeyA
+	})
+	ctl.FakeInput(x11.EvKeyRelease, kcA, 0, 0)
+	ctl.SetInputFocus(id)
+	ctl.Flush()
 
 	// Xft.dpi 192 makes the scale 2; the pixel size stays.
 	ctl.ChangeProperty(ctl.Screen().Root, x11.AtomResourceManager, x11.AtomString, 8, []byte("Xft.dpi:\t192\n"))

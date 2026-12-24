@@ -124,6 +124,8 @@ type sysPort struct {
 	purges   uint64     // seqlock count of output purges (odd: one running), guarded by mu
 	pmu      sync.Mutex // serialises output purges, so the count's odd/even holds
 	ops      sync.WaitGroup
+	lmu      sync.Mutex // guards dtr and rts, and keeps their changes in order
+	dtr, rts bool       // the lines as Open, SetDTR and SetRTS left them
 	tmo      time.Duration
 	tmoSet   bool
 	rov, wov syscall.Overlapped
@@ -260,30 +262,14 @@ func (s *sysPort) configure(o Options, open bool) error {
 	d.ByteSize = uint8(o.DataBits)
 	d.Parity = uint8(o.Parity)     // NOPARITY 0, ODD 1, EVEN 2, MARK 3, SPACE 4
 	d.StopBits = uint8(o.StopBits) // ONESTOPBIT 0, ONE5STOPBITS 1, TWOSTOPBITS 2
-	f := d.Flags
-	f &^= dcbParity | dcbOutxCtsFlow | dcbOutxDsrFlow | dcbDsrSensitivity |
-		dcbOutX | dcbInX | dcbErrorChar | dcbNull | dcbAbortOnError
-	f |= dcbBinary | dcbTXContinueXoff
-	if o.Parity != None {
-		f |= dcbParity
-	}
+	s.lmu.Lock()
+	defer s.lmu.Unlock()
 	if open {
-		f &^= dcbDtrControlMask
-		if o.DTR == LineOn {
-			f |= dcbDtrEnable
-		}
+		s.dtr, s.rts = o.DTR == LineOn, o.RTS == LineOn
+	} else if !o.HardwareFlowControl && d.Flags&dcbRtsControlMask == dcbRtsHandshake {
+		s.rts = true // leaving handshake
 	}
-	if o.HardwareFlowControl {
-		f = f&^dcbRtsControlMask | dcbRtsHandshake | dcbOutxCtsFlow
-	} else if open {
-		f &^= dcbRtsControlMask
-		if o.RTS == LineOn {
-			f |= dcbRtsEnable
-		}
-	} else if f&dcbRtsControlMask == dcbRtsHandshake {
-		f = f&^dcbRtsControlMask | dcbRtsEnable // leaving handshake: RTS on
-	}
-	d.Flags = f
+	d.Flags = lineFlags(d.Flags, o, s.dtr, s.rts)
 	if err := call(procSetCommState, uintptr(s.h), uintptr(unsafe.Pointer(&d))); err != nil {
 		if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.Errno(87)) {
 			return ErrUnsupported
@@ -291,6 +277,31 @@ func (s *sysPort) configure(o Options, open bool) error {
 		return err
 	}
 	return nil
+}
+
+// lineFlags returns the DCB flags f with the settings of o, and with DTR
+// and, unless the driver runs it for flow control, RTS as they are to be.
+// The DCB of an open port need not follow EscapeCommFunction, so it may
+// still have the lines as they were at Open; SetCommState would then undo
+// SetDTR and SetRTS.
+func lineFlags(f uint32, o Options, dtr, rts bool) uint32 {
+	f &^= dcbParity | dcbOutxCtsFlow | dcbOutxDsrFlow | dcbDsrSensitivity |
+		dcbOutX | dcbInX | dcbErrorChar | dcbNull | dcbAbortOnError
+	f |= dcbBinary | dcbTXContinueXoff
+	if o.Parity != None {
+		f |= dcbParity
+	}
+	f &^= dcbDtrControlMask | dcbRtsControlMask
+	if dtr {
+		f |= dcbDtrEnable
+	}
+	switch {
+	case o.HardwareFlowControl:
+		f |= dcbRtsHandshake | dcbOutxCtsFlow
+	case rts:
+		f |= dcbRtsEnable
+	}
+	return f
 }
 
 func (s *sysPort) setTimeout(d time.Duration) error {
@@ -572,7 +583,17 @@ func (s *sysPort) setLine(l line, on bool) error {
 	if on {
 		i = 1
 	}
-	return call(procEscapeCommFunction, uintptr(s.h), fn[i])
+	s.lmu.Lock()
+	defer s.lmu.Unlock()
+	if err := call(procEscapeCommFunction, uintptr(s.h), fn[i]); err != nil {
+		return err
+	}
+	if l == lineDTR {
+		s.dtr = on
+	} else {
+		s.rts = on
+	}
+	return nil
 }
 
 func (s *sysPort) status() (ModemStatus, error) {

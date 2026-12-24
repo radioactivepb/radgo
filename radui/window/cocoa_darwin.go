@@ -65,7 +65,8 @@ type cocoaBackend struct {
 	sheetKey     uint16 // code + 1 of the key last pressed in a native sheet, until its release
 	kbFocus      *cocoaWindow
 	cursorHidden bool
-	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	plock        cocoaLock            // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	fileCursors  map[string]darwin.ID // the system's, by folder name (cocoacursor_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
@@ -294,9 +295,11 @@ func (b *cocoaBackend) pollState() {
 	}
 	if key != b.kbFocus {
 		if old := b.kbFocus; old != nil {
+			n := len(b.app.queue)
 			for len(b.keysDown) > 0 {
 				b.keyEvent(old, b.keysDown[len(b.keysDown)-1], false, false, 0)
 			}
+			b.app.loseKeys(n)
 			b.mods, b.flags = 0, 0
 			b.keys.Reset()
 			old.unlockPointer() // the lock ends with the key window
@@ -357,9 +360,11 @@ func (b *cocoaBackend) pollState() {
 // again.
 func (b *cocoaBackend) modalEnded() {
 	if cw := b.kbFocus; cw != nil {
+		n := len(b.app.queue)
 		for len(b.keysDown) > 0 {
 			b.keyEvent(cw, b.keysDown[len(b.keysDown)-1], false, false, 0)
 		}
+		b.app.loseKeys(n)
 	}
 	b.keysDown = b.keysDown[:0]
 	b.keys.Reset()
@@ -649,11 +654,6 @@ func (b *cocoaBackend) releaseLost(pressing uint64) {
 	}
 }
 
-// lostPos is where a lost release is reported, both ways: far outside
-// any window. widget.Root knows it and cancels the press
-// (widget/root.go, lostRelease).
-const lostPos = -1 << 20
-
 // buttonsDown returns the bits of the buttons down, but for pressing's.
 // The system's answer is for now, ahead of the events: a button whose
 // mouse-up still waits in the queue counts as down.
@@ -871,6 +871,7 @@ type cocoaWindow struct {
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
+	fx        cocoaEffects // see-through and blurred (cocoaeffects_darwin.go)
 	grab      bool
 	dismissed bool
 
@@ -1246,6 +1247,10 @@ func (cw *cocoaWindow) applyCursor() {
 			return
 		}
 	}
+	if c := b.fileCursor(cw.cursor); c != 0 {
+		c.Send("set")
+		return
+	}
 	cls := darwin.Class("NSCursor")
 	name := cursorTable[resolveCursor(cw.cursor, func(c Cursor) bool {
 		n := cursorTable[c].ns
@@ -1378,12 +1383,16 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	tx := darwin.Class("CATransaction")
 	tx.Send("begin")
 	tx.Send("setDisableActions:", true) // no cross-fade between frames
+	changed := cw.applyEffects()
 	cw.layer.Send("setContentsScale:", cw.w.scale)
 	cw.layer.Send("setContents:", darwin.ID(s.Ref))
 	if s == cw.shown && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
 		cw.layer.Send("setContentsChanged")
 	}
 	tx.Send("commit")
+	if changed {
+		cw.win.Send("invalidateShadow") // it follows the pixels of a window that isn't opaque
+	}
 	cw.shown = s
 	if cw.frames == nil {
 		cw.frames = map[*darwin.Surface]uint64{}
@@ -1483,6 +1492,7 @@ func (cw *cocoaWindow) close() {
 		cw.passKey()
 	}
 	cw.win.Release()
+	cw.fx.release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {
 		cw.releaseView(s)

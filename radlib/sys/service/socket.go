@@ -9,18 +9,25 @@ import (
 
 // Socket is a socket the service manager opened for this process.
 type Socket struct {
-	// Name is the socket's FileDescriptorName (Listen.Name), or "unknown"
-	// when the manager gave none.
+	// Name is the socket's name (Listen.Name, or the service's when that
+	// is empty), or "unknown" when systemd gave none.
 	Name string
 	// File is the socket, close-on-exec.
 	File *os.File
 }
 
-// InheritedSockets returns the sockets passed by systemd socket activation
-// (LISTEN_FDS, checked against LISTEN_PID), in order, and removes the
-// LISTEN_* variables from the environment so child processes do not see
-// them. Call it once: later calls return nil. It returns nil and no error
-// when there are none, and on systems other than Linux.
+// InheritedSockets returns the sockets the service manager opened for this
+// process and removes the variables that describe them from the
+// environment, so child processes do not see them. Call it once: later
+// calls return nil. It returns nil and no error when there are none, and
+// on Windows and other systems without socket activation.
+//
+// On Linux these are systemd's (LISTEN_FDS, checked against LISTEN_PID),
+// in order. On macOS they are those of the launchd job that Install wrote
+// for Config.Listen (launch_activate_socket); a program that launchd did
+// not start gets none. There an address without a host, on "tcp" or
+// "udp", gives two sockets of the same name, one for IPv4 and one for
+// IPv6, so serve every socket returned.
 func InheritedSockets() ([]Socket, error) {
 	inherited.Lock()
 	defer inherited.Unlock()

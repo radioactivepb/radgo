@@ -84,6 +84,18 @@
 // heard with Orca, Narrator or VoiceOver yet. Package widget's
 // RichEditor gives its text this way.
 //
+// # Lists
+//
+// A RoleListItem's Row and Rows are its place in its list, from 1, and
+// the list's size: Windows serves them as PositionInSet and SizeOfSet
+// and Linux as the posinset and setsize attributes; the macOS adapter
+// shows only a list to pick from by them, as a table (see below), and
+// does not say a document's item's place. A list that takes no focus and
+// has nothing to pick, such as a document's bulleted list, is AT-SPI's
+// list, and others its list box. A list item may have a Text, which then
+// begins with its marker, as a DocView's does. None of this has been
+// heard with Orca, Narrator or VoiceOver yet.
+//
 // # Scrolling and tables
 //
 // Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
@@ -108,7 +120,7 @@
 // The macOS adapter shows a RoleList as a table of one column, called a
 // list, if its items have Node.Rows, because VoiceOver goes past the last
 // child of a native list only where that is a table. A list whose items
-// don't say how many they are stays a list.
+// don't say how many they are, or have a Text, stays a list.
 //
 // # Opening and the context
 //
@@ -125,6 +137,25 @@
 // that error at once, before doing anything. Once Open has returned an
 // Adapter, ctx no longer matters: cancelling it later does not close
 // the Adapter, which lives until Close.
+//
+// # When the service goes away
+//
+// Experimental, new in 0.6: Adapter.Done returns a channel that is
+// closed when the adapter no longer serves. Close closes it on every
+// platform. On Linux it is also closed when the accessibility bus goes
+// away (at-spi's bus daemon crashes or is restarted). The adapter does
+// not reconnect: a program that wants screen readers to find it again
+// calls Close, waits for the service to be back and calls Open:
+//
+//	go func() {
+//		<-ad.Done()
+//		app.Post(accessibilityGone{ad}) // on the UI goroutine: Close, later Open
+//	}()
+//
+// Such a goroutine also ends when the program itself calls Close, so it
+// must tell the two apart (the event above is ignored for an adapter
+// already closed). Package widget stops building trees for a lost bus
+// and does not reconnect either.
 //
 // # Announcements, invalid and busy states, and checking names
 //
@@ -530,9 +561,10 @@ type Node struct {
 	Level    int    // heading level, or tree item depth from 1
 	// Row is which row of a list, tree or table the node is, from 1, and
 	// Rows how many there are, also counting those with no node because
-	// they are out of view; 0 when not known. Only the macOS adapter
-	// uses them: it shows a list whose items have Rows as a table.
-	// Experimental: new in 0.5.
+	// they are out of view; 0 when not known. The macOS adapter uses them
+	// for trees, tables and lists (see "Scrolling and tables"), and the
+	// Windows and Linux adapters give a list item's as its position in the
+	// list. Experimental: new in 0.5.
 	Row, Rows int
 
 	// Refuses are the requests this node can't carry out although its
@@ -560,6 +592,12 @@ type Node struct {
 	Scroll *Scroll // set on a node that scrolls
 	Grid   *Grid   // set on a table
 	Cell   *Cell   // set on a table's cells and column headers
+}
+
+// placeInList is a list item's place in its list, from 1, and the
+// list's size, if Row and Rows give them.
+func placeInList(n *Node) (pos, size int, ok bool) {
+	return n.Row, n.Rows, n.Role == RoleListItem && n.Row > 0 && n.Rows >= n.Row
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is

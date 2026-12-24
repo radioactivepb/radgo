@@ -626,6 +626,9 @@ func retireWindow(elems, rootRefs []*comObject) {
 	}
 }
 
+// Done is closed once Close has stopped the callbacks (stop).
+func (ad *uiaAdapter) Done() <-chan struct{} { return ad.stop }
+
 // Close stops the adapter (section 8.4). It does not wait for UIA: the
 // adapter thread retires the objects afterwards. No OnRequest or
 // OnActive starts after Close returns. Only the first call does

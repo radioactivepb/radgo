@@ -10,7 +10,7 @@ Package service runs a program as a background service under the platform's serv
 
 It has two sides. The run side is used inside the service process: Run gives the program a context that is cancelled when the manager asks it to stop, and a Notifier to report readiness, status text, watchdog pings and longer start or stop times. NewLogHandler returns a slog.Handler that writes to the manager's log. The manage side (Install, Uninstall, Start, Stop, Reload, Query) writes and drives service definitions.
 
-Use sys/autostart instead to open an interactive program once at login: it has no supervision, restart, stop or status. On macOS both write to \~/Library/LaunchAgents, so give the service its own name, such as the app ID plus a suffix ("org.example.Sync.agent").
+Use sys/autostart instead to open an interactive program once at login: it has no stop or status. On macOS both write to \~/Library/LaunchAgents, so give the service its own name, such as the app ID plus a suffix ("org.example.Sync.agent").
 
 ### Run side
 
@@ -47,11 +47,11 @@ A service can read its settings again without a restart. Set RunOptions.OnReload
 
 - systemd sends SIGHUP and, with Config.Notify, waits until OnReload has returned (Type=notify\-reload, systemd 253 and later; with an earlier one, or without Notify, an ExecReload line that sends the signal).
 - launchd has no such command: Reload sends SIGHUP with "launchctl kill".
-- Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does.
+- Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does. A User service there gets an event instead.
 
 The package never asks for rights it does not have. It never prompts, never runs pkexec, sudo or UAC, and never asks polkit for interactive authorization. A call that needs root or an administrator returns ErrNeedsElevation. Getting the rights is the job of a separate helper process (see sys/elevate when it exists); that helper should build the Config from constants in the program, not from data it was sent.
 
-It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key). Any other definition with the same name makes Install return ErrExists.
+It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key, the Source of a Windows task). Any other definition with the same name makes Install return ErrExists.
 
 ### System scope safety rules
 
@@ -70,15 +70,30 @@ Config.AllowWritableExec turns the program check off for tests.
 
 Linux needs systemd: User scope writes \~/.config/systemd/user/\<Name\>.service, System scope /etc/systemd/system/\<Name\>.service, and both talk to systemd over D\-Bus (the session bus, or \$XDG\_RUNTIME\_DIR/bus, for the user manager; the system bus for the system manager). Other init systems, and Flatpak or Snap sandboxes, get ErrUnsupported. The unit is Type=exec, or Type=notify with Config.Notify; StartAuto enables it for default.target (User) or multi\-user.target (System). Config.Listen writes \<Name\>.socket, which Install enables and starts; all its sockets share one name. A user service runs only while the user is logged in (no lingering). As root, User scope returns ErrUnsupported: use System. Run speaks sd\_notify; InheritedSockets reads systemd socket activation; NewLogHandler writes to journald. On a denied call (polkit is never asked to prompt) the error is ErrNeedsElevation.
 
-macOS writes a launchd agent (\~/Library/LaunchAgents, User) or daemon (/Library/LaunchDaemons, System, root:wheel 0644) and drives it with /bin/launchctl, run by path with an argument list. Install only writes the plist: launchd loads it at the next login or boot, or at Start, which bootstraps the job into gui/\<uid\> (user/\<uid\> without a GUI session) or system and kickstarts it. A job that is already loaded keeps its old definition until Stop and Start. Stop unloads the job (launchctl bootout), as a KeepAlive job that is only killed comes straight back. launchd cannot restart on failure without also starting the job at load, so a StartManual job is not restarted. Query reads "launchctl list", which shows the jobs of the caller's own session: for System scope it needs root (ErrNeedsElevation), and over ssh an agent loaded in the GUI session may show as Stopped. As root, User scope returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run handles signals only; launchd has no readiness protocol. Config.Listen returns ErrUnsupported. macOS 13 and later show a "Background Items Added" notice and list the job under Login Items, where the user can switch it off; Start then fails with launchctl's message.
+macOS writes a launchd agent (\~/Library/LaunchAgents, User) or daemon (/Library/LaunchDaemons, System, root:wheel 0644) and drives it with /bin/launchctl, run by path with an argument list. Install only writes the plist: launchd loads it at the next login or boot, or at Start, which bootstraps the job into gui/\<uid\> (user/\<uid\> without a GUI session) or system and kickstarts it. A job that is already loaded keeps its old definition until Stop and Start. Stop unloads the job (launchctl bootout), as a KeepAlive job that is only killed comes straight back. launchd cannot restart on failure without also starting the job at load, so a StartManual job is not restarted. Query reads "launchctl list", which shows the jobs of the caller's own session: for System scope it needs root (ErrNeedsElevation), and over ssh an agent loaded in the GUI session may show as Stopped. As root, User scope returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run handles signals only; launchd has no readiness protocol. Config.Listen writes the job's Sockets; InheritedSockets reads them. A job with StartManual and TCP or UDP sockets only is loaded by Install, so that the sockets listen from then on and a connection starts it, as with systemd. Other jobs open their sockets when launchd loads them, at Start or the next login or boot. launchd starts a job with a Unix socket as soon as it loads it, even with StartManual. macOS 13 and later show a "Background Items Added" notice and list the job under Login Items, where the user can switch it off; Start then fails with launchctl's message.
 
-Windows uses the Service Control Manager for System scope. User scope returns ErrUnsupported: use sys/autostart. Install creates a SERVICE\_WIN32\_OWN\_PROCESS service with the program path always quoted, marks its registry key, sets the description, Environment and recovery actions (restart after RestartDelay, also after a non\-zero exit), and registers the name as an Application event log source. The System scope check accepts only programs under Program Files (the folders the registry names, in its 64\-bit view), with the access checks above: third\-party services belong there, and the Windows folder has folders any user can write. An event log source of the same name that another program registered is used but not changed. The SCM has no working folder setting: Run changes to Config.WorkingDir, so programs that do not call Run start in System32. Run talks to the SCM dispatcher when services.exe started the process (it reports a failed main as a service\-specific exit code, so recovery actions run); NewLogHandler writes to the Application event log.
+Windows uses the Service Control Manager for System scope and the Task Scheduler for User scope. For System scope Install creates a SERVICE\_WIN32\_OWN\_PROCESS service with the program path always quoted, marks its registry key, sets the description, Environment and recovery actions (restart after RestartDelay, also after a non\-zero exit), and registers the name as an Application event log source. The System scope check accepts only programs under Program Files (the folders the registry names, in its 64\-bit view), with the access checks above: third\-party services belong there, and the Windows folder has folders any user can write. An event log source of the same name that another program registered is used but not changed. The SCM has no working folder setting: Run changes to Config.WorkingDir, so programs that do not call Run start in System32. Run talks to the SCM dispatcher when services.exe started the process (it reports a failed main as a service\-specific exit code, so recovery actions run); NewLogHandler writes to the Application event log.
+
+A Windows User service is a task named \<Name\>\-\<the user's SID\> that starts at the user's logon (StartAuto) with the user's own rights, and needs no administrator. It is not a service to the SCM, and a task can do less:
+
+- It is not restarted when it fails or ends; RestartAlways is refused.
+- Config.Env and Config.Listen are refused, and so is "\$(" in Exec, Args and WorkingDir, which the Task Scheduler would expand.
+- Build the program with "\-ldflags \-H=windowsgui", or a console window shows while it runs.
+- Stop and Reload reach a program that calls Run, through two named events, from the logon session it runs in. From another session (ssh, another desktop) Stop ends the process without notice and Reload returns ErrNoReload.
+- Query gives no PID.
+- No event log source is registered for it, so Event Viewer puts a note of its own before what NewLogHandler writes.
 
 Other systems return ErrUnsupported from Install and friends; Run and NewLogHandler still work there, as a plain program.
 
+### Bundled services \\(macOS\\)
+
+An app that is signed can instead ship the plist inside its bundle and register it with RegisterBundled (SMAppService, macOS 13 and later). The plist is written when the app is built, as Contents/Library/LaunchAgents/\<name\>.plist for User scope or Contents/Library/LaunchDaemons/\<name\>.plist for System scope, with \<name\> as its Label and the program as BundleProgram, a path relative to the bundle. An app with a daemon must be notarized too.
+
+Nothing is written at run time, macOS names the app in Login Items, and the service goes away with the app. InheritedSockets does not return the sockets of a bundled plist. Start, Stop, Query and Uninstall do not see such a service: UnregisterBundled removes it, and QueryBundled says whether the user still has to allow it.
+
 ### Status
 
-Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. macOS socket activation and Windows user services are not supported.
+Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. Sockets on macOS, Windows User services and bundled services are new in 0.6. The test of Windows User services is not among those GitHub runs, and a bundled service has not been registered from a signed app yet.
 
 <details><summary>Example (Install)</summary>
 <p>
@@ -218,11 +233,17 @@ func main() {
 - [Variables](<#variables>)
 - [func Install(ctx context.Context, c Config) error](<#Install>)
 - [func NewLogHandler(name string, opt \*LogOptions) slog.Handler](<#NewLogHandler>)
+- [func OpenLoginItems() error](<#OpenLoginItems>)
+- [func RegisterBundled(ctx context.Context, scope Scope, name string) error](<#RegisterBundled>)
 - [func Reload(ctx context.Context, scope Scope, name string) error](<#Reload>)
 - [func Run(main func(ctx context.Context, n \*Notifier) error, opt \*RunOptions) error](<#Run>)
 - [func Start(ctx context.Context, scope Scope, name string) error](<#Start>)
 - [func Stop(ctx context.Context, scope Scope, name string) error](<#Stop>)
 - [func Uninstall(ctx context.Context, scope Scope, name string) error](<#Uninstall>)
+- [func UnregisterBundled(ctx context.Context, scope Scope, name string) error](<#UnregisterBundled>)
+- [type BundleStatus](<#BundleStatus>)
+  - [func QueryBundled(ctx context.Context, scope Scope, name string) (BundleStatus, error)](<#QueryBundled>)
+  - [func (s BundleStatus) String() string](<#BundleStatus.String>)
 - [type Config](<#Config>)
 - [type ConfigError](<#ConfigError>)
   - [func (e \*ConfigError) Error() string](<#ConfigError.Error>)
@@ -309,6 +330,14 @@ var (
 )
 ```
 
+<a name="ErrNeedsApproval"></a>ErrNeedsApproval is returned by RegisterBundled when the service is registered but waits for the user to allow it in Login Items; see OpenLoginItems.
+
+Experimental: new in 0.6.
+
+```go
+var ErrNeedsApproval = errors.New("service: waits for the user's approval in Login Items")
+```
+
 <a name="Install"></a>
 ## func Install
 
@@ -357,6 +386,30 @@ func main() {
 </p>
 </details>
 
+<a name="OpenLoginItems"></a>
+## func OpenLoginItems
+
+```go
+func OpenLoginItems() error
+```
+
+OpenLoginItems opens System Settings at Login Items, where the user allows a service that needs approval. It returns ErrUnsupported before macOS 13 and on other systems.
+
+Experimental: new in 0.6.
+
+<a name="RegisterBundled"></a>
+## func RegisterBundled
+
+```go
+func RegisterBundled(ctx context.Context, scope Scope, name string) error
+```
+
+RegisterBundled registers the bundled service name, which is its plist's file name without ".plist" and follows the rules of Config.Name. User scope registers an agent, System scope a daemon. macOS then loads it now and at each login or boot, and starts it as its plist says. Registering a registered service is not an error.
+
+It returns ErrNeedsApproval when the user has to allow the service first, which is usual for a daemon; ErrNotInstalled when this program's bundle has no such plist; ErrUnsupported before macOS 13 and on other systems; and a \*ConfigError for a bad scope or name. ctx is checked before the call, which macOS does not let a program cancel.
+
+Experimental: new in 0.6.
+
 <a name="Reload"></a>
 ## func Reload
 
@@ -364,7 +417,7 @@ func main() {
 func Reload(ctx context.Context, scope Scope, name string) error
 ```
 
-Reload asks the running service to read its settings again, which calls RunOptions.OnReload: SIGHUP on Linux and macOS, a parameter change request on Windows. The process keeps running.
+Reload asks the running service to read its settings again, which calls RunOptions.OnReload: SIGHUP on Linux and macOS, a parameter change request on Windows (for a User service an event, which reaches only the caller's own logon session). The process keeps running.
 
 On systemd it waits until the reload is finished or failed, or ctx ends; see Config.Reload for when systemd knows that. On macOS and Windows it returns once the request is sent.
 
@@ -433,7 +486,7 @@ Start starts the service and waits until the manager reports it started or faile
 func Stop(ctx context.Context, scope Scope, name string) error
 ```
 
-Stop stops the service and waits until it has stopped, or ctx ends. Stopping a stopped service is not an error. On Linux it also stops the socket of a service with Listen, so a connection does not start the service again; Start starts both. On macOS this unloads the job (launchctl bootout); it stays installed and loads again at the next boot or login if it was installed with StartAuto. It returns ErrNotInstalled when there is no such service.
+Stop stops the service and waits until it has stopped, or ctx ends. Stopping a stopped service is not an error. A Windows User service is asked through Run, and its process is ended if it has not stopped after DefaultStopTimeout, or at once if it cannot be asked (it does not call Run, or runs in another logon session). On Linux it also stops the socket of a service with Listen, so a connection does not start the service again; Start starts both. On macOS this unloads the job (launchctl bootout); it stays installed and loads again at the next boot or login if it was installed with StartAuto. It returns ErrNotInstalled when there is no such service.
 
 <a name="Uninstall"></a>
 ## func Uninstall
@@ -443,6 +496,65 @@ func Uninstall(ctx context.Context, scope Scope, name string) error
 ```
 
 Uninstall stops the service, disables it and removes its definition (and on Windows its event log source). It returns ErrNotInstalled when there is no such service and ErrExists when the service was not installed by this package, besides the errors Install returns.
+
+<a name="UnregisterBundled"></a>
+## func UnregisterBundled
+
+```go
+func UnregisterBundled(ctx context.Context, scope Scope, name string) error
+```
+
+UnregisterBundled removes the registration, which also stops the service. It returns ErrNotInstalled when the service is not registered, and otherwise the errors RegisterBundled returns.
+
+Experimental: new in 0.6.
+
+<a name="BundleStatus"></a>
+## type BundleStatus
+
+BundleStatus is what macOS says about a bundled service.
+
+Experimental: new in 0.6.
+
+```go
+type BundleStatus int
+```
+
+<a name="BundleNotRegistered"></a>
+
+```go
+const (
+    // BundleNotRegistered means the service is not registered.
+    BundleNotRegistered BundleStatus = iota
+    // BundleEnabled means it is registered and may run.
+    BundleEnabled
+    // BundleNeedsApproval means it is registered and will not run until
+    // the user allows it in System Settings, Login Items.
+    BundleNeedsApproval
+    // BundleNotFound means macOS knows no such service. It can say this
+    // for one that was never registered.
+    BundleNotFound
+)
+```
+
+<a name="QueryBundled"></a>
+### func QueryBundled
+
+```go
+func QueryBundled(ctx context.Context, scope Scope, name string) (BundleStatus, error)
+```
+
+QueryBundled reports the registration of a bundled service. It returns ErrUnsupported before macOS 13 and on other systems.
+
+Experimental: new in 0.6.
+
+<a name="BundleStatus.String"></a>
+### func (BundleStatus) String
+
+```go
+func (s BundleStatus) String() string
+```
+
+String returns the status in lower case words, such as "enabled".
 
 <a name="Config"></a>
 ## type Config
@@ -487,6 +599,7 @@ type Config struct {
     // Env adds "KEY=value" entries to the service's environment. Nothing
     // else is inherited from the installing process. KEY is ASCII
     // letters, digits and '_', not starting with a digit; each key once.
+    // A Windows User service cannot have any (ErrUnsupported).
     Env []string
     // WorkingDir is the service's working directory, an absolute path.
     // Empty means the manager's default (/ for systemd and launchd,
@@ -528,10 +641,14 @@ type Config struct {
     //
     // Experimental: new in 0.4.
     Reload bool
-    // Listen asks systemd to open sockets and start the service on the
-    // first connection (a .socket unit). Linux only; Install returns
-    // ErrUnsupported elsewhere when it is set. The service reads the
-    // sockets with InheritedSockets.
+    // Listen asks the manager to open sockets and start the service on the
+    // first connection: a systemd .socket unit, or the Sockets of a
+    // launchd job (experimental on macOS, new in 0.6). Install returns
+    // ErrUnsupported on Windows when it is set. The service reads the
+    // sockets with InheritedSockets. On macOS abstract ("@name") sockets
+    // do not exist, a socket path is at most 103 bytes, and launchd starts
+    // a job with a Unix socket as soon as it loads it, without waiting for
+    // a connection.
     Listen []Listen
     // LogPath is the file launchd writes the service's stdout and stderr
     // to, an absolute path. Empty means ~/Library/Logs/<Name>.log (User)
@@ -597,7 +714,8 @@ Info is what Query reports.
 ```go
 type Info struct {
     State State
-    // PID is the main process ID; 0 when not running or not known.
+    // PID is the main process ID; 0 when not running or not known, which a
+    // Windows User service's always is.
     PID int
     // AutoStart says StartAuto is in effect.
     AutoStart bool
@@ -620,12 +738,13 @@ Query reports the service's state. A service that is not installed gives Info\{S
 <a name="Listen"></a>
 ## type Listen
 
-Listen is one socket that systemd opens for the service.
+Listen is one socket that the service manager opens for the service.
 
 ```go
 type Listen struct {
-    // Name is the FileDescriptorName the service sees in Socket.Name.
-    // Empty means Config.Name. Same characters as Config.Name.
+    // Name is the name the service sees in Socket.Name. Empty means
+    // Config.Name. Same characters as Config.Name. On Linux all entries
+    // must have the same Name.
     Name string
     // Network is "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6", "unix" or
     // "unixgram". With no host, "tcp" and "udp" listen on both address
@@ -733,11 +852,12 @@ type Restart int
 ```go
 const (
     // RestartOnFailure restarts after a non-zero exit or a crash. The zero
-    // value.
+    // value. A Windows logon task is not restarted.
     RestartOnFailure Restart = iota
     // RestartAlways restarts after any exit except Stop. On Windows it is
     // the same as RestartOnFailure, as the SCM never restarts a service
-    // that stopped cleanly.
+    // that stopped cleanly, and a Windows User service refuses it
+    // (ErrUnsupported).
     RestartAlways
     // RestartNever leaves the service stopped.
     RestartNever
@@ -788,8 +908,9 @@ type Scope int
 const (
     // User runs the service as the current user while they are logged in:
     // a systemd user unit (~/.config/systemd/user) or a launchd agent
-    // (~/Library/LaunchAgents). Not supported on Windows (ErrUnsupported;
-    // use sys/autostart). The zero value.
+    // (~/Library/LaunchAgents). On Windows it is a task of the Task
+    // Scheduler that starts at logon (experimental, new in 0.6; see the
+    // package documentation for what a task cannot do). The zero value.
     User Scope = iota
     // System runs the service from boot for the whole machine: a systemd
     // system unit (/etc/systemd/system), a launchd daemon
@@ -815,8 +936,8 @@ Socket is a socket the service manager opened for this process.
 
 ```go
 type Socket struct {
-    // Name is the socket's FileDescriptorName (Listen.Name), or "unknown"
-    // when the manager gave none.
+    // Name is the socket's name (Listen.Name, or the service's when that
+    // is empty), or "unknown" when systemd gave none.
     Name string
     // File is the socket, close-on-exec.
     File *os.File
@@ -830,7 +951,9 @@ type Socket struct {
 func InheritedSockets() ([]Socket, error)
 ```
 
-InheritedSockets returns the sockets passed by systemd socket activation (LISTEN\_FDS, checked against LISTEN\_PID), in order, and removes the LISTEN\_\* variables from the environment so child processes do not see them. Call it once: later calls return nil. It returns nil and no error when there are none, and on systems other than Linux.
+InheritedSockets returns the sockets the service manager opened for this process and removes the variables that describe them from the environment, so child processes do not see them. Call it once: later calls return nil. It returns nil and no error when there are none, and on Windows and other systems without socket activation.
+
+On Linux these are systemd's (LISTEN\_FDS, checked against LISTEN\_PID), in order. On macOS they are those of the launchd job that Install wrote for Config.Listen (launch\_activate\_socket); a program that launchd did not start gets none. There an address without a host, on "tcp" or "udp", gives two sockets of the same name, one for IPv4 and one for IPv6, so serve every socket returned.
 
 <a name="Socket.Listener"></a>
 ### func (Socket) Listener

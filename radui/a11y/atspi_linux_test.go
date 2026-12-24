@@ -60,7 +60,7 @@ func newClient(t *testing.T, serve func(c *dbus.Conn, m *dbus.Message)) *client 
 		} else if serve != nil {
 			serve(c, m)
 		}
-	})
+	}, nil)
 	t.Cleanup(cl.k.close)
 	return cl
 }

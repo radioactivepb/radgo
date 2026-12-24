@@ -1,6 +1,7 @@
 package a11y
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -17,6 +18,14 @@ import (
 // hasAXText reports whether n's element answers for its text. A
 // password field never does.
 func hasAXText(n *Node) bool { return n.Text != nil && n.Role != RolePassword }
+
+// onlyTextLinks reports whether n's children are all links of its text,
+// as a paragraph's are.
+func onlyTextLinks(n *Node) bool {
+	return n.Text != nil && !slices.ContainsFunc(n.Children, func(id uint64) bool {
+		return !slices.ContainsFunc(n.Text.Runs, func(r TextRun) bool { return r.Link == id })
+	})
+}
 
 // canSelectText reports whether an assistive technology may move n's
 // caret and selection. A terminal takes no such request.
@@ -250,11 +259,11 @@ func axBounds(t *Text, r axRange) (gfx.Rect, bool) {
 	var out gfx.Rect
 	for k := first; k <= last; k++ {
 		ln := &t.Lines[k]
-		x0, x1 := ln.caretX(max(lo, ln.Start)), ln.caretX(min(hi, ln.End))
+		x0, x1 := ln.caretSpan(max(lo, ln.Start), min(hi, ln.End))
 		if hi == lo {
 			x1 = x0
 		}
-		b := gfx.Rect{X: min(x0, x1), Y: ln.Bounds.Y, W: max(x0, x1) - min(x0, x1), H: ln.Bounds.H}
+		b := gfx.Rect{X: x0, Y: ln.Bounds.Y, W: x1 - x0, H: ln.Bounds.H}
 		if k == first {
 			out = b
 			continue

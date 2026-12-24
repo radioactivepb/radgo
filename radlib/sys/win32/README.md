@@ -707,6 +707,19 @@ const (
     DWMWA_WINDOW_CORNER_PREFERENCE = 33
     DWMWA_BORDER_COLOR             = 34
     DWMWA_CAPTION_COLOR            = 35
+    DWMWA_SYSTEMBACKDROP_TYPE      = 38 // Windows 11 22H2 (build 22621)
+)
+```
+
+<a name="DWMSBT_AUTO"></a>Values of DWMWA\_SYSTEMBACKDROP\_TYPE.
+
+```go
+const (
+    DWMSBT_AUTO            = 0
+    DWMSBT_NONE            = 1
+    DWMSBT_MAINWINDOW      = 2 // Mica
+    DWMSBT_TRANSIENTWINDOW = 3 // acrylic: what is behind the window, blurred
+    DWMSBT_TABBEDWINDOW    = 4
 )
 ```
 

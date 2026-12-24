@@ -39,7 +39,8 @@ const (
 
 // Font is a font for drawing text on a Writer's pages: one of the
 // standard fonts, or a TrueType or OpenType font that is embedded as a
-// subset of the glyphs the document uses. A Font belongs to its Writer
+// subset of the glyphs the document uses (whole, if its license forbids
+// subsetting; see Writer.AddFont). A Font belongs to its Writer
 // and is used from the Writer's goroutine.
 type Font struct {
 	w     *Writer
@@ -51,6 +52,11 @@ type Font struct {
 	sf     *sfnt.Font
 	scale  float64 // 1000 / unitsPerEm
 	psName string
+	whole  bool // embedded whole: its license forbids subsetting
+	// more is a further copy of the font in the file, for the codes that
+	// do not fit in this one (see code), and copyOf says a Font is one.
+	more   *Font
+	copyOf bool
 	// The subset renumbers glyphs in order of first use, and a glyph's
 	// code is its number in the subset.
 	order  []sfnt.GlyphID
@@ -66,9 +72,9 @@ type Font struct {
 
 // ErrNotEmbeddable is returned, possibly wrapped, by LoadFont and AddFont
 // for fonts whose license flags (fsType in the OS/2 table) do not let a
-// Writer embed them: restricted license embedding, no subsetting (a Writer
-// only embeds subsets) or bitmap embedding only (a Writer embeds outlines).
-// Test for it with errors.Is.
+// Writer embed them: restricted license embedding, bitmap embedding only
+// (a Writer embeds outlines) or, for a font that cannot be embedded whole
+// (see Writer.AddFont), no subsetting. Test for it with errors.Is.
 var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 
 // StandardFont returns one of the standard fonts.
@@ -84,7 +90,8 @@ func (w *Writer) StandardFont(name StandardFont) *Font {
 }
 
 // LoadFont loads a TrueType or OpenType font (the first font of a
-// collection) for embedding. Only the glyphs drawn are embedded. A font
+// collection) for embedding. Only the glyphs drawn are embedded, unless
+// the font's license forbids subsetting (see AddFont). A font
 // with CFF2 outlines (a variable OpenType font) cannot be embedded yet:
 // the error wraps errors.ErrUnsupported. A font whose license does not
 // allow embedding is refused with an error wrapping ErrNotEmbeddable.
@@ -105,17 +112,28 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 // The font's own license flags, fsType in its OS/2 table, are honoured,
 // and a refusal wraps ErrNotEmbeddable. A font is refused if its only
 // usage permission is restricted license embedding (where it also grants
-// preview and print or editable embedding, that wins), or if it forbids
-// subsetting or allows only its bitmaps to be embedded. A font without an
-// OS/2 table is accepted.
+// preview and print or editable embedding, that wins), or if it allows
+// only its bitmaps to be embedded. A font without an OS/2 table is
+// accepted.
+//
+// A font that forbids subsetting is embedded whole, with all its glyphs,
+// which makes the file larger by about the font's compressed size. Only
+// TrueType outlines can be embedded that way: with CFF outlines, or as an
+// instance of a variable font, such a font is refused.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
 	}
 	// Before the formats that cannot be embedded yet: a license refusal
 	// stands whatever the writer learns to embed.
-	if err := checkLicense(sf.Table("OS/2")); err != nil {
+	whole, err := checkLicense(sf.Table("OS/2"))
+	if err != nil {
 		return nil, err
+	}
+	if whole && (sf.IsCFF() || !sf.HasTable("glyf") || sf.NormalizedCoords() != nil) {
+		// Whole embedding maps codes to glyphs with a CIDToGIDMap, which
+		// only TrueType fonts have, and an instance is not the whole font.
+		return nil, fmt.Errorf("%w: it forbids subsetting (fsType 0x0100), and only a TrueType font that is not an instance can be embedded whole", ErrNotEmbeddable)
 	}
 	if sf.NormalizedCoords() != nil && !sf.HasTable("glyf") {
 		return nil, fmt.Errorf("pdf: embedding an instance of a CFF font: %w", errors.ErrUnsupported)
@@ -128,6 +146,7 @@ func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	f := &Font{
 		w: w, index: len(w.fonts), ref: w.alloc(), sf: sf,
 		scale:  1000 / float64(sf.UnitsPerEm()),
+		whole:  whole,
 		order:  []sfnt.GlyphID{0},
 		codeOf: map[sfnt.GlyphID]uint16{0: 0}, text: map[uint16]string{},
 	}
@@ -146,23 +165,22 @@ const (
 )
 
 // checkLicense reports whether an OS/2 table's fsType lets a Writer embed
-// the font. A table too short to hold fsType restricts nothing.
-func checkLicense(os2 []byte) error {
+// the font, and whether it has to embed all of it. A table too short to
+// hold fsType restricts nothing.
+func checkLicense(os2 []byte) (whole bool, err error) {
 	if len(os2) < 10 {
-		return nil
+		return false, nil
 	}
 	t := binary.BigEndian.Uint16(os2[8:])
 	switch {
 	case t&(fsRestricted|fsPreviewPrint|fsEditable) == fsRestricted:
 		// Of several usage permissions the least restrictive counts, so
 		// restricted forbids only when it stands alone.
-		return ErrNotEmbeddable
-	case t&fsNoSubsetting != 0:
-		return fmt.Errorf("%w: it forbids subsetting (fsType 0x0100)", ErrNotEmbeddable)
+		return false, ErrNotEmbeddable
 	case t&fsBitmapOnly != 0:
-		return fmt.Errorf("%w: only its bitmaps may be embedded (fsType 0x0200)", ErrNotEmbeddable)
+		return false, fmt.Errorf("%w: only its bitmaps may be embedded (fsType 0x0200)", ErrNotEmbeddable)
 	}
-	return nil
+	return t&fsNoSubsetting != 0, nil
 }
 
 func postScriptName(s string) string {
@@ -372,61 +390,85 @@ func (f *Font) resName() Name { return Name("F" + strconv.Itoa(f.index)) }
 
 func (c *Canvas) useFont(f *Font) { c.fontRes[f.resName()] = f.ref }
 
-// code returns the character code for a glyph, recording it as used.
-func (f *Font) code(g Glyph) uint16 {
+// maxFontCodes is the most codes one embedded font takes: codes are 16
+// bits, and a subset holds at most 65,535 glyphs.
+const maxFontCodes = 0xFFFF
+
+// code returns the character code for a glyph, recording it as used, and
+// the font in the file that has the code: f, or, once f's codes are used
+// up, a further copy of it. Every glyph and text gets a code, then, however
+// many the document draws; the text never goes wrong for want of one.
+func (f *Font) code(g Glyph) (*Font, uint16) {
+	if g.ID != 0 && int(g.ID) >= f.sf.NumGlyphs() {
+		return f, 0
+	}
+	for p := f; ; p = p.more {
+		if code, ok := p.lookup(g); ok {
+			return p, code
+		}
+		if len(p.order) < f.w.maxCodes {
+			return p, p.add(g)
+		}
+		if p.more == nil {
+			p.more = p.another()
+		}
+	}
+}
+
+// lookup returns the code of f that stands for g with g's text, if f has
+// one.
+func (f *Font) lookup(g Glyph) (uint16, bool) {
 	if g.ID == 0 && g.Text != "" {
 		code, ok := f.missing[g.Text]
-		if !ok {
-			if len(f.order) >= 0xFFFF {
-				return 0
-			}
-			code = uint16(len(f.order))
-			f.order = append(f.order, 0)
-			if f.missing == nil {
-				f.missing = map[string]uint16{}
-			}
-			f.missing[g.Text] = code
-			f.text[code] = g.Text
-		}
-		return code
+		return code, ok
 	}
 	// A ToUnicode map gives each code one text, so a glyph drawn with
 	// different texts (a letter alone and as the first glyph of a
 	// cluster, say) gets a code, a copy of the glyph, for each text.
 	code, ok := f.codeOf[g.ID]
-	if ok {
-		if t, set := f.text[code]; !set || t == g.Text {
-			f.text[code] = g.Text
-			return code
-		}
-		if c, ok := f.alias[glyphText{g.ID, g.Text}]; ok {
-			return c
-		}
+	if !ok {
+		return 0, false
 	}
-	if int(g.ID) >= f.sf.NumGlyphs() {
-		return 0
+	if t, set := f.text[code]; !set || t == g.Text {
+		f.text[code] = g.Text
+		return code, true
 	}
-	if len(f.order) >= 0xFFFF {
-		// The code table is full (codes are 16 bits and the subset
-		// holds at most 65,535 glyphs): draw the glyph with its first
-		// code and that code's text rather than lose the glyph.
-		if ok {
-			return code
-		}
-		return 0
-	}
-	code = uint16(len(f.order))
+	code, ok = f.alias[glyphText{g.ID, g.Text}]
+	return code, ok
+}
+
+// add gives g with its text the next code of f.
+func (f *Font) add(g Glyph) uint16 {
+	code := uint16(len(f.order))
 	f.order = append(f.order, g.ID)
 	f.text[code] = g.Text
-	if !ok {
+	switch _, ok := f.codeOf[g.ID]; {
+	case g.ID == 0 && g.Text != "":
+		if f.missing == nil {
+			f.missing = map[string]uint16{}
+		}
+		f.missing[g.Text] = code
+	case !ok:
 		f.codeOf[g.ID] = code
-	} else {
+	default:
 		if f.alias == nil {
 			f.alias = map[glyphText]uint16{}
 		}
 		f.alias[glyphText{g.ID, g.Text}] = code
 	}
 	return code
+}
+
+// another returns a new, empty copy of f in the file.
+func (f *Font) another() *Font {
+	n := &Font{
+		w: f.w, index: len(f.w.fonts), ref: f.w.alloc(), sf: f.sf, scale: f.scale,
+		psName: f.psName, whole: f.whole, copyOf: true,
+		order:  []sfnt.GlyphID{0},
+		codeOf: map[sfnt.GlyphID]uint16{0: 0}, text: map[uint16]string{},
+	}
+	f.w.fonts = append(f.w.fonts, n)
+	return n
 }
 
 // glyphText is a glyph drawn with a given text.
@@ -455,8 +497,15 @@ func (c *Canvas) Glyphs(f *Font, size, x, y float64, glyphs []Glyph) float64 {
 		}
 		pendingAdj = 0
 	}
+	cur := f
 	for _, g := range glyphs {
-		code := f.code(g)
+		in, code := f.code(g)
+		if in != cur {
+			flushAdj()
+			c.useFont(in)
+			b.WriteString("] TJ " + Format(in.resName()) + " " + num(size) + " Tf [")
+			cur = in
+		}
 		if r := g.YOffset * size / upm; r != rise {
 			flushAdj()
 			b.WriteString("] TJ " + num(r) + " Ts [")
@@ -509,10 +558,16 @@ func (f *Font) write(w *Writer) error {
 	var sub []byte
 	var err error
 	id := fmt.Sprint(f.psName, f.order)
-	if nc := f.sf.NormalizedCoords(); nc != nil {
+	if f.copyOf {
+		id += fmt.Sprint(" ", f.index) // the same glyphs, other texts
+	}
+	switch nc := f.sf.NormalizedCoords(); {
+	case f.whole:
+		sub = wholeFont(f.sf)
+	case nc != nil:
 		sub, err = f.sf.SubsetInstance(f.order)
 		id += fmt.Sprint(nc) // two instances need two names
-	} else {
+	default:
 		sub, _, err = f.sf.SubsetRenumbered(f.order)
 	}
 	if err != nil {
@@ -524,6 +579,9 @@ func (f *Font) write(w *Writer) error {
 		tag[i] = 'A' + h[i]%26
 	}
 	base := Name(string(tag[:]) + "+" + f.psName)
+	if f.whole {
+		base = Name(f.psName) // a tag says the font is a subset
+	}
 
 	fileRef := w.alloc()
 	desc := Dict{}
@@ -585,7 +643,17 @@ func (f *Font) write(w *Writer) error {
 	} else {
 		cidFont["Subtype"] = Name("CIDFontType2")
 		cidFont["CIDToGIDMap"] = Name("Identity")
-
+		if f.whole {
+			// A subset's glyphs are numbered by code; the whole font's
+			// are not.
+			m := make([]byte, 0, 2*len(f.order))
+			for _, g := range f.order {
+				m = binary.BigEndian.AppendUint16(m, uint16(g))
+			}
+			mapRef := w.alloc()
+			w.writeStream(mapRef, nil, m, true)
+			cidFont["CIDToGIDMap"] = mapRef
+		}
 	}
 	cidRef := w.alloc()
 	w.writeObject(cidRef, cidFont)

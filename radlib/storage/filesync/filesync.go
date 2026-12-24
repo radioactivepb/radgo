@@ -138,7 +138,7 @@ func (e *DeleteError) Error() string {
 		return fmt.Sprintf("filesync: folder %v holds none of its files as they were, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
 	}
 	if e.Unmarked {
-		return fmt.Sprintf("filesync: folder %v is not as the last sync left it, or another one: its marker is missing or old; because of it, of %d files %d would be deleted from folder %v and %d replaced (if it is the right folder, set Plan.AllowDeletes)",
+		return fmt.Sprintf("filesync: folder %v is not as the last sync left it, or another one: its marker is missing or old; because of it, of %d files %d would be deleted from folder %v and %d replaced (if it is the right folder and these changes are wanted, set Plan.AllowDeletes)",
 			e.Side.other(), e.Known, e.Deletes, e.Side, e.Replaces)
 	}
 	if e.Replaces > 0 {

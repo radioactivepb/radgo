@@ -63,8 +63,8 @@ func (w *Window) Translucent() bool { return w.translucent }
 // while the window is inactive; the user can turn it off with Reduce
 // transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches
 // under the system's title bar too, Windows shows a plain colour instead
-// while the window is inactive, and the user can turn it off with
-// Transparency effects. On macOS and Windows it needs a translucent window.
+// while the window is inactive or battery saver is on, and the user can turn
+// it off with Transparency effects. On macOS and Windows it needs a translucent window.
 // On X11 and older systems, for a popup and for a closed window, it does
 // nothing and returns false.
 //

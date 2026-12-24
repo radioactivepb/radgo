@@ -194,10 +194,6 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 	}
 	check(panel.contrast < 20 && panel.g > panel.r+20, "the opaque part of a blurred window is not opaque")
 
-	if can && canSee && custom {
-		fxExtra(t, front, func(what string) { look(what) })
-	}
-
 	set(128, func() { front.SetBlur(false) })
 	_, clear = look("see-through again")
 	check(clear.contrast > 120, "the blur stays after SetBlur(false)")

@@ -244,6 +244,12 @@
 // and pictures, were tried by hand on Windows 11 and macOS (0.3); other
 // types, files among them, were not.
 //
+// Window.RequestClipboard reads in the background: the window goes on
+// while the other program sends, and the answer comes as a
+// ClipboardEvent. Its limit is on the time in which nothing comes, not
+// on the whole. Experimental: checked against a fake Wayland compositor
+// and an X server without a desktop.
+//
 // # Kinetic scrolling
 //
 // A ScrollEvent has a Time, and End says when the fingers left a

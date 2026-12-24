@@ -521,25 +521,30 @@ func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 // serving other clients' selection requests (pumpWaiting); input and
 // other events wait for the next Poll.
 func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
+	if text, ok := c.kept(sel, primary); ok || sel == nil {
+		return text, ok
+	}
+	text, err := sel.Get(primary)
+	return text, err == nil
+}
+
+// kept returns the text kept in the app, forgetting it once another
+// client has taken the selection.
+func (c *x11Clip) kept(sel x11Selection, primary bool) (string, bool) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	if sel == nil {
-		return c.text[i], c.has[i]
-	}
-	if c.has[i] {
+	if sel != nil && c.has[i] {
 		// The text kept in the app holds until another client takes
 		// the selection. Our own selection window counts as no other
 		// client: when the owner query failed in set, c.owner is 0 even
 		// though we may still own the selection with older text.
-		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] || owner == sel.Window() {
-			return c.text[i], true
+		if owner, err := sel.Owner(primary); err == nil && owner != c.owner[i] && owner != sel.Window() {
+			c.text[i], c.has[i] = "", false
 		}
-		c.text[i], c.has[i] = "", false
 	}
-	text, err := sel.Get(primary)
-	return text, err == nil
+	return c.text[i], c.has[i]
 }
 
 // --- windows ---

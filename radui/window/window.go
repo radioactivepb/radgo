@@ -202,6 +202,11 @@ type App struct {
 	// moveDrops are the moves whose sources wait for the app.
 	moveDrops []*moveDrop
 
+	// clipReads are the clipboard reads not answered yet, and clipID the
+	// latest ID (clipread.go).
+	clipReads []*clipRead
+	clipID    int
+
 	desk     desktop // nil where there are no desktop services
 	dialogID int
 	// cursors are the images of NewCursor's cursors. Backends read
@@ -344,6 +349,9 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 			if !ok { // held back by a modal window (owned.go)
 				continue
 			}
+			if c, isClip := e.(ClipboardEvent); isClip && !a.clipAnswered(c) {
+				continue // cancelled since it was queued
+			}
 			if !yield(e) {
 				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
 				return
@@ -400,6 +408,7 @@ func (a *App) SetClipboard(text string) {
 // meanwhile the backend keeps repainting exposed parts of the windows
 // from their last frames and answering the window manager's pings, and
 // input waits for the next Poll. PrimarySelection waits the same way.
+// Window.RequestClipboard reads without a wait.
 func (a *App) Clipboard() (text string, ok bool) {
 	if a.be == nil || a.err != nil {
 		return "", false
@@ -833,6 +842,7 @@ func (w *Window) Close() {
 		w.children[len(w.children)-1].Close()
 	}
 	w.app.finishDrops(w)
+	w.app.endClipReads(func(r *clipRead) bool { return r.win == w })
 	w.closed = true
 	w.leaveOwner()
 	w.popupGone()

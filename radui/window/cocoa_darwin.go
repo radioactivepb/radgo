@@ -871,6 +871,7 @@ type cocoaWindow struct {
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
+	fx        cocoaEffects // see-through and blurred (cocoaeffects_darwin.go)
 	grab      bool
 	dismissed bool
 
@@ -1378,12 +1379,16 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	tx := darwin.Class("CATransaction")
 	tx.Send("begin")
 	tx.Send("setDisableActions:", true) // no cross-fade between frames
+	changed := cw.applyEffects()
 	cw.layer.Send("setContentsScale:", cw.w.scale)
 	cw.layer.Send("setContents:", darwin.ID(s.Ref))
 	if s == cw.shown && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
 		cw.layer.Send("setContentsChanged")
 	}
 	tx.Send("commit")
+	if changed {
+		cw.win.Send("invalidateShadow") // it follows the pixels of a window that isn't opaque
+	}
 	cw.shown = s
 	if cw.frames == nil {
 		cw.frames = map[*darwin.Surface]uint64{}
@@ -1483,6 +1488,7 @@ func (cw *cocoaWindow) close() {
 		cw.passKey()
 	}
 	cw.win.Release()
+	cw.fx.release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {
 		cw.releaseView(s)

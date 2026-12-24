@@ -205,9 +205,10 @@ type Options struct {
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
 	// a window without it, such pixels come out dark when a Renderer draws
-	// them. The CPU renderer on Wayland goes by the pixels alone. It
-	// changes nothing on X11, macOS and Windows. SetTranslucent changes it
-	// later, and SetBlur blurs what shows through.
+	// them. The CPU renderer on Wayland goes by the pixels alone; macOS
+	// and Windows go by this option alone. It changes nothing on X11.
+	// SetTranslucent changes it later, and SetBlur blurs what shows
+	// through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool

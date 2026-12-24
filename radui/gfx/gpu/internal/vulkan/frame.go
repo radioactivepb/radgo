@@ -39,8 +39,13 @@ const (
 	flying               // submitted
 )
 
-// More frames than this don't wait in line.
-const maxFlying = 8
+// With so many frames in line Ready says that the next has to wait. Several
+// callers can ask at once and then all get one, so NewFrame waits only when
+// there are some more.
+const (
+	maxFlying = 8
+	extra     = 4
+)
 
 // NewFrame returns an empty frame. If the card is behind it waits for a
 // frame to finish, and returns [device.ErrBusy] when that takes too long.
@@ -58,7 +63,7 @@ func (d *Device) takeFrame() (*frame, error) {
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	if ok, err := d.await(maxFlying - 1); err != nil {
+	if ok, err := d.await(maxFlying + extra - 1); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, device.ErrBusy
@@ -260,26 +265,31 @@ func (d *Device) collect() error {
 	return nil
 }
 
-// await collects frames until at most n are in flight, for as long as the
-// slot limit allows, and reports whether it got there.
+// await collects frames until at most n are in flight, or all that were
+// when it began are done, for as long as the slot limit allows, and reports
+// whether it got there. Meanwhile it lets go of d.mu, so that others can go
+// on.
 func (d *Device) await(n int) (bool, error) {
-	end := time.Now().Add(d.lim.slot)
+	end, last := time.Now().Add(d.lim.slot), d.serial
 	for {
 		if err := d.collect(); err != nil {
 			return false, err
 		}
-		if len(d.flying) <= n {
+		if len(d.flying) <= n || d.flying[0].serial > last {
 			return true, nil
 		}
 		left := time.Until(end)
 		if left <= 0 {
 			return false, nil
 		}
-		if t := d.flying[0].ticket; t.Done() {
+		t := d.flying[0].ticket
+		d.mu.Unlock()
+		if t.Done() {
 			time.Sleep(time.Millisecond) // its fence follows
 		} else {
 			t.Wait(left)
 		}
+		d.mu.Lock()
 	}
 }
 

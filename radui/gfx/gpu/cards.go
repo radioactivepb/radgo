@@ -5,10 +5,8 @@ package gpu
 import (
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/paint"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 
@@ -23,47 +21,42 @@ var openCard = vulkan.Open
 
 // cards are the graphics cards that a Renderer has open. Its displays share
 // them, one for each connection and so for each window.App, which can be on
-// different goroutines.
+// different goroutines. Each has a Painter of its own: a Painter keeps what
+// any of its open frames may use, so an App that stops in the middle of one
+// would fill the card's memory for all.
 type cards struct {
-	cacheBytes int
-	mu         sync.Mutex
-	slots      map[uint64]*slot // by the cards' numbers
+	mu    sync.Mutex
+	slots map[uint64]*slot // by the cards' numbers
 }
 
 // slot is for one card.
 type slot struct {
-	engine  *engine  // that is open, or nil
-	opening *opening // or nil
-	opens   int      // since it was last closed without being lost
+	card    *openedCard // or nil
+	opening *opening    // or nil
+	opens   int         // since it was last closed without being lost
 	opened  time.Time
+}
+
+// openedCard is a card that displays use.
+type openedCard struct {
+	*vulkan.Device
+	cards *cards
+	slot  *slot
+	users int // guarded by cards.mu
 }
 
 // opening is a card that is being opened.
 type opening struct {
 	waiting map[*display]struct{}
-	done    bool
-	engine  *engine // if done; each display in waiting is a user
+	card    *openedCard // when it is there; each display in waiting is a user
 	err     error
 }
 
-// engine is an open card. When it is lost, windows change to another one.
-type engine struct {
-	card    *vulkan.Device
-	painter *paint.Painter
-	worked  atomic.Bool // the compositor took a frame of some window
-
-	cards *cards
-	slot  *slot
-	users int // windows and displays; guarded by cards.mu
-}
-
-func newCards(cacheBytes int) *cards {
-	return &cards{cacheBytes: cacheBytes, slots: map[uint64]*slot{}}
-}
+func newCards() *cards { return &cards{slots: map[uint64]*slot{}} }
 
 // open returns the card with the number, of which d is then a user, or what
 // to wait for until it is open. d is woken then.
-func (c *cards) open(number uint64, d *display) (*engine, *opening, error) {
+func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.slots[number]
@@ -71,11 +64,11 @@ func (c *cards) open(number uint64, d *display) (*engine, *opening, error) {
 		s = &slot{}
 		c.slots[number] = s
 	}
-	if s.engine != nil && s.engine.card.Err() == nil {
-		s.engine.users++
-		return s.engine, nil, nil
+	if s.card != nil && s.card.Err() == nil {
+		s.card.users++
+		return s.card, nil, nil
 	}
-	s.engine = nil // lost; those that use it find out
+	s.card = nil // lost; those that use it find out
 	if s.opening == nil {
 		if time.Since(s.opened) > goodWhile {
 			s.opens = 0
@@ -94,27 +87,26 @@ func (c *cards) open(number uint64, d *display) (*engine, *opening, error) {
 
 // run opens a card for those that wait for it.
 func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulkan.Options) (*vulkan.Device, error)) {
-	card, err := open(options)
-	var e *engine
-	if err == nil {
-		e = &engine{card: card, painter: paint.New(card, c.cacheBytes), cards: c, slot: s}
-	}
+	d, err := open(options)
 	c.mu.Lock()
-	o.done, o.engine, o.err = true, e, err
-	s.opening, s.engine = nil, e
-	var wake []func()
-	for d := range o.waiting {
-		wake = append(wake, d.wake)
+	s.opening, o.err = nil, err
+	alone := false
+	if err != nil {
+		s.opens-- // it wasn't lost
+	} else {
+		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
+		s.card = o.card
+		if alone = len(o.waiting) == 0; alone {
+			o.card.users = 1
+		}
 	}
-	alone := e != nil && len(o.waiting) == 0
-	if alone {
-		e.users = 1
-	} else if e != nil {
-		e.users = len(o.waiting)
+	var wake []func()
+	for w := range o.waiting {
+		wake = append(wake, w.wake)
 	}
 	c.mu.Unlock()
 	if alone {
-		e.drop() // everybody has left
+		o.card.drop() // everybody has left
 	}
 	for _, f := range wake {
 		f()
@@ -122,43 +114,38 @@ func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulka
 }
 
 // opened returns the card if it is open by now, or nil.
-func (c *cards) opened(o *opening) (*engine, error) {
+func (c *cards) opened(o *opening) (*openedCard, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return o.engine, o.err
+	return o.card, o.err
 }
 
 // leave is for a display that doesn't wait any more.
 func (c *cards) leave(o *opening, d *display) {
 	c.mu.Lock()
 	delete(o.waiting, d)
-	e := o.engine
+	card := o.card
 	c.mu.Unlock()
-	if e != nil {
-		e.drop()
+	if card != nil {
+		go card.drop()
 	}
 }
 
-func (e *engine) use() {
-	e.cards.mu.Lock()
-	defer e.cards.mu.Unlock()
-	e.users++
-}
-
-func (e *engine) drop() {
-	e.cards.mu.Lock()
-	defer e.cards.mu.Unlock()
-	if e.users--; e.users > 0 {
-		return
-	}
-	if e.slot.engine == e {
-		e.slot.engine = nil
-		if e.card.Err() == nil {
-			e.slot.opens = 0
+// drop is for a user that doesn't need the card any more. The last one
+// closes it, which can take a driver some time.
+func (o *openedCard) drop() {
+	c := o.cards
+	c.mu.Lock()
+	o.users--
+	last := o.users == 0
+	if last && o.slot.card == o {
+		o.slot.card = nil
+		if o.Err() == nil {
+			o.slot.opens = 0
 		}
 	}
-	go func() { // a driver can take its time to end
-		e.painter.Close()
-		e.card.Close()
-	}()
+	c.mu.Unlock()
+	if last {
+		o.Close()
+	}
 }

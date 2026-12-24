@@ -51,15 +51,25 @@ matrices, in a few pixels.
 ## Frames
 
 1. `BeginFrame` asks the surface whether the card is ready (a picture of the
-   chain is free, and the card isn't frames behind; it never waits) and
-   returns its canvas. The canvas is a
-   texture of the window's size that keeps its pixels, so only what changed
-   is drawn. Scrolling copies.
+   chain is free, and the card isn't frames behind) and returns its canvas.
+   The canvas is a texture of the window's size that keeps its pixels, so
+   only what changed is drawn. Scrolling copies.
 2. `Present` copies what changed since each picture of the window's chain was
    last shown into the next free one, adds the window's own border and shadow
    as four strips, and attaches it. The compositor waits for the card's fence
    (explicit sync, or the kernel's implicit fences where there is none).
 3. A picture is used again only when the compositor has released it.
+
+Pictures stay on the card. Anyone may write to `Surface.Pix`, so only the
+hash of the pixels tells whether the card has a picture. A large one has a
+hash for each tile, and one that comes from the same memory as before is the
+same as far as the tiles are that a drawing reads: a text cursor on a 4K
+background doesn't cost a look at all of it (`paint/large.go`).
+
+A `Renderer` opens the card once, also for several `window.App`s on
+goroutines of their own (`cards.go`). Each App has its own `paint.Painter`,
+so that one which stops in the middle of a frame keeps only its own pictures
+from being freed. No App waits for the card with the device locked.
 
 A window changes between the CPU renderer's shared memory and the card only
 between two frames, and paints everything then.

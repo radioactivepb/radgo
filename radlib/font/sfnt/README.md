@@ -157,7 +157,7 @@ type Axis struct {
     Default float64 // the value the font draws at unless Instance says otherwise
     Max     float64 // largest value
     Hidden  bool    // the font asks applications not to offer the axis in menus
-    Name    string  // the axis's name from the name table, "" when absent
+    Name    string  // the axis's name from the name table, "" when absent; cut to 256 characters
 }
 ```
 

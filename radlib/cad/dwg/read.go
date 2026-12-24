@@ -279,7 +279,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // from R2007 on). The pages decompress to 64 times the
 // file size plus 4 MiB at most, and never to more than MaxFileSize, so for
 // untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps
-// Read under about 250 MB.
+// Read under about 250 MB. With Expand, copies of blocks and short lines of MTEXT
+// cost more, up to about 400 bytes for each byte; MaxEntities and
+// MaxVertices bound it.
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds), and every checksum of the pages of a file from R2004 on; the object map CRCs,

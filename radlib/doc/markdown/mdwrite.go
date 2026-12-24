@@ -756,7 +756,8 @@ func (iw *inlineWriter) softBreak() {
 
 // fullText writes Text c in full mode: a space or tab that would be
 // dropped at a line's start is written as a character reference, as are
-// line endings (text() writes them so). White space at a line's end shows
+// line endings (text() writes them so), and a vertical tab or form feed at
+// either end, which Parse drops at the ends of a block. Other white space at a line's end shows
 // nowhere and is left out, but for a paragraph's line of nothing else,
 // whose first character is written as a reference. Before a hard break,
 // which is a backslash, it is kept as it is.
@@ -773,7 +774,10 @@ func (iw *inlineWriter) fullText(c *Node) {
 		iw.sb.WriteString("&#" + strconv.Itoa(int(r)) + ";")
 		s = s[size:]
 		iw.lineStart = false
-	} else if iw.wsStart && (s[0] == ' ' || s[0] == '\t') {
+	} else if iw.wsStart && (s[0] == ' ' || s[0] == '\t' ||
+		(s[0] == '\v' || s[0] == '\f') && c.Parent != nil && c.Parent.Kind.IsBlock()) {
+		// Not a vertical tab in emphasis, which Parse keeps: the ";" of its
+		// reference could keep the emphasis from closing.
 		iw.sb.WriteString(wsRef(s[0]))
 		s = s[1:]
 		iw.lineStart = false
@@ -788,6 +792,11 @@ func (iw *inlineWriter) fullText(c *Node) {
 	if r, size := utf8.DecodeLastRuneInString(s); s != "" && edge&2 != 0 && runeClass(r) == classSpace {
 		tail = "&#" + strconv.Itoa(int(r)) + ";"
 		s = s[:len(s)-size]
+	} else if r == '\v' || r == '\f' {
+		if end, _ := lineEnd(c); end {
+			tail = wsRef(byte(r))
+			s = s[:len(s)-1]
+		}
 	}
 	iw.text(s, tail != "" || c.Next != nil)
 	iw.sb.WriteString(tail)
@@ -802,12 +811,7 @@ func (iw *inlineWriter) markEdge(t *Node, bit int) {
 	iw.edge[t] |= bit
 }
 
-func wsRef(c byte) string {
-	if c == '\t' {
-		return "&#9;"
-	}
-	return "&#32;"
-}
+func wsRef(c byte) string { return "&#" + strconv.Itoa(int(c)) + ";" }
 
 // opensHTMLBlock reports whether a line starting with s could start an
 // HTML block that interrupts a paragraph (types 1 to 6).

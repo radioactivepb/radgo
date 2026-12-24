@@ -50,8 +50,15 @@ func randomOutput(rnd *rand.Rand, cols, rows, n int) string {
 	return b.String()
 }
 
-// screenState is all of s that a resize touches.
+// screenState is all of s that a resize touches. Looking at all of the
+// history leaves what is cold of it so.
 func screenState(s *Screen, track []*Pos) map[string]any {
+	if h := s.hist; h.cold != nil {
+		c := *h.cold
+		c.memo, c.w, c.enc = [len(c.memo)]coldRows{}, reflower{}, history{}
+		s.hist.cold, s.hist.slab, s.hist.cache = &c, nil, nil
+		defer func() { s.hist = h }()
+	}
 	m := map[string]any{
 		"history": s.hist.n, "total": s.hist.total,
 		"cursor": s.cur, "saved": s.primary.saved, "edge": s.lastAtEdge,
@@ -135,7 +142,7 @@ func TestReflowTailIsFullReflow(t *testing.T) {
 					s[i].reflow(s[i].cols, s[i].rows, track[i], nil, nil)
 				}
 				reflowAll = i == 1
-				if i == 0 && s[i].hist.tailStart() > 0 {
+				if i == 0 && s[i].hist.tailStart(tailMax) > 0 {
 					tails++
 				}
 				if tell {

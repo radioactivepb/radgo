@@ -62,6 +62,7 @@ type editor struct {
 	layW    float64
 	layRTL  bool // laid out for a right-to-left owner
 	layOK   bool
+	dropped bool // releaseFonts dropped a layout (current)
 
 	blinkOn   bool
 	blinkStop func()
@@ -676,7 +677,7 @@ func (ed *editor) move(to int, extend bool) {
 
 // vertical moves the caret a line up (-1) or down (+1).
 func (ed *editor) vertical(dir int, extend bool) {
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return
 	}
@@ -951,7 +952,7 @@ func lineLast(l interface {
 
 // pointer handles a press, drag or release at p in layout coordinates.
 func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return false
 	}
@@ -1029,7 +1030,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 // coordinates is drawn: the part in view.
 func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, bottom float64) {
 	t := p.Theme
-	l := ed.lay
+	l := ed.current()
 	if l == nil {
 		return
 	}
@@ -1096,7 +1097,7 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 
 // caretRect returns the caret rectangle in layout coordinates.
 func (ed *editor) caretRect() gfx.Rect {
-	if ed.lay == nil {
+	if ed.current() == nil {
 		return gfx.Rect{}
 	}
 	cx, top, bot := ed.lay.Caret(ed.toDisplay(ed.caret))

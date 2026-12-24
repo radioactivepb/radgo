@@ -2,6 +2,7 @@ package widget
 
 import (
 	"time"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/intl/datetime"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -44,7 +45,7 @@ type DatePicker struct {
 	// The width of the widest date, and the face, locale and style it
 	// was measured for.
 	wideW float64
-	wideF *text.Face
+	wideF faceID
 	wideK string
 
 	bound bindSlot[time.Time] // BindSelected
@@ -175,7 +176,7 @@ func (d *DatePicker) widestDate(f *text.Face) float64 {
 	if d.fmtr == nil {
 		return 0
 	}
-	if d.wideF != f || d.wideK != d.fmtK {
+	if d.wideF != weak.Make(f) || d.wideK != d.fmtK {
 		// Every day of a leap year: the 28th of each month is not the
 		// widest date in a style that names the weekday ("full"), or
 		// where "30" is wider than "28" (#255). The year gives each
@@ -187,7 +188,7 @@ func (d *DatePicker) widestDate(f *text.Face) float64 {
 		for t := time.Date(2028, 1, 1, 12, 0, 0, 0, time.UTC); t.Year() == 2028; t = t.AddDate(0, 0, 1) {
 			w = max(w, f.Advance(d.fmtr.Format(t)))
 		}
-		d.wideW, d.wideF, d.wideK = w, f, d.fmtK
+		d.wideW, d.wideF, d.wideK = w, weak.Make(f), d.fmtK
 	}
 	return d.wideW
 }

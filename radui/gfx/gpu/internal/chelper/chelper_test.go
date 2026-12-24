@@ -866,3 +866,22 @@ func TestNotDumped(t *testing.T) {
 		t.Errorf("the shared memory would be dumped: VmFlags%s", flags)
 	}
 }
+
+// The program can't be changed once it is written.
+func TestProgramSealed(t *testing.T) {
+	p := startTest(t, Options{})
+	exe := fmt.Sprintf("/proc/%d/exe", p.proc.Pid)
+	if link, err := os.Readlink(exe); err != nil || !strings.Contains(link, "memfd:") {
+		t.Skipf("the program isn't a file in memory: %q, %v", link, err)
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const getSeals = 1034
+	seals, _, e := syscall.Syscall(sysFcntl, f.Fd(), getSeals, 0)
+	if e != 0 || seals != 1|2|4|8 {
+		t.Errorf("seals %#x, %v; want SEAL, SHRINK, GROW and WRITE", seals, e)
+	}
+}

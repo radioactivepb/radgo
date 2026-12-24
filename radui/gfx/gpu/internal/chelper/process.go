@@ -146,9 +146,9 @@ var errClash = errors.New("the helper has no room at the memory's address")
 var programFiles = func() []func() (*os.File, error) {
 	places := []func() (*os.File, error){func() (*os.File, error) {
 		const exec = 0x10 // MFD_EXEC
-		fd, err := memfd.Open("chelper", memfd.Cloexec|exec)
+		fd, err := memfd.Open("chelper", memfd.Cloexec|memfd.AllowSealing|exec)
 		if errors.Is(err, syscall.EINVAL) { // before Linux 6.3
-			fd, err = memfd.Open("chelper", memfd.Cloexec)
+			fd, err = memfd.Open("chelper", memfd.Cloexec|memfd.AllowSealing)
 		}
 		if err != nil {
 			return nil, err
@@ -191,6 +191,10 @@ func launchFile(o Options, mem *memory, prog []byte, f *os.File) (*Process, erro
 	if _, err := f.Write(prog); err != nil {
 		return nil, err
 	}
+	// No other process may change the program from here on. Only a file
+	// from memfd_create can be sealed; the others go without.
+	const addSeals, sealSealShrinkGrowWrite = 1033, 1 | 2 | 4 | 8
+	syscall.Syscall(sysFcntl, f.Fd(), addSeals, sealSealShrinkGrowWrite)
 	// A file that is open for writing can't be run.
 	ro, err := os.Open(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
 	if err != nil {

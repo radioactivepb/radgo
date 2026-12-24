@@ -177,7 +177,7 @@ func main() {
 	flag.Parse()
 	var card *gpu.Renderer // nil: the CPU draws
 	if *useCard {
-		card = gpu.New(gpu.Options{})
+		card = gpu.New(nil)
 	}
 	path := settingsPath()
 	err := widget.RunApp(context.Background(), &widget.AppOptions{

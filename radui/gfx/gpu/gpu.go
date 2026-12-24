@@ -1,7 +1,7 @@
 // Package gpu draws windows with the graphics card instead of the
 // processor. An app makes one Renderer and gives it to its windows:
 //
-//	card := gpu.New(gpu.Options{})
+//	card := gpu.New(nil)
 //	w, err := app.NewWindow(window.Options{Title: "Hello", Renderer: card})
 //
 // Everything else stays as it is: widgets need no change, and what an app
@@ -71,11 +71,11 @@ type Renderer struct {
 var _ window.Renderer = (*Renderer)(nil)
 
 // New returns a Renderer for [window.Options]. It doesn't open the card yet
-// and can't fail.
-func New(o Options) *Renderer {
-	r := &Renderer{cacheBytes: o.CacheBytes}
-	if r.cacheBytes <= 0 {
-		r.cacheBytes = 256 << 20
+// and can't fail. A nil opt means the defaults.
+func New(opt *Options) *Renderer {
+	r := &Renderer{cacheBytes: 256 << 20}
+	if opt != nil && opt.CacheBytes > 0 {
+		r.cacheBytes = opt.CacheBytes
 	}
 	r.setup()
 	return r

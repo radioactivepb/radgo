@@ -138,7 +138,7 @@ func (e *DeleteError) Error() string {
 		return fmt.Sprintf("filesync: folder %v holds none of its files as they were, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
 	}
 	if e.Unmarked {
-		return fmt.Sprintf("filesync: folder %v is not as the last sync left it, or another one: its marker is missing or old; because of it, of %d files %d would be deleted from folder %v and %d replaced",
+		return fmt.Sprintf("filesync: folder %v is not as the last sync left it, or another one: its marker is missing or old; because of it, of %d files %d would be deleted from folder %v and %d replaced (if it is the right folder, set Plan.AllowDeletes)",
 			e.Side.other(), e.Known, e.Deletes, e.Side, e.Replaces)
 	}
 	if e.Replaces > 0 {
@@ -262,7 +262,8 @@ type Plan struct {
 	// A file that was moved, so that its content stays, does not count.
 	Deletes [2]int
 	// Replaces is how many files on each side would be replaced, indexed
-	// by A and B.
+	// by A and B. Unlike Deletes, and unlike what Options.MaxReplaces
+	// limits, it counts a file whose content moves to another name.
 	Replaces [2]int
 	// Stop is why Apply will refuse the plan while AllowDeletes is false,
 	// or nil.

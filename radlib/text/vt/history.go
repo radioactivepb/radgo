@@ -16,7 +16,10 @@ type history struct {
 	lines []cline
 	limit int // most lines kept
 	start int // index of the oldest line
-	n     int
+	n     int // lines there are, those in cold and those in the ring
+	// cold are the oldest of them, when a change of width has not laid
+	// them out again yet; the ring holds the rest.
+	cold *cold
 	// total is the stable number of the line after the newest: every push
 	// adds one. A reflow renumbers from the oldest line (see reflow.go).
 	total int64
@@ -47,13 +50,21 @@ type history struct {
 type cline struct {
 	data  string
 	n     int32  // cells in the line
-	off   uint16 // where the cells start in data
+	off   uint16 // where the cells start in data, or see clineASCII
 	flags uint8
 }
 
 const (
 	clineWrapped = 1 << iota // the last cell is Wrapped
-	clineASCII               // every cell is one ASCII character (off is valid)
+	// Every cell is one ASCII character. Without it, off is not where the
+	// cells start but how many there are.
+	clineASCII
+	clineLong     // there are more cells than fit in off
+	clineWide     // some cells are not of Width 1
+	clineSpacer   // the last cell is a spacer
+	clineBlankEnd // the last cell of text (a spacer is none) is a blank as erasing leaves it
+	clineStray    // a cell before the last is marked Wrapped, or is or was a spacer
+	clineTail     // the blanks the line ends in have a colour
 )
 
 const (
@@ -78,6 +89,7 @@ func (h *history) setCap(c int) {
 	if c == h.limit {
 		return
 	}
+	h.settle()
 	h.limit = c
 	// Keep the newest lines that still fit. A ring with room for more is
 	// only straightened out, for push to grow.
@@ -103,11 +115,15 @@ func (h *history) push(l []Cell) []Cell {
 		return l
 	}
 	cl := h.encode(l)
-	if h.n == len(h.lines) && h.n < h.limit {
+	if h.cold != nil && h.n == h.limit {
+		h.dropCold()
+	}
+	n := h.n - h.cold.len() // in the ring
+	if n == len(h.lines) && n < h.limit {
 		h.grow()
 	}
-	if h.n < len(h.lines) {
-		h.lines[(h.start+h.n)%len(h.lines)] = cl
+	if n < len(h.lines) {
+		h.lines[(h.start+n)%len(h.lines)] = cl
 		h.n++
 		return l
 	}
@@ -127,6 +143,15 @@ func (h *history) grow() {
 	h.lines = nl
 }
 
+// dropCold drops the oldest line, which is cold.
+func (h *history) dropCold() {
+	h.cold.drop(1)
+	h.n--
+	if h.cold.len() == 0 {
+		h.cold = nil
+	}
+}
+
 func (h *history) encode(l []Cell) cline {
 	var tail Color
 	k := len(l)
@@ -135,6 +160,11 @@ func (h *history) encode(l []Cell) cline {
 		k = h.trimFill(l)
 		h.fillFrom = k
 	}
+	return h.encodeCells(l, k, tail)
+}
+
+// encodeCells encodes l, whose cells from k on are blanks on tail.
+func (h *history) encodeCells(l []Cell, k int, tail Color) cline {
 	// One pass over the cells: their bytes go to cells, and a style run
 	// is written to runs whenever the style or link changes.
 	runs, cells := h.encRuns[:0], h.encCells[:0]
@@ -142,6 +172,7 @@ func (h *history) encode(l []Cell) cline {
 		cells = make([]byte, 0, 2*k)
 	}
 	nruns, plain, ascii := 0, true, true
+	var flags uint8
 	runStart := 0
 	var cur *Cell
 	var key [4]uint32 // the current run's link and style words
@@ -163,11 +194,18 @@ func (h *history) encode(l []Cell) cline {
 		case c.Width == 0 && !c.Wrapped && c.Rune == 0:
 			cells = append(cells, cellHalf)
 			ascii = false
+			flags |= clineWide
 		default:
 			ascii = false
 			f := c.Width & 0x7f
 			if c.Wrapped {
 				f |= 0x80
+			}
+			if i < len(l)-1 && (c.Wrapped || c.Rune == 0 && c.Width == 1) {
+				flags |= clineStray
+			}
+			if c.Width != 1 {
+				flags |= clineWide
 			}
 			cells = append(cells, cellOther, f)
 			cells = binary.AppendUvarint(cells, uint64(uint32(c.Rune)))
@@ -199,13 +237,32 @@ func (h *history) encode(l []Cell) cline {
 		runs = nil
 	}
 	data := h.store(b, runs, cells)
-	cl := cline{data: data, n: int32(len(l))}
+	cl := cline{data: data, n: int32(len(l)), flags: flags}
+	if tail != 0 {
+		cl.flags |= clineTail
+	}
+	last := k // of the text
 	if wrappedLine(l) {
 		cl.flags |= clineWrapped
+		if isSpacer(l[len(l)-1]) {
+			cl.flags |= clineSpacer
+			last--
+		}
 	}
-	if ascii && off <= 0xffff {
+	if last > 0 {
+		c := l[last-1]
+		if c.Wrapped = false; isFill(c) {
+			cl.flags |= clineBlankEnd
+		}
+	}
+	switch {
+	case ascii && off <= 0xffff:
 		cl.flags |= clineASCII
 		cl.off = uint16(off)
+	case k <= 0xffff:
+		cl.off = uint16(k)
+	default:
+		cl.flags |= clineLong
 	}
 	return cl
 }
@@ -428,7 +485,7 @@ func fillTail(l []Cell, bg Color) { fillCells(l, Cell{Rune: ' ', Width: 1, Style
 
 // at returns line i, 0 being the oldest, as a new slice.
 func (h *history) at(i int) []Cell {
-	cl := h.lines[(h.start+i)%len(h.lines)]
+	cl := h.line(i)
 	l := make([]Cell, cl.n)
 	k, tail := cl.decode(l)
 	fillTail(l[k:], tail)
@@ -447,7 +504,7 @@ func (h *history) get(i int) []Cell {
 	if sl.ok && sl.num == num {
 		return sl.cells
 	}
-	cl := h.lines[(h.start+i)%len(h.lines)]
+	cl := h.line(i)
 	n := int(cl.n)
 	same := sl.ok && len(sl.cells) == n
 	if cap(sl.cells) < n {
@@ -468,6 +525,9 @@ func (h *history) get(i int) []Cell {
 
 // pop takes the newest line off again.
 func (h *history) pop() []Cell {
+	if h.cold != nil && h.ringLen() == 0 {
+		h.thaw(coldThaw)
+	}
 	l := h.at(h.n - 1)
 	h.n--
 	h.total--
@@ -475,20 +535,58 @@ func (h *history) pop() []Cell {
 	return l
 }
 
-func (h *history) line(i int) *cline { return &h.lines[(h.start+i)%len(h.lines)] }
+// line returns line i, 0 being the oldest. It is only valid until the next
+// call.
+func (h *history) line(i int) *cline {
+	if h.cold != nil {
+		if h.cold.laid > h.cold.len()/coldShare {
+			h.settle()
+			return h.ringLine(i)
+		}
+		if i < h.cold.len() {
+			return h.cold.line(i)
+		}
+		i -= h.cold.len()
+	}
+	return h.ringLine(i)
+}
+
+// ringLine returns line i of those in the ring.
+func (h *history) ringLine(i int) *cline { return &h.lines[(h.start+i)%len(h.lines)] }
+
+// stored calls f with every line as it is stored: those that are cold in
+// the rows they had before, and some of them that have been dropped.
+func (h *history) stored(f func(*cline)) {
+	if c := h.cold; c != nil {
+		for i := c.freed * coldStep; i < len(c.src); i++ {
+			f(&c.src[i])
+		}
+	}
+	for i := range h.ringLen() {
+		f(h.ringLine(i))
+	}
+}
+
+// ringLen is how many lines are in the ring.
+func (h *history) ringLen() int { return h.n - h.cold.len() }
 
 func (h *history) clear() {
 	for i := range h.lines {
 		h.lines[i] = cline{}
 	}
-	h.start, h.n = 0, 0
+	h.start, h.n, h.cold = 0, 0, nil
 	h.cache = nil
 }
 
 // Trim frees what the screen keeps only to draw its history faster: the
-// decoded lines last shown. A pane out of view has no use for them, and
-// they are decoded again when it is next scrolled back.
-func (s *Screen) Trim() { s.hist.cache = nil }
+// lines last shown, laid out and decoded. A pane out of view has no use
+// for them, and they are decoded again when it is next scrolled back.
+func (s *Screen) Trim() {
+	s.hist.cache = nil
+	if c := s.hist.cold; c != nil {
+		c.memo, c.w = [len(c.memo)]coldRows{}, reflower{}
+	}
+}
 
 // CachedHistory reports how many decoded history lines the screen holds.
 func (s *Screen) CachedHistory() int {
@@ -506,9 +604,10 @@ func (s *Screen) CachedHistory() int {
 // memory returns roughly how many bytes the history holds.
 func (h *history) memory() int {
 	m := len(h.lines) * 24
-	for i := range h.n {
-		m += len(h.lines[(h.start+i)%len(h.lines)].data)
+	if h.cold != nil {
+		m += len(h.cold.src) * 24
 	}
+	h.stored(func(cl *cline) { m += len(cl.data) })
 	return m
 }
 

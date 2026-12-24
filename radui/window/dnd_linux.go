@@ -4,6 +4,7 @@ package window
 
 import (
 	"errors"
+	"maps"
 	"slices"
 
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -178,7 +179,9 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	if err != nil {
 		return false
 	}
-	for m := range data {
+	// Sorted, as on the other platforms: a target that knows none of the
+	// types takes the first (#313).
+	for _, m := range slices.Sorted(maps.Keys(data)) {
 		src.Offer(m)
 	}
 	src.SetActions(wayland.DndCopy | wayland.DndMove)

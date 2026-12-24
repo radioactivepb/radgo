@@ -136,7 +136,7 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			}
 			// Panels mean nothing to other applications.
 			mimes := slices.Sorted(maps.Keys(fh.started))
-			if len(mimes) != 1 || !strings.HasPrefix(mimes[0], "application/x-radui") {
+			if len(mimes) != 1 || !strings.HasPrefix(mimes[0], "x-radui/") {
 				t.Fatalf("the drag carries %q", mimes)
 			}
 

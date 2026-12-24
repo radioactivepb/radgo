@@ -118,7 +118,13 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	})
 	for _, rel := range rels {
 		if rel.HasType("/comments") && !rel.External {
-			rd.readComments(rel.Target)
+			paraIDs := rd.readComments(rel.Target)
+			for _, ex := range rels {
+				if ex.HasType("/commentsExtended") && !ex.External && doc.Comments != nil {
+					rd.readCommentsExtended(ex.Target, paraIDs)
+					break
+				}
+			}
 			break
 		}
 	}

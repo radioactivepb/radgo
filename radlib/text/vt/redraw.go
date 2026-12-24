@@ -174,15 +174,21 @@ func (s *Screen) redrawClears() bool {
 // seen to what is kept.
 //
 // After a line break that is not the drawing's the rows are not known
-// apart, and it is the clear it says. A shell that has bracketed paste
-// on is known to be at its prompt; so is one that never had it on, as
-// long as no such line break has come.
+// apart. With bash those above the last such line break are held all the
+// same, and rows of its drawing among them may stay as a copy (what a job
+// has printed after its last line break goes with the clear). Otherwise it
+// is the clear it says. A shell that has bracketed paste on is known to be
+// at its prompt; so is one that never had it on, as long as no such line
+// break has come.
 func (s *Screen) promptClears() bool {
 	d := &s.prompt
 	if !d.set || d.partial || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
-	if d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own) {
+	// bash's prompt can have rows of its own above the last, and a job
+	// may have printed lines since it was drawn.
+	other := d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own)
+	if other && (s.eraseStartsPrompt || !s.modes.BracketedPaste) {
 		return false
 	}
 	if !s.modes.BracketedPaste && s.pasteSeen {
@@ -208,16 +214,29 @@ func (s *Screen) promptClears() bool {
 	if d.at.Col > 0 {
 		bound++ // the row is shared with the end of a command's output
 	}
+	if other {
+		bound = max(bound, d.after.Line)
+	}
 	lo := max(bound, s.FirstLine())
-	if to == 0 && lo < total && total-lo <= heldMax {
+	if !other && to == 0 && lo < total && total-lo <= heldMax {
 		// All of the old drawing, for dropCopy to compare with.
 		from, to, length = lo, total, s.drawn(lo, math.MaxInt)
+	}
+	var was []rune
+	if other {
+		for n := max(d.at.Line, s.FirstLine(), total-heldMax); n < total+int64(s.rows); n++ {
+			was = squeezed(was, s.AbsLine(n))
+		}
 	}
 	if y := int(min(bound-total, int64(s.rows))); y > 0 {
 		s.holdCleared(y, s.drawn(bound, math.MaxInt))
 	} else {
 		s.endHistoryLine()
 	}
+	if other && len(s.cleared.rows) > 0 && total-d.at.Line <= heldMax {
+		s.cleared.was = was
+	}
+	s.cleared.sure = s.edit.answers
 	own, guessed := d.own, d.guessed
 	s.promptStarts(false)
 	d = &s.prompt
@@ -234,6 +253,11 @@ type clearedRows struct {
 	old  int   // the characters of the shell's drawing before the clear
 	// small is how many Writes in a row were shorter than keyEcho.
 	small int
+	// was is the text from where the prompt started, when something else had
+	// printed a line break there, so that old says nothing: see drawnBefore.
+	was []rune
+	// sure: the shell cleared the screen on its own for a new size.
+	sure bool
 	// marks are the prompts on the rows, outs where the output of older
 	// ones starts on them.
 	marks  []int64
@@ -281,23 +305,25 @@ func (s *Screen) holdCleared(y, old int) {
 // bash from 5.3 on clears the screen on its own when the line has become
 // taller than the window, as by a paste, and then draws as much of it as
 // the window holds, to the last row. Nobody asked for the output above
-// to be erased, so it goes into the history. After Ctrl+L a shell draws
-// what was there before, and as there was output above that, it does not
+// to be erased, so it goes into the history. The same goes for rows that
+// bash cleared before it drew for a new size (clearedRows.sure). After
+// Ctrl+L a shell draws what was there before, and as there was output above that, it does not
 // fill the window: the rows were cleared by the user, who may not want
 // them to be found in the history, and are forgotten. (SetClearKeeps
 // keeps them, and all else that is cleared.)
 //
 // The drawing can come in any number of Writes. While it is shorter than
 // the old one, or longer without filling the window, the rest of it is
-// waited for, but not once keys are typed. When it is as long it is the old one again, unless the
-// Write was a full piece (see dropCopy; a Linux terminal also gives a
+// waited for, but not once keys are typed. When it is as long (or, after a
+// job has printed, reads the same: see drawnBefore) it is the old one
+// again, unless the Write was a full piece (see dropCopy; a Linux terminal also gives a
 // reader at most 4095 bytes at once) and more may follow.
 func (s *Screen) settleCleared(size int) {
 	c := &s.cleared
 	if len(c.rows) == 0 {
 		return
 	}
-	if s.clearFilled() {
+	if c.sure || s.clearFilled() {
 		s.putBackCleared()
 	} else if size > 0 {
 		if c.small++; size >= keyEcho {
@@ -305,6 +331,8 @@ func (s *Screen) settleCleared(size int) {
 		}
 		n := s.drawn(c.at, c.old+1)
 		switch {
+		case size%stdioBuf != 0 && size%stdioBuf != stdioBuf-1 && s.drawnBefore():
+			// The old drawing again, all of it.
 		case n != c.old && c.small < keyEchoes:
 			return
 		case size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1:
@@ -315,6 +343,31 @@ func (s *Screen) settleCleared(size int) {
 		s.endHistoryLine() // it does not go on in the drawing
 	}
 	s.cleared = clearedRows{}
+}
+
+// drawnBefore reports whether what the shell has drawn since the clear is
+// what was there before it but for something in the middle, which is what a
+// job printed: that is the old prompt and line again, as after Ctrl+L.
+func (s *Screen) drawnBefore() bool {
+	was := s.cleared.was
+	if len(was) == 0 || s.buf != s.primary || blankRow(s.primary.lines[s.cur.y]) {
+		return false // a row of the line is still to come
+	}
+	var now []rune
+	for n := s.cleared.at; n < s.hist.total+int64(s.rows) && len(now) <= len(was); n++ {
+		now = squeezed(now, s.AbsLine(n))
+	}
+	if len(now) == 0 || len(now) > len(was) {
+		return false
+	}
+	i, j := 0, 0
+	for i < len(now) && now[i] == was[i] {
+		i++
+	}
+	for j < len(now) && now[len(now)-1-j] == was[len(was)-1-j] {
+		j++
+	}
+	return i > 0 && i+j >= len(now)
 }
 
 // keyEcho is more bytes than a shell answers a typed character with. One
@@ -524,7 +577,7 @@ func (s *Screen) redrawResize() {
 	if total := s.hist.total; !s.repaints && s.buf == s.primary && s.cur.y == 0 && p.bound >= 0 && p.bound < total {
 		lo := max(p.bound, s.FirstLine())
 		switch {
-		case !p.moved:
+		case !p.moved && !s.longerThan(lo):
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
 		case total-lo <= heldMax-int64(len(held)):
@@ -559,7 +612,7 @@ func (s *Screen) redrawResize() {
 		// This is where the shell's drawing starts now.
 		partial, guessed := s.prompt.set && s.prompt.partial, s.prompt.set && s.prompt.guessed
 		s.promptStarts(partial)
-		s.prompt.guessed = guessed
+		s.prompt.guessed, s.prompt.sized = guessed, true
 		if s.redrawSign == RedrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
@@ -619,6 +672,28 @@ const heldMax = 1000
 // heldSlack is how many characters of the new drawing may come before
 // the text of the rows held back.
 const heldSlack = 8
+
+// drawnAgain is called at an erase to the end of the screen. When the
+// shell, having drawn its prompt for a new size, has gone up to the top of
+// the screen and erases there to draw all of it once more, the rows of the
+// drawing that have scrolled into the history are out of its reach, as in
+// redrawResize, and are dropped, but only while no line break has come
+// except the drawing's own.
+func (s *Screen) drawnAgain() {
+	d, total := &s.prompt, s.hist.total
+	if !d.sized || !s.eraseStartsPrompt || s.pend.armed || d.partial || d.moved || !s.shellEditing || s.buf != s.primary ||
+		s.cur.x != 0 || s.cur.y != 0 || s.up.to != total || d.at.Line >= total || !s.atPrompt() || s.longerThan(d.at.Line) {
+		return
+	}
+	s.settleHeld(true) // it may move the lines
+	bound := d.at.Line
+	if d.at.Col > 0 {
+		bound++ // the row is shared with the end of a command's output
+	}
+	s.dropHistoryFrom(max(bound, s.FirstLine()), nil)
+	s.promptStarts(false)
+	s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, true
+}
 
 // settleHeld decides about the rows redrawResize took out of the
 // history as most likely copies of the prompt. When the drawing shows
@@ -757,9 +832,14 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.prompt.after.Line)
+	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.edit.at)
 	move(&s.cleared.at)
+	move(&s.up.from)
+	move(&s.up.to)
 	if s.editStash != nil {
 		move(&s.editStash.at)
 	}
@@ -844,9 +924,14 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.prompt.after.Line)
+	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.edit.at)
 	move(&s.cleared.at)
+	move(&s.up.from)
+	move(&s.up.to)
 	for _, p := range track {
 		move(&p.Line)
 	}

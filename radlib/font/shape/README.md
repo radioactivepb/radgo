@@ -431,9 +431,14 @@ type Options struct {
     // call, however short its text, cost some 20 ms and grow to
     // 65,536 glyphs.
     // Each call takes what it uses from *Work (about one per rule tried
+<<<<<<< HEAD
     // and per glyph returned, and for a font far larger than real ones
     // what it lists to plan the shaping) and stops applying the font's
     // rules once that runs out, as it does at its own limit; the text is still
+=======
+    // and per glyph returned) and stops applying the font's rules once
+    // that runs out, as it does at its own limit; the text is still
+>>>>>>> forgejo/v0.5
     // returned as glyphs. Ordinary text takes up to a few hundred per
     // character.
     Work *int

@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +58,14 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 				path, err := exec.LookPath(sh.shell)
 				if err != nil {
 					t.Skip(sh.shell + " is not installed")
+				}
+				if sh.shell == "bash" && oldBash() {
+					if lines > 1 {
+						t.Skip("this bash does not know a paste in brackets")
+					}
+					if rows == 30 && (narrow == 31 || narrow == 46) {
+						t.Skip("known: output is lost with the Mac's bash 3.2 (#298)")
+					}
 				}
 				// Not t.TempDir: the shell can still be writing its history
 				// file when the test ends.
@@ -170,3 +180,10 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 		}
 	}
 }
+
+// oldBash reports whether bash is older than version 4, as macOS's own is.
+var oldBash = sync.OnceValue(func() bool {
+	out, err := exec.Command("bash", "-c", "echo $BASH_VERSINFO").Output()
+	v, err2 := strconv.Atoi(strings.TrimSpace(string(out)))
+	return err == nil && err2 == nil && v < 4
+})

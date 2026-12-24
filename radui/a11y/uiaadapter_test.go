@@ -796,8 +796,8 @@ func TestUIAText(t *testing.T) {
 		t.Errorf("caret range text %q", s)
 	}
 	comCall(rg, 6, textUnitWord) // ExpandToEnclosingUnit
-	if s := text(rg); s != " " {
-		t.Errorf("word at the caret %q, want the space after hello", s)
+	if s := text(rg); s != "hello " {
+		t.Errorf("word at the caret %q, want hello with its space", s)
 	}
 	moved := testMem.alloc(4)
 	comCall(rg, 13, textUnitWord, 1, moved) // Move(word, 1)
@@ -984,7 +984,8 @@ func TestUIAUnits(t *testing.T) {
 	}{
 		{textUnitCharacter, 0, 0, 1},
 		{textUnitCharacter, 7, 6, 9}, // inside e + combining acute
-		{textUnitWord, 1, 0, 2},
+		{textUnitWord, 1, 0, 3},
+		{textUnitWord, 2, 0, 3}, // a word has the space after it
 		{textUnitWord, 4, 3, 5},
 		{textUnitLine, 2, 0, 6},
 		{textUnitParagraph, 8, 6, 10},
@@ -1037,7 +1038,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 
 // TestUIASegIndex: the cached boundaries give the same Character and
 // Word units as segmenting from the "\n" line start (the 0.3 code before
-// review 2), at every offset.
+// review 2), at every offset, with the spaces after a word in the word.
 func TestUIASegIndex(t *testing.T) {
 	ref := func(s string, unit int32, b int) (int, int) {
 		b = max(0, min(b, len(s)))
@@ -1051,10 +1052,16 @@ func TestUIASegIndex(t *testing.T) {
 		first := segment.FirstGrapheme[string]
 		if unit == textUnitWord {
 			first = func(s string) int {
+				n := 0
 				for w := range segment.WordsOptions(s, &words.Options) {
-					return len(w)
+					if n > 0 && strings.Trim(w, " \t\u00a0") != "" {
+						break
+					}
+					if n += len(w); n == len(w) && strings.Trim(w, " \t\u00a0\r\n") == "" {
+						break // spaces before the first word, or a line break
+					}
 				}
-				return 0
+				return n
 			}
 		}
 		for p := ls; p < len(s); {
@@ -1073,6 +1080,7 @@ func TestUIASegIndex(t *testing.T) {
 		"\U0001F469\u200d\U0001F469\u200d\U0001F467 family\u00a0nbsp",
 		"日本語のテキスト。한국어 text",
 		"ภาษาไทย ภาษาไทย\nภาษาไทย",
+		"  in a \t b  \n  c ",
 		"\n",
 		"x",
 	} {

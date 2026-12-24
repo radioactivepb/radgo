@@ -4,6 +4,7 @@ package gpu
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -17,10 +18,16 @@ const (
 	goodWhile  = 5 * time.Minute
 )
 
+// A driver that crashed while it opened the card is left alone for so long.
+// A window that learns of it waits a little longer until it asks again, but
+// there can be many windows, and all of them would use up the reopenings at
+// once.
+const crashPause = 4 * time.Second
+
 // cards are the graphics cards that a Renderer has open. Its displays share
-// them, one for each window.App, which can be on different goroutines. Each has a Painter of its own: a Painter keeps what
-// any of its open frames may use, so an App that stops in the middle of one
-// would fill the card's memory for all.
+// them, one for each window.App, which can be on different goroutines. Each has a
+// Painter of its own: a Painter keeps what any of its open frames may use, so
+// an App that stops in the middle of one would fill the card's memory for all.
 type cards struct {
 	mu    sync.Mutex
 	slots map[uint64]*slot // by the cards' numbers
@@ -32,6 +39,8 @@ type slot struct {
 	opening *opening    // or nil
 	opens   int         // since it was last closed without being lost
 	opened  time.Time
+	failure error     // of the last opening, if it was a passing one
+	failed  time.Time // when that was
 }
 
 // openedCard is a card that displays use.
@@ -71,7 +80,14 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 			s.opens = 0
 		}
 		if s.opens > reopenings {
-			return nil, nil, unsupported(errors.New("the graphics card was lost too often"))
+			err := errors.New("the graphics card was lost too often")
+			if s.failure != nil {
+				err = fmt.Errorf("%w; the last time: %w", err, s.failure)
+			}
+			return nil, nil, unsupported(err)
+		}
+		if s.failure != nil && time.Since(s.failed) < crashPause {
+			return nil, nil, s.failure
 		}
 		s.opened = time.Now()
 		s.opens++
@@ -86,10 +102,14 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (device.Device, error)) {
 	d, err := open(number)
 	c.mu.Lock()
-	s.opening, o.err = nil, err
+	s.opening, s.failure, o.err = nil, nil, err
 	alone := false
 	if err != nil {
-		s.opens-- // it wasn't lost
+		if passing(err) {
+			s.failure, s.failed = err, time.Now()
+		} else {
+			s.opens-- // it wasn't lost
+		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
 		s.card = o.card

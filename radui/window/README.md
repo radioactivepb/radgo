@@ -49,7 +49,7 @@ RequestAttention marks a window as wanting the user's attention without taking t
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111).
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; nobody has tried it by hand.
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
 
@@ -1956,6 +1956,25 @@ type Options struct {
     // touch lifted). A press on Owner raises the modal window. It is
     // ignored without Owner. Experimental.
     Modal bool
+    // Sheet shows a modal owned window (Owner and Modal set, not
+    // ToolWindow) on macOS as a sheet: attached under its owner's title
+    // bar and moving with it, with no title bar or close button of its
+    // own, and not movable or resizable by the user. Give it a way out
+    // in its content, such as a Cancel button, or on Escape. The owner
+    // may be full screen, or itself a sheet. A window shows one sheet at
+    // a time: a second one waits, not yet on the screen, until the first
+    // is closed or hidden. The sheet appears with the first Poll after
+    // NewWindow or Show; it also waits while the owner is minimized or
+    // has a panel of macOS's own. Positioned is ignored for it,
+    // SetScreenPosition and SetKeepAbove return false, and SetMaximized,
+    // SetFullscreen and Minimize do nothing.
+    //
+    // Ignored on other platforms, where the window is an ordinary modal
+    // one, and without Owner and Modal.
+    //
+    // Experimental: new in 0.6, and not yet tried by hand on a Mac; see
+    // "Owned and modal windows" in the package doc.
+    Sheet bool
     // ToolWindow makes an owned window (Owner set) a tool window, such
     // as a floating panel or a palette, instead of a dialog: it is never
     // modal (Modal is ignored), the desktop types it as a utility

@@ -108,6 +108,25 @@ type Options struct {
 	// touch lifted). A press on Owner raises the modal window. It is
 	// ignored without Owner. Experimental.
 	Modal bool
+	// Sheet shows a modal owned window (Owner and Modal set, not
+	// ToolWindow) on macOS as a sheet: attached under its owner's title
+	// bar and moving with it, with no title bar or close button of its
+	// own, and not movable or resizable by the user. Give it a way out
+	// in its content, such as a Cancel button, or on Escape. The owner
+	// may be full screen, or itself a sheet. A window shows one sheet at
+	// a time: a second one waits, not yet on the screen, until the first
+	// is closed or hidden. The sheet appears with the first Poll after
+	// NewWindow or Show; it also waits while the owner is minimized or
+	// has a panel of macOS's own. Positioned is ignored for it,
+	// SetScreenPosition and SetKeepAbove return false, and SetMaximized,
+	// SetFullscreen and Minimize do nothing.
+	//
+	// Ignored on other platforms, where the window is an ordinary modal
+	// one, and without Owner and Modal.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac; see
+	// "Owned and modal windows" in the package doc.
+	Sheet bool
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
 	// modal (Modal is ignored), the desktop types it as a utility

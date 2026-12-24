@@ -135,6 +135,10 @@ func recordLimit(maxVertices int) int {
 // keeps its name, which [Write] writes as Continuous. DEFPOINTS (in any
 // case) reads as NoPlot, whatever the file says.
 //
+// In a TEXT value "^ " reads as the ^ it stands for. Other pairs, which stand
+// for control characters, stay as they are, because files of radgo 0.5.0 and
+// before have a lone ^ there.
+//
 // A polyline's constant width reads as Style.LineWidth, also where every
 // vertex has that same width; one whose width changes along it, or is
 // negative, reads as 0.
@@ -979,7 +983,7 @@ func (p *parser) entity(kind string, rec []pair) error {
 		for _, g := range rec {
 			switch g.code {
 			case 1:
-				t.Value = controlCodes(p.text(g.val))
+				t.Value = controlCodes(strings.ReplaceAll(p.text(g.val), "^ ", "^")) // see writer.value
 			case 7:
 				if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
 					t.TextStyle = s

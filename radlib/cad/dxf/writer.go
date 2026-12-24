@@ -130,7 +130,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // Write does not modify d. Strings are written as UTF-8 for R2007 and
 // later, and with \U+XXXX escapes for non-ASCII characters before that
 // (a surrogate pair for a character beyond U+FFFF). Control characters in
-// strings become spaces, and a TEXT value is cut at 255 characters.
+// strings become spaces, and a TEXT value is cut at 255 characters. A ^ in
+// a TEXT value is written as "^ ", because DXF reads a ^ as the start of a
+// control character.
 //
 // The file is valid for every drawing Write accepts: names of layers,
 // linetypes and styles lose the characters DXF forbids (they become
@@ -381,6 +383,11 @@ const (
 // become spaces. The result has at most maxRunes characters and maxLen
 // bytes, cut between characters (an escape is never cut).
 func (w *writer) enc(s string, maxRunes, maxLen int) string {
+	return w.encode(s, maxRunes, maxLen, false)
+}
+
+// encode is enc, and writes ^ as "^ " if carets is set.
+func (w *writer) encode(s string, maxRunes, maxLen int, carets bool) string {
 	var b strings.Builder
 	n := 0
 	for _, r := range s {
@@ -392,6 +399,8 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 		}
 		var piece string
 		switch {
+		case r == '^' && carets:
+			piece = "^ "
 		case r < 128 || w.unicode():
 			if r == utf8.RuneError {
 				r = '?'
@@ -412,8 +421,13 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 	return b.String()
 }
 
-// text encodes a string value (a TEXT entity's value, a description or a
-// font file name).
+// value encodes the value of a TEXT entity. In one, ^ and the character
+// after it stand for a control character, and "^ " for the ^ itself (DXF
+// Reference, "ASCII Control Characters in DXF Files").
+func (w *writer) value(s string) string { return w.encode(s, maxTextRunes, maxValueLen, true) }
+
+// text encodes any other string value, such as a description or a font
+// file name.
 func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
 
 // name encodes a layer, linetype or style name: characters that DXF and
@@ -1085,7 +1099,7 @@ func (w *writer) entities() {
 				height = w.textHeight
 			}
 			w.pair(40, height)
-			w.pair(1, w.text(v.Value))
+			w.pair(1, w.value(v.Value))
 			if v.Rotation != 0 {
 				w.pair(50, normDeg(v.Rotation))
 			}

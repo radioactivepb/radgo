@@ -8,6 +8,7 @@ import (
 	"hash/adler32"
 	"hash/crc32"
 	"math"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -633,9 +634,19 @@ func fuzzReadSections(f *testing.F, vers ...Version) {
 			fixObjectCRCs(rf, s.data)
 		}
 		b = mustContainerAs(t, secs, ver)
-		_, err := Read(bytes.NewReader(b), nil)
-		if _, _, err2 := skipping(b); err == nil && err2 != nil {
-			t.Fatalf("with SkipUnsupported: %v", err2)
+		d, err := Read(bytes.NewReader(b), nil)
+		if d2, _, err2 := skipping(b); err == nil {
+			if err2 != nil {
+				t.Fatalf("with SkipUnsupported: %v", err2)
+			}
+			for _, e := range d.Entities {
+				if st := e.EntityStyle(); st.LineWidth < 0 {
+					st.LineWidth = 0
+				}
+			}
+			if !reflect.DeepEqual(d, d2) {
+				t.Fatal("SkipUnsupported changes what Read takes anyway")
+			}
 		}
 		if err != nil && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("unexpected error %v", err)

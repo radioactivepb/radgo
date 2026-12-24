@@ -29,14 +29,14 @@ func TestNewerSamples(t *testing.T) {
 			t.Fatalf("%s: %d files, %v", v, len(files), err)
 		}
 		read, same, skips, stopped, stops := 0, 0, 0, 0, map[string]int{}
-		left := map[string]int{}
+		left, except := map[string]int{}, map[string]int{}
 		for _, name := range files {
 			t.Run(string(v)+"/"+filepath.Base(name), func(t *testing.T) {
 				b, err := os.ReadFile(name)
 				if err != nil {
 					t.Fatal(err)
 				}
-				d, plines, skipped := newerSample(t, b)
+				d, in := newerSample(t, b)
 				if t.Failed() {
 					return
 				}
@@ -47,7 +47,7 @@ func TestNewerSamples(t *testing.T) {
 					if err != nil {
 						t.Fatalf("the DXF file: %v", err)
 					}
-					compareNewer(t, d, want, plines, skipped)
+					compareNewer(t, d, want, in, except)
 					if !t.Failed() {
 						same++
 					}
@@ -64,8 +64,8 @@ func TestNewerSamples(t *testing.T) {
 					left[name] += k
 					n += k
 				}
-				if n != skipped {
-					t.Errorf("%d left out, want %d: %v", n, skipped, out)
+				if n != len(in)-len(d.Entities) {
+					t.Errorf("%d of %d left out, not %d: %v", len(in)-len(d.Entities), len(in), n, out)
 				}
 				if _, err := Read(bytes.NewReader(b), nil); errors.Is(err, ErrUnsupported) {
 					stopped++
@@ -76,15 +76,21 @@ func TestNewerSamples(t *testing.T) {
 				}
 			})
 		}
-		t.Logf("%s: %d files, %d read, %d as their DXF, %d read with SkipUnsupported, without %v; by default Read stops at something unsupported in %d: %v",
-			v, len(files), read, same, skips, left, stopped, stops)
+		t.Logf("%s: %d files, %d read, %d as their DXF, %d read with SkipUnsupported, without %v; not as cad/dxf %v; by default Read stops at something unsupported in %d: %v",
+			v, len(files), read, same, skips, left, except, stopped, stops)
 	}
 }
 
-// newerSample checks every object of the file b and returns its drawing,
-// without the entities that Read refuses, their count, and that of the 2D
-// POLYLINEs in the file.
-func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped int) {
+// inModel is an entity of model space: its type in DXF, and why Read leaves
+// it out, or nil.
+type inModel struct {
+	typ string
+	err error
+}
+
+// newerSample checks every object of the file b and returns its drawing as
+// read with SkipUnsupported, and what is in model space, in its order.
+func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, in []inModel) {
 	t.Helper()
 	f, err := parseFile(b, readLimits(nil), false)
 	if err != nil {
@@ -122,14 +128,25 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 		}
 		f.objs[h] = objInfo{typ: o.typ, at: at, owner: o.owner, entity: o.entity}
 	}
-	var left map[string]int
-	f.lim.SkipUnsupported, f.lim.Skipped = true, &left
+	f.lim.SkipUnsupported = true
 	d, err = f.toDrawing()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range left {
-		skipped += n
+	f.verts, f.work, f.claimed = f.vertsMax, 100*f.backed, nil
+	ms, err := f.modelSpace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.walk(ms, func(o *rdObj) error {
+		_, err := f.entity(o, f.tab)
+		if in = append(in, inModel{f.typeName(o.typ), err}); errors.Is(err, ErrUnsupported) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	f.verts, f.work, f.claimed = f.vertsMax, 100*f.backed, nil
 	bad := map[string]int{}
@@ -147,9 +164,6 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 	}
 	// The entities of the other blocks too.
 	for h, i := range f.objs {
-		if i.typ == typePolyline2D {
-			plines++
-		}
 		if !i.entity || i.typ == typeVertex2D || i.typ == typeSeqend {
 			continue
 		}
@@ -161,7 +175,7 @@ func newerSample(t *testing.T, b []byte) (d *drawing.Drawing, plines, skipped in
 			t.Errorf("entity %X: %v", h, err)
 		}
 	}
-	return d, plines, skipped
+	return d, in
 }
 
 // sectionAgain reads a section of the file b once more.
@@ -173,10 +187,10 @@ func sectionAgain(b []byte, ver Version, name string) ([]byte, error) {
 	return c.section(name)
 }
 
-// compareNewer checks that each entity of got is in want, in its order, and
-// that the tables are the same. want has more: cad/dxf also takes splines
-// with fit points, tilted entities and what else Read refuses.
-func compareNewer(t *testing.T, got, want *drawing.Drawing, plines, skipped int) {
+// compareNewer checks that got, whose model space holds in, has the entities
+// of want in their order, and the same tables. It counts in except, by their
+// cause, the entities that only one of them has.
+func compareNewer(t *testing.T, got, want *drawing.Drawing, in []inModel, except map[string]int) {
 	t.Helper()
 	differ := func(a, b any) string {
 		var p problems
@@ -208,30 +222,36 @@ func compareNewer(t *testing.T, got, want *drawing.Drawing, plines, skipped int)
 			d.Linetypes[i].Description = strings.TrimSpace(d.Linetypes[i].Description)
 		}
 	}
-	i := 0
-	for n, e := range got.Entities {
-		first, start := "", i
-		for ; i < len(want.Entities); i++ {
-			d := differ(e, want.Entities[i])
-			if d == "" {
-				break
+	i, j := 0, 0 // of got and of want
+	for n, m := range in {
+		var e, w drawing.Entity
+		if m.err == nil {
+			e = got.Entities[i]
+			i++
+		}
+		if j < len(want.Entities) {
+			w = want.Entities[j]
+		}
+		switch {
+		case m.typ == "POLYLINE":
+			if e != nil {
+				except["POLYLINE, which cad/dxf does not read"]++
 			}
-			if first == "" && reflect.TypeOf(e) == reflect.TypeOf(want.Entities[i]) {
-				first = d
+		case e != nil:
+			if d := differ(e, w); d != "" {
+				t.Fatalf("entity %d, %s %+v, is %T %+v in the DXF file: %s", n, m.typ, e, w, w, d)
 			}
+			j++
+		case m.typ == "SPLINE" && strings.Contains(m.err.Error(), "scenario 2"):
+			if _, ok := w.(*drawing.Spline); !ok {
+				t.Fatalf("entity %d, a SPLINE, is %T in the DXF file", n, w)
+			}
+			except["SPLINE stored as fit points only"]++
+			j++
 		}
-		if _, ok := e.(*drawing.Polyline); ok && i == len(want.Entities) && plines > 0 {
-			plines, i = plines-1, start // cad/dxf reads no POLYLINE
-			continue
-		}
-		if i == len(want.Entities) {
-			t.Errorf("entity %d, %T %+v, is not in the DXF file: %s", n, e, e, first)
-			return
-		}
-		i++
 	}
-	if n := len(want.Entities) - len(got.Entities); n > skipped {
-		t.Errorf("%d entities are missing, only %d were skipped", n, skipped)
+	if j != len(want.Entities) {
+		t.Errorf("%d entities of %d in the DXF file", j, len(want.Entities))
 	}
 	if d := differ([]float64{got.Min.X, got.Min.Y, got.Max.X, got.Max.Y}, []float64{want.Min.X, want.Min.Y, want.Max.X, want.Max.Y}); d != "" {
 		t.Logf("the extents differ, which AutoCAD works out: %s", d)

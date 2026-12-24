@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/ocs"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
@@ -91,11 +92,29 @@ type ReadOptions struct {
 	// counts as one more. Zero means DefaultMaxVertices; a negative
 	// value means no limit.
 	MaxVertices int
-	// SkipUnsupported makes Read leave out the model space entities that
-	// the drawing model cannot hold, such as an INSERT, MTEXT or a line
-	// with a Z coordinate, where it otherwise returns ErrUnsupported. That
-	// is what cad/dxf's Read does with the types it does not know. A
-	// damaged file is still ErrFormat, and what
+	// SkipUnsupported makes Read do with an entity that the drawing model
+	// cannot hold what cad/dxf's Read does, where it otherwise returns
+	// ErrUnsupported. It leaves out the types it does not know, such as an
+	// INSERT or MTEXT.
+	//
+	// An entity it knows that does not lie in the XY plane, by its height or
+	// its extrusion, reads as it looks from above: lines and splines lose
+	// their Z, mirrored entities (extrusion 0,0,-1) read where CAD programs
+	// draw them, and a circle or arc in a tilted plane becomes an Ellipse.
+	// Left out is what this cannot keep: polylines and hatches with bulges and
+	// TEXT in a tilted plane, circles, arcs and ellipses seen edge on, an
+	// extrusion of zero, and a projection too large for a float64. A thickness
+	// is dropped; so are the pattern or gradient of a HATCH, its link to the
+	// objects it fills, and the backwards or upside down flag of a TEXT, which
+	// then read as a solid hatch and a plain text. A polyline whose width
+	// changes reads with a LineWidth of 0.
+	//
+	// Still left out are hatches bounded by edges instead of polylines, as in
+	// cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
+	// fewer than two, rational splines, and splines that the file stores as fit
+	// points only. So are curve-fit POLYLINEs; cad/dxf reads no POLYLINE.
+	//
+	// A damaged file is still ErrFormat, and what
 	// concerns the whole file still ErrUnsupported: its version,
 	// encryption, and in R2000 files the entities linked in short form or
 	// by relative handles.
@@ -104,7 +123,7 @@ type ReadOptions struct {
 	SkipUnsupported bool
 	// Skipped, if not nil, is where Read puts how many entities
 	// SkipUnsupported left out, by the name of their type in DXF
-	// ("INSERT", "MTEXT", "LINE"; a type that the file does not name is
+	// ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
 	// "type" and its number): a new map, or nil if there were none.
 	// A POLYLINE counts once, without its vertices.
 	// Read sets it only when it returns a drawing, so set it to nil before
@@ -168,7 +187,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 //
 // AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One
 // reads as a [drawing.Polyline] with its bulges, its closed flag and, where
-// all its widths are the same, that width; its elevation, thickness and
+// all its widths are the same, that width; by default its elevation, thickness and
 // normal must be the plain ones.
 //
 // The true colours of files from R2004 on set TrueColor and Color, as those
@@ -203,7 +222,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // a non-default extrusion, a hatch with a gradient, an encrypted file, or
 // relative handle references in an R2000 file. Files from
 // other programs commonly hold some of these;
-// [ReadOptions].SkipUnsupported leaves such entities out instead. It returns an error
+// [ReadOptions].SkipUnsupported projects such entities on the XY plane, simplifies
+// them or leaves them out instead, as cad/dxf's Read does. Read returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
 // too, and an object of a file from R2004 on that two blocks or polylines, or one
@@ -2050,31 +2070,95 @@ func deg(r float64) float64 { return r * 180 / math.Pi }
 
 // planar checks that an entity lies in the XY plane as Write stores it.
 func planar(thickness float64, ext [3]float64) error {
-	if thickness != 0 || ext != [3]float64{0, 0, 1} {
+	if thickness != 0 || ext != worldZ {
 		return unsupported("thickness or extrusion")
 	}
 	return nil
 }
 
-// entity decodes one model space entity.
+var worldZ = [3]float64{0, 0, 1} // the default extrusion
+
+// plane is where an entity lies as stored: its extrusion and its height
+// along that.
+type plane struct {
+	ext    [3]float64
+	z      float64
+	majorZ float64 // the Z of the major axis of an ELLIPSE
+}
+
+// project returns e, whose coordinates are those of the object coordinate
+// system of at, as it looks from above in the world, in the form cad/dxf's
+// Read gives. SkipUnsupported asks for it. What a projection cannot keep is
+// ErrUnsupported, and so is one that overflows.
+func project(e drawing.Entity, at plane) (drawing.Entity, error) {
+	if at == (plane{ext: worldZ}) {
+		return e, nil
+	}
+	if !finite(at.ext[:]...) || !finite(at.z, at.majorZ) || !finiteEntity(e) {
+		return nil, formatErr("non-finite number")
+	}
+	cs, ok := ocs.New(at.ext)
+	if !ok {
+		return nil, unsupported("zero extrusion")
+	}
+	switch v := e.(type) {
+	case *drawing.Circle:
+		e = cs.Circle(v.Style, v.Center.X, v.Center.Y, at.z, v.Radius, true, 0, 0)
+	case *drawing.Arc:
+		e = cs.Circle(v.Style, v.Center.X, v.Center.Y, at.z, v.Radius, false, v.StartAngle, v.EndAngle)
+	case *drawing.Ellipse: // in world coordinates, but for its parameters
+		e = cs.Ellipse(v.Style, v.Center, [3]float64{v.MajorAxis.X, v.MajorAxis.Y, at.majorZ}, v.Ratio, v.StartParam, v.EndParam)
+	case *drawing.Text:
+		if !cs.Text(v, at.z, at.z) {
+			return nil, unsupported("TEXT in a tilted plane")
+		}
+	case *drawing.Polyline:
+		if !cs.Vertices(v.Vertices, at.z) {
+			return nil, unsupported("polyline with bulges in a tilted plane")
+		}
+	case *drawing.Hatch:
+		for _, l := range v.Loops {
+			if !cs.Vertices(l, at.z) {
+				return nil, unsupported("HATCH with bulges in a tilted plane")
+			}
+		}
+	}
+	if e == nil {
+		return nil, unsupported("circle or ellipse seen edge on")
+	}
+	if !finiteEntity(e) {
+		return nil, unsupported("projection out of range")
+	}
+	return e, nil
+}
+
+// entity decodes one model space entity. With SkipUnsupported it projects an
+// entity that does not lie in the XY plane, and drops what cad/dxf's Read
+// drops too; otherwise it refuses these.
 func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	st, err := f.style(o, t)
 	if err := cmp.Or(err, o.lacks); err != nil {
 		return nil, err
 	}
 	m := o.main
+	loose := f.lim.SkipUnsupported
+	at := plane{ext: worldZ}
 	var e drawing.Entity
 	switch {
 	case o.typ == typeLine:
-		// §20.4.21 p. 120.
-		if zIsZero := m.bit(); !zIsZero && m.err == nil {
+		// §20.4.21 p. 120. Its points are in the world, whatever the extrusion.
+		zIsZero := m.bit()
+		if !zIsZero && !loose && m.err == nil {
 			return nil, unsupported("LINE with Z")
 		}
 		x1 := m.rd()
 		x2 := m.dd(x1)
 		y1 := m.rd()
 		y2 := m.dd(y1)
-		if err := planar(m.bt(), m.be()); err != nil && m.err == nil {
+		if !zIsZero {
+			m.dd(m.rd())
+		}
+		if err := planar(m.bt(), m.be()); err != nil && !loose && m.err == nil {
 			return nil, err
 		}
 		e = &drawing.Line{Style: st, P1: drawing.Point{X: x1, Y: y1}, P2: drawing.Point{X: x2, Y: y2}}
@@ -2082,10 +2166,12 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		// §20.4.20 pp. 119-120, §20.4.18 p. 118.
 		c := m.bd3r()
 		r := m.bd()
-		if err := planar(m.bt(), m.be()); err != nil && m.err == nil {
+		thickness := m.bt()
+		at.ext, at.z = m.be(), c[2]
+		if err := planar(thickness, at.ext); err != nil && !loose && m.err == nil {
 			return nil, err
 		}
-		if c[2] != 0 && m.err == nil {
+		if c[2] != 0 && !loose && m.err == nil {
 			return nil, unsupported("circle with Z")
 		}
 		if o.typ == typeCircle {
@@ -2100,7 +2186,8 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	case o.typ == typeEllipse:
 		// §20.4.39 p. 136.
 		c, ax, ex := m.bd3r(), m.bd3r(), m.bd3r()
-		if (ex != [3]float64{0, 0, 1} || c[2] != 0 || ax[2] != 0) && m.err == nil {
+		at.ext, at.majorZ = ex, ax[2]
+		if (ex != worldZ || c[2] != 0 || ax[2] != 0) && !loose && m.err == nil {
 			return nil, unsupported("ELLIPSE out of the XY plane")
 		}
 		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, MajorAxis: drawing.Point{X: ax[0], Y: ax[1]}, Ratio: m.bd(), StartParam: m.bd(), EndParam: m.bd()}
@@ -2144,32 +2231,32 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		s.ControlPoints = make([]drawing.Point, 0, nc)
 		for i := 0; i < nc; i++ {
 			p := m.bd3r()
-			if p[2] != 0 && m.err == nil {
+			if p[2] != 0 && !loose && m.err == nil {
 				return nil, unsupported("SPLINE out of the XY plane")
 			}
 			s.ControlPoints = append(s.ControlPoints, drawing.Point{X: p[0], Y: p[1]})
 		}
 		e = s
 	case o.typ == typeText:
-		te, err := f.text(o, st, t)
+		te, err := f.text(o, st, t, &at)
 		if err != nil {
 			return nil, err
 		}
 		e = te
 	case o.typ == typePolyline2D:
-		p, err := f.polyline(o, st)
+		p, err := f.polyline(o, st, &at)
 		if err != nil {
 			return nil, err
 		}
 		e = p
 	case o.typ == typeLwpolyline, o.typ >= 500 && f.classes[o.typ].dxf == "LWPOLYLINE":
-		p, err := f.lwpolyline(o, st)
+		p, err := f.lwpolyline(o, st, &at)
 		if err != nil {
 			return nil, err
 		}
 		e = p
 	case o.typ == typeHatch, o.typ >= 500 && f.classes[o.typ].dxf == "HATCH": // the class form is what Write made before 2026-12-23
-		h, err := f.hatch(o, st)
+		h, err := f.hatch(o, st, &at)
 		if err != nil {
 			return nil, err
 		}
@@ -2180,11 +2267,12 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	if err := o.done(); err != nil {
 		return nil, err
 	}
-	return e, nil
+	return project(e, at)
 }
 
-// text decodes a TEXT (§20.4.3 pp. 108-109, R2000+ form).
-func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, error) {
+// text decodes a TEXT (§20.4.3 pp. 108-109, R2000+ form) and sets where it
+// lies.
+func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables, at *plane) (*drawing.Text, error) {
 	m := o.main
 	te := &drawing.Text{Style: st}
 	fl := m.rc()
@@ -2197,11 +2285,12 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, err
 		te.Align.X = m.dd(te.Insert.X)
 		te.Align.Y = m.dd(te.Insert.Y)
 	}
-	ext := m.be()
-	if err := planar(m.bt(), ext); err != nil && m.err == nil {
+	at.ext, at.z = m.be(), elev
+	loose := f.lim.SkipUnsupported
+	if err := planar(m.bt(), at.ext); err != nil && !loose && m.err == nil {
 		return nil, err
 	}
-	if elev != 0 && m.err == nil {
+	if elev != 0 && !loose && m.err == nil {
 		return nil, unsupported("TEXT with elevation")
 	}
 	if fl&4 == 0 {
@@ -2229,7 +2318,7 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, err
 	if m.err != nil {
 		return te, nil // done reports it
 	}
-	if gen != 0 {
+	if gen != 0 && !loose { // backwards or upside down: cad/dxf reads it as plain
 		return nil, unsupported("mirrored TEXT")
 	}
 	sh := o.ref(5).h
@@ -2247,8 +2336,9 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, err
 }
 
 // polyline decodes a 2D POLYLINE (§20.4.16 pp. 116-117) with its VERTEX
-// (2D) entities (§20.4.11 p. 114) and SEQEND (§20.4.8 p. 112).
-func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
+// (2D) entities (§20.4.11 p. 114) and SEQEND (§20.4.8 p. 112), and sets where
+// it lies.
+func (f *rdFile) polyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Polyline, error) {
 	m := o.main
 	p := &drawing.Polyline{Style: st}
 	fl := m.bs()
@@ -2256,17 +2346,18 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	w1, w2 := m.bd(), m.bd()
 	thickness := m.bt()
 	elev := m.bd()
-	ext := m.be()
+	at.ext, at.z = m.be(), elev
 	if m.err != nil {
 		return p, nil // done reports it
 	}
-	if planar(thickness, ext) != nil || elev != 0 {
+	loose := f.lim.SkipUnsupported
+	if (planar(thickness, at.ext) != nil || elev != 0) && !loose {
 		return nil, unsupported("POLYLINE out of the XY plane")
 	}
 	if fl&^(1|128) != 0 || curve != 0 {
 		return nil, unsupported("curve-fit or 3D POLYLINE (flags %#x, curve %d)", fl, curve)
 	}
-	if w1 != w2 {
+	if w1 != w2 && !loose {
 		return nil, unsupported("POLYLINE with start width %v and end width %v", w1, w2)
 	}
 	p.Closed = fl&1 != 0
@@ -2295,6 +2386,7 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	}
 	var prev uint64
 	var loop loopCheck
+	var widths widthRange
 	for i, h := 0, firstV; ; i++ {
 		if !r2004 && loop.seen(h) {
 			return nil, formatErr("vertex list loops")
@@ -2333,10 +2425,12 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 		if err := v.done(); err != nil {
 			return nil, err
 		}
-		if vfl != 0 || pt[2] != 0 {
+		if vfl != 0 || pt[2] != 0 && !loose { // the height is that of the POLYLINE (p. 114)
 			return nil, unsupported("VERTEX flags %#x or Z", vfl)
 		}
-		if sw != w1 || ew != w1 {
+		widths.add(sw)
+		widths.add(ew)
+		if (sw != w1 || ew != w1) && !loose {
 			return nil, unsupported("VERTEX widths %v %v in a polyline of width %v", sw, ew, w1)
 		}
 		p.Vertices = append(p.Vertices, drawing.Vertex{P: drawing.Point{X: pt[0], Y: pt[1]}, Bulge: bulge})
@@ -2365,7 +2459,35 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	if err := so.done(); err != nil {
 		return nil, err
 	}
+	if loose {
+		p.LineWidth = widths.constant()
+	}
 	return p, nil
+}
+
+// widthRange is the range of the widths at the vertices of a polyline.
+type widthRange struct {
+	min, max float64
+	any      bool
+}
+
+func (r *widthRange) add(w float64) {
+	if !r.any {
+		r.min, r.max, r.any = w, w, true
+	}
+	r.min, r.max = math.Min(r.min, w), math.Max(r.max, w)
+}
+
+// constant returns the one width of a polyline, or 0 if it changes along it or
+// is negative, as cad/dxf's Read has it. It is NaN if a width is no finite number.
+func (r *widthRange) constant() float64 {
+	if !finite(r.min, r.max) {
+		return math.NaN()
+	}
+	if r.min < r.max {
+		return 0
+	}
+	return math.Max(r.max, 0)
 }
 
 // Flags of an LWPOLYLINE (§20.4.85 pp. 204-205): the fields it has, and two
@@ -2387,23 +2509,23 @@ const (
 const ltypeText = 2
 
 // lwpolyline decodes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form),
-// which Write makes for R2004.
-func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
+// which Write makes for R2004, and sets where it lies.
+func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Polyline, error) {
 	m := o.main
 	p := &drawing.Polyline{Style: st}
 	fl := int(m.bs())
-	width, elev, thickness, normal := 0.0, 0.0, 0.0, [3]float64{0, 0, 1}
+	width, thickness, loose := 0.0, 0.0, f.lim.SkipUnsupported
 	if fl&lwWidth != 0 {
 		width = m.bd()
 	}
 	if fl&lwElevation != 0 {
-		elev = m.bd()
+		at.z = m.bd()
 	}
 	if fl&lwThickness != 0 {
 		thickness = m.bd()
 	}
 	if fl&lwNormal != 0 {
-		normal = m.bd3r()
+		at.ext = m.bd3r()
 	}
 	n, bulges, ids, widths := int(m.bl()), 0, 0, 0
 	if fl&lwBulges != 0 {
@@ -2420,7 +2542,7 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 		return p, nil // done reports it
 	case fl&lwIDs != 0 && f.ver < r2010:
 		return nil, unsupported("LWPOLYLINE with vertex identifiers")
-	case planar(thickness, normal) != nil || elev != 0:
+	case (planar(thickness, at.ext) != nil || at.z != 0) && !loose:
 		return nil, unsupported("LWPOLYLINE out of the XY plane")
 	case n == 0:
 		return nil, unsupported("LWPOLYLINE without vertices")
@@ -2435,14 +2557,14 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	}
 	p.Closed = fl&lwClosed != 0
 	p.Vertices = make([]drawing.Vertex, n)
-	var at drawing.Point
+	var pt drawing.Point
 	for i := range p.Vertices {
 		if i == 0 {
-			at = drawing.Point{X: m.rd(), Y: m.rd()}
+			pt = drawing.Point{X: m.rd(), Y: m.rd()}
 		} else {
-			at = drawing.Point{X: m.dd(at.X), Y: m.dd(at.Y)}
+			pt = drawing.Point{X: m.dd(pt.X), Y: m.dd(pt.Y)}
 		}
-		p.Vertices[i].P = at
+		p.Vertices[i].P = pt
 	}
 	for i := 0; i < bulges; i++ {
 		p.Vertices[i].Bulge = m.bd()
@@ -2450,14 +2572,23 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	for i := 0; i < ids; i++ {
 		m.bl()
 	}
+	var all widthRange
 	for i := 0; i < widths && m.err == nil; i++ {
 		w1, w2 := m.bd(), m.bd()
 		if i == 0 && fl&lwWidth == 0 {
 			width = w1
 		}
-		if (w1 != width || w2 != width) && m.err == nil {
+		all.add(w1)
+		all.add(w2)
+		if (w1 != width || w2 != width) && !loose && m.err == nil {
 			return nil, unsupported("LWPOLYLINE with widths %v and %v", w1, w2)
 		}
+	}
+	if loose { // the widths at the vertices count instead of the one for all
+		if widths == 0 {
+			all.add(width)
+		}
+		width = all.constant()
 	}
 	p.LineWidth = width
 	if m.err == nil && m.p != o.end {
@@ -2468,10 +2599,12 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 }
 
 // hatch decodes a solid HATCH with polyline boundary paths (§20.4.75
-// pp. 188-191).
-func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
+// pp. 188-191) and sets where it lies. With SkipUnsupported it takes those with
+// a pattern or gradient too, whose fill it drops as cad/dxf's Read does.
+func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, error) {
 	m := o.main
 	h := &drawing.Hatch{Style: st}
+	loose := f.lim.SkipUnsupported
 	if f.ver >= R2004 { // §20.4.75 p. 188
 		gradient := m.bl()
 		m.bl() // reserved
@@ -2479,13 +2612,23 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 		m.bd() // shift
 		m.bl() // single colour
 		m.bd() // tint
-		if n := m.bl(); (gradient != 0 || n != 0) && m.err == nil {
+		n := m.bl()
+		if (gradient != 0 || n != 0) && !loose && m.err == nil {
 			return nil, unsupported("HATCH with a gradient")
+		}
+		if n < 0 {
+			return nil, formatErr("%d gradient colours", n)
+		}
+		for ; n > 0 && m.err == nil; n-- {
+			m.bd() // where it is
+			m.bs()
+			m.bl() // RGB
+			m.rc()
 		}
 		m.skipText() // name
 	}
-	m.bd() // Z
-	ext := m.bd3r()
+	at.z = m.bd()
+	at.ext = m.bd3r()
 	name := m.text()
 	solid := m.bit()
 	assoc := m.bit()
@@ -2493,10 +2636,10 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 	if m.err != nil {
 		return h, nil
 	}
-	if ext != [3]float64{0, 0, 1} {
+	if at.ext != worldZ && !loose {
 		return nil, unsupported("HATCH out of the XY plane")
 	}
-	if !solid || assoc {
+	if (!solid || assoc) && !loose {
 		return nil, unsupported("pattern-filled or associative HATCH")
 	}
 	if f.strict && name != "SOLID" {
@@ -2507,6 +2650,7 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 	if np < 0 || np > m.left()/16 || f.strict && np < 1 {
 		return nil, formatErr("hatch paths %d", np)
 	}
+	pixel, bounds := false, 0
 	for i := 0; i < np && m.err == nil; i++ {
 		fl := m.bl()
 		bulges := m.bit()
@@ -2543,19 +2687,56 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 			}
 			loop = append(loop, v)
 		}
-		if nb := m.bl(); nb != 0 && m.err == nil {
+		nb := int(m.bl())
+		if nb != 0 && !loose && m.err == nil {
 			return nil, unsupported("HATCH with boundary objects")
 		}
+		// Each is a handle, 8 bits or more.
+		if nb < 0 || nb > o.hs.left()/8-bounds {
+			return nil, formatErr("hatch path with %d boundary objects", nb)
+		}
+		bounds += nb
+		pixel = pixel || fl&4 != 0
 		h.Loops = append(h.Loops, loop)
 	}
-	style, pattern, seeds := m.bs(), m.bs(), m.bl()
+	style, pattern := m.bs(), m.bs()
+	if !solid {
+		m.skipPattern()
+	}
+	if pixel && loose {
+		m.bd() // pixel size
+	}
+	seeds := int(m.bl())
 	if f.strict && m.err == nil && (style != 0 || pattern != 1 || seeds != 0) {
 		return nil, formatErr("hatch style/pattern/seeds")
 	}
-	if seeds != 0 && m.err == nil {
+	if seeds != 0 && !loose && m.err == nil {
 		return nil, unsupported("HATCH with seed points")
 	}
+	if seeds < 0 || seeds > m.left()/128 { // two RDs each
+		return nil, formatErr("hatch with %d seed points", seeds)
+	}
+	m.skip(seeds * 16)
+	for ; bounds > 0; bounds-- {
+		o.ref(4)
+	}
 	return h, nil
+}
+
+// skipPattern skips the pattern of a HATCH that is not solid (§20.4.75
+// p. 190).
+func (r *bitReader) skipPattern() {
+	r.bd()  // angle
+	r.bd()  // scale
+	r.bit() // double
+	for n := r.bs(); n > 0 && r.err == nil; n-- {
+		for i := 0; i < 5; i++ {
+			r.bd() // angle, a point and the offset to the next line
+		}
+		for k := r.bs(); k > 0 && r.err == nil; k-- {
+			r.bd()
+		}
+	}
 }
 
 // cp1252 decodes the bytes outside ASCII; Write never stores any.

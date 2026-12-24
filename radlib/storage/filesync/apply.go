@@ -349,7 +349,7 @@ func (x *executor) warmFrom(steps []*step, i int) {
 	x.warm = i
 	for side, list := range files {
 		if len(list) > 0 {
-			x.trees[side].warm(list)
+			x.trees[side].warm(x.ctx, list)
 		}
 	}
 }

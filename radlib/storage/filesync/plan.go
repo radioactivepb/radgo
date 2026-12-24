@@ -447,8 +447,8 @@ func (pl *planner) warm(list []child) {
 		}
 	}
 	for side, list := range files {
-		if len(list) > 0 && pl.ctx.Err() == nil {
-			pl.trees[side].warm(list)
+		if len(list) > 0 {
+			pl.trees[side].warm(pl.ctx, list)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"math"
@@ -55,8 +56,9 @@ type tree interface {
 	open(p string, want node) (source, error)
 	// warm is called with files that are about to be read. Some systems let
 	// the first one who reads a file wait, and many at once wait hardly
-	// longer. Files that cannot be opened are left out.
-	warm(files []string)
+	// longer. Files that cannot be opened are left out, and so are those that
+	// are left when ctx is done.
+	warm(ctx context.Context, files []string)
 	// create makes a new file and fails with fs.ErrExist if there is
 	// something. With exact, the file gets perm; without, perm less the
 	// umask.

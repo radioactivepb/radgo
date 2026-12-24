@@ -283,10 +283,10 @@ func TestReadSkipsSheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relative := rebuild(t, b, br.last, nil, nil, func(w *bitWriter, o *rdObj) {
+	unknown := rebuild(t, b, br.last, nil, nil, func(w *bitWriter, o *rdObj) {
 		w.handle(softPointer, o.owner)
 		w.handle(hardOwner, 0)
-		w.handle(8, 0) // the object before
+		w.handle(7, 0) // no such code
 		for i := 0; i < 6; i++ {
 			w.handle(softPointer, 0)
 		}
@@ -301,7 +301,7 @@ func TestReadSkipsSheet(t *testing.T) {
 		r.bd()
 		copyBits(w, r.b, r.p, o.end)
 	}, nil)
-	for name, data := range map[string][]byte{"relative handle": relative, "no width": off} {
+	for name, data := range map[string][]byte{"unknown handle code": unknown, "no width": off} {
 		d, err := Read(bytes.NewReader(relocate(t, b, br.last, data)), nil)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)

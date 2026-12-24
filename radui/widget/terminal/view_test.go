@@ -220,6 +220,9 @@ func TestViewKeypad(t *testing.T) {
 // types ",", its release is the same key as its press, and without Num
 // Lock (or with Shift) the keypad navigates, unless the layout types (#276).
 func TestViewKeypadModes(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false
 	v, h, p := newViewH(t)
 	const num, shift = window.ModNumLock, window.ModShift
 	for _, c := range []struct {
@@ -275,6 +278,17 @@ func TestViewKeypadModes(t *testing.T) {
 	h.Frame()
 	if got := p.take(t, 3); got != "\x1b[D" {
 		t.Errorf("KP4 held: %q", got)
+	}
+	h.Send(window.KeyEvent{Key: window.KeyKP4})
+
+	// A Mac's keypad has no Num Lock and types.
+	isMac = true
+	h.Send(window.KeyEvent{Key: window.KeyKP7, Pressed: true})
+	h.Send(window.TextEvent{Text: "7"})
+	h.Send(window.KeyEvent{Key: window.KeyKP7})
+	h.Send(window.TextEvent{Text: "|"})
+	if got := p.take(t, 2); got != "7|" {
+		t.Errorf("KP7 on a Mac: %q", got)
 	}
 }
 

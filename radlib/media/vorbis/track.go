@@ -184,6 +184,27 @@ func (d *Reader) fetch() {
 	}
 }
 
+// skip goes on, after open has failed, to the next stream of a chained file.
+func (d *Reader) skip() {
+	d.id, d.group = -1, d.group[:0]
+	for _, x := range d.dm.Tracks() {
+		d.group = append(d.group, x.ID)
+	}
+	d.fetch()
+}
+
+// left reports whether the container has left out a stream since the last
+// call.
+func (d *Reader) left() bool {
+	o, ok := d.dm.(interface{ Headless() int })
+	if !ok {
+		return false
+	}
+	n := d.headless
+	d.headless = o.Headless()
+	return d.headless > n
+}
+
 // find returns the Vorbis track with an ID, or the first one for 0.
 func (d *Reader) find(id int) *media.Track {
 	ts := d.dm.Tracks()
@@ -218,9 +239,14 @@ func (d *Reader) samples(pts int64) int64 {
 	if d.exact || d.scale <= 0 {
 		return pts - d.zero
 	}
+	return d.convert(pts - d.zero)
+}
+
+// convert turns ticks of the container into samples.
+func (d *Reader) convert(ticks int64) int64 {
 	// Rounded to the nearest: half a sample more, then down.
 	rate := int64(d.dec.id.rate)
-	return media.FromDuration(media.ToDuration(pts-d.zero, d.scale)+media.ToDuration(1, 2*rate), rate)
+	return media.FromDuration(media.ToDuration(ticks, d.scale)+media.ToDuration(1, 2*rate), rate)
 }
 
 // ticks is the other way round, for a difference.
@@ -229,6 +255,20 @@ func (d *Reader) ticks(samples int64) int64 {
 		return samples
 	}
 	return media.FromDuration(media.ToDuration(samples, int64(d.dec.id.rate)), d.scale)
+}
+
+// trim returns how many of the n samples of the last packet count, by its
+// duration in the container. In Ogg that is exact. In Matroska it is less than
+// n when the file says how much padding there is, but also by a tick for the
+// rounding, and 0 can mean that it is not known.
+func (d *Reader) trim(n int, duration int64) int {
+	switch {
+	case d.exact:
+		return int(min(max(duration, 0), int64(n)))
+	case duration > 0 && duration < d.ticks(int64(n)-1)-1:
+		return int(min(d.convert(duration), int64(n)))
+	}
+	return n
 }
 
 // slack is how far the time of a packet may be off before it is taken for

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -460,6 +461,20 @@ func TestSeekVorbis(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestHeadless: a stream whose first page is damaged is left out, and counted.
+func TestHeadless(t *testing.T) {
+	a := opusFile(t, 100, 1)
+	bad := opusFile(t, 100, 2)
+	bad[30] ^= 1
+	r := fresh(t, slices.Concat(a, bad, opusFile(t, 100, 3)))
+	if n := r.Headless(); n != 0 {
+		t.Errorf("%d at the start", n)
+	}
+	if n := len(drain(t, r)); n != 200 || r.Headless() != 1 {
+		t.Errorf("%d packets, %d streams left out", n, r.Headless())
 	}
 }
 

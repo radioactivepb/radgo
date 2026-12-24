@@ -1117,7 +1117,7 @@ InputStart is where typing starts at the prompt the shell shows now (OSC 133 B),
 func (s *Screen) IsWordAt(p Pos) bool
 ```
 
-IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does).
+IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does). So does the blank that a wide character left at the end of a row, when a word goes on over it.
 
 <a name="Screen.LastLine"></a>
 ### func (\*Screen) LastLine
@@ -1578,7 +1578,7 @@ ViewToPos converts a screen cell under a scrolled view into a Pos.
 func (s *Screen) WordAt(p Pos) (Pos, Pos)
 ```
 
-WordAt returns the start and end of the word around p on its line, for double\-click selection.
+WordAt returns the start and end of the word around p, for double\-click selection. A word goes on over rows that were soft\-wrapped, so the two can be on different lines. It goes at most 500 lines up and 500 down from p, and cuts a longer word there. When p is not in a word, both are p.
 
 <a name="Screen.WorkingDir"></a>
 ### func (\*Screen) WorkingDir

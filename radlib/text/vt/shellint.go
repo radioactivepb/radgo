@@ -224,6 +224,7 @@ type promptDraw struct {
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
 	heldTrack []*Pos
+	heldPos   []heldPos // what was on them
 	// copyFrom to copyTo are lines of the history just above at that
 	// are probably the last drawing's: see dropCopy.
 	copyFrom, copyTo int64
@@ -427,7 +428,7 @@ func (s *Screen) restoreCut() {
 		return
 	}
 	at := st.at + int64(end)
-	s.putBack(at, st.rows[:end], nil)
+	s.putBack(at, st.rows[:end], nil, nil)
 	s.dropHistory(st.at, at, nil)
 }
 
@@ -633,6 +634,12 @@ type PromptMark struct {
 	Ran     bool // a command ran (133 C)
 	Exit    int
 	HasExit bool
+	// Out is where the command's output starts (the 133 C mark), also
+	// when it starts with blank lines. Without Ran, Out.Line is -1; it is
+	// below FirstLine if that row is no longer in the history.
+	//
+	// Experimental: new in 0.6.
+	Out Pos
 }
 
 // PromptMarks returns the prompts on lines a..b, in order.
@@ -644,7 +651,7 @@ func (s *Screen) PromptMarks(a, b int64) []PromptMark {
 	for ; i < len(s.marks) && s.marks[i] <= b; i++ {
 		in := s.markInfo[i]
 		out = append(out, PromptMark{Line: s.marks[i], Done: in.done, Ran: in.out.Line >= 0,
-			Exit: int(in.exit), HasExit: in.hasExit})
+			Exit: int(in.exit), HasExit: in.hasExit, Out: in.out})
 	}
 	return out
 }

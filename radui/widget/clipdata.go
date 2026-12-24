@@ -105,6 +105,75 @@ func (r *Root) ClipboardData(mime string) ([]byte, bool) {
 	return bytes.Clone(d), ok
 }
 
+// ClipboardRequester is implemented by hosts that read the clipboard in
+// the background, as window.Window does: the answer to RequestClipboard
+// comes as a window.ClipboardEvent with the returned id, through
+// Root.Handle.
+//
+// Experimental: new in 0.6.
+type ClipboardRequester interface {
+	// RequestClipboard starts a read and returns its id.
+	RequestClipboard(window.ClipboardRequest) int
+	// CancelClipboard ends the read with that id.
+	CancelClipboard(id int)
+}
+
+var _ ClipboardRequester = (*window.Window)(nil)
+
+// RequestClipboard reads the clipboard without making the window wait for
+// the program that owns it (window.Window.RequestClipboard), and calls
+// done with the answer on the UI goroutine. cancel ends the read, after
+// which done is not called; it does nothing once done was called.
+//
+// When the host is not a ClipboardRequester, the clipboard is read as
+// ClipboardData and PrimarySelection do, and done is called before
+// RequestClipboard returns.
+//
+// Experimental: new in 0.6.
+func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func()) {
+	h, ok := r.host.(ClipboardRequester)
+	if !ok {
+		done(r.clipboardNow(q))
+		return func() {}
+	}
+	if r.clipReads == nil {
+		r.clipReads = map[int]func(window.ClipboardEvent){}
+	}
+	id := h.RequestClipboard(q)
+	r.clipReads[id] = done
+	return func() {
+		if r.clipReads[id] != nil {
+			delete(r.clipReads, id)
+			h.CancelClipboard(id)
+		}
+	}
+}
+
+// clipboardNow answers q from a host that only reads at once.
+func (r *Root) clipboardNow(q window.ClipboardRequest) window.ClipboardEvent {
+	types := q.Types
+	if len(types) == 0 {
+		types = []string{window.MimeText}
+	}
+	e := window.ClipboardEvent{Primary: q.Primary}
+	for _, m := range types {
+		var d []byte
+		ok := false
+		if !q.Primary {
+			d, ok = r.ClipboardData(m)
+		} else if m == window.MimeText {
+			s := r.PrimarySelection()
+			d, ok = []byte(s), s != ""
+		}
+		if ok {
+			e.Type, e.Data = m, d
+			return e
+		}
+	}
+	e.Err = window.ErrNoClipboardData
+	return e
+}
+
 // Copy puts the picture on the clipboard as a PNG (window.MimePNG). It
 // fails when the image is not in a Root's tree, shows no picture, or the
 // clipboard can't hold images.

@@ -144,8 +144,12 @@
 // [Options].MaxTextChars (default 2^17) bounds the characters of text
 // laid out in a document; text past it is left out. The glyph outlines
 // drawn are bounded too, at 32 segments per allowed character, and so
-// are font lookups and text path geometry. SVG images a document draws
-// share these limits with it.
+// are font lookups and text path geometry. So is the work of the fonts'
+// rules, at 64 units per allowed character: a rule tried takes about one,
+// and so does a glyph, but each glyph past four per character takes 64,
+// so that a font cannot make a few characters into millions of glyphs.
+// Real fonts stay far below that; past it, text is drawn without the
+// fonts' rules. SVG images a document draws share these limits with it.
 //
 // [Options].MaxNodes (default 100,000; negative for no limit, trusted
 // input only) bounds the resolved tree so that nested <use> references

@@ -612,3 +612,113 @@ func TestRepeats(t *testing.T) {
 		}
 	}
 }
+
+// bash 5.3 with a prompt of two rows: it ends the first one with a line
+// break, as a job does that prints beside the line. The output above, and
+// the job's, stay when bash clears for a line taller than the window. It
+// draws the prompt's first row only after Ctrl+L, which erases as ever.
+func TestPromptClearTwoRowPrompt(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	line := "$ echo"
+	for i := range 60 {
+		line += fmt.Sprintf(" w%03d", i)
+	}
+	for _, c := range []struct {
+		name, prompt, job string
+		want              []string
+	}{
+		{"two rows", "dir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark", "\x1b]133;A\adir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"job", "$ ", "job 1\r\njob 2\r\n", []string{"out 1", "out 2", "$ job 1", "job 2", line}},
+	} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt + c.job))
+		for range 3 {
+			s.Write([]byte(clear + line))
+			if got := logicalLines(s); !slices.Equal(got, c.want) {
+				t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+			}
+		}
+
+		s = NewScreen(40, 6, &Options{Scrollback: 100})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt + c.job))
+		s.Write([]byte(clear + c.prompt + "ls"))
+		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") || strings.Contains(got, "job") {
+			t.Errorf("%s: Ctrl+L left %q", c.name, got)
+		}
+	}
+}
+
+// The window is made smaller and larger again before bash 5.3 has answered.
+// It clears for the small one, which its line does not fit in, and the grid
+// is large again, so the line does not fill it. bash has erased its old
+// line first, though, which it does not for Ctrl+L (recorded from 5.3.15).
+func TestPromptClearLateForASize(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	for _, prompt := range []string{"$ ", "dir\r\r\n$ "} {
+		start := func() *Screen {
+			s := NewScreen(60, 20, &Options{Scrollback: 100})
+			s.SetShellEditing(true)
+			s.PtySized(60)
+			s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + prompt + strings.Repeat("0123456789", 28)))
+			for _, cols := range []int{40, 60} {
+				s.Resize(cols, 6+(cols-40)*14/20)
+				s.PtySized(cols)
+			}
+			return s
+		}
+		line := "$ " + strings.Repeat("0123456789", 28)
+		s := start()
+		s.Write([]byte(strings.Repeat("\r\x1b[K\r\x1b[A\x1b[K", 4) + "\r" + clear + line))
+		s.Write([]byte(strings.Repeat("\r\x1b[K\r\x1b[A\x1b[K", 4) + "\r" + line))
+		got := logicalLines(s)
+		if len(got) < 3 || !slices.Equal(got[:2], []string{"out 1", "out 2"}) || got[len(got)-1] != line {
+			t.Errorf("prompt %q: got %q", prompt, got)
+		}
+		// Ctrl+L when bash has not answered the sizes at all.
+		s = start()
+		s.Write([]byte(clear + prompt + "ls"))
+		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") {
+			t.Errorf("prompt %q: Ctrl+L left %q", prompt, got)
+		}
+	}
+}
+
+// zsh draws a second time for one size (TRAPWINCH with reset-prompt), and
+// goes up by more rows than there are of its prompt now: the output above
+// stays. So does a job's output on the prompt's row that is taller than the
+// window; zsh's own old drawing there goes.
+func TestResizeAtRedrawDrawnTwice(t *testing.T) {
+	start := func(cols, rows int, line string) *Screen {
+		s := NewScreen(cols, rows, &Options{Scrollback: 100})
+		s.SetShellEditing(true)
+		s.SetEraseStartsPrompt(true)
+		s.SetRedrawSign(RedrawErasesScreen)
+		s.Write([]byte("one\r\ntwo\r\n\r\x1b[J% \x1b[?2004h" + line))
+		return s
+	}
+	check := func(s *Screen, what string, want ...string) {
+		t.Helper()
+		if got := logicalLines(s); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", what, got, want)
+		}
+	}
+	line := strings.Repeat("0123456789", 4)
+	s := start(20, 8, line)
+	s.ResizeAtRedraw(60, 8)
+	s.Write([]byte("\r\r\x1b[2A\x1b[J% " + line))
+	check(s, "first", "one", "two", "% "+line)
+	s.Write([]byte("\r\r\x1b[2A\x1b[J% " + line)) // it still counts three rows
+	check(s, "second", "one", "two", "% "+line)
+
+	s = start(60, 8, line)
+	s.ResizeAtRedraw(10, 3)
+	s.Write([]byte("\r\r\x1b[J% " + line))
+	s.Write([]byte("\r\r\x1b[4A\x1b[J% " + line))
+	check(s, "taller than the window", "one", "two", "% "+line)
+	s.Write([]byte(strings.Repeat("job ", 20)))
+	s.Write([]byte("\r\r\x1b[4A\x1b[J% " + line))
+	if got := strings.Join(logicalLines(s), "\n"); strings.Count(got, "job") < 10 {
+		t.Errorf("the job's output is gone: %q", got)
+	}
+}

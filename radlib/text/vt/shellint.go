@@ -209,11 +209,17 @@ type promptDraw struct {
 	// keep output (see promptClears), not to drop any: another program can
 	// write them too.
 	breaks int
+	// after is the line that the last line break of lfs that is not in breaks
+	// went to, and before what it was before the last one. Rows above it are
+	// not all the shell's.
+	after, before Pos
 	// first: nothing of the drawing has shown yet. zsh starts one that
 	// has no room for its prompt with "<" and what fits of the typed
 	// line, and that one has no line break of its own: see
 	// drawingBegins.
 	first bool
+	// sized: the shell has drawn it for a size given to ResizeAtRedraw.
+	sized bool
 	// held are rows taken out of the history just above at, until the
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
@@ -268,6 +274,9 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
+	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && s.prompt.set && s.atReadline() {
+		s.edit.due = true
+	}
 	s.ptyCols, s.ptyRows = cols, s.rows
 }
 
@@ -278,8 +287,10 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 
 // promptBound is how far up the cursor may be moved by a count of rows:
 // the top of the screen or of the scrolling region, and while the shell
-// is about to draw its prompt again for a new size (ResizeAtRedraw) and
-// the prompt's first row is known, that row. A shell goes
+// is about to draw its prompt again for a new size (ResizeAtRedraw), or
+// has done so and is still at that prompt, and the prompt's first row is
+// known, that row. (A shell can draw it more than once for a size: zsh does
+// with a TRAPWINCH that calls reset-prompt.) A shell goes
 // up from the cursor to where it started drawing, by its own count of
 // rows. When the count is too high the rows above the prompt, which are
 // output and not the shell's, would be erased with the old prompt: zsh
@@ -288,7 +299,7 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // ended.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; s.pend.set && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+	if p := &s.prompt; (s.pend.set || p.sized && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -318,6 +329,10 @@ type editRows struct {
 	// redraw: Resize has changed the rows, and the shell has yet to draw
 	// them again. It will start on a row of its own then, wherever that is.
 	redraw bool
+	// due: the pty has a new size (see PtySized), and the shell at its prompt
+	// has printed nothing since. answers: but it has erased its old line, as
+	// bash does first when it draws for a new size, and not for Ctrl+L.
+	due, answers bool
 }
 
 // breakStep follows the control characters with which readline goes on from
@@ -336,6 +351,7 @@ func (s *Screen) breakStep(b byte) {
 	case b == '\r' && k == 2:
 		if e.step = 3; s.atReadline() && s.inEdit(e.at) {
 			s.prompt.breaks++
+			s.prompt.after = s.prompt.before // it was readline's own
 		}
 	case b == '\r':
 	case b == '\n' && (k == 1 || k == 3):
@@ -371,7 +387,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start = 0, false
+	e.step, e.start, e.due, e.answers = 0, false, false, false
 }
 
 // restoreCut is called when the shell starts to draw its line again on the
@@ -448,10 +464,49 @@ func (s *Screen) rowBreak() {
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
 func (s *Screen) editErases() {
+	if s.cur.x == 0 && s.edit.due {
+		s.edit.answers = true
+	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true
 	}
 }
+
+// upMove is the last way up the cursor was sent by counts of rows: the
+// lines it went from and to, and how many rows it was sent up in all, which
+// can be more than there were. A shell goes up over its last drawing by as
+// many rows as it counts in that.
+type upMove struct {
+	from, to int64
+	by       int
+}
+
+// cursorUp moves the cursor up n rows.
+func (s *Screen) cursorUp(n int) {
+	line := func() int64 { return s.hist.total + int64(s.cur.y) }
+	if u := &s.up; u.to != line() || u.by == 0 {
+		*u = upMove{from: line()}
+	}
+	s.cur.y = clamp(s.cur.y-n, s.promptBound(), s.rows-1)
+	s.up.to = line()
+	s.up.by = min(s.up.by+n, 1<<30)
+}
+
+// longerThan reports whether the shell, which has just gone up over its
+// last drawing to draw again, counted fewer rows in that than there are
+// from line on: some of them are then not its own. A window one column wide
+// says nothing, as bash counts there with another width.
+func (s *Screen) longerThan(line int64) bool {
+	u, here := s.up, s.hist.total+int64(s.cur.y)
+	if u.to != here {
+		u = upMove{from: here}
+	}
+	return u.from-line > int64(u.by) && s.cols > 1
+}
+
+// atPrompt reports whether the shell that drew the prompt still has
+// bracketed paste on, if it uses it: it turns that off to run a command.
+func (s *Screen) atPrompt() bool { return s.modes.BracketedPaste || !s.pasteSeen && !s.prompt.moved }
 
 // clearOutput forgets the part of the last command's output that is on
 // the screen, which is being erased.

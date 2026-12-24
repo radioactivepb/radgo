@@ -653,3 +653,39 @@ func TestCodeEditorSnippetCompleteSame(t *testing.T) {
 	press(r, window.KeyEnter, 0)
 	wantSnip(t, c, "getName[]()")
 }
+
+// An undo that brings back text deleted at an end of the snippet, in
+// another stop than the current one, ends the mode, as anywhere else in
+// it; typing would not go where the stop was. A program's text there does
+// not.
+func TestCodeEditorSnippetUndoAtEnds(t *testing.T) {
+	for _, tc := range []struct{ snip, want string }{
+		{"«1:pkg».New(«2:arg»)«0:»", "x := pkg.New(arg)"},
+		{"«2:pkg».New(«1:arg»)«0:»", "x := pkg.New(arg)"},
+		{"«2:a» + «1:b»«0:»", "x := a + b"},
+	} {
+		c, r, _ := newTestCode(t, "x := ")
+		c.InsertSnippet(5, 5, codeSnip(tc.snip))
+		press(r, window.KeyDelete, 0)
+		press(r, window.KeyTab, 0)
+		c.Undo()
+		if c.Text() != tc.want || c.SnippetActive() {
+			t.Errorf("%s: %q, mode %v", tc.snip, c.Text(), c.SnippetActive())
+		}
+	}
+	// Redo of an import at the snippet's start keeps the mode.
+	c, r, _ := newTestCode(t, "")
+	c.InsertSnippet(0, 0, codeSnip("«1:pkg».New(«2:arg»)«0:»"))
+	press(r, window.KeyTab, 0)
+	c.Replace(0, 0, "import pkg\n")
+	c.Undo()
+	press(r, window.KeyTab, 0) // the undo left the caret in the first stop
+	c.Redo()
+	if !c.SnippetActive() {
+		t.Fatalf("mode ended at %q", c.Text())
+	}
+	first := c.snip.spans[c.snip.stops[0][0]]
+	if got := c.slice(first.start, first.end); got != "pkg" {
+		t.Fatalf("stop 1 is %q of %q", got, c.Text())
+	}
+}

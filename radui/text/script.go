@@ -3,6 +3,7 @@ package text
 import (
 	"cmp"
 	"slices"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
@@ -61,7 +62,8 @@ var fallbackScripts = []script{
 // scriptFonts returns fonts for the scripts of fallbackScripts that none
 // of fonts has. Those for the fewest scripts come first, so that a font
 // with many scripts (such as FreeSans), needed for one of them, does not
-// draw the others in place of the fonts found for those.
+// draw the others in place of the fonts found for those. The scripts with
+// Han characters count as one: their fonts stay in the table's order.
 func (c *Catalog) scriptFonts(fonts []*Font, weight int) []*Font {
 	var out []*Font
 	for _, sc := range fallbackScripts {
@@ -74,11 +76,17 @@ func (c *Catalog) scriptFonts(fonts []*Font, weight int) []*Font {
 	}
 	scripts := map[*Font]int{}
 	for _, f := range out {
+		han := 0
 		for _, sc := range fallbackScripts {
-			if hasScript([]*Font{f}, sc.letters) {
+			switch {
+			case !hasScript([]*Font{f}, sc.letters):
+			case slices.Contains([]string{"zh-cn", "zh-tw", "ja", "ko"}, sc.lang):
+				han = 1
+			default:
 				scripts[f]++
 			}
 		}
+		scripts[f] += han
 	}
 	slices.SortStableFunc(out, func(a, b *Font) int { return cmp.Compare(scripts[a], scripts[b]) })
 	return out
@@ -101,11 +109,12 @@ func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 		c.scripts = map[string]string{}
 	}
 	if c.index == nil {
-		c.indexed = c.all
-		c.index = sysfont.NewIndex(c.indexed, nil)
+		c.index = sysfont.NewIndex(c.all, nil)
 	}
+	index := c.index
+	var bad []sysfont.Font
 	for {
-		f, ok := c.index.MatchText(sc.letters, fams, weight, false)
+		f, ok := index.MatchText(sc.letters, fams, weight, false)
 		if !ok {
 			c.scripts[sc.lang] = ""
 			return nil, false
@@ -114,9 +123,13 @@ func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 			c.scripts[sc.lang] = f.Family
 			return fo, true
 		}
-		// Not a font to draw text with: go on without it.
-		c.indexed = slices.DeleteFunc(slices.Clone(c.indexed), func(g sysfont.Font) bool { return g == f })
-		c.index = sysfont.NewIndex(c.indexed, nil)
+		// Not a font to draw this script with: go on without it, among
+		// the fonts that have the first letter.
+		bad = append(bad, f)
+		first, _ := utf8.DecodeRuneInString(sc.letters)
+		index = sysfont.NewIndex(slices.DeleteFunc(c.index.Fonts(first), func(g sysfont.Font) bool {
+			return slices.Contains(bad, g)
+		}), nil)
 	}
 }
 

@@ -120,6 +120,11 @@ func TestIndexMatchText(t *testing.T) {
 			t.Errorf("MatchText(%q, %q) = %q %v, want %q", c.text, c.families, f.Family, ok, c.want)
 		}
 	}
+	for _, r := range []rune{-1, 0xD800, 0x110000} { // not U+FFFD, which DejaVu Sans has
+		if f, ok := x.Match(r, nil, 400, false); ok {
+			t.Errorf("Match(%#x) = %q", r, f.Family)
+		}
+	}
 	if _, ok := NewIndex(nil, nil).MatchText("", nil, 400, false); ok {
 		t.Error("a font from no fonts")
 	}

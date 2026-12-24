@@ -42,7 +42,9 @@
 // (cell comparisons, formulas, colour scales, data bars; list, number,
 // date, time, text-length and custom validations, including lists from
 // other sheets); SheetWriter.AddConditionalFormat and AddValidation write
-// them. (Experimental: new in 0.3.)
+// them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or
+// bottom values, the average, duplicates, blanks, errors and dates are
+// read and written too. (Experimental: new in 0.5.)
 //
 // # Images and comments
 //
@@ -54,8 +56,8 @@
 // them. (Experimental: new in 0.3.)
 //
 // Not supported: charts, pivot tables, shapes, pictures inside groups,
-// threaded comment replies, icon sets and other Excel 2010 rule
-// extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+// threaded comment replies, the Excel 2010 rule extensions (their icon
+// sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 //
 // # Status
 //

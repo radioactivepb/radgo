@@ -21,9 +21,7 @@ import (
 // Experimental: new in 0.3.
 type RuleType string
 
-// Rule types Write supports. Read also returns the others Excel has
-// ("top10", "aboveAverage", "duplicateValues", "containsText",
-// "iconSet", ...) with their formulas and style.
+// Rule types Write supports.
 //
 // Experimental: new in 0.3.
 const (
@@ -32,6 +30,75 @@ const (
 	RuleColorScale RuleType = "colorScale" // colours from Scale
 	RuleDataBar    RuleType = "dataBar"    // a bar from Bar
 )
+
+// The other rule types Write supports.
+//
+// Experimental: new in 0.5.
+const (
+	RuleIconSet           RuleType = "iconSet"           // an icon from Icons
+	RuleContainsText      RuleType = "containsText"      // the cell has Text in it
+	RuleNotContainsText   RuleType = "notContainsText"   // the cell does not have Text in it
+	RuleBeginsWith        RuleType = "beginsWith"        // the cell begins with Text
+	RuleEndsWith          RuleType = "endsWith"          // the cell ends with Text
+	RuleTop10             RuleType = "top10"             // the Rank highest (or lowest) values
+	RuleAboveAverage      RuleType = "aboveAverage"      // above (or below) the average
+	RuleDuplicateValues   RuleType = "duplicateValues"   // values that occur more than once
+	RuleUniqueValues      RuleType = "uniqueValues"      // values that occur once
+	RuleContainsBlanks    RuleType = "containsBlanks"    // empty cells, or only spaces
+	RuleNotContainsBlanks RuleType = "notContainsBlanks" // cells with something in them
+	RuleContainsErrors    RuleType = "containsErrors"    // cells with an error value
+	RuleNotContainsErrors RuleType = "notContainsErrors" // cells without one
+	RuleTimePeriod        RuleType = "timePeriod"        // dates in Period
+)
+
+// TimePeriod is when the dates of a RuleTimePeriod rule are, seen from
+// the day the workbook is looked at. Weeks start on Sunday.
+//
+// Experimental: new in 0.5.
+type TimePeriod string
+
+// Time periods.
+//
+// Experimental: new in 0.5.
+const (
+	Today     TimePeriod = "today"
+	Yesterday TimePeriod = "yesterday"
+	Tomorrow  TimePeriod = "tomorrow"
+	Last7Days TimePeriod = "last7Days"
+	ThisWeek  TimePeriod = "thisWeek"
+	LastWeek  TimePeriod = "lastWeek"
+	NextWeek  TimePeriod = "nextWeek"
+	ThisMonth TimePeriod = "thisMonth"
+	LastMonth TimePeriod = "lastMonth"
+	NextMonth TimePeriod = "nextMonth"
+)
+
+// IconSet puts an icon in each cell, chosen by the cell's value.
+//
+// Experimental: new in 0.5.
+type IconSet struct {
+	// Set is Excel's name of the icons: "3Arrows", "3ArrowsGray",
+	// "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs",
+	// "3Symbols", "3Symbols2", "4Arrows", "4ArrowsGray", "4RedToBlack",
+	// "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating" or
+	// "5Quarters"; "" means "3TrafficLights1". The number at the start
+	// says how many icons it has. Sets added in Excel 2010 (stars,
+	// triangles, boxes) are not supported.
+	Set string
+	// Thresholds are where each icon starts, lowest first, one per icon:
+	// a value gets the icon of the last threshold it reaches. The first
+	// is the lowest icon's and is not compared. Types "num", "percent",
+	// "percentile" and "formula" are allowed. nil means equal percent
+	// steps.
+	Thresholds []Threshold
+	// Strict makes threshold i take only values above it, where
+	// Strict[i] is true; otherwise a value equal to it too.
+	Strict []bool
+	// Reverse shows the icons in the opposite order.
+	Reverse bool
+	// HideValue shows the icon without the cell's value.
+	HideValue bool
+}
 
 // ConditionalFormat gives cells a look that depends on their values.
 //
@@ -95,6 +162,39 @@ type Rule struct {
 	Scale []ColorStop
 	// Bar describes a RuleDataBar.
 	Bar *DataBar
+
+	// Icons describes a RuleIconSet.
+	//
+	// Experimental: new in 0.5.
+	Icons *IconSet
+	// Text is what a RuleContainsText, RuleNotContainsText,
+	// RuleBeginsWith or RuleEndsWith rule looks for, without regard to
+	// case, at most 255 characters. Write builds the rule's formula from
+	// it; when Text is "" (Excel rules that look for another cell's
+	// text), Formulas[0] is written as the formula.
+	//
+	// Experimental: new in 0.5.
+	Text string
+	// Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
+	// 10); with Percent set it is a percentage of the cells, 1 to 100.
+	// Bottom picks the lowest values instead of the highest.
+	//
+	// Experimental: new in 0.5.
+	Rank int
+	// Experimental: new in 0.5.
+	Percent, Bottom bool
+	// A RuleAboveAverage rule picks values above the average; with Below
+	// set, below it. EqualAverage includes the average itself. StdDev, 1
+	// to 3, asks for that many standard deviations from the average.
+	//
+	// Experimental: new in 0.5.
+	Below, EqualAverage bool
+	// Experimental: new in 0.5.
+	StdDev int
+	// Period is when the dates of a RuleTimePeriod rule are.
+	//
+	// Experimental: new in 0.5.
+	Period TimePeriod
 }
 
 // Threshold is a point of a colour scale or data bar, with Value the
@@ -359,6 +459,7 @@ func parseSqref(s string, budget *int) (out []Range, cut bool) {
 type xCfvo struct {
 	Type string `xml:"type,attr"`
 	Val  string `xml:"val,attr"`
+	Gte  string `xml:"gte,attr"`
 }
 
 type xColor struct {
@@ -366,7 +467,21 @@ type xColor struct {
 }
 
 type xRule struct {
-	Type       string   `xml:"type,attr"`
+	Type         string `xml:"type,attr"`
+	Text         string `xml:"text,attr"`
+	Rank         string `xml:"rank,attr"`
+	Percent      string `xml:"percent,attr"`
+	Bottom       string `xml:"bottom,attr"`
+	AboveAverage string `xml:"aboveAverage,attr"`
+	EqualAverage string `xml:"equalAverage,attr"`
+	StdDev       string `xml:"stdDev,attr"`
+	TimePeriod   string `xml:"timePeriod,attr"`
+	IconSet      *struct {
+		Set       string  `xml:"iconSet,attr"`
+		ShowValue string  `xml:"showValue,attr"`
+		Reverse   string  `xml:"reverse,attr"`
+		Cfvo      []xCfvo `xml:"cfvo"`
+	} `xml:"iconSet"`
 	DxfID      string   `xml:"dxfId,attr"`
 	Priority   string   `xml:"priority,attr"`
 	StopIfTrue string   `xml:"stopIfTrue,attr"`
@@ -443,6 +558,39 @@ func (x *xRule) rule(dxf func(int) *Style) Rule {
 			b.Color = parseRGB(db.Color[0].RGB)
 		}
 		r.Bar = b
+	}
+	if len(x.Text) <= maxRuleTextBytes {
+		r.Text = x.Text
+	}
+	switch r.Type {
+	case RuleTop10:
+		r.Rank, _ = strconv.Atoi(x.Rank)
+		r.Percent, r.Bottom = xmlBool(x.Percent), xmlBool(x.Bottom)
+	case RuleAboveAverage:
+		r.Below = x.AboveAverage != "" && !xmlBool(x.AboveAverage)
+		r.EqualAverage = xmlBool(x.EqualAverage)
+		r.StdDev, _ = strconv.Atoi(x.StdDev)
+	case RuleTimePeriod:
+		r.Period = TimePeriod(x.TimePeriod)
+	}
+	if is := x.IconSet; is != nil {
+		ic := &IconSet{Set: is.Set, Reverse: xmlBool(is.Reverse), HideValue: is.ShowValue != "" && !xmlBool(is.ShowValue)}
+		if ic.Set == "" {
+			ic.Set = "3TrafficLights1"
+		}
+		strict := false
+		for i := 0; i < len(is.Cfvo) && i < 5; i++ {
+			c := is.Cfvo[i]
+			ic.Thresholds = append(ic.Thresholds, Threshold{ThresholdType(c.Type), c.Val})
+			strict = strict || c.Gte != "" && !xmlBool(c.Gte)
+		}
+		if strict {
+			ic.Strict = make([]bool, len(ic.Thresholds))
+			for i := range ic.Strict {
+				ic.Strict[i] = is.Cfvo[i].Gte != "" && !xmlBool(is.Cfvo[i].Gte)
+			}
+		}
+		r.Icons = ic
 	}
 	return r
 }
@@ -715,7 +863,7 @@ func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
 	fmt.Fprintf(&b, `<conditionalFormatting sqref="%s">`, sqref(cf.Ranges))
 	for _, r := range cf.Rules {
 		s.nRules++
-		if err := s.writeRule(&b, r, s.nRules); err != nil {
+		if err := s.writeRule(&b, r, s.nRules, cf.Ranges[0]); err != nil {
 			s.nRules -= 1
 			return err
 		}
@@ -742,8 +890,107 @@ func sqref(rs []Range) string {
 
 func formulaText(f string) string { return strings.TrimPrefix(strings.TrimSpace(f), "=") }
 
-func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int) error {
+// maxRuleText is the longest text a rule looks for, as Excel limits a
+// string in a formula; maxRuleTextBytes bounds it when reading.
+const (
+	maxRuleText      = 255
+	maxRuleTextBytes = 4 * maxRuleText
+)
+
+// iconSets are the icon sets of the file format and how many icons each
+// has.
+var iconSets = map[string]int{
+	"3Arrows": 3, "3ArrowsGray": 3, "3Flags": 3, "3TrafficLights1": 3, "3TrafficLights2": 3, "3Signs": 3,
+	"3Symbols": 3, "3Symbols2": 3, "4Arrows": 4, "4ArrowsGray": 4, "4RedToBlack": 4, "4Rating": 4,
+	"4TrafficLights": 4, "5Arrows": 5, "5ArrowsGray": 5, "5Rating": 5, "5Quarters": 5,
+}
+
+// periodFormulas are the formulas Excel writes for the time periods; @ is
+// the rule's cell.
+var periodFormulas = map[TimePeriod]string{
+	Today:     "FLOOR(@,1)=TODAY()",
+	Yesterday: "FLOOR(@,1)=TODAY()-1",
+	Tomorrow:  "FLOOR(@,1)=TODAY()+1",
+	Last7Days: "AND(TODAY()-FLOOR(@,1)<=6,FLOOR(@,1)<=TODAY())",
+	ThisWeek:  "AND(TODAY()-ROUNDDOWN(@,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(@,0)-TODAY()<=7-WEEKDAY(TODAY()))",
+	LastWeek:  "AND(TODAY()-ROUNDDOWN(@,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(@,0)<(WEEKDAY(TODAY())+7))",
+	NextWeek:  "AND(ROUNDDOWN(@,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(@,0)-TODAY()<(15-WEEKDAY(TODAY())))",
+	ThisMonth: "AND(MONTH(@)=MONTH(TODAY()),YEAR(@)=YEAR(TODAY()))",
+	LastMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0-1)),YEAR(@)=YEAR(EDATE(TODAY(),0-1)))",
+	NextMonth: "AND(MONTH(@)=MONTH(EDATE(TODAY(),0+1)),YEAR(@)=YEAR(EDATE(TODAY(),0+1)))",
+}
+
+// textFormula returns the formula of a rule that looks for text in cell.
+func textFormula(typ RuleType, text, cell string) string {
+	quote := func(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+	// SEARCH takes ? and * as wildcards and ~ to escape them.
+	search := "SEARCH(" + quote(strings.NewReplacer("~", "~~", "*", "~*", "?", "~?").Replace(text)) + "," + cell + ")"
+	switch typ {
+	case RuleContainsText:
+		return "NOT(ISERROR(" + search + "))"
+	case RuleNotContainsText:
+		return "ISERROR(" + search + ")"
+	case RuleBeginsWith:
+		return "LEFT(" + cell + ",LEN(" + quote(text) + "))=" + quote(text)
+	}
+	return "RIGHT(" + cell + ",LEN(" + quote(text) + "))=" + quote(text)
+}
+
+func writeIconSet(b *strings.Builder, ic *IconSet) error {
+	if ic == nil {
+		return errors.New("xlsx: icon set rule needs Icons")
+	}
+	name := ic.Set
+	if name == "" {
+		name = "3TrafficLights1"
+	}
+	n := iconSets[name]
+	if n == 0 {
+		return fmt.Errorf("xlsx: icon set %q", ic.Set)
+	}
+	th := ic.Thresholds
+	if th == nil {
+		for i := range n {
+			// 0, 33 and 67; 0, 25, 50 and 75; 0, 20, 40, 60 and 80.
+			th = append(th, Threshold{"percent", strconv.Itoa((i*200 + n) / (2 * n))})
+		}
+	}
+	if len(th) != n {
+		return fmt.Errorf("xlsx: icon set %s needs %d thresholds, not %d", name, n, len(th))
+	}
+	fmt.Fprintf(b, `<iconSet iconSet="%s"`, name)
+	if ic.HideValue {
+		b.WriteString(` showValue="0"`)
+	}
+	if ic.Reverse {
+		b.WriteString(` reverse="1"`)
+	}
+	b.WriteString(">")
+	for i, t := range th {
+		if t.Type == "min" || t.Type == "max" {
+			return fmt.Errorf("xlsx: icon set threshold type %q", t.Type)
+		}
+		var c strings.Builder
+		if err := writeCfvo(&c, t); err != nil {
+			return err
+		}
+		s := c.String()
+		if i < len(ic.Strict) && ic.Strict[i] {
+			s = strings.TrimSuffix(s, "/>") + ` gte="0"/>`
+		}
+		b.WriteString(s)
+	}
+	b.WriteString("</iconSet>")
+	return nil
+}
+
+func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Range) error {
 	attrs := fmt.Sprintf(` type="%s"`, r.Type)
+	// cell is where the rule's relative references start.
+	cell := CellName(first.FromCol, first.FromRow)
+	formula := func(body *strings.Builder, f string) {
+		body.WriteString("<formula>" + opc.Escape(f) + "</formula>")
+	}
 	var body strings.Builder
 	switch r.Type {
 	case RuleCellIs:
@@ -809,10 +1056,77 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int) error {
 			return err
 		}
 		fmt.Fprintf(&body, `<color rgb="%s"/></dataBar>`, argb(r.Bar.Color))
+	case RuleIconSet:
+		if err := writeIconSet(&body, r.Icons); err != nil {
+			return err
+		}
+	case RuleContainsText, RuleNotContainsText, RuleBeginsWith, RuleEndsWith:
+		op := string(r.Type)
+		if r.Type == RuleNotContainsText {
+			op = "notContains"
+		}
+		attrs += ` operator="` + op + `"`
+		switch {
+		case r.Text != "":
+			if utf16Len(r.Text) > maxRuleText {
+				return fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText)
+			}
+			attrs += ` text="` + opc.Escape(r.Text) + `"`
+			formula(&body, textFormula(r.Type, r.Text, cell))
+		case len(r.Formulas) > 0 && formulaText(r.Formulas[0]) != "":
+			formula(&body, formulaText(r.Formulas[0]))
+		default:
+			return fmt.Errorf("xlsx: %s rule needs Text", r.Type)
+		}
+	case RuleTop10:
+		rank, most := r.Rank, 1000
+		if rank == 0 {
+			rank = 10
+		}
+		if r.Percent {
+			most = 100
+			attrs += ` percent="1"`
+		}
+		if rank < 1 || rank > most {
+			return fmt.Errorf("xlsx: top10 rule with rank %d, not 1 to %d", r.Rank, most)
+		}
+		if r.Bottom {
+			attrs += ` bottom="1"`
+		}
+		attrs += ` rank="` + strconv.Itoa(rank) + `"`
+	case RuleAboveAverage:
+		if r.StdDev < 0 || r.StdDev > 3 {
+			return fmt.Errorf("xlsx: aboveAverage rule with %d standard deviations", r.StdDev)
+		}
+		if r.Below {
+			attrs += ` aboveAverage="0"`
+		}
+		if r.EqualAverage {
+			attrs += ` equalAverage="1"`
+		}
+		if r.StdDev > 0 {
+			attrs += ` stdDev="` + strconv.Itoa(r.StdDev) + `"`
+		}
+	case RuleDuplicateValues, RuleUniqueValues:
+	case RuleContainsBlanks:
+		formula(&body, "LEN(TRIM("+cell+"))=0")
+	case RuleNotContainsBlanks:
+		formula(&body, "LEN(TRIM("+cell+"))>0")
+	case RuleContainsErrors:
+		formula(&body, "ISERROR("+cell+")")
+	case RuleNotContainsErrors:
+		formula(&body, "NOT(ISERROR("+cell+"))")
+	case RuleTimePeriod:
+		f := periodFormulas[r.Period]
+		if f == "" {
+			return fmt.Errorf("xlsx: time period %q", r.Period)
+		}
+		attrs += ` timePeriod="` + string(r.Period) + `"`
+		formula(&body, strings.ReplaceAll(f, "@", cell))
 	default:
 		return fmt.Errorf("xlsx: rule type %q cannot be written", r.Type)
 	}
-	if r.Style != nil && (r.Type == RuleCellIs || r.Type == RuleExpression) {
+	if r.Style != nil && r.Type != RuleColorScale && r.Type != RuleDataBar && r.Type != RuleIconSet {
 		attrs += fmt.Sprintf(` dxfId="%d"`, s.w.styles.dxf(r.Style))
 	}
 	fmt.Fprintf(b, `<cfRule%s priority="%d"`, attrs, prio)

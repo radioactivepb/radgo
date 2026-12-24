@@ -20,7 +20,9 @@ import (
 //
 // Make one with OpenAccess or StartAccess, add roots with Add, and call
 // Close when done; whoever made the Access closes it (RunWith does not
-// close an Access it was given). Use it on the UI goroutine, the one
+// close an Access it was given). When the accessibility bus goes away
+// (a11y.Adapter.Done, Linux), no more trees are built or sent; Access
+// does not reconnect, and Err stays nil. Use it on the UI goroutine, the one
 // that polls the app; only Err may be called from any goroutine. The
 // adapter's own callbacks never call into Access: they only post events.
 //

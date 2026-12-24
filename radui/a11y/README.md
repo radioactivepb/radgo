@@ -34,6 +34,19 @@ The macOS adapter shows a RoleList as a table of one column, called a list, if i
 
 Open(ctx, opt) bounds only the opening with ctx, not the Adapter's life. On Linux, opening dials the session bus, asks it for the accessibility bus (which the desktop may take seconds to start), dials that and registers the application; on macOS it only loads the Objective\-C runtime. If ctx is done before Open finishes, Open stops waiting, undoes what it did (unregisters and closes the connections it made) and returns an error wrapping ctx.Err(), so errors.Is(err, context.Canceled) or errors.Is(err, context.DeadlineExceeded) holds; that error never wraps ErrUnsupported, which keeps meaning "no service here". A ctx already done makes every platform's Open return that error at once, before doing anything. Once Open has returned an Adapter, ctx no longer matters: cancelling it later does not close the Adapter, which lives until Close.
 
+### When the service goes away
+
+Experimental, new in 0.6: Adapter.Done returns a channel that is closed when the adapter no longer serves. Close closes it on every platform. On Linux it is also closed when the accessibility bus goes away (at\-spi's bus daemon crashes or is restarted). The adapter does not reconnect: a program that wants screen readers to find it again calls Close, waits for the service to be back and calls Open:
+
+```
+go func() {
+	<-ad.Done()
+	app.Post(accessibilityGone{ad}) // on the UI goroutine: Close, later Open
+}()
+```
+
+Such a goroutine also ends when the program itself calls Close, so it must tell the two apart (the event above is ignored for an adapter already closed). Package widget stops building trees for a lost bus and does not reconnect either.
+
 ### Announcements, invalid and busy states, and checking names
 
 Adapter.Announce asks the screen reader to say a status change that shows nowhere focusable ("3 files copied"), politely or assertively, as a web live region does. A node's Invalid state marks a value that failed validation and Busy one whose content a background task is still changing. Check walks a tree and reports controls without a name, for tests. Platform mapping: on Linux, Announce sends AT\-SPI's object:announcement event (Orca 46 and later) and Invalid is the invalid\-entry state; these are tested against a private D\-Bus, not yet with Orca. On macOS, Announce posts an NSAccessibility announcement (Polite at medium priority, Assertive at high) and Invalid adds "invalid entry" to the help text, as NSAccessibility has no invalid property; Busy shows only on a progress bar (an indeterminate one). The macOS mapping of Invalid and Busy is untested with VoiceOver (it is built and vetted only). On Windows, Announce raises a UI Automation notification on the window (Polite as MostRecent, Assertive as ImportantMostRecent; nothing before Windows 10 1709), Invalid sets IsDataValidForForm to false, and Busy sets the AriaProperties string to "busy=true" (and hides a progress bar's value, as on macOS); this is tested against the package's fake UI Automation, not yet with Narrator or NVDA. Elsewhere Announce does nothing.
@@ -118,6 +131,7 @@ func main() {
   - [func (a \*Adapter) Active() bool](<#Adapter.Active>)
   - [func (a \*Adapter) Announce(win uint32, text string, p Politeness)](<#Adapter.Announce>)
   - [func (a \*Adapter) Close()](<#Adapter.Close>)
+  - [func (a \*Adapter) Done() \<\-chan struct\{\}](<#Adapter.Done>)
   - [func (a \*Adapter) Remove(win uint32)](<#Adapter.Remove>)
   - [func (a \*Adapter) Update(win uint32, t \*Tree)](<#Adapter.Update>)
 - [type Cell](<#Cell>)
@@ -166,7 +180,7 @@ It fails with an error wrapping ErrUnsupported (test with errors.Is) when there 
 
 ctx bounds the opening only (see "Opening and the context" in the package doc). When ctx is done before Open finishes, Open stops waiting on the bus, unregisters the application if the registry had already taken it, closes the connections it opened (their reader goroutines end before Open returns, and a bus dial under way is interrupted) and returns an error wrapping ctx.Err() and not ErrUnsupported; nothing Open started outlives it, except that radlib's watch on ctx during a dial may finish a moment later. Cancelling ctx after Open returned has no effect.
 
-The adapter runs its own goroutines until Close, one reading each bus. Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on (see the package doc).
+The adapter runs its own goroutines until Close, one reading each bus (see Done for what happens when the accessibility bus goes away). Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on (see the package doc).
 
 <a name="Action"></a>
 ## type Action
@@ -218,7 +232,7 @@ type Adapter struct {
 func (a *Adapter) Active() bool
 ```
 
-Active reports whether assistive technologies are listening, so that building trees is worth it.
+Active reports whether assistive technologies are listening, so that building trees is worth it. It is false once the accessibility bus has gone away (Done).
 
 <a name="Adapter.Announce"></a>
 ### func (\*Adapter) Announce
@@ -240,6 +254,21 @@ func (a *Adapter) Close()
 
 Close unregisters the application and closes its bus connections. Only the first call does anything; later and concurrent calls return once it is done. Do not call it from OnRequest or OnActive, which run on the bus goroutine that Close waits for, and do not block those callbacks waiting for the goroutine that calls Close (see Options.OnRequest). Do not use the adapter afterwards.
 
+<a name="Adapter.Done"></a>
+### func (\*Adapter) Done
+
+```go
+func (a *Adapter) Done() <-chan struct{}
+```
+
+Done returns a channel that is closed when the adapter no longer serves: the accessibility bus went away (its daemon crashed or was restarted, or the connection to it broke), or Close was called. Each call returns the same channel. Any goroutine may call it.
+
+When the bus goes away the adapter stays safe to use: Active is false from then on, Update, Remove and Announce do nothing, and OnActive is called with false if Active was true. The adapter does not reconnect. Call Close, and Open a new one when the service is back.
+
+Only the accessibility bus counts. Losing the session bus leaves the adapter serving, but it no longer hears when the desktop turns assistive technologies on or off (org.a11y.Status). A registry (at\-spi2\-registryd) that restarts on a bus that stays up is not noticed.
+
+Experimental: new in 0.6.
+
 <a name="Adapter.Remove"></a>
 ### func (\*Adapter) Remove
 
@@ -256,7 +285,7 @@ Remove forgets window win and, while assistive technologies listen, tells them t
 func (a *Adapter) Update(win uint32, t *Tree)
 ```
 
-Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen; for the first tree, that the window is there and, if it is active, that it and its focused node have the keyboard.
+Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen; for the first tree, that the window is there and, if it is active, that it and its focused node have the keyboard. Once the accessibility bus has gone away (Done) it does nothing.
 
 <a name="Cell"></a>
 ## type Cell

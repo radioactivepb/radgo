@@ -2780,7 +2780,7 @@ WithTooltip sets w's tooltip and returns it.
 
 Access connects the roots of one app to the platform's accessibility service. It owns an a11y.Adapter, gives each root a window number, answers a11y.Options.Native for macOS, posts the adapter's requests and activity changes to the app's queue as events that Root.Step and Run handle, and sends each root's tree when it changed and an assistive technology listens.
 
-Make one with OpenAccess or StartAccess, add roots with Add, and call Close when done; whoever made the Access closes it (RunWith does not close an Access it was given). Use it on the UI goroutine, the one that polls the app; only Err may be called from any goroutine. The adapter's own callbacks never call into Access: they only post events.
+Make one with OpenAccess or StartAccess, add roots with Add, and call Close when done; whoever made the Access closes it (RunWith does not close an Access it was given). When the accessibility bus goes away (a11y.Adapter.Done, Linux), no more trees are built or sent; Access does not reconnect, and Err stays nil. Use it on the UI goroutine, the one that polls the app; only Err may be called from any goroutine. The adapter's own callbacks never call into Access: they only post events.
 
 A nil \*Access, which OpenAccess returns when it fails, is an Access without accessibility: Add and Close do nothing and Err returns nil.
 

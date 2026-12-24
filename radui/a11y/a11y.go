@@ -137,6 +137,25 @@
 // Adapter, ctx no longer matters: cancelling it later does not close
 // the Adapter, which lives until Close.
 //
+// # When the service goes away
+//
+// Experimental, new in 0.6: Adapter.Done returns a channel that is
+// closed when the adapter no longer serves. Close closes it on every
+// platform. On Linux it is also closed when the accessibility bus goes
+// away (at-spi's bus daemon crashes or is restarted). The adapter does
+// not reconnect: a program that wants screen readers to find it again
+// calls Close, waits for the service to be back and calls Open:
+//
+//	go func() {
+//		<-ad.Done()
+//		app.Post(accessibilityGone{ad}) // on the UI goroutine: Close, later Open
+//	}()
+//
+// Such a goroutine also ends when the program itself calls Close, so it
+// must tell the two apart (the event above is ignored for an adapter
+// already closed). Package widget stops building trees for a lost bus
+// and does not reconnect either.
+//
 // # Announcements, invalid and busy states, and checking names
 //
 // Adapter.Announce asks the screen reader to say a status change that

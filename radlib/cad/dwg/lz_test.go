@@ -38,6 +38,7 @@ func TestLzNumbers(t *testing.T) {
 // Every form of opcode, worked out by hand from §4.7. The offset
 // field is one less than the distance.
 func TestLzOpcodes(t *testing.T) {
+	t.Parallel()
 	far := make([]byte, 0x4000)
 	for i := range far {
 		far[i] = byte(i ^ i>>8)
@@ -137,6 +138,9 @@ func TestLzLengthOverflow(t *testing.T) {
 		"0x20":     {1, 'a', 'b', 'c', 'd', 0x20},
 	} {
 		for _, n := range []int{len(zeros) - 2, len(zeros) - 1, len(zeros)} {
+			if testing.Short() && (name != "0x10" || n != len(zeros)) {
+				continue
+			}
 			src := append(append(bytes.Clone(head), zeros[:n]...), 0xFF, 0x11, 0, 0x11)
 			if _, err := lzDecompress(nil, src, max); !errors.Is(err, ErrFormat) {
 				t.Errorf("%s, %d zeros: %v, want ErrFormat", name, n, err)

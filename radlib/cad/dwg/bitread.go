@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // bitReader reads the bit codes of ODA spec §2 (cited per code in
@@ -24,6 +25,7 @@ type bitReader struct {
 	// For R2007 and later: strings come from str, which may be nil, and are
 	// UTF-16. See wide.go.
 	wide bool
+	page *textenc.Encoding // of the bytes of strings before that; nil is Windows-1252
 	str  *bitReader
 	end  int // of str: the bit where the strings end
 }
@@ -371,13 +373,13 @@ func (r *bitReader) utf16(n int) string {
 	return string(b)
 }
 
-// tv reads a string and decodes it: its bytes with decodeString, or UTF-16,
+// tv reads a string and decodes it: its bytes by the code page, or UTF-16,
 // where \U+XXXX escapes count too, as in cad/dxf.
 func (r *bitReader) tv() string {
 	if r.wide {
 		return expandEscapes(r.wideText())
 	}
-	return decodeString(r.text())
+	return expandEscapes(pageText(r.text(), r.page))
 }
 
 // text reads a T string: BS length and bytes. For R2007 and later it is a TU

@@ -12,6 +12,7 @@ import (
 // AutoCAD 2004 worked out for the same text in Arial (#11). A file that
 // gives the alignment point as the start shows all of it starting there.
 func TestAlignedText(t *testing.T) {
+	t.Parallel()
 	pt := func(x, y float64) drawing.Point { return drawing.Point{X: x, Y: y} }
 	for _, ver := range []Version{R2000, R2004} {
 		for _, c := range []struct {

@@ -276,7 +276,7 @@ func TestWriteErrors(t *testing.T) {
 			t.Errorf("%s: wrote %d bytes", name, buf.Len())
 		}
 	}
-	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1021"}); !errors.Is(err, ErrUnsupported) {
+	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1014"}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("version: %v", err)
 	}
 	if err := Write(&bytes.Buffer{}, nil, nil); !errors.Is(err, ErrInvalid) {
@@ -289,17 +289,21 @@ func TestWriteErrors(t *testing.T) {
 }
 
 func TestParseVersion(t *testing.T) {
-	for _, s := range []string{"R2000", "r2000", " 2000 ", "AC1015", "ac1015"} {
-		if v, err := ParseVersion(s); v != R2000 || err != nil {
-			t.Errorf("%q: %v %v", s, v, err)
+	for v, names := range map[Version][]string{
+		R2000: {"R2000", "r2000", " 2000 ", "AC1015", "ac1015"},
+		R2004: {"R2004", "r2004", " 2004 ", "AC1018", "ac1018"},
+		R2007: {"R2007", "r2007", " 2007 ", "AC1021", "ac1021"},
+		R2010: {"R2010", "r2010", " 2010 ", "AC1024", "ac1024"},
+		R2013: {"R2013", "r2013", " 2013 ", "AC1027", "ac1027"},
+		R2018: {"R2018", "r2018", " 2018 ", "AC1032", "ac1032"},
+	} {
+		for _, s := range names {
+			if got, err := ParseVersion(s); got != v || err != nil {
+				t.Errorf("%q: %v %v", s, got, err)
+			}
 		}
 	}
-	for _, s := range []string{"R2004", "r2004", " 2004 ", "AC1018", "ac1018"} {
-		if v, err := ParseVersion(s); v != R2004 || err != nil {
-			t.Errorf("%q: %v %v", s, v, err)
-		}
-	}
-	for _, s := range []string{"", "R2007", "AC1021", "R14"} {
+	for _, s := range []string{"", "R2005", "AC1014", "R14"} {
 		if _, err := ParseVersion(s); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: %v", s, err)
 		}
@@ -361,6 +365,7 @@ func TestConcurrentWrites(t *testing.T) {
 // Many entities: the object map is split into sections and handles
 // need more bytes.
 func TestLargeDrawing(t *testing.T) {
+	t.Parallel()
 	n := 300000
 	if quick() {
 		n = 20000

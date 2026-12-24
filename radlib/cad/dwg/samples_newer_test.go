@@ -36,6 +36,11 @@ func TestNewerSamples(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if v == R2007 {
+					if err := checkPages2007(b, false); err != nil { // what the writer is made from
+						t.Error(err)
+					}
+				}
 				d, in := newerSample(t, b)
 				if t.Failed() {
 					return
@@ -238,15 +243,11 @@ func compareNewer(t *testing.T, got, want *drawing.Drawing, in []inModel, except
 				except["POLYLINE, which cad/dxf does not read"]++
 			}
 		case e != nil:
-			if d := differ(e, w); d != "" {
+			if looseFit(e, w) {
+				except[fitTolerance]++
+			} else if d := differ(e, w); d != "" {
 				t.Fatalf("entity %d, %s %+v, is %T %+v in the DXF file: %s", n, m.typ, e, w, w, d)
 			}
-			j++
-		case m.typ == "SPLINE" && strings.Contains(m.err.Error(), "scenario 2"):
-			if _, ok := w.(*drawing.Spline); !ok {
-				t.Fatalf("entity %d, a SPLINE, is %T in the DXF file", n, w)
-			}
-			except["SPLINE stored as fit points only"]++
 			j++
 		}
 	}

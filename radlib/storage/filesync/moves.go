@@ -330,6 +330,7 @@ type family struct {
 	unsure bool               // a place cannot be read
 	synced bool               // and that one was synced before, so a user may have deleted it there
 	waits  [2]bool            // its Deletes have to wait until everything can be read
+	onward [2]bool            // that user has moved it on, to a place that is not one of places
 	// open is how many of takes are not done yet, and one more if something is
 	// unsure. After that the moves are over.
 	open int
@@ -420,28 +421,34 @@ func (pl *planner) families(held, spared map[*step]bool) (*families, error) {
 	}
 	var again [2]map[digest][]*step
 	var unread [2]map[int64]bool
+	var others [2]map[digest]int
 	if len(sizes) > 0 {
 		for i := range again {
 			var err error
 			if again[i], unread[i], err = pl.arrivals(Side(i), sizes); err != nil {
 				return nil, err
 			}
+			// One in a place of a family is a copy of that one.
+			for h, list := range again[i] {
+				again[i][h] = slices.DeleteFunc(list, func(st *step) bool { return of[place{st.Path, h}] != nil })
+			}
 		}
+		others = otherGone(list, steps)
 	}
 	onward := make(map[*step]*family)
 	// movedOn finds the copy for what the other user has taken from the place
 	// of st without a trace. If there is one, it was moved on, else deleted.
-	// One copy makes good for one file.
+	// One copy makes good for one file, and other files of the same content
+	// that are gone come first: if there are too few copies for all, what
+	// stays of this one is the one that was not moved.
 	movedOn := func(f *family, st *step) bool {
 		list := again[st.Side][st.base]
-		for len(list) > 0 && (onward[list[0]] != nil || of[place{list[0].Path, st.base}] != nil) {
-			list = list[1:]
+		if len(list) <= others[st.Side][st.base] {
+			return false
 		}
-		again[st.Side][st.base] = list
-		if len(list) > 0 {
-			onward[list[0]] = f
-		}
-		return len(list) > 0
+		onward[list[0]], again[st.Side][st.base] = f, list[1:]
+		f.onward[st.Side.other()] = true
+		return true
 	}
 
 	known := make(map[moved]bool, len(pl.moved))
@@ -499,6 +506,32 @@ func (pl *planner) families(held, spared map[*step]bool) (*families, error) {
 		}
 	}
 	return &families{of, onward}, nil
+}
+
+// otherGone counts the files that steps take away from each side, by content,
+// except for those that a family at risk loses.
+func otherGone(list []*family, steps map[heldAt]*step) (n [2]map[digest]int) {
+	n = [2]map[digest]int{{}, {}}
+	known := make(map[*step]bool)
+	for _, f := range list {
+		for _, st := range slices.Concat(f.takes, f.edits) {
+			known[st] = true
+		}
+		if f.atRisk() {
+			continue
+		}
+		for i := range n {
+			if slices.ContainsFunc(f.takes, func(st *step) bool { return st.Side == Side(i) && !f.wentOn(st) }) {
+				n[i][f.hash]++
+			}
+		}
+	}
+	for _, st := range steps {
+		if st.Op != Conflict && !known[st] {
+			n[st.Side][st.base]++
+		}
+	}
+	return n
 }
 
 // look takes note of what the sides have in the place p of f, and what the
@@ -634,6 +667,8 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 		}
 		g := groups[f]
 		switch {
+		case f.onward[side]:
+			pl.deletes[side]-- // this user still has it, elsewhere
 		case f.stays[side] || f.waits[side]:
 			pl.deletes[side]--
 			if !f.stays[side] {
@@ -705,7 +740,14 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 		}
 	}
 
-	needs := newNeeds(pl.steps)
+	// Copies to a place of a family bring that one. They are paired first, and
+	// with nothing else: files of equal content must not become one family.
+	type arrival struct {
+		st     *step
+		hash   digest
+		family *family
+	}
+	var known, others []arrival
 	for _, st := range pl.steps {
 		if st.Op != Copy && st.Op != Replace || st.Side != side || st.hidden || bySize[st.Size] == nil {
 			continue
@@ -724,12 +766,28 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 		if err != nil {
 			return err
 		}
+		f := fams.at[place{st.Path, h}]
+		if f == nil {
+			f = fams.onward[st]
+		}
+		if f != nil {
+			known = append(known, arrival{st, h, f})
+		} else {
+			others = append(others, arrival{st, h, nil})
+		}
+	}
+	needs := newNeeds(pl.steps)
+	for _, to := range slices.Concat(known, others) {
+		st, h := to.st, to.hash
 		for len(byHash[h]) > 0 && byHash[h][0].taken {
 			byHash[h] = byHash[h][1:]
 		}
 		list := byHash[h]
-		if g := groups[fams.onward[st]]; g != nil && !g.taken {
-			list = []*going{g}
+		if to.family != nil {
+			list = nil
+			if g := groups[to.family]; g != nil {
+				list = []*going{g}
+			}
 		}
 		for _, g := range list {
 			if g.taken {

@@ -49,6 +49,14 @@ Branch `v0.6`.
 - text/vt (#327): a selection, the line a scrolled-back view is on, and an image no longer move to the prompt when `ResizeAtRedraw` has taken rows above the prompt out of the history for a moment and puts them back.
 - font/shape, image/svg (#314): a font that turns each character into thousands of glyphs can no longer make a small SVG take gigabytes of memory and seconds to minutes to read. `shape.Options.WorkLeft` now also pays for glyphs past four per character, more than real fonts make, so a document's text has at most about four glyphs per character and 131,072 more (with the default `MaxTextChars`); past that, text is drawn without the font's rules. Text in real fonts does not change. With a negative `MaxTextChars` the first text of a document no longer loses the rules that add glyphs.
 - media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times.
+- storage/filesync (#344): the error for a folder whose marker is missing says to set Plan.AllowDeletes if it is the right folder.
+- sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
+- font/fontconfig (#182): an edit lands at the same value as in fontconfig when a `<match>` has several `<test>`s on one property (the first one places it), after an earlier `assign` in the same rule, and after a test with another `target` than its rule's.
+- font/sfnt (#344): `Font.SubsetInstance`'s error for a glyph the font does not have wraps `ErrMalformed`, as `SubsetRenumbered`'s does, besides `ErrNoGlyph`, and reads the same.
+- font/sysfont (#344): `Index.MatchText` no longer looks for characters that need no glyph (controls, line breaks, invalid UTF-8, default ignorables such as ZWJ and variation selectors), so that "A\n" finds a font.
+- text/vt (#151): what a background job printed under a prompt of bash with an OSC 133 mark is one text again when the window is made wider: a word that went on in the next row no longer keeps a gap in it, also when copied. An image on such rows stays with its text.
+- text/vt (#335): `Resize` keeps the output above a zsh prompt that is taller than the window.
+- text/vt (#335): after output without a line break, the prompt of zsh and fish no longer counts as the end of that output's line. `Resize` could then let the shell erase the output.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
@@ -62,6 +70,12 @@ Branch `v0.6`.
 - window (#353, Wayland): a menu opened right after `Show`, or before a new window's first frame, no longer ends the program under GNOME ("Invalid popup parent window"). Such a popup comes up after its parent's first frame; until then `FramePending` is true for it.
 - window (#353, Wayland): RadUI's title bar no longer leaves a see-through row of pixels at the bottom of a maximized window, or in the bar's own edges, at scales such as 110 % and 167 %.
 - tests (Windows, #366): `TestWinLateDropE2E` no longer leaves a folder in Temp for each case, and runs a case again, up to twice, when a window of another program took the front while it dragged.
+- window (macOS, #377): closing or hiding the window that has the keyboard gives it to the app's frontmost other window. It could be left with no window that had it, so typing went nowhere until one was clicked.
+- window (macOS, #375): a window that another program resizes, minimizes or brings to the front through Accessibility, as window managers do, is redrawn at its new size and tells the app at once. Before, it did so only after the next key press or mouse move.
+- widget (#344): a Tree taken out of the window while late files are on their way, and put back with other nodes, gives them to the node they were let go on. A plain List, Table or GridView whose data is sorted again at the same count with only Refresh or SetCount cannot see that and keeps the row number; SetItems follows the item.
+- gfx/gpu (#344): with the graphics card a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter.
+- window (macOS, #376): a key that types no character after a dead key no longer puts a control character into `IMEEvent.Commit`. Option+E and Backspace takes the accent back; Return, Escape and the like commit the accent and arrive as a `KeyEvent`, which they did not before. So does a key that the input method hands back when it ends a composition.
+- widget (#387): Space checks a Tree's row and Down opens the menu of a MenuButton or SplitButton also while Num Lock or Caps Lock is on.
 
 ## 0.5.0 (2026-12-24)
 

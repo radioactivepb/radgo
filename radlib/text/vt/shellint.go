@@ -419,7 +419,7 @@ func (s *Screen) restoreCut() {
 		if !cutOf(row, l) {
 			break // written over since
 		}
-		if k := len(row); len(l) > k && (len(squeezed(nil, l[k:])) > 0 || l[k].Width == 0) {
+		if cutLoses(l, len(row)) {
 			end, cut = n+1, true
 		}
 	}

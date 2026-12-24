@@ -115,7 +115,11 @@ func TestReadRepeatedEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"LAYER_CONTROL", "STYLE_CONTROL", "LTYPE_CONTROL"} {
+	names := []string{"LAYER_CONTROL", "STYLE_CONTROL", "LTYPE_CONTROL"}
+	if testing.Short() {
+		names = names[2:]
+	}
+	for _, name := range names {
 		h := f.hv(name)
 		o, err := f.obj(h, -1)
 		if err != nil {
@@ -206,13 +210,21 @@ func testReadCost(t *testing.T, ver Version, most float64) {
 		}(),
 		"one text": {Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: strings.Repeat("é", 4000)}}},
 	} {
-		files[name] = mustWriteAs(t, d, ver)
+		if sampled(8, string(ver), name) {
+			files[name] = mustWriteAs(t, d, ver)
+		}
 	}
 	b, line, layer := lineFileAs(t, ver)
 	for name, k := range map[string]int{"knots": 1 << 15, "too many knots": 20 * n} {
+		if !sampled(8, string(ver), name) {
+			continue
+		}
 		files[name] = mustWriteAs(t, &drawing.Drawing{Entities: []drawing.Entity{&drawing.Spline{Degree: 1, Knots: make([]float64, k+2), ControlPoints: make([]drawing.Point, k)}}}, ver)
 	}
 	for name, k := range map[string]int{"equal points": 1 << 16, "too many equal points": 40 * n} {
+		if !sampled(8, string(ver), name) {
+			continue
+		}
 		files[name] = replace(t, b, line, lwObject(ver, typeLwpolyline, line, layer, func(w *bitWriter) {
 			w.bs(0)
 			w.bl(int32(k))

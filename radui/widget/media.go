@@ -357,11 +357,17 @@ func (s *SeekBar) Event(e Event) bool {
 				s.dragOff = 0
 				s.seek(s.timeAt(e.Pos.X))
 			}
+			if s.root == nil {
+				return true // OnSeek removed it
+			}
 			s.showTime(s.xOf(s.pos), s.pos)
 			return true
 		case PointerMove:
 			if s.pressed {
 				s.seek(s.timeAt(e.Pos.X - s.dragOff))
+				if s.root == nil {
+					return true // OnSeek removed it
+				}
 				s.showTime(s.xOf(s.pos), s.pos)
 				return true
 			}

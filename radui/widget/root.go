@@ -2775,6 +2775,12 @@ func chain(w Widget) []Widget {
 }
 
 func (r *Root) pointerEvent(w Widget, e PointerEvent) bool {
+	// A handler run a moment ago, such as OnSelect as the pointer
+	// came in, may have removed w: it has no theme or Root to work
+	// with any more (#435).
+	if w.WidgetBase().root != r {
+		return false
+	}
 	e.Pos = w.WidgetBase().ToLocal(e.Pos)
 	if e.Mods == 0 {
 		e.Mods = r.mods
@@ -3055,7 +3061,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		}
 		// A press that closed the popup it went down on (popupClosed)
 		// is over: its release will not come.
-		if got != nil && r.buttons != 0 {
+		if got != nil && got.WidgetBase().root == r && r.buttons != 0 {
 			r.capture = got
 			got.WidgetBase().pressed = true
 			got.WidgetBase().Invalidate()

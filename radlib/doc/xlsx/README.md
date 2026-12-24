@@ -36,13 +36,13 @@ err := w.Close()
 
 ### Conditional formatting and data validation
 
-Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.)
+Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too. (Experimental: new in 0.5.)
 
 ### Images and comments
 
 Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
 
-Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, icon sets and other Excel 2010 rule extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
@@ -134,6 +134,7 @@ func main() {
 - [type DataBar](<#DataBar>)
 - [type ErrorStyle](<#ErrorStyle>)
 - [type Formula](<#Formula>)
+- [type IconSet](<#IconSet>)
 - [type Image](<#Image>)
 - [type Link](<#Link>)
 - [type Marker](<#Marker>)
@@ -180,6 +181,7 @@ func main() {
 - [type Styled](<#Styled>)
 - [type Threshold](<#Threshold>)
 - [type ThresholdType](<#ThresholdType>)
+- [type TimePeriod](<#TimePeriod>)
 - [type Validation](<#Validation>)
 - [type ValidationType](<#ValidationType>)
 - [type Workbook](<#Workbook>)
@@ -548,6 +550,39 @@ Formula is a cell formula without the leading "=", such as "SUM(B2:B10)". Excel 
 type Formula string
 ```
 
+<a name="IconSet"></a>
+## type IconSet
+
+IconSet puts an icon in each cell, chosen by the cell's value.
+
+Experimental: new in 0.5.
+
+```go
+type IconSet struct {
+    // Set is Excel's name of the icons: "3Arrows", "3ArrowsGray",
+    // "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs",
+    // "3Symbols", "3Symbols2", "4Arrows", "4ArrowsGray", "4RedToBlack",
+    // "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating" or
+    // "5Quarters"; "" means "3TrafficLights1". The number at the start
+    // says how many icons it has. Sets added in Excel 2010 (stars,
+    // triangles, boxes) are not supported.
+    Set string
+    // Thresholds are where each icon starts, lowest first, one per icon:
+    // a value gets the icon of the last threshold it reaches. The first
+    // is the lowest icon's and is not compared. Types "num", "percent",
+    // "percentile" and "formula" are allowed. nil means equal percent
+    // steps.
+    Thresholds []Threshold
+    // Strict makes threshold i take only values above it, where
+    // Strict[i] is true; otherwise a value equal to it too.
+    Strict []bool
+    // Reverse shows the icons in the opposite order.
+    Reverse bool
+    // HideValue shows the icon without the cell's value.
+    HideValue bool
+}
+```
+
 <a name="Image"></a>
 ## type Image
 
@@ -781,6 +816,39 @@ type Rule struct {
     Scale []ColorStop
     // Bar describes a RuleDataBar.
     Bar *DataBar
+
+    // Icons describes a RuleIconSet.
+    //
+    // Experimental: new in 0.5.
+    Icons *IconSet
+    // Text is what a RuleContainsText, RuleNotContainsText,
+    // RuleBeginsWith or RuleEndsWith rule looks for, without regard to
+    // case, at most 255 characters. Write builds the rule's formula from
+    // it; when Text is "" (Excel rules that look for another cell's
+    // text), Formulas[0] is written as the formula.
+    //
+    // Experimental: new in 0.5.
+    Text string
+    // Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
+    // 10); with Percent set it is a percentage of the cells, 1 to 100.
+    // Bottom picks the lowest values instead of the highest.
+    //
+    // Experimental: new in 0.5.
+    Rank int
+    // Experimental: new in 0.5.
+    Percent, Bottom bool
+    // A RuleAboveAverage rule picks values above the average; with Below
+    // set, below it. EqualAverage includes the average itself. StdDev, 1
+    // to 3, asks for that many standard deviations from the average.
+    //
+    // Experimental: new in 0.5.
+    Below, EqualAverage bool
+    // Experimental: new in 0.5.
+    StdDev int
+    // Period is when the dates of a RuleTimePeriod rule are.
+    //
+    // Experimental: new in 0.5.
+    Period TimePeriod
 }
 ```
 
@@ -795,7 +863,7 @@ Experimental: new in 0.3.
 type RuleType string
 ```
 
-<a name="RuleCellIs"></a>Rule types Write supports. Read also returns the others Excel has ("top10", "aboveAverage", "duplicateValues", "containsText", "iconSet", ...) with their formulas and style.
+<a name="RuleCellIs"></a>Rule types Write supports.
 
 Experimental: new in 0.3.
 
@@ -805,6 +873,29 @@ const (
     RuleExpression RuleType = "expression" // Formulas[0] is true for the cell
     RuleColorScale RuleType = "colorScale" // colours from Scale
     RuleDataBar    RuleType = "dataBar"    // a bar from Bar
+)
+```
+
+<a name="RuleIconSet"></a>The other rule types Write supports.
+
+Experimental: new in 0.5.
+
+```go
+const (
+    RuleIconSet           RuleType = "iconSet"           // an icon from Icons
+    RuleContainsText      RuleType = "containsText"      // the cell has Text in it
+    RuleNotContainsText   RuleType = "notContainsText"   // the cell does not have Text in it
+    RuleBeginsWith        RuleType = "beginsWith"        // the cell begins with Text
+    RuleEndsWith          RuleType = "endsWith"          // the cell ends with Text
+    RuleTop10             RuleType = "top10"             // the Rank highest (or lowest) values
+    RuleAboveAverage      RuleType = "aboveAverage"      // above (or below) the average
+    RuleDuplicateValues   RuleType = "duplicateValues"   // values that occur more than once
+    RuleUniqueValues      RuleType = "uniqueValues"      // values that occur once
+    RuleContainsBlanks    RuleType = "containsBlanks"    // empty cells, or only spaces
+    RuleNotContainsBlanks RuleType = "notContainsBlanks" // cells with something in them
+    RuleContainsErrors    RuleType = "containsErrors"    // cells with an error value
+    RuleNotContainsErrors RuleType = "notContainsErrors" // cells without one
+    RuleTimePeriod        RuleType = "timePeriod"        // dates in Period
 )
 ```
 
@@ -1259,6 +1350,36 @@ Experimental: new in 0.4.
 
 ```go
 type ThresholdType string
+```
+
+<a name="TimePeriod"></a>
+## type TimePeriod
+
+TimePeriod is when the dates of a RuleTimePeriod rule are, seen from the day the workbook is looked at. Weeks start on Sunday.
+
+Experimental: new in 0.5.
+
+```go
+type TimePeriod string
+```
+
+<a name="Today"></a>Time periods.
+
+Experimental: new in 0.5.
+
+```go
+const (
+    Today     TimePeriod = "today"
+    Yesterday TimePeriod = "yesterday"
+    Tomorrow  TimePeriod = "tomorrow"
+    Last7Days TimePeriod = "last7Days"
+    ThisWeek  TimePeriod = "thisWeek"
+    LastWeek  TimePeriod = "lastWeek"
+    NextWeek  TimePeriod = "nextWeek"
+    ThisMonth TimePeriod = "thisMonth"
+    LastMonth TimePeriod = "lastMonth"
+    NextMonth TimePeriod = "nextMonth"
+)
 ```
 
 <a name="Validation"></a>

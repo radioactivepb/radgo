@@ -442,8 +442,9 @@ type ReadOptions struct {
     //
     // A damaged file is still ErrFormat, and what
     // concerns the whole file still ErrUnsupported: its version,
-    // encryption, and in R2000 files the entities linked in short form or
-    // by relative handles.
+    // encryption, a block record with a count of inserts in R2000 and R2004
+    // files, and in R2000 files the entities linked in short form or by
+    // relative handles.
     //
     // Experimental: may change or be removed in a minor release.
     SkipUnsupported bool

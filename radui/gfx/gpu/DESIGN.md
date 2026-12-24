@@ -7,9 +7,9 @@ package documentation (README.md).
 
 | Package | What it does |
 | --- | --- |
-| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. |
+| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go` has what differs. |
 | `internal/paint` | `gfx.Canvas` on a card: turns paths, pictures, text, shadows and filters into instances of quads. Holds the cache of masks, pictures and shadows. |
-| `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No Vulkan in it, so that Metal and Direct3D can stand behind it later. |
+| `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/chelper` | Calls C functions without cgo, in a helper process. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
@@ -71,8 +71,9 @@ goroutines of their own (`cards.go`). Each App has its own `paint.Painter`,
 so that one which stops in the middle of a frame keeps only its own pictures
 from being freed. No App waits for the card with the device locked.
 
-A window changes between the CPU renderer's shared memory and the card only
-between two frames, and paints everything then.
+A window changes between the CPU renderer and the card only between two
+frames, and paints everything then. When it goes back to the CPU and when it
+tries the card again is the same on every system: `radui/window/render_common.go`.
 
 ## Things that are easy to break
 

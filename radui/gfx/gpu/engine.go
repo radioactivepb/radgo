@@ -1,0 +1,350 @@
+//go:build linux && (amd64 || arm64)
+
+package gpu
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"os"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/paint"
+	"git.radon.win/radon/radgo/radui/internal/render"
+)
+
+func unsupported(err error) error {
+	if errors.Is(err, render.ErrUnsupported) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", render.ErrUnsupported, err)
+}
+
+// turnedOff returns an error if the user has turned the package off.
+func turnedOff() error {
+	switch strings.ToLower(os.Getenv("RADUI_GPU")) {
+	case "off", "no", "false", "0":
+		return unsupported(errors.New("it is turned off by RADUI_GPU"))
+	}
+	return nil
+}
+
+// screen is where the windows of a display are shown. Each system has its
+// own, and so have the tests. The variable openCard opens a card by its
+// number.
+type screen interface {
+	// Card returns the number of the graphics card that puts the screen
+	// together: the one to draw on.
+	Card() (uint64, error)
+	Close()
+}
+
+// chain is the pictures that a window is shown from. An error that is a
+// render.ErrUnsupported says that this card can't draw the window.
+type chain interface {
+	// Next returns a picture of the size to draw the next frame on, the same
+	// until it is shown, or nil while the screen has all of them.
+	Next(size image.Point) (picture, error)
+	// Copy adds the copies to f that bring p up to date. Damage is what
+	// differs from the last frame.
+	Copy(f *device.Frame, p picture, damage []image.Rectangle, parts ...device.Part)
+	// Show shows p once the frame is drawn that t stands for.
+	Show(p picture, t device.Ticket) error
+	Close()
+}
+
+// picture is one of a chain's pictures. Nil is none.
+type picture any
+
+// display draws the windows of a window.App.
+type display struct {
+	cards      *cards
+	cacheBytes int
+	wake       func()
+	show       screen
+	engine     *engine  // nil until the card is open
+	opening    *opening // that the display waits for
+	number     uint64   // of the card that was opened
+	recheck    bool     // the screen may be another card's now
+	err        error
+	name       string
+}
+
+// engine draws with an open card. When that is lost, windows change to
+// another one.
+type engine struct {
+	card    *openedCard
+	painter *paint.Painter
+	users   int  // windows, and the display
+	worked  bool // the screen took a frame of some window
+}
+
+func (e *engine) drop() {
+	if e.users--; e.users == 0 {
+		go func() { // a driver can take its time to end
+			e.painter.Close()
+			e.card.drop()
+		}()
+	}
+}
+
+// open opens the card in the background and takes it when it is there.
+func (d *display) open() error {
+	if d.recheck && d.engine != nil {
+		number, err := d.show.Card()
+		if err != nil {
+			return err
+		}
+		if number != d.number {
+			d.engine.drop()
+			d.engine = nil
+		}
+	}
+	d.recheck = false
+	if d.engine != nil && d.engine.card.Err() != nil {
+		d.engine.drop()
+		d.engine = nil
+	}
+	if d.engine != nil || d.err != nil {
+		return d.err
+	}
+	var card *openedCard
+	if d.opening == nil {
+		number, err := d.show.Card()
+		if err != nil {
+			return err
+		}
+		d.number = number
+		if card, d.opening, d.err = d.cards.open(number, d); d.err != nil {
+			return d.err
+		}
+	}
+	if d.opening != nil {
+		var err error
+		if card, err = d.cards.opened(d.opening); err != nil {
+			d.opening, d.err = nil, unsupported(err)
+			return d.err
+		}
+	}
+	if card != nil {
+		d.opening, d.name = nil, card.Info().Name
+		d.engine = &engine{card: card, painter: paint.New(card, d.cacheBytes), users: 1}
+	}
+	return nil
+}
+
+func (d *display) Card() string { return d.name }
+
+func (d *display) Close() {
+	if d.opening != nil {
+		d.cards.leave(d.opening, d)
+		d.opening = nil
+	}
+	if d.engine != nil {
+		d.engine.drop()
+		d.engine = nil
+	}
+	if d.show != nil {
+		d.show.Close()
+	}
+	d.err = errors.New("gpu: the display is closed")
+}
+
+// newWindow returns what draws a window whose chain comes from newChain, or
+// nil while the card is being opened.
+func (d *display) newWindow(o render.WindowOptions, newChain func(card device.Device) (chain, error)) (render.Window, error) {
+	if err := d.open(); err != nil || d.engine == nil {
+		return nil, err
+	}
+	chain, err := newChain(d.engine.card.Device)
+	if err != nil {
+		return nil, err
+	}
+	d.engine.users++
+	return &surface{engine: d.engine, display: d, chain: chain, options: o}, nil
+}
+
+// surface draws a window.
+type surface struct {
+	*engine
+	display *display
+	chain   chain
+	options render.WindowOptions
+	canvas  *paint.Canvas
+	picture picture     // that the frame goes to, nil outside of frames
+	size    image.Point // of the picture that the last frame went to
+	content image.Rectangle
+	border  []device.Texture // the strips around the content, nil without a border
+	whole   bool             // the canvas has the last frame shown
+	kept    bool             // whole when the frame began
+}
+
+// frame is the canvas during a frame.
+type frame struct {
+	*paint.Canvas
+	kept bool
+}
+
+func (f frame) Kept() bool { return f.kept }
+
+func (s *surface) problem(err error) error {
+	switch {
+	case errors.Is(err, render.ErrUnsupported) && s.worked:
+		// It did work, so the screen may have changed to another card.
+		s.display.recheck = true
+		return fmt.Errorf("gpu: %v", err) // which is worth trying again
+	case errors.Is(err, device.ErrBusy):
+		return fmt.Errorf("%w: %w", render.ErrBusy, err)
+	}
+	return err
+}
+
+func (s *surface) Ready(size image.Point) (bool, error) {
+	if ok, err := s.card.Ready(s.display, s.display.wake); !ok {
+		return false, err
+	}
+	p, err := s.chain.Next(size)
+	return p != nil, s.problem(err)
+}
+
+func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canvas, error) {
+	p, err := s.chain.Next(size)
+	if err != nil {
+		return nil, s.problem(err)
+	}
+	if p == nil {
+		return nil, errors.New("gpu: there is no picture to draw on")
+	}
+	if n := content.Size(); s.canvas == nil {
+		if s.canvas, err = s.painter.NewCanvas(n.X, n.Y); err != nil {
+			return nil, err
+		}
+		s.canvas.Opaque = !s.options.Translucent
+	} else if n != s.content.Size() {
+		s.whole = false
+		if err := s.canvas.Resize(n.X, n.Y); err != nil {
+			return nil, err
+		}
+	}
+	if content != s.content {
+		s.whole = false
+	}
+	if err := s.canvas.Begin(); err != nil {
+		return nil, s.problem(err)
+	}
+	s.picture, s.size, s.content = p, size, content
+	s.kept, s.whole = s.whole, false
+	return &frame{s.canvas, s.kept}, nil
+}
+
+func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
+	p := s.picture
+	s.picture = nil
+	all := image.Rectangle{Max: s.size}
+	strips := around(all, s.content)
+	if border != nil {
+		if err := s.newBorder(strips); err != nil {
+			s.canvas.End(nil)
+			return err
+		}
+	}
+	if damage == nil || !s.kept {
+		damage = []image.Rectangle{all}
+	} else {
+		for i, r := range damage {
+			damage[i] = r.Add(s.content.Min).Intersect(s.content)
+		}
+		if border != nil {
+			damage = append(damage, strips...)
+		}
+	}
+	t, err := s.canvas.End(func(f *device.Frame) {
+		parts := []device.Part{{Texture: s.canvas.Texture(), From: image.Rectangle{Max: s.content.Size()}, At: s.content.Min}}
+		for i, x := range s.border {
+			r := strips[i]
+			if r.Empty() {
+				continue
+			}
+			from := image.Rectangle{Max: r.Size()}
+			if border != nil {
+				to, n := f.Upload(x, from, false), r.Dx()*4
+				for y := range r.Dy() {
+					copy(to[y*n:][:n], border.Pix[(r.Min.Y+y)*border.Stride+r.Min.X*4:])
+				}
+			}
+			parts = append(parts, device.Part{Texture: x, From: from, At: r.Min})
+		}
+		s.chain.Copy(f, p, damage, parts...)
+	})
+	if err != nil {
+		return s.problem(err)
+	}
+	if err := s.chain.Show(p, t); err != nil {
+		return err
+	}
+	s.whole, s.worked = true, true
+	return nil
+}
+
+// newBorder makes textures for the strips unless there are fitting ones.
+func (s *surface) newBorder(strips []image.Rectangle) error {
+	fits := s.border != nil
+	for i, x := range s.border {
+		fits = fits && (strips[i].Empty() || x != nil && x.Size() == strips[i].Size())
+	}
+	if fits {
+		return nil
+	}
+	s.freeBorder()
+	s.border = make([]device.Texture, len(strips))
+	for i, r := range strips {
+		if r.Empty() {
+			continue
+		}
+		x, err := s.card.NewTexture(device.BGRA8, r.Dx(), r.Dy(), false)
+		if err != nil {
+			s.freeBorder()
+			return err
+		}
+		s.border[i] = x
+	}
+	return nil
+}
+
+func (s *surface) freeBorder() {
+	for _, x := range s.border {
+		if x != nil {
+			x.Free()
+		}
+	}
+	s.border = nil
+}
+
+// around returns the parts of all outside of in.
+func around(all, in image.Rectangle) []image.Rectangle {
+	return []image.Rectangle{
+		image.Rect(all.Min.X, all.Min.Y, all.Max.X, in.Min.Y),
+		image.Rect(all.Min.X, in.Min.Y, in.Min.X, in.Max.Y),
+		image.Rect(in.Max.X, in.Min.Y, all.Max.X, in.Max.Y),
+		image.Rect(all.Min.X, in.Max.Y, all.Max.X, all.Max.Y),
+	}
+}
+
+func (s *surface) Drop() {
+	s.picture = nil
+	s.canvas.End(nil)
+}
+
+func (s *surface) Close() {
+	if s.picture != nil {
+		s.Drop()
+	}
+	s.chain.Close()
+	if s.canvas != nil {
+		s.canvas.Close()
+	}
+	s.freeBorder()
+	s.drop()
+}

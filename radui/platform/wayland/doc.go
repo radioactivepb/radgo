@@ -65,7 +65,7 @@
 // # Errors and concurrency
 //
 // A request returns an error only when it could not be written (a closed or
-// broken socket, or a message over 64 KiB); the compositor's complaints about
+// broken socket, or a request over the 4096 bytes a compositor takes); the compositor's complaints about
 // a request arrive later, from Dispatch, as a *ProtocolError, which is
 // fatal. After Dispatch fails once, every later Dispatch returns the same
 // error. Methods that create an object (such as Compositor.CreateSurface)

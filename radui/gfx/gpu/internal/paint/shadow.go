@@ -52,7 +52,7 @@ func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx
 func (c *Canvas) softShadow(p *gfx.Path, by image.Point, col gfx.Color, sigma float64, f int, k []float32) {
 	// What is far off the canvas however it is moved is left away, so
 	// that sums of places can't overflow.
-	box, hash, ok := c.outline(p, c.base.box.Sub(by).Inset(-1<<16), f)
+	box, hash, ok := c.outline(p, c.base.box.Sub(by).Inset(-1<<16), f, sigma)
 	if !ok {
 		return
 	}
@@ -179,7 +179,11 @@ func (c *Canvas) blockRuns(f int, bounds, frame, view image.Rectangle) bool {
 // differ by a move of whole pixels give the same path. It returns the
 // pixels from there to the far side of the shape, cut to limit, and a
 // hash of the path. It is false if p has no point.
-func (c *Canvas) outline(p *gfx.Path, limit image.Rectangle, f int) (image.Rectangle, uint64, bool) {
+//
+// The shape itself lies up to sigma/128 of a pixel off, so that one that
+// moves by fractions of pixels comes back to places where it was: the blur
+// makes less than a level of that.
+func (c *Canvas) outline(p *gfx.Path, limit image.Rectangle, f int, sigma float64) (image.Rectangle, uint64, bool) {
 	lo, hi := gfx.Pt(math.Inf(1), math.Inf(1)), gfx.Pt(math.Inf(-1), math.Inf(-1))
 	p.Walk(func(_ gfx.PathOp, pts []gfx.Point) {
 		for _, q := range pts {
@@ -192,6 +196,12 @@ func (c *Canvas) outline(p *gfx.Path, limit image.Rectangle, f int) (image.Recta
 	if !(lo.X <= hi.X) {
 		return image.Rectangle{}, 0, false
 	}
+	places := 4.0 // in a pixel
+	for places < 1024 && 1/places > sigma/64 {
+		places *= 2
+	}
+	off := gfx.Pt(math.Round(lo.X*places)/places-lo.X, math.Round(lo.Y*places)/places-lo.Y)
+	lo, hi = lo.Add(off), hi.Add(off)
 	// What is a hair off a whole pixel, as sums of floats are, is on it.
 	const step = 1.0 / 1024
 	box := image.Rect(whole(math.Floor(lo.X+step/2)), whole(math.Floor(lo.Y+step/2)),
@@ -207,7 +217,7 @@ func (c *Canvas) outline(p *gfx.Path, limit image.Rectangle, f int) (image.Recta
 		return (f - m) / 2
 	}
 	box.Min = box.Min.Sub(image.Pt(phase(box.Dx()), phase(box.Dy())))
-	at := gfx.Pt(float64(box.Min.X), float64(box.Min.Y))
+	at := gfx.Pt(float64(box.Min.X), float64(box.Min.Y)).Sub(off)
 	var h maphash.Hash
 	h.SetSeed(c.p.seed)
 	h.WriteByte(byte(p.Rule))

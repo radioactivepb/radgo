@@ -154,6 +154,14 @@ func (p *DmabufParams) Add(fd int, plane, offset, stride uint32, modifier uint64
 	})
 }
 
+// CreateImmed makes the buffer without an answer, for parameters that the
+// compositor is sure to take: it may end the connection otherwise.
+func (p *DmabufParams) CreateImmed(w, h int32, format uint32) (*Buffer, error) {
+	b := &Buffer{}
+	p.NewChild(&b.Proxy, b)
+	return b, p.Send(3, func(e *Encoder) { e.Uint(b.id); e.Int(w); e.Int(h); e.Uint(format); e.Uint(0) })
+}
+
 // Create asks for the buffer. format is a DRM format code. OnCreated or
 // OnFailed answers.
 func (p *DmabufParams) Create(w, h int32, format uint32) error {

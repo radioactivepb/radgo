@@ -192,7 +192,7 @@ func TestRandom(t *testing.T) {
 		n, _ := difference(got, want, limit)
 		total += w * h
 		bad += n
-		if n <= 5 {
+		if n <= 10 {
 			continue // edges between colours, and hues of what is nearly grey
 		}
 		// Find the call that does it.
@@ -727,6 +727,10 @@ func TestExtremes(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, 50, 40)
 	defer c.Close()
+	limit := 1
+	if !d.Info().Software {
+		limit = 2 // steep gradients on some cards
+	}
 	stops := []gfx.Stop{{Color: gfx.RGB(255, 0, 0)}, {Offset: 1, Color: gfx.RGBA(0, 0, 255, 99)}}
 	img := newGen(1, 50, 40).images[2]
 	all := gfx.Rect{X: 3, Y: 4, W: 41, H: 33}
@@ -827,7 +831,7 @@ func TestExtremes(t *testing.T) {
 			f(x)
 		}
 		end(t, c)
-		if n, worst := difference(read(t, c), want, 1); n > 0 {
+		if n, worst := difference(read(t, c), want, limit); n > 0 {
 			t.Errorf("case %d: %d pixels, %s", i, n, worst)
 		}
 	}

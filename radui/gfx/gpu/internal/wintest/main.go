@@ -292,7 +292,11 @@ func (t *test) scenes() []scene {
 		}, end: func() { t.theme(widget.Light, 0) }},
 		{name: "hide and show", took: 2 * sec, begin: func() {
 			t.win.Hide()
-			t.root.After(700*time.Millisecond, t.win.Show)
+			t.root.After(700*time.Millisecond, func() { t.frames = nil; t.win.Show() })
+		}, end: func() {
+			if len(t.frames) == 0 {
+				t.fail("nothing was drawn after Show")
+			}
 		}, still: true},
 		{name: "picture twice as large", took: 3 * sec, begin: show(scaled), each: each},
 		{name: "gradient", took: 3 * sec, begin: show(gradient), each: each, still: true},

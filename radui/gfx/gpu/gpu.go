@@ -1,7 +1,8 @@
 // Package gpu draws windows with the graphics card instead of the
-// processor. An app asks for it window by window:
+// processor. An app makes one Renderer and gives it to its windows:
 //
-//	w, err := app.NewWindow(window.Options{Title: "Hello", Renderer: gpu.New(gpu.Options{})})
+//	card := gpu.New(gpu.Options{})
+//	w, err := app.NewWindow(window.Options{Title: "Hello", Renderer: card})
 //
 // Everything else stays as it is: widgets need no change, and what an app
 // draws itself goes through the same [gfx.Canvas]. The picture is the same
@@ -13,7 +14,8 @@
 // 1.3. Elsewhere, and when anything goes wrong, windows are drawn by the
 // CPU renderer as without this package, so an app needs no fallback of its
 // own. [window.Window.RendererInfo] says which one draws and why. Setting
-// the environment variable RADUI_GPU to off turns the package off.
+// the environment variable RADUI_GPU to off, no, false or 0 turns the
+// package off.
 //
 // # What it needs
 //
@@ -22,7 +24,9 @@
 // its own, a helper of a few hundred bytes of machine code that the app
 // starts through the system's program loader. The two share memory. If a
 // driver crashes, the helper dies and the window goes on with the CPU
-// renderer. The helper ends with the app.
+// renderer. The helper ends when the last window closes, or with the app.
+// It protects from drivers that crash or hang, not from hostile ones: it
+// runs with the rights of the user, as the app does.
 //
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.
@@ -48,7 +52,7 @@ type Options struct {
 
 // Renderer draws windows with the graphics card. All windows that are to
 // use it should share one, since each opens the card for itself. It is a
-// [window.Renderer].
+// [window.Renderer]. A nil Renderer stands for the CPU renderer.
 //
 // Experimental: new in 0.5.
 type Renderer struct {
@@ -70,4 +74,9 @@ func New(o Options) *Renderer {
 }
 
 // WindowRenderer is for package window.
-func (r *Renderer) WindowRenderer() *render.Renderer { return &r.inside }
+func (r *Renderer) WindowRenderer() *render.Renderer {
+	if r == nil {
+		return nil
+	}
+	return &r.inside
+}

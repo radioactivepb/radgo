@@ -151,10 +151,16 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook   func(i int) bool                 // reports whether it handled it
-	moveHook       func(rows []int, to int)         // the wrapper reorders its data
-	movedHook      func(rows []int, to int)         // runs after the selection follows the move
-	accessHook     func(i int, n *a11y.Node)        // adds to row i's accessible node
+	activateHook func(i int) bool          // reports whether it handled it
+	moveHook     func(rows []int, to int)  // the wrapper reorders its data
+	movedHook    func(rows []int, to int)  // runs after the selection follows the move
+	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
+	// accKeys starts a new walk of the rows for the accessibility tree
+	// and returns row i's key in it, and accRow is the row a key given out
+	// in the last walk is for, -1 if it is gone. Nil where the key is the
+	// row's number.
+	accKeys        func() func(i int) int
+	accRow         func(key int) int
 	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r

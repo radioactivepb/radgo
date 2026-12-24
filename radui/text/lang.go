@@ -14,24 +14,26 @@ import (
 var userLanguages = sync.OnceValue(systemLanguages)
 
 // envLanguages reads the user's languages from the environment, as Linux
-// and the BSDs set them: those of LANGUAGE, then the locale's. In the C
-// locale, or in none, there are none, and gettext ignores LANGUAGE too.
+// and the BSDs set them: those of LANGUAGE, then the locale's for messages
+// and for characters. In the C locale there are none, and gettext ignores
+// LANGUAGE too.
 func envLanguages(getenv func(string) string) []string {
 	isC := func(name string) bool {
 		name, _, _ = strings.Cut(name, "@")
 		name, _, _ = strings.Cut(name, ".")
 		return name == "" || name == "C" || name == "POSIX"
 	}
-	loc := cmp.Or(getenv("LC_ALL"), getenv("LC_CTYPE"), getenv("LANG"))
-	if isC(loc) {
-		return nil
+	messages := cmp.Or(getenv("LC_ALL"), getenv("LC_MESSAGES"), getenv("LANG"))
+	names := []string{messages, cmp.Or(getenv("LC_ALL"), getenv("LC_CTYPE"), getenv("LANG"))}
+	if !isC(messages) {
+		names = append(strings.Split(getenv("LANGUAGE"), ":"), names...)
 	}
 	var out []string
-	for _, name := range append(strings.Split(getenv("LANGUAGE"), ":"), loc) {
+	for _, name := range names {
 		if isC(name) {
 			continue
 		}
-		if t, err := locale.FromPOSIX(name); err == nil {
+		if t, err := locale.FromPOSIX(name); err == nil && !slices.Contains(out, t.String()) {
 			out = append(out, t.String())
 		}
 	}

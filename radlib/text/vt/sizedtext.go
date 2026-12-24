@@ -1,6 +1,9 @@
 package vt
 
 import (
+	"encoding/binary"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
@@ -26,17 +29,22 @@ const (
 	sizedRow   = 1 << 6
 	sizedIndex = 1 << 9
 
-	maxSizedRows = 7    // of a block
-	maxSizedText = 4096 // bytes in one sequence, as the protocol says
+	// sizedPad is the Rune of the cells left at the end of a row when a block
+	// did not fit there and went to the next. Like a spacer they are not
+	// part of the text.
+	sizedPad = sizedFlag | (maxSizedIDs-1)*sizedIndex
+
+	maxSizedIDs  = 1 << 21 // what fits in a Rune
+	maxSizedText = 4096    // bytes in one sequence, as the protocol says
 	// maxSizedBytes bounds the table: the bytes of its texts, and
 	// sizedOverhead for each.
 	maxSizedBytes = 16 << 20
 	sizedOverhead = 128
 )
 
-// maxSized is the most entries of the table, as many as fit in a Rune. A
-// variable so tests can fill the table quickly.
-var maxSized = 1 << 20
+// maxSized is the most entries of the table. There is room for no more than
+// this in maxSizedBytes. A variable so tests can fill the table quickly.
+var maxSized = maxSizedBytes / sizedOverhead
 
 // SizeAlign says where in its block text goes that is smaller than it (see
 // SizedText).
@@ -111,7 +119,7 @@ func (s *Screen) sizedKey(r rune) *sizedKey {
 //
 // Experimental: new in 0.6.
 func (s *Screen) SizedText(c Cell) (SizedText, bool) {
-	if !isSized(c.Rune) {
+	if !isSized(c.Rune) || c.Rune == sizedPad {
 		return SizedText{}, false
 	}
 	k := s.sizedKey(c.Rune)
@@ -135,6 +143,7 @@ func (s *Screen) internSized(k sizedKey) (int, bool) {
 			return 0, false
 		}
 	}
+	k.text = strings.Clone(k.text) // it can be a part of a long one
 	if t.ids == nil {
 		t.ids = map[sizedKey]int{}
 	}
@@ -248,6 +257,11 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 	if part.cols > s.cols || part.rows > s.rows {
 		return
 	}
+	edge := s.edge()
+	if part.cols > edge+1-s.left { // too wide for the margins
+		s.printPlain(text)
+		return
+	}
 	size.text = text
 	id, ok := s.internSized(size)
 	if !ok {
@@ -255,13 +269,15 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		return
 	}
 	c := &s.cur
-	if c.wrapNext && s.autowrap || c.x+part.cols > s.cols && s.autowrap {
+	if c.wrapNext && s.autowrap || c.x+part.cols > edge+1 && s.autowrap {
 		s.wrapLine()
+		edge = s.edge()
 	}
 	c.wrapNext = false
-	c.x = min(c.x, s.cols-part.cols)
+	c.x = min(c.x, edge+1-part.cols)
 	if whole {
 		s.skipSized(part.cols)
+		edge = s.edge()
 	}
 	// Make room for the rows below the cursor's.
 	bot := s.bot
@@ -277,7 +293,7 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		c.y = max(y, 0)
 	}
 	if s.insert && size.scale == 1 {
-		s.openGap(s.buf.lines[c.y], c.x, part.cols)
+		s.openGap(c.x, part.cols)
 	}
 	for j := range part.rows {
 		for i := range part.cols {
@@ -285,19 +301,31 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		}
 	}
 	s.lastRune, s.lastCell = 0, -1
-	s.lastAtEdge = c.x+part.cols >= s.cols
+	s.lastAtEdge = c.x+part.cols > edge
 	if s.lastAtEdge {
-		c.x, c.wrapNext = s.cols-1, s.autowrap
+		c.x, c.wrapNext = edge, s.autowrap
 	} else {
 		c.x += part.cols
 	}
 }
 
-// wrapLine goes to the next row, where the text of this one goes on.
+// wrapLine goes to the next row, where the text of this one goes on. With
+// margins it does not count as going on: see print.
 func (s *Screen) wrapLine() {
-	s.buf.lines[s.cur.y][s.cols-1].Wrapped = true
-	s.cur.x = 0
-	s.index()
+	c := &s.cur
+	line := s.buf.lines[c.y]
+	if !s.margined() && !(c.wrapNext && c.x < s.cols-1) {
+		if rest := line[c.x:]; !c.wrapNext && !slices.ContainsFunc(rest, func(c Cell) bool { return !isFill(c) }) {
+			padSized(rest, rest[0].Style)
+		}
+		line[s.cols-1].Wrapped = true
+	}
+	s.nextLine()
+}
+
+// padSized fills the end of a row that a block did not fit in.
+func padSized(l []Cell, st Style) {
+	fillCells(l, Cell{Rune: sizedPad, Width: 1, Style: Style{BG: st.BG}})
 }
 
 // skipSized moves the cursor on until none of the w cells from there is in
@@ -305,23 +333,23 @@ func (s *Screen) wrapLine() {
 // the first row replaces the block, see setCell.)
 func (s *Screen) skipSized(w int) {
 	for wraps := 0; ; {
-		line := s.buf.lines[s.cur.y]
+		line, end := s.buf.lines[s.cur.y], s.edge()+1
 		x := s.cur.x
-		for x < min(s.cur.x+w, s.cols) && !(isSized(line[x].Rune) && line[x].Rune%sizedIndex >= sizedRow) {
+		for x < min(s.cur.x+w, end) && !(isSized(line[x].Rune) && line[x].Rune%sizedIndex >= sizedRow) {
 			x++
 		}
-		if x == min(s.cur.x+w, s.cols) {
+		if x == min(s.cur.x+w, end) {
 			return
 		}
-		for r := line[x].Rune; x < s.cols && line[x].Rune == r; r++ {
+		for r := line[x].Rune; x < end && line[x].Rune == r; r++ {
 			x++
 		}
-		if x+w <= s.cols {
+		if x+w <= end {
 			s.cur.x = x
 			continue
 		}
 		if !s.autowrap || wraps > s.rows {
-			s.cur.x = max(s.cols-w, 0)
+			s.cur.x = max(end-w, 0)
 			return
 		}
 		wraps++
@@ -331,11 +359,10 @@ func (s *Screen) skipSized(w int) {
 
 // eraseSized blanks the block that the cell at x, y is of, as far as it is
 // on the screen. What is of it in the history stays.
-func (s *Screen) eraseSized(x, y int) { eraseSizedIn(s.buf.lines, x, y, s.sizedKey, s.dirty) }
-
-func eraseSizedIn(lines [][]Cell, x, y int, key func(rune) *sizedKey, dirty []bool) {
+func (s *Screen) eraseSized(x, y int) {
+	lines := s.buf.lines
 	r := lines[y][x].Rune
-	k := key(r)
+	k := s.sizedKey(r)
 	id, col, row := sizedAt(r)
 	for j := range int(k.scale) {
 		y := y - row + j
@@ -346,9 +373,7 @@ func eraseSizedIn(lines [][]Cell, x, y int, key func(rune) *sizedKey, dirty []bo
 		for i := range k.cols() {
 			if x := x - col + i; x >= 0 && x < len(line) && line[x].Rune == sizedRune(id, i, j) {
 				line[x] = blank(line[x].Style)
-				if y < len(dirty) {
-					dirty[y] = true
-				}
+				s.dirty[y] = true
 			}
 		}
 	}
@@ -364,34 +389,47 @@ func (s *Screen) eraseSizedRow(y, a, b int) {
 	}
 }
 
-// moveSized prepares row y for its cells to move, those from column x on to
-// the right by n, or for n < 0 those from x-n on to x. It blanks the blocks
-// that would be cut, and all that have more rows than this one.
-func (s *Screen) moveSized(y, x, n int) {
+// moveSized prepares row y for its cells to move, those from column x to
+// before end to the right by n, or for n < 0 those from x-n on to x. It
+// blanks the blocks that would be cut, and all that have more rows than this
+// one.
+func (s *Screen) moveSized(y, x, n, end int) {
 	line := s.buf.lines[y]
+	s.cutSizedAt(y, x)
+	s.cutSizedAt(y, end)
 	if n < 0 {
 		s.eraseSizedRow(y, x, x-n)
 	} else {
-		s.eraseSizedRow(y, s.cols-n, s.cols)
-		if x > 0 && x < s.cols && isSized(line[x].Rune) && line[x].Rune%sizedRow > 0 {
-			s.eraseSized(x, y)
-		}
+		s.eraseSizedRow(y, end-n, end)
 	}
-	for x := max(x, 0); x < s.cols; x++ {
+	for ; x < end; x++ {
 		if isSized(line[x].Rune) && s.sizedKey(line[x].Rune).scale > 1 {
 			s.eraseSized(x, y)
 		}
 	}
 }
 
-// splitSized blanks the blocks that go on from row y-1 to row y, which are
-// about to move apart, or one of them away.
-func (s *Screen) splitSized(y int) {
+// cutSizedAt blanks the block in row y that goes on from column x-1 to x.
+func (s *Screen) cutSizedAt(y, x int) {
+	if x <= 0 || x >= s.cols {
+		return
+	}
+	line := s.buf.lines[y]
+	if r := line[x].Rune; isSized(r) && r%sizedRow > 0 && line[x-1].Rune == r-1 {
+		s.eraseSized(x, y)
+	}
+}
+
+// splitSized blanks the blocks that go on from row y-1 to row y between
+// columns a and b, inclusive: the rows are about to move apart, or one of
+// them away.
+func (s *Screen) splitSized(y, a, b int) {
 	if y < 0 || y >= s.rows {
 		return
 	}
-	for x, c := range s.buf.lines[y] {
-		if isSized(c.Rune) && c.Rune%sizedIndex >= sizedRow && (y == 0 || s.buf.lines[y-1][x].Rune == c.Rune-sizedRow) {
+	for x := a; x <= b; x++ {
+		r := s.buf.lines[y][x].Rune
+		if isSized(r) && r%sizedIndex >= sizedRow && (y == 0 || s.buf.lines[y-1][x].Rune == r-sizedRow) {
 			s.eraseSized(x, y)
 		}
 	}
@@ -401,7 +439,16 @@ func (s *Screen) splitSized(y int) {
 func (s *Screen) markSized(x, y int, mark rune) {
 	old := s.buf.lines[y][x].Rune
 	k := *s.sizedKey(old)
-	if len(k.text)+utf8.UTFMax > maxSizedText {
+	// As many marks as a cell takes. Each makes a new entry of the table.
+	marks, text := 0, k.text
+	for marks < maxRunes && text != "" {
+		r, n := utf8.DecodeLastRuneInString(text)
+		if !isMark(r) {
+			break
+		}
+		marks, text = marks+1, text[:len(text)-n]
+	}
+	if marks >= maxRunes-1 || len(k.text)+utf8.UTFMax > maxSizedText {
 		return
 	}
 	k.text += string(mark)
@@ -424,7 +471,12 @@ func (s *Screen) markSized(x, y int, mark rune) {
 // --- resizing ----------------------------------------------------------------
 
 // plainCells returns text at the normal size, in the style of c.
+//
+// It is used while rows are laid out again. The tables' ids are not
+// reclaimed meanwhile, as not all rows can be looked at.
 func (s *Screen) plainCells(text string, c Cell) (out []Cell) {
+	defer func(old bool) { s.keepRefs = old }(s.keepRefs)
+	s.keepRefs = true
 	for g := range segment.Graphemes(text) {
 		w := uw.Cluster(g)
 		r, n := decodeText(g)
@@ -452,7 +504,7 @@ func (s *Screen) plainRow(l []Cell) (out []Cell, to []int) {
 	for x := 0; x < len(l); x++ {
 		c := l[x]
 		to[x] = len(out)
-		if !isSized(c.Rune) {
+		if !isSized(c.Rune) || c.Rune == sizedPad {
 			out = append(out, c)
 			continue
 		}
@@ -486,11 +538,24 @@ const (
 	rowsPlain                  // with the text at the normal size, like any other
 )
 
-// planSized returns what to do with the rows that have blocks, n of them in
-// all, for the width cols. Rows with a block of several rows can't be
-// wrapped. They stay as they are if nothing is cut off, and otherwise the
+// plainCol is where column x goes in a row of n cells that plainRow gave
+// with to.
+func plainCol(x int, to []int, n int) int {
+	if x >= 0 && x < len(to) {
+		return to[x]
+	}
+	return x + n - len(to)
+}
+
+// minSizedCols is the least width at which no block of one row has to be cut,
+// so that the history can wait to be laid out (see cold).
+const minSizedCols = 7
+
+// planSized returns what to do with the rows from start to before n that have
+// blocks, for the width cols. row can return nil for one without. Rows with
+// a block of several rows can't be wrapped. They stay as they are if nothing is cut off, and otherwise the
 // text of their blocks becomes normal text, so that none is lost.
-func (s *Screen) planSized(n, cols int, row func(int) []Cell) map[int]sizedRows {
+func (s *Screen) planSized(start, n, cols int, row func(int) []Cell) map[int]sizedRows {
 	plan := map[int]sizedRows{}
 	from, fits := -1, true // the rows that hang together, up to this one
 	end := func(i int) {
@@ -504,7 +569,7 @@ func (s *Screen) planSized(n, cols int, row func(int) []Cell) map[int]sizedRows 
 		}
 		from, fits = -1, true
 	}
-	for i := range n {
+	for i := start; i < n; i++ {
 		l := row(i)
 		tall, below, wide := false, false, false
 		for _, c := range l {
@@ -539,20 +604,29 @@ func (w *reflower) keepRow(l []Cell, pts []*Pos) {
 	if w.row != nil {
 		w.endLine(blank(Style{}))
 	}
-	fill := blank(Style{})
-	if last := l[len(l)-1]; isFill(last) {
+	fill, end := blank(Style{}), len(l)
+	if last := l[end-1]; last.Wrapped {
+		end = textEnd(l)
+	} else if isFill(last) {
 		fill = last
 	}
 	out := w.alloc()
-	n := copy(out, l)
+	n := copy(out, l[:end])
+	if n > 0 {
+		out[n-1].Wrapped = false
+	}
 	fillCells(out[n:], fill)
-	out[n-1].Wrapped, out[w.cols-1].Wrapped = false, false
 	for _, p := range pts {
 		*p = Pos{w.next, min(p.Col, w.cols-1)}
 	}
 	w.next++
 	w.emit(out)
 	w.release(l)
+}
+
+// sizedBelow reports whether a block goes on in row l from the one above.
+func sizedBelow(l []Cell) bool {
+	return slices.ContainsFunc(l, func(c Cell) bool { return isSized(c.Rune) && c.Rune%sizedIndex >= sizedRow })
 }
 
 // sizedBreak returns how many of the n cells of l from pos on go in a row
@@ -569,53 +643,57 @@ func sizedBreak(l []Cell, pos, n int) int {
 	return k
 }
 
-// wholeSized reports whether all cells of the block that the cell at x, y is
-// of are in lines, but for the rows above those.
-func wholeSized(lines [][]Cell, x, y int, k *sizedKey) bool {
-	id, col, row := sizedAt(lines[y][x].Rune)
-	if y-row+int(k.scale) > len(lines) || x-col < 0 || x-col+k.cols() > len(lines[y]) {
-		return false
+// textEnd is how many cells of a row that goes on in the next are text: all
+// but a spacer or the pads at its end.
+func textEnd(l []Cell) int {
+	n := len(l)
+	if isSpacer(l[n-1]) {
+		return n - 1
 	}
-	for j := max(row-y, 0); j < int(k.scale); j++ {
-		for i := range k.cols() {
-			if lines[y-row+j][x-col+i].Rune != sizedRune(id, i, j) {
-				return false
-			}
-		}
+	for n > 0 && l[n-1].Rune == sizedPad {
+		n--
 	}
-	return true
+	return n
 }
 
-// cutSized makes normal text of the blocks of b that do not fit on a screen
-// of cols by rows cells whose first row is from, and of those with cells
-// missing: rows that come back from the history can have been left there
-// alone.
-func (s *Screen) cutSized(b *buffer, from, cols, rows int) {
-	for y, l := range b.lines {
-		for x := range l {
-			c := l[x]
-			if !isSized(c.Rune) {
-				continue
-			}
-			k := s.sizedKey(c.Rune)
-			_, col, row := sizedAt(c.Rune)
-			top, left := y-row, x-col
-			if left+k.cols() <= cols && top >= from && top+int(k.scale) <= from+rows && wholeSized(b.lines, x, y, k) {
-				continue
-			}
-			text := k.text
-			eraseSizedIn(b.lines, x, y, s.sizedKey, nil)
-			if col == 0 && row == 0 {
-				p := s.plainCells(text, c)
-				n := 0 // the block's cells, and what is empty after it
-				for n < min(len(p), len(l)-x) && isFill(l[x+n]) {
-					n++
-				}
-				if n > 0 && n < len(p) && p[n].Width == 0 {
-					n--
-				}
-				copy(l[x:], p[:n])
-			}
+// padBytes is a pad as the history has it: cellOther, its flags, its Rune.
+var padBytes = string(binary.AppendUvarint([]byte{cellOther, 1}, sizedPad))
+
+// pads is how many of the cells of a line that goes on in the next are pads
+// at its end.
+func (cl *cline) pads() int {
+	n := 0
+	if cl.flags&(clineWide|clineWrapped) == clineWide|clineWrapped {
+		d, k := cl.data, len(padBytes)
+		for len(d) > k && d[len(d)-k] == cellOther && d[len(d)-k+2:] == padBytes[2:] {
+			d = d[:len(d)-k]
+			n++
 		}
 	}
+	return n
+}
+
+// sized reports whether the line has cells of blocks.
+func (cl *cline) sized() bool {
+	if cl.flags&clineWide == 0 {
+		return false
+	}
+	found := false
+	cl.eachRef(func(r rune) { found = found || isSized(r) && r != sizedPad }, func(uint16) {})
+	return found
+}
+
+// sizedRun returns how many cells of data there are from the one at i on
+// that are next to each other in a block, and where the next cell is.
+func sizedRun(d string, i int) (n, next int) {
+	for want := rune(-1); i < len(d) && d[i] == cellOther; n++ {
+		v, k := uvarintString(d[i+2:])
+		if r := rune(v); !isSized(r) || want >= 0 && (r != want || r%sizedRow == 0) {
+			break
+		} else {
+			want = r + 1
+		}
+		i += 2 + k
+	}
+	return n, i
 }

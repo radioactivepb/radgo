@@ -135,6 +135,11 @@ on:
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC: govulncheck only
   workflow_dispatch:
+    inputs:
+      race:
+        description: "Also run the two -race jobs"
+        type: boolean
+        default: true
 
 env:
   # Keep in step with the toolchain line in go.mod (radlib-go #27).
@@ -190,7 +195,6 @@ jobs:
     needs: changes
     if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
     runs-on: ubuntu-latest
-    # The 386 tests stop at 20 minutes and the job at 25 (radlib-go #143).
     timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm
@@ -217,6 +221,27 @@ jobs:
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/... ./internal/...
           done
+
+  radlib-386:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
+    runs-on: ubuntu-latest
+    # A job of its own since Dec 24: with the vets of six platforms in front
+    # it took over 25 minutes on a busy host. go test stops a package that
+    # hangs at 20 minutes (radlib-go #143).
+    timeout-minutes: 40
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: environment
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN
       - name: 32-bit glibc (sys/ffi/dynlink's 386 tests need /lib/ld-linux.so.2)
         # libc6:i386 (multiarch) installs /lib/ld-linux.so.2; libc6-i386 does
         # not on every release (Ubuntu 24.04's has only /usr/lib32/ld-linux.so.2).
@@ -235,20 +260,20 @@ jobs:
   radlib-test:
     needs: changes
     # Dispatch only: per-push -race runs on GitHub (see the header).
-    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.radlib == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && needs.changes.outputs.radlib == 'true'
     runs-on: ubuntu-latest
     # With four -race jobs running at once on the runners, one run took 57
     # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
     # #143). The heaviest tests now use smaller inputs under -race
     # (testutil.RaceEnabled). Since Dec 2026 eight runners share the host and
-    # a run took over 25 minutes again, so the job may take 45. go test's
+    # a run took over 45 minutes, so the job may take 75. go test's
     # 20-minute -timeout is per package binary: when one package hangs or is
     # far slower than the rest, it fires first, fails that package and
     # prints every goroutine's stack. When the whole run is uniformly slow
-    # (an overloaded runner host), the 45-minute job kill can fire first
+    # (an overloaded runner host), the 75-minute job kill can fire first
     # instead, with no stacks. These limits assume at most one or two -race
     # jobs on a runner host at a time.
-    timeout-minutes: 45
+    timeout-minutes: 75
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -336,7 +361,7 @@ jobs:
   radui-test:
     needs: changes
     # Dispatch only: per-push -race runs on GitHub (see the header).
-    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.radui == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && needs.changes.outputs.radui == 'true'
     runs-on: ubuntu-latest
     # Same limits as radlib-test (radlib-go #143). go test's 20-minute
     # -timeout is per package binary: when one package hangs or is far
@@ -344,7 +369,7 @@ jobs:
     # every goroutine's stack. When the whole run is uniformly slow (an
     # overloaded runner host), the 45-minute job kill can fire first
     # instead, with no stacks.
-    timeout-minutes: 45
+    timeout-minutes: 75
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:

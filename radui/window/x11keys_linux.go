@@ -195,6 +195,30 @@ func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
 	}
 }
 
+// layout is the KeyLayout of a keycode under state.
+func (k *x11Keymap) layout(kc uint8, state uint16, pressed bool) KeyLayout {
+	pos := KeyUnknown
+	if kc >= 8 {
+		pos = evdevPosition(uint32(kc) - 8)
+	}
+	return layoutOf(pos, k.mods(state), pressed, func(m Mods, others bool) rune {
+		s := state & (3<<13 | k.mode) // the group
+		if others {
+			s |= state & k.level3
+		}
+		if m&ModShift != 0 {
+			s |= x11Shift
+		}
+		if m&ModCapsLock != 0 {
+			s |= x11Lock
+		}
+		if m&ModNumLock != 0 {
+			s |= k.num
+		}
+		return xkb.Rune(k.lookup(kc, s))
+	})
+}
+
 func x11Keypad(s uint32) bool { return s >= 0xff80 && s <= 0xffbd }
 
 // x11KeypadNav reports the keypad's keysyms without Num Lock, KP_Home to

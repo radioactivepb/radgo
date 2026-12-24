@@ -126,10 +126,10 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 // window coordinates, where a widget that is not in w's subtree may
 // draw: the siblings of w and of its ancestors with their subtrees,
 // under the area or over it, and the scroll bars of a ScrollView around
-// w. A widget draws inside its rectangle, an Overflower up to
-// overflowMargin outside it. ok is false when they share so much of the
-// area that a copy saves little, or when an ancestor draws over its
-// children where it alone knows (an OverPainter).
+// w. A widget draws inside its rectangle, but for the lean of a synthetic
+// italic, and an Overflower up to overflowMargin outside it. ok is false
+// when they share so much of the area that a copy saves little, or when an
+// ancestor draws over its children where it alone knows (an OverPainter).
 func strangers(w *Base, a gfx.Rect) (parts region, ok bool) {
 	// Half the area is the limit: past it the view is repainted.
 	limit := area(a) / 2
@@ -155,6 +155,8 @@ func strangers(w *Base, a gfx.Rect) (parts region, ok bool) {
 		own := wr
 		if over {
 			own = reach
+		} else if l, ok := x.(leaner); ok {
+			own = wr.Inset(-l.inkReach())
 		}
 		if !add(own.Intersect(clip)) {
 			return false

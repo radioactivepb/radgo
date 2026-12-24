@@ -247,6 +247,7 @@ func main() {
   - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
+- [type KeyLayout](<#KeyLayout>)
 - [type MenuEvent](<#MenuEvent>)
   - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
@@ -1817,6 +1818,11 @@ type KeyEvent struct {
     Pressed bool // false for a release
     Repeat  bool // a press repeated while the key is held
     Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+    // Layout is what the key means on the active layout beyond Key, for
+    // programs such as terminals. A made-up event may leave it zero.
+    //
+    // Experimental: new in 0.6.
+    Layout KeyLayout
 }
 ```
 
@@ -1828,6 +1834,41 @@ func (e KeyEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="KeyLayout"></a>
+## type KeyLayout
+
+KeyLayout says what a key means on the active keyboard layout, beyond KeyEvent.Key, which has names for the keys of a US keyboard only. Most programs need none of it: text comes as TextEvents, and shortcuts are matched with Shortcut. It is for programs that tell another one about keys, such as terminals.
+
+A character is 0 where the key types none: a navigation or modifier key, a dead key, or a key that types more than one character.
+
+Experimental: new in 0.6.
+
+```go
+type KeyLayout struct {
+    // Position is the key that is in this place on a US keyboard, whatever
+    // the layout: the key right of P is KeyLeftBracket, also where it
+    // types "ü".
+    Position Key
+    // Plain is the character the key types with no modifier held, and
+    // Shifted the one it types with Shift alone. Of the lock keys, Num
+    // Lock counts and Caps Lock does not.
+    Plain, Shifted rune
+    // Typed is, for a press, the character the key types with the
+    // modifiers held now, leaving out those that make it a shortcut (Ctrl,
+    // Alt and Super, unless the layout chooses characters with them, as
+    // AltGr and the Mac's Option do). It is also set when no TextEvent
+    // follows: Alt with the French layout's 0 key gives "à". Dead keys
+    // pressed before play no part. It is 0 for a release.
+    Typed rune
+    // Consumed is, for a press, the modifiers in Mods that the layout used
+    // up for Typed: without one of them the key would type something else.
+    // Shift is consumed with a letter, but not with Home. AltGr, which
+    // Mods has only on Windows (as Ctrl and Alt), is consumed there when
+    // it types a character. It is 0 for a release.
+    Consumed Mods
+}
+```
 
 <a name="MenuEvent"></a>
 ## type MenuEvent

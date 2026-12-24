@@ -88,6 +88,7 @@ func TestFontFaceMatching(t *testing.T) {
 		{name: "unicode-range", css: face("X", mono, "unicode-range:U+41-5A, U+3?") + face("Y", dv), family: "X, Y", text: "Ha1", want: []string{m, d, m}},
 		{name: "later rules win", css: face("X", dv) + face("X", mono, "unicode-range:U+61"), family: "X", text: "Ha", want: []string{d, m}},
 		{name: "a failed face falls back to an earlier one", css: face("X", dv) + face("X", "url(data:,x)"), family: "X", text: "H", want: []string{d}},
+		{name: "many failed faces", css: face("X", dv) + face("X", mono, "unicode-range:U+61") + strings.Repeat(face("X", "url(data:,x)"), 100), family: "X", text: "HaH1a", want: []string{d, m, d, d, m}},
 		{name: "only the best descriptors", css: face("X", dv, "font-weight:400", "unicode-range:U+48") + face("X", mono, "font-weight:700", "unicode-range:U+61") + face("Y", noto),
 			family: "X, Y", attrs: `font-weight="700"`, text: "Aa", want: []string{n, m}},
 		{name: "weight 400 takes 500 first", css: face("X", dv, "font-weight:300") + face("X", mono, "font-weight:500"), family: "X", text: "H", want: []string{m}},
@@ -112,6 +113,37 @@ func TestFontFaceMatching(t *testing.T) {
 		if got := faceNames(t, tc.fonts, tc.css, tc.family, tc.attrs, tc.text); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A character no face of a large group has does not ask each of them
+// (#320): 8 families of 512 faces cost little more than of 1.
+func TestFontFaceManyRanges(t *testing.T) {
+	lookUp := func(faces int) time.Duration {
+		var css strings.Builder
+		req := FontRequest{Weight: 400, Stretch: 100}
+		for f := range 8 {
+			name := fmt.Sprintf("f%d", f)
+			req.Families = append(req.Families, name)
+			css.WriteString(face(name, "url(data:,)", "unicode-range:U+0-10FFFF"))
+			css.WriteString(strings.Repeat(face(name, "url(data:,)", "unicode-range:U+1"), faces-1))
+		}
+		root, err := ParseElement(strings.NewReader(textHead + `<style>` + css.String() + `</style></svg>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), img: &imageBudget{bytes: maxImageBytes}}
+		fr := c.fontRules()
+		start := time.Now()
+		for r := range rune(30_000) {
+			if f, _ := c.listFace(fr, req, 0x4E00+r, 0); f != nil {
+				t.Fatalf("a face for %U", 0x4E00+r)
+			}
+		}
+		return time.Since(start)
+	}
+	if one, many := lookUp(1), lookUp(512); many > 20*one+100*time.Millisecond {
+		t.Errorf("512 faces in a family took %v, 1 took %v", many, one)
 	}
 }
 

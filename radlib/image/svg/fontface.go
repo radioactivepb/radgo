@@ -54,8 +54,46 @@ type cssFamily struct {
 type faceGroup struct {
 	faceDesc
 	faces []*cssFace // in the rules' order
-	all   runeSet    // of all the faces together
+	tree  *faceTree  // of faces, made when first asked for
+	dead  int        // faces that failed to load since tree was made
 	last  int        // the last rule, to settle ties
+}
+
+// faceTree finds the faces of a group that have a character without
+// asking each: a group can have hundreds, and a text many characters.
+type faceTree struct {
+	set            runeSet  // of all the faces below together
+	face           *cssFace // at a leaf
+	earlier, later *faceTree
+}
+
+func newFaceTree(faces []*cssFace) *faceTree {
+	switch len(faces) {
+	case 0:
+		return nil
+	case 1:
+		return &faceTree{set: faces[0].ranges, face: faces[0]}
+	}
+	n := &faceTree{earlier: newFaceTree(faces[:len(faces)/2]), later: newFaceTree(faces[len(faces)/2:])}
+	if a, b := n.earlier.set, n.later.set; a != nil && b != nil {
+		n.set = merged(slices.Concat(a, b))
+	}
+	return n
+}
+
+// find calls try with the faces that have r, those of later rules
+// first, until it returns true, and returns that face's font.
+func (t *faceTree) find(r rune, try func(*cssFace) *sfnt.Font) *sfnt.Font {
+	if t == nil || !t.set.has(r) {
+		return nil
+	}
+	if t.face != nil {
+		return try(t.face)
+	}
+	if f := t.later.find(r, try); f != nil {
+		return f
+	}
+	return t.earlier.find(r, try)
 }
 
 type faceStyle uint8
@@ -182,19 +220,6 @@ func (c *conv) fontRules() *fontRules {
 	if len(fr.families) == 0 {
 		return nil
 	}
-	for _, g := range groups {
-		var all []runeRange
-		for _, f := range g.faces {
-			if f.ranges == nil {
-				all = nil
-				break
-			}
-			all = append(all, f.ranges...)
-		}
-		if all != nil {
-			g.all = merged(all)
-		}
-	}
 	tc := c.textCache()
 	tc.ruleSets++
 	fr.id = tc.ruleSets
@@ -281,28 +306,28 @@ func (c *conv) declaredFace(fr *fontRules, fam *cssFamily, req FontRequest, r ru
 	if r == 0 {
 		want = ' '
 	}
-	if !g.all.has(want) {
-		return nil
+	if g.tree == nil {
+		g.tree = newFaceTree(g.faces)
 	}
-	// Later rules win. Faces that failed to load are not looked at again.
-	failed := false
-	defer func() {
-		if failed {
-			g.faces = slices.DeleteFunc(g.faces, func(f *cssFace) bool { return f.tried && f.font == nil })
-		}
-	}()
-	for _, face := range slices.Backward(g.faces) {
-		if !face.ranges.has(want) {
-			continue
-		}
+	// Later rules win.
+	f := g.tree.find(want, func(face *cssFace) *sfnt.Font {
+		tried := face.tried
 		f := c.loadFace(fr, face)
-		if f == nil {
-			failed = true
-		} else if r == 0 || f.GlyphIndex(r) != 0 {
-			return f
+		if f == nil && !tried {
+			g.dead++
 		}
+		if f == nil || r != 0 && f.GlyphIndex(r) == 0 {
+			return nil
+		}
+		return f
+	})
+	// Faces that failed to load stay in the tree, passed over, until
+	// there are enough of them to be worth making it again without.
+	if g.dead >= 64 {
+		g.faces = slices.DeleteFunc(g.faces, func(f *cssFace) bool { return f.tried && f.font == nil })
+		g.tree, g.dead = nil, 0
 	}
-	return nil
+	return f
 }
 
 // rank says how far a face's descriptors are from a request: stretch,

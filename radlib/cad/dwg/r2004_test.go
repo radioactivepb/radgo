@@ -30,7 +30,7 @@ func TestPinnedR2004(t *testing.T) {
 }
 
 // replace gives the object with handle h of a file of R2004 or later other data.
-func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
+func replace(t testing.TB, b []byte, h uint64, data []byte) []byte {
 	t.Helper()
 	return craft(t, b, map[uint64][]byte{h: data}, 0, 0)
 }
@@ -39,7 +39,7 @@ func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
 // n more entries to the object map, all at the start of the section, and
 // makes the section size bytes long if it is shorter, with zeros that take
 // no pages in the file.
-func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
+func craft(t testing.TB, b []byte, objs map[uint64][]byte, n, size int) []byte {
 	t.Helper()
 	f, err := parseFile(b, readLimits(nil), false)
 	if err != nil {
@@ -131,7 +131,7 @@ func lineFile(t *testing.T) (b []byte, line, layer uint64) {
 }
 
 // lineFileAs is a file with one line on layer L, and their handles.
-func lineFileAs(t *testing.T, ver Version) (b []byte, line, layer uint64) {
+func lineFileAs(t testing.TB, ver Version) (b []byte, line, layer uint64) {
 	t.Helper()
 	b = mustWriteAs(t, &drawing.Drawing{
 		Layers:   []drawing.Layer{{Name: "L"}},

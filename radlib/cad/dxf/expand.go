@@ -693,14 +693,7 @@ func (p *parser) finishExpansion() error {
 	if err := p.endPolyline(); err != nil {
 		return err
 	}
-	layers := make(map[string]*drawing.Layer, len(p.d.Layers))
-	for i := range p.d.Layers {
-		l := &p.d.Layers[i]
-		if n := strings.ToUpper(l.Name); layers[n] == nil {
-			layers[n] = l
-		}
-	}
-	x := expand.Expander{Blocks: p.x.blocks, Layers: layers, Styles: p.x.styles,
+	x := expand.Expander{Blocks: p.x.blocks, Layers: expand.Layers(p.d.Layers), Styles: p.x.styles,
 		MaxEntities: p.o.MaxEntities, MaxVertices: p.budget, LeftOut: &p.leftOut}
 	es, err := x.Run(&p.x.top)
 	switch {

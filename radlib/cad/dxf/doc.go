@@ -29,7 +29,10 @@
 // does not handle binary DXF, polyline HATCH edges other than polyline
 // loops, or the old POLYLINE/VERTEX entities. Entities in a plane tilted
 // from world XY are read as their projection on it (see [Read]), which
-// has not been checked against another reader.
+// has not been checked against another reader. Layers keep their colour,
+// lineweight, linetype and states, but not their plot style, their
+// description or that they are frozen in new viewports. AutoCAD 2004 shows
+// a layer's own lineweight, linetype, true colour and states as set.
 //
 // Write and Read are safe for concurrent use with different arguments.
 package dxf

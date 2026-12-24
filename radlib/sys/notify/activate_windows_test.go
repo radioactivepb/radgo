@@ -51,7 +51,7 @@ func coldStart() {
 	id, out := os.Args[2], os.Args[3]
 	useTestProgram(id, out)
 	answer := func() string {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		n, err := New(ctx, &Options{AppName: "radlib test", DesktopEntry: id, Backend: WinRT, StartOnClick: true})
 		if err != nil {

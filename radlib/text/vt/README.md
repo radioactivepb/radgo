@@ -1520,7 +1520,7 @@ Title returns the window title set by the program.
 func (s *Screen) Trim()
 ```
 
-Trim frees what the screen keeps only to draw its history faster: the decoded lines last shown. A pane out of view has no use for them, and they are decoded again when it is next scrolled back.
+Trim frees what the screen keeps only to draw its history faster: the lines last shown, laid out and decoded. A pane out of view has no use for them, and they are decoded again when it is next scrolled back.
 
 <a name="Screen.UnderlineColor"></a>
 ### func (\*Screen) UnderlineColor

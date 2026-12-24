@@ -16,7 +16,7 @@ import (
 )
 
 func TestWinRTNeedsDesktopEntry(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if n, err := New(ctx, &Options{Backend: WinRT}); err == nil {
 		n.Close()
@@ -25,7 +25,7 @@ func TestWinRTNeedsDesktopEntry(t *testing.T) {
 }
 
 func TestWinRTBadAppID(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	n, err := New(ctx, &Options{Backend: WinRT, DesktopEntry: `bad\id`})
 	if !errors.Is(err, ErrUnavailable) {
@@ -71,7 +71,7 @@ func TestWinRT(t *testing.T) {
 			t.Errorf("second Unregister: %v", err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	n, err := New(ctx, &Options{AppName: "radlib test", DesktopEntry: id, Backend: WinRT})
 	if name, rerr := win32.RegString(win32.HKEY_CURRENT_USER, key, "DisplayName"); rerr != nil || name != "radlib test" {

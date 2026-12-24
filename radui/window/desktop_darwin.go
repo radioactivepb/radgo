@@ -144,7 +144,11 @@ func (b *cocoaBackend) runModal(run func()) {
 	b.menus.setModal(true)
 	b.commitSize()
 	key := b.nsapp.Send("keyWindow")
+	// Nor does the app hear of a drag until then: it takes none.
+	setDropReplies(dragOpNone)
 	run()
+	setDropReplies(dragOpCopy)
+	b.dnd.asked = b.dnd.win != nil // settleDrop goes by the app's answer again
 	b.menus.setModal(false)
 	b.keyBack(key)
 	// The panel's loop took the releases of the keys and buttons that

@@ -24,6 +24,7 @@ const springDelay = 700 * time.Millisecond
 type listDnd struct {
 	pressX   float64 // where the press was, x
 	outRows  []int   // the rows of the drag this list started, while it runs
+	outDrag  *Drag   // the drag of outRows
 	show     bool    // a drop indicator is shown
 	at       DropAt  // where
 	indent   float64 // the gap line's indent (a Tree's depth)
@@ -44,39 +45,58 @@ func (l *List) beginDragOut(pos gfx.Point) bool {
 	}
 	if !l.selected[l.pressRow] {
 		l.pick(l.pressRow, 0, false)
+		if l.pressRow < 0 {
+			return true // OnSelect changed the rows: no drag (#324)
+		}
 	}
 	rows := l.moved(l.pressRow)
+	// What the drag takes is read before OnDragStart, which may change
+	// the rows too; outRows follows them (#324).
+	var items any = rows
+	if l.dragItemsHook != nil {
+		items = l.dragItemsHook(rows)
+	}
+	label, count := l.dragLabel(rows[0]), len(rows)
+	oldRows, oldDrag := l.dnd.outRows, l.dnd.outDrag
+	l.dnd.outRows = rows
 	d := l.OnDragStart(rows)
+	now := l.dnd.outRows
+	if len(now) != len(rows) || len(now) > 0 && &now[0] != &rows[0] {
+		// The rows changed: an earlier drag's no longer name its
+		// items, so it no longer reorders.
+		oldRows = nil
+	}
+	rows, l.dnd.outRows = now, oldRows
 	r := l.Root()
 	if d == nil || r == nil {
-		return false
+		return l.pressRow < 0 // nothing left to reorder
 	}
 	if d.Source == nil {
 		d.Source = l.self
 	}
 	if d.Items == nil {
-		d.Items = rows
-		if l.dragItemsHook != nil {
-			d.Items = l.dragItemsHook(rows)
-		}
+		d.Items = items
 	}
 	if d.Count == 0 {
-		d.Count = len(rows)
+		d.Count = count
 	}
 	if d.Label == "" {
-		d.Label = l.dragLabel(rows[0])
+		d.Label = label
 	}
-	l.dnd.outRows = rows
+	l.dnd.outRows, l.dnd.outDrag = rows, d
 	end := d.endHook
 	d.endHook = func() {
-		l.dnd.outRows = nil
+		// Not the rows of the drag that BeginDrag ends this one for.
+		if l.dnd.outDrag == d {
+			l.dnd.outRows, l.dnd.outDrag = nil, nil
+		}
 		if end != nil {
 			end()
 		}
 	}
 	if !r.BeginDrag(d) {
-		l.dnd.outRows = nil
-		return false
+		l.dnd.outRows, l.dnd.outDrag = oldRows, oldDrag
+		return l.pressRow < 0
 	}
 	return true
 }
@@ -187,7 +207,7 @@ func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction) {
 	if reorder {
 		rows := l.dnd.outRows
 		l.dnd.outRows = nil
-		l.move(rows, at.Index)
+		l.move(rows, min(at.Index, l.count)) // OnDragOver may remove rows
 		return
 	}
 	if l.OnDrop != nil {

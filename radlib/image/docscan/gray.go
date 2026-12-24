@@ -167,18 +167,20 @@ func downscale(g *image.Gray, f int) *image.Gray {
 	w, h := g.Rect.Dx(), g.Rect.Dy()
 	nw, nh := max(1, w/f), max(1, h/f)
 	out := image.NewGray(image.Rect(0, 0, nw, nh))
-	for y := 0; y < nh; y++ {
-		for x := 0; x < nw; x++ {
-			sum, n := 0, 0
-			for yy := y * f; yy < min(h, (y+1)*f); yy++ {
-				row := g.Pix[yy*g.Stride:]
-				for xx := x * f; xx < min(w, (x+1)*f); xx++ {
-					sum += int(row[xx])
-					n++
+	parallelRows(nh, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			for x := 0; x < nw; x++ {
+				sum, n := 0, 0
+				for yy := y * f; yy < min(h, (y+1)*f); yy++ {
+					row := g.Pix[yy*g.Stride:]
+					for xx := x * f; xx < min(w, (x+1)*f); xx++ {
+						sum += int(row[xx])
+						n++
+					}
 				}
+				out.Pix[y*nw+x] = uint8(sum / n)
 			}
-			out.Pix[y*nw+x] = uint8(sum / n)
 		}
-	}
+	})
 	return out
 }

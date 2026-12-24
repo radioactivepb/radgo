@@ -8,6 +8,7 @@ package a11y
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,13 @@ import (
 // compares bytes and counts characters only up to the change, so a big
 // text costs no copies.
 func textChange(ov, nv string) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+}
+
+// commonEnds returns the bytes ov and nv have in common at their start
+// and, after that, at their end, both in whole characters.
+func commonEnds(ov, nv string) (p, s int) {
 	// Each end is moved to a byte that starts a character in both
 	// texts. Any byte that is not a continuation byte does, whatever
 	// comes before it (also in invalid UTF-8), so the shared prefix and
@@ -29,7 +37,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	// Compare blocks first (string comparison is vectorised), then
 	// bytes: a keystroke in a 10 MB text compares 10 MB.
 	const block = 4096
-	p := 0
 	for p+block <= len(ov) && p+block <= len(nv) && ov[p:p+block] == nv[p:p+block] {
 		p += block
 	}
@@ -39,7 +46,6 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for p > 0 && (p < len(ov) && !utf8.RuneStart(ov[p]) || p < len(nv) && !utf8.RuneStart(nv[p])) {
 		p--
 	}
-	s := 0
 	for s+block <= len(ov)-p && s+block <= len(nv)-p && ov[len(ov)-s-block:len(ov)-s] == nv[len(nv)-s-block:len(nv)-s] {
 		s += block
 	}
@@ -49,34 +55,194 @@ func textChange(ov, nv string) (at int, del, ins string) {
 	for s > 0 && !utf8.RuneStart(ov[len(ov)-s]) {
 		s--
 	}
-	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+	return p, s
+}
+
+// terminalChange is textChange for a terminal whose carets are at the
+// bytes oc and nc. When the change is output, it reaches up to the
+// caret, although the line break before it, or the prompt, was there
+// before: Orca speaks output that no key press led to only if the caret
+// is right at its end (radgo #259).
+//
+// Other changes can look alike, and Orca would read too much of them: in
+// a menu whose marker moves down, the row left too. So a line written
+// over and then ended is not taken for output.
+func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
+	p, s := commonEnds(ov, nv)
+	oc, nc = charStart(ov, oc), charStart(nv, nc)
+	del, ins = ov[p:len(ov)-s], nv[p:len(nv)-s]
+	if end := len(nv) - s; p < end && end < nc &&
+		// No more than empty rows and the prompt, of one or two rows.
+		strings.Count(strings.TrimLeft(nv[end:nc], " \n"), "\n") <= 1 &&
+		(addsRows(del, ins) && strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") ||
+			screenReplaced(ov, nv, oc, nc)) {
+		s = len(nv) - nc
+		del, ins = ov[p:len(ov)-s], nv[p:nc]
+	}
+	// Output written over a row that happens to start the same is told of
+	// from the row's start: "2987" over "24", or the prompt that clear
+	// leaves where another was. A change above the caret is not read.
+	if len(nv)-s >= nc && strings.Trim(del, " \n") != "" && rowsAbove(ov, oc) != rowsAbove(nv, nc) {
+		p = strings.LastIndexByte(ov[:p], '\n') + 1
+		del, ins = ov[p:len(ov)-s], nv[p:len(nv)-s]
+	}
+	return utf8.RuneCountInString(ov[:p]), del, ins
+}
+
+// clearedAbove reports whether the rows above the caret's went away with
+// nothing written, as by Ctrl+L: what is left of the text, ov, and nv
+// differ only in empty rows below the caret, the byte nc of nv. Told as
+// a scroll, Orca would hear of the empty rows alone. The caret's row is
+// told of anew instead, so that Orca reads the prompt and what is typed
+// (radgo #275).
+func clearedAbove(ov, nv string, nc int) bool {
+	nc = charStart(nv, nc)
+	return ov != nv && strings.Trim(nv[nc:], " \n") == "" && rowsAbove(nv, nc) == "" &&
+		strings.HasPrefix(ov, nv[:nc]) && strings.Trim(ov[nc:], " \n") == ""
+}
+
+// cutAtCaret drops the empty rows below the caret, a character offset,
+// from the text ins that a terminal inserted at character at. Orca wants
+// the caret at the end of what it reads, and with an event of their own
+// for the empty rows it reads the caret's row again: after Ctrl+L the
+// prompt twice. No event tells of them then; clients that ask for the
+// text find them.
+func cutAtCaret(ins string, at, caret int) string {
+	if caret > at {
+		if i := bytesAt(ins, caret-at); strings.Trim(ins[i:], " \n") == "" {
+			return ins[:i]
+		}
+	}
+	return ins
+}
+
+// isOutput reports whether a terminal's change from o to n is output, as
+// far as the text says: it changes the rows above the caret's, by adding
+// some or by scrolling. Typing changes the caret's row, and may change
+// rows below it, such as the ruler of an editor.
+func isOutput(o, n *Text) bool {
+	return o.Value != n.Value &&
+		rowsAbove(o.Value, charStart(o.Value, o.Caret)) != rowsAbove(n.Value, charStart(n.Value, n.Caret))
+}
+
+// rowsAbove returns the rows of s above the one with byte c.
+func rowsAbove(s string, c int) string { return s[:strings.LastIndexByte(s[:c], '\n')+1] }
+
+// losesOutput reports whether text that is in cur but not in told, the
+// text last told of, is scrolled or wiped away when cur becomes next.
+func losesOutput(told, cur, next string) bool {
+	if cur == next {
+		return false
+	}
+	start, _ := commonEnds(told[len(scrolledOff(told, cur)):], cur)
+	if gone := scrolledOff(cur, next); gone != "" {
+		return len(gone) > start
+	}
+	same, _ := commonEnds(cur, next)
+	return same < start
+}
+
+// addsRows reports whether ins has more rows than del, not counting
+// empty rows at their ends, or replaces only blanks.
+func addsRows(del, ins string) bool {
+	rows := func(s string) int { return strings.Count(strings.TrimRight(s, "\n"), "\n") }
+	return strings.Trim(del, " \n") == "" || rows(ins) > rows(del)
+}
+
+// screenReplaced reports whether so much output came at once that no row
+// is left where it was: the caret is on an empty row in both texts, with
+// nothing below it.
+func screenReplaced(ov, nv string, oc, nc int) bool {
+	empty := func(s string, c int) bool {
+		return c > 0 && s[c-1] == '\n' && strings.Trim(s[c:], " \n") == ""
+	}
+	if !empty(ov, oc) || !empty(nv, nc) {
+		return false
+	}
+	for ov, nv = ov[:oc], nv[:nc]; ov != "" && nv != ""; {
+		var o, n string
+		o, ov, _ = strings.Cut(ov, "\n")
+		n, nv, _ = strings.Cut(nv, "\n")
+		if o == n && o != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // scrolledOff returns the lines, with their breaks, that went off the
 // top of a terminal's text when ov became nv, or "" when saying so would
-// not make the change shorter. The rest of the change is
-// textChange(ov[len(gone):], nv): for output on a full screen only the
-// new lines, not the whole screen again (radgo #250; from RadTerm).
+// not make the change shorter. The rest of the change is that from
+// ov[len(gone):] to nv: for output on a full screen only the new lines,
+// not the whole screen again (radgo #250; from RadTerm).
 func scrolledOff(ov, nv string) (gone string) {
-	size := func(ov string) int {
-		_, del, ins := textChange(ov, nv)
-		return len(del) + len(ins)
-	}
-	plain := size(ov)
+	plain := changeSize(ov, nv)
 	// At least the first line goes, so a typed letter ends here and a
 	// long scrollback is not split into lines.
 	if plain <= strings.IndexByte(ov, '\n')+1 {
 		return ""
 	}
+	ol := strings.Split(strings.TrimRight(ov, " \n"), "\n")
+	nl := strings.Split(nv, "\n")
+	// What lines up as a scroll may be another change, as a prompt is
+	// often the start of an earlier line: only a shorter change counts.
+	for _, rows := range []int{scrolledRows(ol, nl), scrolledAbove(ol, nl)} {
+		n := rows // each line with its break
+		for _, l := range ol[:rows] {
+			n += len(l)
+		}
+		if rows > 0 && n+changeSize(ov[n:], nv) < plain {
+			return ov[:n]
+		}
+	}
+	return ""
+}
+
+// changeSize is how many bytes the change from ov to nv deletes and
+// inserts.
+func changeSize(ov, nv string) int {
+	p, s := commonEnds(ov, nv)
+	return len(ov) + len(nv) - 2*(p+s)
+}
+
+// scrolledAbove returns how many rows went off the top of a screen whose
+// last rows stay where they are, such as the status and command rows of
+// an editor (radgo #257), or 0. It is the fewest rows without which the
+// most rows from the top are those of nl.
+func scrolledAbove(ol, nl []string) int {
+	// eq[i] is how many rows of all[i:] start all (the Z algorithm, which
+	// takes linear time).
+	all := append(slices.Clone(nl[:min(len(nl), len(ol))]), ol...)
+	eq := make([]int, len(all))
+	n, best := 0, 0
+	first := len(all) - len(ol)
+	for i, l, r := 1, 0, 0; i < len(all); i++ {
+		if i < r {
+			eq[i] = min(r-i, eq[i-l])
+		}
+		for i+eq[i] < len(all) && all[eq[i]] == all[i+eq[i]] {
+			eq[i]++
+		}
+		if i+eq[i] > r {
+			l, r = i, i+eq[i]
+		}
+		if k := min(eq[i], first); i > first && k > best {
+			n, best = i-first, k
+		}
+	}
+	return n
+}
+
+// scrolledRows returns how many of the rows ol went off the top when all
+// that is left of them, but for the last, starts nl; 0 for none.
+func scrolledRows(ol, nl []string) int {
 	// The last row with text may have been typed on, and the empty rows
 	// below it filled. It can also have lost blanks, which an app may
 	// keep only before the cursor.
-	ol := strings.Split(strings.TrimRight(ov, " \n"), "\n")
-	nl := strings.Split(nv, "\n")
 	m := len(ol) - 1
 	last := ol[m]
 	if m == 0 {
-		return ""
+		return 0
 	}
 	for len(nl) <= m {
 		nl = append(nl, "") // an app may leave out empty rows at the end
@@ -86,8 +252,8 @@ func scrolledOff(ov, nv string) (gone string) {
 	// lines above it decide: a pager's prompt, a status line or a
 	// progress line is replaced, not typed on. This is
 	// Knuth-Morris-Pratt, as comparing at every offset takes quadratic
-	// time on many equal lines. border[i] is the length of the longest proper prefix of
-	// nl[:i+1] that also ends it.
+	// time on many equal lines. border[i] is the length of the longest
+	// proper prefix of nl[:i+1] that also ends it.
 	border := make([]int, m)
 	for i, k := 1, 0; i < m; i++ {
 		for k > 0 && nl[i] != nl[k] {
@@ -116,18 +282,9 @@ func scrolledOff(ov, nv string) (gone string) {
 		k = border[k-1]
 	}
 	if k == 0 && !strings.HasPrefix(nl[0], last) {
-		return "" // nothing lines up
+		return 0 // nothing lines up
 	}
-	n := m - k // each line with its break
-	for _, l := range ol[:m-k] {
-		n += len(l)
-	}
-	// A prompt is often the start of an earlier line, so what lines up as
-	// a scroll may be another change: take the shorter one.
-	if n+size(ov[n:]) >= plain {
-		return ""
-	}
-	return ov[:n]
+	return m - k
 }
 
 // runes converts a byte offset in s to a character offset.

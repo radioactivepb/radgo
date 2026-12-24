@@ -12,7 +12,7 @@ Coordinates are in font units (see UnitsPerEm) with y pointing up, as in the fon
 
 ### Variable fonts
 
-Axes reads a variable font's fvar axes, NamedInstances its named styles (such as "Bold", with the axis values to draw them at), and Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At an instance, TrueType outlines have the gvar deltas applied (with interpolation of untouched points, and the phantom points that place the glyph) and CFF2 outlines are blended; advances have the HVAR deltas (or, for TrueType without HVAR, come from the phantom points); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference (no test font has them): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read those), vertical metrics (VVAR), and Subset, which always writes the default instance. A font with more than 64 axes is treated as not variable.
+Axes reads a variable font's fvar axes, NamedInstances its named styles (such as "Bold", with the axis values to draw them at), and Instance returns the font at chosen axis values, normalized through avar (versions 1 and 2). At an instance, TrueType outlines have the gvar deltas applied (with interpolation of untouched points, and the phantom points that place the glyph) and CFF2 outlines are blended; advances have the HVAR deltas (or, for TrueType without HVAR, come from the phantom points); Metrics has the MVAR deltas and Style the wght, ital and slnt values. The coordinates, TrueType outlines, advances and x\-height are checked against HarfBuzz 15 on two OFL test fonts. Not yet checked against a reference (no test font has them): HVAR left side bearing maps, the MVAR ascender, descender, line gap and cap height records, and the slnt and ital axes in Style. Not covered: variations of Kern and of the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read those), vertical metrics (VVAR), and Subset, which always writes the default instance: SubsetInstance writes f's own, for a font with TrueType outlines. A font with more than 64 axes is treated as not variable.
 
 ### Status
 
@@ -94,6 +94,7 @@ true 1401 true
   - [func (f \*Font) NumGlyphs() int](<#Font.NumGlyphs>)
   - [func (f \*Font) Style() Style](<#Font.Style>)
   - [func (f \*Font) Subset(glyphs []GlyphID) ([]byte, error)](<#Font.Subset>)
+  - [func (f \*Font) SubsetInstance(order []GlyphID) ([]byte, error)](<#Font.SubsetInstance>)
   - [func (f \*Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error)](<#Font.SubsetRenumbered>)
   - [func (f \*Font) Table(t string) []byte](<#Font.Table>)
   - [func (f \*Font) UnitsPerEm() int](<#Font.UnitsPerEm>)
@@ -156,7 +157,7 @@ type Axis struct {
     Default float64 // the value the font draws at unless Instance says otherwise
     Max     float64 // largest value
     Hidden  bool    // the font asks applications not to offer the axis in menus
-    Name    string  // the axis's name from the name table, "" when absent
+    Name    string  // the axis's name from the name table, "" when absent; cut to 256 characters
 }
 ```
 
@@ -536,6 +537,19 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error)
 Subset returns a font file holding only what is needed to draw the given glyphs, for embedding in documents such as PDF. Glyph IDs do not change: the other glyphs are kept as empty outlines, so text encoded with the original glyph IDs still works. Glyph 0 (.notdef), the components of composite glyphs and the base and accent glyphs of CFF seac glyphs are always kept. A CFF2 font cannot be subset yet: Subset and SubsetRenumbered return an error wrapping ErrUnsupported.
 
 The result keeps the tables that rendering needs (outlines, metrics and hinting programs, plus OS/2, post and name) and drops character maps, layout features, kerning and variations; a variable font becomes its default instance, also when f is another instance (see Instance).
+
+<a name="Font.SubsetInstance"></a>
+### func (\*Font) SubsetInstance
+
+```go
+func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error)
+```
+
+SubsetInstance is SubsetRenumbered for the instance f of a variable font (see Instance): the result is a static TrueType font whose glyph i draws order[i] as f does, with f's advance. Composite glyphs are written as plain outlines, so no glyphs are appended, and the hinting programs are left out. A glyph that cannot be read draws nothing. The result has no name table (San Francisco's has 50 kB), and OS/2 and hhea stay the default instance's.
+
+It returns an error wrapping ErrUnsupported for a font without TrueType outlines.
+
+Experimental: new in 0.5.
 
 <a name="Font.SubsetRenumbered"></a>
 ### func (\*Font) SubsetRenumbered

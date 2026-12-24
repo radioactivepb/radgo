@@ -278,16 +278,23 @@ func (r *Root) Step(ev window.Event) error {
 			return nil // another window's
 		}
 		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
-			if r.OnClose == nil || r.OnClose() {
-				r.closeHost()
-			} else {
-				r.closeRefused()
+			if !r.holdsInput(ev) {
+				r.closeAsked()
 			}
 			return nil
 		}
 	}
 	r.Handle(ev)
 	return nil
+}
+
+// closeAsked carries out the user's wish to close r's window.
+func (r *Root) closeAsked() {
+	if r.OnClose == nil || r.OnClose() {
+		r.closeHost()
+	} else {
+		r.closeRefused()
+	}
 }
 
 // A window is a full host.

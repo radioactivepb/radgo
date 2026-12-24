@@ -231,6 +231,8 @@ type CodeEditor struct {
 	preeditCursor int
 	held          string
 
+	sets uint64 // counts SetText's calls: a paste on its way is for the text it was asked for
+
 	blinkOn   bool
 	blinkStop func()
 	dragUnit  int
@@ -354,6 +356,7 @@ func (c *CodeEditor) Text() string { return c.slice(0, c.buf.Len()) }
 // top and clears the undo history. OnChange is called.
 func (c *CodeEditor) SetText(s string) {
 	c.preedit, c.held = "", ""
+	c.sets++
 	c.maxCols = 0 // flush measures the new text
 	c.CloseCompletions()
 	c.compAsk.reset = true // an answer to an earlier ask is for other text
@@ -485,12 +488,39 @@ func (c *CodeEditor) Copy() {
 	}
 }
 
-// Paste inserts the clipboard's text at the caret, as Ctrl+V does.
+// Paste inserts the clipboard's text at the caret, as Ctrl+V does. On
+// Linux, text that another program copied goes in after Paste returned,
+// when that program has sent it.
 func (c *CodeEditor) Paste() {
-	if r := c.root; r != nil && !c.readOnly {
-		c.paste(r.Clipboard())
+	if c.root != nil && !c.readOnly {
+		c.askPaste(false)
 		c.sync(true)
 	}
+}
+
+// askPaste pastes the clipboard's text, or the primary selection's, once
+// it is there (Root.paste).
+func (c *CodeEditor) askPaste(primary bool) {
+	if c.root == nil || c.readOnly {
+		return
+	}
+	sets := c.sets
+	c.root.paste(&pasteWait{
+		w: &c.Base, primary: primary,
+		apply: func(e window.ClipboardEvent) []string {
+			c.paste(string(e.Data))
+			return nil
+		},
+		late: func(paste func()) { // as Event does
+			c.flush()
+			paste()
+			c.hasPrefer = false
+			c.sync(true)
+			c.selMoved()
+			c.checkCompletions()
+		},
+		still: func() bool { return !c.readOnly && c.sets == sets },
+	})
 }
 
 // SetStyler sets the styler that colours the text, or nil for plain
@@ -1936,9 +1966,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 	case e.Key == window.KeyX && m == ModCommand:
 		c.Cut()
 	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
-		if c.root != nil {
-			c.paste(c.root.Clipboard())
-		}
+		c.askPaste(false)
 	case e.Key == window.KeyZ && m == ModCommand:
 		c.undo(shift)
 	case e.Key == window.KeyY && m == ModCommand && !macKeys:
@@ -2043,7 +2071,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 	case PointerUp:
 		if e.Button == window.ButtonMiddle && c.root != nil && !c.readOnly {
 			c.move(at(), false)
-			c.paste(c.root.PrimarySelection())
+			c.askPaste(true)
 		}
 		c.dragUnit = 0
 		c.publishPrimary()

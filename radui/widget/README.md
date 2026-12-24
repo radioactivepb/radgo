@@ -6667,7 +6667,7 @@ Paint draws the CodeEditor (Widget).
 func (c *CodeEditor) Paste()
 ```
 
-Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="CodeEditor.ReadOnly"></a>
 ### func (\*CodeEditor) ReadOnly
@@ -15473,7 +15473,7 @@ ParagraphFormat returns the format of the caret's paragraph.
 func (e *RichEditor) Paste()
 ```
 
-Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text.
+Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text. On Linux, what another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="RichEditor.PasteText"></a>
 ### func (\*RichEditor) PasteText
@@ -15482,7 +15482,7 @@ Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown
 func (e *RichEditor) PasteText()
 ```
 
-PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does.
+PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does. It goes in when Paste's would.
 
 <a name="RichEditor.PlainText"></a>
 ### func (\*RichEditor) PlainText
@@ -16425,6 +16425,8 @@ func (r *Root) Handle(ev window.Event)
 Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event.
 
 If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, or a Focus or SetFocus call from a handler), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
+
+While a text widget's paste is on its way from another program (Linux), input waits for it, at most 2 seconds: Handle returns at once and the widgets get it after the paste.
 
 <a name="Root.HandleAccess"></a>
 ### func (\*Root) HandleAccess
@@ -21745,7 +21747,7 @@ Paint draws the TextArea (Widget).
 func (a *TextArea) Paste()
 ```
 
-Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="TextArea.ReadOnly"></a>
 ### func (\*TextArea) ReadOnly

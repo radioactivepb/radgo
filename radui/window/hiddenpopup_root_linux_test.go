@@ -44,3 +44,22 @@ func TestHideWithMenuOpen(t *testing.T) {
 		}
 	}
 }
+
+// A menu opened in the same turn as Show gets its popup once the window has
+// a frame again (#353). The fake compositor ends the connection, as Mutter
+// does, over one that comes before.
+func TestMenuRightAfterShow(t *testing.T) {
+	x, r, b, step := renderRoot(t)
+	x.Window().Hide()
+	x.Window().Show()
+	menu := widget.NewLabel("menu")
+	r.Push(&widget.Layer{Widget: menu, Owner: b})
+	step()
+	step()
+	if err := x.Window().App().Err(); err != nil {
+		t.Fatal(err)
+	}
+	if x.Popups() != 1 || menu.WindowRect().X == 0 {
+		t.Errorf("%d popups, the menu at %v", x.Popups(), menu.WindowRect())
+	}
+}

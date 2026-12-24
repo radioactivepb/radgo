@@ -55,8 +55,8 @@ func (e *Element) Name() string { e.h.tb.Helper(); return e.node().Name }
 // a tooltip.
 func (e *Element) Description() string { e.h.tb.Helper(); return e.node().Description }
 
-// Text returns the node's text: an editable field's contents, or for
-// other nodes their name (a label's text). A password field's contents
+// Text returns the node's text: an editable field's contents, a
+// paragraph's text, or for other nodes their name. A password field's contents
 // are never exposed, so its Text is "".
 func (e *Element) Text() string {
 	e.h.tb.Helper()
@@ -70,25 +70,25 @@ func (e *Element) Text() string {
 	return n.Name
 }
 
-// Selection returns the selected byte range of an editable field's
-// text, start and end equal when nothing is selected (the caret), and
-// fails the test for a node with no editable text.
+// Selection returns the selected byte range of a node's text,
+// such as an editable field's or a RichText's, start and end equal when nothing is selected (the caret), and
+// fails the test for a node with no text to select in.
 func (e *Element) Selection() (start, end int) {
 	e.h.tb.Helper()
 	n := e.node()
 	if n.Text == nil {
-		e.h.tb.Fatalf("widgettest: node %q has no editable text", n.Name)
+		e.h.tb.Fatalf("widgettest: node %q has no text to select in", n.Name)
 	}
 	return n.Text.SelStart, n.Text.SelEnd
 }
 
-// Caret returns the caret's byte offset in an editable field's text,
-// and fails the test for a node with no editable text.
+// Caret returns the caret's byte offset in a node's text, such as an
+// editable field's, and fails the test for a node with no text to select in.
 func (e *Element) Caret() int {
 	e.h.tb.Helper()
 	n := e.node()
 	if n.Text == nil {
-		e.h.tb.Fatalf("widgettest: node %q has no editable text", n.Name)
+		e.h.tb.Fatalf("widgettest: node %q has no text to select in", n.Name)
 	}
 	return n.Text.Caret
 }

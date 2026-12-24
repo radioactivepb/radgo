@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	slashpath "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -577,7 +578,10 @@ type ArchiveOptions struct {
 	// run.
 	Version string
 	// Files are added next to the binary (README, LICENSE), relative to
-	// the project root; they are inputs of the step. In the archive the
+	// the project root; they are inputs of the step. A folder is added
+	// under its name with every file in it (not .git or the build's
+	// output and cache folders, nor links to folders). Run fails if two
+	// different files would have one name in the archive. In the archive the
 	// binary always has mode 0755; a file here has 0755 if it is
 	// executable on disk or starts with "#!" (a script), and 0644
 	// otherwise, so archives built on Windows, which has no executable
@@ -594,7 +598,9 @@ type ArchiveOptions struct {
 // Archive adds a step that writes one archive per target of exe:
 // OutDir/NAME-VERSION-OS-ARCH.zip for Windows, .tar.gz otherwise, each
 // holding a folder of the same name with the binary and Files. The step
-// depends on exe and is cacheable. It panics like [Builder.Step].
+// depends on exe and is cacheable. If another Archive step writes the same
+// file, [Builder.Run] fails when the later one is to run. It panics like
+// [Builder.Step].
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 	o := ArchiveOptions{}
 	if opt != nil {
@@ -605,7 +611,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 	o.Programs = programSteps(o.Programs)
 	var taken []string
 	for _, f := range o.Files {
-		taken = append(taken, filepath.Base(f))
+		taken = append(taken, filepath.Base(b.abs(f, ".")))
 	}
 	checkPrograms("Archive", exe, o.Programs, taken...)
 	for _, t := range info.targets {
@@ -627,26 +633,96 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 			mtime = b.SourceDate()
 		}
 		return forTargets(info.targets, func(t Target) error {
-			files := append([]string{exe.Binary(t)}, binaries("Archive", o.Programs, t)...)
-			nexec := len(files)
-			for _, f := range o.Files {
-				files = append(files, r.Path(f))
+			progs := append([]string{exe.Binary(t)}, binaries("Archive", o.Programs, t)...)
+			files, err := b.archiveFiles(progs, o.Files)
+			if err != nil {
+				return err
 			}
-			return writeArchive(path(t), base(t), files, nexec, mtime)
+			return writeArchive(path(t), base(t), files, len(progs), mtime)
 		})
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(o)).Inputs(o.Files...)
 	s.invalid = checkVersion(o.Version)
 	for _, t := range info.targets {
+		s.claim(path(t), "give one of them another Version or program name")
 		s.Outputs(path(t))
 	}
 	return s
 }
 
-// writeArchive writes files (flat, by base name) under folder into a
+// archiveFile is one file of an archive: its slash-separated name below
+// the archive's folder, and where it is read from.
+type archiveFile struct{ name, path string }
+
+// flatFiles names each path by its base name.
+func flatFiles(paths []string) []archiveFile {
+	out := make([]archiveFile, len(paths))
+	for i, p := range paths {
+		out[i] = archiveFile{filepath.Base(p), p}
+	}
+	return out
+}
+
+// archiveFiles lists what an archive holds: the programs first, then
+// extra, in which a folder brings every file in it under the folder's
+// name. A file listed twice is taken once.
+func (b *Builder) archiveFiles(programs, extra []string) ([]archiveFile, error) {
+	out := flatFiles(programs)
+	from := map[string]string{}
+	for _, f := range out {
+		from[f.name] = f.path
+	}
+	add := func(name, p string) error {
+		if other, ok := from[name]; ok {
+			if other == p {
+				return nil
+			}
+			return fmt.Errorf("archive: %s and %s would both be %s", other, p, name)
+		}
+		from[name] = p
+		out = append(out, archiveFile{name, p})
+		return nil
+	}
+	for _, f := range extra {
+		src := b.abs(f, ".")
+		fi, err := os.Stat(src)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.IsDir() {
+			if err := add(filepath.Base(src), src); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		found, err := b.expandPaths([]string{src})
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range found {
+			rel, err := filepath.Rel(src, p)
+			if err != nil {
+				return nil, err
+			}
+			if err := add(slashpath.Join(filepath.Base(src), filepath.ToSlash(rel)), p); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, f := range out {
+		for d := slashpath.Dir(f.name); d != "."; d = slashpath.Dir(d) {
+			if other, ok := from[d]; ok {
+				return nil, fmt.Errorf("archive: %s is a file (%s) and a folder (of %s)", d, other, f.path)
+			}
+		}
+	}
+	return out, nil
+}
+
+// writeArchive writes files under folder into a
 // zip or tar.gz at out, chosen by its extension. The first nexec files are
 // programs; see archiveMode for the modes.
-func writeArchive(out, folder string, files []string, nexec int, mtime time.Time) error {
+func writeArchive(out, folder string, files []archiveFile, nexec int, mtime time.Time) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err
 	}
@@ -699,7 +775,8 @@ func writeArchive(out, folder string, files []string, nexec int, mtime time.Time
 		}
 		finish = func() error { return errors.Join(tw.Close(), gz.Close()) }
 	}
-	for i, p := range files {
+	for i, file := range files {
+		p := file.path
 		if err := func() error {
 			in, err := os.Open(p)
 			if err != nil {
@@ -717,7 +794,7 @@ func writeArchive(out, folder string, files []string, nexec int, mtime time.Time
 			if err != nil {
 				return err
 			}
-			return add(folder+"/"+filepath.Base(p), fi, mode, in)
+			return add(folder+"/"+file.name, fi, mode, in)
 		}(); err != nil {
 			f.Close()
 			return err

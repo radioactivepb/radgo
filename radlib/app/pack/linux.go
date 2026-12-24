@@ -275,20 +275,26 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	}
 	// Last, so that they can replace what was written above.
 	for _, dst := range slices.Sorted(maps.Keys(a.LinuxFiles)) {
-		rel := filepath.FromSlash(dst)
-		if !filepath.IsLocal(rel) {
+		if !filepath.IsLocal(filepath.FromSlash(dst)) {
 			return "", fmt.Errorf("pack: LinuxFiles path %q leaves the package", dst)
 		}
-		mode := os.FileMode(0o644)
-		if strings.HasPrefix(path.Clean(dst), "bin/") {
-			mode = 0o755
-		}
-		b, err := os.ReadFile(a.LinuxFiles[dst])
+		files, err := sourceFiles(a.LinuxFiles[dst])
 		if err != nil {
 			return "", err
 		}
-		if err := put(rel, b, mode); err != nil {
-			return "", err
+		for _, f := range files {
+			to := path.Join(dst, f.rel)
+			mode := os.FileMode(0o644)
+			if strings.HasPrefix(to, "bin/") {
+				mode = 0o755
+			}
+			b, err := os.ReadFile(f.path)
+			if err != nil {
+				return "", err
+			}
+			if err := put(filepath.FromSlash(to), b, mode); err != nil {
+				return "", err
+			}
 		}
 	}
 	return rootIcon, fixDirs(prefix)

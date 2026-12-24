@@ -295,7 +295,7 @@ func (c *CodeEditor) CloseCompletions() {
 		return
 	}
 	c.comp = nil
-	// The list's own Root: the editor has none in detachHook.
+	// The list's own Root: the editor has none left in detachHook.
 	if r := cp.list.root; cp.layer != nil && r != nil {
 		r.Pop(cp.layer)
 	}

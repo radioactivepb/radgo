@@ -171,9 +171,9 @@ func TestImageFileReadsWhatItNeeds(t *testing.T) {
 	for ctl, want := range map[string]string{
 		"f=24,s=0,v=10":                 "EINVAL",
 		"f=32,s=9000,v=9000":            "EFBIG",
-		"f=24,s=10,v=10,O=1048476":      "ENODATA",
-		"f=24,s=10,v=10,S=299":          "ENODATA",
-		"f=24,s=10,v=10,O=2000000":      "ENODATA",
+		"f=24,s=10,v=10,O=1048476":      "EBADF",
+		"f=24,s=10,v=10,S=299":          "EBADF",
+		"f=24,s=10,v=10,O=2000000":      "EBADF",
 		"f=24,s=10,v=10,O=1048276":      "OK",
 		"f=24,s=10,v=10,S=300,O=524288": "OK",
 	} {

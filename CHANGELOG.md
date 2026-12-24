@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - sys/serial (#371): once the device behind an open port has gone, as when a USB adapter is unplugged, every method now returns an error matching `ErrPortLost`, on Windows, Linux and macOS. Before, only `Read`, `Write` and `Drain` on Windows did, and not when Windows said "Access is denied". `Read` on Linux and macOS still ends with `io.EOF`, and the system's error stays wrapped.
 - text/vt/keys (#364, Experimental), **behaviour change**: `EncodeKeypad` returns nil when `Mods.Num` (Num Lock) is set: the key then types, as in xterm.
+- text/vt (#358), **security**: with `Options.FileMedia` on, an image command that names a shared memory object (`t=s`) can no longer remove nearly any object of the user's by asking for a tiny picture. The object is removed only if it belongs to the user and is exactly as large as the picture, or filled with zeros to a whole page. Output that knows an object's name can still have it removed. Named semaphores (`sem.*`) are refused. An object read from an offset (`O=`), or with other data in it, is still shown but stays until its program removes it.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.

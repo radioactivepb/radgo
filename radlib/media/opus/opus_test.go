@@ -759,6 +759,27 @@ func TestLost(t *testing.T) {
 		}
 	})
 
+	t.Run("again", func(t *testing.T) {
+		// Each loss leaves the energies wrong for a while. In short packets
+		// they are still wrong at the next one, and it was 35 times too loud.
+		var loud [2]float64
+		for i := range loud {
+			d, _ := NewDecoder(1)
+			buf := make([]float32, 120)
+			for k, p := range bitPackets(file(t, "short.bit")) {
+				if i == 1 && k%10 == 7 {
+					d.Conceal(buf)
+				} else if n, err := d.Decode(buf, p); err != nil || n != len(buf) {
+					t.Fatalf("packet %d: %d samples and %v", k, n, err)
+				}
+				loud[i] = max(loud[i], level(buf))
+			}
+		}
+		if loud[1] > 1.5*loud[0] {
+			t.Errorf("the level is up to %.3f with losses and %.3f without", loud[1], loud[0])
+		}
+	})
+
 	t.Run("reset", func(t *testing.T) {
 		// Reset forgets the loss, too.
 		p := bitPackets(file(t, "speech.bit"))[2]

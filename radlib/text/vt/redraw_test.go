@@ -872,3 +872,30 @@ func TestRestoreCutKeepsWideCharsAndBlanks(t *testing.T) {
 		})
 	}
 }
+
+// Cutting a row loses something unless only blanks go that are there to
+// fill it: those at the end of a line, and in a row that goes on in the next
+// the plain ones, which reflower.keep pads it with.
+func TestCutLoses(t *testing.T) {
+	for _, c := range []struct {
+		name, in string
+		k        int
+		want     bool
+	}{
+		{"text", "abcdef", 4, true},
+		{"blanks", "abcd", 4, false},
+		{"text before blanks", "abcde", 4, true},
+		{"a bar", "\x1b[44mab\x1b[K", 4, false},
+		{"underlined blanks", "abcd\x1b[4m  ", 4, true},
+		{"a wrapped row", "abcdefghijx", 4, true},
+		{"a wrapped row ending in blanks", "abcd      x", 4, false},
+		{"a wrapped row ending in coloured blanks", "abcd\x1b[44m      x", 4, true},
+		{"a wide character that did not fit", "abcdefghi漢", 9, false},
+	} {
+		s := NewScreen(10, 3, nil)
+		s.Write([]byte(c.in))
+		if got := cutLoses(s.AbsLine(0), c.k); got != c.want {
+			t.Errorf("%s: %q cut to %d: %v", c.name, c.in, c.k, got)
+		}
+	}
+}

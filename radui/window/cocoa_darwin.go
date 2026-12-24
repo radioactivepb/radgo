@@ -872,7 +872,7 @@ type cocoaWindow struct {
 	// one, the sheets it takes as an owner, and the one on its way out.
 	asSheet     bool
 	sheets      sheetQueue[*cocoaWindow]
-	endingSheet darwin.ID
+	endingSheet darwin.ID // retained (setEndingSheet)
 
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
@@ -900,7 +900,10 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
-	if o.CustomTitleBar {
+	if sheetWanted(o) {
+		w.customTitle = false // a sheet has no title bar to drag or double-click
+	}
+	if w.customTitle {
 		customTitleStyle(win) // cocoatitlebar_darwin.go
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
@@ -1470,6 +1473,7 @@ func (cw *cocoaWindow) close() {
 	}
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner()
+	cw.setEndingSheet(0) // its own sheets are closed
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	if wasKey {

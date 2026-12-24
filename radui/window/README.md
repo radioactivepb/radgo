@@ -1965,9 +1965,9 @@ type Options struct {
     // a time: a second one waits, not yet on the screen, until the first
     // is closed or hidden. The sheet appears with the first Poll after
     // NewWindow or Show; it also waits while the owner is minimized or
-    // has a panel of macOS's own. Positioned is ignored for it,
-    // SetScreenPosition and SetKeepAbove return false, and SetMaximized,
-    // SetFullscreen and Minimize do nothing.
+    // has a panel of macOS's own. Positioned and CustomTitleBar are
+    // ignored for it, SetScreenPosition and SetKeepAbove return false, and
+    // SetMaximized, SetFullscreen and Minimize do nothing.
     //
     // Ignored on other platforms, where the window is an ordinary modal
     // one, and without Owner and Modal.

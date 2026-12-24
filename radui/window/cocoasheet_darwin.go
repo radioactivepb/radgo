@@ -23,7 +23,7 @@ func (b *cocoaBackend) pollSheets() {
 	for _, cw := range b.windows {
 		attached := cw.win.Send("attachedSheet")
 		if cw.endingSheet != 0 && attached != cw.endingSheet {
-			cw.endingSheet = 0
+			cw.setEndingSheet(0)
 			b.keyBack(cw.win) // a dialog sheet has gone from it
 		}
 		native := attached != 0 && !ownDialogSheet(attached)
@@ -45,7 +45,7 @@ func (b *cocoaBackend) pollSheets() {
 	if any && b.nsapp.SendBool("isActive") {
 		key = keyToSheet(key, top)
 	}
-	b.menus.setSheet(any && key.Send("sheetParent") != 0 && b.windowFor(key) == nil)
+	b.menus.setSheet(any && key.Send("sheetParent") != 0 && !ownDialogSheet(key))
 	b.menus.setNative(key != 0 && b.windowFor(key) == nil)
 }
 

@@ -63,10 +63,10 @@ func (cw *cocoaWindow) sheetReady() bool {
 	if cw.w.closed || !cw.win.SendBool("isVisible") || cw.win.SendBool("isMiniaturized") {
 		return false
 	}
-	// One of ours that radui has ended may still be on its way out;
-	// AppKit queues the new one behind it.
-	s := cw.win.Send("attachedSheet")
-	return s == 0 || ownDialogSheet(s)
+	// Not while one of ours that radui has ended is on its way out: it may
+	// be the very one to put up again, and a window must not begin as a
+	// sheet twice.
+	return cw.win.Send("attachedSheet") == 0
 }
 
 // presentSheets puts up the sheets whose turn has come.
@@ -79,9 +79,7 @@ func (b *cocoaBackend) presentSheets() {
 		if !ok {
 			continue
 		}
-		if cw.endingSheet == s.win { // its address used again
-			cw.endingSheet = 0
-		}
+		cw.setEndingSheet(0) // it has gone, and s may be the same window
 		cw.win.Send("beginSheet:completionHandler:", s.win, darwin.ID(0))
 		// AppKit gives a sheet the keyboard when its window has it. It
 		// may have none, as after the sheet before this one.
@@ -113,12 +111,26 @@ func (b *cocoaBackend) sheetWait() time.Duration {
 }
 
 // endDialogSheet takes cw off its owner, or out of the owner's queue.
+// AppKit may run the sheet's closing animation inside endSheet:, or go on
+// with it afterwards; radui counts on neither.
 func (cw *cocoaWindow) endDialogSheet() {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	ow := cw.owner
 	if ow.sheets.remove(cw) {
+		ow.setEndingSheet(cw.win) // pollSheets gives the keyboard back
 		ow.win.Send("endSheet:", cw.win)
-		ow.endingSheet = cw.win // pollSheets gives the keyboard back
 	}
+}
+
+// setEndingSheet notes that the sheet win of cw is on its way out, or
+// with 0 that none is. It keeps the window alive until then: radui
+// releases one that closes at once, and its address could be that of
+// the next dialog.
+func (cw *cocoaWindow) setEndingSheet(win darwin.ID) {
+	win.Retain()
+	cw.endingSheet.Release()
+	cw.endingSheet = win
 }
 
 // activateSheet is activate for a sheet, which must not be ordered to
@@ -126,6 +138,8 @@ func (cw *cocoaWindow) endDialogSheet() {
 // of its own. The window it all hangs on comes to the front, and the
 // innermost sheet on that gets the keyboard.
 func (cw *cocoaWindow) activateSheet() bool {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	top := cw
 	for top.asSheet && top.owner != nil {
 		top = top.owner

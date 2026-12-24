@@ -72,8 +72,8 @@ func TestCocoaSheetE2E(t *testing.T) {
 		if ns(first).SendUint("styleMask")&(4|8) != 0 {
 			t.Error("the sheet has a miniaturize button or a resize border")
 		}
-		if !ns(owner).Send("standardWindowButton:", int64(2)).SendBool("isEnabled") {
-			t.Error("the owner's zoom button is off under a sheet")
+		if owner.be.(*cocoaWindow).modals != 0 {
+			t.Error("the owner counts the sheet as a dialog window, which turns its zoom button off")
 		}
 		if owner.sheet || owner.be.(*cocoaWindow).b.menus.sheet {
 			t.Error("a dialog sheet is taken for a panel of macOS's")
@@ -135,9 +135,59 @@ func TestCocoaSheetE2E(t *testing.T) {
 		settle()
 		onIt("sheet shown again", owner, second)
 
+		// Hidden and shown with no Poll between, while AppKit may still be
+		// taking it off.
+		second.Hide()
+		second.Show()
+		settle()
+		onIt("sheet hidden and shown at once", owner, second)
+
 		second.Close()
 		settle()
 		onIt("closed", owner, nil)
+		if owner.be.(*cocoaWindow).endingSheet != 0 {
+			t.Error("a closed sheet is still kept")
+		}
+		if !ns(owner).Send("standardWindowButton:", int64(2)).SendBool("isEnabled") {
+			t.Error("the owner's zoom button is off after its sheets")
+		}
+
+		// A custom title bar means nothing on a sheet.
+		custom, err := a.NewWindow(Options{Width: 200, Height: 100, Owner: owner, Modal: true, Sheet: true, CustomTitleBar: true})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if custom.CustomTitleBar() || ns(custom).SendUint("styleMask")&styleFullSizeContentView != 0 {
+			t.Error("the sheet has a custom title bar")
+		}
+		custom.Close() // before it was ever put up
+
+		// A sheet of macOS's own goes on as before, and a dialog waits
+		// for it to go.
+		rect := darwin.Rect{Size: darwin.Size{W: 150, H: 80}}
+		native := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+			rect, uint64(1), uint64(2), false)
+		native.Send("setReleasedWhenClosed:", false)
+		defer native.Release()
+		ns(owner).Send("beginSheet:completionHandler:", native, darwin.ID(0))
+		behind := sheet("behind a panel", owner)
+		settle()
+		menus := &owner.be.(*cocoaWindow).b.menus
+		if got := ns(owner).Send("attachedSheet"); got != native || !owner.sheet || ns(behind).SendBool("isVisible") {
+			t.Errorf("under a native sheet: attached %#x, want %#x; noted %v; the dialog visible %v",
+				got, native, owner.sheet, ns(behind).SendBool("isVisible"))
+		}
+		if native.SendBool("isKeyWindow") && !menus.sheet {
+			t.Error("the app's menu items are on under a native sheet")
+		}
+		ns(owner).Send("endSheet:", native)
+		settle()
+		onIt("after the native sheet", owner, behind)
+		if owner.sheet || menus.sheet {
+			t.Error("a native sheet that has gone is still noted")
+		}
+		behind.Close()
 
 		// Without Modal, Sheet means nothing.
 		plain, err := a.NewWindow(Options{Width: 200, Height: 100, Owner: owner, Sheet: true})

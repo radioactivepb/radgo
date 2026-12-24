@@ -8,6 +8,9 @@ repository.
   (length and final range, 4 bytes each, big endian, before every packet).
   libopus made them with forced changes of the mode, bandwidth, frame size
   and channels.
+- `speech.bit`: the same format, 14 packets of 120 ms from libopus. The sound
+  is pulses and noise through three moving resonances, like speech.
+- `speech20.bit`: the same with 12 packets of 20 ms.
 - `mono.flac`, `stereo.flac`: what the decoder in appendix A of RFC 6716,
   with the changes of RFC 8251, makes of them, in 16 bits.
 - `a.opus`, `a.webm`: 1.2 seconds of stereo at 48 kbit/s from FFmpeg.

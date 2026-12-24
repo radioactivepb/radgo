@@ -31,6 +31,7 @@ Branch `v0.6`.
 - app/build (#404, fix): Windows programs that are not App.Terminal open no console window.
 - app/pack (#404): App.LinuxFiles, Programs, SVGIcon, GenericName, DesktopKeys and Actions.
 - media/opus (#100, new, Experimental): decode Opus (RFC 6716 and 8251) from .opus files, from tracks of media/matroska and media/mp4, and packet by packet for programs that receive it over a network. Speech, music, up to 8 channels, exact seeking, no gaps between files, and a continuation of the sound for lost packets.
+- media/opus (#100): the sound after a lost packet, or after an empty frame inside a packet, could be several times too loud for up to a quarter of a second. `Length` is right for Ogg files that were cut at the start and for Matroska tracks that begin later than the file.
 - math/geom (#87): new, Experimental `CubicBez.IntersectCubic(d, overlapTol)` returns every point where two cubic Béziers meet, each once, decided in exact arithmetic, and reports when the curves share a piece. `overlapTol` only lets rounded parts of one curve count as shared; near misses are not hits (use `CubicBez.Nearest` for ends that should lie on the other curve).
 - media/ogg (#234): new `Reader.Headless` returns how many streams were left out because their first page is damaged or missing.
 - text/vt (#382): `WordAt`, and so a double click in the terminal widget, selects the whole of a word that wrapped onto other rows. Its two positions can be on different lines now.

@@ -96,9 +96,13 @@ func start(o Options) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	for range 8 {
-		if err = mem.mapSomewhere(); err != nil {
-			break
+	for try := range 8 {
+		// A helper may have no room where a closed one had it, so only
+		// the first try takes a spare range.
+		if try > 0 || !mem.reuse() {
+			if err = mem.mapSomewhere(); err != nil {
+				break
+			}
 		}
 		var p *Process
 		p, err = launch(o, mem, program(interp, uint64(mem.base), uint64(mem.size)))
@@ -113,6 +117,7 @@ func start(o Options) (*Process, error) {
 			break
 		}
 	}
+	mem.unmap()
 	mem.close()
 	return nil, err
 }
@@ -141,9 +146,9 @@ var errClash = errors.New("the helper has no room at the memory's address")
 var programFiles = func() []func() (*os.File, error) {
 	places := []func() (*os.File, error){func() (*os.File, error) {
 		const exec = 0x10 // MFD_EXEC
-		fd, err := memfd.Open("chelper", memfd.Cloexec|exec)
+		fd, err := memfd.Open("chelper", memfd.Cloexec|memfd.AllowSealing|exec)
 		if errors.Is(err, syscall.EINVAL) { // before Linux 6.3
-			fd, err = memfd.Open("chelper", memfd.Cloexec)
+			fd, err = memfd.Open("chelper", memfd.Cloexec|memfd.AllowSealing)
 		}
 		if err != nil {
 			return nil, err
@@ -186,6 +191,10 @@ func launchFile(o Options, mem *memory, prog []byte, f *os.File) (*Process, erro
 	if _, err := f.Write(prog); err != nil {
 		return nil, err
 	}
+	// No other process may change the program from here on. Only a file
+	// from memfd_create can be sealed; the others go without.
+	const addSeals, sealSealShrinkGrowWrite = 1033, 1 | 2 | 4 | 8
+	syscall.Syscall(sysFcntl, f.Fd(), addSeals, sealSealShrinkGrowWrite)
 	// A file that is open for writing can't be run.
 	ro, err := os.Open(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
 	if err != nil {
@@ -338,13 +347,16 @@ func (p *Process) end(err error) error {
 	if !errors.Is(err, io.EOF) { // else the exit status says more
 		p.setErr(fmt.Errorf("%w: %w", ErrEnded, err))
 	}
-	p.stop(err)
+	// The caller has waited long enough: a helper that is stuck in the
+	// kernel must not hold it up further.
+	p.stop(err, 100*time.Millisecond)
 	return p.Err()
 }
 
 // stop kills the helper unless it ends by itself: it may be about to say
-// why. A process stuck in the kernel is left behind.
-func (p *Process) stop(err error) {
+// why. It waits for the end as long as patience says; a process stuck in
+// the kernel is left behind.
+func (p *Process) stop(err error, patience time.Duration) {
 	if errors.Is(err, io.EOF) {
 		select {
 		case <-p.done:
@@ -355,14 +367,15 @@ func (p *Process) stop(err error) {
 	p.proc.Kill()
 	select {
 	case <-p.done:
-	case <-time.After(time.Second):
+	case <-time.After(patience):
 		p.setErr(fmt.Errorf("%w: %w", ErrEnded, err))
 	}
 }
 
 // Close ends the helper and gives the shared memory back. A batch that is
 // running is cut off, and later ones return [ErrEnded]. What a [Block] or
-// a [Batch] still points to reads as zero from then on.
+// a [Batch] still points to reads as zero from then on. Free the blocks and
+// batches: only then can another process use their address range.
 func (p *Process) Close() error {
 	p.mu.Lock()
 	if p.closed {
@@ -381,7 +394,7 @@ func (p *Process) Close() error {
 	case <-p.done:
 	case <-time.After(300 * time.Millisecond):
 	}
-	p.stop(nil)
+	p.stop(nil, time.Second)
 	p.runMu.Lock()
 	defer p.runMu.Unlock()
 	p.closeSockets()

@@ -52,6 +52,12 @@ func TestLayout(t *testing.T) {
 		semaphoreCreateInfo{}, exportSemaphoreCreateInfo{}, semaphoreGetFdInfoKHR{}, imageMemoryBarrier{}, memoryBarrier{},
 		imageSubresourceLayers{}, bufferImageCopy{}, imageCopy{}, renderingAttachmentInfo{}, renderingInfo{},
 		descriptorImageInfo{}, descriptorBufferInfo{}, writeDescriptorSet{}, submitInfo{},
+		externalMemoryImageCreateInfo{}, exportMemoryAllocateInfo{}, memoryGetFdInfoKHR{},
+		imageDrmFormatModifierListCreateInfoEXT{}, drmFormatModifierPropertiesListEXT{}, drmFormatModifierPropertiesEXT{},
+		formatProperties2{}, physicalDeviceImageFormatInfo2{}, physicalDeviceExternalImageFormatInfo{},
+		physicalDeviceImageDrmFormatModifierInfoEXT{}, imageFormatProperties{}, imageFormatProperties2{},
+		externalMemoryProperties{}, externalImageFormatProperties{}, imageDrmFormatModifierPropertiesEXT{},
+		imageSubresource{}, subresourceLayout{}, physicalDeviceDriverProperties{},
 	} {
 		typ := reflect.TypeOf(v)
 		name := "Vk" + strings.ToUpper(typ.Name()[:1]) + typ.Name()[1:]

@@ -30,6 +30,7 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 // After an error the frame is used up.
 func (d *Device) submit(f *frame, end func(r *recorder)) error {
 	if err := d.Err(); err != nil {
+		f.recycle()
 		return err
 	}
 	err := f.err
@@ -45,7 +46,7 @@ func (d *Device) submit(f *frame, end func(r *recorder)) error {
 	if err == nil {
 		err = d.send(f, end)
 	}
-	if err != nil && d.Err() == nil {
+	if err != nil {
 		f.recycle()
 	}
 	return err
@@ -59,7 +60,8 @@ func (d *Device) prepare(f *frame) error {
 	}
 	if old := f.staging; size > old.size {
 		err := d.retry(func() (err error) {
-			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferStorage, 0)
+			// Pixels read tables from it, so it is best near the card.
+			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferStorage, memoryDeviceLocal)
 			return err
 		})
 		if err != nil {
@@ -81,7 +83,6 @@ func (d *Device) prepare(f *frame) error {
 				continue
 			}
 			b := d.p.NewBatch()
-			b.Timeout = openTimeout
 			_, err := d.pipeline(b, k)
 			b.Free()
 			if err != nil {
@@ -126,6 +127,12 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 	if end != nil {
 		end(r)
 	}
+	for _, t := range f.textures {
+		if t.shared && !t.use.foreign {
+			r.want(t, useForeign)
+		}
+	}
+	r.flush()
 	b.Call(d.dv.EndCommandBuffer, f.cb).Check()
 
 	fencesP, fences := chelper.New[uint64](b)
@@ -151,7 +158,14 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		b.Call(d.dv.GetSemaphoreFdKHR, d.dev, uint64(gp), uint64(fp)).Check()
 		fd = b.SendFD(fp)
 	}
-	if err := b.Run(); err != nil {
+	// The bytes to copy, and textures that the card has not used yet.
+	n := at
+	for _, t := range f.textures {
+		if t.last == 0 {
+			n += t.size.X * t.size.Y * t.format.Size()
+		}
+	}
+	if err := d.run(b, n); err != nil {
 		var c *chelper.CallError
 		if errors.As(err, &c) && c.Func == d.dv.GetSemaphoreFdKHR.Name {
 			return d.fail(err) // the card has the frame already
@@ -163,7 +177,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		if err = d.problem(err); d.Err() == nil {
 			b.Reset()
 			b.Call(d.dv.ResetCommandBuffer, f.cb, 0).Check()
-			if err := b.Run(); err != nil {
+			if err := d.run(b, 0); err != nil {
 				return d.fail(err)
 			}
 		}
@@ -175,7 +189,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		if t.fd, err = fd.Take(); err != nil {
 			return d.fail(err)
 		}
-	} else if err := d.wait(b, fencesP, 1); err != nil {
+	} else if err := d.wait(b, fencesP, 1, time.Now()); err != nil {
 		return err
 	}
 	d.serial++
@@ -270,7 +284,7 @@ func (f *frame) checkPass(p *device.Pass) error {
 	if err != nil {
 		return err
 	}
-	if !target.target || p.Load > device.Discard {
+	if !target.target || target.shared || p.Load > device.Discard {
 		return errors.New("vulkan: a pass on a texture that is no target, or with a wrong Load")
 	}
 	n := f.f.Instances.Len() / device.InstanceSize
@@ -331,9 +345,7 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 		})
 	}
 	if err != nil {
-		if d.Err() == nil {
-			f.recycle()
-		}
+		f.recycle()
 		return err
 	}
 	err = d.submit(f, func(rec *recorder) {
@@ -359,16 +371,16 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 	b.Reset()
 	p, fence := chelper.New[uint64](b)
 	*fence = f.fence
-	if err := d.wait(b, p, 1); err != nil {
+	if err := d.wait(b, p, 1, f.sent); err != nil {
 		return err
 	}
 	b.Reset()
 	b.Call(d.p.Memcpy(), uint64(mem.Ptr), buf.mapped, uint64(size))
-	if err := b.Run(); err != nil {
+	if err := d.run(b, size); err != nil {
 		return d.fail(err)
 	}
 	for y := range r.Dy() {
 		copy(pix[y*stride:][:row], mem.Data[y*row:])
 	}
-	return nil
+	return d.Err() // a Close meanwhile has cleared the memory
 }

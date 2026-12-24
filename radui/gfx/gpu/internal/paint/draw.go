@@ -11,14 +11,35 @@ func (c *Canvas) draw(t *target, s *shape, b brush, sh device.Shader, blend devi
 	if c.open(t); c.err != nil {
 		return
 	}
+	t.drawn = t.drawn.Union(s.box)
+	if t == &c.base {
+		c.noteDraw(s, b, sh, blend)
+	}
 	n := c.f.Instances.Len() / device.InstanceSize
 	off := t.box.Min
+	var textures [device.Slots]device.Texture
 	switch s.form {
 	case rectForm:
 		c.instance(b, s.box.Sub(off), 0, 0)
-	case tableForm:
-		at, dst := c.f.Paints.Append(s.box.Dx() * s.box.Dy())
+	case tableForm, lcdForm:
+		// The atlas is asked only now: getting the textures that a drawing
+		// needs can send off the frame and give up its pages.
+		if s.mask != nil {
+			if g, at := c.p.mask(c, s.mask); g != nil {
+				x := s.from.X
+				if s.mask.LCD {
+					x *= 3
+				}
+				textures[device.Atlas+g.slot] = g.texture
+				c.instance(b, s.box.Sub(off), device.AtlasCoverage|uint32(g.slot)<<device.AtlasPage, int(device.At(at.X+x, at.Y+s.from.Y)))
+				break
+			}
+		}
 		w := s.box.Dx()
+		if s.form == lcdForm {
+			w *= 3
+		}
+		at, dst := c.f.Paints.Append(w * s.box.Dy())
 		for y := range s.box.Dy() {
 			copy(dst[y*w:][:w], s.pix[y*s.stride:])
 		}
@@ -38,16 +59,27 @@ func (c *Canvas) draw(t *target, s *shape, b brush, sh device.Shader, blend devi
 	if count == 0 {
 		return
 	}
-	var textures [device.Slots]device.Texture
 	textures[device.Image], textures[device.Below] = b.image, b.below
+	// Whether PaintLCD draws the same: a solid colour, source-over.
+	solid := sh == device.Paint && blend == device.Over && b.flags&(7<<2) == device.Solid
 	if k := len(c.pass.Draws); k > 0 {
-		// One draw can hold both if they need no two textures in one slot.
+		// One draw can hold both if they need no two textures in one slot
+		// and the same shader and blending. A draw of LCD text takes solid
+		// colours too, and one of only solid colours takes LCD text.
 		d := &c.pass.Draws[k-1]
-		if d.Shader == sh && d.Blend == blend && d.First+d.Count == n && join(&d.Textures, textures) {
+		same := d.Shader == sh && d.Blend == blend ||
+			d.Shader == device.PaintLCD && solid || sh == device.PaintLCD && c.solid
+		if same && d.First+d.Count == n && join(&d.Textures, textures) {
+			if sh == device.PaintLCD {
+				d.Shader, d.Blend = sh, blend
+			}
 			d.Count += count
+			c.solid = c.solid && solid
 			return
 		}
 	}
+	c.solid = solid
+	c.draws++
 	c.pass.Draws = append(c.pass.Draws, device.Draw{
 		Shader: sh, Blend: blend, Textures: textures,
 		Clip: image.Rectangle{Max: t.box.Size()}, First: n, Count: count,

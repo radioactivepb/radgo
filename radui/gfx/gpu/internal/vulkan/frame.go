@@ -39,14 +39,11 @@ const (
 	flying               // submitted
 )
 
-const (
-	// A card that takes longer for a frame hangs.
-	gpuTimeout = 10 * time.Second
-	// More frames than this don't wait in line.
-	maxFlying = 8
-)
+// More frames than this don't wait in line.
+const maxFlying = 8
 
-// NewFrame returns an empty frame.
+// NewFrame returns an empty frame. If the card is behind it waits for a
+// frame to finish, and returns [device.ErrBusy] when that takes too long.
 func (d *Device) NewFrame() (*device.Frame, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -61,11 +58,10 @@ func (d *Device) takeFrame() (*frame, error) {
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	if len(d.flying) >= maxFlying {
-		d.flying[0].ticket.Wait(gpuTimeout)
-	}
-	if err := d.collect(); err != nil {
+	if ok, err := d.await(maxFlying - 1); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, device.ErrBusy
 	}
 	if len(d.free) == 0 {
 		err := d.retry(func() error {
@@ -121,13 +117,13 @@ func (d *Device) newFrame() (*frame, error) {
 	if d.syncFiles {
 		b.Call(d.dv.CreateSemaphore, d.dev, uint64(sp), 0, uint64(hp)).Check()
 	}
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		if d.p.Err() == nil {
 			if *cb != 0 {
 				b.Call(d.dv.FreeCommandBuffers, d.dev, d.pool, 1, uint64(cp))
 			}
 			b.Call(d.dv.DestroyFence, d.dev, *fence, 0) // zero is fine
-			b.Run()
+			d.run(b, 0)
 		}
 		b.Free()
 		return nil, err
@@ -143,6 +139,10 @@ func (f *frame) streams() [3]*device.Stream {
 
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
+	if f.d.Err() != nil {
+		f.release()
+		return
+	}
 	const large, often = 4 << 20, 100
 	need, have := 0, f.staging.size+f.b.Held()
 	for _, s := range f.streams() {
@@ -168,6 +168,16 @@ func (f *frame) recycle() {
 	}
 	f.err, f.ticket, f.state = nil, nil, resting
 	f.d.free = append(f.d.free, f)
+}
+
+// release gives back the shared memory of a frame of a lost device, so that
+// chelper can use its address range again.
+func (f *frame) release() {
+	for _, k := range f.old {
+		k.Free()
+	}
+	f.old, f.state = nil, resting
+	f.shrink()
 }
 
 // shrink gives back the memory of a frame that isn't in use.
@@ -197,7 +207,8 @@ func (d *Device) Drop(df *device.Frame) {
 }
 
 // collect takes back the frames that are done and destroys what waited
-// for them. An error means that the device is lost.
+// for them. It doesn't wait for the card. An error means that the device
+// is lost.
 func (d *Device) collect() error {
 	if err := d.Err(); err != nil {
 		return err
@@ -206,24 +217,29 @@ func (d *Device) collect() error {
 	for n < len(d.flying) && d.flying[n].ticket.Done() {
 		n++
 	}
-	if n < len(d.flying) && time.Since(d.flying[n].sent) > gpuTimeout {
-		return d.fail(errSlow)
-	}
 	b := d.batch
 	b.Reset()
 	if n > 0 {
-		// They are done, but Vulkan wants to hear it from the fences.
+		// They are done, but Vulkan wants to hear it from the fences. A
+		// fence may follow a moment later; then the frames stay for now.
 		p, fences := chelper.Slice[uint64](b, n)
 		for i, f := range d.flying[:n] {
 			fences[i] = f.fence
 		}
-		if err := d.wait(b, p, n); err != nil {
-			return err
+		r := b.Call(d.dv.WaitForFences, d.dev, uint64(n), uint64(p), 1, 0).Check()
+		if err := d.run(b, 0); err != nil {
+			return d.fail(err)
+		}
+		if r.Int32() == resultTimeout {
+			n = 0
 		}
 		for _, f := range d.flying[:n] {
 			f.recycle()
 		}
 		d.flying = append(d.flying[:0], d.flying[n:]...)
+	}
+	if len(d.flying) > 0 && time.Since(d.flying[0].sent) > d.lim.frame {
+		return d.fail(errSlow)
 	}
 	done := d.serial
 	if len(d.flying) > 0 {
@@ -238,25 +254,96 @@ func (d *Device) collect() error {
 		}
 	}
 	d.dying = left
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return d.fail(err)
 	}
 	return nil
 }
 
+// await collects frames until at most n are in flight, for as long as the
+// slot limit allows, and reports whether it got there.
+func (d *Device) await(n int) (bool, error) {
+	end := time.Now().Add(d.lim.slot)
+	for {
+		if err := d.collect(); err != nil {
+			return false, err
+		}
+		if len(d.flying) <= n {
+			return true, nil
+		}
+		left := time.Until(end)
+		if left <= 0 {
+			return false, nil
+		}
+		if t := d.flying[0].ticket; t.Done() {
+			time.Sleep(time.Millisecond) // its fence follows
+		} else {
+			t.Wait(left)
+		}
+	}
+}
+
+// Ready reports whether NewFrame would return without waiting for the
+// card. If it wouldn't and wake isn't nil, wake is called once from
+// another goroutine when it is time to ask again. A later call replaces
+// the function.
+func (d *Device) Ready(wake func()) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.Err(); err != nil {
+		return false, err
+	}
+	if len(d.flying) >= maxFlying {
+		if err := d.collect(); err != nil {
+			return false, err
+		}
+	}
+	if len(d.flying) < maxFlying {
+		return true, nil
+	}
+	d.wake = wake
+	if wake != nil && !d.waking {
+		d.waking = true
+		go d.watch(d.flying[0].ticket)
+	}
+	return false, nil
+}
+
+// watch calls d.wake when t is done, or after a second: whoever asks again
+// then also finds out that a card hangs.
+func (d *Device) watch(t *ticket) {
+	if t.Done() {
+		time.Sleep(time.Millisecond) // its fence follows
+	} else {
+		t.Wait(time.Second)
+	}
+	d.mu.Lock()
+	wake := d.wake
+	d.wake, d.waking = nil, false
+	d.mu.Unlock()
+	if wake != nil {
+		wake()
+	}
+}
+
 var errSlow = fmt.Errorf("the card didn't draw a frame in %v", gpuTimeout)
 
-// wait runs the batch and then waits for the n fences at p.
-func (d *Device) wait(b *chelper.Batch, p ptr, n int) error {
-	r := b.Call(d.dv.WaitForFences, d.dev, uint64(n), uint64(p), 1, uint64(gpuTimeout)).Check()
-	b.Timeout = 2 * gpuTimeout
-	err := b.Run()
-	b.Timeout = 0
-	if err != nil {
-		return d.fail(err)
+// wait runs the batch and then waits for the n fences at p, of a frame
+// that was submitted at since. The helper answers in short turns, so that
+// one that hangs is noticed as soon as in any other call.
+func (d *Device) wait(b *chelper.Batch, p ptr, n int, since time.Time) error {
+	for {
+		start := time.Now()
+		r := b.Call(d.dv.WaitForFences, d.dev, uint64(n), uint64(p), 1, uint64(fenceTurn)).Check()
+		if err := d.run(b, 0); err != nil {
+			return d.fail(err)
+		}
+		if r.Int32() != resultTimeout {
+			return nil
+		}
+		if time.Since(since) > d.lim.frame {
+			return d.fail(errSlow)
+		}
+		time.Sleep(time.Until(start.Add(fenceTurn))) // for a driver that answers at once
 	}
-	if r.Int32() == resultTimeout {
-		return d.fail(errSlow)
-	}
-	return nil
 }

@@ -961,6 +961,14 @@ From https://gitlab.freedesktop.org/wayland/wayland-protocols:
   staging/xdg-activation/xdg-activation-v1.xml
   staging/xdg-dialog/xdg-dialog-v1.xml
     (named in radui/platform/wayland/staging too; see section U3)
+  stable/linux-dmabuf/linux-dmabuf-v1.xml
+    Copyright © 2014, 2015 Collabora, Ltd.
+  stable/presentation-time/presentation-time.xml
+    Copyright © 2013-2014 Collabora, Ltd.
+  staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
+    Copyright 2016 The Chromium Authors, 2017 Intel Corporation,
+    2018 Collabora, Ltd, 2021 Simon Ser
+    (these three checked against the wayland-mirror copy on github.com)
   unstable/text-input/text-input-unstable-v3.xml
     Copyright © 2012, 2013 Intel Corporation, © 2015, 2016 Jan Arne
     Petersen, © 2017, 2018 Red Hat, Inc., © 2018 Purism SPC

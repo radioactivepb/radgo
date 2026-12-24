@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"math"
 	"slices"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -275,9 +277,9 @@ type Root struct {
 	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
 	// is set, and whether or not FollowSystem is on. See ReducedMotion.
 	ReduceMotion bool
-	reducedLast  bool         // ReducedMotion at the last Frame
-	textLook     textLook     // hostTextLook at the last Frame
-	screen       *gfx.Surface // the framebuffer being painted, in Frame only
+	reducedLast  bool       // ReducedMotion at the last Frame
+	textLook     textLook   // hostTextLook at the last Frame
+	screen       gfx.Canvas // the framebuffer or canvas being painted, in Frame only
 
 	host      Host
 	toasts    *toastStack
@@ -301,8 +303,11 @@ type Root struct {
 	damaged    region
 	// backdrop is the window below the top modal layer, blurred, while
 	// Theme.ScrimBlur is set; backdropOK says it is current.
-	backdrop   *gfx.Surface
-	backdropOK bool
+	// A canvas that can (render.BackdropCanvas) keeps it itself, and
+	// backdropKept says that that one is current.
+	backdrop     *gfx.Surface
+	backdropOK   bool
+	backdropKept bool
 	// hist holds the damage of the last frames, newest first, for
 	// redrawing framebuffers that are older than the last frame.
 	hist      [3]region
@@ -680,14 +685,14 @@ func (r *Root) damage(rect gfx.Rect) {
 	}
 	r.damaged = r.damaged.add(rect)
 	r.dirty = true
-	r.backdropOK = false
+	r.backdropOK, r.backdropKept = false, false
 }
 
 // damageAll repaints the whole window.
 func (r *Root) damageAll() {
 	r.damaged = region{r.fullRect()}
 	r.dirty = true
-	r.backdropOK = false
+	r.backdropOK, r.backdropKept = false, false
 }
 
 // damageFrom records damage from a widget under top, a tree's root.
@@ -2035,7 +2040,11 @@ func (r *Root) Frame() error {
 	if !r.dirty || pending {
 		return nil
 	}
-	fb := r.host.Framebuffer()
+	canvas := beginFrame(r.host)
+	var fb *gfx.Surface
+	if canvas == nil {
+		fb = r.host.Framebuffer()
+	}
 	full := r.fullRect()
 	scale := r.scale()
 	var dmg region
@@ -2044,13 +2053,17 @@ func (r *Root) Frame() error {
 	}
 	dmg = dmg.clip(full)
 	age := 0
-	if a, ok := r.host.(AgedHost); ok {
+	if canvas != nil {
+		if canvas.Kept() {
+			age = 1
+		}
+	} else if a, ok := r.host.(AgedHost); ok {
 		age = a.FramebufferAge()
 	}
 	// The last frame's pixels: kept by the host, or still in the
 	// framebuffer when it is the one shown last.
 	var prev *gfx.Surface
-	if fc, ok := r.host.(FrameCopier); ok {
+	if fc, ok := r.host.(FrameCopier); ok && canvas == nil {
 		if prev = fc.PreviousFrame(); prev != nil && (prev.W != fb.W || prev.H != fb.H) {
 			prev = nil
 		}
@@ -2058,7 +2071,7 @@ func (r *Root) Frame() error {
 	if prev == nil && age == 1 {
 		prev = fb
 	}
-	blits, dmg, moved := r.planShifts(prev != nil, scale, dmg)
+	blits, dmg, moved := r.planShifts(prev != nil || canvas != nil && age == 1, scale, dmg)
 	if len(dmg) == 0 && len(moved) == 0 {
 		dmg = region{full} // dirty without saying where: be safe
 	}
@@ -2088,11 +2101,19 @@ func (r *Root) Frame() error {
 		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
 	}
 	for _, b := range blits {
-		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
+		if canvas != nil {
+			canvas.CopyArea(image.Rect(b.sx, b.sy, b.sx+b.w, b.sy+b.h), image.Pt(b.dx, b.dy))
+		} else {
+			fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
+		}
 	}
-	r.onScreen(fb, func() {
+	var c gfx.Canvas = canvas
+	if canvas == nil {
+		c = fb
+	}
+	r.onScreen(c, func() {
 		for _, rect := range paint {
-			r.paintRegion(fb, rect)
+			r.paintRegion(c, rect)
 		}
 	})
 	changed := append(region(nil), dmg...).addAll(moved)
@@ -2132,6 +2153,24 @@ type FrameInfo struct {
 	// the host's buffer was older than the last frame, and areas a
 	// scroll moved by copying, are not in it.
 	Painted []gfx.Rect
+}
+
+// CanvasHost hosts can have a frame drawn on a canvas of their own, such as
+// the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or
+// nil if this frame is for the Framebuffer. A host that has a
+// *window.Window embedded is one by that; if its Framebuffer isn't the
+// window's, its BeginFrame must return nil.
+//
+// Experimental: new in 0.5.
+type CanvasHost interface {
+	BeginFrame() window.FrameCanvas
+}
+
+func beginFrame(h any) window.FrameCanvas {
+	if ch, ok := h.(CanvasHost); ok {
+		return ch.BeginFrame()
+	}
+	return nil
 }
 
 // AgedHost hosts report how old their framebuffer's contents are
@@ -2191,25 +2230,48 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
-	defer r.paintDragImage(c, region)
-	m := r.blurModal()
-	if m < 0 {
+	if m := r.blurModal(); m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
-		return
+	} else {
+		// Below a blurred scrim: the cached blurred backdrop, then the
+		// modal layer and those above it.
+		region = r.paintBackdrop(c, region, m)
+		r.paintLayers(c, region, m, len(r.layers), false)
 	}
-	// Below a blurred scrim: the cached blurred backdrop, then the modal
-	// layer and those above it.
+	r.paintDragImage(c, region)
+}
+
+// paintBackdrop paints the content and layers[:m], blurred, inside region.
+// It returns the region to paint the rest in, which is larger when it had
+// to use all of c.
+func (r *Root) paintBackdrop(c gfx.Canvas, region gfx.Rect, m int) gfx.Rect {
 	w, h := c.Size()
+	scale := r.scale()
+	blurred := func(c gfx.Canvas) {
+		r.paintLayers(c, r.fullRect(), 0, m, true)
+		c.Save()
+		c.ResetClip()
+		c.SetTransform(gfx.Identity)
+		c.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(r.theme.ScrimBlur * scale)})
+		c.Restore()
+	}
+	if b, ok := c.(render.BackdropCanvas); ok {
+		at := image.Rect(int(math.Round(region.X*scale)), int(math.Round(region.Y*scale)),
+			int(math.Round((region.X+region.W)*scale)), int(math.Round((region.Y+region.H)*scale)))
+		if r.backdropKept && b.DrawBackdrop(at) {
+			return region
+		}
+		blurred(c)
+		r.backdropKept = b.SaveBackdrop()
+		return r.fullRect()
+	}
 	if !r.backdropOK || r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 			r.backdrop = gfx.NewSurface(w, h)
 		}
-		r.paintLayers(r.backdrop, r.fullRect(), 0, m, true)
-		sigma := r.theme.ScrimBlur * r.scale()
-		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
+		blurred(r.backdrop)
 		r.backdropOK = true
 	}
-	scale := r.scale()
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -2217,7 +2279,7 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	c.SetTransform(gfx.Identity)
 	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
 	c.Restore()
-	r.paintLayers(c, region, m, len(r.layers), false)
+	return region
 }
 
 // paintLayers paints the part of the window inside region (logical
@@ -2383,7 +2445,8 @@ func (r *Root) Handle(ev window.Event) {
 				r.keepWindow(true)
 			}
 			// Also at the old size: a window that Show brings back on
-			// Wayland has nothing on it until the next frame (#319).
+			// Wayland has nothing on it until the next frame (#319), and
+			// one that changes its renderer has lost what it showed.
 			r.damageAll()
 		}
 		r.Layout()

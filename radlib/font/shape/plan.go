@@ -77,6 +77,11 @@ type plan struct {
 	kernMachine, kernCross           bool
 
 	morxFlags []uint32 // per chain of the font's morx table
+
+	// visits is the most lookup numbers read from one table's features
+	// to make the plan, and cost what Options.Work pays for it each time
+	// if it was cut short.
+	visits, cost int
 }
 
 func newPlanner(f *Font, props segmentProps) *planner {
@@ -243,36 +248,51 @@ func (p *plan) size(key string) int {
 	return len(p.m.lookups[0]) + len(p.m.lookups[1]) + len(p.m.features) + len(p.morxFlags) + len(key)/32 + 1
 }
 
-// planFor returns the cached plan for props and user features. A new plan
-// costs what the font's features list, and cost is what to take from
-// Options.Work for it: spare is what is left of that, and a plan that it
-// cuts short is not cached.
+// planID is what a cached plan is filed under. limit is 0 for a full
+// plan, which serves every caller whose limit covers what it read, and
+// for a plan cut short it is the limit that it was made with: only that
+// very limit makes the same plan.
+type planID struct {
+	key   string
+	limit int
+}
+
+// planFor returns the plan for props and user features. A new plan costs
+// what the font's features list, and cost is what to take from
+// Options.Work for it: spare is what is left of that. A plan that spare
+// cuts short is cached too, and costs the same each time, so that what a
+// call gets and pays does not hang on whether such a plan was cached.
 func (f *Font) planFor(props segmentProps, user []Feature, spare int) (p *plan, cost int) {
 	key := planKey(props, user)
+	limit := planFreeLookups + min(spare, maxPlanLookups-planFreeLookups)
 	f.mu.Lock()
-	p = f.plans[key]
+	if p = f.plans[planID{key, 0}]; p == nil || p.visits > limit {
+		p = f.plans[planID{key, limit}]
+	}
 	f.mu.Unlock()
 	if p != nil {
-		return p, 0
+		return p, p.cost
 	}
 	pl := newPlanner(f, props)
-	pl.mb.visitLimit = planFreeLookups + min(spare, maxPlanLookups-planFreeLookups)
+	pl.mb.visitLimit = limit
 	pl.collectFeatures(user)
 	p = pl.compile(user)
 	for _, n := range pl.mb.visits {
 		cost += max(0, n-planFreeLookups)
+		p.visits = max(p.visits, n)
 	}
-	if pl.mb.cut && pl.mb.visitLimit < maxPlanLookups {
-		return p, cost
+	id := planID{key, 0}
+	if pl.mb.cut && limit < maxPlanLookups {
+		id.limit, p.cost = limit, cost
 	}
 	size := p.size(key)
 	f.mu.Lock()
-	if f.plans[key] == nil {
+	if f.plans[id] == nil {
 		if len(f.plans) >= maxPlans || f.planSize+size > maxPlanSize {
 			clear(f.plans)
 			f.planSize = 0
 		}
-		f.plans[key] = p
+		f.plans[id] = p
 		f.planSize += size
 	}
 	f.mu.Unlock()

@@ -3,6 +3,7 @@ package shape
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"runtime"
 	"testing"
 )
@@ -100,8 +101,8 @@ func TestPlanSharedLookupList(t *testing.T) {
 	}
 }
 
-// Options.Work sees what a plan costs beyond what real fonts make it cost,
-// and a plan cut short for lack of work is not cached (#309).
+// Options.Work sees what a plan costs beyond what real fonts make it cost
+// (#309).
 func TestPlanChargedToWork(t *testing.T) {
 	tags, user := manyFeatures(40)
 	f := loadTestFont(t)
@@ -110,8 +111,8 @@ func TestPlanChargedToWork(t *testing.T) {
 	if got := Shape(f, []rune("a"), &Options{Features: user, Work: &work}); len(got) != 1 {
 		t.Fatalf("with little work left: %d glyphs", len(got))
 	}
-	if work != 0 || len(f.plans) != 0 {
-		t.Errorf("with little work left: %d left, %d plans cached; want 0 and 0", work, len(f.plans))
+	if work != 0 {
+		t.Errorf("with little work left: %d left, want 0", work)
 	}
 	work = 1 << 20
 	Shape(f, []rune("a"), &Options{Features: user, Work: &work})
@@ -150,5 +151,58 @@ func TestPlanCacheSize(t *testing.T) {
 	}
 	if held < lookups || held > maxPlanSize {
 		t.Errorf("%d cached plans hold %d lookups, want at most %d", len(f.plans), held, maxPlanSize)
+	}
+}
+
+// A plan cut short for lack of work is made once, and the cache does not
+// change what a call gets or pays (#320).
+func TestPlanCutCached(t *testing.T) {
+	const lookups = 3000 // more than planFreeLookups
+	f := loadTestFont(t)
+	f.gsub, f.gpos = parseLayout(gsubShared([]string{"liga"}, lookups, lookups, lookups, true), false), nil
+	props := segmentProps{dir: LTR, script: "Latn"}
+	get := func(spare int) (*plan, int) {
+		p, cost := f.planFor(props, nil, spare)
+		if want := min(planFreeLookups+min(spare, maxPlanLookups), lookups); len(p.m.lookups[0]) != want {
+			t.Errorf("spare %d: %d lookups, want %d", spare, len(p.m.lookups[0]), want)
+		}
+		return p, cost
+	}
+	// Twice each: cut plans, then the full one, then the cut ones again,
+	// which the cached full plan does not stand in for.
+	var first []*plan
+	for range 2 {
+		for i, spare := range []int{0, 100, math.MaxInt, 0, 100} {
+			p, cost := get(spare)
+			if len(first) == i {
+				first = append(first, p)
+			} else if p != first[i] {
+				t.Errorf("spare %d: the plan was made again", spare)
+			}
+			if want := min(spare, lookups-planFreeLookups); spare != math.MaxInt && cost != want {
+				t.Errorf("spare %d: cost %d, want %d", spare, cost, want)
+			}
+		}
+	}
+	if len(f.plans) != 3 {
+		t.Errorf("%d plans cached, want 3", len(f.plans))
+	}
+	// A limit that covers all the lookups takes the full plan.
+	if p, cost := get(lookups - planFreeLookups); p != first[2] || cost != 0 {
+		t.Errorf("with just enough to spare: cost %d, the full plan: %v", cost, p == first[2])
+	}
+}
+
+// A language system that lists more features than any real font is not
+// gone through whole for every new plan (#320).
+func TestLangSysFeaturesBounded(t *testing.T) {
+	var tags []string
+	for i := range 6000 {
+		tags = append(tags, fmt.Sprintf("%04d", i))
+	}
+	tb := parseLayout(gsubShared(tags, 1, 0, 0, false), false)
+	m := tb.featuresMap(0, defaultLangSys)
+	if len(m) != maxLangSysFeatures || m[tagOf("0000")] != 0 || m[tagOf("4095")] != 4095 {
+		t.Errorf("%d features taken, want the first %d", len(m), maxLangSysFeatures)
 	}
 }

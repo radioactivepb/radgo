@@ -32,7 +32,7 @@ func sample() *drawing.Drawing {
 		&drawing.Ellipse{Style: w, Center: drawing.Point{X: 14, Y: 8}, MajorAxis: drawing.Point{X: 2}, Ratio: 0.5, StartParam: 0, EndParam: 2 * math.Pi},
 		&drawing.Spline{Style: w, Degree: 3, ControlPoints: []drawing.Point{{X: 1, Y: 8}, {X: 2, Y: 10}, {X: 3, Y: 7}, {X: 4, Y: 9}}, Knots: []float64{0, 0, 0, 0, 1, 1, 1, 1}},
 		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 1, Y: 4}, Height: 0.125, Value: "MOTOR M1 480V ±5% Ω", TextStyle: "P2C_Arial", WidthScale: 0.9},
-		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 6, Y: 4}, Align: drawing.Point{X: 6, Y: 4.5}, Height: 0.1, Rotation: 90, Oblique: 15, Value: "TB1-14", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle},
+		&drawing.Text{Style: drawing.Style{Layer: "TEXT", ACI: 3}, Insert: drawing.Point{X: 6.05, Y: 4.2709}, Align: drawing.Point{X: 6, Y: 4.5}, Height: 0.1, Rotation: 90, Oblique: 15, Value: "TB1-14", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle},
 		&drawing.Hatch{Style: drawing.Style{Layer: "WIRES", ACI: drawing.ACIByLayer}, Loops: [][]drawing.Vertex{
 			{{P: drawing.Point{X: 0, Y: 0}}, {P: drawing.Point{X: 1, Y: 0}}, {P: drawing.Point{X: 1, Y: 1}}, {P: drawing.Point{X: 0, Y: 1}}},
 			{{P: drawing.Point{X: 0.25, Y: 0.25}}, {P: drawing.Point{X: 0.75, Y: 0.25}, Bulge: 1}, {P: drawing.Point{X: 0.25, Y: 0.75}}},

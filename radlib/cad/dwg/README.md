@@ -37,7 +37,7 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
 
-All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). No AutoCAD has opened a written R2004 file yet, so such a file is for tests until one has. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later are not implemented.
+All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD 2004 opens what Write makes of the same kinds of drawing: every entity, true colours, 3,300 entities, 12 sheets. No other version has been tried. Text that is not left\-aligned started at its alignment point in files of radgo 0.4 and before, until it was edited; [Write](<#Write>) tells how its place is found now. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later are not implemented.
 
 ### Lineweights
 
@@ -260,7 +260,9 @@ Write writes d to out as a DWG file. The file holds the drawing's entities in mo
 
 Write does not modify d. It builds the whole file in memory and writes it to out in one call, so nothing is written when it returns an encoding error.
 
-R2004 stores the true colours of entities and layers, and R2000 the nearest index or the one that is set. An entity with index 7 gets no true colour, as in cad/dxf. A layer with a true colour stores no index: it reads back with the nearest one. No AutoCAD has opened a written R2004 file yet, so use R2000 for drawings that others need.
+R2004 stores the true colours of entities and layers, and R2000 the nearest index or the one that is set. An entity with index 7 gets no true colour, as in cad/dxf. A layer with a true colour stores no index: it reads back with the nearest one.
+
+AutoCAD draws a TEXT from the start and at the size that a DWG file gives, and works them out from the alignment only when the text is changed. So Write works them out: the start of a text with an alignment other than left and baseline, the width factor of one with [drawing.AlignFit], and the height of an aligned one (3). It knows the widths of the characters of Arial, the font of the Standard style, up to U\+00FF, and guesses those of other fonts. A start, factor or height that already fits the alignment is kept, so for another font set Text.Insert to the true start of the text, or WidthScale to the true factor.
 
 Strings are stored as ASCII bytes (neither version has Unicode strings): other characters are written as the \\U\+XXXX escapes DXF readers use (a surrogate pair of them for a character beyond U\+FFFF), and control characters as spaces. Table names (layers, linetypes, text styles) are matched case\-insensitively after this escaping.
 
@@ -275,7 +277,7 @@ Write and WriteFile are safe for concurrent use with different arguments.
 <details><summary>Example (R2004)</summary>
 <p>
 
-R2004 files hold true colours. No AutoCAD has opened a written one yet.
+R2004 files hold true colours.
 
 ```go
 package main
@@ -429,9 +431,8 @@ type Version string
 ```go
 const (
     R2000 Version = "AC1015"
-    // R2004 is Experimental even beside the rest of this package: it
-    // follows drawings that AutoCAD 2004 saved, but no AutoCAD has opened
-    // one that [Write] made yet.
+    // R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
+    // makes; no other version has been tried.
     R2004 Version = "AC1018"
 )
 ```

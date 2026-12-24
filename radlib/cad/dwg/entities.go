@@ -199,7 +199,10 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	if err != nil {
 		return fmt.Errorf("entity %d: %w", i, err)
 	}
-	oblique, rot := rad(e.Oblique), rad(e.Rotation)
+	style := b.styleFor(e.TextStyle)
+	at := placeText(e, b.styleOf[style].ts, width)
+	width = at.width
+	oblique, rot := rad(e.Oblique), rad(at.rotation)
 	aligned := e.HAlign != drawing.AlignLeft || e.VAlign != drawing.VAlignBaseline
 	var flags byte = 0x01 | 0x20 // elevation 0, generation 0
 	if !aligned {
@@ -223,10 +226,10 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	o := b.newEntity(typeText, handle, c)
 	m := &o.main
 	m.rc(flags)
-	m.rd2(e.Insert.X, e.Insert.Y)
+	m.rd2(at.start.X, at.start.Y)
 	if aligned {
-		m.dd(e.Align.X, e.Insert.X)
-		m.dd(e.Align.Y, e.Insert.Y)
+		m.dd(e.Align.X, at.start.X)
+		m.dd(e.Align.Y, at.start.Y)
 	}
 	m.beDefault()
 	m.bt(0)
@@ -236,7 +239,7 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	if flags&0x08 == 0 {
 		m.rd(rot)
 	}
-	m.rd(e.Height)
+	m.rd(at.height)
 	if flags&0x10 == 0 {
 		m.rd(width)
 	}
@@ -247,7 +250,7 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	if flags&0x80 == 0 {
 		m.bs(int16(e.VAlign))
 	}
-	o.hs.handle(hardPointer, b.styleFor(e.TextStyle))
+	o.hs.handle(hardPointer, style)
 	b.add(o)
 	return nil
 }

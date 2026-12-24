@@ -69,9 +69,12 @@
 // All of that is about R2000, the default. R2004 follows four drawings that
 // AutoCAD 2004 saved in that format. Read has read them, and gives what
 // cad/dxf's Read gives for the DXF files they were made from, but for what
-// AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). No AutoCAD
-// has opened a written R2004 file yet, so such a file is for tests until one
-// has. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later
+// AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD
+// 2004 opens what Write makes of the same kinds of drawing: every entity,
+// true colours, 3,300 entities, 12 sheets. No other version has been tried.
+// Text that is not left-aligned started at its alignment point in files of
+// radgo 0.4 and before, until it was edited; [Write] tells how its place is
+// found now. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later
 // are not implemented.
 //
 // # Lineweights

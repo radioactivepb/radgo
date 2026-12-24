@@ -35,7 +35,7 @@ func ExampleParseVersion() {
 	// dwg: unsupported: version "R2018"
 }
 
-// R2004 files hold true colours. No AutoCAD has opened a written one yet.
+// R2004 files hold true colours.
 func ExampleWrite_r2004() {
 	d := &drawing.Drawing{}
 	teal := drawing.Style{Color: drawing.Color{G: 128, B: 129}, TrueColor: true}

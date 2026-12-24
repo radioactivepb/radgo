@@ -23,9 +23,28 @@ type Tray struct {
 	items   map[int]*MenuItem // menu item tag -> item (the tray's copies)
 	parents map[int][]*MenuItem
 	// nextTag is the last tag given out. It keeps counting across
-	// SetMenu, so a click queued for an earlier menu finds no item
-	// instead of running another's callback (#376, as #339 for SNI).
+	// SetMenu, so a tag never names two items (#376, as #339 for SNI).
 	nextTag int
+	// old has the items of earlier menus, for a click that was still
+	// queued when SetMenu ran.
+	old replaced[int, chosen]
+}
+
+// chosen is an item of a menu and the items beside it.
+type chosen struct {
+	item     *MenuItem
+	siblings []*MenuItem
+}
+
+// newMaps starts the maps of a new menu and keeps the last one's items.
+func (t *Tray) newMaps() {
+	last := make(map[int]chosen, len(t.items))
+	for tag, it := range t.items {
+		last[tag] = chosen{it, t.parents[tag]}
+	}
+	t.old.add(last)
+	t.items = map[int]*MenuItem{}
+	t.parents = map[int][]*MenuItem{}
 }
 
 // New adds a status item to the menu bar. A nil o means all defaults.
@@ -157,8 +176,7 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
 	t.o.Menu = items
-	t.items = map[int]*MenuItem{}
-	t.parents = map[int][]*MenuItem{}
+	t.newMaps()
 	if len(items) == 0 {
 		t.item.Send("setMenu:", objc.ID(0))
 		b := t.button()
@@ -233,7 +251,11 @@ func (t *Tray) Poll() {
 }
 
 func (t *Tray) click(tag int) {
-	it := t.items[tag]
+	it, sibs := t.items[tag], t.parents[tag]
+	if it == nil {
+		c, _ := t.old.find(tag)
+		it, sibs = c.item, c.siblings
+	}
 	if it == nil {
 		return
 	}
@@ -248,7 +270,6 @@ func (t *Tray) click(tag int) {
 		toggles = append(toggles, toggled{it.OnToggle, it.Checked})
 	case Radio:
 		if !it.Checked {
-			sibs := t.parents[tag]
 			i := 0
 			for sibs[i] != it {
 				i++

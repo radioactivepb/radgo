@@ -924,3 +924,47 @@ func TestTreeRefreshDuringDragFollowsNode306(t *testing.T) {
 		}
 	}
 }
+
+// The target of a drop that came through the desktop is asked once more,
+// since its rows can change while the pointer rests: the source of a move
+// that it refuses keeps its rows (#341).
+func TestDropThroughDesktopAsksAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(b *List, refuse *bool)
+		drops  int
+		end    window.DragAction
+	}{
+		{"unchanged", func(*List, *bool) {}, 1, window.DragMove},
+		{"refused", func(_ *List, refuse *bool) { *refuse = true }, 0, window.DragNone},
+		{"disabled", func(b *List, _ *bool) { b.SetDisabled(true) }, 0, window.DragNone},
+		{"removed", func(b *List, _ *bool) { b.WidgetBase().root.SetContent(nil) }, 0, window.DragNone},
+	} {
+		a, b := dnd235Lists(5)
+		var ended []window.DragAction
+		a.OnDragStart = func(rows []int) *Drag {
+			return &Drag{Items: rows, OnEnd: func(act window.DragAction) { ended = append(ended, act) }}
+		}
+		refuse, drops := false, 0
+		b.OnDragOver = func(*Drag, DropAt) window.DragAction {
+			if refuse {
+				return window.DragNone
+			}
+			return window.DragMove
+		}
+		b.OnDrop = func(*Drag, DropAt, window.DragAction) { drops++ }
+		r, host := dnd235Root(t, 500, 300, Row(a, b).WithPadding(Pad(10)))
+		dnd235Drag(r, dnd235Row(a, 0, 0.5), gfx.Point{X: 600, Y: 100}, 0, false)
+		p := dnd235Row(b, 2, 0.5)
+		r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{dragMime}})
+		tc.change(b, &refuse)
+		r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: dragMime, Data: host.started[0][dragMime]})
+		if b.dnd.show && b.WidgetBase().root == r {
+			t.Errorf("%s: still shows where the drop would go", tc.name)
+		}
+		r.Handle(window.DragEndEvent{Action: window.DragMove})
+		if drops != tc.drops || !slices.Equal(ended, []window.DragAction{tc.end}) {
+			t.Errorf("%s: %d drops, ended %v, want %d and %v", tc.name, drops, ended, tc.drops, tc.end)
+		}
+	}
+}

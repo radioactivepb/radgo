@@ -46,10 +46,11 @@ Package map
                W3C Software and Document License (section 18)
   radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
                the transforms)  CC0 1.0, no notice required
-  radlib/image/svg  resvg test files and subsets of Noto Sans and Noto
-               Color Emoji in testdata/resvg (tests only)  MIT or
+  radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
+               and Noto Color Emoji in testdata/resvg (tests only)  MIT or
                Apache-2.0 (resvg); SIL Open Font License 1.1 (Noto Sans,
-               Noto Color Emoji COLR); Apache-2.0 (Noto Color Emoji CBDT)
+               M PLUS 1p, Noto Color Emoji COLR); Apache-2.0 (Noto Color
+               Emoji CBDT)
                (section 19)
   radui/internal/termscene  the same subsets of Noto Color Emoji in testdata
                (tests only)  SIL Open Font License 1.1 (COLR); Apache-2.0
@@ -764,6 +765,12 @@ is next to it in Noto-LICENSE-OFL.txt.
     Copyright 2015 Google Inc. All Rights Reserved.
     (Noto Sans version 2.000)
 
+fonts/MPLUS1p-Regular.subset.ttf in the same directory is M PLUS 1p
+Regular from resvg's test fonts, cut down with pyftsubset to the
+characters that vertical_test.go names. It is under the SIL Open Font
+License, Version 1.1, whose text is next to it in MPLUS1p-LICENSE-OFL.txt;
+its copyright notice is in the font's name table.
+
 fonts/NotoColorEmojiCOLR.subset.ttf and fonts/NotoColorEmojiCBDT.subset.ttf
 in the same directory are resvg's own subsets of Noto Color Emoji, not
 changed. The COLR font is under the SIL Open Font License, Version 1.1
@@ -926,6 +933,7 @@ Package map
   radui/platform/wayland          wayland-protocols, see U2         MIT (Expat), one HPND
   radui/platform/wayland/staging  wayland-protocols staging, see U3 MIT (Expat)
   radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
+  radui/gfx/gpu/internal/vulkan   names, values and struct layouts of the Vulkan headers, see U7  Apache-2.0 or MIT
   radui/text (hint.go, darken.go, subpixel.go)  FreeType 2.13.2 auto-hinter,
                                   darkening curve and LCD filter weights  FreeType License, see U6
 
@@ -1089,3 +1097,15 @@ documentation of a product distributed in binary form states that the
 software is based in part of the work of the FreeType Team, so a program
 that includes radui/text (every program with a RadUI window does) must
 say so.
+
+U7. Vulkan headers (radui/gfx/gpu/internal/vulkan)
+--------------------------------------------------
+The names, values and struct layouts in radui/gfx/gpu/internal/vulkan are
+those of the Vulkan API, checked against vulkan_core.h of the
+Vulkan-Headers (https://github.com/KhronosGroup/Vulkan-Headers). No text of
+the headers is copied. They carry this notice:
+
+    Copyright 2015-2024 The Khronos Group Inc.
+    SPDX-License-Identifier: Apache-2.0
+
+and are also offered under the MIT license.

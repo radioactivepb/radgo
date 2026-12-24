@@ -97,7 +97,7 @@ func main() {
 	app := window.NewApp()
 	var card *gpu.Renderer // nil: the CPU draws
 	if *useCard {
-		card = gpu.New(gpu.Options{})
+		card = gpu.New(nil)
 	}
 	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320, HandleCloseKey: true, Renderer: card})
 	if err != nil {

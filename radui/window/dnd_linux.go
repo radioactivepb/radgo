@@ -4,12 +4,16 @@ package window
 
 import (
 	"errors"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // errDropAction is a drop with an action the app did not agree to.
 var errDropAction = errors.New("window: drop without an accepted action")
+
+// errDropEmpty is a move of nothing.
+var errDropEmpty = errors.New("window: the source of a move sent no data")
 
 type dndState struct {
 	offer    *wayland.DataOffer
@@ -77,6 +81,9 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		if o.Version() >= 3 && (o.Action == wayland.DndNone || o.Action == wayland.DndMove && !move) {
 			err = errDropAction
 		}
+		if err == nil && len(data) == 0 && o.Action == wayland.DndMove {
+			err = errDropEmpty // the source may have failed; it keeps what it has
+		}
 		if err != nil {
 			// No finish: it says that the drop worked, and the source of a
 			// move then deletes its data. Destroy alone cancels the drag.
@@ -128,8 +135,14 @@ func (b *wlBackend) dndClosed(ww *wlWindow) {
 // when the app asked for it (#285).
 func (ww *wlWindow) acceptDrop(mime string, move bool) {
 	d := &ww.b.clip.dnd
+	if d.offer == nil || d.win != ww {
+		return
+	}
+	if !slices.Contains(d.offer.Mimes, mime) {
+		mime = "" // it would come empty, and a move would delete the original (#339)
+	}
 	move = move && mime != ""
-	if d.offer == nil || d.win != ww || d.accepted == mime && d.move == move {
+	if d.accepted == mime && d.move == move {
 		return
 	}
 	d.accepted, d.move = mime, move

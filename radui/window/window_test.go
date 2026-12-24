@@ -209,7 +209,14 @@ func TestPollAndRunning(t *testing.T) {
 	if !w.NeedsFrame() {
 		t.Error("a frame that was too old satisfied NeedsFrame")
 	}
+	// Nor when Framebuffer is called again before the present.
+	w.Framebuffer()
 	w.be.(*fakeWindow).waiting = nil
+	w.Framebuffer()
+	w.Present()
+	if !w.NeedsFrame() {
+		t.Error("a second Framebuffer call forgot that the frame is too old")
+	}
 	w.wantFrame()
 	w.Framebuffer()
 	if !w.NeedsFrame() {
@@ -220,12 +227,26 @@ func TestPollAndRunning(t *testing.T) {
 		t.Error("NeedsFrame after the second frame")
 	}
 
+	// A resize after Framebuffer isn't in the frame either (#343).
+	w.Framebuffer()
+	w.width++
+	w.wantFrame()
+	w.PresentDamage()
+	if !w.NeedsFrame() {
+		t.Error("a frame of the old size satisfied NeedsFrame")
+	}
+	w.Framebuffer()
+	w.PresentDamage()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after a frame of the new size")
+	}
+
 	w.Close()
 	if a.Running() || !w.Closed() || !w.be.(*fakeWindow).closed {
 		t.Error("close did not stop the app")
 	}
 	w.Present() // no-op after close
-	if p := w.be.(*fakeWindow).presents; p != 3 {
+	if p := w.be.(*fakeWindow).presents; p != 6 {
 		t.Errorf("presents = %d", p)
 	}
 }

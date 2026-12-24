@@ -145,7 +145,8 @@ type Options struct {
 	// show through, where it leaves the background partly transparent. A
 	// Renderer needs to know that when the window opens; on a window
 	// without it, such pixels come out dark. The CPU renderer on Wayland
-	// goes by the pixels alone.
+	// goes by the pixels alone. It changes nothing on X11, macOS and
+	// Windows.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool
@@ -429,6 +430,8 @@ type Window struct {
 	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
 	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present
 	needsLate     bool           // wantFrame came while Framebuffer waited: the frame drawn into it is too old
+	drawnW        int            // FramebufferSize when Framebuffer returned
+	drawnH        int
 	// minW to maxH are the size limits (logical, 0 none), from Options,
 	// SetMinSize and SetMaxSize.
 	minW, minH, maxW, maxH int
@@ -573,8 +576,11 @@ func (w *Window) Framebuffer() *gfx.Surface {
 	needed := w.needsFrame
 	w.needsFrame = false
 	fb, err := w.be.framebuffer()
-	w.needsLate = w.needsFrame // it can take in a resize while it waits
+	// It can take in a resize while it waits, also in an earlier call for
+	// the same frame.
+	w.needsLate = w.needsLate || w.needsFrame
 	w.needsFrame = needed || w.needsLate
+	w.drawnW, w.drawnH = w.FramebufferSize()
 	if err != nil {
 		w.app.fail(err)
 		return gfx.NewSurface(0, 0)
@@ -605,7 +611,7 @@ func (w *Window) Present() error {
 	if w.closed {
 		return nil
 	}
-	w.needsFrame, w.needsLate = w.needsLate, false
+	w.framePresented()
 	if err := w.be.present(nil); err != nil {
 		w.app.fail(err)
 		return err
@@ -627,7 +633,7 @@ func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if rs == nil {
 		rs = []gfx.Rect{} // nothing changed, which nil would not say
 	}
-	w.needsFrame, w.needsLate = w.needsLate, false
+	w.framePresented()
 	if err := w.be.present(rs); err != nil {
 		w.app.fail(err)
 		return err
@@ -672,7 +678,8 @@ func (w *Window) SetPrimarySelection(text string) { w.app.SetPrimarySelection(te
 func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelection() }
 
 // AcceptDrop tells the source of a drag over the window which offered
-// type the window would take ("" for none). Call it while handling
+// type the window would take ("" for none, and so is a type that the drag
+// doesn't offer: see DropEvent.Mimes). Call it while handling
 // DropEnter or DropMove; it may change as the pointer moves.
 //
 // The window takes a copy: the source keeps what was dragged, also when
@@ -768,6 +775,15 @@ func (w *Window) FramePending() bool {
 //
 // Experimental: new in 0.5.
 func (w *Window) NeedsFrame() bool { return !w.closed && !w.hidden && w.needsFrame }
+
+// framePresented clears needsFrame, unless the window needs another one:
+// what it needed it for came after the frame was begun.
+func (w *Window) framePresented() {
+	fw, fh := w.FramebufferSize()
+	resized := w.needsFrame && w.drawnW > 0 && (fw != w.drawnW || fh != w.drawnH)
+	w.needsFrame, w.needsLate = w.needsLate || resized, false
+	w.drawnW, w.drawnH = 0, 0
+}
 
 // wantFrame makes Poll return for a frame that the window needs.
 func (w *Window) wantFrame() { w.frameReady, w.needsFrame = true, true }

@@ -35,7 +35,7 @@ A Surface, like the other types here, is for one goroutine at a time; separate s
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -584,6 +584,8 @@ It calls [gfx.Sepia](<#Sepia>).
 
 FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
 
+Experimental: new in 0.5.
+
 It is an alias of [gfx.FilterStep](<#FilterStep>).
 
 ```go
@@ -594,6 +596,8 @@ type FilterStep = gfx.FilterStep
 ## type GradientTable
 
 GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
+
+Experimental: new in 0.5.
 
 It is an alias of [gfx.GradientTable](<#GradientTable>).
 
@@ -609,6 +613,8 @@ func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable
 ```
 
 NewGradientTable returns the colours of a gradient with these fields. It returns nil when there are no stops, as such a gradient paints nothing.
+
+Experimental: new in 0.5.
 
 It calls [gfx.NewGradientTable](<#NewGradientTable>).
 

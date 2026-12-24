@@ -912,14 +912,14 @@ func refused(t *testing.T, d render.Display, why string) {
 func TestDisplayOff(t *testing.T) {
 	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
 		t.Setenv("RADUI_GPU", s)
-		refused(t, New(Options{}).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
+		refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
 	}
 	gone(t)
 }
 
 func TestDisplayNoDmabuf(t *testing.T) {
 	t.Setenv("RADUI_GPU", "")
-	refused(t, New(Options{}).WindowRenderer().Wayland(testRegistry(t)), "zwp_linux_dmabuf_v1")
+	refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "zwp_linux_dmabuf_v1")
 }
 
 // Without a Vulkan driver the window stays on the CPU renderer.
@@ -946,10 +946,10 @@ func TestDisplayNoDriver(t *testing.T) {
 }
 
 func TestNewOptions(t *testing.T) {
-	if n := New(Options{}).cacheBytes; n != 256<<20 {
+	if n := New(nil).cacheBytes; n != 256<<20 {
 		t.Errorf("cache of %d bytes", n)
 	}
-	if n := New(Options{CacheBytes: 1000}).cacheBytes; n != 1000 {
+	if n := New(&Options{CacheBytes: 1000}).cacheBytes; n != 1000 {
 		t.Errorf("cache of %d bytes", n)
 	}
 }

@@ -78,6 +78,7 @@ type codeComp struct {
 	layer        *Layer
 	m            *fuzzy.Matcher
 	choice       bool // the items are a snippet stop's choices
+	moved        bool // the user has moved the highlight
 	recheck      bool // choices: checkCompletions is posted
 }
 
@@ -145,7 +146,10 @@ func (c *CodeEditor) Complete() {
 // narrows to the items that fuzzily match it, best first, and it closes
 // when none match, when the caret leaves the word or when the editor
 // loses the keyboard. Up, Down, Page Up and Page Down choose an item;
-// Enter, Tab or a click inserts it; Escape closes the list. Items past
+// Enter, Tab or a click inserts it; Escape closes the list. While a
+// snippet's stops are being filled in, Tab goes to the next stop instead
+// of taking from a list that opened by itself; after Ctrl+Space, or once
+// the arrows have moved the highlight, Tab takes the item. Items past
 // the 5000th are dropped.
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	c.flush()
@@ -257,6 +261,11 @@ func (c *CodeEditor) focusLost() {
 		return
 	}
 	if r == nil || r.buttons == 0 || !cp.list.hovered {
+		// The keyboard is on its way elsewhere, such as to a command
+		// palette: closing the list must not give it back here.
+		if cp.layer != nil {
+			cp.layer.cleared = true
+		}
 		c.CloseCompletions()
 		return
 	}
@@ -378,6 +387,7 @@ func (c *CodeEditor) typedForCompletion(s string) {
 		}
 		c.CloseCompletions()
 	}
+	c.compByKey = false // a list from here on opens by itself
 	last, _ := utf8.DecodeLastRuneInString(s)
 	if last != utf8.RuneError && strings.ContainsRune(c.CompleteOn, last) {
 		c.Complete()
@@ -437,6 +447,7 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 	l.RowHeight = c.lineH() + 6
 	l.SetCount(len(cp.hits))
 	l.Select(0)
+	cp.moved = false
 	h := float64(min(len(cp.hits), codeCompRows)) * l.RowHeight
 	cols := 16
 	for _, i := range cp.hits[:min(len(cp.hits), codeCompWidthN)] {
@@ -493,6 +504,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	if e.Key == window.KeySpace && m == window.ModCtrl && c.OnComplete != nil {
+		c.compByKey = true
 		c.Complete()
 		return true
 	}
@@ -502,6 +514,16 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	l := cp.list
 	cur, n := max(0, l.SelectedIndex()), len(cp.hits)
+	// Tab means "next stop" in a snippet: a list that opened on its own
+	// must not take it and insert something not asked for, such as an
+	// item that adds an import.
+	if e.Key == window.KeyTab && c.snip != nil && !cp.choice && !cp.moved && !c.compByKey {
+		return false // for snippetKey, which closes the list
+	}
+	switch e.Key {
+	case window.KeyUp, window.KeyDown, window.KeyPageUp, window.KeyPageDown:
+		cp.moved = true
+	}
 	switch e.Key {
 	case window.KeyUp:
 		l.Select((cur - 1 + n) % n)

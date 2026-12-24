@@ -57,6 +57,7 @@ func main() {
   - [func NewIndex(fonts []Font, opts \*IndexOptions) \*Index](<#NewIndex>)
   - [func (x \*Index) Fonts(r rune) []Font](<#Index.Fonts>)
   - [func (x \*Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)](<#Index.Match>)
+  - [func (x \*Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool)](<#Index.MatchText>)
 - [type IndexOptions](<#IndexOptions>)
 
 
@@ -193,7 +194,7 @@ Index finds which installed fonts contain a character, for picking a fallback fo
 
 A font contains a character when its cmap maps it to a glyph other than glyph 0 (sfnt.Font.Coverage). An Index reads each font's cmap the first time a query needs it (sfnt.ReadCoverage: the table directory, maxp and cmap only) and keeps it as an sfnt.RangeSet, and it remembers the answers for up to 16,384 recently asked characters (each answer holds up to 4 bytes per font that contains the character, so the cache grows with the number of fonts; real text stays far below the worst case). A font that cannot be read again, or whose cmap is malformed or past IndexOptions.MaxCmapGroups, contains nothing. Fonts changed on disk after NewIndex are not noticed; make a new Index after a new Scan.
 
-Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts(' ')\` at startup.
+Cost: the first Fonts call, or a Match that has to look past the families it is given, reads the cmap of every font, about as costly as Scan (measured: about 7 ms for 110 fonts, 0.7 s for 5,000 fonts with a warm disk cache; more on a cold disk or a network home directory). Later queries for a character not yet cached cost well under a millisecond, cached ones a map lookup. An Index holds its lock while it reads, so other callers wait: an application that queries on its render path should make the first call off that path, for example \`go idx.Fonts\(' '\)\` at startup.
 
 An Index is safe for concurrent use.
 
@@ -257,6 +258,17 @@ func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font,
 ```
 
 Match returns a font that contains r. It tries the families in order first, comparing names as the package\-level Match does, and then every font; in each case it picks the face closest to weight and italic, as Match does, and among equally close faces the first in the slice given to NewIndex. Only the cmaps of the named families are read when one of them contains r.
+
+<a name="Index.MatchText"></a>
+### func (\*Index) MatchText
+
+```go
+func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool)
+```
+
+MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script. An empty s is in every font.
+
+Experimental: new in 0.5.
 
 <a name="IndexOptions"></a>
 ## type IndexOptions

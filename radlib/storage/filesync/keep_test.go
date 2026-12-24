@@ -2,11 +2,14 @@ package filesync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
+	"math/rand"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cutSync runs a sync that is canceled or killed at a random step, or not at
@@ -189,4 +192,317 @@ func TestLastCopyStays(t *testing.T) {
 	if *seedFlag == 0 && (deleted == 0 || saved == 0) {
 		t.Errorf("%d deleted, %d saved", deleted, saved)
 	}
+}
+
+// movePair has the file r/f, with the content "one", and the folders q and z.
+func movePair(t *testing.T, keep time.Duration) *memPair {
+	p := newMemPair(t, 1)
+	p.s.opt.KeepOld, p.s.opt.MaxDeletes, p.s.opt.MaxReplaces = keep, -1, -1
+	for _, d := range []string{"q", "r", "z"} {
+		p.mkdir(p.a, d)
+		p.save(p.a, d+"/other", "other in "+d)
+	}
+	p.save(p.a, "r/f", "one")
+	p.later()
+	p.later()
+	return p
+}
+
+// cutWhen syncs, and cancels as soon as a side has a content at a path.
+func (p *memPair) cutWhen(d *memDisk, path, content string) {
+	p.t.Helper()
+	c, cancel := context.WithCancel(ctx)
+	defer cancel()
+	p.s.maxBatch = 1
+	p.hook = func(Side, string, ...string) error {
+		if d.files(false)[path] == content {
+			cancel()
+		}
+		return nil
+	}
+	p.s.Sync(c)
+	p.hook = nil
+	if c.Err() == nil {
+		p.t.Fatal("not cut")
+	}
+	p.now = p.now.Add(time.Hour)
+}
+
+// ends syncs until nothing changes any more, and checks how often each side
+// has a content. No move may be remembered then.
+func (p *memPair) ends(want map[string]int) {
+	p.t.Helper()
+	for range 4 {
+		if _, err := p.later(); err != nil {
+			p.t.Error(err)
+		}
+	}
+	for i, d := range []*memDisk{p.a, p.b} {
+		for c, n := range want {
+			if got := contents(d)[c]; got != n {
+				p.t.Errorf("%q is %d times on %v, want %d:\n%s", c, got, Side(i), n, show(d.files(false)))
+			}
+		}
+	}
+	if m := p.moves(); len(m) != 0 {
+		p.t.Errorf("still remembered: %v", m)
+	}
+}
+
+// B deletes the new place of a move that was cut off, and keeps the old one.
+// Meanwhile something else has happened as well.
+func TestKeptOldPlace(t *testing.T) {
+	type pair = *memPair
+	move := func(p pair, from, to, content string) {
+		p.rename(p.a, from, to)
+		p.cutWhen(p.b, to, content)
+	}
+	for _, tc := range []struct {
+		name string
+		do   func(p pair)
+		want map[string]int
+	}{
+		{"A edited the new one", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			p.save(p.a, "q/f", "edited")
+			p.cutWhen(p.b, "q/f", "edited")
+			p.b.removeAll("q/f")
+		}, map[string]int{"one": 1, "edited": 0}},
+		{"B edited the new one", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			p.save(p.b, "q/f", "edited")
+			p.cutWhen(p.a, "q/f", "edited")
+			p.b.removeAll("q/f")
+		}, map[string]int{"one": 1, "edited": 0}},
+		{"B edited the new one and moved it on", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			p.save(p.b, "q/f", "edited")
+			p.cutWhen(p.a, "q/f", "edited")
+			p.rename(p.b, "q/f", "z/f")
+		}, map[string]int{"one": 0, "edited": 1}},
+		{"another file has made the same move", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			p.rename(p.a, "q/f", "z/f")
+			p.save(p.a, "r/f", "two")
+			p.cutWhen(p.b, "r/f", "two")
+			move(p, "r/f", "q/f", "two")
+			p.b.removeAll("q/f")
+		}, map[string]int{"one": 1, "two": 1}},
+		{"A saved a new file at the old place before the first sync", func(p pair) {
+			p.rename(p.a, "r/f", "a")
+			p.save(p.a, "r/f", "two")
+			p.cutWhen(p.b, "a", "one")
+			p.b.removeAll("a")
+		}, map[string]int{"one": 1, "two": 1}},
+		{"moved three times, and one more of the four deleted", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			move(p, "q/f", "z/f", "one")
+			move(p, "z/f", "a", "one")
+			p.b.removeAll("q/f")
+			p.b.removeAll("a")
+		}, map[string]int{"one": 1}},
+		{"B had moved it on before", func(p pair) {
+			move(p, "r/f", "q/f", "one")
+			p.rename(p.b, "q/f", "z/f")
+			p.cutWhen(p.a, "z/f", "one")
+			p.b.removeAll("z/f")
+			p.later()
+			if p.b.files(false)["r/f"] != "one" {
+				p.t.Error("r/f is gone from B")
+			}
+		}, map[string]int{"one": 1}},
+	} {
+		for _, keep := range []time.Duration{0, -1} {
+			t.Run(fmt.Sprint(tc.name, keep), func(t *testing.T) {
+				p := movePair(t, keep)
+				tc.do(p)
+				p.ends(tc.want)
+			})
+		}
+	}
+}
+
+// Files of equal content, such as empty ones, are deletions each. That another
+// one arrives does not mean that one of them was moved on.
+func TestKeptOldPlaceOfEqualFiles(t *testing.T) {
+	t.Run("a new one", func(t *testing.T) {
+		p := movePair(t, 0)
+		p.save(p.a, "r/g", "one")
+		p.later()
+		p.later()
+		p.rename(p.a, "r", "s")
+		p.cutWhen(p.b, "s/other", "other in r")
+		p.save(p.a, "z/new", "one")
+		p.b.removeAll("s")
+		p.ends(map[string]int{"one": 3, "other in r": 1})
+	})
+	t.Run("one of two moved on", func(t *testing.T) {
+		p := movePair(t, 0)
+		p.save(p.a, "r/g", "one")
+		p.later()
+		p.later()
+		p.rename(p.a, "r", "s")
+		p.cutWhen(p.b, "s/other", "other in r")
+		p.rename(p.b, "s/g", "z/g")
+		p.b.removeAll("s/f")
+		p.ends(map[string]int{"one": 2, "other in r": 1})
+	})
+	checked := 0
+	for seed := range int64(300) {
+		r := rand.New(rand.NewSource(seed))
+		p := newMemPair(t, 1)
+		p.s.opt.MaxDeletes, p.s.opt.MaxReplaces, p.s.maxBatch = -1, -1, 1
+		p.mkdir(p.a, "d")
+		n := 2 + r.Intn(3)
+		for i := range n {
+			p.save(p.a, fmt.Sprint("d/", i), "same")
+		}
+		p.later()
+		p.later()
+		from := "d"
+		for _, to := range []string{"e", "f"}[:1+r.Intn(2)] {
+			if r.Intn(2) == 0 {
+				p.save(p.a, fmt.Sprint(from, "/new", r.Intn(n)), "same")
+			}
+			p.rename(p.a, from, to)
+			from = to
+			for range 1 + r.Intn(2) {
+				at := 1 + r.Intn(n+1)
+				c, cancel := context.WithCancel(ctx)
+				p.hook = func(side Side, op string, paths ...string) error {
+					if side == B && op == "move" {
+						if at--; at == 0 {
+							cancel()
+						}
+					}
+					return nil
+				}
+				p.s.Sync(c)
+				cancel()
+				p.hook = nil
+				p.now = p.now.Add(time.Hour)
+			}
+		}
+		old := 0
+		for q := range p.b.files(false) {
+			if strings.HasPrefix(q, "d/") && q != "d/" {
+				old++
+			}
+		}
+		if old != n {
+			continue // some of d are gone already
+		}
+		checked++
+		p.b.removeAll("e")
+		p.b.removeAll("f")
+		for range 4 {
+			p.later()
+		}
+		if got := contents(p.b)["same"]; got < n {
+			t.Fatalf("seed %d: %d of %d left\n%s", seed, got, n, show(p.b.files(false)))
+		}
+	}
+	if checked == 0 {
+		t.Error("nothing was checked")
+	}
+}
+
+// The new place was never on B, so nobody can have deleted it there.
+func TestNoConflictWithOneUser(t *testing.T) {
+	for _, keep := range []time.Duration{0, -1} {
+		p := movePair(t, keep)
+		p.rename(p.a, "r/f", "q/f")
+		p.save(p.a, "r/f", "two")
+		c, cancel := context.WithCancel(ctx)
+		p.hook = func(Side, string, ...string) error {
+			if len(p.moves()) > 0 {
+				cancel()
+			}
+			return nil
+		}
+		p.s.Sync(c)
+		p.hook = func(side Side, op string, paths ...string) error {
+			if side == A && op == "list" && paths[0] == "q" {
+				return fs.ErrPermission
+			}
+			return nil
+		}
+		if _, err := p.later(); !errors.Is(err, ErrIncomplete) {
+			t.Error(err)
+		}
+		p.hook = nil
+		p.ends(map[string]int{"one": 1, "two": 1})
+		if n := len(p.a.files(false)); n != 8 {
+			t.Errorf("%d files and folders, want 8:\n%s", n, show(p.a.files(false)))
+		}
+	}
+}
+
+// TestOneUser has only one user. However the syncs are canceled, both sides are
+// in the end what that one has made of it, and what counts as deleted is what
+// that one has no copy of.
+func TestOneUser(t *testing.T) {
+	eachWorld(t, 200, func(t *testing.T, seed int64) {
+		w := newWorld(t, seed)
+		w.syncer().opt.MaxDeletes = -1
+		w.s.opt.MaxReplaces = -1
+		if w.r.Intn(2) == 0 {
+			w.s.opt.KeepOld = -1
+		}
+		w.mem[A].plain, w.mem[B].plain = false, false // see TestLastCopyStays
+		me := Side(w.r.Intn(2))
+		for _, d := range []string{"x", "y"} {
+			w.mem[me].mkdir(d)
+			for i := range 3 {
+				w.save(me, fmt.Sprint(d, "/", i))
+			}
+		}
+		w.settle()
+		for range 7 {
+			for range w.r.Intn(5) {
+				w.pass()
+				if w.r.Intn(2) == 0 {
+					w.act(me, "")
+					continue
+				}
+				p, d := w.pick(me, w.r.Intn(3) == 0), w.pick(me, true)
+				if p != "" && !strings.HasPrefix(d+"/", p+"/") {
+					q := join(d, w.names[w.r.Intn(len(w.names))])
+					w.logf("user %v: rename %s to %s: %v", me, p, q, w.mem[me].rename(p, q))
+				}
+			}
+			w.pass()
+			p, err := w.s.Plan(ctx)
+			if err != nil {
+				w.fatalf("%v", err)
+			}
+			mine, gone := numbers(w.mem[me]), map[string]bool{}
+			for _, a := range p.Actions {
+				if c, ok := w.content(me.other(), a.Path); a.Op == Delete && ok && !mine[c[:5]] {
+					gone[c[:5]] = true
+				}
+			}
+			if !p.Recovery && (len(gone) != p.Deletes[me.other()] || p.Deletes[me] != 0) {
+				w.fatalf("Deletes = %v, want %v: %v", p.Deletes, gone, p.Actions)
+			}
+			c, cancel := context.WithCancel(ctx)
+			n := w.r.Intn(150)
+			w.hook = func(Side, string, ...string) error {
+				if n--; n < 0 {
+					cancel()
+				}
+				return nil
+			}
+			r, err := w.s.Sync(c)
+			cancel()
+			w.hook = nil
+			w.logf("sync: %v, failed %v, %v", r.Done, r.Failed, err)
+		}
+		want := show(w.mem[me].files(false))
+		w.settle()
+		w.check()
+		if got := show(w.mem[me].files(false)); got != want {
+			w.fatalf("%v had\n%s", me, want)
+		}
+	})
 }

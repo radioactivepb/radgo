@@ -128,6 +128,7 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 	c.tool = &toolRoot{owner: r}
 	c.NativePopups, c.DialogWindows = r.NativePopups, r.DialogWindows
 	c.newDialogHost, c.newToolHost = r.newDialogHost, r.newToolHost
+	c.DialogSheets, c.canSheet = r.DialogSheets, r.canSheet
 	c.syncToolRoot()
 	c.SetContent(content)
 	w, h := r.toolWindowSize(content, opt.Width, opt.Height)

@@ -147,6 +147,54 @@ func TestTerminalScrollEvents(t *testing.T) {
 	if got, want := events(), []string{`insert 6 7 "done\n$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("output and prompt: %q, want %q", got, want)
 	}
+	// The same with the empty rows of a screen that isn't full.
+	at := func(text string, caret int) *Tree {
+		tr := screen(RoleTerminal, text)
+		tr.Nodes[2].Text = &Text{Value: text, Caret: caret, SelStart: caret, SelEnd: caret}
+		return tr
+	}
+	a.Update(1, at("$ a\n\n\n\n\n", 4))
+	events()
+	a.Update(1, at("$ a\nhi\n\n\n\n", 7))
+	a.Update(1, at("$ a\nhi\n$ \n\n\n", 9))
+	if got, want := events(), []string{`delete 4 1 "\n"`, `insert 4 5 "hi\n$ "`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("output and prompt above empty rows: %q, want %q", got, want)
+	}
+	// Output that scrolls away before it was told of is not lost.
+	a.Update(1, screen(RoleTerminal, "1\n2\n3\n"))
+	events()
+	a.Update(1, screen(RoleTerminal, "3\n4\n5\n"))
+	a.Update(1, screen(RoleTerminal, "5\n6\n7\n"))
+	a.Update(1, screen(RoleTerminal, "8\n9\n10\n"))
+	for _, want := range [][]string{
+		{`delete 0 4 "1\n2\n"`, `insert 2 4 "4\n5\n"`},
+		{`delete 0 4 "3\n4\n"`, `insert 2 4 "6\n7\n"`},
+		{`delete 0 6 "5\n6\n7\n"`, `insert 0 7 "8\n9\n10\n"`},
+	} {
+		if got := events(); !reflect.DeepEqual(got, want) {
+			t.Errorf("fast output: %q, want %q", got, want)
+		}
+	}
+	// Nor is it told of twice when the node's role changes.
+	a.Update(1, screen(RoleTerminal, "8\n9\n10\nx\n"))
+	a.Update(1, screen(RoleTextArea, "8\n9\n10\nx\ny"))
+	for _, want := range [][]string{{`insert 7 2 "x\n"`}, {`insert 9 1 "y"`}} {
+		if got := events(); !reflect.DeepEqual(got, want) {
+			t.Errorf("role change: %q, want %q", got, want)
+		}
+	}
+	// Typing in an editor doesn't wait, though its ruler changes too.
+	a.Update(1, at("ab\n~\n1,2", 2))
+	events()
+	a.Update(1, at("abc\n~\n1,3", 3))
+	a.Update(1, at("abcd\n~\n1,4", 4))
+	for _, want := range []string{"c\n~\n1,3", "d\n~\n1,4"} {
+		if got := events(); len(got) != 2 || got[1] != fmt.Sprintf("insert %d %d %q", int(want[0]-'a'), len(want), want) {
+			t.Errorf("typing above a ruler: %q", got)
+		}
+	}
+	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ "))
+	events()
 	// Typed letters don't wait, however fast they come.
 	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ l"))
 	a.Update(1, screen(RoleTerminal, "$ run\ndone\n$ ls"))

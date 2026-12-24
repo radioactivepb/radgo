@@ -1226,10 +1226,17 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
 		Sep(),
 		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
-			r.SetClipboard(ed.selectedText())
-			ed.insert("", kindNone)
+			// The program may have set the text while the menu was open.
+			if ed.hasSelection() {
+				r.SetClipboard(ed.selectedText())
+				ed.insert("", kindNone)
+			}
 		})},
-		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() {
+			if ed.hasSelection() {
+				r.SetClipboard(ed.selectedText())
+			}
+		})},
 		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
 		Sep(),
 		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {

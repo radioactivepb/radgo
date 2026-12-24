@@ -669,6 +669,9 @@ func (s *Separator) Access(c *AccessContext) {
 
 // Access describes the ScrollView to assistive technology (Accessible).
 func (s *ScrollView) Access(c *AccessContext) {
+	if s.plain {
+		return // around the body of a dialog that fits: not there
+	}
 	c.Node.Role = a11y.RoleScrollView
 	c.Node.Scroll = s.s.access(0)
 }

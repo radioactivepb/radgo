@@ -1,0 +1,119 @@
+//go:build linux
+
+package window
+
+import "git.radon.win/radon/radgo/radui/platform/wayland"
+
+// Who draws a window's frame on Wayland (#278).
+//
+// With xdg-decoration the compositor is asked for its title bar or for none,
+// and says what it does with a configure; without it, as under GNOME, the
+// frame is always ours or the app's. A window without decorations asks for
+// client-side ones and draws none.
+
+// wlFrame is what a window's frame waits for and shows.
+type wlFrame struct {
+	mode uint32 // asked for last, with xdg-decoration
+	// bare means that no frame is drawn. It follows Window.undecorated,
+	// once the compositor has answered: a frame of ours would show for a
+	// moment otherwise where the compositor's is to come back.
+	bare bool
+	// asked counts the changed modes whose answers are still to come, and
+	// answered means that one came, and its xdg_surface.configure comes
+	// next.
+	asked    int
+	answered bool
+}
+
+// ownFrame reports whether this package draws the resize border, and the
+// title bar if the app doesn't.
+func (ww *wlWindow) ownFrame() bool { return ww.csd && !ww.frame.bare }
+
+// decoMode is the mode to ask xdg-decoration for.
+func (ww *wlWindow) decoMode() uint32 {
+	if ww.w.undecorated || ww.w.customOption && !ww.w.preferSystem {
+		return wayland.DecorationClientSide
+	}
+	return wayland.DecorationServerSide
+}
+
+// startFrame is for a toplevel that is new, before its first configure.
+func (ww *wlWindow) startFrame() {
+	ww.frame = wlFrame{bare: ww.w.undecorated}
+	if ww.b.decoMgr == nil {
+		ww.w.setSystemTitleBar(false)
+	}
+}
+
+// decoConfigured takes the compositor's answer.
+func (ww *wlWindow) decoConfigured(mode uint32) {
+	f := &ww.frame
+	f.answered = f.asked > 0
+	if f.asked > 1 && mode != f.mode {
+		f.asked-- // for a mode that has been changed again since
+		return
+	}
+	ww.csd = mode != wayland.DecorationServerSide
+	f.bare, f.asked = ww.w.undecorated, 0
+	ww.w.setSystemTitleBar(!ww.csd)
+	ww.b.sendTextInput(ww) // the title bar's height is in it
+}
+
+// applyFrame is called at a configure, before its size is taken. The
+// compositor keeps the size of the whole window when its title bar comes or
+// goes. A floating window keeps that of its content instead, as after
+// SetSize.
+func (ww *wlWindow) applyFrame() {
+	if ww.frame.answered {
+		ww.frame.answered = false
+		if !ww.maximized && !ww.fullscreen && !ww.tiled {
+			ww.sizeSet, ww.cfgW, ww.cfgH = true, ww.pendW, ww.pendH
+		}
+	}
+}
+
+func (ww *wlWindow) decorationsChanged() {
+	if ww.top == nil {
+		// Hidden: Show makes a new toplevel, and hears then what the
+		// compositor does.
+		ww.frame.bare = ww.w.undecorated
+		ww.w.setSystemTitleBar(!ww.csd)
+		return
+	}
+	if ww.deco != nil {
+		if mode := ww.decoMode(); mode != ww.frame.mode {
+			ww.frame.mode = mode
+			ww.frame.asked++
+			ww.deco.SetMode(mode) // decoConfigured does the rest
+			return
+		}
+		if ww.frame.asked > 0 {
+			return
+		}
+	}
+	t := ww.titleH()
+	ww.frame.bare = ww.w.undecorated
+	ww.w.setSystemTitleBar(!ww.csd)
+	w := ww.w
+	if ww.maximized || ww.tiled || ww.fullscreen {
+		// The whole window keeps its size.
+		if d := t - ww.titleH(); d != 0 {
+			w.height = max(1, w.height+d)
+			fw, fh := w.FramebufferSize()
+			ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+		}
+	} else {
+		ww.sizeSet = true // the compositor may repeat the size it had
+	}
+	ww.sendMinSize()
+	ww.sendMaxSize()
+	m := ww.marginW()
+	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))
+	w.wantFrame() // applies it all
+	ww.b.sendTextInput(ww)
+	if ww.b.ptrFocus == ww {
+		ww.pointerMoved() // what is under the pointer has changed
+	}
+}
+
+var _ decorationsBackend = (*wlWindow)(nil)

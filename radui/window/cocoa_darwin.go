@@ -859,6 +859,7 @@ type cocoaWindow struct {
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	attached  bool         // a child window of owner now
+	title     titleStyle   // cocoatitlebar_darwin.go
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
@@ -891,8 +892,8 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
-	if o.CustomTitleBar {
-		customTitleStyle(win) // cocoatitlebar_darwin.go
+	if cw.title = w.titleStyle(); cw.title != titleSystem {
+		setTitleStyle(win, cw.title) // cocoatitlebar_darwin.go
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
@@ -946,6 +947,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
 	nw, nh := max(1, int(math.Round(fr.Size.W))), max(1, int(math.Round(fr.Size.H)))
 	s := cw.win.SendFloat("backingScaleFactor")
@@ -963,7 +965,6 @@ func (cw *cocoaWindow) sync() {
 		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 		w.wantFrame()
 	}
-	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
 	w.setState(WindowState{
 		Maximized:  !full && cw.win.SendBool("isZoomed"),
@@ -982,7 +983,6 @@ func (cw *cocoaWindow) setMaximized(on bool) {
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
-	const styleFullScreen = 1 << 14
 	if (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
 		cw.win.Send("toggleFullScreen:", darwin.ID(0))
 	}

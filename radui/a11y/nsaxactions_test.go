@@ -20,6 +20,10 @@ func TestActionMaskDisclose(t *testing.T) {
 		{&Node{Role: RoleButton, States: Expandable, Actions: []Action{Click, Expand}}, axPress},
 		{&Node{Role: RoleSlider, Actions: []Action{Increment, Decrement}}, axIncrement | axDecrement},
 		{&Node{Role: RoleButton, Actions: []Action{ShowMenu}}, axShowMenu},
+		{&Node{Role: RoleTableRow, Level: 1, Row: 3, Actions: []Action{Expand}}, axDisclose | axReveal},
+		{&Node{Role: RoleTableRow, Row: 3, Actions: []Action{Expand}}, axReveal},
+		{&Node{Role: RoleTableCell, Cell: &Cell{Row: 2}, Actions: []Action{Click}}, axPress | axReveal},
+		{&Node{Role: RoleTableCell}, 0}, // a calendar's
 	} {
 		if got := actionMask(c.n); got != c.want {
 			t.Errorf("actionMask(%v %v) = %#b, want %#b", c.n.Role, c.n.Actions, got, c.want)
@@ -49,7 +53,7 @@ func TestFocusRequest(t *testing.T) {
 			t.Errorf("focusRequest(%+v, %#x) = %v, want %v", c.n, c.arg, got, c.want)
 		}
 	}
-	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true}); got != want {
+	if got, want := settableOf(area), (settable{focus: true, selection: true, text: true, mask: axText}); got != want {
 		t.Errorf("text area: %+v, want %+v", got, want)
 	}
 	if got, want := settableOf(&Node{Role: RoleButton, States: Focusable}), (settable{focus: true}); got != want {
@@ -70,14 +74,48 @@ func TestBareCells(t *testing.T) {
 	}
 }
 
+func TestHasTreeRows(t *testing.T) {
+	tree := func(level int) *Tree {
+		return &Tree{Root: 1, Nodes: map[uint64]*Node{
+			1: {ID: 1, Role: RoleTable, Children: []uint64{2, 3, 9}},
+			2: {ID: 2, Role: RoleColumnHeader},
+			3: {ID: 3, Role: RoleNone, Children: []uint64{4}},
+			4: {ID: 4, Role: RoleTableRow, Level: level},
+		}}
+	}
+	for level, want := range []bool{false, true} {
+		tr := tree(level)
+		if got := hasTreeRows(tr, tr.Nodes[1]); got != want {
+			t.Errorf("rows of level %d: %v", level, got)
+		}
+	}
+}
+
+func TestAllRows(t *testing.T) {
+	if got := allRows([]int{1, 4, 5}, []int{0, 3, 4}, 6, 9); !slices.Equal(got, []int{1, 9, 9, 4, 5, 9}) {
+		t.Errorf("%v", got)
+	}
+	if got := allRows([]int{1, 2}, []int{0, 1}, 2, 9); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("all there: %v", got)
+	}
+	if got := allRows([]int{1, 3, 4, 2}, []int{0, 2, 3, 1}, 4, 9); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Errorf("a pinned header last: %v", got)
+	}
+	if got := allRows([]int{1, 2}, []int{7, 8}, maxAllRows+1, 9); len(got) != 2 {
+		t.Errorf("too many: %d", len(got))
+	}
+}
+
 func TestRowParents(t *testing.T) {
-	for _, c := range []struct{ levels, want []int }{
-		{nil, []int{}},
-		{[]int{0, 0}, []int{-1, -1}}, // a table
-		{[]int{1, 2, 3, 2, 1, 2}, []int{-1, 0, 1, 0, -1, 4}},
-		{[]int{3, 3, 2, 3, 1, 2}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+	for _, c := range []struct{ levels, places, want []int }{
+		{nil, nil, []int{}},
+		{[]int{0, 0}, []int{0, 1}, []int{-1, -1}}, // a table
+		{[]int{1, 2, 3, 2, 1, 2}, []int{0, 1, 2, 3, 4, 5}, []int{-1, 0, 1, 0, -1, 4}},
+		{[]int{3, 3, 2, 3, 1, 2}, []int{7, 8, 9, 10, 11, 12}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+		{[]int{1, 2, 2, 3, 2}, []int{0, 50, 51, 52, 90}, []int{-1, -1, -1, 2, -1}},         // with the first and last row
+		{[]int{1, 3, 2}, []int{0, 2, 1}, []int{-1, 2, 0}},                                  // out of order
 	} {
-		if got := rowParents(c.levels); !slices.Equal(got, c.want) {
+		if got := rowParents(c.levels, c.places); !slices.Equal(got, c.want) {
 			t.Errorf("rowParents(%v) = %v, want %v", c.levels, got, c.want)
 		}
 	}

@@ -321,17 +321,21 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 		return err
 	}
 	size := row * r.Dy()
-	mem, err := d.p.Alloc(size)
-	if err != nil {
-		f.recycle()
-		return d.problem(err)
-	}
-	defer mem.Free()
-	var buf buffer
+	var mem *chelper.Block
 	err = d.retry(func() (err error) {
-		buf, err = d.newBuffer(size, bufferTransferDst, memoryHostCached)
-		return err
+		if mem, err = d.p.Alloc(size); err != nil {
+			return d.problem(err)
+		}
+		return nil
 	})
+	var buf buffer
+	if err == nil {
+		defer mem.Free()
+		err = d.retry(func() (err error) {
+			buf, err = d.newBuffer(size, bufferTransferDst, memoryHostCached)
+			return err
+		})
+	}
 	if err != nil {
 		if d.Err() == nil {
 			f.recycle()

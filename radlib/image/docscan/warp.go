@@ -69,6 +69,32 @@ func applyH(H [9]float64, p Point) Point {
 	return Point{(H[0]*p.X + H[1]*p.Y + H[2]) / z, (H[3]*p.X + H[4]*p.Y + H[5]) / z}
 }
 
+// inFront is applyH for a point that may lie where H means nothing: ok is
+// false for one at infinity or beyond the horizon (behind the camera).
+func inFront(H [9]float64, p Point) (q Point, ok bool) {
+	q = applyH(H, p)
+	return q, H[6]*p.X+H[7]*p.Y+H[8] > 0 && finite(q.X) && finite(q.Y)
+}
+
+// invertH returns the inverse of H, and false when there is none.
+func invertH(H [9]float64) ([9]float64, bool) {
+	a, b, c, d, e, f, g, k, i := H[0], H[1], H[2], H[3], H[4], H[5], H[6], H[7], H[8]
+	A, B, C := e*i-f*k, f*g-d*i, d*k-e*g
+	det := a*A + b*B + c*C
+	inv := [9]float64{
+		A, c*k - b*i, b*f - c*e,
+		B, a*i - c*g, c*d - a*f,
+		C, b*g - a*k, a*e - b*d,
+	}
+	for j := range inv {
+		inv[j] /= det
+		if !finite(inv[j]) {
+			return inv, false
+		}
+	}
+	return inv, true
+}
+
 // warp samples src through H (output pixel centre -> source position)
 // with bilinear filtering; outside the source is white.
 func warp(src *image.Gray, w, h int, H [9]float64) *image.Gray {

@@ -86,9 +86,8 @@ image/jpeg gives.
 - JPEG: JPEGTables (347), without its EOI, is put before each chunk's
   data (without its SOI), and the result decoded by image/jpeg; the
   decoded tile or strip must have the expected size. A valid stream that
-  image/jpeg fails on (#144) is first rewritten by internal/jpegrecode. If
-  that fails, image/jpeg gets the stream as it is, since it reads some
-  wrong restart intervals.
+  image/jpeg fails on (#144) is then rewritten by internal/jpegrecode and
+  decoded again. image/jpeg goes first, so what it reads stays the same.
 - CCITT: white is 0 before Photometric applies, as in libtiff. T4Options
   bit 0 allows 2D rows; its other bits and T6Options change nothing (fill
   before an EOL is skipped wherever it is, and uncompressed mode is

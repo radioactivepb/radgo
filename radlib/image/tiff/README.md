@@ -30,7 +30,7 @@ In CCITT data a damaged Group 3 row repeats the row above it (a row that damage 
 
 Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), the uncompressed mode of CCITT data, old\-style (pre\-5.0) LZW, floating\-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, JPEG with other than 8\-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG, CCITT or PackBits.
 
-image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 chroma, and some with a component sampled 2 where another is sampled 4. A strip or tile like that is first rewritten, without loss, as a single scan without restart markers.
+image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 chroma, and some with a component sampled 2 where another is sampled 4. A strip or tile like that is rewritten, without loss, as a single scan without restart markers, and decoded then. That needs sampling factors that fit one scan (a sum of h\*v of at most 10); a valid one with larger factors, such as 2x2 for all three components, is still ErrFormat.
 
 ### Limits
 

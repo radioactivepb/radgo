@@ -52,8 +52,11 @@
 // image/jpeg fails on some valid JPEGs with a scan of one component that is
 // sampled more than once per MCU: those with restart markers in it, such as
 // progressive ones with 4:2:0 chroma, and some with a component sampled 2
-// where another is sampled 4. A strip or tile like that is first rewritten,
-// without loss, as a single scan without restart markers.
+// where another is sampled 4. A strip or tile like that is rewritten, without
+// loss, as a single scan without restart markers, and decoded then. That needs
+// sampling factors that fit one scan (a sum of h*v of at most 10); a valid one
+// with larger factors, such as 2x2 for all three components, is still
+// ErrFormat.
 //
 // # Limits
 //
@@ -68,7 +71,8 @@
 //     overhanging tiles cannot multiply the work. For JPEG pages the work
 //     counts each strip or tile's decoded samples as well as its stored
 //     bytes, both once more if it has to be rewritten (see above), and
-//     its pixels for each scan after the 16th. Bounds derived from MaxPixels saturate instead of wrapping.
+//     its pixels for each scan after the 16th. Bounds derived from
+//     MaxPixels saturate instead of wrapping.
 //   - [DefaultMaxPages]: the IFD chain at most 1024 long; [Decoder].MaxPages
 //     changes it (a negative value: no limit). A chain that loops is
 //     ErrFormat.

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"os"
 	"testing"
@@ -118,9 +119,42 @@ func TestJPEGRestartSubsampled(t *testing.T) {
 				}
 			}
 		}
-		if _, err := decodePage(t, new(Decoder), jpegTiles(data[:len(data)*2/3], nil, tc.w, tc.h, 1)); !errors.Is(err, ErrFormat) {
-			t.Errorf("%s cut short: %v", tc.name, err)
+		// Cut short anywhere, before its end marker too, it is damaged.
+		for n := range len(data) - 1 {
+			f, err := new(Decoder).Open(bytes.NewReader(jpegTiles(data[:n], nil, tc.w, tc.h, 1)), 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Decode(0); !errors.Is(err, ErrFormat) {
+				t.Fatalf("%s cut to %d of %d bytes: %v", tc.name, n, len(data), err)
+			}
 		}
+	}
+}
+
+// What image/jpeg decodes is not rewritten: here only the luma has a scan, and
+// a rewrite would give the missing chroma another value.
+func TestJPEGDecodedAsIs(t *testing.T) {
+	data := recodeFile(t, "seq420_restart")
+	first := bytes.Index(data, []byte{0xff, 0xda})
+	second := first + 2 + bytes.Index(data[first+2:], []byte{0xff, 0xda})
+	luma := append(bytes.Clone(data[:second]), 0xff, 0xd9)
+	// 8 x 29: the image is an MCU wide with one luma column, so image/jpeg
+	// counts the restarts right. 4 blocks, the first of them kept.
+	sof := bytes.Index(luma, []byte{0xff, 0xc0})
+	luma[sof+7], luma[sof+8] = 0, 8
+	luma[sof+11] = 0x21 // 4:2:2
+	want, err := jpeg.Decode(bytes.NewReader(luma))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodePage(t, new(Decoder), jpegTiles(luma, nil, 8, 29, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := want.At(3, 3).RGBA()
+	if c := got.At(3, 3); c != (color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 255}) {
+		t.Errorf("pixel is %v, want %v", c, want.At(3, 3))
 	}
 }
 
@@ -161,8 +195,12 @@ func TestJPEGScanWorkBound(t *testing.T) {
 			[4]uint32{277, 3, 1, 1}, [4]uint32{278, 4, 1, side}, [4]uint32{279, 4, 1, uint32(n)})
 	}
 	d := &Decoder{MaxPixels: side * side}
-	if _, err := decodePage(t, d, page(freeScans+2)); err != nil {
-		t.Errorf("%d scans: %v", freeScans+2, err)
+	// The bound is 4 pages and 1 MiB. The samples take one page, so three
+	// scans over the 16 free ones fit and four do not.
+	for scans, want := range map[int]error{16: nil, 19: nil, 20: ErrTooLarge} {
+		if _, err := decodePage(t, d, page(scans)); !errors.Is(err, want) {
+			t.Errorf("%d scans: %v, want %v", scans, err, want)
+		}
 	}
 	start := time.Now()
 	if _, err := decodePage(t, d, page(100000)); !errors.Is(err, ErrTooLarge) {
@@ -170,5 +208,29 @@ func TestJPEGScanWorkBound(t *testing.T) {
 	}
 	if el := time.Since(start); el > 5*time.Second {
 		t.Errorf("100000 scans took %v", el)
+	}
+}
+
+// A rewrite is charged as a second pass over a tile's bytes and samples.
+func TestJPEGRewriteWorkBound(t *testing.T) {
+	// A row of 37 x 29 tiles on a page one pixel high, so that the tiles and
+	// not the page set the work: 5031 bytes a tile, or 9396 when rewritten.
+	// The bound is 1 MiB and 12 bytes for each of 7400 pixels.
+	d := &Decoder{MaxPixels: 37 * 200}
+	for _, tc := range []struct {
+		name  string
+		tiles int
+		want  error
+	}{
+		{"prog420", 200, nil},
+		{"prog420_restart", 100, nil},
+		{"prog420_restart", 200, ErrTooLarge},
+	} {
+		file := jpegTiles(recodeFile(t, tc.name), nil, 37, 29, tc.tiles)
+		height := bytes.Index(file, []byte{1, 1, 4, 0, 1, 0, 0, 0, 29, 0, 0, 0}) // ImageLength
+		file[height+8] = 1
+		if _, err := decodePage(t, d, file); !errors.Is(err, tc.want) {
+			t.Errorf("%d tiles of %s: %v, want %v", tc.tiles, tc.name, err, tc.want)
+		}
 	}
 }

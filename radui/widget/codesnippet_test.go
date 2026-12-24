@@ -725,3 +725,25 @@ func TestCodeEditorSnippetTabWithList(t *testing.T) {
 		t.Fatalf("Enter gave %q, active %v", got, c.SnippetActive())
 	}
 }
+
+// Hints a server places inside a snippet being filled in, where the code
+// does not parse yet, do not show until the mode ends.
+func TestCodeEditorSnippetHidesHints(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.InsertSnippet(0, 0, codeSnip("f(«1:a», «2:b»)«0:»"))
+	before := c.row(0).ins
+	c.SetInlayHints([]InlayHint{{Offset: 3, Text: "times:"}})
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(c.row(0).ins); n != 0 || len(before) != 0 {
+		t.Fatalf("%d hints shown in a snippet", n)
+	}
+	press(r, window.KeyEscape, 0)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(c.row(0).ins); n != 1 {
+		t.Fatalf("%d hints shown after it", n)
+	}
+}

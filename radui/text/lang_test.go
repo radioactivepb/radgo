@@ -283,21 +283,27 @@ func TestChosenLanguages(t *testing.T) {
 	}
 }
 
-// Heiti's Light is its regular weight; its Medium is nearly bold.
-func TestHeitiWeight(t *testing.T) {
-	speaking(t, "zh-TW")
-	letters := "們這國說時"
-	c := lettersCatalog(t, lettersFamily{"Heiti TC", letters, false}, lettersFamily{"Heiti TC", letters, false})
+// The regular weight of Hiragino Sans calls itself 300. Users of other
+// languages get what they had.
+func TestHanWeight(t *testing.T) {
+	letters := lettersOf(t, "ja")
+	c := lettersCatalog(t, lettersFamily{"Hiragino Sans", letters, false}, lettersFamily{"Hiragino Sans", letters, false})
 	n := len(c.all)
-	c.all[n-2].Style.Weight, c.all[n-1].Style.Weight = 500, 300
-	for weight, want := range map[int]string{400: c.all[n-1].Path, 500: c.all[n-2].Path, 700: c.all[n-2].Path} {
+	c.all[n-2].Style.Weight, c.all[n-1].Style.Weight = 400, 300
+	w4, w3 := c.all[n-2].Path, c.all[n-1].Path
+	for _, tt := range []struct {
+		lang   string
+		weight int
+		want   string
+	}{{"ja", 400, w3}, {"ja", 500, w4}, {"ja", 700, w4}, {"en", 400, w4}} {
+		speaking(t, tt.lang)
 		c.han, c.scripts = nil, nil
-		fonts, err := c.load([]string{"DejaVu Sans"}, weight)
+		fonts, err := c.load([]string{"DejaVu Sans"}, tt.weight)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f := NewFace(14, fonts...).pick("國"); f != c.opened[want+"#0"] {
-			t.Errorf("weight %d: not drawn with %s", weight, want)
+		if f := NewFace(14, fonts...).pick("本"); f != c.opened[tt.want+"#0"] {
+			t.Errorf("%s, weight %d: not drawn with %s", tt.lang, tt.weight, tt.want)
 		}
 	}
 }

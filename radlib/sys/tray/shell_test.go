@@ -318,18 +318,26 @@ func TestShellToggles(t *testing.T) {
 	}
 }
 
-// A choice from a menu that SetMenu replaced while it showed runs
-// nothing (#339's rule on Windows).
-func TestShellStaleID(t *testing.T) {
-	ran := false
-	st, f := newShellTray(t, Options{Menu: []*MenuItem{{Label: "Old", OnClick: func() { ran = true }}}})
-	f.choose = func(m []shellEntry) uint32 {
-		id := m[0].id
-		st.setMenu(copyMenu([]*MenuItem{{Label: "New", OnClick: func() { t.Fatal("new item ran") }}}))
-		return id
+// A choice from a menu that SetMenu replaced while it showed runs the
+// item the user saw, never one of the new menu (#390, #339).
+func TestShellReplacedWhileShown(t *testing.T) {
+	var log []any
+	old := []*MenuItem{
+		{Label: "Quit", OnClick: func() { log = append(log, "quit") }},
+		{Label: "R1", Check: Radio, Checked: true, OnToggle: func(on bool) { log = append(log, "R1", on) }},
+		{Label: "R2", Check: Radio, OnToggle: func(on bool) { log = append(log, "R2", on) }},
 	}
-	callback(st, win32.WM_CONTEXTMENU, 0, 0)
-	if ran {
-		t.Fatal("stale item ran")
+	wrong := func() { t.Error("an item of the new menu ran") }
+	for pick := range old {
+		st, f := newShellTray(t, Options{Menu: old})
+		f.choose = func(m []shellEntry) uint32 {
+			st.setMenu(copyMenu([]*MenuItem{{Label: "A", OnClick: wrong}, {Label: "B", OnClick: wrong}, {Label: "C", OnClick: wrong}}))
+			return m[pick].id
+		}
+		callback(st, win32.WM_CONTEXTMENU, 0, 0)
+	}
+	want := []any{"quit", "R1", false, "R2", true}
+	if !reflect.DeepEqual(log, want) {
+		t.Fatalf("got %v, want %v", log, want)
 	}
 }

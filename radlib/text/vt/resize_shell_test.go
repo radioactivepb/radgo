@@ -28,11 +28,11 @@ var ownBreaks = regexp.MustCompile("[\x00\r\n]|\x1b\\[[0-9;]*[Km]")
 // fit in. (With ResizeAtRedraw: see package terminal's tests.)
 func TestResizeWrappedPromptInShell(t *testing.T) {
 	const line = "echo unfinished input line that is typed and not sent"
-	bash := `PS1='\[\e[32m\]radon@radon\[\e[0m\] \[\e[34m\]~/some/long/directory/name/for/wrapping\[\e[0m\] (git-branch-name) $ '` + "\nunset PROMPT_COMMAND\n"
+	bash := `PS1='\[\e[32m\]alice@alpha\[\e[0m\] \[\e[34m\]~/some/long/directory/name/for/wrapping\[\e[0m\] (git-branch-name) $ '` + "\nunset PROMPT_COMMAND\n"
 	for _, sh := range []struct{ name, shell, rc string }{
 		{"bash", "bash", bash},
 		{"bash without bracketed paste", "bash", "bind 'set enable-bracketed-paste off'\n" + bash},
-		{"zsh", "zsh", "PROMPT='%F{2}radon@radon%f %F{4}~/some/long/directory/name/for/wrapping%f (git-branch-name) $ '\n"},
+		{"zsh", "zsh", "PROMPT='%F{2}alice@alpha%f %F{4}~/some/long/directory/name/for/wrapping%f (git-branch-name) $ '\n"},
 	} {
 		for _, c := range []struct {
 			narrow, rows int

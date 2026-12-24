@@ -384,6 +384,62 @@ func TestQualNotFirst(t *testing.T) {
 	}
 }
 
+// editPlaceCases are rules whose edits' place in the list depends on
+// which value their tests marked (#182): want is what fontconfig 2.15
+// makes of the families in.
+var editPlaceCases = []struct{ rule, in, want string }{
+	// The first test on a property marks, whatever later ones match.
+	{placeTest("any", "eq", "C") + placeTest("not_first", "eq", "B") + placeEdit("assign", "X"), "C,B", "X,B"},
+	{placeTest("any", "eq", "B") + placeTest("any", "eq", "C") + placeEdit("assign", "X"), "A,B,C", "A,X,C"},
+	{placeTest("any", "eq", "C") + placeTest("first", "eq", "A") + placeEdit("delete", ""), "A,B,C", "A,B"},
+	{placeTest("all", "not_eq", "Z") + placeTest("any", "eq", "B") + placeEdit("prepend", "X"), "A,B,C", "X,A,B,C"},
+	{placeTest("any", "eq", "B") + placeTest("all", "not_eq", "Z") + placeEdit("append", "X"), "A,B,C", "A,B,X,C"},
+	// assign moves the mark to the first of the new values.
+	{placeTest("any", "eq", "B") + placeEdit("assign", "X") + placeEdit("assign", "Y"), "A,B,C", "A,Y,C"},
+	{placeTest("any", "eq", "B") + placeEdit("assign", "X") + placeEdit("prepend", "Y"), "A,B,C", "A,Y,X,C"},
+	{placeTest("any", "eq", "B") + placeEdit("assign", "X", "Y") + placeEdit("append", "Z"), "A,B,C", "A,X,Z,Y,C"},
+	{placeTest("any", "eq", "B") + placeEdit("assign", "X", "Y") + placeEdit("delete", ""), "A,B,C", "A,Y,C"},
+	{placeTest("any", "eq", "B") + placeEdit("assign", "") + placeEdit("append", "Y"), "A,B,C", "A,C,Y"},
+	// A test of another target than the rule's marks nothing.
+	{`<test name="family" target="scan"><string>B</string></test>` + placeEdit("prepend", "X"), "A,B,C", "X,A,B,C"},
+	{`<test name="family" target="scan"><string>B</string></test>` + placeTest("any", "eq", "C") + placeEdit("prepend", "X"), "A,B,C", "A,B,X,C"},
+}
+
+func placeTest(qual, compare, family string) string {
+	return `<test name="family" qual="` + qual + `" compare="` + compare + `"><string>` + family + `</string></test>`
+}
+
+func placeEdit(mode string, families ...string) string {
+	s := `<edit name="family" mode="` + mode + `">`
+	for _, f := range families {
+		if f != "" {
+			s += `<string>` + f + `</string>`
+		}
+	}
+	return s + `</edit>`
+}
+
+func TestEditPlace(t *testing.T) {
+	for _, tc := range editPlaceCases {
+		c := mustParse(t, "<match>"+tc.rule+"</match>")
+		if got := sub(c, "", strings.Split(tc.in, ",")...); got != tc.want {
+			t.Errorf("%s on %s: Substitute = %s, want %s", tc.rule, tc.in, got, tc.want)
+		}
+	}
+}
+
+// In a font rule, a target="pattern" test marks nothing: the prepended
+// value goes to the start of the list, not before the value it matched.
+func TestEditPlaceFontRule(t *testing.T) {
+	c := mustParse(t, `
+		<match><edit name="rgba"><int>1</int><int>2</int></edit></match>
+		<match target="font"><test name="rgba" target="pattern"><int>2</int></test>
+		<edit name="rgba" mode="prepend"><int>3</int></edit></match>`)
+	if got := c.Rendering(Pattern{Families: []string{"A"}}, "").Subpixel; got != SubpixelVRGB {
+		t.Errorf("Subpixel = %s, want vrgb", got)
+	}
+}
+
 func TestSkippedRules(t *testing.T) {
 	c := mustParse(t, `
 		<match><test name="size" compare="less"><double>9</double></test><edit name="family"><string>Tiny</string></edit></match>

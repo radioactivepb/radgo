@@ -210,10 +210,10 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./radlib/... ./internal/...
-      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64)
         run: |
           set -e
-          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/... ./internal/...
           done
@@ -323,10 +323,10 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./radui/...
-      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64)
         run: |
           set -e
-          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radui/...
           done

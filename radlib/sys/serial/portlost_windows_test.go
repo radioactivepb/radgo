@@ -16,6 +16,9 @@ func TestPortLostCodes(t *testing.T) {
 		errorDeviceNotConnected,
 		errorGenFailure,
 		errorBadCommand,
+		errorDevNotExist,
+		errorNoSuchDevice,
+		errorDeviceRemoved,
 		syscall.ERROR_ACCESS_DENIED, // seen after a replug (#371)
 	} {
 		err := s.aborted(code)
@@ -33,5 +36,69 @@ func TestPortLostCodes(t *testing.T) {
 	closed := &sysPort{closed: true}
 	if err := closed.aborted(errorOperationAborted); err != os.ErrClosed {
 		t.Errorf("abort after Close = %v, want os.ErrClosed", err)
+	}
+}
+
+// For the other methods a code that can also be a refused request counts
+// only if the driver's status request fails like a lost port too.
+func TestPortLostControl(t *testing.T) {
+	const invalidFunction = syscall.Errno(1)
+	for _, c := range []struct {
+		err, status error
+		lost        bool
+	}{
+		{errorDeviceNotConnected, nil, true},
+		{errorDevNotExist, nil, true},
+		{errorNoSuchDevice, nil, true},
+		{errorDeviceRemoved, nil, true},
+		{syscall.ERROR_ACCESS_DENIED, syscall.ERROR_ACCESS_DENIED, true},
+		{errorGenFailure, errorBadCommand, true},
+		{errorBadCommand, errorNoSuchDevice, true},
+		{errorOperationAborted, errorGenFailure, true},
+		{syscall.ERROR_ACCESS_DENIED, nil, false},
+		{errorGenFailure, nil, false},
+		{errorBadCommand, nil, false},
+		{errorOperationAborted, nil, false},
+		{errorGenFailure, invalidFunction, false},
+		{errorGenFailure, os.ErrClosed, false},
+		{invalidFunction, errorGenFailure, false},
+		{errWritePurged, errorGenFailure, false},
+		{ErrUnsupported, errorGenFailure, false},
+	} {
+		s := &sysPort{}
+		err := s.lostErr(c.err, func() error { return c.status })
+		if errors.Is(err, ErrPortLost) != c.lost {
+			t.Errorf("%v, status %v: got %v, want lost = %v", c.err, c.status, err, c.lost)
+		}
+		if !errors.Is(err, c.err) {
+			t.Errorf("%v, status %v: got %v, the system's error is gone", c.err, c.status, err)
+		}
+	}
+	closed := &sysPort{closed: true}
+	if err := closed.lost(errorOperationAborted); err != os.ErrClosed {
+		t.Errorf("abort after Close = %v, want os.ErrClosed", err)
+	}
+}
+
+// Every method's error goes through lost. The handle is not a serial port,
+// so each request fails; what matters here is that the error keeps its
+// code and is not called a lost port, since the handle is still good.
+func TestControlErrorsKeepCode(t *testing.T) {
+	h, err := syscall.Open("NUL", syscall.O_RDWR, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	p := &Port{name: "NUL"}
+	p.sys.h = h
+	defer syscall.CloseHandle(h)
+	for name, f := range portCalls(p) {
+		err := f()
+		var code syscall.Errno
+		if !errors.As(err, &code) && !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: %v, want a system error", name, err)
+		}
+		if errors.Is(err, ErrPortLost) {
+			t.Errorf("%s: %v matches ErrPortLost", name, err)
+		}
 	}
 }

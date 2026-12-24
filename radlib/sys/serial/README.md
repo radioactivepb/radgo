@@ -96,12 +96,19 @@ var (
     // ErrInvalidOptions is returned for settings outside the ranges above.
     ErrInvalidOptions = errors.New("serial: invalid options")
     // ErrPortLost is returned (wrapped, with the system's own error) by
-    // Read, Write and Drain on Windows when the driver ended an operation
-    // while the port was still open, as USB serial drivers do when the
-    // adapter is unplugged. The port is not usable again: Close it and
-    // Open it anew once the device is back. An operation ended by Close
-    // gives os.ErrClosed instead, and a Write cut short by
-    // ResetOutputBuffer gives neither.
+    // every method of an open Port that talks to the system, once the
+    // device has gone, as when a USB adapter is unplugged. The port is not
+    // usable again, even if the device comes back: Close it and Open it
+    // anew. The one exception is Read on Linux and macOS, where a lost
+    // port is the end of the stream, io.EOF; see Read.
+    //
+    // Open does not return it. An operation ended by Close gives
+    // os.ErrClosed instead, and a Write cut short by ResetOutputBuffer
+    // gives neither. A request that the device refuses while it is still
+    // there gives the system's error alone. Just as the device goes, a
+    // method can still give the system's error alone, or succeed; the
+    // calls after it report the lost port. On macOS none of this has been
+    // run against a device yet.
     ErrPortLost = errors.New("serial: port lost")
     // ErrDrainStalled is returned by Drain on Windows when the driver's
     // output queue has not shrunk for about a second, for example with
@@ -309,7 +316,7 @@ func main() {
 func (p *Port) Break(d time.Duration) error
 ```
 
-Break holds the line in the break state for d, then releases it.
+Break holds the line in the break state for d, then releases it. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.Close"></a>
 ### func (\*Port) Close
@@ -329,7 +336,7 @@ func (p *Port) Drain() error
 
 Drain waits until everything written has been transmitted. Some USB adapters report this as soon as the bytes reach the adapter.
 
-On Windows Drain gives up with an error matching ErrDrainStalled when the output queue has not shrunk for about a second, and Close ends a Drain in progress within a few milliseconds. On Linux and macOS Drain is tcdrain, which has no limit, and Close waits for it: with hardware flow control and CTS held off that can be forever. A signal does not end it early: Drain retries the call when it is interrupted (EINTR). After the device goes away, Drain on Linux fails with an error matching syscall.EIO, as Write does.
+On Windows Drain gives up with an error matching ErrDrainStalled when the output queue has not shrunk for about a second, and Close ends a Drain in progress within a few milliseconds. On Linux and macOS Drain is tcdrain, which has no limit, and Close waits for it: with hardware flow control and CTS held off that can be forever. A signal does not end it early: Drain retries the call when it is interrupted (EINTR). After the device goes away the error matches ErrPortLost, as Write's does.
 
 <a name="Port.ModemStatus"></a>
 ### func (\*Port) ModemStatus
@@ -338,7 +345,7 @@ On Windows Drain gives up with an error matching ErrDrainStalled when the output
 func (p *Port) ModemStatus() (ModemStatus, error)
 ```
 
-ModemStatus reads the input lines.
+ModemStatus reads the input lines. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.Name"></a>
 ### func (\*Port) Name
@@ -367,7 +374,7 @@ func (p *Port) Read(b []byte) (int, error)
 
 Read reads up to len(b) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
 
-When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost when the driver reports the abort, a missing device or a failed device (ERROR\_OPERATION\_ABORTED, ERROR\_DEVICE\_NOT\_CONNECTED, ERROR\_GEN\_FAILURE, ERROR\_BAD\_COMMAND, ERROR\_ACCESS\_DENIED), or the driver's own error otherwise. Either way, Close the port and Open it again.
+When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost. Either way, Close the port and Open it again.
 
 <a name="Port.ResetInputBuffer"></a>
 ### func (\*Port) ResetInputBuffer
@@ -376,7 +383,7 @@ When the device goes away (a USB adapter unplugged), the platforms differ. On Li
 func (p *Port) ResetInputBuffer() error
 ```
 
-ResetInputBuffer discards bytes received but not yet read.
+ResetInputBuffer discards bytes received but not yet read. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.ResetOutputBuffer"></a>
 ### func (\*Port) ResetOutputBuffer
@@ -385,7 +392,7 @@ ResetInputBuffer discards bytes received but not yet read.
 func (p *Port) ResetOutputBuffer() error
 ```
 
-ResetOutputBuffer discards bytes written but not yet transmitted. On Windows a Write in progress on another goroutine then returns early with the count it sent and an error that is neither ErrPortLost nor os.ErrClosed: the port stays usable.
+ResetOutputBuffer discards bytes written but not yet transmitted. On Windows a Write in progress on another goroutine then returns early with the count it sent and an error that is neither ErrPortLost nor os.ErrClosed: the port stays usable. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.SetDTR"></a>
 ### func (\*Port) SetDTR
@@ -394,7 +401,7 @@ ResetOutputBuffer discards bytes written but not yet transmitted. On Windows a W
 func (p *Port) SetDTR(on bool) error
 ```
 
-SetDTR asserts (true) or clears (false) the DTR line.
+SetDTR asserts (true) or clears (false) the DTR line. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.SetOptions"></a>
 ### func (\*Port) SetOptions
@@ -403,7 +410,7 @@ SetDTR asserts (true) or clears (false) the DTR line.
 func (p *Port) SetOptions(opt *Options) error
 ```
 
-SetOptions changes the line settings of an open port (baud rate, framing, flow control). The DTR and RTS fields are ignored: use SetDTR and SetRTS. ReadTimeout is applied as SetReadTimeout would. Nil means the zero Options.
+SetOptions changes the line settings of an open port (baud rate, framing, flow control). The DTR and RTS fields are ignored: use SetDTR and SetRTS. ReadTimeout is applied as SetReadTimeout would. Nil means the zero Options. After the device goes away the error matches ErrPortLost.
 
 <a name="Port.SetRTS"></a>
 ### func (\*Port) SetRTS
@@ -412,7 +419,7 @@ SetOptions changes the line settings of an open port (baud rate, framing, flow c
 func (p *Port) SetRTS(on bool) error
 ```
 
-SetRTS asserts (true) or clears (false) the RTS line.
+SetRTS asserts (true) or clears (false) the RTS line. After the device goes away the error matches ErrPortLost.
 
 <details><summary>Example</summary>
 <p>
@@ -462,7 +469,7 @@ func (p *Port) Write(b []byte) (int, error)
 
 Write writes b to the port. It returns once the driver has accepted all of b; use Drain to wait until the bytes have been sent.
 
-After the device goes away, Write on Linux fails with an error matching syscall.EIO (the tty has hung up; macOS should do the same but has not been run), and on Windows with one matching ErrPortLost or the driver's own error, as Read describes. Close the port and Open it again.
+After the device goes away the error matches ErrPortLost, and on Linux syscall.EIO too (the tty has hung up). Close the port and Open it again.
 
 <a name="StopBits"></a>
 ## type StopBits

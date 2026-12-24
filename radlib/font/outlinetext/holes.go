@@ -28,6 +28,9 @@ import (
 // On random filled polygons this removes most false text; see
 // junk_test.go for the numbers.
 //
+// What follows is for a cluster of one polygon; assemble.go does the same
+// for a glyph in several.
+//
 // Holes are counted from the rings: a ring inside an odd number of others
 // is a counter. A counter joined to the outline by a zero-width bridge
 // (as some polygon clippers and drivers emit), or enclosed by pieces that
@@ -50,7 +53,7 @@ import (
 const maxShapeRings = 64
 
 // shapeChecked reports whether the hole and solidity checks apply to c.
-func (c *framed) shapeChecked() bool { return len(c.rings) <= maxShapeRings }
+func (c *framed) shapeChecked() bool { return c.pieces() > 1 || len(c.rings) <= maxShapeRings }
 
 // holeCount returns how many rings lie inside an odd number of the other
 // rings: the counters of a glyph (two for "B", one for "e" or "4", none
@@ -286,6 +289,9 @@ func ringArea(r []drawing.Point) float64 {
 // look exactly like a bridged counter, so it must not refuse what the
 // rings accept.
 func (c *framed) holesMatch(ok func(n int) bool) bool {
+	if c.pieces() > 1 {
+		return ok(c.assembled().holes)
+	}
 	n := c.clusterHoles()
 	if ok(n) || !seamCount {
 		return ok(n)
@@ -309,7 +315,11 @@ func (c *framed) clusterHoles() int {
 // clusterSolidity returns c's solidity, computing it once.
 func (c *framed) clusterSolidity() float64 {
 	if !c.solDone {
-		c.sol = solidity(c.rings)
+		if c.pieces() > 1 {
+			c.sol = c.assembled().solidity
+		} else {
+			c.sol = solidity(c.rings)
+		}
 		c.solDone = true
 	}
 	return c.sol

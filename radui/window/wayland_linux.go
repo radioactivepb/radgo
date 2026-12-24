@@ -707,9 +707,10 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 		sb.frame = 0
 		return nil
 	}
-	if ww.remapped {
+	if ww.remapped || ww.gpu.fresh {
 		damage = nil
 	}
+	ww.gpu.fresh = false
 	if ww.csd {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -852,6 +853,9 @@ func (ww *wlWindow) close() {
 	ww.buffers, ww.cur = nil, nil
 	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
+	if ww.w.renderer != nil {
+		b.dropRenderer(ww.w.renderer)
+	}
 	b.conn.Roundtrip()
 }
 

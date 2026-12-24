@@ -19,6 +19,9 @@ const (
 	// not for ever.
 	renderPause = 5 * time.Second
 	renderFails = 3
+	// Failures count only if they come this soon after each other. A card
+	// that is lost whenever a laptop sleeps comes back every time.
+	renderForgive = 5 * time.Minute
 	// Without an answer from the compositor for so long, the frame is
 	// drawn by the CPU.
 	renderWait = time.Second
@@ -26,9 +29,11 @@ const (
 
 // wlRender is the part of a window that its Renderer draws.
 type wlRender struct {
-	r     render.Window // nil while the CPU renderer draws
-	err   error         // of the last failure, until the Renderer is back
-	never bool          // don't try it again
+	r render.Window // nil while the CPU renderer draws
+	renderTrouble
+	// Popups come and go, so what went wrong with the last ones is noted
+	// at the window that they belong to.
+	popups renderTrouble
 	// wanted means that the app draws on canvases: it asked for one before
 	// the last frame. asked is the same for the current frame.
 	wanted, asked bool
@@ -37,10 +42,28 @@ type wlRender struct {
 	canvas        FrameCanvas // of the frame that was begun
 	size          image.Point // of that frame's buffer
 	content       image.Rectangle
-	fails         int
-	after         time.Time // of the last failure, when to try again
+	fresh         bool // another renderer drew the last frame, or it failed
 	border        *gfx.Surface
 	deco          decoKey // what border shows
+}
+
+type renderTrouble struct {
+	err   error // of the last failure, until the Renderer is back
+	never bool  // don't try it again
+	fails int
+	after time.Time // of the last failure, when to try again
+}
+
+// renderTrouble returns where the failures of ww's Renderer are noted.
+func (ww *wlWindow) renderTrouble() *renderTrouble {
+	if ww.parent == nil {
+		return &ww.gpu.renderTrouble
+	}
+	top := ww.parent
+	for top.parent != nil {
+		top = top.parent
+	}
+	return &top.gpu.popups
 }
 
 // renderDisplay returns the Renderer's side of the connection, or nil without
@@ -61,6 +84,21 @@ func (b *wlBackend) renderDisplay(r Renderer) render.Display {
 	return d
 }
 
+// dropRenderer closes r's side of the connection when no window uses it any
+// more: the graphics card and what runs its driver aren't kept for nothing.
+func (b *wlBackend) dropRenderer(r Renderer) {
+	k := r.WindowRenderer()
+	for _, ww := range b.windows {
+		if o := ww.w.renderer; o != nil && o.WindowRenderer() == k {
+			return
+		}
+	}
+	if d := b.renderers[k]; d != nil {
+		d.Close()
+	}
+	delete(b.renderers, k)
+}
+
 // startRender changes ww to its Renderer if that is ready.
 func (ww *wlWindow) startRender() bool {
 	g := &ww.gpu
@@ -71,13 +109,14 @@ func (ww *wlWindow) startRender() bool {
 		}
 		ww.stopRender() // its pictures are of the wrong kind
 	}
-	if ww.w.renderer == nil || g.never || ww.hidden || time.Now().Before(g.after) {
+	z := ww.renderTrouble()
+	if ww.w.renderer == nil || z.never || ww.hidden || time.Now().Before(z.after) {
 		return false
 	}
 	d := ww.b.renderDisplay(ww.w.renderer)
 	if d == nil {
-		g.err = errors.New("window: the Renderer doesn't work on this system")
-		g.never = true
+		z.err = errors.New("window: the Renderer doesn't work on this system")
+		z.never = true
 		return false
 	}
 	r, err := d.NewWindow(ww.surface, render.WindowOptions{
@@ -87,7 +126,7 @@ func (ww *wlWindow) startRender() bool {
 		ww.renderFailed(err)
 		return false
 	}
-	g.r, g.decorated, g.err = r, decorated, nil // nil and nil while it is being readied
+	g.r, g.decorated, g.fresh, z.err = r, decorated, true, nil // nil and nil while it is being readied
 	return r != nil
 }
 
@@ -97,7 +136,7 @@ func (ww *wlWindow) stopRender() {
 	if g.r != nil {
 		g.r.Close()
 	}
-	g.r, g.canvas, g.waiting, g.border = nil, nil, false, nil
+	g.r, g.canvas, g.waiting, g.border, g.fresh = nil, nil, false, nil, g.fresh || g.r != nil
 }
 
 // renderFailed has the CPU renderer draw the window for now, or for good.
@@ -105,9 +144,15 @@ func (ww *wlWindow) renderFailed(err error) {
 	g := &ww.gpu
 	had := g.r != nil
 	ww.stopRender()
-	g.fails++
-	g.err, g.never = err, g.fails > renderFails || errors.Is(err, render.ErrUnsupported)
-	g.after = time.Now().Add(renderPause)
+	z, now := ww.renderTrouble(), time.Now()
+	if now.Sub(z.after) > renderForgive {
+		z.fails = 0
+	}
+	if !errors.Is(err, render.ErrBusy) {
+		z.fails++
+	}
+	z.err, z.never = err, z.fails > renderFails || errors.Is(err, render.ErrUnsupported)
+	z.after = now.Add(renderPause)
 	if had {
 		// What was drawn last may never have been shown.
 		ww.redraw()
@@ -217,7 +262,7 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	bw, bh := size.X, size.Y
 	var border *gfx.Surface
 	if ww.csd && ww.popup == nil {
-		if k := ww.decoState(); g.border == nil || g.deco != k {
+		if k := ww.decoState(); g.border == nil || g.border.W != bw || g.border.H != bh || g.deco != k {
 			if g.border == nil || g.border.W != bw || g.border.H != bh {
 				g.border = gfx.NewSurface(bw, bh)
 			}
@@ -233,9 +278,10 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 		ww.renderFailed(err)
 		return nil // the next frame is the CPU's
 	}
-	if ww.remapped || border != nil {
-		damage = nil
+	if ww.remapped || border != nil || g.fresh {
+		damage = nil // what the other renderer drew can differ everywhere
 	}
+	g.fresh = false
 	if err := ww.commitFrame(damage, at, bw, bh); err != nil {
 		return err
 	}
@@ -270,7 +316,13 @@ func deviceRects(rs []gfx.Rect, scale float64, bounds image.Rectangle) []image.R
 }
 
 func (ww *wlWindow) rendererInfo() RendererInfo {
-	i := RendererInfo{GPU: ww.gpu.r != nil, Err: ww.gpu.err}
+	g := &ww.gpu
+	i := RendererInfo{GPU: g.r != nil, Err: ww.renderTrouble().err}
+	if g.r != nil {
+		i.Err = nil
+	} else if i.Err == nil && !g.wanted && !g.asked && ww.presents > 0 {
+		i.Err = ErrNoBeginFrame
+	}
 	if d := ww.b.renderers[ww.w.renderer.WindowRenderer()]; d != nil {
 		i.Card = d.Card()
 	}

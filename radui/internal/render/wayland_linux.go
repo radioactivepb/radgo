@@ -16,6 +16,10 @@ type platform struct {
 // ErrUnsupported marks errors after which it is no use trying again.
 var ErrUnsupported = errors.New("the renderer can't draw this window")
 
+// ErrBusy marks errors that say nothing against the renderer: trying again
+// later will do.
+var ErrBusy = errors.New("the graphics card is busy")
+
 // Display draws the windows of one connection. Its methods and those of
 // its windows belong on the goroutine that dispatches the connection.
 type Display interface {

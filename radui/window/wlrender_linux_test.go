@@ -1151,7 +1151,7 @@ func TestRenderGivesUp(t *testing.T) {
 		f := newRenderFixture(t, renderWlOptions{}, Options{})
 		f.r.beginErr = errors.New("boom")
 		for i := range renderFails + 1 {
-			f.ww.gpu.after = time.Time{}
+			f.ww.gpu.after = time.Now().Add(-time.Second)
 			if f.w.BeginFrame() != nil {
 				t.Fatal("a canvas")
 			}
@@ -1161,7 +1161,7 @@ func TestRenderGivesUp(t *testing.T) {
 			f.cpu()
 		}
 		f.r.beginErr = nil
-		f.ww.gpu.after = time.Time{}
+		f.ww.gpu.after = time.Now().Add(-time.Second)
 		if f.w.BeginFrame() != nil || f.r.made() != renderFails+1 {
 			t.Errorf("tried %d times, want %d", f.r.made(), renderFails+1)
 		}
@@ -1186,7 +1186,7 @@ func TestRenderGivesUp(t *testing.T) {
 			}
 			news := f.r.displays[0].news
 			f.r.newErr, f.r.endErr = nil, nil
-			f.ww.gpu.after = time.Time{}
+			f.ww.gpu.after = time.Now().Add(-time.Second)
 			if f.w.BeginFrame() != nil || f.r.displays[0].news != news {
 				t.Error("tried again after ErrUnsupported")
 			}
@@ -1250,7 +1250,7 @@ func TestRenderFramebufferAfterCanvas(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.events()
-	f.info(false, "")
+	f.info(false, ErrNoBeginFrame.Error())
 	f.frame()
 	f.info(true, "")
 	if f.r.made() != 2 {
@@ -1520,5 +1520,147 @@ func TestRenderDecorationsChange(t *testing.T) {
 		if e := rw.ends[len(rw.ends)-1]; (e.border != nil) != csd {
 			t.Errorf("change %d: border %v", i, e.border != nil)
 		}
+	}
+}
+
+// Closing the last window with a Renderer lets go of the graphics card, and
+// a window that comes later gets it again.
+func TestRenderDisplayLeaves(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{Title: "main"})
+	f.frame()
+	r := newFakeRenderer(t)
+	for i := range 2 {
+		var ws []*Window
+		for range 2 {
+			w, err := f.a.NewWindow(Options{Title: "document", Renderer: r})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.events()
+			if w.BeginFrame() == nil || w.Present() != nil {
+				t.Fatal("no frame")
+			}
+			ws = append(ws, w)
+		}
+		ws[0].Close()
+		if len(r.displays) != i+1 || r.displays[i].closes != 0 {
+			t.Fatalf("round %d: %d displays, closed too early or opened again", i, len(r.displays))
+		}
+		ws[1].Close()
+		if r.displays[i].closes != 1 {
+			t.Errorf("round %d: closed %d times", i, r.displays[i].closes)
+		}
+	}
+	if f.r.displays[0].closes != 0 {
+		t.Error("the other Renderer's display was closed")
+	}
+}
+
+// The renderers' pictures differ a little, and after a loss the last one may
+// be half drawn, so the first frame of the other one damages everything.
+func TestRenderDamageAtChange(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{serverDeco: true}, Options{Width: 100, Height: 80})
+	small := gfx.Rect{X: 1, Y: 1, W: 2, H: 2}
+	all := []image.Rectangle{image.Rect(0, 0, 100, 80)}
+	f.r.opening = true
+	f.w.BeginFrame()
+	f.cpu()
+	f.r.opening = false
+	_, n := f.damages(0)
+	f.frame(small)
+	got, n := f.damages(n)
+	if !slices.Equal(got, all) {
+		t.Errorf("first frame of the card: damage %v, want %v", got, all)
+	}
+	f.frame(small)
+	got, n = f.damages(n)
+	if slices.Equal(got, all) {
+		t.Error("the second damages everything too")
+	}
+	f.r.readyErr = errors.New("the card is lost")
+	if f.w.BeginFrame() != nil {
+		t.Fatal("a canvas")
+	}
+	f.w.Framebuffer()
+	if err := f.w.PresentDamage(small); err != nil {
+		t.Fatal(err)
+	}
+	f.events()
+	if got, _ = f.damages(n); !slices.Equal(got, all) {
+		t.Errorf("first frame of the CPU: damage %v, want %v", got, all)
+	}
+}
+
+// Failures that are far apart, such as a card that is lost at every resume,
+// don't add up. A busy card is none.
+func TestRenderForgives(t *testing.T) {
+	for _, z := range []struct {
+		name string
+		err  error
+		ago  time.Duration
+	}{{"far apart", errors.New("the card was lost"), renderForgive + time.Second}, {"busy", fmt.Errorf("%w now", render.ErrBusy), time.Second}} {
+		f := newRenderFixture(t, renderWlOptions{}, Options{})
+		for i := range renderFails + 3 {
+			f.frame()
+			f.r.beginErr = z.err
+			if f.w.BeginFrame() != nil {
+				t.Fatal("a canvas")
+			}
+			f.r.beginErr = nil
+			f.cpu()
+			if info := f.w.RendererInfo(); info.GPU || !errors.Is(info.Err, z.err) {
+				t.Errorf("%s: info %+v", z.name, info)
+			}
+			f.ww.gpu.after = time.Now().Add(-z.ago)
+			if c := f.w.BeginFrame(); c == nil {
+				t.Fatalf("%s: given up after failure %d", z.name, i+1)
+			}
+			f.w.Present()
+			f.events()
+		}
+	}
+}
+
+// What is wrong with popups is remembered beyond each of them.
+func TestRenderPopupTrouble(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	made := 0
+	for i := range 3 {
+		p, err := f.w.NewPopup(PopupOptions{Anchor: gfx.Rect{W: 5, H: 5}, Width: 20, Height: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.events()
+		f.r.beginErr = render.ErrUnsupported
+		if p.BeginFrame() != nil || p.RendererInfo().Err == nil {
+			t.Errorf("popup %d: %+v", i, p.RendererInfo())
+		}
+		f.r.beginErr = nil
+		if i == 0 {
+			made = f.r.made()
+		}
+		p.Close()
+	}
+	if f.r.made() != made {
+		t.Errorf("tried again: %d windows after %d", f.r.made(), made)
+	}
+	f.frame()
+	if !f.w.RendererInfo().GPU {
+		t.Error("the window itself lost its Renderer")
+	}
+}
+
+// Two ways to say that the CPU draws, also for a window with an owner.
+func TestRenderCPUChosen(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	d, err := f.a.NewWindow(Options{Title: "dialog", Owner: f.w, Renderer: CPURenderer()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.events()
+	if d.BeginFrame() != nil || d.RendererInfo() != (RendererInfo{}) {
+		t.Errorf("info %+v", d.RendererInfo())
 	}
 }

@@ -715,3 +715,30 @@ func TestViewPixels(t *testing.T) {
 		t.Errorf("resize: %s, want %s", got, want())
 	}
 }
+
+// TestViewScrollEnd: the end of a touchpad scroll is no wheel notch for
+// a program that asked for the mouse or is on the alternate screen, and
+// leaves the history where it is (#282).
+func TestViewScrollEnd(t *testing.T) {
+	v, h, p := newViewH(t)
+	end := window.ScrollEvent{X: 100, Y: 100, Precise: true, End: true}
+	feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+	h.Scroll(100, 100, 0, -1)
+	h.Settle(100) // the wheel glides
+	off := v.c.bar.Offset()
+	h.Send(end)
+	h.Settle(100)
+	if v.c.bar.Offset() != off {
+		t.Errorf("history moved from %v to %v", off, v.c.bar.Offset())
+	}
+	for _, mode := range []string{"\x1b[?1000h", "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1049h"} {
+		feed(t, h, p, v, mode)
+		p.take(t, 0)
+		h.Send(end)
+		h.Send(window.KeyEvent{Key: window.KeyUp, Pressed: true}) // the next thing sent
+		h.Send(window.KeyEvent{Key: window.KeyUp})
+		if got := p.take(t, 3); got != "\x1b[A" {
+			t.Errorf("after %q an end sent %q", mode, got)
+		}
+	}
+}

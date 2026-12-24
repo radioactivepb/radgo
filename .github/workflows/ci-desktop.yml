@@ -307,10 +307,14 @@ jobs:
           scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" linux-wayland | tee -a "$GITHUB_STEP_SUMMARY"
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
-          for t in TestClipboardE2E TestIMEE2E TestWaylandPointerLockE2E TestDamageE2E TestPopupMenusE2E; do
+          for t in window/TestClipboardE2E window/TestIMEE2E window/TestWaylandPointerLockE2E \
+            widget/TestDamageE2E widget/TestPopupMenusE2E; do
+            # ci-status.sh reads "FAILED-TEST <package> <test>".
+            pkg=git.radon.win/radon/radgo/radui/${t%/*} t=${t#*/}
             if ! { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
-              jq -e -s --arg t "$t" 'any(.[]; .Test == $t and .Action == "pass")' > /dev/null; then
-              echo "FAILED-TEST $t did not pass or did not run"
+              jq -e -s --arg p "$pkg" --arg t "$t" 'any(.[]; .Package == $p and .Test == $t and .Action == "pass")' > /dev/null; then
+              echo "FAILED-TEST $pkg $t"
+              echo "$t did not pass or did not run"
               rc=1
             fi
           done

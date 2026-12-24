@@ -42,7 +42,8 @@ import (
 // same premultiplied BGRA layout as gfx.Surface, so the Surface aliases
 // the DIB bits) and copied to the window with BitBlt, damage rectangles
 // only when given. After Present the next frame waits for the compositor's
-// clock (frameclock.go), or for a timer when that doesn't run.
+// clock (frameclock.go), or for a timer when that doesn't run. During a live
+// resize each new size is drawn at once.
 //
 // Known limits: during a live resize the app's code runs while Windows is
 // inside the drag, so an app that takes long over a frame makes the drag
@@ -499,6 +500,12 @@ func (ww *winWindow) sync() {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 		w.wantFrame()
+		if ww.sizeMove {
+			// Windows shows the new size as soon as this message is dealt
+			// with, so the frame must not wait for the next refresh. The
+			// mouse waits meanwhile, so there are no more sizes than frames.
+			ww.pace.waiting = false
+		}
 	}
 	ww.syncState()
 	ww.checkMonitor()

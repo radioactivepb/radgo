@@ -2351,6 +2351,12 @@ func (r *Root) Handle(ev window.Event) {
 		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
 			r.keepWindow(true)
 		}
+		if _, ok := ev.(window.ResizeEvent); ok {
+			// Also with the size it had: the window has lost what it showed
+			// (it was hidden, or its graphics card went away).
+			r.damageAll()
+			r.dirty = true
+		}
 		r.Layout()
 	case window.CloseEvent:
 		if from != nil { // the desktop dismissed the popup

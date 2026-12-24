@@ -121,3 +121,87 @@ func TestAccessTreeRowsKeepIDs(t *testing.T) {
 		}
 	}
 }
+
+// A request reaches the row it was made for when rows have moved or are
+// gone since: a node in two places is two rows, and a scroll to a row out
+// of view goes by its place, not its number.
+func TestAccessTreeRequestRow(t *testing.T) {
+	kids := map[string][]string{"top": {"x", "y"}, "a": {"same"}, "b": {"same"}}
+	roots := []string{"top", "a", "b"}
+	for i := range 60 {
+		roots = append(roots, fmt.Sprint("n", i))
+	}
+	tree := NewTree(roots, func(s string) []string { return kids[s] }, func(s string) string { return s })
+	tree.Grow = 1
+	r, _ := newTestRoot(t, 300, 200, Column(tree))
+	r.accMore = true
+	row := func(i int) *a11y.Node {
+		for _, n := range r.AccessTree("w").Nodes {
+			if n.Row == i+1 {
+				return n
+			}
+		}
+		t.Fatalf("no row %d", i)
+		return nil
+	}
+	do := func(n *a11y.Node, a a11y.Action) {
+		r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.DoAction, Action: a})
+	}
+	for _, s := range []string{"b", "a", "top"} {
+		tree.SetExpanded(s, true)
+	}
+	second := row(6) // top x y a same b same
+	if second.Name != "same" || second.ID == row(4).ID {
+		t.Fatalf("row 6 is %+v", second)
+	}
+	tree.SetExpanded("top", false)
+	do(second, a11y.Click)
+	if got := tree.SelectedIndex(); got != 4 { // top a same b same
+		t.Errorf("a click on same under b picked row %d, want 4", got)
+	}
+	if again := row(4); again.ID != second.ID {
+		t.Errorf("same under b was %d, now %d", second.ID, again.ID)
+	}
+
+	// Gone: nothing happens, also not to the same node elsewhere.
+	tree.SetExpanded("b", false)
+	tree.Select(0)
+	do(second, a11y.Click)
+	do(second, a11y.Focus)
+	if got := tree.SelectedIndex(); got != 0 || r.focus == Widget(tree) {
+		t.Errorf("a request for a row that is gone picked row %d, focus %v", got, r.focus)
+	}
+
+	// Numbers and places differ by now.
+	first, last := tree.visible()
+	n := row(last + 2)
+	if n.States&a11y.Offscreen == 0 {
+		t.Fatalf("row %d is in view", last+2)
+	}
+	r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.ScrollIntoView})
+	if f, l := tree.visible(); f <= first || last+2 >= l || l > last+4 {
+		t.Errorf("rows %d to %d in view after a scroll to row %d", f, l, last+2)
+	}
+	if now := row(last + 2); now.ID != n.ID || now.States&a11y.Offscreen != 0 {
+		t.Errorf("the row scrolled to is %+v, was %+v", now, n)
+	}
+}
+
+// A section header pinned at the top is in view, wherever its row is.
+func TestAccessStickyHeaderInView(t *testing.T) {
+	l := NewList(100, func(i int) string { return fmt.Sprint("line", i) })
+	l.Grow = 1
+	l.SetSectionHeaders([]int{0, 50})
+	r, _ := newTestRoot(t, 300, 200, Column(l))
+	r.accMore = true
+	l.ScrollToRow(12)
+	for _, n := range r.AccessTree("w").Nodes {
+		if n.Name == "line0" {
+			if n.States&a11y.Offscreen != 0 {
+				t.Error("the pinned header is out of view")
+			}
+			return
+		}
+	}
+	t.Error("no pinned header")
+}

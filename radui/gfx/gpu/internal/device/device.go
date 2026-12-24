@@ -48,20 +48,21 @@ type Info struct {
 }
 
 // Device is an open graphics card. Its methods can be called from any
-// goroutine. After an error from Submit, Read or NewFrame that is not
-// about its arguments the device is lost: Err returns the reason, and so
-// does everything else.
+// goroutine. When the driver fails, the device is lost: Err returns the
+// reason, and so does everything else. Wrong arguments and memory that is
+// used up are errors after which the device goes on.
 type Device interface {
 	Info() Info
 	// NewTexture makes a texture. Only a target can be drawn on.
 	NewTexture(f Format, w, h int, target bool) (Texture, error)
-	// NewFrame returns an empty frame for this device.
+	// NewFrame returns an empty frame for this device. It waits if the
+	// card is several frames behind.
 	NewFrame() (*Frame, error)
 	// Submit sends the frame off without waiting for the card. The frame
-	// belongs to the device from then on. Frames are drawn in the order
-	// they were submitted.
+	// belongs to the device from then on, also after an error. Frames are
+	// drawn in the order they were submitted.
 	Submit(f *Frame) (Ticket, error)
-	// Drop gives a frame back that isn't submitted.
+	// Drop gives back a frame that won't be submitted.
 	Drop(f *Frame)
 	// Read waits until everything submitted is drawn and copies a part of
 	// a texture to pix, whose rows are stride bytes apart. It is slow, and
@@ -71,7 +72,10 @@ type Device interface {
 	Close()
 }
 
-// Ticket stands for a submitted frame.
+// Ticket stands for a submitted frame. Its methods can be called from any
+// goroutine. The frames of a device that is lost or closed count as done,
+// though they may not be drawn: before showing one look at the device's
+// Err.
 type Ticket interface {
 	Done() bool
 	// Wait waits until the card has drawn the frame. It reports whether it

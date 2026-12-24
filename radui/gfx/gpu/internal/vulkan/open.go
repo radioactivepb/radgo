@@ -5,6 +5,7 @@ package vulkan
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -41,19 +42,23 @@ type Device struct {
 	instance, phys, dev, queue uint64
 	family                     uint32
 	memory                     physicalDeviceMemoryProperties
+	maxStream                  int
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
 	modules                    [device.NumShaders][2]uint64
 
-	mu        sync.Mutex
-	err       error
-	closed    bool
+	errMu sync.Mutex
+	err   error
+
+	mu        sync.Mutex // held during calls of the driver
+	batch     *chelper.Batch
 	pipelines map[pipelineKey]uint64
 	dummy     *texture // where a draw has no texture
 	free      []*frame
 	flying    []*frame // submitted, oldest first
 	serial    uint64   // of the last submitted frame
+	mark      uint64   // see texture.mark
 	dying     []dead
 }
 
@@ -67,7 +72,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, pipelines: map[pipelineKey]uint64{}}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}}
 	if err := d.open(o); err != nil {
 		p.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
@@ -130,6 +135,7 @@ type card struct {
 	extensions      []string
 	family          int
 	maxTexture      int
+	maxStream       int // bytes that a shader can reach
 	dualSource      bool
 	why             error // why it can't be used
 }
@@ -178,6 +184,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
+	d.maxStream = best.maxStream
 	return nil
 }
 
@@ -225,7 +232,8 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	p := &props.Properties
 	c := &card{
 		phys: phys, name: text(p.DeviceName[:]), kind: p.DeviceType, family: -1,
-		maxTexture: int(min(p.Limits.MaxImageDimension2D, 1<<16)),
+		maxTexture: int(min(p.Limits.MaxImageDimension2D, math.MaxInt16)), // instances have 16 bits
+		maxStream:  int(p.Limits.MaxStorageBufferRange),
 		dualSource: features.Features.DualSrcBlend != 0,
 	}
 	n, err := chelper.Count(en, maxExtensions)
@@ -392,12 +400,8 @@ func (d *Device) Card() (primary, render uint64) { return d.primary, d.render }
 
 // Err returns why the device is lost, or nil.
 func (d *Device) Err() error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.lost()
-}
-
-func (d *Device) lost() error {
+	d.errMu.Lock()
+	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = d.p.Err()
 	}
@@ -406,23 +410,23 @@ func (d *Device) lost() error {
 
 // fail makes the device lost.
 func (d *Device) fail(err error) error {
+	d.errMu.Lock()
+	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = fmt.Errorf("vulkan: %w", err)
 	}
 	return d.err
 }
 
-// Close ends the helper process, and with it all that the driver holds.
+// Close ends the helper process, and with it all that the driver holds. It
+// cuts off a call that is running.
 func (d *Device) Close() {
+	d.fail(errors.New("the device is closed"))
+	d.p.Close()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed {
-		return
-	}
-	d.closed = true
-	d.fail(errors.New("closed"))
 	for _, f := range d.flying {
 		f.ticket.finish()
 	}
-	d.p.Close()
+	d.flying = nil
 }

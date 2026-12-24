@@ -13,25 +13,31 @@ import (
 	"unicode"
 )
 
-// TestLayout compares the structs in types.go with vulkan_core.h, where
-// that and a C compiler are installed. VULKAN_HEADERS names another folder
-// than the system's.
-func TestLayout(t *testing.T) {
+// compiler returns the C compiler and the folder with Vulkan's headers.
+// VULKAN_HEADERS names another one than the system's.
+func compiler(t *testing.T) (cc, include string) {
+	t.Helper()
 	dir := os.Getenv("VULKAN_HEADERS")
 	if dir == "" {
 		dir = "/usr/include"
 	}
 	if _, err := os.Stat(filepath.Join(dir, "vulkan/vulkan_core.h")); err != nil {
-		t.Skip("no Vulkan headers")
+		missing(t, "no Vulkan headers")
 	}
 	cc, err := exec.LookPath("cc")
 	if err != nil {
-		t.Skip("no C compiler")
+		missing(t, "no C compiler")
 	}
+	return cc, dir
+}
+
+// TestLayout compares the structs in types.go with vulkan_core.h.
+func TestLayout(t *testing.T) {
+	cc, dir := compiler(t)
 	var c, want strings.Builder
 	c.WriteString("#include <stddef.h>\n#include <stdio.h>\n#include <vulkan/vulkan_core.h>\nint main(void) {\n")
 	for _, v := range []any{
-		applicationInfo{}, instanceCreateInfo{}, extensionProperties{}, physicalDeviceProperties{},
+		applicationInfo{}, instanceCreateInfo{}, extensionProperties{}, physicalDeviceProperties{}, physicalDeviceLimits{},
 		physicalDeviceProperties2{}, physicalDeviceDrmPropertiesEXT{}, physicalDeviceFeatures{}, physicalDeviceFeatures2{},
 		physicalDeviceVulkan13Features{}, queueFamilyProperties{}, memoryType{}, memoryHeap{},
 		physicalDeviceMemoryProperties{}, physicalDeviceExternalSemaphoreInfo{}, externalSemaphoreProperties{},

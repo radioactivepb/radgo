@@ -28,10 +28,10 @@ type deviceAPI struct {
 	CreateDescriptorSetLayout, CreatePipelineLayout, CreateGraphicsPipelines,
 	CreateCommandPool, AllocateCommandBuffers, FreeCommandBuffers,
 	CreateFence, DestroyFence, ResetFences, WaitForFences,
-	CreateSemaphore, DestroySemaphore, BeginCommandBuffer, EndCommandBuffer,
+	CreateSemaphore, DestroySemaphore, BeginCommandBuffer, EndCommandBuffer, ResetCommandBuffer,
 	CmdPipelineBarrier, CmdCopyBufferToImage, CmdCopyImageToBuffer, CmdCopyImage,
 	CmdBeginRendering, CmdEndRendering, CmdBindPipeline, CmdSetViewport,
-	CmdSetScissor, CmdPushConstants, CmdDraw, QueueSubmit, DeviceWaitIdle,
+	CmdSetScissor, CmdPushConstants, CmdDraw, QueueSubmit,
 
 	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR fn
 }

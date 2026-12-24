@@ -428,6 +428,10 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	// navKeys holds the keypad keys down whose press was sent again as a
+	// navigation key, and that key, for their release.
+	navKeys map[window.Key]window.Key
+
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
 
@@ -436,6 +440,14 @@ type Root struct {
 	// actions registered with AddActions, then Tab moves focus, the
 	// Menu key and Shift+F10 open the focused widget's context menu,
 	// Escape dismisses a layer).
+	//
+	// A keypad key keeps its own Key (KeyKP7) here and in every widget
+	// and shortcut first. When none of them used a press that navigates
+	// (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+	// with the navigation key: to the focused widget and its ancestors,
+	// then OnKey and the shortcuts. So OnKey can see one press twice, and
+	// widgets get the release under both names too. macOS's keypad has no
+	// Num Lock, so there this never happens.
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -3249,28 +3261,30 @@ func (r *Root) key(e *KeyEvent) {
 		}
 		return
 	}
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
-		if w.Event(e) {
-			return
-		}
-	}
 	if !e.Pressed {
+		r.sendKey(e)
+		// The release of a press that was sent again (below) is too.
+		if k, ok := r.navKeys[e.Key]; ok {
+			delete(r.navKeys, e.Key)
+			r.sendKey(e.asNav(k))
+		}
 		return
 	}
-	if r.OnKey != nil && r.OnKey(e) {
+	if !e.Repeat {
+		delete(r.navKeys, e.Key)
+	}
+	if r.sendKey(e) {
 		return
 	}
-	if !r.modalOpen() && menuShortcut(r.content, e) {
-		return
-	}
-	if r.actionShortcut(e) {
-		return
-	}
-	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
-		return
-	}
-	if r.zoomKey(e) {
-		return
+	// A keypad key that navigates and that nothing used comes again as
+	// its navigation key, so shortcuts on the keypad's own keys win.
+	if n := e.navEvent(); n != nil {
+		if r.navKeys == nil {
+			r.navKeys = map[window.Key]window.Key{}
+		}
+		r.navKeys[e.Key] = n.Key
+		r.sendKey(n)
+		return // none of the keys below is a navigation key
 	}
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
@@ -3295,6 +3309,32 @@ func (r *Root) key(e *KeyEvent) {
 			}
 		}
 	}
+}
+
+// sendKey offers e to the focused widget and its ancestors and, for a
+// press, to OnKey and the shortcuts, and reports whether one used it.
+func (r *Root) sendKey(e *KeyEvent) bool {
+	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+		if w.Event(e) {
+			return true
+		}
+	}
+	if !e.Pressed {
+		return false
+	}
+	if r.OnKey != nil && r.OnKey(e) {
+		return true
+	}
+	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return true
+	}
+	if r.actionShortcut(e) {
+		return true
+	}
+	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
+		return true
+	}
+	return r.zoomKey(e)
 }
 
 // keyContextMenu opens the context menu of the focused widget, or of

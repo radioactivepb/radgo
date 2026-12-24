@@ -1,6 +1,7 @@
 package window
 
 import (
+	"runtime"
 	"unicode"
 	"unicode/utf8"
 )
@@ -37,6 +38,62 @@ type KeyLayout struct {
 	// Mods has only on Windows (as Ctrl and Alt), is consumed there when
 	// it types a character. It is 0 for a release.
 	Consumed Mods
+}
+
+// NavKey returns the navigation key that a press of a keypad key stands
+// for: KeyHome for KeyKP7, Up for 8, Page Up for 9, Left for 4, Right for
+// 6, End for 1, Down for 2, Page Down for 3, Insert for 0 and Delete for
+// the decimal key. For any other key, KeyKP5 included, and for a keypad
+// key that types instead, it returns e.Key.
+//
+// A keypad key navigates with Num Lock off, and with Shift while Num Lock
+// is on; that Shift only chose the key, so leave it out of e.Mods then.
+// A press whose Layout is known navigates exactly when it types nothing
+// (Layout.Typed is 0), as some layouts type a character even with Num
+// Lock off or with Shift. A release has no Typed, so Mods alone decide
+// for it, whatever its press did. The keypad of macOS has no Num Lock and
+// always types: there NavKey returns e.Key.
+//
+// Experimental: new in 0.6.
+func (e KeyEvent) NavKey() Key { return e.navKey(runtime.GOOS == "darwin") }
+
+// navKey is NavKey as on macOS (mac true) or as on Linux and Windows, so
+// tests on one cover the other.
+func (e KeyEvent) navKey(mac bool) Key {
+	var nav Key
+	switch e.Key {
+	case KeyKP0:
+		nav = KeyInsert
+	case KeyKP1:
+		nav = KeyEnd
+	case KeyKP2:
+		nav = KeyDown
+	case KeyKP3:
+		nav = KeyPageDown
+	case KeyKP4:
+		nav = KeyLeft
+	case KeyKP6:
+		nav = KeyRight
+	case KeyKP7:
+		nav = KeyHome
+	case KeyKP8:
+		nav = KeyUp
+	case KeyKP9:
+		nav = KeyPageUp
+	case KeyKPDecimal:
+		nav = KeyDelete
+	default:
+		return e.Key
+	}
+	switch {
+	case mac, e.Pressed && e.Layout.Typed != 0: // its TextEvent follows
+		return e.Key
+	case e.Pressed && e.Layout.Position != KeyUnknown:
+		return nav
+	case e.Mods.Has(ModNumLock) && !e.Mods.Has(ModShift):
+		return e.Key
+	}
+	return nav
 }
 
 // layoutOf returns the KeyLayout of a key at pos, held being the modifiers

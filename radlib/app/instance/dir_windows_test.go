@@ -17,7 +17,10 @@ var (
 	realProgramFiles = programFiles
 )
 
+// The tests run elevated on GitHub's runners. They act as normal copies,
+// as on a user's machine, unless they call setElevated.
 func init() {
+	elevated = func() bool { return false }
 	localAppData = func() (string, error) {
 		if d := os.Getenv(testLocalAppData); d != "" {
 			return d, nil

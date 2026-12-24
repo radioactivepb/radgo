@@ -206,6 +206,11 @@ type Options struct {
     // WOFF2 metadata (up to 4 GiB) is decompressed into a buffer that
     // grows with the data, never allocated at its declared size.
     MaxSize int
+    // SkipMetadata leaves the metadata XML packed and unchecked: the
+    // Metadata returned has only the private data block. A program that
+    // does not use the metadata saves the work and memory, which MaxSize
+    // bounds apart from the font's.
+    SkipMetadata bool
 }
 ```
 

@@ -257,6 +257,11 @@ func (c *CodeEditor) focusLost() {
 		return
 	}
 	if r == nil || r.buttons == 0 || !cp.list.hovered {
+		// The keyboard is on its way elsewhere, such as to a command
+		// palette: closing the list must not give it back here.
+		if cp.layer != nil {
+			cp.layer.cleared = true
+		}
 		c.CloseCompletions()
 		return
 	}

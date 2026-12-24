@@ -169,7 +169,7 @@ var (
 ```
 
 <a name="Read"></a>
-## func [Read](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/read.go#L265>)
+## func Read
 
 ```go
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
@@ -247,7 +247,7 @@ WIRES {2 0}
 </details>
 
 <a name="ReadFile"></a>
-## func [ReadFile](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/read.go#L140>)
+## func ReadFile
 
 ```go
 func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error)
@@ -256,7 +256,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error)
 ReadFile reads the DWG file at path, as [Read](<#Read>) does.
 
 <a name="Write"></a>
-## func [Write](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/dwg.go#L204>)
+## func Write
 
 ```go
 func Write(out io.Writer, d *drawing.Drawing, opt *Options) error
@@ -325,7 +325,7 @@ true {0 128 129}
 </details>
 
 <a name="WriteFile"></a>
-## func [WriteFile](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/dwg.go#L95>)
+## func WriteFile
 
 ```go
 func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error)
@@ -378,7 +378,7 @@ AC1015
 </details>
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/dwg.go#L85-L88>)
+## type Options
 
 Options are options for [Write](<#Write>). The zero value and nil are the defaults.
 
@@ -390,7 +390,7 @@ type Options struct {
 ```
 
 <a name="ReadOptions"></a>
-## type [ReadOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/read.go#L74-L137>)
+## type ReadOptions
 
 ReadOptions are options for [Read](<#Read>). The zero value and nil are the defaults, which are safe for untrusted input.
 
@@ -466,7 +466,7 @@ type ReadOptions struct {
 ```
 
 <a name="Version"></a>
-## type [Version](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/dwg.go#L23>)
+## type Version
 
 Version is a DWG file version, named by the six\-byte version ID at the start of the file (ODA spec §3.2.1 p. 19).
 
@@ -497,7 +497,7 @@ const (
 ```
 
 <a name="ParseVersion"></a>
-### func [ParseVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dwg/dwg.go#L65>)
+### func ParseVersion
 
 ```go
 func ParseVersion(name string) (Version, error)

@@ -123,9 +123,9 @@ func (b *builder) classType(c int) int {
 // and each byte of s that is not UTF-8, is stored as \U+FFFD, as
 // cad/dxf stores it.
 func (b *builder) str(s string) []byte {
-	out := escape(s)
-	if len(out) > maxString && b.err == nil {
-		b.err = fmt.Errorf("%w: string of %d bytes, more than %d", ErrInvalid, len(out), maxString)
+	out, err := b.strLimit(s)
+	if err != nil && b.err == nil {
+		b.err = err
 	}
 	return out
 }
@@ -148,10 +148,16 @@ func escape(s string) []byte {
 	return out
 }
 
+// strLimit is str with an error for a string that is too long: over
+// maxString bytes, or from R2007 on UTF-16 units.
 func (b *builder) strLimit(s string) ([]byte, error) {
-	out := b.str(s)
-	if len(out) > maxString {
-		return nil, fmt.Errorf("%w: string of %d bytes, more than %d", ErrInvalid, len(out), maxString)
+	out := escape(s)
+	n, unit := len(out), "bytes"
+	if n > maxString && b.ver >= r2007 {
+		n, unit = len(utf16Of(out)), "UTF-16 units"
+	}
+	if n > maxString {
+		return out, fmt.Errorf("%w: string of %d %s, more than %d", ErrInvalid, n, unit, maxString)
 	}
 	return out, nil
 }

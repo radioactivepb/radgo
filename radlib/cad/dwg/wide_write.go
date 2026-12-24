@@ -91,9 +91,17 @@ func (b *builder) section(start, end [16]byte, w, hs *bitWriter) []byte {
 }
 
 // wideEEDString is eedString for R2007 and later: a 16-bit length, then
-// UTF-16 (§28 p. 261).
+// UTF-16 (§28 p. 261). As there, a string is cut to 255 units, never inside a
+// surrogate pair.
 func wideEEDString(dst []byte, s []byte) []byte {
 	u := utf16Of(s)
+	if len(u) > 255 {
+		n := 255
+		if u[n-1]&0xFC00 == 0xD800 && u[n]&0xFC00 == 0xDC00 {
+			n--
+		}
+		u = u[:n]
+	}
 	dst = append(dst, 0, byte(len(u)), byte(len(u)>>8))
 	for _, c := range u {
 		dst = append(dst, byte(c), byte(c>>8))
@@ -132,7 +140,7 @@ func (w *bitWriter) dimLate() {
 }
 
 // viewVars writes the header variables that R2007 added at the end (§9
-// pp. 79-80), with the values that every file of AutoCAD has.
+// pp. 79-80), with the values of most files of AutoCAD (PROVENANCE.md).
 func (w *bitWriter) viewVars(hs *bitWriter) {
 	w.bit(false)                                     // CAMERADISPLAY
 	w.bl(0)                                          // unknown
@@ -140,7 +148,7 @@ func (w *bitWriter) viewVars(hs *bitWriter) {
 	for _, v := range []float64{1, 2, 6, 2, 50, 0} { // unknown, STEPSPERSEC .. CAMERAHEIGHT
 		w.bd(v)
 	}
-	w.rc(1) // SOLIDHIST
+	w.rc(0) // SOLIDHIST
 	w.rc(1) // SHOWHIST
 	for _, v := range []float64{0.25, 4, 1.5707963267948966, 1.5707963267948966, 0, 0} {
 		w.bd(v) // PSOLWIDTH .. LOFTMAG2

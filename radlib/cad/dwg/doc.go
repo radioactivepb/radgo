@@ -2,11 +2,12 @@
 // and reads them back.
 //
 // [Write] produces R2000 files (version AC1015), or on request those of
-// AutoCAD 2004, 2007, 2010, 2013 and 2018, holding LINE, CIRCLE, ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT
-// and solid HATCH entities in model space, with the layer, linetype and
-// text style tables they use, and a layout tab for each
-// [drawing.Layout] that shows its window of the model. Its interface mirrors cad/dxf, so an
-// application can choose the format with a flag:
+// AutoCAD 2004, 2007, 2010, 2013 and 2018, holding LINE, CIRCLE, ARC,
+// polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid
+// HATCH entities in model space, with the layer, linetype and text style tables
+// they use, and a layout tab for each [drawing.Layout] that shows its window of
+// the model. Its interface mirrors cad/dxf, so an application can choose the
+// format with a flag:
 //
 //	var d drawing.Drawing
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})

@@ -144,8 +144,8 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		m := &o.main
 		m.bl(1) // scenario
 		if b.ver >= r2013 {
-			m.bl(0) // flags
-			m.bl(0) // knot parameter
+			m.bl(0)  // flags
+			m.bl(15) // knot parameter: custom, for one without fit points
 		}
 		m.bl(int32(e.Degree))
 		m.bit(false)    // rational

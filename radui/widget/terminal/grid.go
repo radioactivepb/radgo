@@ -304,7 +304,16 @@ func (c *core) drawText(p *widget.Painter, ps *paintState, s string, bold bool, 
 		defer p.Restore()
 		p.Canvas.ClipRect(gfx.Rect{X: float64(x-ps.w) / sc, Y: float64(y) / sc, W: float64(w+2*ps.w) / sc, H: float64(ps.h) / sc})
 	}
-	p.Text.DrawRun(p.Canvas, r.run, float64(x)/sc, float64(y)/sc+c.ascent, col)
+	drawRun(p, r.run, s, float64(x)/sc, float64(y)/sc+c.ascent, col)
+}
+
+// drawRun draws run, whose text is s. A canvas that draws text as text, such
+// as a PDF's, is told the text, so that it can be copied and found there.
+func drawRun(p *widget.Painter, run text.Run, s string, x, y float64, col gfx.Color) {
+	if d, ok := p.Canvas.(text.GlyphDrawer); ok && d.DrawGlyphs(run, s, x, y, col) {
+		return
+	}
+	p.Text.DrawRun(p.Canvas, run, x, y, col)
 }
 
 // decorated reports whether decorate draws something on cell.

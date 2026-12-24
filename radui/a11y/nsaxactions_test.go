@@ -98,19 +98,24 @@ func TestAllRows(t *testing.T) {
 	if got := allRows([]int{1, 2}, []int{0, 1}, 2, 9); !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("all there: %v", got)
 	}
+	if got := allRows([]int{1, 3, 4, 2}, []int{0, 2, 3, 1}, 4, 9); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Errorf("a pinned header last: %v", got)
+	}
 	if got := allRows([]int{1, 2}, []int{7, 8}, maxAllRows+1, 9); len(got) != 2 {
 		t.Errorf("too many: %d", len(got))
 	}
 }
 
 func TestRowParents(t *testing.T) {
-	for _, c := range []struct{ levels, want []int }{
-		{nil, []int{}},
-		{[]int{0, 0}, []int{-1, -1}}, // a table
-		{[]int{1, 2, 3, 2, 1, 2}, []int{-1, 0, 1, 0, -1, 4}},
-		{[]int{3, 3, 2, 3, 1, 2}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+	for _, c := range []struct{ levels, places, want []int }{
+		{nil, nil, []int{}},
+		{[]int{0, 0}, []int{0, 1}, []int{-1, -1}}, // a table
+		{[]int{1, 2, 3, 2, 1, 2}, []int{0, 1, 2, 3, 4, 5}, []int{-1, 0, 1, 0, -1, 4}},
+		{[]int{3, 3, 2, 3, 1, 2}, []int{7, 8, 9, 10, 11, 12}, []int{-1, -1, -1, 2, -1, 4}}, // scrolled down
+		{[]int{1, 2, 2, 3, 2}, []int{0, 50, 51, 52, 90}, []int{-1, -1, -1, 2, -1}},         // with the first and last row
+		{[]int{1, 3, 2}, []int{0, 2, 1}, []int{-1, 2, 0}},                                  // out of order
 	} {
-		if got := rowParents(c.levels); !slices.Equal(got, c.want) {
+		if got := rowParents(c.levels, c.places); !slices.Equal(got, c.want) {
 			t.Errorf("rowParents(%v) = %v, want %v", c.levels, got, c.want)
 		}
 	}

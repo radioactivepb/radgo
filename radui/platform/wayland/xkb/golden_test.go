@@ -73,6 +73,8 @@ func TestGoldenLibxkbcommon(t *testing.T) {
 						// characters from Ctrl are the client's business.
 						if r := Rune(sym); ok && mods&ModControl == 0 && r >= 0x20 && r != 0x7f && w.text != string(r) {
 							ok = false
+						} else if ok && mods&ModControl == 0 && r == 0 && w.text >= " " && w.text != "\x7f" {
+							ok = false // typed nothing (#276)
 						}
 						if !ok {
 							fails++

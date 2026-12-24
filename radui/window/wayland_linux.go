@@ -1057,6 +1057,11 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	}
 	// Ctrl or Alt combinations are shortcuts, not text, unless the key's
 	// type used those modifiers to pick its level (AltGr on some layouts).
+	if sym >= 0xffaa && sym <= 0xffbd {
+		// KP_Add and its like have a type with Ctrl and Alt in it, for the
+		// two together (XF86Next_VMode). Either alone picks no level.
+		consumed = 0
+	}
 	if b.xmods&^consumed&(xkb.ModControl|xkb.ModMod1|xkb.ModMod4) != 0 {
 		return
 	}

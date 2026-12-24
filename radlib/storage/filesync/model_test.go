@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -364,7 +365,11 @@ func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
 	n := *rounds
 	if n == 0 {
 		n = short
-		if !testing.Short() {
+		switch {
+		case testing.Short():
+		case runtime.GOOS == "windows":
+			n *= 2 // its files take so long that five times as many can miss the 20 minutes
+		default:
 			n *= 5
 		}
 	}

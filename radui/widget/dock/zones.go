@@ -46,7 +46,11 @@ type zone struct {
 // zoneAt returns where panels ids dropped at pos (the dock's
 // coordinates) go; ok is false where they cannot go.
 func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
-	b := d.Bounds()
+	// The strips and the panel that is out take no drops.
+	b := d.contentRect()
+	if b != d.Bounds() && !contains(b, pos) || d.fly != nil && contains(d.fly.Rect(), pos) {
+		return zone{}, false
+	}
 	rtl := d.Direction() == widget.DirRTL
 	physical := func(left bool) Side { // Start is the left in a left-to-right layout
 		if left != rtl {
@@ -97,14 +101,14 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		hr.H = max(hr.H, g.header())
 		i := g.gapAt(pos.X - hr.X)
 		x := hr.X + g.gapX(i)
-		return zone{target{group: hit, side: Tab, index: i}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
+		return zone{target{group: hit, side: Tab, index: g.panelIndex(i)}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
 	}
 	// The dock's edges.
 	switch {
-	case pos.X < edgeZone:
+	case pos.X < b.X+edgeZone:
 		s := physical(true)
 		return zone{target{side: s}, strip(b, s)}, true
-	case pos.X >= b.W-edgeZone:
+	case pos.X >= b.X+b.W-edgeZone:
 		s := physical(false)
 		return zone{target{side: s}, strip(b, s)}, true
 	case pos.Y < edgeZone:
@@ -117,7 +121,7 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	}
 	if g := d.groups[hit]; g != nil {
 		own := true // every panel of the group is dragged
-		for _, id := range hit.panels {
+		for _, id := range g.ids {
 			own = own && contains1(ids, id)
 		}
 		body := gfx.Rect{X: r.X, Y: r.Y + g.header(), W: r.W, H: r.H - g.header()}
@@ -162,6 +166,15 @@ func contains1(s []string, v string) bool { return indexOf(s, v) >= 0 }
 func (d *Dock) rectOf(w widget.Widget) gfx.Rect {
 	wr, dr := w.WidgetBase().WindowRect(), d.WindowRect()
 	return gfx.Rect{X: wr.X - dr.X, Y: wr.Y - dr.Y, W: wr.W, H: wr.H}
+}
+
+// panelIndex returns the index among the group's panels of the gap
+// before tab i.
+func (g *groupView) panelIndex(i int) int {
+	if i < len(g.ids) {
+		return indexOf(g.n.panels, g.ids[i])
+	}
+	return len(g.n.panels)
 }
 
 // gapAt returns the gap between tabs nearest x (the tab bar's

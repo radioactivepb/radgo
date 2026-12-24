@@ -259,7 +259,7 @@ func TestDockSetLayout(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 	// Sizes the user gives the panes are in Layout.
-	p := d.splits[d.m.root]
+	p := d.splits[d.m.root].p
 	sz := p.Sizes()
 	sz[1] = 177
 	p.SetSizes(sz)

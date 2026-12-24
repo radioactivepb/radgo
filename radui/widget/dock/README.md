@@ -34,6 +34,16 @@ A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the
 
 Floating needs a window.Window host: elsewhere Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
 
+### Auto\\\-hide
+
+With Options.AutoHide, a panel or a whole group can be unpinned (Auto\-hide and Auto\-hide group in the group menu, Dock.AutoHide and Dock.AutoHideGroup from code) to a narrow strip on the start, end or bottom side of the dock, whichever it is nearest; on the side strips the titles are turned. Clicking a title on a strip, or Space or Enter on it, slides the panel out over the content, as wide or high as it was docked, without moving anything else. It goes away when the focus leaves it (a click elsewhere, Tab past its last widget, F6), on Escape, and on a second click on its title. It slides only where the Root plays transitions (widget.Root.Transitions) and motion is not reduced (widget.Root.ReducedMotion), else it appears at once.
+
+Pin, the pushpin in the panel's header or the menu's item, puts it back in its group, at its tab and size; Pin group does so for every panel of the group. By keyboard, F6 also stops at each strip, the arrow keys move along it, and the Menu key or Shift\+F10 opens a panel's menu. Screen readers see each strip as a toolbar of buttons that are expanded while their panel is out.
+
+A Layout keeps the unpinned panels in their groups (Node.Unpinned and Node.Edge), so pinning puts them back after a restart too. A panel that floats and is docked again, or is closed and shown again, goes back to its strip while the app runs.
+
+Without Options.AutoHide nothing of this shows, and a Layout's unpinned panels are docked.
+
 ### Status
 
 Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable.
@@ -46,6 +56,9 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
   - [func New(panels []\*Panel, def Layout, opt \*Options) \*Dock](<#New>)
   - [func (d \*Dock) Arrange()](<#Dock.Arrange>)
   - [func (d \*Dock) Attached()](<#Dock.Attached>)
+  - [func (d \*Dock) AutoHidden(id string) bool](<#Dock.AutoHidden>)
+  - [func (d \*Dock) AutoHide(id string) bool](<#Dock.AutoHide>)
+  - [func (d \*Dock) AutoHideGroup(id string) bool](<#Dock.AutoHideGroup>)
   - [func (d \*Dock) Close(id string) bool](<#Dock.Close>)
   - [func (d \*Dock) Detached()](<#Dock.Detached>)
   - [func (d \*Dock) DragDrop(dr \*widget.Drag, pos gfx.Point, \_ window.DragAction)](<#Dock.DragDrop>)
@@ -59,6 +72,8 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
   - [func (d \*Dock) Move(id, next string, side Side) bool](<#Dock.Move>)
   - [func (d \*Dock) Paint(\*widget.Painter)](<#Dock.Paint>)
   - [func (d \*Dock) Panel(id string) \*Panel](<#Dock.Panel>)
+  - [func (d \*Dock) Pin(id string) bool](<#Dock.Pin>)
+  - [func (d \*Dock) PinGroup(id string) bool](<#Dock.PinGroup>)
   - [func (d \*Dock) Redock(id string) bool](<#Dock.Redock>)
   - [func (d \*Dock) ResetLayout()](<#Dock.ResetLayout>)
   - [func (d \*Dock) SetLayout(l Layout) error](<#Dock.SetLayout>)
@@ -111,7 +126,9 @@ var (
     // ErrBadLayout: the layout is not one a Dock can show, such as a
     // Version above LayoutVersion, two Center nodes, a Center with
     // panels, a split with panels, an Axis other than Horizontal or
-    // Vertical, or a floating group with Children.
+    // Vertical, a split with unpinned panels, an Edge other than Start,
+    // End, Bottom or zero, or a floating group with Children or
+    // unpinned panels.
     ErrBadLayout = errors.New("dock: bad layout")
     // ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
     // or MaxFloats.
@@ -124,7 +141,7 @@ var (
 
 Dock lays out Panels in tab groups and splits around an optional center widget, and lets the user move them. Make one with New; use it from the UI goroutine.
 
-A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A tinted area shows where it goes. Every move is also a command in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center.
+A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A tinted area shows where it goes. Every move is also a command in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center. With Options.AutoHide panels can also be unpinned to strips along the sides, from which they slide out (the package documentation says more).
 
 ```go
 type Dock struct {
@@ -218,7 +235,7 @@ fill = true
 func (d *Dock) Arrange()
 ```
 
-Arrange gives the tree and the drop indicator the whole dock (widget.Widget).
+Arrange gives the strips their sides, the tree the room between them, the flyout its part of that and the drop indicator the whole dock (widget.Widget).
 
 <a name="Dock.Attached"></a>
 ### func (\*Dock) Attached
@@ -228,6 +245,74 @@ func (d *Dock) Attached()
 ```
 
 Attached opens the floating windows on the Dock's new Root, closing those still open on another one (widget.Attacher).
+
+<a name="Dock.AutoHidden"></a>
+### func (\*Dock) AutoHidden
+
+```go
+func (d *Dock) AutoHidden(id string) bool
+```
+
+AutoHidden reports whether panel id is auto\-hidden: open, on a strip.
+
+<a name="Dock.AutoHide"></a>
+### func (\*Dock) AutoHide
+
+```go
+func (d *Dock) AutoHide(id string) bool
+```
+
+AutoHide unpins docked panel id: it leaves its group for a tab on the strip along the nearest side of the dock, and slides out from there when the user picks it. It reports false for an unknown, closed, floating or already auto\-hidden panel, and without Options.AutoHide.
+
+<details><summary>Example</summary>
+<p>
+
+With Options.AutoHide, panels can be unpinned to strips along the dock's sides; their Layout keeps the place to pin them back to.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/dock"
+)
+
+func main() {
+	d := dock.New([]*dock.Panel{
+		{ID: "files", Title: "Files", Content: widget.NewLabel("files")},
+	}, dock.Layout{Root: dock.Node{Axis: widget.Horizontal, Children: []dock.Node{
+		{Panels: []string{"files"}},
+		{Center: true, Fill: true},
+	}}}, &dock.Options{Center: widget.NewCodeEditor(), AutoHide: true})
+
+	d.AutoHide("files") // onto the strip at the start, the nearest side
+	n := d.Layout().Root.Children[0]
+	fmt.Println(d.AutoHidden("files"), n.Unpinned, n.Edge)
+	d.Pin("files") // back where it was
+	fmt.Println(d.AutoHidden("files"), d.Layout().Root.Children[0].Panels)
+}
+```
+
+#### Output
+
+```
+true [files] Start
+false [files]
+```
+
+</p>
+</details>
+
+<a name="Dock.AutoHideGroup"></a>
+### func (\*Dock) AutoHideGroup
+
+```go
+func (d *Dock) AutoHideGroup(id string) bool
+```
+
+AutoHideGroup is AutoHide for panel id and every other panel of its group; on the strip they stay together. It reports whether any panel was unpinned.
 
 <a name="Dock.Close"></a>
 ### func (\*Dock) Close
@@ -375,6 +460,24 @@ func (d *Dock) Panel(id string) *Panel
 
 Panel returns the panel with ID id, or nil.
 
+<a name="Dock.Pin"></a>
+### func (\*Dock) Pin
+
+```go
+func (d *Dock) Pin(id string) bool
+```
+
+Pin puts auto\-hidden panel id back in its group, where it was, as the shown tab, and reports whether it was auto\-hidden.
+
+<a name="Dock.PinGroup"></a>
+### func (\*Dock) PinGroup
+
+```go
+func (d *Dock) PinGroup(id string) bool
+```
+
+PinGroup is Pin for panel id and every other auto\-hidden panel of its group; id is the shown tab. It reports false when id is not auto\-hidden.
+
 <a name="Dock.Redock"></a>
 ### func (\*Dock) Redock
 
@@ -418,7 +521,7 @@ SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) Show(id string) bool
 ```
 
-Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists.
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists. An auto\-hidden panel slides out and takes the focus, when the Dock is in a Root.
 
 <a name="Dock.Shown"></a>
 ### func (\*Dock) Shown
@@ -427,7 +530,7 @@ Show opens panel id where it was last, or selects its tab when it is open, and r
 func (d *Dock) Shown(id string) bool
 ```
 
-Shown reports whether panel id is open: docked or floating.
+Shown reports whether panel id is open: docked, auto\-hidden or floating.
 
 <a name="Float"></a>
 ## type Float
@@ -451,7 +554,7 @@ type Float struct {
 <a name="Layout"></a>
 ## type Layout
 
-Layout is where every panel of a Dock is: docked in Root, floating, or closed. Get it with Dock.Layout, keep it with the app's settings and give it back to Dock.SetLayout at the next start. It is plain data with toml (and json) tags, as widget.SavedState is.
+Layout is where every panel of a Dock is: docked in Root (pinned, or auto\-hidden: Node.Unpinned), floating, or closed. Get it with Dock.Layout, keep it with the app's settings and give it back to Dock.SetLayout at the next start. It is plain data with toml (and json) tags, as widget.SavedState is.
 
 The zero Layout has no panels docked.
 
@@ -504,6 +607,16 @@ type Node struct {
     // Fill makes the area share the room the others leave, as
     // widget.Pane.Fill does.
     Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
+    // Unpinned are the IDs of a tab group's Panels that are
+    // auto-hidden: each is a tab on a strip along one side of the dock
+    // instead of in the group, and goes back into it when pinned. A
+    // group with every panel unpinned takes no room. IDs not in Panels
+    // are dropped, and without Options.AutoHide the list is ignored.
+    Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
+    // Edge is the side of the strip that shows Unpinned: Start, End or
+    // Bottom. Zero lets the Dock choose by where the group is. Ignored
+    // when Unpinned is empty.
+    Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 ```
 
@@ -522,6 +635,13 @@ type Options struct {
     // own (a kiosk, an app with one window). A Layout's floating
     // groups are then docked at the dock's End.
     NoFloat bool
+    // AutoHide lets panels be unpinned to a narrow strip on the start,
+    // end or bottom side of the dock, from which they slide out over the
+    // content while in use (see "Auto-hide" in the package
+    // documentation). It adds "Auto-hide" to the group menus. Without it
+    // no panel is auto-hidden, and a Layout's unpinned panels are docked
+    // where they were.
+    AutoHide bool
     // MaxDepth, MaxNodes and MaxFloats bound a Layout given to
     // SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
     // and DefaultMaxFloats.

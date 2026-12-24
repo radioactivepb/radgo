@@ -182,6 +182,9 @@ func TestPayloadLimit(t *testing.T) {
 		if got := int64(max(s.apcLimit([]byte(ctrl)), maxStr)); got < enc || s.base64Limit(parseKitty(ctrl[1:len(ctrl)-1])) < enc {
 			t.Errorf("budget %d: %d bytes of string, too few for %d in base64", tc.budget, got, enc)
 		}
+		if got := s.apcLimit([]byte(ctrl)); tc.want == maxPayload && got > maxStr {
+			t.Errorf("budget %d: %d bytes of string, more than the usual %d", tc.budget, got, maxStr)
+		}
 		if !s.chargeWork(maxPayload) {
 			t.Errorf("budget %d: no frame work allowed", tc.budget)
 		}

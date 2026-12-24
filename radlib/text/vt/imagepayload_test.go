@@ -25,6 +25,8 @@ func TestUnfinishedImageCommandMemory(t *testing.T) {
 		{"another command", "\x1b_Xf=32,s=8000,v=8000;", "", 86},
 		{"sixel", "\x1bPq", "", 86},
 		{"larger than the budget", "\x1b_Ga=t,f=32,s=9999,v=9999;", "", 86},
+		{"placement", "\x1b_Ga=p,f=32,s=8000,v=8000;", "", 86},
+		{"file", "\x1b_Ga=t,t=f,f=32,s=8000,v=8000;", "", 86},
 		{"chunks", "\x1b_Ga=t,f=32,s=1,v=1,m=1;", "\x1b\\\x1b_Gm=1;", 88},
 		{"5000 x 5000", "\x1b_Ga=t,f=32,s=5000,v=5000;", "", 128},
 	} {
@@ -48,6 +50,38 @@ func TestUnfinishedImageCommandMemory(t *testing.T) {
 		feed(s, "\x1b\\\x1b_Gm=0;\x1b\\\x1b_Ga=q,i=9,f=32,s=1,v=1;/////w==\x1b\\")
 		if !strings.Contains(string(reply), "i=9;OK") {
 			t.Errorf("%s: then a pixel: reply %q", tc.name, reply)
+		}
+	}
+}
+
+// A command that is too long is answered, and ends an image sent in chunks.
+func TestTooLongImageCommandAnswered(t *testing.T) {
+	big := strings.Repeat("A", 90<<20)
+	const pixel = "\x1b_Ga=q,i=9,f=32,s=1,v=1;/////w==\x1b\\"
+	for _, tc := range []struct{ name, in, want string }{
+		{"one command", "\x1b_Ga=T,i=5,f=100;" + big + "\x1b\\", "\x1b_Gi=5;EFBIG:image too large\x1b\\"},
+		{"quiet", "\x1b_Ga=T,i=5,f=100,q=2;" + big + "\x1b\\", ""},
+		{"no id", "\x1b_Ga=T,f=100;" + big + "\x1b\\", ""},
+		{"last chunk", "\x1b_Ga=T,i=5,f=100,m=1;AAAA\x1b\\\x1b_Gm=0;" + big + "\x1b\\", "\x1b_Gi=5;EFBIG:image too large\x1b\\"},
+		{"another APC", "\x1b_X" + big + "\x1b\\", ""},
+		{"control data", "\x1b_Gi=5," + big + "\x1b\\", ""},
+	} {
+		var reply []byte
+		s := NewScreen(80, 24, &Options{MaxImageBytes: 320 << 20, OnReply: func(b []byte) { reply = append(reply, b...) }})
+		feed(s, tc.in+pixel)
+		if got, want := string(reply), tc.want+"\x1b_Gi=9;OK\x1b\\"; got != want {
+			t.Errorf("%s: reply %q, want %q", tc.name, got, want)
+		}
+	}
+}
+
+// Control data costs no more than its size to look at.
+func TestLongKittyControlData(t *testing.T) {
+	for _, end := range []string{"", ";AAAA"} {
+		s := NewScreen(80, 24, nil)
+		in := []byte("\x1b_Ga=q,i=1" + strings.Repeat(",", 10<<20) + end + "\x1b\\")
+		if n := allocDuring(func() { s.Write(in) }); n > 20<<20 {
+			t.Errorf("%d MiB allocated for 10 MiB of control data", n>>20)
 		}
 	}
 }

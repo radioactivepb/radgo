@@ -245,6 +245,9 @@ func (c *kittyCmd) dataLimit(limit int64) int64 {
 // base64Limit is the most base64 that c may come with. zlib makes data it
 // can't compress a little larger.
 func (s *Screen) base64Limit(c *kittyCmd) int64 {
+	if c.medium != 'd' {
+		return (maxPayload + 2) / 3 * 4 // a file's name
+	}
 	n := c.dataLimit(s.imageLimit())
 	if c.compress == 'z' && n > maxPayload {
 		n += n >> 10
@@ -255,13 +258,11 @@ func (s *Screen) base64Limit(c *kittyCmd) int64 {
 // apcLimit gives a kitty command room for the image it asks for, or for
 // what is still to come of one sent in chunks.
 func (s *Screen) apcLimit(head []byte) int {
-	ctrl, _, ok := bytes.Cut(head[:min(len(head), maxKittyCtrl)], []byte{';'})
-	if !ok || !bytes.HasPrefix(ctrl, []byte{'G'}) {
-		return 0
-	}
 	c := s.gfx.pending
 	if c == nil {
-		c = parseKitty(string(ctrl[1:]))
+		if c, _ = cutKitty(head); c == nil || !c.sendsImage() {
+			return 0
+		}
 	}
 	return int(s.base64Limit(c)) - len(s.gfx.pendingBuf) + maxKittyCtrl
 }
@@ -513,13 +514,51 @@ func parseKitty(ctrl string) *kittyCmd {
 	return c
 }
 
-// apc handles an APC string; only kitty graphics (starting with G) is known.
-func (s *Screen) apc(data []byte) {
+// sendsImage reports whether c comes with image data.
+func (c *kittyCmd) sendsImage() bool {
+	return c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f'
+}
+
+// cutKitty splits an APC string into a kitty command and its payload. c is
+// nil for another string, and for control data over maxKittyCtrl.
+func cutKitty(data []byte) (c *kittyCmd, payload []byte) {
 	if len(data) == 0 || data[0] != 'G' {
+		return nil, nil
+	}
+	data = data[1:]
+	n := bytes.IndexByte(data[:min(len(data), maxKittyCtrl)], ';')
+	switch {
+	case n >= 0:
+		return parseKitty(string(data[:n])), data[n+1:]
+	case len(data) <= maxKittyCtrl:
+		return parseKitty(string(data)), nil
+	}
+	return nil, nil
+}
+
+// apcDropped answers a kitty command that got too long. An image sent in
+// chunks ends with it.
+func (s *Screen) apcDropped(head []byte) {
+	if len(head) == 0 || head[0] != 'G' {
 		return
 	}
-	ctrl, payload, _ := bytes.Cut(data[1:], []byte{';'})
-	c := parseKitty(string(ctrl))
+	g := &s.gfx
+	c := g.pending
+	g.pending, g.pendingBuf = nil, nil
+	if c == nil {
+		c, _ = cutKitty(head)
+	}
+	if c != nil {
+		s.kittyReply(c, errImageTooLarge.Error())
+	}
+}
+
+// apc handles an APC string; only kitty graphics (starting with G) is known.
+func (s *Screen) apc(data []byte) {
+	c, payload := cutKitty(data)
+	if c == nil {
+		return
+	}
 	g := &s.gfx
 
 	if g.pending != nil {
@@ -536,7 +575,7 @@ func (s *Screen) apc(data []byte) {
 		}
 		c, payload = g.pending, g.pendingBuf
 		g.pending, g.pendingBuf = nil, nil
-	} else if c.more && (c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f') {
+	} else if c.more && c.sendsImage() {
 		g.pending = c
 		g.pendingBuf = append([]byte(nil), payload...)
 		return

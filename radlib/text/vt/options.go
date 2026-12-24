@@ -26,7 +26,8 @@ type Options struct {
 	// compressed file can ask for all of it, and decoding can take four
 	// times the image's size for a moment. A PNG sent in the output
 	// itself may take 64 MiB, and sixel text 85 MiB, however large the
-	// budget is. Zero or negative means
+	// budget is; a program can send a larger PNG as a file (t=f, see
+	// FileMedia), without zlib around it. Zero or negative means
 	// DefaultMaxImageBytes (there is no "no limit" setting, unlike the
 	// MaxSize fields of other packages).
 	MaxImageBytes int

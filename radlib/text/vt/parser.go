@@ -17,6 +17,9 @@ type handler interface {
 	// apcLimit is how long the APC string that begins with head, its
 	// first maxStr bytes, may get. Less than maxStr counts as maxStr.
 	apcLimit(head []byte) int
+	// apcDropped is told of an APC string that got too long, with what
+	// was kept of it. apc is not called for it.
+	apcDropped(head []byte)
 }
 
 type pstate uint8
@@ -343,6 +346,9 @@ func (ps *parser) addStr(b []byte) {
 		}
 	}
 	if len(b) > ps.strMax-len(ps.str) {
+		if ps.state == stAPC {
+			ps.h.apcDropped(ps.str)
+		}
 		ps.str, ps.strOver = nil, true
 		return
 	}

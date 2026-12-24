@@ -49,9 +49,16 @@ type Catalog struct {
 
 // ScanFonts scans the platform font directories and returns the Catalog.
 // It does not fail where there are no fonts; the load methods then do.
+//
+// On a Mac where no PingFang is installed (macOS 15 and later keep theirs
+// where it cannot be read), it also takes the PingFang.ttc that macOS has
+// downloaded, where there is one that can be drawn with. That file, a large
+// one, is then read at once, and no other font macOS downloaded is taken.
 func ScanFonts() *Catalog {
-	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
+	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
 		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	c.addPingFang(macAssetsDir)
+	return c
 }
 
 // UI returns the default sans-serif UI font closest to weight, then
@@ -96,9 +103,12 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 
 // fits reports whether f can be drawn as the system's font: it has letters
 // and an outline for each.
-func (f *Font) fits() bool {
+func (f *Font) fits() bool { return f.draws("Aag0") }
+
+// draws reports whether f has a glyph with an outline for each of letters.
+func (f *Font) draws(letters string) bool {
 	var o sfnt.Outline
-	for _, r := range "Aag0" {
+	for _, r := range letters {
 		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
 			return false
 		}

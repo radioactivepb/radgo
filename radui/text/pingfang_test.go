@@ -1,0 +1,381 @@
+package text
+
+import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
+)
+
+// setTable returns font with its table tag replaced by data.
+func setTable(t *testing.T, font []byte, tag string, data []byte) []byte {
+	t.Helper()
+	be := binary.BigEndian
+	out := append([]byte(nil), font...)
+	for len(out)%4 != 0 {
+		out = append(out, 0)
+	}
+	for i := range int(be.Uint16(out[4:])) {
+		if rec := out[12+16*i:]; string(rec[:4]) == tag {
+			be.PutUint32(rec[8:], uint32(len(out)))
+			be.PutUint32(rec[12:], uint32(len(data)))
+			return append(out, data...)
+		}
+	}
+	t.Fatalf("no table %q", tag)
+	return nil
+}
+
+// cjkStandIn is DejaVu Sans renamed to family, at weight, whose cmap has the
+// letters of the Han scripts and "Aag0" with outlines of its own.
+func cjkStandIn(t *testing.T, family string, weight int) []byte {
+	t.Helper()
+	src, err := os.ReadFile("testdata/dejavu.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dejavu, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be := binary.BigEndian
+
+	letters := []rune("Aag0中")
+	for _, lang := range []string{"zh-cn", "zh-tw", "ja"} {
+		letters = append(letters, []rune(lettersOf(t, lang))...)
+	}
+	slices.Sort(letters)
+	letters = slices.Compact(letters)
+	others := []rune("BCDEFGHIJKLMNOPQRSTUVWXYZbcdefhijklmnopqrstuvwxyz123456789")
+	cmap := be.AppendUint16(nil, 0)
+	cmap = be.AppendUint16(cmap, 1)
+	cmap = append(cmap, 0, 3, 0, 10, 0, 0, 0, 12) // Windows, UCS-4
+	cmap = append(cmap, 0, 12, 0, 0)
+	cmap = be.AppendUint32(cmap, uint32(16+12*len(letters)))
+	cmap = be.AppendUint32(cmap, 0)
+	cmap = be.AppendUint32(cmap, uint32(len(letters)))
+	for _, r := range letters {
+		from := r
+		if r > 127 {
+			from, others = others[0], others[1:]
+		}
+		g := uint32(dejavu.Sfnt().GlyphIndex(from))
+		cmap = be.AppendUint32(cmap, uint32(r))
+		cmap = be.AppendUint32(cmap, uint32(r))
+		cmap = be.AppendUint32(cmap, g)
+	}
+
+	str := func(s string) []byte {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = be.AppendUint16(b, u)
+		}
+		return b
+	}
+	fam, sub := str(family), str("Regular")
+	name := be.AppendUint16(nil, 0)
+	name = be.AppendUint16(name, 2)
+	name = be.AppendUint16(name, 6+2*12)
+	off := 0
+	for i, s := range [][]byte{fam, sub} {
+		for _, v := range []int{3, 1, 0x409, i + 1, len(s), off} {
+			name = be.AppendUint16(name, uint16(v))
+		}
+		off += len(s)
+	}
+	name = append(append(name, fam...), sub...)
+
+	os2 := slices.Clone(dejavu.Sfnt().Table("OS/2"))
+	be.PutUint16(os2[4:], uint16(weight))
+
+	out := setTable(t, src, "cmap", cmap)
+	out = setTable(t, out, "name", name)
+	return setTable(t, out, "OS/2", os2)
+}
+
+// collection puts fonts into one .ttc.
+func collection(fonts ...[]byte) []byte {
+	be := binary.BigEndian
+	out := []byte("ttcf\x00\x01\x00\x00")
+	out = be.AppendUint32(out, uint32(len(fonts)))
+	out = append(out, make([]byte, 4*len(fonts))...)
+	for i, f := range fonts {
+		for len(out)%4 != 0 {
+			out = append(out, 0)
+		}
+		base := len(out)
+		be.PutUint32(out[12+4*i:], uint32(base))
+		out = append(out, f...)
+		// Table offsets count from the start of the file.
+		for k := range int(be.Uint16(f[4:])) {
+			rec := out[base+12+16*k:]
+			be.PutUint32(rec[8:], be.Uint32(rec[8:])+uint32(base))
+		}
+	}
+	return out
+}
+
+// pingFangTTC has the regular faces of pingFangFamilies, and a semibold
+// one of PingFang SC.
+func pingFangTTC(t *testing.T) []byte {
+	t.Helper()
+	var fonts [][]byte
+	for _, fam := range pingFangFamilies {
+		fonts = append(fonts, cjkStandIn(t, fam, 400))
+	}
+	return collection(append(fonts, cjkStandIn(t, "PingFang SC", 600))...)
+}
+
+// asset writes data as folder/asset/AssetData/name below root, as macOS
+// keeps a downloaded font, and returns its path.
+func asset(t *testing.T, root, folder, asset, name string, data []byte) string {
+	t.Helper()
+	p := filepath.Join(root, folder, asset, "AssetData", name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// macHanCatalog is a Catalog with stand-ins for the fonts for Han
+// characters that macOS 15 has in its font folders.
+func macHanCatalog(t *testing.T) *Catalog {
+	t.Helper()
+	all := lettersOf(t, "zh-cn") + lettersOf(t, "zh-tw") + lettersOf(t, "ja")
+	seen := ""
+	for _, r := range all {
+		if !strings.ContainsRune(seen, r) {
+			seen += string(r)
+		}
+	}
+	var fams []lettersFamily
+	for _, name := range []string{"Hiragino Sans GB", "Heiti TC", "Hiragino Sans"} {
+		fams = append(fams, lettersFamily{name, seen, false})
+	}
+	return lettersCatalog(t, fams...)
+}
+
+// hanFace returns the family and the file of the font that draws 国 or 國,
+// for a user of langs.
+func hanFace(t *testing.T, c *Catalog, weight int, langs ...string) (string, sysfont.Font) {
+	t.Helper()
+	speaking(t, langs...)
+	c.han, c.scripts = nil, nil
+	fonts, err := c.load([]string{"DejaVu Sans"}, weight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face := NewFace(14, fonts...)
+	if a := face.pick("a"); a != fonts[0] {
+		t.Errorf("%q: Latin is not drawn with the first font", langs)
+	}
+	f := face.pick("国")
+	for _, s := range c.all {
+		if c.opened[s.Path+"#"+strconv.Itoa(s.Index)] == f {
+			return s.Family, s
+		}
+	}
+	return "?", sysfont.Font{}
+}
+
+// Issue #315: the PingFang macOS has downloaded draws Chinese.
+func TestDownloadedPingFang(t *testing.T) {
+	root := t.TempDir()
+	p := asset(t, root, "com_apple_MobileAsset_Font8", "1a2b.asset", "PingFang.ttc", pingFangTTC(t))
+	without, with := macHanCatalog(t), macHanCatalog(t)
+	with.addPingFang(root)
+	for _, tt := range []struct {
+		lang, before, after string
+	}{
+		{"en-US", "Hiragino Sans GB", "PingFang SC"},
+		{"zh-Hans-CN", "Hiragino Sans GB", "PingFang SC"},
+		{"zh-Hant-TW", "Heiti TC", "PingFang TC"},
+		{"zh-Hant-HK", "Heiti TC", "PingFang HK"},
+		{"zh-Hant-MO", "Heiti TC", "PingFang MO"},
+		{"yue-Hant-MO", "Heiti TC", "PingFang MO"},
+		{"ja-JP", "Hiragino Sans", "Hiragino Sans"},
+	} {
+		if got, _ := hanFace(t, without, 400, tt.lang); got != tt.before {
+			t.Errorf("%s without it: %q, want %q", tt.lang, got, tt.before)
+		}
+		got, f := hanFace(t, with, 400, tt.lang)
+		if got != tt.after {
+			t.Errorf("%s: %q, want %q", tt.lang, got, tt.after)
+		}
+		if strings.HasPrefix(tt.after, "PingFang") && f.Path != p {
+			t.Errorf("%s: drawn from %s", tt.lang, f.Path)
+		}
+	}
+	if got, f := hanFace(t, with, 700, "zh-CN"); got != "PingFang SC" || f.Style.Weight != 600 {
+		t.Errorf("bold: %q at %d, want PingFang SC at 600", got, f.Style.Weight)
+	}
+}
+
+// Of the folder, only the faces of PingFang.ttc are taken.
+func TestDownloadedPingFangAlone(t *testing.T) {
+	root := t.TempDir()
+	const font8 = "com_apple_MobileAsset_Font8"
+	ttc := collection(cjkStandIn(t, "PingFang SC", 400), cjkStandIn(t, ".PingFang UI Text SC", 400))
+	p := asset(t, root, font8, "a.asset", "PingFang.ttc", ttc)
+	asset(t, root, font8, "a.asset", "Other.ttf", cjkStandIn(t, "Other", 400))
+	asset(t, root, font8, "b.asset", "Songti.ttc", collection(cjkStandIn(t, "Songti SC", 400)))
+	asset(t, root, "com_apple_MobileAsset_Else", "c.asset", "PingFang.ttc", ttc)
+	asset(t, root, font8, "d.other", "PingFang.ttc", ttc)
+
+	if got := pingFangFiles(root); !slices.Equal(got, []string{p}) {
+		t.Errorf("files: %q, want %q", got, p)
+	}
+	c := macHanCatalog(t)
+	n := len(c.all)
+	c.addPingFang(root)
+	if len(c.all) != n+1 || c.all[n].Family != "PingFang SC" || c.all[n].Path != p {
+		t.Errorf("added %+v", c.all[n:])
+	}
+}
+
+// A file that cannot be drawn with is left alone: the fonts stay as they
+// were.
+func TestDownloadedPingFangUnusable(t *testing.T) {
+	good := cjkStandIn(t, "PingFang SC", 400)
+	// Read, but without outlines.
+	blank := slices.Clone(good)
+	be := binary.BigEndian
+	for i := range int(be.Uint16(blank[4:])) {
+		if rec := blank[12+16*i:]; string(rec[:4]) == "loca" {
+			clear(blank[be.Uint32(rec[8:]):][:be.Uint32(rec[12:])])
+		}
+	}
+	// As the system's own: outlines in hvgl only.
+	hvgl := []byte(strings.Replace(string(good), "glyf", "hvgl", 1))
+	for what, data := range map[string][]byte{
+		"no outlines": collection(blank),
+		"hvgl":        collection(hvgl),
+		"not a font":  []byte("not a font"),
+		"cut short":   collection(good)[:200],
+		"no PingFang": collection(cjkStandIn(t, "Another", 400)),
+	} {
+		root := t.TempDir()
+		asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", data)
+		c := macHanCatalog(t)
+		n := len(c.all)
+		c.addPingFang(root)
+		if len(c.all) != n {
+			t.Errorf("%s: added %+v", what, c.all[n:])
+		}
+		if got, _ := hanFace(t, c, 400, "zh-CN"); got != "Hiragino Sans GB" {
+			t.Errorf("%s: drawn with %q", what, got)
+		}
+	}
+}
+
+// The highest numbered folder comes first, and one whose file cannot be
+// drawn with is passed over.
+func TestDownloadedPingFangFolders(t *testing.T) {
+	root := t.TempDir()
+	ttc := collection(cjkStandIn(t, "PingFang SC", 400))
+	p8 := asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", ttc)
+	p10 := asset(t, root, "com_apple_MobileAsset_Font10", "a.asset", "PingFang.ttc", ttc)
+	p9 := asset(t, root, "com_apple_MobileAsset_Font9", "a.asset", "PingFang.ttc", []byte("damaged"))
+	if got, want := pingFangFiles(root), []string{p10, p9, p8}; !slices.Equal(got, want) {
+		t.Errorf("files: %q, want %q", got, want)
+	}
+	used := func() string {
+		c := macHanCatalog(t)
+		c.addPingFang(root)
+		f, _ := sysfont.Match(c.all, []string{"PingFang SC"}, 400, false)
+		return f.Path
+	}
+	if got := used(); got != p10 {
+		t.Errorf("used %s, want %s", got, p10)
+	}
+	if err := os.WriteFile(p10, []byte("damaged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := used(); got != p8 {
+		t.Errorf("used %s, want %s", got, p8)
+	}
+}
+
+// An installed PingFang is kept, and the folder is not read forever.
+func TestDownloadedPingFangNotTaken(t *testing.T) {
+	root := t.TempDir()
+	asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", pingFangTTC(t))
+
+	c := lettersCatalog(t, lettersFamily{"PingFang SC", "们这国说时", false})
+	n := len(c.all)
+	c.addPingFang(root)
+	if len(c.all) != n {
+		t.Errorf("beside an installed PingFang: added %+v", c.all[n:])
+	}
+
+	for _, dir := range []string{"", filepath.Join(root, "none")} {
+		c = macHanCatalog(t)
+		n = len(c.all)
+		c.addPingFang(dir)
+		if len(c.all) != n {
+			t.Errorf("%q: added %+v", dir, c.all[n:])
+		}
+	}
+
+	old := maxAssetEntries
+	t.Cleanup(func() { maxAssetEntries = old })
+	maxAssetEntries = 1 // the folder, not what is in it
+	if got := pingFangFiles(root); len(got) != 0 {
+		t.Errorf("past the limit: %q", got)
+	}
+	maxAssetEntries = 2
+	if got := pingFangFiles(root); len(got) != 1 {
+		t.Errorf("within the limit: %q", got)
+	}
+}
+
+// ScanFonts looks for the file, on macOS only.
+func TestScanFontsPingFang(t *testing.T) {
+	if assetsDir("linux") != "" || assetsDir("windows") != "" || assetsDir("darwin") == "" {
+		t.Error("the folder is macOS's")
+	}
+	root := t.TempDir()
+	p := asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", pingFangTTC(t))
+	old := macAssetsDir
+	t.Cleanup(func() { macAssetsDir = old })
+	macAssetsDir = root
+	c := ScanFonts()
+	f, ok := sysfont.Match(c.all, []string{"PingFang TC"}, 400, false)
+	if !ok {
+		t.Fatal("no PingFang TC")
+	}
+	if f.Path != p {
+		t.Skip("a PingFang is installed here: " + f.Path)
+	}
+	fonts, err := c.Family("PingFang TC", 400, false)
+	if err != nil || fonts[0].Family() != "PingFang TC" {
+		t.Errorf("Family: %v", err)
+	}
+}
+
+// Of Hong Kong's and Macau's languages, the first says which.
+func TestReadsMacau(t *testing.T) {
+	for langs, want := range map[string]bool{
+		"":               false,
+		"zh-HK":          false,
+		"zh-MO":          true,
+		"en zh-Hant-MO":  true,
+		"zh-HK zh-MO":    false,
+		"zh-TW ja zh-MO": true,
+		"zh-Hans-MO":     false,
+		"not!a yue-MO":   true,
+	} {
+		if got := readsMacau(strings.Fields(langs)); got != want {
+			t.Errorf("readsMacau(%q) = %v, want %v", langs, got, want)
+		}
+	}
+}

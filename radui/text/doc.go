@@ -8,7 +8,10 @@
 // glyph masks per device size. SystemFonts loads the platform UI font, and
 // a Catalog (ScanFonts) finds installed fonts by family and weight.
 // On macOS the UI font is San Francisco, with the shapes and spacing the
-// system gives it at each size.
+// system gives it at each size. Chinese is drawn with PingFang where the
+// Mac has it in a form that can be read, installed or among the fonts macOS
+// has downloaded (not every Mac does), and with Hiragino Sans GB and Heiti
+// TC otherwise.
 //
 // # When to use it
 //

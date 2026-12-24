@@ -34,7 +34,7 @@ var (
 		"Source Han Sans JP", "IPAPGothic", "IPAGothic", "TakaoPGothic", "VL PGothic", "VL Gothic"}
 	koFamilies = []string{"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR",
 		"Source Han Sans KR", "NanumGothic", "UnDotum"}
-	hkFamilies = []string{"PingFang HK", "Noto Sans CJK HK", "Noto Sans HK", "Source Han Sans HK"}
+	hkFamilies = []string{"PingFang HK", "PingFang MO", "Noto Sans CJK HK", "Noto Sans HK", "Source Han Sans HK"}
 )
 
 // fallbackScripts are the scripts a font is looked for by, where the
@@ -224,6 +224,12 @@ func (c *Catalog) hanFamily(kind string, weight int) string {
 		}
 		fo, err := c.open(f.Path, f.Index, weight)
 		return f.Family, err == nil && fo.tellsApart(sc.letters)
+	}
+	// PingFang has shapes for Macau beside Hong Kong's.
+	if kind == "zh-hk" && readsMacau(userLanguages()) {
+		if fam, ok := match("PingFang MO"); ok {
+			return fam
+		}
 	}
 	// What the system's configuration names for the language, as
 	// scriptFont asks it, unless that is another region's font:

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/text"
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
 
-A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size.
+A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size. Chinese is drawn with PingFang where the Mac has it in a form that can be read, installed or among the fonts macOS has downloaded (not every Mac does), and with Hiragino Sans GB and Heiti TC otherwise.
 
 ### When to use it
 
@@ -214,6 +214,8 @@ func ScanFonts() *Catalog
 ```
 
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
+
+On a Mac where no PingFang is installed (macOS 15 and later keep theirs where it cannot be read), it also takes the PingFang.ttc that macOS has downloaded, where there is one that can be drawn with. That file, a large one, is then read at once, and no other font macOS downloaded is taken.
 
 <a name="Catalog.Family"></a>
 ### func (\*Catalog) Family

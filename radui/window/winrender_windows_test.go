@@ -791,7 +791,7 @@ func TestWinRenderRepaintBeforeFirstFrame(t *testing.T) {
 	f.present()
 	f.r.opening = false
 	f.r.notReady.Store(true)
-	for f.ww.frameWait { // the pace of the frame before
+	for f.ww.pace.waiting { // the pace of the frame before
 		for range f.a.PollTimeout(time.Second) {
 		}
 	}

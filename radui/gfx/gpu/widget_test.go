@@ -4,12 +4,14 @@ package gpu
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
 	"image/png"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -23,7 +25,9 @@ import (
 	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/chart"
 	"git.radon.win/radon/radgo/radui/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget/terminal"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -45,6 +49,7 @@ type widgetHost struct {
 	chain  *testChain
 	copies int // CopyArea calls
 	full   int // frames whose canvas wasn't kept
+	masks  int // DrawMask calls, mostly glyphs
 
 	backdrops [2]int // how often one was saved and drawn
 }
@@ -82,30 +87,34 @@ func (h *widgetHost) Present() error { h.presents++; return h.end(nil) }
 // cardHost is a widgetHost whose frames are drawn by a surface.
 type cardHost struct{ *widgetHost }
 
-// countCopies notes what the Root copies for a scroll.
-type countCopies struct {
-	render.Canvas
-	render.BackdropCanvas
-	n *int
-	b *[2]int
+// countCalls notes what the Root copies for a scroll and more. All else that
+// widgets can ask the canvas of a window for goes through it.
+type countCalls struct {
+	*frame
+	h *widgetHost
 }
 
-func (c countCopies) SaveBackdrop() bool {
-	c.b[0]++
-	return c.BackdropCanvas.SaveBackdrop()
+func (c countCalls) SaveBackdrop() bool {
+	c.h.backdrops[0]++
+	return c.frame.SaveBackdrop()
 }
 
-func (c countCopies) DrawBackdrop(r image.Rectangle) bool {
-	ok := c.BackdropCanvas.DrawBackdrop(r)
+func (c countCalls) DrawBackdrop(r image.Rectangle) bool {
+	ok := c.frame.DrawBackdrop(r)
 	if ok {
-		c.b[1]++
+		c.h.backdrops[1]++
 	}
 	return ok
 }
 
-func (c countCopies) CopyArea(r image.Rectangle, to image.Point) {
-	*c.n++
-	c.Canvas.CopyArea(r, to)
+func (c countCalls) CopyArea(r image.Rectangle, to image.Point) {
+	c.h.copies++
+	c.frame.CopyArea(r, to)
+}
+
+func (c countCalls) DrawMask(m *gfx.Mask, x, y int, p gfx.Paint) {
+	c.h.masks++
+	c.frame.DrawMask(m, x, y, p)
 }
 
 func (h cardHost) BeginFrame() window.FrameCanvas {
@@ -120,7 +129,7 @@ func (h cardHost) BeginFrame() window.FrameCanvas {
 	if !c.Kept() {
 		h.full++
 	}
-	return countCopies{c, c.(render.BackdropCanvas), &h.copies, &h.backdrops}
+	return countCalls{c.(*frame), h.widgetHost}
 }
 
 func (h cardHost) PresentDamage(rs ...gfx.Rect) error {
@@ -435,7 +444,7 @@ func (p *pair) theme(name string, s widget.Scheme, scrimBlur float64) {
 	})
 }
 
-// picture is a gradient with hard edges to look at scaled.
+// testPattern is a gradient with hard edges to look at scaled.
 func testPattern() *gfx.Surface {
 	s := gfx.NewSurface(60, 40)
 	for y := range s.H {
@@ -662,4 +671,123 @@ func TestWidgetsBackdrop(t *testing.T) {
 	p.key("escape", window.KeyEscape)
 	p.wait("gone", 100*time.Millisecond)
 	step("closed", false, false)
+}
+
+// views is a window with the widgets that draw their content themselves,
+// and with pointers to change it.
+type views struct {
+	terminal *terminal.Output
+	points   *chart.Series
+	zoom     *widget.ZoomView
+}
+
+func (v *views) build(cache *widget.ImageCache, file string) widget.Widget {
+	v.terminal = terminal.NewOutput(&terminal.Options{FontSize: 12})
+	for i := range 40 {
+		fmt.Fprintf(v.terminal, "\x1b[%dmline %02d\x1b[0m \x1b[4;1;%dm under \x1b[0m ┌─┬─┐ ░▒▓█ \x1b[7mreverse\x1b[0m\r\n", 31+i%7, i, 41+i%7)
+	}
+	v.points = chart.NewSeries("Load", nil)
+	other := chart.NewSeries("Fan", nil)
+	for i := range 50 {
+		v.points.Append(float64(i), 50+40*math.Sin(float64(i)/5))
+		other.Append(float64(i), float64(i*i%97))
+	}
+	charts := widget.Row(
+		widget.Grow(chart.NewLineChart(v.points, other), 2),
+		widget.Grow(chart.NewBarChart([]string{"Mon", "Tue", "Wed"}, chart.BarSeries{Name: "In", Values: []float64{3, 7, 5}}, chart.BarSeries{Name: "Out", Values: []float64{4, 2, 6}}), 2),
+		widget.Grow(chart.NewDonut(chart.Slice{Label: "One", Value: 3}, chart.Slice{Label: "Two", Value: 5}, chart.Slice{Label: "Three", Value: 1}), 1),
+		widget.Grow(chart.NewGauge(0, 100, 62), 1),
+	).WithAlign(widget.AlignStretch)
+
+	v.zoom = widget.NewZoomView()
+	v.zoom.SetImage(testPattern())
+	v.zoom.PixelGrid = true
+	thumb := widget.NewAsyncImage(file)
+	thumb.Cache = cache
+	var blocks []widget.Block
+	for i := range 6 {
+		blocks = append(blocks,
+			widget.Block{Kind: widget.BlockHeading, Level: 1 + i%3, Spans: []widget.Span{widget.Plain(fmt.Sprint("Part ", i+1))}},
+			widget.Block{Kind: widget.BlockParagraph, Spans: []widget.Span{widget.Plain("Some "), widget.B("bold"), widget.Plain(" words, "), widget.Code("code"), widget.Plain(" and a "), widget.Link("link", "x"), widget.Plain(" that wrap around.")}},
+			widget.Block{Kind: widget.BlockQuote, Children: []widget.Block{{Kind: widget.BlockParagraph, Spans: []widget.Span{widget.Plain("A quote.")}}}},
+			widget.Block{Kind: widget.BlockCode, Code: "func main() {\n\tprintln(1)\n}\n"},
+			widget.Block{Kind: widget.BlockTable, HeaderRows: 1, Rows: [][]widget.Block{
+				{{Spans: []widget.Span{widget.Plain("Name")}}, {Spans: []widget.Span{widget.Plain("Size")}}},
+				{{Spans: []widget.Span{widget.Plain("a.txt")}}, {Spans: []widget.Span{widget.Plain("12")}}},
+			}},
+		)
+	}
+	doc := widget.NewScrollView(widget.NewDocView(blocks...))
+	bottom := widget.Row(widget.Grow(doc, 2), widget.Grow(v.zoom, 1), widget.Column(widget.WithSize(thumb, 90, 60))).WithAlign(widget.AlignStretch)
+	return widget.Column(widget.Grow(v.terminal, 1), widget.Grow(charts, 1), widget.Grow(bottom, 1), widget.NewStatusBar(widget.NewLabel("Ready"))).
+		WithGap(4).WithAlign(widget.AlignStretch)
+}
+
+// The widgets that draw their content themselves: a terminal, charts, a
+// document, a picture to zoom, and one that comes from a cache.
+func TestWidgetsViews(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "picture.png")
+	var b bytes.Buffer
+	if err := png.Encode(&b, testPattern()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []run{{1, false, 0}, {1.25, true, 0}, {2, false, 0}} {
+		t.Run(r.String(), func(t *testing.T) {
+			// Loaded before, so that both Roots show it in the same frame.
+			cache := widget.NewImageCache(nil)
+			if _, err := cache.Load(context.Background(), file, int(90*r.scale+0.5), int(60*r.scale+0.5)); err != nil {
+				t.Fatal(err)
+			}
+			var both []*views
+			p := newPair(t, 640, 480, r.scale, r.lcd, func(*widget.Root) widget.Widget {
+				v := new(views)
+				both = append(both, v)
+				return v.build(cache, file)
+			})
+			p.allow = r.allow
+			change := func(name string, do func(v *views)) {
+				t.Helper()
+				i := 0
+				p.both(name, func(*widget.Root) { do(both[i]); i++ })
+			}
+			for i := range 5 {
+				change(fmt.Sprint("output ", i), func(v *views) { fmt.Fprintf(v.terminal, "more \x1b[3%dmoutput %d\x1b[0m\r\n", 1+i, i) })
+			}
+			// What the canvas clips away isn't drawn: a whole screen has a
+			// hundred glyphs and more.
+			masks := p.gh.masks
+			change("a letter", func(v *views) { v.terminal.WriteString("x") })
+			if n := p.gh.masks - masks; n < 1 || n > 80 {
+				t.Errorf("a letter in the terminal took %d masks", n)
+			}
+			change("rewrite", func(v *views) { fmt.Fprintf(v.terminal, "\x1b[3A\x1b[2Kchanged\x1b[3B\r") })
+			p.move("over the terminal", 200, 70)
+			p.send("back", window.ScrollEvent{DY: -300, X: 200, Y: 70})
+			p.wait("back", 200*time.Millisecond)
+			p.scroll("terminal", gfx.Rect{X: 100, Y: 40, W: 200, H: 60})
+			for i := range 3 {
+				change(fmt.Sprint("point ", i), func(v *views) { v.points.Append(float64(50+i), float64(20*i)) })
+			}
+			for i, x := range []float64{60, 120, 300, 480, 590} { // each chart shows what is under the pointer
+				p.move(fmt.Sprint("chart ", i), x, 230)
+				p.wait("tip", 100*time.Millisecond)
+			}
+			p.scroll("document", gfx.Rect{X: 40, Y: 340, W: 200, H: 80})
+			for _, z := range []float64{0.7, 3, 11.5} {
+				change(fmt.Sprint("zoom ", z), func(v *views) { v.zoom.SetZoom(z) })
+			}
+			// A column of pixels right between two of the picture's goes to
+			// either of them, by the last bit of a float64.
+			p.allow += p.ch.fb.H
+			change("turned", func(v *views) { v.zoom.SetRotation(90) })
+			p.allow = r.allow
+			change("turned back", func(v *views) { v.zoom.SetRotation(0) })
+			p.theme("dark", widget.Dark, 0)
+			p.whole("at the end")
+			p.report()
+		})
+	}
 }

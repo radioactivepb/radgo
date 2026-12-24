@@ -10,6 +10,14 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
+// keepInFront keeps the window in front of all others: whoever uses the
+// computer meanwhile may cover it, and then onScreen sees something else.
+func keepInFront(w *window.Window) error {
+	const async = 0x4000 // SWP_ASYNCWINDOWPOS: the window's thread may wait for this one
+	return win32.SetWindowPos(win32.HWND(w.Native()), win32.HWND_TOPMOST, 0, 0, 0, 0,
+		win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE|async)
+}
+
 // onScreen returns what the screen shows where the window's content is.
 func onScreen(w *window.Window) (*gfx.Surface, error) {
 	at := win32.ClientToScreen(win32.HWND(w.Native()), win32.Point{})

@@ -11,3 +11,5 @@ import (
 func onScreen(*window.Window) (*gfx.Surface, error) {
 	return nil, errors.New("not possible on Wayland")
 }
+
+func keepInFront(*window.Window) error { return nil }

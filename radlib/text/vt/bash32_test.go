@@ -116,7 +116,7 @@ func lastLines(l []string) string { return strings.Join(l[max(0, len(l)-8):], "\
 // bash 3.2, which erases only the last row of its old drawing).
 func TestResizeBash32CountsTooMany(t *testing.T) {
 	const (
-		host = "\x1b[32mradon@radon\x1b[0m "
+		host = "\x1b[32malice@alpha\x1b[0m "
 		line = host + "\x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ echo unfinished input line that is typed and not sent"
 		up   = "\x1b[A"
 	)

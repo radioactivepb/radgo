@@ -803,8 +803,16 @@ func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 // bar stays one that reaches the right edge. What was on the rows goes with
 // them.
 func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos, on []heldPos) {
-	h := &s.hist
-	at = min(max(at, s.FirstLine()), h.total+int64(s.cur.y))
+	at = min(max(at, s.FirstLine()), s.hist.total+int64(s.cur.y))
+	s.insertRows(at, s.layOut(rows, on), track)
+	for _, h := range on {
+		h.set(Pos{at + h.now.Line, min(h.now.Col, s.cols-1)})
+	}
+}
+
+// layOut returns rows, which it may change, laid out for putBack. The now
+// of each of on is then where it is in them.
+func (s *Screen) layOut(rows [][]Cell, on []heldPos) [][]Cell {
 	w := reflower{cols: s.cols}
 	for i, l := range rows {
 		var pts []*Pos
@@ -825,9 +833,60 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos, on []heldPos) {
 		}
 		w.line(l, wrapped, 0, pts)
 	}
-	s.insertRows(at, w.scr, track)
+	return w.scr
+}
+
+// replaceRows is putBack for rows that stand on the lines from from to
+// before to, which is at most the cursor's: they are laid out again there.
+// If they get fewer, what is below them moves up. If they get more, or away
+// is set, they scroll away with all that is above line to: a shell that
+// clears its screen later, or goes up too far, does not erase them then.
+func (s *Screen) replaceRows(from, to int64, rows [][]Cell, away bool) {
+	h, b := &s.hist, s.primary
+	on := s.posOn(nil, from, to, 0, nil)
+	laid := s.layOut(rows, on)
+	total, move := h.total, int64(len(laid))-(to-from)
+	r := int(max(to-total, 0)) // the rows of the screen above line to
+	s.histEdits++
+	var after [][]Cell
+	for h.total > to {
+		after = append(after, append([]Cell(nil), h.pop()...))
+	}
+	slices.Reverse(after)
+	for h.total > from {
+		h.pop()
+	}
+	var above [][]Cell // what goes into the history, and the last of it above the rest
+	for n := total; n < from; n++ {
+		above = append(above, b.lines[n-total])
+	}
+	above = append(append(above, laid...), after...)
+	left := 0
+	if move <= 0 && !away {
+		left = max(r+int(move), 0)
+	}
+	for len(above) > left {
+		h.push(above[0])
+		above = above[1:]
+	}
+	lines := append(slices.Clip(above), b.lines[r:]...)
+	for range r - left {
+		lines = append(lines, blankLine(s.cols, Style{}))
+	}
+	s.cur.y -= r - left
+	b.saved.y = max(b.saved.y-(r-left), 0)
+	copy(b.lines, lines)
+	s.scrolled += int(max(h.total-total, 0))
+	s.renumber(nil, func(n *int64) {
+		switch {
+		case *n >= to:
+			*n += move
+		case *n > from:
+			*n = from
+		}
+	})
 	for _, h := range on {
-		h.set(Pos{at + h.now.Line, min(h.now.Col, s.cols-1)})
+		h.set(Pos{from + h.now.Line, min(h.now.Col, s.cols-1)})
 	}
 }
 
@@ -870,15 +929,28 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 			h.push(after[i])
 		}
 	}
-	move := func(n *int64) {
+	s.renumber(track, func(n *int64) {
 		if *n >= at {
 			*n += k
 		}
-	}
+	})
+}
+
+// renumber calls move for every line number that is kept, once rows have
+// come or gone in the history or above the cursor. Of prompts that then are
+// on one row the newest stays.
+func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	s.alignMarks()
-	for i := range s.marks {
-		move(&s.marks[i])
+	out, info := s.marks[:0], s.markInfo[:0]
+	for i, m := range s.marks {
+		move(&m)
+		if n := len(out); n > 0 && out[n-1] == m {
+			info[n-1] = s.markInfo[i]
+			continue
+		}
+		out, info = append(out, m), append(info, s.markInfo[i])
 	}
+	s.marks, s.markInfo = out, info
 	for i := range s.markInfo {
 		if o := &s.markInfo[i].out; o.Line >= 0 {
 			move(&o.Line)
@@ -952,51 +1024,15 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	for i := len(after) - 1; i >= 0; i-- {
 		h.push(after[i])
 	}
-	move := func(n *int64) {
+	s.editStash = nil
+	s.renumber(track, func(n *int64) {
 		switch {
 		case *n >= from+k:
 			*n -= k
 		case *n > from:
 			*n = from
 		}
-	}
-	s.alignMarks()
-	out, info := s.marks[:0], s.markInfo[:0]
-	for i, m := range s.marks {
-		move(&m)
-		if n := len(out); n > 0 && out[n-1] == m {
-			info[n-1] = s.markInfo[i] // the newer prompt on the row
-			continue
-		}
-		out, info = append(out, m), append(info, s.markInfo[i])
-	}
-	s.marks, s.markInfo = out, info
-	for i := range s.markInfo {
-		if o := &s.markInfo[i].out; o.Line >= 0 {
-			move(&o.Line)
-		}
-	}
-	s.gfx.empty = emptyRows{}
-	for _, pl := range s.gfx.placements {
-		move(&pl.line)
-	}
-	move(&s.output[0].Line)
-	move(&s.output[1].Line)
-	move(&s.input.Line)
-	move(&s.prompt.at.Line)
-	move(&s.prompt.after.Line)
-	move(&s.prompt.before.Line)
-	move(&s.edit.from.Line)
-	move(&s.edit.to.Line)
-	move(&s.edit.at)
-	move(&s.cleared.at)
-	move(&s.up.from)
-	move(&s.up.to)
-	for _, p := range track {
-		move(&p.Line)
-	}
-	s.editStash = nil
-	s.markAllDirty()
+	})
 }
 
 // FinishResize takes the size given to ResizeAtRedraw now, if the sign

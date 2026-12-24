@@ -107,7 +107,7 @@ func (ww *winWindow) renderPending() bool {
 
 // pollRender makes the window ready for a frame that waited for the card.
 func (ww *winWindow) pollRender() {
-	if ww.gpu.waiting && !ww.destroyed && renderReady(ww) && !ww.frameWait {
+	if ww.gpu.waiting && !ww.destroyed && renderReady(ww) && !ww.pace.waiting {
 		ww.w.frameReady = true
 	}
 }
@@ -125,7 +125,7 @@ func (ww *winWindow) presentRender(damage []gfx.Rect) {
 			_ = r.Finish(finishWait) // the next frame finds out what is wrong
 		}
 	}
-	ww.wait()
+	ww.pace.wait(&ww.b.refreshes)
 }
 
 // repaint shows the Renderer's last frame, for WM_PAINT. It reports false if

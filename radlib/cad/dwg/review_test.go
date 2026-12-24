@@ -297,7 +297,7 @@ func TestWriteFileMode(t *testing.T) {
 // The second file header is framed as AutoCAD frames it and gives its own
 // place in the file.
 func TestSecondHeaderFraming(t *testing.T) {
-	b, err := build(sample())
+	b, err := build(sample(), R2000)
 	if err != nil {
 		t.Fatal(err)
 	}

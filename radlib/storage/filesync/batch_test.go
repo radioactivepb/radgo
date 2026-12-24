@@ -865,7 +865,12 @@ func TestLocalFlush(t *testing.T) {
 
 // BenchmarkFirstSync copies 1000 small files, flushed one by one and in
 // batches.
-func BenchmarkFirstSync(b *testing.B) {
+func BenchmarkFirstSync(b *testing.B) { benchmarkSync(b, false) }
+
+// BenchmarkSecondSync is the sync after that, which reads the files once more.
+func BenchmarkSecondSync(b *testing.B) { benchmarkSync(b, true) }
+
+func benchmarkSync(b *testing.B, second bool) {
 	const files = 1000
 	for _, batch := range []int{1, 0} {
 		b.Run(fmt.Sprintf("batch=%d", cmp.Or(batch, batchFiles)), func(b *testing.B) {
@@ -894,6 +899,11 @@ func BenchmarkFirstSync(b *testing.B) {
 					b.Fatal(err)
 				}
 				s.maxBatch = batch
+				if second {
+					if _, err := s.Sync(ctx); err != nil {
+						b.Fatal(err)
+					}
+				}
 				b.StartTimer()
 				if _, err := s.Sync(ctx); err != nil {
 					b.Fatal(err)
@@ -940,3 +950,75 @@ func TestFolderFlushFails(t *testing.T) {
 		t.Errorf("x has a record: %v, %v", ok, err)
 	}
 }
+
+// warmTree notes which files were announced before they are opened.
+type warmTree struct {
+	tree
+	warmed map[string]bool
+	cold   *[]string
+}
+
+func (t warmTree) warm(files []string) {
+	for _, p := range files {
+		t.warmed[p] = true
+	}
+}
+
+func (t warmTree) open(p string, want node) (source, error) {
+	if !t.warmed[p] && !strings.Contains(p, reserved) { // those are not new
+		*t.cold = append(*t.cold, p)
+	}
+	return t.tree.open(p, want)
+}
+
+// Files are announced before they are read, whatever the reason.
+func TestWarm(t *testing.T) {
+	p := newMemPair(t, 1)
+	var cold []string
+	opened := 0
+	wrap := p.s.wrap
+	warmed := [2]map[string]bool{{}, {}}
+	p.s.wrap = func(side Side, tr tree) tree { return warmTree{wrap(side, tr), warmed[side], &cold} }
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "open" {
+			opened++
+		}
+		return nil
+	}
+	for _, d := range []string{"d", "e"} {
+		p.mkdir(p.a, d)
+		for i := range 2*batchFiles + 9 {
+			p.save(p.a, fmt.Sprint(d, "/", i), fmt.Sprint("file ", i))
+		}
+	}
+	p.mkdir(p.b, "e")
+	for i := range batchFiles + 9 {
+		p.save(p.b, fmt.Sprint("e/", i), fmt.Sprint("file ", i))
+	}
+	for _, step := range []string{"first", "second", "edits", "third"} {
+		opened, cold = 0, nil
+		clear(warmed[A])
+		clear(warmed[B])
+		if step == "edits" {
+			for i := range 2 * batchFiles {
+				p.save(p.b, fmt.Sprint("d/", i), "edit")
+			}
+		}
+		p.now = p.now.Add(10 * time.Second) // so that files are read again
+		p.sync()
+		if opened == 0 || len(cold) > 0 {
+			t.Errorf("%s sync: %d files opened, %d of them not announced: %.3v", step, opened, len(cold), cold)
+		}
+	}
+	// Then there is nothing to read.
+	p.later()
+	p.s.wrap = func(side Side, tr tree) tree { return noWarm{wrap(side, tr), t} }
+	p.later()
+}
+
+type noWarm struct {
+	tree
+	t *testing.T
+}
+
+func (n noWarm) warm(files []string) { n.t.Errorf("%d files announced for nothing", len(files)) }

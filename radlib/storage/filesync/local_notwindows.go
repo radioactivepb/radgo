@@ -33,6 +33,11 @@ func isBusy(error, bool) bool { return false }
 
 func isCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
+// lstatIn is r.Lstat.
+func lstatIn(r *os.Root, name string) (fs.FileInfo, error) { return r.Lstat(name) }
+
+func (l *local) warm([]string) {}
+
 func isNotEmpty(err error) bool {
 	return errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST)
 }

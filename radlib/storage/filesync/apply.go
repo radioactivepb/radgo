@@ -46,6 +46,7 @@ type executor struct {
 	res   *Result
 	batch batch
 	steps int // since the last commit
+	warm  int // the steps before this one have had their files warmed
 	last  time.Time
 	// waiting are steps whose files are written, but not flushed to disk
 	// and not in place yet. See place.
@@ -227,7 +228,7 @@ func (x *executor) all(p *Plan) error {
 
 	var fatal error
 	defer x.discard()
-	for _, st := range p.steps {
+	for i, st := range p.steps {
 		if err := x.ctx.Err(); err != nil {
 			fatal = fmt.Errorf("filesync: %w", err)
 			break
@@ -243,6 +244,9 @@ func (x *executor) all(p *Plan) error {
 		if !st.hidden {
 			x.prog.Side, x.prog.Path = st.Side, st.Path
 			x.report()
+		}
+		if i >= x.warm && st.reads() {
+			x.warmFrom(p.steps, i)
 		}
 		err := x.do(st)
 		if len(x.waiting) > 0 && (isTooManyOpen(err) || errors.Is(err, ErrDiskFull) && err != errNoRoom) {
@@ -314,6 +318,29 @@ func (x *executor) ended(st *step, err error) error {
 		return x.commit()
 	}
 	return nil
+}
+
+// reads says whether a step copies a file whose place is known already.
+func (st *step) reads() bool {
+	return !st.hidden && (st.Op == Copy || st.Op == Replace) && st.after == nil
+}
+
+// warmFrom prepares the next files to be copied, those of steps[i] and after.
+func (x *executor) warmFrom(steps []*step, i int) {
+	var files [2][]string
+	for n := 0; i < len(steps) && n < batchFiles; i++ {
+		if st := steps[i]; st.reads() {
+			from := st.Side.other()
+			files[from] = append(files[from], st.Path)
+			n++
+		}
+	}
+	x.warm = i
+	for side, list := range files {
+		if len(list) > 0 {
+			x.trees[side].warm(list)
+		}
+	}
 }
 
 // waits says whether a step is one that place finishes.

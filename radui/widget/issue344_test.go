@@ -29,3 +29,25 @@ func TestLateDropTreeReattached344(t *testing.T) {
 		t.Errorf("dropped on %v, want a2", got)
 	}
 }
+
+// A node shown twice stays selected once when the Tree is put back and
+// nothing changed.
+func TestTreeReattachedSelection344(t *testing.T) {
+	tr := NewTree([]string{"a", "b"}, func(n string) []string {
+		if n == "s" {
+			return nil
+		}
+		return []string{"s"}
+	}, func(n string) string { return n })
+	tr.SetExpanded("a", true)
+	tr.SetExpanded("b", true)
+	r, _ := dnd235Root(t, 300, 300, tr)
+	tr.Select(3)
+	r.SetContent(NewLabel("elsewhere"))
+	r.Layout()
+	r.SetContent(tr)
+	r.Layout()
+	if got := tr.Selected(); !slices.Equal(got, []int{3}) {
+		t.Errorf("selected rows %v, want 3", got)
+	}
+}

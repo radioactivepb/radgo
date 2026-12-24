@@ -147,6 +147,10 @@ type ExeOptions struct {
 	// [Builder.App] sets it unless the program is a command-line one
 	// (pack.App.Terminal).
 	GUI bool
+	// SignWindows, when not nil, signs each program built for Windows in
+	// place, for example by running signtool with [Run.Command]. With
+	// several Windows targets it is called for them at the same time.
+	SignWindows func(ctx context.Context, r *Run, file string) error
 }
 
 // exeInfo is what an Exe step builds.
@@ -157,6 +161,7 @@ type exeInfo struct {
 	// winAuto: the Windows resources were filled in by App, so another
 	// resource file in the package skips them instead of failing.
 	winAuto bool
+	signed  bool // its Windows programs are signed
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -206,12 +211,26 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 					return err
 				}
 			}
+			sign := t.OS == "windows" && o.SignWindows != nil
+			if sign {
+				// go build may leave an output that is up to date, which
+				// would then be signed a second time.
+				if err := os.Remove(s.Binary(t)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
 			cmd := r.Command(ctx, b.goCmd, args...)
 			cmd.Env = goEnv(&t, o.Env)
-			return r.run(cmd)
+			if err := r.run(cmd); err != nil || !sign {
+				return err
+			}
+			if err := o.SignWindows(ctx, r, s.Binary(t)); err != nil {
+				return fmt.Errorf("signing %s: %w", filepath.Base(s.Binary(t)), err)
+			}
+			return nil
 		})
 	})
-	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat}
+	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat, signed: o.SignWindows != nil}
 	if flat {
 		s.exe.targets = []Target{Host()}
 	}

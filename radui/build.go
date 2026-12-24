@@ -1,15 +1,19 @@
 //go:build ignore
 
-// build.go checks radui-go and builds and packages its Notes app with
-// radlib-go's app/build. Run it from the repository root:
+// build.go checks radui and builds and packages its Notes app with
+// radlib/app/build. Run it from the radui folder:
 //
 //	go run build.go                           # check (gofmt, vet, test), then dist/notes
 //	go run build.go -l                        # list steps and options
-//	go run build.go -Dversion=0.2.0 package   # Notes.app, AppImages, Flatpak manifest, archives
+//	go run build.go -Dversion=0.2.0 package   # every package (see go run build.go -l)
 //	go run build.go -n package                # show what would run
 //
-// The version defaults to git describe (radui-go's own tags). Output goes
-// to dist/, cache keys to .build-cache/ (both ignored by git).
+// -Dbundle also makes the .flatpak file (needs flatpak-builder and the
+// runtime; -Dno-sandbox where bubblewrap cannot run). On a Mac,
+// MAC_SIGN_IDENTITY signs the .app and MAC_NOTARY_PROFILE notarizes it.
+//
+// The version defaults to git describe. Output goes to dist/, cache keys
+// to .build-cache/ (both ignored by git).
 package main
 
 import (
@@ -24,6 +28,17 @@ import (
 
 func main() {
 	b := build.New(nil)
+	var mac build.MacAppOptions
+	if id := os.Getenv("MAC_SIGN_IDENTITY"); id != "" {
+		mac.Sign = build.CodeSign(&build.CodeSignOptions{
+			Identity: id, NotaryProfile: os.Getenv("MAC_NOTARY_PROFILE"),
+		})
+	}
+	var bundle *build.FlatpakBundleOptions
+	noSandbox := b.Bool("no-sandbox", false, "make the .flatpak without flatpak-builder")
+	if b.Bool("bundle", false, "also make the .flatpak file") {
+		bundle = &build.FlatpakBundleOptions{NoSandbox: noSandbox}
+	}
 	st := b.App(&build.AppSpec{
 		App: pack.App{
 			ID: "win.radon.Notes", Name: "Notes",
@@ -32,7 +47,7 @@ func main() {
 tree with full-text search, tabs, a live preview, syntax highlighting,
 spell checking and PDF export.
 
-It is built on radui-go and radlib-go, in pure Go.`,
+It is built on radgo, in pure Go.`,
 			Types: assoc.Types{Files: []assoc.FileType{
 				{MIME: "text/markdown", Patterns: []string{"*.md", "*.markdown"}, UTI: "net.daringfireball.markdown"},
 			}},
@@ -41,28 +56,29 @@ It is built on radui-go and radlib-go, in pure Go.`,
 			Category:   "public.app-category.productivity",
 			Copyright:  "radon.win",
 			Developer:  "radon.win",
-			Homepage:   "https://git.radon.win/radon/radgo/radui",
+			Homepage:   "https://git.radon.win/radon/radgo",
 		},
-		Main:  "./apps/notes",
-		Icon:  brand.Icon,
-		Build: build.ExeOptions{Strip: true},
+		Main:          "./apps/notes",
+		Icon:          brand.Icon,
+		Build:         build.ExeOptions{Strip: true},
+		MacApp:        mac,
+		FlatpakBundle: bundle,
 		Flatpak: build.FlatpakOptions{
-			RuntimeVersion: "25.08",
 			// The default notes folder is Documents/Notes; others are
 			// picked with the portal's folder dialog.
 			Permissions: append([]string{"--filesystem=xdg-documents"}, pack.FlatpakPermissions...),
 		},
-		Files: []string{"apps/notes/README.md"},
+		Files: []string{"apps/notes/README.md", "../LICENSE", "../NOTICE"},
 		Release: &build.Release{
 			Server: "https://git.radon.win",
-			Repo:   "radon/radui-go",
-			// Not "v" + version: those tags are radui-go's own releases.
+			Repo:   "radon/radgo",
+			// Not "v" + version: those tags are radgo's own releases.
 			Tag:        "notes-v" + b.Version(),
 			Prerelease: true,
 			Token:      os.Getenv("RADON_GIT_TOKEN"),
 		},
 	})
-	// Notes ships for the default targets only, but radui-go itself is
+	// Notes ships for the default targets only, but radui itself is
 	// still vetted for 32-bit Linux and Windows, so int size, alignment
 	// and 32-bit-only Win32 mistakes show up in check (and so before
 	// release, which depends on it). Vet builds the packages for each

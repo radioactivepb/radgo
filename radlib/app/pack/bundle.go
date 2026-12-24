@@ -50,6 +50,24 @@ type App struct {
 	// bin/ is executable. One with the path of a file the package writes
 	// itself (share/applications/ID.desktop) replaces it.
 	LinuxFiles map[string]string
+	// Programs are further programs shipped beside the main one, such as
+	// a command-line tool: paths of built files, copied under their own
+	// names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
+	// an AppImage and a Flatpak. Each must be a build for the same
+	// platform as the program.
+	Programs []string
+	// SVGIcon is an SVG drawing of the icon, installed beside the PNG
+	// Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
+	SVGIcon string
+	// GenericName says what kind of program it is ("Terminal"), for the
+	// desktop entry.
+	GenericName string
+	// DesktopKeys are more keys for the desktop entry, such as "TryExec"
+	// or "X-KDE-AuthorizeAction".
+	DesktopKeys map[string]string
+	// Actions are what a menu or task bar offers besides starting the
+	// program ("New Window"), on Linux.
+	Actions []DesktopAction
 	// Linux and AppStream details (Freedesktop desktop entry and
 	// metainfo, used by AppImage and Flatpak).
 	Summary     string   // one line: desktop Comment and AppStream summary
@@ -104,8 +122,24 @@ func validID(id string) bool {
 	return true
 }
 
+// checkProgram reports a further program that would replace the main one,
+// whose file name is main. File names on macOS differ in more than case.
+func (a *App) checkProgram(src, main string) error {
+	if strings.EqualFold(filepath.Base(src), main) {
+		return fmt.Errorf("pack: program %s has the name of the main program", src)
+	}
+	return nil
+}
+
 // exeName is the file name inside Contents/MacOS.
 func (a *App) exeName() string { return filepath.Base(a.Executable) }
+
+// DesktopAction is one entry of App.Actions.
+type DesktopAction struct {
+	ID   string   // letters, digits and "-" ("new-window")
+	Name string   // shown to people ("New Window")
+	Args []string // arguments the program is started with
+}
 
 // InfoPlist returns the Info.plist keys Bundle writes.
 func (a *App) InfoPlist() map[string]any {
@@ -284,6 +318,14 @@ func (a *App) write(root string) error {
 	}
 	if err := writeFile(filepath.Join(contents, "PkgInfo"), []byte("APPL????"), 0o644); err != nil {
 		return err
+	}
+	for _, src := range a.Programs {
+		if err := a.checkProgram(src, a.exeName()); err != nil {
+			return err
+		}
+		if err := copyFile(filepath.Join(contents, "MacOS", filepath.Base(src)), src, 0o755); err != nil {
+			return err
+		}
 	}
 	if len(a.Icons) > 0 {
 		icns := filepath.Join(res, "AppIcon.icns")

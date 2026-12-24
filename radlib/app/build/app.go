@@ -87,7 +87,13 @@ type AppSpec struct {
 	// name. For other places use App.LinuxFiles, App.Resources and
 	// WindowsInstallerOptions.Files.
 	Files []string
-	// MacApp sets options for the .app; its Icons field is ignored.
+	// Programs are further programs that ship in every package beside
+	// the main one, such as a command-line tool, built like it (Build,
+	// except Build.GUI) for the same targets. For a program released on
+	// its own, make your own steps and name them in Artifacts.
+	Programs []Program
+	// MacApp sets options for the .app; its Icons and Programs fields
+	// are ignored.
 	MacApp MacAppOptions
 	// WindowsInstaller, when not nil, adds the "setup" step, which makes a
 	// setup program for each Windows target (see
@@ -257,7 +263,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 
 	hostOpt := sp.Build
-	hostOpt.Targets = nil
+	hostOpt.Targets, hostOpt.SignWindows = nil, nil
 	st.Build = b.exeStep("build", sp.Exe, sp.Main, &hostOpt, true).
 		Describe("build " + app.Name + " for this machine as " + filepath.Join(filepath.Base(b.outDir), Host().ExeName(sp.Exe)))
 	allOpt := sp.Build
@@ -267,6 +273,28 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	// Icons: drawn ones, or the files given.
 	macIcons, linuxIcons := app.Icons, app.Icons
 	st.Build.exe.winAuto, st.Binaries.exe.winAuto = winAuto, winAuto
+
+	var progs, progBuilds []*Step
+	names := map[string]bool{strings.ToLower(sp.Exe): true}
+	for _, p := range sp.Programs {
+		if p.Name == "" || p.Main == "" || strings.ContainsAny(p.Name, `/\ `) {
+			panic(fmt.Sprintf("build: App: Programs need a Name, a file name without spaces, and a Main (%q, %q)", p.Name, p.Main))
+		}
+		if names[strings.ToLower(p.Name)] {
+			panic(fmt.Sprintf("build: App: two programs are named %s", p.Name))
+		}
+		names[strings.ToLower(p.Name)] = true
+		one, all := hostOpt, allOpt
+		one.GUI, all.GUI = p.GUI, p.GUI
+		build := b.exeStep("build-"+p.Name, p.Name, p.Main, &one, true).
+			Describe("build " + p.Name + " for this machine")
+		bins := b.exeStep("binaries-"+p.Name, p.Name, p.Main, &all, false).
+			Describe("build " + p.Name + " for every target")
+		build.exe.winAuto, bins.exe.winAuto = winAuto, winAuto
+		st.Build.DependOn(build)
+		st.Binaries.DependOn(bins)
+		progs, progBuilds = append(progs, bins), append(progBuilds, build)
+	}
 	if sp.Icon != nil {
 		file, files := iconFile, iconFiles
 		macIcons, linuxIcons = files(macIconSizes), files(linuxIconSizes)
@@ -297,11 +325,15 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	// The Windows builds embed the icon.
 	if winAuto && Host().OS == "windows" {
-		withIcons(st.Build)
+		for _, s := range append(progBuilds, st.Build) {
+			withIcons(s)
+		}
 	}
 	for _, t := range sp.Targets {
 		if winAuto && t.OS == "windows" {
-			withIcons(st.Binaries)
+			for _, s := range append(slices.Clone(progs), st.Binaries) {
+				withIcons(s)
+			}
 			break
 		}
 	}
@@ -320,7 +352,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	var release []*Step
 	if hasDarwin {
 		mo := sp.MacApp
-		mo.Icons = macIcons
+		mo.Icons, mo.Programs = macIcons, progs
 		st.MacApp = withIcons(b.MacApp("macapp", st.Binaries, &app, &mo)).
 			Describe(app.Name + ".app for macOS")
 		st.MacZip = b.MacZip("macapp-zip", st.MacApp, nil).Describe(app.Name + ".app as a zip")
@@ -329,7 +361,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	if len(linuxTargets) > 0 {
 		ao := sp.AppImage
-		ao.Icons = linuxIcons
+		ao.Icons, ao.Programs = linuxIcons, progs
 		if runtimes != "" {
 			ao.RuntimeDir = runtimes
 		}
@@ -337,6 +369,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			Describe("AppImages for Linux")
 		fo := sp.Flatpak
 		fo.Icons, fo.Target, fo.Dir = linuxIcons, linuxTargets[0], ""
+		fo.Programs = progs
 		for _, t := range linuxTargets {
 			if t.Arch == "amd64" {
 				fo.Target = t
@@ -353,12 +386,16 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			release = append(release, st.FlatpakBundle)
 		}
 	}
-	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files}).
+	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files, Programs: progs}).
 		Describe("the bare program per target: tar.gz, zip for Windows")
 	release = append(release, st.Archives)
 	pkgs = append(pkgs, st.Archives)
 	if sp.WindowsInstaller != nil && slices.ContainsFunc(sp.Targets, func(t Target) bool { return t.OS == "windows" }) {
 		wo := *sp.WindowsInstaller
+		wo.Programs = progs
+		if wo.Sign == nil {
+			wo.Sign = sp.Build.SignWindows
+		}
 		if len(sp.Files) > 0 {
 			wo.Files = maps.Clone(wo.Files)
 			if wo.Files == nil {

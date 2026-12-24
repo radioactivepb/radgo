@@ -81,6 +81,10 @@ type x11Backend struct {
 	xiPress uint16 // the master of the latest XI2 button press, or 0
 	xiGrab  uint16 // the master grabbed for a popup
 	scroll  x11.Scroller
+	clock   msClock // of scroll events
+	// xiScrolls is the latest smooth scroll reported of each device, by
+	// its source id, until its end.
+	xiScrolls map[uint16]xiScroll
 	// xiQuery is xi.QueryDevice; tests replace it, since Xvfb's devices
 	// have no scroll valuators.
 	xiQuery func(id uint16) ([]x11.DeviceInfo, error)
@@ -1489,7 +1493,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 			case 7:
 				dx = 1
 			}
-			b.app.push(ScrollEvent{ww.w, dx, dy, false, x, y, mods})
+			b.app.push(ScrollEvent{Window: ww.w, DX: dx, DY: dy, X: x, Y: y, Mods: mods, Time: b.clock.at(ie.Time)})
 		}
 		return
 	case 8:

@@ -79,6 +79,8 @@ type wlBackend struct {
 	ptrX, ptrY  float64
 	enterSerial uint32
 	scroll      scrollAccum
+	finger      wlFinger     // wlscroll_linux.go
+	clock       msClock      // of scroll events
 	touchIn     wlTouchInput // touch, tablets and gestures (wltouch_linux.go)
 
 	// Fallback cursor when cursor-shape-v1 is missing.
@@ -96,7 +98,12 @@ type scrollAccum struct {
 	steps    [2]float64 // wheel notches, from discrete or value120
 	hasSteps [2]bool
 	source   uint32
-	any      bool
+	// hasSource is false in a frame without axis_source, which one that
+	// only has stops may be.
+	hasSource bool
+	any       bool
+	stop      [2]bool // axis_stop
+	time      uint32  // of the latest axis or axis_stop
 }
 
 func newWayland(a *App) (*wlBackend, error) {
@@ -821,6 +828,9 @@ func (ww *wlWindow) close() {
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
 	}
+	if b.finger.win == ww {
+		b.finger = wlFinger{}
+	}
 	ww.dropLock() // before the surface it names
 	ww.stopRender()
 	b.dndClosed(ww)
@@ -1203,6 +1213,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		ww.pointerMoved()
 	}
 	p.OnLeave = func(_, surf uint32) {
+		b.endFingerScroll()
 		if ww := b.windows[surf]; ww != nil {
 			ww.pointerLeft()
 		}
@@ -1225,17 +1236,22 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		}
 		ww.pointerButton(serial, button, state == wayland.ButtonPressed)
 	}
-	p.OnAxis = func(_, axis uint32, v wayland.Fixed) {
+	p.OnAxis = func(t, axis uint32, v wayland.Fixed) {
 		if axis > 1 {
 			return
 		}
 		b.scroll.value[axis] += v.Float()
-		b.scroll.any = true
+		b.scroll.any, b.scroll.time = true, t
 		if p.Version() < 5 {
 			b.flushScroll()
 		}
 	}
-	p.OnAxisSource = func(src uint32) { b.scroll.source = src }
+	p.OnAxisSource = func(src uint32) { b.scroll.source, b.scroll.hasSource = src, true }
+	p.OnAxisStop = func(t, axis uint32) {
+		if axis <= 1 {
+			b.scroll.stop[axis], b.scroll.time = true, t
+		}
+	}
 	p.OnAxisDiscrete = func(axis uint32, d int32) {
 		if axis <= 1 && p.Version() < 8 {
 			b.scroll.steps[axis] += float64(d)
@@ -1257,6 +1273,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 // pressed and gets its PointerLeave, and a half-received scroll frame is
 // dropped.
 func (b *wlBackend) pointerLost() {
+	b.endFingerScroll()
 	if b.ptrFocus != nil {
 		b.ptrFocus.pointerLeft()
 	}
@@ -1269,24 +1286,41 @@ func (b *wlBackend) pointerLost() {
 func (b *wlBackend) flushScroll() {
 	s := b.scroll
 	b.scroll = scrollAccum{}
-	ww := b.ptrFocus
-	if !s.any || ww == nil || !ww.inContent {
+	stopped := s.stop != [2]bool{}
+	if !s.any && !stopped {
 		return
 	}
+	at := b.clock.at(s.time)
+	ww := b.ptrFocus
 	var d [2]float64
-	for i := 0; i < 2; i++ {
-		if s.hasSteps[i] {
-			d[i] = s.steps[i]
-		} else {
-			d[i] = s.value[i] / 10 // compositors send about 10 units per line
+	if s.any && ww != nil && ww.inContent {
+		for i := 0; i < 2; i++ {
+			if s.hasSteps[i] {
+				d[i] = s.steps[i]
+			} else {
+				d[i] = s.value[i] / 10 // compositors send about 10 units per line
+			}
 		}
 	}
-	if d[0] == 0 && d[1] == 0 {
+	moved := d != [2]float64{}
+	// Without a source, the frame belongs to the scroll going on.
+	finger := b.finger.win != nil
+	if s.hasSource {
+		finger = s.source == wayland.AxisSourceFinger
+	}
+	if moved && finger {
+		b.fingerMoved(ww, d, at)
+	}
+	end := finger && b.fingerStopped(s.stop)
+	if end {
+		ww = b.finger.win // the pointer may be on the decorations by now
+		b.finger = wlFinger{}
+	} else if !moved {
 		return
 	}
-	precise := s.source == wayland.AxisSourceFinger || s.source == wayland.AxisSourceContinuous
+	precise := end || s.source == wayland.AxisSourceFinger || s.source == wayland.AxisSourceContinuous
 	x, y := ww.contentPos()
-	b.app.push(ScrollEvent{ww.w, d[1], d[0], precise, x, y, b.mods})
+	b.app.push(ScrollEvent{Window: ww.w, DX: d[1], DY: d[0], Precise: precise, X: x, Y: y, Mods: b.mods, Time: at, End: end})
 }
 
 var cursorShapes = [...]uint32{

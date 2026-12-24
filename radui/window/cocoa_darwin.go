@@ -855,6 +855,7 @@ type cocoaWindow struct {
 	cursor    Cursor
 	inContent bool
 	held      []Button
+	fingers   bool // a touchpad scroll the app knows of has not ended
 
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
@@ -1183,7 +1184,9 @@ func (cw *cocoaWindow) leave() {
 
 func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	x, y, inside := cw.pos(ev)
-	if !inside && len(cw.held) == 0 {
+	phase := ev.SendUint("phase")
+	// The end of a scroll the app was told of counts from outside too.
+	if !inside && len(cw.held) == 0 && !(cw.fingers && phase&nsPhaseOver != 0) {
 		return
 	}
 	dx, dy := ev.SendFloat("scrollingDeltaX"), ev.SendFloat("scrollingDeltaY")
@@ -1191,12 +1194,14 @@ func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	if precise {
 		dx, dy = dx/10, dy/10 // points to lines, matching the Wayland backend
 	}
-	if dx == 0 && dy == 0 {
+	end, momentum, report := cocoaScroll(phase, ev.SendUint("momentumPhase"), dx != 0 || dy != 0, &cw.fingers)
+	if !report {
 		return
 	}
+	at := time.Duration(ev.SendFloat("timestamp") * float64(time.Second)) // since the system started
 	// AppKit's deltas are content motion (positive y moves content down,
 	// which scrolls up); ours are scroll direction.
-	cw.b.app.push(ScrollEvent{cw.w, -dx, -dy, precise, x, y, cw.b.mods})
+	cw.b.app.push(ScrollEvent{Window: cw.w, DX: -dx, DY: -dy, Precise: precise, X: x, Y: y, Mods: cw.b.mods, Time: at, End: end, Momentum: momentum})
 }
 
 func (cw *cocoaWindow) applyCursor() {

@@ -159,6 +159,7 @@ type heldInput struct {
 	ime     bool     // the app was shown a composition's preedit
 	dropX   float64  // where the app last saw it
 	dropY   float64
+	scroll  bool // a finger scroll was shown that has had no End
 }
 
 func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
@@ -169,8 +170,9 @@ func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
 // (Window.sheet), are held back, menu
 // events too, except the ends of presses the app was given before (a
 // button or key release, a touch lifted or cancelled, the pen's tip
-// lifted, a gesture ending, the end of a composition whose preedit
-// the app was shown), the rest of a drag that came over the window
+// lifted, a gesture ending, a finger scroll's End, the end of a
+// composition whose preedit the app was shown), the rest of a drag that
+// came over the window
 // before (its drop, at the place of the last move the app was given,
 // not its moves), and leave events; a held-back press raises the modal
 // window.
@@ -344,7 +346,17 @@ func (a *App) admitted(e Event) bool {
 			return true
 		}
 		return false
-	case TextEvent, ScrollEvent, RelativeMotionEvent:
+	case ScrollEvent:
+		// The end of a finger scroll that the app was shown gets through,
+		// as the end of a press does.
+		if ev.End {
+			was := h.scroll
+			h.scroll = false
+			return !blocked || was && ev.DX == 0 && ev.DY == 0
+		}
+		h.scroll = h.scroll || !blocked && ev.Precise && !ev.Momentum
+		return !blocked
+	case TextEvent, RelativeMotionEvent:
 		return !blocked
 	}
 	return true

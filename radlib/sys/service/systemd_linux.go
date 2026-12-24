@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -149,10 +150,14 @@ func install(ctx context.Context, c *Config) error {
 	defer m.close()
 	// A unit of the same name elsewhere (a vendor unit in /usr/lib, a
 	// runtime unit in /run) would be shadowed by ours: leave it alone.
+	running := false
 	for unit, own := range map[string]string{c.Name + ".service": svcPath, c.Name + ".socket": sockPath} {
 		props, err := m.unitProps(ctx, unit, sdUnit)
 		if err != nil {
 			return err
+		}
+		if unit == c.Name+".service" {
+			running = !isInactive(props)
 		}
 		if frag, _ := props["FragmentPath"].(string); frag != "" && frag != own && !sameFile(frag, own) {
 			if _, err := os.Stat(frag); err == nil {
@@ -177,7 +182,17 @@ func install(ctx context.Context, c *Config) error {
 	}
 	svc, sock := c.Name+".service", c.Name+".socket"
 	if len(c.Listen) > 0 {
-		if err := writeDefinition(sockPath, []byte(socketUnit(c)), c.Scope); err != nil {
+		text := socketUnit(c, false)
+		if running && oldSocket {
+			old, err := os.ReadFile(sockPath)
+			if err != nil {
+				return fileErr(err)
+			}
+			if socketMustReopen(string(old), text) {
+				text = socketUnit(c, true)
+			}
+		}
+		if err := writeDefinition(sockPath, []byte(text), c.Scope); err != nil {
 			return err
 		}
 	}
@@ -222,29 +237,21 @@ func install(ctx context.Context, c *Config) error {
 	}
 	if len(c.Listen) > 0 {
 		// The socket listens from now on; the service starts on the
-		// first connection (or now, with Start). A restart picks up new
-		// addresses, but systemd refuses to restart a socket whose
-		// service runs: then the socket keeps its old addresses until
-		// the service stops.
-		// systemd also refuses to start a socket while its service
-		// runs; the service unit requires the socket, so the next Start
-		// brings it up.
+		// first connection (or now, with Start). The restart opens the
+		// addresses as written: daemon-reload closes a socket whose
+		// address changed and leaves the unit "listening", so starting
+		// it would do nothing. Restarting the socket of a running
+		// service would restart the service too: then the old addresses
+		// answer until the service restarts or stops, which takes the
+		// socket along (PartOf, see socketUnit).
 		svcProps, err := m.unitProps(ctx, svc, sdUnit)
-		if err != nil {
-			return err
-		}
-		sockProps, err := m.unitProps(ctx, sock, sdUnit)
 		if err != nil {
 			return err
 		}
 		if !isInactive(svcProps) {
 			return nil
 		}
-		method := "RestartUnit"
-		if !isInactive(sockProps) {
-			method = "StartUnit"
-		}
-		if err := m.runJob(ctx, method, sock); err != nil {
+		if err := m.runJob(ctx, "RestartUnit", sock); err != nil {
 			return err
 		}
 	}
@@ -309,6 +316,13 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	for _, u := range units {
 		if err := m.runJob(ctx, "StopUnit", u); err != nil {
+			// systemd cannot stop a unit whose file it refused to
+			// load, and such a unit does not run.
+			var ce *dbus.CallError
+			props, perr := m.unitProps(ctx, u, sdUnit)
+			if errors.As(err, &ce) && ce.Name == "org.freedesktop.systemd1.NoSuchUnit" && perr == nil && isInactive(props) {
+				continue
+			}
 			return err
 		}
 	}
@@ -434,12 +448,21 @@ func startStop(ctx context.Context, scope Scope, name string, up bool) error {
 	if !unitLoaded(props) && (up || isInactive(props)) {
 		return ErrNotInstalled // a unit that runs without its file can still be stopped
 	}
-	if up {
-		return m.runJob(ctx, "StartUnit", name+".service")
-	}
 	sockProps, err := m.unitProps(ctx, name+".socket", sdUnit)
 	if err != nil {
 		return err
+	}
+	if up {
+		// A reinstall while the service ran may have left the socket
+		// "listening" on nothing, when the program then ended by itself:
+		// PartOf marks such a socket.
+		partOf, _ := sockProps["PartOf"].([]string)
+		if slices.Contains(partOf, name+".service") && !isInactive(sockProps) && isInactive(props) {
+			if err := m.runJob(ctx, "RestartUnit", name+".socket"); err != nil {
+				return err
+			}
+		}
+		return m.runJob(ctx, "StartUnit", name+".service")
 	}
 	if unitLoaded(sockProps) {
 		if err := m.runJob(ctx, "StopUnit", name+".socket"); err != nil {

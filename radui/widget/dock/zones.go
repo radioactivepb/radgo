@@ -63,6 +63,9 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (zone, bool) {
 // go; ok is false where they cannot go.
 func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	d := s.d
+	if s.float == nil && d.frameAt(pos) != nil {
+		return zone{}, false // over a panel floating inside the window
+	}
 	b := s.w.WidgetBase().Bounds()
 	rtl := s.w.WidgetBase().Direction() == widget.DirRTL
 	physical := func(left bool) Side { // Start is the left in a left-to-right layout

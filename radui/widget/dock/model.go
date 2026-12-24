@@ -38,8 +38,10 @@ func (n *node) top() *node {
 
 // floatWin is a floating window: its tree of areas and its placement.
 type floatWin struct {
-	root *node
-	win  widget.SavedWindow
+	root   *node
+	win    widget.SavedWindow
+	inside FloatRect // its place when drawn inside the window
+	seq    int       // the order the windows were made in
 	// active is the panel last put in the window or selected there,
 	// which names the window; "" or a panel that left means the first
 	// group's.
@@ -103,6 +105,7 @@ type place struct {
 	size       float64
 	float      bool               // it was floating
 	win        widget.SavedWindow // the floating window, when float and alone
+	inside     FloatRect          // and its place inside the window
 }
 
 // maxSize caps a node's size, so a damaged layout cannot ask for an
@@ -121,6 +124,14 @@ type model struct {
 	last   map[string]place // where a closed panel was
 	home   map[string]place // where a floating panel was docked
 	def    *Layout          // where panels go that a layout leaves out
+	seq    int              // the last floating window's
+}
+
+// addFloat adds floating window f on top of the others.
+func (m *model) addFloat(f *floatWin) {
+	m.seq++
+	f.seq = m.seq
+	m.floats = append(m.floats, f)
 }
 
 func newModel(ids []string, center bool) *model {
@@ -214,7 +225,7 @@ func (m *model) placeOf(id string, batch []string) place {
 	}
 	var p place
 	if f := m.floatOf(g); f != nil {
-		p.float, p.win = true, f.win
+		p.float, p.win, p.inside = true, f.win, f.inside
 	}
 	var rest, with []string
 	idx, widx := 0, 0
@@ -690,7 +701,7 @@ func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWi
 		g.sel = sel
 	}
 	f.active = g.sel
-	m.floats = append(m.floats, f)
+	m.addFloat(f)
 	m.normalize()
 	return f
 }
@@ -734,7 +745,7 @@ func (m *model) restore(id string, p place) {
 	if p.float && !m.noFloat {
 		if !m.restoreBeside(id, p, m.floatLeaf) {
 			g := &node{panels: []string{id}, sel: id}
-			m.floats = append(m.floats, &floatWin{root: g, win: p.win})
+			m.addFloat(&floatWin{root: g, win: p.win, inside: p.inside})
 		}
 		return
 	}
@@ -993,13 +1004,13 @@ func (m *model) apply(l *Layout, lim limits) error {
 	m.home = map[string]place{}
 	var parked []*node
 	for i := range l.Floating {
-		f := &floatWin{win: cleanWin(l.Floating[i].Window)}
+		f := &floatWin{win: cleanWin(l.Floating[i].Window), inside: cleanRect(l.Floating[i].Inside)}
 		f.win.Maximized, f.win.Fullscreen = false, false
 		f.root = m.conv(&l.Floating[i].Group, seen, nil)
 		if m.noFloat {
 			parked = append(parked, f.root)
 		} else {
-			m.floats = append(m.floats, f)
+			m.addFloat(f)
 		}
 	}
 	for _, id := range l.Closed {
@@ -1056,7 +1067,7 @@ func (m *model) conv(n *Node, seen map[string]bool, parent *node) *node {
 func (m *model) layout() Layout {
 	l := Layout{Version: LayoutVersion, Root: export(m.root)}
 	for _, f := range m.floats {
-		l.Floating = append(l.Floating, Float{Group: export(f.root), Window: f.win})
+		l.Floating = append(l.Floating, Float{Group: export(f.root), Window: f.win, Inside: f.inside})
 	}
 	for _, id := range m.ids {
 		if m.closed[id] {

@@ -96,6 +96,7 @@ func fuzzSeeds(f *testing.F) {
 			{Panels: []string{"a"}, Size: 1, Fill: true},
 			{Children: []Node{{Panels: []string{"b", "c"}, Selected: "c"}, {Panels: []string{"d"}, Size: 90}}},
 		}}}}},
+		{Root: Node{Center: true}, Floating: []Float{{Group: Node{Panels: []string{"a"}}, Inside: FloatRect{X: 5, Y: 6, Width: 300, Height: 200}}}},
 	} {
 		b, err := toml.Marshal(l)
 		if err != nil {
@@ -103,6 +104,7 @@ func fuzzSeeds(f *testing.F) {
 		}
 		f.Add(b)
 	}
+	f.Add([]byte("[[floating]]\n[floating.group]\npanels = [\"a\"]\n[floating.inside]\nx = nan\ny = -inf\nwidth = 1e999\nheight = 4.0\n"))
 	f.Add([]byte("[root]\n[[root.children]]\npanels = [\"a\"]\n[[root.children]]\npanels = [\"b\"]\nsize = 1e999\n"))
 	f.Add([]byte("version = 1\n[root]\naxis = 1\n[[root.children]]\npanels = [\"a\", \"a\", \"zz\"]\nsize = -1e999\n[[root.children]]\ncenter = true\n"))
 }

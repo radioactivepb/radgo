@@ -22,6 +22,11 @@ type node struct {
 	size   float64 // along parent.axis: logical pixels, or a weight for fill
 	fill   bool
 	float  *floatWin // set on a floating window's group
+	// unpinned are the panels of a docked group that are on an
+	// auto-hide strip, in tab order, and edge the strip's side; edge is
+	// zero when there are none (autohide.go).
+	unpinned []string
+	edge     Side
 }
 
 func (n *node) leaf() bool { return len(n.kids) == 0 }
@@ -49,6 +54,7 @@ type place struct {
 	size       float64
 	float      bool               // it was floating
 	win        widget.SavedWindow // the floating window, when float and alone
+	edge       Side               // the strip it was on; zero when it was pinned
 }
 
 // maxSize caps a node's size, so a damaged layout cannot ask for an
@@ -56,10 +62,11 @@ type place struct {
 const maxSize = 1 << 20
 
 type model struct {
-	ids     []string // every panel, in the order New got them
-	known   map[string]bool
-	center  bool // the dock has a center widget
-	noFloat bool // floating groups are docked instead
+	ids      []string // every panel, in the order New got them
+	known    map[string]bool
+	center   bool // the dock has a center widget
+	noFloat  bool // floating groups are docked instead
+	autoHide bool // panels may be unpinned; else they are pinned
 
 	root   *node
 	floats []*floatWin
@@ -159,6 +166,9 @@ func (m *model) placeOf(id string, batch []string) place {
 		return place{}
 	}
 	p := place{float: g.float != nil}
+	if g.hid(id) {
+		p.edge = g.edge
+	}
 	if g.float != nil {
 		p.win = g.float.win
 	}
@@ -237,6 +247,7 @@ func (m *model) remove(id string) place {
 	p := m.placeOf(id, nil)
 	i := slices.Index(g.panels, id)
 	g.panels = slices.Delete(g.panels, i, i+1)
+	g.unpinned = slices.DeleteFunc(g.unpinned, func(q string) bool { return q == id })
 	if g.sel == id && len(g.panels) > 0 {
 		g.sel = g.panels[min(i, len(g.panels)-1)]
 	}
@@ -499,7 +510,19 @@ func (m *model) move(id, next string, side Side) bool {
 	if next == id && side == Tab {
 		return false
 	}
-	return m.drop([]string{id}, id, target{group: g, side: side, index: slices.Index(g.panels, next) + 1})
+	// A panel moved into a group on a strip joins it there.
+	edge, shown := Tab, g.sel
+	if side == Tab && g.hid(next) {
+		edge = g.edge
+	}
+	moved := m.drop([]string{id}, id, target{group: g, side: side, index: slices.Index(g.panels, next) + 1})
+	if ng := m.group(id); edge != Tab && ng != nil && !ng.hid(id) {
+		m.unpin(id, edge)
+		ng.sel = shown
+		m.normalize()
+		moved = true
+	}
+	return moved
 }
 
 // close closes panel id, keeping where it was for show.
@@ -570,9 +593,26 @@ func (m *model) redock(id string) bool {
 
 // restore puts panel id, which is in no group, at place p: as a tab
 // beside p.with, in a floating window, beside p.beside, where the
-// default layout puts it, or at the dock's End.
+// default layout puts it, or at the dock's End; on p.edge's strip when
+// it was on one.
 func (m *model) restore(id string, p place) {
-	defer m.normalize()
+	// A panel that goes back to a strip leaves the shown tab alone.
+	shown := map[*node]string{}
+	walk(m.root, func(n *node) bool {
+		shown[n] = n.sel
+		return true
+	})
+	m.putBack(id, p)
+	if p.edge != Tab {
+		m.unpin(id, p.edge)
+		if g := m.group(id); g != nil && shown[g] != "" {
+			g.sel = shown[g]
+		}
+	}
+	m.normalize()
+}
+
+func (m *model) putBack(id string, p place) {
 	if g := m.group(p.with); p.with != "" && g != nil && (g.float != nil) == p.float {
 		m.insertTab(id, g, p.index)
 		return
@@ -678,13 +718,24 @@ func (m *model) placeDefault(id string) bool {
 	}
 	for _, q := range dg.Panels {
 		if g := m.dockedLeaf(q); q != id && g != nil && !g.center {
+			shown := g.sel
 			m.insertTab(id, g, len(g.panels))
+			if dg.hid(id) {
+				m.unpin(id, dg.Edge)
+				g.sel = shown
+			}
 			return true
 		}
 	}
 	m.edge(id, End, 0)
+	if dg.hid(id) {
+		m.unpin(id, dg.Edge)
+	}
 	return true
 }
+
+// hid reports whether n's Layout puts panel id on a strip.
+func (n *Node) hid(id string) bool { return slices.Contains(n.Unpinned, id) }
 
 func walkLayout(n *Node, fn func(*Node) bool) bool {
 	if !fn(n) {
@@ -734,17 +785,31 @@ func (m *model) normalize() {
 	m.floats = slices.DeleteFunc(m.floats, func(f *floatWin) bool {
 		g := f.group
 		g.kids, g.center, g.size, g.fill, g.axis, g.parent = nil, false, 0, false, 0, nil
+		g.unpinned, g.edge = nil, 0
 		fixSel(g)
 		return len(g.panels) == 0
 	})
+	m.fixEdges()
 }
 
+// fixSel makes g's selection one of its panels, and a pinned one when it
+// has any.
 func fixSel(g *node) {
-	if len(g.panels) > 0 && !slices.Contains(g.panels, g.sel) {
-		g.sel = g.panels[0]
-	}
 	if len(g.panels) == 0 {
 		g.sel = ""
+		return
+	}
+	if slices.Contains(g.panels, g.sel) && !g.hid(g.sel) {
+		return
+	}
+	for _, p := range g.panels {
+		if !g.hid(p) {
+			g.sel = p
+			return
+		}
+	}
+	if !slices.Contains(g.panels, g.sel) {
+		g.sel = g.panels[0]
 	}
 }
 
@@ -757,9 +822,11 @@ func (m *model) norm(n *node) *node {
 		if len(n.panels) == 0 && !n.center {
 			return nil
 		}
+		m.tidyUnpinned(n)
 		fixSel(n)
 		return n
 	}
+	n.unpinned, n.edge = nil, 0
 	var kids []*node
 	for _, k := range n.kids {
 		k = m.norm(k)
@@ -881,6 +948,16 @@ func (m *model) conv(n *Node, seen map[string]bool, parent *node) *node {
 		}
 	}
 	out.sel = n.Selected
+	if m.autoHide {
+		for _, id := range out.panels {
+			if n.hid(id) {
+				out.unpinned = append(out.unpinned, id)
+			}
+		}
+		if len(out.unpinned) > 0 {
+			out.edge = n.Edge
+		}
+	}
 	fixSel(out)
 	return out
 }
@@ -911,6 +988,10 @@ func export(n *node) Node {
 	}
 	out.Panels = slices.Clone(n.panels)
 	out.Selected = n.sel
+	if len(n.unpinned) > 0 {
+		out.Unpinned = slices.Clone(n.unpinned)
+		out.Edge = n.edge
+	}
 	return out
 }
 

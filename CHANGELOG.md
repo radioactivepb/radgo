@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6.0)
+
+### RadUI
+- widget/dock (#96, Experimental): auto-hide side strips, with the new `Options.AutoHide`. A panel or a group can be unpinned (the group menu's Auto-hide, `Dock.AutoHide`, `AutoHideGroup`) to a strip on the start, end or bottom side; its title there slides it out over the content, and Escape or the focus leaving puts it away; Pin (`Dock.Pin`, `PinGroup`) puts it back where it was. `Layout` keeps it (`Node.Unpinned`, `Node.Edge`). Without the option a `Dock` looks and behaves as before. New, Experimental `widget.FocusWithinWatcher` tells a widget when the focus leaves what is in it.
+
 ## Unreleased (0.5)
 
 ### RadLib

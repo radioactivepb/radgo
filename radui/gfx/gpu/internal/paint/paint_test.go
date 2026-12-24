@@ -248,6 +248,7 @@ func TestRandomEffects(t *testing.T) {
 
 // A widget asks for the clip to leave out what isn't seen, so it must hold
 // all that a Surface's does. A path's may be a pixel larger.
+// Not compared: layers with filters, which take in other amounts around it.
 func TestClip(t *testing.T) {
 	const w, h = 200, 150
 	p := New(open(t), 1<<20)

@@ -182,6 +182,25 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 	return out, nil
 }
 
+// at returns what is at p, or nil, and whether p is hidden because something
+// cannot be read. Unlike find, it sees what is left alone by rule: a link at
+// p says that the file is gone.
+func (s *scanned) at(p string) (it *item, hidden bool) {
+	it = s.root
+	for more := true; more && it != nil; {
+		if it.blocked && !it.rule {
+			return nil, true
+		}
+		var name string
+		name, p, more = strings.Cut(p, "/")
+		it = it.kids[name]
+	}
+	if it != nil && it.blocked && !it.rule {
+		return nil, true
+	}
+	return it, false
+}
+
 // probe finds out what a name that is not in side's listing of dir is on
 // that side: nothing (nil, nil), or another spelling of a listed entry,
 // which the file system takes for the same name.

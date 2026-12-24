@@ -183,7 +183,7 @@ func (b *winBackend) lateDropsDone() {
 		t.late = nil
 		ev := DropEvent{Window: ww.w, Kind: DropLeave, X: t.x, Y: t.y}
 		if l.ok {
-			ev.Kind, ev.Mime, ev.Data = DropDrop, mimeURIList, l.list
+			ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, mimeURIList, l.list, DragCopy
 		}
 		b.app.push(ev)
 	}

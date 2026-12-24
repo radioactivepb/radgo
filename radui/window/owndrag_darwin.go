@@ -511,7 +511,7 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	end := DragEndEvent{Kind: o.end}
 	if o.end == DragEndDropped && o.over != nil && o.accepted != "" {
 		end.Action = DragCopy
-		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.offer[o.accepted])})
+		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.offer[o.accepted]), Action: DragCopy})
 	} else {
 		o.leave()
 	}

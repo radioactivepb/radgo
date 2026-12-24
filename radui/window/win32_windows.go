@@ -875,29 +875,7 @@ func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
 	}
-	id := uint16(win32.IDC_ARROW)
-	switch ww.cursor {
-	case CursorText:
-		id = win32.IDC_IBEAM
-	case CursorPointer:
-		id = win32.IDC_HAND
-	case CursorCrosshair:
-		id = win32.IDC_CROSS
-	case CursorMove:
-		id = win32.IDC_SIZEALL
-	case CursorWait:
-		id = win32.IDC_WAIT
-	case CursorNotAllowed:
-		id = win32.IDC_NO
-	case CursorResizeEW:
-		id = win32.IDC_SIZEWE
-	case CursorResizeNS:
-		id = win32.IDC_SIZENS
-	case CursorResizeNESW:
-		id = win32.IDC_SIZENESW
-	case CursorResizeNWSE:
-		id = win32.IDC_SIZENWSE
-	}
+	id := cursorTable[resolveCursor(ww.cursor, func(c Cursor) bool { return cursorTable[c].idc != 0 })].idc
 	c, _ := win32.LoadCursor(0, win32.MakeIntResource(id))
 	b.cursors[ww.cursor] = c
 	return c

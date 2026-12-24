@@ -563,6 +563,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case win32.WM_SIZE:
 		ww.sync()
+		ww.cover()
 		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
 	case wmShowWindow:
@@ -573,7 +574,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, false // DefWindowProc hides or shows it
 	case win32.WM_ENTERSIZEMOVE:
 		if !ww.sizeMove {
-			ww.sizeMove = true
+			ww.sizeMove, ww.gpu.hasEdge = true, false
 			b.modal++
 			ms := uint32(max(ww.interval.Milliseconds(), 1))
 			_ = win32.SetTimer(h, modalTimer, ms) // without it the app draws only on WM_SIZE

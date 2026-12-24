@@ -35,10 +35,10 @@ type Device struct {
 	dev  object // ID3D11Device, whose methods can be called by several threads
 
 	life     sync.RWMutex // held for reading by calls of dev without mu, taken before it
-	mu       sync.Mutex // held during calls of ctx, and guards what follows
-	ctx      object     // ID3D11DeviceContext1
-	dxgi     object     // IDXGIDevice2
-	queue    object     // ID3D11InfoQueue, or none
+	mu       sync.Mutex   // held during calls of ctx, and guards what follows
+	ctx      object       // ID3D11DeviceContext1
+	dxgi     object       // IDXGIDevice2
+	queue    object       // ID3D11InfoQueue, or none
 	log      func(string)
 	vertex   object
 	pixel    [device.NumShaders]object

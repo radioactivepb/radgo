@@ -61,7 +61,9 @@
 //
 // With RADUI_COCOA_DEBUG=1 in the environment, a program prints each
 // input method and keyboard call it gets from macOS to standard error.
-// Text typed into a password field is not printed.
+// Text typed into a password field is not printed, only how long it is.
+// Text typed anywhere else is, and so are window titles: read the log
+// before sending it to someone.
 //
 // # Show, hide, activate and keep-above
 //

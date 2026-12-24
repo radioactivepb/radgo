@@ -48,7 +48,7 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 	// A folder on a share would install, and then Find, Uninstall and
 	// updates would refuse its record (record.check).
 	if !localPath(dir) {
-		return nil, fmt.Errorf("install: the default folder %q is not on a local drive; set Options.Dir", dir)
+		return nil, fmt.Errorf("install: the default folder %q is not on a local drive", dir)
 	}
 	rec := &record{Format: recordFormat, State: stateInstalling, ID: a.ID, Name: a.Name, Version: a.Version, Dir: dir, CustomDir: custom}
 	if old, err := readRecord(d, a.ID); err == nil {

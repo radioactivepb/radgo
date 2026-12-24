@@ -38,6 +38,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu (#373, Linux): a graphics driver that crashes while the card is being opened no longer leaves the window with the CPU renderer for good. It counts as one more loss of the card, and the window goes back to the card after some seconds.
 - window (#353, Wayland): a menu opened right after `Show`, or before a new window's first frame, no longer ends the program under GNOME ("Invalid popup parent window"). Such a popup comes up after its parent's first frame; until then `FramePending` is true for it.
 - window (#353, Wayland): RadUI's title bar no longer leaves a see-through row of pixels at the bottom of a maximized window, or in the bar's own edges, at scales such as 110 % and 167 %.
+- tests (Windows, #366): `TestWinLateDropE2E` no longer leaves a folder in Temp for each case, and runs a case again, up to twice, when a window of another program took the front while it dragged.
+- tests (#366, Windows): `TestWinLateDropE2E` leaves no folders in Temp, and runs a case again, at most twice, when a window of another program took the front.
 
 ## 0.5.0 (2026-12-24)
 

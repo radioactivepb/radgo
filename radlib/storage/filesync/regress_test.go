@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,7 +42,8 @@ func newMemPair(t *testing.T, tick time.Duration) *memPair {
 	s.now = clock
 	s.wrap = func(side Side, tr tree) tree {
 		return hookTree{tr, func(op string, paths ...string) error {
-			if p.hook == nil {
+			// The tests are about the user's files, not the marker.
+			if _, _, ok := cutMark(path.Base(paths[0])); ok || p.hook == nil {
 				return nil
 			}
 			return p.hook(side, op, paths...)

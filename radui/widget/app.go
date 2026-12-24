@@ -66,9 +66,9 @@ type AppOptions struct {
 	// holds the lock then, or sending to it fails in another way, RunApp
 	// returns an error that does not match instance.ErrRunning (and
 	// wraps the sending error), so main reports it rather than exiting
-	// as if the running copy had the arguments. A copy whose UI
-	// goroutine hangs for 25 seconds with the arguments in hand counts
-	// as having them.
+	// as if the running copy had the arguments. So it does for a copy
+	// whose UI goroutine hangs with the arguments in hand (from 0.5;
+	// before, it counted as having them after 25 seconds).
 	//
 	// The lock ends when RunApp returns, so save what the next copy
 	// reads before that: in Root.OnClose, and before calling App.Quit,
@@ -311,6 +311,9 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 // function posted to r still runs after r's window has closed
 // (Root.Post), while the loop runs.
 func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instance.Message) bool) {
+	// Every message opened is replied to below, so a UI goroutine that
+	// hangs must not have an empty reply sent in its place.
+	inst.RequireReply()
 	for m := range inst.Messages() {
 		var open func()
 		open = func() {

@@ -483,7 +483,9 @@ valid.
   twice) and AnnotationTypes (spelling
   error). A range with more than one value answers
   `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
-  of nothing else. `FindAttribute` searches the same attributes.
+  of nothing else, and white space at the end only in a range of white
+  space, because a word unit has the spaces after it (Narrator+F on a
+  bold word). `FindAttribute` searches the same attributes.
 - `IsReadOnly` is served for every text, with or without runs, and says
   what `IValueProvider::get_IsReadOnly` says. Narrator called a field
   without it "read-only" (Windows 11, Dec 23, 2026).

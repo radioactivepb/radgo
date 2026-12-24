@@ -283,6 +283,39 @@ func TestUIATextReadOnly(t *testing.T) {
 	}
 }
 
+// A word's range has the plain space after it, which must not make the
+// word's format mixed (#296).
+func TestRangeValueSpaceAfter(t *testing.T) {
+	const v = "Plain bold it no  \n x"
+	tx := &Text{Value: v, Runs: []TextRun{
+		{Start: 6, End: 10, Attrs: TextBold},
+		{Start: 11, End: 13, Attrs: TextItalic},
+		{Start: 14, End: 16, Attrs: TextStrikethrough},
+	}}
+	for _, c := range []struct {
+		id     int32
+		bs, be int
+		want   int32
+		mixed  bool
+	}{
+		{uiaFontWeightAttributeID, 6, 11, 700, false},
+		{uiaFontWeightAttributeID, 6, 10, 700, false},
+		{uiaFontWeightAttributeID, 10, 11, 400, false}, // the space alone
+		{uiaFontWeightAttributeID, 5, 11, 0, true},     // a space before counts
+		{uiaFontWeightAttributeID, 0, 11, 0, true},
+		{uiaFontWeightAttributeID, 6, 13, 0, true},
+		{uiaIsItalicAttributeID, 11, 14, 1, false},
+		{uiaStrikethroughStyleAttributeID, 14, 18, uiaLineSingle, false},
+		{uiaStrikethroughStyleAttributeID, 14, 20, uiaLineSingle, false},
+		{uiaStrikethroughStyleAttributeID, 16, 20, 0, false},
+	} {
+		got, mixed, ok := rangeValue(tx, c.id, c.bs, c.be)
+		if n := got.n; !ok || mixed != c.mixed || !mixed && n != c.want {
+			t.Errorf("attribute %d of %q: %+v, mixed %v", c.id, v[c.bs:c.be], got, mixed)
+		}
+	}
+}
+
 // TestUIALinkAndHeadingOnce: a link with a bold word is one Format unit
 // and no child of its own text, and a heading element does not say its
 // level in its text again (#296).

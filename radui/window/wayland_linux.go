@@ -1464,7 +1464,7 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 func closeFD(fd int) { _ = fdClose(fd) }
 
 func (ww *wlWindow) pending() bool {
-	return ww.early != nil || ww.frameWait || ww.gpu.wanted && ww.startRender() && !renderReady(ww)
+	return ww.early != nil || ww.frameWait || ww.gpu.wanted && ww.gpu.canvas == nil && ww.startRender() && !renderReady(ww)
 }
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns

@@ -180,6 +180,10 @@ func (s *Screen) repaintFirstRow() {
 	}
 	row := append([]Cell(nil), s.primary.lines[0][:n]...)
 	s.repaintAddress(true)
+	if s.sized.any && n > 0 {
+		row, _ = s.plainRow(row)
+		n = len(row)
+	}
 	n = min(n, s.cols)
 	if n > 0 && row[n-1].Width == 2 {
 		n-- // only half of it fits
@@ -807,6 +811,9 @@ func (s *Screen) repaintDrop() {
 	var more [][]Cell
 	for i := seen; i < len(rows); i++ {
 		if l := rows[i]; !textless(l) && (r.line == "" || !strings.Contains(r.line, texts[i])) {
+			if s.sized.any {
+				l, _ = s.plainRow(l)
+			}
 			more = append(more, l)
 		}
 	}

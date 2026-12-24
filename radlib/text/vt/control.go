@@ -153,6 +153,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
+	if s.sized.any {
+		s.splitSized(bot + 1)
+		if top > 0 || s.buf != s.primary {
+			s.splitSized(top)
+			s.splitSized(top + n)
+		}
+	}
 	if top == 0 && s.buf == s.primary {
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
@@ -211,6 +218,11 @@ func (s *Screen) scrollRows(top, bot, n int) {
 
 func (s *Screen) scrollDown(top, bot, n int) {
 	n = min(n, bot-top+1)
+	if s.sized.any {
+		s.splitSized(top)
+		s.splitSized(bot + 1 - n)
+		s.splitSized(bot + 1)
+	}
 	lines := s.buf.lines
 	s.shiftPlacements(top, bot, n)
 	rotate(lines[top:bot+1], bot-top+1-n)
@@ -997,6 +1009,9 @@ func (s *Screen) keepCleared() {
 }
 
 func (s *Screen) clearLine(y int) {
+	if s.sized.any {
+		s.eraseSizedRow(y, 0, s.cols)
+	}
 	s.buf.lines[y] = reuseLine(s.buf.lines[y], s.cols, s.cur.style)
 	s.dirty[y] = true
 }
@@ -1034,6 +1049,9 @@ func (s *Screen) insertBlanks(n int) {
 	line := s.buf.lines[s.cur.y]
 	s.splitWide(line, s.cur.x)
 	n = min(n, s.cols-s.cur.x)
+	if s.sized.any {
+		s.moveSized(s.cur.y, s.cur.x, n)
+	}
 	copy(line[s.cur.x+n:], line[s.cur.x:])
 	for i := 0; i < n; i++ {
 		line[s.cur.x+i] = blank(s.cur.style)
@@ -1047,6 +1065,9 @@ func (s *Screen) deleteChars(n int) {
 	line := s.buf.lines[s.cur.y]
 	s.splitWide(line, s.cur.x)
 	n = min(n, s.cols-s.cur.x)
+	if s.sized.any {
+		s.moveSized(s.cur.y, s.cur.x, -n)
+	}
 	copy(line[s.cur.x:], line[s.cur.x+n:])
 	for x := s.cols - n; x < s.cols; x++ {
 		line[x] = blank(s.cur.style)

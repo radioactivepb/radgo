@@ -30,15 +30,25 @@ type clusterTable struct {
 	wait int    // misses to let pass before collecting again (see refill)
 }
 
-// IsCluster reports whether r stands for a cluster rather than a rune.
+// IsCluster reports whether r stands for a cluster rather than a rune, or
+// for sized text (see Screen.SizedText).
 func IsCluster(r rune) bool { return r >= clusterBase }
 
 // ClusterText returns the text a cell's Rune stands for: the rune itself,
 // or, for a cluster (see IsCluster), its text in s's cluster table. A
 // cluster id means something only in the Screen whose cell holds it.
+//
+// For sized text (see Screen.SizedText) that is the text in the first cell
+// of its block, and nothing in the others.
 func (s *Screen) ClusterText(r rune) string {
 	if !IsCluster(r) {
 		return string(r)
+	}
+	if isSized(r) {
+		if r%sizedIndex != 0 {
+			return ""
+		}
+		return s.sizedKey(r).text
 	}
 	if i := int(r - clusterBase); i < len(s.clusters.text) && s.clusters.text[i] != "" {
 		return s.clusters.text[i]
@@ -51,6 +61,10 @@ func (s *Screen) ClusterText(r rune) string {
 func (s *Screen) Base(r rune) rune {
 	if !IsCluster(r) {
 		return r
+	}
+	if isSized(r) {
+		b, _ := utf8.DecodeRuneInString(s.sizedKey(r).text)
+		return b
 	}
 	b, _ := utf8.DecodeRuneInString(s.ClusterText(r))
 	return b

@@ -219,6 +219,18 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 				continue
 			}
 		}
+		if k := sizedBreak(l, pos, n); k < n {
+			if k == 0 && w.x > 0 {
+				fillCells(w.row[w.x:], blank(l[pos].Style))
+				w.row[cols-1].Wrapped = true
+				w.emit(w.row)
+				w.newRow()
+				continue
+			}
+			if k > 0 {
+				n = k
+			}
+		}
 		copy(w.row[w.x:], l[pos:pos+n])
 		if pos+n == L {
 			w.row[w.x+n-1].Wrapped = false // it is set again if this row wraps
@@ -471,6 +483,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		start = h.tailStart(h.n)
 		lazy = start > 0
 	}
+	var plan map[int]sizedRows
+	if s.sized.any && cols != s.cols {
+		// Rows with blocks are not all laid out by themselves.
+		start, lazy = 0, false
+		plan = s.planSized(n, cols, func(i int) []Cell {
+			if i < hn {
+				return h.get(i)
+			}
+			return b.lines[i-hn]
+		})
+	}
 	oldLast := oldTotal + int64(s.rows) - 1
 
 	// Everything that holds a position, in order.
@@ -716,6 +739,29 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		if i == hn+cy {
 			need = min(cx, len(l))
 		}
+		if plan != nil {
+			how := plan[i]
+			if how == rowsKeep && !cutLoses(l, cols) {
+				w.keepRow(l, pts[ti:tj])
+				ti = tj
+				continue
+			}
+			if how != rowsWrap {
+				p, to := s.plainRow(l)
+				for _, pt := range pts[ti:tj] {
+					if pt.Col < len(to) {
+						pt.Col = to[pt.Col]
+					} else {
+						pt.Col += len(p) - len(to)
+					}
+				}
+				if need > 0 {
+					need = clamp(curPos.Col, 0, len(p))
+				}
+				w.release(l)
+				l = p
+			}
+		}
 		// The last row has nothing below it to go on to.
 		w.line(l, wrappedLine(l) && i < n-1, need, pts[ti:tj])
 		ti = tj
@@ -771,6 +817,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		fillCells(lines[y], blank(Style{}))
 	}
 	b.lines = lines
+	if s.sized.any {
+		s.cutSized(b, -maxSizedRows, cols, rows+maxSizedRows)
+	}
 	s.hist = nh
 	s.histEdits++
 	total := nh.total

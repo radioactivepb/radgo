@@ -1,6 +1,6 @@
 package vt
 
-// collectRefs frees the cluster and link ids no cell refers to: on either
+// collectRefs frees the cluster, sized text and link ids no cell refers to: on either
 // screen, in the history (see history.stored), in the line kept for the shell, in what a
 // repaint keeps (see repaint), or (for links) in a saved or current
 // cursor. Freed ids go back to their table's free
@@ -11,7 +11,14 @@ func (s *Screen) collectRefs() {
 	ct, lt := &s.clusters, &s.links
 	usedC := make([]bool, len(ct.text))
 	usedL := make([]bool, len(lt.keys))
+	usedS := make([]bool, len(s.sized.keys))
 	markRune := func(r rune) {
+		if isSized(r) {
+			if id, _, _ := sizedAt(r); id < len(usedS) {
+				usedS[id] = true
+			}
+			return
+		}
 		if i := int(r) - clusterBase; i >= 0 && i < len(usedC) {
 			usedC[i] = true
 		}
@@ -57,6 +64,8 @@ func (s *Screen) collectRefs() {
 			markLines([][]Cell{c[i].cells})
 		}
 	}
+
+	s.sized.collect(usedS)
 
 	ct.free = ct.free[:0]
 	for i, u := range usedC {

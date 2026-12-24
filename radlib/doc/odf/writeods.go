@@ -55,9 +55,11 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 }
 
 // WriteFlat writes s as a flat XML spreadsheet (.fods): what Write
-// writes, as one XML file.
+// writes, as one XML file. As WriteFlatText does, it returns an error
+// wrapping ErrTooLarge for a file of more than 256 MiB, which
+// ReadSpreadsheet would refuse with the default Options.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (s *Spreadsheet) WriteFlat(w io.Writer) error {
 	p, err := s.parts()
 	if err != nil {
@@ -304,7 +306,7 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 		b.WriteString(` office:value-type="string"`)
 		if text == "" {
 			text = c.Value
-		} else if c.Value != text {
+		} else if c.Value != "" && c.Value != text {
 			b.WriteString(` office:string-value="` + esc(c.Value) + `"`)
 		}
 	default:

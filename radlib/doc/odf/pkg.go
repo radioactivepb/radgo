@@ -31,6 +31,9 @@ type Options struct {
 
 const maxNodes = 1 << 23
 
+// defaultMaxPartSize is Options.MaxPartSize when it is 0.
+const defaultMaxPartSize = 256 << 20
+
 // pkg is an opened OpenDocument file: a zip package or a flat XML
 // document (.fodt, .fods).
 type pkg struct {
@@ -149,7 +152,7 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		if err != nil {
 			return nil, ""
 		}
-		return data, sniffImage(data)
+		return data, imageType(img, data)
 	}
 	href := img.attr(nsXlink, "href")
 	if href == "" || strings.Contains(href, "://") || p.files == nil {
@@ -168,11 +171,16 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		}
 		p.images[name] = data
 	}
-	ct := img.attr(nsDraw, "mime-type")
-	if ct == "" {
-		ct = sniffImage(data)
+	return data, imageType(img, data)
+}
+
+// imageType returns the type a draw:image states, else what the data
+// looks like.
+func imageType(img *node, data []byte) string {
+	if ct := img.attr(nsDraw, "mime-type"); ct != "" {
+		return ct
 	}
-	return data, ct
+	return sniffImage(data)
 }
 
 func sniffImage(b []byte) string {
@@ -214,7 +222,7 @@ func length(s string) float64 {
 func maxPartSize(o *Options) int64 {
 	switch {
 	case o.MaxPartSize == 0:
-		return 256 << 20
+		return defaultMaxPartSize
 	case o.MaxPartSize < 0, o.MaxPartSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}

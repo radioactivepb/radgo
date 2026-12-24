@@ -45,7 +45,7 @@ type Cell struct {
 	// ReadSpreadsheet gives it on cells that have content. Cells that
 	// look the same may share one CellStyle: don't change it in place.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: new in 0.6.
 	Style *CellStyle
 }
 
@@ -194,7 +194,7 @@ func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, err
 		}
 	}
 	ss := &Spreadsheet{}
-	looks := &cellStyles{styles: newStyles(p), named: map[string]*CellStyle{}, shared: map[CellStyle]*CellStyle{}}
+	looks := newCellStyles(newStyles(p))
 	budget := MaxCells
 	for _, t := range body.kids {
 		if !t.is(nsTable, "table") {
@@ -220,7 +220,7 @@ type tableReader struct {
 
 func readRows(e *node, sh *Sheet, looks *cellStyles, budget *int) error {
 	tr := &tableReader{sh: sh, looks: looks, budget: budget}
-	tr.columns.add(e, 0)
+	tr.columns.add(e, looks, 0)
 	if err := tr.rows(e); err != nil {
 		return err
 	}
@@ -277,7 +277,11 @@ func (tr *tableReader) rows(e *node) error {
 
 func (tr *tableReader) row(e *node) ([]Cell, error) {
 	budget := tr.budget
+	// The row's default is looked up once, for the first cell that
+	// needs it.
 	rowStyle := e.attr(nsTable, "default-cell-style-name")
+	var rowLook *CellStyle
+	rowFound := false
 	var row []Cell
 	pending := 0 // empty cells not yet appended
 	for _, c := range e.kids {
@@ -305,16 +309,24 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 		for ; pending > 0; pending-- {
 			row = append(row, Cell{})
 		}
+		// The cell's own style, else the row's, else each column's. The
+		// name is looked up here, not once per repeated cell.
 		name := c.attr(nsTable, "style-name")
-		if name == "" {
-			name = rowStyle
+		var look *CellStyle
+		switch {
+		case name != "":
+			look = tr.looks.get(name)
+		case rowStyle != "":
+			if !rowFound {
+				rowLook, rowFound = tr.looks.get(rowStyle), true
+			}
+			look = rowLook
 		}
 		for range rep {
-			n := name
-			if n == "" {
-				n = tr.columns.at(len(row))
+			cell.Style = look
+			if name == "" && rowStyle == "" {
+				cell.Style = tr.columns.at(len(row))
 			}
-			cell.Style = tr.looks.get(n)
 			row = append(row, cell)
 		}
 	}

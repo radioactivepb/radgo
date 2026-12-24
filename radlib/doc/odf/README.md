@@ -32,7 +32,7 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers, cell styles and flat writing are new in 0.5.)
+Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers, cell styles and flat writing are new in 0.6.)
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
@@ -95,7 +95,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 
 ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, comments, headers and footers, and the document properties. Tracked deletions are left out.
 
-Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.5.)
+Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.6.)
 
 Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
 
@@ -150,9 +150,9 @@ Title words
 func WriteFlatText(w io.Writer, d *docx.Document) error
 ```
 
-WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times; past 512 MiB of pictures WriteFlatText returns an error wrapping ErrTooLarge.
+WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times. A flat file is one part to a reader, so one of more than 256 MiB, which ReadText would refuse with the default Options, is not written: WriteFlatText returns an error wrapping ErrTooLarge. WriteText, which holds each picture once and apart from the text, takes such a document.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="WriteText"></a>
 ## func WriteText
@@ -164,6 +164,8 @@ func WriteText(w io.Writer, d *docx.Document) error
 WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; headers and footers; comments, as annotations; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
 
 The page, headers and footers are those of the last section (Document.Section); earlier sections are not written. Left out, as ReadText does not read them: table styles. Comments that no run marks are left out; ODF comments hold paragraphs and lists only, so headings in one are written as paragraphs and a table's cells as paragraphs in turn, and headers and footers hold no comments or notes. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+
+A picture whose name an earlier one has is given a number after it, as LibreOffice can drop one of two pictures with one name.
 
 Images whose size is 0 are shown at their pixel size at 96 dpi; those that are not PNG, JPEG or GIF and have no size are 1 inch square.
 
@@ -242,7 +244,7 @@ type Cell struct {
     // ReadSpreadsheet gives it on cells that have content. Cells that
     // look the same may share one CellStyle: don't change it in place.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Style *CellStyle
 }
 ```
@@ -288,12 +290,12 @@ Time returns a date cell's value, in UTC when no zone is given.
 
 CellStyle is how a spreadsheet cell looks. The zero value is a plain cell.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type CellStyle struct {
     Bold, Italic, Underline, Strike bool
-    Font                            string  // font family, or "" for the default
+    Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
     Size                            float64 // points, or 0 for the default
     // Color is the text's colour and Fill the background's, as "RRGGBB",
     // or "" for the default.
@@ -303,6 +305,11 @@ type CellStyle struct {
     Align, VAlign string
     Wrap          bool   // break long text into lines
     Border        string // "RRGGBB" of a thin line around the cell, or "" for none
+    // BorderTop, BorderRight, BorderBottom and BorderLeft are "RRGGBB"
+    // of a thin line on one side of the cell, or "". A side with "" has
+    // Border's line. ReadSpreadsheet gives Border when all four sides
+    // have a line of one colour, and the sides otherwise.
+    BorderTop, BorderRight, BorderBottom, BorderLeft string
 }
 ```
 
@@ -473,8 +480,8 @@ func main() {
 func (s *Spreadsheet) WriteFlat(w io.Writer) error
 ```
 
-WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file.
+WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. As WriteFlatText does, it returns an error wrapping ErrTooLarge for a file of more than 256 MiB, which ReadSpreadsheet would refuse with the default Options.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -30,7 +30,7 @@
 // headers and footers, and spreadsheet cells their looks (CellStyle),
 // read and written. WriteFlatText and
 // Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
-// (Comments, headers, footers, cell styles and flat writing are new in 0.5.)
+// (Comments, headers, footers, cell styles and flat writing are new in 0.6.)
 //
 // Not supported: presentations and drawings, encrypted files, and
 // recalculating formulas.

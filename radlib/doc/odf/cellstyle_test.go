@@ -18,6 +18,7 @@ func styledSheet() *Spreadsheet {
 		{{Type: "string", Text: "Rent", Style: wrap}, {Type: "currency", Value: "1200.5", Currency: "USD", Style: money}},
 		{{Type: "string", Text: "Plain", Style: &CellStyle{}}, {Type: "currency", Value: "7", Currency: "USD"}},
 		{{Type: "string", Text: "Just", Style: &CellStyle{Align: "justify", VAlign: "bottom"}}, {Type: "date", Value: "2024-03-01", Style: head}},
+		{{Type: "string", Text: "Total", Style: &CellStyle{BorderTop: "000000", BorderBottom: "000000"}}, {Type: "float", Value: "9", Style: &CellStyle{BorderTop: "FF0000", BorderLeft: "0000FF"}}},
 	}}}}
 }
 
@@ -109,9 +110,9 @@ func TestReadCellStyleDefaults(t *testing.T) {
 		`<table:table-row table:default-cell-style-name="b"><table:table-cell office:value-type="string"><text:p>z</text:p></table:table-cell></table:table-row>` +
 		`</table:table></office:spreadsheet></office:body></office:document>`
 	rows := readODS(t, []byte(src)).Sheets[0].Rows
-	base := &CellStyle{Italic: true, Font: "Some Font", Fill: "00FF00", Border: "112233"}
+	base := &CellStyle{Italic: true, Font: "Some Font", Fill: "00FF00", BorderBottom: "112233"}
 	bold := &CellStyle{Bold: true}
-	clear := &CellStyle{Italic: true, Font: "Some Font", Border: "112233"}
+	clear := &CellStyle{Italic: true, Font: "Some Font", BorderBottom: "112233"}
 	for i, want := range []*CellStyle{base, bold, bold, nil, clear} {
 		if got := rows[0][i].Style; !reflect.DeepEqual(got, want) {
 			t.Errorf("cell %d: %+v, want %+v", i, got, want)

@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- app/crash (#295, Windows): `Recorder.Close` and `Report.Delete` no longer fail with "being used by another process" when a second copy of the program looks at the same file at that moment, as one that is just starting does.
 - image/svg (#92): vertical text. `writing-mode` (the CSS modes, the sideways ones included, and SVG 1.1's `tb`) and `text-orientation` are drawn as in Chrome, with the font's vertical glyphs and metrics; such text was left out before.
 - image/svg (#92): synthetic bold. Text of weight 600 or more in a face that is not bold is drawn with thicker outlines, as in Chrome, without changing advances; `font-synthesis: none` turns it and synthetic oblique off.
 - image/svg (#92): `@font-face` rules in the document and in `Options.Sheets` are used: `url()` and `local()` sources, sfnt, WOFF and WOFF2, with weight, style, stretch and `unicode-range`. A font is loaded when text needs it, through `data:` URLs or `Options.Load`, and counts against the image data budget. `NewFontSet(nil, nil)` draws with the document's own fonts only.

@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- app/install (#233, Windows): in the setup window, a Desktop box that starts ticked is no longer announced by UI Automation, and so by screen readers, as not ticked.
 
 ### RadUI
 

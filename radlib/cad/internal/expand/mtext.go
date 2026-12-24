@@ -500,7 +500,9 @@ func stacked(s string, before []glyph, put func(rune)) int {
 			return i + 1
 		case c == '\\' && i+1 < len(s):
 			r, n := utf8.DecodeRuneInString(s[i+1:])
-			put(r)
+			if r >= ' ' {
+				put(r)
+			}
 			i += 1 + n
 		case !divided && (c == '/' || c == '#'):
 			divided = true

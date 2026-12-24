@@ -32,6 +32,15 @@ type DocumentOptions struct {
 	//
 	// Experimental: new in 0.4.
 	OnSemanticTokensRefresh func()
+	// OnDiagnosticsRefresh, OnInlayHintsRefresh, OnCodeLensRefresh and
+	// OnFoldingRangesRefresh run like OnSemanticTokensRefresh, when the
+	// server says that what PullDiagnostics, InlayHints, CodeLenses or
+	// FoldingRanges gave may be out of date.
+	//
+	// Experimental: new in 0.6.
+	OnDiagnosticsRefresh, OnInlayHintsRefresh func()
+	// Experimental: new in 0.6.
+	OnCodeLensRefresh, OnFoldingRangesRefresh func()
 }
 
 // Document is one open text document whose text is a buffer.Buffer. The
@@ -336,7 +345,7 @@ func request[T any](d *Document, method string, params func(at func(off int) Pos
 				return
 			}
 			res, err := decode(raw, t, w)
-			if err != nil && !errors.Is(err, ErrTooLarge) {
+			if err != nil && !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrContentModified) {
 				err = fmt.Errorf("lsp: %s: decoding the answer: %w", method, err)
 			}
 			p.finish(res, err)

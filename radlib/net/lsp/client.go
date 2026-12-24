@@ -43,6 +43,17 @@ type Options struct {
 	// Locale is a BCP 47 tag such as "en-US"; empty sends none.
 	Locale string
 
+	// PullDiagnostics tells the server that the program asks for
+	// diagnostics itself, with Document.PullDiagnostics. A server may
+	// then send none on its own (OnDiagnostics), so set it only when the
+	// program does ask: after opening a document, after changes, and
+	// when DocumentOptions.OnDiagnosticsRefresh says. Some servers want
+	// a setting as well: gopls needs InitializationOptions with
+	// "pullDiagnostics": true.
+	//
+	// Experimental: new in 0.6.
+	PullDiagnostics bool
+
 	// Settings answers workspace/configuration for one item: the
 	// settings of section (empty for all) for the document or folder
 	// scope (empty for none). Nil answers null for every item. It runs
@@ -82,10 +93,10 @@ type Options struct {
 	// jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
 	// be turned off.
 	MaxMessageSize int
-	// MaxItems bounds the completion items, locations, diagnostics and
-	// edits of one answer; past it the answer fails with ErrTooLarge
-	// (diagnostics are cut instead). Zero or negative means
-	// DefaultMaxItems.
+	// MaxItems bounds the completion items, locations, diagnostics,
+	// edits, inlay hints, folding ranges, code lenses and symbols of one
+	// answer; past it the answer fails with ErrTooLarge (diagnostics are
+	// cut instead). Zero or negative means DefaultMaxItems.
 	MaxItems int
 	// MaxSemanticTokens bounds the semantic tokens of one document or
 	// answer; past it the answer fails with ErrTooLarge. Zero or negative
@@ -202,7 +213,7 @@ func (c *Client) initialize(ctx context.Context) error {
 	defer cancel()
 	params := map[string]any{
 		"processId":    os.Getpid(),
-		"capabilities": json.RawMessage(clientCapabilities),
+		"capabilities": capabilitiesFor(&c.opt),
 		"trace":        "off",
 	}
 	if c.opt.ClientName != "" {

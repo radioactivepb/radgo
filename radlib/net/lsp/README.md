@@ -35,13 +35,17 @@ Answers that change text (Rename, Format, FormatRange, code actions and the serv
 
 Document.SemanticTokens asks what each name in the text is (a type, a parameter, a constant), for colours over those of a syntax highlighter. After the first answer, SemanticTokensDelta gets only what changed from servers that can (Capabilities().SemanticTokensDelta). SemanticTokensRange asks for a part of the text, for the lines in view of a large file. Answers hold byte offsets in the text of the Pending's Version; Document.MapOffset moves them to the current text. Some servers want a setting before they give tokens: older versions of gopls need Options.InitializationOptions with "semanticTokens": true.
 
+### Outline, hints and pulled diagnostics
+
+Document.Symbols and Client.WorkspaceSymbols find names, Document.FoldingRanges what can be folded, Document.InlayHints the short texts to show inside the code and Document.CodeLenses the commands to show above it. Document.PullDiagnostics asks for diagnostics, which the server otherwise sends on its own; set Options.PullDiagnostics for it. Which of these a server answers, its Capabilities say, and some need a setting: gopls wants Options.InitializationOptions with "pullDiagnostics": true, and "hints" for the inlay hints it should give.
+
 ### Limits
 
 The server is untrusted, but what it runs is not held back: a language server may run code that the project chooses (build scripts, plugins), so ask the user before ServerConfig.Start for a folder from a stranger. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, watching files (FilesChanged tells the server of the program's own changes), dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: document links and highlights, call and type hierarchy, workspace and related\-document diagnostics, inline values, on\-type formatting, notebooks, watching files (FilesChanged tells the server of the program's own changes), dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -66,13 +70,16 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) FilesChanged(uris ...URI) error](<#Client.FilesChanged>)
   - [func (c \*Client) Notify(ctx context.Context, method string, params any) error](<#Client.Notify>)
   - [func (c \*Client) Open(uri URI, languageID string, b \*buffer.Buffer, opt \*DocumentOptions) (\*Document, error)](<#Client.Open>)
+  - [func (c \*Client) ResolveWorkspaceSymbol(ctx context.Context, s WorkspaceSymbol) (WorkspaceSymbol, error)](<#Client.ResolveWorkspaceSymbol>)
   - [func (c \*Client) Server() ServerInfo](<#Client.Server>)
   - [func (c \*Client) SetSettings(ctx context.Context, settings any) error](<#Client.SetSettings>)
   - [func (c \*Client) Shutdown(ctx context.Context) error](<#Client.Shutdown>)
   - [func (c \*Client) Stderr() []byte](<#Client.Stderr>)
+  - [func (c \*Client) WorkspaceSymbols(ctx context.Context, query string) ([]WorkspaceSymbol, error)](<#Client.WorkspaceSymbols>)
 - [type CodeAction](<#CodeAction>)
   - [func (a CodeAction) MarshalJSON() ([]byte, error)](<#CodeAction.MarshalJSON>)
   - [func (a \*CodeAction) UnmarshalJSON(b []byte) error](<#CodeAction.UnmarshalJSON>)
+- [type CodeLens](<#CodeLens>)
 - [type Command](<#Command>)
 - [type CompletionContext](<#CompletionContext>)
 - [type CompletionItem](<#CompletionItem>)
@@ -82,6 +89,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type CompletionList](<#CompletionList>)
 - [type CompletionTriggerKind](<#CompletionTriggerKind>)
 - [type Diagnostic](<#Diagnostic>)
+- [type DiagnosticReport](<#DiagnosticReport>)
 - [type DiagnosticSeverity](<#DiagnosticSeverity>)
 - [type DiagnosticTag](<#DiagnosticTag>)
 - [type Document](<#Document>)
@@ -89,36 +97,48 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (d \*Document) CanApply(from int32, edits []TextEdit) error](<#Document.CanApply>)
   - [func (d \*Document) Close() error](<#Document.Close>)
   - [func (d \*Document) CodeActions(start, end int, diags []Diagnostic, only []string) \*Pending[[]CodeAction]](<#Document.CodeActions>)
+  - [func (d \*Document) CodeLenses() \*Pending[[]CodeLens]](<#Document.CodeLenses>)
   - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
   - [func (d \*Document) Declaration(off int) \*Pending[[]Location]](<#Document.Declaration>)
   - [func (d \*Document) Definition(off int) \*Pending[[]Location]](<#Document.Definition>)
+  - [func (d \*Document) FoldingRanges() \*Pending[[]FoldingRange]](<#Document.FoldingRanges>)
   - [func (d \*Document) Format(fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.Format>)
   - [func (d \*Document) FormatRange(start, end int, fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.FormatRange>)
   - [func (d \*Document) Hover(off int) \*Pending[\*Hover]](<#Document.Hover>)
   - [func (d \*Document) Implementation(off int) \*Pending[[]Location]](<#Document.Implementation>)
+  - [func (d \*Document) InlayHints(start, end int) \*Pending[[]InlayHint]](<#Document.InlayHints>)
   - [func (d \*Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)](<#Document.MapOffset>)
   - [func (d \*Document) PrepareRename(off int) \*Pending[\*PrepareRename]](<#Document.PrepareRename>)
+  - [func (d \*Document) PullDiagnostics(prev \*DiagnosticReport) \*Pending[\*DiagnosticReport]](<#Document.PullDiagnostics>)
   - [func (d \*Document) References(off int, withDecl bool) \*Pending[[]Location]](<#Document.References>)
   - [func (d \*Document) Rename(off int, newName string) \*Pending[\*WorkspaceEdit]](<#Document.Rename>)
   - [func (d \*Document) ResolveCodeAction(a \*CodeAction) \*Pending[\*CodeAction]](<#Document.ResolveCodeAction>)
+  - [func (d \*Document) ResolveCodeLens(l \*CodeLens) \*Pending[\*CodeLens]](<#Document.ResolveCodeLens>)
   - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
+  - [func (d \*Document) ResolveInlayHint(h \*InlayHint) \*Pending[\*InlayHint]](<#Document.ResolveInlayHint>)
   - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
   - [func (d \*Document) SemanticTokens() \*Pending[\*SemanticTokens]](<#Document.SemanticTokens>)
   - [func (d \*Document) SemanticTokensDelta(prev \*SemanticTokens) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensDelta>)
   - [func (d \*Document) SemanticTokensRange(start, end int) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensRange>)
   - [func (d \*Document) ServerVersion() int32](<#Document.ServerVersion>)
   - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
+  - [func (d \*Document) Symbols() \*Pending[[]DocumentSymbol]](<#Document.Symbols>)
   - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
   - [func (d \*Document) URI() URI](<#Document.URI>)
   - [func (d \*Document) Version() int32](<#Document.Version>)
 - [type DocumentOptions](<#DocumentOptions>)
+- [type DocumentSymbol](<#DocumentSymbol>)
 - [type ExitError](<#ExitError>)
   - [func (e \*ExitError) Error() string](<#ExitError.Error>)
+- [type FoldingRange](<#FoldingRange>)
 - [type FormattingOptions](<#FormattingOptions>)
 - [type Hover](<#Hover>)
 - [type InitError](<#InitError>)
   - [func (e \*InitError) Error() string](<#InitError.Error>)
   - [func (e \*InitError) Unwrap() error](<#InitError.Unwrap>)
+- [type InlayHint](<#InlayHint>)
+- [type InlayHintKind](<#InlayHintKind>)
+- [type InlayHintPart](<#InlayHintPart>)
 - [type Location](<#Location>)
 - [type MarkupContent](<#MarkupContent>)
   - [func (m \*MarkupContent) UnmarshalJSON(b []byte) error](<#MarkupContent.UnmarshalJSON>)
@@ -152,6 +172,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type SignatureInformation](<#SignatureInformation>)
   - [func (s \*SignatureInformation) UnmarshalJSON(b []byte) error](<#SignatureInformation.UnmarshalJSON>)
 - [type Span](<#Span>)
+- [type SymbolKind](<#SymbolKind>)
 - [type TextDocumentSyncKind](<#TextDocumentSyncKind>)
 - [type TextEdit](<#TextEdit>)
 - [type URI](<#URI>)
@@ -162,6 +183,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (w WorkspaceEdit) MarshalJSON() ([]byte, error)](<#WorkspaceEdit.MarshalJSON>)
   - [func (w \*WorkspaceEdit) UnmarshalJSON(b []byte) error](<#WorkspaceEdit.UnmarshalJSON>)
 - [type WorkspaceFolder](<#WorkspaceFolder>)
+- [type WorkspaceSymbol](<#WorkspaceSymbol>)
 
 
 ## Constants
@@ -180,6 +202,18 @@ const (
     //
     // Experimental: new in 0.4.
     DefaultMaxSemanticTokens = 100_000
+)
+```
+
+<a name="FoldComment"></a>Kinds of folding ranges. A server may send others, or none.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    FoldComment = "comment"
+    FoldImports = "imports"
+    FoldRegion  = "region" // such as between #region and #endregion
 )
 ```
 
@@ -218,7 +252,7 @@ var (
 ```
 
 <a name="ApplyFile"></a>
-## func ApplyFile
+## func [ApplyFile](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/apply.go#L183>)
 
 ```go
 func ApplyFile(path string, edits []TextEdit) error
@@ -229,7 +263,7 @@ ApplyFile applies edits to the file at path, which no Document holds, and writes
 The path in a workspace edit comes from the server, which is not trusted: check that it is inside the workspace (after following symbolic links) before calling ApplyFile.
 
 <a name="FindRoot"></a>
-## func FindRoot
+## func [FindRoot](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/server.go#L145>)
 
 ```go
 func FindRoot(dir string, markers ...string) (root string, ok bool)
@@ -240,7 +274,7 @@ FindRoot returns the project root of the folder dir: the nearest folder at or ab
 Experimental: new in 0.4.
 
 <a name="Client"></a>
-## type Client
+## type [Client](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L117-L142>)
 
 Client is a connection to one language server. Its methods are safe for concurrent use.
 
@@ -251,7 +285,7 @@ type Client struct {
 ```
 
 <a name="NewClient"></a>
-### func NewClient
+### func [NewClient](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L147>)
 
 ```go
 func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt *Options) (*Client, error)
@@ -260,7 +294,7 @@ func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt *Options) (*Clie
 NewClient runs initialize over an existing stream, such as a socket, or net.Pipe in tests, and returns a ready Client. The Client owns rwc and closes it when it ends. ctx bounds initialize only.
 
 <a name="Start"></a>
-### func Start
+### func [Start](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/process.go#L27>)
 
 ```go
 func Start(ctx context.Context, cmd *exec.Cmd, opt *Options) (*Client, error)
@@ -318,7 +352,7 @@ func main() {
 </details>
 
 <a name="Client.Call"></a>
-### func (\*Client) Call
+### func (\*Client) [Call](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L384>)
 
 ```go
 func (c *Client) Call(ctx context.Context, method string, params, result any) error
@@ -327,7 +361,7 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
 
 <a name="Client.Capabilities"></a>
-### func (\*Client) Capabilities
+### func (\*Client) [Capabilities](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L300>)
 
 ```go
 func (c *Client) Capabilities() *ServerCapabilities
@@ -336,7 +370,7 @@ func (c *Client) Capabilities() *ServerCapabilities
 Capabilities returns what the server said it supports. Do not modify it.
 
 <a name="Client.Close"></a>
-### func (\*Client) Close
+### func (\*Client) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L463>)
 
 ```go
 func (c *Client) Close() error
@@ -345,7 +379,7 @@ func (c *Client) Close() error
 Close stops the server by force at once, with everything it started, and waits until the client has ended (Done). Close and Shutdown wait for a running callback to return, so a callback must not call them itself: it can start a goroutine that does.
 
 <a name="Client.Documents"></a>
-### func (\*Client) Documents
+### func (\*Client) [Documents](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L103>)
 
 ```go
 func (c *Client) Documents() []*Document
@@ -354,7 +388,7 @@ func (c *Client) Documents() []*Document
 Documents returns the documents open now, in no particular order.
 
 <a name="Client.Done"></a>
-### func (\*Client) Done
+### func (\*Client) [Done](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L498>)
 
 ```go
 func (c *Client) Done() <-chan struct{}
@@ -363,7 +397,7 @@ func (c *Client) Done() <-chan struct{}
 Done returns a channel that is closed when the client has ended: after Shutdown or Close, or when the server exited or the connection broke.
 
 <a name="Client.Err"></a>
-### func (\*Client) Err
+### func (\*Client) [Err](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L503>)
 
 ```go
 func (c *Client) Err() error
@@ -372,7 +406,7 @@ func (c *Client) Err() error
 Err returns nil while the client runs. Once it has ended it returns ErrClosed after Shutdown or Close, an \*ExitError when the server exited on its own, or the connection's error.
 
 <a name="Client.ExecuteCommand"></a>
-### func (\*Client) ExecuteCommand
+### func (\*Client) [ExecuteCommand](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L413>)
 
 ```go
 func (c *Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessage, error)
@@ -381,7 +415,7 @@ func (c *Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessa
 ExecuteCommand runs a server command (workspace/executeCommand) and returns its result as JSON text (null for none).
 
 <a name="Client.FilesChanged"></a>
-### func (\*Client) FilesChanged
+### func (\*Client) [FilesChanged](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/apply.go#L29>)
 
 ```go
 func (c *Client) FilesChanged(uris ...URI) error
@@ -394,7 +428,7 @@ The client watches no files itself, so call it too after saving a file that no D
 Experimental: new in 0.5.
 
 <a name="Client.Notify"></a>
-### func (\*Client) Notify
+### func (\*Client) [Notify](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L401>)
 
 ```go
 func (c *Client) Notify(ctx context.Context, method string, params any) error
@@ -403,7 +437,7 @@ func (c *Client) Notify(ctx context.Context, method string, params any) error
 Notify sends any notification, in order after the messages sent before it, and returns once it is written. An error means it was not sent. ctx does not interrupt a write that has started (see Call).
 
 <a name="Client.Open"></a>
-### func (\*Client) Open
+### func (\*Client) [Open](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L70>)
 
 ```go
 func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *DocumentOptions) (*Document, error)
@@ -411,8 +445,19 @@ func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *Documen
 
 Open opens the document uri, whose text is b, with the server: it sends didOpen and from then on didChange for every edit of b, until Close. languageID is the LSP language identifier, such as "go" or "cpp". A URI can be open once at a time.
 
+<a name="Client.ResolveWorkspaceSymbol"></a>
+### func (\*Client) [ResolveWorkspaceSymbol](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L268>)
+
+```go
+func (c *Client) ResolveWorkspaceSymbol(ctx context.Context, s WorkspaceSymbol) (WorkspaceSymbol, error)
+```
+
+ResolveWorkspaceSymbol asks for the Range of a symbol that has none (workspaceSymbol/resolve). A symbol that has one, or a server that does not resolve symbols, gives s back.
+
+Experimental: new in 0.6.
+
 <a name="Client.Server"></a>
-### func (\*Client) Server
+### func (\*Client) [Server](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L296>)
 
 ```go
 func (c *Client) Server() ServerInfo
@@ -421,7 +466,7 @@ func (c *Client) Server() ServerInfo
 Server returns the server's name and version from initialize.
 
 <a name="Client.SetSettings"></a>
-### func (\*Client) SetSettings
+### func (\*Client) [SetSettings](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L426>)
 
 ```go
 func (c *Client) SetSettings(ctx context.Context, settings any) error
@@ -430,7 +475,7 @@ func (c *Client) SetSettings(ctx context.Context, settings any) error
 SetSettings sends workspace/didChangeConfiguration with settings.
 
 <a name="Client.Shutdown"></a>
-### func (\*Client) Shutdown
+### func (\*Client) [Shutdown](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L435>)
 
 ```go
 func (c *Client) Shutdown(ctx context.Context) error
@@ -439,7 +484,7 @@ func (c *Client) Shutdown(ctx context.Context) error
 Shutdown stops the server politely: it sends shutdown and exit, waits for the server to end, and stops it by force (with everything it started) when Options.ShutdownTimeout passes first. It returns nil once the server has ended, or an error wrapping ctx.Err() if ctx ends first; the server is then still stopped by force.
 
 <a name="Client.Stderr"></a>
-### func (\*Client) Stderr
+### func (\*Client) [Stderr](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L530>)
 
 ```go
 func (c *Client) Stderr() []byte
@@ -447,8 +492,19 @@ func (c *Client) Stderr() []byte
 
 Stderr returns a copy of the kept tail of the server's standard error (nil for NewClient).
 
+<a name="Client.WorkspaceSymbols"></a>
+### func (\*Client) [WorkspaceSymbols](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L202>)
+
+```go
+func (c *Client) WorkspaceSymbols(ctx context.Context, query string) ([]WorkspaceSymbol, error)
+```
+
+WorkspaceSymbols asks for the symbols in the workspace that match query (workspace/symbol). How a query matches is up to the server; many match the letters in order, and many give nothing for an empty query. The request goes out after the document changes made before it, and ctx ending cancels it, as with Call. More than Options.MaxItems symbols fail with ErrTooLarge.
+
+Experimental: new in 0.6.
+
 <a name="CodeAction"></a>
-## type CodeAction
+## type [CodeAction](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L58-L74>)
 
 CodeAction is a fix or refactoring the server offers. Either Edit or Command, or both, says what it does; when both are nil and the server resolves actions, ResolveCodeAction fills in Edit.
 
@@ -470,7 +526,7 @@ type CodeAction struct {
 ```
 
 <a name="CodeAction.MarshalJSON"></a>
-### func (CodeAction) MarshalJSON
+### func (CodeAction) [MarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L129>)
 
 ```go
 func (a CodeAction) MarshalJSON() ([]byte, error)
@@ -479,7 +535,7 @@ func (a CodeAction) MarshalJSON() ([]byte, error)
 MarshalJSON sends the action as it was received, for resolve.
 
 <a name="CodeAction.UnmarshalJSON"></a>
-### func (\*CodeAction) UnmarshalJSON
+### func (\*CodeAction) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L78>)
 
 ```go
 func (a *CodeAction) UnmarshalJSON(b []byte) error
@@ -487,8 +543,33 @@ func (a *CodeAction) UnmarshalJSON(b []byte) error
 
 UnmarshalJSON accepts a CodeAction or a bare Command. An action whose edit creates, renames or deletes files comes with Disabled set.
 
+<a name="CodeLens"></a>
+## type [CodeLens](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/codelens.go#L14-L30>)
+
+CodeLens is a command that a server offers at a place in a document, to be shown above its line, such as "run test".
+
+Experimental: new in 0.6.
+
+```go
+type CodeLens struct {
+    // Range is the code the lens belongs to, and Span the same as byte
+    // offsets in the text of the version the lenses were asked for.
+    Range Range
+    Span  Span
+    // Command is what to show (its Title) and run (with
+    // Client.ExecuteCommand). Nil until ResolveCodeLens. An empty
+    // Command.Command is text only; some name a command that the editor
+    // itself is meant to know, and not the server
+    // (ServerCapabilities.ExecuteCommands lists the server's).
+    Command *Command
+    // Data is the server's own.
+    Data json.RawMessage
+    // contains filtered or unexported fields
+}
+```
+
 <a name="Command"></a>
-## type Command
+## type [Command](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L46-L50>)
 
 Command is a server command, run with Client.ExecuteCommand.
 
@@ -501,7 +582,7 @@ type Command struct {
 ```
 
 <a name="CompletionContext"></a>
-## type CompletionContext
+## type [CompletionContext](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L71-L74>)
 
 CompletionContext says why completion was asked for.
 
@@ -513,7 +594,7 @@ type CompletionContext struct {
 ```
 
 <a name="CompletionItem"></a>
-## type CompletionItem
+## type [CompletionItem](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L85-L115>)
 
 CompletionItem is one completion. Text gives what to insert.
 
@@ -550,7 +631,7 @@ type CompletionItem struct {
 ```
 
 <a name="CompletionItem.MarshalJSON"></a>
-### func (CompletionItem) MarshalJSON
+### func (CompletionItem) [MarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L166>)
 
 ```go
 func (it CompletionItem) MarshalJSON() ([]byte, error)
@@ -559,7 +640,7 @@ func (it CompletionItem) MarshalJSON() ([]byte, error)
 MarshalJSON sends the item as it was received, for resolve.
 
 <a name="CompletionItem.Text"></a>
-### func (\*CompletionItem) Text
+### func (\*CompletionItem) [Text](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L177>)
 
 ```go
 func (it *CompletionItem) Text() string
@@ -568,7 +649,7 @@ func (it *CompletionItem) Text() string
 Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders (\$1, \$\{2:name\}) replaced by their default text.
 
 <a name="CompletionItem.UnmarshalJSON"></a>
-### func (\*CompletionItem) UnmarshalJSON
+### func (\*CompletionItem) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L118>)
 
 ```go
 func (it *CompletionItem) UnmarshalJSON(b []byte) error
@@ -577,7 +658,7 @@ func (it *CompletionItem) UnmarshalJSON(b []byte) error
 UnmarshalJSON decodes an item and keeps its JSON for resolving it.
 
 <a name="CompletionList"></a>
-## type CompletionList
+## type [CompletionList](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L77-L82>)
 
 CompletionList is the answer to a completion request.
 
@@ -591,7 +672,7 @@ type CompletionList struct {
 ```
 
 <a name="CompletionTriggerKind"></a>
-## type CompletionTriggerKind
+## type [CompletionTriggerKind](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L61>)
 
 CompletionTriggerKind says why completion was asked for.
 
@@ -610,7 +691,7 @@ const (
 ```
 
 <a name="Diagnostic"></a>
-## type Diagnostic
+## type [Diagnostic](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L199-L215>)
 
 Diagnostic is an error, warning or hint about a range of a document.
 
@@ -634,8 +715,28 @@ type Diagnostic struct {
 }
 ```
 
+<a name="DiagnosticReport"></a>
+## type [DiagnosticReport](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/pulldiag.go#L16-L27>)
+
+DiagnosticReport is the answer to Document.PullDiagnostics. Keep it to ask for the next one.
+
+Experimental: new in 0.6.
+
+```go
+type DiagnosticReport struct {
+    // Diagnostics are the document's diagnostics, with Spans in the text
+    // of the Pending's Version, at most Options.MaxItems of them.
+    Diagnostics []Diagnostic
+    // Unchanged says that the server's diagnostics are the same as in
+    // the report passed to PullDiagnostics; Diagnostics holds them all
+    // the same.
+    Unchanged bool
+    // contains filtered or unexported fields
+}
+```
+
 <a name="DiagnosticSeverity"></a>
-## type DiagnosticSeverity
+## type [DiagnosticSeverity](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L179>)
 
 DiagnosticSeverity is how serious a diagnostic is.
 
@@ -655,7 +756,7 @@ const (
 ```
 
 <a name="DiagnosticTag"></a>
-## type DiagnosticTag
+## type [DiagnosticTag](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L190>)
 
 DiagnosticTag marks a diagnostic as unnecessary code or deprecated.
 
@@ -673,7 +774,7 @@ const (
 ```
 
 <a name="Document"></a>
-## type Document
+## type [Document](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L54-L64>)
 
 Document is one open text document whose text is a buffer.Buffer. The client follows the buffer's edits (Buffer.WatchEdits) and tells the server about them, each edit call making a new version.
 
@@ -686,7 +787,7 @@ type Document struct {
 ```
 
 <a name="Document.Apply"></a>
-### func (\*Document) Apply
+### func (\*Document) [Apply](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/apply.go#L65>)
 
 ```go
 func (d *Document) Apply(from int32, edits []TextEdit) error
@@ -695,7 +796,7 @@ func (d *Document) Apply(from int32, edits []TextEdit) error
 Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change elsewhere since from does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
 
 <a name="Document.CanApply"></a>
-### func (\*Document) CanApply
+### func (\*Document) [CanApply](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/apply.go#L76>)
 
 ```go
 func (d *Document) CanApply(from int32, edits []TextEdit) error
@@ -704,7 +805,7 @@ func (d *Document) CanApply(from int32, edits []TextEdit) error
 CanApply returns the error Apply would return for the same edits now, without changing anything, so that a change to several documents can be checked before any of them is made.
 
 <a name="Document.Close"></a>
-### func (\*Document) Close
+### func (\*Document) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L150>)
 
 ```go
 func (d *Document) Close() error
@@ -713,7 +814,7 @@ func (d *Document) Close() error
 Close stops following the buffer and sends didClose. Requests made before it still get their answers.
 
 <a name="Document.CodeActions"></a>
-### func (\*Document) CodeActions
+### func (\*Document) [CodeActions](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L102>)
 
 ```go
 func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction]
@@ -721,8 +822,19 @@ func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string
 
 CodeActions asks for the fixes and refactorings for the text from byte offset start to end (textDocument/codeAction). diags are the diagnostics there, as OnDiagnostics gave them; only, if not empty, limits the kinds (such as "quickfix"). Edits in the answer for this document without a version refer to the text of the Pending's Version.
 
+<a name="Document.CodeLenses"></a>
+### func (\*Document) [CodeLenses](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/codelens.go#L37>)
+
+```go
+func (d *Document) CodeLenses() *Pending[[]CodeLens]
+```
+
+CodeLenses asks for the document's code lenses (textDocument/codeLens). More than Options.MaxItems fail with ErrTooLarge.
+
+Experimental: new in 0.6.
+
 <a name="Document.Completion"></a>
-### func (\*Document) Completion
+### func (\*Document) [Completion](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L29>)
 
 ```go
 func (d *Document) Completion(off int, cc CompletionContext) *Pending[*CompletionList]
@@ -731,7 +843,7 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 Completion asks for the completions at byte offset off (textDocument/completion). A nil list with a nil error means none.
 
 <a name="Document.Declaration"></a>
-### func (\*Document) Declaration
+### func (\*Document) [Declaration](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L194>)
 
 ```go
 func (d *Document) Declaration(off int) *Pending[[]Location]
@@ -740,7 +852,7 @@ func (d *Document) Declaration(off int) *Pending[[]Location]
 Declaration asks where the symbol at off is declared.
 
 <a name="Document.Definition"></a>
-### func (\*Document) Definition
+### func (\*Document) [Definition](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L189>)
 
 ```go
 func (d *Document) Definition(off int) *Pending[[]Location]
@@ -748,8 +860,19 @@ func (d *Document) Definition(off int) *Pending[[]Location]
 
 Definition asks where the symbol at byte offset off is defined (textDocument/definition). Declaration, TypeDefinition and Implementation ask the matching questions.
 
+<a name="Document.FoldingRanges"></a>
+### func (\*Document) [FoldingRanges](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/folding.go#L43>)
+
+```go
+func (d *Document) FoldingRanges() *Pending[[]FoldingRange]
+```
+
+FoldingRanges asks for the parts of the document that can be folded (textDocument/foldingRange). More than Options.MaxItems fail with ErrTooLarge.
+
+Experimental: new in 0.6.
+
 <a name="Document.Format"></a>
-### func (\*Document) Format
+### func (\*Document) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L63>)
 
 ```go
 func (d *Document) Format(fo FormattingOptions) *Pending[[]TextEdit]
@@ -758,7 +881,7 @@ func (d *Document) Format(fo FormattingOptions) *Pending[[]TextEdit]
 Format asks for the edits that format the whole document (textDocument/formatting). They refer to the text of the Pending's Version; pass them to Apply with it.
 
 <a name="Document.FormatRange"></a>
-### func (\*Document) FormatRange
+### func (\*Document) [FormatRange](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L75>)
 
 ```go
 func (d *Document) FormatRange(start, end int, fo FormattingOptions) *Pending[[]TextEdit]
@@ -767,7 +890,7 @@ func (d *Document) FormatRange(start, end int, fo FormattingOptions) *Pending[[]
 FormatRange asks for the edits that format the text from byte offset start to end (textDocument/rangeFormatting).
 
 <a name="Document.Hover"></a>
-### func (\*Document) Hover
+### func (\*Document) [Hover](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L145>)
 
 ```go
 func (d *Document) Hover(off int) *Pending[*Hover]
@@ -776,7 +899,7 @@ func (d *Document) Hover(off int) *Pending[*Hover]
 Hover asks for hover text at byte offset off (textDocument/hover). A nil Hover with a nil error means none.
 
 <a name="Document.Implementation"></a>
-### func (\*Document) Implementation
+### func (\*Document) [Implementation](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L205>)
 
 ```go
 func (d *Document) Implementation(off int) *Pending[[]Location]
@@ -784,8 +907,19 @@ func (d *Document) Implementation(off int) *Pending[[]Location]
 
 Implementation asks where the interface or method at off is implemented.
 
+<a name="Document.InlayHints"></a>
+### func (\*Document) [InlayHints](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/inlay.go#L73>)
+
+```go
+func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint]
+```
+
+InlayHints asks for the inlay hints from byte offset start to end (textDocument/inlayHint), such as for the lines in view. More than Options.MaxItems hints fail with ErrTooLarge. Some servers give none until a setting turns them on.
+
+Experimental: new in 0.6.
+
 <a name="Document.MapOffset"></a>
-### func (\*Document) MapOffset
+### func (\*Document) [MapOffset](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L190>)
 
 ```go
 func (d *Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)
@@ -794,7 +928,7 @@ func (d *Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok b
 MapOffset moves off, a byte offset in the text of version from, to the buffer's current text, as a buffer.Mark with the given bias would have moved. ok is false when from is older than the kept history (Options.MaxHistory) or newer than the current version.
 
 <a name="Document.PrepareRename"></a>
-### func (\*Document) PrepareRename
+### func (\*Document) [PrepareRename](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L14>)
 
 ```go
 func (d *Document) PrepareRename(off int) *Pending[*PrepareRename]
@@ -802,8 +936,21 @@ func (d *Document) PrepareRename(off int) *Pending[*PrepareRename]
 
 PrepareRename asks whether the symbol at byte offset off can be renamed (textDocument/prepareRename). A nil answer with a nil error means it cannot. When the server does not support it, the answer is a PrepareRename with DefaultBehavior set, so the caller can go on.
 
+<a name="Document.PullDiagnostics"></a>
+### func (\*Document) [PullDiagnostics](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/pulldiag.go#L45>)
+
+```go
+func (d *Document) PullDiagnostics(prev *DiagnosticReport) *Pending[*DiagnosticReport]
+```
+
+PullDiagnostics asks for the document's diagnostics (textDocument/diagnostic), for servers whose Capabilities().PullDiagnostics is set; many offer it only with Options.PullDiagnostics. prev is the last report for this document, or nil: with it a server can answer that nothing changed, without sending everything again. prev is not modified, and not used after the call returns. A nil report with a nil error means the server gave none.
+
+A server that is not ready may answer with an error that matches ErrCancelled: ask again after the next change or DocumentOptions.OnDiagnosticsRefresh. Diagnostics that the server sends on its own still arrive at DocumentOptions.OnDiagnostics; a server that does both may report different things in the two, so keep them apart. Related documents are not asked for.
+
+Experimental: new in 0.6.
+
 <a name="Document.References"></a>
-### func (\*Document) References
+### func (\*Document) [References](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L211>)
 
 ```go
 func (d *Document) References(off int, withDecl bool) *Pending[[]Location]
@@ -812,7 +959,7 @@ func (d *Document) References(off int, withDecl bool) *Pending[[]Location]
 References asks for the references to the symbol at off (textDocument/references); withDecl includes its declaration.
 
 <a name="Document.Rename"></a>
-### func (\*Document) Rename
+### func (\*Document) [Rename](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L39>)
 
 ```go
 func (d *Document) Rename(off int, newName string) *Pending[*WorkspaceEdit]
@@ -821,7 +968,7 @@ func (d *Document) Rename(off int, newName string) *Pending[*WorkspaceEdit]
 Rename asks for the edits that rename the symbol at byte offset off to newName (textDocument/rename). The edits for this document without a version in the answer's Versions refer to the text of the Pending's Version; pass them to Apply with it.
 
 <a name="Document.ResolveCodeAction"></a>
-### func (\*Document) ResolveCodeAction
+### func (\*Document) [ResolveCodeAction](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_edit.go#L147>)
 
 ```go
 func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction]
@@ -829,8 +976,19 @@ func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction]
 
 ResolveCodeAction asks for the rest of an action (codeAction/resolve), usually its Edit, whose edits then refer to the text of the Pending's Version. An action that has an Edit already, or a server that does not resolve actions, gives a copy of a back, and the Pending's Version is that of the code action request. a is not used after the call returns.
 
+<a name="Document.ResolveCodeLens"></a>
+### func (\*Document) [ResolveCodeLens](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/codelens.go#L91>)
+
+```go
+func (d *Document) ResolveCodeLens(l *CodeLens) *Pending[*CodeLens]
+```
+
+ResolveCodeLens asks for a lens's Command (codeLens/resolve). A lens that has one, or a server that does not resolve lenses, gives a copy of l back. The answer's Range and Span stay those of l, which refer to the text of the CodeLenses request. l is not used after the call returns.
+
+Experimental: new in 0.6.
+
 <a name="Document.ResolveCompletion"></a>
-### func (\*Document) ResolveCompletion
+### func (\*Document) [ResolveCompletion](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L112>)
 
 ```go
 func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem]
@@ -838,8 +996,19 @@ func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionIte
 
 ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). The answer is a new item made from the server's answer, except that it keeps the original's TextEdit, InsertText, InsertTextFormat and Span, which refer to the text of the completion request. Its AdditionalTextEdits' ranges refer to the text of the Pending's Version. When the server does not resolve items, a copy of the item comes back, and the Pending's Version is that of the completion request. it is not used after the call returns.
 
+<a name="Document.ResolveInlayHint"></a>
+### func (\*Document) [ResolveInlayHint](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/inlay.go#L167>)
+
+```go
+func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint]
+```
+
+ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such as its tooltip, the places of its parts or its edits. When the server does not resolve hints, a copy of h comes back. A hint is resolved for the text it was made for: when the document changed since, or h is from another Document, the answer is ErrContentModified, so ask for the hints again. h is not used after the call returns.
+
+Experimental: new in 0.6.
+
 <a name="Document.Saved"></a>
-### func (\*Document) Saved
+### func (\*Document) [Saved](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L174>)
 
 ```go
 func (d *Document) Saved(includeText bool)
@@ -848,7 +1017,7 @@ func (d *Document) Saved(includeText bool)
 Saved sends didSave, if the server wants it, after the document was saved. The text goes with it when the server asked for it or includeText is true.
 
 <a name="Document.SemanticTokens"></a>
-### func (\*Document) SemanticTokens
+### func (\*Document) [SemanticTokens](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/semtok.go#L58>)
 
 ```go
 func (d *Document) SemanticTokens() *Pending[*SemanticTokens]
@@ -859,7 +1028,7 @@ SemanticTokens asks for the semantic tokens of the whole document (textDocument/
 Experimental: new in 0.4.
 
 <a name="Document.SemanticTokensDelta"></a>
-### func (\*Document) SemanticTokensDelta
+### func (\*Document) [SemanticTokensDelta](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/semtok.go#L73>)
 
 ```go
 func (d *Document) SemanticTokensDelta(prev *SemanticTokens) *Pending[*SemanticTokens]
@@ -870,7 +1039,7 @@ SemanticTokensDelta asks as SemanticTokens does, but gets only what changed sinc
 Experimental: new in 0.4.
 
 <a name="Document.SemanticTokensRange"></a>
-### func (\*Document) SemanticTokensRange
+### func (\*Document) [SemanticTokensRange](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/semtok.go#L97>)
 
 ```go
 func (d *Document) SemanticTokensRange(start, end int) *Pending[*SemanticTokens]
@@ -881,7 +1050,7 @@ SemanticTokensRange asks for the semantic tokens from byte offset start to end (
 Experimental: new in 0.4.
 
 <a name="Document.ServerVersion"></a>
-### func (\*Document) ServerVersion
+### func (\*Document) [ServerVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/apply.go#L53>)
 
 ```go
 func (d *Document) ServerVersion() int32
@@ -890,7 +1059,7 @@ func (d *Document) ServerVersion() int32
 ServerVersion returns the version of the text last sent to the server. An edit the server sends on its own (workspace/applyEdit) without a version refers to the text the server has: this version, unless the server made the edit before the latest changes reached it.
 
 <a name="Document.SignatureHelp"></a>
-### func (\*Document) SignatureHelp
+### func (\*Document) [SignatureHelp](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L166>)
 
 ```go
 func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*SignatureHelp]
@@ -898,8 +1067,19 @@ func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*Sig
 
 SignatureHelp asks for the signature of the call around byte offset off (textDocument/signatureHelp). A nil answer means none.
 
+<a name="Document.Symbols"></a>
+### func (\*Document) [Symbols](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L93>)
+
+```go
+func (d *Document) Symbols() *Pending[[]DocumentSymbol]
+```
+
+Symbols asks for the symbols the document declares (textDocument/documentSymbol). More than Options.MaxItems, children included, fail with ErrTooLarge. A server that gives a tree does not promise an order.
+
+Experimental: new in 0.6.
+
 <a name="Document.TypeDefinition"></a>
-### func (\*Document) TypeDefinition
+### func (\*Document) [TypeDefinition](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/features_read.go#L199>)
 
 ```go
 func (d *Document) TypeDefinition(off int) *Pending[[]Location]
@@ -908,7 +1088,7 @@ func (d *Document) TypeDefinition(off int) *Pending[[]Location]
 TypeDefinition asks where the type of the symbol at off is defined.
 
 <a name="Document.URI"></a>
-### func (\*Document) URI
+### func (\*Document) [URI](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L143>)
 
 ```go
 func (d *Document) URI() URI
@@ -917,7 +1097,7 @@ func (d *Document) URI() URI
 URI returns the document's URI.
 
 <a name="Document.Version"></a>
-### func (\*Document) Version
+### func (\*Document) [Version](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L146>)
 
 ```go
 func (d *Document) Version() int32
@@ -926,7 +1106,7 @@ func (d *Document) Version() int32
 Version returns the version of the buffer's current text.
 
 <a name="DocumentOptions"></a>
-## type DocumentOptions
+## type [DocumentOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L18-L44>)
 
 DocumentOptions configures a Document. The zero value (or nil) is valid.
 
@@ -948,11 +1128,48 @@ type DocumentOptions struct {
     //
     // Experimental: new in 0.4.
     OnSemanticTokensRefresh func()
+    // OnDiagnosticsRefresh, OnInlayHintsRefresh, OnCodeLensRefresh and
+    // OnFoldingRangesRefresh run like OnSemanticTokensRefresh, when the
+    // server says that what PullDiagnostics, InlayHints, CodeLenses or
+    // FoldingRanges gave may be out of date.
+    //
+    // Experimental: new in 0.6.
+    OnDiagnosticsRefresh, OnInlayHintsRefresh func()
+    // Experimental: new in 0.6.
+    OnCodeLensRefresh, OnFoldingRangesRefresh func()
+}
+```
+
+<a name="DocumentSymbol"></a>
+## type [DocumentSymbol](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L54-L71>)
+
+DocumentSymbol is a name that a document declares, such as a function or a type, for an outline or a jump list.
+
+Experimental: new in 0.6.
+
+```go
+type DocumentSymbol struct {
+    Name string
+    // Detail says more, such as a signature.
+    Detail     string
+    Kind       SymbolKind
+    Deprecated bool
+    // Container names what the symbol is in, from servers that give a
+    // flat list; it is empty when they give a tree (Children).
+    Container string
+    // Range is the whole declaration and SelectionRange the part to put
+    // the caret on, usually the name; a server with a flat list gives
+    // one range, which is both. Span and SelectionSpan are the same as
+    // byte offsets in the text of the Pending's Version.
+    Range, SelectionRange Range
+    Span, SelectionSpan   Span
+    // Children are the symbols declared inside, such as a type's fields.
+    Children []DocumentSymbol
 }
 ```
 
 <a name="ExitError"></a>
-## type ExitError
+## type [ExitError](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/errors.go#L42-L48>)
 
 ExitError is the client's error when the server process ended on its own, before Shutdown or Close.
 
@@ -967,7 +1184,7 @@ type ExitError struct {
 ```
 
 <a name="ExitError.Error"></a>
-### func (\*ExitError) Error
+### func (\*ExitError) [Error](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/errors.go#L50>)
 
 ```go
 func (e *ExitError) Error() string
@@ -975,8 +1192,33 @@ func (e *ExitError) Error() string
 
 
 
+<a name="FoldingRange"></a>
+## type [FoldingRange](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/folding.go#L22-L36>)
+
+FoldingRange is a part of a document that can be folded away.
+
+Experimental: new in 0.6.
+
+```go
+type FoldingRange struct {
+    // StartLine and EndLine are the first and last line of the part,
+    // counted from zero. An editor that folds whole lines keeps
+    // StartLine in view and hides those after it, through EndLine.
+    StartLine, EndLine uint32
+    // Kind is FoldComment, FoldImports, FoldRegion, another word of the
+    // server's, or empty.
+    Kind string
+    // CollapsedText, if not empty, is what to show for the folded part.
+    CollapsedText string
+    // Span is the part to the character, as byte offsets in the text of
+    // the Pending's Version. Where the server named no character, it
+    // starts at the end of StartLine and ends at the end of EndLine.
+    Span Span
+}
+```
+
 <a name="FormattingOptions"></a>
-## type FormattingOptions
+## type [FormattingOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L9-L15>)
 
 FormattingOptions says how to format.
 
@@ -991,7 +1233,7 @@ type FormattingOptions struct {
 ```
 
 <a name="Hover"></a>
-## type Hover
+## type [Hover](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L248-L255>)
 
 Hover is hover text for a place in a document.
 
@@ -1007,7 +1249,7 @@ type Hover struct {
 ```
 
 <a name="InitError"></a>
-## type InitError
+## type [InitError](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/errors.go#L56-L61>)
 
 InitError is returned by Start and NewClient when the server refused initialize or answered it with something the client cannot use.
 
@@ -1021,7 +1263,7 @@ type InitError struct {
 ```
 
 <a name="InitError.Error"></a>
-### func (\*InitError) Error
+### func (\*InitError) [Error](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/errors.go#L63>)
 
 ```go
 func (e *InitError) Error() string
@@ -1030,7 +1272,7 @@ func (e *InitError) Error() string
 
 
 <a name="InitError.Unwrap"></a>
-### func (\*InitError) Unwrap
+### func (\*InitError) [Unwrap](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/errors.go#L66>)
 
 ```go
 func (e *InitError) Unwrap() error
@@ -1038,8 +1280,79 @@ func (e *InitError) Unwrap() error
 
 Unwrap returns Err.
 
+<a name="InlayHint"></a>
+## type [InlayHint](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/inlay.go#L30-L51>)
+
+InlayHint is a short text that a server wants shown inside the code, such as a parameter's name before an argument. It is not part of the document.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHint struct {
+    // Position is where the hint goes, and Offset the same as a byte
+    // offset in the text of the version the hints were asked for.
+    Position Position
+    Offset   int
+    // Label is the text to show, the Parts joined when there are any.
+    Label string
+    // Parts is the label in pieces that have their own tooltips, places
+    // or commands; nil when the server sent one string.
+    Parts []InlayHintPart
+    Kind  InlayHintKind
+    // TextEdits, when accepting the hint writes it into the code, do
+    // that: pass them to Document.Apply with the Pending's Version.
+    TextEdits []TextEdit
+    Tooltip   *MarkupContent
+    // PaddingLeft and PaddingRight ask for a space before and after.
+    PaddingLeft, PaddingRight bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="InlayHintKind"></a>
+## type [InlayHintKind](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/inlay.go#L15>)
+
+InlayHintKind says what an inlay hint shows. Zero means the server gave no kind.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHintKind int
+```
+
+<a name="HintType"></a>Inlay hint kinds.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    HintType      InlayHintKind = 1 // a type, such as of a new variable
+    HintParameter InlayHintKind = 2 // a parameter's name before an argument
+)
+```
+
+<a name="InlayHintPart"></a>
+## type [InlayHintPart](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/inlay.go#L56-L65>)
+
+InlayHintPart is one piece of an inlay hint's label.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHintPart struct {
+    Value   string         `json:"value"`
+    Tooltip *MarkupContent `json:"tooltip,omitempty"`
+    // Location, if not nil, is the code the piece names, such as the
+    // declaration of a type.
+    Location *Location `json:"location,omitempty"`
+    // Command, if not nil, is run with Client.ExecuteCommand when the
+    // piece is clicked.
+    Command *Command `json:"command,omitempty"`
+}
+```
+
 <a name="Location"></a>
-## type Location
+## type [Location](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L30-L37>)
 
 Location is a range in a document, such as a definition.
 
@@ -1055,7 +1368,7 @@ type Location struct {
 ```
 
 <a name="MarkupContent"></a>
-## type MarkupContent
+## type [MarkupContent](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L14-L17>)
 
 MarkupContent is text for a person: Kind is "markdown" or "plaintext". Older forms (MarkedString and lists of them) are converted to markdown.
 
@@ -1067,7 +1380,7 @@ type MarkupContent struct {
 ```
 
 <a name="MarkupContent.UnmarshalJSON"></a>
-### func (\*MarkupContent) UnmarshalJSON
+### func (\*MarkupContent) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L21>)
 
 ```go
 func (m *MarkupContent) UnmarshalJSON(b []byte) error
@@ -1076,7 +1389,7 @@ func (m *MarkupContent) UnmarshalJSON(b []byte) error
 UnmarshalJSON accepts MarkupContent, a string, a MarkedString (\{language, value\}) or a list of those.
 
 <a name="Message"></a>
-## type Message
+## type [Message](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L158-L164>)
 
 Message is a window/logMessage or window/showMessage from the server.
 
@@ -1091,7 +1404,7 @@ type Message struct {
 ```
 
 <a name="MessageType"></a>
-## type MessageType
+## type [MessageType](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L146>)
 
 MessageType is the kind of a window message.
 
@@ -1112,7 +1425,7 @@ const (
 ```
 
 <a name="Options"></a>
-## type Options
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/client.go#L32-L113>)
 
 Options configures a Client. The zero value (or nil) is valid.
 
@@ -1130,6 +1443,17 @@ type Options struct {
     InitializationOptions any
     // Locale is a BCP 47 tag such as "en-US"; empty sends none.
     Locale string
+
+    // PullDiagnostics tells the server that the program asks for
+    // diagnostics itself, with Document.PullDiagnostics. A server may
+    // then send none on its own (OnDiagnostics), so set it only when the
+    // program does ask: after opening a document, after changes, and
+    // when DocumentOptions.OnDiagnosticsRefresh says. Some servers want
+    // a setting as well: gopls needs InitializationOptions with
+    // "pullDiagnostics": true.
+    //
+    // Experimental: new in 0.6.
+    PullDiagnostics bool
 
     // Settings answers workspace/configuration for one item: the
     // settings of section (empty for all) for the document or folder
@@ -1166,10 +1490,10 @@ type Options struct {
     // jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
     // be turned off.
     MaxMessageSize int
-    // MaxItems bounds the completion items, locations, diagnostics and
-    // edits of one answer; past it the answer fails with ErrTooLarge
-    // (diagnostics are cut instead). Zero or negative means
-    // DefaultMaxItems.
+    // MaxItems bounds the completion items, locations, diagnostics,
+    // edits, inlay hints, folding ranges, code lenses and symbols of one
+    // answer; past it the answer fails with ErrTooLarge (diagnostics are
+    // cut instead). Zero or negative means DefaultMaxItems.
     MaxItems int
     // MaxSemanticTokens bounds the semantic tokens of one document or
     // answer; past it the answer fails with ErrTooLarge. Zero or negative
@@ -1187,7 +1511,7 @@ type Options struct {
 ```
 
 <a name="ParameterInformation"></a>
-## type ParameterInformation
+## type [ParameterInformation](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L315-L322>)
 
 ParameterInformation is one parameter of a signature.
 
@@ -1203,7 +1527,7 @@ type ParameterInformation struct {
 ```
 
 <a name="ParameterInformation.MarshalJSON"></a>
-### func (ParameterInformation) MarshalJSON
+### func (ParameterInformation) [MarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L344>)
 
 ```go
 func (p ParameterInformation) MarshalJSON() ([]byte, error)
@@ -1212,7 +1536,7 @@ func (p ParameterInformation) MarshalJSON() ([]byte, error)
 MarshalJSON sends the parameter with a string label.
 
 <a name="ParameterInformation.UnmarshalJSON"></a>
-### func (\*ParameterInformation) UnmarshalJSON
+### func (\*ParameterInformation) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L326>)
 
 ```go
 func (p *ParameterInformation) UnmarshalJSON(b []byte) error
@@ -1221,7 +1545,7 @@ func (p *ParameterInformation) UnmarshalJSON(b []byte) error
 UnmarshalJSON accepts a string label or UTF\-16 offsets into the signature's label.
 
 <a name="Pending"></a>
-## type Pending
+## type [Pending](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L222-L229>)
 
 Pending is a request a Document made, queued in order after the document's earlier changes. Its methods are safe for concurrent use.
 
@@ -1232,7 +1556,7 @@ type Pending[T any] struct {
 ```
 
 <a name="Pending[T].Cancel"></a>
-### func (\*Pending[T]) Cancel
+### func (\*Pending[T]) [Cancel](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L269>)
 
 ```go
 func (p *Pending[T]) Cancel()
@@ -1241,7 +1565,7 @@ func (p *Pending[T]) Cancel()
 Cancel cancels the request; Wait then returns an error wrapping ErrCancelled, unless the answer came first.
 
 <a name="Pending[T].Done"></a>
-### func (\*Pending[T]) Done
+### func (\*Pending[T]) [Done](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L265>)
 
 ```go
 func (p *Pending[T]) Done() <-chan struct{}
@@ -1250,7 +1574,7 @@ func (p *Pending[T]) Done() <-chan struct{}
 Done returns a channel that is closed when Wait would not block.
 
 <a name="Pending[T].Version"></a>
-### func (\*Pending[T]) Version
+### func (\*Pending[T]) [Version](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L281>)
 
 ```go
 func (p *Pending[T]) Version() int32
@@ -1259,7 +1583,7 @@ func (p *Pending[T]) Version() int32
 Version returns the document version whose text the answer's Spans refer to. It is the version the request was made at, unless the server had already been sent a newer text when the request went out (the client sends whole texts to a server that falls behind or wants them): then the request's offsets were moved to that text, as a buffer.Mark with bias After moves, and Version is the newer version. Read it once Done is closed.
 
 <a name="Pending[T].Wait"></a>
-### func (\*Pending[T]) Wait
+### func (\*Pending[T]) [Wait](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/document.go#L254>)
 
 ```go
 func (p *Pending[T]) Wait(ctx context.Context) (T, error)
@@ -1268,7 +1592,7 @@ func (p *Pending[T]) Wait(ctx context.Context) (T, error)
 Wait waits for the answer. When ctx ends first it cancels the request (\$/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
 
 <a name="Position"></a>
-## type Position
+## type [Position](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L11-L14>)
 
 Position is a place in a document as LSP counts it: a zero\-based line and a zero\-based offset in UTF\-16 code units within the line.
 
@@ -1280,7 +1604,7 @@ type Position struct {
 ```
 
 <a name="PrepareRename"></a>
-## type PrepareRename
+## type [PrepareRename](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L19-L30>)
 
 PrepareRename is the answer to a prepare\-rename request: the text a rename at that place would change.
 
@@ -1300,7 +1624,7 @@ type PrepareRename struct {
 ```
 
 <a name="PrepareRename.UnmarshalJSON"></a>
-### func (\*PrepareRename) UnmarshalJSON
+### func (\*PrepareRename) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_edit.go#L34>)
 
 ```go
 func (p *PrepareRename) UnmarshalJSON(b []byte) error
@@ -1309,7 +1633,7 @@ func (p *PrepareRename) UnmarshalJSON(b []byte) error
 UnmarshalJSON accepts a Range, \{range, placeholder\} or \{defaultBehavior\}.
 
 <a name="Progress"></a>
-## type Progress
+## type [Progress](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L167-L176>)
 
 Progress is one work\-done progress report (\$/progress).
 
@@ -1327,7 +1651,7 @@ type Progress struct {
 ```
 
 <a name="Range"></a>
-## type Range
+## type [Range](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L17-L20>)
 
 Range is the text between two positions, End not included.
 
@@ -1339,7 +1663,7 @@ type Range struct {
 ```
 
 <a name="SemanticToken"></a>
-## type SemanticToken
+## type [SemanticToken](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/semtok.go#L18-L28>)
 
 SemanticToken is one piece of a document that the server gave a meaning: a name, usually. It never holds a line break.
 
@@ -1360,7 +1684,7 @@ type SemanticToken struct {
 ```
 
 <a name="SemanticTokens"></a>
-## type SemanticTokens
+## type [SemanticTokens](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/semtok.go#L35-L42>)
 
 SemanticTokens is an answer to Document.SemanticTokens, SemanticTokensDelta or SemanticTokensRange. Keep it to ask for the next one with SemanticTokensDelta.
 
@@ -1375,7 +1699,7 @@ type SemanticTokens struct {
 ```
 
 <a name="ServerCapabilities"></a>
-## type ServerCapabilities
+## type [ServerCapabilities](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/capabilities.go#L20-L84>)
 
 ServerCapabilities is the part of the server's initialize answer the client uses. Raw holds the whole capabilities object for the rest.
 
@@ -1427,12 +1751,27 @@ type ServerCapabilities struct {
     // Experimental: new in 0.4.
     SemanticTokenTypes, SemanticTokenModifiers []string
 
+    // PullDiagnostics says the server answers Document.PullDiagnostics,
+    // InlayHint that it answers Document.InlayHints, FoldingRange
+    // Document.FoldingRanges, CodeLens Document.CodeLenses,
+    // DocumentSymbol Document.Symbols and WorkspaceSymbol
+    // Client.WorkspaceSymbols. InlayHintResolve, CodeLensResolve and
+    // WorkspaceSymbolResolve say it fills in the rest of one when asked.
+    //
+    // Experimental: new in 0.6.
+    PullDiagnostics, InlayHint, InlayHintResolve bool
+    // Experimental: new in 0.6.
+    FoldingRange, CodeLens, CodeLensResolve bool
+    // Experimental: new in 0.6.
+    DocumentSymbol, WorkspaceSymbol, WorkspaceSymbolResolve bool
+
     Raw json.RawMessage
+    // contains filtered or unexported fields
 }
 ```
 
 <a name="ServerConfig"></a>
-## type ServerConfig
+## type [ServerConfig](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/server.go#L23-L41>)
 
 ServerConfig says how to run a language server and for which files. The package ships no list of servers: which one a program offers for a language is the program's choice. A program that supports several keeps a []ServerConfig (radui's lspedit.Servers runs one from such a table).
 
@@ -1461,7 +1800,7 @@ type ServerConfig struct {
 ```
 
 <a name="ServerConfig.Find"></a>
-### func (\*ServerConfig) Find
+### func (\*ServerConfig) [Find](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/server.go#L66>)
 
 ```go
 func (s *ServerConfig) Find(ctx context.Context) (string, error)
@@ -1472,7 +1811,7 @@ Find returns the path of the server's program. It looks on the PATH of the user'
 It may start the user's shell, which takes a while: do not call it on a UI goroutine.
 
 <a name="ServerConfig.LanguageID"></a>
-### func (\*ServerConfig) LanguageID
+### func (\*ServerConfig) [LanguageID](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/server.go#L46>)
 
 ```go
 func (s *ServerConfig) LanguageID(path string) (string, bool)
@@ -1481,7 +1820,7 @@ func (s *ServerConfig) LanguageID(path string) (string, bool)
 LanguageID returns the language ID of the file at path, and whether the server takes it: the whole file name is looked up first, then the extension in lower case.
 
 <a name="ServerConfig.Start"></a>
-### func (\*ServerConfig) Start
+### func (\*ServerConfig) [Start](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/server.go#L109>)
 
 ```go
 func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
@@ -1492,7 +1831,7 @@ Start finds the server's program and runs it for the project in the folder root,
 A language server runs code that the project chooses (build scripts, plugins, a project's own compiler), so start one only for folders the user trusts.
 
 <a name="ServerInfo"></a>
-## type ServerInfo
+## type [ServerInfo](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L140-L143>)
 
 ServerInfo is the server's name and version from initialize.
 
@@ -1504,7 +1843,7 @@ type ServerInfo struct {
 ```
 
 <a name="SignatureHelp"></a>
-## type SignatureHelp
+## type [SignatureHelp](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L277-L281>)
 
 SignatureHelp is the signatures of the call around a place.
 
@@ -1517,7 +1856,7 @@ type SignatureHelp struct {
 ```
 
 <a name="SignatureHelpContext"></a>
-## type SignatureHelpContext
+## type [SignatureHelpContext](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L268-L274>)
 
 SignatureHelpContext says why signature help was asked for.
 
@@ -1532,7 +1871,7 @@ type SignatureHelpContext struct {
 ```
 
 <a name="SignatureHelpTriggerKind"></a>
-## type SignatureHelpTriggerKind
+## type [SignatureHelpTriggerKind](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L258>)
 
 SignatureHelpTriggerKind says why signature help was asked for.
 
@@ -1551,7 +1890,7 @@ const (
 ```
 
 <a name="SignatureInformation"></a>
-## type SignatureInformation
+## type [SignatureInformation](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L284-L290>)
 
 SignatureInformation is one signature.
 
@@ -1566,7 +1905,7 @@ type SignatureInformation struct {
 ```
 
 <a name="SignatureInformation.UnmarshalJSON"></a>
-### func (\*SignatureInformation) UnmarshalJSON
+### func (\*SignatureInformation) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/types_read.go#L294>)
 
 ```go
 func (s *SignatureInformation) UnmarshalJSON(b []byte) error
@@ -1575,7 +1914,7 @@ func (s *SignatureInformation) UnmarshalJSON(b []byte) error
 UnmarshalJSON fills ActiveParameter (\-1 when absent) and the parameters' byte offsets into Label.
 
 <a name="Span"></a>
-## type Span
+## type [Span](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L25-L27>)
 
 Span is a range of an open document as byte offsets [Start, End) in the text of one document version (the Pending's Version, or the version given with diagnostics).
 
@@ -1585,8 +1924,54 @@ type Span struct {
 }
 ```
 
+<a name="SymbolKind"></a>
+## type [SymbolKind](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L16>)
+
+SymbolKind says what a symbol is.
+
+Experimental: new in 0.6.
+
+```go
+type SymbolKind int
+```
+
+<a name="SymbolFile"></a>Symbol kinds. A server may send others.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    SymbolFile SymbolKind = iota + 1
+    SymbolModule
+    SymbolNamespace
+    SymbolPackage
+    SymbolClass
+    SymbolMethod
+    SymbolProperty
+    SymbolField
+    SymbolConstructor
+    SymbolEnum
+    SymbolInterface
+    SymbolFunction
+    SymbolVariable
+    SymbolConstant
+    SymbolString
+    SymbolNumber
+    SymbolBoolean
+    SymbolArray
+    SymbolObject
+    SymbolKey
+    SymbolNull
+    SymbolEnumMember
+    SymbolStruct
+    SymbolEvent
+    SymbolOperator
+    SymbolTypeParameter
+)
+```
+
 <a name="TextDocumentSyncKind"></a>
-## type TextDocumentSyncKind
+## type [TextDocumentSyncKind](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/capabilities.go#L9>)
 
 TextDocumentSyncKind is how the server wants document changes sent.
 
@@ -1605,7 +1990,7 @@ const (
 ```
 
 <a name="TextEdit"></a>
-## type TextEdit
+## type [TextEdit](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L40-L43>)
 
 TextEdit replaces the text of Range with NewText.
 
@@ -1617,7 +2002,7 @@ type TextEdit struct {
 ```
 
 <a name="URI"></a>
-## type URI
+## type [URI](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/uri.go#L15>)
 
 URI is a document URI as LSP sends it, such as "file:///home/me/src/main.go". Compare URIs from the server with ones the program made only after Normalize: servers differ in how they percent\-encode and write Windows drive letters.
 
@@ -1626,7 +2011,7 @@ type URI string
 ```
 
 <a name="FileURI"></a>
-### func FileURI
+### func [FileURI](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/uri.go#L20>)
 
 ```go
 func FileURI(path string) URI
@@ -1635,7 +2020,7 @@ func FileURI(path string) URI
 FileURI returns the file: URI of path, made absolute first. On Windows a drive path C:\\a b\\x.go becomes file:///C:/a%20b/x.go and a UNC path \\\\server\\share\\x.go becomes file://server/share/x.go.
 
 <a name="URI.Normalize"></a>
-### func (URI) Normalize
+### func (URI) [Normalize](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/uri.go#L86>)
 
 ```go
 func (u URI) Normalize() URI
@@ -1644,7 +2029,7 @@ func (u URI) Normalize() URI
 Normalize returns u in one canonical form, so that two URIs for the same file compare equal: a file: URI is decoded and encoded again the way FileURI does (so "file:///c%3A/x" and "file:///C:/x" agree); other URIs are returned as they are.
 
 <a name="URI.Path"></a>
-### func (URI) Path
+### func (URI) [Path](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/uri.go#L52>)
 
 ```go
 func (u URI) Path() (string, error)
@@ -1653,7 +2038,7 @@ func (u URI) Path() (string, error)
 Path returns the local file path of a file: URI. Other schemes give an error wrapping ErrUnsupported.
 
 <a name="WorkspaceEdit"></a>
-## type WorkspaceEdit
+## type [WorkspaceEdit](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L59-L64>)
 
 WorkspaceEdit is a set of edits to several documents. Changes maps a document to its edits; the client folds the protocol's documentChanges form into it, keeping the version a server gave in Versions. Resource operations (create, rename, delete files) are not supported: a workspace edit holding one fails to decode with an error that matches ErrUnsupported (but not errors.ErrUnsupported, which encoding/json replaces since Go 1.27).
 
@@ -1667,7 +2052,7 @@ type WorkspaceEdit struct {
 ```
 
 <a name="WorkspaceEdit.MarshalJSON"></a>
-### func (WorkspaceEdit) MarshalJSON
+### func (WorkspaceEdit) [MarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L127>)
 
 ```go
 func (w WorkspaceEdit) MarshalJSON() ([]byte, error)
@@ -1676,7 +2061,7 @@ func (w WorkspaceEdit) MarshalJSON() ([]byte, error)
 MarshalJSON encodes the changes form.
 
 <a name="WorkspaceEdit.UnmarshalJSON"></a>
-### func (\*WorkspaceEdit) UnmarshalJSON
+### func (\*WorkspaceEdit) [UnmarshalJSON](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L78>)
 
 ```go
 func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error
@@ -1685,7 +2070,7 @@ func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error
 UnmarshalJSON decodes both the changes and the documentChanges form.
 
 <a name="WorkspaceFolder"></a>
-## type WorkspaceFolder
+## type [WorkspaceFolder](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/protocol_base.go#L134-L137>)
 
 WorkspaceFolder is one root folder of the workspace.
 
@@ -1693,6 +2078,32 @@ WorkspaceFolder is one root folder of the workspace.
 type WorkspaceFolder struct {
     URI  URI    `json:"uri"`
     Name string `json:"name"`
+}
+```
+
+<a name="WorkspaceSymbol"></a>
+## type [WorkspaceSymbol](<https://git.radon.win/radon/radgo/blob/main/radlib/net/lsp/symbols.go#L176-L192>)
+
+WorkspaceSymbol is a symbol found anywhere in the workspace.
+
+Experimental: new in 0.6.
+
+```go
+type WorkspaceSymbol struct {
+    Name       string
+    Kind       SymbolKind
+    Deprecated bool
+    // Container names what the symbol is in, such as its type or
+    // package; it may be empty.
+    Container string
+    // Location is where it is declared. Its Span is not set. HasRange is
+    // false when the server has named only the file so far:
+    // ResolveWorkspaceSymbol then asks for the Range.
+    Location Location
+    HasRange bool
+    // Data is the server's own.
+    Data json.RawMessage
+    // contains filtered or unexported fields
 }
 ```
 

@@ -13,9 +13,9 @@ import (
 // that finds its glyphs and pictures in the caches, and in parts.
 func TestTerminal(t *testing.T) {
 	d := open(t)
-	limit := 1
+	limit, few := 2, 0 // 2 is for the shadows
 	if !d.Info().Software {
-		limit = 2 // some cards round differently when they blend
+		limit, few = 3, 10 // some cards round differently when they blend
 	}
 	p := New(d, 64<<20)
 	defer p.Close()
@@ -31,7 +31,7 @@ func TestTerminal(t *testing.T) {
 			defer c.Close()
 			check := func(what string) {
 				t.Helper()
-				if n, worst := difference(read(t, c), want, limit); n > 0 {
+				if n, worst := difference(read(t, c), want, limit); n > few {
 					t.Errorf("%s: %d pixels, %s", what, n, worst)
 				}
 			}

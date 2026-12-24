@@ -1387,16 +1387,18 @@ func (c *CodeEditor) sync(reveal bool) {
 		return
 	}
 	lh, pad := c.lineH(), c.pad()
-	if reveal && c.root != nil { // OnScroll may have removed it
+	var ln int
+	var x float64
+	if reveal {
 		p := c.caret.Offset()
-		ln := c.buf.LineOf(p)
-		x := c.caretX(ln, p) // lays the line out, so its width is known
-		c.scrollRange()
+		ln = c.buf.LineOf(p)
+		x = c.caretX(ln, p) // lays the line out, so its width is known
+	}
+	c.scrollRange()
+	if reveal && c.root != nil { // OnScroll may have removed it
 		m := 2 * c.cellW()
 		up := c.lensAbove(ln) // its lenses come into view with it
 		c.s.reveal(gfx.Rect{X: x - m, Y: c.lineTop(ln) - up, W: 2*m + c.textLeft() + barWide, H: up + lh + 2*pad + barWide})
-	} else {
-		c.scrollRange()
 	}
 	c.Invalidate()
 	c.selMoved()

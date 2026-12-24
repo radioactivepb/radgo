@@ -195,6 +195,7 @@ func TestViewKeypad(t *testing.T) {
 		{"\x1b=", "\x1b>", window.KeyKP5, "5", "\x1bOu"},
 		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "\x1bOk"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP5, "5", "5"},
+		{"\x1b[>1u", "\x1b[<u", window.KeyKPDecimal, ",", ","},         // the layout's, not "."
 		{"\x1b[>2u", "\x1b[<u", window.KeyKP5, "5", "5\x1b[53;129:3u"}, // and its release
 		{"\x1b[>8u", "\x1b[<u", window.KeyKP5, "5", "\x1b[57404;129u"},
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPAdd, "+", "\x1b[57413;129;43u"},

@@ -127,7 +127,6 @@ func (cw *cocoaWindow) presentRender(damage []gfx.Rect) {
 	if staleRender(cw) || !endRender(cw, damage, cw.w.scale, nil) {
 		return
 	}
-	cw.gpu.fresh = false
 	cw.presents++
 	// The CPU renderer's surfaces aren't needed any more.
 	for _, s := range cw.surfaces {

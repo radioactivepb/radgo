@@ -11,8 +11,8 @@
 // # Where it works
 //
 // On Windows, with a card for Direct3D 11 (feature level 11.0, which cards
-// have had since about 2010). On Linux with Wayland, on 64-bit x86 and Arm,
-// with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong,
+// have had since about 2010). On Macs with Apple silicon. On Linux with
+// Wayland, on 64-bit x86 and Arm, with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong,
 // windows are drawn by the CPU renderer as without this package, so an app
 // needs no fallback of its own. It draws menus and other popups on Windows
 // too. [window.Window.RendererInfo] says which one draws and why. Setting
@@ -34,7 +34,8 @@
 // On Windows the package calls Direct3D, a part of the system, inside the
 // app. If the driver stops or is updated, the window goes on with the CPU
 // renderer. A driver that crashes the process takes the app along, as it
-// does with every app that draws with the card.
+// does with every app that draws with the card. On a Mac it is the same with
+// Metal.
 //
 // On Linux the system's Vulkan driver is written in C and runs in a process of
 // its own, a helper of a few hundred bytes of machine code that the app
@@ -52,7 +53,7 @@
 //
 // # Status
 //
-// Experimental: new in 0.5, on Windows in 0.6.
+// Experimental: new in 0.5, on Windows and macOS in 0.6.
 package gpu
 
 import (

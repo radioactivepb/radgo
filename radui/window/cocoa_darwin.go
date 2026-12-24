@@ -1366,7 +1366,7 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	s.Unlock()
 	cw.cur, cw.curView = nil, nil
 	cw.showContents(s.Ref, s == cw.shown)
-	cw.shown, cw.gpu.fresh = s, false
+	cw.shown = s
 	if cw.frames == nil {
 		cw.frames = map[*darwin.Surface]uint64{}
 	}

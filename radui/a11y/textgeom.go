@@ -78,7 +78,28 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 		s = len(nv) - nc
 		del, ins = ov[p:len(ov)-s], nv[p:nc]
 	}
+	// Output written over a row that happens to start the same is told of
+	// from the row's start: "2987" over "24", or the prompt that clear
+	// leaves where another was. A change above the caret is not read.
+	if len(nv)-s >= nc && strings.Trim(del, " \n") != "" && rowsAbove(ov, oc) != rowsAbove(nv, nc) {
+		p = strings.LastIndexByte(ov[:p], '\n') + 1
+		del, ins = ov[p:len(ov)-s], nv[p:len(nv)-s]
+	}
 	return utf8.RuneCountInString(ov[:p]), del, ins
+}
+
+// cutAtCaret splits the text that a terminal inserted at character at
+// behind the caret, a character offset, when only empty rows follow:
+// Orca wants the caret at the end of what it reads.
+func cutAtCaret(ins string, at, caret int) (first, rest string) {
+	if caret <= at {
+		return ins, ""
+	}
+	i := bytesAt(ins, caret-at)
+	if strings.Trim(ins[i:], " \n") != "" {
+		return ins, ""
+	}
+	return ins[:i], ins[i:]
 }
 
 // isOutput reports whether a terminal's change from o to n is output, as
@@ -86,11 +107,12 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 // some or by scrolling. Typing changes the caret's row, and may change
 // rows below it, such as the ruler of an editor.
 func isOutput(o, n *Text) bool {
-	above := func(t *Text) string {
-		return t.Value[:strings.LastIndexByte(t.Value[:charStart(t.Value, t.Caret)], '\n')+1]
-	}
-	return o.Value != n.Value && above(o) != above(n)
+	return o.Value != n.Value &&
+		rowsAbove(o.Value, charStart(o.Value, o.Caret)) != rowsAbove(n.Value, charStart(n.Value, n.Caret))
 }
+
+// rowsAbove returns the rows of s above the one with byte c.
+func rowsAbove(s string, c int) string { return s[:strings.LastIndexByte(s[:c], '\n')+1] }
 
 // losesOutput reports whether text that is in cur but not in told, the
 // text last told of, is scrolled or wiped away when cur becomes next.

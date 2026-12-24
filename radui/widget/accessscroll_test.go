@@ -437,7 +437,7 @@ func TestAccessCellsIncremental(t *testing.T) {
 func TestAccessCellsFromAdapter(t *testing.T) {
 	want := false
 	old := a11ycells.Want
-	a11ycells.Want = func(any) bool { return want }
+	a11ycells.Want = func(any) (bool, bool) { return want, false }
 	t.Cleanup(func() { a11ycells.Want = old })
 	ad := &lastTreeAdapter{fakeAdapter: fakeAdapter{active: true}}
 	useAdapter(t, func(context.Context, *a11y.Options) (accessAdapter, error) { return ad, nil })

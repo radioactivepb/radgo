@@ -102,7 +102,7 @@ func (b *wlBackend) dropRenderer(r Renderer) {
 // startRender changes ww to its Renderer if that is ready.
 func (ww *wlWindow) startRender() bool {
 	g := &ww.gpu
-	decorated := ww.csd && ww.popup == nil
+	decorated := ww.ownFrame() && ww.popup == nil
 	if g.r != nil {
 		if g.decorated == decorated {
 			return true
@@ -264,7 +264,7 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	}
 	bw, bh := size.X, size.Y
 	var border *gfx.Surface
-	if ww.csd && ww.popup == nil {
+	if ww.ownFrame() && ww.popup == nil {
 		if k := ww.decoState(); g.border == nil || g.border.W != bw || g.border.H != bh || g.deco != k {
 			if g.border == nil || g.border.W != bw || g.border.H != bh {
 				g.border = gfx.NewSurface(bw, bh)

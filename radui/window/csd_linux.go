@@ -52,14 +52,14 @@ const (
 )
 
 func (ww *wlWindow) marginW() int {
-	if !ww.csd || ww.maximized || ww.fullscreen || ww.tiled {
+	if !ww.ownFrame() || ww.maximized || ww.fullscreen || ww.tiled {
 		return 0
 	}
 	return decoMargin
 }
 
 func (ww *wlWindow) titleH() int {
-	if !ww.csd || ww.fullscreen || ww.w.customTitle {
+	if !ww.ownFrame() || ww.fullscreen || ww.w.customTitle {
 		return 0
 	}
 	return decoTitle
@@ -143,7 +143,7 @@ func (ww *wlWindow) pointerMoved() {
 		b.app.push(PointerEvent{ww.w, PointerLeave, x, y, b.mods})
 	}
 	if part != ww.hover {
-		if ww.csd && (isButton(part) || isButton(ww.hover)) {
+		if ww.ownFrame() && (isButton(part) || isButton(ww.hover)) {
 			ww.w.wantFrame() // redraw the hover highlight
 		}
 		ww.hover = part

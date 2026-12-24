@@ -1,0 +1,127 @@
+package window
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+)
+
+// TestDecorationsE2E takes the frame away and puts it back on the desktop it
+// runs on (RADUI_E2E=1): the content keeps its size while the window floats,
+// the window keeps its own while maximized, and CustomTitleBar and
+// TitleBarEvent say who draws the title bar. With RADUI_E2E_SLOW=1 each step
+// stays for two seconds, to look at.
+func TestDecorationsE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") != "1" {
+		t.Skip("set RADUI_E2E=1 to open windows")
+	}
+	hold := 400 * time.Millisecond
+	if os.Getenv("RADUI_E2E_SLOW") == "1" {
+		hold = 2 * time.Second
+	}
+	a := NewApp()
+	if a.Err() != nil {
+		t.Skip(a.Err())
+	}
+	defer a.Close()
+	for _, c := range []struct {
+		name string
+		o    Options
+	}{
+		{"system", Options{}},
+		{"prefer system", Options{CustomTitleBar: true, PreferSystemTitleBar: true}},
+		{"custom", Options{CustomTitleBar: true}},
+		{"opened without", Options{Undecorated: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := c.o
+			o.Title, o.Width, o.Height = "radui decorations: "+c.name, 420, 310
+			w, err := a.NewWindow(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			custom := w.CustomTitleBar()
+			run := func(d time.Duration) {
+				t.Helper()
+				for end := time.Now().Add(d); time.Now().Before(end); {
+					for e := range a.PollTimeout(20 * time.Millisecond) {
+						if e, ok := e.(TitleBarEvent); ok {
+							if custom = e.Custom; custom != w.CustomTitleBar() {
+								t.Error("TitleBarEvent and CustomTitleBar differ")
+							}
+						}
+					}
+					if w.NeedsFrame() && !w.FramePending() {
+						s := w.Framebuffer()
+						s.Clear(gfx.RGB(40, 90, 160))
+						if custom {
+							s.FillRect(gfx.Rect{W: float64(s.W), H: 30 * w.Scale()}, gfx.RGB(230, 150, 40))
+						}
+						w.Present()
+					}
+				}
+				if a.Err() != nil {
+					t.Fatal(a.Err())
+				}
+			}
+			run(hold)
+			if w.State().Tiled || w.State().Maximized {
+				t.Skip("this window manager doesn't let windows float")
+			}
+			app := c.o.CustomTitleBar && !(c.o.PreferSystemTitleBar && (runtime.GOOS != "linux" || custom == false))
+			check := func(what string, on bool, ww, wh int) {
+				t.Helper()
+				run(hold)
+				gw, gh := w.Size()
+				t.Logf("%s: content %dx%d, scale %v, app's title bar %v, state %+v", what, gw, gh, w.Scale(), w.CustomTitleBar(), w.State())
+				if ww > 0 && (gw != ww || gh != wh) {
+					t.Errorf("%s: content %dx%d, want %dx%d", what, gw, gh, ww, wh)
+				}
+				if w.CustomTitleBar() != (app && on) || custom != w.CustomTitleBar() {
+					t.Errorf("%s: CustomTitleBar %v, last event %v", what, w.CustomTitleBar(), custom)
+				}
+			}
+			start := !c.o.Undecorated
+			check("opened", start, 420, 310)
+			if start {
+				if !w.SetDecorations(false) {
+					t.Fatal("SetDecorations(false) refused")
+				}
+				check("off", false, 420, 310)
+			}
+			w.SetDecorations(true)
+			check("on", true, 420, 310)
+
+			w.SetMaximized(true)
+			run(2 * hold)
+			if !w.State().Maximized {
+				t.Log("not maximized: no window manager that does it")
+				return
+			}
+			check("maximized", true, 0, 0)
+			mw, mh := w.Size()
+			w.SetDecorations(false)
+			check("maximized, off", false, 0, 0)
+			if gw, gh := w.Size(); gw < mw || gh < mh {
+				t.Errorf("maximized without decorations the content is smaller: %dx%d, was %dx%d", gw, gh, mw, mh)
+			}
+			w.SetDecorations(true)
+			check("maximized, on", true, mw, mh)
+			w.SetDecorations(false)
+			w.SetMaximized(false)
+			run(hold)
+			check("restored, off", false, 420, 310)
+			w.SetDecorations(true)
+			check("restored, on", true, 420, 310)
+			w.SetDecorations(false)
+			w.Hide()
+			run(hold / 4)
+			w.Show()
+			check("shown, off", false, 420, 310)
+		})
+	}
+}

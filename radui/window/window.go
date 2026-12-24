@@ -83,6 +83,20 @@ type Options struct {
 	// traffic-light buttons and moves the window only from the drag
 	// areas. It is ignored for popups.
 	CustomTitleBar bool
+	// PreferSystemTitleBar, with CustomTitleBar, has the app draw the title
+	// bar only where the desktop draws none for it: under GNOME on Wayland,
+	// for example. On X11, Windows and macOS, and on Wayland under KDE and
+	// others with xdg-decoration, the window then has the system's title
+	// bar. Window.CustomTitleBar says which it is, right from the start, and
+	// a TitleBarEvent when it changes. Ignored without CustomTitleBar.
+	//
+	// Experimental: new in 0.6.
+	PreferSystemTitleBar bool
+	// Undecorated opens the window without a title bar and border; see
+	// Window.SetDecorations, which changes it later.
+	//
+	// Experimental: new in 0.6.
+	Undecorated bool
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and
 	// PenEvent), for apps that handle TouchEvent and PenEvent
@@ -249,8 +263,9 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	}
 	o = capOptions(o)
 	o = a.placeStart(o)
-	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customOption: o.CustomTitleBar, preferSystem: o.PreferSystemTitleBar, undecorated: o.Undecorated,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
+	w.customTitle = w.appTitleBar(true) // until the backend knows better
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
 		return nil, err
@@ -424,8 +439,11 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
-	customTitle   bool           // Options.CustomTitleBar
-	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
+	customOption  bool           // Options.CustomTitleBar
+	preferSystem  bool           // Options.PreferSystemTitleBar
+	undecorated   bool           // Options.Undecorated, SetDecorations
+	customTitle   bool           // the app draws the title bar now (decorations.go)
+	titleMu       sync.Mutex     // guards titleAreas and customTitle: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas
 	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
 	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present

@@ -35,7 +35,7 @@ func TestWaylandPointerLockE2E(t *testing.T) {
 	w.Present()
 	ptr, err := wltest.NewPointer(1024, 768)
 	if err != nil {
-		t.Fatal(err)
+		t.Skip(err) // no virtual pointer, as on KWin
 	}
 	defer ptr.Close()
 	var evs []Event

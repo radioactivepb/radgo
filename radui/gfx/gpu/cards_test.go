@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
@@ -35,7 +35,7 @@ func TestDisplaysShareCard(t *testing.T) {
 	b, c, d := a.another(), a.another(), a.another()
 	// All ask while it is being opened, and one of them gives up.
 	for _, f := range []*fixture{a, b, c} {
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestDisplaysLoseCard(t *testing.T) {
 		y.Close()
 	}
 	for _, f := range []*fixture{a, b, a.another()} {
-		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
+		if _, err := f.newWindow(render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
 			t.Errorf("NewWindow: %v", err)
 		}
 	}
@@ -113,19 +113,19 @@ func TestDisplaysNoCard(t *testing.T) {
 	defer func() { openCard = old }()
 	failed := errors.New("no card today")
 	let := make(chan bool)
-	openCard = func(vulkan.Options) (*vulkan.Device, error) { <-let; return nil, failed }
+	openCard = func(uint64) (device.Device, error) { <-let; return nil, failed }
 	for _, f := range []*fixture{a, b} {
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}
 	close(let)
 	for _, f := range []*fixture{a, b, a.another(), a.another(), a.another()} { // it isn't a loss
 		if f.d.opening == nil {
-			f.d.NewWindow(nil, render.WindowOptions{})
+			f.newWindow(render.WindowOptions{})
 		}
 		f.wait()
-		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
+		if _, err := f.newWindow(render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
 			t.Errorf("NewWindow: %v", err)
 		}
 	}
@@ -210,7 +210,7 @@ func TestDisplaysAtOnce(t *testing.T) {
 // late is window for a goroutine that isn't the test's.
 func (f *fixture) late() *surface {
 	for {
-		w, err := f.d.NewWindow(nil, render.WindowOptions{})
+		w, err := f.newWindow(render.WindowOptions{})
 		if err != nil {
 			f.t.Error(err)
 			return nil

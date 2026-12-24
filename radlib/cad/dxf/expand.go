@@ -704,6 +704,9 @@ func (p *parser) edges(rec []pair) ([]drawing.Vertex, int, error) {
 // arcEdge returns a circular edge. The angles of a clockwise one are
 // measured clockwise.
 func arcEdge(c drawing.Point, r, start, end float64, ccw bool) []drawing.Vertex {
+	if math.IsInf(end-start, 0) {
+		start, end = math.Mod(start, 360), math.Mod(end, 360)
+	}
 	sweep := end - start
 	if sweep < 0 {
 		sweep = math.Mod(sweep, 360) + 360
@@ -732,6 +735,11 @@ func arcEdge(c drawing.Point, r, start, end float64, ccw bool) []drawing.Vertex 
 func join(paths [][]drawing.Vertex) []drawing.Vertex {
 	if len(paths) == 0 {
 		return nil
+	}
+	for _, l := range paths {
+		if len(l) == 0 {
+			return nil
+		}
 	}
 	lo, hi := paths[0][0].P, paths[0][0].P
 	for _, l := range paths {

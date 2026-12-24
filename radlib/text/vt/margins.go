@@ -53,10 +53,10 @@ func (s *Screen) moveToColumn(x int) {
 	s.cur.wrapNext = false
 }
 
-// carriageReturn goes to the left margin, but from outside of the margins to
-// the first column, as in xterm. In origin mode there is no outside.
+// carriageReturn goes to the left margin, but from left of it to the first
+// column, as in xterm. In origin mode there is no outside.
 func (s *Screen) carriageReturn() {
-	if s.cur.origin || s.inColumns() {
+	if s.cur.origin || s.cur.x >= s.left {
 		s.cur.x = s.left
 	} else {
 		s.cur.x = 0

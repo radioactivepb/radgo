@@ -2068,7 +2068,7 @@ page 1: "Quarterly report\n\nSee example.com"
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error)
 ```
 
-AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. A variable font's instance other than the default one (see sfnt.Font.Instance) cannot be embedded yet, because sfnt's subsets hold the default instance's outlines: the error wraps errors.ErrUnsupported.
+AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. An instance of a variable TrueType font (see sfnt.Font.Instance) is embedded as a font of its own with the instance's outlines and widths.
 
 <a name="Writer.AddOutline"></a>
 ### func (\*Writer) AddOutline

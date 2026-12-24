@@ -222,7 +222,7 @@ ScanFonts scans the platform font directories and returns the Catalog. It does n
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
 ```
 
-Family returns the installed family name, in the style closest to weight and italic, then the same fallbacks as UI. It returns an error when the family is not installed or cannot be parsed.
+Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. It returns an error when the family is not installed or cannot be parsed.
 
 Experimental: new in 0.5.
 
@@ -246,7 +246,7 @@ func (c *Catalog) UI(weight int) ([]*Font, error)
 
 UI returns the default sans\-serif UI font closest to weight, then fallbacks, as SystemFonts does. weight is the CSS weight (400 regular, 700 bold). Repeated calls share the parsed fonts. It returns an error when the scan found no fonts or none could be parsed; a font file that cannot be parsed is skipped.
 
-On macOS the UI font is San Francisco, which a Face fits to its size as the system does; Helvetica Neue is the first fallback. For the text of radui 0.4 use Family("Helvetica Neue", weight, false).
+On macOS the UI font is San Francisco, which a Face fits to its size as the system does; its companions for other scripts and Helvetica Neue are the first fallbacks. For the text of radui 0.4 use Family("Helvetica Neue", weight, false).
 
 <a name="Catalog.UIItalic"></a>
 ### func (\*Catalog) UIItalic
@@ -602,7 +602,9 @@ Glyph is one positioned glyph of shaped text.
 ```go
 type Glyph struct {
     // Font is the font the glyph comes from (a fallback, possibly) and
-    // ID the glyph in it. Advance is how far the pen moves after it.
+    // ID the glyph in it. For a font that is fitted to its size, such as
+    // San Francisco, it is not the Font of Face.Fonts but its instance
+    // for this size. Advance is how far the pen moves after it.
     Font    *Font
     ID      sfnt.GlyphID
     X, Y    float64 // where to draw it, relative to the start of the run, y down

@@ -5,6 +5,7 @@ package window
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"runtime"
 	"strings"
 	"testing"
@@ -824,45 +825,64 @@ func TestCocoaDropE2E(t *testing.T) {
 			t.Errorf("leave: %+v, %v", lv, ok)
 		}
 
-		// Let go before the app has heard of the drag (#231): it is asked
-		// first, for the place of the drop too.
+		// Let go before the app has heard of the drag, or of its last place
+		// (#231): the app is asked first.
+		const text, files = "text/plain;charset=utf-8", "text/uri-list"
 		for _, tc := range []struct {
-			name   string
-			accept func(DropEvent) string
-			want   DropKind
+			name         string
+			moved        bool // the app hears of the drag at 50,40, and it moves on
+			first, there string
+			want         DropKind
 		}{
-			{"taken", func(DropEvent) string { return "text/plain;charset=utf-8" }, DropDrop},
-			{"taken only where it was dropped", func(e DropEvent) string {
-				if e.X < 100 {
-					return ""
-				}
-				return "text/plain;charset=utf-8"
-			}, DropDrop},
-			{"refused", func(DropEvent) string { return "" }, DropLeave},
+			{"taken", false, "", text, DropDrop},
+			{"refused", false, "", "", DropLeave},
+			{"taken after a move", true, text, text, DropDrop},
+			{"another type where it was dropped", true, files, text, DropDrop},
+			{"refused where it was dropped", true, text, "", DropLeave},
 		} {
-			at(50, 40)
-			if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
-				t.Errorf("%s: draggingEntered: = %d", tc.name, op)
-			}
-			at(150, 90)
-			if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpCopy {
-				t.Errorf("%s: draggingUpdated: = %d before the app has answered", tc.name, op)
-			}
-			cw.view.SendBool("performDragOperation:", drag)
 			var got []DropEvent
-			for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); {
+			poll := func() {
 				for ev := range a.PollTimeout(10 * time.Millisecond) {
 					if e, ok := ev.(DropEvent); ok {
 						got = append(got, e)
-						if e.Kind == DropEnter || e.Kind == DropMove {
-							w.AcceptDrop(tc.accept(e))
+						switch {
+						case e.Kind != DropEnter && e.Kind != DropMove:
+						case e.X == 150:
+							w.AcceptDrop(tc.there)
+						default:
+							w.AcceptDrop(tc.first)
 						}
 					}
 				}
 			}
-			if len(got) != 3 || got[0].Kind != DropEnter || got[1].Kind != DropMove || got[2].Kind != tc.want ||
-				got[2].X != 150 || got[2].Y != 90 || tc.want == DropDrop && string(got[2].Data) != "hello drop" {
-				t.Errorf("%s: %+v, want an enter, a move and then %v at 150,90", tc.name, got, tc.want)
+			want := []DropKind{DropEnter, tc.want}
+			if tc.moved {
+				want = []DropKind{DropEnter, DropMove, tc.want}
+				at(50, 40)
+			} else {
+				at(150, 90)
+			}
+			if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingEntered: = %d", tc.name, op)
+			}
+			if tc.moved {
+				poll()
+				at(150, 90)
+			}
+			if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingUpdated: = %d before the app has answered", tc.name, op)
+			}
+			cw.view.SendBool("performDragOperation:", drag)
+			for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); {
+				poll()
+			}
+			var kinds []DropKind
+			for _, e := range got {
+				kinds = append(kinds, e.Kind)
+			}
+			if last := got[max(len(got)-1, 0):]; !slices.Equal(kinds, want) || last[0].X != 150 || last[0].Y != 90 ||
+				tc.want == DropDrop && string(last[0].Data) != "hello drop" {
+				t.Errorf("%s: %+v, want %v, the last at 150,90", tc.name, got, want)
 			}
 			if d := &cw.b.dnd; d.win != nil || d.pb != 0 {
 				t.Errorf("%s: a drop is left over", tc.name)

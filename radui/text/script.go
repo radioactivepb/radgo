@@ -19,6 +19,22 @@ type script struct {
 	families []string
 }
 
+// The fonts made for each kind of Han characters (see hanKinds), macOS's,
+// Windows's, then Linux ones. A font listed here for one region is not
+// taken for another on the word of the system's configuration.
+var (
+	hansFamilies = []string{"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
+		"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Source Han Sans CN",
+		"WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Droid Sans Fallback"}
+	hantFamilies = []string{"PingFang TC", "PingFang HK", "Hiragino Sans CNS", "Microsoft JhengHei UI",
+		"Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC", "Source Han Sans TW"}
+	jaFamilies = []string{"Hiragino Sans", "Yu Gothic UI", "Meiryo UI", "Noto Sans CJK JP", "Noto Sans JP",
+		"Source Han Sans JP", "IPAPGothic", "VL PGothic"}
+	koFamilies = []string{"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR",
+		"Source Han Sans KR", "NanumGothic"}
+	hkFamilies = []string{"PingFang HK", "Noto Sans CJK HK", "Noto Sans HK", "Source Han Sans HK"}
+)
+
 // fallbackScripts are the scripts a font is looked for by, where the
 // fonts of fallbackFamilies have none for them. They are the scripts of
 // the languages fontconfig knows. Simplified Chinese comes before
@@ -54,11 +70,16 @@ var fallbackScripts = []script{
 	{"mni", "ꯀꯁꯂꯃꯤ", []string{"Noto Sans Meetei Mayek", "Nirmala UI"}},
 	{"ii", "ꀀꀁꀂꀃꀄ", []string{"Noto Sans Yi", "Microsoft Yi Baiti"}},
 	{"mn-cn", "ᠠᠡᠢᠣᠤ", []string{"Noto Sans Mongolian", "Mongolian Baiti"}},
-	{"zh-cn", "们这国说时", nil},
-	{"zh-tw", "們這國說時", nil},
-	{"ja", "あいカキ日本", nil},
-	{"ko", "가나다한글", nil},
+	{"zh-cn", "们这国说时", hansFamilies},
+	{"zh-tw", "們這國說時", hantFamilies},
+	{"ja", "あいカキ日本", jaFamilies},
+	{"ko", "가나다한글", koFamilies},
 }
+
+// hongKong is the Traditional Chinese of Hong Kong and Macau, whose own
+// fonts come before the others. It is not a script of its own, so it is
+// not in fallbackScripts.
+var hongKong = script{"zh-hk", "們這國說時", slices.Concat(hkFamilies, hantFamilies)}
 
 // scriptFonts returns fonts for the scripts of fallbackScripts that none
 // of fonts has. Those for the fewest scripts come first, so that a font
@@ -134,6 +155,82 @@ func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 			return slices.Contains(bad, g)
 		}), nil)
 	}
+}
+
+// hanFamilies returns the families to draw Han characters with for the
+// user's languages, best first: none where the order of fallbackFamilies
+// serves them.
+func (c *Catalog) hanFamilies(weight int) []string {
+	kinds := hanKinds(userLanguages())
+	// Simplified Chinese comes first in that order already.
+	for len(kinds) > 0 && kinds[len(kinds)-1] == "zh-cn" {
+		kinds = kinds[:len(kinds)-1]
+	}
+	var out []string
+	for _, kind := range kinds {
+		fam, known := c.han[kind]
+		if !known {
+			if c.han == nil {
+				c.han = map[string]string{}
+			}
+			fam = c.hanFamily(kind, weight)
+			c.han[kind] = fam
+		}
+		if fam != "" {
+			out = append(out, fam)
+		}
+	}
+	return out
+}
+
+// hanFamily returns the installed family for the Han characters of kind,
+// or "" for none. Unlike scriptFont it does not take any font that has
+// the letters: that would not be one for the user's region.
+func (c *Catalog) hanFamily(kind string, weight int) string {
+	// own are the families the configuration may name for kind: for Hong
+	// Kong not Taiwan's, which would pass over an installed font of its
+	// own.
+	sc, own := hongKong, hkFamilies
+	if kind != sc.lang {
+		sc = fallbackScripts[slices.IndexFunc(fallbackScripts, func(s script) bool { return s.lang == kind })]
+		own = sc.families
+	}
+	match := func(fam string) (string, bool) {
+		f, ok := sysfont.Match(c.all, []string{fam}, weight, false)
+		if !ok || strings.EqualFold(f.Family, lastFamily) {
+			return "", false
+		}
+		// Only the character map is read to pass over a font without the
+		// letters; opening it reads the whole file.
+		if _, ok = sysfont.NewIndex([]sysfont.Font{f}, nil).MatchText(sc.letters, nil, weight, false); !ok {
+			return "", false
+		}
+		fo, err := c.open(f.Path, f.Index, weight)
+		return f.Family, err == nil && fo.tellsApart(sc.letters)
+	}
+	// What the system's configuration names for the language, as
+	// scriptFont asks it, unless that is another region's font:
+	// WenQuanYi's configuration names it for every language.
+	for _, name := range sysfont.Preferred("sans-serif", kind) {
+		if fam, ok := match(name); ok {
+			others := slices.Concat(hansFamilies, hantFamilies, hkFamilies, jaFamilies, koFamilies)
+			if madeFor(fam, others) && !madeFor(fam, own) {
+				break
+			}
+			return fam
+		}
+	}
+	for _, name := range sc.families {
+		if fam, ok := match(name); ok {
+			return fam
+		}
+	}
+	return ""
+}
+
+// madeFor reports whether family is one of families.
+func madeFor(family string, families []string) bool {
+	return slices.ContainsFunc(families, func(f string) bool { return strings.EqualFold(f, family) })
 }
 
 // hasScript reports whether one of fonts has all letters.

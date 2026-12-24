@@ -21,6 +21,7 @@ func emojiPage(say func(string)) widget.Widget {
 	open := widget.NewButton("\U0001F600", func() { picker.ShowFor(area) })
 	open.Tooltip = "Emoji"
 	open.SetLabel("Emoji")
+	open.AlignSelf = widget.AlignStart // a row stretches its children
 
 	field := widget.NewTextField("")
 	field.SetLabel("Status")

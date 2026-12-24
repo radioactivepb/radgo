@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- sys/term/progress (#127): bars that end and `Writer` lines no longer leave a copy of the bars in the scrollback when the window rests for a moment at a height too small for them. They are held back, in order, for as long as the bars themselves wait (up to 3 seconds, or 1 MiB of lines) and written once the window has room again, so they can show that much later there. A window that stays too small, and `Close` in one, still leave one copy.
 - app/crash (#295, Windows): `Recorder.Close` and `Report.Delete` no longer fail with "being used by another process" when a second copy of the program looks at the same file at that moment, as one that is just starting does.
 - text/spell (#268): `Misspellings`, and with it RadUI's spelling line, no longer marks words in a script that no word of the dictionary uses, such as Japanese with an en-US dictionary. Where Japanese, Chinese, Korean or Thai letters are joined to a word of the dictionary's script, only that word is checked.
 - image/svg (#92): vertical text. `writing-mode` (the CSS modes, the sideways ones included, and SVG 1.1's `tb`) and `text-orientation` are drawn as in Chrome, with the font's vertical glyphs and metrics; such text was left out before.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +15,10 @@ import (
 )
 
 // slowly is how much longer than d a test may take: the race detector
-// makes touching large buffers many times slower.
+// makes touching large buffers many times slower, and GitHub's Intel Macs
+// read files more than 20 times slower than other machines.
 func slowly(d time.Duration) time.Duration {
-	if testutil.RaceEnabled {
+	if testutil.RaceEnabled || runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
 		return 10 * d
 	}
 	return d

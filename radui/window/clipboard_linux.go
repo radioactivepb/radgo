@@ -279,4 +279,4 @@ func readAtMost(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-var errReceiveTooLarge = errors.New("wayland: clipboard or drop data too large")
+var errReceiveTooLarge = errors.New("wayland: clipboard data too large")

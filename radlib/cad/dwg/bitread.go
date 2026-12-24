@@ -218,7 +218,7 @@ func (r *bitReader) cmc(ver Version) color {
 func (r *bitReader) enc(ver Version) (c color, ref bool) {
 	v := int(uint16(r.bs()))
 	c.index = v & encIndex
-	// A colour object has the RGB value itself: AutoCAD 2010 and later write
+	// A colour object has the RGB value itself: AutoCAD 2007 and later write
 	// none beside its handle (PROVENANCE.md, "Observed").
 	if v&encComplex != 0 && (ver < r2007 || v&encReference == 0) {
 		c.rgb, c.isTrue = rgbOf(uint32(r.bl())), true

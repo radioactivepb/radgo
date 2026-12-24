@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -45,15 +46,20 @@ var folderProgramFiles = win32.GUID{Data1: 0x905e63b6, Data2: 0xc1bf, Data3: 0x4
 // cleaners empty; nor is there a fallback to it. The LOCALAPPDATA variable
 // is not used, as two launches may have different ones.
 //
-// For an elevated copy it is elevatedDir. An account that may not write
-// there although its token counts as elevated, such as a service
-// account, uses the normal folder, but only when it has no token with
-// fewer rights: then nobody lower shares the folder with it.
+// For an elevated copy it is elevatedDir. A service account that may not
+// write there although its token counts as elevated uses the normal
+// folder: nobody logs on as such an account to run programs with fewer
+// rights.
 func userDir() (string, error) {
 	if elevated() {
 		dir, err := elevatedDir()
-		if err == nil || !errors.Is(err, fs.ErrPermission) || splitToken() {
-			return dir, err
+		if err == nil {
+			return dir, nil
+		}
+		const errorInvalidOwner = syscall.Errno(1307)
+		refused := errors.Is(err, fs.ErrPermission) || errors.Is(err, errorInvalidOwner)
+		if sid, sidErr := userSID(); !refused || sidErr != nil || !serviceAccount(sid) {
+			return "", err
 		}
 	}
 	local, err := localAppData()
@@ -65,7 +71,9 @@ func userDir() (string, error) {
 
 // elevatedSDDL lets Administrators and SYSTEM, and nobody else, open the
 // folder and what is made in it, and takes nothing from the folder above.
-const elevatedSDDL = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+// The entry for OWNER RIGHTS keeps a file's owner from changing its
+// access list just by being the owner.
+const elevatedSDDL = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;RC;;;OW)"
 
 // elevatedDir is radgo\elevated-<hash of the user's SID> in Program
 // Files, one per user. It is not in the user's own folders, where a
@@ -119,17 +127,9 @@ func userSID() (string, error) {
 	return u.User.Sid.String()
 }
 
-// splitToken reports whether the user also runs programs with fewer
-// rights than this one's: User Account Control gave it the full half of
-// a split token. When Windows cannot say, it reports true.
-func splitToken() bool {
-	const tokenElevationType, typeDefault = 18, 1
-	t, err := syscall.OpenCurrentProcessToken()
-	if err != nil {
-		return true
-	}
-	defer t.Close()
-	var typ, n uint32
-	err = syscall.GetTokenInformation(t, tokenElevationType, (*byte)(unsafe.Pointer(&typ)), uint32(unsafe.Sizeof(typ)), &n)
-	return err != nil || typ != typeDefault
+// serviceAccount reports whether sid is Local Service, Network Service, a
+// service's own account or an IIS application pool's.
+func serviceAccount(sid string) bool {
+	return sid == "S-1-5-19" || sid == "S-1-5-20" ||
+		strings.HasPrefix(sid, "S-1-5-80-") || strings.HasPrefix(sid, "S-1-5-82-")
 }

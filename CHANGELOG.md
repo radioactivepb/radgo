@@ -30,6 +30,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#335): `Resize` no longer lets fish erase output above its prompt when the prompt and the typed line are taller than the window.
 - text/vt: a window made small and back to its old size before the shell heard of it keeps the cursor and the typed line where they were.
 - sys/serial (Windows): `SetOptions` no longer undoes `SetDTR` and `SetRTS`. (#431)
+- sys/service (Linux): a reinstall with a changed `Config.Listen` now opens the new address (when the service runs, at its next restart) (#472); `Install` refuses values systemd would not load, a `$` in the program path works, and `Uninstall` removes units systemd refuses to load (#473).
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

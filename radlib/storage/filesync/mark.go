@@ -128,9 +128,20 @@ func (m *marker) begin() {
 // has to be sure that nothing of its older state is left.
 func (m *marker) end() {
 	for i, fits := range m.p.marked {
-		if !fits && !m.p.Recovery && (m.p.AllowDeletes || len(m.x.failed) == 0) && !m.set(Side(i)) && m.p.AllowDeletes {
+		if fits || m.p.Recovery || !m.p.AllowDeletes && len(m.x.failed) > 0 {
+			continue
+		}
+		if !m.set(Side(i)) {
+			if !m.p.AllowDeletes {
+				continue
+			}
 			// It can have none. The user is not to be asked each time.
 			m.x.batch.marks[i] = &mark{}
+		}
+		for _, a := range m.p.elsewhere {
+			if a.side == Side(i) {
+				m.x.batch.delHeld = append(m.x.batch.delHeld, a)
+			}
 		}
 	}
 }

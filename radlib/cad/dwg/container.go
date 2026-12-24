@@ -402,7 +402,11 @@ func (c *containerReader) strictHeader(data []byte) error {
 	if !bytes.Equal(c.b[fileDataAt+fileDataSize:containerStart], magic[fileDataAt+fileDataSize:]) {
 		return formatErr("bytes before the first page")
 	}
-	if !bytes.Equal(c.b[6:0x0D], []byte{0, 0, 0, 0, 0, 0, 3}) {
+	maint := byte(0) // the maintenance version, which later versions have
+	if string(c.b[:6]) != string(R2004) {
+		maint = c.b[0x0B]
+	}
+	if !bytes.Equal(c.b[6:0x0D], []byte{0, 0, 0, 0, 0, maint, 3}) {
 		return formatErr("bytes 6-12 % x", c.b[6:0x0D])
 	}
 	return nil

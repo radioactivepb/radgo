@@ -12,8 +12,9 @@ import (
 // and 15); multi-byte raw values are little-endian (§2, p. 6).
 type bitWriter struct {
 	buf  []byte
-	nbit int     // bits written
-	ver  Version // for the codes that depend on it; empty is R2000
+	nbit int        // bits written
+	ver  Version    // for the codes that depend on it; empty is R2000
+	str  *bitWriter // the strings of R2007 and later, see endData
 }
 
 // pos returns the number of bits written.
@@ -259,6 +260,10 @@ func (w *bitWriter) handle(code int, h uint64) {
 // text writes a T string (§2 p. 6): a BS length then the bytes, with no
 // terminator (checked against the R14 TEXT example, §20.4.3.1 p. 109).
 func (w *bitWriter) text(s []byte) {
+	if w.ver >= r2007 {
+		w.wideText(s)
+		return
+	}
 	w.bs(int16(len(s)))
 	w.rawBytes(s)
 }

@@ -470,7 +470,10 @@ func (b *builder) assemble() ([]byte, error) {
 
 	// Header variables section (§9 pp. 70, 80).
 	hv := bitWriter{ver: b.ver}
-	writeHeaderVars(&hv, &headerVars{
+	if b.ver >= r2007 {
+		hv.rl(0) // the count of bits, see section
+	}
+	hvHandles := writeHeaderVars(&hv, &headerVars{
 		handseed: b.next + 1,
 		h:        &b.h,
 		textStd:  b.stdText,
@@ -481,11 +484,14 @@ func (b *builder) assemble() ([]byte, error) {
 		guidFP:   guid(sum[:16]),
 		guidVer:  guid(sum[16:]),
 	})
-	header := sizedSection(sentHeaderStart, sentHeaderEnd, hv.bytes())
+	header := b.section(sentHeaderStart, sentHeaderEnd, &hv, hvHandles)
 
 	// Classes section (§10.1 p. 84, §10.2 pp. 84-85).
 	r2004 := b.ver >= R2004
-	var cw bitWriter
+	cw := bitWriter{ver: b.ver}
+	if b.ver >= r2007 {
+		cw.rl(0)
+	}
 	if r2004 {
 		cw.bs(500 + numClasses - 1) // the highest number
 		cw.rc(0)
@@ -503,13 +509,18 @@ func (b *builder) assemble() ([]byte, error) {
 		cw.bs(0x1F3)  // not an entity class
 		if r2004 {
 			cw.bl(int32(used[i]))
-			cw.bs(classDwgVersion)
-			cw.bs(classMaintenance)
+			if b.ver >= r2007 {
+				cw.bl(classDwgVersion)
+				cw.bl(classMaintenance)
+			} else {
+				cw.bs(classDwgVersion)
+				cw.bs(classMaintenance)
+			}
 			cw.bl(0) // unknown
 			cw.bl(0) // unknown
 		}
 	}
-	classes := sizedSection(sentClassesStart, sentClassesEnd, cw.bytes())
+	classes := b.section(sentClassesStart, sentClassesEnd, &cw, nil)
 
 	// Template data (§22 p. 242): a zero-length description and
 	// MEASUREMENT.
@@ -667,9 +678,12 @@ func encodeObjectMap(locs []objectLoc) []byte {
 // with 0xC0C1 over the size and data (§9 p. 80; the spec does not say
 // that the classes section works the same way, but AutoCAD's does, see
 // PROVENANCE.md), end sentinel.
-func sizedSection(start, end [16]byte, data []byte) []byte {
+func sizedSection(start, end [16]byte, data []byte, long bool) []byte {
 	out := append([]byte{}, start[:]...)
 	body := binaryLE32(nil, uint32(len(data)))
+	if long { // the high half of the size
+		body = binaryLE32(body, 0)
+	}
 	body = append(body, data...)
 	crc := crc8(crcSeedSection, body)
 	out = append(out, body...)

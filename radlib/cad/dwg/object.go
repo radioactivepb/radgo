@@ -67,9 +67,13 @@ type object struct {
 // which this package writes only for text styles (eed may be nil).
 func (b *builder) newObject(typ int, handle uint64, eed []eedApp) *object {
 	o := &object{handle: handle, main: bitWriter{ver: b.ver}}
-	o.main.bs(int16(typ))
-	o.rlPos = o.main.pos()
-	o.main.rl(0)
+	if b.ver >= r2010 {
+		o.main.ot(typ)
+	} else {
+		o.main.bs(int16(typ))
+		o.rlPos = o.main.pos()
+		o.main.rl(0)
+	}
 	o.main.handle(0, handle)
 	writeEED(&o.main, eed)
 	return o
@@ -82,6 +86,7 @@ func (b *builder) newPlainObject(typ int, handle uint64, eed []eedApp) *object {
 	o := b.newObject(typ, handle, eed)
 	o.main.bl(0) // numreactors
 	o.noXdict()
+	o.noData()
 	return o
 }
 
@@ -98,6 +103,7 @@ func (b *builder) newDictObject(typ int, handle, dict uint64) *object {
 		o.main.bl(0)
 	}
 	o.noXdict()
+	o.noData()
 	return o
 }
 
@@ -139,17 +145,23 @@ func (o *object) ownerAndXdict(owner uint64) {
 // boundary and returns MS size, data and CRC (§20.1 p. 101: "The CRC
 // includes the size bytes").
 func (o *object) finish() []byte {
+	o.main.endData()
 	endbit := o.main.pos()
 	// The RL counts bits from the start of the object data (after the
 	// MS size) to the start of the handle stream; checked against the
 	// R14 examples of §20.4, whose RL is at a different position but
 	// has the same meaning.
-	o.main.patch32(o.rlPos, uint32(endbit))
+	if o.main.ver < r2010 {
+		o.main.patch32(o.rlPos, uint32(endbit))
+	}
 	for i := 0; i < o.hs.pos(); i++ {
 		o.main.bit(o.hs.buf[i>>3]>>(7-uint(i&7))&1 == 1)
 	}
 	data := o.main.bytes()
 	out := appendMS(make([]byte, 0, len(data)+8), uint32(len(data)))
+	if o.main.ver >= r2010 {
+		out = appendUMC(out, uint64(len(data)*8-endbit)) // not counted in the size
+	}
 	out = append(out, data...)
 	crc := crc8(crcSeedSection, out)
 	return append(out, byte(crc), byte(crc>>8))
@@ -204,6 +216,7 @@ func (b *builder) newEntity(typ int, handle uint64, c *entityCommon) *object {
 	m.bb(c.mode)
 	m.bl(0) // numreactors
 	o.noXdict()
+	o.noData()
 	if r2004 {
 		// The spec has the bit nolinks here (§20.4.1 p. 107), "always 1";
 		// AutoCAD writes none (PROVENANCE.md, "Observed").
@@ -217,6 +230,13 @@ func (b *builder) newEntity(typ int, handle uint64, c *entityCommon) *object {
 	m.bd(1) // linetype scale
 	m.bb(c.ltypeCode)
 	m.bb(0) // plot style BYLAYER
+	if m.ver >= r2007 {
+		m.bb(0) // material BYLAYER
+		m.rc(0) // casts and receives shadows
+	}
+	if m.ver >= r2010 {
+		m.bits(0, 3) // no full, face or edge visual style
+	}
 	m.bs(0) // visible
 	m.rc(c.lweight)
 

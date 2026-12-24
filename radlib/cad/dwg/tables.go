@@ -28,7 +28,9 @@ type fixedHandles struct {
 func tableEntry(w *bitWriter, name []byte) {
 	w.text(name)
 	w.bit(true)
-	w.bs(0)
+	if w.ver < r2007 {
+		w.bs(0)
+	}
 	w.bit(false)
 }
 
@@ -117,11 +119,17 @@ func (b *builder) writeLayer(l *layerRec) {
 	o.ownerAndXdict(b.h.layerCtl)
 	o.hs.handle(hardPointer, 0)               // external reference block
 	o.hs.handle(hardPointer, b.h.placeholder) // plot style
+	if b.ver >= r2007 {
+		o.hs.handle(hardPointer, 0) // material
+	}
 	lt := l.ltype
 	if lt == 0 {
 		lt = b.h.ltContinuous
 	}
 	o.hs.handle(hardPointer, lt)
+	if b.ver >= r2013 {
+		o.hs.handle(hardPointer, 0) // unknown
+	}
 	b.add(o)
 }
 
@@ -150,7 +158,12 @@ func (b *builder) writeStyle(s *styleRec) {
 		if s.ts.Italic {
 			flags |= 0x1000000
 		}
-		items := eedString(nil, b.str(fam), codePage)
+		var items []byte
+		if b.ver >= r2007 {
+			items = wideEEDString(nil, b.str(fam))
+		} else {
+			items = eedString(nil, b.str(fam), codePage)
+		}
 		items = eedLong(items, flags)
 		eed = []eedApp{{app: b.h.appidACAD, items: items}}
 	}
@@ -193,7 +206,9 @@ func (b *builder) writeLtype(handle uint64, name, desc []byte, pattern []float64
 		m.bd(0) // rotation
 		m.bs(0) // shape flag
 	}
-	m.rawBytes(make([]byte, 256)) // strings area, 256 bytes up to R2004
+	if b.ver < r2007 {
+		m.rawBytes(make([]byte, 256)) // strings area; later only if there are texts
+	}
 	o.ownerAndXdict(b.h.ltypeCtl)
 	o.hs.handle(hardPointer, 0) // external reference block
 	for range pattern {
@@ -234,7 +249,10 @@ func (b *builder) writeVport() {
 	m.bit(false)
 	m.bit(false)
 	m.bit(true)
-	m.rc(0)        // render mode
+	m.rc(0) // render mode
+	if b.ver >= r2007 {
+		m.lights()
+	}
 	m.rd2(0, 0)    // lower left
 	m.rd2(1, 1)    // upper right
 	m.bit(false)   // UCSFOLLOW
@@ -257,7 +275,16 @@ func (b *builder) writeVport() {
 	m.bd3(0, 1, 0)
 	m.bd(0) // UCS elevation
 	m.bs(0) // UCS orthographic type
+	if b.ver >= r2007 {
+		m.bs(0) // grid flags
+		m.bs(5) // major grid lines
+	}
 	o.ownerAndXdict(b.h.vportCtl)
+	if b.ver >= r2007 {
+		o.hs.handle(softPointer, 0) // background
+		o.hs.handle(hardPointer, 0) // visual style
+		o.hs.handle(hardOwner, 0)   // sun
+	}
 	o.hs.handle(hardPointer, 0) // external reference block
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
@@ -285,12 +312,18 @@ func (b *builder) writeDimstyle() {
 	for _, d := range []float64{1, 0.18, 0.0625, 0.38, 0.18, 0, 0, 0, 0} {
 		m.bd(d) // DIMSCALE .. DIMTM
 	}
+	if b.ver >= r2007 {
+		m.dimFixed()
+	}
 	for _, v := range []bool{false, false, true, true, false, false} {
 		m.bit(v) // DIMTOL DIMLIM DIMTIH DIMTOH DIMSE1 DIMSE2
 	}
 	m.bs(0) // DIMTAD
 	m.bs(0) // DIMZIN
 	m.bs(0) // DIMAZIN
+	if b.ver >= r2007 {
+		m.bs(0) // DIMARCSYM
+	}
 	for _, d := range []float64{0.18, 0.09, 0, 25.4, 1, 0, 1, 0.09, 0} {
 		m.bd(d) // DIMTXT DIMCEN DIMTSZ DIMALTF DIMLFAC DIMTVP DIMTFAC DIMGAP DIMALTRND
 	}
@@ -322,6 +355,9 @@ func (b *builder) writeDimstyle() {
 	m.bs(0)      // DIMALTTZ
 	m.bit(false) // DIMUPT
 	m.bs(3)      // DIMFIT
+	if b.ver >= r2007 {
+		m.dimLate()
+	}
 	m.bs(-2)     // DIMLWD
 	m.bs(-2)     // DIMLWE
 	m.bit(false) // unknown
@@ -330,6 +366,9 @@ func (b *builder) writeDimstyle() {
 	o.hs.handle(hardPointer, b.stdText) // DIMTXSTY
 	for i := 0; i < 4; i++ {
 		o.hs.handle(hardPointer, 0) // DIMLDRBLK DIMBLK DIMBLK1 DIMBLK2
+	}
+	for i := 0; b.ver >= r2007 && i < 3; i++ {
+		o.hs.handle(hardPointer, 0) // DIMLTYPE DIMLTEX1 DIMLTEX2
 	}
 	b.add(o)
 }
@@ -355,6 +394,11 @@ func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name, block 
 	m.rc(0)        // insert count: none, terminating 0
 	m.text(nil)    // description
 	m.bl(0)        // preview data size
+	if b.ver >= r2007 {
+		m.bs(0)     // insert units
+		m.bit(true) // explodable
+		m.rc(0)     // scaling
+	}
 	o.ownerAndXdict(b.h.blockCtl)
 	o.hs.handle(hardPointer, 0) // NULL (p. 159)
 	o.hs.handle(hardOwner, blk)
@@ -444,9 +488,14 @@ func (b *builder) writeMlinestyle() {
 	for _, off := range []float64{0.5, -0.5} {
 		m.bd(off)
 		m.cmc(256)
-		m.bs(32767) // linetype index: BYLAYER (PROVENANCE.md, "Observed")
+		if b.ver < r2018 {
+			m.bs(32767) // linetype index: BYLAYER (PROVENANCE.md, "Observed")
+		}
 	}
 	o.dictHandles(b.h.dictMline)
+	for i := 0; b.ver >= r2018 && i < 2; i++ {
+		o.hs.handle(hardPointer, b.h.ltByLayer)
+	}
 	b.add(o)
 }
 
@@ -520,6 +569,9 @@ func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int1
 	o.dictHandles(b.h.dictLayouts)
 	if r2004 {
 		o.hs.handle(hardPointer, 0) // plot view
+	}
+	if b.ver >= r2007 {
+		o.hs.handle(softPointer, 0) // visual style
 	}
 	o.hs.handle(softPointer, record)
 	o.hs.handle(softPointer, last) // last active viewport

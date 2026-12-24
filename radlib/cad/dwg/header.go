@@ -21,11 +21,18 @@ type headerVars struct {
 // value in that dump are noted where they are written.
 
 // writeHeaderVars writes the variables of the AcDb:Header section for
-// the version of w, R2000 or R2004, in the order of ODA spec §9 pp. 70-80
-// (items marked "R13-R14 Only", "R2007+" and later are left out).
-func writeHeaderVars(w *bitWriter, v *headerVars) {
-	h := v.h
-	r2004 := w.ver >= R2004
+// the version of w, in the order of ODA spec §9 pp. 70-80 (items marked
+// "R13-R14 Only" are left out). It returns the writer of the handles, w itself
+// before R2007.
+func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
+	h, hs := v.h, w
+	r2004, wide := w.ver >= R2004, w.ver >= r2007
+	if wide {
+		hs = &bitWriter{ver: w.ver}
+	}
+	if w.ver >= r2013 {
+		w.bits(0, 3) // REQUIREDVERSIONS
+	}
 	// Unknowns with the defaults the spec gives (p. 70).
 	w.bd(412148564080.0)
 	w.bd(1)
@@ -41,7 +48,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	}
 	w.bl(0)
 	if !r2004 {
-		w.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
+		hs.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
 	}
 
 	for _, b := range []bool{
@@ -147,11 +154,14 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.bl(0)
 	w.cmc(256)              // CECOLOR: BYLAYER
 	w.handle(0, v.handseed) // HANDSEED, code 0 (p. 73)
-	w.handle(hardPointer, h.layer0)
-	w.handle(hardPointer, v.textStd)
-	w.handle(hardPointer, h.ltByLayer) // CELTYPE
-	w.handle(hardPointer, h.dimstyle)
-	w.handle(hardPointer, h.mlineStd)
+	hs.handle(hardPointer, h.layer0)
+	hs.handle(hardPointer, v.textStd)
+	hs.handle(hardPointer, h.ltByLayer) // CELTYPE
+	if wide {
+		hs.handle(hardPointer, 0) // CMATERIAL
+	}
+	hs.handle(hardPointer, h.dimstyle)
+	hs.handle(hardPointer, h.mlineStd)
 	w.bd(0) // PSVPSCALE (R2000+)
 
 	// Paper space: values of the R14 dump, or the first sheet's.
@@ -171,8 +181,8 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.bd3(0, 0, 0)
 	w.bd3(1, 0, 0)
 	w.bd3(0, 1, 0)
-	w.handle(hardPointer, 0) // UCSNAME
-	ucsR2000(w)
+	hs.handle(hardPointer, 0) // UCSNAME
+	ucsR2000(w, hs)
 
 	// Model space.
 	w.bd3(0, 0, 0) // INSBASE
@@ -184,8 +194,8 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.bd3(0, 0, 0)
 	w.bd3(1, 0, 0)
 	w.bd3(0, 1, 0)
-	w.handle(hardPointer, 0) // UCSNAME
-	ucsR2000(w)
+	hs.handle(hardPointer, 0) // UCSNAME
+	ucsR2000(w, hs)
 	w.text(nil) // DIMPOST
 	w.text(nil) // DIMAPOST
 
@@ -194,12 +204,18 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	for _, d := range []float64{1, 0.18, 0.0625, 0.38, 0.18, 0, 0, 0, 0} {
 		w.bd(d) // DIMSCALE DIMASZ DIMEXO DIMDLI DIMEXE DIMRND DIMDLE DIMTP DIMTM
 	}
+	if wide {
+		w.dimFixed()
+	}
 	for _, b := range []bool{false, false, true, true, false, false} {
 		w.bit(b) // DIMTOL DIMLIM DIMTIH DIMTOH DIMSE1 DIMSE2
 	}
 	w.bs(0) // DIMTAD
 	w.bs(0) // DIMZIN
 	w.bs(0) // DIMAZIN (R2000, no R14 value; 0 as DIMZIN)
+	if wide {
+		w.bs(0) // DIMARCSYM
+	}
 	for _, d := range []float64{0.18, 0.09, 0, 25.4, 1, 0, 1, 0.09} {
 		w.bd(d) // DIMTXT DIMCEN DIMTSZ DIMALTF DIMLFAC DIMTVP DIMTFAC DIMGAP
 	}
@@ -214,33 +230,45 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.cmc(0)     // DIMCLRE
 	w.cmc(0)     // DIMCLRT
 	writeDimR2000Shorts(w)
-	w.handle(hardPointer, v.textStd) // DIMTXSTY
-	w.handle(hardPointer, 0)         // DIMLDRBLK
-	w.handle(hardPointer, 0)         // DIMBLK
-	w.handle(hardPointer, 0)         // DIMBLK1
-	w.handle(hardPointer, 0)         // DIMBLK2
-	w.bs(-2)                         // DIMLWD: ByBlock (DXF reference value; see PROVENANCE)
-	w.bs(-2)                         // DIMLWE
+	if wide {
+		w.dimLate()
+	}
+	hs.handle(hardPointer, v.textStd) // DIMTXSTY
+	hs.handle(hardPointer, 0)         // DIMLDRBLK
+	hs.handle(hardPointer, 0)         // DIMBLK
+	hs.handle(hardPointer, 0)         // DIMBLK1
+	hs.handle(hardPointer, 0)         // DIMBLK2
+	for i := 0; wide && i < 3; i++ {
+		hs.handle(hardPointer, 0) // DIMLTYPE DIMLTEX1 DIMLTEX2
+	}
+	w.bs(-2) // DIMLWD: ByBlock (DXF reference value; see PROVENANCE)
+	w.bs(-2) // DIMLWE
 
 	for _, c := range []uint64{h.blockCtl, h.layerCtl, h.styleCtl, h.ltypeCtl, h.viewCtl, h.ucsCtl, h.vportCtl, h.appidCtl, h.dimstyleCtl} {
-		w.handle(hardOwner, c)
+		hs.handle(hardOwner, c)
 	}
 	if !r2004 {
-		w.handle(hardOwner, h.vpentCtl) // R13-R15 only
+		hs.handle(hardOwner, h.vpentCtl) // R13-R15 only
 	}
-	w.handle(hardPointer, h.dictGroup)
-	w.handle(hardPointer, h.dictMline)
-	w.handle(hardOwner, h.dictNamed)
+	hs.handle(hardPointer, h.dictGroup)
+	hs.handle(hardPointer, h.dictMline)
+	hs.handle(hardOwner, h.dictNamed)
 	w.bs(1)     // TSTACKALIGN, default 1 (p. 78)
 	w.bs(70)    // TSTACKSIZE, default 70 (p. 78)
 	w.text(nil) // HYPERLINKBASE
 	w.text(nil) // STYLESHEET
-	w.handle(hardPointer, h.dictLayouts)
-	w.handle(hardPointer, h.dictPlotSettings)
-	w.handle(hardPointer, h.dictPlotStyles)
+	hs.handle(hardPointer, h.dictLayouts)
+	hs.handle(hardPointer, h.dictPlotSettings)
+	hs.handle(hardPointer, h.dictPlotStyles)
 	if r2004 {
-		w.handle(hardPointer, h.dictMaterials)
-		w.handle(hardPointer, h.dictColors)
+		hs.handle(hardPointer, h.dictMaterials)
+		hs.handle(hardPointer, h.dictColors)
+	}
+	if wide {
+		hs.handle(hardPointer, 0) // visual styles
+	}
+	if w.ver >= r2013 {
+		hs.handle(hardPointer, 0) // unknown
 	}
 	// Flags (p. 79): CELWEIGHT in bits 0-4; LWDISPLAY and XEDIT on
 	// (their bits clear); EXTNAMES (0x800) and PSTYLEMODE (0x2000, colour
@@ -264,15 +292,20 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 		w.rc(0)   // INTERSECTIONDISPLAY: off
 		w.text(nil)
 	}
-	w.handle(hardPointer, h.psRecord)
-	w.handle(hardPointer, h.msRecord)
-	w.handle(hardPointer, h.ltByLayer)
-	w.handle(hardPointer, h.ltByBlock)
-	w.handle(hardPointer, h.ltContinuous)
+	hs.handle(hardPointer, h.psRecord)
+	hs.handle(hardPointer, h.msRecord)
+	hs.handle(hardPointer, h.ltByLayer)
+	hs.handle(hardPointer, h.ltByBlock)
+	hs.handle(hardPointer, h.ltContinuous)
+	if wide {
+		w.viewVars(hs)
+		return hs
+	}
 	// Four unknown shorts (R14+, p. 80, "do not seem to be required").
 	for i := 0; i < 4; i++ {
 		w.bs(0)
 	}
+	return hs
 }
 
 // julianDay is 2000-01-01, the date of every file.
@@ -287,10 +320,10 @@ func (w *bitWriter) unknown3() {
 
 // ucsR2000 writes the R2000 orthographic UCS items that follow UCSNAME:
 // ORTHOREF, ORTHOVIEW, BASE and the six origins (p. 74-75).
-func ucsR2000(w *bitWriter) {
-	w.handle(hardPointer, 0)
+func ucsR2000(w, hs *bitWriter) {
+	hs.handle(hardPointer, 0)
 	w.bs(0)
-	w.handle(hardPointer, 0)
+	hs.handle(hardPointer, 0)
 	for i := 0; i < 6; i++ {
 		w.bd3(0, 0, 0)
 	}

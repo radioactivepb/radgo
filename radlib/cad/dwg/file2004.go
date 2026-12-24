@@ -27,7 +27,7 @@ func (b *builder) assembleR2004(header, classes, tmpl []byte) ([]byte, error) {
 	for _, o := range b.objs {
 		objects = append(objects, o.data...)
 	}
-	return writeContainer([]*section{ // §4.5 p. 29, in this order
+	out, err := writeContainer([]*section{ // §4.5 p. 29, in this order
 		{name: secFileDepList, data: make([]byte, 8), pageSize: 0x80, stored: true, unknown: true}, // no features, no files (§17 p. 95)
 		{name: secPreview, data: previewArea(), pageSize: 0x400, stored: true},
 		{name: secSummaryInfo, data: summaryInfo(), pageSize: 0x80, stored: true},
@@ -41,6 +41,11 @@ func (b *builder) assembleR2004(header, classes, tmpl []byte) ([]byte, error) {
 		{name: secAuxHeader, data: auxHeader(b.next + 1), pageSize: pageSize},
 		{name: secHeader, data: header, pageSize: pageSize},
 	})
+	if err == nil && b.ver >= r2007 {
+		copy(out, b.ver)
+		out[0x0B] = b.maintenance()
+	}
+	return out, err
 }
 
 // fileDate is TDCREATE and TDUPDATE as raw longs.

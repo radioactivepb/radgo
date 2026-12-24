@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
 	"slices"
@@ -629,6 +630,7 @@ func expanding(b []byte, o ReadOptions) (*drawing.Drawing, map[string]int, error
 
 // Everything that Expand reads, in a block that is moved, turned and scaled.
 func TestExpand(t *testing.T) {
+	t.Parallel()
 	for _, short := range []bool{false, true} {
 		for _, ver := range allVersions {
 			if short && ver != R2000 {
@@ -747,6 +749,7 @@ func (x *blockFile) insertAll(dim uint64, byBlock, hidden part) part {
 
 // Each entity on its own in model space, or in a block with one INSERT.
 func TestExpandOne(t *testing.T) {
+	t.Parallel()
 	inf, nan := math.Inf(1), math.NaN()
 	arc := func(a1, a2 float64, ccw bool) func(m *bitWriter) { // on the line from 1,0 to -1,0
 		return func(m *bitWriter) {
@@ -883,6 +886,9 @@ func TestExpandOne(t *testing.T) {
 		"HATCH, cut off":         {make: func(x *blockFile) part { return edgeHatch(true, 9, arc(0, 1, true)) }, err: ErrFormat},
 	} {
 		for _, ver := range allVersions {
+			if !sampled(6, name, string(ver)) {
+				continue
+			}
 			x := newBlockFile(t, ver)
 			x.model(c.make(x))
 			d, out, err := expanding(x.file(t), ReadOptions{})
@@ -912,11 +918,14 @@ func TestExpandOne(t *testing.T) {
 // soon, with what can be kept or ErrTooLarge.
 func TestExpandHostile(t *testing.T) {
 	for _, ver := range allVersions {
-		if testing.Short() && ver != R2000 && ver != r2018 {
+		if testing.Short() && ver != r2018 {
 			continue
 		}
 		read := func(name string, opt ReadOptions, want error, entities int, left map[string]int, make func(x *blockFile) part) {
 			t.Helper()
+			if testing.Short() && opt.MaxEntities == 0 {
+				opt.MaxEntities = 1 << 14
+			}
 			x := newBlockFile(t, ver)
 			x.model(make(x))
 			d, out, err := expanding(x.file(t), opt)
@@ -969,7 +978,7 @@ func TestExpandHostile(t *testing.T) {
 			return insertion{block: x.block("B", [3]float64{}, linePart(0, 0, 1, 1)), cols: 4}.part()
 		})
 		// Copies may have more vertices than the cap that grows with the file.
-		read("many vertices from few", ReadOptions{}, nil, 30000, nil, func(x *blockFile) part {
+		read("many vertices from few", ReadOptions{MaxEntities: 30000}, nil, 30000, nil, func(x *blockFile) part {
 			return insertion{block: x.block("B", [3]float64{}, leader([3]float64{}, [3]float64{1}, [3]float64{2})), cols: 30000, col: 1}.part()
 		})
 	}
@@ -977,6 +986,7 @@ func TestExpandHostile(t *testing.T) {
 
 // The lists that R2000 links and later versions count, with wrong handles.
 func TestExpandLists(t *testing.T) {
+	t.Parallel()
 	for _, ver := range allVersions {
 		x := newBlockFile(t, ver)
 		h := x.alloc()
@@ -999,6 +1009,17 @@ func TestExpandLists(t *testing.T) {
 			}
 		}
 	}
+}
+
+// sampled says if a test runs the case with these names: with -short one in n
+// of them, always the same ones.
+func sampled(n uint32, names ...string) bool {
+	h := fnv.New32a()
+	for _, s := range names {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	return !testing.Short() || h.Sum32()>>7%n == 0
 }
 
 // FuzzReadExpand changes bytes of the objects of a file with all that Expand

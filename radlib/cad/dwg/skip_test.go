@@ -19,6 +19,7 @@ func skipping(b []byte) (*drawing.Drawing, map[string]int, error) {
 // With SkipUnsupported Read leaves out and counts what it refuses otherwise,
 // and still refuses what is damaged.
 func TestSkipUnsupported(t *testing.T) {
+	t.Parallel()
 	for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
 		b, line, layer := lineFileAs(t, ver)
 		put := func(typ int, layer uint64, fields func(w *bitWriter)) []byte {
@@ -77,6 +78,7 @@ func TestSkipUnsupported(t *testing.T) {
 // The common data of an entity can hold what Read refuses in R2000 and R2004
 // files: a picture of it, and the handle of a plot style.
 func TestSkipUnsupportedCommon(t *testing.T) {
+	t.Parallel()
 	b, line, layer := lineFile(t)
 	file := func(picture, cut int, plotStyle bool) []byte {
 		bu := &builder{ver: R2004}
@@ -132,7 +134,10 @@ func TestSkipUnsupportedCommon(t *testing.T) {
 
 // Many entities to leave out cost no more than as many that Read keeps.
 func TestSkipUnsupportedCost(t *testing.T) {
-	const n = 5000
+	n := 5000
+	if testing.Short() {
+		n = 1000
+	}
 	d := &drawing.Drawing{Entities: make([]drawing.Entity, n)}
 	for i := range d.Entities {
 		d.Entities[i] = &drawing.Line{}

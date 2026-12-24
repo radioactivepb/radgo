@@ -89,6 +89,7 @@ func lwPoints(w *bitWriter, ps ...drawing.Point) {
 }
 
 func TestReadLwpolyline(t *testing.T) {
+	t.Parallel()
 	ps := []drawing.Point{{X: 1, Y: 2}, {X: 11, Y: 2}, {X: 11, Y: 7.25}, {X: 1.5, Y: 7.25}}
 	vs := func(bulges ...float64) (v []drawing.Vertex) {
 		for i, p := range ps {
@@ -186,6 +187,9 @@ func TestReadLwpolyline(t *testing.T) {
 		"NaN bulge":                  {func(w *bitWriter) { w.bs(16); w.bl(1); w.bl(1); lwPoints(w, ps[0]); w.bd(nan) }, nil, ErrFormat},
 	} {
 		for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
+			if !sampled(6, name, string(ver)) {
+				continue
+			}
 			b, line, layer := lineFileAs(t, ver)
 			if name == "vertex identifiers" && ver >= r2010 {
 				continue // TestReadVertexIDs

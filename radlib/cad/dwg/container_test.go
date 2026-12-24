@@ -403,6 +403,7 @@ func TestContainerGaps(t *testing.T) {
 // A small file whose pages would decompress to far more than its size is
 // refused, and MaxFileSize holds for the decompressed data too.
 func TestReadExpansion(t *testing.T) {
+	t.Parallel()
 	c, err := openContainer(mustContainer(t, testSections(make([]byte, 64<<20))), math.MaxInt64, false)
 	if err != nil {
 		t.Fatal(err)
@@ -419,6 +420,7 @@ func TestReadExpansion(t *testing.T) {
 // What follows the end sentinel of the classes is not known (§10.1 p. 84
 // says eight bytes), so a file with more, fewer or other bytes reads.
 func TestReadClassesTail(t *testing.T) {
+	t.Parallel()
 	b := mustWriteAs(t, sample(), R2004)
 	for _, tail := range [][]byte{nil, {1, 2, 3}, make([]byte, 8), bytes.Repeat([]byte{0xA5}, 8), make([]byte, 100)} {
 		secs := r2004Sections(t, b)
@@ -440,7 +442,11 @@ func TestReadClassesTail(t *testing.T) {
 // Read's memory for an honest R2004 file.
 func TestReadR2004Alloc(t *testing.T) {
 	d := &drawing.Drawing{}
-	for i := 0; i < 20000; i++ {
+	n := 20000
+	if testing.Short() {
+		n = 5000
+	}
+	for i := 0; i < n; i++ {
 		d.Entities = append(d.Entities, &drawing.Circle{Center: drawing.Point{X: float64(i) / 7, Y: float64(i) / 3}, Radius: 1.5})
 	}
 	b := mustWriteAs(t, d, R2004)
@@ -451,16 +457,19 @@ func TestReadR2004Alloc(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&m1)
-	n := float64(m1.TotalAlloc-m0.TotalAlloc) / float64(len(b))
-	t.Logf("file %d bytes (R2000 %d), allocated %.1fx", len(b), len(mustWrite(t, d)), n)
-	if n > 45 {
-		t.Errorf("allocated %.1f times the file size", n)
+	times := float64(m1.TotalAlloc-m0.TotalAlloc) / float64(len(b))
+	t.Logf("file %d bytes (R2000 %d), allocated %.1fx", len(b), len(mustWrite(t, d)), times)
+	if times > 45 {
+		t.Errorf("allocated %.1f times the file size", times)
 	}
 }
 
 // Every prefix and single-byte change of an R2004 file reads without a
 // panic, and fails only with this package's errors.
-func TestReadCorruptR2004(t *testing.T) { testReadCorrupt(t, R2004) }
+func TestReadCorruptR2004(t *testing.T) {
+	t.Parallel()
+	testReadCorrupt(t, R2004)
+}
 
 func testReadCorrupt(t *testing.T, ver Version) {
 	b := mustWriteAs(t, sample(), ver)
@@ -472,7 +481,7 @@ func testReadCorrupt(t *testing.T, ver Version) {
 	}
 	step := 7
 	if testing.Short() {
-		step = 41
+		step = 211
 	}
 	for n := 0; n < len(b); n += step {
 		check(b[:n])

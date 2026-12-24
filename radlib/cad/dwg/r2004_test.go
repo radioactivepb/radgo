@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -133,6 +134,24 @@ func lineFile(t *testing.T) (b []byte, line, layer uint64) {
 // lineFileAs is a file with one line on layer L, and their handles.
 func lineFileAs(t testing.TB, ver Version) (b []byte, line, layer uint64) {
 	t.Helper()
+	type file struct {
+		b           []byte
+		line, layer uint64
+	}
+	if v, ok := lineFiles.Load(ver); ok {
+		f := v.(file)
+		return bytes.Clone(f.b), f.line, f.layer
+	}
+	b, line, layer = newLineFile(t, ver)
+	lineFiles.Store(ver, file{bytes.Clone(b), line, layer})
+	return b, line, layer
+}
+
+// lineFiles holds what newLineFile made, by version.
+var lineFiles sync.Map
+
+func newLineFile(t testing.TB, ver Version) (b []byte, line, layer uint64) {
+	t.Helper()
 	b = mustWriteAs(t, &drawing.Drawing{
 		Layers:   []drawing.Layer{{Name: "L"}},
 		Entities: []drawing.Entity{&drawing.Line{Style: drawing.Style{Layer: "L"}, P2: drawing.Point{X: 1}}},
@@ -160,6 +179,7 @@ func lineFileAs(t testing.TB, ver Version) (b []byte, line, layer uint64) {
 // a transparency, and a colour of a book, whose handle comes before the
 // layer's.
 func TestReadEntityColor(t *testing.T) {
+	t.Parallel()
 	b, line, layer := lineFile(t)
 	teal := drawing.Color{R: 1, G: 128, B: 129}
 	for name, c := range map[string]struct {

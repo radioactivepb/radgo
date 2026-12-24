@@ -196,11 +196,13 @@ type conv struct {
 	opts        *Options
 	st          *styler
 	ids         map[string]*Element
-	vp          []gfx.Rect                  // viewport stack, for percentages
-	budget      *int                        // nodes left, shared with nested SVG images
-	img         *imageBudget                // <image> content left, shared likewise
-	textChars   *int                        // characters of text left, shared likewise
-	tcache      *textCache                  // fonts and glyph outlines used so far
+	vp          []gfx.Rect   // viewport stack, for percentages
+	budget      *int         // nodes left, shared with nested SVG images
+	img         *imageBudget // <image> content left, shared likewise
+	textChars   *int         // characters of text left, shared likewise
+	tcache      *textCache   // fonts and glyph outlines used so far
+	rules       *fontRules   // @font-face rules, nil when none
+	rulesRead   bool
 	anc         map[ancKey]ancVal           // inherited text attributes
 	decoMemo    map[*cascade.Style]uint8    // decorations in force per style
 	filterCosts map[*Element]int            // conversion cost of filter elements

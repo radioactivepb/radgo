@@ -125,6 +125,35 @@ func TestRichTextAccessPicture(t *testing.T) {
 	}
 }
 
+// #310: a screen reader's selection of a part of a picture's
+// alternative text has the picture, in either direction and also when it
+// begins there; a caret put there goes after it.
+func TestRichTextAccessSelectInAlt310(t *testing.T) {
+	pic := &InlineImage{Image: image.NewRGBA(image.Rect(0, 0, 20, 10))}
+	rt := NewRichText(Plain("see "), Span{Text: "a cat", Image: pic}, Plain(" and"))
+	rt.Selectable = true
+	r, _ := newTestRoot(t, 400, 200, rt)
+	n := find(r.AccessTree("x"), a11y.RoleLabel, "see a cat and")
+	for _, c := range []struct {
+		start, end int    // in "see a cat and"
+		want       string // SelectedText
+		a, b       int    // the ends in Text, where the picture is 3 bytes
+	}{
+		{6, 9, "a cat", 4, 7},       // "cat", to the alt text's end
+		{6, 8, "a cat", 4, 7},       // wholly inside it
+		{8, 6, "a cat", 7, 4},       // the same, backwards
+		{6, 13, "a cat and", 4, 11}, // from inside it
+		{13, 6, "a cat and", 11, 4},
+		{0, 6, "see a cat", 0, 7}, // to inside it
+		{6, 6, "", 7, 7},          // a caret
+	} {
+		r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.SetSelection, Start: c.start, End: c.end})
+		if a, b := rt.Selection(); rt.SelectedText() != c.want || a != min(c.a, c.b) || b != max(c.a, c.b) {
+			t.Errorf("select %d to %d: %q (%d to %d), want %q", c.start, c.end, rt.SelectedText(), a, b, c.want)
+		}
+	}
+}
+
 // A linked picture with no alternative text reads as its address, where
 // its link is.
 func TestRichTextAccessLinkedPicture(t *testing.T) {

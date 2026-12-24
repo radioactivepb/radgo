@@ -1,6 +1,9 @@
 package vt
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Reflow: when the width changes, the primary screen and its history are
 // wrapped again to the new width. Rows that were soft-wrapped (the Wrapped
@@ -68,6 +71,14 @@ import "sort"
 //     them: if it drew them while the grid had another width than the pty
 //     (the pty is told late, see PtySized), they are first laid out as
 //     that width would have wrapped them.
+//
+//   - Tall lines. When the line being edited (that logical line, or bash's
+//     from where it started to draw) starts in the history, the window has
+//     no room for all of it, and the shell goes up from the cursor by more
+//     rows than there are, or than are its own once the line takes fewer.
+//     So nothing of the line is kept in place: it is laid out anew from its
+//     start, which becomes the top row of the screen, and what is above
+//     that stays in the history, out of the shell's reach.
 //
 //   - Line numbers. The oldest line in history keeps its number and the
 //     lines after it are numbered from there, so the number of the first
@@ -249,6 +260,7 @@ type editStash struct {
 	writes uint64   // Screen.writes when it was taken
 	rows   [][]Cell // the rows, at the width they were written at
 	cy, cx int      // the cursor, in rows; cx = len(row) past a full row
+	at     int64    // the line the first of them is on now
 }
 
 // keep lays out the line being edited, rows as the shell wrote them, one
@@ -490,6 +502,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		s.prompt.at.Line = min(s.prompt.at.Line, oldLast)
 		pts = append(pts, &s.prompt.at)
 	}
+	if s.edit.set {
+		s.edit.to.Line = min(s.edit.to.Line, oldLast)
+		pts = append(pts, &s.edit.from, &s.edit.to)
+	}
 	if onPrimary {
 		for _, p := range user {
 			// A position below the screen has no text to follow.
@@ -504,11 +520,22 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 
 	// The cursor's logical line, if it is the last text: see keep.
 	keepFrom, keepTo := int64(1), int64(0)
+	// topAt is the first row to be on the screen, when that is one from the
+	// history: see tall lines, above.
+	topAt := oldTotal
 	var stash *editStash
 	if onPrimary && s.shellEditing && s.outputState != 1 {
 		a, z := curPos.Line, curPos.Line
 		for a > first && s.lineWrapped(a-1) {
 			a--
+		}
+		if s.inEdit(a) && h.limit > 2*max(s.rows, rows) {
+			// bash's own line breaks: all of these rows are one to it.
+			// (With hardly any history restoreCut has no room to work in.)
+			a, z = min(a, s.edit.from.Line), max(z, min(s.edit.to.Line, oldTotal+int64(last)))
+			for a > first && s.lineWrapped(a-1) {
+				a--
+			}
 		}
 		for z < oldTotal+int64(last) && wrappedLine(b.lines[z-oldTotal]) {
 			z++
@@ -526,6 +553,8 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				known = a >= m
 			} else if m >= oldTotal {
 				a, z, known = m, oldTotal+int64(last), true
+			} else if !p.moved {
+				a, z = m, oldTotal+int64(last) // a tall line
 			}
 		}
 		if z == oldTotal+int64(last) && a >= oldTotal {
@@ -537,7 +566,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			if stash == nil {
 				stash = &editStash{writes: s.writes, cy: int(curPos.Line - a), cx: curPos.Col}
 				for n := a; n <= z; n++ {
-					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
+					row := b.lines[n-oldTotal]
+					// Not drawn again since the last Resize, and other
+					// output has come: the rows it cut are known whole.
+					// (Not the cursor's, which cx is a column of.)
+					if o := s.editStash; o != nil && s.edit.redraw && n != curPos.Line && n >= o.at && n < o.at+int64(len(o.rows)) {
+						if l := o.rows[n-o.at]; len(l) > len(row) && cutOf(row, l) {
+							row = l
+						}
+					}
+					stash.rows = append(stash.rows, append([]Cell(nil), row...))
 				}
 				if p := &s.prompt; known && p.cols == s.cols && p.forCols != p.cols {
 					// Drawn for a width this grid didn't have: the shell
@@ -546,9 +584,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				}
 			}
 			s.prompt.forCols = s.prompt.cols
+		} else if z == oldTotal+int64(last) && top == nil && !s.repaints {
+			topAt = max(a, first)
+			start = min(start, int(topAt-first))
+			if c := h.cold.len(); start < c {
+				h.thaw(c - start) // the ring starts there
+			}
 		}
 	}
 	s.editStash = stash
+	s.edit.redraw = keepTo >= keepFrom || topAt != oldTotal
 
 	ti := 0
 	for ti < len(pts) && pts[ti].Line < first {
@@ -575,14 +620,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	}
 	w := reflower{cols: cols, next: nh.total, hist: &nh, toHist: true}
 	for i := start; i < n; i++ {
+		if first+int64(i) == topAt {
+			// (A row being filled as the screen starts is its first row.)
+			w.toHist = false
+		}
 		var l []Cell
 		if i < hn && start > 0 {
 			l = tail[i-start]
 		} else if i < hn {
 			l = h.at(i)
 		} else {
-			// A row being filled as the screen starts is its first row.
-			w.toHist = false
 			l = b.lines[i-hn]
 		}
 		abs := first + int64(i)
@@ -596,6 +643,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				for tk < len(pts) && pts[tk].Line <= keepTo {
 					tk++
 				}
+				stash.at = w.next // (keep ends a row being filled, which has its number)
 				w.keep(stash.rows, stash.cy, stash.cx, keepFrom, pts[ti:tk], &curPos)
 				tj = tk
 			}
@@ -631,7 +679,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		w.emit(l)
 	}
 	scr = scr[shift:]
-	if full && len(scr) < rows && nh.n > 0 && !s.repaints {
+	if full && len(scr) < rows && nh.n > 0 && !s.repaints && topAt == oldTotal {
 		// The text reached the bottom and now takes fewer rows: it stays
 		// at the bottom and lines come back from the history above it,
 		// as narrowing sent them there. Leaving the top where it was
@@ -650,6 +698,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 		scr = scr[:rows]
 		scr[rows-1][cols-1].Wrapped = false
+	}
+	if s.edit.set {
+		s.edit.from = Pos{Line: min(s.edit.from.Line, nh.total+int64(rows)-1)}
+		s.edit.to = Pos{Line: min(s.edit.to.Line, nh.total+int64(rows)-1)}
 	}
 	lines := make([][]Cell, rows)
 	copy(lines, scr)
@@ -702,4 +754,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line > newLast })
+}
+
+// cutOf reports whether row is l as reflower.keep puts it into a row of
+// another width, and not written over since.
+func cutOf(row, l []Cell) bool {
+	k := min(len(row), len(l))
+	if k > 0 && l[k-1].Width == 2 {
+		k-- // half of it was cut off
+	}
+	return slices.EqualFunc(row[:k], l[:k], func(a, b Cell) bool {
+		a.Wrapped, b.Wrapped = false, false
+		return a == b
+	})
 }

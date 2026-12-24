@@ -41,7 +41,7 @@ A Port is safe for concurrent use: one goroutine may Read while another Writes o
 
 ### Status
 
-Experimental: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware (a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1). The macOS backend compiles and is written to its platform documentation but has not yet run on a Mac.
+Experimental: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware (a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1), and with one that was unplugged and plugged in again. The macOS backend is written to its platform documentation and has run on a Mac against pseudo\-terminals only.
 
 ## Index
 
@@ -374,7 +374,7 @@ func (p *Port) Read(b []byte) (int, error)
 
 Read reads up to len(b) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
 
-When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost. Either way, Close the port and Open it again.
+When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS does the same on pseudo\-terminals, and has not been run with an adapter. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost. Either way, Close the port and Open it again.
 
 <a name="Port.ResetInputBuffer"></a>
 ### func (\*Port) ResetInputBuffer

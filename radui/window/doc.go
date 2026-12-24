@@ -150,6 +150,26 @@
 // Tool windows, positions and drag results are experimental too, checked
 // like owned windows.
 //
+// # Pointer shapes
+//
+// Window.SetCursor takes a Cursor for each of the CSS cursor shapes,
+// and CursorByName finds one by its CSS name (experimental, new in 0.6,
+// except for the shapes up to CursorHidden). Where the platform has no
+// such shape it shows a near one: an edge's two-sided arrow for a
+// one-sided one, the hand for CursorGrab, the plain arrow for zooming.
+//
+// Wayland compositors with cursor-shape-v1 draw every shape. On the
+// others it comes from the user's XCursor theme (XCURSOR_THEME,
+// XCURSOR_SIZE, XCURSOR_PATH; package radlib/image/xcursor), an
+// animated cursor standing still on its first picture, and where the
+// theme has nothing radui draws an arrow; tablet pens get no theme
+// cursor. X11 uses the core cursor font, not the theme, which has no
+// context menu, vertical text, alias, copy or zoom cursors. Windows has
+// no system cursor for grabbing, one-sided resizing, columns, rows and
+// zooming, among others. macOS has its own column, row and zoom cursors
+// from macOS 15. The theme cursors are checked against a fake
+// compositor only; the new shapes on Windows and macOS are untested.
+//
 // # Pointer lock and custom cursors
 //
 // LockPointer hides the cursor and keeps it in place while motion comes

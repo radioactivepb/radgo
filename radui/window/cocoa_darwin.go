@@ -1217,31 +1217,11 @@ func (cw *cocoaWindow) applyCursor() {
 			return
 		}
 	}
-	name := "arrowCursor"
-	switch cw.cursor {
-	case CursorText:
-		name = "IBeamCursor"
-	case CursorPointer:
-		name = "pointingHandCursor"
-	case CursorCrosshair:
-		name = "crosshairCursor"
-	case CursorMove:
-		name = "openHandCursor"
-	case CursorNotAllowed:
-		name = "operationNotAllowedCursor"
-	case CursorResizeEW:
-		name = "resizeLeftRightCursor"
-	case CursorResizeNS:
-		name = "resizeUpDownCursor"
-	case CursorResizeNESW:
-		name = "_windowResizeNorthEastSouthWestCursor"
-	case CursorResizeNWSE:
-		name = "_windowResizeNorthWestSouthEastCursor"
-	}
 	cls := darwin.Class("NSCursor")
-	if !cls.SendBool("respondsToSelector:", darwin.Sel(name)) {
-		name = "arrowCursor"
-	}
+	name := cursorTable[resolveCursor(cw.cursor, func(c Cursor) bool {
+		n := cursorTable[c].ns
+		return n != "" && cls.SendBool("respondsToSelector:", darwin.Sel(n))
+	})].ns
 	cls.Send(name).Send("set")
 }
 

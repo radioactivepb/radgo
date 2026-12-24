@@ -55,6 +55,12 @@ Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where th
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
 
+### Pointer shapes
+
+Window.SetCursor takes a Cursor for each of the CSS cursor shapes, and CursorByName finds one by its CSS name (experimental, new in 0.6, except for the shapes up to CursorHidden). Where the platform has no such shape it shows a near one: an edge's two\-sided arrow for a one\-sided one, the hand for CursorGrab, the plain arrow for zooming.
+
+Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15. The theme cursors are checked against a fake compositor only; the new shapes on Windows and macOS are untested.
+
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
@@ -188,6 +194,7 @@ func main() {
   - [func (e CloseEvent) Target() \*Window](<#CloseEvent.Target>)
 - [type ColorScheme](<#ColorScheme>)
 - [type Cursor](<#Cursor>)
+  - [func CursorByName(css string) (c Cursor, ok bool)](<#CursorByName>)
 - [type DragAction](<#DragAction>)
 - [type DragEndEvent](<#DragEndEvent>)
   - [func (e DragEndEvent) Target() \*Window](<#DragEndEvent.Target>)
@@ -1007,8 +1014,48 @@ const (
     CursorResizeNESW
     CursorResizeNWSE
     CursorHidden
+
+    // The rest of the CSS cursor shapes. Where the platform has no such
+    // shape, a near one is shown: see "Pointer shapes" in the package
+    // documentation.
+    //
+    // Experimental: new in 0.6.
+    CursorHelp         // help on what is under the pointer: a question mark
+    CursorContextMenu  // a context menu can be opened here
+    CursorProgress     // busy, but the app still takes input (CursorWait: it does not)
+    CursorCell         // selects cells of a table
+    CursorVerticalText // selects vertical text
+    CursorAlias        // a drop would make a link or shortcut
+    CursorCopy         // a drop would copy
+    CursorNoDrop       // nothing can be dropped here
+    CursorGrab         // an open hand: this can be dragged
+    CursorGrabbing     // a closed hand: this is being dragged
+    CursorAllScroll    // scrolls in every direction
+    CursorResizeCol    // drags a column's edge
+    CursorResizeRow    // drags a row's edge
+    CursorResizeN      // drags the top edge
+    CursorResizeE      // drags the right edge
+    CursorResizeS      // drags the bottom edge
+    CursorResizeW      // drags the left edge
+    CursorResizeNE     // drags the top right corner
+    CursorResizeNW     // drags the top left corner
+    CursorResizeSE     // drags the bottom right corner
+    CursorResizeSW     // drags the bottom left corner
+    CursorZoomIn
+    CursorZoomOut
 )
 ```
+
+<a name="CursorByName"></a>
+### func CursorByName
+
+```go
+func CursorByName(css string) (c Cursor, ok bool)
+```
+
+CursorByName returns the standard Cursor with the CSS cursor name css, as programs in a terminal give it with OSC 22: every keyword of CSS Basic User Interface 4, in lower case. "auto" is CursorDefault and "none" CursorHidden. For any other string, the X11 names such as "left\_ptr" included, ok is false and c is CursorDefault.
+
+Experimental: new in 0.6.
 
 <a name="DragAction"></a>
 ## type DragAction

@@ -49,10 +49,10 @@ func followSides(g *image.Gray, q [4]Point, toFlat func(Point) (Point, bool)) (s
 	for i := range 4 {
 		long = math.Max(long, dist(q[i], q[(i+1)%4]))
 	}
-	reach := int(math.Ceil(edgeReach * long))
-	if !finite(long) || long < 200 || reach > 1000 {
+	if !(long >= 200 && edgeReach*long <= 1000) {
 		return sides
 	}
+	reach := int(math.Ceil(edgeReach * long))
 	least := reach / 4 // of desk that must show
 	prof := make([]float64, 2*reach+1)
 	sorted := make([]float64, 0, 2*reach+1)

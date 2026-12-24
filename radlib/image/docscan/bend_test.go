@@ -181,9 +181,14 @@ func wander(t *testing.T, r *Result, p plot) float64 {
 func misplaced(r *Result, s scene) (rms, most float64) {
 	H := s.homography()
 	k, n := float64(r.Gray.Rect.Dx())/s.SheetW, 0.0
+	cx, cy := float64(r.Gray.Rect.Dx())/2, float64(r.Gray.Rect.Dy())/2
+	sin, cos := math.Sincos(r.Skew)
 	for v := 5.0; v < s.SheetH; v += 10 {
 		for u := 5.0; u < s.SheetW; u += 10 {
-			d := dist(r.ToInput(Point{u * k, v * k}), applyH(H, s.Bend.seen(Point{u, v})))
+			// Where deskewing put it.
+			x, y := u*k-cx, v*k-cy
+			p := Point{cx + cos*x + sin*y, cy - sin*x + cos*y}
+			d := dist(r.ToInput(p), applyH(H, s.Bend.seen(Point{u, v})))
 			rms, most, n = rms+d*d, math.Max(most, d), n+1
 		}
 	}
@@ -326,6 +331,36 @@ func TestUnbendKeepsDrawnSlants(t *testing.T) {
 	t.Logf("ToInput off by %.2f rms, %.2f most", rms, most)
 	if !r.Unbent || rms > 1.5 || most > 3 {
 		t.Errorf("Unbent %v, ToInput off by %.2f px rms, %.2f most", r.Unbent, rms, most)
+	}
+}
+
+// A drawing that lies turned on bent paper comes out level, as on flat
+// paper, though the paper is straightened by its sides.
+func TestUnbendTurnedDrawing(t *testing.T) {
+	skipRace(t)
+	for _, deg := range []float64{0.3, -1, 2} {
+		s := bentScene(gridPlot(), paperBends["cross folds"], 3, 12, 4)
+		draw, turn := s.Draw, deg*math.Pi/180
+		s.Draw = func(u, v float64) bool {
+			sin, cos := math.Sincos(turn)
+			u, v = u-bentW/2, v-bentH/2
+			return draw(bentW/2+cos*u+sin*v, bentH/2-sin*u+cos*v)
+		}
+		img, o := s.render(), s.options(true)
+		r := process(t, img, o)
+		rms, most := misplaced(r, s)
+		left := measureSkew(r.Ink, 5*math.Pi/180) * 180 / math.Pi
+		t.Logf("turned %v: Skew %.3f, left %.3f, ToInput off by %.2f rms, %.2f most", deg, r.Skew*180/math.Pi, left, rms, most)
+		// A third of a degree is within what paper does: the correction
+		// takes it out, and Skew has nothing left.
+		small := math.Abs(deg) < 0.5
+		if !r.Unbent || math.Abs(left) > 0.1 || !small && (math.Abs(r.Skew*180/math.Pi-deg) > 0.1 || rms > 1.5 || most > 5) {
+			t.Errorf("turned %v: Unbent %v, Skew %.3f, left %.3f, ToInput off by %.2f rms, %.2f most", deg, r.Unbent, r.Skew*180/math.Pi, left, rms, most)
+		}
+		o.NoDeskew = true
+		if r := process(t, img, o); !r.Unbent || r.Skew != 0 {
+			t.Errorf("turned %v, NoDeskew: Unbent %v, Skew %v", deg, r.Unbent, r.Skew)
+		}
 	}
 }
 
@@ -621,6 +656,8 @@ func TestFindBendBounded(t *testing.T) {
 	const w, h = 3600, 2400
 	for name, ink := range map[string]func(x, y int) bool{
 		"lines": func(x, y int) bool { return y%6 < 2 },
+		"waves": func(x, y int) bool { return (y+int(8*math.Sin(float64(x)/200)))%8 < 2 },
+		"noise": func(x, y int) bool { return hash(float64(x), float64(y)) < 0.5 },
 	} {
 		g := image.NewGray(image.Rect(0, 0, w, h))
 		for i := range g.Pix {

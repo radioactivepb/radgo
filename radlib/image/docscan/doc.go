@@ -96,14 +96,17 @@
 //   - Steep creases are taken out in part only. In the tests, lines on a
 //     sheet 1300 pixels wide that wander by 4 to 10 pixels are left with 0.5
 //     to 3, but a crease that moves them 17 pixels leaves 7; where one is so
-//     steep that the paper's edge is lost there, the sheet near that edge
-//     can stay as bent as it was, or a little worse, although Unbent is
-//     set.
+//     steep that the paper's edge is lost there, lines can come out up to
+//     half as much more bent than they were, and ToInput up to twice as
+//     far off, although Unbent is set.
 //   - On bent paper a long line that is drawn curved by up to about 0.2% of
-//     the sheet's length can come out straight.
+//     the sheet's length can come out straight, and a drawing that
+//     lies turned on the paper by a fraction of a degree is made level by
+//     bending it, not by Skew.
 //   - Unbend was tuned with sheets of line drawings folded or curled by a
-//     few millimetres to about a centimetre. It roughly doubles the time
-//     Process takes for a sheet that it straightens.
+//     few millimetres to about a centimetre. It adds about a third of a
+//     second and one or two more passes over the image: Process took 2 to 5
+//     times as long in tests, small photos the most.
 //   - Process takes no context and cannot be cancelled.
 //   - Peak memory is several times the input's pixel count (about 7
 //     bytes per pixel measured on a 16-megapixel image, so roughly 1 GB

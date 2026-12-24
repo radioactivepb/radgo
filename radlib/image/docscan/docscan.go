@@ -244,13 +244,31 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 
 	H := homographyRectToQuad(float64(ow), float64(oh), quad)
 
+	var plane Result // the sheet before deskewing, where its sides are level
+	var bent *bend
+	if o.Unbend && res.PageFound {
+		plane.clean(warp(src, ow, oh, H), &o)
+		bent, res.LooksBent = unbend(src, quad, H, plane.Gray, plane.Ink, plane.StrokeWidth, focal)
+		if bent != nil {
+			res.Unbent, res.LooksBent = true, false
+		}
+		if bent != nil || !o.NoDeskew {
+			plane.Gray, plane.Ink = nil, nil // not held while others are made
+		}
+	}
+
 	// Measure skew on a small warp, then warp once at full size with the
 	// rotation folded in.
 	if !o.NoDeskew {
 		scale := math.Min(1, 1600/math.Max(float64(ow), float64(oh)))
 		sw, sh := max(1, int(float64(ow)*scale)), max(1, int(float64(oh)*scale))
 		Hs := mulH(H, scaleH(1/scale))
-		small := warp(src, sw, sh, Hs)
+		var small *image.Gray
+		if bent != nil {
+			small = bent.scaled(scale).warp(src, sw, sh, Hs)
+		} else {
+			small = warp(src, sw, sh, Hs)
+		}
 		ink := binarize(flatten(small), o.Threshold)
 		res.Skew = measureSkew(ink, o.MaxSkew*math.Pi/180)
 		if res.Skew != 0 {
@@ -259,20 +277,21 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 			c, s := math.Cos(res.Skew), math.Sin(res.Skew)
 			R := [9]float64{c, -s, cx - c*cx + s*cy, s, c, cy - s*cx - c*cy, 0, 0, 1}
 			H = mulH(H, R)
+			if bent != nil {
+				bent = bent.turned(R)
+			}
 		}
 	}
 	// Output pixel -> src pixel -> input pixel.
 	res.Homography = mulH([9]float64{1, 0, org.X, 0, 1, org.Y, 0, 0, 1}, H)
-	res.clean(warp(src, ow, oh, H), &o)
-	if o.Unbend && res.PageFound {
-		b, seen := unbend(src, quad, H, res.Gray, res.Ink, res.StrokeWidth, focal)
-		if b != nil {
-			res.bend, res.Unbent = b, true
-			res.Gray, res.Ink = nil, nil // not held while the new ones are made
-			res.clean(b.warp(src, ow, oh, H), &o)
-		} else {
-			res.LooksBent = seen
-		}
+	switch {
+	case bent != nil:
+		res.bend = bent
+		res.clean(bent.warp(src, ow, oh, H), &o)
+	case plane.Gray != nil: // not turned
+		res.Gray, res.Ink, res.StrokeWidth = plane.Gray, plane.Ink, plane.StrokeWidth
+	default:
+		res.clean(warp(src, ow, oh, H), &o)
 	}
 	return res, nil
 }

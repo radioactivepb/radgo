@@ -34,6 +34,7 @@ Branch `v0.6`.
 - math/geom (#87): new, Experimental `CubicBez.IntersectCubic(d, overlapTol)` returns every point where two cubic Béziers meet, each once, decided in exact arithmetic, and reports when the curves share a piece. `overlapTol` only lets rounded parts of one curve count as shared; near misses are not hits (use `CubicBez.Nearest` for ends that should lie on the other curve).
 - media/ogg (#234): new `Reader.Headless` returns how many streams were left out because their first page is damaged or missing.
 - text/vt (#382): `WordAt`, and so a double click in the terminal widget, selects the whole of a word that wrapped onto other rows. Its two positions can be on different lines now.
+- the line of #11 comes with the hand-over [skip ci]
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

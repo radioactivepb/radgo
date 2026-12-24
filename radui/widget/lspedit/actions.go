@@ -311,7 +311,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 	for _, o := range bound {
 		held[fileKey(o.uri)] = true
 	}
-	editors := editorFiles() // and of the whole program
+	anyHeld := heldFiles() // and of the whole program
 	ownKey := ""
 	if own != nil {
 		ownKey = fileKey(own.uri)
@@ -331,9 +331,6 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 			return fmt.Errorf("not applied, because %s is open twice", u)
 		}
 		if d := docs[key]; d != nil {
-			if editors[key] > 1 {
-				return fmt.Errorf("not applied, because %s is open in two editors", u)
-			}
 			fv, ok := we.Versions[u]
 			switch {
 			case ok:
@@ -353,7 +350,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		if held[key] || key == ownKey {
 			return fmt.Errorf("not applied, because %s is open but its server is not running", u)
 		}
-		if editors[key] > 0 {
+		if anyHeld[key] {
 			return fmt.Errorf("not applied, because %s is open in an editor of another language server", u)
 		}
 		path, err := localPath(u)

@@ -48,9 +48,11 @@
 // open documents through lsp.Document.Apply, and change other files only
 // inside the folders the program lists (EditFolders). No file that an
 // editor bound by this package holds is written, whichever server it is
-// bound to: an edit that would is refused as a whole. Every running
-// server whose workspace has a written file is told
-// (lsp.Client.FilesChanged).
+// bound to: an edit that would is refused as a whole. So Detach a binding,
+// or close its Workspace or Servers, when the program is done with the
+// editor, also when its window closes. Every running server whose
+// workspace has a written file, or whose folders are not known (Attach),
+// is told (lsp.Client.FilesChanged).
 //
 // # Semantic tokens
 //

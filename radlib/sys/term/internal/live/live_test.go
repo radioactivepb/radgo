@@ -760,3 +760,34 @@ func TestRegionParkOutOfReach(t *testing.T) {
 	}
 	o.want("out 1out 2statusbranchedit> text")
 }
+
+// OutOfReach sees a window that has shrunk since the last draw, writes
+// nothing, and leaves the next draw to find the region's top.
+func TestRegionAskOutOfReach(t *testing.T) {
+	s := vt.NewScreen(10, 6, &vt.Options{Scrollback: 100})
+	s.Write([]byte("keep\r\n"))
+	h := 6
+	r := New(s, 10, h, ansi.Runes)
+	r.Size = func() (int, int, bool) { return 10, h, true }
+	rows := []string{"r0", "r1", "r2"}
+	r.Draw(rows, nil, 2, 2)
+	if r.OutOfReach() {
+		t.Fatal("out of reach in a tall window")
+	}
+	h = 1
+	s.Resize(10, h)
+	for range 2 {
+		if !r.OutOfReach() {
+			t.Fatal("not out of reach in a window of one row")
+		}
+		r.Settle()
+	}
+	h = 6
+	s.Resize(10, h)
+	if r.OutOfReach() {
+		t.Fatal("still out of reach")
+	}
+	r.Settle()
+	r.Draw(rows, nil, 2, 2)
+	check(t, s, []string{"keep", "r0", "r1", "r2", ""}, 2, 3)
+}

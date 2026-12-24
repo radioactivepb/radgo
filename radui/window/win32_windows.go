@@ -395,6 +395,7 @@ type winWindow struct {
 	popup *popupState // nil for a top-level window (popup_windows.go)
 	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
+	fx     winEffects     // see-through and blurred (wineffects_windows.go)
 	hmon   win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
 	subpix atomic.Uint32  // the Subpixel last seen (winsubpixel_windows.go)
 	icons  [2]win32.HICON // small and big icons from SetIcon, or 0
@@ -735,7 +736,11 @@ func (ww *winWindow) paint(dc win32.HDC) {
 	if len(rs) == 0 {
 		return
 	}
-	brush, err := win32.CreateSolidBrush(edgeColor(ww.surf))
+	fill := edgeColor(ww.surf)
+	if ww.fx.translucent {
+		fill = 0 // GDI writes no alpha: black is see-through
+	}
+	brush, err := win32.CreateSolidBrush(fill)
 	if err != nil {
 		return
 	}
@@ -970,6 +975,9 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		return err
 	}
 	win32.GdiFlush()
+	if ww.applyEffects() {
+		damage = nil
+	}
 	dc := win32.GetDC(ww.hwnd)
 	if dc == 0 {
 		return errors.New("window: GetDC failed")

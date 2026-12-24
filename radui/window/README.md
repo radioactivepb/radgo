@@ -63,7 +63,7 @@ Options.CustomTitleBar opens a window without the system's title bar, keeping it
 
 ### Translucent windows
 
-A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can. All of this is for Wayland so far. Experimental: checked against a fake compositor and with KWin 5.27 without a screen.
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked against a fake compositor and with KWin 5.27 without a screen; on macOS and Windows not yet on a real desktop.
 
 ### Clipboard
 
@@ -1999,9 +1999,10 @@ type Options struct {
     // Translucent says that the app wants what is behind the window to
     // show through, where it leaves the background partly transparent. On
     // a window without it, such pixels come out dark when a Renderer draws
-    // them. The CPU renderer on Wayland goes by the pixels alone. It
-    // changes nothing on X11, macOS and Windows. SetTranslucent changes it
-    // later, and SetBlur blurs what shows through.
+    // them. The CPU renderer on Wayland goes by the pixels alone; macOS
+    // and Windows go by this option alone. It changes nothing on X11.
+    // SetTranslucent changes it later, and SetBlur blurs what shows
+    // through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -3358,9 +3359,9 @@ func (w *Window) SetBlur(on bool) bool
 
 SetBlur asks the desktop to blur what is behind the window, from the next frame on, or to stop. It shows where the app leaves the content partly transparent, so the window should be translucent (Options.Translucent, SetTranslucent).
 
-It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, is the desktop's choice.
+It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, and whether it tints, is the desktop's choice.
 
-It works on Wayland, on desktops with ext\-background\-effect\-v1 or KDE's own protocol. Elsewhere, for a popup and for a closed window, it does nothing and returns false.
+On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
 
 Experimental: new in 0.6.
 
@@ -3565,7 +3566,7 @@ SetTranslucent says from the next frame on whether what is behind the window is 
 
 After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
 
-It changes something only on Wayland. It does nothing for a popup, which is always translucent, and for a closed window.
+On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before. It changes nothing on X11. It does nothing for a popup, which is always translucent, and for a closed window.
 
 Experimental: new in 0.6.
 

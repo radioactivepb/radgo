@@ -87,7 +87,7 @@ With Options.PreferSystemTitleBar the app draws its bar only where the desktop h
 
 ### Translucent windows
 
-A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked against a fake compositor and with KWin 5.27 without a screen; on macOS and Windows not yet on a real desktop.
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11.
 
 ### Clipboard
 
@@ -3798,7 +3798,7 @@ SetBlur asks the desktop to blur what is behind the window, from the next frame 
 
 It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, and whether it tints, is the desktop's choice.
 
-On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
+On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive or battery saver is on, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
 
 Experimental: new in 0.6.
 

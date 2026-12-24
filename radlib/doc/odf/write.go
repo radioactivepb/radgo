@@ -65,9 +65,14 @@ func esc(s string) string { return opc.Escape(s) }
 // metaXML returns meta.xml with the given properties (empty ones left
 // out).
 func metaXML(title, subject, author, created, modified string) []byte {
+	return []byte(xmlHeader + `<office:document-meta ` + xmlns + ` office:version="1.3">` +
+		metaElement(title, subject, author, created, modified) + `</office:document-meta>`)
+}
+
+// metaElement returns the office:meta element.
+func metaElement(title, subject, author, created, modified string) string {
 	var b strings.Builder
-	b.WriteString(xmlHeader)
-	b.WriteString(`<office:document-meta ` + xmlns + ` office:version="1.3"><office:meta><meta:generator>radgo doc/odf</meta:generator>`)
+	b.WriteString(`<office:meta><meta:generator>radgo doc/odf</meta:generator>`)
 	el := func(tag, v string) {
 		if v != "" {
 			b.WriteString("<" + tag + ">" + esc(v) + "</" + tag + ">")
@@ -79,8 +84,8 @@ func metaXML(title, subject, author, created, modified string) []byte {
 	el("dc:creator", author)
 	el("meta:creation-date", created)
 	el("dc:date", modified)
-	b.WriteString(`</office:meta></office:document-meta>`)
-	return []byte(b.String())
+	b.WriteString(`</office:meta>`)
+	return b.String()
 }
 
 // textWriter writes paragraph text with ODF white-space rules: a run of

@@ -57,6 +57,7 @@ type Font struct {
 	// do not fit in this one (see code), and copyOf says a Font is one.
 	more   *Font
 	copyOf bool
+	used   bool // a page names it
 	// The subset renumbers glyphs in order of first use, and a glyph's
 	// code is its number in the subset.
 	order  []sfnt.GlyphID
@@ -118,8 +119,10 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 //
 // A font that forbids subsetting is embedded whole, with all its glyphs,
 // which makes the file larger by about the font's compressed size. Only
-// TrueType outlines can be embedded that way: with CFF outlines, or as an
-// instance of a variable font, such a font is refused.
+// TrueType outlines can be embedded that way: with CFF outlines, as an
+// instance of a variable font, or with more than 128 MiB of tables, such a
+// font is refused. A font embedded whole that no page draws with is left
+// out, and the copies of one font file share it.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
@@ -134,6 +137,9 @@ func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 		// Whole embedding maps codes to glyphs with a CIDToGIDMap, which
 		// only TrueType fonts have, and an instance is not the whole font.
 		return nil, fmt.Errorf("%w: it forbids subsetting (fsType 0x0100), and only a TrueType font that is not an instance can be embedded whole", ErrNotEmbeddable)
+	}
+	if whole && wholeSize(sf) > maxWholeFont {
+		return nil, fmt.Errorf("%w: it forbids subsetting (fsType 0x0100) and is too large to embed whole", ErrNotEmbeddable)
 	}
 	if sf.NormalizedCoords() != nil && !sf.HasTable("glyf") {
 		return nil, fmt.Errorf("pdf: embedding an instance of a CFF font: %w", errors.ErrUnsupported)
@@ -388,7 +394,10 @@ func (c *Canvas) Text(f *Font, size, x, y float64, s string) float64 {
 
 func (f *Font) resName() Name { return Name("F" + strconv.Itoa(f.index)) }
 
-func (c *Canvas) useFont(f *Font) { c.fontRes[f.resName()] = f.ref }
+func (c *Canvas) useFont(f *Font) {
+	f.used = true
+	c.fontRes[f.resName()] = f.ref
+}
 
 // maxFontCodes is the most codes one embedded font takes: codes are 16
 // bits, and a subset holds at most 65,535 glyphs.
@@ -550,6 +559,9 @@ func (f *Font) write(w *Writer) error {
 		w.writeObject(f.ref, Dict{"Type": Name("Font"), "Subtype": Name("Type1"), "BaseFont": Name(f.std), "Encoding": Name("WinAnsiEncoding")})
 		return nil
 	}
+	if f.whole && !f.used {
+		return nil // no page names it: do not write the whole file for nothing
+	}
 	codes := make([]uint16, len(f.order))
 	for i := range codes {
 		codes[i] = uint16(i)
@@ -563,7 +575,10 @@ func (f *Font) write(w *Writer) error {
 	}
 	switch nc := f.sf.NormalizedCoords(); {
 	case f.whole:
-		sub = wholeFont(f.sf)
+		// The file is written once however many PDF fonts use it.
+		if _, ok := w.wholeFiles[f.sf]; !ok {
+			sub = wholeFont(f.sf)
+		}
 	case nc != nil:
 		sub, err = f.sf.SubsetInstance(f.order)
 		id += fmt.Sprint(nc) // two instances need two names
@@ -583,13 +598,29 @@ func (f *Font) write(w *Writer) error {
 		base = Name(f.psName) // a tag says the font is a subset
 	}
 
-	fileRef := w.alloc()
+	var fileRef Ref
+	written := false
+	if f.whole {
+		fileRef, written = w.wholeFiles[f.sf]
+	}
+	if !written {
+		fileRef = w.alloc()
+		if f.sf.IsCFF() {
+			w.writeStream(fileRef, Dict{"Subtype": Name("OpenType")}, sub, true)
+		} else {
+			w.writeStream(fileRef, Dict{"Length1": len(sub)}, sub, true)
+		}
+		if f.whole {
+			if w.wholeFiles == nil {
+				w.wholeFiles = map[*sfnt.Font]Ref{}
+			}
+			w.wholeFiles[f.sf] = fileRef
+		}
+	}
 	desc := Dict{}
 	if f.sf.IsCFF() {
-		w.writeStream(fileRef, Dict{"Subtype": Name("OpenType")}, sub, true)
 		desc["FontFile3"] = fileRef
 	} else {
-		w.writeStream(fileRef, Dict{"Length1": len(sub)}, sub, true)
 		desc["FontFile2"] = fileRef
 	}
 	m := f.sf.Metrics()

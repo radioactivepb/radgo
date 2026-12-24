@@ -208,3 +208,89 @@ func TestEmbedWholeRefused(t *testing.T) {
 		}
 	}
 }
+
+// A directory can name the same bytes under many tags, which made a font
+// program many times the size of the file (4 MiB made 212 MiB).
+func TestWholeFontTooLarge(t *testing.T) {
+	font, err := os.ReadFile("../../font/sfnt/testdata/dejavu-subset.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := sfnt.Parse(patchOS2(t, font, setFSType(0x0100)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The font's own tables, then every other one naming the same 4 MiB.
+	var own, shared []string
+	for _, name := range wholeTables {
+		if src.HasTable(name) {
+			own = append(own, name)
+		} else {
+			shared = append(shared, name)
+		}
+	}
+	const big = 4 << 20
+	be := binary.BigEndian
+	n := len(own) + len(shared)
+	b := make([]byte, 12+16*n)
+	be.PutUint32(b, 0x00010000)
+	be.PutUint16(b[4:], uint16(n))
+	rec := func(i int, name string, off, size int) {
+		r := b[12+16*i:]
+		copy(r, name)
+		be.PutUint32(r[8:], uint32(off))
+		be.PutUint32(r[12:], uint32(size))
+	}
+	for i, name := range own {
+		rec(i, name, len(b), len(src.Table(name)))
+		b = append(b, src.Table(name)...)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+	}
+	for i, name := range shared {
+		rec(len(own)+i, name, len(b), big)
+	}
+	b = append(b, make([]byte, big)...)
+	w := NewWriter(&bytes.Buffer{}, nil)
+	if _, err := w.LoadFont(b); !errors.Is(err, ErrNotEmbeddable) {
+		t.Errorf("LoadFont: %v, want ErrNotEmbeddable", err)
+	}
+}
+
+// A font embedded whole is not written when no page draws with it, and two
+// Fonts of one font file share it.
+func TestWholeFontOnce(t *testing.T) {
+	font, err := os.ReadFile("../../font/sfnt/testdata/dejavu-subset.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sf, err := sfnt.Parse(patchOS2(t, font, setFSType(0x0100)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ fonts, drawn, files int }{{1, 0, 0}, {2, 1, 1}, {2, 2, 1}} {
+		var buf bytes.Buffer
+		w := NewWriter(&buf, nil)
+		p := w.NewPage(A4)
+		for i := range c.fonts {
+			f, err := w.AddFont(sf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i < c.drawn {
+				p.Text(f, 12, 10, 40+40*float64(i), "a")
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(buf.Bytes(), []byte("/Length1 ")); n != c.files {
+			t.Errorf("%d fonts, %d drawn: %d font files, want %d", c.fonts, c.drawn, n, c.files)
+		}
+		r := openBytes(t, buf.Bytes())
+		if txt, err := r.Text(); err != nil || strings.Count(txt, "a") != c.drawn {
+			t.Errorf("%d fonts, %d drawn: text %q, %v", c.fonts, c.drawn, txt, err)
+		}
+	}
+}

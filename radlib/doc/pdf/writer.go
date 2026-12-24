@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf16"
+
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Size is a page size in points (1/72 inch).
@@ -73,6 +75,8 @@ type Writer struct {
 	// glyphForms are the glyph outlines written so far (wglyphform.go).
 	glyphForms map[glyphKey]glyphForm
 	maxCodes   int // codes of an embedded font before it gets a copy
+	// wholeFiles are the font files of fonts embedded whole, by font.
+	wholeFiles map[*sfnt.Font]Ref
 	outline    *OutlineItem
 	closed     bool
 }

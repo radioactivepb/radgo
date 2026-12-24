@@ -2072,7 +2072,7 @@ AddFont is LoadFont for a font already parsed, such as one found with font/sysfo
 
 The font's own license flags, fsType in its OS/2 table, are honoured, and a refusal wraps ErrNotEmbeddable. A font is refused if its only usage permission is restricted license embedding (where it also grants preview and print or editable embedding, that wins), or if it allows only its bitmaps to be embedded. A font without an OS/2 table is accepted.
 
-A font that forbids subsetting is embedded whole, with all its glyphs, which makes the file larger by about the font's compressed size. Only TrueType outlines can be embedded that way: with CFF outlines, or as an instance of a variable font, such a font is refused.
+A font that forbids subsetting is embedded whole, with all its glyphs, which makes the file larger by about the font's compressed size. Only TrueType outlines can be embedded that way: with CFF outlines, as an instance of a variable font, or with more than 128 MiB of tables, such a font is refused. A font embedded whole that no page draws with is left out, and the copies of one font file share it.
 
 <a name="Writer.AddOutline"></a>
 ### func (\*Writer) AddOutline

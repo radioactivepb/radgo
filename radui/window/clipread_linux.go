@@ -64,22 +64,31 @@ func (b *wlBackend) startClipboardRead(q ClipboardRequest) (string, []byte, erro
 	}
 	// The request goes out here, while the offer is there: a new
 	// selection destroys the offer, but not a transfer that has begun.
-	var p [2]int
-	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
-		return "", nil, err, nil
-	}
-	err := receive(mime, p[1])
-	syscall.Close(p[1])
+	f, err := receivePipe(func(fd int) error { return receive(mime, fd) })
 	if err != nil {
-		syscall.Close(p[0])
 		return "", nil, err, nil
 	}
-	syscall.SetNonblock(p[0], true)
-	f := os.NewFile(uintptr(p[0]), "clipboard")
 	return "", nil, nil, func(ctx context.Context) (string, []byte, error) {
 		data, err := readStalling(ctx, f, maxReceive, q.Stall)
 		return typ, data, err
 	}
+}
+
+// receivePipe makes a pipe, has send hand the compositor its write end,
+// and returns the read end, for readStalling.
+func receivePipe(send func(fd int) error) (*os.File, error) {
+	var p [2]int
+	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
+		return nil, err
+	}
+	err := send(p[1])
+	syscall.Close(p[1])
+	if err != nil {
+		syscall.Close(p[0])
+		return nil, err
+	}
+	syscall.SetNonblock(p[0], true)
+	return os.NewFile(uintptr(p[0]), "clipboard"), nil
 }
 
 // readStalling reads f to the end and closes it. It fails when nothing

@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -413,7 +414,10 @@ func TestRunsMatchSurface(t *testing.T) {
 	}
 	var z Rasterizer
 	solid, partial := 0, 0
-	for seed := range uint64(n) {
+	for seed := range uint64(n + 1) {
+		if seed == uint64(n) {
+			seed = 364 // a path whose coverage would change if clip were its frame
+		}
 		r := rand.New(rand.NewPCG(seed, 370))
 		w, h := sparseSize(r, seed)
 		p := randSparsePath(r, float64(w), float64(h))
@@ -484,6 +488,94 @@ func TestRunsMatchSurface(t *testing.T) {
 		t.Errorf("only %d solid runs and %d of edges; the test no longer reaches both", solid, partial)
 	}
 	checkClean(t, &z.r)
+}
+
+// TestRunsBounds moves a path, the bounds and the clip together by whole
+// pixels and wants the runs to move along. Coordinates are eighths, so
+// that moving them is exact.
+func TestRunsBounds(t *testing.T) {
+	type run struct {
+		y, x0, x1 int
+		cov       string
+	}
+	var z Rasterizer
+	r := rand.New(rand.NewPCG(1, 37))
+	for i := range 200 {
+		p := NewPath().MoveTo(-50, 5)
+		for range 5 {
+			p.LineTo(float64(r.IntN(3000)-800)/8, float64(r.IntN(600)-150)/8)
+		}
+		p.Close()
+		bounds, clip := image.Rect(0, 0, 200, 40), image.Rect(r.IntN(100), r.IntN(20), 170, 50)
+		at := func(d image.Point) (runs []run) {
+			z.Runs(p, Translate(float64(d.X), float64(d.Y)), 0, bounds.Add(d), clip.Add(d), func(y, x0, x1 int, cov []uint8) {
+				runs = append(runs, run{y - d.Y, x0 - d.X, x1 - d.X, string(cov)})
+			})
+			return runs
+		}
+		want := at(image.Point{})
+		for _, d := range []image.Point{{1000, 1000}, {-1000, -77}, {13, -5}} {
+			if got := at(d); !slices.Equal(got, want) {
+				t.Fatalf("path %d moved by %v: %d runs differ from the %d before", i, d, len(got), len(want))
+			}
+		}
+	}
+}
+
+// TestRunsNaNTolerance: a tolerance that is not a number is the default,
+// as it is for a Surface.
+func TestRunsNaNTolerance(t *testing.T) {
+	var z Rasterizer
+	all := image.Rect(0, 0, 100, 100)
+	p := NewPath().Circle(50, 50, 40)
+	area := func(tol float64) (fill, stroke int) {
+		sum := func(n *int) func(y, x0, x1 int, cov []uint8) {
+			return func(y, x0, x1 int, cov []uint8) {
+				if cov == nil {
+					*n += 255 * (x1 - x0)
+				}
+				for _, c := range cov {
+					*n += int(c)
+				}
+			}
+		}
+		z.Runs(p, Identity, tol, all, all, sum(&fill))
+		z.StrokeRuns(p, StrokeStyle{Width: 3}, Identity, tol, all, all, sum(&stroke))
+		return fill, stroke
+	}
+	f0, s0 := area(0)
+	if f, s := area(math.NaN()); f != f0 || s != s0 || f == 0 || s == 0 {
+		t.Errorf("areas %d and %d, want %d and %d", f, s, f0, s0)
+	}
+}
+
+// TestStrokeScale checks that a stroke is as smooth when scaled up as the
+// same ring filled, and that transforms without a scale draw nothing at
+// all, not even in a mode that clears the clip.
+func TestStrokeScale(t *testing.T) {
+	stroke, ring := NewSurface(240, 240), NewSurface(240, 240)
+	stroke.Scale(20, 20)
+	stroke.Stroke(NewPath().Circle(6, 6, 5), StrokeStyle{Width: 1}, RGB(255, 255, 255))
+	p := NewPath().Circle(120, 120, 110).Circle(120, 120, 90)
+	p.Rule = EvenOdd
+	ring.Fill(p, RGB(255, 255, 255))
+	for i := 3; i < len(ring.Pix); i += 4 {
+		if a, b := int(stroke.Pix[i]), int(ring.Pix[i]); a-b > 64 || b-a > 64 {
+			t.Fatalf("pixel (%d,%d): stroke %d, ring %d", i/4%240, i/4/240, a, b)
+		}
+	}
+	nan, inf := math.NaN(), math.Inf(1)
+	for _, m := range []Affine{{}, {A: nan, D: 1}, {A: inf, D: inf}} {
+		s := NewSurface(20, 20)
+		s.Clear(RGB(9, 8, 7))
+		want := bytes.Clone(s.Pix)
+		s.SetTransform(m)
+		s.SetBlendMode(DstIn)
+		s.Stroke(NewPath().Circle(6, 6, 5), StrokeStyle{Width: 1}, RGB(255, 255, 255))
+		if !bytes.Equal(s.Pix, want) {
+			t.Errorf("a stroke under %v changed pixels", m)
+		}
+	}
 }
 
 // TestRunsLimits covers paths without runs, a huge one, and allocations.

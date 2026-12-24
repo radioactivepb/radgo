@@ -124,7 +124,9 @@ func (m *marker) announce() {
 }
 
 // begin changes the markers, before the first step changes a file. Else a
-// copy of the folder from before this run would pass for the folder.
+// copy of the folder from before this run would pass for the folder. It still
+// does if the marker can be neither renamed nor written anew: a sync must not
+// need a marker.
 func (m *marker) begin() {
 	for i := range m.p.found {
 		if m.moves(Side(i)) {

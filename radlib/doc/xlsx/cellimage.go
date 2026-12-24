@@ -23,8 +23,8 @@ import (
 // show #VALUE! in the cell.
 //
 // WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is
-// over 32,767 characters, and a sheet holds at most 65,536 cells with a
-// picture, as many as CellImages reads.
+// over 32,767 characters, and a workbook holds at most 65,536 different
+// pictures (by data and AltText). Any number of cells may show one of them.
 //
 // Experimental: new in 0.6.
 type CellImage struct {
@@ -76,11 +76,7 @@ func (s *SheetWriter) rowPictures(values []any) ([]int, error) {
 		}
 		var n int
 		var err error
-		if s.nCellImages+len(out) >= maxImages {
-			err = errors.New("xlsx: too many images")
-		} else {
-			n, err = s.w.addPicture(img)
-		}
+		n, err = s.w.addPicture(img)
 		if err != nil {
 			for _, p := range s.w.pictures[before:] {
 				delete(s.w.pictureIdx, p)
@@ -90,7 +86,6 @@ func (s *SheetWriter) rowPictures(values []any) ([]int, error) {
 		}
 		out = append(out, n)
 	}
-	s.nCellImages += len(out)
 	return out, nil
 }
 
@@ -232,8 +227,9 @@ func (w *Writer) writeCellImages(p *opc.Writer) error {
 // CellImages returns the pictures that are values of the sheet's cells
 // (not those placed over them, which Images returns), in file order. The
 // sheet and the parts describing the pictures are read on each call, with
-// the limits of Images. Cells that hold the same picture share its Data:
-// copy it before changing it.
+// the limits of Images, except that it reads up to 1,048,576 pictured cells
+// (MaxRows). Cells that hold the same picture share its Data: copy it before
+// changing it.
 //
 // Experimental: new in 0.6.
 func (s *Sheet) CellImages() ([]CellImage, error) {
@@ -281,8 +277,10 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 			if err != nil || vm < 1 || vm > len(rich) || rich[vm-1] == nil || row < 0 || row >= MaxRows || col >= MaxCols {
 				continue
 			}
-			if len(out) >= maxImages {
-				return out, fmt.Errorf("%w: more than %d images", ErrTooLarge, maxImages)
+			// Not the limit of Images: one icon down a long sheet is
+			// ordinary, and cells share what costs memory.
+			if len(out) >= MaxRows {
+				return out, fmt.Errorf("%w: more than %d images", ErrTooLarge, MaxRows)
 			}
 			// What the cells share counts, and is read, once.
 			pic := rich[vm-1]

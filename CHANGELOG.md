@@ -43,6 +43,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (macOS, #377): closing or hiding the window that has the keyboard gives it to the app's frontmost other window. It could be left with no window that had it, so typing went nowhere until one was clicked.
 - window (macOS, #375): a window that another program resizes, minimizes or brings to the front through Accessibility, as window managers do, is redrawn at its new size and tells the app at once. Before, it did so only after the next key press or mouse move.
 - a Tree taken out of the window while late files are on their way, and put back with other nodes, gives them to the node they were let go on. A plain List, Table or GridView whose data is sorted again at the same count with only Refresh or SetCount cannot see that and keeps the row number; SetItems follows the item.
+- With the graphics card (gfx/gpu), a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter (#344).
+- gfx/gpu (#344): with the graphics card a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter.
 
 ## 0.5.0 (2026-12-24)
 

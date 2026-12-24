@@ -744,6 +744,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FocusWithinWatcher](<#FocusWithinWatcher>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
 - [type FrameInfo](<#FrameInfo>)
@@ -1123,6 +1124,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Actions() []\*Action](<#Root.Actions>)
   - [func (r \*Root) AddActions(actions ...\*Action)](<#Root.AddActions>)
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
+  - [func (r \*Root) AfterClose(fn func()) (stop func())](<#Root.AfterClose>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
@@ -10547,6 +10549,21 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 type FocusEvent struct{ Focused bool }
 ```
 
+<a name="FocusWithinWatcher"></a>
+## type FocusWithinWatcher
+
+FocusWithinWatcher is implemented by widgets that act when the keyboard focus comes into them or leaves them, such as a panel that slides away when the focus leaves it. A FocusEvent tells only the focused widget itself; this tells the widgets around it.
+
+FocusWithinChanged(true) is called when the focus came to the widget or one inside it, and FocusWithinChanged(false) when it then left, for another widget or for none (a click on something that cannot take the focus). Both are called at the Root's next Frame, not during the move, so a handler may change the tree; a widget that got and lost the focus between two frames is told false only. A menu, popover or dialog that takes the focus above the widget does not count as leaving it: the widget hears of it only if the focus is elsewhere once that layer is gone. Removing the focused widget from the tree does not count either, until the focus moves again, and a widget that is itself removed is told nothing. A window that loses the desktop's focus keeps its focused widget, so nothing is called.
+
+Experimental: new in 0.6.
+
+```go
+type FocusWithinWatcher interface {
+    FocusWithinChanged(within bool)
+}
+```
+
 <a name="FontStyle"></a>
 ## type FontStyle
 
@@ -16100,6 +16117,17 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func())
 ```
 
 After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
+
+<a name="Root.AfterClose"></a>
+### func (\*Root) AfterClose
+
+```go
+func (r *Root) AfterClose(fn func()) (stop func())
+```
+
+AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
+
+Experimental: new in 0.6.
 
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert

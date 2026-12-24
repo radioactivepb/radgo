@@ -359,6 +359,12 @@ type Root struct {
 	// without scrolling to it, until the user types (showTyping).
 	unshown Widget
 
+	// focusWatched are the FocusWithinWatchers that have had the focus,
+	// and focusLost says the focused widget left the tree since the
+	// focus last moved (focuswithin.go).
+	focusWatched []focusWatch
+	focusLost    bool
+
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
@@ -428,6 +434,7 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	closeHooks []*closeHook // AfterClose's, until the window closes
 	// navKeys holds the keypad keys down whose press was sent again as a
 	// navigation key, and that key, for their release.
 	navKeys map[window.Key]window.Key
@@ -579,6 +586,9 @@ func (r *Root) closeHost() {
 		r.cancelTasks()
 		c.Close()
 		r.endDragClosed()
+		if !r.hostClosed() {
+			r.runAfterClose() // the Root cannot see that such a Host closed
+		}
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -947,6 +957,7 @@ func (r *Root) showTyping() func() {
 // did not ask for (a List taking it from a row that scrolled away) pass
 // false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
+	r.focusLost = false
 	if w == r.focus {
 		return
 	}
@@ -976,6 +987,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
+		r.noteFocus(w)
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
 		// A focus-in handler that moved the focus on has unfocused w
@@ -1187,6 +1199,7 @@ func (r *Root) forget(w Widget) {
 	if r.focus == w {
 		r.endComposition(w)
 		r.focus = nil
+		r.focusLost = true
 	}
 	if r.capture == w {
 		// Tell it, as hiddenChanged does, so it drops a drag or a
@@ -1809,6 +1822,8 @@ func (r *Root) frameClosed() {
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
+	r.runAfterClose()
+	r.flushCommits() // and what those queued, such as widgets moved out
 	clear(r.timers)
 	clear(r.anims)
 	r.timers, r.anims = nil, nil
@@ -2058,6 +2073,7 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncFocusWithin()
 	r.syncActions()
 	r.syncMenu()
 	// The window can need a frame for itself, such as for the title bar that

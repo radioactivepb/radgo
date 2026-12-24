@@ -34,7 +34,7 @@ type cold struct {
 	first int // of these, how many the history's limit has dropped
 	freed int // blocks of coldStep in src that hold only dropped rows
 
-	laid int         // how many rows line has laid out
+	laid int         // how many rows line has laid out, those done again included
 	memo [4]coldRows // the last of them
 	turn int         // the one to replace next
 	enc  history     // encodes them
@@ -58,6 +58,7 @@ type coldRows struct {
 const (
 	coldStep  = 64  // source rows between marks
 	coldChunk = 64  // rows laid out at a time
+	coldFree  = 8   // buffers for rows that are kept
 	coldThaw  = 256 // least rows that go back to the ring at a time
 	// Once a coldShare-th of the rows have been laid out to be looked at,
 	// something goes through all of the history, as a search does, and is
@@ -227,9 +228,12 @@ func (c *cold) each(from, to int, f func([]Cell)) {
 		}
 		w.scr = w.scr[:0]
 	}
-	if w.row != nil {
-		w.release(w.row)
-		w.row = nil
+	w.row = nil
+	// Every source row brought a buffer along. A few are enough for the
+	// next time.
+	if len(w.free) > coldFree {
+		clear(w.free[coldFree:])
+		w.free = w.free[:coldFree]
 	}
 }
 
@@ -386,7 +390,7 @@ func (h *history) relay(cols int, pts []*Pos, share bool) {
 		}
 		old += int64(k.rows)
 		if changed {
-			line = []cline{c.enc.restate(k.cells())}
+			line = c.enc.restate(k.cells(), len(line))
 		}
 		m := coldMark{row: row}
 		for _, cl := range line {
@@ -559,9 +563,10 @@ func (k *oldLine) move(pts []*Pos, to int64, cols int, changed bool) {
 	}
 }
 
-// restate returns, as one row of its own width, the text that laying out
-// rows again starts from: what reflower.line takes from each.
-func (h *history) restate(rows [][]Cell) cline {
+// restate returns the text that laying out rows again starts from, which
+// is what reflower.line takes from each, in at most most rows of widths of
+// their own.
+func (h *history) restate(rows [][]Cell, most int) []cline {
 	var text []Cell
 	fill := blank(Style{})
 	for i, l := range rows {
@@ -581,12 +586,34 @@ func (h *history) restate(rows [][]Cell) cline {
 			text[len(text)-1].Wrapped = false
 		}
 	}
-	return h.encodeCells(append(text, fill), len(text), fill.Style.BG)
+	// One long row would be decoded whole for each look at a part of it.
+	size := max((len(text)+most-1)/most, restateCells)
+	var out []cline
+	for len(text) > size {
+		// The last cell of a wrapped row is marked so and loses that mark
+		// again. That must not touch one that has it already, make a blank
+		// without a character a spacer, or part a wide character.
+		n := size
+		for n < len(text) && (text[n-1].Wrapped || text[n-1].Rune == 0 && text[n-1].Width == 1 || text[n].Width == 0) {
+			n++
+		}
+		if n == len(text) {
+			break
+		}
+		text[n-1].Wrapped = true
+		out = append(out, h.encodeCells(text[:n], n, 0))
+		text = text[n:]
+	}
+	return append(out, h.encodeCells(append(text, fill), len(text), fill.Style.BG))
 }
+
+// restateCells is how many cells restate puts in a row at least.
+const restateCells = 256
 
 // settle lays out all of the history.
 func (h *history) settle() {
 	if h.cold != nil {
+		h.slab = nil // h can be a copy, and the other writes on in it too
 		h.thaw(h.cold.len())
 	}
 }

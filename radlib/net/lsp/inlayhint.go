@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
@@ -179,8 +180,9 @@ func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint] {
 // ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such
 // as its tooltip or text edits. The answer keeps the original's Position
 // and Offset, which refer to the text of the InlayHints request; its
-// TextEdits refer to the text of the Pending's Version. When the server
-// does not resolve hints, a copy of h comes back, and the Pending's
+// TextEdits refer to the text of the Pending's Version. Those that h had
+// already are moved to that text, and left out when a change since has
+// touched their place. When the server does not resolve hints, a copy of h comes back, and the Pending's
 // Version is that of the InlayHints request. h is not used after the
 // call returns.
 //
@@ -195,7 +197,7 @@ func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint] {
 		return failed[*InlayHint](d.Version(), err)
 	}
 	params := func(func(int) Position) any { return json.RawMessage(body) }
-	return request(d, "inlayHint/resolve", params, func(raw json.RawMessage, t *docsync.Text, _ int32) (*InlayHint, error) {
+	return request(d, "inlayHint/resolve", params, func(raw json.RawMessage, t *docsync.Text, v int32) (*InlayHint, error) {
 		var r InlayHint
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
@@ -203,8 +205,43 @@ func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint] {
 		if (len(r.Label)+len(r.TextEdits))/partsPerItem > d.c.opt.MaxItems {
 			return nil, ErrTooLarge
 		}
+		if len(orig.TextEdits) > 0 && (len(r.TextEdits) == 0 || slices.Equal(r.TextEdits, orig.TextEdits)) {
+			r.TextEdits = d.moveEdits(orig.TextEdits, orig.version, v, t)
+		}
 		r.Position, r.Offset, r.version = orig.Position, orig.Offset, orig.version
 		fillSpans(t, r.spanJobs(d, nil))
 		return &r, nil
 	})
+}
+
+// moveEdits returns edits, which refer to the text of version from, for
+// the text t of version to; nil when that text is not kept or a change in
+// between touched the place of one. A hint made by the caller has no
+// version (0): its edits stay as they are.
+func (d *Document) moveEdits(edits []TextEdit, from, to int32, t *docsync.Text) []TextEdit {
+	if from == 0 || from == to {
+		return edits
+	}
+	old, ok := d.textAt(from)
+	if !ok {
+		return nil
+	}
+	at := make([]Span, len(edits))
+	jobs := make([]spanJob, len(edits))
+	for i := range edits {
+		jobs[i] = spanJob{edits[i].Range, &at[i]}
+	}
+	fillSpans(old, jobs)
+	for i := range at {
+		start, end, ok := d.sync.MapRangeTo(from, to, at[i].Start, at[i].End)
+		if !ok {
+			return nil
+		}
+		at[i] = Span{start, end}
+	}
+	out := make([]TextEdit, len(edits))
+	for i, r := range rangesOf(t, at) {
+		out[i] = TextEdit{Range: r, NewText: edits[i].NewText}
+	}
+	return out
 }

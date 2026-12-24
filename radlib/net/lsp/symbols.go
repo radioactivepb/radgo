@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -77,14 +76,33 @@ type DocumentSymbol struct {
 	ContainerName string
 }
 
-// bracesPerSymbol bounds the objects of an answer with symbols before it
-// is decoded: a symbol has at most seven of them, and names and details
-// may hold braces too.
-const bracesPerSymbol = 16
+// Bounds of the objects and commas of an answer with symbols, before it is
+// decoded: a symbol has at most seven objects and some twenty commas, and
+// its data may hold more. The commas bound the elements of lists that hold
+// no objects, such as [0,0,0]: each would take the memory of a symbol.
+const (
+	bracesPerSymbol = 16
+	commasPerSymbol = 48
+)
 
-// manySymbols reports whether raw holds too many objects to decode.
+// manySymbols reports whether raw, which is valid JSON, holds too much to
+// decode. What is inside strings does not count.
 func manySymbols(raw []byte, most int) bool {
-	return bytes.Count(raw, []byte{'{'})/bracesPerSymbol > most
+	braces, commas, quoted := 0, 0, false
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{':
+			braces++
+		case c == ',':
+			commas++
+		}
+	}
+	return braces/bracesPerSymbol > most || commas/commasPerSymbol > most
 }
 
 // decodeSymbols decodes a list of symbols; a field of the wrong type is

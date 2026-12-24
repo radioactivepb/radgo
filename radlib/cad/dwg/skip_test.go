@@ -29,7 +29,13 @@ func TestSkipUnsupported(t *testing.T) {
 			return replace(t, b, line, data)
 		}
 		none := func(*bitWriter) {}
-		tilted := func(w *bitWriter) { w.bit(false) } // has Z
+		edgeOn := func(w *bitWriter) { // a circle of which only a line is seen from above
+			w.bd3(1, 2, 3)
+			w.bd(1)
+			w.bt(0)
+			w.bit(false)
+			w.bd3(1, 0, 0)
+		}
 		for name, c := range map[string]struct {
 			b    []byte
 			want map[string]int // nil for ErrFormat
@@ -39,7 +45,7 @@ func TestSkipUnsupported(t *testing.T) {
 			"dimension":           {put(0x15, layer, none), map[string]int{"DIMENSION": 1}},
 			"OLE2FRAME":           {put(0x4A, layer, none), map[string]int{"OLE2FRAME": 1}},
 			"proxy":               {put(typeProxyEntity, layer, none), map[string]int{"ACAD_PROXY_ENTITY": 1}},
-			"line with Z":         {put(typeLine, layer, tilted), map[string]int{"LINE": 1}},
+			"circle edge on":      {put(typeCircle, layer, edgeOn), map[string]int{"CIRCLE": 1}},
 			"a type of no use":    {put(0x09, layer, none), map[string]int{"type 9": 1}},
 			"an INSERT, no layer": {put(0x07, 0x7FFFFF, none), nil},
 			"a class not there":   {put(900, layer, none), nil},

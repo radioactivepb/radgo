@@ -3,6 +3,8 @@ package window
 import (
 	"runtime"
 	"time"
+
+	"git.radon.win/radon/radgo/internal/threadexit"
 )
 
 // uiThread runs a backend's window-system code on a goroutine locked to
@@ -92,7 +94,8 @@ func newUIThread() *uiThread {
 // binary of this package died with 0xc0000409 (fail-fast) and no output
 // (issue #85), which this avoids. If the teardown panicked, the thread
 // stays locked and ends with the goroutine, together with whatever
-// window state it still holds.
+// window state it still holds; where a thread may not end at all (package
+// threadexit, #47), it is kept idle instead.
 func (t *uiThread) run() {
 	runtime.LockOSThread()
 	defer func() {
@@ -114,6 +117,9 @@ func (t *uiThread) run() {
 			t.waiting = false
 			t.done <- uiDone{err: err}
 		}
+	}
+	if !t.clean {
+		threadexit.Park()
 	}
 }
 

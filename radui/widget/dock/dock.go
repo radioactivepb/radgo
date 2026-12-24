@@ -163,11 +163,11 @@ func (d *Dock) Layout() Layout {
 
 // SetLayout restores l. On error nothing changes: ErrBadLayout for a
 // layout it refuses (a Version above LayoutVersion, two centers, a
-// center with panels or in a floating window), ErrTooLarge for
-// one over the limits, counting the center and the panels it leaves
-// out. Unknown panel IDs are dropped, the first of a
-// repeated one kept, bad sizes reset, and panels l does not name go
-// where the default layout puts them.
+// center with panels or in a floating window), ErrTooLarge for one over
+// the limits, counting the center and the panels it leaves out. Unknown
+// panel IDs are dropped, the first of a repeated one kept, bad sizes
+// reset, and panels l does not name go where the default layout puts
+// them.
 func (d *Dock) SetLayout(l Layout) error {
 	if err := d.m.apply(&l, d.lim); err != nil {
 		return err
@@ -304,6 +304,7 @@ type keptFocus struct {
 	r        *widget.Root
 	focus    widget.Widget
 	headerOf string // the panel whose group's header had it, or ""
+	frameOf  string // the panel naming the frame inside the window that it was in, or ""
 }
 
 // keepFocus records the focus of the window with Root r.
@@ -314,6 +315,9 @@ func (d *Dock) keepFocus(r *widget.Root) keptFocus {
 		if g := d.focusedGroup(r); g != nil {
 			k.headerOf = g.n.sel
 		}
+		if fr := d.frameOf(k.focus); fr != nil {
+			k.frameOf = fr.fv.f.title()
+		}
 	}
 	return k
 }
@@ -321,7 +325,9 @@ func (d *Dock) keepFocus(r *widget.Root) keptFocus {
 // restoreFocus puts a window's focus back after a rebuild took it: on a
 // widget that is in the window's new tree too (a panel's content, the
 // center), or on the header of the group that now holds the panel whose
-// header had it.
+// header had it. The focus of a frame that is gone (on its title bar,
+// say) goes to the header of the panel that named it, or when that closed
+// to the first area, so that the keyboard still reaches the dock.
 func (d *Dock) restoreFocus(k keptFocus) {
 	r := k.r
 	if r == nil || k.focus == nil || r.Focus() != nil {
@@ -335,6 +341,15 @@ func (d *Dock) restoreFocus(k keptFocus) {
 	}
 	if k.focus.WidgetBase().Root() == r {
 		r.SetFocus(k.focus)
+		return
+	}
+	if k.frameOf == "" {
+		return
+	}
+	if g := d.groups[d.m.group(k.frameOf)]; g != nil && g.Root() == r {
+		r.SetFocus(g.tabs)
+	} else if as := d.areas(d.roots()); r == d.Root() && len(as) > 0 {
+		r.SetFocus(as[0].to)
 	}
 }
 
@@ -454,6 +469,8 @@ func (d *Dock) Event(e widget.Event) bool {
 	switch {
 	case k.Key == window.KeyF6 && (mods == 0 || mods == window.ModShift):
 		return d.cycleFocus(d.Root(), d.roots(), mods == window.ModShift)
+	case k.Key == window.KeyTab && (mods == 0 || mods == window.ModShift):
+		return d.tabFocus(mods == window.ModShift)
 	case k.Key == window.KeyMenu && mods == 0, k.Key == window.KeyF10 && mods == window.ModShift:
 		if g := d.focusedGroup(d.Root()); g != nil {
 			g.openMenu()

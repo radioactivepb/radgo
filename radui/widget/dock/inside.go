@@ -106,7 +106,11 @@ func (d *Dock) defaultInside(f *floatWin, i int) FloatRect {
 	at := float64(insideCascade * (i%8 + 1))
 	r := FloatRect{X: at, Y: at, Width: insideW, Height: insideH}
 	if f.win.Width > 0 && f.win.Height > 0 {
-		r.Width, r.Height = float64(f.win.Width), float64(f.win.Height)
+		z := 1.0 // a window's size includes the UI scale, a place does not
+		if root := d.Root(); root != nil {
+			z = root.UIScale()
+		}
+		r.Width, r.Height = float64(f.win.Width)/z, float64(f.win.Height)/z
 	}
 	return r
 }
@@ -219,6 +223,43 @@ func (d *Dock) watchFocus() {
 		f := fr.fv.f
 		r.Post(func() { d.raise(f) })
 	}
+}
+
+// tabFocus moves the focus as Tab does (or Shift+Tab, with back), but
+// through the floating frames in the order they were made. The tree has
+// them in stacking order, which changes when the focus raises one: going
+// back from the lowest frame would then find the one just left before it,
+// and never reach the docked panels. It leaves Tab to the Root where
+// fewer than two frames are shown.
+func (d *Dock) tabFocus(back bool) bool {
+	r := d.Root()
+	if r == nil || len(d.roots()) < 3 { // the docked tree and two frames
+		return false
+	}
+	order := r.FocusOrder()
+	var at []int // the places in order of the widgets in frames
+	var in []widget.Widget
+	seq := map[widget.Widget]int{}
+	for i, w := range order {
+		if fr := d.frameOf(w); fr != nil {
+			at, in, seq[w] = append(at, i), append(in, w), fr.fv.f.seq
+		}
+	}
+	slices.SortStableFunc(in, func(a, b widget.Widget) int { return seq[a] - seq[b] })
+	for k, i := range at {
+		order[i] = in[k]
+	}
+	i := slices.Index(order, r.Focus())
+	if i < 0 {
+		return false
+	}
+	if back {
+		i += len(order) - 1
+	} else {
+		i++
+	}
+	r.SetFocus(order[i%len(order)])
+	return true
 }
 
 // place moves and resizes floating window f, keeping it inside the Dock,

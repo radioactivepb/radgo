@@ -13365,6 +13365,8 @@ SetItems replaces the items (items is copied) and redraws the rows. It is the wa
 
 The selection is kept by value: items that were selected stay selected wherever they now are, and selected items that are gone are dropped, without calling OnSelect. Equal items are told apart by occurrence: if the k\-th item equal to v was selected, the k\-th item equal to v in the new items is selected, if there is one. The cursor stays on its item the same way, or else goes to the first item equal to it, the first selected row, or row 0. So SetItems(l.Items()) changes nothing, and a list without Multi never ends up with more than one selected row. Values that are not equal to themselves (a float NaN) never match, so they lose their selection.
 
+A drag of the list's rows goes on with the same items, told apart the same way. It moves nothing if the pressed item of a reorder is gone, and no longer reorders if all the items of a drag of OnDragStart are.
+
 <a name="MarkdownView"></a>
 ## type MarkdownView
 
@@ -16226,7 +16228,7 @@ Dragging returns the drag running in or over the window, or nil. A drag that was
 func (r *Root) DropTarget() Widget
 ```
 
-DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves.
+DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves. While a drop waits for its data (window.DropEvent.Released) and no drag runs, it is the widget that was dropped on.
 
 <a name="Root.Focus"></a>
 ### func (\*Root) Focus

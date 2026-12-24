@@ -259,6 +259,16 @@
 // package), the dialog shows in the window as before. In-window dialogs
 // stay the default.
 //
+// On macOS, set Root.DialogSheets as well to show those windows as
+// sheets, attached under the title bar of the window they belong to
+// (window.Options.Sheet). It is off by default, and ignored on other
+// platforms. A sheet has no title bar, so the dialog needs a Cancel
+// button or OnCancel (Escape, Command-W); it cannot be moved or resized
+// by the user. ShowDialog then uses a sheet in a fullscreen window too.
+// A window shows one sheet at a time: a second dialog of the same Root
+// waits, unseen, until the first closes (the input still goes to the
+// one on the screen), and a dialog shown from a sheet is a sheet on it.
+//
 // The dialog gets a Root of its own, driven by the owner Root's Step, so
 // Run, RunApp and hand-written loops need no change. It takes the
 // owner's theme, Strings, locale, UI scale and direction each frame.

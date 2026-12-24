@@ -59,6 +59,8 @@ type spanStyle struct {
 	// font-variation-settings as "tag=value;...".
 	slant      int
 	variations string
+	orient     textOrientation // in vertical text
+	central    bool            // vertical text with its middle on the line
 }
 
 // textCache holds what a document's text has loaded. SVG images the
@@ -73,6 +75,7 @@ type textCache struct {
 	primary   map[string]*sfnt.Font   // by request
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
+	vertical  map[vertKey]bool // see hasVerticalGlyph
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document, SVG images included
 	// (maxFontCalls, maxFaces), since each call can read a font file.
@@ -174,6 +177,7 @@ func (c *conv) textCache() *textCache {
 			used:       map[string][]*sfnt.Font{},
 			faces:      map[*sfnt.Font]bool{},
 			byFile:     map[fontKey]*sfnt.Font{},
+			vertical:   map[vertKey]bool{},
 			flowByElem: map[flowKey]*flowGeom{},
 			flowByData: map[string]*flowGeom{},
 		}
@@ -240,6 +244,10 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	st.word = c.spacing(s, "word-spacing")
 	st.visible = ident(s, "visibility") == "visible"
 	st.anchor = ident(s, "text-anchor")
+	if d.line != lineAcross {
+		st.orient = orientation(s)
+		st.central = st.orient != orientSideways
+	}
 
 	in := &d.inh[i]
 	st.shiftLen, st.sub, st.super = in.shiftLen, in.sub, in.super
@@ -843,8 +851,9 @@ type cluster struct {
 	ascent  float64
 	descent float64
 	xf      gfx.Affine
-	shifted bool // moved apart from the previous cluster (dx, dy, rotate)
-	hidden  bool // off the end of a text path
+	turn    gfx.Affine // of the glyphs within the cluster, in vertical text
+	shifted bool       // moved apart from the previous cluster (dx, dy, rotate)
+	hidden  bool       // off the end of a text path
 	// lenSpacing is the spacing textLength added to advance; lenScale
 	// the horizontal scale it applies (lengthAdjust spacingAndGlyphs),
 	// 1 when none.
@@ -919,7 +928,9 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			k0 := st.size / m.upem
 			shift := st.shiftLen - float64(st.sub)*m.subOff*k0 + float64(st.super)*m.superOff*k0
 			bl := -shift
-			if st.alignment == "" || st.alignment == "auto" || st.alignment == "baseline" {
+			if st.central {
+				// The line is on the central baseline.
+			} else if st.alignment == "" || st.alignment == "auto" || st.alignment == "baseline" {
 				bl += m.baselineOffset(st.dominant, st.size)
 			} else {
 				bl += m.baselineOffset(st.alignment, st.size)
@@ -938,6 +949,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			}
 		} else {
 			endX, endY := placeClusters(d, ch, cl)
+			endX, endY = d.line.onPage(endX, endY)
 			lastX, lastY = x+endX, y+endY
 			prevFlow = nil
 		}
@@ -952,6 +964,8 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			spanXf := gfx.Translate(x, y+baselines[si])
 			if ch.flow != nil {
 				spanXf = gfx.Identity // the clusters hold the baseline
+			} else if d.line != lineAcross {
+				spanXf = spanXf.Then(d.line.turn(x, y))
 			}
 			o := spanOut{st: st, visible: st.visible, glyphs: gfx.NewPath()}
 			for _, i := range idx {
@@ -965,7 +979,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				}
 				box.addRect(gfx.Rect{X: 0, Y: -k.ascent, W: adv, H: k.ascent - k.descent}, k.xf.Then(spanXf))
 				for _, gl := range k.glyphs {
-					xf := k.xf.Then(spanXf)
+					xf := k.turn.Then(k.xf).Then(spanXf)
 					if cf := c.colorFont(gl.face); cf.IsColorGlyph(gl.id) {
 						m := gfx.Translate(gl.x, gl.y)
 						if gl.oblique {
@@ -979,7 +993,12 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			}
 			k := st.size / m.upem
 			thick := m.underThick * k
-			for di, dy := range [3]float64{-m.underPos * k, -m.ascent * k, -m.strikePos * k} {
+			lines := [3]float64{-m.underPos * k, -m.ascent * k, -m.strikePos * k}
+			if st.central {
+				half := (m.ascent - m.descent) * k / 2
+				lines = [3]float64{half, -half, 0}
+			}
+			for di, dy := range lines {
 				if st.deco[di] == nil {
 					continue
 				}
@@ -1193,6 +1212,8 @@ type shapeItem struct {
 	span       int // the first character's span
 	script     string
 	rtl        bool
+	central    bool // vertical text with its middle on the line
+	upright    bool // and standing upright there
 }
 
 // shapeChunk shapes a chunk into clusters in visual order.
@@ -1224,6 +1245,10 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 		faces[i] = c.runeFace(st, r, prev)
 	}
 	scripts := resolveScripts(rs)
+	upright := make([]bool, n)
+	if d.line != lineAcross {
+		upright = c.uprightRunes(ch, rs, spanOf, faces)
+	}
 
 	// Bidi runs, in visual order.
 	str := string(rs)
@@ -1257,11 +1282,11 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 			for i := a; i < b; {
 				j := i + 1
 				st := ch.spans[spanOf[i]].st
-				for j < b && faces[j] == faces[i] && scripts[j] == scripts[i] &&
+				for j < b && faces[j] == faces[i] && scripts[j] == scripts[i] && upright[j] == upright[i] &&
 					ch.spans[spanOf[j]].st.shapeKey == st.shapeKey {
 					j++
 				}
-				it := shapeItem{start: i, end: j, face: faces[i], span: spanOf[i], script: scripts[i], rtl: run.RTL()}
+				it := shapeItem{start: i, end: j, face: faces[i], span: spanOf[i], script: scripts[i], rtl: run.RTL(), central: ch.spans[spanOf[i]].st.central, upright: upright[i]}
 				items = append(items, it)
 				keys[it.key(ch)] = true
 				i = j
@@ -1325,13 +1350,14 @@ func (c *conv) shapeWhole(ch *textChunk, rs []rune, spanOf []int, items []shapeI
 
 // itemKey identifies the shaping settings of an item.
 type itemKey struct {
-	face   *sfnt.Font
-	key    string
-	script string
+	face    *sfnt.Font
+	key     string
+	script  string
+	upright bool
 }
 
 func (it shapeItem) key(ch *textChunk) itemKey {
-	return itemKey{it.face, ch.spans[it.span].st.shapeKey, it.script}
+	return itemKey{it.face, ch.spans[it.span].st.shapeKey, it.script, it.upright}
 }
 
 // joinsPrevious reports characters that take the font of the character
@@ -1368,6 +1394,9 @@ func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []
 	if it.rtl {
 		opt.Direction = shape.RTL
 	}
+	if it.upright {
+		opt.Direction = shape.TTB
+	}
 	opt.PreContext = rs[max(0, lo-8):lo]
 	opt.PostContext = rs[hi:min(len(rs), hi+8)]
 	opt.BeginningOfText = lo == 0
@@ -1398,16 +1427,23 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 		sp := ch.spans[spanOf[char]].st
 		scale := sp.size / m.upem
 		k := cluster{char: char, span: spanOf[char], r: rs[char],
-			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity, lenScale: 1}
-		x := 0.0
+			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity, turn: gfx.Identity, lenScale: 1}
+		x, y := 0.0, 0.0
 		for _, g := range gs[i:j] {
 			k.glyphs = append(k.glyphs, placedGlyph{face: it.face, id: g.ID,
-				x: (x + float64(g.XOffset)) * scale, y: -float64(g.YOffset) * scale, scale: scale,
+				x: (x + float64(g.XOffset)) * scale, y: -(y + float64(g.YOffset)) * scale, scale: scale,
 				oblique: sp.req.Italic && !m.italic})
 			x += float64(g.XAdvance)
+			y += float64(g.YAdvance)
 			adv := float64(g.XAdvance) * scale
+			if it.upright {
+				adv = -float64(g.YAdvance) * scale
+			}
 			k.advance += adv
 			k.width = math.Max(k.width, adv)
+		}
+		if it.central {
+			k.stand(it.upright)
 		}
 		out = append(out, k)
 		i = j
@@ -1513,7 +1549,7 @@ func relativeShifts(d *textDoc, ch *textChunk, cl []cluster) (sx, sy []float64, 
 		if v := d.dy[cp]; !math.IsNaN(v) {
 			y += v
 		}
-		sx[i], sy[i] = x, y
+		sx[i], sy[i] = d.line.alongLine(x, y)
 	}
 	return sx, sy, order
 }

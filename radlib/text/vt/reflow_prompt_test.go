@@ -223,3 +223,62 @@ func TestReflowKeepsPromptRowPulledFromHistory(t *testing.T) {
 		}
 	}
 }
+
+// Rows of a job's output that a Resize cut at the prompt, and that the
+// shell does not draw again, are whole after whatever sizes follow: ones
+// too low to hold them all, and ones taken as the shell redraws, which
+// cuts the history's own rows too (#308).
+func TestReflowCutRowsSurviveLaterSizes(t *testing.T) {
+	const job = "JOB-ABCDEFGHIJKLMN"
+	for _, c := range []struct {
+		name  string
+		rows  int
+		sizes [][2]int
+		// redraw is the size taken as the shell draws again, after them.
+		redraw [2]int
+	}{
+		{"low windows", 4, [][2]int{{10, 1}, {20, 1}, {20, 6}}, [2]int{}},
+		{"redraw wider", 4, [][2]int{{10, 4}}, [2]int{30, 4}},
+		{"redraw lower", 4, [][2]int{{10, 4}}, [2]int{10, 2}},
+		{"redraw at the same size", 4, [][2]int{{10, 4}}, [2]int{10, 4}},
+		{"redraw from one row", 4, [][2]int{{10, 1}}, [2]int{30, 4}},
+	} {
+		s := NewScreen(20, c.rows, &Options{Scrollback: 100})
+		s.PtySized(20)
+		s.Write([]byte("\x1b[?2004h\x1b]133;A\a$ cmd\r\n" + job + "\r\n"))
+		s.SetShellEditing(true)
+		for _, size := range c.sizes {
+			s.Resize(size[0], size[1])
+			s.PtySized(size[0])
+		}
+		if w := c.redraw[0]; w > 0 {
+			s.ResizeAtRedraw(w, c.redraw[1])
+			s.Write([]byte("\r\x1b[K$ "))
+			s.PtySized(w)
+			s.SettleRedraw()
+		}
+		s.Resize(20, 6)
+		if got := logicalLines(s); !slices.Contains(got, job) {
+			t.Errorf("%s: got %q", c.name, got)
+		}
+	}
+}
+
+// Cut rows that start in the middle of a line in the history are laid out
+// with the start of that line: the lines before it, which wait to be laid
+// out at the new width, must end at the end of one. Reading them crashed
+// (#308).
+func TestReflowCutRowsFromTheMiddleOfALine(t *testing.T) {
+	s := NewScreen(17, 2, &Options{Scrollback: 20})
+	s.Write([]byte("\n"))
+	s.SetShellEditing(true)
+	s.Resize(7, 3)
+	s.Write([]byte("\x1b[A" + strings.Repeat("x", 32) + "\x1b[2J"))
+	s.ResizeAtRedraw(5, 4)
+	s.Write([]byte("\n\x1b]133;A\a"))
+	s.FinishResize()
+	got := strings.Join(logicalLines(s), "")
+	if n := strings.Count(got, "x"); n == 0 {
+		t.Errorf("got %q", logicalLines(s))
+	}
+}

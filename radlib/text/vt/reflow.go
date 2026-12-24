@@ -263,6 +263,18 @@ type editStash struct {
 	at     int64    // the line the first of them is on now
 }
 
+// uncut returns a copy of line n as the shell wrote it, when l, what is
+// there now, is what is left of it after a Resize cut it. Otherwise it
+// returns nil.
+func (st *editStash) uncut(n int64, l []Cell) []Cell {
+	if i := n - st.at; i >= 0 && i < int64(len(st.rows)) {
+		if o := st.rows[i]; len(o) > len(l) && cutOf(l, o) {
+			return append([]Cell(nil), o...)
+		}
+	}
+	return nil
+}
+
 // keep lays out the line being edited, rows as the shell wrote them, one
 // new row for each, cut or padded to the new width: see the line being
 // edited, above. pts are the positions on it; cur, one of them, is the
@@ -562,15 +574,24 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			stash = s.editStash
 			if stash != nil {
 				// keep may have added a row for a cursor that waited at
-				// the right edge.
-				if n := int(z - stash.at + 1); stash.writes != s.writes || a > stash.at || n < len(stash.rows) || n > len(stash.rows)+1 {
+				// the right edge. k rows of the kept ones are no longer in
+				// the range, or with k below 0 the range has more above.
+				n, k := int(z-stash.at+1), int(a-stash.at)
+				switch {
+				case stash.writes != s.writes || k > stash.cy || n < len(stash.rows) || n > len(stash.rows)+1:
 					stash = nil // written to since: the shell has drawn it again
-				} else if a < stash.at {
-					// Rows above it are kept too now, as when the prompt's
-					// first rows have come back from the history. A stash
-					// made anew would have the others as they were cut.
-					head := copyLines(b.lines[a-oldTotal : stash.at-oldTotal])
-					stash.rows, stash.cy = append(head, stash.rows...), stash.cy+len(head)
+				case k > 0:
+					// The first of them have scrolled into the history.
+					st := *stash
+					st.rows, st.cy = st.rows[k:], st.cy-k
+					stash = &st
+				case k < 0:
+					// The prompt's first rows have come back from the
+					// history, say. A stash made anew would have the others
+					// as they were cut.
+					st := *stash
+					st.rows, st.cy = append(copyLines(b.lines[a-oldTotal:stash.at-oldTotal]), st.rows...), st.cy-k
+					stash = &st
 				}
 			}
 			if stash == nil {
@@ -580,8 +601,8 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 					// Not drawn again since the last Resize, and other
 					// output has come: the rows it cut are known whole.
 					// (Not the cursor's, which cx is a column of.)
-					if o := s.editStash; o != nil && s.edit.redraw && n != curPos.Line && n >= o.at && n < o.at+int64(len(o.rows)) {
-						if l := o.rows[n-o.at]; len(l) > len(row) && cutOf(row, l) {
+					if o := s.editStash; o != nil && s.edit.redraw && n != curPos.Line {
+						if l := o.uncut(n, row); l != nil {
 							row = l
 						}
 					}
@@ -600,6 +621,24 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			if c := h.cold.len(); start < c {
 				h.thaw(c - start) // the ring starts there
 			}
+		}
+	}
+	// Rows that the last Resize cut and the shell has yet to draw again
+	// are known whole. Those that are not kept in place now are laid out
+	// from that, or what was cut off would be lost.
+	var whole *editStash
+	cursorLine := curPos.Line
+	if onPrimary && s.edit.redraw && top == nil && !s.repaints {
+		whole = s.editStash
+	}
+	if whole != nil && whole.at >= first && whole.at < first+int64(start) {
+		// From the start of its line: those before are laid out apart.
+		start = int(whole.at - first)
+		for start > 0 && h.line(start-1).flags&clineWrapped != 0 {
+			start--
+		}
+		if c := h.cold.len(); start < c {
+			h.thaw(c - start)
 		}
 	}
 	s.editStash = stash
@@ -660,6 +699,13 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			w.release(l)
 			ti = tj
 			continue
+		}
+		// (From the cursor's row on only while nothing has been written.)
+		if whole != nil && (abs < cursorLine || whole.writes == s.writes) {
+			if o := whole.uncut(abs, l); o != nil {
+				w.release(l)
+				l = o
+			}
 		}
 		need := 0
 		if i == hn+cy {

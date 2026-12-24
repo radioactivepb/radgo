@@ -244,7 +244,7 @@ func TestX11XKBE2E(t *testing.T) {
 	typed("us,ru group 1", "q", kcQ)
 	press(kcRightCtrl)
 	ev = typed("us,ru group 2", "й", kcQ)
-	if ev.Key != KeyUnknown || ev.Layout.Plain != 'й' || ev.Layout.Position != KeyQ {
+	if ev.Key != KeyQ || ev.Layout.Plain != 'й' || ev.Layout.Position != KeyQ {
 		t.Errorf("us,ru group 2: %+v", ev)
 	}
 	typed("us,ru group 2 Shift", "Й", kcQ, kcShift)

@@ -3,6 +3,7 @@ package widget
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -253,10 +254,24 @@ type Root struct {
 	// the window is fullscreen, or the dialog's window does not open.
 	// The zero value keeps in-window dialogs. Experimental.
 	DialogWindows bool
+	// DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+	// and so every ShowDialog while DialogWindows is on) as macOS
+	// sheets, attached under the window's title bar
+	// (window.Options.Sheet). A sheet has no title bar and no close
+	// button: give the dialog a Cancel button or OnCancel, which Escape
+	// runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+	// It has no effect on other platforms, and none on dialogs drawn
+	// inside the window. Dialogs shown from a sheet are sheets on it.
+	// Off by default.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
-	// where the host cannot), the Roots of the ones open, oldest first,
-	// and for a dialog window's own Root, its owner and dialog.
+	// where the host cannot), whether they can be sheets there, the Roots
+	// of the ones open, oldest first, and for a dialog window's own Root,
+	// its owner and dialog.
 	newDialogHost dialogWinFactory
+	canSheet      bool
 	dialogRoots   []*Root
 	dlg           *dialogRoot
 	// Tool windows (toolwindow.go): the factory, the Roots of the open
@@ -359,6 +374,12 @@ type Root struct {
 	// without scrolling to it, until the user types (showTyping).
 	unshown Widget
 
+	// focusWatched are the FocusWithinWatchers that have had the focus,
+	// and focusLost says the focused widget left the tree since the
+	// focus last moved (focuswithin.go).
+	focusWatched []focusWatch
+	focusLost    bool
+
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
@@ -438,6 +459,7 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	closeHooks []*closeHook // AfterClose's, until the window closes
 	// navKeys holds the keypad keys down whose press was sent again as a
 	// navigation key, and that key, for their release.
 	navKeys map[window.Key]window.Key
@@ -502,6 +524,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 		r.newDialogHost = windowDialogs
+		r.canSheet = runtime.GOOS == "darwin"
 		r.newToolHost = windowTools
 	}
 	r.seedDeskScale()
@@ -589,6 +612,9 @@ func (r *Root) closeHost() {
 		r.cancelTasks()
 		c.Close()
 		r.endDragClosed()
+		if !r.hostClosed() {
+			r.runAfterClose() // the Root cannot see that such a Host closed
+		}
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -957,6 +983,7 @@ func (r *Root) showTyping() func() {
 // did not ask for (a List taking it from a row that scrolled away) pass
 // false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
+	r.focusLost = false
 	if w == r.focus {
 		return
 	}
@@ -987,6 +1014,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
+		r.noteFocus(w)
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
 		// A focus-in handler that moved the focus on has unfocused w
@@ -1199,6 +1227,7 @@ func (r *Root) forget(w Widget) {
 		r.endComposition(w)
 		r.focus = nil
 		r.focusMoves++
+		r.focusLost = true
 	}
 	if r.capture == w {
 		// Tell it, as hiddenChanged does, so it drops a drag or a
@@ -1822,6 +1851,8 @@ func (r *Root) frameClosed() {
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
+	r.runAfterClose()
+	r.flushCommits() // and what those queued, such as widgets moved out
 	clear(r.timers)
 	clear(r.anims)
 	r.timers, r.anims = nil, nil
@@ -2072,6 +2103,7 @@ func (r *Root) Frame() error {
 	r.runPosted()
 	r.runTimers(now)
 	r.playHeld()
+	r.syncFocusWithin()
 	r.syncActions()
 	r.syncMenu()
 	// The window can need a frame for itself, such as for the title bar that

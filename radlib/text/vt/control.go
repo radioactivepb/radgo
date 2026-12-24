@@ -157,6 +157,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
+	if s.sized.any {
+		s.splitSized(bot+1, 0, s.cols-1)
+		if top > 0 || s.buf != s.primary {
+			s.splitSized(top, 0, s.cols-1)
+			s.splitSized(top+n, 0, s.cols-1)
+		}
+	}
 	if top == 0 && s.buf == s.primary {
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
@@ -215,6 +222,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 
 func (s *Screen) scrollDown(top, bot, n int) {
 	n = min(n, bot-top+1)
+	if s.sized.any {
+		s.splitSized(top, 0, s.cols-1)
+		if bot < s.rows-1 { // over the edge of the screen they can go in part
+			s.splitSized(bot+1-n, 0, s.cols-1)
+			s.splitSized(bot+1, 0, s.cols-1)
+		}
+	}
 	lines := s.buf.lines
 	s.shiftPlacements(top, bot, n)
 	rotate(lines[top:bot+1], bot-top+1-n)
@@ -624,6 +638,11 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'M': // DL
 		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
 			s.scrollUpColumns(s.cur.y, s.bot, p.get(0, 1))
+			if s.sized.any && s.cur.y == 0 {
+				// The rows went into the history. What is left of their
+				// blocks was to be deleted with them.
+				s.splitSized(0, 0, s.cols-1)
+			}
 			s.cur.x = s.left
 		}
 	case 'P': // DCH
@@ -1044,6 +1063,9 @@ func (s *Screen) keepCleared() {
 }
 
 func (s *Screen) clearLine(y int) {
+	if s.sized.any {
+		s.eraseSizedRow(y, 0, s.cols)
+	}
 	s.buf.lines[y] = reuseLine(s.buf.lines[y], s.cols, s.cur.style)
 	s.dirty[y] = true
 }

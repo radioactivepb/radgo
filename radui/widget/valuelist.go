@@ -290,10 +290,26 @@ func (l *ListOf[T]) SetItems(items []T) {
 	}
 	l.List.cursor, l.List.anchor = cursor, anchor
 	var now func(int) int
-	if l.List.holdsRows() {
+	editing := l.List.rename.field != nil
+	if editing || l.List.rename.slowRow >= 0 || l.List.holdsRows() {
 		now = rowsNow(was, l.items)
 	}
+	if editing {
+		// The rename follows its item, or ends with it.
+		if row := now(l.List.rename.row); row < 0 {
+			l.List.EndEdit(false)
+		} else {
+			l.List.rename.row = row
+		}
+	}
+	if row := l.List.rename.slowRow; row >= 0 && now(row) != row {
+		l.List.cancelSlowEdit() // the click was on another item's row
+		l.List.rename.slowRow = -1
+	}
 	l.List.replaceRows(len(l.items), now)
+	if l.List.rename.field != nil {
+		l.List.placeEditor()
+	}
 }
 
 // BindItems keeps the list's items and v in step until unbind: the list

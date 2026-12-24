@@ -184,7 +184,7 @@ no other DWG reader, its code or its documentation.
 | Classes: item class ID 0x1F2 marks an entity class | read.go `parseFile`, `isEntity` | §10.1 p. 84 |
 | Fixed entity type codes (types 1-0x29 except 0, and 0x2C-0x2F, 0x4D, 0x4E) | read.go `isEntity` | §20.3 pp. 104-105 |
 | Object framing, EED, common entity and object data, reactor and xdictionary handles | read.go `readObject`, `common` | §20.1 pp. 100-101, §20.2 pp. 101-103, §20.4.1-2 pp. 106-108, §28 p. 261 |
-| Entities with a graphic image, a plot style handle (flags 11), "nolinks" set, or, in R2000 files, relative handle codes (above 5): unsupported | read.go | The spec gives these forms but Write never produces them, so the reader does not decode them (§20.4.1 p. 107, §2.13 p. 14) |
+| Entities with a graphic image, a plot style handle (flags 11), "nolinks" set (the neighbours have the handles one less and one more) and the relative handle codes 6, 8, A and C | read.go `readObject`, `ref` | §20.4.1 pp. 105-107, §2.13 pp. 14-15. `Write` makes none of them; tests in forms_test.go |
 | Tables, block record, entity prescriptions | read.go | The same sections as the writer: LAYER §20.4.54, SHAPEFILE §20.4.56, LTYPE §20.4.58, control objects §20.4.51-67, BLOCK HEADER §20.4.52, LINE §20.4.21, CIRCLE §20.4.20, ARC §20.4.18, ELLIPSE §20.4.39, SPLINE §20.4.40, TEXT §20.4.3, 2D POLYLINE §20.4.16, VERTEX 2D §20.4.11, SEQEND §20.4.8, HATCH §20.4.75 |
 | LWPOLYLINE, in R2000 and R2004: BS flags; by them BD constant width, BD elevation, BD thickness, 3BD normal; BL points, BL bulges, BL pairs of widths; the first point 2RD, the others 2DD from the one before; bulges BD, widths 2BD. `Write` makes it for R2004 | read.go and entities.go `lwpolyline` | §20.4.85 pp. 204-205; its example (pp. 205-206) decodes in `TestLwpolylineSpecExample`. Type 0x4D from the fixed table (§20.3 p. 105), or a class named LWPOLYLINE (the same page lists it as LWPLINE among the types that vary). Closed is 512 and the linetype running on through the vertices 256, from the AutoCAD files (see "R2004 drawings"); the example has 512 too. The data must end where the RL says, so an unknown flag that adds a field is an error; one that adds none is ignored |
 | Lineweight codes | read.go `style`, `readLayer` | lineweight.go (see Observed). On a layer any code but 0 to 23 reads as the default |
@@ -262,7 +262,7 @@ not depend on any of them.
 |---|---|---|
 | Length of the far copies 0x12-0x1F (lz.go) | Low four bits + 2 | §4.7 p. 32 says so, but then 0x18-0x1F could be the offset's high bit, as each other form has one job a bit. AutoCAD's 58 copies of this form are all 0x12-0x17, which read the same both ways, and its pages are too small to need that bit of the offset |
 | Which bits of an ENC with flags are the index (bitread.go) | The low 13, 0x1FFF | §2.11 p. 13 names only the flags. AutoCAD wrote 0x80CD, index 205 |
-| An ENC with 0x4000, a colour book, or 0x2000, a transparency (bitread.go) | As §2.11 p. 13; an RGB value only with 0x8000 as well | No such entity in the drawings |
+| An ENC with 0x4000, a colour book, or 0x2000, a transparency (bitread.go) | As §2.11 p. 13, but for the RGB value, which only 0x8000 without 0x4000 has (see "Drawings of AutoCAD 2007 and later") | No such entity in the drawings |
 | HATCH with a gradient, VIEWPORT with frozen layers, 2D POLYLINE (read.go) | As the spec; a gradient is refused | None in the drawings |
 | What several values mean: 0x28 to 0x4C of the file header data, the unknown values of the header variables, classes and AuxHeader | Written as AutoCAD writes them, but for those below | The same in all four drawings, or not explained by them |
 
@@ -570,7 +570,7 @@ What the spec leaves open or has otherwise:
 | Container | From R2010 on that of R2004, unchanged; byte 0x0B of the file header is the maintenance version. R2007 has its own, see "R2007 (AC1021): the container" | container.go, container2007.go |
 | Header and classes sections | The size is two longs from maintenance version 4 on and in R2018, the second 0, and the CRC covers both; in R2007 it is one long, whatever the maintenance version. The data start with a long, the count of bits up to the handles, itself included (the spec has it for R2007 only) | read.go `sentinelSection`; wide.go `wideSection` |
 | Header variables | MENUNAME is among the strings (the spec: up to R2004 only); HANDSEED stays in the data; the four last unknown shorts follow the handles, with other values in every file | read.go `readHeaderVars`; header.go |
-| BLOCK HEADER of an external reference | No count of owned objects, though the spec has it for all (two blocks of one R2007 drawing) | verify_test.go |
+| BLOCK HEADER of an external reference | No count of owned objects, though the spec has it for all (two blocks of one R2007 drawing) | read.go `blockRecord`; verify_test.go |
 | BLL (§2.4 p. 8) | Three bits for the count of bytes, always | bitread.go `bll` |
 | Classes (§10.2 p. 85) | The two versions of a class are BL, not BS | read.go `readClasses` |
 | Entries of tables | No xrefindex; name, 64-flag and xref-dependent bit | read.go `tableEntry` |
@@ -585,9 +585,18 @@ What the spec leaves open or has otherwise:
 | SEQEND | Some have a null handle more at the end, which nothing announces | read.go `done` |
 | OLE2FRAME 0x4A and OLEFRAME 0x2B | Entities (§20.3 p. 105 lists the numbers but not what they are) | read.go `isEntity` |
 
-These hold for later versions only in the code. What some of them say of R2000 and R2004 (the
-flags of STYLE, null entries, the colour object) has not been seen in files of
-those versions, and `Read` treats them there as before.
+The flags of STYLE, null entries, the colour object and the BL of the class versions hold for
+R2000 and R2004 files too, as far as these have them: newer versions of AutoCAD write them
+there. That and the following was seen in such files, which are not in the repository; each has
+a test in forms_test.go.
+
+| Item | What the files hold | Code |
+|---|---|---|
+| Strings of R2000 and R2004 files saved by AutoCAD 2016 and later | A zero byte at the end, which the length counts | bitread.go `trimZero` |
+| Table entries | Some name an object that the file does not have (an R2018 file that AutoCAD opens) | read.go `noEntry` |
+| Lineweight code 28 of an entity | No group 370 in DXF, so ByLayer | lineweight.go `lwCodeNone` |
+| Extrusions | Such as 0,0,1.0000000000000002, for 0,0,1 in DXF | read.go `upright` |
+| The byte after the RGB value of a gradient colour (§20.4.75 p. 188, "ignored") | Flags for the names of the colour and its book, which follow, as in a CMC | read.go `hatch` |
 
 ### Writing R2007 to R2018
 

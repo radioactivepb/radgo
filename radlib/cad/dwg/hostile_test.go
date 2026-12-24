@@ -165,7 +165,7 @@ func readAlloc(t *testing.T, name string, b []byte) (uint64, error) {
 // hostileN is the count of crafted items: large enough that an
 // allocation per item shows above 8 x the file size.
 func hostileN() int {
-	if testing.Short() {
+	if quick() {
 		return 1 << 16
 	}
 	return 1 << 20

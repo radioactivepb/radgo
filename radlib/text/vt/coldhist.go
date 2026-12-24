@@ -88,13 +88,21 @@ func (cl *cline) textLen() int {
 	return n
 }
 
-// content is textLen without a spacer at the end: the cells that go on
+// content is textLen without a spacer or pads at the end: the cells that go on
 // when the line is laid out again.
 func (cl *cline) content() int {
 	if cl.flags&clineSpacer != 0 {
 		return cl.textLen() - 1
 	}
-	return cl.textLen()
+	return cl.textLen() - cl.pads()
+}
+
+// cells returns the line's cells.
+func (cl *cline) cells() []Cell {
+	l := make([]Cell, cl.n)
+	k, tail := cl.decode(l)
+	fillTail(l[k:], tail)
+	return l
 }
 
 // cellsAt is where the cells start in data.
@@ -157,6 +165,10 @@ func (cl *cline) flow(row, x, cols, target int) (_, _, at int) {
 		if width == 2 && next < len(d) {
 			if w, after := cellAt(d, next); w == 0 {
 				cells, next = 2, after
+			}
+		} else if width == 1 {
+			if n, after := sizedRun(d, i); n > 1 {
+				cells, next = n, after
 			}
 		}
 		if x+cells > cols {
@@ -306,8 +318,9 @@ func (c *cold) live() []cline {
 // relay changes the width of the history to cols, which is 2 or more, by
 // making all of it cold. Its last row must be the end of a line. pts are
 // positions on it, in order; they are moved with their text. With share,
-// what h's rows were in stays as it is, for a copy of h.
-func (h *history) relay(cols int, pts []*Pos, share bool) {
+// what h's rows were in stays as it is, for a copy of h. sized is the screen
+// when there can be sized text, and otherwise nil.
+func (h *history) relay(cols int, pts []*Pos, share bool, sized *Screen) {
 	c := &cold{cols: cols}
 	first, ring := h.total-int64(h.n), h.ringLen()
 	laid, was := 0, 0 // src[:laid] are rows of a cold part counted at was
@@ -346,8 +359,23 @@ func (h *history) relay(cols int, pts []*Pos, share bool) {
 		src[to] = cl
 		to++
 	}
+	var plan map[int]sizedRows
+	if sized != nil {
+		plan = sized.planSized(0, len(src), cols, func(i int) []Cell {
+			if !src[i].sized() {
+				return nil
+			}
+			if i < laid && src[i].flags&clineWrapped == 0 {
+				k := oldLine{line: src[i : i+1]}
+				if k.count(was); k.rows == 1 {
+					return k.cells()[0]
+				}
+			}
+			return src[i].cells()
+		})
+	}
 	for i := 0; i < len(src); {
-		if cl := &src[i]; len(pts) == 0 && cl.flags&(clineWrapped|odd) == 0 {
+		if cl := &src[i]; len(pts) == 0 && cl.flags&(clineWrapped|odd) == 0 && plan[i] == rowsWrap {
 			// Nearly every line: one row, and nobody asks where it was.
 			m := coldMark{row: row}
 			if cl.flags&clineWide == 0 {
@@ -373,17 +401,42 @@ func (h *history) relay(cols int, pts []*Pos, share bool) {
 		}
 		line := src[i:end]
 		k := oldLine{line: line, rows: len(line), first: old}
+		planned := false
+		for j := i; j < end && len(plan) > 0; j++ {
+			planned = planned || plan[j] != rowsWrap
+		}
 		switch {
 		case i >= laid:
 			k.cols = int(line[0].n)
-		case len(pts) > 0 || flags&odd != 0:
+		case len(pts) > 0 || flags&odd != 0 || planned:
 			k.count(was)
 		}
-		changed := k.laid && k.changed()
 		n := 0
 		for n < len(pts) && pts[n].Line < old+int64(k.rows) {
 			n++
 		}
+		if planned {
+			for _, l := range k.unwrapSized(sized, &c.enc, plan, i, cols, pts[:n]) {
+				p := 0
+				for p < n && pts[p].Line < l.first+int64(l.rows) {
+					p++
+				}
+				l.move(pts[:p], first+int64(row), cols, true)
+				pts, n = pts[p:], n-p
+				m := coldMark{row: row}
+				for _, cl := range l.line {
+					put(cl, m)
+					m.row, m.x, _ = cl.flow(m.row, m.x, cols, -1)
+					m.mid = true
+				}
+				row = m.row + 1
+			}
+			pts = pts[n:]
+			old += int64(k.rows)
+			i = end
+			continue
+		}
+		changed := k.laid && k.changed()
 		if n > 0 {
 			k.move(pts[:n], first+int64(row), cols, changed)
 			pts = pts[n:]
@@ -428,6 +481,67 @@ func (k *oldLine) count(cols int) {
 		row, x, _ = k.line[i].flow(row, x, cols, -1)
 	}
 	k.rows, k.cols, k.x, k.laid = row+1, cols, x, true
+}
+
+// unwrapSized returns the logical lines that this one becomes when its rows
+// with blocks are laid out as plan says, which counts them from number at:
+// those that stay in their place are lines of their own. pts are positions
+// on it.
+func (k *oldLine) unwrapSized(s *Screen, enc *history, plan map[int]sizedRows, at, cols int, pts []*Pos) []oldLine {
+	rows := k.cells()
+	if len(rows) != len(k.line) { // not laid out one to one: it has no such rows
+		rows = rows[:0]
+		for i := range k.line {
+			rows = append(rows, k.line[i].cells())
+		}
+	}
+	var lines []oldLine
+	from := 0
+	add := func(lines []oldLine, end int) []oldLine {
+		l := oldLine{line: k.line[from : end+1], rows: end + 1 - from, first: k.first + int64(from)}
+		from = end + 1
+		return append(lines, l)
+	}
+	for i, l := range rows {
+		how := plan[at+i]
+		if how == rowsPlain {
+			p, to := s.plainRow(l)
+			for _, pt := range pts {
+				if pt.Line == k.first+int64(i) {
+					pt.Col = plainCol(pt.Col, to, len(p))
+				}
+			}
+			l = p
+		}
+		ends := i == len(rows)-1 || how == rowsKeep || plan[at+i+1] == rowsKeep
+		if ends && wrappedLine(l) {
+			if l = l[:textEnd(l)]; len(l) > 0 {
+				l[len(l)-1].Wrapped = false
+			}
+			for _, pt := range pts {
+				if how != rowsKeep && pt.Line == k.first+int64(i) {
+					pt.Col = min(pt.Col, len(l))
+				}
+			}
+			if how != rowsKeep || len(l) < cols {
+				l = append(l, blank(Style{})) // what the rest of the row is filled with
+			}
+			if how != rowsKeep { // blanks at the end are text
+				k.line[i] = enc.encodeCells(l, len(l)-1, 0)
+				lines = add(lines, i)
+				continue
+			}
+		}
+		if how == rowsKeep && len(l) > cols {
+			l = l[:cols]              // there are only blanks after that
+			l[cols-1].Wrapped = false // a wrapped row's end that has moved there
+		}
+		k.line[i] = enc.encode(l)
+		if ends {
+			lines = add(lines, i)
+		}
+	}
+	return lines
 }
 
 // changed reports whether the line, laid out again from the rows it had,
@@ -572,9 +686,7 @@ func (h *history) restate(rows [][]Cell, most int) []cline {
 	for i, l := range rows {
 		n := len(l)
 		if i < len(rows)-1 {
-			if isSpacer(l[n-1]) {
-				n--
-			}
+			n = textEnd(l)
 		} else if isFill(l[n-1]) {
 			fill = l[n-1]
 			for n > 0 && l[n-1] == fill {
@@ -594,7 +706,8 @@ func (h *history) restate(rows [][]Cell, most int) []cline {
 		// again. That must not touch one that has it already, make a blank
 		// without a character a spacer, or part a wide character.
 		n := size
-		for n < len(text) && (text[n-1].Wrapped || text[n-1].Rune == 0 && text[n-1].Width == 1 || text[n].Width == 0) {
+		for n < len(text) && (text[n-1].Wrapped || text[n-1].Rune == 0 && text[n-1].Width == 1 || text[n].Width == 0 ||
+			isSized(text[n].Rune) && text[n].Rune%sizedRow > 0) {
 			n++
 		}
 		if n == len(text) {

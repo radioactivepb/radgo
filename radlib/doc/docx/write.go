@@ -21,7 +21,7 @@ import (
 const (
 	relBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 	ctMain  = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
-	nsDecl  = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"`
+	nsDecl  = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"`
 	xmlHead = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
 )
 
@@ -45,21 +45,10 @@ func (d *Document) Write(w io.Writer) error {
 	dw.textW = dw.page.Width - 2*dw.margin
 	dw.evenOdd = d.usesEvenOdd()
 	last := d.lastSection()
-	if s := last; s != nil {
+	if last != nil {
 		// The last section's page sets the text width for tables and
 		// images, as the page size did before sections.
-		page := dw.page
-		if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
-			page = s.Page.Size
-		} else if s.Page.Landscape && page.Height > page.Width {
-			page.Width, page.Height = page.Height, page.Width
-		}
-		if m := s.Page.Margins; m != (PageMargins{}) {
-			m = m.valid()
-			dw.textW = page.Width - m.Left - m.Right - m.Gutter
-		} else {
-			dw.textW = page.Width - 2*dw.margin
-		}
+		dw.textW = dw.sectionTextWidth(last)
 	}
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
@@ -73,14 +62,15 @@ func (d *Document) Write(w io.Writer) error {
 	if len(d.Endnotes) > 0 {
 		dw.notes(&end, "endnote", d.Endnotes, "word/endnotes.xml")
 	}
-	var comments bytes.Buffer
+	var comments, commentsEx bytes.Buffer
 	if len(d.Comments) > 0 {
-		dw.comments(&comments)
+		dw.thread = d.commentThreads()
+		dw.comments(&comments, &commentsEx)
 	}
 	var body bytes.Buffer
 	body.WriteString(xmlHead + `<w:document ` + nsDecl + `><w:body>`)
 	dw.part = "word/document.xml"
-	dw.blocks(&body, d.Blocks)
+	dw.body(&body, d.Blocks, last)
 	if last != nil {
 		dw.sectPr(&body, last)
 	} else {
@@ -103,6 +93,9 @@ func (d *Document) Write(w io.Writer) error {
 	if comments.Len() > 0 {
 		p.AddRel("word/document.xml", relBase+"comments", "word/comments.xml", false)
 	}
+	if commentsEx.Len() > 0 {
+		p.AddRel("word/document.xml", relCommentsEx, "word/commentsExtended.xml", false)
+	}
 	parts := []struct {
 		name, ct string
 		data     []byte
@@ -116,6 +109,12 @@ func (d *Document) Write(w io.Writer) error {
 			name, ct string
 			data     []byte
 		}{"word/comments.xml", ctComments, comments.Bytes()})
+	}
+	if commentsEx.Len() > 0 {
+		parts = append(parts, struct {
+			name, ct string
+			data     []byte
+		}{"word/commentsExtended.xml", ctCommentsEx, commentsEx.Bytes()})
 	}
 	for _, hf := range dw.hfParts {
 		parts = append(parts, struct {
@@ -185,8 +184,10 @@ type docWriter struct {
 	drawingID int
 	bookmarks map[string]bool
 	bmID      int
-	// textW is the text width of the page, for tables and images.
-	textW float64
+	// textW is the width tables and images are sized to where they are
+	// written. picW, when over 0, is the limit for pictures outside tables
+	// and text boxes instead: a section's widest column.
+	textW, picW float64
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
 	hfParts []hfPart
@@ -199,6 +200,13 @@ type docWriter struct {
 	// tblDepth the tables.
 	tbDepth  int
 	tblDepth int
+	// flat is set while writing notes and comments, where Word has no
+	// text boxes.
+	flat bool
+	// paraID, when not "", is the w14:paraId of the next paragraph.
+	paraID string
+	// thread is what Write knows about comment replies.
+	thread commentThreads
 	// noMarks is set while writing headers, footers and comments, where
 	// Word has no comments or notes.
 	noMarks bool
@@ -213,6 +221,45 @@ func twips(pt float64) int { return int(math.Round(pt * 20)) }
 
 func esc(s string) string { return opc.Escape(s) }
 
+// body writes the body's blocks. In a section with columns, tables and text
+// boxes are sized to the narrowest column and pictures to the widest (which
+// column a block lands in is not known); elsewhere to the last section's
+// text width, as before columns.
+func (dw *docWriter) body(b *bytes.Buffer, blocks []Block, last *Section) {
+	full := dw.textW
+	for len(blocks) > 0 {
+		n, sec := len(blocks), last
+		for i, bl := range blocks {
+			if p, ok := bl.(*Paragraph); ok && p.SectionEnd != nil {
+				n, sec = i+1, p.SectionEnd
+				break
+			}
+		}
+		if sec != nil && sec.Columns.multi() {
+			w := dw.sectionTextWidth(sec)
+			dw.textW, dw.picW = sec.Columns.width(w), sec.Columns.widest(w)
+		}
+		dw.blocks(b, blocks[:n])
+		dw.textW, dw.picW = full, 0
+		blocks = blocks[n:]
+	}
+}
+
+// sectionTextWidth is the width between a section's margins.
+func (dw *docWriter) sectionTextWidth(s *Section) float64 {
+	page := dw.page
+	if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
+		page = s.Page.Size
+	} else if s.Page.Landscape && page.Height > page.Width {
+		page.Width, page.Height = page.Height, page.Width
+	}
+	if m := s.Page.Margins; m != (PageMargins{}) {
+		m = m.valid()
+		return page.Width - m.Left - m.Right - m.Gutter
+	}
+	return page.Width - 2*dw.margin
+}
+
 func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {
 	for _, bl := range blocks {
 		switch x := bl.(type) {
@@ -226,10 +273,13 @@ func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {
 }
 
 // textBoxes writes the content of a paragraph's text boxes as ordinary
-// blocks after it (writing real text boxes is not supported), so their
-// text survives a read and write. Nesting past maxTextBoxDepth is not
-// written, which also stops a TextBox that contains itself.
+// blocks after it where Word has no text boxes (inside another one, a note
+// or a comment), so their text survives. Nesting past maxTextBoxDepth is
+// not written, which also stops a TextBox that contains itself.
 func (dw *docWriter) textBoxes(b *bytes.Buffer, p *Paragraph) {
+	if dw.realBoxes() {
+		return
+	}
 	for _, r := range p.Runs {
 		if r.TextBox == nil || len(r.TextBox.Blocks) == 0 || dw.tbDepth >= maxTextBoxDepth {
 			continue
@@ -279,7 +329,12 @@ func bookmarkName(anchor string) string {
 }
 
 func (dw *docWriter) paragraph(b *bytes.Buffer, p *Paragraph) {
-	b.WriteString("<w:p>")
+	if dw.paraID != "" {
+		b.WriteString(`<w:p w14:paraId="` + dw.paraID + `">`)
+		dw.paraID = ""
+	} else {
+		b.WriteString("<w:p>")
+	}
 	style := p.Style
 	if style == "" && p.Heading > 0 {
 		style = "Heading" + strconv.Itoa(min(p.Heading, 9))
@@ -458,6 +513,9 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 		return
 	}
 	rpr := dw.rPr(r, link)
+	if r.TextBox != nil && dw.realBoxes() {
+		dw.textBox(b, r.TextBox, rpr)
+	}
 	switch {
 	case r.PageBreak:
 		b.WriteString(`<w:r><w:br w:type="page"/></w:r>`)
@@ -549,7 +607,11 @@ func (dw *docWriter) image(b *bytes.Buffer, img *Image, rpr string) {
 			w, h = 144, 144
 		}
 	}
-	if maxW := dw.textW; w > maxW && maxW > 0 {
+	maxW := dw.textW
+	if dw.picW > 0 && dw.tbDepth == 0 && dw.tblDepth == 0 && dw.part == "word/document.xml" {
+		maxW = dw.picW
+	}
+	if w > maxW && maxW > 0 {
 		h, w = h*maxW/w, maxW
 	}
 	cx, cy := int64(w*emuPerPoint), int64(h*emuPerPoint)
@@ -643,7 +705,8 @@ func (dw *docWriter) notes(b *bytes.Buffer, kind string, notes map[int][]Block, 
 	b.WriteString(xmlHead + `<w:` + kind + `s ` + nsDecl + `>`)
 	fmt.Fprintf(b, `<w:%s w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:%s>`, kind, kind)
 	fmt.Fprintf(b, `<w:%s w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:%s>`, kind, kind)
-	dw.part = part
+	dw.part, dw.flat = part, true
+	defer func() { dw.flat = false }()
 	cap := strings.ToUpper(kind[:1]) + kind[1:]
 	for _, id := range sortedIDs(notes) {
 		if id <= 0 {
@@ -676,9 +739,10 @@ func (dw *docWriter) notes(b *bytes.Buffer, kind string, notes map[int][]Block, 
 					s = "<w:p>" + mark + s[5:]
 				}
 				b.WriteString(s)
+				dw.textBoxes(b, &q)
 				continue
 			}
-			dw.paragraph(b, &q)
+			dw.blocks(b, []Block{&q})
 		}
 		fmt.Fprintf(b, `</w:%s>`, kind)
 	}

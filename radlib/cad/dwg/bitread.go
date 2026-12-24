@@ -1,6 +1,7 @@
 package dwg
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -215,12 +216,12 @@ func (r *bitReader) cmc(ver Version) color {
 // enc reads the colour of an entity for R2004 and later (ENC, §2.11
 // p. 13), and reports whether the handle of a colour object is in the
 // handle stream.
-func (r *bitReader) enc(ver Version) (c color, ref bool) {
+func (r *bitReader) enc() (c color, ref bool) {
 	v := int(uint16(r.bs()))
 	c.index = v & encIndex
-	// A colour object has the RGB value itself: AutoCAD 2007 and later write
-	// none beside its handle (PROVENANCE.md, "Observed").
-	if v&encComplex != 0 && (ver < r2007 || v&encReference == 0) {
+	// A colour object has the RGB value itself: AutoCAD writes none beside its
+	// handle (PROVENANCE.md, "Observed").
+	if v&encComplex != 0 && v&encReference == 0 {
 		c.rgb, c.isTrue = rgbOf(uint32(r.bl())), true
 		if c.index == 0 {
 			c.index = -1
@@ -390,8 +391,13 @@ func (r *bitReader) text() string {
 		r.fail(fmt.Errorf("bad text length %d", n))
 		return ""
 	}
-	return string(r.raw(n))
+	return trimZero(r.raw(n))
 }
+
+// trimZero returns the string of the bytes p without the zero that AutoCAD
+// 2016 and later end the strings of R2000 and R2004 files with. Their length
+// counts it.
+func trimZero(p []byte) string { return string(bytes.TrimSuffix(p, []byte{0})) }
 
 // skipText skips a T string without allocating.
 func (r *bitReader) skipText() {

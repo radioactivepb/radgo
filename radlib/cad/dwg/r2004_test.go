@@ -173,8 +173,8 @@ func TestReadEntityColor(t *testing.T) {
 		"true colour with another first byte": {func(w *bitWriter) { w.bs(-0x8000 | 30); w.bl(0x55018081) }, false,
 			drawing.Style{ACI: 30, Color: teal, TrueColor: true}},
 		"transparency": {func(w *bitWriter) { w.bs(0x2000 | 30); w.bl(0x030000FF) }, false, drawing.Style{ACI: 30, Color: drawing.ACIColor(30)}},
-		"book": {func(w *bitWriter) { w.bs(-0x8000 | 0x4000 | 0x2000 | 5); w.bl(0x018081); w.bl(0) }, true,
-			drawing.Style{ACI: 5, Color: teal, TrueColor: true}},
+		"book": {func(w *bitWriter) { w.bs(-0x8000 | 0x4000 | 0x2000 | 5); w.bl(0) }, true, // no RGB value
+			drawing.Style{ACI: 5, Color: drawing.ACIColor(5)}},
 	} {
 		w, _ := lineHead(line, c.color)
 		if c.book {

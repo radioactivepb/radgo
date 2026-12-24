@@ -36,13 +36,17 @@ err := w.Close()
 
 ### Conditional formatting and data validation
 
-Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.)
+Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too. (Experimental: new in 0.6.)
 
 ### Images and comments
 
 Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
 
-Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, icon sets and other Excel 2010 rule extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.6.)
+
+A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!. (Experimental: new in 0.6.)
+
+Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in threaded comments, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
@@ -127,6 +131,7 @@ func main() {
   - [func (c Cell) Name() string](<#Cell.Name>)
   - [func (c Cell) String() string](<#Cell.String>)
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
+- [type CellImage](<#CellImage>)
 - [type CellType](<#CellType>)
 - [type ColorStop](<#ColorStop>)
 - [type Comment](<#Comment>)
@@ -134,11 +139,14 @@ func main() {
 - [type DataBar](<#DataBar>)
 - [type ErrorStyle](<#ErrorStyle>)
 - [type Formula](<#Formula>)
+- [type IconSet](<#IconSet>)
+- [type IconSetType](<#IconSetType>)
 - [type Image](<#Image>)
 - [type Link](<#Link>)
 - [type Marker](<#Marker>)
 - [type Operator](<#Operator>)
 - [type Options](<#Options>)
+- [type Post](<#Post>)
 - [type Range](<#Range>)
   - [func ParseRange(s string) (Range, error)](<#ParseRange>)
   - [func (r Range) Contains(col, row int) bool](<#Range.Contains>)
@@ -154,16 +162,19 @@ func main() {
 - [type Rule](<#Rule>)
 - [type RuleType](<#RuleType>)
 - [type Sheet](<#Sheet>)
+  - [func (s \*Sheet) CellImages() ([]CellImage, error)](<#Sheet.CellImages>)
   - [func (s \*Sheet) Comments() ([]Comment, error)](<#Sheet.Comments>)
   - [func (s \*Sheet) ConditionalFormats() ([]ConditionalFormat, error)](<#Sheet.ConditionalFormats>)
   - [func (s \*Sheet) Images() ([]Image, error)](<#Sheet.Images>)
   - [func (s \*Sheet) ReadAll() ([][]string, error)](<#Sheet.ReadAll>)
   - [func (s \*Sheet) Rows() (\*Rows, error)](<#Sheet.Rows>)
+  - [func (s \*Sheet) Threads() ([]Thread, error)](<#Sheet.Threads>)
   - [func (s \*Sheet) Validations() ([]Validation, error)](<#Sheet.Validations>)
 - [type SheetWriter](<#SheetWriter>)
   - [func (s \*SheetWriter) AddComment(c Comment) error](<#SheetWriter.AddComment>)
   - [func (s \*SheetWriter) AddConditionalFormat(cf ConditionalFormat) error](<#SheetWriter.AddConditionalFormat>)
   - [func (s \*SheetWriter) AddImage(img Image) error](<#SheetWriter.AddImage>)
+  - [func (s \*SheetWriter) AddThread(t Thread) error](<#SheetWriter.AddThread>)
   - [func (s \*SheetWriter) AddValidation(v Validation) error](<#SheetWriter.AddValidation>)
   - [func (s \*SheetWriter) AutoFilter(r Range)](<#SheetWriter.AutoFilter>)
   - [func (s \*SheetWriter) AutoFit()](<#SheetWriter.AutoFit>)
@@ -178,8 +189,10 @@ func main() {
   - [func (s \*SheetWriter) WriteStyledRow(style \*Style, values ...any) error](<#SheetWriter.WriteStyledRow>)
 - [type Style](<#Style>)
 - [type Styled](<#Styled>)
+- [type Thread](<#Thread>)
 - [type Threshold](<#Threshold>)
 - [type ThresholdType](<#ThresholdType>)
+- [type TimePeriod](<#TimePeriod>)
 - [type Validation](<#Validation>)
 - [type ValidationType](<#ValidationType>)
 - [type Workbook](<#Workbook>)
@@ -443,6 +456,33 @@ func (c Cell) Time() (time.Time, bool)
 
 Time converts a number cell to a time, for cells that IsDate. Times carry no time zone in Excel; the result is in UTC.
 
+<a name="CellImage"></a>
+## type CellImage
+
+CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" makes: it moves, sorts and filters with the cell and is scaled to fit it. (A picture placed over the cells is an Image.)
+
+Give a CellImage or \*CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
+
+WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a workbook holds at most 65,536 different pictures (by data and AltText). Any number of cells may show one of them.
+
+Experimental: new in 0.6.
+
+```go
+type CellImage struct {
+    // Col and Row are the cell, filled by Sheet.CellImages; WriteRow
+    // places the picture by its position among the values and ignores
+    // them.
+    Col, Row int
+    // Data is a PNG or JPEG file. It is nil when read with
+    // Options.NoImages.
+    Data []byte
+    // ContentType is the MIME type; Write takes it from the data.
+    ContentType string
+    // AltText describes the picture for screen readers.
+    AltText string
+}
+```
+
 <a name="CellType"></a>
 ## type CellType
 
@@ -548,6 +588,71 @@ Formula is a cell formula without the leading "=", such as "SUM(B2:B10)". Excel 
 type Formula string
 ```
 
+<a name="IconSet"></a>
+## type IconSet
+
+IconSet puts an icon in each cell, chosen by the cell's value.
+
+Experimental: new in 0.6.
+
+```go
+type IconSet struct {
+    // Set names the icons; "" means Icons3TrafficLights1. Write refuses
+    // a name that has no constant.
+    Set IconSetType
+    // Thresholds are where each icon starts, lowest first, one per icon:
+    // a value gets the icon of the last threshold it reaches. The first
+    // is the lowest icon's and is not compared. Types "num", "percent",
+    // "percentile" and "formula" are allowed. nil means equal percent
+    // steps.
+    Thresholds []Threshold
+    // Strict makes threshold i take only values above it, where
+    // Strict[i] is true; otherwise a value equal to it too.
+    Strict []bool
+    // Reverse shows the icons in the opposite order.
+    Reverse bool
+    // HideValue shows the icon without the cell's value.
+    HideValue bool
+}
+```
+
+<a name="IconSetType"></a>
+## type IconSetType
+
+IconSetType is Excel's name of the icons of an IconSet: "3Arrows", "4Rating", "5Quarters" and so on. The number at the start says how many icons it has.
+
+Experimental: new in 0.6.
+
+```go
+type IconSetType string
+```
+
+<a name="Icons3Arrows"></a>Icon sets Write supports. Sets added in Excel 2010 (stars, triangles, boxes) are not among them.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    Icons3Arrows         IconSetType = "3Arrows"         // three arrows
+    Icons3ArrowsGray     IconSetType = "3ArrowsGray"     // three grey arrows
+    Icons3Flags          IconSetType = "3Flags"          // three flags
+    Icons3TrafficLights1 IconSetType = "3TrafficLights1" // three traffic lights
+    Icons3TrafficLights2 IconSetType = "3TrafficLights2" // three traffic lights with a rim
+    Icons3Signs          IconSetType = "3Signs"          // three signs
+    Icons3Symbols        IconSetType = "3Symbols"        // three symbols in circles
+    Icons3Symbols2       IconSetType = "3Symbols2"       // three symbols
+    Icons4Arrows         IconSetType = "4Arrows"         // four arrows
+    Icons4ArrowsGray     IconSetType = "4ArrowsGray"     // four grey arrows
+    Icons4RedToBlack     IconSetType = "4RedToBlack"     // four circles, red to black
+    Icons4Rating         IconSetType = "4Rating"         // four bar ratings
+    Icons4TrafficLights  IconSetType = "4TrafficLights"  // four traffic lights
+    Icons5Arrows         IconSetType = "5Arrows"         // five arrows
+    Icons5ArrowsGray     IconSetType = "5ArrowsGray"     // five grey arrows
+    Icons5Rating         IconSetType = "5Rating"         // five bar ratings
+    Icons5Quarters       IconSetType = "5Quarters"       // five quartered circles
+)
+```
+
 <a name="Image"></a>
 ## type Image
 
@@ -623,6 +728,24 @@ type Options struct {
     //
     // Experimental: new in 0.3.
     NoImages bool
+}
+```
+
+<a name="Post"></a>
+## type Post
+
+Post is one message of a Thread.
+
+Experimental: new in 0.6.
+
+```go
+type Post struct {
+    // Author is the name shown with the message.
+    Author string
+    // Date is when it was written; zero when not recorded.
+    Date time.Time
+    // Text is the message, plain text; mentions read as their names.
+    Text string
 }
 ```
 
@@ -781,6 +904,40 @@ type Rule struct {
     Scale []ColorStop
     // Bar describes a RuleDataBar.
     Bar *DataBar
+
+    // Icons describes a RuleIconSet.
+    //
+    // Experimental: new in 0.6.
+    Icons *IconSet
+    // Text is what a RuleContainsText, RuleNotContainsText,
+    // RuleBeginsWith or RuleEndsWith rule looks for, without regard to
+    // case, at most 255 characters; in the two contains rules each ?, *
+    // and ~ counts twice, as the formula must escape it. Write builds the
+    // rule's formula from Text; when Text is "" (Excel rules that look for
+    // another cell's text), Formulas[0] is written as the formula.
+    //
+    // Experimental: new in 0.6.
+    Text string
+    // Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
+    // 10); with Percent set it is a percentage of the cells, 1 to 100.
+    // Bottom picks the lowest values instead of the highest.
+    //
+    // Experimental: new in 0.6.
+    Rank int
+    // Experimental: new in 0.6.
+    Percent, Bottom bool
+    // A RuleAboveAverage rule picks values above the average; with Below
+    // set, below it. EqualAverage includes the average itself. StdDev, 1
+    // to 3, asks for that many standard deviations from the average.
+    //
+    // Experimental: new in 0.6.
+    Below, EqualAverage bool
+    // Experimental: new in 0.6.
+    StdDev int
+    // Period is when the dates of a RuleTimePeriod rule are.
+    //
+    // Experimental: new in 0.6.
+    Period TimePeriod
 }
 ```
 
@@ -795,7 +952,7 @@ Experimental: new in 0.3.
 type RuleType string
 ```
 
-<a name="RuleCellIs"></a>Rule types Write supports. Read also returns the others Excel has ("top10", "aboveAverage", "duplicateValues", "containsText", "iconSet", ...) with their formulas and style.
+<a name="RuleCellIs"></a>Rule types Write supports.
 
 Experimental: new in 0.3.
 
@@ -805,6 +962,29 @@ const (
     RuleExpression RuleType = "expression" // Formulas[0] is true for the cell
     RuleColorScale RuleType = "colorScale" // colours from Scale
     RuleDataBar    RuleType = "dataBar"    // a bar from Bar
+)
+```
+
+<a name="RuleIconSet"></a>The other rule types Write supports.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    RuleIconSet           RuleType = "iconSet"           // an icon from Icons
+    RuleContainsText      RuleType = "containsText"      // the cell has Text in it
+    RuleNotContainsText   RuleType = "notContainsText"   // the cell does not have Text in it
+    RuleBeginsWith        RuleType = "beginsWith"        // the cell begins with Text
+    RuleEndsWith          RuleType = "endsWith"          // the cell ends with Text
+    RuleTop10             RuleType = "top10"             // the Rank highest (or lowest) values
+    RuleAboveAverage      RuleType = "aboveAverage"      // above (or below) the average
+    RuleDuplicateValues   RuleType = "duplicateValues"   // values that occur more than once
+    RuleUniqueValues      RuleType = "uniqueValues"      // values that occur once
+    RuleContainsBlanks    RuleType = "containsBlanks"    // empty cells, or only spaces
+    RuleNotContainsBlanks RuleType = "notContainsBlanks" // cells with something in them
+    RuleContainsErrors    RuleType = "containsErrors"    // cells with an error value
+    RuleNotContainsErrors RuleType = "notContainsErrors" // cells without one
+    RuleTimePeriod        RuleType = "timePeriod"        // dates in Period
 )
 ```
 
@@ -821,6 +1001,17 @@ type Sheet struct {
     // contains filtered or unexported fields
 }
 ```
+
+<a name="Sheet.CellImages"></a>
+### func (\*Sheet) CellImages
+
+```go
+func (s *Sheet) CellImages() ([]CellImage, error)
+```
+
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data: copy it before changing it.
+
+Experimental: new in 0.6.
 
 <a name="Sheet.Comments"></a>
 ### func (\*Sheet) Comments
@@ -925,6 +1116,17 @@ D3 "44" formula="A3+A2"
 
 </p>
 </details>
+
+<a name="Sheet.Threads"></a>
+### func (\*Sheet) Threads
+
+```go
+func (s *Sheet) Threads() ([]Thread, error)
+```
+
+Threads returns the sheet's threaded comments, in the order of their first messages in the file. Excel saves a plain note with each thread, which Comments returns too (its author starts with "tc="). The parts are read on each call, with the limits of Comments: past 65,536 messages, 1 MiB of text in one, or Options.MaxPartSize bytes of text in all, Threads returns an error wrapping ErrTooLarge and the threads read before it.
+
+Experimental: new in 0.6.
 
 <a name="Sheet.Validations"></a>
 ### func (\*Sheet) Validations
@@ -1092,6 +1294,17 @@ B1 Ann Checked
 </p>
 </details>
 
+<a name="SheetWriter.AddThread"></a>
+### func (\*SheetWriter) AddThread
+
+```go
+func (s *SheetWriter) AddThread(t Thread) error
+```
+
+AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding all its messages.
+
+Experimental: new in 0.6.
+
 <a name="SheetWriter.AddValidation"></a>
 ### func (\*SheetWriter) AddValidation
 
@@ -1191,7 +1404,7 @@ SkipRows leaves n rows empty.
 func (s *SheetWriter) WriteRow(values ...any) error
 ```
 
-WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, or Styled to give any of them a style; other types are written as fmt.Sprint text.
+WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage or \*CellImage (a nil one is an empty cell), or Styled to give any of them a style; other types are written as fmt.Sprint text. When it returns an error, such as for a CellImage that is not a PNG or JPEG, nothing of the row is written and NextRow does not change.
 
 <a name="SheetWriter.WriteStyledRow"></a>
 ### func (\*SheetWriter) WriteStyledRow
@@ -1236,6 +1449,23 @@ type Styled struct {
 }
 ```
 
+<a name="Thread"></a>
+## type Thread
+
+Thread is a threaded comment on a cell: what Excel 365 calls a comment, with replies (the older kind, Comment, it calls a note). [MS\-XLSX] describes the parts that hold them.
+
+Experimental: new in 0.6.
+
+```go
+type Thread struct {
+    Col, Row int // 0-based
+    // Posts are the comment and the replies to it, oldest first.
+    Posts []Post
+    // Done marks the thread as resolved.
+    Done bool
+}
+```
+
 <a name="Threshold"></a>
 ## type Threshold
 
@@ -1259,6 +1489,36 @@ Experimental: new in 0.4.
 
 ```go
 type ThresholdType string
+```
+
+<a name="TimePeriod"></a>
+## type TimePeriod
+
+TimePeriod is when the dates of a RuleTimePeriod rule are, seen from the day the workbook is looked at. Weeks start on Sunday.
+
+Experimental: new in 0.6.
+
+```go
+type TimePeriod string
+```
+
+<a name="PeriodToday"></a>Time periods.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    PeriodToday     TimePeriod = "today"
+    PeriodYesterday TimePeriod = "yesterday"
+    PeriodTomorrow  TimePeriod = "tomorrow"
+    PeriodLast7Days TimePeriod = "last7Days"
+    PeriodThisWeek  TimePeriod = "thisWeek"
+    PeriodLastWeek  TimePeriod = "lastWeek"
+    PeriodNextWeek  TimePeriod = "nextWeek"
+    PeriodThisMonth TimePeriod = "thisMonth"
+    PeriodLastMonth TimePeriod = "lastMonth"
+    PeriodNextMonth TimePeriod = "nextMonth"
+)
 ```
 
 <a name="Validation"></a>

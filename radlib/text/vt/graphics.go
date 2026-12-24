@@ -112,6 +112,7 @@ type graphics struct {
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd
 	pendingBuf []byte
+	file       *itermFile // a file arriving in parts (iterm.go)
 }
 
 // emptyRows are screen rows in which shiftPlacements found no image. What

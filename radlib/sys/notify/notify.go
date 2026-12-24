@@ -224,7 +224,7 @@ type Notification struct {
 	ID string
 
 	Title string
-	Body  string // plain text; some servers render a little markup
+	Body  string // plain text: markup in it is shown, not read
 
 	// Icon is an icon theme name ("mail-unread") or an absolute file
 	// path (on Windows, a path on a drive letter: a .png, .jpg or .gif

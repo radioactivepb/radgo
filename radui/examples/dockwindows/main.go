@@ -1,8 +1,9 @@
 // Command dockwindows shows linked docks (widget/dock, dock.Group): two
 // windows, "Project" and "Tools", whose panels move between them. Drag a
 // tab or a group's grip from one window onto the other, or pick "Move to
-// Tools" (or "Move to Project") in a group's "⋯" menu. Closing a window
-// sends the panels it borrowed back home. The layouts of both are kept
+// Tools" (or "Move to Project") in a group's "⋯" menu. Closing the
+// Tools window sends the panels it borrowed back home; closing the Project
+// window ends the program with every panel in place. The layouts of both are kept
 // in windows.toml in the user's config directory, so the next start
 // puts every panel in the window it was in.
 //
@@ -130,6 +131,9 @@ func main() {
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Project", Width: 760, Height: 560},
 	}, func(r *widget.Root) widget.Widget {
+		// Quit, not two windows closing one after the other, each sending
+		// its borrowed panels home first.
+		r.OnClose = func() bool { r.App().Quit(); return true }
 		var tools *widget.Root
 		openTools := func() {
 			if tools != nil && !tools.Window().Closed() {

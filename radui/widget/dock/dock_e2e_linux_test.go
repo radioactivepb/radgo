@@ -213,3 +213,50 @@ func TestX11DockLinkedE2E(t *testing.T) {
 	}
 	<-done
 }
+
+// TestX11DockLinkedQuitE2E closes the main of two real windows, whose
+// OnClose calls App.Quit: every panel stays in the dock it was in, for the
+// layouts the app saves.
+func TestX11DockLinkedQuitE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
+		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	}
+	// A connection of the test's own: an Xvfb whose last client left resets,
+	// and refuses new ones for a moment.
+	ctl, err := x11.Dial()
+	for end := time.Now().Add(5 * time.Second); err != nil && time.Now().Before(end); ctl, err = x11.Dial() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	g := &Group{}
+	one, two := newLinked(t, g, "H([a b] C)", "a", "b"), newLinked(t, g, "H(C [x y])", "x", "y")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err = widget.RunApp(ctx, &widget.AppOptions{Window: window.Options{Title: "main", Width: 400, Height: 300}},
+		func(r *widget.Root) widget.Widget {
+			r.OnClose = func() bool { r.App().Quit(); return true }
+			if _, err := r.App().OpenWindow(window.Options{Title: "tools", Width: 400, Height: 300},
+				func(*widget.Root) widget.Widget { return two.d }); err != nil {
+				t.Error(err)
+			}
+			r.After(500*time.Millisecond, func() {
+				if !one.d.Move("x", "a", Tab) || !two.d.Move("b", "y", Tab) {
+					t.Error("Move")
+				}
+				one.changes, two.changes = 0, 0
+				r.Close()
+			})
+			return one.d
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLayout(t, one, "H([a x*] C)")
+	wantLayout(t, two, "H(C [y b*])")
+	if one.changes != 0 || two.changes != 0 {
+		t.Errorf("OnChange ran %d and %d times", one.changes, two.changes)
+	}
+}

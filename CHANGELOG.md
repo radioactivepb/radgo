@@ -65,6 +65,8 @@ Branch `v0.6`.
 - text/vt (#151): what a background job printed under a prompt of bash with an OSC 133 mark is one text again when the window is made wider: a word that went on in the next row no longer keeps a gap in it, also when copied. An image on such rows stays with its text.
 - text/vt (#335): `Resize` keeps the output above a zsh prompt that is taller than the window.
 - text/vt (#335): after output without a line break, the prompt of zsh and fish no longer counts as the end of that output's line. `Resize` could then let the shell erase the output.
+- media/matroska (#418): the last Opus packet of files from mkvmerge and GStreamer has the right duration; the padding was taken off twice, so copies lost up to 28 ms of sound or kept silence at the end.
+- media/matroska (#419): packets that share a block (audio from mkvmerge) have the right times: they no longer drift by up to 2.5 ms in files with millisecond ticks, and Vorbis is no longer up to 21 ms early after a `Seek`.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
@@ -85,6 +87,7 @@ Branch `v0.6`.
 - window (macOS, #376): a key that types no character after a dead key no longer puts a control character into `IMEEvent.Commit`. Option+E and Backspace takes the accent back; Return, Escape and the like commit the accent and arrive as a `KeyEvent`, which they did not before. So does a key that the input method hands back when it ends a composition.
 - widget (#387): Space checks a Tree's row and Down opens the menu of a MenuButton or SplitButton also while Num Lock or Caps Lock is on.
 - window (Wayland, #415): AltGr types its characters on the second of two layouts too, such as @ and the euro sign on the German one of us,de. Caps Lock leaves Georgian letters as they are.
+- gfx/gpu (#402, Linux): the blend mode Luminosity no longer paints a few greys black.
 
 ## 0.5.0 (2026-12-24)
 

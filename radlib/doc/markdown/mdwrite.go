@@ -101,8 +101,13 @@ type mdWriter struct {
 	// "[ ] ".
 	lead string
 	// closeQuote is set while writing a block that another follows
-	// with no blank line between them (a tight list item).
+	// with no blank line between them: in a tight list item, or last in
+	// a container that such a block follows.
 	closeQuote bool
+	// used holds the footnote labels of the document and spares the last
+	// number spareLabel tried.
+	used   map[string]bool
+	spares int
 	// full is set for RenderMarkdown: every node kind Parse makes, list
 	// markers kept, the tree left unchanged.
 	full bool
@@ -180,15 +185,23 @@ func (w *mdWriter) pop() { w.prefix = w.prefix[:len(w.prefix)-1] }
 // unless tight.
 func (w *mdWriter) blocks(n *Node, tight bool) {
 	wrote := false
+	var prev *Node // the last child written
+	// Set for n: a block follows n, and so n's last child, directly.
+	follow := w.closeQuote
+	defer func() { w.closeQuote = follow }()
 	for b := n.FirstChild; b != nil && w.err == nil; b = b.Next {
 		if w.notes != nil && b.Kind == FootnoteDefinition {
 			continue // written at the end (writeAll)
 		}
 		if wrote && !tight {
 			w.blank()
+		} else if wrote && w.full && w.syn.Footnotes && joins(prev, b) {
+			// It holds a break: empty, it would end in a blank line
+			// and make the list loose, and text would be continued.
+			w.line("[^" + w.spareLabel(b) + "]: ___")
 		}
-		wrote = true
-		w.closeQuote = tight && b.Next != nil
+		wrote, prev = true, b
+		w.closeQuote = tight && b.Next != nil || b.Next == nil && follow
 		w.block(b)
 	}
 }
@@ -202,7 +215,11 @@ func (w *mdWriter) block(b *Node) {
 	case Heading:
 		if w.full && b.Level <= 2 && hasBreak(b) {
 			// Only a setext heading spans lines.
-			for _, l := range strings.Split(w.inlines(b, false), "\n") {
+			lines := strings.Split(w.inlines(b, false), "\n")
+			if b.Level == 2 && w.syn.Tables {
+				lines[len(lines)-1] = noTableHeader(lines[len(lines)-1])
+			}
+			for _, l := range lines {
 				w.line(l)
 			}
 			w.line(map[int]string{1: "===", 2: "---"}[b.Level])
@@ -239,6 +256,8 @@ func (w *mdWriter) block(b *Node) {
 		w.pop()
 	case BlockQuote:
 		closeQuote := w.full && w.closeQuote
+		// The quote ends its own content, below.
+		w.closeQuote = false
 		w.push("> ", "> ")
 		if !hasBlocks(w, b) {
 			w.line("")
@@ -280,6 +299,67 @@ func (w *mdWriter) htmlLines(h string) {
 	}
 }
 
+// joins reports whether b, written on the line after its sibling a in a
+// tight list item, would be read as part of a. Parse makes such trees
+// when it drops a definition that stood between them, and a
+// footnote definition of its own, which it drops too, keeps them apart.
+func joins(a, b *Node) bool {
+	if a.Kind == BlockQuote && b.Kind == BlockQuote {
+		return true
+	}
+	if b.Kind != Paragraph && b.Kind != List {
+		return false
+	}
+	// The block a ends in: a list ends in its last item's last block.
+	// (A quote ends its own content.)
+	for a.Kind == List || a.Kind == Item {
+		if a.LastChild == nil {
+			return false
+		}
+		a = a.LastChild
+	}
+	switch a.Kind {
+	case Table:
+		return b.Kind == Paragraph
+	case Paragraph:
+		switch b.Kind {
+		case Paragraph:
+			return true
+		case List:
+			// Only a list starting with text, at 1 if ordered, can
+			// follow a paragraph directly.
+			it := b.FirstChild
+			return it != nil && (it.FirstChild == nil || b.List.Ordered && b.List.Start != 1)
+		}
+	}
+	return false
+}
+
+// spareLabel returns a footnote label that no node of n's document uses
+// and that it has not returned before: a second definition of a label
+// is not dropped.
+func (w *mdWriter) spareLabel(n *Node) string {
+	if w.used == nil {
+		for n.Parent != nil {
+			n = n.Parent
+		}
+		w.used = map[string]bool{}
+		n.Walk(func(c *Node, entering bool) bool {
+			if entering && (c.Kind == FootnoteReference || c.Kind == FootnoteDefinition) {
+				w.used[normalizeLabel(c.Label)] = true
+			}
+			return true
+		})
+	}
+	for {
+		w.spares++
+		label := "_" + strconv.Itoa(w.spares)
+		if !w.used[label] {
+			return label
+		}
+	}
+}
+
 // hasBlocks reports whether container n has a block w writes where it
 // stands (not a footnote definition moved to the end).
 func hasBlocks(w *mdWriter, n *Node) bool {
@@ -291,11 +371,26 @@ func hasBlocks(w *mdWriter, n *Node) bool {
 	return false
 }
 
-// hasBreak reports whether heading h has a soft or hard line break.
+// noTableHeader escapes the "|" ending line, the last of a setext
+// heading, when the "---" under it would otherwise be the delimiter row
+// of a one-column table with line as its header.
+func noTableHeader(line string) string {
+	if cells, pipes := splitRow([]byte(line), 0); !pipes || len(cells) != 1 {
+		return line
+	}
+	// A leading "|" is escaped as it is written, so this one ends the
+	// line.
+	i := strings.LastIndexByte(line, '|')
+	return line[:i] + `\` + line[i:]
+}
+
+// hasBreak reports whether heading h is written on more than one line: it
+// has a soft or hard line break, or raw HTML that goes over one.
 func hasBreak(h *Node) bool {
 	found := false
 	h.Walk(func(n *Node, entering bool) bool {
-		if n.Kind == SoftBreak || n.Kind == LineBreak {
+		if n.Kind == SoftBreak || n.Kind == LineBreak ||
+			n.Kind == HTMLInline && strings.ContainsAny(n.Literal, "\r\n") {
 			found = true
 		}
 		return !found
@@ -357,15 +452,17 @@ func escapeInfo(s string) string {
 }
 
 // refEdges writes white space at the start and end of s, which an info
-// string would lose, and line endings, as character references.
+// string would lose, and line endings, as character references. White
+// space is what unicode.IsSpace reports, as Parse trims an info string:
+// a no-break space or U+2028 too.
 func refEdges(s string) string {
 	s = strings.NewReplacer("\n", "&#10;", "\r", "&#13;").Replace(s)
 	lead, trail := "", ""
-	if s != "" && (s[0] == ' ' || s[0] == '\t') {
-		lead, s = wsRef(s[0]), s[1:]
+	if r, size := utf8.DecodeRuneInString(s); unicode.IsSpace(r) {
+		lead, s = "&#"+strconv.Itoa(int(r))+";", s[size:]
 	}
-	if s != "" && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
-		trail, s = wsRef(s[len(s)-1]), s[:len(s)-1]
+	if r, size := utf8.DecodeLastRuneInString(s); unicode.IsSpace(r) {
+		trail, s = "&#"+strconv.Itoa(int(r))+";", s[:len(s)-size]
 	}
 	return lead + s + trail
 }
@@ -472,7 +569,10 @@ func (w *mdWriter) items(l *Node, bullet, delim byte) {
 		if !hasBlocks(w, it) {
 			w.line("")
 		}
+		follow := w.closeQuote
+		w.closeQuote = it.Next != nil && ld.Tight || it.Next == nil && follow
 		w.blocks(it, ld.Tight)
+		w.closeQuote = follow
 		w.lead = ""
 		w.pop()
 	}
@@ -490,7 +590,11 @@ func (w *mdWriter) table(t *Node) {
 		return sb.String()
 	}
 	for r := t.FirstChild; r != nil && w.err == nil; r = r.Next {
-		w.line(row(r))
+		line := row(r)
+		if r.Prev == nil && w.full {
+			line = noDelimiterRow(line)
+		}
+		w.line(line)
 		if r.Prev == nil {
 			var sb strings.Builder
 			sb.WriteByte('|')
@@ -511,6 +615,24 @@ func (w *mdWriter) table(t *Node) {
 	}
 }
 
+// noDelimiterRow escapes the first cell of the header row line when it
+// reads as a delimiter row: under a paragraph, with no blank line, it
+// would make a table of the paragraph's last line. Cells such as "-" or
+// ":-:" come from text Parse trimmed, as a vertical tab after it.
+func noDelimiterRow(line string) string {
+	cells, _ := splitRow([]byte(line), 0)
+	if len(cells) == 0 {
+		return line
+	}
+	for _, c := range cells {
+		if _, ok := parseAlign(c.text); !ok {
+			return line
+		}
+	}
+	at := cells[0].src
+	return line[:at] + `\` + line[at:]
+}
+
 // Inline content.
 
 // inlineWriter renders one block's inline content.
@@ -521,6 +643,9 @@ type inlineWriter struct {
 	paragraph bool // writing a paragraph
 	table     bool // in a table cell: escape every "|"
 	linkOpen  bool // the next character follows a link's "[": escape "^"
+	// firstLink is the form of a link starting the block, other than
+	// linkPlain when that would read as a link reference definition.
+	firstLink linkForm
 	// wsStart is set (full mode) while the next character starts a
 	// line, heading or cell, where a space or tab would be dropped.
 	wsStart bool
@@ -537,6 +662,9 @@ type inlineWriter struct {
 	// reuse lets emphasis use a delimiter character open emphasis or
 	// the previous sibling uses; underFirst tries "_" before "*".
 	reuse, underFirst bool
+	// letterRefs writes a letter or digit beside emphasis as a
+	// reference where that lets a delimiter flank.
+	letterRefs bool
 }
 
 // lineEnd reports whether only white space follows inline c on its line
@@ -572,34 +700,82 @@ func lineText(c *Node) string {
 // "\n"; a line break is written as a backslash ending the line.
 func (w *mdWriter) inlines(n *Node, table bool) string {
 	start := n.Kind == Paragraph || w.full && n.Kind == Heading && n.Level <= 2 && hasBreak(n)
-	iw := &inlineWriter{w: w, lineStart: start, paragraph: n.Kind == Paragraph, table: table, wsStart: w.full}
+	// A setext heading, like a paragraph, can start a link reference
+	// definition.
+	iw := &inlineWriter{w: w, lineStart: start, paragraph: start, table: table, wsStart: w.full}
 	iw.oneLine = table || n.Kind == Heading && !start
 	iw.children(n, 0)
 	out := iw.sb.String()
-	if w.err == nil && w.full && iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
+	// A link starting the block can read as a link reference
+	// definition. A line ending before its destination can prevent that;
+	// raw HTML always does.
+	for _, form := range []linkForm{linkWrapped, linkHTML} {
+		if !iw.paragraph || !w.definition(out) {
+			break
+		}
+		iw = &inlineWriter{w: w, lineStart: start, paragraph: true, wsStart: w.full, firstLink: form}
+		iw.children(n, 0)
+		out = iw.sb.String()
+	}
+	if w.err == nil && w.full && iw.fellBack {
 		// Emphasis was written as HTML because no delimiter character
-		// was free. Markdown can often still delimit it with a
-		// character already in use (CommonMark's rule of 3): try that,
-		// and keep it if it parses back to the same inlines.
-		for _, under := range []bool{false, true} {
-			bold := &inlineWriter{w: w, lineStart: start, paragraph: iw.paragraph, wsStart: true, oneLine: iw.oneLine, reuse: true, underFirst: under}
+		// was free, or one would not flank. Markdown can often still
+		// delimit it: with a character already in use (CommonMark's
+		// rule of 3), or with the letter beside it written as a
+		// reference, which is punctuation. Try those, and keep the
+		// first that parses back to the same inlines.
+		for _, t := range []struct{ reuse, under, refs bool }{
+			{reuse: true}, {reuse: true, under: true},
+			{refs: true}, {refs: true, reuse: true}, {refs: true, reuse: true, under: true},
+		} {
+			bold := &inlineWriter{w: w, lineStart: start, paragraph: iw.paragraph, table: table, wsStart: true, oneLine: iw.oneLine, firstLink: iw.firstLink, reuse: t.reuse, underFirst: t.under, letterRefs: t.refs}
 			bold.children(n, 0)
-			try := bold.sb.String()
-			src := try
-			if n.Kind == Heading {
-				src = "# " + escapeClosingHashes(try)
-			}
-			syn := w.syn
-			syn.MaxNodes = -1
-			if back := Parse([]byte(src), &syn).FirstChild; back != nil && back.Next == nil &&
-				(back.Kind == Paragraph) == (n.Kind == Paragraph) && sameInlines(back, n) {
-				out = try
-				break
+			if try := bold.sb.String(); w.readsAs(try, n, table) {
+				return try
 			}
 		}
 	}
 	return out
 }
+
+// readsAs reports whether content, written for the paragraph, heading or
+// table cell n, parses back to n's inlines.
+func (w *mdWriter) readsAs(content string, n *Node, table bool) bool {
+	src := content
+	switch {
+	case table:
+		src = "| " + content + " |\n| - |"
+	case n.Kind == Heading && n.Level <= 2 && hasBreak(n):
+		src = content + "\n==="
+	case n.Kind == Heading:
+		src = "# " + escapeClosingHashes(content)
+	}
+	syn := w.syn
+	syn.MaxNodes = -1
+	back := Parse([]byte(src), &syn).FirstChild
+	if back == nil || back.Next != nil {
+		return false
+	}
+	if table {
+		if back.Kind != Table {
+			return false
+		}
+		// A cell's one row, its one cell.
+		back = back.FirstChild.FirstChild
+	} else if (back.Kind == Paragraph) != (n.Kind == Paragraph) {
+		return false
+	}
+	return sameInlines(back, n)
+}
+
+// linkForm is how a link starting a block is written.
+type linkForm uint8
+
+const (
+	linkPlain   linkForm = iota
+	linkWrapped          // a line ending before the destination
+	linkHTML             // as raw HTML
+)
 
 // sameInlines reports whether the inline content of a and b is the
 // same for RenderMarkdown's promise: kinds, text (adjacent Text nodes
@@ -671,6 +847,12 @@ func (iw *inlineWriter) children(n *Node, open int) {
 					// "[^1]:" at a line's start is a definition.
 					iw.sb.WriteByte('\\')
 				}
+				if x := nextReal(c); x != nil && iw.letterRefs && letterLast(c) && (x.Kind == Emph || x.Kind == Strong || x.Kind == Strikethrough) {
+					// See emphasis.
+					if f := firstReal(x); firstClass(f) != classOther {
+						iw.markEdge(c, 8)
+					}
+				}
 				iw.fullText(c)
 			} else {
 				iw.text(c.Literal, c.Next != nil)
@@ -700,7 +882,7 @@ func (iw *inlineWriter) children(n *Node, open int) {
 				iw.sb.WriteString("    ")
 			}
 			if iw.w.full {
-				iw.sb.WriteString(iw.cellPipes(c.Literal))
+				iw.rawInline(c.Literal)
 			} else {
 				iw.sb.WriteString(c.Literal)
 			}
@@ -737,6 +919,22 @@ func (iw *inlineWriter) children(n *Node, open int) {
 	}
 }
 
+// rawInline writes raw HTML in full mode. Its later lines are indented
+// by four: Parse drops a continuation line's indentation, and so indented
+// no line can start a block. Where only one line fits, its line endings
+// are written as spaces.
+func (iw *inlineWriter) rawInline(lit string) {
+	lit = iw.cellPipes(lit)
+	if strings.ContainsAny(lit, "\r\n") {
+		next := "\n    "
+		if iw.oneLine {
+			next = " "
+		}
+		lit = strings.NewReplacer("\r\n", next, "\n", next, "\r", next).Replace(lit)
+	}
+	iw.sb.WriteString(lit)
+}
+
 // softBreak ends the line; the next line continues the paragraph.
 func (iw *inlineWriter) softBreak() {
 	if iw.oneLine {
@@ -770,7 +968,8 @@ func (iw *inlineWriter) fullText(c *Node) {
 		return
 	}
 	edge := iw.edge[c]
-	if r, size := utf8.DecodeRuneInString(s); edge&1 != 0 && runeClass(r) == classSpace {
+	if r, size := utf8.DecodeRuneInString(s); edge&4 != 0 && r != utf8.RuneError ||
+		edge&1 != 0 && runeClass(r) == classSpace {
 		iw.sb.WriteString("&#" + strconv.Itoa(int(r)) + ";")
 		s = s[size:]
 		iw.lineStart = false
@@ -789,10 +988,12 @@ func (iw *inlineWriter) fullText(c *Node) {
 		}
 	}
 	var tail string
-	if r, size := utf8.DecodeLastRuneInString(s); s != "" && edge&2 != 0 && runeClass(r) == classSpace {
+	if r, size := utf8.DecodeLastRuneInString(s); s != "" && (edge&2 != 0 && runeClass(r) == classSpace || edge&8 != 0) {
 		tail = "&#" + strconv.Itoa(int(r)) + ";"
 		s = s[:len(s)-size]
-	} else if r == '\v' || r == '\f' {
+	} else if (r == '\v' || r == '\f') && c.Parent != nil && c.Parent.Kind.IsBlock() {
+		// Parse drops it at the end of a block. Not in emphasis, as at
+		// a line's start above.
 		if end, _ := lineEnd(c); end {
 			tail = wsRef(byte(r))
 			s = s[:len(s)-1]
@@ -803,7 +1004,9 @@ func (iw *inlineWriter) fullText(c *Node) {
 }
 
 // markEdge records that Text t starts (bit 1) or ends (bit 2) the
-// content of emphasis, where white space is written as a reference.
+// content of emphasis, where white space is written as a reference, or
+// that it follows (bit 4) or precedes (bit 8) emphasis and needs its
+// first or last character written so.
 func (iw *inlineWriter) markEdge(t *Node, bit int) {
 	if iw.edge == nil {
 		iw.edge = map[*Node]int{}
@@ -947,6 +1150,18 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 			iw.markEdge(lr, 2)
 			last = classPunct
 		}
+		// Punctuation at an edge of the content flanks only with no
+		// letter outside: that letter is written as a reference, which
+		// is punctuation.
+		if iw.letterRefs && before == classOther && first == classPunct && letterLast(prevReal(n)) {
+			before = classPunct // children marked it
+		}
+		if iw.letterRefs && after == classOther && last == classPunct {
+			if x := nextReal(n); x.Kind == Text {
+				iw.markEdge(x, 4)
+				after = classPunct
+			}
+		}
 	}
 	openL, openR := leftFlanking(before, first), rightFlanking(before, first)
 	closeL, closeR := leftFlanking(last, after), rightFlanking(last, after)
@@ -1001,6 +1216,16 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 	return 0
 }
 
+// letterLast reports whether t is a Text ending in a character of class
+// classOther, such as a letter or digit.
+func letterLast(t *Node) bool {
+	if t == nil || t.Kind != Text {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(t.Literal)
+	return r != utf8.RuneError && runeClass(r) == classOther
+}
+
 // code writes a code span.
 func (iw *inlineWriter) code(lit string) {
 	if iw.table {
@@ -1028,7 +1253,9 @@ func (iw *inlineWriter) code(lit string) {
 // link writes a Link or an Image.
 func (iw *inlineWriter) link(n *Node) {
 	if iw.w.full {
-		if a := autolinkForm(n); a != "" {
+		// An e-mail address can begin "!--" or "?": at a line's start
+		// "<!--@b>" would be an HTML block, so write that in full.
+		if a := autolinkForm(n); a != "" && !(iw.lineStart && opensHTMLBlock(a)) {
 			// A table cell turns "\|" back into "|" before its inlines
 			// are read.
 			iw.sb.WriteString(iw.cellPipes(a))
@@ -1038,28 +1265,26 @@ func (iw *inlineWriter) link(n *Node) {
 	if n.Kind == Image {
 		iw.sb.WriteByte('!')
 	}
-	if n.Kind == Link && iw.sb.Len() == 0 && iw.paragraph {
-		// At the start of a paragraph "[text]:" would be a link
-		// reference definition; text can have an unescaped "]" in code.
-		inner := &inlineWriter{w: iw.w, table: iw.table}
-		inner.children(n, 0)
-		if defLabel(inner.sb.String()) {
-			var b bytes.Buffer
-			b.WriteString(`<a href="`)
-			escapeHTML(&b, NormalizeURL(n.Destination))
+	first := linkPlain
+	if n.Kind == Link && iw.sb.Len() == 0 {
+		first = iw.firstLink
+	}
+	if first == linkHTML {
+		var b bytes.Buffer
+		b.WriteString(`<a href="`)
+		escapeHTML(&b, NormalizeURL(n.Destination))
+		b.WriteByte('"')
+		if n.Title != "" {
+			b.WriteString(` title="`)
+			escapeHTML(&b, n.Title)
 			b.WriteByte('"')
-			if n.Title != "" {
-				b.WriteString(` title="`)
-				escapeHTML(&b, n.Title)
-				b.WriteByte('"')
-			}
-			b.WriteByte('>')
-			iw.sb.Write(b.Bytes())
-			iw.sb.WriteString(inner.sb.String())
-			iw.saved += inner.saved
-			iw.sb.WriteString("</a>")
-			return
 		}
+		b.WriteByte('>')
+		iw.sb.Write(b.Bytes())
+		iw.lineStart = false
+		iw.children(n, 0)
+		iw.sb.WriteString("</a>")
+		return
 	}
 	iw.sb.WriteByte('[')
 	iw.lineStart = false
@@ -1068,6 +1293,10 @@ func (iw *inlineWriter) link(n *Node) {
 	iw.children(n, 0)
 	iw.linkOpen = false
 	iw.sb.WriteString("](")
+	if first == linkWrapped {
+		// Indented by four, the destination cannot start a block.
+		iw.sb.WriteString("\n    ")
+	}
 	iw.dest(n.Destination)
 	if n.Title != "" {
 		iw.sb.WriteString(` "`)
@@ -1147,21 +1376,17 @@ func (iw *inlineWriter) escapeAttr(s, special string) {
 	}
 }
 
-// defLabel reports whether "[" + s would read as the label of a link
-// reference definition: its first "]" outside backslash escapes is
-// followed by ":".
-func defLabel(s string) bool {
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '\\':
-			i++
-		case '[':
-			return false
-		case ']':
-			return i+1 < len(s) && s[i+1] == ':'
-		}
+// definition reports whether content, a paragraph or setext heading as
+// written, starts with a link reference definition: "[text]:" and a
+// destination. The "]:" can stand in code or raw HTML in a link's text,
+// where no escape reaches it.
+func (w *mdWriter) definition(content string) bool {
+	// A task item's mark, written before the content, is part of it.
+	if w.err != nil || w.lead != "" || !strings.HasPrefix(content, "[") {
+		return false
 	}
-	return false
+	p := &blockParser{opt: w.syn, refs: map[string]linkRef{}}
+	return p.parseReference(content+"\n") > 0
 }
 
 // entityAt reports whether s starts with an entity or numeric character

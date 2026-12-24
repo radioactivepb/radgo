@@ -85,6 +85,7 @@ type wlBackend struct {
 	cursorSurf  *wayland.Surface
 	cursorBuf   *shmBuffer
 	cursorScale int
+	themed      wlThemeState // the XCursor theme's (wlthemecursor_linux.go)
 
 	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
 
@@ -279,6 +280,7 @@ func (b *wlBackend) close() {
 	}
 	b.closeTouch()
 	b.closePointerLock()
+	b.closeThemeCursor()
 	if b.cursorDev != nil {
 		b.cursorDev.Destroy()
 	}
@@ -582,6 +584,9 @@ func (ww *wlWindow) updateScale() {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 		w.wantFrame()
+		if ww.b.ptrFocus == ww {
+			ww.b.applyCursor() // a cursor picture is made for the scale
+		}
 	}
 	ww.updateSubpixel() // outputs may have changed, at the same scale
 }
@@ -1292,6 +1297,18 @@ var cursorShapes = [...]uint32{
 	CursorNotAllowed: wayland.CursorNotAllowed, CursorResizeEW: wayland.CursorEWResize,
 	CursorResizeNS: wayland.CursorNSResize, CursorResizeNESW: wayland.CursorNESWResize,
 	CursorResizeNWSE: wayland.CursorNWSEResize,
+	CursorHelp:       wayland.CursorHelp, CursorContextMenu: wayland.CursorContextMenu,
+	CursorProgress: wayland.CursorProgress, CursorCell: wayland.CursorCell,
+	CursorVerticalText: wayland.CursorVerticalText, CursorAlias: wayland.CursorAlias,
+	CursorCopy: wayland.CursorCopy, CursorNoDrop: wayland.CursorNoDrop,
+	CursorGrab: wayland.CursorGrab, CursorGrabbing: wayland.CursorGrabbing,
+	CursorAllScroll: wayland.CursorAllScroll, CursorResizeCol: wayland.CursorColResize,
+	CursorResizeRow: wayland.CursorRowResize, CursorResizeN: wayland.CursorNResize,
+	CursorResizeE: wayland.CursorEResize, CursorResizeS: wayland.CursorSResize,
+	CursorResizeW: wayland.CursorWResize, CursorResizeNE: wayland.CursorNEResize,
+	CursorResizeNW: wayland.CursorNWResize, CursorResizeSE: wayland.CursorSEResize,
+	CursorResizeSW: wayland.CursorSWResize, CursorZoomIn: wayland.CursorZoomIn,
+	CursorZoomOut: wayland.CursorZoomOut,
 }
 
 func (b *wlBackend) applyCursor() {
@@ -1313,15 +1330,20 @@ func (b *wlBackend) applyCursor() {
 		}
 		c = CursorDefault // released, or the image could not be made
 	}
-	if b.cursorDev != nil && int(c) < len(cursorShapes) {
+	if int(c) >= len(cursorShapes) {
+		c = CursorDefault // no such shape
+	}
+	if b.cursorDev != nil {
 		b.cursorDev.SetShape(b.enterSerial, cursorShapes[c])
 		return
 	}
-	b.fallbackCursor(ww)
+	if !b.themeCursor(ww, c) {
+		b.fallbackCursor(ww)
+	}
 }
 
 // fallbackCursor draws a plain arrow when the compositor cannot draw
-// named cursors for us.
+// named cursors for us and the cursor theme has none either.
 func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 	scale := max(1, int(math.Ceil(ww.w.scale)))
 	if b.cursorSurf == nil || b.cursorScale != scale {

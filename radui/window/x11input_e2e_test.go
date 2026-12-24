@@ -307,7 +307,7 @@ func TestX11CursorE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := map[uint32]Cursor{}
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 		if err := xb.c.Sync(); err != nil {
 			t.Fatal(err)
@@ -325,10 +325,10 @@ func TestX11CursorE2E(t *testing.T) {
 		ids[id] = c
 	}
 	// Cached per connection: setting them again makes none.
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 	}
-	if len(xb.cursors) != int(CursorHidden)+1 {
+	if len(xb.cursors) != len(cursorTable) {
 		t.Errorf("%d cursors cached", len(xb.cursors))
 	}
 	xb.c.Sync()
@@ -356,7 +356,7 @@ func TestX11CursorNoFontE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 		if c == CursorDefault {
 			if !xb.noCursorFont {
@@ -374,7 +374,10 @@ func TestX11CursorNoFontE2E(t *testing.T) {
 	if xb.cursorFont != 0 {
 		t.Errorf("cursor font %#x opened", xb.cursorFont)
 	}
-	for c := CursorDefault; c < CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
+		if c == CursorHidden {
+			continue
+		}
 		if id, ok := xb.cursors[c]; !ok || id != 0 {
 			t.Errorf("cursor %d: %#x %v, want the parent's (0)", c, id, ok)
 		}

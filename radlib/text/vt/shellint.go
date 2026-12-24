@@ -253,6 +253,12 @@ func (s *Screen) drawingBegins(r rune) {
 
 func (s *Screen) promptStarts(partial bool) {
 	s.settleHeld(true)
+	if s.cur.x == 0 && s.buf == s.primary && !s.repaints && len(s.cleared.rows) == 0 {
+		// zsh and fish get to the first column by filling the row that the
+		// last output ended in, so the terminal has wrapped it to here.
+		// (Rows held after a clear are what the history goes on in.)
+		s.endLineAbove()
+	}
 	s.prompt = promptDraw{
 		set: true, partial: partial,
 		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},

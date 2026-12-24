@@ -51,10 +51,17 @@ func TestWaylandDropActions(t *testing.T) {
 		{"changed", func() { acceptMove(); acceptMove(); accept() }, [][]uint32{withMove, copyOnly}, wayland.DndCopy, DropDrop, DragCopy},
 		{"move refused", acceptMove, [][]uint32{withMove}, wayland.DndMove, DropDrop, DragMove},
 		{"move taken back late", func() { acceptMove(); accept() }, [][]uint32{withMove, copyOnly}, wayland.DndMove, DropLeave, DragNone},
+		// Nothing would come, and the source would be told of a move (#339).
+		{"not offered", func() { w.AcceptDropMove("text/plain") }, nil, wayland.DndNone, DropLeave, DragNone},
+		{"not offered any more", func() { acceptMove(); w.AcceptDropMove("text/plain") }, [][]uint32{withMove, {0, 0}}, wayland.DndMove, DropLeave, DragNone},
+		{"empty move", acceptMove, [][]uint32{withMove}, wayland.DndMove, DropLeave, DragNone},
 		{"no common action", accept, [][]uint32{copyOnly}, wayland.DndNone, DropLeave, DragNone},
 	} {
 		c.mu.Lock()
 		c.offered = map[string][]byte{mime: []byte("file:///x")}
+		if tc.name == "empty move" {
+			c.offered[mime] = nil
+		}
 		dev := c.dev
 		c.mu.Unlock()
 		before := len(c.requests("wl_data_offer"))

@@ -1362,7 +1362,10 @@ func (r *Root) drop(e window.DropEvent) {
 // deliverDrop gives t the drop e of the drag d, at p in window
 // coordinates.
 func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
-	if t == nil || t.WidgetBase().root != r {
+	if t == nil || t.WidgetBase().root != r || t.WidgetBase().Disabled() {
+		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+			d.dropped, d.done = true, window.DragNone // whatever the desktop says
+		}
 		return
 	}
 	if dt, ok := t.(DragTarget); ok {
@@ -1372,7 +1375,15 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 			if e.Mime != dragMime || !d.isSession(e.Data) {
 				return
 			}
+			// Asked again, as for a drop inside the window: the rows may
+			// have changed while the pointer rested, and the source of a
+			// move that was refused must keep its own (#341).
+			d.action = dt.DragOver(d, t.WidgetBase().ToLocal(p))
 			d.dropped, d.done = true, d.action
+			if d.action == window.DragNone {
+				return
+			}
+			dt.DragLeave(d)
 		} else {
 			if e.Mime == dragMime {
 				return // not the type it was offered in
@@ -1401,7 +1412,7 @@ func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
 		return
 	}
 	r.endLate()
-	if e.Kind == window.DropDrop && t != nil && !t.WidgetBase().Disabled() {
+	if e.Kind == window.DropDrop {
 		r.deliverDrop(t, d, e, p)
 	}
 	r.refreshDrag() // a drag running meanwhile shows its place again
@@ -2015,6 +2026,11 @@ func (r *Root) Frame() error {
 	r.runTimers(now)
 	r.syncActions()
 	r.syncMenu()
+	// The window can need a frame for itself, such as for the title bar that
+	// it draws, with nothing changed in the Root (#340). Ask before
+	// FramePending: a Renderer found lost there also sends a ResizeEvent,
+	// which paints.
+	needed := needsFrame(r.host)
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
@@ -2037,7 +2053,8 @@ func (r *Root) Frame() error {
 	if err := r.framePopups(); err != nil {
 		return err
 	}
-	if !r.dirty || pending {
+	bare := needed && !r.dirty // nothing to paint, only to present
+	if !r.dirty && !bare || pending {
 		return nil
 	}
 	canvas := beginFrame(r.host)
@@ -2072,7 +2089,7 @@ func (r *Root) Frame() error {
 		prev = fb
 	}
 	blits, dmg, moved := r.planShifts(prev != nil || canvas != nil && age == 1, scale, dmg)
-	if len(dmg) == 0 && len(moved) == 0 {
+	if len(dmg) == 0 && len(moved) == 0 && !bare {
 		dmg = region{full} // dirty without saying where: be safe
 	}
 	// What the framebuffer lacks: this frame's damage, plus that of the
@@ -2164,6 +2181,13 @@ type FrameInfo struct {
 // Experimental: new in 0.5.
 type CanvasHost interface {
 	BeginFrame() window.FrameCanvas
+}
+
+// needsFrame reports whether the host needs a frame for itself
+// (window.Window.NeedsFrame).
+func needsFrame(h any) bool {
+	n, ok := h.(interface{ NeedsFrame() bool })
+	return ok && n.NeedsFrame()
 }
 
 func beginFrame(h any) window.FrameCanvas {

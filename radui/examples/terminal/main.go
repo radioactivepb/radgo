@@ -44,7 +44,7 @@ func main() {
 	flag.Parse()
 	var card *gpu.Renderer // nil: the CPU draws
 	if *useCard {
-		card = gpu.New(gpu.Options{})
+		card = gpu.New(nil)
 	}
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Terminal", Width: 900, Height: 640, Renderer: card},

@@ -33,7 +33,7 @@ func main() {
 	flag.Parse()
 	var card *gpu.Renderer // nil: the CPU draws
 	if *useCard {
-		card = gpu.New(gpu.Options{})
+		card = gpu.New(nil)
 	}
 	d, err := openDict(*dict)
 	if err != nil {

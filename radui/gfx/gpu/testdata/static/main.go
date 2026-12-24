@@ -11,6 +11,6 @@ import (
 )
 
 func main() {
-	o := widget.AppOptions{Window: window.Options{Renderer: gpu.New(gpu.Options{})}}
+	o := widget.AppOptions{Window: window.Options{Renderer: gpu.New(nil)}}
 	fmt.Println(o.Window.Renderer.WindowRenderer() != nil)
 }

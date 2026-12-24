@@ -87,6 +87,14 @@ type FilterStep = gfx.FilterStep
 // It is an alias of [gfx.GradientTable].
 type GradientTable = gfx.GradientTable
 
+// GradientTableOptions are the fields of a gradient, such as a
+// [LinearGradient], that a GradientTable depends on besides the stops.
+//
+// Experimental: new in 0.5.
+//
+// It is an alias of [gfx.GradientTableOptions].
+type GradientTableOptions = gfx.GradientTableOptions
+
 // Join is how two stroked segments meet.
 //
 // It is an alias of [gfx.Join].
@@ -373,14 +381,15 @@ func HueRotate(rad float64) FilterFunc { return gfx.HueRotate(rad) }
 // It calls [gfx.Invert].
 func Invert(a float64) FilterFunc { return gfx.Invert(a) }
 
-// NewGradientTable returns the colours of a gradient with these fields. It
-// returns nil when there are no stops, as such a gradient paints nothing.
+// NewGradientTable returns the colours of a gradient with these stops. A nil
+// opt stands for a gradient that sets neither field. It returns nil when
+// there are no stops, as such a gradient paints nothing.
 //
 // Experimental: new in 0.5.
 //
 // It calls [gfx.NewGradientTable].
-func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
-	return gfx.NewGradientTable(stops, unpremul, dither)
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable {
+	return gfx.NewGradientTable(stops, opt)
 }
 
 // NewPath returns an empty path.

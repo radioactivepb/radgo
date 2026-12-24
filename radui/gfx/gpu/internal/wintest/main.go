@@ -49,7 +49,7 @@ func main() {
 
 	t := &test{out: *out, still: *still, full: *full, only: *only, grey: *grey, rounds: *rounds, size: [2]int{*w, *h}}
 	if !*cpu {
-		t.renderer = gpu.New(gpu.Options{})
+		t.renderer = gpu.New(nil)
 	}
 	if err := t.run(*wait); err != nil {
 		log.Fatal(err)

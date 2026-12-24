@@ -33,6 +33,9 @@ type Canvas struct {
 
 	layers []layer
 
+	backdrop     device.Texture // see SaveBackdrop
+	backdropUsed bool           // by this frame
+
 	tables   map[uint64]uint32 // where the frame has gradients' tables
 	uploaded map[*picture]bool // again, see Painter.picture
 	added    []maskKey         // to the atlas, by this frame
@@ -113,8 +116,10 @@ func (c *Canvas) Resize(w, h int) error {
 	return nil
 }
 
-// Close frees the canvas's texture.
+// Close frees the canvas's textures.
 func (c *Canvas) Close() {
+	c.backdropUsed = false
+	c.dropBackdrop()
 	if c.base.texture != nil {
 		c.base.texture.Free()
 		c.base.texture = nil
@@ -164,6 +169,7 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 	}
 	c.f = nil
 	c.settle()
+	c.dropBackdrop()
 	c.p.end(c, c.err == nil)
 	return t, c.err
 }

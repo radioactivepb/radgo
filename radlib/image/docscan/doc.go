@@ -30,6 +30,16 @@
 //     replaces this with one global threshold. Ink specks of a few
 //     pixels are then removed.
 //
+// With Options.Unbend it also straightens folded and curled paper. Paper is
+// cut straight and bends as one smooth surface, so the four edges of the
+// sheet, as they run in the photo, and the long lines near horizontal and
+// vertical drawn on it show how high it stands at each place; the sheet is
+// then sampled from the photo once more, as that surface laid flat. The
+// edges have to show the bend themselves, and lines have to agree with
+// them: curves drawn on flat paper stay as they are. Result.Unbent tells
+// that the sheet was straightened, Result.LooksBent that it looks bent but
+// was left as it is.
+//
 // A scan or a tightly cropped photo, where no paper edge is visible, is
 // only flattened, deskewed and thresholded.
 //
@@ -38,8 +48,9 @@
 //	png.Encode(w, res.Ink) // 0 = ink, 255 = paper
 //
 // Coordinates are in pixels; pixel (x, y) covers the square from (x, y)
-// to (x+1, y+1). Result.Homography maps output pixels back to the input
-// image.
+// to (x+1, y+1). Result.ToInput maps output positions back to the input
+// image; Result.Homography is the same mapping as a matrix, but for a sheet
+// that was straightened.
 //
 // # Status
 //
@@ -76,6 +87,23 @@
 //     be taken for the sheet: it looks like a sheet on a mat.
 //   - Sheets turned more than about 20 degrees that also run out of the
 //     photo are often not found.
+//   - Options.Unbend needs the paper's edges against a clearly darker desk,
+//     and long lines on the paper: a sheet with none or one, a page of
+//     text, or a sheet over 8 times as long as wide stays bent, as does one
+//     whose edges lie more than 2% of its length off the straight lines
+//     between its corners. LooksBent tells of the plainer cases only, and
+//     can miss even a high crease.
+//   - Steep creases are taken out in part only. In the tests, lines on a
+//     sheet 1300 pixels wide that wander by 4 to 10 pixels are left with 0.5
+//     to 3, but a crease that moves them 17 pixels leaves 7; where one is so
+//     steep that the paper's edge is lost there, the sheet near that edge
+//     can stay as bent as it was, or a little worse, although Unbent is
+//     set.
+//   - On bent paper a long line that is drawn curved by up to about 0.2% of
+//     the sheet's length can come out straight.
+//   - Unbend was tuned with sheets of line drawings folded or curled by a
+//     few millimetres to about a centimetre. It roughly doubles the time
+//     Process takes for a sheet that it straightens.
 //   - Process takes no context and cannot be cancelled.
 //   - Peak memory is several times the input's pixel count (about 7
 //     bytes per pixel measured on a 16-megapixel image, so roughly 1 GB

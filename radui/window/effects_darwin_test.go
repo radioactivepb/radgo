@@ -16,6 +16,10 @@ const (
 	fxPause          = 300 * time.Millisecond
 )
 
+func fxActive(w *Window) bool { return w.Focused() }
+
+func fxClick(*testing.T, *Window) {}
+
 // fxContentOnScreen is the content in points, from the top left of the
 // primary screen.
 func fxContentOnScreen(w *Window) image.Rectangle {

@@ -7,10 +7,26 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 )
 
 // DWM shows a plain colour in place of acrylic behind an inactive window.
 const fxBlurNeedsFocus = true
+
+// fxActive reports whether w is the active window of the desktop, not just of
+// this process.
+func fxActive(w *Window) bool { return win32.GetForegroundWindow() == w.be.(winWin).ww.hwnd }
+
+// fxClick clicks on the panel of w: Windows lets a program that is in the
+// background not activate its own windows, but the user can.
+func fxClick(t *testing.T, w *Window) {
+	testutil.NeedMouse(t)
+	r := fxContentOnScreen(w)
+	x, y := float64(r.Min.X+r.Dx()/10), float64(r.Min.Y+r.Dy()/2)
+	for _, typ := range []testutil.MouseType{testutil.MouseMove, testutil.MouseDown, testutil.MouseUp} {
+		testutil.PostMouse(typ, x, y)
+	}
+}
 
 func fxContentOnScreen(w *Window) image.Rectangle {
 	h := w.be.(winWin).ww.hwnd

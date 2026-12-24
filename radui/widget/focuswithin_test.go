@@ -105,3 +105,36 @@ func TestFocusWithinWatcher(t *testing.T) {
 	r.SetFocus(out)
 	want("box removed")
 }
+
+// removeOnLeave removes another widget when the focus leaves it.
+type removeOnLeave struct {
+	watchBox
+	drop func()
+}
+
+func (b *removeOnLeave) FocusWithinChanged(in bool) {
+	b.watchBox.FocusWithinChanged(in)
+	if !in {
+		b.drop()
+	}
+}
+
+// A watcher that the handler before it removed is told nothing.
+func TestFocusWithinRemovedByHandler(t *testing.T) {
+	a, b, out := NewTextField(""), NewTextField(""), NewTextField("")
+	first, second := &removeOnLeave{}, &watchBox{}
+	first.SetChildren(a)
+	second.SetChildren(b)
+	col := Column(first, second, out)
+	first.drop = func() { col.Remove(second) }
+	r, _ := newTestRoot(t, 300, 300, col)
+	r.SetFocus(a)
+	r.SetFocus(b)
+	r.SetFocus(out)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(first.got, []bool{false}) || len(second.got) != 0 {
+		t.Errorf("told %v and %v", first.got, second.got)
+	}
+}

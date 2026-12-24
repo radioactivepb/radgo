@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -41,6 +42,10 @@ type moved struct {
 	from, to string
 	size     int64
 	hash     digest
+}
+
+func (m moved) key() []byte {
+	return pathKey(m.side.String(), m.from+"\x00"+m.to+"\x00"+string(m.hash[:]))
 }
 
 // kept is an old version in the folder of old versions.
@@ -369,8 +374,17 @@ func (s *state) write(b *batch) error {
 			}
 		}
 		for _, m := range b.delMoved {
-			if err := moves.Delete(pathKey(m.side.String(), m.from+"\x00"+m.to)); err != nil {
+			if err := moves.Delete(m.key()); err != nil {
 				return err
+			}
+			// 0.4 had no hash in the key, so this may be about another file.
+			old := pathKey(m.side.String(), m.from+"\x00"+m.to)
+			if v, ok, err := moves.Get(old); err != nil {
+				return err
+			} else if ok && bytes.HasSuffix(v, m.hash[:]) {
+				if err := moves.Delete(old); err != nil {
+					return err
+				}
 			}
 		}
 		for _, m := range b.addMoved {
@@ -380,7 +394,7 @@ func (s *state) write(b *batch) error {
 			e.str(m.to)
 			e.int(m.size)
 			e.b = append(e.b, m.hash[:]...)
-			if err := moves.Put(pathKey(m.side.String(), m.from+"\x00"+m.to), e.b); err != nil {
+			if err := moves.Put(m.key(), e.b); err != nil {
 				return err
 			}
 		}

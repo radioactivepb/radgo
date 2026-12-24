@@ -41,7 +41,7 @@ func TestWinLateDropE2E(t *testing.T) {
 			// front while it drags, which ends a drag inside the window and
 			// can cover a list. A try that failed with that is run again.
 			for try := 1; ; try++ {
-				failure, stranger := tryLateDrop(t, c)
+				failure, stranger := tryLateDrop(t, c, try == 1)
 				switch {
 				case failure == "":
 					return
@@ -63,8 +63,9 @@ type lateDropCase struct {
 }
 
 // tryLateDrop runs c once. It returns what went wrong, and the window of
-// neither program that was in front meanwhile, if one was.
-func tryLateDrop(t *testing.T, c lateDropCase) (failure, stranger string) {
+// neither program that was in front meanwhile, if one was. Only the first
+// try may skip the test: a later skip would hide the failure before it.
+func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger string) {
 	file := filepath.Join(t.TempDir(), "a mail.eml")
 	if err := os.WriteFile(file, []byte("Subject: test\r\n\r\nHello\r\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -75,7 +76,10 @@ func tryLateDrop(t *testing.T, c lateDropCase) (failure, stranger string) {
 	}
 	a := window.NewApp()
 	if err := a.Err(); err != nil {
-		t.Skip(err)
+		if first {
+			t.Skip(err)
+		}
+		return err.Error(), ""
 	}
 	defer a.Close()
 	w, err := a.NewWindow(window.Options{Title: "radui late drop", Width: 500, Height: 300, Positioned: true, ScreenX: 320, ScreenY: 80})

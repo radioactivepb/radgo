@@ -140,6 +140,7 @@ func main() {
 - [type ErrorStyle](<#ErrorStyle>)
 - [type Formula](<#Formula>)
 - [type IconSet](<#IconSet>)
+- [type IconSetType](<#IconSetType>)
 - [type Image](<#Image>)
 - [type Link](<#Link>)
 - [type Marker](<#Marker>)
@@ -460,7 +461,7 @@ Time converts a number cell to a time, for cells that IsDate. Times carry no tim
 
 CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" makes: it moves, sorts and filters with the cell and is scaled to fit it. (A picture placed over the cells is an Image.)
 
-Give a CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
+Give a CellImage or \*CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
 
 WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a workbook holds at most 65,536 different pictures (by data and AltText). Any number of cells may show one of them.
 
@@ -596,14 +597,9 @@ Experimental: new in 0.6.
 
 ```go
 type IconSet struct {
-    // Set is Excel's name of the icons: "3Arrows", "3ArrowsGray",
-    // "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs",
-    // "3Symbols", "3Symbols2", "4Arrows", "4ArrowsGray", "4RedToBlack",
-    // "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating" or
-    // "5Quarters"; "" means "3TrafficLights1". The number at the start
-    // says how many icons it has. Sets added in Excel 2010 (stars,
-    // triangles, boxes) are not supported.
-    Set string
+    // Set names the icons; "" means Icons3TrafficLights1. Write refuses
+    // a name that has no constant.
+    Set IconSetType
     // Thresholds are where each icon starts, lowest first, one per icon:
     // a value gets the icon of the last threshold it reaches. The first
     // is the lowest icon's and is not compared. Types "num", "percent",
@@ -618,6 +614,43 @@ type IconSet struct {
     // HideValue shows the icon without the cell's value.
     HideValue bool
 }
+```
+
+<a name="IconSetType"></a>
+## type IconSetType
+
+IconSetType is Excel's name of the icons of an IconSet: "3Arrows", "4Rating", "5Quarters" and so on. The number at the start says how many icons it has.
+
+Experimental: new in 0.6.
+
+```go
+type IconSetType string
+```
+
+<a name="Icons3Arrows"></a>Icon sets Write supports. Sets added in Excel 2010 (stars, triangles, boxes) are not among them.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    Icons3Arrows         IconSetType = "3Arrows"         // three arrows
+    Icons3ArrowsGray     IconSetType = "3ArrowsGray"     // three grey arrows
+    Icons3Flags          IconSetType = "3Flags"          // three flags
+    Icons3TrafficLights1 IconSetType = "3TrafficLights1" // three traffic lights
+    Icons3TrafficLights2 IconSetType = "3TrafficLights2" // three traffic lights with a rim
+    Icons3Signs          IconSetType = "3Signs"          // three signs
+    Icons3Symbols        IconSetType = "3Symbols"        // three symbols in circles
+    Icons3Symbols2       IconSetType = "3Symbols2"       // three symbols
+    Icons4Arrows         IconSetType = "4Arrows"         // four arrows
+    Icons4ArrowsGray     IconSetType = "4ArrowsGray"     // four grey arrows
+    Icons4RedToBlack     IconSetType = "4RedToBlack"     // four circles, red to black
+    Icons4Rating         IconSetType = "4Rating"         // four bar ratings
+    Icons4TrafficLights  IconSetType = "4TrafficLights"  // four traffic lights
+    Icons5Arrows         IconSetType = "5Arrows"         // five arrows
+    Icons5ArrowsGray     IconSetType = "5ArrowsGray"     // five grey arrows
+    Icons5Rating         IconSetType = "5Rating"         // five bar ratings
+    Icons5Quarters       IconSetType = "5Quarters"       // five quartered circles
+)
 ```
 
 <a name="Image"></a>
@@ -1371,7 +1404,7 @@ SkipRows leaves n rows empty.
 func (s *SheetWriter) WriteRow(values ...any) error
 ```
 
-WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage, or Styled to give any of them a style; other types are written as fmt.Sprint text. When it returns an error, such as for a CellImage that is not a PNG or JPEG, nothing of the row is written and NextRow does not change.
+WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage or \*CellImage (a nil one is an empty cell), or Styled to give any of them a style; other types are written as fmt.Sprint text. When it returns an error, such as for a CellImage that is not a PNG or JPEG, nothing of the row is written and NextRow does not change.
 
 <a name="SheetWriter.WriteStyledRow"></a>
 ### func (\*SheetWriter) WriteStyledRow
@@ -1469,22 +1502,22 @@ Experimental: new in 0.6.
 type TimePeriod string
 ```
 
-<a name="Today"></a>Time periods.
+<a name="PeriodToday"></a>Time periods.
 
 Experimental: new in 0.6.
 
 ```go
 const (
-    Today     TimePeriod = "today"
-    Yesterday TimePeriod = "yesterday"
-    Tomorrow  TimePeriod = "tomorrow"
-    Last7Days TimePeriod = "last7Days"
-    ThisWeek  TimePeriod = "thisWeek"
-    LastWeek  TimePeriod = "lastWeek"
-    NextWeek  TimePeriod = "nextWeek"
-    ThisMonth TimePeriod = "thisMonth"
-    LastMonth TimePeriod = "lastMonth"
-    NextMonth TimePeriod = "nextMonth"
+    PeriodToday     TimePeriod = "today"
+    PeriodYesterday TimePeriod = "yesterday"
+    PeriodTomorrow  TimePeriod = "tomorrow"
+    PeriodLast7Days TimePeriod = "last7Days"
+    PeriodThisWeek  TimePeriod = "thisWeek"
+    PeriodLastWeek  TimePeriod = "lastWeek"
+    PeriodNextWeek  TimePeriod = "nextWeek"
+    PeriodThisMonth TimePeriod = "thisMonth"
+    PeriodLastMonth TimePeriod = "lastMonth"
+    PeriodNextMonth TimePeriod = "nextMonth"
 )
 ```
 

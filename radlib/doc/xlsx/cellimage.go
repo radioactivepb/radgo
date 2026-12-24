@@ -18,9 +18,9 @@ import (
 // Cell" makes: it moves, sorts and filters with the cell and is scaled to
 // fit it. (A picture placed over the cells is an Image.)
 //
-// Give a CellImage to WriteRow as a value, alone or in a Styled. Only
-// Excel 365 shows it: older Excel, LibreOffice and most other programs
-// show #VALUE! in the cell.
+// Give a CellImage or *CellImage to WriteRow as a value, alone or in a
+// Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other
+// programs show #VALUE! in the cell.
 //
 // WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is
 // over 32,767 characters, and a workbook holds at most 65,536 different
@@ -70,8 +70,16 @@ func (s *SheetWriter) rowPictures(values []any) ([]int, error) {
 		if sv, ok := v.(Styled); ok {
 			v = sv.Value
 		}
-		img, ok := v.(CellImage)
-		if !ok {
+		var img CellImage
+		switch x := v.(type) {
+		case CellImage:
+			img = x
+		case *CellImage:
+			if x == nil {
+				continue
+			}
+			img = *x
+		default:
 			continue
 		}
 		var n int

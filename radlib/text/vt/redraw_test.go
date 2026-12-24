@@ -361,7 +361,7 @@ func TestPromptClearErases(t *testing.T) {
 		}
 	}
 	tall := "$ echo " + strings.Repeat("0123456789 ", 40)
-	for _, prompt := range []string{"$ ", "user@host ~\r\n$ ", "\x1b]133;A\a$ \x1b]133;B\a"} {
+	for _, prompt := range []string{"$ ", "user@host ~\r\n$ ", "\x1b]133;A\a$ \x1b]133;B\a", "\x1b]133;A;redraw=0\a$ \x1b]133;B\a"} {
 		s := NewScreen(40, 6, &Options{Scrollback: 100})
 		s.SetClearKeeps(false)
 		s.Write([]byte("secret 1\r\nsecret 2\r\n\x1b[?2004h" + prompt))
@@ -629,6 +629,8 @@ func TestPromptClearTwoRowPrompt(t *testing.T) {
 	}{
 		{"two rows", "dir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
 		{"mark", "\x1b]133;A\adir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark redraw=0", "\x1b]133;A;redraw=0\adir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark redraw=0, one row", "\x1b]133;A;redraw=0\a$ ", "", []string{"out 1", "out 2", line}},
 		{"job", "$ ", "job 1\r\njob 2\r\n", []string{"out 1", "out 2", "$ job 1", "job 2", line}},
 	} {
 		s := NewScreen(40, 6, &Options{Scrollback: 100})

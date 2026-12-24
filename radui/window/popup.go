@@ -101,8 +101,8 @@ var ErrNoPopups = errors.New("window: popups not supported")
 // topmost first.
 //
 // Sizes in o are logical units. NewPopup returns ErrNoPopups where the
-// platform has no popups, an error if w is closed, the app's error if it
-// has one, or the backend's. Call it on the goroutine that called NewApp.
+// platform has no popups, an error if w is closed or hidden (Hide), the app's
+// error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	if w.closed {
 		return nil, errors.New("window: parent is closed")
@@ -110,6 +110,10 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	a := w.app
 	if a.err != nil {
 		return nil, a.err
+	}
+	if w.Toplevel().hidden {
+		// Wayland ends the connection over a popup of a hidden window.
+		return nil, errors.New("window: parent is hidden")
 	}
 	o.Width, o.Height, o.Margin = max(o.Width, 1), max(o.Height, 1), max(o.Margin, 0)
 	p := &Window{

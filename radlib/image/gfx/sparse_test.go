@@ -296,7 +296,7 @@ func TestSparseMatchesPlain(t *testing.T) {
 			if r.IntN(3) == 0 {
 				st := StrokeStyle{Width: 0.3 + r.Float64()*6, Join: Join(r.IntN(3)), Cap: Cap(r.IntN(3))}
 				got.Stroke(p, st, paint)
-				plainFill(want, strokePolys(dashLines(p.flatten(Identity, want.tol()), nil, 0), st, want.tol()), NonZero, paint)
+				plainFill(want, strokeOutline(p, st, Identity, want.tol()), NonZero, paint)
 			} else {
 				got.Fill(p, paint)
 				plainFill(want, p.flatten(Identity, want.tol()), p.Rule, paint)
@@ -330,80 +330,43 @@ func checkClean(t *testing.T, r *rasterizer) {
 	}
 }
 
-// TestRunsMatchPlain checks masks, clip masks and Runs against the plain
-// rasterizer, and what Runs promises about its runs.
-func TestRunsMatchPlain(t *testing.T) {
+// TestMasksMatchPlain checks masks and clip masks against the plain
+// rasterizer.
+func TestMasksMatchPlain(t *testing.T) {
 	n := 1500
 	if testing.Short() {
 		n = 250
 	}
 	var z Rasterizer
 	var buf Mask
-	solid, partial := 0, 0
+	masks := 0
 	for seed := range uint64(n) {
 		r := rand.New(rand.NewPCG(seed, 3700))
-		w, h := 1+r.IntN(400), 1+r.IntN(40)
-		if seed%4 == 0 {
-			w = edgeWidths[int(seed/4)%len(edgeWidths)]
-		}
-		if w > 1000 {
-			h = 1 + r.IntN(8)
-		}
+		w, h := sparseSize(r, seed)
 		p := randSparsePath(r, float64(w), float64(h))
 		m := Translate(float64(r.IntN(200)-100), r.Float64())
 		clip := image.Rect(r.IntN(w)-20, r.IntN(h)-5, w, h)
-		mask := z.RasterizeClip(&buf, p, m, 0, clip)
-
-		want := &Mask{}
-		if polys := p.flatten(m, DefaultTolerance); mask != nil {
-			box, _ := polyBounds(polys)
+		polys := p.flatten(m, DefaultTolerance)
+		box, _ := polyBounds(polys)
+		if mask := z.RasterizeClip(&buf, p, m, 0, clip); mask != nil {
+			masks++
+			frame := box
 			if box.Dx() > 1<<14 { // framed by the clip, see RasterizeMaskClip
-				box = box.Intersect(clip)
+				frame = box.Intersect(clip)
 			}
-			plain := newPlainRaster(box, box.Intersect(clip), polys)
+			plain := newPlainRaster(frame, box.Intersect(clip), polys)
 			v := plain.vis
-			want = &Mask{W: v.Dx(), H: v.Dy(), Stride: v.Dx(), X: v.Min.X, Y: v.Min.Y, Pix: make([]uint8, v.Dx()*v.Dy())}
+			want := &Mask{W: v.Dx(), H: v.Dy(), Stride: v.Dx(), X: v.Min.X, Y: v.Min.Y, Pix: make([]uint8, v.Dx()*v.Dy())}
 			plain.each(p.Rule, false, func(x, y int, c uint8) { want.Pix[(y-v.Min.Y)*want.Stride+x-v.Min.X] = c })
 			if !sameMask(mask, want) {
 				t.Fatalf("seed %d: mask %s differs from the plain rasterizer's %s", seed, maskString(mask), maskString(want))
 			}
 		}
 
-		// Put the mask together again from the runs.
-		got := &Mask{W: want.W, H: want.H, Stride: want.Stride, X: want.X, Y: want.Y, Pix: make([]uint8, len(want.Pix))}
-		py, px, wasSolid := math.MinInt, 0, false
-		z.Runs(p, m, 0, clip, func(y, x0, x1 int, cov []uint8) {
-			if x0 >= x1 || y < py || y == py && (x0 < px || x0 == px && (cov == nil) == wasSolid) {
-				t.Fatalf("seed %d: run [%d,%d) of row %d (solid %v) after one to %d of row %d (solid %v)", seed, x0, x1, y, cov == nil, px, py, wasSolid)
-			}
-			py, px, wasSolid = y, x1, cov == nil
-			if !image.Rect(x0, y, x1, y+1).In(image.Rect(want.X, want.Y, want.X+want.W, want.Y+want.H)) {
-				t.Fatalf("seed %d: run [%d,%d) of row %d outside the mask %s", seed, x0, x1, y, maskString(want))
-			}
-			dst := got.Pix[(y-got.Y)*got.Stride+x0-got.X:][:x1-x0]
-			if cov == nil {
-				solid++
-				for i := range dst {
-					dst[i] = 255
-				}
-				return
-			}
-			partial++
-			if len(cov) != x1-x0 || bytes.IndexByte(cov, 0) >= 0 || bytes.IndexByte(cov, 255) >= 0 {
-				t.Fatalf("seed %d: run [%d,%d) of row %d has coverages %v", seed, x0, x1, y, cov)
-			}
-			copy(dst, cov)
-		})
-		if !bytes.Equal(got.Pix, want.Pix) {
-			t.Fatalf("seed %d: the runs do not add up to the mask %s", seed, maskString(want))
-		}
-
 		// ClipPath's mask on a surface, whose frame is cut at the surface.
 		s := NewSurface(w, h)
 		s.ClipRect(Rect{float64(clip.Min.X), float64(clip.Min.Y), float64(clip.Dx()), float64(clip.Dy())})
 		s.Concat(m)
-		polys := p.flatten(m, s.tol())
-		box, _ := polyBounds(polys)
 		vis := box.Intersect(s.st.clip)
 		if vis.Empty() {
 			continue
@@ -422,32 +385,130 @@ func TestRunsMatchPlain(t *testing.T) {
 			}
 		})
 	}
+	if masks < n/2 {
+		t.Errorf("only %d masks", masks)
+	}
+	checkClean(t, &z.r)
+}
+
+func sparseSize(r *rand.Rand, seed uint64) (w, h int) {
+	w, h = 1+r.IntN(400), 1+r.IntN(40)
+	if seed%4 == 0 {
+		w = edgeWidths[int(seed/4)%len(edgeWidths)]
+	}
+	if w > 1000 {
+		h = 1 + r.IntN(8)
+	}
+	return w, h
+}
+
+// TestRunsMatchSurface puts pictures together from Runs and StrokeRuns and
+// wants the coverage of a Surface's Fill and Stroke, with and without
+// antialiasing, for paths inside and far outside it, under any clip. It
+// also checks what Runs promises about its runs.
+func TestRunsMatchSurface(t *testing.T) {
+	n := 1500
+	if testing.Short() {
+		n = 250
+	}
+	var z Rasterizer
+	solid, partial := 0, 0
+	for seed := range uint64(n) {
+		r := rand.New(rand.NewPCG(seed, 370))
+		w, h := sparseSize(r, seed)
+		p := randSparsePath(r, float64(w), float64(h))
+		if seed%5 == 1 {
+			p = randHugePath(r)
+		}
+		m := Rotate(r.Float64() * 0.02).Then(Translate(float64(r.IntN(20)-10), r.Float64()))
+		clip := image.Rect(r.IntN(w)-20, r.IntN(h)-5, w+9, h+9)
+		tol := []float64{0, 0.5}[r.IntN(2)]
+		st := StrokeStyle{Width: 0.3 + r.Float64()*6, Join: Join(r.IntN(3)), Cap: Cap(r.IntN(3))}
+		if r.IntN(3) == 0 {
+			st.Dash = []float64{5, 70}
+		}
+		stroke := r.IntN(3) == 0
+
+		surface := func(aa bool) *Surface {
+			s := NewSurface(w, h)
+			s.Tolerance = tol
+			s.SetAntialias(aa)
+			s.ClipRect(Rect{float64(clip.Min.X), float64(clip.Min.Y), float64(clip.Dx()), float64(clip.Dy())})
+			s.Concat(m)
+			if stroke {
+				s.Stroke(p, st, RGB(255, 255, 255))
+			} else {
+				s.Fill(p, RGB(255, 255, 255))
+			}
+			return s
+		}
+		smooth, hard := surface(true), surface(false)
+
+		got := make([]uint8, w*h)
+		bounds := image.Rect(0, 0, w, h)
+		py, px, wasSolid := math.MinInt, 0, false
+		f := func(y, x0, x1 int, cov []uint8) {
+			if x0 >= x1 || y < py || y == py && (x0 < px || x0 == px && (cov == nil) == wasSolid) {
+				t.Fatalf("seed %d: run [%d,%d) of row %d (solid %v) after one to %d of row %d (solid %v)", seed, x0, x1, y, cov == nil, px, py, wasSolid)
+			}
+			py, px, wasSolid = y, x1, cov == nil
+			if !image.Rect(x0, y, x1, y+1).In(bounds.Intersect(clip)) {
+				t.Fatalf("seed %d: run [%d,%d) of row %d outside the clip", seed, x0, x1, y)
+			}
+			dst := got[y*w+x0 : y*w+x1]
+			if cov == nil {
+				solid++
+				for i := range dst {
+					dst[i] = 255
+				}
+				return
+			}
+			partial++
+			if len(cov) != x1-x0 || cap(cov) != len(cov) || bytes.IndexByte(cov, 0) >= 0 || bytes.IndexByte(cov, 255) >= 0 {
+				t.Fatalf("seed %d: run [%d,%d) of row %d has coverages %v", seed, x0, x1, y, cov)
+			}
+			copy(dst, cov)
+		}
+		if stroke {
+			z.StrokeRuns(p, st, m, tol, bounds, clip, f)
+		} else {
+			z.Runs(p, m, tol, bounds, clip, f)
+		}
+		for i, c := range got {
+			if a, b := smooth.Pix[i*4+3], hard.Pix[i*4+3]; a != c || (b == 255) != (c >= 128) {
+				t.Fatalf("seed %d (stroke %v): pixel (%d,%d) has coverage %d, the surface %d and %d without antialiasing", seed, stroke, i%w, i/w, c, a, b)
+			}
+		}
+	}
 	if solid < n || partial < n {
 		t.Errorf("only %d solid runs and %d of edges; the test no longer reaches both", solid, partial)
 	}
 	checkClean(t, &z.r)
 }
 
-// TestRunsLimits covers the paths RasterizeClip gives no mask for, and
-// the allocations.
+// TestRunsLimits covers paths without runs, a huge one, and allocations.
 func TestRunsLimits(t *testing.T) {
 	var z Rasterizer
 	calls := 0
 	count := func(y, x0, x1 int, cov []uint8) { calls++ }
 	huge := NewPath().Rect(Rect{-1e7, -1e7, 2e7, 2e7})
+	cell := image.Rect(0, 0, 9, 9)
 	for name, f := range map[string]func(){
-		"nil":        func() { z.Runs(nil, Identity, 0, image.Rect(0, 0, 9, 9), count) },
-		"empty":      func() { z.Runs(NewPath(), Identity, 0, image.Rect(0, 0, 9, 9), count) },
-		"empty clip": func() { z.Runs(huge, Identity, 0, image.Rectangle{}, count) },
-		"missed":     func() { z.Runs(NewPath().Circle(50, 50, 9), Identity, 0, image.Rect(0, 0, 9, 9), count) },
-		"too large":  func() { z.Runs(huge, Identity, 0, image.Rect(0, 0, 1<<14+1, 1), count) },
+		"nil":          func() { z.Runs(nil, Identity, 0, cell, cell, count) },
+		"empty":        func() { z.Runs(NewPath(), Identity, 0, cell, cell, count) },
+		"empty clip":   func() { z.Runs(huge, Identity, 0, cell, image.Rectangle{}, count) },
+		"empty bounds": func() { z.Runs(huge, Identity, 0, image.Rectangle{}, cell, count) },
+		"missed":       func() { z.Runs(NewPath().Circle(50, 50, 9), Identity, 0, cell, cell, count) },
+		"clip outside": func() { z.Runs(huge, Identity, 0, cell, cell.Add(image.Pt(9, 0)), count) },
+		"nil stroke":   func() { z.StrokeRuns(nil, StrokeStyle{Width: 2}, Identity, 0, cell, cell, count) },
+		"flat stroke":  func() { z.StrokeRuns(NewPath().Circle(5, 5, 3), StrokeStyle{Width: 2}, Affine{}, 0, cell, cell, count) },
 	} {
 		if f(); calls != 0 {
 			t.Fatalf("%s: %d runs, want none", name, calls)
 		}
 	}
-	z.Runs(huge, Rotate(1), 0, image.Rect(7, 3, 5007, 5), func(y, x0, x1 int, cov []uint8) {
-		if calls++; x0 != 7 || x1 != 5007 || cov != nil {
+	z.Runs(huge, Rotate(1), 0, image.Rect(0, 0, 20000, 9), image.Rect(7, 3, 19007, 5), func(y, x0, x1 int, cov []uint8) {
+		if calls++; x0 != 7 || x1 != 19007 || cov != nil {
 			t.Errorf("row %d: run [%d,%d), solid %v; want one solid run", y, x0, x1, cov == nil)
 		}
 	})
@@ -455,13 +516,38 @@ func TestRunsLimits(t *testing.T) {
 		t.Errorf("%d runs in 2 rows", calls)
 	}
 	p := NewPath().Circle(3000, 20, 3000).Circle(300, 20, 15)
-	if a := testing.AllocsPerRun(20, func() { z.Runs(p, Identity, 0, image.Rect(0, 0, 6000, 40), count) }); a != 0 {
+	all := image.Rect(0, 0, 6000, 40)
+	if a := testing.AllocsPerRun(20, func() { z.Runs(p, Identity, 0, all, all, count) }); a != 0 {
 		t.Errorf("warm Runs: %v allocations, want 0", a)
 	}
 }
 
-// TestCoverageAliased checks what Runs' doc says of drawing without
-// antialiasing: it fills the pixels with a coverage of 128 or more.
+// TestSparseWidths ends edges at the right border of rows whose cells just
+// fill, or just overflow, the blocks and the words that note them.
+func TestSparseWidths(t *testing.T) {
+	var z Rasterizer
+	for _, w := range edgeWidths {
+		p := NewPath().MoveTo(0, 0).LineTo(float64(w), 0).LineTo(float64(w), 3).Close()
+		p.Rect(Rect{float64(w) - 0.5, 0, 0.5, 3})
+		polys := p.flatten(Identity, DefaultTolerance)
+		m := z.Rasterize(nil, p, Identity, 0)
+		if m == nil || m.W != w || m.H != 3 {
+			t.Fatalf("width %d: mask %s", w, maskString(m))
+		}
+		newPlainRaster(image.Rect(0, 0, w, 3), image.Rect(0, 0, w, 3), polys).each(NonZero, false, func(x, y int, v uint8) {
+			if g := m.Pix[y*w+x]; g != v {
+				t.Fatalf("width %d: pixel (%d,%d) is %d, want %d", w, x, y, g, v)
+			}
+		})
+		if z.r.dirty {
+			t.Fatal("still marked dirty after a fill: the next one clears everything")
+		}
+		checkClean(t, &z.r)
+	}
+}
+
+// TestCoverageAliased checks around the exact halves what Runs' doc says of
+// drawing without antialiasing: it fills the pixels with a coverage of 128 or more.
 func TestCoverageAliased(t *testing.T) {
 	half := math.Float32bits(0.5)
 	for _, rule := range []FillRule{NonZero, EvenOdd} {
@@ -505,7 +591,7 @@ func TestPanicLeavesNothing(t *testing.T) {
 	p := NewPath().Circle(150, 20, 18)
 	n := 0
 	if !panics(func() {
-		z.Runs(p, Identity, 0, image.Rect(0, 0, 300, 40), func(y, x0, x1 int, cov []uint8) {
+		z.Runs(p, Identity, 0, image.Rect(0, 0, 300, 40), image.Rect(0, 0, 300, 40), func(y, x0, x1 int, cov []uint8) {
 			if n++; n == 20 {
 				panic("stop")
 			}
@@ -557,8 +643,9 @@ func BenchmarkRuns(b *testing.B) {
 	p := NewPath().RoundRect(Rect{0.5, 0.5, 3839, 2159}, 24)
 	var z Rasterizer
 	n := 0
+	all := image.Rect(0, 0, 3840, 2160)
 	b.ReportAllocs()
 	for b.Loop() {
-		z.Runs(p, Identity, 0, image.Rect(0, 0, 3840, 2160), func(y, x0, x1 int, cov []uint8) { n += len(cov) })
+		z.Runs(p, Identity, 0, all, all, func(y, x0, x1 int, cov []uint8) { n += len(cov) })
 	}
 }

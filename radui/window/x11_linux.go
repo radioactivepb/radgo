@@ -611,8 +611,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
 	}
 	ww.sendSizeHints()
-	if o.CustomTitleBar {
-		ww.setNoDecorations()
+	if w.customTitle || w.undecorated {
+		ww.setDecorations(false)
 	}
 	if o.Owner != nil {
 		ww.setOwned(o.Owner, w.modal, w.tool)

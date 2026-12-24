@@ -39,7 +39,9 @@ type PointerEvent struct {
 }
 
 // KeyEvent is a key press, repeat or release, sent to the focused widget
-// and then its ancestors until one handles it.
+// and then its ancestors until one handles it. A keypad press that
+// navigates (NavKey) and that nothing used is sent a second time, with
+// the navigation key.
 type KeyEvent struct {
 	// Key is the logical key for the current keyboard layout (or
 	// window.KeyUnknown) and Code the platform's physical key code, as
@@ -56,6 +58,38 @@ type KeyEvent struct {
 	//
 	// Experimental: new in 0.6.
 	Layout window.KeyLayout
+}
+
+// NavKey returns the navigation key that a press of a keypad key stands
+// for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see
+// window.KeyEvent.NavKey. A keypad press that no widget or shortcut used
+// is sent again with that Key (see Root.OnKey), so most widgets need no
+// NavKey: only one that uses every key it gets does.
+//
+// Experimental: new in 0.6.
+func (e *KeyEvent) NavKey() window.Key {
+	return window.KeyEvent{Key: e.Key, Pressed: e.Pressed, Mods: e.Mods, Layout: e.Layout}.NavKey()
+}
+
+// navEvent returns e as the navigation key it stands for, or nil when it
+// stands for none.
+func (e *KeyEvent) navEvent() *KeyEvent {
+	k := e.NavKey()
+	if k == e.Key {
+		return nil
+	}
+	return e.asNav(k)
+}
+
+// asNav returns a copy of the keypad event e with Key k. With Num Lock on
+// Shift chose the navigation key, and is no part of what the copy says.
+func (e *KeyEvent) asNav(k window.Key) *KeyEvent {
+	n := *e
+	n.Key = k
+	if e.Mods.Has(window.ModNumLock) {
+		n.Mods &^= window.ModShift
+	}
+	return &n
 }
 
 // TextEvent is typed text, sent like KeyEvent.

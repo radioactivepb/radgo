@@ -384,7 +384,7 @@ func TestReadCorrupt(t *testing.T) {
 		}
 	}
 	step := 1
-	if testing.Short() {
+	if quick() {
 		step = 7
 	}
 	for n := 0; n < len(b); n += step {

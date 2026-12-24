@@ -44,7 +44,7 @@ func TestCostClasses(t *testing.T) {
 // sections without pages, and many pages that no section has.
 func TestCostMaps2007(t *testing.T) {
 	n := 100000
-	if testing.Short() {
+	if quick() {
 		n = 5000
 	}
 	for name, secs := range map[string][]sec2007{

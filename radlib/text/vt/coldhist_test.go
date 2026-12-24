@@ -60,7 +60,7 @@ func bashDrawing(rnd *rand.Rand, cols int) string {
 	} else {
 		b.WriteString("\r\x1b[K\r" + strings.Repeat("\x1b[A\x1b[K\r", rnd.Intn(6)))
 	}
-	b.WriteString("\x1b[32m$\x1b[0m ")
+	b.WriteString([]string{"", "\x1b[32m", "漢漢漢漢漢漢漢漢", "job\r\n"}[rnd.Intn(4)] + "$\x1b[0m ")
 	for range rnd.Intn(6) {
 		n := rnd.Intn(3 * cols)
 		if rnd.Intn(2) == 0 {
@@ -171,7 +171,17 @@ func TestReflowColdIsFullReflow(t *testing.T) {
 				if rnd.Intn(20) == 0 {
 					cols = 1
 				}
-				both(fmt.Sprintf("resize %dx%d", cols, rows), func(s *Screen, track []*Pos) any { s.Resize(cols, rows, track...); return nil })
+				if !repaints && rnd.Intn(4) == 0 {
+					both(fmt.Sprintf("resize at redraw %dx%d", cols, rows), func(s *Screen, track []*Pos) any {
+						s.ResizeAtRedraw(cols, rows, track...)
+						s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K漢$ "))
+						s.CancelResize()
+						s.Resize(cols, rows, track...)
+						return nil
+					})
+				} else {
+					both(fmt.Sprintf("resize %dx%d", cols, rows), func(s *Screen, track []*Pos) any { s.Resize(cols, rows, track...); return nil })
+				}
 				if s[0].hist.cold != nil {
 					cold++
 				}

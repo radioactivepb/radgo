@@ -11,7 +11,6 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
-	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
@@ -44,8 +43,8 @@ type wlBackend struct {
 	outGlobals map[uint32]uint32 // object id by registry name
 	ready      bool
 	iconMgr    *wayland.ToplevelIconManager // xdg-toplevel-icon-v1, or nil
-	activation *staging.Activation          // xdg-activation-v1, or nil
-	dialogMgr  *staging.WmDialog            // xdg-dialog-v1, or nil
+	activation *wayland.Activation          // xdg-activation-v1, or nil
+	dialogMgr  *wayland.WmDialog            // xdg-dialog-v1, or nil
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
@@ -152,10 +151,10 @@ func newWayland(a *App) (*wlBackend, error) {
 	if im := (&wayland.ToplevelIconManager{}); bind("xdg_toplevel_icon_manager_v1", 1, &im.Proxy, im) {
 		b.iconMgr = im
 	}
-	if xa := (&staging.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
+	if xa := (&wayland.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
 		b.activation = xa
 	}
-	if dm := (&staging.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
+	if dm := (&wayland.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
 		b.dialogMgr = dm
 	}
 	for _, g := range sortedGlobals(b.reg.Globals) {
@@ -362,12 +361,12 @@ type wlWindow struct {
 	frameGen          uint64
 	remapped          bool
 	holdToken         string
-	tokenReq          *staging.ActivationToken
+	tokenReq          *wayland.ActivationToken
 	tokenInput        bool // tokenReq names the latest input
 
 	// dialog is the xdg_dialog_v1 of an owned window's toplevel, nil
 	// without an owner or xdg-dialog-v1 (and while hidden).
-	dialog *staging.Dialog
+	dialog *wayland.Dialog
 	// mapped means the toplevel has had a buffer since makeToplevel
 	// made it. xdg-shell treats an unmapped parent as none, so an owner
 	// sends set_parent again to its owned windows when it maps.

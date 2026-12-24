@@ -73,7 +73,9 @@ type Dragger interface {
 	// AcceptDrop tells the desktop which type a drop over the window
 	// would take ("" for none). StartDrag starts dragging data (MIME
 	// type to contents) out of the window and reports whether the drag
-	// began.
+	// began. Each drag that began ends with one window.DragEndEvent, and
+	// in the order they began: one still open when the next begins ends
+	// first.
 	AcceptDrop(mime string)
 	StartDrag(data map[string][]byte) bool
 }
@@ -408,8 +410,9 @@ type Root struct {
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
-	drag       *Drag // the drag running inside the window (BeginDrag)
-	over       *Drag // a drag through the desktop over the window
+	drag       *Drag   // the drag running inside the window (BeginDrag)
+	handed     []*Drag // drags the host has not ended yet, oldest first; nil for one of StartDrag
+	over       *Drag   // a drag through the desktop over the window
 
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
@@ -1268,6 +1271,7 @@ func (r *Root) StartDrag(data map[string][]byte) bool {
 	if !ok || !d.StartDrag(data) {
 		return false
 	}
+	r.handed = append(r.handed, nil)
 	// The compositor now owns the pointer: end the capture.
 	if c := r.capture; c != nil {
 		c.Event(&PointerEvent{Kind: PointerCancel})

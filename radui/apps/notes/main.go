@@ -58,8 +58,18 @@ func main() {
 	if errors.Is(err, instance.ErrRunning) {
 		return
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// Another copy holds the lock and does not answer. A second one
+		// on the same folder and settings would save over it.
+		log.Fatal("Notes is already running but does not respond: ", err)
+	}
 	if err != nil {
 		log.Print("single instance: ", err) // carry on without it
+	}
+	if inst != nil {
+		// Each message is replied to once its files are open, so a
+		// hung window must not be answered for.
+		inst.RequireReply()
 	}
 
 	setPath := settingsPath()

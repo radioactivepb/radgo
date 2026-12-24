@@ -34,14 +34,9 @@ func (s *Screen) dcs(data []byte) {
 	im := &Image{ID: s.gfx.newID(), Pix: img, own: true}
 	x := s.cur.x
 	p := &Placement{Image: im, Src: img.Bounds()}
-	// A sixel drawn over an older one (animations, redraws) replaces it.
-	line := s.hist.total + int64(s.cur.y)
 	cols := (img.Bounds().Dx() + s.cellW - 1) / s.cellW
 	rows := (img.Bounds().Dy() + s.cellH - 1) / s.cellH
-	s.deletePlacements(func(q *Placement) bool {
-		return q.alt == s.modes.AltScreen && q.line >= line && q.Col >= x &&
-			q.line+int64(q.Rows) <= line+int64(rows) && q.Col+q.Cols <= x+cols && q.Image.own
-	})
+	s.replaceOwn(cols, rows)
 	// Drawing one can paint each pixel several times. All of it is counted
 	// once it is done, so an image is either whole or not there.
 	s.addWork(sixelWork*int64(len(img.Pix)) + s.scrollWork(rows))
@@ -54,4 +49,15 @@ func (s *Screen) dcs(data []byte) {
 	s.indexN(p.Rows)
 	s.cur.x = x
 	s.cur.wrapNext = false
+}
+
+// replaceOwn removes the images without an id that one of cols by rows
+// cells, drawn at the cursor, covers whole: it replaces them (animations,
+// redraws).
+func (s *Screen) replaceOwn(cols, rows int) {
+	x, line := s.cur.x, s.hist.total+int64(s.cur.y)
+	s.deletePlacements(func(q *Placement) bool {
+		return q.alt == s.modes.AltScreen && q.line >= line && q.Col >= x &&
+			q.line+int64(q.Rows) <= line+int64(rows) && q.Col+q.Cols <= x+cols && q.Image.own
+	})
 }

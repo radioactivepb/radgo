@@ -149,7 +149,7 @@ func (d *Document) Write(w io.Writer) error {
 			name, ct string
 			data     []byte
 		}{"docProps/app.xml", "application/vnd.openxmlformats-officedocument.extended-properties+xml",
-			[]byte(xmlHead + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>radlib-go doc/docx</Application></Properties>`)})
+			[]byte(xmlHead + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>radgo doc/docx</Application></Properties>`)})
 	for _, pt := range parts {
 		f, err := p.Create(pt.name, pt.ct)
 		if err != nil {

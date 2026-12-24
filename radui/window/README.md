@@ -3297,6 +3297,8 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
 
+On Wayland a popup over a window that has shown no frame yet (a new one, or one just shown again) comes up after that frame. Until then its FramePending is true, Position is a guess, and frames drawn for it are dropped; a ResizeEvent then asks for the first one.
+
 Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed or hidden (Hide), the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 
 <a name="Window.Owner"></a>

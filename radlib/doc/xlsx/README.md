@@ -462,7 +462,7 @@ CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" ma
 
 Give a CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
 
-WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a sheet holds at most 65,536 cells with a picture, as many as CellImages reads.
+WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a workbook holds at most 65,536 different pictures (by data and AltText). Any number of cells may show one of them.
 
 Experimental: new in 0.6.
 
@@ -976,7 +976,7 @@ type Sheet struct {
 func (s *Sheet) CellImages() ([]CellImage, error)
 ```
 
-CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images. Cells that hold the same picture share its Data: copy it before changing it.
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data: copy it before changing it.
 
 Experimental: new in 0.6.
 

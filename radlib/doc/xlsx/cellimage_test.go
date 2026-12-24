@@ -166,44 +166,28 @@ func TestCellImageRefusedRow(t *testing.T) {
 	}
 }
 
-// A sheet takes as many pictured cells as CellImages reads, and no more.
+// A small picture down a long sheet is ordinary: the limit on the pictures
+// over the cells does not apply to pictures in them.
 func TestCellImageCount(t *testing.T) {
 	var b bytes.Buffer
 	w := NewWriter(&b, nil)
 	s, _ := w.NewSheet("S")
-	pic := CellImage{Data: testPNG(t, 1, 1)}
 	row := make([]any, 1024)
 	for i := range row {
-		row[i] = pic
+		row[i] = CellImage{Data: testPNG(t, 1, 1)}
 	}
-	for range maxImages/len(row) - 1 {
+	n := maxImages + len(row)
+	for range n / len(row) {
 		if err := s.WriteRow(row...); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := s.WriteRow(row[1:]...); err != nil {
-		t.Fatal(err)
-	}
-	if s.WriteRow(pic, pic) == nil {
-		t.Error("two pictures where one fits")
-	}
-	if err := s.WriteRow(pic); err != nil {
-		t.Fatal(err)
-	}
-	if s.WriteRow(Styled{Value: pic}) == nil {
-		t.Error("accepted one picture too many")
-	}
-	// Another sheet has its own count.
-	s2, _ := w.NewSheet("T")
-	if err := s2.WriteRow(pic); err != nil {
-		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := openBytes(t, b.Bytes()).Sheets[0].CellImages()
-	if err != nil || len(got) != maxImages {
-		t.Errorf("read %d pictures, %v", len(got), err)
+	if err != nil || len(got) != n {
+		t.Errorf("read %d of %d pictures, %v", len(got), n, err)
 	}
 }
 

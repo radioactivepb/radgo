@@ -133,8 +133,6 @@ type SheetWriter struct {
 	// threads are the threaded comments added, nPosts their messages.
 	threads []Thread
 	nPosts  int
-	// nCellImages counts the cells whose value is a picture.
-	nCellImages int
 }
 
 type sheetLink struct {

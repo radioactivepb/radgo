@@ -141,10 +141,11 @@ func (t *textReader) readPage() {
 
 // listCtx is the list a block is in.
 type listCtx struct {
-	style string
-	level int
-	id    int
-	start int // start value for the next item, 0 for none
+	style  string
+	levels listLevels // of style, or nil
+	level  int
+	id     int
+	start  int // start value for the next item, 0 for none
 }
 
 func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
@@ -157,8 +158,8 @@ func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
 		case k.is(nsText, "p"), k.is(nsText, "h"):
 			out = append(out, t.paragraph(k, list)...)
 			if list != nil {
-				list = &listCtx{style: list.style, level: list.level, id: list.id} // only the first paragraph of an item is the item
-				list.level = -1 - list.level                                       // marks continuation paragraphs
+				list = &listCtx{style: list.style, levels: list.levels, level: list.level, id: list.id} // only the first paragraph of an item is the item
+				list.level = -1 - list.level                                                            // marks continuation paragraphs
 			}
 		case k.is(nsText, "list"):
 			out = append(out, t.list(k, list)...)
@@ -176,7 +177,7 @@ func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
 
 func (t *textReader) list(e *node, parent *listCtx) []docx.Block {
 	style := e.attr(nsText, "style-name")
-	l := &listCtx{style: style}
+	l := &listCtx{style: style, levels: t.styles.lists[style]}
 	if parent != nil {
 		base := parent.level
 		if base < 0 { // the item's later paragraphs carry -1-level
@@ -185,7 +186,7 @@ func (t *textReader) list(e *node, parent *listCtx) []docx.Block {
 		l.level = base + 1
 		l.id = parent.id
 		if style == "" {
-			l.style = parent.style
+			l.style, l.levels = parent.style, parent.levels
 		}
 	} else {
 		if t.lastList == nil {
@@ -252,7 +253,7 @@ func (t *textReader) paragraph(e *node, list *listCtx) []docx.Block {
 		}
 	}
 	if list != nil && list.level >= 0 && p.Heading == 0 {
-		ordered, start := t.styles.listLevel(list.style, list.level, ps)
+		ordered, start := t.styles.listLevel(list.levels, list.level, ps)
 		p.List = &docx.List{Level: min(list.level, 8), Ordered: ordered, ID: list.id}
 		if list.start > 0 {
 			start = list.start

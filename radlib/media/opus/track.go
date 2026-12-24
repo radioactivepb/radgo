@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
@@ -64,7 +65,10 @@ func (t *track) add(tr *media.Track, h *head) {
 		if tr.Duration > 0 {
 			t.length = l.samples(tr.Duration)
 		}
-		_, t.exact = t.dm.(*ogg.Reader)
+		switch t.dm.(type) {
+		case *ogg.Reader, *oggin.Reader:
+			t.exact = true
+		}
 	} else {
 		last := t.link()
 		l.base = last.base + max(t.at-last.skip, 0)

@@ -51,6 +51,9 @@ Branch `v0.6`.
 - widget (#278): `TitleBar` turns into an ordinary row, and back, when the title bar comes from the desktop or goes away while the window is open.
 - a11y, widget (macOS, #272): VoiceOver goes on past the last row in view of a list whose rows are widgets (`List.Row`), and VO-End and VO-Home reach the last and first row of any list, which is shown to it as a table of one column, still called a list.
 - apps/notes (#404): Notes shows its own icon when run as an AppImage on Wayland.
+- Pasting on X11 from a program that sends its data in very many small pieces no longer slows down with each piece.
+- On Wayland an app whose copy the compositor refused (made before any input, or from a timer after another program copied) pastes what is on the clipboard instead of its own old text (#439). Text that is not UTF-8 no longer reaches the app broken.
+- none, RequestClipboard is new in 0.6.
 
 ## Unreleased (0.5.1)
 

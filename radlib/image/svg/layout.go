@@ -82,6 +82,7 @@ type textCache struct {
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
 	bold      map[*sfnt.Font]bool // faces whose outlines are bold
+	axes      map[*sfnt.Font][]sfnt.Axis
 	thick     emboldener
 	// declared holds the faces that @font-face rules loaded, and their
 	// instances; loads counts the fonts the rules tried to load, and
@@ -204,6 +205,7 @@ func (c *conv) textCache() *textCache {
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
 			bold:       map[*sfnt.Font]bool{},
+			axes:       map[*sfnt.Font][]sfnt.Axis{},
 			declared:   map[*sfnt.Font]*cssFace{},
 			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
@@ -675,9 +677,21 @@ func validTag(t string) bool {
 	return true
 }
 
+// axes returns f's variation axes, asked for once per font: Axes reads a
+// name for each, too much to do for every character.
+func (c *conv) axes(f *sfnt.Font) []sfnt.Axis {
+	tc := c.textCache()
+	a, ok := tc.axes[f]
+	if !ok {
+		a = f.Axes()
+		tc.axes[f] = a
+	}
+	return a
+}
+
 // instance applies a variable font's weight and width axes.
 func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
-	if f == nil || len(f.Axes()) == 0 {
+	if f == nil || len(c.axes(f)) == 0 {
 		return f
 	}
 	tc := c.textCache()
@@ -720,7 +734,7 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 		return in
 	}
 	loc := map[string]float64{}
-	for _, a := range k.f.Axes() {
+	for _, a := range c.axes(k.f) {
 		switch a.Tag {
 		case "wght":
 			loc["wght"] = k.weight

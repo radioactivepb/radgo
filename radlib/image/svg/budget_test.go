@@ -151,3 +151,25 @@ func TestImagePixelBudget(t *testing.T) {
 		t.Fatalf("the document holds %d decoded pixels, want one image's %d", pixels, 6000*6000)
 	}
 }
+
+// Asking whether a font is variable read the name of each of its axes for
+// every character (#309).
+func TestInstanceAsksAxesOnce(t *testing.T) {
+	root, err := ParseElement(strings.NewReader(textHead + `<style>` +
+		face("v", dataFont(t, variePath, "font/ttf")) + `</style><text font-family="v">a</text></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 1000
+	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
+	d := c.collectText(root.Children[1], c.st.style(root.Children[1], c.st.style(root, nil)))
+	c.positions(d)
+	c.inherit(d)
+	st := c.spanStyle(d, 0)
+	if st.raw == nil || len(st.raw.Axes()) == 0 {
+		t.Fatal("no variable font")
+	}
+	if got := testing.AllocsPerRun(20, func() { c.instance(st.raw, st) }); got > 1 {
+		t.Errorf("finding a character's instance again allocates %v times", got)
+	}
+}

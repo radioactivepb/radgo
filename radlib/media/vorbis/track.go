@@ -48,12 +48,12 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	d.dec = newDecoder(id, s)
 	d.id, d.scale = t.ID, t.Timescale
 	d.exact = d.scale == int64(id.rate)
-	d.cuts = d.exact && pktdur.NewVorbis(h[0], h[2]) != nil
+	d.blind = d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, s)
 	d.group = d.group[:0]
 	for _, x := range d.dm.Tracks() {
 		d.group = append(d.group, x.ID)
 	}
-	d.next, d.silence, d.off, d.n = 0, 0, 0, 0
+	d.next, d.known, d.silence, d.off, d.n = 0, 0, 0, 0, 0
 
 	d.ahead, d.aheadErr = media.Packet{}, nil
 	if held != nil {
@@ -65,7 +65,7 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	d.zero0 = d.ahead.PTS
 	d.zero = d.zero0
 	d.hide = min(max(t.CodecDelay, 0), maxDelay)
-	if d.hide == 0 && d.zero0 < 0 {
+	if d.hide == 0 && d.zero0 < 0 && !d.blind {
 		d.hide = min(max(d.samples(0), 0), maxDelay)
 	}
 	d.want = d.hide
@@ -81,6 +81,29 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 		d.length = max(n, 0)
 	}
 	return nil
+}
+
+// sameModes reports whether media/ogg, which finds the modes from the end of
+// the setup header, has them right. That can fail for an unusual header.
+func sameModes(v *pktdur.Vorbis, id ident, s *setup) bool {
+	if v == nil {
+		return false
+	}
+	bits := ilog(len(s.modes) - 1)
+	for i, m := range s.modes {
+		want := int64(id.blocks[0] / 2)
+		if m.long {
+			want = int64(id.blocks[1] / 2)
+		}
+		for _, after := range []int{0, -1} { // what follows the number in a packet
+			p := []byte{byte(i<<1 | after<<(1+bits))}
+			v.Reset()
+			if v.Next(p); v.Next(p) != want {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // fetch reads the next packet of the track into ahead, or sets aheadErr.
@@ -180,7 +203,7 @@ func (d *Reader) slack() int64 {
 // gap returns how many samples are missing before packet p, less than 0
 // when its time is too early and 0 when it is about right.
 func (d *Reader) gap(p *media.Packet) int64 {
-	if d.scale <= 0 {
+	if d.scale <= 0 || d.blind {
 		return 0
 	}
 	if g, s := d.samples(p.PTS)-d.next, d.slack(); g >= s || g <= -s {
@@ -212,13 +235,15 @@ func (d *Reader) SeekFrame(frame int64) error {
 		// From far past the end the way back would be long.
 		near = min(near, d.length+d.hide+rate)
 	}
-	floor := min(media.ToDuration(d.zero0, d.scale), 0) // the first packets can be from before the start
+	// The first packets can be from before the start, and media/ogg leaves out
+	// one that ends at the time itself, which the very first does.
+	floor := media.ToDuration(min(d.zero0, 0)-1, d.scale)
 	for back := int64(d.dec.id.blocks[1]); ; back = back*4 + rate {
 		// The packet that is found first gives no samples, so it has to be
 		// one before the position. The place that the container goes to is
 		// checked, and an earlier one tried if need be.
 		at := floor
-		if n := near - back; n > 0 && (back <= near/2 || back < 60*rate) {
+		if n := near - back; n > 0 && !d.blind && (back <= near/2 || back < 60*rate) {
 			at = max(media.ToDuration(d.zero0, d.scale)+media.ToDuration(n, rate), floor)
 		}
 		if err := seek(sk, d.id, at); err != nil {
@@ -229,7 +254,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 			return d.err
 		}
 		d.zero = d.zero0
-		d.off, d.n, d.silence = 0, 0, 0
+		d.known, d.off, d.n, d.silence = 0, 0, 0, 0
 		d.lost, d.pending, d.err = false, nil, nil
 		d.fetch()
 		d.prime()

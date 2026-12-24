@@ -43,8 +43,11 @@ func TestReadNewerRoundTrip(t *testing.T) {
 
 // Every object the writer builds, decoded by its type, ends where its data,
 // strings and handles do.
+//
+// R2007 is with them: its objects differ from those of R2010 only in part,
+// and here they are in the container of R2004, which its files do not have.
 func TestNewerObjects(t *testing.T) {
-	for _, v := range newerVersions {
+	for _, v := range append([]Version{r2007}, newerVersions...) {
 		for name, d := range writerDrawings() {
 			f, err := readDWG(mustBuild(t, d, v))
 			if err != nil {

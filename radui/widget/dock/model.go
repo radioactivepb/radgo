@@ -27,6 +27,15 @@ type node struct {
 
 func (n *node) leaf() bool { return len(n.kids) == 0 }
 
+// share returns a Fill area's share of its split's free room: 1 when it
+// has no size, as widget.Pane counts it.
+func (n *node) share() float64 {
+	if n.size <= 0 {
+		return 1
+	}
+	return n.size
+}
+
 // index returns n's place among its parent's kids.
 func (n *node) index() int { return slices.Index(n.parent.kids, n) }
 
@@ -106,6 +115,7 @@ type place struct {
 	side       Side   // where it was relative to that area
 	size       float64
 	float      bool               // it was floating
+	center     bool               // it was docked in the center area (Options.Documents)
 	win        widget.SavedWindow // the floating window, when float and alone
 	inside     FloatRect          // and its place inside the window
 }
@@ -117,8 +127,13 @@ const maxSize = 1 << 20
 type model struct {
 	ids     []string // every panel, in the order New got them
 	known   map[string]bool
-	center  bool // the dock has a center widget
+	center  bool // the dock has a center area
 	noFloat bool // floating groups are docked instead
+	// The center area takes panels (Options.Documents): its node may
+	// hold them, or be split, and docs are the panels that live there.
+	tabbed bool
+	docs   map[string]bool
+	recent string // a panel of the center group used last
 
 	root   *node
 	floats []*floatWin
@@ -142,6 +157,7 @@ func newModel(ids []string, center bool) *model {
 		ids:    ids,
 		known:  make(map[string]bool, len(ids)),
 		center: center,
+		docs:   map[string]bool{},
 		closed: map[string]bool{},
 		last:   map[string]place{},
 		home:   map[string]place{},
@@ -227,7 +243,7 @@ func (m *model) placeOf(id string, batch []string) place {
 	if g == nil {
 		return place{}
 	}
-	var p place
+	p := place{center: m.inCenter(g)}
 	if f := m.floatOf(g); f != nil {
 		p.float, p.win, p.inside = true, f.win, f.inside
 	}
@@ -279,12 +295,12 @@ func (m *model) placeOf(id string, batch []string) place {
 func edgeLeaf(n *node, last bool) string {
 	for {
 		switch {
+		case n.center: // the center area as a whole, whatever it holds
+			return centerID
 		case len(n.panels) > 0 && last:
 			return n.panels[len(n.panels)-1]
 		case len(n.panels) > 0:
 			return n.panels[0]
-		case n.center:
-			return centerID
 		case n.leaf():
 			return ""
 		case last:
@@ -422,7 +438,7 @@ func (m *model) edge(id string, side Side, size float64) *node {
 	case r.leaf() && len(r.panels) == 0 && !r.center:
 		m.root = &node{panels: []string{id}, sel: id}
 		return m.root
-	case !r.leaf() && r.axis == side.axis():
+	case !r.leaf() && r.axis == side.axis() && !r.center:
 		n := newGroup(id, size)
 		n.parent = r
 		if side.before() {
@@ -485,7 +501,7 @@ func (m *model) graft(n *node) {
 	for _, k := range areas {
 		k.size, k.fill = DefaultSize, false
 	}
-	if r.leaf() || r.axis != widget.Horizontal {
+	if r.leaf() || r.axis != widget.Horizontal || r.center { // the center area stays a split of its own
 		r.size, r.fill = 0, true
 		s := &node{axis: widget.Horizontal, kids: []*node{r}}
 		r.parent = s
@@ -498,6 +514,32 @@ func (m *model) graft(n *node) {
 	m.normalize()
 }
 
+// park docks tree n, that of a floating window which may not float, with
+// its panels in no group of the model: documents in the center, the rest
+// at the dock's End, as tabs where that would go over lim.
+func (m *model) park(n *node, lim limits) {
+	walk(n, func(n *node) bool {
+		n.panels = slices.DeleteFunc(n.panels, func(id string) bool {
+			if m.docs[id] {
+				m.appendCenter(id)
+			}
+			return m.docs[id]
+		})
+		return true
+	})
+	ids, was, old := panelsIn(n), m.measure(), m.save()
+	m.graft(n)
+	if !m.measure().outgrown(lim, was) {
+		return
+	}
+	m.load(old)
+	for _, id := range ids {
+		if !m.asTab(id, nil) {
+			m.closed[id] = true
+		}
+	}
+}
+
 // target is where a drop or a move puts panels: into or beside group,
 // or, with group nil, along the edge of the floating window float, or
 // of the dock when that is nil too.
@@ -506,6 +548,9 @@ type target struct {
 	float *floatWin
 	side  Side
 	index int // the tab index, for Tab
+	// inside splits a group of the center area within the area; else a
+	// split of the area's own node goes beside the whole area.
+	inside bool
 }
 
 // drop moves panels ids (shown or closed; in tab order) to t, selecting
@@ -527,8 +572,19 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 	return true
 }
 
+// fits reports whether drop would keep the layout within m.lim: false
+// for a move that it refuses for that. It changes nothing.
+func (m *model) fits(ids []string, sel string, t target) bool {
+	was, old := m.measure(), m.save()
+	m.place(ids, sel, t)
+	ok := !m.outgrown(was)
+	m.load(old)
+	return ok
+}
+
 // place is drop without the limits.
 func (m *model) place(ids []string, sel string, t target) bool {
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !m.known[id] })
 	if len(ids) == 0 {
 		return false
 	}
@@ -536,7 +592,7 @@ func (m *model) place(ids []string, sel string, t target) bool {
 	switch {
 	case g == nil && t.side == Tab:
 		return false
-	case g != nil && g.center && t.side == Tab:
+	case g != nil && g.center && t.side == Tab && (!m.tabbed || !g.leaf()):
 		return false
 	}
 	if g == nil && t.float != nil {
@@ -548,14 +604,15 @@ func (m *model) place(ids []string, sel string, t target) bool {
 	// a panel staying in it, or the center.
 	anchor := ""
 	if g != nil {
-		if g.center {
-			anchor = centerID
-		}
 		for _, p := range g.panels {
 			if !slices.Contains(ids, p) {
 				anchor = p
 				break
 			}
+		}
+		// The empty center, or a place beside the whole center area.
+		if g.center && (len(g.panels) == 0 || t.side != Tab && !t.inside) {
+			anchor = centerID
 		}
 		if anchor == "" {
 			if t.side != Tab {
@@ -649,7 +706,7 @@ func (m *model) place(ids []string, sel string, t target) bool {
 	case t.side == Tab:
 		ng, i, start = g, t.index, 0
 	default:
-		ng = m.splitBeside(ids[0], g, t.side, size)
+		ng = m.splitAt(ids[0], g, t.side, size, t.inside)
 	}
 	for k, id := range ids[start:] {
 		m.insertTab(id, ng, i+k)
@@ -684,7 +741,7 @@ func (m *model) move(id, next string, side Side) bool {
 	if next == id && side == Tab {
 		return false
 	}
-	return m.drop([]string{id}, id, target{group: g, side: side, index: slices.Index(g.panels, next) + 1})
+	return m.drop([]string{id}, id, target{group: g, side: side, index: slices.Index(g.panels, next) + 1, inside: m.inCenter(g)})
 }
 
 // close closes panel id, keeping where it was for show.
@@ -732,81 +789,103 @@ func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWi
 	return f
 }
 
+// floatFits reports whether float would keep the layout within m.lim. It
+// changes nothing.
+func (m *model) floatFits(ids []string) bool {
+	old := m.save()
+	defer m.load(old)
+	return m.float(ids, ids[0], widget.SavedWindow{}) != nil
+}
+
 // show opens closed panel id where it was last and reports whether it
-// was closed.
+// did: not when it is not closed, or there is no room for it (restore).
 func (m *model) show(id string) bool {
 	if !m.known[id] || !m.closed[id] {
 		return false
 	}
+	if !m.restore(id, m.last[id]) {
+		return false
+	}
 	delete(m.closed, id)
-	m.restore(id, m.last[id])
 	delete(m.last, id)
 	return true
 }
 
 // redock docks floating panel id where it was before it floated, and
-// reports whether it was floating.
+// reports whether it did: not when it does not float, or there is no
+// room for it in the dock (restore).
 func (m *model) redock(id string) bool {
 	if m.floatOf(m.group(id)) == nil {
 		return false
 	}
+	old := m.save()
 	m.remove(id)
 	p := m.home[id]
 	p.float = false
-	m.restore(id, p)
+	if !m.restore(id, p) {
+		m.load(old)
+		return false
+	}
 	delete(m.home, id)
 	return true
 }
 
 // restore puts panel id, which is in no group, at place p: as a tab
 // beside p.with, beside p.beside (docked or in a floating window, as it
-// was), in a new floating window, where the default layout puts it, or
-// at the dock's End. Where that would go over m.lim, a floating panel is
-// docked instead, and a docked one becomes a tab of a group there is.
-func (m *model) restore(id string, p place) {
+// was), in a new floating window, in the center area for a document or a
+// panel that was there, where the default layout puts it, or at the
+// dock's End. Where that would go over m.lim, a floating panel is docked
+// instead, and a docked one becomes a tab of a group there is. It reports
+// false, leaving id in no group, when there is no such group.
+func (m *model) restore(id string, p place) bool {
 	was, old := m.measure(), m.save()
 	m.putBack(id, p)
 	if !m.outgrown(was) {
-		return
+		return true
 	}
+	m.load(old)
 	if p.float {
-		m.load(old)
 		m.putBack(id, place{})
-		delete(m.home, id)
 		if !m.outgrown(was) {
-			return
+			delete(m.home, id)
+			return true
 		}
+		m.load(old)
 	}
-	m.asTab(id, old, m.dockedLeaf(p.beside))
+	g := m.dockedLeaf(p.beside)
+	if m.tabbed && (p.center || m.docs[id]) {
+		g = m.centerLeaf()
+	}
+	return m.asTab(id, g)
 }
 
-// asTab goes back to old and adds panel id, which is in no group there,
-// as the last tab of docked group g, or of the first one when g is nil or
-// the center. With no docked group at all it leaves id where it is.
-func (m *model) asTab(id string, old *saved, g *node) {
-	now := m.save()
-	m.load(old)
-	if g == nil || g.center || m.floatOf(g) != nil || len(g.panels) == 0 {
+// asTab adds panel id, which is in no group, as the last tab of docked
+// group g, or, when g is nil or takes no tabs, of the last one that does,
+// which is the nearest to the dock's End. It adds nothing to the
+// layout's size. It reports false when no docked group takes a tab.
+func (m *model) asTab(id string, g *node) bool {
+	takes := func(g *node) bool { return len(g.panels) > 0 || g.center && m.tabbed && g.leaf() }
+	if g == nil || !takes(g) {
 		g = nil
-		for _, k := range m.groups() {
-			if !k.center {
+		for _, k := range slices.Backward(m.groups()) {
+			if takes(k) {
 				g = k
 				break
 			}
 		}
 	}
 	if g == nil {
-		m.load(now)
-		return
+		return false
 	}
 	delete(m.home, id)
 	m.insertTab(id, g, len(g.panels))
+	return true
 }
 
 // putBack is restore without the limits.
 func (m *model) putBack(id string, p place) {
 	defer m.normalize()
-	if g := m.group(p.with); p.with != "" && g != nil && (m.floatOf(g) != nil) == p.float {
+	if g := m.group(p.with); p.with != "" && g != nil && (m.floatOf(g) != nil) == p.float && (!p.center || m.inCenter(g)) {
 		m.insertTab(id, g, p.index)
 		return
 	}
@@ -817,7 +896,12 @@ func (m *model) putBack(id string, p place) {
 		}
 		return
 	}
-	if m.restoreBeside(id, p, m.dockedLeaf) {
+	if m.restoreBeside(id, p, func(id string) *node { return m.anchorNode(id, p.center) }) {
+		return
+	}
+	if m.tabbed && (p.center || m.docs[id]) {
+		g := m.centerLeaf()
+		m.insertTab(id, g, slices.Index(g.panels, g.sel)+1)
 		return
 	}
 	if !m.placeDefault(id) {
@@ -836,7 +920,7 @@ func (m *model) restoreBeside(id string, p place, leaf func(string) *node) bool 
 	if b := leaf(p.besideLast); b != nil && b != a && b.top() == a.top() {
 		t = m.span(a, b)
 	}
-	m.splitBeside(id, t, p.side, p.size)
+	m.splitAt(id, t, p.side, p.size, p.center)
 	return true
 }
 
@@ -917,6 +1001,11 @@ func (m *model) placeDefault(id string) bool {
 			}
 			return true
 		}
+		if m.tabbed && inLayoutCenter(&m.def.Root, id) {
+			g := m.centerLeaf()
+			m.insertTab(id, g, len(g.panels))
+			return true
+		}
 		if walkLayout(&m.def.Root, find) {
 			for i := range m.def.Floating {
 				if !walkLayout(&m.def.Floating[i].Group, find) {
@@ -929,7 +1018,7 @@ func (m *model) placeDefault(id string) bool {
 		return false
 	}
 	for _, q := range dg.Panels {
-		if g := m.dockedLeaf(q); q != id && g != nil && !g.center {
+		if g := m.dockedLeaf(q); q != id && g != nil {
 			m.insertTab(id, g, len(g.panels))
 			return true
 		}
@@ -951,9 +1040,10 @@ func walkLayout(n *Node, fn func(*Node) bool) bool {
 }
 
 // normalize tidies the tree after a change: it removes empty groups,
-// splits with one area and splits inside splits of the same axis, keeps
-// a Fill area in each split, adds the center when it is missing, makes
-// selections valid and drops empty floating windows.
+// splits with one area and splits inside splits of the same axis (the
+// center area stays: its node is kept, empty or not), keeps a Fill area
+// in each split, adds the center when it is missing, makes selections
+// valid and drops empty floating windows.
 func (m *model) normalize() {
 	r := m.norm(m.root)
 	if r == nil {
@@ -1020,7 +1110,10 @@ func (m *model) norm(n *node) *node {
 		k = m.norm(k)
 		switch {
 		case k == nil:
-		case !k.leaf() && k.axis == n.axis:
+		case !k.leaf() && k.axis == n.axis && !k.center:
+			if k.fill && (m.inCenter(n) || m.floatOf(n) != nil) {
+				shareOut(k)
+			}
 			for _, kk := range k.kids {
 				kk.parent = n
 				kids = append(kids, kk)
@@ -1033,10 +1126,14 @@ func (m *model) norm(n *node) *node {
 	n.kids = kids
 	switch len(kids) {
 	case 0:
+		if n.center {
+			return n // the center area emptied
+		}
 		return nil
 	case 1:
 		k := kids[0]
 		k.parent, k.size, k.fill = n.parent, n.size, n.fill
+		k.center = k.center || n.center
 		return k
 	}
 	if !slices.ContainsFunc(kids, func(k *node) bool { return k.fill }) {
@@ -1052,6 +1149,24 @@ func (m *model) norm(n *node) *node {
 	return n
 }
 
+// shareOut scales the shares of split k's Fill areas to add up to k's
+// own share, for them to take its place in its parent: the two splits'
+// shares may be on different scales (1 each, or pixels once a divider
+// moved).
+func shareOut(k *node) {
+	sum := 0.0
+	for _, kk := range k.kids {
+		if kk.fill {
+			sum += kk.share()
+		}
+	}
+	for _, kk := range k.kids {
+		if kk.fill {
+			kk.size = kk.share() / sum * k.share()
+		}
+	}
+}
+
 func firstLeafCenter(n *node) bool {
 	return !walk(n, func(n *node) bool { return !n.center })
 }
@@ -1065,8 +1180,37 @@ func (m *model) apply(l *Layout, lim limits) error {
 	}
 	old := m.save()
 	m.set(l, lim)
-	if n := m.measure(); n.over(lim) {
+	if err := m.tooLarge(lim); err != nil {
 		m.load(old)
+		return err
+	}
+	return nil
+}
+
+// trial returns the error apply would, with panels ids, which the model
+// does not have, added. It changes nothing.
+func (m *model) trial(l *Layout, lim limits, ids []string) error {
+	if err := check(l, lim); err != nil {
+		return err
+	}
+	old, was := m.save(), m.ids
+	m.ids = append(slices.Clone(was), ids...)
+	for _, id := range ids {
+		m.known[id] = true
+	}
+	m.set(l, lim)
+	err := m.tooLarge(lim)
+	for _, id := range ids {
+		delete(m.known, id)
+	}
+	m.ids = was
+	m.load(old)
+	return err
+}
+
+// tooLarge returns an ErrTooLarge when the layout is over lim.
+func (m *model) tooLarge(lim limits) error {
+	if n := m.measure(); n.over(lim) {
 		return fmt.Errorf("%w: %d areas, %d deep, with what it leaves out", ErrTooLarge, n.nodes, n.depth)
 	}
 	return nil
@@ -1095,25 +1239,31 @@ func (m *model) set(l *Layout, lim limits) {
 		}
 	}
 	for _, id := range l.Closed {
-		if m.known[id] && !seen[id] {
+		if m.known[id] && !m.docs[id] && !seen[id] {
 			seen[id] = true
 			m.closed[id] = true
 		}
 	}
 	m.normalize()
 	for _, n := range parked {
-		m.graft(n)
+		m.park(n, lim)
 	}
 	for _, id := range m.ids {
 		if !seen[id] {
+			if m.docs[id] { // an open document is never dropped by a layout
+				m.appendCenter(id)
+				continue
+			}
 			was, old := m.measure(), m.save()
 			if !m.placeDefault(id) {
 				m.closed[id] = true
 				continue
 			}
 			m.normalize()
-			if now := m.measure(); now.over(lim) && now.over(was) {
-				m.asTab(id, old, nil)
+			if m.measure().outgrown(lim, was) {
+				if m.load(old); !m.asTab(id, nil) {
+					m.closed[id] = true
+				}
 			}
 		}
 	}
@@ -1141,8 +1291,7 @@ func (m *model) measure() limits {
 // outgrown reports whether the layout is over m.lim in a way that it was
 // not, or was less, at size was.
 func (m *model) outgrown(was limits) bool {
-	n := m.measure()
-	return n.depth > max(m.lim.depth, was.depth) || n.nodes > max(m.lim.nodes, was.nodes) || n.floats > max(m.lim.floats, was.floats)
+	return m.measure().outgrown(m.lim, was)
 }
 
 // saved is a model's layout as save took it. Its nodes and windows are
@@ -1243,7 +1392,9 @@ func export(n *node) Node {
 		}
 		return out
 	}
-	out.Panels = slices.Clone(n.panels)
+	if len(n.panels) > 0 { // nil for a center that emptied, as restored
+		out.Panels = slices.Clone(n.panels)
+	}
 	out.Selected = n.sel
 	return out
 }

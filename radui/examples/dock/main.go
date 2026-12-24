@@ -10,6 +10,7 @@
 // start puts every panel, docked or floating, where it was.
 //
 //	go run ./radui/examples/dock
+//	go run ./radui/examples/dock -documents   # files open as panels in the center
 //	go run ./radui/examples/dock -gpu   # drawn by the graphics card, where that works
 //
 // It is the program the 0.3 smoke items for radgo #42 run.
@@ -58,15 +59,16 @@ type app struct {
 	status *widget.Label
 	term   *terminal.View
 	ui     widget.Widget
+	root   *widget.Root
 }
 
 var files = []string{"main.go", "dock.go", "float.go", "layout.go", "README.md"}
 
 // build makes the window's content laid out as saved (the default
 // layout where saved is nil or refused). startShell runs a shell in
-// the Terminal panel.
-func build(r *widget.Root, saved *dock.Layout, startShell bool) *app {
-	a := &app{status: widget.NewLabel("Ready")}
+// the Terminal panel; documents opens the files as documents.
+func build(r *widget.Root, saved *dock.Layout, startShell, documents bool) *app {
+	a := &app{status: widget.NewLabel("Ready"), root: r}
 	editor := widget.NewCodeEditor()
 	editor.SetLabel("Editor")
 	editor.SetText("package main\n\nfunc main() {\n\tprintln(\"hello, dock\")\n}\n")
@@ -85,12 +87,18 @@ func build(r *widget.Root, saved *dock.Layout, startShell bool) *app {
 		}
 	}
 
+	opt := &dock.Options{Center: editor}
+	if documents {
+		fileList.OnActivate = func(i int) { a.openFile(files[i]) }
+		opt = &dock.Options{Center: widget.NewLabel("Double-click a file, or press Enter on it, to open it."),
+			Documents: true, NewPanel: a.documentFor}
+	}
 	a.dock = dock.New([]*dock.Panel{
 		{ID: "files", Title: "Files", Content: fileList},
 		{ID: "outline", Title: "Outline", Content: outline},
 		{ID: "terminal", Title: "Terminal", Content: a.term},
 		{ID: "problems", Title: "Problems", Content: problems},
-	}, defaultLayout(), &dock.Options{Center: editor})
+	}, defaultLayout(), opt)
 	if saved != nil {
 		if err := a.dock.SetLayout(*saved); err != nil {
 			log.Printf("saved layout: %v (using the default)", err)
@@ -98,6 +106,10 @@ func build(r *widget.Root, saved *dock.Layout, startShell bool) *app {
 	}
 
 	save := widget.NewAction("save", "Save", func() {
+		if documents {
+			a.status.SetText(a.saveDocument())
+			return
+		}
 		a.status.SetText("Saved at " + time.Now().Format("15:04:05"))
 	})
 	save.SetShortcuts("Primary+S")
@@ -173,6 +185,7 @@ func store(path string, l dock.Layout) error {
 }
 
 func main() {
+	documents := flag.Bool("documents", false, "open the files as documents in the center")
 	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
 	flag.Parse()
 	var card *gpu.Renderer // nil: the CPU draws
@@ -183,7 +196,7 @@ func main() {
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Dock", Width: 1100, Height: 760, Renderer: card},
 	}, func(r *widget.Root) widget.Widget {
-		a := build(r, load(path), true)
+		a := build(r, load(path), true, *documents)
 		r.OnClose = func() bool {
 			if err := store(path, a.dock.Layout()); err != nil {
 				log.Printf("saving the layout: %v", err)

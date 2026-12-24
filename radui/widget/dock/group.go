@@ -34,6 +34,9 @@ func newGroupView(d *Dock, n *node) *groupView {
 		if p.Icon != nil {
 			g.tabs.SetIcon(i, p.Icon)
 		}
+		if p.Modified {
+			g.tabs.SetModified(i, true)
+		}
 		anyNoClose = anyNoClose || p.NoClose
 	}
 	// The bar has close buttons on every tab or on none: none when a
@@ -45,6 +48,7 @@ func newGroupView(d *Dock, n *node) *groupView {
 	g.tabs.OnSelect = func(i int) {
 		if i >= 0 && i < len(n.panels) {
 			n.sel = n.panels[i]
+			d.activate(n.sel)
 			g.showBody()
 			if f := d.m.floatOf(n); f != nil {
 				f.active = n.sel
@@ -148,6 +152,9 @@ func (g *groupView) Arrange() {
 // Paint draws the header's background and a line under it
 // (widget.Widget).
 func (g *groupView) Paint(p *widget.Painter) {
+	if g.d.opt.Documents {
+		g.d.noteFocus(g) // for Dock.ActiveDocument
+	}
 	t := p.Theme
 	h := g.header()
 	b := g.Bounds()
@@ -180,12 +187,16 @@ func (g *groupView) openMenu() {
 	d := g.d
 	var items []*widget.MenuItem
 	items = append(items, d.floatItem(id)...)
+	items = append(items, d.centerItems(id)...)
 	items = append(items, d.windowItem(id)...)
 	if f := d.m.floatOf(g.n); f != nil {
 		items = append(items, d.frameItems(f)...)
 	}
 	for _, s := range []Side{Start, End, Top, Bottom} {
 		s := s
+		if !d.m.fits([]string{id}, id, d.edgeTarget(id, s)) {
+			continue // past a limit: it would do nothing
+		}
 		items = append(items, &widget.MenuItem{Label: fmt.Sprintf(d.str("Move to %s"), titleSide(s)), Action: func() { d.moveToEdge(id, s) }})
 	}
 	if !p.NoClose {

@@ -153,7 +153,8 @@ func TestLimitLeftOut(t *testing.T) {
 		t.Fatalf("%v: %s", err, layStr(d))
 	}
 	restorable(t, d)
-	d.lim, d.m.lim = limits{2, 3, 1}, limits{2, 3, 1}
+	d.lim = limits{depth: 2, nodes: 3, floats: 1}
+	d.m.lim = d.lim
 	if err := d.SetLayout(Layout{Root: Node{Children: []Node{{Panels: []string{"a"}}, {Panels: []string{"b"}}}}}); err != nil || !d.Shown("c") {
 		t.Fatalf("%v: %s", err, layStr(d))
 	}

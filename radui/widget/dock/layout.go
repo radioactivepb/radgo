@@ -72,8 +72,11 @@ type Node struct {
 	// Selected is the ID of the group's shown panel; empty, or an ID
 	// not in Panels, means the first.
 	Selected string `toml:"selected,omitempty" json:"selected,omitempty"`
-	// Center marks the area where Options.Center goes: a tab group with
-	// no Panels. A Layout has one at most.
+	// Center marks the center area, where Options.Center goes. A Layout
+	// has one at most. Without Options.Documents it has no Panels and no
+	// Children. With Documents it may have either: Panels as a tab
+	// group, or Children as a split of the area into several groups;
+	// Options.Center shows while it has neither.
 	Center bool `toml:"center,omitempty" json:"center,omitempty"`
 	// Size is the area's size along its parent split's Axis, in logical
 	// pixels; zero, a negative size, NaN and infinity mean DefaultSize,
@@ -150,6 +153,9 @@ const (
 	DefaultMaxNodes = 256
 	// DefaultMaxFloats is how many floating windows a Layout may have.
 	DefaultMaxFloats = 32
+	// DefaultMaxPanels is how many panels unknown to the Dock a Layout
+	// may name when Options.NewPanel is set to make them.
+	DefaultMaxPanels = 1024
 )
 
 // Errors SetLayout returns. ErrTooLarge wraps ErrBadLayout, so
@@ -157,17 +163,20 @@ const (
 var (
 	// ErrBadLayout: the layout is not one a Dock can show, such as a
 	// Version above LayoutVersion, two Center nodes, a Center with
-	// panels, a split with panels, an Axis other than Horizontal or
-	// Vertical, or a Center in a floating window.
+	// panels or Children without Options.Documents, a split with
+	// panels, an Axis other than Horizontal or Vertical, or a Center in
+	// a floating window.
 	ErrBadLayout = errors.New("dock: bad layout")
-	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
-	// or MaxFloats.
+	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes,
+	// MaxFloats or MaxPanels.
 	ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
 )
 
-// limits are the bounds a Layout is checked against.
+// limits are the bounds a Layout is checked against, and whether its
+// center may hold panels.
 type limits struct {
-	depth, nodes, floats int
+	depth, nodes, floats, panels int
+	documents                    bool
 }
 
 // over reports whether l is over lim in any way.
@@ -175,9 +184,19 @@ func (l limits) over(lim limits) bool {
 	return l.depth > lim.depth || l.nodes > lim.nodes || l.floats > lim.floats
 }
 
+// outgrown reports whether l is over lim in a way that was was not, or
+// was less.
+func (l limits) outgrown(lim, was limits) bool {
+	return l.depth > max(lim.depth, was.depth) || l.nodes > max(lim.nodes, was.nodes) || l.floats > max(lim.floats, was.floats)
+}
+
 func (o *Options) limits() limits {
-	l := limits{DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats}
+	l := limits{depth: DefaultMaxDepth, nodes: DefaultMaxNodes, floats: DefaultMaxFloats, panels: DefaultMaxPanels}
 	if o != nil {
+		l.documents = o.Documents
+		if o.MaxPanels > 0 {
+			l.panels = o.MaxPanels
+		}
 		if o.MaxDepth > 0 {
 			l.depth = o.MaxDepth
 		}
@@ -241,7 +260,7 @@ func (c *checker) node(n *Node, depth int) error {
 		if c.centers > 1 {
 			return fmt.Errorf("%w: two centers", ErrBadLayout)
 		}
-		if len(n.Panels) > 0 || len(n.Children) > 0 {
+		if !c.lim.documents && (len(n.Panels) > 0 || len(n.Children) > 0) {
 			return fmt.Errorf("%w: the center holds panels", ErrBadLayout)
 		}
 	}

@@ -388,7 +388,9 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 		return err
 	}
 	d.dummy = t
-	// The pipelines that every window needs.
+	// The pipelines that windows usually need. Not every one has LCD text,
+	// but making its pipeline in a frame would hold that up for
+	// milliseconds.
 	usual := []pipelineKey{
 		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
 	}

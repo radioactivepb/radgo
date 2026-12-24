@@ -4,15 +4,20 @@
 
 // Text with a coverage for each colour channel, in a solid colour. The card
 // adds frag to the target's pixel times one less covered: lcdPainter of gfx
-// where that pixel is opaque.
+// where that pixel is opaque. It also draws solid colours with one coverage,
+// with what paint.frag gives under source-over, so that a row of text and
+// the rectangles behind it are one draw.
 layout(location = 0, index = 1) out vec4 covered;
 
-// coverages returns the three of the pixel, red first.
+const uint threeCoverages = 1u << 21;
+
+// coverages returns those of the pixel's channels, red first.
 uvec3 coverages() {
+	if ((flags & threeCoverages) == 0u) return uvec3(coverage());
 	uvec3 v;
 	if ((flags & 3u) == 1u) {
 		ivec2 p = halves(data.x) + ivec2(3 * at.x, at.y);
-		for (int i = 0; i < 3; i++) v[i] = uint(texelFetch(atlas, p + ivec2(i, 0), 0).r * 255 + 0.5);
+		for (int i = 0; i < 3; i++) v[i] = page(p + ivec2(i, 0));
 	} else {
 		uint first = data.x + 3u * uint(at.y * width + at.x);
 		for (uint i = 0u; i < 3u; i++) v[i] = words[(first + i) >> 2] >> ((first + i) & 3u) * 8 & 255u;

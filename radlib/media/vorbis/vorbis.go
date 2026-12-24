@@ -69,7 +69,8 @@
 // samples that are missing, up to about a million per channel at a time, are
 // replaced by silence, so that later ones keep their time. A packet that was
 // cut off gives what is left of it, as the format wants it, and is not
-// reported.
+// reported. With Options.Chained, a stream whose headers are damaged is left
+// out, and that is reported in the same way.
 //
 // # Untrusted input
 //
@@ -121,6 +122,7 @@ var (
 	errNotSeekable = errs.Kind("vorbis: input is not seekable", audio.ErrNotSeekable)
 	errDamaged     = errs.Kind("vorbis: damaged data", audio.ErrDamaged)
 	errGap         = fmt.Errorf("%w: a part of the stream is missing", errDamaged)
+	errHeadless    = fmt.Errorf("%w: a stream of the file has lost its beginning", errDamaged)
 	errPacket      = fmt.Errorf("%w: a packet cannot be decoded", errDamaged)
 )
 
@@ -159,6 +161,9 @@ type Reader struct {
 	blind   bool  // the times are of no use, see sameModes
 	group   []int // the tracks that belong to the same part of a chained file
 	chained bool
+	// headless is what Headless of media/ogg said last: the streams of a
+	// chained file that it left out.
+	headless int
 
 	f     audio.Format
 	order []uint8
@@ -251,6 +256,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	if err := r.aheadErr; err != nil && err != io.EOF && err != errNext && !errors.Is(err, errDamaged) {
 		return nil, err
 	}
+	r.left()
 	r.f = format(r.dec.id)
 	r.order = channelOrder(r.f.Channels)
 	return r, nil
@@ -319,11 +325,18 @@ func (d *Reader) packet() error {
 			d.dec.reset()
 			d.fetch()
 			return d.damage(err)
+		case (err == errNext || err == io.EOF) && d.chained && d.left():
+			d.lost = false
+			return d.damage(errHeadless)
 		case err == errNext && d.chained:
+			d.lost = false
 			p := d.ahead
 			if err = d.open(d.find(p.Track), &p); err == nil {
-				d.lost = false
 				return nil
+			}
+			if errors.Is(err, ErrFormat) {
+				d.skip()
+				return d.damage(fmt.Errorf("%w: a stream of the file is left out: %v", errDamaged, err))
 			}
 		case err == errNext:
 			err = io.EOF
@@ -382,8 +395,8 @@ func (d *Reader) packet() error {
 			d.zero = p.PTS - d.ticks(d.next+d.silence)
 		}
 	}
-	if d.exact && !d.blind && p.Duration < int64(n) && d.aheadErr != nil && !errors.Is(d.aheadErr, errDamaged) {
-		n = int(max(p.Duration, 0))
+	if !d.blind && d.aheadErr != nil && !errors.Is(d.aheadErr, errDamaged) {
+		n = d.trim(n, p.Duration)
 	}
 	start := d.next + d.silence
 	d.silence -= min(max(d.want-d.next, 0), d.silence)

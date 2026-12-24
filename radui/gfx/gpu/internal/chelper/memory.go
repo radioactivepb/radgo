@@ -137,6 +137,9 @@ func (m *memory) close() {
 	m.fd, m.free, m.closed = -1, nil, true
 }
 
+// ErrNoRoom means that the shared memory is used up. The process is fine.
+var ErrNoRoom = errors.New("chelper: no room in the shared memory")
+
 // Block is a piece of the shared memory. It is zero at first.
 type Block struct {
 	Ptr  Ptr
@@ -168,7 +171,7 @@ func (m *memory) alloc(n int) (*Block, error) {
 		}
 		return &Block{Ptr: m.base + Ptr(s.off), Data: m.data[s.off : s.off+n : s.off+n], m: m, size: size}, nil
 	}
-	return nil, fmt.Errorf("chelper: no room for %d bytes in the shared memory", n)
+	return nil, fmt.Errorf("%w for %d bytes", ErrNoRoom, n)
 }
 
 // Free gives the block back. Neither side may use it any more. Freeing it

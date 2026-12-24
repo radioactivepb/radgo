@@ -89,6 +89,16 @@ func (b *Batch) Free() {
 	b.blocks = nil
 }
 
+// Held returns the bytes of shared memory that the batch keeps for its
+// next use.
+func (b *Batch) Held() int {
+	n := 0
+	for _, k := range b.blocks {
+		n += len(k.Data)
+	}
+	return n
+}
+
 func (b *Batch) fail(err error) {
 	if b.err == nil {
 		b.err = err
@@ -145,7 +155,7 @@ func Slice[T any](b *Batch, n int) (Ptr, []T) {
 		return 0, make([]T, max(n, 0))
 	}
 	if n > b.p.mem.size/size {
-		b.fail(fmt.Errorf("chelper: no room for %d times %d bytes", n, size))
+		b.fail(fmt.Errorf("%w for %d times %d bytes", ErrNoRoom, n, size))
 		return 0, nil
 	}
 	p, d := b.alloc(n * size)

@@ -44,12 +44,15 @@ type (
 		DeviceType        uint32
 		DeviceName        [256]byte
 		PipelineCacheUUID [16]byte
-		Limits            struct {
-			MaxImageDimension1D uint32
-			MaxImageDimension2D uint32
-			_                   [62]uint64
-		}
-		SparseProperties [5]uint32
+		Limits            physicalDeviceLimits
+		SparseProperties  [5]uint32
+	}
+	physicalDeviceLimits struct {
+		MaxImageDimension1D   uint32
+		MaxImageDimension2D   uint32
+		_                     [5]uint32
+		MaxStorageBufferRange uint32
+		_                     [59]uint64
 	}
 	physicalDeviceProperties2 struct {
 		SType      uint32

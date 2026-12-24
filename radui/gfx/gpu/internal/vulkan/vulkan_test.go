@@ -4,34 +4,51 @@ package vulkan
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"image"
+	"math"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-// open opens the best card, or the software driver. RADUI_GPU_TEST=need
-// makes it an error that there is neither; anything else is a part of the
-// name of the one to use. Messages from the validation layer, which is on
-// where it is installed, are errors.
+// With RADUI_GPU_TEST=need nothing that a test uses may be missing: a
+// driver, the validation layer, Vulkan's headers, a C compiler and
+// glslangValidator. Another value is a part of the name of the card to use.
+var need = os.Getenv("RADUI_GPU_TEST")
+
+func missing(t testing.TB, what any) {
+	t.Helper()
+	if need == "need" {
+		t.Fatal(what)
+	}
+	t.Skip(what)
+}
+
+// open opens the best card, or the software driver. Messages from the
+// validation layer, which is on where it is installed, are errors.
 func open(t testing.TB) *Device {
 	t.Helper()
-	if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-		if tt, ok := t.(*testing.T); ok {
+	if tt, ok := t.(*testing.T); ok {
+		if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
 			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
+			tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+		} else if need == "need" {
+			t.Fatal("no validation layer")
 		}
 	}
 	o := Options{Software: true}
-	need := os.Getenv("RADUI_GPU_TEST")
 	if need != "need" {
 		o.Name = need
 	}
@@ -40,10 +57,10 @@ func open(t testing.TB) *Device {
 	o.Log = func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() }
 	d, err := Open(o)
 	if err != nil {
-		if need == "" {
-			t.Skip(err)
+		if need != "" {
+			t.Fatal(err)
 		}
-		t.Fatal(err)
+		t.Skip(err)
 	}
 	t.Cleanup(func() {
 		d.Close()
@@ -257,10 +274,54 @@ func TestBlends(t *testing.T) {
 	}
 }
 
+// fakes returns the functions of testdata/syncfd.c.
+func fakes(t *testing.T, d *Device, names ...string) []chelper.Func {
+	t.Helper()
+	cc, include := compiler(t)
+	file := filepath.Join(t.TempDir(), "libsyncfd.so")
+	if out, err := exec.Command(cc, "-shared", "-fPIC", "-Wall", "-Wno-unused-parameter", "-I", include, "-o", file, "testdata/syncfd.c", "-ldl", "-lpthread").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	lib, err := d.p.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := lib.Funcs(names...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fs
+}
+
+// fakeSync gives a driver without sync_files something like them.
+func fakeSync(t *testing.T, d *Device) {
+	t.Helper()
+	fs := fakes(t, d, "fakeInit", "fakeCreateSemaphore", "fakeQueueSubmit", "fakeGetSemaphoreFd")
+	b := d.p.NewBatch()
+	defer b.Free()
+	b.Call(fs[0], d.dev).Check()
+	if err := b.Run(); err != nil {
+		t.Fatal(err)
+	}
+	d.dv.CreateSemaphore, d.dv.QueueSubmit, d.dv.GetSemaphoreFdKHR = fs[1], fs[2], fs[3]
+	d.syncFiles = true
+}
+
 // Frames and textures come and go while the card is still busy with
 // others, from several goroutines, and nothing piles up.
 func TestManyFrames(t *testing.T) {
-	d := open(t)
+	t.Run("driver", func(t *testing.T) { manyFrames(t, open(t)) })
+	t.Run("fake", func(t *testing.T) {
+		d := open(t)
+		if d.syncFiles {
+			t.Skip("the driver has sync_files")
+		}
+		fakeSync(t, d)
+		manyFrames(t, d)
+	})
+}
+
+func manyFrames(t *testing.T, d *Device) {
 	n := 60
 	if testing.Short() {
 		n = 15
@@ -323,7 +384,7 @@ func TestManyFrames(t *testing.T) {
 	wg.Wait()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.free)+len(d.flying) > 40 || len(d.dying) > 100 {
+	if len(d.free)+len(d.flying) > maxFlying+3 || len(d.dying) > 50 {
 		t.Errorf("%d free frames, %d in flight, %d objects to destroy", len(d.free), len(d.flying), len(d.dying))
 	}
 }
@@ -336,17 +397,26 @@ func TestShrink(t *testing.T) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		for _, f := range append(d.free, d.flying...) {
-			n = max(n, f.staging.size, f.f.Texels.Cap())
+			n = max(n, f.staging.size, f.f.Texels.Cap(), f.b.Held())
 		}
 		return n
 	}
 	f := newFrame(t, d)
 	f.Upload(x, whole(x), true)
+	p := f.Pass(x, device.Keep, [4]float32{})
+	fill(f, p, whole(x), image.Rect(5, 5, 9, 9), gfx.RGB(1, 2, 3), device.Over)
+	for range 20000 {
+		p.Draws = append(p.Draws, p.Draws[0])
+		p.Draws[len(p.Draws)-1].Clip.Max.X -= len(p.Draws) % 2
+	}
 	submit(t, d, f).Wait(time.Minute)
+	unused := newFrame(t, d)
+	unused.Texels.Append(20 << 20)
+	d.Drop(unused)
 	if n := largest(); n < 9e6 {
 		t.Errorf("only %d bytes after a large upload", n)
 	}
-	for i := range 210 {
+	for i := range 310 {
 		f := newFrame(t, d)
 		c := gfx.RGB(uint8(i), 0, 0)
 		fill(f, f.Pass(x, device.Keep, [4]float32{}), image.Rect(0, 0, 1, 1), whole(x), c, device.Over)
@@ -355,7 +425,7 @@ func TestShrink(t *testing.T) {
 	if n := largest(); n > 1<<20 {
 		t.Errorf("still %d bytes after small frames", n)
 	}
-	if got := read(t, d, x).Pixel(0, 0); got != gfx.RGB(209, 0, 0) {
+	if got := read(t, d, x).Pixel(0, 0); got != gfx.RGB(309-256, 0, 0) {
 		t.Errorf("%v", got)
 	}
 }
@@ -367,42 +437,74 @@ func TestMistakes(t *testing.T) {
 	other, freed := texture2(t, e, device.BGRA8, 10, 10, true), texture2(t, d, device.BGRA8, 10, 10, true)
 	freed.Free()
 	big := image.Rect(0, 0, 11, 10)
-	draw := func(f *device.Frame, w device.Draw) {
+	quad := func(f *device.Frame, w device.Draw) {
+		w.First, w.Count, w.Clip = device.Add(&f.Instances, device.FillInstance{X1: 9, Y1: 9}), 1, whole(x)
 		p := f.Pass(x, device.Keep, [4]float32{})
 		p.Draws = append(p.Draws, w)
 	}
-	for name, make := range map[string]func(f *device.Frame){
-		"other device": func(f *device.Frame) { f.Pass(other, device.Keep, [4]float32{}) },
-		"freed":        func(f *device.Frame) { f.Pass(freed, device.Keep, [4]float32{}) },
-		"no target":    func(f *device.Frame) { f.Pass(s, device.Keep, [4]float32{}) },
-		"large upload": func(f *device.Frame) { f.Upload(x, big, false) },
-		"early upload": func(f *device.Frame) { f.Upload(x, big, true) },
-		"offset": func(f *device.Frame) {
-			f.Upload(x, whole(x), false)
-			f.Ops[0] = device.Upload{Texture: x, Rect: whole(x), Offset: 4}
-		},
-		"large copy": func(f *device.Frame) { f.Copy(x, image.Pt(1, 0), x, whole(x)) },
-		"formats":    func(f *device.Frame) { f.Copy(x, image.Pt(0, 0), s, whole(s)) },
-		"overlap":    func(f *device.Frame) { f.Copy(x, image.Pt(1, 1), x, image.Rect(0, 0, 5, 5)) },
-		"negative":   func(f *device.Frame) { draw(f, device.Draw{First: -1, Count: 1, Clip: whole(x)}) },
-		"too many":   func(f *device.Frame) { draw(f, device.Draw{Count: 1, Clip: whole(x)}) },
-		"shader":     func(f *device.Frame) { draw(f, device.Draw{Shader: device.NumShaders, Count: 1, Clip: whole(x)}) },
-		"blend": func(f *device.Frame) {
-			draw(f, device.Draw{Blend: device.Blend{Src: device.NumFactors}, Count: 1, Clip: whole(x)})
-		},
-		"reads itself": func(f *device.Frame) {
-			draw(f, device.Draw{Textures: [device.Slots]device.Texture{x}, Count: 1, Clip: whole(x)})
-		},
-		"too much memory": func(f *device.Frame) { f.Texels.Append(2 << 30) },
+	draw := func(f *device.Frame, first, count int) {
+		quad(f, device.Draw{})
+		w := &f.Ops[0].Pass.Draws[0]
+		w.First, w.Count = first, count
+	}
+	const missing, area, count, unknown = "missing, freed or another", " to ", "a draw of", "unknown shader or blend"
+	for _, c := range []struct {
+		name, want string
+		make       func(f *device.Frame)
+	}{
+		{"other device", missing, func(f *device.Frame) { f.Pass(other, device.Keep, [4]float32{}) }},
+		{"freed", missing, func(f *device.Frame) { f.Pass(freed, device.Keep, [4]float32{}) }},
+		{"freed picture", missing, func(f *device.Frame) { quad(f, device.Draw{Textures: [device.Slots]device.Texture{freed}}) }},
+		{"nil target", missing, func(f *device.Frame) { f.Pass(nil, device.Keep, [4]float32{}) }},
+		{"nil upload", missing, func(f *device.Frame) { f.Ops = append(f.Ops, device.Op{}) }},
+		{"no target", "no target", func(f *device.Frame) { f.Pass(s, device.Keep, [4]float32{}) }},
+		{"load", "wrong Load", func(f *device.Frame) { f.Pass(x, device.Discard+1, [4]float32{}) }},
+		{"large upload", area, func(f *device.Frame) { f.Upload(x, big, false) }},
+		{"early upload", area, func(f *device.Frame) { f.Upload(x, big, true) }},
+		{"offset", area, func(f *device.Frame) { f.Upload(x, whole(x), false); f.Ops[0].Upload.Offset = 4 }},
+		{"odd offset", area, func(f *device.Frame) { f.Texels.Append(1000); f.Upload(x, whole(x), false); f.Ops[0].Upload.Offset = 1 }},
+		{"huge offset", area, func(f *device.Frame) { f.Upload(x, whole(x), false); f.Ops[0].Upload.Offset = math.MaxInt &^ 3 }},
+		{"large copy", area, func(f *device.Frame) { f.Copy(x, image.Pt(1, 0), x, whole(x)) }},
+		{"formats", area, func(f *device.Frame) { f.Copy(x, image.Pt(0, 0), s, whole(s)) }},
+		{"overlap", area, func(f *device.Frame) { f.Copy(x, image.Pt(1, 1), x, image.Rect(0, 0, 5, 5)) }},
+		{"negative", count, func(f *device.Frame) { draw(f, -1, 1) }},
+		{"too many", count, func(f *device.Frame) { draw(f, 0, 2) }},
+		{"huge", count, func(f *device.Frame) { draw(f, math.MaxInt, 1) }},
+		{"huge count", count, func(f *device.Frame) { draw(f, 1, math.MaxInt) }},
+		{"shader", unknown, func(f *device.Frame) { quad(f, device.Draw{Shader: device.NumShaders}) }},
+		{"blend", unknown, func(f *device.Frame) { quad(f, device.Draw{Blend: device.Blend{Src: device.NumFactors}}) }},
+		{"reads itself", "its own target", func(f *device.Frame) { quad(f, device.Draw{Textures: [device.Slots]device.Texture{x}}) }},
+		{"too much memory", "no room", func(f *device.Frame) { f.Texels.Append(2 << 30) }},
 	} {
 		f := newFrame(t, d)
-		make(f)
-		if _, err := d.Submit(f); err == nil {
-			t.Errorf("%s: no error", name)
+		c.make(f)
+		if _, err := d.Submit(f); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 		if err := d.Err(); err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatalf("%s: %v", c.name, err)
 		}
+	}
+	if f := newFrame(t, d); d.maxStream < 1<<28 {
+		f.Instances.Append(d.maxStream + 4)
+		if _, err := d.Submit(f); err == nil || !strings.Contains(err.Error(), "the card takes") {
+			t.Errorf("too many instances: %v", err)
+		}
+	}
+	foreign, twice := newFrame(t, e), newFrame(t, d)
+	if _, err := d.Submit(foreign); err == nil {
+		t.Error("submitted another device's frame")
+	}
+	d.Drop(foreign)
+	submit(t, d, twice)
+	if _, err := d.Submit(twice); err == nil {
+		t.Error("submitted a frame twice")
+	}
+	a := newFrame(t, d)
+	d.Drop(a)
+	d.Drop(a)
+	if a, b := newFrame(t, d), newFrame(t, d); a == b {
+		t.Error("two callers have one frame")
 	}
 	for _, size := range []image.Point{{0, 1}, {1, -1}, {1 << 30, 1}} {
 		if _, err := d.NewTexture(device.R8, size.X, size.Y, false); err == nil {
@@ -421,6 +523,163 @@ func TestMistakes(t *testing.T) {
 	if got := read(t, d, x).Pixel(9, 9); got != gfx.RGB(1, 2, 3) {
 		t.Errorf("after the mistakes: %v", got)
 	}
+}
+
+// A card without memory costs a frame or a texture, not the device, and
+// leaves nothing behind.
+func TestNoMemory(t *testing.T) {
+	d := open(t)
+	x := texture2(t, d, device.BGRA8, 100, 100, true)
+	f := newFrame(t, d)
+	fill(f, f.Pass(x, device.Discard, [4]float32{}), whole(x), whole(x), gfx.RGB(1, 2, 3), device.Replace)
+	submit(t, d, f)
+	no := fakes(t, d, "fakeNoMemory")[0]
+	pix := make([]byte, 40000)
+	try := map[string]func() error{
+		"NewTexture": func() error { _, err := d.NewTexture(device.R8, 5, 5, false); return err },
+		"Read":       func() error { return d.Read(x, whole(x), pix, 400) },
+		"Submit": func() error {
+			f, err := d.NewFrame()
+			if err != nil {
+				return err
+			}
+			f.Copy(x, image.Pt(50, 50), x, image.Rect(0, 0, 10, 10))
+			_, err = d.Submit(f)
+			return err
+		},
+		"NewFrame": func() error {
+			d.collect()
+			d.free = nil
+			f, err := d.NewFrame()
+			if err == nil {
+				d.Drop(f)
+			}
+			return err
+		},
+	}
+	for _, c := range []struct {
+		f     *chelper.Func
+		tries string
+	}{
+		{&d.dv.AllocateMemory, "NewTexture Read"},
+		{&d.dv.CreateImageView, "NewTexture"},
+		{&d.dv.MapMemory, "Read"},
+		{&d.dv.EndCommandBuffer, "Submit Read"},
+		{&d.dv.QueueSubmit, "Submit Read"},
+		{&d.dv.CreateFence, "NewFrame"},
+	} {
+		for _, name := range strings.Fields(c.tries) {
+			real := *c.f
+			*c.f = no
+			err := try[name]()
+			*c.f = real
+			if !errors.Is(err, errMemory) || d.Err() != nil {
+				t.Errorf("%s without %s: %v, the device: %v", name, real.Name, err, d.Err())
+			}
+			if err := try[name](); err != nil {
+				t.Errorf("%s after that: %v", name, err)
+			}
+		}
+	}
+	if got := read(t, d, x).Pixel(55, 55); got != gfx.RGB(1, 2, 3) {
+		t.Errorf("%v", got)
+	}
+
+	// The shared memory is used up, by frames that nobody submits.
+	var frames []*device.Frame
+	for {
+		k, err := d.p.Alloc(1 << 24)
+		if err != nil {
+			break
+		}
+		defer k.Free()
+	}
+	for range 300 {
+		f, err := d.NewFrame()
+		if err != nil {
+			break
+		}
+		f.Texels.Append(1 << 16)
+		frames = append(frames, f)
+	}
+	if _, err := d.Submit(frames[len(frames)-1]); err == nil || d.Err() != nil {
+		t.Errorf("Submit without room: %v, the device: %v", err, d.Err())
+	}
+	for _, f := range frames {
+		d.Drop(f)
+	}
+	for name, f := range try {
+		if err := f(); err != nil {
+			t.Errorf("%s with room again: %v", name, err)
+		}
+	}
+}
+
+// Freed textures don't wait for a next frame that may never come.
+func TestFreeAlone(t *testing.T) {
+	d := open(t)
+	for range 200 {
+		texture2(t, d, device.R8, 5, 5, false).Free()
+	}
+	if len(d.dying) > 40 {
+		t.Errorf("%d textures still wait", len(d.dying))
+	}
+}
+
+// A card that never finishes a frame is a lost one.
+func TestSlow(t *testing.T) {
+	d := open(t)
+	d.dv.WaitForFences = fakes(t, d, "fakeTimeout")[0]
+	x := texture2(t, d, device.R8, 5, 5, false)
+	if err := d.Read(x, whole(x), make([]byte, 25), 5); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
+		t.Errorf("Read = %v, Err = %v", err, d.Err())
+	}
+
+	d = open(t)
+	f := newFrame(t, d)
+	submit(t, d, f)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	fd, err := syscall.Dup(int(r.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := f.Private.(*frame)
+	k.ticket.fd = fd // never ready
+	newFrame(t, d)
+	k.sent = k.sent.Add(-gpuTimeout)
+	if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "didn't draw") {
+		t.Errorf("NewFrame = %v", err)
+	}
+}
+
+// Close doesn't wait for a call that takes long, nor does Err.
+func TestCloseBusy(t *testing.T) {
+	d := open(t)
+	d.dv.QueueSubmit = fakes(t, d, "fakeHang")[0]
+	f := newFrame(t, d)
+	done := make(chan error)
+	go func() { _, err := d.Submit(f); done <- err }()
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	if err := d.Err(); err != nil {
+		t.Error(err)
+	}
+	d.Close()
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Errorf("Submit = %v", err)
+	}
+	if e := time.Since(start); e > 2*time.Second {
+		t.Errorf("Close took %v", e)
+	}
+	if _, err := d.NewFrame(); err == nil {
+		t.Error("NewFrame worked")
+	}
+	d.Close()
 }
 
 // When the driver dies, everything returns an error, and soon.
@@ -486,7 +745,7 @@ func TestShaders(t *testing.T) {
 		if *update {
 			t.Fatal(err)
 		}
-		t.Skip("no glslangValidator")
+		missing(t, "no glslangValidator")
 	}
 	if !*update && len(files) != len(sources) {
 		t.Errorf("%d sources, %d compiled", len(sources), len(files))

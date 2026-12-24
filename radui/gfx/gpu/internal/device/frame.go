@@ -2,7 +2,6 @@ package device
 
 import (
 	"image"
-	"slices"
 	"unsafe"
 )
 
@@ -20,6 +19,9 @@ type Frame struct {
 	Ops   []Op
 
 	Private any // the device's
+
+	passes []*Pass // for use again
+	used   int
 }
 
 // Reset empties the frame.
@@ -28,10 +30,20 @@ func (f *Frame) Reset() {
 	clear(f.Early)
 	clear(f.Ops)
 	f.Early, f.Ops = f.Early[:0], f.Ops[:0]
+	for _, p := range f.passes[:f.used] {
+		clear(p.Draws)
+		*p = Pass{Draws: p.Draws[:0]}
+	}
+	f.used = 0
 }
 
-// Op is one of [Upload], [Copy] and [*Pass].
-type Op interface{ op() }
+// Op is an operation: a pass, a copy or an upload, the first of them that
+// isn't zero.
+type Op struct {
+	Pass   *Pass
+	Copy   Copy
+	Upload Upload
+}
 
 // Upload copies pixels from Texels to a texture.
 type Upload struct {
@@ -57,35 +69,37 @@ type Pass struct {
 	Draws  []Draw
 }
 
-func (Upload) op() {}
-func (Copy) op()   {}
-func (*Pass) op()  {}
-
 // Upload adds an upload to r of t and returns the memory for its pixels:
 // rows of r.Dx() pixels without gaps. The caller fills it before the next
 // call on the frame. An early upload is done before everything else in
-// the frame, so it doesn't interrupt a pass; no operation before this one
-// may use that part of the texture.
+// the frame, so it doesn't interrupt a pass. No operation before this one
+// may use that part of the texture, and no other early upload.
 func (f *Frame) Upload(t Texture, r image.Rectangle, early bool) []byte {
 	at, b := f.Texels.Append(r.Dx() * r.Dy() * t.Format().Size())
 	u := Upload{t, r, at}
 	if early {
 		f.Early = append(f.Early, u)
 	} else {
-		f.Ops = append(f.Ops, u)
+		f.Ops = append(f.Ops, Op{Upload: u})
 	}
 	return b
 }
 
 // Copy adds a copy.
 func (f *Frame) Copy(dst Texture, at image.Point, src Texture, r image.Rectangle) {
-	f.Ops = append(f.Ops, Copy{dst, at, src, r})
+	f.Ops = append(f.Ops, Op{Copy: Copy{dst, at, src, r}})
 }
 
-// Pass begins a pass. Draws are added to its Draws.
+// Pass begins a pass. Draws are added to its Draws. The pass is good until
+// the frame is submitted or dropped.
 func (f *Frame) Pass(target Texture, load Load, color [4]float32) *Pass {
-	p := &Pass{Target: target, Load: load, Color: color}
-	f.Ops = append(f.Ops, p)
+	if f.used == len(f.passes) {
+		f.passes = append(f.passes, new(Pass))
+	}
+	p := f.passes[f.used]
+	f.used++
+	p.Target, p.Load, p.Color = target, load, color
+	f.Ops = append(f.Ops, Op{Pass: p})
 	return p
 }
 
@@ -135,34 +149,4 @@ func Add[T any](s *Stream, v ...T) int {
 	at, b := s.Append(size * len(v))
 	copy(b, unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(v))), size*len(v)))
 	return at / size
-}
-
-// Textures returns every texture that the frame uses, each once.
-func (f *Frame) Textures() []Texture {
-	var ts []Texture
-	add := func(t Texture) {
-		if t != nil && !slices.Contains(ts, t) {
-			ts = append(ts, t)
-		}
-	}
-	for _, u := range f.Early {
-		add(u.Texture)
-	}
-	for _, o := range f.Ops {
-		switch o := o.(type) {
-		case Upload:
-			add(o.Texture)
-		case Copy:
-			add(o.Dst)
-			add(o.Src)
-		case *Pass:
-			add(o.Target)
-			for _, d := range o.Draws {
-				for _, t := range d.Textures {
-					add(t)
-				}
-			}
-		}
-	}
-	return ts
 }

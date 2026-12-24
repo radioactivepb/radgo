@@ -22,6 +22,8 @@ type texture struct {
 	// Guarded by d.mu.
 	use   use
 	last  uint64 // serial of the last frame that uses it
+	mark  uint64 // of the last frame that was looked at with it
+	old   use    // what use was before that frame
 	freed bool
 }
 
@@ -47,6 +49,9 @@ func (t *texture) Free() {
 	if !t.freed {
 		t.freed = true
 		t.d.dying = append(t.d.dying, dead{serial: t.last, image: t.image, view: t.view, memory: t.memory})
+		if len(t.d.dying) > 32 && t.d.Err() == nil {
+			t.d.collect()
+		}
 	}
 }
 
@@ -60,10 +65,14 @@ type dead struct {
 func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := d.lost(); err != nil {
+	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	t, err := d.newTexture(f, w, h, target)
+	var t *texture
+	err := d.retry(func() (err error) {
+		t, err = d.newTexture(f, w, h, target)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +139,7 @@ func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need u
 		}
 	}
 	if kind < 0 {
-		return 0, errors.New("vulkan: no memory of the right kind")
+		return 0, fmt.Errorf("%w of the right kind", errMemory)
 	}
 	dp, ded := chelper.New[memoryDedicatedAllocateInfo](b)
 	*ded = memoryDedicatedAllocateInfo{SType: 1000127001, Image: image, Buffer: buffer}
@@ -160,15 +169,46 @@ func (d *Device) destroy(b *chelper.Batch, x dead) {
 	}
 }
 
+// errMemory is part of the errors that only mean that memory is used up.
+var errMemory = errors.New("vulkan: out of memory")
+
 // problem sorts errors: running out of memory is an ordinary one, all
 // others mean that the device is lost.
 func (d *Device) problem(err error) error {
-	var c *chelper.CallError
-	const outOfHostMemory, outOfDeviceMemory = -1, -2
-	if errors.As(err, &c) && (c.Result == outOfHostMemory || c.Result == outOfDeviceMemory) && c.Func != d.dv.QueueSubmit.Name {
-		return fmt.Errorf("vulkan: out of memory: %w", err)
+	if usedUp(err) {
+		return fmt.Errorf("%w: %w", errMemory, err)
 	}
 	return d.fail(err)
+}
+
+func usedUp(err error) bool {
+	var c *chelper.CallError
+	if errors.As(err, &c) {
+		const outOfHostMemory, outOfDeviceMemory, tooManyObjects = -1, -2, -10
+		return c.Result == outOfHostMemory || c.Result == outOfDeviceMemory || c.Result == tooManyObjects
+	}
+	return errors.Is(err, chelper.ErrNoRoom) || errors.Is(err, errMemory)
+}
+
+// retry calls f, and once more if memory was used up and some could be
+// given back.
+func (d *Device) retry(f func() error) error {
+	err := f()
+	if err == nil || !usedUp(err) || d.Err() != nil {
+		return err
+	}
+	for len(d.flying) > 0 {
+		if d.flying[0].ticket.Wait(gpuTimeout); d.collect() != nil {
+			return d.Err()
+		}
+	}
+	for _, x := range d.free {
+		x.shrink()
+	}
+	if d.collect() != nil {
+		return d.Err()
+	}
+	return f()
 }
 
 // buffer is a buffer that the helper has mapped.

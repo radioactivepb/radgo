@@ -30,6 +30,7 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 // After an error the frame is used up.
 func (d *Device) submit(f *frame, end func(r *recorder)) error {
 	if err := d.Err(); err != nil {
+		f.recycle()
 		return err
 	}
 	err := f.err
@@ -45,7 +46,7 @@ func (d *Device) submit(f *frame, end func(r *recorder)) error {
 	if err == nil {
 		err = d.send(f, end)
 	}
-	if err != nil && d.Err() == nil {
+	if err != nil {
 		f.recycle()
 	}
 	return err
@@ -343,9 +344,7 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 		})
 	}
 	if err != nil {
-		if d.Err() == nil {
-			f.recycle()
-		}
+		f.recycle()
 		return err
 	}
 	err = d.submit(f, func(rec *recorder) {
@@ -382,5 +381,5 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 	for y := range r.Dy() {
 		copy(pix[y*stride:][:row], mem.Data[y*row:])
 	}
-	return nil
+	return d.Err() // a Close meanwhile has cleared the memory
 }

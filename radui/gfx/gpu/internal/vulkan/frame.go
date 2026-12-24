@@ -139,6 +139,10 @@ func (f *frame) streams() [3]*device.Stream {
 
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
+	if f.d.Err() != nil {
+		f.release()
+		return
+	}
 	const large, often = 4 << 20, 100
 	need, have := 0, f.staging.size+f.b.Held()
 	for _, s := range f.streams() {
@@ -164,6 +168,16 @@ func (f *frame) recycle() {
 	}
 	f.err, f.ticket, f.state = nil, nil, resting
 	f.d.free = append(f.d.free, f)
+}
+
+// release gives back the shared memory of a frame of a lost device, so that
+// chelper can use its address range again.
+func (f *frame) release() {
+	for _, k := range f.old {
+		k.Free()
+	}
+	f.old, f.state = nil, resting
+	f.shrink()
 }
 
 // shrink gives back the memory of a frame that isn't in use.

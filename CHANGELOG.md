@@ -34,7 +34,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (#209): a drop on a program that never answers no longer blocks further drags from the window (on Wayland for good, on X11 for up to 10 s). The next `Root.BeginDrag`, a second or more after the old drag left the window, ends that one; its `OnEnd` gets `DragNone`. The end of an earlier drag, also of a raw `Root.StartDrag`, no longer ends the one that runs by then.
 - widget, apps/notes (#214): with `SingleInstance`, a later launch no longer exits in silence when the running copy's window is hung, which lost the file once that copy was ended. `RunApp` now returns an error after 30 seconds (Notes prints it and ends), and the later launch takes over if the hung copy ends before that. A `Call` without a deadline to a hung RadUI app now waits until that app ends.
 - text (#260): text in a script that none of the usual fallback fonts has is drawn with an installed font that has it, on Linux the one the system's own settings name for the script. Myanmar, Bengali, Tamil, Ethiopic, Tibetan and other scripts drew as boxes on Linux even where fonts for them were installed.
-
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
 

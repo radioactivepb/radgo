@@ -40,6 +40,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (Wayland, #442): with a layout of four levels first and a two-level one second (`in,us`), Shift+AltGr types the second layout's characters.
 - window (X11, #439): pasting from a program that sends its data in very many small pieces no longer slows down with each piece.
 - window (Wayland, #439): an app whose copy the compositor refused (made before any input, or from a timer after another program copied) pastes what is on the clipboard instead of its own old text. Text that is not UTF-8 no longer reaches the app broken.
+- widget (#435): a widget that one of its own callbacks removes from the window no longer panics.
 
 ## 0.5.1 (2026-12-24)
 

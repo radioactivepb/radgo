@@ -1,8 +1,9 @@
 // Package lspedit gives a widget.CodeEditor the features of a language
 // server, through radlib's net/lsp: diagnostics as gutter marks and wavy
-// underlines, colours by meaning (semantic tokens), completion, hover
-// text, signature help, go to definition, find references, rename,
-// formatting and quick fixes.
+// underlines, colours by meaning (semantic tokens), completion with
+// snippets, hover text, signature help, go to definition, find references,
+// rename, formatting, quick fixes, folding, inlay hints, code lenses and a
+// list of the file's symbols.
 //
 // A Workspace runs one server for many editors and starts it again after
 // a crash:
@@ -72,8 +73,49 @@
 // tokens only with lsp.Options.InitializationOptions set to
 // map[string]any{"semanticTokens": true}.
 //
+// # Folding, hints, lenses and symbols
+//
+// These are asked for as semantic tokens are: when the document opens, a
+// quarter of a second after the last edit and when the server wants it,
+// and an answer about a text that has changed since is dropped. A server
+// that cannot give one of them is not asked, and nothing is said.
+//
+// Folding ranges are on unless Options.NoFolding is set. A closed fold
+// hides whole lines, so a range's last line stays in view when it has more
+// than the server folded, such as "} else {" or a closing brace.
+//
+// Inlay hints and code lenses change what the editor looks like, so a
+// program asks for them with Options.InlayHints and Options.CodeLenses.
+// Hints are asked for the lines in view and some around them. A click on
+// a lens has the server run its command; a command that the server does
+// not run goes to Options.OnCommand. gopls gives hints and most lenses
+// only when its settings ask for them (lsp.Options.Settings, section
+// "gopls"), such as
+//
+//	map[string]any{
+//		"hints":      map[string]bool{"parameterNames": true, "assignVariableTypes": true},
+//		"codelenses": map[string]bool{"test": true},
+//	}
+//
+// The Go to Symbol action (Primary+Shift+O) lists the file's symbols;
+// Binding.Symbols and Binding.GoToSymbol are for a program's own list.
+//
+// # Snippets and pulled diagnostics
+//
+// A Workspace, and so Servers, tells its server that snippets are taken
+// (lsp.Options.Snippets), and a snippet completion then has places to fill
+// in with Tab (CodeEditor.InsertSnippet); Options.NoSnippets inserts it as
+// plain text instead. It also says that diagnostics are pulled
+// (lsp.Options.PullDiagnostics), so that a server that offers that is
+// asked after each pause in typing; diagnostics the server sends on its
+// own show as before. gopls offers it with the setting "pullDiagnostics".
+// To turn either off, clear the field in ServersOptions.Configure or in
+// NewWorkspace's start. A program that makes its own Client for Attach
+// sets the two fields itself.
+//
 // # Status
 //
 // Experimental: new in 0.3, checked against gopls and clangd only. The
-// API may change in a minor release.
+// API may change in a minor release. Folding, inlay hints, code lenses,
+// snippets, pulled diagnostics and symbols are new in 0.6.
 package lspedit

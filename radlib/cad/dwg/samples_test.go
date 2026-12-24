@@ -67,8 +67,11 @@ func TestSamples(t *testing.T) {
 				t.Errorf("extents %v %v, outside %v %v", got.Min, got.Max, want.Min, want.Max)
 			}
 			want.Min, want.Max = got.Min, got.Max
+			if len(got.Entities) != len(want.Entities) {
+				t.Fatalf("%d entities, want %d", len(got.Entities), len(want.Entities))
+			}
 			for i, e := range want.Entities {
-				g := got.Entities[min(i, len(got.Entities)-1)]
+				g := got.Entities[i]
 				// It chooses the index beside a true colour itself.
 				if s, w := g.EntityStyle(), e.EntityStyle(); w.TrueColor {
 					w.ACI = s.ACI

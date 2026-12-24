@@ -235,7 +235,7 @@ func writeContainer(secs []*section) ([]byte, error) {
 	// The two system pages: the section map, after one page number that is
 	// left out (§4.4 p. 27, "with a gap of 1"), and the page map, which lists
 	// itself last. AutoCAD gives the page map the size of the section map,
-	// which is always larger, in place of its own (PROVENANCE.md, "Observed").
+	// which is larger, in place of its own (PROVENANCE.md, "Observed").
 	mapID := c.last + 2
 	at := len(c.out)
 	c.out = append(c.out, systemPage(typeSectionMap, sectionMap(secs))...)
@@ -248,7 +248,11 @@ func writeContainer(secs []*section) ([]byte, error) {
 		pageMap = binaryLE32(pageMap, uint32(g[0]))
 		pageMap = binaryLE32(pageMap, uint32(g[1]))
 	}
-	c.out = append(c.out, systemPage(typePageMap, pageMap)...)
+	page := systemPage(typePageMap, pageMap)
+	if len(page) > size {
+		return nil, fmt.Errorf("dwg: the page map of %d bytes is larger than the section map", len(page))
+	}
+	c.out = append(c.out, page...)
 	if int64(len(c.out)) > math.MaxInt32-fileDataSize {
 		return nil, errFileSize
 	}

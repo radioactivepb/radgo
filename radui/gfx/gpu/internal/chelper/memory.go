@@ -30,10 +30,11 @@ type memory struct {
 	fd   int
 	size int
 	base Ptr
-	data []byte // all of it, or nil
+	data []byte // all of it, or nil before it is mapped
 
-	mu   sync.Mutex
-	free []span // sorted, never touching each other
+	mu     sync.Mutex
+	free   []span // sorted, never touching each other
+	closed bool
 }
 
 type span struct{ off, size int }
@@ -94,6 +95,9 @@ func (m *memory) mapSomewhere() error {
 	}
 	munmap(probe, unit)
 	eighth := uint64(1) << (bits.Len64(probe) - 3)
+	if uint64(m.size) >= 2*eighth {
+		return fmt.Errorf("no address space for %d bytes", m.size)
+	}
 	for range 32 {
 		at := (eighth + rand.Uint64N(2*eighth-uint64(m.size))) &^ (unit - 1)
 		got, err := mmapAt(at, m.size, m.fd)
@@ -111,6 +115,7 @@ func (m *memory) mapSomewhere() error {
 	return errors.New("no room in the address space")
 }
 
+// unmap is for a try that failed: nobody has an address yet.
 func (m *memory) unmap() {
 	if m.data != nil {
 		munmap(uint64(m.base), len(m.data))
@@ -118,12 +123,18 @@ func (m *memory) unmap() {
 	}
 }
 
+// close gives the memory back. The address range stays, as private zero
+// pages that take no space: another goroutine may still hold a pointer
+// into it, and a stray access must not crash the app.
 func (m *memory) close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.unmap()
+	if m.data != nil {
+		const readWrite, privateFixedAnonNoreserve = 3, 0x2 | 0x10 | 0x20 | 0x4000
+		syscall.Syscall6(sysMmap, uintptr(m.base), uintptr(m.size), readWrite, privateFixedAnonNoreserve, ^uintptr(0), 0)
+	}
 	syscall.Close(m.fd)
-	m.fd, m.free = -1, nil
+	m.fd, m.free, m.closed = -1, nil, true
 }
 
 // Block is a piece of the shared memory. It is zero at first.
@@ -170,7 +181,7 @@ func (b *Block) Free() {
 	b.m, b.Data = nil, nil
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data == nil {
+	if m.closed {
 		return
 	}
 	off := int(b.Ptr - m.base)

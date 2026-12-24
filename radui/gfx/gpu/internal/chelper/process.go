@@ -76,7 +76,7 @@ func Start(o Options) (*Process, error) {
 }
 
 func start(o Options) (*Process, error) {
-	if os.Getuid() != os.Geteuid() || os.Getgid() != os.Getegid() {
+	if raisedRights() {
 		return nil, errors.New("not in a program with raised rights")
 	}
 	if o.Memory < 0 || o.Memory > maxMemory {
@@ -115,6 +115,23 @@ func start(o Options) (*Process, error) {
 	}
 	mem.close()
 	return nil, err
+}
+
+// raisedRights reports whether the app has rights that its user doesn't,
+// from a setuid bit or file capabilities. The user could then have their
+// own code loaded into the helper, through LD_LIBRARY_PATH for one.
+func raisedRights() bool {
+	b, err := os.ReadFile("/proc/self/auxv")
+	if err != nil {
+		return true
+	}
+	const secure = 23 // AT_SECURE
+	for ; len(b) >= 16; b = b[16:] {
+		if binary.NativeEndian.Uint64(b) == secure {
+			return binary.NativeEndian.Uint64(b[8:]) != 0
+		}
+	}
+	return true
 }
 
 var errClash = errors.New("the helper has no room at the memory's address")
@@ -241,10 +258,11 @@ func launchFile(o Options, mem *memory, prog []byte, f *os.File) (*Process, erro
 			if last != "" {
 				why += ": " + last
 			}
-		case <-time.After(100 * time.Millisecond): // another process holds the pipe
+		case <-time.After(100 * time.Millisecond): // a program that the driver started holds the pipe
 		}
+		out.Close()
 		if state != nil && state.ExitCode() == exitClash {
-			p.setErr(errClash)
+			p.setErr(fmt.Errorf("%w: %w", ErrEnded, errClash))
 		}
 		p.setErr(fmt.Errorf("%w: %s", ErrEnded, why))
 		close(p.done)
@@ -342,9 +360,9 @@ func (p *Process) stop(err error) {
 	}
 }
 
-// Close ends the helper and unmaps the shared memory: nothing may use a
-// [Block] or a [Batch] of this process any more. A batch that is running
-// is cut off.
+// Close ends the helper and gives the shared memory back. A batch that is
+// running is cut off, and later ones return [ErrEnded]. What a [Block] or
+// a [Batch] still points to reads as zero from then on.
 func (p *Process) Close() error {
 	p.mu.Lock()
 	if p.closed {
@@ -356,17 +374,15 @@ func (p *Process) Close() error {
 		p.err = fmt.Errorf("%w: closed", ErrEnded)
 	}
 	p.mu.Unlock()
-	if p.runMu.TryLock() {
-		// Idle: it ends when it sees the end of the socket.
-		syscall.Shutdown(p.sock, syscall.SHUT_RDWR)
-		p.runMu.Unlock()
-		select {
-		case <-p.done:
-		case <-time.After(300 * time.Millisecond):
-		}
+	// An idle helper ends when it sees the end of the socket, and a batch
+	// that is running stops waiting.
+	syscall.Shutdown(p.sock, syscall.SHUT_RDWR)
+	select {
+	case <-p.done:
+	case <-time.After(300 * time.Millisecond):
 	}
 	p.stop(nil)
-	p.runMu.Lock() // a running batch has seen the end by now
+	p.runMu.Lock()
 	defer p.runMu.Unlock()
 	p.closeSockets()
 	p.mem.close()
@@ -386,13 +402,27 @@ func (p *Process) run(batch Ptr, timeout time.Duration, fds []*FD) (uint64, erro
 	if err := p.Err(); err != nil {
 		return 0, err
 	}
+	// No answer may be there before the question. It would be taken for
+	// the answer to this batch, and none of its calls would have been made.
+	if err := silent(p.sock); err != nil {
+		return 0, p.end(err)
+	}
+	if len(fds) > 0 {
+		if err := silent(p.fdSock); err != nil {
+			return 0, p.end(err)
+		}
+	}
 	var w [8]byte
 	binary.NativeEndian.PutUint64(w[:], uint64(batch))
 	const noSignal = 0x4000
 	for {
-		_, err := syscall.SendmsgN(p.sock, w[:], nil, nil, noSignal)
+		// The helper has read everything before, so there is room.
+		_, err := syscall.SendmsgN(p.sock, w[:], nil, nil, noSignal|syscall.MSG_DONTWAIT)
 		if err == nil {
 			break
+		}
+		if err == syscall.EAGAIN {
+			return 0, p.end(errNonsense)
 		}
 		if err != syscall.EINTR {
 			return 0, p.end(io.EOF)
@@ -404,6 +434,27 @@ func (p *Process) run(batch Ptr, timeout time.Duration, fds []*FD) (uint64, erro
 	}
 	p.receive(fds)
 	return done, nil
+}
+
+var errNonsense = errors.New("it answered nonsense")
+
+// silent returns an error if there is something to read or the other side
+// is gone.
+func silent(sock int) error {
+	var b [1]byte
+	for {
+		const peek = syscall.MSG_DONTWAIT | syscall.MSG_PEEK // PEEK: a descriptor must not get lost
+		n, _, e := syscall.RawSyscall6(syscall.SYS_RECVFROM, uintptr(sock), uintptr(unsafe.Pointer(&b[0])), 1, peek, 0, 0)
+		switch {
+		case e == syscall.EAGAIN:
+			return nil
+		case e == syscall.EINTR:
+			continue
+		case e != 0 || n == 0:
+			return io.EOF
+		}
+		return errNonsense
+	}
 }
 
 // receiveAnswer waits in the system call rather than in Go's poller: an
@@ -428,7 +479,7 @@ func (p *Process) receiveAnswer(timeout time.Duration) (uint64, error) {
 		case err != nil || n == 0:
 			return 0, io.EOF
 		case n != 8:
-			return 0, errors.New("it answered nonsense")
+			return 0, errNonsense
 		}
 		return binary.NativeEndian.Uint64(w[:]), nil
 	}
@@ -438,6 +489,9 @@ func (p *Process) receiveAnswer(timeout time.Duration) (uint64, error) {
 func (p *Process) newWord() (Ptr, *uint64, error) {
 	p.wordMu.Lock()
 	defer p.wordMu.Unlock()
+	if err := p.Err(); err != nil {
+		return 0, nil, err
+	}
 	if p.words+8 > unit {
 		return 0, nil, errors.New("chelper: too many functions")
 	}

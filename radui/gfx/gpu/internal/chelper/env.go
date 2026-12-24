@@ -8,12 +8,13 @@ import (
 )
 
 // The variables that ld.so, the Vulkan loader and the drivers read. The
-// helper gets no others: not the app's secrets, no LD_PRELOAD, and nothing
-// that switches on overlays, which hook into programs with a window. Nor
-// does it learn of a display, since it never opens a window.
+// helper gets no others: not the app's secrets, no LD_PRELOAD, and none of
+// the switches of overlays such as MangoHud's, which are for programs with
+// a window. VK_INSTANCE_LAYERS still works, for the validation layer. Nor
+// does the helper learn of a display, since it never opens a window.
 var (
 	envNames = []string{
-		"HOME", "TMPDIR", "LD_LIBRARY_PATH", "DRI_PRIME", "NODEVICE_SELECT",
+		"HOME", "TMPDIR", "LD_LIBRARY_PATH", "DRI_PRIME", "DRIRC_CONFIGDIR", "NODEVICE_SELECT",
 		"XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS",
 		"XDG_DATA_HOME", "XDG_DATA_DIRS",
 	}
@@ -21,7 +22,7 @@ var (
 		"VK_", "DISABLE_", // the loader; layers that are on unless switched off
 		"MESA_", "LIBGL_", "GALLIUM_", "GALLIVM_", "NIR_", "LP_", // Mesa
 		"RADV_", "ACO_", "AMD_", "INTEL_", "ANV_", "NVK_", "NOUVEAU_", "V3DV_", "V3D_", "PAN_", "PANVK_", "TU_", "VN_",
-		"__GL_", "__VK_", "__NV_", "NVIDIA_",
+		"__GL_", "__VK_", "__NV_", // NVIDIA
 	}
 )
 

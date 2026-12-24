@@ -49,6 +49,7 @@ Branch `v0.6`.
 - window (Linux, #388): Ctrl+C and all other shortcuts with letters work on Russian, Greek, Hebrew, Hindi and other non-Latin layouts. `KeyEvent.Key` of a key that types another script is the one it has in the user's Latin layout, so shortcuts stay on the same keys with AZERTY or Dvorak beside it, or else that of its place on a US keyboard, as on macOS. It was `KeyUnknown`.
 - window: `Options.PreferSystemTitleBar` has an app with `CustomTitleBar` draw   its title bar only where the desktop draws none for it (GNOME on Wayland).   `Options.Undecorated` and `Window.SetDecorations` take the title bar and   border away, also while the window is open; `Window.Decorations` reports it.   `Window.CustomTitleBar` now says whether the app has to draw the bar at the   moment, and a new `TitleBarEvent` when that changes. (#278)
 - widget: `TitleBar` turns into an ordinary row, and back, when the title bar   comes from the desktop or goes away while the window is open. (#278)
+- a11y, widget (macOS, #272): VoiceOver goes on past the last row in view of a list whose rows are widgets (`List.Row`), and VO-End and VO-Home reach the last and first row of any list, which is shown to it as a table of one column, still called a list.
 
 ## Unreleased (0.5.1)
 

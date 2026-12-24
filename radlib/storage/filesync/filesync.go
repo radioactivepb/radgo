@@ -111,7 +111,7 @@ type DeleteError struct {
 	//
 	// If the user says that it is the right folder, AllowDeletes gives it a
 	// new marker. If that cannot be written just then, as when the disk is
-	// full, a later sync may ask once more. If it is not the right folder, but is to be synced from now on, close the
+	// full, the next sync asks again. If it is not the right folder, but is to be synced from now on, close the
 	// Syncer and delete the state file: the next sync then deletes and
 	// replaces nothing.
 	Unmarked bool

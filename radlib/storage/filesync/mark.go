@@ -23,10 +23,14 @@ const markText = "This file belongs to a folder sync. By its name the next sync 
 
 // mark is what the state knows about the marker of a side.
 type mark struct {
-	// cur is what the folder certainly had, or "" if it never had one.
+	// cur is what the folder certainly had, "" if it never had one, or notYet.
 	// next was on its way in a run that was cut off: the folder has either.
 	cur, next string
 }
+
+// notYet is expected in place of a marker as long as the folder that the state
+// is about has none. No folder has it.
+const notYet = "none"
 
 // marks are those of both sides. In a batch, nil means no change.
 type marks [2]*mark
@@ -99,6 +103,12 @@ func (m *marker) moves(side Side) bool {
 func (m *marker) announce() {
 	for i, found := range m.p.found {
 		h := &m.have[i]
+		if !m.p.marked[i] && !m.p.Recovery && m.change {
+			// From the first step on, the state is about this folder, and the
+			// one that has the last marker is another one.
+			m.x.batch.marks[i] = &mark{cur: notYet}
+			continue
+		}
 		if !m.moves(Side(i)) || h.cur == "" {
 			continue // nothing is expected there yet
 		}
@@ -131,14 +141,14 @@ func (m *marker) end() {
 		if fits || m.p.Recovery || !m.p.AllowDeletes && len(m.x.failed) > 0 {
 			continue
 		}
-		if !m.set(Side(i)) {
-			// If it can have none, the user is not to be asked each time.
-			// But if it is only the wrong moment, as with a full disk, the
-			// user is asked again: else the next other folder in this place
-			// would pass for the right one.
-			if !m.p.AllowDeletes || !m.never(Side(i)) {
+		if err := m.set(Side(i)); err != nil {
+			if !m.p.AllowDeletes || !mayNotWrite(err) && !errors.Is(err, errors.ErrUnsupported) {
+				// Perhaps it was just the wrong moment, as with a full disk.
+				// The user is asked until there is a marker: else the next
+				// other folder in this place would pass for this one.
 				continue
 			}
+			// It can have none. The user is not to be asked each time.
 			m.x.batch.marks[i] = &mark{}
 		}
 		for _, a := range m.p.elsewhere {
@@ -150,9 +160,9 @@ func (m *marker) end() {
 }
 
 // set gives a side the new marker. The next commit writes that to the state,
-// after it has made the name durable. If it cannot be done, as in a folder
-// that is only for reading, the state goes on expecting what it did.
-func (m *marker) set(side Side) bool {
+// after it has made the name durable. If it cannot be done, the state goes on
+// expecting what it did.
+func (m *marker) set(side Side) error {
 	t, to := m.x.trees[side], markName(m.x.s.st.pair, m.id)
 	found := m.p.found[side]
 	from := ""
@@ -161,33 +171,33 @@ func (m *marker) set(side Side) bool {
 			from = markName(m.x.s.st.pair, id)
 		}
 	}
-	if from == "" {
-		if createMark(t, to) != nil {
-			return false
+	made := from == ""
+	if !made {
+		if err := t.move(from, to); err != nil {
+			if _, gone := t.lstat(from); gone != nil {
+				return gone // this is another folder by now
+			}
+			if m.p.marked[side] && mayNotWrite(err) {
+				// It stays the right one. Where names can never be changed,
+				// a new one each time would be too many.
+				return err
+			}
+			made = true // somebody has the old one open
 		}
-	} else if t.move(from, to) != nil {
-		// No new one instead: if from is gone, this is another folder by now.
-		return false
+	}
+	if made {
+		if err := createMark(t, to); err != nil {
+			return err
+		}
 	}
 	for _, id := range found {
-		if name := markName(m.x.s.st.pair, id); name != from {
+		if name := markName(m.x.s.st.pair, id); made || name != from {
 			t.remove(name)
 		}
 	}
 	m.x.dirty(side, "")
 	m.x.batch.marks[side] = &mark{cur: m.id}
-	return true
-}
-
-// never reports whether a side cannot have a marker at all, as nothing can be
-// written there.
-func (m *marker) never(side Side) bool {
-	t, name := m.x.trees[side], markName(m.x.s.st.pair, m.id)
-	err := createMark(t, name)
-	if err == nil {
-		t.remove(name)
-	}
-	return mayNotWrite(err)
+	return nil
 }
 
 func createMark(t tree, name string) error {

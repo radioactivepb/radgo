@@ -56,7 +56,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements have a limit too, a much higher one (Options.MaxReplaces): half of the files, for when a program has damaged or emptied them.
 
-Each sync that changes something leaves a new marker at the top of both folders, a small file ".filesync\-\<pair\>\-m\<number\>". If a folder does not have the last one, it is another folder or an older copy, as with a second drive at the same path or after a backup was restored. Then a single file that would be deleted or replaced on the other side because of it is enough for a \*DeleteError; a sync that only adds files goes on. A folder that never could have a marker, as it is only for reading, is not checked. The markers of a state file that was deleted stay, and can be deleted by hand.
+Each sync that changes something leaves a new marker at the top of both folders, a small file ".filesync\-\<pair\>\-m\<number\>". If a folder does not have the last one, it is another folder or an older copy, as with a second drive at the same path or after a backup was restored. Then a single file that would be deleted or replaced on the other side because of it is enough for a \*DeleteError; a sync that only adds files goes on. A folder that never could have a marker, as it is only for reading, is not checked. If the marker cannot be written for another reason, such as a full disk, the user is asked again until it can. The markers of a state file that was deleted stay, and can be deleted by hand.
 
 Ask the user, then:
 
@@ -358,7 +358,7 @@ type DeleteError struct {
     //
     // If the user says that it is the right folder, AllowDeletes gives it a
     // new marker. If that cannot be written just then, as when the disk is
-    // full, a later sync may ask once more. If it is not the right folder, but is to be synced from now on, close the
+    // full, the next sync asks again. If it is not the right folder, but is to be synced from now on, close the
     // Syncer and delete the state file: the next sync then deletes and
     // replaces nothing.
     Unmarked bool

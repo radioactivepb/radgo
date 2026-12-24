@@ -350,7 +350,9 @@ func (cw *cocoaWindow) updateCaret() {
 
 // imeKeyDown gives a key press to the input method. It reports whether
 // the input method consumed the press as part of composing (no KeyEvent
-// should be sent), and otherwise the text the press typed.
+// should be sent), and otherwise the text the press typed. A press that
+// ends a composition and is still a key of its own (Return after a dead
+// key) sends its IMEEvent and reports false.
 func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool, typed string) {
 	ctx := cw.view.Send("inputContext")
 	if ctx == 0 {
@@ -361,7 +363,7 @@ func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool
 	ctx.SendBool("handleEvent:", ev)
 	calls, _ := darwin.Recorded()
 	calls = darwin.Dispatch(calls)
-	return b.imeCalls(cw, b.splitDnD(calls))
+	return b.imeCalls(cw, b.splitDnD(calls), int(ev.SendUint("keyCode")))
 }
 
 // drainStub handles the calls the content views recorded outside a key
@@ -401,7 +403,7 @@ func (b *cocoaBackend) drainStub() {
 			releaseCallObjects(run)
 			continue
 		}
-		if _, typed := b.imeCalls(cw, run); typed != "" && printable(typed) {
+		if _, typed := b.imeCalls(cw, run, -1); typed != "" && printable(typed) {
 			b.app.push(TextEvent{cw.w, typed})
 		}
 	}
@@ -439,8 +441,10 @@ func releaseCallObjects(calls []darwin.Call) {
 // imeCalls turns the recorded NSTextInputClient calls into events. Text
 // inserted with nothing marked before or after is plain typing, returned
 // for the caller to send as a TextEvent; anything else is composition,
-// sent as one IMEEvent.
-func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing bool, typed string) {
+// sent as one IMEEvent. key is the virtual key code of the press that made
+// the calls, or -1; composing is false when the app is to get that press
+// too (imeKeyEnds).
+func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call, key int) (composing bool, typed string) {
 	password := cw.text != nil && cw.text.Password
 	if cocoaDebug {
 		for _, c := range calls {
@@ -457,6 +461,7 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 	var commit string
 	marked, markedChanged := cw.marked, false
 	curBegin, curEnd := -1, -1
+	command := false // the key came back as a command
 	for _, c := range calls {
 		if c.Self != cw.view {
 			if isTextCall(c.Sel) {
@@ -490,10 +495,17 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 			// The marked text becomes final as it is.
 			commit += marked
 			marked, markedChanged = "", true
+		case darwin.Sel("doCommandBySelector:"):
+			// noop: is a key that has no command.
+			command = command || darwin.SEL(c.Ints[2]) != darwin.Sel("noop:")
 		}
 	}
 	if !wasMarked && !markedChanged {
 		return false, commit
+	}
+	pass := false
+	if key >= 0 && wasMarked && marked == "" {
+		commit, pass = imeKeyEnds(cw.marked, commit, command, macKeys[uint16(key)] == KeyBackspace)
 	}
 	cw.marked = marked
 	setMarked(marked)
@@ -501,5 +513,5 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 		curBegin, curEnd = -1, -1
 	}
 	b.app.push(IMEEvent{Window: cw.w, Preedit: marked, CursorBegin: curBegin, CursorEnd: curEnd, Commit: commit})
-	return true, ""
+	return !pass, ""
 }

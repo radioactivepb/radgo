@@ -58,8 +58,8 @@ type shellTray struct {
 	items   map[uint32]*MenuItem   // menu ID -> the tray's copy
 	parents map[uint32][]*MenuItem // menu ID -> the copy's siblings
 	ids     map[*MenuItem]uint32   // the copy -> its menu ID
-	// nextID keeps counting across SetMenu, so a choice from a menu
-	// that was replaced while it showed finds no item (#339).
+	// nextID keeps counting across SetMenu, so an ID never names two
+	// items (#339).
 	nextID uint32
 }
 
@@ -305,15 +305,18 @@ func (t *shellTray) showMenu(x, y int32) {
 	if len(m) == 0 {
 		return
 	}
+	// SetMenu can run while the menu shows, in the popup's message loop.
+	// It makes new maps, and the choice is one of these.
+	items, parents := t.items, t.parents
 	id := t.api.popup(m, x, y)
 	if id != 0 && !t.closed {
-		t.click(id)
+		click(items[id], parents[id])
 	}
 }
 
-// click flips checks and runs the callbacks of item id.
-func (t *shellTray) click(id uint32) {
-	it := t.items[id]
+// click flips checks and runs the callbacks of it, whose siblings are
+// sibs.
+func click(it *MenuItem, sibs []*MenuItem) {
 	if it == nil || it.Disabled {
 		return
 	}
@@ -328,7 +331,6 @@ func (t *shellTray) click(id uint32) {
 		toggles = append(toggles, toggled{it.OnToggle, it.Checked})
 	case Radio:
 		if !it.Checked {
-			sibs := t.parents[id]
 			i := 0
 			for sibs[i] != it {
 				i++

@@ -255,6 +255,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 	// already, by a Roundtrip or by another window's BeginFrame: then
 	// nothing more will come to end the wait.
 	b.pollRender()
+	b.dropsDone() // and so may the wake for it
 	if len(b.app.queue) > 0 || b.app.frameDue() {
 		timeout = 0
 	}
@@ -277,6 +278,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		b.app.takePosted()
 		b.tickRepeat()
 		b.pollRender()
+		b.dropsDone()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}

@@ -503,7 +503,7 @@ func headerFields(seed uint64) (fs []field) {
 	doubles(412148564080, 1, 1, 1) // p. 70
 	add(fTV(""), fTV(""), fTV(""), fTV(""))
 	longs(0, 0)
-	bits("110011010")                                                                     // DIMASO to LIMCHECK, p. 71
+	bits("110011000")                                                                     // DIMASO to LIMCHECK, p. 71
 	bits("0")                                                                             // R2004+: "Undocumented"
 	bits("11001110100")                                                                   // USRTIMER to PELLIPSE
 	shorts(1, 3020, 2, 4, 0, 0, 1, 0)                                                     // PROXYGRAPHICS to PDMODE

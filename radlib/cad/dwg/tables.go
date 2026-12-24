@@ -552,7 +552,11 @@ func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int1
 	}
 	m.text(name)
 	m.bl(tab)
-	m.bs(1)        // layout flags
+	var flags int16
+	if tab == 0 {
+		flags = 1 // Model
+	}
+	m.bs(flags)    // layout flags; 1 is PSLTSCALE, see writeHeaderVars
 	m.bd3(0, 0, 0) // UCS origin
 	m.rd2(0, 0)    // limits min
 	m.rd2(limits.X, limits.Y)

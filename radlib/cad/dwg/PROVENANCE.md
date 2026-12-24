@@ -397,8 +397,13 @@ sheets are stored:
 
 `Write` differs from that file in these, without an effect seen: AutoCAD
 gives every VIEWPORT and LAYOUT an extension dictionary, the layouts of
-the sheets after the first the orthographic view type 1 (here 0), and
-the first sheet the layout flags 0 (here 1).
+the sheets after the first the orthographic view type 1 (here 0).
+
+PSLTSCALE is 0 in the header and in the layout flags (bit 1, DXF Reference,
+LAYOUT, group 70) of every sheet, and 1 in those of Model. The R14 dump has 1
+in the header. cad/dxf's 12-sheet file had 0 in its header and 1 in every
+LAYOUT; AutoCAD saved it with 0 for the first sheet, which was current, and 1
+for the others, so each sheet has its own.
 
 A file of 12 sheets that `Write` made after this opens in AutoCAD 2004
 with each page on its own tab, and AUDIT finds 0 errors in it and in

@@ -49,7 +49,7 @@ A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (
 
 ### Owned and modal windows
 
-Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
+Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the End of a touchpad scroll it delivered, the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
 Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111).
 
@@ -66,6 +66,10 @@ Options.CustomTitleBar opens a window without the system's title bar, keeping it
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
+
+### Kinetic scrolling
+
+A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, and the macOS and Windows parts are built and vetted only.
 
 ### Touch, pens and gestures
 
@@ -2368,6 +2372,8 @@ Target returns the window the event is for (Event).
 
 ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch is 1); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
 
+An app that scrolls on after the fingers left a touchpad (kinetic scrolling) takes their speed from the DX, DY and Time of the latest events and starts at one with End && \!Momentum. Not every scroll has an End, and an End can come long after the last movement: the fingers rested, so there is no speed left.
+
 ```go
 type ScrollEvent struct {
     // Window is the window the event concerns. X and Y are the
@@ -2377,6 +2383,35 @@ type ScrollEvent struct {
     Precise bool
     X, Y    float64
     Mods    Mods
+    // Time is when it happened, on the window system's own event clock,
+    // whose start is unspecified: only the difference of two
+    // ScrollEvents' times means something. Zero where unknown.
+    //
+    // Experimental: new in 0.6.
+    Time time.Duration
+    // End says that the fingers left the touchpad. DX and DY are usually
+    // 0 then. A wheel has no End.
+    //
+    // On Wayland it comes when the compositor says that the fingers
+    // lifted, and also when the pointer leaves the window during the
+    // scroll, as the lift would then not be heard of (Time is then an
+    // estimate). On X11 only the libinput driver reports the lift, and
+    // it is not heard of when the pointer is over another program by
+    // then. On macOS it is the end of the gesture. Windows does not say
+    // when the fingers leave: End never comes there.
+    //
+    // Experimental: new in 0.6.
+    End bool
+    // Momentum says that the system itself scrolls on after the fingers
+    // left, as macOS does: it is set on the events the system makes then,
+    // and on the End event before them, so that an app with kinetic
+    // scrolling of its own starts it at End && !Momentum only. macOS sets
+    // it on every End, also when no events follow (the fingers rested
+    // before they left, or the user turned that scrolling off). Always
+    // false elsewhere.
+    //
+    // Experimental: new in 0.6.
+    Momentum bool
 }
 ```
 

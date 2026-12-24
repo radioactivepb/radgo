@@ -457,6 +457,7 @@ type scrollAxis struct {
 	ScrollClass
 	last  int64
 	valid bool
+	seen  bool // last is an event's value, not a queried one
 }
 
 // SetDevice replaces a device's scroll classes, taking the valuators'
@@ -486,7 +487,7 @@ func (s *Scroller) SetDevice(id uint16, dc DeviceClasses) {
 func (s *Scroller) Reset() {
 	for _, d := range s.devs {
 		for i := range d.axes {
-			d.axes[i].valid = false
+			d.axes[i].valid, d.axes[i].seen = false, false
 		}
 	}
 }
@@ -496,6 +497,31 @@ func (s *Scroller) Reset() {
 func (s *Scroller) Active(id uint16) bool {
 	d := s.devs[id]
 	return d != nil && len(d.axes) > 0
+}
+
+// Stop reports whether ev ends a finger scroll, as the libinput driver
+// says it: with scroll valuators, none of which has changed since the
+// event before. A value that equals a queried one (SetDevice) does not
+// count, as a queued event can be as new as the answer. Call it before
+// Scroll, which takes ev's values as the new baselines.
+func (s *Scroller) Stop(ev *DeviceEvent) bool {
+	d := s.devs[ev.Device]
+	if d == nil || ev.Flags&XIPointerEmulated != 0 {
+		return false
+	}
+	stop := false
+	for i := range d.axes {
+		a := &d.axes[i]
+		v, has := ev.Valuator(a.Number)
+		if !has {
+			continue
+		}
+		if !a.seen || v != a.last {
+			return false
+		}
+		stop = true
+	}
+	return stop
 }
 
 // Scroll returns the scroll in ev, in scroll units (wheel notches),
@@ -515,7 +541,7 @@ func (s *Scroller) Scroll(ev *DeviceEvent) (dx, dy float64, ok bool) {
 			continue
 		}
 		last, valid := a.last, a.valid
-		a.last, a.valid = v, true
+		a.last, a.valid, a.seen = v, true, true
 		if !valid || ev.Flags&XIPointerEmulated != 0 {
 			continue
 		}

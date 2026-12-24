@@ -106,10 +106,11 @@
 // owned window is open and shown: Poll holds the owner's pointer, key,
 // text, scroll, touch, pen, gesture, drop and menu events back, lets
 // through the ends of presses it delivered before (so a widget pressed
-// when the dialog opened is let go), the end of a composition whose
-// preedit it delivered before (its commit, so the text is not lost)
-// and the drop of a drag that came over the owner before, and a press
-// on the owner raises the modal window. Window events (close, resize, focus) still come. Package
+// when the dialog opened is let go), the End of a touchpad scroll it
+// delivered, the end of a composition whose preedit it delivered before
+// (its commit, so the text is not lost) and the drop of a drag that came
+// over the owner before, and a press on the owner raises the modal
+// window. Window events (close, resize, focus) still come. Package
 // widget's Root.ShowDialogWindow is built on this.
 //
 // Per platform: Wayland sets the owner as the xdg_toplevel's parent and,
@@ -194,6 +195,15 @@
 // CF_HDROP, CF_DIBV5) are unit-tested. Copying rich text, and pasting it
 // and pictures, were tried by hand on Windows 11 and macOS (0.3); other
 // types, files among them, were not.
+//
+// # Kinetic scrolling
+//
+// A ScrollEvent has a Time, and End says when the fingers left a
+// touchpad, so that an app can scroll on: it starts at an End without
+// Momentum (macOS scrolls on itself, and sets it). Windows never says
+// that the fingers left. Experimental: the Wayland and X11 parts are
+// checked against a fake compositor and made-up XInput events only, and
+// the macOS and Windows parts are built and vetted only.
 //
 // # Touch, pens and gestures
 //

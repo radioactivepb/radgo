@@ -23,6 +23,7 @@ Branch `v0.6`.
 
 ### RadUI
 - new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.
+- an app can scroll on after the fingers leave a touchpad (kinetic scrolling). New, Experimental `ScrollEvent.Time` (only good for differences), `End` (the fingers left) and `Momentum` (macOS scrolls on by itself). `End` comes on Wayland, on X11 with the libinput driver and on macOS; Windows does not say when the fingers leave, and a wheel has no end. It has no `DX` and `DY` as a rule, so code that steps by their sign should check for zero. Widgets get the new `widget.PointerScrollEnd` and, on `widget.PointerEvent`, `Time` and `Momentum`; RadUI's own widgets do nothing for the end. Checked against a fake Wayland compositor and made-up XInput events; not tried with a real touchpad or on a Mac.
 
 ## Unreleased (0.5.1)
 

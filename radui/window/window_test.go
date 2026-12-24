@@ -209,7 +209,14 @@ func TestPollAndRunning(t *testing.T) {
 	if !w.NeedsFrame() {
 		t.Error("a frame that was too old satisfied NeedsFrame")
 	}
+	// Nor when Framebuffer is called again before the present.
+	w.Framebuffer()
 	w.be.(*fakeWindow).waiting = nil
+	w.Framebuffer()
+	w.Present()
+	if !w.NeedsFrame() {
+		t.Error("a second Framebuffer call forgot that the frame is too old")
+	}
 	w.wantFrame()
 	w.Framebuffer()
 	if !w.NeedsFrame() {
@@ -239,7 +246,7 @@ func TestPollAndRunning(t *testing.T) {
 		t.Error("close did not stop the app")
 	}
 	w.Present() // no-op after close
-	if p := w.be.(*fakeWindow).presents; p != 5 {
+	if p := w.be.(*fakeWindow).presents; p != 6 {
 		t.Errorf("presents = %d", p)
 	}
 }

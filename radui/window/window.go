@@ -576,7 +576,9 @@ func (w *Window) Framebuffer() *gfx.Surface {
 	needed := w.needsFrame
 	w.needsFrame = false
 	fb, err := w.be.framebuffer()
-	w.needsLate = w.needsFrame // it can take in a resize while it waits
+	// It can take in a resize while it waits, also in an earlier call for
+	// the same frame.
+	w.needsLate = w.needsLate || w.needsFrame
 	w.needsFrame = needed || w.needsLate
 	w.drawnW, w.drawnH = w.FramebufferSize()
 	if err != nil {

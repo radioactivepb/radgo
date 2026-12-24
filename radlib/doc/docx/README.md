@@ -39,9 +39,15 @@ A document is divided into sections, each with its own page setup (size, orienta
 
 ### Comments and text boxes
 
-Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them (replies and the "done" state are not read). The text of text boxes and shapes is in runs with a TextBox; Write writes it as ordinary paragraphs. Text and Markdown leave comments and text boxes out, as before; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3.)
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.5.)
 
-Not supported: writing text boxes and shapes, charts, equations (their text is skipped), embedded objects, page columns, line numbers and borders, the binary .doc format and encrypted files.
+The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3; writing boxes and their geometry in 0.5.)
+
+### Columns and page borders
+
+Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages. (Experimental: new in 0.5.)
+
+Not supported: writing shapes other than text boxes, linked or grouped text boxes, column breaks, picture page borders, line numbers, charts, equations (their text is skipped), embedded objects, the binary .doc format and encrypted files.
 
 ### Status
 
@@ -112,6 +118,10 @@ Sales rose **12%** this quarter.
 - [Variables](<#variables>)
 - [func FieldNames() []string](<#FieldNames>)
 - [type Block](<#Block>)
+- [type Border](<#Border>)
+- [type BoxPosition](<#BoxPosition>)
+- [type Column](<#Column>)
+- [type Columns](<#Columns>)
 - [type Comment](<#Comment>)
 - [type Document](<#Document>)
   - [func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) \*Document](<#FromMarkdown>)
@@ -127,6 +137,7 @@ Sales rose **12%** this quarter.
 - [type Image](<#Image>)
 - [type List](<#List>)
 - [type Options](<#Options>)
+- [type PageBorders](<#PageBorders>)
 - [type PageMargins](<#PageMargins>)
 - [type PageSetup](<#PageSetup>)
 - [type PageSize](<#PageSize>)
@@ -191,6 +202,95 @@ type Block interface {
 }
 ```
 
+<a name="Border"></a>
+## type Border
+
+Border is one line of a page border.
+
+Experimental: new in 0.5.
+
+```go
+type Border struct {
+    // Style is the line's Word name: "single", "double", "dotted",
+    // "dashed", "thick", "dotDash", "wave", "triple" and the other line
+    // styles of ST_Border; "" means no line. Write leaves out a line with
+    // another value (the picture borders are not supported).
+    Style string
+    // Width is the line's width in points, 0.25 to 12; 0 means 0.5.
+    Width float64
+    // Color is RRGGBB hex, "" for automatic.
+    Color string
+    // Space is the distance from the page's edge or the text (see
+    // PageBorders.FromPage) in points, 0 to 31.
+    Space float64
+}
+```
+
+<a name="BoxPosition"></a>
+## type BoxPosition
+
+BoxPosition places a floating text box.
+
+Experimental: new in 0.5.
+
+```go
+type BoxPosition struct {
+    // X and Y are the box's top-left corner, in points from the origin
+    // that HFrom and VFrom name.
+    X, Y float64
+    // HFrom is what X is measured from: "" the column, "margin" or
+    // "page". VFrom is what Y is measured from: "" the anchoring
+    // paragraph, "margin" or "page".
+    HFrom, VFrom string
+    // HAlign ("left", "center" or "right") and VAlign ("top", "center" or
+    // "bottom") align the box within HFrom and VFrom; when set, X or Y is
+    // not used. Word aligns vertically only within the margin or page, so
+    // VAlign with an empty VFrom means "margin".
+    HAlign, VAlign string
+    // Wrap is how text goes around the box: "" on both sides,
+    // "topAndBottom" above and below only, or "none" (the box lies in
+    // front of the text).
+    Wrap string
+}
+```
+
+<a name="Column"></a>
+## type Column
+
+Column is one of a section's unequal columns.
+
+Experimental: new in 0.5.
+
+```go
+type Column struct {
+    Width float64 // in points
+    Space float64 // the gap after it, in points; not used on the last
+}
+```
+
+<a name="Columns"></a>
+## type Columns
+
+Columns is a section's text columns. Write sizes tables and images of a section with columns to the column.
+
+Experimental: new in 0.5.
+
+```go
+type Columns struct {
+    // Count is the number of equal columns, at most 45; 0 and 1 mean one.
+    // It is not used when Widths is set.
+    Count int
+    // Spacing is the gap between equal columns in points; 0 means 36
+    // (Word's default) and a negative value no gap.
+    Spacing float64
+    // Line draws a line between the columns.
+    Line bool
+    // Widths, when it holds two columns or more, gives unequal columns
+    // from left to right (at most 45).
+    Widths []Column
+}
+```
+
 <a name="Comment"></a>
 ## type Comment
 
@@ -205,6 +305,19 @@ type Comment struct {
     Date time.Time
     // Blocks is the comment's text.
     Blocks []Block
+    // Parent is the ID in Document.Comments of the comment this one
+    // replies to, 0 for a comment of its own. Word threads are one level
+    // deep, so Write files a reply to a reply under the first comment. A
+    // reply whose ID no run marks is anchored over the same text as the
+    // comment it answers, so adding a reply needs no new markers. A Parent
+    // that names no comment is ignored.
+    //
+    // Experimental: new in 0.5.
+    Parent int
+    // Done marks a comment (and its thread) as resolved.
+    //
+    // Experimental: new in 0.5.
+    Done bool
 }
 ```
 
@@ -528,6 +641,25 @@ type Options struct {
 }
 ```
 
+<a name="PageBorders"></a>
+## type PageBorders
+
+PageBorders are the lines around a section's pages.
+
+Experimental: new in 0.5.
+
+```go
+type PageBorders struct {
+    Top, Left, Bottom, Right Border
+    // FromPage measures each Border.Space from the page's edge (Word's
+    // default when it adds borders); otherwise from the text.
+    FromPage bool
+    // Pages says which pages of the section have the borders: "" all,
+    // "first" the first only, "notFirst" all but the first.
+    Pages string
+}
+```
+
 <a name="PageMargins"></a>
 ## type PageMargins
 
@@ -706,9 +838,8 @@ type Run struct {
     // TextBox is the content of a text box or shape anchored at this run
     // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
     // the two Word writes for each box) and nests them at most 8 deep;
-    // Write writes the content as ordinary paragraphs after the run's
-    // paragraph. Text and Markdown leave text boxes out; TextWith and
-    // MarkdownWith include them.
+    // Write writes a text box (since 0.5; see TextBox). Text and Markdown
+    // leave text boxes out; TextWith and MarkdownWith include them.
     //
     // Experimental: new in 0.3.
     TextBox *TextBox
@@ -829,6 +960,16 @@ type Section struct {
     // "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
     // section break types). Write ignores other values.
     Break string
+    // Columns lays the section's text out in columns; the zero value is
+    // one column.
+    //
+    // Experimental: new in 0.5.
+    Columns Columns
+    // Borders draws lines around the section's pages; the zero value
+    // draws none.
+    //
+    // Experimental: new in 0.5.
+    Borders PageBorders
 }
 ```
 
@@ -944,11 +1085,26 @@ type TableRow struct {
 
 TextBox is the content of a text box or shape.
 
+Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box that Read finds is returned as a run of the paragraph the box is anchored in, not in the box's Blocks. Geometry, Fill and Outline are new in 0.5 and Experimental.
+
 Experimental: new in 0.3.
 
 ```go
 type TextBox struct {
     Blocks []Block
+    // Width and Height are the box's size in points. A zero Width means
+    // the width of the text (the column, table or page); a zero Height
+    // makes a floating box grow to fit its text, and gives a box in the
+    // line a height estimated from its text.
+    Width, Height float64
+    // Float places the box at a position on the page, with the text
+    // wrapping around it; nil puts it in the line, as a large character.
+    Float *BoxPosition
+    // Fill is the background colour as RRGGBB hex, "" for none.
+    Fill string
+    // Outline is the border's colour as RRGGBB hex, "" for black, or
+    // "none" for no border.
+    Outline string
 }
 ```
 

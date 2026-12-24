@@ -68,7 +68,7 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 			}
 		case xml.CharData:
 			f := &stack[len(stack)-1]
-			if top := f.e; top.name == "t" || top.name == "instrText" || top.name == "delText" || top.space == nsDC || top.space == nsDCTerms || top.space == nsCP {
+			if top := f.e; top.name == "t" || top.name == "instrText" || top.name == "delText" || (top.name == "posOffset" || top.name == "align") && top.space == nsWP || top.space == nsDC || top.space == nsDCTerms || top.space == nsCP {
 				f.text = append(f.text, t...)
 			}
 		}
@@ -79,6 +79,7 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 const (
 	nsW       = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 	nsDC      = "http://purl.org/dc/elements/1.1/"
+	nsWP      = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 	nsDCTerms = "http://purl.org/dc/terms/"
 	nsCP      = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
 )
@@ -108,6 +109,14 @@ func (e *elem) attrNS(suffix, name string) string {
 		}
 	}
 	return ""
+}
+
+// children returns e's children, none for a nil e.
+func (e *elem) children() []*elem {
+	if e == nil {
+		return nil
+	}
+	return e.kids
 }
 
 // child returns the first child with a local name.

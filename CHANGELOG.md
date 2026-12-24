@@ -36,6 +36,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/pdf, font/sfnt (#227): `AddFont` embeds an instance of a variable TrueType font (bold of a font with a weight axis, San Francisco on macOS), which it refused before. RadUI's PDF export drew such text as shapes; it is now real text and the files are far smaller. New, Experimental `sfnt.Font.SubsetInstance` writes the static font.
 - font/sysfont (#260): `Index.MatchText` finds an installed font that has every character of a text, such as a few letters of a script (experimental).
 - image/gfx (#37): filling and stroking large shapes is faster, with exactly the same pixels: a window-sized 4K rounded rectangle takes a quarter of the time, a chart line across it half, a thin ring less than a tenth. The rasterizer now skips the empty and the fully covered pixels between a shape's edges. A paint that panics half-way through a fill no longer leaves coverage behind that showed up in later shapes. New and Experimental: `Rasterizer.Runs` and `Rasterizer.StrokeRuns` report exactly the coverage with which a Surface fills or strokes a path, as runs of pixels, for canvases that paint elsewhere, such as on a GPU.
+- doc/pdf (#293), **behaviour change**: `LoadFont` and `AddFont` now refuse, with `ErrNotEmbeddable`, fonts marked as restricted license, which were embedded without a word, and fonts that forbid subsetting or allow only their bitmaps to be embedded.
 
 ### RadUI
 - a11y, widget (macOS, #249): VoiceOver's cursor goes on past the last row in view of a list, tree or table, which scrolls along. A list whose rows are widgets (`List.Row`) still ends at the last one in view (#272). The rows of a TreeTable are said to be expanded or collapsed and can be opened and closed, as a Tree's can, and a table's cells are read one by one with their column. New Experimental fields `a11y.Node.Row` and `Rows`.
@@ -56,6 +57,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#271, macOS): other scripts are drawn with the fonts macOS uses for them (San Francisco for Arabic, Hebrew, Armenian, Georgian and the scripts of India); Chinese and Japanese with Hiragino Sans GB, since the PingFang of macOS is not among the fonts apps can open. Arial Unicode MS drew 18 of them; it now draws only what no other font has.
 - text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
+- gfx/pdfcanvas (#293): text in a font whose license forbids embedding it is now drawn as sharp shapes and can be copied and searched in the PDF, instead of being drawn as pictures with no text. In PDFs with fonts drawn as shapes, Latin and other proportional text no longer copies with words broken apart or run together.
 ## Unreleased (0.4.2)
 
 ### RadLib

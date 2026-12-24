@@ -962,7 +962,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n.Role = role
 		n.Name = name(i)
 		n.Row, n.Rows = i+1, l.count
-		if i < from || i >= to {
+		if i != sticky && (i < from || i >= to) {
 			n.States |= a11y.Offscreen
 		}
 		if i == l.cursor {
@@ -1054,7 +1054,9 @@ func (t *Tree[N]) Access(c *AccessContext) {
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
 	i := key
 	if key >= 0 {
-		i = t.accRow(key)
+		if i = t.accRow(key); i < 0 {
+			return true // the row is gone
+		}
 	}
 	if i >= 0 && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
 		t.SetExpanded(t.flat[i].node, r.Action == a11y.Expand)
@@ -1074,34 +1076,43 @@ type treeAccKeys[N comparable] struct {
 	at   map[int]treeAccPlace[N]
 }
 
-// treeAccRow is a row: its node, and which one of the rows of that node it
-// is, should Children put a node in more than one place.
+// treeAccRow is a row: its node, the key of the row it is under, -1 for
+// none, for Children may put a node in more than one place, and which one
+// of them it is, should they be under the same row.
 type treeAccRow[N comparable] struct {
-	node N
-	nth  int
+	node    N
+	up, nth int
 }
 
-// treeAccPlace is where a row was in the last walk.
+// treeAccPlace is a row and where it was in the last walk.
 type treeAccPlace[N comparable] struct {
-	node N
-	row  int
+	id  treeAccRow[N]
+	row int
 }
 
 func (k *treeAccKeys[N]) walk(flat []treeRow[N]) func(i int) int {
 	old := k.keys
 	k.keys, k.at = map[treeAccRow[N]]int{}, map[int]treeAccPlace[N]{}
-	return func(i int) int {
+	done := map[int]int{} // the rows' keys
+	var walk func(i int) int
+	walk = func(i int) int {
 		if i >= len(flat) {
 			return -2 - i // the rows changed under the list
 		}
-		row := treeAccRow[N]{node: flat[i].node}
+		if key, ok := done[i]; ok {
+			return key
+		}
+		id := treeAccRow[N]{node: flat[i].node, up: -1}
+		if p := flat[i].parent; p >= 0 {
+			id.up = walk(p) // also when it is out of view
+		}
 		for {
-			if _, dup := k.keys[row]; !dup {
+			if _, dup := k.keys[id]; !dup {
 				break
 			}
-			row.nth++
+			id.nth++
 		}
-		key, ok := old[row]
+		key, ok := old[id]
 		if !ok {
 			if k.next >= math.MaxInt32 {
 				k.next = 0 // after two billion rows
@@ -1109,21 +1120,29 @@ func (k *treeAccKeys[N]) walk(flat []treeRow[N]) func(i int) int {
 			key = k.next
 			k.next++
 		}
-		k.keys[row], k.at[key] = key, treeAccPlace[N]{row.node, i}
+		k.keys[id], k.at[key], done[i] = key, treeAccPlace[N]{id, i}, key
 		return key
 	}
+	return walk
 }
 
 // row returns the row key is for, or -1.
 func (k *treeAccKeys[N]) row(flat []treeRow[N], key int) int {
-	want, ok := k.at[key]
+	was, ok := k.at[key]
 	if !ok {
 		return -1
 	}
-	if want.row < len(flat) && flat[want.row].node == want.node {
-		return want.row
+	up := -1
+	if was.id.up >= 0 {
+		if up = k.row(flat, was.id.up); up < 0 {
+			return -1
+		}
 	}
-	return slices.IndexFunc(flat, func(r treeRow[N]) bool { return r.node == want.node })
+	is := func(r treeRow[N]) bool { return r.node == was.id.node && r.parent == up }
+	if was.row < len(flat) && is(flat[was.row]) {
+		return was.row
+	}
+	return slices.IndexFunc(flat, is)
 }
 
 // Access describes the Tabs to assistive technology (Accessible).

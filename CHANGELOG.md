@@ -14,6 +14,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.5.1)
+
+### RadLib
+- sys/serial (#371): once the device behind an open port has gone, as when a USB adapter is unplugged, every method now returns an error matching `ErrPortLost`, on Windows, Linux and macOS. Before, only `Read`, `Write` and `Drain` on Windows did, and not when Windows said "Access is denied". `Read` on Linux and macOS still ends with `io.EOF`, and the system's error stays wrapped.
+
+### RadUI
+- window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
+
 ## 0.5.0 (2026-12-24)
 
 Release notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md).

@@ -405,6 +405,118 @@ var editPlaceCases = []struct{ rule, in, want string }{
 	{`<test name="family" target="scan"><string>B</string></test>` + placeTest("any", "eq", "C") + placeEdit("prepend", "X"), "A,B,C", "A,B,X,C"},
 }
 
+// orderCases are rules that depend on tests and edits running in document
+// order and on the <test>s of an <alias> (#396): want is what fontconfig
+// 2.15 makes of the families in.
+var orderCases = []struct{ rules, in, want string }{
+	// A test sees the edits before it; when it fails, they stay.
+	{match(eqB + placeEdit("assign_replace", "X") + eqB + placeEdit("append", "Y")), "B", "X"},
+	{match(placeEdit("prepend", "X") + placeTest("any", "eq", "Z") + placeEdit("prepend", "Y")), "A,B", "X,A,B"},
+	// An edit before a test has no mark yet.
+	{match(placeEdit("prepend", "X") + eqB + placeEdit("prepend", "Y")), "A,B", "X,A,Y,B"},
+	// The first test's mark stays, unless an edit dropped it.
+	{match(eqB + placeEdit("prepend", "X") + placeTest("any", "eq", "C") + placeEdit("append", "Y")), "A,B,C", "A,X,B,Y,C"},
+	{match(eqB + placeEdit("assign_replace", "X", "Q") + placeTest("any", "eq", "Q") + placeEdit("prepend", "Y")), "A,B", "X,Y,Q"},
+	// A test that cannot be evaluated leaves what is before it.
+	{match(placeEdit("prepend", "X") + `<test name="prgname"><string>nope</string></test>` + placeEdit("prepend", "Y")), "A,B", "X,A,B"},
+
+	// An alias's tests come before its family test, and mark first.
+	{aliasB(placeTest("any", "eq", "C")), "A,B", "A,B"},
+	{aliasB(placeTest("any", "eq", "C")), "A,B,C", "A,B,X,C"},
+	{aliasB(placeTest("any", "eq", "C")), "C,A,B", "X,C,A,B"},
+	// Wherever they stand in it.
+	{`<alias><family>B</family><prefer><family>X</family></prefer>` + placeTest("any", "eq", "Z") + `</alias>`, "A,B", "A,B"},
+	// An alias's family test ignores blanks; a <match>'s does not.
+	{`<alias><family>De Vu</family><prefer><family>X</family></prefer></alias>`, "A,devu", "A,X,devu"},
+	{match(placeTest("any", "eq", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,devu"},
+	// ignore-blanks counts for eq and not_eq, not for contains.
+	{match(blanksTest("eq", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,X,devu"},
+	{match(blanksTest("contains", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,devu"},
+	{match(blanksTest("contains", "devu") + placeEdit("prepend", "X")), "A,De Vu Sans", "A,De Vu Sans"},
+	{match(blanksTest("contains", "de vu") + placeEdit("prepend", "X")), "A,De Vu Sans", "A,X,De Vu Sans"},
+}
+
+func blanksTest(compare, family string) string {
+	return `<test name="family" ignore-blanks="true" compare="` + compare + `"><string>` + family + `</string></test>`
+}
+
+const eqB = `<test name="family"><string>B</string></test>`
+
+func match(body string) string { return "<match>" + body + "</match>" }
+
+// aliasB is an alias for B preferring X, with tests in it.
+func aliasB(tests string) string {
+	return `<alias><family>B</family>` + tests + `<prefer><family>X</family></prefer></alias>`
+}
+
+func TestRuleOrder(t *testing.T) {
+	for _, tc := range orderCases {
+		c := mustParse(t, tc.rules)
+		if got := sub(c, "", strings.Split(tc.in, ",")...); got != tc.want {
+			t.Errorf("%s on %s: Substitute = %s, want %s", tc.rules, tc.in, got, tc.want)
+		}
+	}
+}
+
+// What a test that cannot be evaluated leaves out is listed.
+func TestRuleOrderSkipped(t *testing.T) {
+	const prgname = `<test name="prgname"><string>x</string></test>`
+	for _, tc := range []struct {
+		rules  string
+		listed bool
+	}{
+		{match(prgname + placeEdit("prepend", "X")), true},
+		{match(placeEdit("prepend", "X") + prgname + placeEdit("prepend", "Y")), true},
+		{match(placeEdit("prepend", "X") + prgname), false}, // nothing is left out
+		{match(placeEdit("prepend", "X") + prgname + `<edit name="size"><int>1</int></edit>`), false},
+		{aliasB(prgname), true},
+		{`<alias><family>B</family>` + prgname + `</alias>`, false}, // changes nothing
+	} {
+		c := mustParse(t, tc.rules)
+		if got := len(c.Skipped()) == 1; got != tc.listed {
+			t.Errorf("%s: Skipped = %q, listed want %v", tc.rules, c.Skipped(), tc.listed)
+		}
+	}
+}
+
+// fontTestCases are font rules with target="pattern" tests (#396): want is
+// what fontconfig 2.15 makes of the face matched for in.
+var fontTestCases = []struct {
+	rules string
+	in    Pattern
+	want  Subpixel
+}{
+	// The family asked for, not the face's.
+	{fontRule(patternTest("family", "Helvetica")), Pattern{Families: []string{"Helvetica"}}, SubpixelBGR},
+	{fontRule(patternTest("family", "DejaVu Sans")), Pattern{Families: []string{"Helvetica"}}, SubpixelUnset},
+	// As the pattern rules left it.
+	{`<alias><family>Helvetica</family><prefer><family>Nimbus</family></prefer></alias>` +
+		fontRule(patternTest("family", "Nimbus")), Pattern{Families: []string{"Helvetica"}}, SubpixelBGR},
+	// Not as the font rules leave the face.
+	{`<match><edit name="antialias"><bool>false</bool></edit></match>` +
+		`<match target="font"><edit name="antialias"><bool>true</bool></edit></match>` +
+		fontRule(`<test target="pattern" name="antialias"><bool>false</bool></test>`), Pattern{Families: []string{"Helvetica"}}, SubpixelBGR},
+	{fontRule(`<test target="pattern" name="lang" compare="contains"><string>ja</string></test>`),
+		Pattern{Families: []string{"Helvetica"}, Lang: "ja"}, SubpixelBGR},
+}
+
+func patternTest(name, family string) string {
+	return `<test target="pattern" name="` + name + `"><string>` + family + `</string></test>`
+}
+
+func fontRule(tests string) string {
+	return `<match target="font">` + tests + `<edit name="rgba"><const>bgr</const></edit></match>`
+}
+
+func TestFontRulePatternTests(t *testing.T) {
+	for _, tc := range fontTestCases {
+		c := mustParse(t, tc.rules)
+		if got := c.Rendering(tc.in, "DejaVu Sans").Subpixel; got != tc.want {
+			t.Errorf("%s on %+v: rgba = %v, want %v", tc.rules, tc.in, got, tc.want)
+		}
+	}
+}
+
 func placeTest(qual, compare, family string) string {
 	return `<test name="family" qual="` + qual + `" compare="` + compare + `"><string>` + family + `</string></test>`
 }
@@ -566,9 +678,21 @@ func TestValueCap(t *testing.T) {
 	}
 	c := mustParse(t, b.String())
 	q := Pattern{Families: []string{"x"}}.pattern()
-	c.run(q, false)
+	c.run(q, nil, false)
 	if n := len(q["family"]); n > maxValues {
 		t.Errorf("%d values", n)
+	}
+}
+
+func TestEqualNoBlanks(t *testing.T) {
+	names := []string{"", " ", "a", "A ", " a b", "AB", "a c", "K x", "\u212a X", "\xff", "\ufffd", "\u00e9 \u00c9", "\u00c9\u00e9"}
+	for _, x := range names {
+		for _, y := range names {
+			want := strings.EqualFold(strings.ReplaceAll(x, " ", ""), strings.ReplaceAll(y, " ", ""))
+			if got := equalNoBlanks(x, y); got != want {
+				t.Errorf("equalNoBlanks(%q, %q) = %v, want %v", x, y, got, want)
+			}
+		}
 	}
 }
 

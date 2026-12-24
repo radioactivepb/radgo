@@ -16,6 +16,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased (0.5.2)
 
+### RadLib
+- font/fontconfig: as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face (#396).
+- font/fontconfig: `ignore-blanks` no longer counts for `contains` and `not_contains`, as in fontconfig, and an edit with very many values no longer slows every lookup (#396).
+
 ## 0.5.1 (2026-12-24)
 
 ### RadLib

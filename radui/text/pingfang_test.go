@@ -2,6 +2,7 @@ package text
 
 import (
 	"encoding/binary"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -221,24 +222,31 @@ func TestDownloadedPingFang(t *testing.T) {
 	}
 }
 
+// vertical returns font with its ascent and descent, in its own units (2048
+// to the em for DejaVu), in every table that says them.
+func vertical(t *testing.T, font []byte, ascent, descent uint16) []byte {
+	t.Helper()
+	f, err := Parse(font)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be := binary.BigEndian
+	hhea, os2 := slices.Clone(f.Sfnt().Table("hhea")), slices.Clone(f.Sfnt().Table("OS/2"))
+	be.PutUint16(hhea[4:], ascent)
+	be.PutUint16(hhea[6:], -descent)
+	be.PutUint16(os2[68:], ascent)   // sTypoAscender
+	be.PutUint16(os2[70:], -descent) // sTypoDescender
+	be.PutUint16(os2[74:], ascent)   // usWinAscent
+	be.PutUint16(os2[76:], descent)  // usWinDescent
+	return setTable(t, setTable(t, font, "hhea", hhea), "OS/2", os2)
+}
+
 // Behind other fonts it draws Chinese and Japanese text only: a symbol stays
 // with its font, and the line as tall as it was.
 func TestDownloadedPingFangSymbols(t *testing.T) {
 	const symbols, cjk = "①★℃♀㎡한", "国あ。，"
-	taller := func(font []byte) []byte {
-		f, err := Parse(font)
-		if err != nil {
-			t.Fatal(err)
-		}
-		be := binary.BigEndian
-		hhea, os2 := slices.Clone(f.Sfnt().Table("hhea")), slices.Clone(f.Sfnt().Table("OS/2"))
-		be.PutUint16(hhea[4:], 4000)
-		be.PutUint16(os2[68:], 4000) // sTypoAscender
-		be.PutUint16(os2[74:], 4000) // usWinAscent
-		return setTable(t, setTable(t, font, "hhea", hhea), "OS/2", os2)
-	}
 	// PingFang alone has the last one.
-	font := taller(cjkStandIn(t, "PingFang SC", 400, []rune(symbols+cjk+"☃")...))
+	font := vertical(t, cjkStandIn(t, "PingFang SC", 400, []rune(symbols+cjk+"☃")...), 4000, 1000)
 	root := t.TempDir()
 	asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", collection(font))
 	catalog := func() *Catalog {
@@ -258,23 +266,20 @@ func TestDownloadedPingFangSymbols(t *testing.T) {
 	with := face(c)
 	for _, r := range symbols {
 		s := string(r)
-		if a, b := without.pick(s).Family(), with.pick(s); a != b.Family() || b.cjkOnly {
+		if a, b := without.pick(s).Family(), with.pick(s); a != b.Family() || b.pingFang {
 			t.Errorf("%s: drawn with %q, before %q", s, b.Family(), a)
 		}
 		if a, b := without.Layout("a "+s, Options{}).Height, with.Layout("a "+s, Options{}).Height; a != b {
 			t.Errorf("%s: a line %v high, before %v", s, b, a)
 		}
-		if f := with.pick(s + "\uFE0E"); f.cjkOnly {
+		if f := with.pick(s + "\uFE0E"); f.pingFang {
 			t.Errorf("%s as text: drawn with PingFang", s)
 		}
 	}
 	for _, r := range cjk + "☃" {
-		if f := with.pick(string(r)); !f.cjkOnly {
+		if f := with.pick(string(r)); !f.pingFang {
 			t.Errorf("%c: drawn with %q, want PingFang", r, f.Family())
 		}
-	}
-	if a, b := without.Layout("国", Options{}).Height, with.Layout("国", Options{}).Height; a >= b {
-		t.Errorf("the stand-in is no taller: %v, %v", a, b)
 	}
 
 	// Asked for by name it draws all it has.
@@ -284,6 +289,100 @@ func TestDownloadedPingFangSymbols(t *testing.T) {
 	}
 	if f := NewFace(14, fonts...).pick("★"); f != fonts[0] {
 		t.Errorf("as the first font: ★ is drawn with %q", f.Family())
+	}
+}
+
+// Behind other fonts the downloaded PingFang leaves a line as tall as the
+// first font makes it, though its file asks for far more; as the first font
+// it keeps what its file says.
+func TestDownloadedPingFangLines(t *testing.T) {
+	const size = 14
+	const em = 2048.0 // of DejaVu
+	root := t.TempDir()
+	pf := vertical(t, cjkStandIn(t, "PingFang SC", 400, '「'), 4000, 1000)
+	asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", collection(pf))
+	c := lettersCatalog(t, lettersFamily{"Hiragino Sans GB", "们这国说时", false})
+	c.addPingFang(root)
+	speaking(t, "en-US")
+	fonts, err := c.load([]string{"DejaVu Sans"}, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latin := lettersPrimary(t)
+	fonts[0] = latin
+	face := NewFace(size, fonts...)
+	if f := face.pick("国"); !f.pingFang {
+		t.Fatalf("国 is drawn with %q", f.Family())
+	}
+
+	for _, s := range [][2]string{
+		{"a", "a 国「"},
+		{"a", "国"},
+		{"a\na\na", "a\n国\na"},
+	} {
+		a, b := face.Layout(s[0], Options{}), face.Layout(s[1], Options{})
+		if a.Height != b.Height {
+			t.Errorf("%q: %v high, %q %v", s[1], b.Height, s[0], a.Height)
+		}
+		for i := range a.Lines {
+			x, y := a.Lines[i], b.Lines[i]
+			if x.Y != y.Y || x.Ascent != y.Ascent || x.Descent != y.Descent {
+				t.Errorf("%q line %d: baseline %v, ascent %v, descent %v; want %v, %v, %v",
+					s[1], i, y.Y, y.Ascent, y.Descent, x.Y, x.Ascent, x.Descent)
+			}
+			_, top, bottom := a.Caret(a.Lines[i].Start)
+			if _, top2, bottom2 := b.Caret(b.Lines[i].Start); top2 != top || bottom2 != bottom {
+				t.Errorf("%q line %d: caret %v to %v, want %v to %v", s[1], i, top2, bottom2, top, bottom)
+			}
+		}
+	}
+
+	for _, pos := range []Position{0, Superscript, Subscript} {
+		rich := func(s string) *RichLayout {
+			return LayoutRich([]Span{
+				{Text: "a ", Style: Style{Face: face}},
+				{Text: s, Style: Style{Face: face, Position: pos}},
+			}, Options{})
+		}
+		a, b := rich("a"), rich("国")
+		if a.Height != b.Height || a.Lines[0].Y != b.Lines[0].Y {
+			t.Errorf("rich, position %d: %v high with the baseline at %v, want %v and %v",
+				pos, b.Height, b.Lines[0].Y, a.Height, a.Lines[0].Y)
+		}
+	}
+
+	// A first font with less room than the ideographs take makes way for
+	// them, and no more.
+	small, err := Parse(vertical(t, lettersFont(t, "testdata/dejavu.ttf", " a", false), 1024, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fonts[0] = small
+	ln := NewFace(size, fonts...).Layout("a国", Options{}).Lines[0]
+	if math.Abs(ln.Ascent-pingFangAscent*size) > 1e-9 || math.Abs(ln.Descent-pingFangDescent*size) > 1e-9 {
+		t.Errorf("beside a low font: ascent %v, descent %v, want %v, %v",
+			ln.Ascent, ln.Descent, pingFangAscent*size, pingFangDescent*size)
+	}
+
+	// Asked for by name, it is the first font and keeps its lines.
+	named, err := c.Family("PingFang SC", 400, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := NewFace(size, named...)
+	want := Metrics{Ascent: 4000 / em * size, Descent: 1000 / em * size}
+	if m := own.Metrics(); m.Ascent != want.Ascent || m.Descent != want.Descent {
+		t.Errorf("by name: metrics %+v, want %+v", m, want)
+	}
+	for _, s := range []string{"a", "国"} {
+		ln := own.Layout(s, Options{}).Lines[0]
+		if ln.Ascent != want.Ascent || ln.Descent != want.Descent {
+			t.Errorf("by name, %q: ascent %v, descent %v, want %v, %v", s, ln.Ascent, ln.Descent, want.Ascent, want.Descent)
+		}
+		rl := LayoutRich([]Span{{Text: s, Style: Style{Face: own}}}, Options{})
+		if ln := rl.Lines[0]; ln.Ascent != want.Ascent || ln.Descent != want.Descent {
+			t.Errorf("by name, rich %q: ascent %v, descent %v", s, ln.Ascent, ln.Descent)
+		}
 	}
 }
 

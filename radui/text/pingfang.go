@@ -20,8 +20,35 @@ import (
 // PingFang.ttc with ordinary outlines among the fonts they have
 // downloaded (#315). That one file is looked for there, and nothing else
 // of the folder, and as a fallback it draws only the characters of cjkText,
-// so that no other choice of font changes: PingFang's lines are taller, and
-// a symbol in English text is not to move the line.
+// so that no other choice of font changes.
+//
+// Nor is it to move a line: the file asks for 1.06 em above the baseline
+// and 0.34 below, far more than its ideographs take and than the other
+// fonts for them ask for, so behind other fonts it gets lineMetrics. As
+// the first font of a Face it keeps its own.
+
+// pingFangAscent and pingFangDescent are what the downloaded PingFang asks
+// of a line as a fallback, in ems: the box of its ideographs, with room for
+// those and the full-width brackets that reach past the usual 0.88 and
+// 0.12. Both are inside the line of San Francisco (0.97 and 0.21) and of
+// Helvetica Neue (0.95 and 0.21), so Chinese in their text leaves the line
+// as it is.
+const (
+	pingFangAscent  = 0.90
+	pingFangDescent = 0.20
+)
+
+// lineMetrics returns what a line of f has to hold of fo, a font that drew
+// some of it: fo's metrics, but no more than the box of its ideographs for
+// the downloaded PingFang behind another font.
+func (f *Face) lineMetrics(fo *Font) Metrics {
+	m := f.fontMetrics(fo)
+	if fo.pingFang && fo != f.Fonts[0] {
+		m.Ascent = min(m.Ascent, pingFangAscent*f.Size)
+		m.Descent = min(m.Descent, pingFangDescent*f.Size)
+	}
+	return m
+}
 
 // macAssetsDir is where macOS keeps what it downloads, "" on other
 // systems. A variable for tests.

@@ -122,14 +122,14 @@ func run(cpu bool, length, load time.Duration, out string) error {
 	return app.Err()
 }
 
+// draw goes by the screen's pixels: at a scale of 1.5 an edge in logical units
+// can end in the middle of one, and look would take that for a fault.
 func draw(c gfx.Canvas, w *window.Window) {
-	fw, fh := w.Size()
-	c.Save() // the framebuffer keeps its state
-	defer c.Restore()
-	c.Scale(w.Scale(), w.Scale()) // the canvas has the screen's pixels
+	fw, fh := w.FramebufferSize()
+	n := math.Round(line * w.Scale())
 	c.Clear(gfx.RGB(20, 40, 220))
-	c.FillRect(gfx.Rect{X: float64(fw - line), W: line, H: float64(fh)}, gfx.RGB(255, 230, 0))
-	c.FillRect(gfx.Rect{Y: float64(fh - line), W: float64(fw), H: line}, gfx.RGB(255, 230, 0))
+	c.FillRect(gfx.Rect{X: float64(fw) - n, W: n, H: float64(fh)}, gfx.RGB(255, 230, 0))
+	c.FillRect(gfx.Rect{Y: float64(fh) - n, W: float64(fw), H: n}, gfx.RGB(255, 230, 0))
 }
 
 // look is one look at the screen.

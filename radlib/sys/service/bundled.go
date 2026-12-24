@@ -6,19 +6,7 @@ import (
 	"strconv"
 )
 
-// A bundled service is a macOS launch agent or daemon whose plist is part
-// of the app bundle, registered through SMAppService (macOS 13 and later).
-// The plist is written when the app is built, as
-// Contents/Library/LaunchAgents/<name>.plist (User scope) or
-// Contents/Library/LaunchDaemons/<name>.plist (System scope), with <name>
-// as its Label and a BundleProgram relative to the bundle. Nothing is
-// written at run time, the user sees the service under the app's name in
-// Login Items, and it goes away with the app. The app must be signed, and
-// for a daemon notarized.
-//
-// Install and the other functions that take a service name do not see
-// bundled services. Sockets in a bundled plist are not passed on by
-// InheritedSockets.
+// Bundled services are described in the package documentation.
 
 // BundleStatus is what macOS says about a bundled service.
 //

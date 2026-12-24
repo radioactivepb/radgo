@@ -47,11 +47,11 @@ A service can read its settings again without a restart. Set RunOptions.OnReload
 
 - systemd sends SIGHUP and, with Config.Notify, waits until OnReload has returned (Type=notify\-reload, systemd 253 and later; with an earlier one, or without Notify, an ExecReload line that sends the signal).
 - launchd has no such command: Reload sends SIGHUP with "launchctl kill".
-- Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does.
+- Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does. A User service there gets an event instead.
 
 The package never asks for rights it does not have. It never prompts, never runs pkexec, sudo or UAC, and never asks polkit for interactive authorization. A call that needs root or an administrator returns ErrNeedsElevation. Getting the rights is the job of a separate helper process (see sys/elevate when it exists); that helper should build the Config from constants in the program, not from data it was sent.
 
-It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key). Any other definition with the same name makes Install return ErrExists.
+It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key, the Source of a Windows task). Any other definition with the same name makes Install return ErrExists.
 
 ### System scope safety rules
 
@@ -77,21 +77,23 @@ Windows uses the Service Control Manager for System scope and the Task Scheduler
 A Windows User service is a task named \<Name\>\-\<the user's SID\> that starts at the user's logon (StartAuto) with the user's own rights, and needs no administrator. It is not a service to the SCM, and a task can do less:
 
 - It is not restarted when it fails or ends; RestartAlways is refused.
-- Config.Env and Config.Listen are refused.
+- Config.Env and Config.Listen are refused, and so is "\$(" in Exec, Args and WorkingDir, which the Task Scheduler would expand.
 - Build the program with "\-ldflags \-H=windowsgui", or a console window shows while it runs.
 - Stop and Reload reach a program that calls Run, through two named events, from the logon session it runs in. From another session (ssh, another desktop) Stop ends the process without notice and Reload returns ErrNoReload.
 - Query gives no PID.
 - No event log source is registered for it, so Event Viewer puts a note of its own before what NewLogHandler writes.
 
+Other systems return ErrUnsupported from Install and friends; Run and NewLogHandler still work there, as a plain program.
+
 ### Bundled services \\(macOS\\)
 
-An app that is signed can instead ship the plist inside its bundle and register it with RegisterBundled (SMAppService, macOS 13 and later). Nothing is written at run time, and macOS names the app in Login Items. Start, Stop, Query and Uninstall do not see such a service: UnregisterBundled removes it, and QueryBundled says whether the user still has to allow it.
+An app that is signed can instead ship the plist inside its bundle and register it with RegisterBundled (SMAppService, macOS 13 and later). The plist is written when the app is built, as Contents/Library/LaunchAgents/\<name\>.plist for User scope or Contents/Library/LaunchDaemons/\<name\>.plist for System scope, with \<name\> as its Label and the program as BundleProgram, a path relative to the bundle. An app with a daemon must be notarized too.
 
-Other systems return ErrUnsupported from Install and friends; Run and NewLogHandler still work there, as a plain program.
+Nothing is written at run time, macOS names the app in Login Items, and the service goes away with the app. InheritedSockets does not return the sockets of a bundled plist. Start, Stop, Query and Uninstall do not see such a service: UnregisterBundled removes it, and QueryBundled says whether the user still has to allow it.
 
 ### Status
 
-Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. Sockets on macOS, Windows User services and bundled services are new in 0.6; a bundled service has not been registered from a signed app yet.
+Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. Sockets on macOS, Windows User services and bundled services are new in 0.6. The test of Windows User services is not among those GitHub runs, and a bundled service has not been registered from a signed app yet.
 
 <details><summary>Example (Install)</summary>
 <p>

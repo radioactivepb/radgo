@@ -27,9 +27,11 @@ var (
 	procWaitForMultipleObjects = kernel32.Proc("WaitForMultipleObjects")
 )
 
-// The events through which Stop and Reload reach Run. Local names are
-// per logon session, so another user cannot create or signal them; a call
-// from another session of the same user does not reach them either.
+// The events through which Stop and Reload reach Run. Local names are per
+// logon session, and an event made without a security descriptor opens
+// only to its user, the system and (from an elevated program)
+// administrators: other users cannot signal it. A call from another
+// session of the same user does not reach it either.
 func stopEventName(key string) string   { return `Local\radgo-service-stop-` + key }
 func reloadEventName(key string) string { return `Local\radgo-service-reload-` + key }
 
@@ -147,12 +149,17 @@ func startTask(ctx context.Context, name string) error {
 		if err != nil || state == taskStateRunning {
 			return err
 		}
+		before, err := taskLong(task, taskGetLastResult)
+		if err != nil {
+			return err
+		}
 		if err := runTask(task); err != nil {
 			return err
 		}
 		// The scheduler starts the program after Run has returned. Wait a
 		// little for it to run, or to say why it could not.
-		for i := 0; i < 20; i++ {
+		const startPolls = 20
+		for i := 0; i < startPolls; i++ {
 			if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 				return err
 			}
@@ -164,8 +171,10 @@ func startTask(ctx context.Context, name string) error {
 			if err != nil {
 				return err
 			}
-			if i >= 5 && state == taskStateReady && result < 0 { // an HRESULT failure
-				return fmt.Errorf("service: %s could not start: %#x", name, uint32(result))
+			// An HRESULT or a crash. The same result as before can still be
+			// the last run's, so it counts only at the end.
+			if state == taskStateReady && result < 0 && (result != before || i == startPolls-1) {
+				return fmt.Errorf("service: %s did not start, or failed at once: %#x", name, uint32(result))
 			}
 		}
 		return nil // a program that ends at once still started
@@ -253,8 +262,12 @@ func reloadTask(ctx context.Context, name string) error {
 				return nil
 			}
 			// Run makes the stop event after the reload event, so with
-			// the first present the second will not come.
+			// the first present the second will not come. Both may have
+			// been made since the try above: try once more.
 			if eventExists(stopEventName(d.key)) || i == 50 {
+				if signalEvent(reloadEventName(d.key)) {
+					return nil
+				}
 				return ErrNoReload
 			}
 			if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
@@ -349,7 +362,9 @@ func watchTaskEvents(reload bool) (stop, reloads <-chan struct{}, done func()) {
 		return h != 0
 	}
 	// The order in handles: quit, reload (if any), stop. The reload event
-	// is made before the stop event: see reloadTask.
+	// is made before the stop event: see reloadTask. They stay open until
+	// done, so that a second Stop does not take the program, still
+	// stopping, for one that cannot be asked and end it.
 	ok := create("", 1)
 	if ok && reload {
 		ok = create(reloadEventName(key), 0)
@@ -369,21 +384,24 @@ func watchTaskEvents(reload bool) (stop, reloads <-chan struct{}, done func()) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		defer closeAll()
-		n := len(handles)
+		n := uintptr(len(handles))
 		for {
 			const infinite = 0xffffffff
-			r, _, _ := procWaitForMultipleObjects.Call(uintptr(n), uintptr(unsafe.Pointer(&handles[0])), 0, infinite)
+			r, _, _ := procWaitForMultipleObjects.Call(n, uintptr(unsafe.Pointer(&handles[0])), 0, infinite)
 			switch {
-			case r == uintptr(n-1): // stop, the last
-				stopc <- struct{}{}
-				n-- // it stays set: wait for the others only
-			case r == 1 && reload:
+			case r == 0: // quit
+				return
+			case r == n-1: // stop, the last
+				stopc <- struct{}{} // the only send, into a buffer of one
+				// It stays set, and nothing counts after it but quit.
+				procWaitForMultipleObjects.Call(1, uintptr(unsafe.Pointer(&handles[0])), 0, infinite)
+				return
+			case r == 1:
 				select {
 				case reloadc <- struct{}{}:
 				default:
 				}
-			default: // quit, or the wait failed
+			default: // the wait failed
 				return
 			}
 		}
@@ -392,5 +410,6 @@ func watchTaskEvents(reload bool) (stop, reloads <-chan struct{}, done func()) {
 	return stopc, reloadc, func() {
 		procSetEvent.Call(quit)
 		<-ended
+		closeAll()
 	}
 }

@@ -26,6 +26,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/markdown (#325): `RenderMarkdown` no longer writes some documents as other ones: raw HTML going over a line break whose next line would start a block, a setext heading over more than one line ending in `|`, a code block info string that starts or ends with a no-break space, form feed or line separator, a table header such as `| - |` under a paragraph, a block after a nested quote in a tight list, an e-mail autolink such as `<!--@b>` at the start of a line, blocks of a tight list item that a dropped footnote definition had kept apart, and links and emphasis that were written as raw HTML or lost. `Parse` is unchanged. With `Footnotes` on, some tight list items get an unreferenced `[^_1]: ___` line that keeps their blocks apart.
 - doc/docx, doc/odf (#437): a picture's content type from a flat ODF file is kept, and one that is not a content type is written as application/octet-stream in Markdown, where it could break out of the data: URL.
 - doc/docx (#438): headers and footers fit the width of their own section. One shared by sections of different widths is sized for the first.
+- doc/odf: a spreadsheet or text with very many styles is read as fast as others: each style is parsed once.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

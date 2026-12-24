@@ -94,6 +94,7 @@ true 1401 true
   - [func (f \*Font) NumGlyphs() int](<#Font.NumGlyphs>)
   - [func (f \*Font) Style() Style](<#Font.Style>)
   - [func (f \*Font) Subset(glyphs []GlyphID) ([]byte, error)](<#Font.Subset>)
+  - [func (f \*Font) SubsetInstance(order []GlyphID) ([]byte, error)](<#Font.SubsetInstance>)
   - [func (f \*Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error)](<#Font.SubsetRenumbered>)
   - [func (f \*Font) Table(t string) []byte](<#Font.Table>)
   - [func (f \*Font) UnitsPerEm() int](<#Font.UnitsPerEm>)
@@ -536,6 +537,19 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error)
 Subset returns a font file holding only what is needed to draw the given glyphs, for embedding in documents such as PDF. Glyph IDs do not change: the other glyphs are kept as empty outlines, so text encoded with the original glyph IDs still works. Glyph 0 (.notdef), the components of composite glyphs and the base and accent glyphs of CFF seac glyphs are always kept. A CFF2 font cannot be subset yet: Subset and SubsetRenumbered return an error wrapping ErrUnsupported.
 
 The result keeps the tables that rendering needs (outlines, metrics and hinting programs, plus OS/2, post and name) and drops character maps, layout features, kerning and variations; a variable font becomes its default instance, also when f is another instance (see Instance).
+
+<a name="Font.SubsetInstance"></a>
+### func (\*Font) SubsetInstance
+
+```go
+func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error)
+```
+
+SubsetInstance is SubsetRenumbered for the instance f of a variable font (see Instance): the result is a static TrueType font whose glyph i draws order[i] as f does, with f's advance. Composite glyphs are written as plain outlines, so no glyphs are appended, and the hinting programs are left out. A glyph that cannot be read draws nothing. The result has no name table (San Francisco's has 50 kB), and OS/2 and hhea stay the default instance's.
+
+It returns an error wrapping ErrUnsupported for a font without TrueType outlines.
+
+Experimental: new in 0.5.
 
 <a name="Font.SubsetRenumbered"></a>
 ### func (\*Font) SubsetRenumbered

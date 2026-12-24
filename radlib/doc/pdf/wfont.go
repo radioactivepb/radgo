@@ -92,19 +92,16 @@ func (w *Writer) LoadFont(data []byte) (*Font, error) {
 }
 
 // AddFont is LoadFont for a font already parsed, such as one found with
-// font/sysfont or shared with a font/shape.Font. A variable font's
-// instance other than the default one (see sfnt.Font.Instance) cannot be
-// embedded yet, because sfnt's subsets hold the default instance's
-// outlines: the error wraps errors.ErrUnsupported.
+// font/sysfont or shared with a font/shape.Font. An instance of a variable
+// TrueType font (see sfnt.Font.Instance) is embedded as a font of its own
+// with the instance's outlines and widths; an instance of a font with CFF
+// outlines cannot be, and the error wraps errors.ErrUnsupported.
 func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
 	if !sf.HasOutlines() {
 		return nil, errors.New("pdf: font has no outlines")
 	}
-	if sf.NormalizedCoords() != nil {
-		// Subset writes the default instance; its widths and outlines
-		// would not match the instance's. Callers such as radui's
-		// pdfcanvas then draw the glyphs as paths.
-		return nil, fmt.Errorf("pdf: embedding an instance of a variable font: %w", errors.ErrUnsupported)
+	if sf.NormalizedCoords() != nil && !sf.HasTable("glyf") {
+		return nil, fmt.Errorf("pdf: embedding an instance of a CFF font: %w", errors.ErrUnsupported)
 	}
 	if sf.HasTable("CFF2") && !sf.HasTable("CFF ") {
 		// font/sfnt cannot subset CFF2 (variable) outlines; callers
@@ -468,11 +465,19 @@ func (f *Font) write(w *Writer) error {
 		codes[i] = uint16(i)
 	}
 	glyphOf := func(code uint16) sfnt.GlyphID { return f.order[code] }
-	sub, _, err := f.sf.SubsetRenumbered(f.order)
+	var sub []byte
+	var err error
+	id := fmt.Sprint(f.psName, f.order)
+	if nc := f.sf.NormalizedCoords(); nc != nil {
+		sub, err = f.sf.SubsetInstance(f.order)
+		id += fmt.Sprint(nc) // two instances need two names
+	} else {
+		sub, _, err = f.sf.SubsetRenumbered(f.order)
+	}
 	if err != nil {
 		return fmt.Errorf("pdf: subsetting font %s: %w", f.psName, err)
 	}
-	h := md5.Sum([]byte(fmt.Sprint(f.psName, f.order)))
+	h := md5.Sum([]byte(id))
 	var tag [6]byte
 	for i := range tag {
 		tag[i] = 'A' + h[i]%26

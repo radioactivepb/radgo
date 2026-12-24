@@ -42,8 +42,14 @@ type CompletionItem struct {
 	// signature.
 	Detail string
 	// Text, if set, is inserted in place of Label. It is inserted as it
-	// is: snippet placeholders are not expanded.
+	// is: snippet placeholders are not expanded (see Snippet).
 	Text string
+	// Snippet, if set, is inserted in place of Text and Label, with its
+	// tab stops, as InsertSnippet does: a language server's snippet,
+	// parsed.
+	//
+	// Experimental: may change in any release.
+	Snippet *Snippet
 	// Filter, if set, is matched against the typed word in place of
 	// Label.
 	Filter string
@@ -71,6 +77,7 @@ type codeComp struct {
 	list         *List
 	layer        *Layer
 	m            *fuzzy.Matcher
+	choice       bool // the items are a snippet stop's choices
 }
 
 // codeWordRune reports whether r is part of a word for completion.
@@ -178,6 +185,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 		cp = c.newCompletions()
 	}
 	cp.items, cp.word, cp.query, cp.hits = items, c.wordStart(offset), "", nil
+	cp.choice = false
 	cp.starts, cp.ends = make([]int, len(items)), make([]int, len(items))
 	for i, it := range items {
 		cp.starts[i] = -1
@@ -325,6 +333,12 @@ func (c *CodeEditor) checkCompletions() {
 	if cp == nil {
 		return
 	}
+	if cp.choice {
+		if !c.choiceStands() {
+			c.CloseCompletions()
+		}
+		return
+	}
 	p := c.caret.Offset()
 	if c.hasSelection() || c.readOnly || p < cp.word || p-cp.word > codeWordReach ||
 		c.buf.LineOf(p) != c.buf.LineOf(cp.word) || !codeAllWord(c.slice(cp.word, p)) {
@@ -367,7 +381,10 @@ func (c *CodeEditor) typedForCompletion(s string) {
 // match.
 func (c *CodeEditor) refilterCompletions(force bool) bool {
 	cp := c.comp
-	q := c.slice(cp.word, c.caret.Offset())
+	q := ""
+	if !cp.choice { // choices are all offered
+		q = c.slice(cp.word, c.caret.Offset())
+	}
 	if !force && q == cp.query && cp.hits != nil {
 		return true
 	}
@@ -491,6 +508,10 @@ func (c *CodeEditor) acceptCompletion(i int) {
 	}
 	k := cp.hits[i]
 	it := cp.items[k]
+	if cp.choice {
+		c.acceptChoice(it.Label)
+		return
+	}
 	p := c.caret.Offset()
 	a, b := cp.word, p
 	if s := cp.starts[k]; s >= 0 {
@@ -504,13 +525,18 @@ func (c *CodeEditor) acceptCompletion(i int) {
 	if c.readOnly {
 		return
 	}
-	c.buf.Seal()
-	if a == b && s == "" {
-		return
+	if it.Snippet != nil {
+		c.InsertSnippet(a, b, *it.Snippet)
+	} else {
+		c.buf.Seal()
+		if a == b && s == "" {
+			return
+		}
+		a, s = c.snippetTrim(a, b, c.lineBreaks(s))
+		c.replace(a, b, s)
+		c.buf.Seal()
+		c.sync(true)
 	}
-	c.replace(a, b, c.lineBreaks(s))
-	c.buf.Seal()
-	c.sync(true)
 	if c.OnCompleted != nil {
 		c.OnCompleted(it)
 	}

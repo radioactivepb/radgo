@@ -83,7 +83,8 @@ type LazyStyler interface {
 // both follow edits and show their tips when the pointer rests on
 // them. SetTokens colours names by their meaning, over the styler's
 // colours. OnComplete and ShowCompletions show a completion list, which
-// can be filled later by an asynchronous server. The bracket next to the
+// can be filled later by an asynchronous server. A completion can be a
+// snippet with tab stops to fill in (InsertSnippet). The bracket next to the
 // caret and its match are boxed (MatchingBracket), and GoToLine and
 // ShowGoToLine move to a line. Offsets convert to a language server's
 // UTF-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
@@ -283,6 +284,8 @@ type CodeEditor struct {
 	comp     *codeComp
 	compAsk  codeAsk // where Complete last asked (ShowCompletions)
 
+	snip *codeSnippet // snippet mode (codesnippet.go), nil when off
+
 	// The info boxes of ShowInfo, and the pointer's rest (OnRest)
 	// (codeinfo.go).
 	infos      []*codeInfo
@@ -354,6 +357,7 @@ func (c *CodeEditor) Text() string { return c.slice(0, c.buf.Len()) }
 // top and clears the undo history. OnChange is called.
 func (c *CodeEditor) SetText(s string) {
 	c.preedit, c.held = "", ""
+	c.snip = nil
 	c.maxCols = 0 // flush measures the new text
 	c.CloseCompletions()
 	c.compAsk.reset = true // an answer to an earlier ask is for other text
@@ -428,7 +432,13 @@ func (c *CodeEditor) SelectAll() {
 }
 
 // SetReadOnly stops edits but allows selecting and copying.
-func (c *CodeEditor) SetReadOnly(ro bool) { c.readOnly = ro; c.Invalidate() }
+func (c *CodeEditor) SetReadOnly(ro bool) {
+	c.readOnly = ro
+	if ro {
+		c.EndSnippet()
+	}
+	c.Invalidate()
+}
 
 // ReadOnly reports whether edits are stopped (see SetReadOnly).
 func (c *CodeEditor) ReadOnly() bool { return c.readOnly }
@@ -450,6 +460,7 @@ func (c *CodeEditor) undo(redo bool) {
 	if c.readOnly {
 		return
 	}
+	defer c.snippetHistory()()
 	var ch []buffer.Change
 	if redo {
 		ch = c.buf.Redo()
@@ -717,6 +728,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
 	c.adjustMarks(ch)
 	c.adjustCompletions(ch)
+	c.adjustSnippet(ch)
 	if c.dragUnit > 1 {
 		// The offsets of the double- or triple-clicked word (dragWord)
 		// are of the old text, and may now be inside a character. A drag
@@ -858,6 +870,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	if c.readOnly || (a == b && s == "") {
 		return
 	}
+	done := c.snippetEdit(a, b)
 	// Insert and Delete let the buffer merge a run of typing or
 	// deleting into one undo step (MergeTyping); a replacement is a step
 	// of its own.
@@ -878,6 +891,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	}
 	c.caret.Set(a + len(s))
 	c.anchor.Set(a + len(s))
+	done() // a snippet's mirrors
 	c.edited()
 }
 
@@ -969,6 +983,9 @@ func (c *CodeEditor) enter() {
 	}
 	c.buf.Seal()
 	c.replace(a, b, s)
+	if c.snip != nil {
+		a = c.caret.Offset() - len(s) // mirrors before it have grown too
+	}
 	c.caret.Set(a + caretAt)
 	c.anchor.Set(a + caretAt)
 	c.buf.Seal()
@@ -1266,6 +1283,7 @@ func (c *CodeEditor) scrollRange() {
 }
 
 func (c *CodeEditor) selMoved() {
+	c.checkSnippet()
 	if c.OnSelect == nil {
 		return
 	}
@@ -1629,6 +1647,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
 			}
 		}
+		c.paintSnippet(p, row, ln, ox, y)
 		if bok {
 			for _, b := range [2]int{bo, bc} {
 				if c.buf.LineOf(b) == ln {
@@ -1806,7 +1825,7 @@ func (c *CodeEditor) event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if c.completionKey(e) {
+		if c.completionKey(e) || c.snippetKey(e) {
 			return true
 		}
 		if c.key(e) {

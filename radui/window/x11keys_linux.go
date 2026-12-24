@@ -162,6 +162,17 @@ func (k *x11Keymap) base(kc uint8, state uint16) uint32 {
 	return a
 }
 
+// key is the Key of a keycode under state (see linuxKey).
+func (k *x11Keymap) key(kc uint8, state uint16) Key {
+	return linuxKey(uint32(max(kc, 8))-8, func(code uint32, group int) uint32 {
+		s := state
+		if group >= 0 {
+			s = uint16(group) << 13
+		}
+		return k.base(uint8(code+8), s)
+	})
+}
+
 // lookup is the keysym a key types under state.
 func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
 	a, b := k.levels(kc, state)

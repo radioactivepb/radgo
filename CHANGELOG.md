@@ -53,6 +53,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu (#344): with the graphics card a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter.
 - window (macOS, #376): a key that types no character after a dead key no longer puts a control character into `IMEEvent.Commit`. Option+E and Backspace takes the accent back; Return, Escape and the like commit the accent and arrive as a `KeyEvent`, which they did not before. So does a key that the input method hands back when it ends a composition.
 - widget (#387): Space checks a Tree's row and Down opens the menu of a MenuButton or SplitButton also while Num Lock or Caps Lock is on.
+- window (Wayland, #415): AltGr types its characters on the second of two layouts too, such as @ and the euro sign on the German one of us,de. Caps Lock leaves Georgian letters as they are.
 
 ## 0.5.0 (2026-12-24)
 

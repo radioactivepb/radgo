@@ -19,7 +19,7 @@ func TestGoldenLibxkbcommon(t *testing.T) {
 		"Mod5": ModMod5, "Shift+Mod5": ModShift | ModMod5, "Control": ModControl,
 		"Mod2": ModMod2, "Shift+Mod2": ModShift | ModMod2, "Control+Mod1": ModControl | ModMod1,
 	}
-	for _, name := range []string{"us", "de", "us_ru", "fr"} {
+	for _, name := range []string{"us", "de", "us_ru", "fr", "us_de"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile("testdata/golden/" + name + ".xkb")
 			if err != nil {

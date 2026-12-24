@@ -124,6 +124,7 @@ func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, l
 		b.cancel()
 		return nil, err
 	}
+	shareServer(c, nil) // the program's own client: its folders are not known
 	b.hook()
 	return b, nil
 }
@@ -158,6 +159,7 @@ func (b *Binding) open(c *lsp.Client) error {
 
 // hook sets the editor's hooks, keeping the old ones for Detach.
 func (b *Binding) hook() {
+	shareEditor(b)
 	ed := b.ed
 	ed.OnComplete = b.complete
 	ed.OnCompleted = b.completed
@@ -190,6 +192,7 @@ func (b *Binding) Detach() {
 		return
 	}
 	b.closed = true
+	unshareEditor(b)
 	b.cancel()
 	b.semClose()
 	if b.doc != nil {

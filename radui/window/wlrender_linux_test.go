@@ -1261,6 +1261,32 @@ func TestRenderFramebufferAfterCanvas(t *testing.T) {
 	}
 }
 
+// The Renderer's first frame is lost, after frames of the CPU renderer. The
+// buffers that those left lack it, so none may claim an age: an app that
+// redraws by the age would show a frame without what the lost one drew.
+func TestRenderLostFrameAge(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{serverDeco: true}, Options{})
+	f.r.opening = true
+	for range 3 {
+		if f.w.BeginFrame() != nil {
+			t.Fatal("a canvas while the card is being opened")
+		}
+		f.cpu()
+	}
+	f.r.opening, f.r.endErr = false, errors.New("the card is lost")
+	f.frame()
+	if f.w.BeginFrame() != nil {
+		t.Fatalf("a canvas after the loss; %+v", f.w.RendererInfo())
+	}
+	f.w.Framebuffer()
+	if age := f.w.FramebufferAge(); age != 0 {
+		t.Errorf("FramebufferAge %d after a lost frame, want 0", age)
+	}
+	if f.w.PreviousFrame() != nil {
+		t.Error("PreviousFrame after a lost frame is older than the frame presented last")
+	}
+}
+
 // A framebuffer that was asked for and never presented must not come back
 // after frames of the Renderer, whose buffers are freed.
 func TestRenderFramebufferHeld(t *testing.T) {

@@ -550,9 +550,7 @@ func (a *Adapter) handle(c darwin.Call) bool {
 		}
 		return true
 	case darwin.Sel(revealSel):
-		if n != nil && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: ScrollIntoView})
-		}
+		a.ask(ref.win, n, Request{Kind: ScrollIntoView})
 		return true
 	case darwin.Sel(discloseSel):
 		if act, ok := discloseAction(n, c.Ints[2]); ok {

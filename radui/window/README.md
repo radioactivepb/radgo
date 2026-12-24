@@ -45,6 +45,8 @@ Hide takes a window off the screen without closing it (an app that closes to the
 
 RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
 
+A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: checked on Wayland against a fake compositor and on X11 against a fake server, and untested on Windows and macOS.
+
 ### Owned and modal windows
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
@@ -255,6 +257,8 @@ func main() {
 - [type StateEvent](<#StateEvent>)
   - [func (e StateEvent) Target() \*Window](<#StateEvent.Target>)
 - [type Subpixel](<#Subpixel>)
+- [type SuspendEvent](<#SuspendEvent>)
+  - [func (e SuspendEvent) Target() \*Window](<#SuspendEvent.Target>)
 - [type TextEvent](<#TextEvent>)
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
@@ -327,6 +331,7 @@ func main() {
   - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
   - [func (w \*Window) State() WindowState](<#Window.State>)
   - [func (w \*Window) Subpixel() Subpixel](<#Window.Subpixel>)
+  - [func (w \*Window) Suspended() bool](<#Window.Suspended>)
   - [func (w \*Window) SystemButtons() gfx.Rect](<#Window.SystemButtons>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
@@ -2516,6 +2521,42 @@ const (
 )
 ```
 
+<a name="SuspendEvent"></a>
+## type SuspendEvent
+
+SuspendEvent reports that nothing of a top\-level window can be seen any more (Suspended true), or that it can be again: it is minimized, wholly covered, on another workspace, or the screen is locked or off, as far as the window system tells. An app can stop animations, blinking and polling that only serve to be seen, and must start them again at the event with Suspended false. It may still draw.
+
+It is a hint. A window can be out of sight without an event, where the platform does not say:
+
+- Wayland: what the compositor marks suspended (xdg\_toplevel, version 6); which of the cases that covers, and how soon, is the compositor's choice, and older compositors report nothing.
+- X11: \_NET\_WM\_STATE\_HIDDEN only, which the window manager sets for a minimized window and, some of them, for a shaded one. Covered windows, other workspaces and a locked screen are not reported.
+- Windows: minimized windows, and owned windows while their owner is minimized. Covered windows, other virtual desktops and a locked screen are not reported.
+- macOS: the window's occlusion state, which covers all of the cases, once the window has been on screen; minimized also before that.
+
+There is one event per change. A window that can be seen when it opens gets none, and neither does Close. Popups get none: they go with their top\-level window. Hide is the app's own doing and is not reported (see Visible), but a suspended window stops being suspended when it is hidden, with an event, so that nothing stays stopped after Show; if it is shown where it still cannot be seen, another event may follow.
+
+A SuspendEvent also reaches a window that a modal window holds back.
+
+Experimental: new in 0.6.
+
+```go
+type SuspendEvent struct {
+    // Window is the window the event concerns; Suspended says whether
+    // nothing of it can be seen now.
+    Window    *Window
+    Suspended bool
+}
+```
+
+<a name="SuspendEvent.Target"></a>
+### func (SuspendEvent) Target
+
+```go
+func (e SuspendEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
 <a name="TextEvent"></a>
 ## type TextEvent
 
@@ -3593,6 +3634,17 @@ On Wayland it follows what the compositor says of the outputs the window's surfa
 On X11 it is always SubpixelUnknown. On Windows it is the order set for ClearType, swapped on a screen turned by 180 degrees, and SubpixelNone where ClearType is off or the screen stands on its side. On macOS it is always SubpixelNone. It is SubpixelUnknown for a closed window and where there is no backend.
 
 Experimental: new in 0.4.
+
+<a name="Window.Suspended"></a>
+### func (\*Window) Suspended
+
+```go
+func (w *Window) Suspended() bool
+```
+
+Suspended reports whether nothing of the window can be seen now, as far as the window system tells; SuspendEvent says what that covers on each platform. It is false where the platform does not say, for a hidden or closed window, and for a new one until the window system says otherwise. For a popup it is that of its Toplevel.
+
+Experimental: new in 0.6.
 
 <a name="Window.SystemButtons"></a>
 ### func (\*Window) SystemButtons

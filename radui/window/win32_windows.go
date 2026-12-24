@@ -386,6 +386,7 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+	ownerDown  bool // hidden by Windows while its owner is minimized
 
 	// Input methods (ime_windows.go), UI thread only.
 	ime   imeGate        // whether the input method is attached
@@ -490,6 +491,7 @@ func (ww *winWindow) syncState() {
 		Fullscreen: ww.fullscreen,
 		Minimized:  win32.IsIconic(ww.hwnd),
 	})
+	ww.w.setSuspended(win32.IsIconic(ww.hwnd) || ww.ownerDown)
 }
 
 // pos converts client pixels to logical coordinates.
@@ -545,6 +547,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.sync()
 		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
+	case wmShowWindow:
+		if down := winOwnerDown(ww.ownerDown, lp); down != ww.ownerDown {
+			ww.ownerDown = down
+			w.setSuspended(down || win32.IsIconic(h))
+		}
+		return 0, false // DefWindowProc hides or shows it
 	case win32.WM_ENTERSIZEMOVE:
 		if !ww.sizeMove {
 			ww.sizeMove = true

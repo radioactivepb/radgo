@@ -260,6 +260,11 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
 
+A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
+can be seen (minimized, covered, on another workspace, screen locked),
+so that an app can stop blinking and animating; on X11 and Windows that
+is little more than minimized. It is experimental.
+
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
 `root.OnClose = func() bool { root.Window().Hide(); return false }`.

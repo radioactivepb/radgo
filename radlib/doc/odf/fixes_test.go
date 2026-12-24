@@ -182,40 +182,60 @@ func TestCellBorderSides(t *testing.T) {
 	}
 }
 
-// A flat file a reader would refuse by default is not written.
+// A flat file over a reader's limit is written, being a good file, and the
+// reader says which limit to raise. Only the pictures written are limited.
 func TestWriteFlatTooLarge(t *testing.T) {
-	if got := maxPartSize(&Options{}); got != int64(maxFlat) {
-		t.Fatalf("readers take %d bytes, flat files may have %d", got, maxFlat)
-	}
-	defer func(n int) { maxFlat = n }(maxFlat)
-	maxFlat = 64 << 10
 	pic := &docx.Image{Data: make([]byte, 10<<10), ContentType: "image/png", Width: 10, Height: 10}
-	doc := func(pictures int, text string) *docx.Document {
+	doc := func(pictures int) *docx.Document {
 		d := &docx.Document{}
 		for range pictures {
 			d.Add(&docx.Paragraph{Runs: []docx.Run{{Image: pic}}})
 		}
-		d.Add(para(text))
 		return d
 	}
 	var b bytes.Buffer
-	if err := WriteFlatText(&b, doc(2, "x")); err != nil || b.Len() > maxFlat {
-		t.Fatalf("%d bytes: %v", b.Len(), err)
+	if err := WriteFlatText(&b, doc(5)); err != nil {
+		t.Fatal(err)
 	}
-	for name, d := range map[string]*docx.Document{
-		"pictures": doc(5, "x"),
-		"text":     doc(2, strings.Repeat("y", 50<<10)),
-	} {
-		b.Reset()
-		if err := WriteFlatText(&b, d); !errors.Is(err, ErrTooLarge) || b.Len() != 0 {
-			t.Errorf("%s: %d bytes, %v", name, b.Len(), err)
+	data := bytes.NewReader(b.Bytes())
+	_, err := ReadText(data, data.Size(), &Options{MaxPartSize: 64 << 10})
+	if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) ||
+		!strings.Contains(err.Error(), "MaxPartSize (65536)") || strings.Contains(err.Error(), "not a valid") {
+		t.Errorf("reading past the limit: %v", err)
+	}
+	if _, err := ReadText(data, data.Size(), &Options{MaxPartSize: data.Size()}); err != nil {
+		t.Errorf("reading with a larger limit: %v", err)
+	}
+	defer func(n int) { maxInline = n }(maxInline)
+	maxInline = 40 << 10
+	b.Reset()
+	if err := WriteFlatText(&b, doc(5)); !errors.Is(err, ErrTooLarge) || b.Len() != 0 {
+		t.Errorf("pictures: %d bytes, %v", b.Len(), err)
+	}
+	if err := WriteFlatText(io.Discard, doc(4)); err != nil {
+		t.Errorf("pictures at the limit: %v", err)
+	}
+	// The zip form holds the picture once.
+	writeODT(t, doc(5))
+}
+
+// LibreOffice states a type of its own for BMP in flat files; docx would
+// take it for PNG.
+func TestReadFlatBMPType(t *testing.T) {
+	d := &docx.Document{}
+	d.Add(&docx.Paragraph{Runs: []docx.Run{{Image: &docx.Image{Data: []byte("BM0000"), ContentType: "image/x-MS-bmp", Width: 10, Height: 10}}}})
+	var b bytes.Buffer
+	if err := WriteFlatText(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, opt := range []*Options{nil, {NoImages: true}} {
+		got, err := ReadText(bytes.NewReader(b.Bytes()), int64(b.Len()), opt)
+		if err != nil {
+			t.Fatal(err)
 		}
-		// The zip form takes it.
-		writeODT(t, d)
-	}
-	s := &Spreadsheet{Sheets: []*Sheet{{Name: "S", Rows: [][]Cell{{{Type: "string", Value: strings.Repeat("y", 70<<10)}}}}}}
-	if err := s.WriteFlat(io.Discard); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("sheet: %v", err)
+		if ct := got.Blocks[0].(*docx.Paragraph).Runs[0].Image.ContentType; ct != "image/bmp" {
+			t.Errorf("%+v: type %q", opt, ct)
+		}
 	}
 }
 

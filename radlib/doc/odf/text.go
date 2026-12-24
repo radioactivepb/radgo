@@ -384,7 +384,7 @@ func (t *textReader) frame(f *node, rp runProps, link string, extra *[]docx.Bloc
 			if !t.p.opt.NoImages {
 				img.Data, img.ContentType = t.p.image(k)
 			} else {
-				img.ContentType = k.attr(nsDraw, "mime-type")
+				img.ContentType = statedType(k)
 			}
 			if img.Data == nil && !t.p.opt.NoImages {
 				continue

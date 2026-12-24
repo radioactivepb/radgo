@@ -55,9 +55,9 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 }
 
 // WriteFlat writes s as a flat XML spreadsheet (.fods): what Write
-// writes, as one XML file. As WriteFlatText does, it returns an error
-// wrapping ErrTooLarge for a file of more than 256 MiB, which
-// ReadSpreadsheet would refuse with the default Options.
+// writes, as one XML file. A flat file is one part to a reader, so
+// ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by
+// default) unless given a larger one.
 //
 // Experimental: new in 0.6.
 func (s *Spreadsheet) WriteFlat(w io.Writer) error {

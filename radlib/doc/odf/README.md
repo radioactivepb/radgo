@@ -80,7 +80,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a text document whose tables expand to more than MaxCells cells.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -150,7 +150,7 @@ Title words
 func WriteFlatText(w io.Writer, d *docx.Document) error
 ```
 
-WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times. A flat file is one part to a reader, so one of more than 256 MiB, which ReadText would refuse with the default Options, is not written: WriteFlatText returns an error wrapping ErrTooLarge. WriteText, which holds each picture once and apart from the text, takes such a document.
+WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times, and at most 512 MiB of pictures are written: past that WriteFlatText returns an error wrapping ErrTooLarge. A flat file is one part to a reader, so ReadText refuses one over Options.MaxPartSize (256 MiB by default, which about 190 MiB of pictures reach, as base64 makes them a third larger) unless given a larger one. WriteText holds each picture once and apart from the text.
 
 Experimental: new in 0.6.
 
@@ -480,7 +480,7 @@ func main() {
 func (s *Spreadsheet) WriteFlat(w io.Writer) error
 ```
 
-WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. As WriteFlatText does, it returns an error wrapping ErrTooLarge for a file of more than 256 MiB, which ReadSpreadsheet would refuse with the default Options.
+WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. A flat file is one part to a reader, so ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by default) unless given a larger one.
 
 Experimental: new in 0.6.
 

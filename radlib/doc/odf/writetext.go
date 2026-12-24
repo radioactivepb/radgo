@@ -910,10 +910,9 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 	frameName = tw.frameName(frameName)
 	fmt.Fprintf(b, `<draw:frame draw:name="%s" text:anchor-type="as-char" svg:width="%s" svg:height="%s" draw:z-index="0">`, esc(frameName), pt(w), pt(h))
 	if tw.flat {
-		// Each use of a picture holds its own copy: stop before the
-		// file cannot be written anyway (see writeFlat).
-		if tw.inline += base64.StdEncoding.EncodedLen(len(img.Data)); tw.inline > maxFlat {
-			tw.err = fmt.Errorf("%w: more than %d bytes of pictures in a flat file", ErrTooLarge, maxFlat)
+		// Each use of a picture holds its own copy.
+		if tw.inline += len(img.Data); tw.inline > maxInline {
+			tw.err = fmt.Errorf("%w: more than %d bytes of pictures in a flat file", ErrTooLarge, maxInline)
 			return
 		}
 		b.WriteString(`<draw:image draw:mime-type="` + esc(ct) + `"><office:binary-data>`)

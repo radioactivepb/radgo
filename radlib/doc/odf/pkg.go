@@ -17,6 +17,17 @@ import (
 // the kind asked for.
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 
+// flatTooLarge reports a flat XML file over Options.MaxPartSize. Such a
+// file is not damaged, so it says what to change; errors.Is finds it as
+// ErrTooLarge and, as before 0.6, as ErrFormat.
+type flatTooLarge struct{ size, limit int64 }
+
+func (e flatTooLarge) Error() string {
+	return fmt.Sprintf("%v: a flat file of %d bytes, more than Options.MaxPartSize (%d)", ErrTooLarge, e.size, e.limit)
+}
+
+func (e flatTooLarge) Unwrap() []error { return []error{ErrTooLarge, ErrFormat} }
+
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
@@ -72,7 +83,7 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if string(head[:2]) != "PK" {
 		// Flat XML.
 		if size > p.opt.MaxPartSize {
-			return nil, fmt.Errorf("%w: file too large", ErrFormat)
+			return nil, flatTooLarge{size, p.opt.MaxPartSize}
 		}
 		root, err := parseTree(io.NewSectionReader(r, 0, size), maxNodes)
 		if err != nil {
@@ -177,10 +188,20 @@ func (p *pkg) image(img *node) ([]byte, string) {
 // imageType returns the type a draw:image states, else what the data
 // looks like.
 func imageType(img *node, data []byte) string {
-	if ct := img.attr(nsDraw, "mime-type"); ct != "" {
+	if ct := statedType(img); ct != "" {
 		return ct
 	}
 	return sniffImage(data)
+}
+
+// statedType returns the type a draw:image states, "" for none, under the
+// name the other packages know it by.
+func statedType(img *node) string {
+	ct := img.attr(nsDraw, "mime-type")
+	if strings.EqualFold(ct, "image/x-MS-bmp") { // LibreOffice's, in flat files
+		return "image/bmp"
+	}
+	return ct
 }
 
 func sniffImage(b []byte) string {

@@ -33,6 +33,52 @@ const (
 // (counting empty cells before the last one of each row and empty rows
 // before the last row), or Write returns ErrTooLarge.
 func (s *Spreadsheet) Write(w io.Writer) error {
+	p, err := s.parts()
+	if err != nil {
+		return err
+	}
+	var c strings.Builder
+	c.WriteString(xmlHeader)
+	c.WriteString(`<office:document-content ` + xmlns + ` office:version="1.3"><office:automatic-styles>`)
+	c.WriteString(p.auto)
+	c.WriteString(`</office:automatic-styles>`)
+	c.WriteString(p.body)
+	c.WriteString(`</office:document-content>`)
+
+	styles := xmlHeader + `<office:document-styles ` + xmlns + ` office:version="1.3">` + odsStyles +
+		`<office:automatic-styles>` + odsLayout + `</office:automatic-styles>` + odsMaster + `</office:document-styles>`
+	return writePackage(w, "application/vnd.oasis.opendocument.spreadsheet", []part{
+		{"content.xml", "text/xml", []byte(c.String())},
+		{"styles.xml", "text/xml", []byte(styles)},
+		{"meta.xml", "text/xml", metaXML("", "", "", "", "")},
+	})
+}
+
+// WriteFlat writes s as a flat XML spreadsheet (.fods): what Write
+// writes, as one XML file.
+//
+// Experimental: new in 0.5.
+func (s *Spreadsheet) WriteFlat(w io.Writer) error {
+	p, err := s.parts()
+	if err != nil {
+		return err
+	}
+	return writeFlat(w, "application/vnd.oasis.opendocument.spreadsheet",
+		metaElement("", "", "", "", ""), odsStyles,
+		`<office:automatic-styles>`, p.auto, odsLayout, `</office:automatic-styles>`, odsMaster, p.body)
+}
+
+const (
+	odsStyles = `<office:styles><style:default-style style:family="table-cell"><style:text-properties fo:font-size="10pt"/></style:default-style><style:style style:name="Default" style:family="table-cell"/></office:styles>`
+	odsLayout = `<style:page-layout style:name="pm1"><style:page-layout-properties style:writing-mode="lr-tb"/></style:page-layout>`
+	odsMaster = `<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"/></office:master-styles>`
+)
+
+// odsParts are the automatic styles and the body of a spreadsheet.
+type odsParts struct{ auto, body string }
+
+func (s *Spreadsheet) parts() (odsParts, error) {
+	var none odsParts
 	sheets := s.Sheets
 	if len(sheets) == 0 {
 		sheets = []*Sheet{{Name: "Sheet1"}}
@@ -41,26 +87,26 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 	cells := 0
 	for _, sh := range sheets {
 		if sh == nil {
-			return errors.New("odf: nil sheet")
+			return none, errors.New("odf: nil sheet")
 		}
 		n := strings.ToLower(sh.Name)
 		if sh.Name == "" || strings.ContainsAny(sh.Name, "[]*?:/\\") || strings.HasPrefix(sh.Name, "'") || strings.HasSuffix(sh.Name, "'") {
-			return fmt.Errorf("odf: invalid sheet name %q", sh.Name)
+			return none, fmt.Errorf("odf: invalid sheet name %q", sh.Name)
 		}
 		if names[n] {
-			return fmt.Errorf("odf: duplicate sheet name %q", sh.Name)
+			return none, fmt.Errorf("odf: duplicate sheet name %q", sh.Name)
 		}
 		names[n] = true
 		if len(sh.Rows) > maxSheetRows {
-			return fmt.Errorf("odf: sheet %q has more than %d rows", sh.Name, maxSheetRows)
+			return none, fmt.Errorf("odf: sheet %q has more than %d rows", sh.Name, maxSheetRows)
 		}
 		for _, r := range sh.Rows {
 			if len(r) > maxSheetCols {
-				return fmt.Errorf("odf: sheet %q has a row of more than %d cells", sh.Name, maxSheetCols)
+				return none, fmt.Errorf("odf: sheet %q has a row of more than %d cells", sh.Name, maxSheetCols)
 			}
 			cells += max(len(r), 1)
 			if cells > MaxCells {
-				return ErrTooLarge
+				return none, ErrTooLarge
 			}
 		}
 	}
@@ -68,28 +114,15 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 	var body strings.Builder
 	for _, sh := range sheets {
 		if err := ow.sheet(&body, sh); err != nil {
-			return err
+			return none, err
 		}
 	}
 	var c strings.Builder
-	c.WriteString(xmlHeader)
-	c.WriteString(`<office:document-content ` + xmlns + ` office:version="1.3"><office:automatic-styles>`)
 	c.WriteString(`<style:style style:name="ta1" style:family="table" style:master-page-name="Default"><style:table-properties table:display="true" style:writing-mode="lr-tb"/></style:style>`)
 	c.WriteString(`<style:style style:name="ta2" style:family="table" style:master-page-name="Default"><style:table-properties table:display="false" style:writing-mode="lr-tb"/></style:style>`)
 	c.WriteString(ow.dataStyles.String())
 	c.WriteString(ow.styleXML.String())
-	c.WriteString(`</office:automatic-styles><office:body><office:spreadsheet>`)
-	c.WriteString(body.String())
-	c.WriteString(`</office:spreadsheet></office:body></office:document-content>`)
-
-	styles := xmlHeader + `<office:document-styles ` + xmlns + ` office:version="1.3"><office:styles><style:default-style style:family="table-cell"><style:text-properties fo:font-size="10pt"/></style:default-style><style:style style:name="Default" style:family="table-cell"/></office:styles>` +
-		`<office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties style:writing-mode="lr-tb"/></style:page-layout></office:automatic-styles>` +
-		`<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`
-	return writePackage(w, "application/vnd.oasis.opendocument.spreadsheet", []part{
-		{"content.xml", "text/xml", []byte(c.String())},
-		{"styles.xml", "text/xml", []byte(styles)},
-		{"meta.xml", "text/xml", metaXML("", "", "", "", "")},
-	})
+	return odsParts{c.String(), `<office:body><office:spreadsheet>` + body.String() + `</office:spreadsheet></office:body>`}, nil
 }
 
 type odsWriter struct {

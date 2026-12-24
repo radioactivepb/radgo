@@ -52,6 +52,7 @@ Branch `v0.6`.
 - media/mp4 (#441): sound is written with its sample rate as the timescale. A file copied from a Matroska file with nanosecond timestamps played as silence in ffmpeg.
 - app/build (#421): two `Checksums` steps, or two `Archive` steps that write the same file, are refused. One overwrote the other without a word. With `App`, list extra files in `AppSpec.Artifacts`.
 - app/build (#404, Experimental): `Builder.Licenses` collects the licence notices of everything linked into the programs, and Go's, into one folder.
+- media/opus (#100): music in packets of 2.5 or 5 ms no longer gets far too loud when several packets are lost shortly after each other.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

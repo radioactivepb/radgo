@@ -29,7 +29,7 @@ func TestODSRepeatBudgetNoWrap(t *testing.T) {
 		}
 		const start = 1000 // small, so the clamped counts are refused at once
 		budget := start
-		err = readRows(root.kids[0], &Sheet{}, &budget)
+		err = readRows(root.kids[0], &Sheet{}, nil, &budget)
 		if err != nil && !errors.Is(err, ErrTooLarge) {
 			t.Errorf("%s: err = %v", name, err)
 		}

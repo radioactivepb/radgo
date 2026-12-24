@@ -17,6 +17,17 @@ import (
 // the kind asked for.
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 
+// flatTooLarge reports a flat XML file over Options.MaxPartSize. Such a
+// file is not damaged, so it says what to change; errors.Is finds it as
+// ErrTooLarge and, as before 0.6, as ErrFormat.
+type flatTooLarge struct{ size, limit int64 }
+
+func (e flatTooLarge) Error() string {
+	return fmt.Sprintf("%v: a flat file of %d bytes, more than Options.MaxPartSize (%d)", ErrTooLarge, e.size, e.limit)
+}
+
+func (e flatTooLarge) Unwrap() []error { return []error{ErrTooLarge, ErrFormat} }
+
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
@@ -30,6 +41,9 @@ type Options struct {
 }
 
 const maxNodes = 1 << 23
+
+// defaultMaxPartSize is Options.MaxPartSize when it is 0.
+const defaultMaxPartSize = 256 << 20
 
 // pkg is an opened OpenDocument file: a zip package or a flat XML
 // document (.fodt, .fods).
@@ -69,7 +83,7 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if string(head[:2]) != "PK" {
 		// Flat XML.
 		if size > p.opt.MaxPartSize {
-			return nil, fmt.Errorf("%w: file too large", ErrFormat)
+			return nil, flatTooLarge{size, p.opt.MaxPartSize}
 		}
 		root, err := parseTree(io.NewSectionReader(r, 0, size), maxNodes)
 		if err != nil {
@@ -149,7 +163,7 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		if err != nil {
 			return nil, ""
 		}
-		return data, sniffImage(data)
+		return data, imageType(img, data)
 	}
 	href := img.attr(nsXlink, "href")
 	if href == "" || strings.Contains(href, "://") || p.files == nil {
@@ -168,11 +182,26 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		}
 		p.images[name] = data
 	}
-	ct := img.attr(nsDraw, "mime-type")
-	if ct == "" {
-		ct = sniffImage(data)
+	return data, imageType(img, data)
+}
+
+// imageType returns the type a draw:image states, else what the data
+// looks like.
+func imageType(img *node, data []byte) string {
+	if ct := statedType(img); ct != "" {
+		return ct
 	}
-	return data, ct
+	return sniffImage(data)
+}
+
+// statedType returns the type a draw:image states, "" for none, under the
+// name the other packages know it by.
+func statedType(img *node) string {
+	ct := img.attr(nsDraw, "mime-type")
+	if strings.EqualFold(ct, "image/x-MS-bmp") { // LibreOffice's, in flat files
+		return "image/bmp"
+	}
+	return ct
 }
 
 func sniffImage(b []byte) string {
@@ -214,7 +243,7 @@ func length(s string) float64 {
 func maxPartSize(o *Options) int64 {
 	switch {
 	case o.MaxPartSize == 0:
-		return 256 << 20
+		return defaultMaxPartSize
 	case o.MaxPartSize < 0, o.MaxPartSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}

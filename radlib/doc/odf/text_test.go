@@ -73,6 +73,11 @@ func FuzzReadText(f *testing.F) {
 			f.Add(b)
 		}
 	}
+	var headed bytes.Buffer
+	if err := WriteFlatText(&headed, headedDocument(f)); err != nil {
+		f.Fatal(err)
+	}
+	f.Add(headed.Bytes())
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := ReadText(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 1 << 20})
 		if err != nil {
@@ -80,5 +85,10 @@ func FuzzReadText(f *testing.F) {
 		}
 		d.Text()
 		d.Markdown(nil)
+		// What was read can be written, as well-formed XML.
+		var b bytes.Buffer
+		if err := WriteFlatText(&b, d); err == nil {
+			wellFormed(t, b.Bytes())
+		}
 	})
 }

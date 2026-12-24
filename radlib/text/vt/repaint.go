@@ -182,6 +182,10 @@ func (s *Screen) repaintFirstRow() {
 	}
 	row := append([]Cell(nil), s.primary.lines[0][:n]...)
 	s.repaintAddress(true)
+	if s.sized.any && n > 0 {
+		row, _ = s.plainRow(row)
+		n = len(row)
+	}
 	n = min(n, s.cols)
 	if n > 0 && row[n-1].Width == 2 {
 		n-- // only half of it fits
@@ -454,7 +458,7 @@ func (s *Screen) restorePositions() {
 // Text without its blanks: a pseudo console adds and drops blanks and row
 // ends where it rewraps, but not characters.
 
-func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' }
+func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' && c.Rune != sizedPad }
 
 func textless(l []Cell) bool {
 	for _, c := range l {
@@ -811,6 +815,9 @@ func (s *Screen) repaintDrop() {
 	var more [][]Cell
 	for i := seen; i < len(rows); i++ {
 		if l := rows[i]; !textless(l) && (r.line == "" || !strings.Contains(r.line, texts[i])) {
+			if s.sized.any {
+				l, _ = s.plainRow(l)
+			}
 			more = append(more, l)
 		}
 	}

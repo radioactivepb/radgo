@@ -116,9 +116,8 @@ type ReadOptions struct {
 	//
 	// A damaged file is still ErrFormat, and what
 	// concerns the whole file still ErrUnsupported: its version,
-	// encryption, a block record with a count of inserts in R2000 and R2004
-	// files, and in R2000 files the entities linked in short form or by
-	// relative handles.
+	// encryption, and a block record with a count of inserts in R2000 and R2004
+	// files.
 	//
 	// Experimental: may change or be removed in a minor release.
 	SkipUnsupported bool
@@ -220,8 +219,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // MTEXT or a 3D entity, a pattern-filled or associative hatch, a
 // rational spline, a curve-fit polyline, a polyline whose width changes or
 // that has an elevation, an entity with thickness or
-// a non-default extrusion, a hatch with a gradient, an encrypted file, or
-// relative handle references in an R2000 file. Files from
+// a non-default extrusion, a hatch with a gradient, or an encrypted file. Files from
 // other programs commonly hold some of these;
 // [ReadOptions].SkipUnsupported projects such entities on the XY plane, simplifies
 // them or leaves them out instead, as cad/dxf's Read does. Read returns an error
@@ -423,8 +421,7 @@ type rdObj struct {
 	ltype   uint64
 	layer   uint64
 	lweight int
-	eedAt   int   // bit position of the extended data in main
-	lacks   error // why Read refuses the entity, if its common data say so
+	eedAt   int // bit position of the extended data in main
 	f       *rdFile
 }
 
@@ -673,14 +670,9 @@ func (f *rdFile) readClasses(s []byte) error {
 		cr.bit()
 		id := cr.bs()
 		if f.ver >= R2004 {
-			cr.bl()             // count of objects
-			if f.ver >= r2007 { // DWG version, maintenance version
-				cr.bl()
-				cr.bl()
-			} else {
-				cr.bs()
-				cr.bs()
-			}
+			cr.bl() // count of objects
+			cr.bl() // DWG version
+			cr.bl() // maintenance version
 			cr.bl() // unknown
 			cr.bl()
 		}
@@ -914,9 +906,6 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 				n = uint64(uint32(r.rl()))
 			}
 			r.skip(int(min(n, math.MaxInt32)))
-			if f.ver < r2007 {
-				o.lacks = unsupported("entity %X has a graphic image", o.handle)
-			}
 		}
 		o.mode = r.bb()
 		o.reactors = int(r.bl())
@@ -929,17 +918,14 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		colorRef := false
 		if f.ver >= R2004 {
-			o.color, colorRef = r.enc(f.ver)
+			o.color, colorRef = r.enc()
 		} else {
 			o.color = r.cmc(f.ver)
 		}
 		o.ltscale = r.bd()
 		o.ltflags = r.bb()
-		more := 0 // handles after the linetype, all hard pointers
-		if ps := r.bb(); ps == 3 {
-			if f.ver < r2007 {
-				o.lacks = unsupported("entity %X has a plot style handle", o.handle)
-			}
+		more := 0        // handles after the linetype, all hard pointers
+		if r.bb() == 3 { // plot style
 			more++
 		}
 		if f.ver >= r2007 {
@@ -955,13 +941,14 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		o.invis = int(r.bs())
 		o.lweight = int(r.rc())
-		if o.nolinks && o.mode != 0 {
-			return nil, unsupported("entity %X has implicit links", o.handle)
-		}
 		if err := o.common(); err != nil {
 			return nil, err
 		}
-		if !o.nolinks && f.ver < R2004 {
+		switch {
+		case f.ver >= R2004:
+		case o.nolinks: // its neighbours have the handles beside its own
+			o.prev, o.next = o.handle-1, o.handle+1
+		default:
 			o.prev = o.ref(4).h
 			o.next = o.ref(4).h
 		}
@@ -1099,18 +1086,18 @@ func (f *rdFile) note(h href) {
 // ref reads a handle reference with the expected code. Read takes the
 // absolute codes 0 and 2-5, whatever the code (they only say how the
 // handle owns or points); the strict test reader wants the code Write
-// uses. Relative codes (above 5, §2.13 pp. 14-15) count from the object's
-// own handle; in R2000 files they fail as unsupported.
+// uses. The relative codes 6, 8, A and C (§2.13 pp. 14-15) count from the
+// object's own handle; any other code is unsupported.
 func (o *rdObj) ref(code int) href {
 	r := o.hs
 	h := r.handle()
-	if o.f.ver >= R2004 && !o.f.strict {
+	if !o.f.strict {
 		h = h.absolute(o.handle)
 	}
 	switch {
 	case r.err != nil:
 	case h.code > 5:
-		r.fail(unsupported("relative handle reference (code %d)", h.code))
+		r.fail(unsupported("handle reference of code %d", h.code))
 	case o.f.strict && h.code != code:
 		r.fail(fmt.Errorf("handle code %d, want %d", h.code, code))
 	}
@@ -1150,17 +1137,8 @@ func (o *rdObj) done() error {
 }
 
 // obj decodes the object with handle h, which must have type typ (any
-// type if typ < 0) and nothing that Read refuses.
+// type if typ < 0).
 func (f *rdFile) obj(h uint64, typ int) (*rdObj, error) {
-	o, err := f.anyObj(h, typ)
-	if err == nil && o.lacks != nil {
-		return nil, o.lacks
-	}
-	return o, err
-}
-
-// anyObj is obj for objects that may have lacks set.
-func (f *rdFile) anyObj(h uint64, typ int) (*rdObj, error) {
 	at, ok := f.omap[h]
 	if !ok {
 		return nil, formatErr("no object %X", h)
@@ -1471,6 +1449,15 @@ func (f *rdFile) control(h uint64, typ, extra int) (entries, hard []uint64, err 
 	return entries, hard, o.done()
 }
 
+// noEntry reports whether the entry h that a table's control object lists
+// is not in the file. AutoCAD writes a null handle for a deleted entry, and
+// opens files whose tables name objects that are missing. What refers to such
+// an entry is still ErrFormat.
+func (f *rdFile) noEntry(h uint64) bool {
+	_, ok := f.omap[h]
+	return !ok && !f.strict
+}
+
 // tableEntry reads the common table entry fields (§20.4.54 p. 161).
 func (o *rdObj) tableEntry(owner uint64) string {
 	m := o.main
@@ -1544,8 +1531,8 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
-		if _, ok := t.layers[h]; ok || h == 0 && f.ver >= r2007 {
-			continue // listed twice, or a deleted one
+		if _, ok := t.layers[h]; ok || f.noEntry(h) {
+			continue // listed twice, or not there
 		}
 		o, err := f.obj(h, typeLayer)
 		if err != nil {
@@ -1597,7 +1584,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
-		if _, ok := t.styles[h]; ok || h == 0 && f.ver >= r2007 {
+		if _, ok := t.styles[h]; ok || f.noEntry(h) {
 			continue
 		}
 		o, err := f.obj(h, typeStyle)
@@ -1606,12 +1593,10 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		ts := drawing.TextStyle{Name: o.tableEntry(sc)}
 		m := o.main
-		first, shape := m.bit(), m.bit()
-		if f.ver >= r2007 {
-			// The spec calls the first of the two "vertical" and the second
-			// "shape file"; they are the other way round.
-			shape = first
-		}
+		// The spec calls the first of the two "vertical" and the second "shape
+		// file"; they are the other way round.
+		shape := m.bit()
+		m.bit() // vertical
 		height := m.bd()
 		m.bd() // width factor
 		m.bd() // oblique
@@ -1651,7 +1636,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, formatErr("ltype control hard entries %X", hard)
 	}
 	for _, h := range append(ents, hard...) {
-		if _, ok := t.ltypes[h]; ok || h == 0 && f.ver >= r2007 {
+		if _, ok := t.ltypes[h]; ok || f.noEntry(h) {
 			continue
 		}
 		o, err := f.obj(h, typeLtype)
@@ -1830,7 +1815,7 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 				}
 			}
 		} else if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
-			ts.Family = decodeString(string(p[4 : 4+int(p[1])]))
+			ts.Family = decodeString(trimZero(p[4 : 4+int(p[1])]))
 			fl := le32(p[5+int(p[1]):])
 			ts.Bold = fl&0x2000000 != 0
 			ts.Italic = fl&0x1000000 != 0
@@ -1873,8 +1858,7 @@ type rdBlock struct {
 	owned                            []uint64 // R2004: all its entities, in place of first and last
 }
 
-// walk calls fn for the objects of the block b, which may have lacks set, in
-// their order: those that
+// walk calls fn for the objects of the block b in their order: those that
 // follow each other by their next handles (§20.4.2 p. 107), or for R2004
 // those the record lists.
 func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
@@ -1883,7 +1867,7 @@ func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
 			if err := f.claim(h); err != nil {
 				return err
 			}
-			o, err := f.anyObj(h, -1)
+			o, err := f.obj(h, -1)
 			if err != nil {
 				return err
 			}
@@ -1899,7 +1883,7 @@ func (f *rdFile) walk(b rdBlock, fn func(o *rdObj) error) error {
 		if loop.seen(h) {
 			return formatErr("entity list loops")
 		}
-		o, err := f.anyObj(h, -1)
+		o, err := f.obj(h, -1)
 		if err != nil {
 			return err
 		}
@@ -1943,11 +1927,14 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	}
 	m := br.main
 	b.name = br.tableEntry(f.hv("BLOCK_CONTROL"))
-	for i := 0; i < 5; i++ {
-		m.bit()
-	}
+	m.bit() // anonymous
+	m.bit() // has attributes
+	xref := m.bit()
+	overlaid := m.bit()
+	m.bit() // loaded
+	// An external reference has none of its own (§20.4.52 pp. 158-160).
 	owned := 0
-	if f.ver >= R2004 {
+	if f.ver >= R2004 && !xref && !overlaid {
 		owned = int(m.bl())
 	}
 	m.bd3r() // base point
@@ -1993,7 +1980,7 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 	if name != "0" {
 		st.Layer = name
 	}
-	if o.book != 0 && f.ver >= r2007 {
+	if o.book != 0 {
 		if c := f.bookColor(o.book); c.isTrue {
 			o.color.rgb, o.color.isTrue = c.rgb, true
 			if o.color.index == 0 {
@@ -2030,7 +2017,7 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 		}
 	}
 	switch w := drawing.Lineweights(); {
-	case o.lweight == lwCodeByLayer:
+	case o.lweight == lwCodeByLayer, o.lweight == lwCodeNone && !f.strict:
 		st.Lineweight = drawing.LineweightByLayer
 	case o.lweight == lwCodeByBlock:
 		st.Lineweight = drawing.LineweightByBlock
@@ -2075,6 +2062,15 @@ func planar(thickness float64, ext [3]float64) error {
 }
 
 var worldZ = [3]float64{0, 0, 1} // the default extrusion
+
+// upright returns ext, or worldZ for one that has the same direction: AutoCAD
+// writes such as 0,0,1.0000000000000002.
+func upright(ext [3]float64) [3]float64 {
+	if ext[0] == 0 && ext[1] == 0 && ext[2] > 0 && !math.IsInf(ext[2], 0) {
+		return worldZ
+	}
+	return ext
+}
 
 // plane is where an entity lies as stored: its extrusion and its height
 // along that.
@@ -2135,7 +2131,7 @@ func project(e drawing.Entity, at plane) (drawing.Entity, error) {
 // drops too; otherwise it refuses these.
 func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	st, err := f.style(o, t)
-	if err := cmp.Or(err, o.lacks); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	m := o.main
@@ -2156,7 +2152,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		if !zIsZero {
 			m.dd(m.rd())
 		}
-		if err := planar(m.bt(), m.be()); err != nil && !loose && m.err == nil {
+		if err := planar(m.bt(), upright(m.be())); err != nil && !loose && m.err == nil {
 			return nil, err
 		}
 		e = &drawing.Line{Style: st, P1: drawing.Point{X: x1, Y: y1}, P2: drawing.Point{X: x2, Y: y2}}
@@ -2165,7 +2161,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		c := m.bd3r()
 		r := m.bd()
 		thickness := m.bt()
-		at.ext, at.z = m.be(), c[2]
+		at.ext, at.z = upright(m.be()), c[2]
 		if err := planar(thickness, at.ext); err != nil && !loose && m.err == nil {
 			return nil, err
 		}
@@ -2183,7 +2179,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		}
 	case o.typ == typeEllipse:
 		// §20.4.39 p. 136.
-		c, ax, ex := m.bd3r(), m.bd3r(), m.bd3r()
+		c, ax, ex := m.bd3r(), m.bd3r(), upright(m.bd3r())
 		at.ext, at.majorZ = ex, ax[2]
 		if (ex != worldZ || c[2] != 0 || ax[2] != 0) && !loose && m.err == nil {
 			return nil, unsupported("ELLIPSE out of the XY plane")
@@ -2283,7 +2279,7 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables, at *plane) (*drawin
 		te.Align.X = m.dd(te.Insert.X)
 		te.Align.Y = m.dd(te.Insert.Y)
 	}
-	at.ext, at.z = m.be(), elev
+	at.ext, at.z = upright(m.be()), elev
 	loose := f.lim.SkipUnsupported
 	if err := planar(m.bt(), at.ext); err != nil && !loose && m.err == nil {
 		return nil, err
@@ -2344,7 +2340,7 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Polyl
 	w1, w2 := m.bd(), m.bd()
 	thickness := m.bt()
 	elev := m.bd()
-	at.ext, at.z = m.be(), elev
+	at.ext, at.z = upright(m.be()), elev
 	if m.err != nil {
 		return p, nil // done reports it
 	}
@@ -2523,7 +2519,7 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Pol
 		thickness = m.bd()
 	}
 	if fl&lwNormal != 0 {
-		at.ext = m.bd3r()
+		at.ext = upright(m.bd3r())
 	}
 	n, bulges, ids, widths := int(m.bl()), 0, 0, 0
 	if fl&lwBulges != 0 {
@@ -2621,12 +2617,18 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 			m.bd() // where it is
 			m.bs()
 			m.bl() // RGB
-			m.rc()
+			names := m.rc()
+			if names&1 != 0 { // that of the colour
+				m.skipText()
+			}
+			if names&2 != 0 { // and of its book
+				m.skipText()
+			}
 		}
 		m.skipText() // name
 	}
 	at.z = m.bd()
-	at.ext = m.bd3r()
+	at.ext = upright(m.bd3r())
 	name := m.text()
 	solid := m.bit()
 	assoc := m.bit()
@@ -2651,14 +2653,14 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	pixel, bounds := false, 0
 	for i := 0; i < np && m.err == nil; i++ {
 		fl := m.bl()
+		if fl&2 == 0 && m.err == nil { // what follows has another form
+			return nil, unsupported("HATCH path with edges")
+		}
 		bulges := m.bit()
 		closed := m.bit()
 		ns := int(m.bl())
 		if m.err != nil {
 			break
-		}
-		if fl&2 == 0 {
-			return nil, unsupported("HATCH path with edges")
 		}
 		if f.strict && !closed {
 			return nil, formatErr("open hatch path")

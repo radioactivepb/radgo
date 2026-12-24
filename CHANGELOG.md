@@ -54,6 +54,8 @@ Branch `v0.6`.
 - app/build (#404, Experimental): `Builder.Licenses` collects the licence notices of everything linked into the programs, and Go's, into one folder.
 - media/opus (#100): music in packets of 2.5 or 5 ms no longer gets far too loud when several packets are lost shortly after each other.
 - app/build, app/pack (#404): a folder can be listed in `AppSpec.Files`, `ArchiveOptions.Files`, `App.LinuxFiles` and `App.Resources`. **Behaviour change**: `Archive` refuses two different files with one name.
+- text/vt (#380): `ESC c` and kitty's delete commands end a half-sent image.
+- text/vt (#379): kitty's shared memory images work with "/name" and with mpv's `m=1`. All failures to read an image file give the same reply.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

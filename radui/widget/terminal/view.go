@@ -585,7 +585,7 @@ func isModKey(k window.Key) bool {
 
 // flushKitty sends a held kitty key press with the text the layout
 // typed (text, "" when no TextEvent came), and its code from that text
-// when it is one character.
+// when it is one character. A keypad key keeps its own code.
 func (v *View) flushKitty(text string) {
 	k := v.kitty
 	if k == nil {
@@ -594,7 +594,7 @@ func (v *View) flushKitty(text string) {
 	v.kitty = nil
 	if text != "" {
 		k.Text = text
-		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError {
+		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && keys.KittyKeypadText(k.Code) == "" {
 			k.Code = unicode.ToLower(r)
 		}
 	}

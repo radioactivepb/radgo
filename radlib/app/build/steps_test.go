@@ -220,7 +220,7 @@ func TestSignAndPublish(t *testing.T) {
 	files := b.Step("files", nil).Outputs("dist/a.txt", "dist/b.txt")
 	sig := b.Sign("sign", &SignOptions{KeyFile: "key/secret.key"}, files)
 	sums := b.Checksums("sums", files, sig)
-	b.Publish("publish", &ForgejoRelease{
+	b.Publish("publish", &Release{
 		Server: srv.URL, Repo: "me/app", Tag: "v1.0", Notes: "first", Token: "tok",
 	}, files, sig, sums)
 	if err := b.Run(context.Background()); err != nil {
@@ -264,12 +264,12 @@ func TestPublishErrors(t *testing.T) {
 	srv := newFakeForgejo(t)
 	defer srv.Close()
 	b, _ := newTest(t, dir, "p")
-	b.Publish("p", &ForgejoRelease{Server: srv.URL, Repo: "me/app", Tag: "v1", Token: "wrong"})
+	b.Publish("p", &Release{Server: srv.URL, Repo: "me/app", Tag: "v1", Token: "wrong"})
 	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("bad token: %v", err)
 	}
 	b, _ = newTest(t, dir, "p")
-	b.Publish("p", &ForgejoRelease{Server: srv.URL, Repo: "me/app", Tag: "v1"})
+	b.Publish("p", &Release{Server: srv.URL, Repo: "me/app", Tag: "v1"})
 	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "no token") {
 		t.Fatalf("no token: %v", err)
 	}
@@ -374,7 +374,7 @@ func TestAppPreset(t *testing.T) {
 			return image.NewRGBA(image.Rect(0, 0, size, size))
 		},
 		Files:   []string{"README"},
-		Release: &ForgejoRelease{Server: srv.URL, Repo: "me/app", Token: "tok"},
+		Release: &Release{Server: srv.URL, Repo: "me/app", Token: "tok"},
 	})
 	if st.Sign == nil || st.Release == nil || st.Icons == nil {
 		t.Fatal("missing steps")

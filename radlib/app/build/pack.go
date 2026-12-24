@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,8 +26,21 @@ import (
 
 // DefaultAppImageRuntimeURL is where [Builder.AppImage] downloads the
 // AppImage type 2 runtime from when no RuntimeDir is given; %s is the
-// architecture name (x86_64, aarch64, i686, armhf).
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-%s"
+// architecture name (x86_64, aarch64, i686, armhf). It names one dated
+// release, whose runtimes are checked against SHA-256 sums built into
+// this package. A later version of this package may name a newer one.
+const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+
+// runtimeRelease is the type2-runtime release that
+// DefaultAppImageRuntimeURL names, and runtimeSHA256 its files' sums.
+const runtimeRelease = "20251108"
+
+var runtimeSHA256 = map[string]string{
+	"x86_64":  "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+	"aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+	"i686":    "e72ea0b140a0a16e680713238a6f30aad278b62c4ca17919c554864124515498",
+	"armhf":   "e9060d37577b8a29914ec12d8740add24e19ff29012fb1fa0f60daf62db0688d",
+}
 
 // maxRuntimeSize bounds a downloaded AppImage runtime (they are about
 // 1 MB).
@@ -80,11 +95,52 @@ func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
 	if a.ReleaseDate.IsZero() {
 		a.ReleaseDate = b.SourceDate()
 	}
+	a.LinuxFiles = b.absValues(a.LinuxFiles)
+	a.Resources = b.absValues(a.Resources)
+	if a.SVGIcon != "" {
+		a.SVGIcon = b.abs(a.SVGIcon, "")
+	}
+	a.Programs = slices.Clone(a.Programs)
+	for i, f := range a.Programs {
+		a.Programs[i] = b.abs(f, "")
+	}
 	return a
 }
 
+// absValues returns a copy of m with its paths made absolute against the
+// project root.
+func (b *Builder) absValues(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = b.abs(v, ".")
+	}
+	return out
+}
+
+// extraInputs are the files of app, besides its icons, that a package
+// step reads.
+func extraInputs(a *pack.App) []string {
+	in := append(values(a.LinuxFiles), values(a.Resources)...)
+	if a.SVGIcon != "" {
+		in = append(in, a.SVGIcon)
+	}
+	return append(in, a.Programs...)
+}
+
+// values returns the values of m in the order of its keys.
+func values(m map[string]string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, m[k])
+	}
+	return out
+}
+
 // AppImageOptions configure [Builder.AppImage]. The zero value uses the
-// app's icons and downloads the runtime once into the cache.
+// app's icons and downloads the pinned runtime once into the cache.
 type AppImageOptions struct {
 	// Icons replace App.Icons for the AppImage; nil keeps them. Linux
 	// icon themes stop at 512 pixels.
@@ -102,14 +158,19 @@ type AppImageOptions struct {
 	// (x86_64, aarch64, i686, armhf) to the lowercase hex SHA-256 of
 	// its runtime file, and a runtime whose hash differs fails the
 	// step, whether it was downloaded, already in the cache or found in
-	// RuntimeDir. Without it a downloaded runtime is trusted on the
-	// strength of TLS alone, and the default URL is a release that is
-	// rebuilt in place; the runtime becomes the start of every AppImage
-	// shipped, so release builds should pin it here or keep vetted
-	// copies in RuntimeDir.
+	// RuntimeDir. The runtimes of DefaultAppImageRuntimeURL are checked
+	// without it. A runtime from another RuntimeURL or from RuntimeDir
+	// is trusted as it is unless named here; it becomes the start of
+	// every AppImage shipped.
 	RuntimeSHA256 map[string]string
 	// UpdateInfo is embedded for AppImageUpdate (see pack.AppImageOptions).
+	// When it names zsync ("gh-releases-zsync|...", "zsync|URL"), the
+	// step also writes the AppImage's .zsync file, which is released with
+	// it.
 	UpdateInfo string
+	// Programs are further Exe steps whose programs ship beside the main
+	// one, in usr/bin. Each must be built for the same platforms.
+	Programs []*Step
 }
 
 // AppImage adds a step that writes an AppImage of exe for each Linux
@@ -131,6 +192,13 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 	}
 	a := b.appCopy(app, o.Icons)
 	targets := targetsFor(exe, "linux", "AppImage")
+	o.Programs = programSteps(o.Programs)
+	checkPrograms("AppImage", exe, o.Programs)
+	extra := map[Target][]string{}
+	for _, t := range targets {
+		extra[t] = binaries("AppImage", o.Programs, t)
+	}
+	zsync := strings.Contains(o.UpdateInfo, "zsync")
 	out := map[Target]string{}
 	for _, t := range targets {
 		arch, ok := appImageArch[t.Arch]
@@ -150,17 +218,25 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 			}
 			a := a // per target: Executable differs
 			a.Executable = exe.Binary(t)
-			return a.AppImage(out[t], &pack.AppImageOptions{Runtime: rt, Executable: exe.Binary(t), UpdateInfo: o.UpdateInfo, ModTime: b.SourceDate()})
+			a.Programs = append(slices.Clone(a.Programs), extra[t]...)
+			err = a.AppImage(out[t], &pack.AppImageOptions{Runtime: rt, Executable: exe.Binary(t), UpdateInfo: o.UpdateInfo, ModTime: b.SourceDate()})
+			if err != nil || !zsync {
+				return err
+			}
+			return writeZsync(out[t]+".zsync", out[t], b.SourceDate())
 		})
 	})
-	s.DependOn(exe).Key(appKey(a, o))
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o), DefaultAppImageRuntimeURL)
 	s.invalid = checkVersion(a.Version)
-	s.Inputs(a.Icons...)
+	s.Inputs(a.Icons...).Inputs(extraInputs(&a)...)
 	if o.RuntimeDir != "" {
 		s.Inputs(o.RuntimeDir)
 	}
 	for _, t := range targets {
 		s.Outputs(out[t])
+		if zsync {
+			s.Outputs(out[t] + ".zsync")
+		}
 	}
 	return s
 }
@@ -170,6 +246,13 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
+	cache := filepath.Join(b.cacheDir, "appimage")
+	if o.RuntimeDir == "" && o.RuntimeURL == "" {
+		if want == "" {
+			want = runtimeSHA256[arch]
+		}
+		cache = filepath.Join(cache, runtimeRelease)
+	}
 	pinned := func(p string) error {
 		if want == "" {
 			return nil
@@ -190,7 +273,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 		}
 		return p, pinned(p)
 	}
-	p := filepath.Join(b.cacheDir, "appimage", name)
+	p := filepath.Join(cache, name)
 	if _, err := os.Stat(p); err == nil {
 		return p, pinned(p)
 	}
@@ -319,7 +402,16 @@ type FlatpakOptions struct {
 	// pack.FlatpakOptions; empty means pack's defaults.
 	Runtime, RuntimeVersion string
 	Permissions             []string
+	// Programs are further Exe steps whose programs ship beside the main
+	// one, in app/bin. Each must be built for the same platforms.
+	Programs []*Step
 }
+
+// DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version
+// [Builder.Flatpak] uses when FlatpakOptions names no runtime. A later
+// version of this package may name a newer one; set RuntimeVersion to
+// stay on one.
+const DefaultFlatpakRuntimeVersion = "26.08"
 
 // Flatpak adds a step that writes a flatpak-builder manifest for one
 // Linux build of exe, as Dir/ID.json with the files it installs under
@@ -339,8 +431,14 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
+	if o.Runtime == "" && o.RuntimeVersion == "" {
+		o.RuntimeVersion = DefaultFlatpakRuntimeVersion
+	}
+	o.Programs = programSteps(o.Programs)
+	checkPrograms("Flatpak", exe, o.Programs)
 	a := b.appCopy(app, o.Icons)
 	a.Executable = exe.Binary(o.Target)
+	a.Programs = append(slices.Clone(a.Programs), binaries("Flatpak", o.Programs, o.Target)...)
 	dir := b.abs(o.Dir, filepath.Join(b.outDir, "flatpak"))
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		_, err := a.Flatpak(dir, &pack.FlatpakOptions{
@@ -348,8 +446,9 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		})
 		return err
 	})
-	s.DependOn(exe).Key(appKey(a, o)).Inputs(a.Icons...)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
 	s.Outputs(filepath.Join(dir, a.ID+".json"), filepath.Join(dir, "app"))
+	s.flatpak = &flatpakInfo{manifest: filepath.Join(dir, a.ID+".json"), id: a.ID, name: a.Name, version: a.Version, arch: flatpakArch(o.Target.Arch)}
 	return s
 }
 
@@ -359,13 +458,25 @@ type MacAppOptions struct {
 	// Icons replace App.Icons; nil keeps them. .icns sizes are 16, 32,
 	// 64, 128, 256, 512 and 1024 pixels.
 	Icons []string
+	// Sign, when not nil, is called with the finished bundle's path, to
+	// sign it (codesign, on a Mac) and, if wanted, to notarize and
+	// staple it. The step reruns when Sign is added or removed, but not
+	// when it only does something else; -f reruns it.
+	Sign func(ctx context.Context, r *Run, bundle string) error
+	// Executable is the program's file name in Contents/MacOS, which is
+	// also the command to run it from a terminal. Empty means the bundle's
+	// name (App.Name).
+	Executable string
+	// Programs are further Exe steps whose programs ship beside the main
+	// one, in Contents/MacOS. Each must be built for the same platforms.
+	Programs []*Step
 }
 
 // MacApp adds a step that writes OutDir/Name.app from exe's darwin
 // builds: one build is used as is, several (amd64 and arm64) are merged
 // into a universal binary first (pack.Universal). The bundle is ad-hoc
 // signed by the Go linker, which runs locally; Developer ID signing and
-// notarization need Apple's tools on a Mac, after this step. app is
+// notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is
 // copied and completed as for [Builder.AppImage] when the step is made;
 // the step depends on exe and is
 // cacheable like [Builder.AppImage]. It panics if exe has no darwin
@@ -377,32 +488,61 @@ func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptio
 	}
 	a := b.appCopy(app, o.Icons)
 	targets := targetsFor(exe, "darwin", "MacApp")
+	main := o.Executable
+	if main == "" {
+		main = a.Name
+	}
+	if strings.ContainsAny(main, `/\`) || main == "." || main == ".." {
+		panic(fmt.Sprintf("build: MacApp: Executable %q is not a file name", main))
+	}
+	o.Programs = programSteps(o.Programs)
+	checkPrograms("MacApp", nil, o.Programs, main)
+	for _, t := range targets {
+		binaries("MacApp", o.Programs, t)
+	}
 	work := filepath.Join(b.cacheDir, "macapp", name)
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			return err
 		}
 		a := a
-		// The bundle names its executable after the file.
-		a.Executable = filepath.Join(work, a.Name)
-		var thin []string
-		for _, t := range targets {
-			thin = append(thin, exe.Binary(t))
+		// merge writes one program for every darwin target of step.
+		merge := func(out string, step *Step) error {
+			var thin []string
+			for _, t := range targets {
+				thin = append(thin, step.Binary(t))
+			}
+			if len(thin) == 1 {
+				return copyFile(out, thin[0], 0o755)
+			}
+			return pack.Universal(out, thin...)
 		}
-		var err error
-		if len(thin) == 1 {
-			err = copyFile(a.Executable, thin[0], 0o755)
-		} else {
-			err = pack.Universal(a.Executable, thin...)
-		}
-		if err != nil {
+		// The bundle names its executables after the files.
+		a.Executable = filepath.Join(work, main)
+		if err := merge(a.Executable, exe); err != nil {
 			return err
 		}
-		_, err = a.Bundle(b.outDir)
+		a.Programs = slices.Clone(a.Programs)
+		for _, p := range o.Programs {
+			out := filepath.Join(work, mustExe(p, "MacApp").name)
+			if err := merge(out, p); err != nil {
+				return err
+			}
+			a.Programs = append(a.Programs, out)
+		}
+		bundle, err := a.Bundle(b.outDir)
+		if err == nil && o.Sign != nil {
+			err = o.Sign(ctx, r, bundle)
+		}
 		return err
 	})
-	s.DependOn(exe).Key(appKey(a, o)).Inputs(a.Icons...)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o.Icons, o.Sign != nil, main)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
 	s.Outputs(filepath.Join(b.outDir, a.Name+".app"))
+	arch := "universal"
+	if len(targets) == 1 {
+		arch = targets[0].Arch
+	}
+	s.mac = &macInfo{bundle: filepath.Join(b.outDir, a.Name+".app"), name: a.Name, version: a.Version, arch: arch}
 	return s
 }
 
@@ -442,6 +582,9 @@ type ArchiveOptions struct {
 	// ModTime fixes every file time in the archives. Zero means
 	// [Builder.SourceDate].
 	ModTime time.Time
+	// Programs are further Exe steps whose programs ship beside the main
+	// one. Each must be built for the same platforms.
+	Programs []*Step
 }
 
 // Archive adds a step that writes one archive per target of exe:
@@ -455,6 +598,15 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 		o.Files = append([]string(nil), o.Files...)
 	}
 	info := mustExe(exe, "Archive")
+	o.Programs = programSteps(o.Programs)
+	var taken []string
+	for _, f := range o.Files {
+		taken = append(taken, filepath.Base(f))
+	}
+	checkPrograms("Archive", exe, o.Programs, taken...)
+	for _, t := range info.targets {
+		binaries("Archive", o.Programs, t)
+	}
 	if o.Version == "" {
 		o.Version = b.Version()
 	}
@@ -471,14 +623,15 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 			mtime = b.SourceDate()
 		}
 		return forTargets(info.targets, func(t Target) error {
-			files := []string{exe.Binary(t)}
+			files := append([]string{exe.Binary(t)}, binaries("Archive", o.Programs, t)...)
+			nexec := len(files)
 			for _, f := range o.Files {
 				files = append(files, r.Path(f))
 			}
-			return writeArchive(path(t), base(t), files, 1, mtime)
+			return writeArchive(path(t), base(t), files, nexec, mtime)
 		})
 	})
-	s.DependOn(exe).Key(appKey(o)).Inputs(o.Files...)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(o)).Inputs(o.Files...)
 	s.invalid = checkVersion(o.Version)
 	for _, t := range info.targets {
 		s.Outputs(path(t))

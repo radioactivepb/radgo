@@ -11,6 +11,11 @@ type RenderTest struct{ f *renderFixture }
 func NewRenderTest(t *testing.T, o Options) *RenderTest {
 	return &RenderTest{newRenderFixture(t, renderWlOptions{serverDeco: true}, o)}
 }
+
+// NewTitleBarTest is NewRenderTest where RadUI draws the title bar.
+func NewTitleBarTest(t *testing.T, o Options) *RenderTest {
+	return &RenderTest{newRenderFixture(t, renderWlOptions{}, o)}
+}
 func (x *RenderTest) Window() *Window   { return x.f.w }
 func (x *RenderTest) FailEnd(e error)   { x.f.r.endErr = e }
 func (x *RenderTest) FailReady(e error) { x.f.r.readyErr = e }

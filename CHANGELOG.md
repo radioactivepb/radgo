@@ -90,6 +90,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.4.3)
 
 ### RadUI
+- text, widget (#329): fonts that a program no longer uses leave memory. Each glyph kept for drawing again held its font's whole file, so an app that switched between light and dark with `NewTheme` and `SetTheme` grew by the size of the system's UI fonts at every switch, some 33 MB on a desktop. The example of `App.SetTheme` now switches with `WithScheme`, which doesn't read the fonts again.
 - widget (#319, Wayland): a window that `Show` or `Activate` brings back after `Hide` is drawn at once. It stayed invisible until something in it asked for a redraw, for example in an app that closes to the tray.
 
 ## 0.4.2 (2026-12-24)

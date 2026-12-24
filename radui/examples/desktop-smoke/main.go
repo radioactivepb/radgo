@@ -354,12 +354,7 @@ func (s *smoke) lookPage() widget.Widget {
 
 func (s *smoke) setScheme(sc widget.Scheme) {
 	s.root.FollowSystem = false
-	t, err := widget.NewTheme(sc)
-	if err != nil {
-		s.logf("theme: %v", err)
-		return
-	}
-	s.root.SetTheme(t)
+	s.root.SetTheme(s.root.Theme().WithScheme(sc))
 }
 
 // closeDoc closes the selected document tab, or the window when none

@@ -48,7 +48,6 @@ func normalize(d *drawing.Drawing) {
 		}
 		st.Color = drawing.Color{}
 		st.TrueColor = false
-		st.LineWidth = 0
 		switch t := e.(type) {
 		case *drawing.Text:
 			if t.WidthScale == 1 {

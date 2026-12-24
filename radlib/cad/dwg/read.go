@@ -122,7 +122,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // in radians, read in degrees (so they can differ from the DXF values
 // in the last bits), and a TEXT width factor of 0, which Write stores
 // as 1, reads as 1. A polyline's constant width is kept in
-// Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII,
+// Style.LineWidth. Bytes outside ASCII,
 // which Write never stores, are read as Windows-1252. Escapes have four
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
 // cad/dxf and Write store them.

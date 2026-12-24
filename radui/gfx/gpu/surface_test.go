@@ -277,7 +277,7 @@ func (f *fixture) window(o render.WindowOptions) *surface {
 	for {
 		w, err := f.d.NewWindow(nil, o)
 		if err != nil {
-			if need == "" && f.d.engine == nil && f.d.opens() == 1 {
+			if need == "" && f.d.engine == nil && f.d.opens() == 0 { // none was ever opened
 				f.t.Skip(err)
 			}
 			f.t.Fatal(err)

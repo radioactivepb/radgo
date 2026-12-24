@@ -34,9 +34,16 @@ func (r *recorder) want(t *texture, u use) {
 	if old.write {
 		src = old.access
 	}
+	from, to := uint32(familyIgnored), uint32(familyIgnored)
+	if old.foreign != u.foreign && old.layout != layoutUndefined {
+		from, to = r.d.family, familyForeign
+		if old.foreign {
+			from, to = to, from
+		}
+	}
 	r.barriers = append(r.barriers, imageMemoryBarrier{
 		SType: 45, SrcAccessMask: src, DstAccessMask: u.access, OldLayout: old.layout, NewLayout: u.layout,
-		SrcQueueFamilyIndex: familyIgnored, DstQueueFamilyIndex: familyIgnored, Image: t.image, SubresourceRange: wholeImage,
+		SrcQueueFamilyIndex: from, DstQueueFamilyIndex: to, Image: t.image, SubresourceRange: wholeImage,
 	})
 	r.from |= max(old.stage, stageTop)
 	r.to |= u.stage
@@ -97,8 +104,7 @@ func (r *recorder) copy(c device.Copy) {
 	src, dst := c.Src.(*texture), c.Dst.(*texture)
 	from, to := uint64(layoutTransferSrc), uint64(layoutTransferDst)
 	if src == dst {
-		const layoutGeneral = 1
-		r.want(src, use{layoutGeneral, stageTransfer, accessTransferRead | accessTransferWrite, true})
+		r.want(src, use{layoutGeneral, stageTransfer, accessTransferRead | accessTransferWrite, true, false})
 		from, to = layoutGeneral, layoutGeneral
 	} else {
 		r.want(src, useCopy)

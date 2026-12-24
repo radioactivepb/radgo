@@ -126,6 +126,12 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 	if end != nil {
 		end(r)
 	}
+	for _, t := range f.textures {
+		if t.shared && !t.use.foreign {
+			r.want(t, useForeign)
+		}
+	}
+	r.flush()
 	b.Call(d.dv.EndCommandBuffer, f.cb).Check()
 
 	fencesP, fences := chelper.New[uint64](b)
@@ -270,7 +276,7 @@ func (f *frame) checkPass(p *device.Pass) error {
 	if err != nil {
 		return err
 	}
-	if !target.target || p.Load > device.Discard {
+	if !target.target || target.shared || p.Load > device.Discard {
 		return errors.New("vulkan: a pass on a texture that is no target, or with a wrong Load")
 	}
 	n := f.f.Instances.Len() / device.InstanceSize

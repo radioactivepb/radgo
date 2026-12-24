@@ -10,16 +10,16 @@
 //   - A file is replaced or deleted only after it was moved aside, read
 //     again, and found to be what both sides had at the last sync.
 //   - Replaced and deleted versions are kept for 30 days (Options.KeepOld)
-//     in a folder ".filesync-old" on their side. The days are counted by
-//     this computer's clock: if it was far off at a sync, or jumps, old
-//     versions go sooner or later than that.
+//     in a folder ".filesync-old" on their side. A clock that is wrong for a
+//     while does not make them go early.
 //   - A file changed on both sides is kept in both versions. Folder A's
 //     keeps the name, B's becomes "name (conflict 2026-12-22).txt", and both
 //     go to both sides. A change beats a deletion.
 //   - A file counts as deleted only when that is certain. What cannot be
 //     read is left alone on both sides and reported.
-//   - A sync that would delete many files, or whose one folder has become
-//     empty, stops before it changes anything (DeleteError).
+//   - A sync that would delete or replace many files, or whose one folder has
+//     become empty or is not the one that the last sync left, stops before it
+//     changes anything (DeleteError).
 //   - Clocks never decide which version wins. They may be wrong.
 //   - A sync that was interrupted, by a crash or a power cut too, is made
 //     good by the next one.
@@ -70,11 +70,20 @@
 // the limit is passed, or when a folder is empty, or lacks 3 or more files and
 // has none of the others as they were, as when a drive is not mounted, Sync and
 // Apply return a *DeleteError. A drive mounted somewhere below the top is
-// guarded only by the limit: sync it as a pair of its own. Replacements are
-// not limited: where an older copy of a folder can turn up under the same ID,
-// as with a second drive at the same path, its files replace the newer ones
-// (which are kept as old versions), so show the Plan first if that can
-// happen. Ask the user, then:
+// guarded only by the limit: sync it as a pair of its own. Replacements have a
+// limit too, a much higher one (Options.MaxReplaces): half of the files, for
+// when a program has damaged or emptied them.
+//
+// Each sync that changes something leaves a new marker at the top of both
+// folders, a small file ".filesync-<pair>-m<number>". If a folder does not have
+// the last one, it is another folder or an older copy, as with a second drive
+// at the same path or after a backup was restored. Then a single file that would
+// be deleted or replaced on the other side because of it is enough for a
+// *DeleteError; a sync that only adds files goes on. A folder that never could
+// have a marker, as it is only for reading, is not checked. The markers of a
+// state file that was deleted stay, and can be deleted by hand.
+//
+// Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
@@ -91,7 +100,10 @@
 // (Options.KeepOld), unless another file was saved under the old name.
 //
 // The old versions in ".filesync-old" are removed after Options.KeepOld by a
-// later sync, and only those: it knows from the state file which files it
+// later sync. The time is counted from sync to sync, and one pause counts for a
+// third of KeepOld at most, because the clock may have been wrong before or
+// after it. So whoever syncs rarely keeps old versions, and the space they
+// take, for longer. A sync removes only those: it knows from the state file which files it
 // put there, and leaves any other file, and any that was changed. For a day
 // after a file was replaced or deleted, a sync also looks whether a program
 // that still had it open went on writing to it. What it wrote comes back as a

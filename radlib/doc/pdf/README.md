@@ -1017,7 +1017,7 @@ Info is a document's metadata, shown by viewers in document properties.
 type Info struct {
     Title, Author, Subject, Keywords string
     Creator                          string    // the application that made the content
-    Producer                         string    // the library that wrote the PDF; default "radlib-go doc/pdf"
+    Producer                         string    // the library that wrote the PDF; default "radgo doc/pdf"
     Created                          time.Time // zero means now
 }
 ```

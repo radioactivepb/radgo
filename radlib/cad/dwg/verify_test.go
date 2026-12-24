@@ -257,8 +257,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd()
 		m.bd()
 		m.text()
-		m.bl()
-		m.bs()
+		tab := m.bl()
+		if flags := m.bs(); (flags == 1) != (tab == 0) { // PSLTSCALE is 0 on sheets
+			return fmt.Errorf("tab %d has layout flags %d", tab, flags)
+		}
 		m.bd3r()
 		for i := 0; i < 4; i++ {
 			m.rd()

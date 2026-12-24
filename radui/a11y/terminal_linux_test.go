@@ -174,6 +174,13 @@ func TestTerminalScrollEvents(t *testing.T) {
 	if got, want := events(), []string{`delete 0 9 "$ a\nhi\n$ "`, `insert 0 2 "$ "`}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Ctrl+L: %q, want %q", got, want)
 	}
+	// With a command half typed it is read too, not only empty rows.
+	a.Update(1, at("$ a\nhi\n$ xyz\n\n\n", 12))
+	events()
+	a.Update(1, at("$ xyz\n\n\n\n\n", 5))
+	if got, want := events(), []string{`delete 0 12 "$ a\nhi\n$ xyz"`, `insert 0 5 "$ xyz"`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Ctrl+L with a command: %q, want %q", got, want)
+	}
 	// Output that scrolls away before it was told of is not lost.
 	a.Update(1, screen(RoleTerminal, "1\n2\n3\n"))
 	events()

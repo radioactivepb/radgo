@@ -52,6 +52,11 @@ type Options struct {
 	// WOFF2 metadata (up to 4 GiB) is decompressed into a buffer that
 	// grows with the data, never allocated at its declared size.
 	MaxSize int
+	// SkipMetadata leaves the metadata XML packed and unchecked: the
+	// Metadata returned has only the private data block. A program that
+	// does not use the metadata saves the work and memory, which MaxSize
+	// bounds apart from the font's.
+	SkipMetadata bool
 }
 
 // DefaultMaxSize is the largest decoded font Decode produces when no limit
@@ -107,9 +112,9 @@ func DecodeMetadata(b []byte, maxSize int) ([]byte, *Metadata, error) {
 // compressed bytes to (1032:1), and a WOFF2 font declaring over 100 times
 // its file size, as google/woff2 refuses).
 func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error) {
-	maxSize := 0
+	maxSize, skip := 0, false
 	if opt != nil {
-		maxSize = opt.MaxSize
+		maxSize, skip = opt.MaxSize, opt.SkipMetadata
 	}
 	switch {
 	case maxSize == 0:
@@ -122,9 +127,9 @@ func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error) {
 	}
 	switch string(b[:4]) {
 	case "wOFF":
-		return decode1(b, maxSize)
+		return decode1(b, maxSize, skip)
 	case "wOF2":
-		return decode2(b, maxSize)
+		return decode2(b, maxSize, skip)
 	}
 	return nil, nil, ErrFormat
 }
@@ -216,7 +221,7 @@ func inflateInto(src, out []byte) error {
 }
 
 // decode1 handles WOFF 1.0 (W3C Recommendation, 2012).
-func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
+func decode1(b []byte, maxSize int, skipMeta bool) ([]byte, *Metadata, error) {
 	if len(b) < 44 {
 		return nil, nil, ErrCorrupt
 	}
@@ -287,7 +292,7 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		pos += pad4(e.orig)
 	}
 	md := &Metadata{}
-	if metaOff != 0 {
+	if metaOff != 0 && !skipMeta {
 		if !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) || !inflatable(uint64(metaLen), uint64(metaOrig)) {
 			return nil, nil, ErrCorrupt
 		}
@@ -413,7 +418,7 @@ type font2 struct {
 }
 
 // decode2 handles WOFF 2.0 (W3C Recommendation, 2018).
-func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
+func decode2(b []byte, maxSize int, skipMeta bool) ([]byte, *Metadata, error) {
 	r := &reader{b: b}
 	r.take(4)
 	flavor := r.u32()
@@ -525,14 +530,16 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 	end := pad4(compEnd)
 	md := &Metadata{}
 	if metaOff != 0 {
-		if uint64(metaOff) != uint64(end) || !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) {
+		if uint64(metaOff) != uint64(end) || !within(metaOff, metaLen, len(b)) || !skipMeta && uint64(metaOrig) > uint64(maxSize) {
 			return nil, nil, ErrCorrupt
 		}
-		x, err := brotliGrow(b[end:end+int(metaLen)], int(metaOrig))
-		if err != nil {
-			return nil, nil, err
+		if !skipMeta {
+			x, err := brotliGrow(b[end:end+int(metaLen)], int(metaOrig))
+			if err != nil {
+				return nil, nil, err
+			}
+			md.XML = x
 		}
-		md.XML = x
 		end = pad4(end + int(metaLen))
 	}
 	if privOff != 0 {

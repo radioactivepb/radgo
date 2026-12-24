@@ -242,7 +242,7 @@ Bounds returns the node's rectangle in window coordinates, logical pixels.
 func (e *Element) Caret() int
 ```
 
-Caret returns the caret's byte offset in an editable field's text, and fails the test for a node with no editable text.
+Caret returns the caret's byte offset in a node's text, such as an editable field's, and fails the test for a node with no text to select in.
 
 <a name="Element.Center"></a>
 ### func (\*Element) Center
@@ -395,7 +395,7 @@ Selected reports whether a list item, tab or similar is selected.
 func (e *Element) Selection() (start, end int)
 ```
 
-Selection returns the selected byte range of an editable field's text, start and end equal when nothing is selected (the caret), and fails the test for a node with no editable text.
+Selection returns the selected byte range of a node's text, such as an editable field's or a RichText's, start and end equal when nothing is selected (the caret), and fails the test for a node with no text to select in.
 
 <a name="Element.Text"></a>
 ### func (\*Element) Text
@@ -404,7 +404,7 @@ Selection returns the selected byte range of an editable field's text, start and
 func (e *Element) Text() string
 ```
 
-Text returns the node's text: an editable field's contents, or for other nodes their name (a label's text). A password field's contents are never exposed, so its Text is "".
+Text returns the node's text: an editable field's contents, a paragraph's text, or for other nodes their name. A password field's contents are never exposed, so its Text is "".
 
 <a name="Element.Type"></a>
 ### func (\*Element) Type

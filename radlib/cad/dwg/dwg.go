@@ -25,9 +25,8 @@ type Version string
 // File versions that [Write] can produce.
 const (
 	R2000 Version = "AC1015"
-	// R2004 is Experimental even beside the rest of this package: it
-	// follows drawings that AutoCAD 2004 saved, but no AutoCAD has opened
-	// one that [Write] made yet.
+	// R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
+	// makes; no other version has been tried.
 	R2004 Version = "AC1018"
 )
 
@@ -137,8 +136,18 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // R2004 stores the true colours of entities and layers, and R2000 the
 // nearest index or the one that is set. An entity with index 7 gets no
 // true colour, as in cad/dxf. A layer with a true colour stores no index:
-// it reads back with the nearest one. No AutoCAD has opened a written R2004
-// file yet, so use R2000 for drawings that others need.
+// it reads back with the nearest one.
+//
+// AutoCAD draws a TEXT from the start and at the size that a DWG file
+// gives, and works them out from the alignment only when the text is
+// changed. So Write works them out: the start of a text with an alignment
+// other than left and baseline, the width factor of one with
+// [drawing.AlignFit], and the height of an aligned one (3). It knows the
+// widths of the characters of Arial, the font of the Standard style, up to
+// U+00FF, and guesses those of other fonts. A start, factor or height that
+// already fits the alignment is kept, so for another font set
+// Text.Insert to the true start of the text, or WidthScale to the true
+// factor.
 //
 // Strings are stored as ASCII bytes (neither version has Unicode strings):
 // other characters are written as the \U+XXXX escapes DXF readers use

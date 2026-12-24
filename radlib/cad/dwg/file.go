@@ -66,6 +66,7 @@ type builder struct {
 	ltypes  map[string]uint64
 	ltypeL  []ltypeRec
 	styles  map[string]uint64
+	styleOf map[uint64]*styleRec // the entries of styleL by handle
 	styleL  []*styleRec
 	stdText uint64
 	sheets  []sheet
@@ -218,8 +219,13 @@ func (b *builder) styleFor(name string) uint64 {
 	}
 	s := &styleRec{handle: b.alloc(), ts: drawing.TextStyle{Name: name, FontFile: "arial.ttf"}}
 	b.styles[key(name)] = s.handle
-	b.styleL = append(b.styleL, s)
+	b.addStyle(s)
 	return s.handle
+}
+
+func (b *builder) addStyle(s *styleRec) {
+	b.styleL = append(b.styleL, s)
+	b.styleOf[s.handle] = s
 }
 
 // build encodes d as a complete file.
@@ -231,7 +237,7 @@ func build(d *drawing.Drawing, ver Version) ([]byte, error) {
 func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 	b := &builder{
 		d: d, ver: ver, vertices: vertices,
-		layers: map[string]uint64{}, ltypes: map[string]uint64{}, styles: map[string]uint64{},
+		layers: map[string]uint64{}, ltypes: map[string]uint64{}, styles: map[string]uint64{}, styleOf: map[uint64]*styleRec{},
 	}
 	h := &b.h
 	for _, p := range []*uint64{
@@ -287,7 +293,7 @@ func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 	}
 	b.stdText = b.alloc()
 	b.styles["STANDARD"] = b.stdText
-	b.styleL = append(b.styleL, &styleRec{handle: b.stdText, ts: std})
+	b.addStyle(&styleRec{handle: b.stdText, ts: std})
 	for _, s := range d.TextStyles {
 		if s.Name == "" {
 			return nil, fmt.Errorf("%w: text style with empty name", ErrInvalid)
@@ -297,7 +303,7 @@ func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 		}
 		hs := b.alloc()
 		b.styles[key(s.Name)] = hs
-		b.styleL = append(b.styleL, &styleRec{handle: hs, ts: s})
+		b.addStyle(&styleRec{handle: hs, ts: s})
 	}
 	for _, lt := range d.Linetypes {
 		switch key(lt.Name) {

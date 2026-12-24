@@ -197,8 +197,8 @@ no other DWG reader, its code or its documentation.
 ## R2004 (AC1018)
 
 Written from the spec, then corrected with four drawings saved by AutoCAD
-2004 in this format (see "R2004 drawings" under "Observed"). No AutoCAD has
-opened a file that `Write` made yet. What is not here is as in R2000.
+2004 in this format (see "R2004 drawings" under "Observed"). AutoCAD
+2004 opens the files that `Write` makes. What is not here is as in R2000.
 
 ### Container
 
@@ -415,7 +415,7 @@ reader that follows the spec, but AutoCAD has not confirmed it:
 | VPORT control | An empty entry of a deleted view beside the active one | The active one |
 | Active VPORT, last viewport of a sheet | UCS per viewport is set; the sheet's own viewport | Not set; the model's view, as in R2000 |
 | DIMSTYLE | No text style | Standard |
-| TEXT | An alignment point of 0,0 also where none applies | Left out by its flag, as the spec has it. The start of aligned text is the drawing's own, where AutoCAD stores the one it works out from the font, and the width factor of fitted text likewise. If a program draws from the stored start, such text is out of place until it is edited |
+| TEXT | An alignment point of 0,0 also where none applies | Left out by its flag, as the spec has it. The start of aligned text and the width factor of fitted text are worked out as AutoCAD does, see textstart.go: AutoCAD draws from the stored ones, and a file that had the alignment point as the start showed all such text starting there. The four texts AutoCAD placed give a height of 1466 units for the capitals of Arial, where the em is 2048, and the sum of the advance widths without kerning, to 0.002 units of the drawing (`TestAlignedText`). The widths are those of Liberation Sans, which is made to match Arial. Where top, bottom and middle put the baseline is taken from the DXF Reference and the font; only the middle was seen |
 | Characters outside ASCII | Its code page's bytes where it has them | \U+XXXX escapes |
 | Names | STANDARD for the multiline style | Standard |
 

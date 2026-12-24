@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 // shared is what the whole program has open: the files that bound editors
@@ -15,55 +16,60 @@ import (
 // programs whose windows do not share a UI goroutine.
 var shared = struct {
 	sync.Mutex
-	editors map[*Binding]lsp.URI
-	// servers holds the folders of each server's workspace, none where
-	// they are not known. Ended clients are dropped on the next use.
+	// editors holds each bound editor's file: its latest binding's, as
+	// a program may attach an editor again without a Detach.
+	editors map[*widget.CodeEditor]editorFile
+	// servers holds the folders of each running server's workspace, none
+	// where they are not known.
 	servers map[*lsp.Client][]string
-}{editors: map[*Binding]lsp.URI{}, servers: map[*lsp.Client][]string{}}
+}{editors: map[*widget.CodeEditor]editorFile{}, servers: map[*lsp.Client][]string{}}
 
-// shareEditor notes that b's editor holds its file, until unshareEditor.
+type editorFile struct {
+	b   *Binding
+	uri lsp.URI
+}
+
+// shareEditor notes that b's editor holds b's file, until unshareEditor.
 func shareEditor(b *Binding) {
 	shared.Lock()
 	defer shared.Unlock()
-	shared.editors[b] = b.uri
+	shared.editors[b.ed] = editorFile{b, b.uri}
 }
 
 func unshareEditor(b *Binding) {
 	shared.Lock()
 	defer shared.Unlock()
-	delete(shared.editors, b)
+	if shared.editors[b.ed].b == b { // not the editor's newer binding
+		delete(shared.editors, b.ed)
+	}
 }
 
-// shareServer notes that c runs for a workspace of folders.
+// shareServer notes that c runs for a workspace of folders, until it ends.
 func shareServer(c *lsp.Client, folders []string) {
 	shared.Lock()
 	defer shared.Unlock()
-	dropEnded()
-	shared.servers[c] = append(shared.servers[c], folders...)
-}
-
-// dropEnded forgets the servers that have ended. shared is locked.
-func dropEnded() {
-	maps.DeleteFunc(shared.servers, func(c *lsp.Client, _ []string) bool {
-		select {
-		case <-c.Done():
-			return true
-		default:
-			return false
-		}
-	})
-}
-
-// editorFiles returns how many bound editors hold each file, by fileKey.
-func editorFiles() map[string]int {
-	shared.Lock()
-	uris := slices.Collect(maps.Values(shared.editors))
-	shared.Unlock()
-	n := map[string]int{}
-	for _, u := range uris {
-		n[fileKey(u)]++
+	old, known := shared.servers[c]
+	shared.servers[c] = append(old, folders...)
+	if !known {
+		go func() {
+			<-c.Done()
+			shared.Lock()
+			defer shared.Unlock()
+			delete(shared.servers, c)
+		}()
 	}
-	return n
+}
+
+// heldFiles returns the files that bound editors hold, by fileKey.
+func heldFiles() map[string]bool {
+	shared.Lock()
+	editors := slices.Collect(maps.Values(shared.editors))
+	shared.Unlock()
+	held := map[string]bool{}
+	for _, e := range editors {
+		held[fileKey(e.uri)] = true
+	}
+	return held
 }
 
 // tellServers tells own, and every other running server whose workspace
@@ -77,7 +83,6 @@ func tellServers(own *lsp.Client, files []lsp.URI) {
 		own.FilesChanged(files...) // an ended client has nothing to tell
 	}
 	shared.Lock()
-	dropEnded()
 	servers := maps.Clone(shared.servers)
 	shared.Unlock()
 	for c, folders := range servers {

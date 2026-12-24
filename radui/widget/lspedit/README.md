@@ -40,7 +40,7 @@ Attach binds one editor to a Client the program runs itself.
 
 Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
 
-Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). No file that an editor bound by this package holds is written, whichever server it is bound to: an edit that would is refused as a whole. Every running server whose workspace has a written file is told (lsp.Client.FilesChanged).
+Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). No file that an editor bound by this package holds is written, whichever server it is bound to: an edit that would is refused as a whole. So Detach a binding, or close its Workspace or Servers, when the program is done with the editor, also when its window closes. Every running server whose workspace has a written file, or whose folders are not known (Attach), is told (lsp.Client.FilesChanged).
 
 ### Semantic tokens
 

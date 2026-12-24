@@ -107,9 +107,20 @@ type Theme struct {
 // theme. A theme already visited is skipped, so Inherits cycles end. It
 // returns an error wrapping ErrNotFound when no theme has the cursor.
 func (t *Theme) Find(name string) (string, error) {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+	if !validCursorName(name) {
 		return "", fmt.Errorf("%w: bad cursor name %q", ErrNotFound, name)
 	}
+	return t.FindAny(name)
+}
+
+// FindAny is Find for a cursor that goes by several names, such as
+// "text", "xterm" and "ibeam", the preferred one first. In each theme, in
+// the order Find visits them, it tries all the names before it goes on to
+// the next theme. So a cursor of the user's theme under an old name wins
+// over one of the "default" theme under a new name, which calling Find
+// for one name after another gets wrong. Names that can't be a cursor
+// file are skipped.
+func (t *Theme) FindAny(names ...string) (string, error) {
 	path := t.Path
 	if path == nil {
 		path = SearchPath()
@@ -118,14 +129,23 @@ func (t *Theme) Find(name string) (string, error) {
 	if theme == "" {
 		theme = "default"
 	}
+	valid := make([]string, 0, len(names))
+	for _, n := range names {
+		if validCursorName(n) {
+			valid = append(valid, n)
+		}
+	}
 	seen := map[string]bool{}
-	if p, ok := find(path, theme, name, seen, 0); ok {
+	if p, ok := find(path, theme, valid, seen, 0); ok {
 		return p, nil
 	}
-	if p, ok := find(path, "default", name, seen, 0); ok {
+	if p, ok := find(path, "default", valid, seen, 0); ok {
 		return p, nil
 	}
-	return "", fmt.Errorf("%w: %q in theme %q", ErrNotFound, name, theme)
+	if len(names) == 1 {
+		return "", fmt.Errorf("%w: %q in theme %q", ErrNotFound, names[0], theme)
+	}
+	return "", fmt.Errorf("%w: any of %q in theme %q", ErrNotFound, names, theme)
 }
 
 // Load finds the cursor called name (see Find) and decodes it with the
@@ -135,6 +155,20 @@ func (t *Theme) Load(name string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return t.load(p)
+}
+
+// LoadAny finds a cursor that goes by several names (see FindAny) and
+// decodes it with the Theme's Options.
+func (t *Theme) LoadAny(names ...string) (*File, error) {
+	p, err := t.FindAny(names...)
+	if err != nil {
+		return nil, err
+	}
+	return t.load(p)
+}
+
+func (t *Theme) load(p string) (*File, error) {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil, fmt.Errorf("xcursor: %w", err)
@@ -147,26 +181,30 @@ func (t *Theme) Load(name string) (*File, error) {
 	return c, nil
 }
 
-func validThemeName(s string) bool {
+func validCursorName(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
 }
 
-func find(path []string, theme, name string, seen map[string]bool, depth int) (string, bool) {
+func validThemeName(s string) bool { return validCursorName(s) }
+
+func find(path []string, theme string, names []string, seen map[string]bool, depth int) (string, bool) {
 	if !validThemeName(theme) || seen[theme] || depth > MaxInheritDepth {
 		return "", false
 	}
 	seen[theme] = true
-	for _, dir := range path {
-		if dir == "" {
-			continue
-		}
-		p := filepath.Join(dir, theme, "cursors", name)
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
-			return p, true
+	for _, name := range names {
+		for _, dir := range path {
+			if dir == "" {
+				continue
+			}
+			p := filepath.Join(dir, theme, "cursors", name)
+			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+				return p, true
+			}
 		}
 	}
 	for _, parent := range inherits(path, theme) {
-		if p, ok := find(path, parent, name, seen, depth+1); ok {
+		if p, ok := find(path, parent, names, seen, depth+1); ok {
 			return p, true
 		}
 	}

@@ -34,6 +34,7 @@ func (s *Screen) execute(b byte) {
 				// shell drew is all there, so what is held is decided.
 				d.moved = true
 				s.settleHeld(true)
+				s.settleCleared(0)
 			}
 		}
 		s.index()
@@ -82,6 +83,47 @@ func (s *Screen) index() {
 	}
 }
 
+// indexN moves the cursor down n lines, as index does n times, but looks at
+// the images once. One taller than a row that leaves the scroll region
+// goes on with the lines; line by line it stops above the region.
+func (s *Screen) indexN(n int) {
+	if s.cur.y > s.bot {
+		s.cur.y = min(s.cur.y+n, s.rows-1)
+		return
+	}
+	down := min(n, s.bot-s.cur.y)
+	s.cur.y += down
+	n -= down
+	if s.top > 0 || s.buf != s.primary {
+		if n > 0 {
+			s.scrollUp(s.top, s.bot, n)
+		}
+		return
+	}
+	s.holdBelow(s.bot, n)
+	for n > 0 { // every row goes into the history
+		k := min(n, s.bot-s.top+1)
+		s.scrollRows(s.top, s.bot, k)
+		n -= k
+	}
+}
+
+// holdBelow keeps the images below row bot of the main screen where they
+// are while n lines above them go into the history, which shifts the line
+// numbers.
+func (s *Screen) holdBelow(bot, n int) {
+	if bot >= s.rows-1 || n <= 0 {
+		return
+	}
+	base := s.hist.total
+	s.gfx.empty = emptyRows{}
+	for _, p := range s.gfx.placements {
+		if r := p.line - base; !p.alt && r > int64(bot) && r < int64(s.rows) {
+			p.line += int64(n)
+		}
+	}
+}
+
 func (s *Screen) reverseIndex() {
 	if s.cur.y == s.top {
 		s.scrollDown(s.top, s.bot, 1)
@@ -91,22 +133,21 @@ func (s *Screen) reverseIndex() {
 }
 
 func (s *Screen) scrollUp(top, bot, n int) {
+	if top == 0 && s.buf == s.primary {
+		s.holdBelow(bot, min(n, bot-top+1))
+	}
+	s.scrollRows(top, bot, n)
+}
+
+// scrollRows is scrollUp without holdBelow.
+func (s *Screen) scrollRows(top, bot, n int) {
 	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
 		s.repaintScrolls(min(n, bot-top+1))
 	}
+	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if top == 0 && s.buf == s.primary {
-		// Line numbers shift with the history; keep images below the
-		// region where they are.
-		if bot < s.rows-1 {
-			base := s.hist.total
-			for _, p := range s.gfx.placements {
-				if r := p.line - base; !p.alt && r > int64(bot) && r < int64(s.rows) {
-					p.line += int64(n)
-				}
-			}
-		}
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
 		b := blank(s.cur.style)
@@ -140,7 +181,7 @@ func (s *Screen) scrollUp(top, bot, n int) {
 			}
 		}
 	} else {
-		s.shiftPlacements(top, bot, -n)
+		s.shiftPlacements(top, bot, -up)
 		rotate(lines[top:bot+1], n)
 		for y := bot - n + 1; y <= bot; y++ {
 			lines[y] = reuseLine(lines[y], s.cols, s.cur.style)
@@ -739,11 +780,13 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
 				// bash turns it on just before it prints its prompt.
 				s.promptStarts(false)
+				s.prompt.guessed = true
 			}
 			if !on {
 				// A shell turns it off when the line is entered: the
 				// prompt is done with (see reflow).
 				s.settleHeld(true)
+				s.settleCleared(0)
 				s.prompt = promptDraw{}
 			}
 		case 1000, 1002, 1003:
@@ -787,6 +830,7 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
+	s.settleCleared(0)
 	s.repaintStop()
 	s.pend.armed = false
 	if p := s.pend; p.set && !s.repaints {
@@ -870,6 +914,9 @@ func (s *Screen) eraseDisplay(mode int) {
 	case 2:
 		// (With SetClearKeeps all of the screen is kept, whoever clears.)
 		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
+		if !shell && s.buf == s.primary {
+			s.settleCleared(0)
+		}
 		if !shell && s.clearKeeps && s.buf == s.primary {
 			s.keepCleared()
 		}
@@ -881,11 +928,13 @@ func (s *Screen) eraseDisplay(mode int) {
 		if s.buf == s.primary {
 			d := s.prompt
 			s.dropMarks(s.hist.total, s.LastLine())
+			s.clearOutput()
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
 			}
 		}
 	case 3:
+		s.cleared = clearedRows{}
 		s.dropMarks(0, s.hist.total-1)
 		s.hist.clear()
 		base := s.hist.total
@@ -896,7 +945,11 @@ func (s *Screen) eraseDisplay(mode int) {
 
 // SetClearKeeps makes ED 2 (clear, Ctrl+L in some shells) push the main
 // screen's text into the history instead of erasing it, so a clear
-// loses nothing. It is off by default.
+// loses nothing. It is off by default: what is cleared is erased and does
+// not go into the history. The exception is a clear bash 5.3 sends on its
+// own when the typed line has become taller than the window: with a prompt
+// of one row, the output above it goes into the history then. A long line
+// pasted within milliseconds of a Ctrl+L can look the same.
 func (s *Screen) SetClearKeeps(on bool) { s.clearKeeps = on }
 
 // keepCleared scrolls the screen's rows up to the last one with text into

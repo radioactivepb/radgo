@@ -10,7 +10,7 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 |---|---|---|
 | v2.0.1 | v0.2.1 | `main` |
 | v2.1.0 | v0.3.0 | `main` |
-| v2.2.0 | v0.4.0 | `main` |
+| v2.2.0 | v0.4.x (v0.4.1) | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -43,9 +43,22 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 **Before storage/lru leaves Experimental:** compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17; from the old radlib PLAN.md "Toolkit roadmap").
 
-## 0.5 (branch `v0.5`, cut when the work starts)
+## 0.5 (branch `v0.5`, cut Dec 23, 2026)
 
-The open issues of milestone v0.5.0.
+The open issues of milestone v0.5.0, in pieces that run side by side:
+
+| Piece | Issues, in order |
+| --- | --- |
+| GPU renderer | #37: design first, then Vulkan on Linux behind an opt-in |
+| Mac desktop, screen reader and font | #231, #128, #249, #227 |
+| Linux screen reader and text attributes | #259, #257, #185 |
+| Folder sync | #222, #217, #216, #230, #243 |
+| Terminal | #126, #151 with #218, #127 |
+| Windows and app start | #223, #214, #233, #224 |
+| Text and SVG | #260, #212, #232, then #92 |
+| Lead | #235, #236 (RadTrace's pull requests), #256, #240, #209 |
+
+Waiting: #237 (the app's own code still changes), #47 (needs Windows on arm64), #160 (safe to retry only if the shell is proved idle).
 
 **Moved out of 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #92's vertical text, synthetic bold and @font-face, #126, #127 and #128 (also 0.5); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
 

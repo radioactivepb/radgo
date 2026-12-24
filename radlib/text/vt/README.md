@@ -32,8 +32,9 @@ Grapheme clusters and character widths come from unicode/segment and unicode/wid
 Everything Write receives is untrusted: a program on another machine (over ssh) controls it. Write must not panic on it, and what it keeps is bounded:
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
-- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (the largest image payload in base64), is dropped whole. The parser lets go of a big string's buffer once the string ends.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most the smaller of DefaultMaxImageBytes and Options.MaxImageBytes as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn), and kitty frame commands (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte written, after a 256 MiB allowance; past it they get EBUSY.
+- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (the largest image payload in base64; more when Options.MaxImageBytes is over 64 MiB), is dropped whole. The parser lets go of a big string's buffer once the string ends.
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past the limit is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times and a sixel twice. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
 Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
@@ -222,7 +223,7 @@ const (
 )
 ```
 
-<a name="DefaultMaxImageBytes"></a>DefaultMaxImageBytes is how many bytes of decoded pixels (frames included) a screen keeps for all its images together, when Options.MaxImageBytes is zero. Past it the oldest images are dropped. One image, as RGBA at 4 bytes a pixel, may take at most the smaller of this and Options.MaxImageBytes; a larger one is refused before it is decoded.
+<a name="DefaultMaxImageBytes"></a>DefaultMaxImageBytes is how many bytes of decoded pixels (frames included) a screen keeps for all its images together, when Options.MaxImageBytes is zero. Past it the oldest images are dropped. One image, as RGBA at 4 bytes a pixel, may take at most all of that budget, this or Options.MaxImageBytes; a larger one is refused before it is decoded.
 
 ```go
 const DefaultMaxImageBytes = 64 << 20
@@ -682,8 +683,13 @@ type Options struct {
 
     // MaxImageBytes bounds the decoded pixels, frames included, of all
     // images the screen keeps, in bytes. Past it the oldest images are
-    // dropped. Zero or negative means DefaultMaxImageBytes (there is no
-    // "no limit" setting, unlike the MaxSize fields of other packages).
+    // dropped. It is the limit for one image too, at 4 bytes a pixel and
+    // at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
+    // is refused before it is decoded. Up to this limit a small
+    // compressed file can ask for all of it, and decoding can take four
+    // times the image's size for a moment. Zero or negative means
+    // DefaultMaxImageBytes (there is no "no limit" setting, unlike the
+    // MaxSize fields of other packages).
     MaxImageBytes int
 
     // FileMedia lets programs have images read from files and shared
@@ -1289,7 +1295,7 @@ SetCellPixels tells the screen the size of a cell in pixels, so images can be si
 func (s *Screen) SetClearKeeps(on bool)
 ```
 
-SetClearKeeps makes ED 2 (clear, Ctrl\+L in some shells) push the main screen's text into the history instead of erasing it, so a clear loses nothing. It is off by default.
+SetClearKeeps makes ED 2 (clear, Ctrl\+L in some shells) push the main screen's text into the history instead of erasing it, so a clear loses nothing. It is off by default: what is cleared is erased and does not go into the history. The exception is a clear bash 5.3 sends on its own when the typed line has become taller than the window: with a prompt of one row, the output above it goes into the history then. A long line pasted within milliseconds of a Ctrl\+L can look the same.
 
 <a name="Screen.SetClipboardHandler"></a>
 ### func (\*Screen) SetClipboardHandler

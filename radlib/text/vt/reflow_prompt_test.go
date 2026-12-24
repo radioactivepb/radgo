@@ -2,6 +2,7 @@ package vt
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -143,5 +144,45 @@ func TestReflowPromptDrawnForAnotherWidth(t *testing.T) {
 			t.Errorf("marks %v, wider:\n%s", marks, got)
 		}
 		checkGrid(t, s)
+	}
+}
+
+// bash without marks: it turns bracketed paste on before its prompt, and
+// draws only the last row of the prompt again for a new size. The rows
+// above are rewrapped, not cut (#252), also after a clear at the prompt.
+func TestReflowBashPromptOfTwoLines(t *testing.T) {
+	const top, end = "user@host ~", "$ ls"
+	for _, before := range []string{"", "\x1b[H\x1b[2J" + top + "\r\n" + end} {
+		s, _ := newTest(40, 6)
+		s.PtySized(40)
+		s.SetShellEditing(true)
+		feed(s, "\x1b[?2004h"+top+"\r\n"+end+before)
+		for _, w := range []int{8, 40, 5, 12, 40} {
+			s.Resize(w, 6)
+			s.PtySized(w)
+			feed(s, "\r\x1b[K"+end)
+			checkGrid(t, s)
+			if got, want := allText(s), top+"\n"+end; strings.Join(logicalLines(s), "\n") != want {
+				t.Fatalf("at %d columns, after %q:\n%s", w, before, got)
+			}
+		}
+		expectRows(t, s, top, end)
+		expectCursor(t, s, len(end), 1)
+	}
+}
+
+// The typed line is still laid out as bash counts its rows when it was
+// drawn for another width than the grid's.
+func TestReflowBashLineDrawnForAnotherWidth(t *testing.T) {
+	const top, end = "user@host ~", "$ echo abcdefghij klmnop"
+	s, _ := newTest(40, 8)
+	s.PtySized(40)
+	s.SetShellEditing(true)
+	s.Resize(10, 8) // the pty isn't told, and bash draws for 40 columns
+	feed(s, "\x1b[?2004h"+top+"\r\n"+end)
+	s.PtySized(10) // told: one row up to its count, the last of its prompt
+	feed(s, "\r\x1b[K"+end)
+	if got, want := strings.Join(logicalLines(s), "\n"), top+"\n"+end; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

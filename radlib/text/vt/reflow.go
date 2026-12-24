@@ -381,10 +381,36 @@ func blankRow(l []Cell) bool {
 	return true
 }
 
+// tailMax is how many rows of one logical line tailStart goes back over.
+const tailMax = 1000
+
+// tailStart is the history line where the logical line starts that goes
+// on in the screen, or the number of lines when none does. A line with
+// more than tailMax rows in the history is taken to start on the screen:
+// its rows there are full, so they keep their places.
+func (h *history) tailStart() int {
+	i := h.n
+	for i > 0 && h.line(i-1).flags&clineWrapped != 0 {
+		if i--; h.n-i > tailMax {
+			return h.n
+		}
+	}
+	return i
+}
+
+// reflowAll makes reflow lay out the whole history also when the width
+// stays the same. Tests compare the two.
+var reflowAll = false
+
 // reflow rewraps the primary screen and the history to cols columns and
 // makes the screen rows high. See reflower for the rules. With top the
 // screen is instead left to be drawn: every row before that position is in
 // the history, with the rows more after them, and the screen is blank.
+//
+// At the width the screen has already, every row of the history would be
+// laid out as it is, so all but the newest logical line of it is left
+// alone (see tailStart): a taller window costs the same however long the
+// history is.
 func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	h, b := &s.hist, s.primary
 	onPrimary := s.buf == b
@@ -409,6 +435,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	n := hn + last + 1
 	oldTotal := h.total
 	first := oldTotal - int64(hn)
+	start := 0 // the history line to start from
+	if cols == s.cols && top == nil && !reflowAll {
+		start = h.tailStart()
+	}
 	oldLast := oldTotal + int64(s.rows) - 1
 
 	// Everything that holds a position, in order.
@@ -477,14 +507,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 		// Where the shell started its prompt, when that is known: every
 		// row from there to the last text is the shell's to redraw.
-		whole := false
+		// (Not where it is only a guess: see promptDraw.guessed.)
+		known := false // the kept rows were drawn since the prompt started
 		if p := &s.prompt; p.set && !p.partial && p.at.Line <= curPos.Line {
 			m := p.at.Line
 			for m > first && s.lineWrapped(m-1) {
 				m--
 			}
-			if m >= oldTotal {
-				a, z, whole = m, oldTotal+int64(last), true
+			if p.guessed {
+				known = a >= m
+			} else if m >= oldTotal {
+				a, z, known = m, oldTotal+int64(last), true
 			}
 		}
 		if z == oldTotal+int64(last) && a >= oldTotal {
@@ -498,7 +531,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				for n := a; n <= z; n++ {
 					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
 				}
-				if p := &s.prompt; whole && p.cols == s.cols && p.forCols != p.cols {
+				if p := &s.prompt; known && p.cols == s.cols && p.forCols != p.cols {
 					// Drawn for a width this grid didn't have: the shell
 					// counts the rows it would take at that one.
 					stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, p.forCols)
@@ -509,15 +542,27 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	}
 	s.editStash = stash
 
-	nh := history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
-	w := reflower{cols: cols, next: first, hist: &nh, toHist: true}
-	ti := 0
-	for ti < len(pts) && pts[ti].Line < first {
-		ti++ // gone from the history already
+	var nh history
+	var tail [][]Cell
+	if start > 0 {
+		for i := start; i < hn; i++ {
+			tail = append(tail, h.at(i))
+		}
+		nh = *h // the rows go on in the same ring
+		nh.n, nh.total, nh.cache = start, first+int64(start), nil
+	} else {
+		nh = history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
 	}
-	for i := range n {
+	w := reflower{cols: cols, next: nh.total, hist: &nh, toHist: true}
+	ti := 0
+	for ti < len(pts) && pts[ti].Line < nh.total {
+		ti++ // gone from the history already, or on a row that stays
+	}
+	for i := start; i < n; i++ {
 		var l []Cell
-		if i < hn {
+		if i < hn && start > 0 {
+			l = tail[i-start]
+		} else if i < hn {
 			l = h.at(i)
 		} else {
 			// A row being filled as the screen starts is its first row.
@@ -632,6 +677,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.marks, s.markInfo = out, info
+	s.gfx.empty = emptyRows{}
 	for i, p := range s.gfx.placements {
 		if p.alt {
 			p.line += total - oldTotal

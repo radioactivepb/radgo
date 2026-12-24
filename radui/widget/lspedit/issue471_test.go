@@ -117,6 +117,44 @@ func TestCompletionImportWithResolve(t *testing.T) {
 	})
 }
 
+// The editor keeps the list it shows when a newer answer no longer fits;
+// the import of an item in it is for that list's text, not the newer one.
+func TestCompletionImportOfKeptList(t *testing.T) {
+	h, ed, b, f := setup(t, "package a\n\nfunc f() {\n\tpr\n}\n// end\n")
+	asks := make(chan struct{}, 2)
+	release := make(chan struct{})
+	n := 0
+	f.handle("textDocument/completion", func(json.RawMessage) (any, error) {
+		asks <- struct{}{}
+		if n++; n == 2 {
+			<-release
+		}
+		return []any{map[string]any{"label": "print", "additionalTextEdits": []any{
+			map[string]any{"range": rng(4+n, 0, 4+n, 0), "newText": "// added\n"}}}}, nil
+	})
+	f.handle("completionItem/resolve", func(p json.RawMessage) (any, error) { return p, nil })
+	at := strings.Index(ed.Text(), "pr\n") + 2
+	ed.Select(at, at)
+	ed.Complete()
+	until(t, h, "list", func() bool { return b.lists == 1 })
+	<-asks
+	ed.Buffer().Insert(0, []byte("// new\n"))
+	h.Frame()
+	ed.Complete()
+	wait470(t, "the second ask", asks)
+	h.Press(window.KeyLeft, 0)
+	if !ed.CompletionsShown() {
+		t.Fatal("the list closed")
+	}
+	close(release)
+	until(t, h, "the second answer", func() bool { return b.lists == 2 })
+	h.Press(window.KeyEnter, 0)
+	settleFrames(h)
+	if !strings.HasSuffix(ed.Text(), "}\n// added\n// end\n") {
+		t.Errorf("text %q", ed.Text())
+	}
+}
+
 // A code action that resolving disables does not run its command (#471).
 func TestResolvedDisabledAction(t *testing.T) {
 	for name, resolved := range map[string]map[string]any{

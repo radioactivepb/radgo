@@ -529,7 +529,14 @@ func (s *Screen) redrawResize() {
 			s.pull = true
 		case total-lo <= heldMax-int64(len(held)):
 			for n := lo; n < total; n++ {
-				held = append(held, append([]Cell(nil), s.AbsLine(n)...))
+				l := s.AbsLine(n)
+				if st := s.editStash; st != nil && s.edit.redraw {
+					// A Resize cut it, and the history is all that keeps it.
+					if o := st.uncut(n, l); o != nil {
+						l = o
+					}
+				}
+				held = append(held, append([]Cell(nil), l...))
 			}
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true

@@ -557,7 +557,10 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.settleCleared(0)
 	s.repaintDrop()
 	s.above = lineAbove{}
-	if cols == s.cols && rows == s.rows {
+	// Rows that a Resize cut under a shell which now will not draw them
+	// again (see ResizeAtRedraw) are laid out whole again, whatever changes.
+	cut := s.editStash != nil && s.edit.redraw && !s.shellEditing && !s.repaints && s.buf == s.primary
+	if cols == s.cols && rows == s.rows && !cut {
 		return
 	}
 	if s.edit.step == 3 {
@@ -567,7 +570,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.
-	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
+	reflowed := cut || cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	if reflowed {
 		s.reflow(cols, rows, track, nil, nil)
 	} else {

@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.4.2)
+
+### RadLib
+- text/vt (#291), **security**, Windows: with `Options.FileMedia` on, a program's output could make Windows look at a network path (an image sent as a file) and so sign in to a server of its choice with the user's name and a hash of the password. Images sent as files were never supported on Windows; they are now refused before anything looks at the path.
+
 ## 0.4.1 (2026-12-23)
 
 Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).

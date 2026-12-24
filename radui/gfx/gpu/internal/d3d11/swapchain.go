@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image"
 	"runtime"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -37,6 +36,8 @@ type Chain struct {
 
 // NewChain makes what shows frames in the window.
 func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
+	d.life.RLock()
+	defer d.life.RUnlock()
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
@@ -75,6 +76,9 @@ func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 // lost returns why the device is lost if err comes from that. Otherwise the
 // device goes on.
 func (d *Device) lost(err error) error {
+	if err := d.Err(); err != nil {
+		return err
+	}
 	if gone := d.removed(); gone != nil {
 		return gone
 	}
@@ -205,31 +209,20 @@ func (c *Chain) present() error {
 // Finish waits until the card has done everything so far, what was shown
 // included, or until the time is up.
 func (c *Chain) Finish(timeout time.Duration) error {
-	if err := c.d.Err(); err != nil {
-		return err
+	c.d.mu.Lock()
+	t, err := c.d.newTicket()
+	if err != nil {
+		err = c.d.lost(err)
 	}
-	e, err := win32.CreateEvent(true, false)
+	c.d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := c.d.dxgi.try("EnqueueSetEvent", dxgiEnqueueSetEvent, uintptr(e)); err != nil {
-		win32.CloseHandle(e)
-		return c.d.lost(err)
+	if !t.Wait(timeout) {
+		go t.Wait(time.Minute) // it closes the event, which the card still sets
+		return errors.New("d3d11: the card takes too long")
 	}
-	r, err := syscall.WaitForSingleObject(syscall.Handle(e), uint32(timeout/time.Millisecond))
-	if r != 0 {
-		// The event has to stay open, since the card still sets it.
-		go func() {
-			syscall.WaitForSingleObject(syscall.Handle(e), 60_000)
-			win32.CloseHandle(e)
-		}()
-		if err == nil {
-			err = errors.New("d3d11: the card takes too long")
-		}
-		return err
-	}
-	win32.CloseHandle(e)
-	return nil
+	return c.d.Err()
 }
 
 // Close ends the chain. The window keeps what it shows.

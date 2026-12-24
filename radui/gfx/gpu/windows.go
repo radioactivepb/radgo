@@ -49,7 +49,7 @@ type windowsDisplay struct{ display }
 func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render.WindowsWindow, error) {
 	var c *windowsChain
 	w, err := d.newWindow(o, func(card device.Device) (chain, error) {
-		c = &windowsChain{card: card.(*d3d11.Device), hwnd: win32.HWND(hwnd)}
+		c = &windowsChain{card: card.(*d3d11.Device), hwnd: win32.HWND(hwnd), wake: d.wake}
 		return c, nil
 	})
 	if w == nil || err != nil {
@@ -83,9 +83,22 @@ type windowsChain struct {
 	*d3d11.Chain // nil until the first frame
 	card         *d3d11.Device
 	hwnd         win32.HWND
+	wake         func()
+	frames       [maxAhead]device.Ticket // the last ones shown, oldest first
 }
 
+// maxAhead is how many frames of a window the card may be behind. With more
+// of them the window would only show later what the user did, and at some
+// point Present waits.
+const maxAhead = 2
+
 func (c *windowsChain) Next(size image.Point) (picture, error) {
+	if t := c.frames[0]; t != nil {
+		if ok, err := c.card.Drawn(t, c, c.wake); !ok {
+			return nil, err
+		}
+		c.frames[0] = nil
+	}
 	if c.Chain == nil {
 		x, err := c.card.NewChain(c.hwnd, size)
 		if err != nil {
@@ -102,7 +115,11 @@ func (c *windowsChain) Copy(f *device.Frame, _ picture, damage []image.Rectangle
 	c.Chain.Copy(f, damage, parts...)
 }
 
-func (c *windowsChain) Show(picture, device.Ticket) error { return c.Chain.Show() }
+func (c *windowsChain) Show(_ picture, t device.Ticket) error {
+	copy(c.frames[:], c.frames[1:])
+	c.frames[maxAhead-1] = t
+	return c.Chain.Show()
+}
 
 func (c *windowsChain) Close() {
 	if c.Chain != nil {

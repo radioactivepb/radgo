@@ -46,6 +46,8 @@ func (t *texture) release() {
 
 // NewTexture makes a texture.
 func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
+	d.life.RLock()
+	defer d.life.RUnlock()
 	if err := d.Err(); err != nil {
 		return nil, err
 	}

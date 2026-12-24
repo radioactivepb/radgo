@@ -4,89 +4,250 @@ package d3d11
 
 import (
 	"errors"
-	"sync"
-	"syscall"
+	"fmt"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-func (d *Device) NewFrame() (*device.Frame, error) { return &device.Frame{}, d.Err() }
-func (d *Device) Ready(any, func()) (bool, error)  { return d.Err() == nil, d.Err() }
-func (d *Device) Drop(f *device.Frame)             {}
+// Frames live in Go's memory. Submit copies them to buffers of the card, so
+// a frame can be filled again as soon as it was sent off, and what is in
+// flight is only its ticket.
 
-func (d *Device) Submit(f *device.Frame) (device.Ticket, error) {
+// frame is the device's part of a [device.Frame].
+type frame struct {
+	d     *Device
+	f     *device.Frame
+	taken bool // with the caller, not in d.free
+	small int  // uses in a row that needed little of the memory
+}
+
+// flying is a frame that the card may not have drawn yet.
+type flying struct {
+	*ticket
+	sent time.Time
+}
+
+// With so many frames in line Ready says that the next has to wait. Several
+// callers can ask at once and then all get one, so NewFrame waits only when
+// there are some more.
+const (
+	maxFlying = 8
+	extra     = 4
+)
+
+// limits are how long the device waits before it gives up.
+type limits struct {
+	slot  time.Duration // for frames in flight to finish
+	frame time.Duration // for the card to draw a frame, from its submission
+}
+
+var (
+	// Windows takes a card away that doesn't answer for two seconds. One
+	// that is busy with a game may take a while all the same.
+	cardLimits     = limits{slot: 2 * time.Second, frame: 10 * time.Second}
+	softwareLimits = limits{slot: 10 * time.Second, frame: 30 * time.Second}
+)
+
+// NewFrame returns an empty frame. If the card is behind it waits for a
+// frame to finish, and returns [device.ErrBusy] when that takes too long.
+func (d *Device) NewFrame() (*device.Frame, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := d.Err(); err != nil {
+	if ok, err := d.await(maxFlying + extra - 1); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, device.ErrBusy
 	}
-	for _, o := range f.Ops {
-		if o.Pass != nil {
-			for _, w := range o.Pass.Draws {
-				for _, t := range w.Textures {
-					if t != nil && t.(*texture).freed {
-						return nil, errors.New("freed")
-					}
-				}
-			}
+	var f *frame
+	if n := len(d.free) - 1; n >= 0 {
+		f, d.free = d.free[n], d.free[:n]
+	} else {
+		f = &frame{d: d, f: &device.Frame{}}
+		f.f.Private = f
+	}
+	f.taken = true
+	return f.f, nil
+}
+
+// own returns the device's part of a frame that the caller has.
+func (d *Device) own(df *device.Frame) (*frame, error) {
+	if f, ok := df.Private.(*frame); ok && f.d == d && f.taken {
+		return f, nil
+	}
+	return nil, errors.New("d3d11: the frame isn't one from NewFrame, or was submitted or dropped before")
+}
+
+// Drop gives a frame back that isn't submitted.
+func (d *Device) Drop(df *device.Frame) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if f, err := d.own(df); err == nil {
+		f.recycle()
+	}
+}
+
+// recycle puts the frame back for the next use.
+func (f *frame) recycle() {
+	const large, often = 4 << 20, 100
+	need, have := 0, 0
+	streams := [...]*device.Stream{&f.f.Instances, &f.f.Paints, &f.f.Texels}
+	for _, s := range streams {
+		need += s.Len()
+		have += s.Cap()
+	}
+	if need > have/16 {
+		f.small = 0
+	} else {
+		f.small++
+	}
+	f.f.Reset()
+	if have > large && f.small > often {
+		f.small = 0
+		for _, s := range streams {
+			s.Release()
 		}
 	}
-	if err := d.draw(f); err != nil {
-		return nil, err
+	f.taken = false
+	if !f.d.released {
+		f.d.free = append(f.d.free, f)
 	}
-	e, err := win32.CreateEvent(true, false)
+}
+
+// Submit sends a frame off.
+func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f, err := d.own(df)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.dxgi.try("EnqueueSetEvent", dxgiEnqueueSetEvent, uintptr(e)); err != nil {
+	defer f.recycle()
+	if err := d.Err(); err != nil {
+		return nil, err
+	}
+	if err := d.check(df); err != nil {
+		return nil, err
+	}
+	if err := d.draw(df); err != nil {
+		return nil, err
+	}
+	t, err := d.newTicket()
+	if err != nil {
 		return nil, d.fail(err)
 	}
 	d.report()
-	return &ticket{e: e}, d.removed()
+	d.flying = append(d.flying, flying{t, time.Now()})
+	return t, d.removed()
 }
 
-type ticket struct {
-	mu   sync.Mutex
-	e    win32.Handle
-	done bool
-}
-
-func (t *ticket) Done() bool { return t.Wait(0) }
-func (t *ticket) Wait(timeout time.Duration) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.done {
-		r, _ := syscall.WaitForSingleObject(syscall.Handle(t.e), uint32(timeout/time.Millisecond))
-		if t.done = r == 0; t.done {
-			win32.CloseHandle(t.e)
-		}
+// collect forgets the frames that are done. An error means that the device
+// is lost.
+func (d *Device) collect() error {
+	if err := d.Err(); err != nil {
+		return err
 	}
-	return t.done
+	n := 0
+	for n < len(d.flying) && d.flying[n].Done() {
+		n++
+	}
+	left := copy(d.flying, d.flying[n:])
+	clear(d.flying[left:])
+	d.flying = d.flying[:left]
+	if left == 0 {
+		return nil
+	}
+	if time.Since(d.flying[0].sent) > d.lim.frame {
+		return d.fail(fmt.Errorf("the card didn't draw a frame in %v", d.lim.frame))
+	}
+	return d.removed()
 }
 
-func (d *Device) Close() {
-	d.fail(errors.New("closed"))
+// await collects frames until at most n are in flight, for as long as the
+// slot limit allows, and reports whether it got there. Meanwhile it lets go
+// of d.mu, so that others can go on.
+func (d *Device) await(n int) (bool, error) {
+	end := time.Now().Add(d.lim.slot)
+	for {
+		if err := d.collect(); err != nil {
+			return false, err
+		}
+		if len(d.flying) <= n {
+			return true, nil
+		}
+		left := time.Until(end)
+		if left <= 0 {
+			return false, nil
+		}
+		t := d.flying[0].ticket
+		d.mu.Unlock()
+		t.Wait(left)
+		d.mu.Lock()
+	}
+}
+
+// Ready reports whether NewFrame would return without waiting for the
+// card. If it wouldn't and wake isn't nil, wake is called once from
+// another goroutine when it is time to ask again. A later call by the same
+// caller, which can be of any comparable type, replaces the function.
+func (d *Device) Ready(caller any, wake func()) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.released {
+	if err := d.Err(); err != nil {
+		return false, err
+	}
+	if len(d.flying) >= maxFlying {
+		if err := d.collect(); err != nil {
+			return false, err
+		}
+	}
+	if len(d.flying) < maxFlying {
+		return true, nil
+	}
+	d.notify(d.flying[0].ticket, caller, wake)
+	return false, nil
+}
+
+// Drawn reports whether the card has drawn the frame that t stands for. If
+// it hasn't, wake is called as by Ready.
+func (d *Device) Drawn(t device.Ticket, caller any, wake func()) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.collect(); err != nil {
+		return false, err
+	}
+	x := t.(*ticket)
+	if x.Done() {
+		return true, nil
+	}
+	d.notify(x, caller, wake)
+	return false, nil
+}
+
+// waker is one who waits for a frame.
+type waker struct {
+	t      *ticket
+	caller any
+}
+
+// notify calls wake when t is done, or after a second: whoever asks again
+// then also finds out that a card hangs. d.mu is held.
+func (d *Device) notify(t *ticket, caller any, wake func()) {
+	if wake == nil {
 		return
 	}
-	d.released = true
-	if d.ctx != 0 {
-		d.ctx.call(ctxClearState)
+	k := waker{t, caller}
+	_, watched := d.wakers[k]
+	d.wakers[k] = wake
+	if watched {
+		return
 	}
-	for _, b := range d.blends {
-		b.release()
-	}
-	for _, x := range d.pixel {
-		x.release()
-	}
-	for i := range d.streams {
-		d.streams[i].release()
-	}
-	for _, x := range []object{d.vertex, d.layout, d.raster, d.sizes, d.queue, d.dxgi, d.ctx, d.dev} {
-		x.release()
-	}
+	go func() {
+		t.Wait(time.Second)
+		d.mu.Lock()
+		f := d.wakers[k]
+		delete(d.wakers, k)
+		d.mu.Unlock()
+		f()
+	}()
 }

@@ -182,6 +182,10 @@ type RichText struct {
 	press  int // span pressed, for link clicks
 	drag   bool
 
+	// block is the kind of block DocView shows the paragraph in, for
+	// screen readers.
+	block a11y.TextBlock
+
 	onAttach func()   // DocView: runs when the paragraph joins a Root's tree
 	marks    [][2]int // a FindBar's matches in Text, filled with Theme.Highlight
 	// page, if set, is the background the paragraph is drawn on.
@@ -585,64 +589,6 @@ func (t *RichText) Event(e Event) bool {
 		}
 	}
 	return false
-}
-
-// Access describes the paragraph as a label holding its text, with its
-// links as link nodes and its pictures as image nodes named by their
-// alternative text (pictures with none are decorative and left out;
-// a linked picture is a link node). In the label's text each picture
-// reads as its alternative text.
-func (t *RichText) Access(c *AccessContext) {
-	c.Node.Role = a11y.RoleLabel
-	c.Node.Name = joinSpans(t.spans)
-	if t.HeadingLevel > 0 {
-		c.Node.Role, c.Node.Level = a11y.RoleHeading, t.HeadingLevel
-	}
-	if t.lay == nil {
-		return
-	}
-	for k, s := range t.spans {
-		if s.Link == nil {
-			if box, ok := t.lay.InlineRect(k); ok && s.shown() && strings.TrimSpace(s.Text) != "" {
-				n := c.Virtual(k, box)
-				n.Role = a11y.RoleImage
-				n.Name = s.Text
-			}
-			continue
-		}
-		// The link's box: the union of its runs.
-		var box gfx.Rect
-		for _, ln := range t.lay.Lines {
-			for _, r := range ln.Runs {
-				if r.Span == k {
-					rr := gfx.Rect{X: ln.X + r.X, Y: ln.Y - ln.Ascent, W: r.Advance, H: ln.Ascent + ln.Descent}
-					if box.Empty() {
-						box = rr
-					} else {
-						box = union(box, rr)
-					}
-				}
-			}
-		}
-		n := c.Virtual(k, box)
-		n.Role = a11y.RoleLink
-		n.Name = s.Text
-		if s.shown() && strings.TrimSpace(s.Text) == "" {
-			n.Name = linkName(s.Link)
-		}
-		n.Actions = []a11y.Action{a11y.Click}
-	}
-}
-
-// AccessRequest follows a link.
-func (t *RichText) AccessRequest(key int, r a11y.Request) bool {
-	if key < 0 || key >= len(t.spans) || t.spans[key].Link == nil || r.Kind != a11y.DoAction || r.Action != a11y.Click {
-		return false
-	}
-	if t.OnLink != nil {
-		t.OnLink(t.spans[key].Link)
-	}
-	return true
 }
 
 // TextLink is a link in a RichText: where it is drawn and its target.

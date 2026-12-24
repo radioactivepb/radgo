@@ -15674,7 +15674,7 @@ NewRichText returns a paragraph of spans.
 func (t *RichText) Access(c *AccessContext)
 ```
 
-Access describes the paragraph as a label holding its text, with its links as link nodes and its pictures as image nodes named by their alternative text (pictures with none are decorative and left out; a linked picture is a link node). In the label's text each picture reads as its alternative text.
+Access describes the paragraph as a label holding its text, with its links as link nodes and its pictures as image nodes named by their alternative text (pictures with none are decorative and left out; a linked picture is a link node). In the label's text each picture reads as its alternative text. The text says what is bold, italic, struck through, code or a heading.
 
 <a name="RichText.AccessRequest"></a>
 ### func (\*RichText) AccessRequest
@@ -15683,7 +15683,7 @@ Access describes the paragraph as a label holding its text, with its links as li
 func (t *RichText) AccessRequest(key int, r a11y.Request) bool
 ```
 
-AccessRequest follows a link.
+AccessRequest follows a link, or selects text.
 
 <a name="RichText.Arrange"></a>
 ### func (\*RichText) Arrange

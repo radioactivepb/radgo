@@ -35,6 +35,7 @@ type AccessContext struct {
 
 	root     *Root
 	origin   gfx.Point // the widget's top left in window coordinates
+	clip     gfx.Rect  // the visible area, in window coordinates
 	wid      uint64
 	virtual  []*a11y.Node
 	focusKey int // virtual node that has the focus when the widget does, or -1
@@ -234,10 +235,10 @@ func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 // describeAccess builds w's own node, wr being its window rectangle:
 // its Access, then its Label, form label, Tooltip and validation
 // message. The caller adds states, children and virtual nodes (c).
-func (r *Root) describeAccess(w Widget, wr gfx.Rect, id uint64) (*a11y.Node, *AccessContext) {
+func (r *Root) describeAccess(w Widget, wr, clip gfx.Rect, id uint64) (*a11y.Node, *AccessContext) {
 	b := w.WidgetBase()
 	n := &a11y.Node{ID: id, Bounds: wr}
-	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, wid: id, focusKey: -1}
+	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, clip: clip, wid: id, focusKey: -1}
 	if a, ok := w.(Accessible); ok {
 		a.Access(c)
 	}
@@ -296,7 +297,7 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	disabled = disabled || b.disabled
 	id := r.accessIDOf(w)
 	r.accessWidgets[b.aid] = w
-	n, c := r.describeAccess(w, wr, id)
+	n, c := r.describeAccess(w, wr, clip, id)
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
 	states := a11y.State(0)

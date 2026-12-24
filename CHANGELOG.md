@@ -32,6 +32,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/serial (Windows): `SetOptions` no longer undoes `SetDTR` and `SetRTS`. (#431)
 - sys/service (Linux): a reinstall with a changed `Config.Listen` now opens the new address (when the service runs, at its next restart) (#472); `Install` refuses values systemd would not load, a `$` in the program path works, and `Uninstall` removes units systemd refuses to load (#473).
 - text/vt (#474): a character printed after IL, DL, IND or RI, with the line before full to its last column, lands where xterm puts it, not a row off, and EL with an unknown parameter erases nothing.
+- cad/dxf (#443, Experimental): a `^` in a text or name is written as `^ `, as DXF wants it, and `Read` takes that back. In a TEXT, `Read` makes a tab or line break (`^I`, `^J`, `^M`) a space. CAD programs took the `^` and the character after it for a control character, so `10^3` showed wrong.
+- cad/dwg, cad/dxf (#443, Experimental): PSLTSCALE is 0 for every sheet; the DXF had it in the header only, the DWG not at all. On a sheet that shows the model at a scale, dashes had their length on paper and not in the drawing.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

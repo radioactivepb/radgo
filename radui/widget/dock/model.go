@@ -21,7 +21,6 @@ type node struct {
 	center bool
 	size   float64 // along parent.axis: logical pixels, or a weight for fill
 	fill   bool
-	float  *floatWin // set on a floating window's group
 }
 
 func (n *node) leaf() bool { return len(n.kids) == 0 }
@@ -29,10 +28,65 @@ func (n *node) leaf() bool { return len(n.kids) == 0 }
 // index returns n's place among its parent's kids.
 func (n *node) index() int { return slices.Index(n.parent.kids, n) }
 
-// floatWin is a floating window: its group and its placement.
+// top returns the root of n's tree.
+func (n *node) top() *node {
+	for n.parent != nil {
+		n = n.parent
+	}
+	return n
+}
+
+// floatWin is a floating window: its tree of areas and its placement.
 type floatWin struct {
-	group *node
-	win   widget.SavedWindow
+	root *node
+	win  widget.SavedWindow
+	// active is the panel last put in the window or selected there,
+	// which names the window; "" or a panel that left means the first
+	// group's.
+	active string
+}
+
+// title returns the ID of the panel that names the window.
+func (f *floatWin) title() string {
+	if slices.Contains(panelsIn(f.root), f.active) {
+		return f.active
+	}
+	id := ""
+	walk(f.root, func(n *node) bool {
+		if n.leaf() {
+			id = n.sel
+		}
+		return id == ""
+	})
+	return id
+}
+
+// panelsIn returns the panel IDs in n's tree, in tree order.
+func panelsIn(n *node) []string {
+	var ids []string
+	walk(n, func(n *node) bool {
+		ids = append(ids, n.panels...)
+		return true
+	})
+	return ids
+}
+
+// floatOf returns the floating window that n is in, or nil for a docked
+// area (and for a nil n).
+func (m *model) floatOf(n *node) *floatWin {
+	if n == nil {
+		return nil
+	}
+	t := n.top()
+	if t == m.root {
+		return nil
+	}
+	for _, f := range m.floats {
+		if f.root == t {
+			return f
+		}
+	}
+	return nil
 }
 
 // centerID names the center in a place.
@@ -113,7 +167,7 @@ func (m *model) group(id string) *node {
 	}
 	if walk(m.root, find) {
 		for _, f := range m.floats {
-			if !walk(f.group, find) {
+			if !walk(f.root, find) {
 				break
 			}
 		}
@@ -158,9 +212,9 @@ func (m *model) placeOf(id string, batch []string) place {
 	if g == nil {
 		return place{}
 	}
-	p := place{float: g.float != nil}
-	if g.float != nil {
-		p.win = g.float.win
+	var p place
+	if f := m.floatOf(g); f != nil {
+		p.float, p.win = true, f.win
 	}
 	var rest, with []string
 	idx, widx := 0, 0
@@ -185,7 +239,7 @@ func (m *model) placeOf(id string, batch []string) place {
 		// them to come back.
 		p.with, p.index = with[min(widx, len(with)-1)], widx
 	}
-	if g.float != nil || g.center || g.parent == nil {
+	if g.center || g.parent == nil {
 		return p
 	}
 	pa := g.parent
@@ -240,10 +294,10 @@ func (m *model) remove(id string) place {
 	if g.sel == id && len(g.panels) > 0 {
 		g.sel = g.panels[min(i, len(g.panels)-1)]
 	}
-	switch {
+	switch f := m.floatOf(g); {
 	case len(g.panels) > 0, g.center:
-	case g.float != nil:
-		m.floats = slices.DeleteFunc(m.floats, func(f *floatWin) bool { return f == g.float })
+	case g.parent == nil && f != nil: // the window's only group
+		m.floats = slices.DeleteFunc(m.floats, func(x *floatWin) bool { return x == f })
 	default:
 		m.cut(g)
 	}
@@ -292,10 +346,12 @@ func newGroup(id string, size float64) *node {
 	return &node{panels: []string{id}, sel: id, size: size}
 }
 
-// splitBeside puts panel id in a new group on side of node t (a docked
-// area) and returns the group.
+// splitBeside puts panel id in a new group on side of node t, docked
+// or in a floating window, and returns the group. In a floating window
+// the new group and t share t's room in halves.
 func (m *model) splitBeside(id string, t *node, side Side, size float64) *node {
 	n := newGroup(id, size)
+	f := m.floatOf(t)
 	ax := side.axis()
 	if pa := t.parent; pa != nil && pa.axis == ax {
 		k := t.index()
@@ -304,15 +360,24 @@ func (m *model) splitBeside(id string, t *node, side Side, size float64) *node {
 		}
 		pa.kids = slices.Insert(pa.kids, k, n)
 		n.parent = pa
+		if f != nil {
+			halve(t, n)
+		}
 		return n
 	}
 	s := &node{axis: ax, size: t.size, fill: t.fill, parent: t.parent}
-	if t.parent != nil {
+	switch {
+	case t.parent != nil:
 		t.parent.kids[t.index()] = s
-	} else {
+	case f != nil:
+		f.root = s
+	default:
 		m.root = s
 	}
 	t.size, t.fill = 0, true
+	if f != nil {
+		n.size, n.fill = 0, true
+	}
 	if side.before() {
 		s.kids = []*node{n, t}
 	} else {
@@ -320,6 +385,18 @@ func (m *model) splitBeside(id string, t *node, side Side, size float64) *node {
 	}
 	n.parent, t.parent = s, s
 	return n
+}
+
+// halve gives n, just put beside t in a split, half of t's room.
+func halve(t, n *node) {
+	if t.fill {
+		if t.size <= 0 {
+			t.size = 1 // a Fill area's zero share counts as 1
+		}
+		n.fill = true
+	}
+	t.size /= 2
+	n.size = t.size
 }
 
 // edge puts panel id in a new group along the whole side of the dock
@@ -343,10 +420,75 @@ func (m *model) edge(id string, side Side, size float64) *node {
 	return m.splitBeside(id, r, side, size)
 }
 
-// target is where a drop or a move puts panels: into or beside group
-// (nil for the dock's edge).
+// floatEdge puts panel id in a new group along the whole side of
+// floating window f and returns the group.
+func (m *model) floatEdge(f *floatWin, id string, side Side) *node {
+	r := f.root
+	if r.leaf() || r.axis != side.axis() {
+		return m.splitBeside(id, r, side, 0)
+	}
+	// One more area in the window's split, with the average share of
+	// the Fill areas.
+	sum, fills := 0.0, 0
+	for _, k := range r.kids {
+		if k.fill {
+			sum, fills = sum+max(k.size, 0), fills+1
+			if k.size <= 0 {
+				sum++
+			}
+		}
+	}
+	n := newGroup(id, 0)
+	if fills > 0 {
+		n.fill, n.size = true, sum/float64(fills)
+	}
+	n.parent = r
+	if side.before() {
+		r.kids = slices.Insert(r.kids, 0, n)
+	} else {
+		r.kids = append(r.kids, n)
+	}
+	return n
+}
+
+// graft docks tree n, a floating window's, along the dock's End.
+func (m *model) graft(n *node) {
+	if n = m.norm(n); n == nil {
+		return
+	}
+	n.parent, n.size, n.fill = nil, 0, false
+	r := m.root
+	if r.leaf() && len(r.panels) == 0 && !r.center {
+		m.root = n
+		return
+	}
+	areas := []*node{n}
+	if !n.leaf() && n.axis == widget.Horizontal {
+		// Its areas join the dock's row, beside the area that fills.
+		areas = n.kids
+	}
+	for _, k := range areas {
+		k.size, k.fill = DefaultSize, false
+	}
+	if r.leaf() || r.axis != widget.Horizontal {
+		r.size, r.fill = 0, true
+		s := &node{axis: widget.Horizontal, kids: []*node{r}}
+		r.parent = s
+		r, m.root = s, s
+	}
+	for _, k := range areas {
+		k.parent = r
+		r.kids = append(r.kids, k)
+	}
+	m.normalize()
+}
+
+// target is where a drop or a move puts panels: into or beside group,
+// or, with group nil, along the edge of the floating window float, or
+// of the dock when that is nil too.
 type target struct {
 	group *node
+	float *floatWin
 	side  Side
 	index int // the tab index, for Tab
 }
@@ -363,10 +505,13 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 	switch {
 	case g == nil && t.side == Tab:
 		return false
-	case g != nil && g.float != nil && t.side != Tab:
-		return false
 	case g != nil && g.center && t.side == Tab:
 		return false
+	}
+	if g == nil && t.float != nil {
+		if !slices.Contains(m.floats, t.float) || !slices.ContainsFunc(panelsIn(t.float.root), func(p string) bool { return !slices.Contains(ids, p) }) {
+			return false // the window is gone, or beside itself
+		}
 	}
 	// An anchor finds the target group again after the panels leave it:
 	// a panel staying in it, or the center.
@@ -395,12 +540,13 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 			docked := make([]bool, len(out))
 			for i, id := range out {
 				was := m.group(id)
-				docked[i] = was != nil && was.float == nil
+				docked[i] = was != nil && m.floatOf(was) == nil
 			}
+			inFloat := m.floatOf(g)
 			for i, p := range m.removeAll(out) {
 				id := out[i]
 				switch {
-				case g.float == nil:
+				case inFloat == nil:
 					delete(m.home, id)
 				case docked[i]:
 					m.home[id] = p
@@ -423,6 +569,9 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 				g.sel = sel
 			}
 			fixSel(g)
+			if inFloat != nil {
+				inFloat.active = g.sel
+			}
 			m.normalize()
 			return len(out) > 0 || !slices.Equal(old, g.panels)
 		}
@@ -435,11 +584,11 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 			}
 		}
 	}
-	toFloat := g != nil && g.float != nil
+	toFloat := t.float != nil && g == nil || m.floatOf(g) != nil
 	docked := make([]bool, len(ids))
 	for i, id := range ids {
 		was := m.group(id)
-		docked[i] = was != nil && was.float == nil
+		docked[i] = was != nil && m.floatOf(was) == nil
 	}
 	size := 0.0
 	for i, p := range m.removeAll(ids) {
@@ -462,6 +611,8 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 	var ng *node
 	i, start := 1, 1
 	switch {
+	case g == nil && t.float != nil:
+		ng = m.floatEdge(t.float, ids[0], t.side)
 	case g == nil:
 		ng = m.edge(ids[0], t.side, size)
 	case t.side == Tab:
@@ -477,6 +628,9 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 		ng.sel = sel
 	default:
 		ng.sel = ids[0]
+	}
+	if f := m.floatOf(ng); f != nil {
+		f.active = ng.sel
 	}
 	m.normalize()
 	return true
@@ -517,12 +671,11 @@ func (m *model) close(id string) bool {
 // it was, for redock.
 func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWin {
 	g := &node{}
-	f := &floatWin{group: g, win: win}
-	g.float = f
+	f := &floatWin{root: g, win: win}
 	docked := make([]bool, len(ids))
 	for i, id := range ids {
-		g := m.group(id)
-		docked[i] = g != nil && g.float == nil
+		was := m.group(id)
+		docked[i] = was != nil && m.floatOf(was) == nil
 	}
 	for i, p := range m.removeAll(ids) {
 		if docked[i] {
@@ -536,6 +689,7 @@ func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWi
 	if slices.Contains(ids, sel) {
 		g.sel = sel
 	}
+	f.active = g.sel
 	m.floats = append(m.floats, f)
 	m.normalize()
 	return f
@@ -556,8 +710,7 @@ func (m *model) show(id string) bool {
 // redock docks floating panel id where it was before it floated, and
 // reports whether it was floating.
 func (m *model) redock(id string) bool {
-	g := m.group(id)
-	if g == nil || g.float == nil {
+	if m.floatOf(m.group(id)) == nil {
 		return false
 	}
 	m.remove(id)
@@ -569,31 +722,43 @@ func (m *model) redock(id string) bool {
 }
 
 // restore puts panel id, which is in no group, at place p: as a tab
-// beside p.with, in a floating window, beside p.beside, where the
-// default layout puts it, or at the dock's End.
+// beside p.with, beside p.beside (docked or in a floating window, as it
+// was), in a new floating window, where the default layout puts it, or
+// at the dock's End.
 func (m *model) restore(id string, p place) {
 	defer m.normalize()
-	if g := m.group(p.with); p.with != "" && g != nil && (g.float != nil) == p.float {
+	if g := m.group(p.with); p.with != "" && g != nil && (m.floatOf(g) != nil) == p.float {
 		m.insertTab(id, g, p.index)
 		return
 	}
 	if p.float && !m.noFloat {
-		f := &floatWin{win: p.win}
-		f.group = &node{panels: []string{id}, sel: id, float: f}
-		m.floats = append(m.floats, f)
+		if !m.restoreBeside(id, p, m.floatLeaf) {
+			g := &node{panels: []string{id}, sel: id}
+			m.floats = append(m.floats, &floatWin{root: g, win: p.win})
+		}
 		return
 	}
-	if a := m.dockedLeaf(p.beside); a != nil && p.side != Tab {
-		t := a
-		if b := m.dockedLeaf(p.besideLast); b != nil && b != a {
-			t = m.span(a, b)
-		}
-		m.splitBeside(id, t, p.side, p.size)
+	if m.restoreBeside(id, p, m.dockedLeaf) {
 		return
 	}
 	if !m.placeDefault(id) {
 		m.edge(id, End, 0)
 	}
+}
+
+// restoreBeside puts panel id on p.side of the areas of p.beside and
+// p.besideLast, found by leaf, and reports whether it could.
+func (m *model) restoreBeside(id string, p place, leaf func(string) *node) bool {
+	a := leaf(p.beside)
+	if a == nil || p.side == Tab {
+		return false
+	}
+	t := a
+	if b := leaf(p.besideLast); b != nil && b != a && b.top() == a.top() {
+		t = m.span(a, b)
+	}
+	m.splitBeside(id, t, p.side, p.size)
+	return true
 }
 
 // dockedLeaf returns the docked group of panel id, or the center for
@@ -605,7 +770,15 @@ func (m *model) dockedLeaf(id string) *node {
 	case centerID:
 		return m.centerNode()
 	}
-	if g := m.group(id); g != nil && g.float == nil {
+	if g := m.group(id); g != nil && m.floatOf(g) == nil {
+		return g
+	}
+	return nil
+}
+
+// floatLeaf returns the floating group of panel id, or nil.
+func (m *model) floatLeaf(id string) *node {
+	if g := m.group(id); g != nil && m.floatOf(g) != nil {
 		return g
 	}
 	return nil
@@ -627,7 +800,7 @@ func (m *model) span(a, b *node) *node {
 		}
 	}
 	if l == nil {
-		return m.root
+		return a.top()
 	}
 	i, j := up[l].index(), kb.index()
 	if i > j {
@@ -732,10 +905,13 @@ func (m *model) normalize() {
 		}
 	}
 	m.floats = slices.DeleteFunc(m.floats, func(f *floatWin) bool {
-		g := f.group
-		g.kids, g.center, g.size, g.fill, g.axis, g.parent = nil, false, 0, false, 0, nil
-		fixSel(g)
-		return len(g.panels) == 0
+		r := m.norm(f.root)
+		if r == nil {
+			return true
+		}
+		r.parent, r.size, r.fill = nil, 0, false
+		f.root = r
+		return false
 	})
 }
 
@@ -819,11 +995,9 @@ func (m *model) apply(l *Layout, lim limits) error {
 	for i := range l.Floating {
 		f := &floatWin{win: cleanWin(l.Floating[i].Window)}
 		f.win.Maximized, f.win.Fullscreen = false, false
-		g := m.conv(&l.Floating[i].Group, seen, nil)
-		g.float = f
-		f.group = g
+		f.root = m.conv(&l.Floating[i].Group, seen, nil)
 		if m.noFloat {
-			parked = append(parked, g)
+			parked = append(parked, f.root)
 		} else {
 			m.floats = append(m.floats, f)
 		}
@@ -835,15 +1009,8 @@ func (m *model) apply(l *Layout, lim limits) error {
 		}
 	}
 	m.normalize()
-	for _, g := range parked {
-		fixSel(g)
-		if len(g.panels) > 0 {
-			ng := m.edge(g.panels[0], End, 0)
-			for _, id := range g.panels[1:] {
-				m.insertTab(id, ng, len(ng.panels))
-			}
-			ng.sel = g.sel
-		}
+	for _, n := range parked {
+		m.graft(n)
 	}
 	for _, id := range m.ids {
 		if !seen[id] {
@@ -889,7 +1056,7 @@ func (m *model) conv(n *Node, seen map[string]bool, parent *node) *node {
 func (m *model) layout() Layout {
 	l := Layout{Version: LayoutVersion, Root: export(m.root)}
 	for _, f := range m.floats {
-		l.Floating = append(l.Floating, Float{Group: Node{Panels: slices.Clone(f.group.panels), Selected: f.group.sel}, Window: f.win})
+		l.Floating = append(l.Floating, Float{Group: export(f.root), Window: f.win})
 	}
 	for _, id := range m.ids {
 		if m.closed[id] {

@@ -2,6 +2,7 @@ package dock
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -504,12 +505,18 @@ func TestFloatSplitTearFails(t *testing.T) {
 		return nil, errors.New("no window")
 	}
 	defer func() { openTool = old }()
-	want := strNoSize(d.m)
+	// Uneven shares, which going back must not even out.
+	fv.f.root.kids[0].size, fv.f.root.kids[1].size = 3, 1
+	d.rebuild()
+	want, before := strNoSize(d.m), d.Layout()
 	if d.Float("b") {
 		t.Fatal("floated with a failing window")
 	}
 	checkModel(t, d.m)
 	if got := strNoSize(d.m); got != want || d.m.floatOf(d.m.group("b")) != fv.f {
 		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := d.Layout(); !reflect.DeepEqual(got, before) {
+		t.Errorf("a failed Float changed the layout from\n%+v to\n%+v", before, got)
 	}
 }

@@ -448,6 +448,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Decorations(set string) []CodeDecoration](<#CodeEditor.Decorations>)
   - [func (c \*CodeEditor) Drop(mime string, data []byte, pos gfx.Point)](<#CodeEditor.Drop>)
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
+  - [func (c \*CodeEditor) EndSnippet()](<#CodeEditor.EndSnippet>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
   - [func (c \*CodeEditor) GoToLine(line int)](<#CodeEditor.GoToLine>)
@@ -456,6 +457,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
+  - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
@@ -486,6 +488,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, opt \*InfoOptions)](<#CodeEditor.ShowInfo>)
+  - [func (c \*CodeEditor) SnippetActive() bool](<#CodeEditor.SnippetActive>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
@@ -1312,6 +1315,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*Slider) PaintsHover() bool](<#Slider.PaintsHover>)
   - [func (s \*Slider) SetValue(v float64)](<#Slider.SetValue>)
   - [func (s \*Slider) Value() float64](<#Slider.Value>)
+- [type Snippet](<#Snippet>)
+- [type SnippetStop](<#SnippetStop>)
 - [type Spacer](<#Spacer>)
   - [func NewSpacer() \*Spacer](<#NewSpacer>)
   - [func (s \*Spacer) Measure(c Constraints) Size](<#Spacer.Measure>)
@@ -6118,7 +6123,7 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. A completion can be a snippet with tab stops to fill in (InsertSnippet). The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
 Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6426,6 +6431,17 @@ func (c *CodeEditor) EditMenu() []*MenuItem
 
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All, as the editor's context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
 
+<a name="CodeEditor.EndSnippet"></a>
+### func (\*CodeEditor) EndSnippet
+
+```go
+func (c *CodeEditor) EndSnippet()
+```
+
+EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
+
+Experimental: may change in any release.
+
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
 
@@ -6550,6 +6566,23 @@ func (c *CodeEditor) InsertLink(label, url string)
 ```
 
 InsertLink is TextArea.InsertLink for a code editor.
+
+<a name="CodeEditor.InsertSnippet"></a>
+### func (\*CodeEditor) InsertSnippet
+
+```go
+func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
+```
+
+InsertSnippet replaces bytes [start, end) of the text with s, as one undo step, puts the caret in the first tab stop with its text selected, and starts snippet mode. Later lines of s.Text take the indentation of the line it is inserted on, and their leading tabs become the editor's indent unit (tabs, with UseTabs).
+
+In snippet mode the stops are boxed. Tab goes to the next stop and Shift\+Tab to the one before; typing in a stop changes its mirrors in the same undo step, and text being composed by an input method shows in them once committed. (A stop with mirrors takes one undo step for each key, not one for a run of typing.) The mode ends on Escape, when the last stop is reached, when the caret or selection leaves the snippet, and on an edit or undo that changes the snippet's text outside the current stop. Edits outside the snippet, such as an import added at the top of the file by OnCompleted, keep the mode. While the completion list shows, Tab and Escape are the list's, as ever.
+
+Inside snippet mode, a snippet with two or more stops starts the mode afresh with its own stops; one with fewer, put inside the current stop, is plain text there and the mode goes on.
+
+start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
+
+Experimental: may change in any release.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -6684,7 +6717,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -6963,6 +6996,17 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOption
 ```
 
 ShowInfo shows w in a small layer at the text at offset (InfoOptions say on which side; nil means the defaults), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in more cases.
+
+<a name="CodeEditor.SnippetActive"></a>
+### func (\*CodeEditor) SnippetActive
+
+```go
+func (c *CodeEditor) SnippetActive() bool
+```
+
+SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
+
+Experimental: may change in any release.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7681,8 +7725,14 @@ type CompletionItem struct {
     // signature.
     Detail string
     // Text, if set, is inserted in place of Label. It is inserted as it
-    // is: snippet placeholders are not expanded.
+    // is: snippet placeholders are not expanded (see Snippet).
     Text string
+    // Snippet, if set, is inserted in place of Text and Label, with its
+    // tab stops, as InsertSnippet does: a language server's snippet,
+    // parsed.
+    //
+    // Experimental: may change in any release.
+    Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
     Filter string
@@ -9994,7 +10044,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10322,7 +10372,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -18706,6 +18756,48 @@ func (s *Slider) Value() float64
 ```
 
 Value returns the value.
+
+<a name="Snippet"></a>
+## type Snippet
+
+Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
+
+Experimental: may change in any release.
+
+```go
+type Snippet struct {
+    // Text is the text to insert, placeholders and all. Its line breaks
+    // may be "\n", "\r\n" or "\r"; the document's own are inserted.
+    Text string
+    // Stops are the tab stops in the order they are visited. The last
+    // one is where the caret ends up; a snippet with one stop only puts
+    // the caret there, and one with none leaves it after the text.
+    Stops []SnippetStop
+}
+```
+
+<a name="SnippetStop"></a>
+## type SnippetStop
+
+SnippetStop is one tab stop of a Snippet.
+
+Experimental: may change in any release.
+
+```go
+type SnippetStop struct {
+    // Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+    // is a bare caret position. More than one means mirrors: the first
+    // is selected, and what is typed in it shows in the others too. They
+    // should hold the same text. A range may lie inside another stop's
+    // range (a nested placeholder). A range outside Text, one that ends
+    // before it starts and one that overlaps an earlier one in any other
+    // way than nesting in another stop's are ignored.
+    Ranges [][2]int
+    // Choices, if set, are offered in the completion list when the stop
+    // is reached; the one chosen replaces the stop's text.
+    Choices []string
+}
+```
 
 <a name="Spacer"></a>
 ## type Spacer

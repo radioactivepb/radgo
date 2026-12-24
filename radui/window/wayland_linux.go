@@ -88,6 +88,8 @@ type wlBackend struct {
 
 	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
 
+	effects wlEffects // blur (wleffects_linux.go)
+
 	renderers map[*render.Renderer]render.Display // by display; nil ones don't work here
 }
 
@@ -164,13 +166,18 @@ func newWayland(a *App) (*wlBackend, error) {
 		if g.Interface == "wl_output" {
 			b.bindOutput(g)
 		}
+		b.effectGlobal(g)
 	}
 	b.reg.OnGlobal = func(g wayland.Global) {
 		if g.Interface == "wl_output" {
 			b.bindOutput(g)
 		}
+		b.effectGlobal(g)
 	}
-	b.reg.OnGlobalRemove = b.globalRemoved
+	b.reg.OnGlobalRemove = func(name uint32) {
+		b.effectRemoved(name)
+		b.globalRemoved(name)
+	}
 	if s := (&wayland.Seat{}); bind("wl_seat", 9, &s.Proxy, s) {
 		b.seat = s
 		s.OnCapabilities = b.seatCaps
@@ -336,7 +343,8 @@ type wlWindow struct {
 	buffers   []*shmBuffer
 	cur       *shmBuffer
 	frameWait bool
-	gpu       wlRender // with a Renderer (wlrender_linux.go)
+	gpu       wlRender     // with a Renderer (wlrender_linux.go)
+	effects   wlWinEffects // opaque region and blur (wleffects_linux.go)
 	cursor    Cursor
 	plock     wlWinLock         // the window's pointer lock (wlpointerlock_linux.go)
 	exported  *wayland.Exported // xdg-foreign export, made on first use
@@ -711,6 +719,7 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 		damage = nil
 	}
 	ww.gpu.fresh = false
+	ww.judge(sb.view, damage)
 	if ww.csd {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -759,6 +768,7 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	default:
 		s.Damage(0, 0, math.MaxInt32, math.MaxInt32)
 	}
+	ww.sendRegions(at, bw, bh)
 	if !ww.frameWait {
 		cb, err := s.Frame()
 		if err != nil {
@@ -830,6 +840,7 @@ func (ww *wlWindow) close() {
 		ww.dialog.Destroy() // before its toplevel
 		ww.dialog = nil
 	}
+	ww.dropBlur() // before its surface
 	if ww.viewport != nil {
 		ww.viewport.Destroy()
 	}

@@ -43,6 +43,7 @@ type renderWlOptions struct {
 	fractional bool // offer wp_fractional_scale_manager_v1
 	serverDeco bool // offer server-side decorations; else the window draws its own
 	noRelease  bool // keep the buffers that were shown
+	globals    []wlFakeGlobal
 }
 
 func newRenderWl(t *testing.T, o renderWlOptions) (*wlFake, *renderWl) {
@@ -58,7 +59,7 @@ func newRenderWl(t *testing.T, o renderWlOptions) (*wlFake, *renderWl) {
 	if o.serverDeco {
 		gs = append(gs, wlFakeGlobal{"zxdg_decoration_manager_v1", 1})
 	}
-	return newWlFake(t, wlFakeOptions{Globals: gs, Hook: f.hook}), f
+	return newWlFake(t, wlFakeOptions{Globals: append(gs, o.globals...), Hook: f.hook}), f
 }
 
 func (f *renderWl) hook(s *wlFake, iface string, id uint32, op uint16, a []byte) bool {

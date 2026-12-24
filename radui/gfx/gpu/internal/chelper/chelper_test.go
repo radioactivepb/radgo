@@ -845,3 +845,24 @@ func TestSpareRange(t *testing.T) {
 	}
 	libc(t, r, "getpid")
 }
+
+// A core dump of the helper leaves the shared memory out.
+func TestNotDumped(t *testing.T) {
+	p := startTest(t, Options{Memory: 1 << 20})
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps", p.proc.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "/qemu-") {
+		t.Skip("an emulator doesn't pass madvise on")
+	}
+	_, arena, ok := strings.Cut("\n"+string(b), fmt.Sprintf("\n%x-", uint64(p.mem.base)))
+	if !ok {
+		t.Fatalf("no mapping at %#x", p.mem.base)
+	}
+	_, flags, _ := strings.Cut(arena, "\nVmFlags:")
+	flags, _, _ = strings.Cut(flags, "\n")
+	if !slices.Contains(strings.Fields(flags), "dd") {
+		t.Errorf("the shared memory would be dumped: VmFlags%s", flags)
+	}
+}

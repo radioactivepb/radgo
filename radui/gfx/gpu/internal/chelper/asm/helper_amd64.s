@@ -41,6 +41,16 @@ TEXT ·loop(SB), NOSPLIT|NOFRAME, $0
 	MOVL $101, DI // exitClash
 	CMPQ AX, R12
 	JNE  exit
+
+	// madvise(arena, size, MADV_DONTDUMP): the core dump of a driver that
+	// crashes must not hold the app's pictures, nor keep it waiting while
+	// they are written. A kernel that can't is no reason to stop.
+	MOVQ R12, DI
+	MOVQ (4*8)(BX), SI
+	MOVL $16, DX
+	MOVL $28, AX
+	SYSCALL
+
 	MOVQ (1*8)(BX), AX
 	MOVQ AX, 0(R12)
 	MOVQ (2*8)(BX), AX

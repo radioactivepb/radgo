@@ -60,7 +60,7 @@ used by the code, where the code uses it, and where it comes from.
 | Item | Code | Source |
 |---|---|---|
 | Section order: file header, header variables, classes, padding, objects, object map, (free space), template, second header, image | file.go `assemble` | §3.1 p. 19 |
-| Version ID "AC1015" for R2000 | file.go, dwg.go `R2000` | §3.2.1 p. 19 |
+| Version ID "AC1015" for R2000; those of the later versions are the same way at the start of the file | file.go, dwg.go `R2000` to `R2018` | §3.2.1 p. 19 |
 | Bytes 0x06-0x0C: six zeros and a one | file.go `assemble` | §3.2.1 p. 19 |
 | Image seeker (RL) at 0x0D | file.go `assemble` | §3.2.2 p. 20 |
 | Bytes 0x11-0x12 written as zero | file.go `assemble` | Not described in §3.2; zero in the R14 header dump, §9 p. 80 |
@@ -268,8 +268,8 @@ not depend on any of them.
 
 ## R2007 (AC1021): the container
 
-Read only. From ODA spec
-chapter 5 (pp. 35-66) and from drawings that AutoCAD saved as R2007.
+From ODA spec chapter 5 (pp. 35-66) and from drawings that AutoCAD saved as
+R2007.
 
 | Part | Spec | Code |
 |---|---|---|
@@ -278,9 +278,10 @@ chapter 5 (pp. 35-66) and from drawings that AutoCAD saved as R2007.
 | System pages | §5.3 pp. 48-49 | `systemPage` |
 | Data pages, page checksum | §5.4 pp. 49-52 | `section`, `checksum2007` |
 | Compression | §5.10 pp. 53-57 | `lz7Decompress` |
-| CRC random encoding (decoding only) | §5.11 pp. 60-61 | `crcDecode` |
+| CRC random encoding | §5.11 pp. 58-61 | `crcRandom`, `crcDecode` |
 | 64-bit CRCs | §5.12 pp. 61-65 | `crc64`, `crcSeed1`, `crcSeed2` |
-| Reed-Solomon, interleaving | §5.13 pp. 65-66 | `deinterleave` |
+| Reed-Solomon, interleaving | §5.13 pp. 65-66 | `rsCode`, `deinterleave` |
+| The writing half of all of these | the same | container2007_write.go, lz2007_write.go |
 
 Read from the spec in one of several possible ways, and settled by the
 drawings (every drawing tried passes every check below):
@@ -307,14 +308,13 @@ Checked on reading: the CRC of the file header data (§5.2.1.2), both CRCs
 of the page map and of the section map, the CRC and the checksum of every
 data page.
 
-Not done, and why:
+Not done by `Read`:
 
-- Reed-Solomon parity is neither checked nor used for correction: the spec
-  gives the code and the primitive polynomials but not the roots of the
-  generator polynomial. The CRCs find a damaged page; it is not repaired.
+- Reed-Solomon parity is neither checked nor used for correction. The CRCs
+  find a damaged page; it is not repaired.
 - The CRC of the compressed file header data, the checking sequence and
   the check data at the end of the page (§5.2.1.1.5, §5.2.1.3, §5.2.1.4)
-  are not checked: their seeds are not all given.
+  are not checked.
 - The second copies (file header, page map, section map) are not read.
 - Encryption (§5.2 p. 44: "still needs to be described").
 
@@ -331,7 +331,58 @@ Observed in the drawings, beyond the spec:
   the decoded seed fields; other values of CrcSeed are untested.
 - There is a section AcDb:AppInfoHistory, and a last section with no name,
   no data and no pages.
-- The page map is at offset 0 (file offset 0x480).
+- The page map is at offset 0 (file offset 0x480) in most files, as in those of
+  `Write`; in 3 of 24 it is further on.
+
+### Writing it
+
+What the spec leaves out or has otherwise was worked out from 24 drawings
+that AutoCAD saved as R2007. `TestNewerSamples` computes all of it again from
+their data and finds the bytes that AutoCAD wrote, but for the exceptions
+named here; the strict test reader does so for the files that `Write` makes.
+
+- Reed-Solomon (§5.13 gives the size of the code words and the primitive
+  polynomials): byte i of a code word is the coefficient of x^i, the parity
+  bytes are the last, and the generator has the roots a^1 to a^(255-k), a
+  being x: 16 of them for (255, 239), 4 for (255, 251). All 28,703 code words
+  of the data pages, and those of the file headers and the maps, are multiples
+  of these generators.
+- The padding of §5.11 p. 58, the first 0x80 numbers of the table as bytes,
+  fills up the last block of the code words, the rest of each page, and, in
+  the file header page, each copy of the block to a multiple of 8. It starts
+  from its first byte each time. In the few bytes after the code words of the
+  page map, and of 3 of 474 data pages, AutoCAD has other bytes. No checksum
+  covers them and nothing says where they are.
+- The bytes between the compressed data and the next multiple of 8 are not
+  the padding: zeros in some pages, any bytes in others. `Write` has zeros.
+- A page with encoding 1 (preview and summary information) holds the data,
+  zeros up to a multiple of 8, 4 parity bytes for each 251 bytes, then the
+  padding. The last block counts as filled with the padding, which is not
+  stored. The page has the "Max size" of the section and 4 bytes for each 251
+  of it, rounded up to 0x20.
+- §5.11 p. 60 takes a random 64-bit value as two numbers of the table, the low
+  half first; AutoCAD has the high half first. The values are used in the
+  order: seed of the section map, seed of the page map, the two random numbers
+  of the check data, its encoded seed, CrcSeedEncoded, the checking sequence. They follow each other in the table;
+  the place of the first is another one in each file (`Write` always starts one
+  value after the padding, as §5.11 says), and in the largest drawing the table was used up before.
+- §5.2.1.3 and §5.2.1.4 do not say which seed function the two CRCs take: the
+  first, `crcSeed1`, for the checking sequence, the second, `crcSeed2`, for the
+  compressed file header data.
+- The check data is as §5.2.1.1.5 pp. 45-46 says.
+- The second file header page is the same bytes as the first and the last page
+  of the file.
+
+Different in the files of AutoCAD, and harmless:
+
+- The random seed is another one in each file. `Write` has one, so that the
+  same drawing gives the same bytes; the seed is stored in the file header.
+- Page numbers are not all in a row in AutoCAD's files, as pages of an earlier
+  save are left out. The number of pages and the highest number are stored
+  apart, and are the same here.
+- The "Page Size" of the last page of a section varies there; here it is the
+  "Max size" always.
+- The compression finds other matches. The sizes are about the same.
 
 ## Other sources
 
@@ -523,7 +574,7 @@ What the spec leaves open or has otherwise:
 |---|---|---|
 | Container | From R2010 on that of R2004, unchanged; byte 0x0B of the file header is the maintenance version. R2007 has its own, see "R2007 (AC1021): the container" | container.go, container2007.go |
 | Header and classes sections | The size is two longs from maintenance version 4 on and in R2018, the second 0, and the CRC covers both; in R2007 it is one long, whatever the maintenance version. The data start with a long, the count of bits up to the handles, itself included (the spec has it for R2007 only) | read.go `sentinelSection`; wide.go `wideSection` |
-| Header variables | MENUNAME is among the strings (the spec: up to R2004 only); the four last unknown shorts are gone; HANDSEED stays in the data; 77 to 80 bits after the known handles are not explained | read.go `readHeaderVars` |
+| Header variables | MENUNAME is among the strings (the spec: up to R2004 only); HANDSEED stays in the data; the four last unknown shorts follow the handles, with other values in every file | read.go `readHeaderVars`; header.go |
 | BLOCK HEADER of an external reference | No count of owned objects, though the spec has it for all (two blocks of one R2007 drawing) | read.go `blockRecord`; verify_test.go |
 | BLL (§2.4 p. 8) | Three bits for the count of bytes, always | bitread.go `bll` |
 | Classes (§10.2 p. 85) | The two versions of a class are BL, not BS | read.go `readClasses` |
@@ -533,7 +584,7 @@ What the spec leaves open or has otherwise:
 | STYLE flags (§20.4.56 p. 163) | The first bit is "shape file", the second "vertical": the spec has them the other way round | read.go `toDrawing` |
 | LTYPE | The area for texts, 512 bytes, only if a dash has a text (flag 2) | read.go `toDrawing` |
 | ENC with 0x4000, a colour object | No RGB value follows, though 0x8000 is set too. The object, of the class DBCOLOR, holds a CMC with the value and two names | bitread.go `enc`; read.go `bookColor` |
-| SPLINE from R2013 on | The scenario is always 1; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
+| SPLINE from R2013 on | The scenario is always 1, and the knot parameter 15 without fit points, which `Write` has too; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
 | SPLINE scenario 2: BL degree, BD fit tolerance, 3BD start and end tangent, BL points, 3BD points. The control points are not in the file | read.go `entity`, fitspline.go: the cubic through the points with a continuous second derivative; the knots are the distances between points (knot parameter 0), their square roots (1) or 1 apart (2); the tangents are derivatives, and a zero one leaves the end without curvature | §20.4.40 pp. 136-138 for the fields. The curve: ten splines, whose control points in the DXF files beside them agree to 0.01, but for four copies of one with a tolerance of 1, where they are up to 1.2 off. Square roots, and closed splines, not seen in a sample |
 | LWPOLYLINE flag 1024 | From R2010 on a count of numbers for the vertices after that of the bulges, and the numbers after the bulges | read.go `lwpolyline` |
 | Control objects | Null handles among the entries, of deleted ones. The extra byte of the DIMSTYLE control is the count of handles that follow the entries | read.go `toDrawing`; verify_test.go |
@@ -553,10 +604,53 @@ a test in forms_test.go.
 | Extrusions | Such as 0,0,1.0000000000000002, for 0,0,1 in DXF | read.go `upright` |
 | The byte after the RGB value of a gradient colour (§20.4.75 p. 188, "ignored") | Flags for the names of the colour and its book, which follow, as in a CMC | read.go `hatch` |
 
-The tests build files of these versions with the writer (wide_write.go), which
-follows the same reading of the format; `Write` does not make them, and no
-AutoCAD has opened one. For R2007 (AC1021) the tests put them into its own container
-(container2007_test.go), with parity bytes of zero.
+### Writing R2007 to R2018
+
+`Write` makes these versions since 0.6. **No AutoCAD has opened such a file**: none
+newer than 2004 is at hand. Instead every section, header variable, class,
+dictionary and object that `Write` makes was compared, field by field, with those of
+97 of the drawings above. What the spec leaves out or has otherwise:
+
+| Item | What AutoCAD writes, and `Write` too | Code |
+|---|---|---|
+| File header, 0x0B, 0x11, 0x12 | Maintenance version of the file; version and maintenance version of the application. `Write` has the last ones seen of the AutoCAD that the format is named after: 1, 27.1 (R2007), 6, 29.6 (R2010), 8, 31.8 (R2013), 0, 33.0 (R2018) | file2004.go `versionBytes` |
+| File header, 0x16, 0x17 | The version and maintenance version of the application again, up to R2013 | the same |
+| Hashes, page sizes and encodings of the sections of R2007 | As §5.2 pp. 41-44, which the drawings follow | container2007_write.go `layouts2007` |
+| AcDb:SummaryInfo | The empty strings are a length of 1 and a zero of two bytes | file2004.go `summaryInfo` |
+| AcDb:Template | The description is such a string, not a length of 0 | file.go |
+| AcDb:RevHistory | Four longs, 0, 0, 1, 0 | file2004.go `revHistory` |
+| AcDb:ObjFreeSpace | From R2010 on every number has twice the size, and the offset of the objects is gone: 89 bytes | file2004.go `freeSpace` |
+| AcDb:AuxHeader | Three times a version and a maintenance version: that in the file header, then twice that of an earlier program (22, 46 in most, perhaps from a template). `Write` has the same one in all three. The four "unknown" shorts belong to the last two and look like the versions and builds of Windows: 4 and 0x565 (1381) with 22, 46, 0x206 and 0x23F0 (9200) or 0x106 and 0x1DB1 (7601) with 27 to 31, zeros with 33. `Write` has the pair of R2004, 0x206 and 0x23F0, twice, and zeros in R2018, where each of the three maintenance versions is a long: 129 bytes | file2004.go `auxHeader` |
+| Header variables | The first unknown string is "m". MAXACTVP is 64. CMATERIAL is the material "ByLayer". XCLIPFRAME is 0 and SOLIDHIST 1 in the drawings that AutoCAD 2007 and 2010 saved (the spec: 0 or 1 only before R2010), 2 and 0 in nearly all that later releases saved, in older formats too: `Write` has the first up to R2010 and the second from R2013 on. The other values of CAMERADISPLAY to CSHADOW are the same in every file, but for PSOLWIDTH and PSOLHEIGHT, 0.25 and 4 or 5 and 80 | header.go; wide_write.go `viewVars` |
+| Classes | MATERIAL and VISUALSTYLE too; their DWG version and maintenance version are 23, 14 and 26, 0 | file.go `classDefs` |
+| MATERIAL | The dictionary ACAD_MATERIAL holds ByBlock, ByLayer and Global. The spec does not describe the object: its fields are those of the DXF Reference, in the order and with the bit codes that fit the drawings. Every layer has Global | wide_styles.go `material`; tables.go |
+| VISUALSTYLE | The dictionary ACAD_VISUALSTYLE and the style 2dWireframe, decoded in the same way; the active VPORT and the VIEWPORTs name it. From R2010 on each value is followed by a short of 1. The last 71 bits of the form from R2013 on were not taken apart. They have one of two values, the same for 98 in 100 styles, 2dWireframe among them, and are written as they are | wide_styles.go `visualStyle` |
+| DICTIONARY | The entries are in the order of their names in lower case, so that `_` comes before letters: all 1,151 dictionaries of two entries or more. `Write` sorts so from R2007 on, and as before in R2000 and R2004, whose samples fit either order | layout.go `tabEntries`; verify_test.go |
+| VPORT | Grid flags 3. The handles are external reference block, background, visual style, sun, named UCS, base UCS, as in §20.4.64 | tables.go `writeVport` |
+| VIEWPORT | The background and shade plot handles are soft pointers, the sun is a hard owner | layout.go `writeViewport` |
+
+The bits of ByBlock, ByLayer and 2dWireframe are those of most of the drawings:
+ByLayer is the same in 11 of 12 (R2010), 26 of 30 (R2013) and 26 of 33 (R2018),
+and 2dWireframe in 15 of 22 (R2007), 9 of 12, 24 of 30 and 27 of 32.
+
+Different from AutoCAD's files, and why it is harmless:
+
+| Difference | Why |
+|---|---|
+| No AcDb:AppInfo and AcDb:AppInfoHistory | They say which program wrote the file; AutoCAD's says that Autodesk did. The spec has it as optional (§16 p. 93), and R2004 files without it open in AutoCAD 2004. All 101 drawings have it, so this is the least usual thing about the files |
+| No AcDb:FileDepList | 73 of the 101 drawings are without it, and none has an empty one |
+| No AcDb:AcDsPrototype_1b (from R2013 on) | It holds data of objects such as 3D solids. A bit in each object says whether it has some there, and none has. 2 of the 30 R2013 and 2 of the 35 R2018 drawings are without it too |
+| No AcDb:XrefManifest | About half of the drawings are without it. There are no external references |
+| No section AcDb:Security, AcDb:VBAProject, AcDb:Signature | As in R2004 |
+| One visual style; AutoCAD has about 24 | The others are named by nothing in the file |
+| No dictionaries for multileader and table styles, scales, detail and section views; no extension dictionaries | Nothing in the file names them, and the drawing model has no such objects |
+| The material Global has maps at a scale of 1 | AutoCAD's have 0.0008 or 0.0208 there, by the units; no map has a file, so nothing is scaled |
+| PSOLWIDTH and PSOLHEIGHT are 0.25 and 4 for every unit | The size of new 3D walls; many metric drawings have 5 and 80 |
+| Header variables: SKPOLY and MIRRTEXT 1, FILLETRAD and CHAMFERA to C as in R2000, LWDISPLAY on, CMLSTYLE "Standard" | Settings of the drawing, which the user can change; the same as in the R2000 and R2004 files of this package |
+| The four unknown shorts at the end of the header are 0; so is each unknown double of the drawings that differs from file to file | They look like leftovers of the session: no two drawings have the same |
+| Dates, GUIDs, extents, HANDSEED | Of the drawing. Dates and GUIDs are made from nothing but the drawing |
+| The ambient light of a VPORT or VIEWPORT is colour index 250, not the RGB 333333 | The same grey, which only 3D views with lights show |
+| Maintenance versions 0 to 3 are not written | Files of R2010 and R2013 with those have a shorter size in the header and classes sections; `Read` takes them, and a test makes them |
 
 ### Entities out of the XY plane, and what else SkipUnsupported reads
 
@@ -601,7 +695,8 @@ follows the spec alone.
 
 ## Not settled
 
-Only AutoCAD 2004 has opened the files. Checks during development that
+Only AutoCAD 2004 has opened the files, those of R2000 and R2004; it cannot open
+later ones. Checks during development that
 are not unit tests: the header section CRC of the R14 dump (§9
 pp. 80-83; seed 0xC0C1 over the size field and data gives the stored
 0x275B) and the full R14 header decode.

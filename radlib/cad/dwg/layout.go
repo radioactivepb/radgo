@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
@@ -30,6 +31,9 @@ func (b *builder) prepareSheets() {
 	b.sheets = []sheet{{name: []byte("Layout1"), block: "*Paper_Space", record: h.psRecord, blk: h.psBlock, endblk: h.psEndblk, layout: h.layoutPaper}}
 	store := func(s string, max int) string {
 		e := escape(s)
+		if b.ver >= r2007 { // max counts UTF-16 units there
+			return strings.TrimSpace(string(escape(string(utf16.Decode(cutUTF16(utf16Of(e), max))))))
+		}
 		return strings.TrimSpace(string(e[:eedCut(e, max)]))
 	}
 	for i, n := range isheet.Names(ls, store, decodeString) {
@@ -94,13 +98,20 @@ func (s *sheet) viewports() []uint64 {
 }
 
 // tabEntries are the entries of the layout dictionary, sorted by name as
-// AutoCAD sorts them.
+// AutoCAD sorts them: from R2007 on by the characters in lower case, which puts
+// "Plan_2" before "PlanB" (PROVENANCE.md).
 func (b *builder) tabEntries() []dictEntry {
 	es := []dictEntry{{"Model", b.h.layoutModel}}
 	for _, s := range b.sheets {
 		es = append(es, dictEntry{string(s.name), s.layout})
 	}
-	slices.SortFunc(es, func(x, y dictEntry) int { return cmp.Compare(strings.ToUpper(x.name), strings.ToUpper(y.name)) })
+	sortKey := func(name string) string {
+		if b.ver >= r2007 {
+			return strings.ToLower(expandEscapes(name))
+		}
+		return strings.ToUpper(name)
+	}
+	slices.SortFunc(es, func(x, y dictEntry) int { return cmp.Compare(sortKey(x.name), sortKey(y.name)) })
 	return es
 }
 
@@ -151,8 +162,11 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	}
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
-	for i := 0; b.ver >= r2007 && i < 4; i++ {
-		o.hs.handle(hardPointer, 0) // background, visual style, shade plot, sun
+	if b.ver >= r2007 {
+		o.hs.handle(softPointer, 0) // background
+		o.hs.handle(hardPointer, b.h.visual)
+		o.hs.handle(softPointer, 0) // shade plot
+		o.hs.handle(hardOwner, 0)   // sun
 	}
 	b.add(o)
 }
@@ -393,7 +407,6 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 		m.bd()       // brightness
 		m.bd()       // contrast
 		m.cmc(f.ver) // ambient light
-		rest = 7     // background, visual style, shade plot and sun too
 	}
 	if frozen < 0 || frozen > o.hs.left()/8 {
 		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)
@@ -403,6 +416,12 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 	}
 	for i := 0; i < rest; i++ {
 		o.ref(hardPointer)
+	}
+	if f.ver >= r2007 {
+		o.ref(softPointer) // background
+		o.ref(hardPointer) // visual style
+		o.ref(softPointer) // shade plot
+		o.ref(hardOwner)   // sun
 	}
 	v.View.X += target[0]
 	v.View.Y += target[1]

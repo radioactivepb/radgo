@@ -173,9 +173,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 
 // Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2007
 // (AC1021), 2010 (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the
-// file says which it is. It reads what [Write] stores, also in the versions that Write
-// does not make, so that files can be checked, for example against the
-// DXF of the same drawing: the model
+// file says which it is. It reads what [Write] stores, so that files can be
+// checked, for example against the DXF of the same drawing: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
 // entities), LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
 // LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
@@ -1457,10 +1456,9 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	if wide {
 		f.viewVars(r, hs)
-	} else {
-		for i := 0; i < 4; i++ {
-			r.bs()
-		}
+	}
+	for i := 0; i < 4 && (!wide || f.strict); i++ {
+		hs.bs() // unknown; from R2007 on after the handles
 	}
 	if err := cmp.Or(r.err, hs.err); err != nil {
 		return nil, formatErr("header variables: %v", err)

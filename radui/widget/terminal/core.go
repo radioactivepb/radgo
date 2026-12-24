@@ -347,16 +347,14 @@ func (c *core) resize(cols, rows int) {
 func (c *core) tracked() []*vt.Pos {
 	c.top.Col = 0
 	track := []*vt.Pos{&c.top}
-	if c.sel.on {
-		track = append(track, &c.sel.a, &c.sel.b, &c.sel.wa, &c.sel.wb)
-	}
-	return track
+	return append(track, c.sel.track()...)
 }
 
 // sized brings the view up to date with the size the screen has now.
 func (c *core) sized() {
 	cols, rows := c.scr.Size()
 	c.cols, c.rows = cols, rows
+	c.sel.resized(cols)
 	c.syncBar()
 	c.changed()
 	c.refresh()

@@ -411,3 +411,34 @@ func TestXIMask(t *testing.T) {
 		t.Errorf("mask %#x", m)
 	}
 }
+
+// TestScrollerStop: a scroll valuator that has not changed since the last
+// event's is the end of a finger scroll (radgo #282); one that equals a
+// queried value is not.
+func TestScrollerStop(t *testing.T) {
+	s := scroller()
+	for i, c := range []struct {
+		ev   *DeviceEvent
+		stop bool
+		why  string
+	}{
+		{motion(2, 0, xiVal{2, 30 << 32}), false, "the queried value"},
+		{motion(2, 0, xiVal{2, 30 << 32}), true, "the last event's value"},
+		{motion(2, 0, xiVal{2, 45 << 32}), false, "a scroll"},
+		{motion(2, 0, xiVal{2, 45 << 32}, xiVal{3, 0}), false, "an axis that no event has moved"},
+		{motion(2, 0, xiVal{2, 45 << 32}, xiVal{3, 0}), true, "both as before"},
+		{motion(2, 0, xiVal{2, 45 << 32}, xiVal{3, 2 << 32}), false, "one of them moved"},
+		{motion(2, 0, xiVal{0, 5 << 32}), false, "no scroll valuator"},
+		{motion(9, 0, xiVal{2, 45 << 32}), false, "unknown device"},
+		{motion(2, XIPointerEmulated, xiVal{2, 45 << 32}), false, "emulated from a button"},
+	} {
+		if got := s.Stop(c.ev); got != c.stop {
+			t.Errorf("%d (%s): Stop = %v", i, c.why, got)
+		}
+		s.Scroll(c.ev)
+	}
+	s.Reset()
+	if s.Stop(motion(2, 0, xiVal{2, 45 << 32})) {
+		t.Error("a stop after Reset")
+	}
+}

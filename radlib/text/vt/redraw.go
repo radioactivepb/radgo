@@ -555,8 +555,8 @@ func (s *Screen) redrawResize() {
 	// Rows still held from the last drawing stay held for this one: a
 	// shell shows less of a prompt in a window it has no room in, and
 	// all of it again in the next that has.
-	held := s.prompt.held
-	s.prompt.held = nil
+	held, on := s.prompt.held, s.heldStill()
+	s.prompt.held, s.prompt.heldPos = nil, nil
 	// Rows of the shell's last drawing that are in the history are out
 	// of its reach: it went up as far as the top of the screen and
 	// draws all of it again from there. They are dropped, or a prompt
@@ -582,6 +582,7 @@ func (s *Screen) redrawResize() {
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
 		case total-lo <= heldMax-int64(len(held)):
+			on = s.posOn(on, lo, total, len(held), p.track)
 			for n := lo; n < total; n++ {
 				l := s.AbsLine(n)
 				if st := s.editStash; st != nil && s.edit.redraw {
@@ -624,14 +625,17 @@ func (s *Screen) redrawResize() {
 		if s.redrawSign == RedrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
-		s.prompt.held, s.prompt.heldTrack = held, p.track
+		for i := range on {
+			on[i].now = on[i].at()
+		}
+		s.prompt.held, s.prompt.heldTrack, s.prompt.heldPos = held, p.track, on
 		held = nil
 		if s.cur.x == 0 && s.atReadline() {
 			s.editStarts()
 		}
 	}
 	if len(held) > 0 {
-		s.putBack(s.hist.total+int64(s.cur.y), held, p.track)
+		s.putBack(s.hist.total+int64(s.cur.y), held, p.track, on)
 	}
 	s.resized = true
 }
@@ -720,9 +724,69 @@ func (s *Screen) settleHeld(last bool) {
 	case !last:
 		return // the rest of the drawing may still come
 	default:
-		s.putBack(d.at.Line, d.held, d.heldTrack)
+		s.putBack(d.at.Line, d.held, d.heldTrack, s.heldStill())
 	}
-	d.held, d.heldTrack = nil, nil
+	d.held, d.heldTrack, d.heldPos = nil, nil, nil
+}
+
+// heldPos is a position of the caller's, or an image, that was on a held
+// row. It waits on the prompt's row and goes back with the row.
+type heldPos struct {
+	pos *Pos
+	pl  *Placement // when pos is nil
+	was Pos        // where it was; Line counts the held rows
+	now Pos        // where it waits
+}
+
+func (h *heldPos) at() Pos {
+	if h.pos != nil {
+		return *h.pos
+	}
+	return Pos{h.pl.line, h.pl.Col}
+}
+
+func (h *heldPos) set(p Pos) {
+	if h.pos != nil {
+		*h.pos = p
+	} else {
+		h.pl.line, h.pl.Col = p.Line, p.Col
+	}
+}
+
+// posOn adds to on the positions of track and the images on the history
+// lines from lo to before hi, the first of which will be held row number
+// row. One that waits there already goes back to where it was at first.
+func (s *Screen) posOn(on []heldPos, lo, hi int64, row int, track []*Pos) []heldPos {
+	waits := slices.Clone(on)
+	add := func(h heldPos) {
+		if p := h.at(); p.Line >= lo && p.Line < hi &&
+			!slices.ContainsFunc(waits, func(w heldPos) bool { return w.pos == h.pos && w.pl == h.pl }) {
+			h.was = Pos{p.Line - lo + int64(row), p.Col}
+			on = append(on, h)
+		}
+	}
+	for _, p := range track {
+		add(heldPos{pos: p})
+	}
+	for _, pl := range s.gfx.placements {
+		if !pl.alt {
+			add(heldPos{pl: pl})
+		}
+	}
+	return on
+}
+
+// heldStill returns those of the held positions that are where they were
+// left: the caller may have given its own another meaning since, as a new
+// selection has, and an image may be gone.
+func (s *Screen) heldStill() []heldPos {
+	var on []heldPos
+	for _, h := range s.prompt.heldPos {
+		if h.at() == h.now && (h.pl == nil || slices.Contains(s.gfx.placements, h.pl)) {
+			on = append(on, h)
+		}
+	}
+	return on
 }
 
 // SettleRedraw ends what a redraw after ResizeAtRedraw left undecided:
@@ -736,12 +800,20 @@ func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 // screen above that line go into the history before them. The rows, which
 // it may change, are laid out at the width of the screen as Resize lays out
 // lines (see reflower): wide characters keep both halves, and a coloured
-// bar stays one that reaches the right edge.
-func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
+// bar stays one that reaches the right edge. What was on the rows goes with
+// them.
+func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos, on []heldPos) {
 	h := &s.hist
 	at = min(max(at, s.FirstLine()), h.total+int64(s.cur.y))
 	w := reflower{cols: s.cols}
 	for i, l := range rows {
+		var pts []*Pos
+		for k := range on {
+			if on[k].was.Line == int64(i) {
+				pts = append(pts, &on[k].now)
+				on[k].now = on[k].was
+			}
+		}
 		wrapped := wrappedLine(l) && i < len(rows)-1
 		if !wrapped && wrappedLine(l) {
 			// What it went on to is not among these rows.
@@ -751,9 +823,12 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 			}
 			c.Wrapped = false
 		}
-		w.line(l, wrapped, 0, nil)
+		w.line(l, wrapped, 0, pts)
 	}
 	s.insertRows(at, w.scr, track)
+	for _, h := range on {
+		h.set(Pos{at + h.now.Line, min(h.now.Col, s.cols-1)})
+	}
 }
 
 // insertRows is putBack for rows as wide as the screen, which stay as they

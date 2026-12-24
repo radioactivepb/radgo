@@ -23,6 +23,7 @@ type dndApp struct {
 
 	mu      sync.Mutex
 	accept  string
+	move    bool // accept with AcceptDropMove
 	drag    map[string][]byte
 	started chan bool
 	// stall, when set, is how long the loop sleeps in its handler of
@@ -48,7 +49,7 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 			}
 			for e := range a.PollTimeout(10 * time.Millisecond) {
 				d.mu.Lock()
-				accept, drag, stall, onMove := d.accept, d.drag, d.stall, d.onMove
+				accept, move, drag, stall, onMove := d.accept, d.move, d.drag, d.stall, d.onMove
 				if _, ok := e.(PointerEvent); ok {
 					d.stall = 0
 				} else {
@@ -58,7 +59,11 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 				switch e := e.(type) {
 				case DropEvent:
 					if e.Kind == DropEnter || e.Kind == DropMove {
-						e.Window.AcceptDrop(accept)
+						if move {
+							e.Window.AcceptDropMove(accept)
+						} else {
+							e.Window.AcceptDrop(accept)
+						}
 					}
 				case ButtonEvent:
 					if e.Pressed && drag != nil && !onMove {
@@ -311,22 +316,32 @@ func TestX11DropE2E(t *testing.T) {
 		t.Errorf("DropDrop %q %q at %v,%v", dr.Mime, dr.Data, dr.X, dr.Y)
 	}
 
-	// A file list, asked to move, with three types in the message.
+	// A file list, asked to move, with three types in the message: a copy,
+	// unless the app lets it be moved (#285).
 	app.set("text/uri-list", nil)
-	p.send(id, p.as.EnterMsg(id, src, 5, types[:3]))
-	p.send(id, p.as.PositionMsg(id, src, 110, 110, 0, p.as.ActionMove))
-	if e := app.drop(t, DropEnter); len(e.Mimes) != 4 {
-		t.Errorf("Mimes from the message = %q", e.Mimes)
-	}
-	if st := p.msg(t, x11.DndStatus); !st.Accept || st.Action != p.as.ActionMove {
-		t.Errorf("status %+v: want an accepted move", st)
-	}
-	p.send(id, p.as.DropMsg(id, src, 0))
-	if fin := p.msg(t, x11.DndFinished); !fin.Accept || fin.Action != p.as.ActionMove {
-		t.Errorf("finished %+v: want accepted move", fin)
-	}
-	if dr := app.drop(t, DropDrop); dr.Mime != "text/uri-list" || string(dr.Data) != "file:///tmp/a%20b\r\n" {
-		t.Errorf("DropDrop %q %q", dr.Mime, dr.Data)
+	for _, move := range []bool{false, true} {
+		app.mu.Lock()
+		app.move = move
+		app.mu.Unlock()
+		want, action := p.as.ActionCopy, DragCopy
+		if move {
+			want, action = p.as.ActionMove, DragMove
+		}
+		p.send(id, p.as.EnterMsg(id, src, 5, types[:3]))
+		p.send(id, p.as.PositionMsg(id, src, 110, 110, 0, p.as.ActionMove))
+		if e := app.drop(t, DropEnter); len(e.Mimes) != 4 {
+			t.Errorf("Mimes from the message = %q", e.Mimes)
+		}
+		if st := p.msg(t, x11.DndStatus); !st.Accept || st.Action != want {
+			t.Errorf("move %v: status %+v, want accepted with %d", move, st, want)
+		}
+		p.send(id, p.as.DropMsg(id, src, 0))
+		if fin := p.msg(t, x11.DndFinished); !fin.Accept || fin.Action != want {
+			t.Errorf("move %v: finished %+v, want accepted with %d", move, fin, want)
+		}
+		if dr := app.drop(t, DropDrop); dr.Mime != "text/uri-list" || string(dr.Data) != "file:///tmp/a%20b\r\n" || dr.Action != action {
+			t.Errorf("move %v: DropDrop %q %q %v", move, dr.Mime, dr.Data, dr.Action)
+		}
 	}
 
 	// Nothing accepted: the drop is refused and reported as a leave.

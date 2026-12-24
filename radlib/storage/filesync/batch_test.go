@@ -961,18 +961,18 @@ func TestFolderFlushFails(t *testing.T) {
 // warmTree notes which files were announced before they are opened.
 type warmTree struct {
 	tree
-	warmed map[string]bool
+	warmed map[string]int
 	cold   *[]string
 }
 
-func (t warmTree) warm(files []string) {
+func (t warmTree) warm(_ context.Context, files []string) {
 	for _, p := range files {
-		t.warmed[p] = true
+		t.warmed[p]++
 	}
 }
 
 func (t warmTree) open(p string, want node) (source, error) {
-	if !t.warmed[p] && !strings.Contains(p, reserved) { // those are not new
+	if t.warmed[p] == 0 && !strings.Contains(p, reserved) { // those are not new
 		*t.cold = append(*t.cold, p)
 	}
 	return t.tree.open(p, want)
@@ -984,7 +984,7 @@ func TestWarm(t *testing.T) {
 	var cold []string
 	opened := 0
 	wrap := p.s.wrap
-	warmed := [2]map[string]bool{{}, {}}
+	warmed := [2]map[string]int{{}, {}}
 	p.s.wrap = func(side Side, tr tree) tree { return warmTree{wrap(side, tr), warmed[side], &cold} }
 	p.hook = func(side Side, op string, paths ...string) error {
 		if op == "open" {
@@ -1016,6 +1016,13 @@ func TestWarm(t *testing.T) {
 		if opened == 0 || len(cold) > 0 {
 			t.Errorf("%s sync: %d files opened, %d of them not announced: %.3v", step, opened, len(cold), cold)
 		}
+		for i, m := range warmed {
+			for p, n := range m {
+				if n > 2 { // by the plan, and for the copy
+					t.Fatalf("%s sync: %v %s was announced %d times", step, Side(i), p, n)
+				}
+			}
+		}
 	}
 	// Then there is nothing to read.
 	p.later()
@@ -1028,4 +1035,6 @@ type noWarm struct {
 	t *testing.T
 }
 
-func (n noWarm) warm(files []string) { n.t.Errorf("%d files announced for nothing", len(files)) }
+func (n noWarm) warm(_ context.Context, files []string) {
+	n.t.Errorf("%d files announced for nothing", len(files))
+}

@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -88,16 +89,16 @@ const checked = 3 * time.Millisecond
 // warm opens the files for a moment, so that a virus scanner checks many of
 // them at the same time. That takes about an eighth of the time. If the first
 // ones open at once, there is nothing to gain from the others.
-func (l *local) warm(files []string) {
+func (l *local) warm(ctx context.Context, files []string) {
 	first := files[:min(warmers, len(files))]
 	start := time.Now()
-	l.openAll(first)
+	l.openAll(ctx, first)
 	if time.Since(start) >= checked {
-		l.openAll(files[len(first):])
+		l.openAll(ctx, files[len(first):])
 	}
 }
 
-func (l *local) openAll(files []string) {
+func (l *local) openAll(ctx context.Context, files []string) {
 	next := make(chan string)
 	var wg sync.WaitGroup
 	for range min(warmers, len(files)) {
@@ -115,6 +116,9 @@ func (l *local) openAll(files []string) {
 		}()
 	}
 	for _, p := range files {
+		if ctx.Err() != nil {
+			break
+		}
 		next <- p
 	}
 	close(next)

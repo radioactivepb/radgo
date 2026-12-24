@@ -16,3 +16,7 @@ func userDir() (string, error) {
 	// instance, or make the lock file a link to one of our files.
 	return dirs.EnsurePrivate(d.TempRuntimeDir(""))
 }
+
+// elevated is for Windows, where one user runs programs with and without
+// administrator rights. Elsewhere root is a user of its own.
+func elevated() bool { return false }

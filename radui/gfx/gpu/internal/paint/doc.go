@@ -6,9 +6,10 @@
 // So a picture has the pixels that a Surface gives it. Where the card
 // rounds in its own way they can be off by one level.
 //
-// LCD text is in colour only straight on a canvas that is Opaque, and in
-// grey in its layers and other blend modes; a Surface decides that pixel by
-// pixel.
+// LCD text is in colour only straight on the canvas, and in grey in its
+// layers and other blend modes. A canvas that isn't Opaque has it in colour
+// where the pixels are opaque, as a Surface does, but knows only of those
+// under a solid colour.
 //
 // Shapes, paints and pictures are read when they are drawn. Whoever draws
 // can change them right after, as with a Surface.

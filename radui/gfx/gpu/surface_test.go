@@ -626,13 +626,14 @@ func TestSurfaceChainErrors(t *testing.T) {
 	f.d.Close()
 }
 
-// LCD text is drawn in colour only where the window can't be seen through.
+// A window takes LCD text also if it can be seen through: the canvas knows
+// where it can't.
 func TestSurfaceLCDText(t *testing.T) {
 	f := newFixture(t, 1)
 	for _, translucent := range []bool{false, true} {
 		s := f.window(render.WindowOptions{Translucent: translucent})
 		c := begin(t, s, image.Pt(8, 8), image.Rect(0, 0, 8, 8))
-		if want := !translucent && s.card.Info().DualSource; c.LCDText() != want {
+		if want := s.card.Info().DualSource; c.LCDText() != want {
 			t.Errorf("translucent %v: LCDText = %v", translucent, c.LCDText())
 		}
 		end(t, s, nil, nil)

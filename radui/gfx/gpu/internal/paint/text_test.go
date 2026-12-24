@@ -50,11 +50,11 @@ func BenchmarkText4K(b *testing.B) {
 	c := newCanvas(b, p, 3840, 2160)
 	defer c.Close()
 	for _, x := range []struct {
-		name string
-		lcd  bool
-	}{{"grey", false}, {"lcd", true}} {
+		name        string
+		lcd, opaque bool
+	}{{"grey", false, true}, {"lcd", true, true}, {"translucent", true, false}} {
 		glyphs := font(90, x.lcd)
-		c.Opaque = x.lcd
+		c.Opaque = x.opaque
 		b.Run(x.name, func(b *testing.B) {
 			b.ReportAllocs()
 			var cpu time.Duration
@@ -207,7 +207,15 @@ func TestLCDText(t *testing.T) {
 		{"clip path", func() { c.ClipPath(new(gfx.Path).Circle(1, 1, 20)) }, true, coloured},
 		{"layer", func() { c.SaveLayer(1, gfx.SrcOver) }, true, gray},
 		{"mode", func() { c.SetBlendMode(gfx.SrcAtop) }, true, gray},
-		{"translucent window", func() { c.Opaque = false }, false, gray},
+		{"translucent window", func() { c.Opaque = false }, true, gray}, // it doesn't know of the white
+		{"opaque part", func() { c.Opaque = false; c.Clear(white) }, true, coloured},
+		{"no longer opaque", func() {
+			c.Opaque = false
+			c.Clear(white)
+			c.Opaque = true
+			c.FillRect(gfx.Rect{W: 1, H: 1}, white)
+			c.Opaque = false
+		}, true, gray}, // it lost track
 	} {
 		for range 3 { // past the atlas, into it and out of it
 			c.Opaque = true
@@ -630,13 +638,8 @@ func (x greyText) DrawMask(m *gfx.Mask, px, py int, paint gfx.Paint) {
 	x.Surface.DrawMask(m, px, py, paint)
 }
 
-// plainText is a Surface that gets no LCD masks.
-type plainText struct{ *gfx.Surface }
-
-func (plainText) LCDText() bool { return false }
-
-// Text of a text.Renderer looks as on a Surface: in colour straight on an
-// Opaque canvas, else in grey.
+// Text of a text.Renderer looks as on a Surface: in colour straight on what
+// is opaque, else in grey.
 func TestRenderer(t *testing.T) {
 	fonts, err := testfont.Fonts()
 	if err != nil {
@@ -666,7 +669,8 @@ func TestRenderer(t *testing.T) {
 			x.FillRect(gfx.Rect{W: w, H: h}, gfx.RGB(240, 240, 240))
 		}, func(s *gfx.Surface) gfx.Canvas { return greyText{s} }, false},
 		{"mode", true, func(x gfx.Canvas) { x.SetBlendMode(gfx.Multiply) }, func(s *gfx.Surface) gfx.Canvas { return greyText{s} }, false},
-		{"translucent window", false, func(gfx.Canvas) {}, func(s *gfx.Surface) gfx.Canvas { return plainText{s} }, false},
+		{"translucent window", false, func(gfx.Canvas) {}, func(s *gfx.Surface) gfx.Canvas { return s }, true},
+		{"nothing behind", false, func(x gfx.Canvas) { x.Clear(gfx.Color{}) }, func(s *gfx.Surface) gfx.Canvas { return s }, false},
 	} {
 		c := newCanvas(t, p, w, h)
 		c.Opaque = k.opaque

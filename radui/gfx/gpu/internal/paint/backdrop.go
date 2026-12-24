@@ -28,6 +28,7 @@ func (c *Canvas) SaveBackdrop() bool {
 	}
 	c.f.Copy(c.backdrop, image.Point{}, c.base.texture, image.Rectangle{Max: c.size})
 	c.backdropUsed = true
+	c.backdropOpaque.rows = append(c.backdropOpaque.rows[:0], c.opaque.rows...)
 	return true
 }
 
@@ -48,6 +49,7 @@ func (c *Canvas) DrawBackdrop(r image.Rectangle) bool {
 	}
 	c.pass = nil
 	c.f.Copy(c.base.texture, r.Min, c.backdrop, r)
+	c.opaque.copy(r.Min, &c.backdropOpaque, r, c.size)
 	c.base.drawn = c.base.drawn.Union(r)
 	return true
 }

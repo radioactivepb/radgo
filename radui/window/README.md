@@ -209,6 +209,7 @@ func main() {
   - [func ParseKey(name string) (Key, bool)](<#ParseKey>)
   - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e KeyEvent) NavKey() Key](<#KeyEvent.NavKey>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
 - [type KeyLayout](<#KeyLayout>)
 - [type MenuEvent](<#MenuEvent>)
@@ -1618,7 +1619,8 @@ type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
     Window *Window
     // Key is the logical key for the current layout (what is printed on
-    // the key), or KeyUnknown.
+    // the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+    // Lock on and off alike; NavKey says when it navigates.
     Key Key
     // Code is the platform's physical key code (evdev code on Linux,
     // virtual key code on macOS, scan code on Windows with 0x100 added
@@ -1634,6 +1636,19 @@ type KeyEvent struct {
     Layout KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (KeyEvent) NavKey
+
+```go
+func (e KeyEvent) NavKey() Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for: KeyHome for KeyKP7, Up for 8, Page Up for 9, Left for 4, Right for 6, End for 1, Down for 2, Page Down for 3, Insert for 0 and Delete for the decimal key. For any other key, KeyKP5 included, and for a keypad key that types instead, it returns e.Key.
+
+A keypad key navigates with Num Lock off, and with Shift while Num Lock is on; that Shift only chose the key, so leave it out of e.Mods then. A press whose Layout is known navigates exactly when it types nothing (Layout.Typed is 0), as some layouts type a character even with Num Lock off or with Shift. A release has no Typed, so Mods alone decide for it, whatever its press did. The keypad of macOS has no Num Lock and always types: there NavKey returns e.Key.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Target"></a>
 ### func (KeyEvent) Target

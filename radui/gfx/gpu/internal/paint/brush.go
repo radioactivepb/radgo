@@ -37,6 +37,11 @@ type brush struct {
 //
 // Sample: the size of the image and its place in the texture; the
 // transforms to its x and y, less half a pixel for smooth sampling.
+//
+// Grid is different: the target's pixel that the first column and row are
+// for; how many columns there are; the image's place in the texture; and
+// two words for each column and then for each row: the numbers of two
+// texels, or noTexel, and the weight of the second one, up to 256.
 const (
 	dithered = 4
 	oneRoot  = 8
@@ -45,6 +50,8 @@ const (
 	tileY      = 2
 	nearest    = 4
 	clampEdges = 8
+
+	noTexel = 0xffff
 )
 
 // brushFor returns the brush that paints box, device pixels of the
@@ -129,7 +136,7 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 		if g.Nearest {
 			kind |= nearest
 		}
-		if b, ok := c.imageBrush(g.Image, m, kind, t); ok {
+		if b, ok := c.imageBrush(g.Image, m, kind, t, box); ok {
 			return b, true
 		}
 	}
@@ -146,9 +153,25 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 }
 
 // imageBrush samples img through m, from device to image pixels.
-func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *target) (brush, bool) {
+func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *target, box image.Rectangle) (brush, bool) {
 	if most := c.p.dev.Info().MaxTexture; img.W > most || img.H > most {
 		return brush{}, false
+	}
+	if m.B == 0 && m.C == 0 {
+		x, err := c.p.picture(c, img)
+		if err != nil {
+			c.fail(err)
+			return brush{}, true
+		}
+		by := image.Pt(whole(m.E), whole(m.F))
+		if m == gfx.Translate(float64(by.X), float64(by.Y)) && box.Add(by).In(image.Rect(0, 0, img.W, img.H)) {
+			return brush{flags: device.Blit, image: x, at: t.box.Min.Add(by)}, true
+		}
+		c.words = append(c.words[:0], device.At(box.Min.X-t.box.Min.X, box.Min.Y-t.box.Min.Y), uint32(box.Dx()), 0)
+		c.words = texels(c.words, m.A, m.E, box.Min.X, box.Max.X, img.W, kind&tileX != 0, kind)
+		c.words = texels(c.words, m.D, m.F, box.Min.Y, box.Max.Y, img.H, kind&tileY != 0, kind)
+		w := device.Add(&c.f.Paints, c.words...)
+		return brush{flags: device.Grid, word: uint32(w), image: x}, true
 	}
 	half := 0.5
 	if kind&nearest != 0 {
@@ -167,6 +190,47 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(img.W, img.H), 0,
 		u[0], u[1], u[2], u[3], u[4], u[5], v[0], v[1], v[2], v[3], v[4], v[5])
 	return brush{flags: device.Sample, word: uint32(w), image: x}, true
+}
+
+// texels adds what Grid needs for the pixels from from to to of one axis,
+// which sample an image of size pixels at a*x + b. This is a gfx.Surface's
+// arithmetic. When the middles of pixels are on the edges of texels, only
+// the last bit of a float64 says which texel it is.
+func texels(words []uint32, a, b float64, from, to, size int, tile bool, kind uint32) []uint32 {
+	index := func(i int) uint32 {
+		switch {
+		case kind&clampEdges != 0:
+			i = min(max(i, 0), size-1)
+		case tile:
+			if i %= size; i < 0 {
+				i += size
+			}
+		case i < 0 || i >= size:
+			return noTexel
+		}
+		return uint32(i)
+	}
+	const most = 1 << 30
+	for x := from; x < to; x++ {
+		u := a*(float64(x)+0.5) + b
+		if kind&clampEdges != 0 {
+			u = min(max(u, -most), most)
+		}
+		if !(u >= -most && u <= most) {
+			words = append(words, noTexel|noTexel<<16, 0)
+			continue
+		}
+		if kind&nearest != 0 {
+			i := index(int(math.Floor(u)))
+			words = append(words, i|i<<16, 0)
+			continue
+		}
+		u -= 0.5
+		f := math.Floor(u)
+		i := int(f)
+		words = append(words, index(i)|index(i+1)<<16, uint32((u-f)*256+0.5))
+	}
+	return words
 }
 
 // byCPU paints box on the CPU and returns a brush with the result. draw

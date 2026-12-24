@@ -100,6 +100,8 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type GradientTable](<#GradientTable>)
+  - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
@@ -699,6 +701,42 @@ func Sepia(a float64) FilterFunc
 ```
 
 Sepia is CSS sepia(): 1 is fully sepia.
+
+<a name="GradientTable"></a>
+## type GradientTable
+
+GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
+
+Experimental: new in 0.5.
+
+```go
+type GradientTable struct {
+    // Colors are the colours, with blue in the lowest byte, then green,
+    // red and alpha.
+    Colors [1024]uint32
+    // Fine is nil unless the gradient is dithered. Then the colour is that
+    // of this table: blue, green, red and alpha in 1/256 levels, to which
+    // the pixel's threshold is added. The thresholds repeat every four
+    // pixels; for the first four rows and columns of a surface they are
+    //
+    //	  8 136  40 168
+    //	200  72 232 104
+    //	 56 184  24 152
+    //	248 120 216  88
+    Fine *[1024][4]uint16
+}
+```
+
+<a name="NewGradientTable"></a>
+### func NewGradientTable
+
+```go
+func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable
+```
+
+NewGradientTable returns the colours of a gradient with these fields. It returns nil when there are no stops, as such a gradient paints nothing.
+
+Experimental: new in 0.5.
 
 <a name="Join"></a>
 ## type Join

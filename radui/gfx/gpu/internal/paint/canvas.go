@@ -34,6 +34,7 @@ type Canvas struct {
 	rest         shape
 	build        builder
 	path         gfx.Path
+	words        []uint32
 }
 
 var _ gfx.Canvas = (*Canvas)(nil)
@@ -255,11 +256,9 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 	l.box = l.out
 	c.st.path, c.st.fade, c.st.mode = nil, 0, gfx.SrcOver
 	if len(f) > 0 && !l.box.Empty() {
-		if e, ok := filterReach(f); ok {
-			l.filter = append(gfx.Filter(nil), f...)
-			l.box = l.box.Inset(-e)
-			c.st.clip = l.box
-		}
+		l.filter = append(gfx.Filter(nil), f...)
+		l.box = l.box.Inset(-filterReach(f))
+		c.st.clip = l.box
 	}
 	c.layers = append(c.layers, l)
 }
@@ -462,7 +461,8 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 		c.ras.Runs(c.path.Rect(dst), c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder())
 	}
 	c.compose(&c.shape, func(t *target, box image.Rectangle) (brush, bool) {
-		if b, ok := c.imageBrush(src, m, clampEdges, t); ok {
+		b, ok := c.imageBrush(src, m, clampEdges, t, box)
+		if ok {
 			return b, true
 		}
 		// The edges of the box have their coverage twice then, which

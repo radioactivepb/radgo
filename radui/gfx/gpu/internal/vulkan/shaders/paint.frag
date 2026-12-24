@@ -174,6 +174,21 @@ uvec4 sampled(uint p) {
 	return top * w0.y + bottom * w1.y + 32768 >> 16;
 }
 
+// grid is an image that isn't turned. The CPU has looked up each column's
+// and row's two texels and the second one's weight of 256.
+uvec4 grid(uint p) {
+	ivec2 at = ivec2(gl_FragCoord.xy) - halves(words[p]), origin = halves(words[p + 2]);
+	uint column = p + 3 + 2 * at.x, row = p + 3 + 2 * (words[p + 1] + at.y);
+	ivec2 x = halves(words[column]), y = halves(words[row]);
+	uint wx = words[column + 1], wy = words[row + 1];
+	uvec4 t[4];
+	for (int i = 0; i < 4; i++) {
+		ivec2 q = ivec2((i & 1) == 0 ? x.x : x.y, i < 2 ? y.x : y.y);
+		t[i] = q.x == 0xffff || q.y == 0xffff ? uvec4(0) : fetch(image, origin + q);
+	}
+	return (t[0] * (256 - wx) + t[1] * wx) * (256 - wy) + (t[2] * (256 - wx) + t[3] * wx) * wy + 32768 >> 16;
+}
+
 void main() {
 	uvec4 c;
 	switch (flags >> 2 & 7u) {
@@ -182,7 +197,8 @@ void main() {
 	case 2: c = linear(data.z); break;
 	case 3: c = radial(data.z); break;
 	case 4: c = conic(data.z); break;
-	default: c = sampled(data.z);
+	case 5: c = sampled(data.z); break;
+	default: c = grid(data.z);
 	}
 	// Under source-over the opacity is part of the coverage. In other
 	// modes a shape is a layer, faded afterwards.

@@ -809,3 +809,20 @@ func TestCodeEditorSnippetMirrorCompletion(t *testing.T) {
 		}
 	}
 }
+
+// A choice replaces the stop's text: not one that a program has added to
+// since the list opened (#469).
+func TestCodeEditorSnippetChoiceProgramText(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.InsertSnippet(0, 0, Snippet{Text: "f(x)", Stops: []SnippetStop{
+		{Ranges: [][2]int{{2, 3}}, Choices: []string{"x", "choice"}},
+		{Ranges: [][2]int{{4, 4}}},
+	}})
+	c.Replace(3, 3, "+1") // taken into the stop and its selection
+	wantSnip(t, c, "f([x+1])")
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyEnter, 0)
+	if c.CompletionsShown() || !strings.Contains(c.Text(), "x+1") {
+		t.Errorf("list %v, text %q", c.CompletionsShown(), c.Text())
+	}
+}

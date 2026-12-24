@@ -737,7 +737,7 @@ func (c *CodeEditor) showChoices() {
 	c.CloseCompletions()
 	x := sn.spans[sn.prim]
 	cp := c.newCompletions()
-	cp.choice, cp.word = true, x.start
+	cp.choice, cp.word, cp.stop = true, x.start, c.slice(x.start, x.end)
 	for _, s := range sn.choices[sn.cur] {
 		cp.items = append(cp.items, CompletionItem{Label: s})
 	}

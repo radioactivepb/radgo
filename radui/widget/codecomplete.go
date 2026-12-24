@@ -78,6 +78,7 @@ type codeComp struct {
 	layer        *Layer
 	m            *fuzzy.Matcher
 	choice       bool      // the items are a snippet stop's choices
+	stop         string    // choices: the stop's text when the list opened
 	moved        bool      // the user has moved the highlight
 	guard        codeGuard // the word and the ranges the items replace
 	recheck      bool      // checkCompletions is posted
@@ -429,7 +430,9 @@ func (c *CodeEditor) checkCompletions() {
 	}
 	c.flush()
 	if cp.choice {
-		if !c.choiceStands() {
+		// A choice replaces the stop's whole text, which must not have
+		// taken in a program's since (#469).
+		if !c.choiceStands() || c.SelectedText() != cp.stop {
 			c.CloseCompletions()
 			return
 		}

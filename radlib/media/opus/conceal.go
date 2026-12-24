@@ -30,6 +30,8 @@ func (s *silkDecoder) conceal(n int, both bool, emit func(left, right []int16)) 
 }
 
 func (c *silkChannel) conceal(total, khz int) {
+	c.lost = true
+	c.index = 10 // no limit for the next gain, as in appendix A
 	order := 10
 	if khz == 16 {
 		order = 16

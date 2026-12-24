@@ -1073,6 +1073,7 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 		return // the input method has the key; its text follows as IMEEvents
 	}
 	key := winKey(vk, scan, ext)
+	mods := b.mods() | winKeypadShift(vk, key)
 	repeat := pressed && lp&(1<<30) != 0
 	if !pressed {
 		found := false
@@ -1092,7 +1093,7 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 	} else if !repeat {
 		b.keysDown = append(b.keysDown, keyDown{code, key})
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: b.mods()})
+	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
 	// Both Shift keys up at once only report one release; check the other.
 	if !pressed && vk == win32.VK_SHIFT {
 		for _, k := range b.keysDown {
@@ -1103,6 +1104,17 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 			}
 		}
 	}
+}
+
+// winKeypadShift returns ModShift for a keypad digit or decimal key that
+// navigates while Num Lock is on. Shift is then held, but Windows reports
+// it released around such a key.
+func winKeypadShift(vk uint32, key Key) Mods {
+	digit := key >= KeyKP0 && key <= KeyKP9 && (vk < win32.VK_NUMPAD0 || vk > win32.VK_NUMPAD9)
+	if (digit || key == KeyKPDecimal && vk == win32.VK_DELETE) && win32.GetKeyState(win32.VK_NUMLOCK)&1 != 0 {
+		return ModShift
+	}
+	return 0
 }
 
 func removeKey(ks []keyDown, code uint32) []keyDown {

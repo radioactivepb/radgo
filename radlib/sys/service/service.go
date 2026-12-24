@@ -162,7 +162,9 @@ type Config struct {
 	// launchd job (experimental on macOS, new in 0.6). Install returns
 	// ErrUnsupported on Windows when it is set. The service reads the
 	// sockets with InheritedSockets. On macOS abstract ("@name") sockets
-	// do not exist and a socket path is at most 103 bytes.
+	// do not exist, a socket path is at most 103 bytes, and launchd starts
+	// a job with a Unix socket as soon as it loads it, without waiting for
+	// a connection.
 	Listen []Listen
 	// LogPath is the file launchd writes the service's stdout and stderr
 	// to, an absolute path. Empty means ~/Library/Logs/<Name>.log (User)

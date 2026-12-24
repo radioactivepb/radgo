@@ -48,8 +48,8 @@ func TestBundledOutsideABundle(t *testing.T) {
 	}
 }
 
-// TestE2EDarwinSockets has launchd open a TCP and a Unix socket and start
-// the service on a connection: an agent, or a daemon when run as root.
+// TestE2EDarwinSockets has launchd open a TCP and then also a Unix socket
+// for the service: an agent, or a daemon when run as root.
 func TestE2EDarwinSockets(t *testing.T) {
 	if os.Getenv("RADLIB_SERVICE_E2E") != "1" {
 		t.Skip("set RADLIB_SERVICE_E2E=1 to run against launchd")
@@ -85,16 +85,18 @@ func TestE2EDarwinSockets(t *testing.T) {
 	addr := "127.0.0.1:" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	l.Close()
 	sock := "/tmp/radgo-e2e-sockets.sock"
+	t.Cleanup(func() { os.Remove(sock) }) // launchd leaves the file
 	c := Config{Name: name, Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"},
-		Scope: scope, Start: StartManual,
-		Listen: []Listen{{Network: "tcp", Address: addr}, {Name: "ctl", Network: "unix", Address: sock}}}
-	if err := Install(ctx, c); err != nil {
-		t.Fatal(err)
-	}
+		Scope: scope, Start: StartManual, Listen: []Listen{{Network: "tcp", Address: addr}}}
 	t.Cleanup(func() { Uninstall(ctx, scope, name) })
-	info, err := Query(ctx, scope, name)
-	if err != nil || info.State != Stopped {
-		t.Errorf("before a connection: %+v, %v", info, err)
+	install := func() {
+		t.Helper()
+		if err := Install(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := Query(ctx, scope, name); err != nil || info.State != Stopped {
+			t.Errorf("after Install: %+v, %v", info, err)
+		}
 	}
 	dial := func(network, address string) {
 		conn, err := net.DialTimeout(network, address, 5*time.Second)
@@ -109,8 +111,10 @@ func TestE2EDarwinSockets(t *testing.T) {
 			t.Errorf("%s answered %q, %v", address, b, err)
 		}
 	}
-	dial("tcp", addr) // starts the service
-	dial("unix", sock)
+	// TCP only: Install opens the socket, and a connection starts the
+	// service.
+	install()
+	dial("tcp", addr)
 	waitState(t, scope, name, Running)
 	if err := Stop(ctx, scope, name); err != nil {
 		t.Fatal(err)
@@ -119,10 +123,20 @@ func TestE2EDarwinSockets(t *testing.T) {
 		conn.Close()
 		t.Error("the socket still listens after Stop")
 	}
-	if err := Start(ctx, scope, name); err != nil {
-		t.Fatal(err)
+	// With a Unix socket launchd starts the job as soon as it loads it,
+	// so Install leaves that to Start.
+	c.Listen = append(c.Listen, Listen{Name: "ctl", Network: "unix", Address: sock})
+	install()
+	for range 2 { // the second time the path is left from the first
+		if err := Start(ctx, scope, name); err != nil {
+			t.Fatal(err)
+		}
+		dial("tcp", addr)
+		dial("unix", sock)
+		if err := Stop(ctx, scope, name); err != nil {
+			t.Fatal(err)
+		}
 	}
-	dial("tcp", addr)
 	if err := Uninstall(ctx, scope, name); err != nil {
 		t.Fatal(err)
 	}

@@ -114,6 +114,23 @@ const launchdSocketsEnv = "RADGO_LAUNCHD_SOCKETS"
 // (sun_path less its NUL).
 const maxDarwinSocketPath = 103
 
+// loadsAtInstall says Install loads the job, so that its sockets listen
+// from then on: one that starts on demand. launchd starts a job with a
+// Unix socket as soon as it loads it ("setup unix domain socket", seen on
+// macOS 27), so such a job waits for Start: Install does not start the
+// program.
+func loadsAtInstall(c *Config) bool {
+	if c.Start != StartManual || len(c.Listen) == 0 {
+		return false
+	}
+	for _, l := range c.Listen {
+		if l.Network == "unix" || l.Network == "unixgram" {
+			return false
+		}
+	}
+	return true
+}
+
 // launchdSockets returns the Sockets dictionary for c.Listen and its
 // keys, in the order they first appear.
 func launchdSockets(c *Config) (map[string]any, []string) {

@@ -572,8 +572,12 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 	// one of them.
 	byHash := make(map[digest][]*going)
 	bySize := make(map[int64][]*going)
-	groups := make(map[*family]*going)
+	byFamily := make(map[*family][]*going)
+	groups := make(map[*family]*going) // but for Replaces
 	add := func(g *going, h digest, size int64) {
+		if g.family != nil {
+			byFamily[g.family] = append(byFamily[g.family], g)
+		}
 		byHash[h] = append(byHash[h], g)
 		bySize[size] = append(bySize[size], g)
 	}
@@ -706,10 +710,7 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 		}
 		list := byHash[h]
 		if to.family != nil {
-			list = nil
-			if g := groups[to.family]; g != nil {
-				list = []*going{g}
-			}
+			list = byFamily[to.family]
 		}
 		for _, g := range list {
 			if g.taken {

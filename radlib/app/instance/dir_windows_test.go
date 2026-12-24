@@ -12,7 +12,10 @@ import (
 // folder to use as LocalAppData: Start has no Options.
 const testLocalAppData = "INSTANCE_LOCALAPPDATA"
 
-var realLocalAppData = localAppData
+var (
+	realLocalAppData = localAppData
+	realProgramFiles = programFiles
+)
 
 func init() {
 	localAppData = func() (string, error) {
@@ -21,11 +24,25 @@ func init() {
 		}
 		return realLocalAppData()
 	}
+	programFiles = func() (string, error) {
+		if d := os.Getenv(testLocalAppData); d != "" {
+			return d, nil
+		}
+		return realProgramFiles()
+	}
+}
+
+// setElevated makes paths act as for an elevated or a normal copy.
+func setElevated(t *testing.T, v bool) {
+	old := elevated
+	elevated = func() bool { return v }
+	t.Cleanup(func() { elevated = old })
 }
 
 // The files are in the user's LocalAppData folder whatever the variables
 // say: TMP may name a folder that all users share.
 func TestWindowsUserDir(t *testing.T) {
+	setElevated(t, false)
 	local, err := realLocalAppData()
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +79,7 @@ func TestWindowsUserDir(t *testing.T) {
 
 // Without LocalAppData there is an error, not a folder others can reach.
 func TestWindowsNoLocalAppData(t *testing.T) {
+	setElevated(t, false)
 	old := localAppData
 	defer func() { localAppData = old }()
 	missing := errors.New("no such folder")

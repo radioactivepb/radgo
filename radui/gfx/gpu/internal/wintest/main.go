@@ -127,6 +127,11 @@ func (t *test) run(wait time.Duration) error {
 func (t *test) begin() {
 	w, h := t.win.FramebufferSize()
 	log.Printf("the window has %d x %d pixels, scale %g", w, h, t.win.Scale())
+	if t.check {
+		if err := keepInFront(t.win); err != nil {
+			t.fail("%v", err)
+		}
+	}
 	if t.full {
 		t.win.SetFullscreen(true)
 	}
@@ -254,8 +259,12 @@ func (t *test) picture(name string) {
 func (t *test) compare(name string, got, want *gfx.Surface) {
 	const most = 4 // levels of 255
 	n, worst := 0, 0
+	round := int(9 * t.win.Scale()) // Windows 11 rounds the lower corners off
 	for y := range want.H {
 		for x := range want.W {
+			if y >= want.H-round && (x < round || x >= want.W-round) {
+				continue
+			}
 			off := 0
 			for k := range 3 {
 				d := int(got.Pix[y*got.Stride+4*x+k]) - int(want.Pix[y*want.Stride+4*x+k])

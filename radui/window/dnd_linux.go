@@ -3,14 +3,20 @@
 package window
 
 import (
+	"errors"
+
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
+
+// errDropAction is a drop with an action the app did not agree to.
+var errDropAction = errors.New("window: drop without an accepted action")
 
 type dndState struct {
 	offer    *wayland.DataOffer
 	serial   uint32
 	win      *wlWindow
 	accepted string
+	move     bool // accepted with AcceptDropMove
 	x, y     float64
 
 	src     *wayland.DataSource // our own drag, if any
@@ -32,7 +38,7 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		if d.offer != nil && d.offer != o && d.offer != b.clip.offer {
 			d.offer.Destroy()
 		}
-		d.offer, d.serial, d.win, d.accepted = o, serial, ww, ""
+		d.offer, d.serial, d.win, d.accepted, d.move = o, serial, ww, "", false
 		d.x, d.y = pos(ww, x, y)
 		o.Accept(serial, "")
 		b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: append([]string(nil), o.Mimes...)})
@@ -54,7 +60,7 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		d.offer, d.win = nil, nil
 	}
 	dev.OnDrop = func() {
-		o, ww, mime := d.offer, d.win, d.accepted
+		o, ww, mime, move := d.offer, d.win, d.accepted, d.move
 		d.offer, d.win = nil, nil
 		if o == nil || ww == nil {
 			return
@@ -65,6 +71,12 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 			return
 		}
 		data, err := b.receive(func(fd int) error { return o.Receive(mime, fd) })
+		// The compositor sends no drop without an action, and to finish one
+		// would be a protocol error. It may have chosen a move just before
+		// the app took back its word that it takes one.
+		if o.Version() >= 3 && (o.Action == wayland.DndNone || o.Action == wayland.DndMove && !move) {
+			err = errDropAction
+		}
 		if err != nil {
 			// No finish: it says that the drop worked, and the source of a
 			// move then deletes its data. Destroy alone cancels the drag.
@@ -72,7 +84,18 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 			o.Destroy()
 			return
 		}
-		b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
+		ev := DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data, Action: DragCopy}
+		if o.Action == wayland.DndMove {
+			ev.Action = DragMove
+			b.app.finishMove(ev, func(ok bool) {
+				if ok {
+					o.Finish()
+				}
+				o.Destroy()
+			})
+			return
+		}
+		b.app.push(ev)
 		o.Finish()
 		o.Destroy()
 	}
@@ -99,18 +122,25 @@ func (b *wlBackend) dndClosed(ww *wlWindow) {
 	}
 }
 
-// acceptDrop tells the drag source which type the window would take.
-func (ww *wlWindow) acceptDrop(mime string) {
+// acceptDrop tells the drag source which type the window would take, and
+// whether it may be moved. The compositor may choose any action named
+// here, and the source of a move deletes its data, so a move is named only
+// when the app asked for it (#285).
+func (ww *wlWindow) acceptDrop(mime string, move bool) {
 	d := &ww.b.clip.dnd
-	if d.offer == nil || d.win != ww || d.accepted == mime {
+	move = move && mime != ""
+	if d.offer == nil || d.win != ww || d.accepted == mime && d.move == move {
 		return
 	}
-	d.accepted = mime
+	d.accepted, d.move = mime, move
 	d.offer.Accept(d.serial, mime)
-	if mime != "" {
-		d.offer.SetActions(wayland.DndCopy|wayland.DndMove, wayland.DndCopy)
-	} else {
+	switch {
+	case mime == "":
 		d.offer.SetActions(wayland.DndNone, wayland.DndNone)
+	case move:
+		d.offer.SetActions(wayland.DndCopy|wayland.DndMove, wayland.DndCopy)
+	default:
+		d.offer.SetActions(wayland.DndCopy, wayland.DndCopy)
 	}
 }
 

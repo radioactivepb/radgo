@@ -266,14 +266,14 @@ jobs:
     # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
     # #143). The heaviest tests now use smaller inputs under -race
     # (testutil.RaceEnabled). Since Dec 2026 eight runners share the host and
-    # a run took over 25 minutes again, so the job may take 45. go test's
+    # a run took over 45 minutes, so the job may take 75. go test's
     # 20-minute -timeout is per package binary: when one package hangs or is
     # far slower than the rest, it fires first, fails that package and
     # prints every goroutine's stack. When the whole run is uniformly slow
-    # (an overloaded runner host), the 45-minute job kill can fire first
+    # (an overloaded runner host), the 75-minute job kill can fire first
     # instead, with no stacks. These limits assume at most one or two -race
     # jobs on a runner host at a time.
-    timeout-minutes: 45
+    timeout-minutes: 75
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -369,7 +369,7 @@ jobs:
     # every goroutine's stack. When the whole run is uniformly slow (an
     # overloaded runner host), the 45-minute job kill can fire first
     # instead, with no stacks.
-    timeout-minutes: 45
+    timeout-minutes: 75
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:

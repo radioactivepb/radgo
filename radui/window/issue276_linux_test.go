@@ -53,6 +53,10 @@ func TestWaylandKeypadText(t *testing.T) {
 			{71, num | xkb.ModMod1, "%s"}, {71, num | xkb.ModMod4, "%s"}, {71, num | xkb.ModLock, "%s text 7"},
 			{82, num, "%s text 0"}, {83, num, "%s text " + c.decimal}, {83, 0, "%s"},
 			{55, 0, "%s text *"}, {55, num, "%s text *"}, {98, num, "%s text /"}, {74, num, "%s text -"}, {78, 0, "%s text +"},
+			// KP_Add and its like have the type CTRL+ALT, which consumes both.
+			{78, xkb.ModControl, "%s"}, {78, num | xkb.ModControl, "%s"}, {78, xkb.ModMod1, "%s"},
+			{74, xkb.ModControl, "%s"}, {55, xkb.ModMod1 | xkb.ModShift, "%s"}, {98, xkb.ModControl | xkb.ModShift, "%s"},
+			{78, xkb.ModMod4, "%s"}, {78, xkb.ModShift, "%s text +"}, {71, xkb.ModShift, "%s"},
 			{96, num, "%s"}, {8, num, "%s text 7"},
 		} {
 			key := map[uint32]Key{71: KeyKP7, 82: KeyKP0, 83: KeyKPDecimal, 55: KeyKPMultiply, 98: KeyKPDivide,
@@ -72,11 +76,11 @@ func TestX11KeypadText(t *testing.T) {
 	app := &App{}
 	b := &x11Backend{app: app, keys: testX11Keymap()}
 	ww := &x11Window{w: &Window{app: app}, b: b}
-	const shift, control, num = 1, 4, 1 << 4
+	const shift, lock, control, num = 1, 2, 4, 1 << 4
 	for _, c := range []struct {
 		state uint16
 		want  string
-	}{{0, "%s"}, {num, "%s text 1"}, {num | shift, "%s"}, {num | control, "%s"}} {
+	}{{0, "%s"}, {shift, "%s"}, {shift | lock, "%s"}, {num, "%s text 1"}, {num | shift, "%s"}, {num | control, "%s"}} {
 		app.queue = nil
 		b.keyLocal(ww, 87, c.state, true, false)
 		b.keyLocal(ww, 87, c.state, false, false)

@@ -1207,6 +1207,54 @@ func (c *CodeEditor) vertical(n int, extend bool) {
 	c.preferCol, c.hasPrefer = col, true
 }
 
+// page moves the caret and the view a page down, or up, keeping about a
+// line of what was in view.
+func (c *CodeEditor) page(up, extend bool) {
+	lh := c.lineH()
+	n := max(1, int(c.rect.H/lh)-1)
+	dy := float64(n) * lh
+	if up {
+		n, dy = -n, -dy
+	}
+	if len(c.lenses) > 0 {
+		// Rows of lenses take some of the page: go by height, not by
+		// lines, or lines would be passed without having been in view.
+		dy = max(lh, c.rect.H-lh-c.lensH())
+		if up {
+			dy = -dy
+		}
+		n = c.linesBy(c.shownLine(c.buf.LineOf(c.caret.Offset())), dy)
+	}
+	c.vertical(n, extend)
+	c.s.reveal(gfx.Rect{X: c.s.off.X, Y: c.s.off.Y + dy, W: 1, H: c.rect.H})
+}
+
+// linesBy is how many shown lines the shown line at is from the furthest
+// one whose top is within dy of its own, at least one; past the text, it
+// is one more than there are.
+func (c *CodeEditor) linesBy(at int, dy float64) int {
+	y, k := c.lineTop(at)+dy, c.lineIndex(at)
+	switch {
+	case y < 0:
+		return -(k + 1)
+	case y >= c.textHeight():
+		return c.shownCount() - k
+	}
+	// The row at y may be that of a line's lenses, or start above y.
+	to, _ := c.rowAt(y)
+	j := c.lineIndex(to)
+	if dy > 0 {
+		if c.lineTop(to) > y {
+			j--
+		}
+		return max(1, j-k)
+	}
+	if c.lineTop(to) < y {
+		j++
+	}
+	return min(-1, j-k)
+}
+
 // home goes to the first non-blank character of the line, or to the
 // line start when already there.
 func (c *CodeEditor) home(extend bool) {
@@ -2039,12 +2087,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			c.move(c.buf.Len(), shift)
 		}
 	case (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) && m == 0:
-		n := max(1, int(c.rect.H/c.lineH())-1)
-		if e.Key == window.KeyPageUp {
-			n = -n
-		}
-		c.vertical(n, shift)
-		c.s.reveal(gfx.Rect{X: c.s.off.X, Y: c.s.off.Y + float64(n)*c.lineH(), W: 1, H: c.rect.H})
+		c.page(e.Key == window.KeyPageUp, shift)
 	case e.Key == window.KeyHome && m == 0:
 		c.home(shift)
 	case e.Key == window.KeyEnd && m == 0:

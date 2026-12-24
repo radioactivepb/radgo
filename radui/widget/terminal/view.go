@@ -58,6 +58,12 @@ var isMac = runtime.GOOS == "darwin"
 // The cursor has the shape the program asks for (DECSCUSR), and blinks
 // when it asks for that and the View has the focus.
 //
+// A program may also give the pointer a shape over the View (OSC 22), by
+// its CSS name (window.CursorByName); an empty or unknown name means the
+// View's own shape. The View's own shape also stays on the scroll bar,
+// on a link with Primary held, while the mouse selects and once the
+// program has ended.
+//
 // Copied text includes concealed text (SGR 8) that is not drawn, as in
 // other terminals.
 //
@@ -115,6 +121,7 @@ type View struct {
 	exitd  bool // OnExit has run
 
 	title    string
+	pointed  string  // the last OSC 22 pointer shape seen
 	dropText bool    // drop the next TextEvent: its key was encoded
 	mouseBtn int     // the button held for mouse reports, -1 none
 	wheelAcc float64 // touchpad scrolling not yet a whole line
@@ -147,7 +154,13 @@ type View struct {
 // NewView returns a View with no program. opt may be nil.
 func NewView(opt *Options) *View {
 	v := &View{mouseBtn: -1}
-	v.c = newCore(v, &v.Base, opt, &vt.Options{OnReply: func(b []byte) { v.Send(b) }})
+	v.c = newCore(v, &v.Base, opt, &vt.Options{
+		OnReply: func(b []byte) { v.Send(b) },
+		PointerShapeKnown: func(name string) bool {
+			_, ok := window.CursorByName(name)
+			return ok
+		},
+	})
 	v.c.sendsKeys, v.c.showCursor = true, true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
@@ -297,6 +310,7 @@ func (v *View) exited(err error) {
 		return
 	}
 	v.exitd = true
+	v.cursorChanged() // the program's pointer shape and mouse end with it
 	v.out.close()
 	if !v.closed {
 		v.closed = true
@@ -435,6 +449,10 @@ func (v *View) afterWrite() {
 			v.OnTitle(t)
 		}
 	}
+	if p := s.PointerShape(); p != v.pointed {
+		v.pointed = p
+		v.cursorChanged()
+	}
 	if s.TakeBell() && v.OnBell != nil {
 		v.OnBell()
 	}
@@ -498,9 +516,23 @@ func (v *View) Arrange() { v.c.arrange() }
 // Paint draws the screen, the cursor and the input method's preedit.
 func (v *View) Paint(p *widget.Painter) { v.c.paint(p) }
 
-// Cursor is an I-beam over text, a hand over a link with Primary held,
-// and the arrow while the program takes the mouse.
+// cursorChanged has the Root read Cursor again if the pointer is over
+// the View, as the answer may differ with the pointer at rest.
+func (v *View) cursorChanged() {
+	if r := v.Root(); r != nil && v.Hovered() {
+		r.CursorChanged()
+	}
+}
+
+// Cursor is the pointer shape the program asked for (see View). Without
+// one it is an I-beam over text, a hand over a link with Primary held,
+// and the arrow on the scroll bar and while the program takes the mouse.
 func (v *View) Cursor() window.Cursor {
+	if !v.exitd {
+		if c, ok := v.c.programCursor(); ok {
+			return c
+		}
+	}
 	if v.reportsMouse(0) {
 		return window.CursorDefault
 	}

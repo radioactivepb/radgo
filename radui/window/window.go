@@ -145,7 +145,8 @@ type Options struct {
 	// show through, where it leaves the background partly transparent. A
 	// Renderer needs to know that when the window opens; on a window
 	// without it, such pixels come out dark. The CPU renderer on Wayland
-	// goes by the pixels alone.
+	// goes by the pixels alone. It changes nothing on X11, macOS and
+	// Windows.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool

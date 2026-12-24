@@ -2,7 +2,7 @@
 
 For an app whose go.mod requires `git.radon.win/radon/radlib-go` or `radui-go` at **v0.5.x**, with no `/v2` in the import paths.
 
-The version numbers look like a step back and are not. After 0.5 the old libraries went to 1.0, 1.1 to 1.3, 2.0 and 2.0.1. Then both moved into radgo, which restarted at 0.x: 2.0.1 became radgo 0.2.1, 2.1 became 0.3 and 2.2 became 0.4. radgo 0.5 came next and is not the old 0.5; it broke nothing that 0.4 has, so the lists below, made for 0.4.0, still hold (what behaves differently since: [upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#05)). So this upgrade crosses two rounds of deliberate API breaks (1.0 and 2.0) in one go.
+The version numbers look like a step back and are not. After 0.5 the old libraries went to 1.0, 1.1 to 1.3, 2.0 and 2.0.1. Then both moved into radgo, which restarted at 0.x: 2.0.1 became radgo 0.2.1, 2.1 became 0.3 and 2.2 became 0.4. radgo 0.5 came next and is not the old 0.5; it broke nothing that 0.4 has but literals of `cad/drawing.Layer` without field names, so the lists below, made for 0.4.0, still hold (what behaves differently since: [upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#05)). So this upgrade crosses two rounds of deliberate API breaks (1.0 and 2.0) in one go.
 
 If your app already imports `.../radlib-go/v2`, use [MIGRATING.md](../MIGRATING.md). If it already imports radgo, use [upgrading-from-0.2.1.md](upgrading-from-0.2.1.md).
 

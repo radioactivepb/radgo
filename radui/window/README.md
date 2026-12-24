@@ -188,6 +188,7 @@ func main() {
 - [type DragEndKind](<#DragEndKind>)
   - [func (k DragEndKind) String() string](<#DragEndKind.String>)
 - [type DropEvent](<#DropEvent>)
+  - [func (e DropEvent) MoveFailed()](<#DropEvent.MoveFailed>)
   - [func (e DropEvent) Target() \*Window](<#DropEvent.Target>)
 - [type DropKind](<#DropKind>)
 - [type Event](<#Event>)
@@ -260,6 +261,7 @@ func main() {
 - [type TouchKind](<#TouchKind>)
 - [type Window](<#Window>)
   - [func (w \*Window) AcceptDrop(mime string)](<#Window.AcceptDrop>)
+  - [func (w \*Window) AcceptDropMove(mime string)](<#Window.AcceptDropMove>)
   - [func (w \*Window) Activate(token string) bool](<#Window.Activate>)
   - [func (w \*Window) App() \*App](<#Window.App>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
@@ -1093,6 +1095,14 @@ type DropEvent struct {
     Mimes  []string // DropEnter
     Mime   string   // DropDrop
     Data   []byte   // DropDrop
+    // Action, on DropDrop, is what the source is told: DragCopy, or
+    // DragMove when it may delete its own copy, which the app then has to
+    // keep. A move comes only after AcceptDropMove; and on Windows, for
+    // anything but files, from a source that offers nothing else.
+    //
+    // Experimental: new in 0.5.
+    Action DragAction
+
     // Released is set on the DropMove that says the drag was let go and
     // its DropDrop or DropLeave will follow. AcceptDrop does nothing
     // after it. Only on Windows, and only when the source has yet to
@@ -1100,8 +1110,20 @@ type DropEvent struct {
     //
     // Experimental: new in 0.4.1.
     Released bool
+    // contains filtered or unexported fields
 }
 ```
+
+<a name="DropEvent.MoveFailed"></a>
+### func (DropEvent) MoveFailed
+
+```go
+func (e DropEvent) MoveFailed()
+```
+
+MoveFailed says, while the app handles a DropDrop whose Action is DragMove, that it could not take what was dropped after all, so the source keeps it. It does nothing for any other event, or later.
+
+Experimental: new in 0.5.
 
 <a name="DropEvent.Target"></a>
 ### func (DropEvent) Target
@@ -2604,6 +2626,21 @@ func (w *Window) AcceptDrop(mime string)
 ```
 
 AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
+
+The window takes a copy: the source keeps what was dragged, also when the user asks for a move, such as with Shift held. A source that only offers a move is refused on Wayland; on Windows it is told of a move, unless it drags files. See AcceptDropMove for an app that takes the thing itself.
+
+<a name="Window.AcceptDropMove"></a>
+### func (\*Window) AcceptDropMove
+
+```go
+func (w *Window) AcceptDropMove(mime string)
+```
+
+AcceptDropMove is AcceptDrop for an app that also lets the user move what is dragged into it. When DropEvent.Action of the DropDrop is DragMove, the source may delete its own copy, so the app must keep the data; of a text/uri\-list it must move the files themselves, not only read their paths. The source is told of a move once the app has handled the DropDrop, that is at the next Poll, so the files are still there until then; DropEvent.MoveFailed says that the move failed, and the source keeps them. The user chooses between a copy and a move in the way of the desktop, usually with Shift or Ctrl.
+
+Only Wayland and X11 know such moves so far. On Windows and macOS it is the same as AcceptDrop.
+
+Experimental: new in 0.5.
 
 <a name="Window.Activate"></a>
 ### func (\*Window) Activate

@@ -59,6 +59,11 @@
 // replies and resolved state, and SheetWriter.AddThread writes them.
 // (Experimental: new in 0.5.)
 //
+// A CellImage given to WriteRow is a picture that is the cell's value
+// (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel
+// 365 shows these; other programs show #VALUE!. (Experimental: new in
+// 0.5.)
+//
 // Not supported: charts, pivot tables, shapes, pictures inside groups,
 // mentions in threaded comments, the Excel 2010 rule extensions (their icon
 // sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.

@@ -83,6 +83,10 @@ type Writer struct {
 	media       int
 	shapeBlocks int
 	mediaParts  map[[32]byte]*mediaPart
+	// pictures are the distinct pictures that are cell values, numbered
+	// from 1 in pictureIdx.
+	pictures   []cellPicture
+	pictureIdx map[cellPicture]int
 }
 
 // NewWriter returns a Writer that writes a workbook to w.
@@ -174,8 +178,8 @@ func (s *SheetWriter) Hide() { s.hidden = true }
 
 // WriteRow writes the next row, one value per column from column A.
 // Values can be strings, numbers, bools, time.Time, nil (an empty cell),
-// Formula, Link, or Styled to give any of them a style; other types are
-// written as fmt.Sprint text.
+// Formula, Link, CellImage, or Styled to give any of them a style; other
+// types are written as fmt.Sprint text.
 func (s *SheetWriter) WriteRow(values ...any) error {
 	return s.WriteStyledRow(nil, values...)
 }
@@ -226,6 +230,8 @@ func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
 	case []byte:
 		s.text(ref, string(x), st)
 		return nil
+	case CellImage:
+		return s.cellImage(ref, x, st)
 	case bool:
 		b := "0"
 		if x {
@@ -466,6 +472,11 @@ func (w *Writer) Close() error {
 			if err := s.writeThreads(p, i+1, &persons, seenPersons); err != nil {
 				return err
 			}
+		}
+	}
+	if len(w.pictures) > 0 {
+		if err := w.writeCellImages(p); err != nil {
+			return err
 		}
 	}
 	if len(persons) > 0 {

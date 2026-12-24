@@ -44,6 +44,8 @@ Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell a
 
 Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.5.)
 
+A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!. (Experimental: new in 0.5.)
+
 Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in threaded comments, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
@@ -129,6 +131,7 @@ func main() {
   - [func (c Cell) Name() string](<#Cell.Name>)
   - [func (c Cell) String() string](<#Cell.String>)
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
+- [type CellImage](<#CellImage>)
 - [type CellType](<#CellType>)
 - [type ColorStop](<#ColorStop>)
 - [type Comment](<#Comment>)
@@ -158,6 +161,7 @@ func main() {
 - [type Rule](<#Rule>)
 - [type RuleType](<#RuleType>)
 - [type Sheet](<#Sheet>)
+  - [func (s \*Sheet) CellImages() ([]CellImage, error)](<#Sheet.CellImages>)
   - [func (s \*Sheet) Comments() ([]Comment, error)](<#Sheet.Comments>)
   - [func (s \*Sheet) ConditionalFormats() ([]ConditionalFormat, error)](<#Sheet.ConditionalFormats>)
   - [func (s \*Sheet) Images() ([]Image, error)](<#Sheet.Images>)
@@ -450,6 +454,31 @@ func (c Cell) Time() (time.Time, bool)
 ```
 
 Time converts a number cell to a time, for cells that IsDate. Times carry no time zone in Excel; the result is in UTC.
+
+<a name="CellImage"></a>
+## type CellImage
+
+CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" makes: it moves, sorts and filters with the cell and is scaled to fit it. (A picture placed over the cells is an Image.)
+
+Give a CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
+
+Experimental: new in 0.5.
+
+```go
+type CellImage struct {
+    // Col and Row are the cell, filled by Sheet.CellImages; WriteRow
+    // places the picture by its position among the values and ignores
+    // them.
+    Col, Row int
+    // Data is a PNG or JPEG file. It is nil when read with
+    // Options.NoImages.
+    Data []byte
+    // ContentType is the MIME type; Write takes it from the data.
+    ContentType string
+    // AltText describes the picture for screen readers.
+    AltText string
+}
+```
 
 <a name="CellType"></a>
 ## type CellType
@@ -937,6 +966,17 @@ type Sheet struct {
 }
 ```
 
+<a name="Sheet.CellImages"></a>
+### func (\*Sheet) CellImages
+
+```go
+func (s *Sheet) CellImages() ([]CellImage, error)
+```
+
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images.
+
+Experimental: new in 0.5.
+
 <a name="Sheet.Comments"></a>
 ### func (\*Sheet) Comments
 
@@ -1328,7 +1368,7 @@ SkipRows leaves n rows empty.
 func (s *SheetWriter) WriteRow(values ...any) error
 ```
 
-WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, or Styled to give any of them a style; other types are written as fmt.Sprint text.
+WriteRow writes the next row, one value per column from column A. Values can be strings, numbers, bools, time.Time, nil (an empty cell), Formula, Link, CellImage, or Styled to give any of them a style; other types are written as fmt.Sprint text.
 
 <a name="SheetWriter.WriteStyledRow"></a>
 ### func (\*SheetWriter) WriteStyledRow

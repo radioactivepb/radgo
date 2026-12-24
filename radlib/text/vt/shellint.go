@@ -204,6 +204,13 @@ type promptDraw struct {
 	// to be the shell's.
 	lfs, own int
 	moved    bool
+	// lower: with moved set, the shell has since erased to the end of the
+	// screen from column 0 of a row below at, not because the top of the
+	// screen stopped it on the way up to at. It draws from there then, as
+	// zsh does below what a job has printed, and at is not where it goes
+	// back to. (Or it is about to list completions, which is no harm: at is
+	// then only not used where it may be wrong.)
+	lower bool
 	// breaks: as many of lfs have the form of readline's own line breaks
 	// and are on rows known to be bash's (see editRows). That is enough to
 	// keep output (see promptClears), not to drop any: another program can
@@ -224,6 +231,7 @@ type promptDraw struct {
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
 	heldTrack []*Pos
+	heldPos   []heldPos // what was on them
 	// copyFrom to copyTo are lines of the history just above at that
 	// are probably the last drawing's: see dropCopy.
 	copyFrom, copyTo int64
@@ -245,6 +253,12 @@ func (s *Screen) drawingBegins(r rune) {
 
 func (s *Screen) promptStarts(partial bool) {
 	s.settleHeld(true)
+	if s.cur.x == 0 && s.buf == s.primary && !s.repaints && len(s.cleared.rows) == 0 {
+		// zsh and fish get to the first column by filling the row that the
+		// last output ended in, so the terminal has wrapped it to here.
+		// (Rows held after a clear are what the history goes on in.)
+		s.endLineAbove()
+	}
 	s.prompt = promptDraw{
 		set: true, partial: partial,
 		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
@@ -338,11 +352,18 @@ type editRows struct {
 	// redraw: Resize has changed the rows, and the shell has yet to draw
 	// them again. It will start on a row of its own then, wherever that is.
 	redraw bool
+	// tall: with redraw, the line was taller than the window before, and
+	// Resize has put its start on the first row of the screen. The shell
+	// goes up by the rows it had then, so what is above stays in the history
+	// for as long as that is still to come.
+	tall bool
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
 	// has printed nothing since. answers: with due or redraw, it has erased a
 	// row from column 0 and printed nothing since, as bash does first when it
-	// draws for a new size, and not for Ctrl+L.
-	due, answers bool
+	// draws for a new size, and not for Ctrl+L. byRow: what it erased last
+	// was a single row, as readline does. zsh erases the rest of the screen,
+	// and counts the rows above the one it draws on.
+	due, answers, byRow bool
 }
 
 // breakStep follows the control characters with which readline goes on from
@@ -397,7 +418,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers = 0, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
 }
 
 // restoreCut is called when the shell starts to draw its line again on the
@@ -405,30 +426,32 @@ func (s *Screen) editDraws() {
 // cut them to the new width (see reflower.keep). If that row is not the
 // first of them, those above were not the shell's: a background job can
 // write a line break like readline's, or no line break at all. They get
-// their whole text back, as the shell will not write it again. (If they
-// were the shell's after all, they stay as a copy.)
+// their whole text back, as the shell will not write it again, and under
+// bash a line that went on in the next row is one again in a wider window.
+// (If they were the shell's after all, they stay as a copy.)
 func (s *Screen) restoreCut() {
 	st, total := s.editStash, s.hist.total
 	s.editStash = nil
 	if st == nil || st.at < s.FirstLine() || s.hist.limit < len(st.rows)+s.rows { // see reflow
 		return
 	}
-	n, end, cut := 0, 0, false
+	n, end := 0, 0
 	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
 		row, l := s.AbsLine(st.at+int64(n)), st.rows[n]
 		if !cutOf(row, l) {
 			break // written over since
 		}
-		if cutLoses(l, len(row)) {
-			end, cut = n+1, true
+		if cutLoses(l, len(row)) || s.edit.byRow && wrappedLine(l) && len(l) < len(row) {
+			end = n + 1
 		}
 	}
-	if !cut {
+	if end == 0 {
 		return
 	}
-	at := st.at + int64(end)
-	s.putBack(at, st.rows[:end], nil)
-	s.dropHistory(st.at, at, nil)
+	for s.edit.byRow && end < n && wrappedLine(st.rows[end-1]) {
+		end++ // the rest of that line
+	}
+	s.replaceRows(st.at, st.at+int64(end), st.rows[:end], !s.edit.byRow)
 }
 
 // atReadline reports whether what comes now can be a line editor's: with
@@ -473,9 +496,9 @@ func (s *Screen) rowBreak() {
 // editErases notes an erase from column 0. readline goes up over its old
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
-func (s *Screen) editErases() {
+func (s *Screen) editErases(row bool) {
 	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
-		s.edit.answers = true
+		s.edit.answers, s.edit.byRow = true, row && !s.eraseStartsPrompt
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true
@@ -633,6 +656,12 @@ type PromptMark struct {
 	Ran     bool // a command ran (133 C)
 	Exit    int
 	HasExit bool
+	// Out is where the command's output starts (the 133 C mark), also
+	// when it starts with blank lines. Without Ran, Out.Line is -1; it is
+	// below FirstLine if that row is no longer in the history.
+	//
+	// Experimental: new in 0.6.
+	Out Pos
 }
 
 // PromptMarks returns the prompts on lines a..b, in order.
@@ -644,7 +673,7 @@ func (s *Screen) PromptMarks(a, b int64) []PromptMark {
 	for ; i < len(s.marks) && s.marks[i] <= b; i++ {
 		in := s.markInfo[i]
 		out = append(out, PromptMark{Line: s.marks[i], Done: in.done, Ran: in.out.Line >= 0,
-			Exit: int(in.exit), HasExit: in.hasExit})
+			Exit: int(in.exit), HasExit: in.hasExit, Out: in.out})
 	}
 	return out
 }

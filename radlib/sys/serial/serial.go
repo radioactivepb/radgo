@@ -105,12 +105,19 @@ var (
 	// ErrInvalidOptions is returned for settings outside the ranges above.
 	ErrInvalidOptions = errors.New("serial: invalid options")
 	// ErrPortLost is returned (wrapped, with the system's own error) by
-	// Read, Write and Drain on Windows when the driver ended an operation
-	// while the port was still open, as USB serial drivers do when the
-	// adapter is unplugged. The port is not usable again: Close it and
-	// Open it anew once the device is back. An operation ended by Close
-	// gives os.ErrClosed instead, and a Write cut short by
-	// ResetOutputBuffer gives neither.
+	// every method of an open Port that talks to the system, once the
+	// device has gone, as when a USB adapter is unplugged. The port is not
+	// usable again, even if the device comes back: Close it and Open it
+	// anew. The one exception is Read on Linux and macOS, where a lost
+	// port is the end of the stream, io.EOF; see Read.
+	//
+	// Open does not return it. An operation ended by Close gives
+	// os.ErrClosed instead, and a Write cut short by ResetOutputBuffer
+	// gives neither. A request that the device refuses while it is still
+	// there gives the system's error alone. Just as the device goes, a
+	// method can still give the system's error alone, or succeed; the
+	// calls after it report the lost port. On macOS this has been
+	// run on pseudo-terminals only, not with an adapter.
 	ErrPortLost = errors.New("serial: port lost")
 	// ErrDrainStalled is returned by Drain on Windows when the driver's
 	// output queue has not shrunk for about a second, for example with
@@ -194,7 +201,7 @@ func (p *Port) Options() Options {
 // SetOptions changes the line settings of an open port (baud rate, framing,
 // flow control). The DTR and RTS fields are ignored: use SetDTR and SetRTS.
 // ReadTimeout is applied as SetReadTimeout would. Nil means the zero
-// Options.
+// Options. After the device goes away the error matches ErrPortLost.
 func (p *Port) SetOptions(opt *Options) error {
 	var o Options
 	if opt != nil {
@@ -231,14 +238,11 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 //
 // When the device goes away (a USB adapter unplugged), the platforms
 // differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF,
-// not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the
-// same tty hang-up and should do the same, but has not been run. On
+// not wrapped, as io.Reader asks, so err == io.EOF holds; macOS does the
+// same on pseudo-terminals, and has not been run with an adapter. On
 // Windows there is no end of file: the driver fails the pending read, and
-// Read returns an error matching ErrPortLost when the driver reports the
-// abort, a missing device or a failed device (ERROR_OPERATION_ABORTED,
-// ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_BAD_COMMAND), or
-// the driver's own error otherwise, such as ERROR_ACCESS_DENIED from some
-// drivers. Either way, Close the port and Open it again.
+// Read returns an error matching ErrPortLost. Either way, Close the port
+// and Open it again.
 func (p *Port) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
@@ -258,10 +262,8 @@ func (p *Port) Read(b []byte) (int, error) {
 // Write writes b to the port. It returns once the driver has accepted all
 // of b; use Drain to wait until the bytes have been sent.
 //
-// After the device goes away, Write on Linux fails with an error matching
-// syscall.EIO (the tty has hung up; macOS should do the same but has not
-// been run), and on Windows with one matching ErrPortLost or the driver's
-// own error, as Read describes. Close the port and Open it again.
+// After the device goes away the error matches ErrPortLost, and on Linux
+// syscall.EIO too (the tty has hung up). Close the port and Open it again.
 func (p *Port) Write(b []byte) (int, error) {
 	n, err := p.sys.write(b)
 	if err != nil {
@@ -279,32 +281,38 @@ func (p *Port) Write(b []byte) (int, error) {
 // is tcdrain, which has no limit, and Close waits for it: with hardware
 // flow control and CTS held off that can be forever. A signal does not
 // end it early: Drain retries the call when it is interrupted (EINTR).
-// After the device goes away, Drain on Linux fails with an error matching
-// syscall.EIO, as Write does.
+// After the device goes away the error matches ErrPortLost, as Write's
+// does.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
-// ResetInputBuffer discards bytes received but not yet read.
+// ResetInputBuffer discards bytes received but not yet read. After the
+// device goes away the error matches ErrPortLost.
 func (p *Port) ResetInputBuffer() error { return p.wrap(p.sys.flush(true, false)) }
 
 // ResetOutputBuffer discards bytes written but not yet transmitted. On
 // Windows a Write in progress on another goroutine then returns early with
 // the count it sent and an error that is neither ErrPortLost nor
-// os.ErrClosed: the port stays usable.
+// os.ErrClosed: the port stays usable. After the device goes away the
+// error matches ErrPortLost.
 func (p *Port) ResetOutputBuffer() error { return p.wrap(p.sys.flush(false, true)) }
 
-// SetDTR asserts (true) or clears (false) the DTR line.
+// SetDTR asserts (true) or clears (false) the DTR line. After the device
+// goes away the error matches ErrPortLost.
 func (p *Port) SetDTR(on bool) error { return p.wrap(p.sys.setLine(lineDTR, on)) }
 
-// SetRTS asserts (true) or clears (false) the RTS line.
+// SetRTS asserts (true) or clears (false) the RTS line. After the device
+// goes away the error matches ErrPortLost.
 func (p *Port) SetRTS(on bool) error { return p.wrap(p.sys.setLine(lineRTS, on)) }
 
-// ModemStatus reads the input lines.
+// ModemStatus reads the input lines. After the device goes away the error
+// matches ErrPortLost.
 func (p *Port) ModemStatus() (ModemStatus, error) {
 	s, err := p.sys.status()
 	return s, p.wrap(err)
 }
 
-// Break holds the line in the break state for d, then releases it.
+// Break holds the line in the break state for d, then releases it. After
+// the device goes away the error matches ErrPortLost.
 func (p *Port) Break(d time.Duration) error {
 	if err := p.sys.setBreak(true); err != nil {
 		return p.wrap(err)
@@ -318,11 +326,14 @@ func (p *Port) Break(d time.Duration) error {
 // Close, a second Close included.
 func (p *Port) Close() error { return p.wrap(p.sys.close()) }
 
+// wrap adds the port's name to an error of the open port, and ErrPortLost
+// if the device has gone. Every method's error comes through here; only
+// Read's ErrTimeout and io.EOF do not.
 func (p *Port) wrap(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("serial: %s: %w", p.name, err)
+	return fmt.Errorf("serial: %s: %w", p.name, p.sys.lost(err))
 }
 
 type line int

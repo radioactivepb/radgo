@@ -1,6 +1,6 @@
 # RadUI (radgo)
 
-Versions: radgo 0.4.x = RadLib/RadUI 2.2.x; see ../MIGRATING.md.
+Versions: RadLib and RadUI have radgo's version. How the old repos' versions map to it: ../MIGRATING.md.
 
 **RadUI** is a Go UI toolkit built on [RadLib](../radlib/README.md), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
@@ -215,7 +215,7 @@ How the loop behaves:
 | `TextEvent` | Text produced by typing, after the layout, modifiers, dead keys and compose sequences. Use this for text input and `KeyEvent` for shortcuts. |
 | `PointerEvent` | Motion, enter and leave, in logical units relative to the content area. |
 | `ButtonEvent` | A mouse button press or release with its position. |
-| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input. |
+| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input, and `End` says when the fingers left the touchpad (not on Windows). |
 | `TouchEvent` | A finger on a touchscreen went down, moved, up or was cancelled, with its `ID`. The first finger is also reported as the pointer and left button unless `Options.NoTouchEmulation` is set. |
 | `PenEvent` | A pen came into range, moved, touched, lifted or left, with `Pressure`, `TiltX`, `TiltY`, `Eraser` and `BarrelButton`; also reported as the pointer unless `NoTouchEmulation`. |
 | `GestureEvent` | A touchpad pinch (`Scale`, `Rotation`), swipe or hold. Package widget turns two touchscreen fingers into pinches itself. |
@@ -259,6 +259,11 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 `StateEvent`, followed by a `ResizeEvent` when the size changes. The
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
+
+A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
+can be seen (minimized, covered, on another workspace, screen locked),
+so that an app can stop blinking and animating; on X11 and Windows that
+is little more than minimized. It is experimental.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:

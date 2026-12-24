@@ -117,11 +117,12 @@ func TestGoldenKeypad(t *testing.T) {
 		if got := EncodeKeypad(sym, Mods{Shift: true}, app); string(got) != want {
 			t.Errorf("shift keysym %#x: got %q, want %q", sym, got, want)
 		}
-		// Normal keypad mode, or Ctrl/Alt held: the caller's usual path.
+		// Normal keypad mode, NumLock on (#364), or Ctrl/Alt held: the
+		// caller's usual path.
 		for _, c := range []struct {
 			m Mods
 			o Modes
-		}{{Mods{}, Modes{}}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
+		}{{Mods{}, Modes{}}, {Mods{Num: true}, app}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
 			if got := EncodeKeypad(sym, c.m, c.o); got != nil {
 				t.Errorf("keysym %#x %+v %+v: got %q, want nil", sym, c.m, c.o, got)
 			}

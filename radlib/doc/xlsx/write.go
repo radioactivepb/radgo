@@ -83,6 +83,10 @@ type Writer struct {
 	media       int
 	shapeBlocks int
 	mediaParts  map[[32]byte]*mediaPart
+	// pictures are the distinct pictures that are cell values, numbered
+	// from 1 in pictureIdx.
+	pictures   []cellPicture
+	pictureIdx map[cellPicture]int
 }
 
 // NewWriter returns a Writer that writes a workbook to w.
@@ -126,6 +130,9 @@ type SheetWriter struct {
 	images    []sheetImage
 	comments  []Comment
 	commented map[[2]int]bool
+	// threads are the threaded comments added, nPosts their messages.
+	threads []Thread
+	nPosts  int
 }
 
 type sheetLink struct {
@@ -171,8 +178,11 @@ func (s *SheetWriter) Hide() { s.hidden = true }
 
 // WriteRow writes the next row, one value per column from column A.
 // Values can be strings, numbers, bools, time.Time, nil (an empty cell),
-// Formula, Link, or Styled to give any of them a style; other types are
-// written as fmt.Sprint text.
+// Formula, Link, CellImage or *CellImage (a nil one is an empty cell), or
+// Styled to give any of them a style; other types are written as
+// fmt.Sprint text. When it returns an error, such as
+// for a CellImage that is not a PNG or JPEG, nothing of the row is written
+// and NextRow does not change.
 func (s *SheetWriter) WriteRow(values ...any) error {
 	return s.WriteStyledRow(nil, values...)
 }
@@ -189,6 +199,12 @@ func (s *SheetWriter) WriteStyledRow(style *Style, values ...any) error {
 	if len(values) > MaxCols {
 		return errors.New("xlsx: too many columns")
 	}
+	// Pictures are the only values that can be refused: take them first,
+	// so that a refused row leaves nothing behind.
+	pictures, err := s.rowPictures(values)
+	if err != nil {
+		return err
+	}
 	r := s.row
 	s.row++
 	fmt.Fprintf(&s.buf, `<row r="%d">`, r+1)
@@ -197,17 +213,28 @@ func (s *SheetWriter) WriteStyledRow(style *Style, values ...any) error {
 		if sv, ok := v.(Styled); ok {
 			v, st = sv.Value, sv.Style
 		}
-		if err := s.writeCell(col, r, v, st); err != nil {
-			return err
+		if p, ok := v.(*CellImage); ok {
+			if p != nil {
+				v = *p
+			} else {
+				v = nil
+			}
 		}
+		if _, ok := v.(CellImage); ok {
+			s.pictureCell(col, r, pictures[0], st)
+			pictures = pictures[1:]
+			continue
+		}
+		s.writeCell(col, r, v, st)
 	}
 	s.buf.WriteString("</row>")
 	return nil
 }
 
-func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
+// writeCell writes one value; pictures are written by pictureCell.
+func (s *SheetWriter) writeCell(col, row int, v any, st *Style) {
 	if v == nil && st == nil {
-		return nil
+		return
 	}
 	ref := CellName(col, row)
 	s.maxCol = max(s.maxCol, col)
@@ -216,13 +243,13 @@ func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
 	switch x := v.(type) {
 	case nil:
 		s.buf.WriteString(`<c r="` + ref + `"` + s.styleAttr(st, false, false) + `/>`)
-		return nil
+		return
 	case string:
 		s.text(ref, x, st)
-		return nil
+		return
 	case []byte:
 		s.text(ref, string(x), st)
-		return nil
+		return
 	case bool:
 		b := "0"
 		if x {
@@ -230,11 +257,11 @@ func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
 		}
 		s.buf.WriteString(`<c r="` + ref + `" t="b"` + s.styleAttr(st, false, false) + `><v>` + b + `</v></c>`)
 		s.note(col, 5)
-		return nil
+		return
 	case Formula:
 		f := strings.TrimPrefix(string(x), "=")
 		s.buf.WriteString(`<c r="` + ref + `"` + s.styleAttr(st, false, false) + `><f>` + opc.Escape(f) + `</f></c>`)
-		return nil
+		return
 	case Link:
 		s.links = append(s.links, sheetLink{col, row, x.URL})
 		if st == nil {
@@ -245,7 +272,7 @@ func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
 			text = x.URL
 		}
 		s.text(ref, text, st)
-		return nil
+		return
 	case time.Time:
 		num, isNum, isTime = strconv.FormatFloat(TimeSerial(x), 'g', -1, 64), true, true
 		if st == nil || st.NumFormat == "" {
@@ -276,17 +303,16 @@ func (s *SheetWriter) writeCell(col, row int, v any, st *Style) error {
 		} else {
 			s.text(ref, fmt.Sprint(v), st)
 		}
-		return nil
+		return
 	}
 	if !isNum {
 		// NaN and infinities have no Excel value: write an error.
 		s.buf.WriteString(`<c r="` + ref + `" t="e"` + s.styleAttr(st, false, false) + `><v>#NUM!</v></c>`)
-		return nil
+		return
 	}
 	_ = isTime
 	s.buf.WriteString(`<c r="` + ref + `"` + s.styleAttr(st, false, false) + `><v>` + num + `</v></c>`)
 	s.note(col, len(num))
-	return nil
 }
 
 func formatFloat(f float64, bits int) (string, bool) {
@@ -429,6 +455,12 @@ func (w *Writer) Close() error {
 		wb.WriteString("<definedNames>" + strings.Join(defined, "") + "</definedNames>")
 	}
 	wb.WriteString(`<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
+	for _, s := range w.sheets {
+		if len(s.threads) > 0 {
+			p.AddRel("xl/workbook.xml", relPersons, "xl/persons/person.xml", false)
+			break
+		}
+	}
 	p.AddRel("xl/workbook.xml", relBase+"styles", "xl/styles.xml", false)
 	if len(w.strs) > 0 {
 		p.AddRel("xl/workbook.xml", relBase+"sharedStrings", "xl/sharedStrings.xml", false)
@@ -436,6 +468,8 @@ func (w *Writer) Close() error {
 	if err := create(p, "xl/workbook.xml", ctWorkbook, []byte(wb.String())); err != nil {
 		return err
 	}
+	var persons []string
+	seenPersons := map[string]bool{}
 	for i, s := range w.sheets {
 		part := fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)
 		if err := create(p, part, ctSheet, s.xml(p, part, i+1)); err != nil {
@@ -450,6 +484,21 @@ func (w *Writer) Close() error {
 			if _, _, err := s.writeComments(p, i+1); err != nil {
 				return err
 			}
+		}
+		if len(s.threads) > 0 {
+			if err := s.writeThreads(p, i+1, &persons, seenPersons); err != nil {
+				return err
+			}
+		}
+	}
+	if len(w.pictures) > 0 {
+		if err := w.writeCellImages(p); err != nil {
+			return err
+		}
+	}
+	if len(persons) > 0 {
+		if err := writePersons(p, persons); err != nil {
+			return err
 		}
 	}
 	if err := create(p, "xl/styles.xml", ctStyles, w.styles.xml()); err != nil {
@@ -623,6 +672,9 @@ func (s *SheetWriter) xml(p *opc.Writer, part string, n int) []byte {
 		p.AddRel(part, relBase+"comments", fmt.Sprintf("xl/comments%d.xml", n), false)
 		id := p.AddRel(part, relBase+"vmlDrawing", fmt.Sprintf("xl/drawings/vmlDrawing%d.vml", n), false)
 		b.WriteString(`<legacyDrawing r:id="` + id + `"/>`)
+	}
+	if len(s.threads) > 0 {
+		p.AddRel(part, relThreads, fmt.Sprintf("xl/threadedComments/threadedComment%d.xml", n), false)
 	}
 	b.WriteString(`</worksheet>`)
 	return b.Bytes()

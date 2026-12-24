@@ -207,10 +207,30 @@ func randomOutput(rng *rand.Rand, cols, rows int) string {
 	return fmt.Sprintf("\x1b[%dA%s", 1+n(5), text(2))
 }
 
+// randomSized is a piece of text of another size, with or without a style
+// and a line break.
+func randomSized(rng *rand.Rand) string {
+	n := rng.IntN
+	texts := []string{"W", "ab", "日本", "│", "█▓", "e\u0301", "👩‍👩‍👧", "too long for its block", "שלום", " ", "\ufdfd"}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\x1b[%sm", []string{"", "1", "4", "4:3", "4:4", "9", "53", "7", "8", "41"}[n(10)])
+	for range 1 + n(3) {
+		fmt.Fprintf(&b, "\x1b]66;s=%d:w=%d", 1+n(4), n(5))
+		if n(2) == 0 {
+			d := 2 + n(14)
+			fmt.Fprintf(&b, ":n=%d:d=%d:v=%d:h=%d", 1+n(d-1), d, n(3), n(3))
+		}
+		fmt.Fprintf(&b, ";%s\x1b\\", texts[n(len(texts))])
+	}
+	b.WriteString([]string{"", "\b", "\r\n", "\x1b[m\r\n\n"}[n(4)])
+	return b.String()
+}
+
 // TestDamageEqualsFullRepaint runs random output with scrolling,
 // selections, hovered links, find marks, the focus, blinking, an input
 // method, theme changes and resizes, and after each frame compares the
-// window, painted by damage, with a full repaint.
+// window, painted by damage, with a full repaint. Half of them have text of
+// other sizes too.
 func TestDamageEqualsFullRepaint(t *testing.T) {
 	steps := 700
 	if testing.Short() {
@@ -223,7 +243,8 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}, {1.6, 2, true}, {1.15, 3, false}, {1.75, 1, false}} {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
-			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}})
+			sizes := i%2 == 1
+			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes})
 			c := v.c
 			host := &bufHost{w: 330, h: 190, scale: cfg.scale, bufs: make([]*gfx.Surface, cfg.buffers), keep: cfg.keep}
 			// The widget lies at a fraction of a device pixel, beside
@@ -244,6 +265,9 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 				switch k := rng.IntN(40); {
 				case k < 22:
 					s := randomOutput(rng, c.cols, c.rows)
+					if sizes && rng.IntN(3) == 0 {
+						s = randomSized(rng)
+					}
 					c.write([]byte(s))
 					return fmt.Sprintf("output %q", s)
 				case k < 26:

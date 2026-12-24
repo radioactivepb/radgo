@@ -4,9 +4,9 @@
 //
 // Use it to show a drawing or to print one. It doesn't edit or measure one,
 // and what the drawing model lacks it can't draw: hatch patterns, pictures,
-// 3D, and the several viewports of one sheet. Let cad/dxf expand blocks and
-// dimensions when it reads a file, where it can, or they are missing in the
-// picture too.
+// 3D, and the several viewports of one sheet. Read files with
+// ReadOptions.Expand of cad/dxf or cad/dwg, or blocks, dimensions and the like
+// are missing in the picture too.
 //
 // # Quick start
 //

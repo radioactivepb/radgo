@@ -128,6 +128,7 @@ func (f *selServer) serve(req []byte, seq uint16, w io.Writer) {
 	case opDeleteProperty:
 		win, prop := le.Uint32(req[4:]), le.Uint32(req[8:])
 		delete(f.props, [2]uint32{win, prop})
+		w.Write(propertyNotify(seq, win, prop, f.time, true))
 		if f.incrProp == prop && len(f.chunks) > 0 {
 			// The owner writes the next chunk.
 			f.props[[2]uint32{win, prop}] = Property{Type: f.incrType, Format: 8, Value: f.chunks[0]}
@@ -489,6 +490,29 @@ func TestSelectionIncrIn(t *testing.T) {
 	})
 	if _, err := s.Get(false); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("stalled INCR: %v", err)
+	}
+}
+
+// TestSelectionIncrQueue: the deletes of the pieces read do not stay in
+// the event queue, where each later piece would look at all of them again.
+func TestSelectionIncrQueue(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("INCR"), Format: 32, Value: le.AppendUint32(nil, 200)}
+		f.incrProp, f.incrType = prop, f.atom("UTF8_STRING")
+		f.chunks = nil
+		for range 200 {
+			f.chunks = append(f.chunks, []byte("x"))
+		}
+		f.chunks = append(f.chunks, nil)
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, target, prop))
+	})
+	if got, err := s.Get(false); err != nil || got != strings.Repeat("x", 200) {
+		t.Fatalf("INCR read: %d bytes, %v", len(got), err)
+	}
+	if n := len(s.c.events); n > 5 {
+		t.Errorf("%d events left in the queue", n)
 	}
 }
 

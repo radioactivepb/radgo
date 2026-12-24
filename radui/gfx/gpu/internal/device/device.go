@@ -139,6 +139,7 @@ const (
 	Radial uint32 = 3 << 2
 	Conic  uint32 = 4 << 2
 	Sample uint32 = 5 << 2
+	Grid   uint32 = 6 << 2
 
 	// Layered scales the colour by the coverage and then by the opacity,
 	// not by their product: the two round differently.

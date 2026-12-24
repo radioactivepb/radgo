@@ -9,12 +9,11 @@ import (
 // Effects are still painted by a gfx.Surface, some after reading the
 // pixels back, which is slow. Slice 7 of #37 replaces all of this file.
 
-// filterReach returns how far f looks beyond the pixels that it paints. It
-// reports false if f does nothing.
-func filterReach(f gfx.Filter) (int, bool) {
+// filterReach returns how far f looks beyond the pixels that it paints.
+func filterReach(f gfx.Filter) int {
 	s := gfx.NewSurface(1, 1)
 	s.SaveFilterLayer(1, gfx.SrcOver, f)
-	return (s.Clip().Dx() - 1) / 2, true
+	return (s.Clip().Dx() - 1) / 2
 }
 
 func (c *Canvas) readBack(t *target) *gfx.Surface {

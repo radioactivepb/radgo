@@ -1,0 +1,37 @@
+package gpu
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/d3d11"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/internal/render"
+)
+
+func openTest(name string, log func(string)) (device.Device, error) {
+	d, err := d3d11.Open(d3d11.Options{Software: true, Name: name, Log: log})
+	if err != nil {
+		return nil, err // not a nil *d3d11.Device
+	}
+	return d, nil
+}
+
+func left(*testing.T) int { return 0 }
+
+func lose(_ *testing.T, d device.Device) { d.(*d3d11.Device).Lose(errors.New("a test took it away")) }
+
+func TestDisplayOff(t *testing.T) {
+	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
+		t.Setenv("RADUI_GPU", s)
+		d := New(nil).WindowRenderer().Windows(func() {})
+		for range 2 {
+			w, err := d.NewWindow(0, render.WindowOptions{})
+			if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "turned off by RADUI_GPU") {
+				t.Errorf("NewWindow = %v, %v", w, err)
+			}
+		}
+		d.Close()
+	}
+}

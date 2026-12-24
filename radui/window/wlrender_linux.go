@@ -26,8 +26,9 @@ const (
 
 // wlRender is the part of a window that its Renderer draws.
 type wlRender struct {
-	r   render.Window // nil while the CPU renderer draws
-	err error         // why there is none, and never will be
+	r     render.Window // nil while the CPU renderer draws
+	err   error         // of the last failure, until the Renderer is back
+	never bool          // don't try it again
 	// wanted means that the app draws on canvases: it asked for one before
 	// the last frame. asked is the same for the current frame.
 	wanted, asked bool
@@ -63,12 +64,13 @@ func (ww *wlWindow) startRender() bool {
 	if g.r != nil {
 		return true
 	}
-	if ww.w.renderer == nil || g.err != nil || ww.hidden || time.Now().Before(g.after) {
+	if ww.w.renderer == nil || g.never || ww.hidden || time.Now().Before(g.after) {
 		return false
 	}
 	d := ww.b.renderDisplay(ww.w.renderer)
 	if d == nil {
 		g.err = errors.New("window: the Renderer doesn't work on this system")
+		g.never = true
 		return false
 	}
 	r, err := d.NewWindow(ww.surface, render.WindowOptions{
@@ -78,7 +80,7 @@ func (ww *wlWindow) startRender() bool {
 		ww.renderFailed(err)
 		return false
 	}
-	g.r = r
+	g.r, g.err = r, nil // nil and nil while it is being readied
 	return r != nil
 }
 
@@ -96,9 +98,8 @@ func (ww *wlWindow) renderFailed(err error) {
 	g := &ww.gpu
 	had := g.r != nil
 	ww.stopRender()
-	if g.fails++; g.fails > renderFails || errors.Is(err, render.ErrUnsupported) {
-		g.err = err
-	}
+	g.fails++
+	g.err, g.never = err, g.fails > renderFails || errors.Is(err, render.ErrUnsupported)
 	g.after = time.Now().Add(renderPause)
 	if had {
 		// What was drawn last may never have been shown.

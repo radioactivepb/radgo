@@ -597,8 +597,8 @@ func TestAtlasStarve(t *testing.T) {
 		if name == "mask in a blend mode" {
 			most = 3
 		}
-		d := &scarce{Device: open(t), most: most}
-		p := New(d, 1<<30)
+		d := &scarce{Device: open(t).(*noRead).Device, most: most}
+		p := New(&noRead{d, t}, 1<<30)
 		c := newCanvas(t, p, 200, 200)
 		want := gfx.NewSurface(200, 200)
 		for i := range 3 {
@@ -903,8 +903,8 @@ func TestAtlasSeen(t *testing.T) {
 // A small picture goes on a page when it is seen again. One that changes in
 // every frame leaves nothing behind.
 func TestPictureSeenAgain(t *testing.T) {
-	d := &scarce{Device: open(t), most: 100}
-	p := New(d, 1<<26)
+	d := &scarce{Device: open(t).(*noRead).Device, most: 100}
+	p := New(&noRead{d, t}, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, 20, 10)
 	defer c.Close()

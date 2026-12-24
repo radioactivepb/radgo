@@ -49,12 +49,13 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	}
 	d.id, d.scale = t.ID, t.Timescale
 	d.exact = d.scale == int64(id.rate)
-	d.blind = d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, d.dec.setup)
+	d.blind = d.scale <= 0 || d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, d.dec.setup)
 	d.group = d.group[:0]
 	for _, x := range d.dm.Tracks() {
 		d.group = append(d.group, x.ID)
 	}
 	d.next, d.known, d.silence, d.off, d.n = 0, 0, 0, 0, 0
+	d.resumed = false
 
 	d.ahead, d.aheadErr = media.Packet{}, nil
 	if held != nil {
@@ -69,9 +70,23 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	if d.hide == 0 && d.zero0 < 0 && !d.blind {
 		d.hide = min(max(d.samples(0), 0), maxDelay)
 	}
+	d.times = timing{pos: d.primed.Pos}
+	if t.CodecDelay > 0 && !d.exact && d.aheadErr == nil {
+		// The first packet gives no samples, but FFmpeg's own encoder counts
+		// it as a part of the delay: as many samples as from the middle of
+		// its block to that of the next. That shows in the times: the first
+		// two are apart, by half of that when mkvmerge wrote the file. Two
+		// packets of one block have no times of their own.
+		apart := -d.samples(d.primed.PTS)
+		if apart > int64(d.dec.last/8) || apart == 0 && d.primed.Pos > 0 && d.ahead.Pos == d.primed.Pos {
+			d.hide = max(d.hide-int64(d.dec.last+d.dec.blockSize(d.ahead.Data))/4, 0)
+		}
+	}
 	d.want = d.hide
 	d.length = -1
-	if t.Duration > 0 && d.scale > 0 {
+	if d.aheadErr == io.EOF || d.aheadErr == errNext {
+		d.length = 0 // no packet gives samples
+	} else if t.Duration > 0 && d.scale > 0 {
 		n := t.Duration
 		if t.CodecDelay <= 0 {
 			n -= max(d.zero0, 0)
@@ -187,7 +202,9 @@ func (d *Reader) prime() {
 	for d.dec.last == 0 && (d.aheadErr == nil || errors.Is(d.aheadErr, errDamaged)) {
 		if d.aheadErr == nil {
 			d.dec.decode(d.ahead.Data)
-			d.primed = d.ahead.Pos
+			d.primed = d.ahead
+			d.primed.Data = nil // good until the next read only
+			d.times.pos = d.primed.Pos
 		}
 		pts := d.ahead.PTS
 		if d.fetch(); d.aheadErr != nil {
@@ -227,12 +244,13 @@ func (d *Reader) slack() int64 {
 }
 
 // gap returns how many samples are missing before packet p, less than 0
-// when its time is too early and 0 when it is about right.
-func (d *Reader) gap(p *media.Packet) int64 {
-	if d.scale <= 0 || d.blind {
+// when its time is too early and 0 when it is about right. down says that
+// its block is smaller than the one before.
+func (d *Reader) gap(p *media.Packet, down bool) int64 {
+	if d.blind {
 		return 0
 	}
-	if g, s := d.samples(p.PTS)-d.next, d.slack(); g >= s || g <= -s {
+	if g, s := d.samples(p.PTS)-d.times.bias(down)-d.next, d.slack(); g >= s || g <= -s {
 		return g
 	}
 	return 0
@@ -266,11 +284,11 @@ func (d *Reader) SeekFrame(frame int64) error {
 	// one that ends at the time itself, which the very first does.
 	floor := media.ToDuration(min(d.zero0, 0)-1, d.scale)
 	back := int64(d.dec.id.blocks[1])
-	if !d.exact {
+	if !d.exact && !d.blind {
 		if err := d.measure(sk, floor); err != nil {
 			return err
 		}
-		if d.laced {
+		if d.times.laced() {
 			back *= 8 // to come before the start of another block of the container
 		}
 	}
@@ -287,21 +305,31 @@ func (d *Reader) SeekFrame(frame int64) error {
 		}
 		d.zero = d.zero0
 		d.known, d.off, d.n, d.silence = 0, 0, 0, 0
-		d.lost, d.pending, d.err = false, nil, nil
+		d.lost, d.resumed, d.pending, d.err = false, false, nil, nil
 		d.fetch()
 		d.prime()
 		if d.aheadErr != nil && at > floor {
 			continue // the end by the container's times, maybe not by the packets
 		}
-		switch {
-		case d.exact:
-			d.next = d.place()
-		case at == floor:
+		if at == floor && !d.exact {
 			d.next = 0
-		case !d.align():
-			continue
-		default:
-			d.next = d.place()
+		} else {
+			// The first packet gives as many samples at most.
+			most := int64(d.dec.id.blocks[1]+d.dec.last) / 4
+			if d.exact {
+				d.next = d.samples(d.ahead.PTS)
+				if d.primed.Duration > 0 {
+					most = d.primed.Duration
+				}
+			} else if n, ok := d.align(); ok {
+				d.next = d.place(d.ahead.PTS, d.dec.last, false)
+				most += n
+			} else {
+				continue
+			}
+			if at > floor && back <= maxGap && d.samples(d.ahead.PTS)-d.samples(d.primed.PTS) >= most+d.slack() {
+				continue // a gap, which only a read from before it notices
+			}
 		}
 		if d.next <= want || at == floor {
 			d.want = want
@@ -310,29 +338,74 @@ func (d *Reader) SeekFrame(frame int64) error {
 	}
 }
 
-// place returns the position of the first sample of the packet in ahead,
-// which is the middle of the block before it.
-func (d *Reader) place() int64 {
-	pos := d.samples(d.ahead.PTS) - d.bias
-	if d.exact || d.dec.last == 0 {
+// place returns the position of the first sample of a packet with this
+// rounded time, which is the middle of the block before it, of size last.
+// down is that of gap.
+func (d *Reader) place(pts int64, last int, down bool) int64 {
+	pos := d.samples(pts) - d.times.bias(down)
+	if last == 0 {
 		return pos
 	}
 	// The middles of blocks of one size are a multiple of half a short block
 	// apart, so the nearest possible place is the right one.
 	step := int64(d.dec.id.blocks[0] / 2)
-	base := int64(d.dec.last-d.dec.first) / 4
+	base := int64(last-d.dec.first) / 4
 	n := pos - base + step/2
 	return base + n - (n%step+step)%step
 }
 
-// measure finds out, once, how the times of a container that rounds them
-// relate to the samples. Such a container can put several packets in a block,
-// and only that has a time in the file; those of the other packets are worked
-// out from the block sizes. Also mkvmerge counts some samples for the first
-// packet, which has none. So the packets at the start are counted, and their
-// times compared where a block begins. The caller has to seek after that.
+// timing says how the times of a container that rounds them relate to the
+// samples. Such a container can put several packets in a block, and only that
+// has a time in the file; those of the other packets are worked out from the
+// block sizes. mkvmerge counts some samples for the first packet, which has
+// none. FFmpeg writes a time that is too late for a short block after a long
+// one, by 448 samples for the usual sizes. So the packets at the start are
+// counted, and their times compared where a block of the container begins.
+type timing struct {
+	sum, n [2]int64 // of the differences; the second is for short after long
+	pos    int64    // Pos of the last packet that was decoded
+	shared bool     // packets had the same Pos
+	done   bool
+}
+
+// add takes the difference between the time of a packet and its position.
+func (t *timing) add(pos, off int64, down bool) {
+	i := 0
+	if down {
+		i = 1
+	}
+	switch {
+	case t.done:
+	case pos == t.pos:
+		t.shared = true
+	default:
+		t.sum[i] += off
+		t.n[i]++
+		t.done = t.n[0] == 32
+	}
+	t.pos = pos
+}
+
+// bias returns how much too late the times are.
+func (t *timing) bias(down bool) int64 {
+	if down && t.n[1] > 0 {
+		return t.sum[1] / t.n[1]
+	}
+	return t.sum[0] / max(t.n[0], 1)
+}
+
+// laced reports whether packets share a block. If all have the same Pos, it
+// says nothing.
+func (t *timing) laced() bool { return t.shared && t.n != [2]int64{} }
+
+// inner reports whether a packet with this Pos is not the first one of its
+// block. Nothing can be missing before it.
+func (t *timing) inner(pos int64) bool { return t.laced() && pos == t.pos }
+
+// measure fills in times from the start of the file, if reading has not done
+// that. The caller has to seek after it.
 func (d *Reader) measure(sk media.Seeker, floor time.Duration) error {
-	if d.measured {
+	if d.measured || d.times.done && d.times.n[0] == 32 {
 		return nil
 	}
 	if err := seek(sk, d.id, floor); err != nil {
@@ -341,52 +414,39 @@ func (d *Reader) measure(sk media.Seeker, floor time.Duration) error {
 	d.measured = true
 	d.zero = d.zero0
 	d.fetch()
-	const packets, blocks = 400, 32
-	last, count, sum, n := 0, int64(0), int64(0), int64(0)
-	shared, pos := false, d.ahead.Pos-1
-	for i := 0; i < packets && n < blocks && d.aheadErr == nil; i++ {
-		size := d.dec.blockSize(d.ahead.Data)
-		switch {
-		case d.ahead.Pos == pos:
-			shared = true
-		case last > 0:
-			off := d.samples(d.ahead.PTS) - count
-			if off >= d.slack() || off <= -d.slack() {
-				i = packets // something is missing
-				break
-			}
-			if size >= last { // see align
-				sum += off
-				n++
-			}
-		}
-		if size > 0 {
+	d.times = timing{pos: d.ahead.Pos}
+	last, count := 0, int64(0)
+	for i := 0; i < 400 && !d.times.done && d.aheadErr == nil; i++ {
+		if size := d.dec.blockSize(d.ahead.Data); size > 0 {
 			if last > 0 {
+				off := d.samples(d.ahead.PTS) - count
+				if off >= d.slack() || off <= -d.slack() {
+					break // something is missing
+				}
+				d.times.add(d.ahead.Pos, off, size < last)
 				count += int64(last+size) / 4
 			}
 			last = size
 		}
-		pos = d.ahead.Pos
 		d.fetch()
 	}
-	d.laced = shared && n > 0 // else Pos says nothing
-	if n > 0 {
-		d.bias = sum / n
-	}
+	d.times.done = true
 	return nil
 }
 
 // align decodes on, after prime, to a packet with a time of its own that can
-// be trusted. FFmpeg writes a wrong one for a short block after a long one, by
-// 448 samples for the usual sizes. align reports whether there is a packet.
-func (d *Reader) align() bool {
-	for d.aheadErr == nil && (d.laced && d.ahead.Pos == d.primed || d.dec.blockSize(d.ahead.Data) < d.dec.last) {
+// be trusted, see timing. It returns the number of samples in between, and
+// whether there is such a packet.
+func (d *Reader) align() (n int64, ok bool) {
+	for d.aheadErr == nil && (d.times.inner(d.ahead.Pos) || d.dec.blockSize(d.ahead.Data) < d.dec.last) {
 		if d.dec.decode(d.ahead.Data) == broken {
-			return false
+			return 0, false
 		}
+		n += int64(d.dec.n)
+		d.times.pos = d.ahead.Pos
 		d.fetch()
 	}
-	return d.aheadErr == nil
+	return n, d.aheadErr == nil
 }
 
 // seekError returns an error of seek for the caller of SeekFrame, and keeps

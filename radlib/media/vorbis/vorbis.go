@@ -156,7 +156,7 @@ type Reader struct {
 	id      int   // of the track
 	scale   int64 // its Timescale
 	exact   bool  // the times are in samples
-	blind   bool  // but wrong between the first and the last, see sameModes
+	blind   bool  // the times are of no use, see sameModes
 	group   []int // the tracks that belong to the same part of a chained file
 	chained bool
 
@@ -178,17 +178,17 @@ type Reader struct {
 	hide   int64
 	next   int64 // position of the next packet's first sample
 	known  int64 // up to here, or next if that is later, a gap was noticed
-	bias   int64 // how much too late the container's times are, see measure
 	want   int64 // samples before this position are dropped
 	length int64 // -1 if unknown
 
-	measured bool  // bias and laced are known
-	primed   int64 // Pos of the packet that prime decoded
-	laced    bool  // packets share a block of the container, and only the first has a time
+	times    timing       // of a container that rounds its times
+	measured bool         // times is from measure
+	primed   media.Packet // the one that prime decoded, without its Data
 
 	silence int64 // samples of silence to give out
 	off, n  int   // then these of dec.out
 	lost    bool  // the last packet was damaged, and that was reported
+	resumed bool  // the last packet came after a gap and gave no samples
 	pending error // returned by the next read, once
 	err     error // returned by all reads after that
 }
@@ -333,14 +333,17 @@ func (d *Reader) packet() error {
 	}
 
 	p := d.ahead
-	if d.dec.last > 0 && d.dec.blockSize(p.Data) > 0 {
-		if g := d.gap(&p); g > 0 && d.samples(p.PTS)-d.slack() >= d.known {
+	before := d.dec.last
+	down := d.dec.blockSize(p.Data) < before
+	inner := d.times.inner(p.Pos)
+	if before > 0 && !inner && d.dec.blockSize(p.Data) > 0 {
+		if g := d.gap(&p, down); g > 0 && d.samples(p.PTS)-d.slack() >= d.known {
 			d.dec.reset() // the block before this one is missing
+			before = 0
 		} else if g < 0 {
 			d.zero = p.PTS - d.ticks(d.next)
 		}
 	}
-	gapless := d.dec.last > 0
 	v := d.dec.decode(p.Data)
 	n := d.dec.n
 	d.fetch()
@@ -351,14 +354,29 @@ func (d *Reader) packet() error {
 		d.dec.reset()
 		return d.damage(errPacket)
 	}
-	if !gapless {
+	if before == 0 {
 		// Where it ends depends on the size of the block before it, at most
 		// here. The next packet tells.
 		d.known = d.samples(p.PTS) + int64(d.dec.id.blocks[1]+d.dec.last)/4
+		d.resumed = true
+		d.times.pos = p.Pos
 		return d.damage(errGap)
 	}
 
-	if g := d.gap(&p); g > 0 {
+	g := d.gap(&p, down)
+	switch {
+	case inner:
+		g = 0
+	case d.exact || d.blind:
+	case d.resumed:
+		// Something is missing for sure, so a small gap is no wrong time.
+		g = d.place(p.PTS, before, down) - d.next
+	case g == 0 && d.zero == d.zero0:
+		d.times.add(p.Pos, d.samples(p.PTS)-d.next, down)
+	}
+	d.times.pos = p.Pos
+	d.resumed = d.resumed && inner
+	if g > 0 {
 		d.silence = min(g, maxGap)
 		if g > maxGap {
 			d.zero = p.PTS - d.ticks(d.next+d.silence)
@@ -381,6 +399,7 @@ func (d *Reader) packet() error {
 
 // damage returns err, but nil when the same damage was reported already.
 func (d *Reader) damage(err error) error {
+	d.times.done = true // the positions depend on the times from here on
 	if d.lost {
 		return nil
 	}

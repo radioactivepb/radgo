@@ -2,6 +2,7 @@ package vt
 
 import (
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -315,6 +316,9 @@ type editRows struct {
 	// start: the shell has erased a row from column 0, above or below the
 	// rows known, and will start its drawing there if it prints now.
 	start bool
+	// redraw: Resize has changed the rows, and the shell has yet to draw
+	// them again. It will start on a row of its own then, wherever that is.
+	redraw bool
 }
 
 // breakStep follows the control characters with which readline goes on from
@@ -348,7 +352,16 @@ func (s *Screen) breakStep(b byte) {
 func (s *Screen) editDraws() {
 	e := &s.edit
 	if e.start && s.cur.x == 0 && s.atReadline() {
+		if e.redraw {
+			s.restoreCut()
+			s.endLineAbove()
+		}
 		s.editStarts()
+		if p := &s.prompt; p.set && p.guessed && e.from.Line >= p.at.Line {
+			// The last row of the prompt, and the line, are drawn from
+			// here. What is above is not the shell's to draw again.
+			p.at, p.lfs, p.breaks = e.from, p.own, 0
+		}
 	} else if e.step == 3 {
 		s.rowBreak()
 	} else if e.step == 2 && s.buf == s.primary {
@@ -360,6 +373,44 @@ func (s *Screen) editDraws() {
 		}
 	}
 	e.step, e.start = 0, false
+}
+
+// restoreCut is called when the shell starts to draw its line again on the
+// cursor's row after a Resize that kept the rows of the line in place and
+// cut them to the new width (see reflower.keep). If that row is not the
+// first of them, those above were not the shell's: a background job can
+// write a line break like readline's, or no line break at all. They get
+// their whole text back, as the shell will not write it again. (If they
+// were the shell's after all, they stay as a copy.)
+func (s *Screen) restoreCut() {
+	st, total := s.editStash, s.hist.total
+	s.editStash = nil
+	if st == nil || st.at < total || s.hist.limit < len(st.rows)+s.rows {
+		return
+	}
+	n, end, cut := 0, 0, false
+	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
+		row, l := s.primary.lines[st.at+int64(n)-total], st.rows[n]
+		k := min(len(row), len(l))
+		if k > 0 && l[k-1].Width == 2 {
+			k-- // half of it was cut off
+		}
+		if !slices.EqualFunc(row[:k], l[:k], func(a, b Cell) bool {
+			a.Wrapped, b.Wrapped = false, false
+			return a == b
+		}) {
+			break // written over since
+		}
+		if len(squeezed(nil, l[k:])) > 0 {
+			end, cut = n+1, true
+		}
+	}
+	if !cut {
+		return
+	}
+	at := st.at + int64(end)
+	s.putBack(at, st.rows[:end], nil)
+	s.dropHistory(st.at, at, nil)
 }
 
 // atReadline reports whether what comes now can be a line editor's: with
@@ -381,7 +432,8 @@ func (s *Screen) inEdit(n int64) bool {
 	if !e.set || n < e.from.Line {
 		return false
 	}
-	for lo := max(e.to.Line, s.FirstLine(), n-tailMax); n > lo && s.lineWrapped(n-1); {
+	const most = 200 // more rows than a typed line has
+	for lo := max(e.to.Line, s.FirstLine(), n-most); n > lo && s.lineWrapped(n-1); {
 		n--
 	}
 	return n <= e.to.Line
@@ -404,7 +456,7 @@ func (s *Screen) rowBreak() {
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
 func (s *Screen) editErases() {
-	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (!s.inEdit(n) || n == s.edit.from.Line) {
+	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true
 	}
 }

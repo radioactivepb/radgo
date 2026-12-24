@@ -40,7 +40,9 @@ func (c *applyCtx) applyGSUB(typ uint16, st data) bool {
 			klass = glyphPropsBase
 		}
 		ligID := b.cur().ligID()
-		for i := 0; i < n; i++ {
+		// Past the length limit the output is dropped, so the rest of a
+		// long sequence is not written.
+		for i := 0; i < n && b.successful; i++ {
 			if ligID == 0 {
 				b.cur().setLigPropsForComponent(uint8(i))
 			}

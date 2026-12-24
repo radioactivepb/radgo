@@ -41,7 +41,9 @@ func (b *builder) prepareSheets() {
 		s.own, s.model = b.alloc(), b.alloc()
 	}
 	if len(ls) > 0 {
-		b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
+		if b.ver < R2004 {
+			b.sheets[0].vpentOff, b.sheets[0].vpentOwn, b.sheets[0].vpentM = b.alloc(), b.alloc(), b.alloc()
+		}
 		b.layerFor(isheet.ViewportLayer)
 	}
 }
@@ -60,7 +62,7 @@ func (b *builder) writeSheets() {
 			c.mode, c.owner = entOwned, s.record
 			name = "*Paper_Space"
 		}
-		b.writeBlockRecord(s.record, s.blk, s.endblk, s.layout, name, s.block, c, s.own, s.model)
+		b.writeBlockRecord(s.record, s.blk, s.endblk, s.layout, name, s.block, c, s.viewports())
 		b.writeLayout(s.layout, s.record, s.name, 0, int32(i+1), s)
 		if s.l == nil {
 			continue
@@ -71,14 +73,24 @@ func (b *builder) writeSheets() {
 		cm.prev, cm.layer = s.own, b.layerFor(isheet.ViewportLayer)
 		b.writeViewport(s.own, &co, own, s.vpentOwn)
 		b.writeViewport(s.model, &cm, model, s.vpentM)
-		if i == 0 {
+		if i == 0 && b.ver < R2004 {
 			vpents = []uint64{s.vpentOff, s.vpentOwn, s.vpentM}
 			b.writeVpent(s.vpentOff, 0, 0)
 			b.writeVpent(s.vpentOwn, s.own, s.vpentM)
 			b.writeVpent(s.vpentM, s.model, 0)
 		}
 	}
-	b.control(typeVpEntCtl, b.h.vpentCtl, vpents)
+	if b.ver < R2004 { // later versions have no viewport headers (§9 p. 78)
+		b.control(typeVpEntCtl, b.h.vpentCtl, vpents)
+	}
+}
+
+// viewports returns the handles of the viewports of s.
+func (s *sheet) viewports() []uint64 {
+	if s.l == nil {
+		return nil
+	}
+	return []uint64{s.own, s.model}
 }
 
 // tabEntries are the entries of the layout dictionary, sorted by name as
@@ -95,7 +107,7 @@ func (b *builder) tabEntries() []dictEntry {
 // writeViewport writes a VIEWPORT (§20.4.38) seen from above. vpent is
 // its VP ENT HDR, or 0.
 func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewport, vpent uint64) {
-	o := newEntity(typeViewport, handle, c)
+	o := b.newEntity(typeViewport, handle, c)
 	m := &o.main
 	m.bd3(v.Center.X, v.Center.Y, 0)
 	m.bd(v.Width)
@@ -113,7 +125,10 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	m.rd2(10, 10) // snap spacing
 	m.rd2(10, 10) // grid spacing
 	m.bs(1000)    // circle zoom
-	m.bl(0)       // frozen layers
+	if b.ver >= r2007 {
+		m.bs(5) // major grid lines
+	}
+	m.bl(0) // frozen layers
 	m.bl(int32(v.Flags))
 	m.text(nil)    // style sheet
 	m.rc(0)        // render mode
@@ -122,19 +137,30 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	m.bd3(0, 0, 0) // UCS origin
 	m.bd3(1, 0, 0)
 	m.bd3(0, 1, 0)
-	m.bd(0)                         // UCS elevation
-	m.bs(0)                         // UCS orthographic type
-	o.hs.handle(hardPointer, 0)     // clip boundary
-	o.hs.handle(hardPointer, vpent) // VP ENT HDR (R13-R2000)
-	o.hs.handle(hardPointer, 0)     // named UCS
-	o.hs.handle(hardPointer, 0)     // base UCS
+	m.bd(0) // UCS elevation
+	m.bs(0) // UCS orthographic type
+	if b.ver >= R2004 {
+		m.bs(0) // shade plot mode, as displayed
+	}
+	if b.ver >= r2007 {
+		m.lights()
+	}
+	o.hs.handle(hardPointer, 0) // clip boundary
+	if b.ver < R2004 {
+		o.hs.handle(hardPointer, vpent) // VP ENT HDR
+	}
+	o.hs.handle(hardPointer, 0) // named UCS
+	o.hs.handle(hardPointer, 0) // base UCS
+	for i := 0; b.ver >= r2007 && i < 4; i++ {
+		o.hs.handle(hardPointer, 0) // background, visual style, shade plot, sun
+	}
 	b.add(o)
 }
 
 // writeVpent writes a VP ENT HDR (§20.4.70) for a viewport, with the
 // next one of the list. Without a viewport it is off.
 func (b *builder) writeVpent(handle, viewport, next uint64) {
-	o := newPlainObject(typeVpEntHdr, handle, nil)
+	o := b.newPlainObject(typeVpEntHdr, handle, nil)
 	tableEntry(&o.main, nil)
 	o.main.bit(viewport != 0)
 	o.ownerAndXdict(b.h.vpentCtl)
@@ -210,7 +236,7 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	if err != nil {
 		return l, 0, false, err
 	}
-	if f.classes[o.typ].dxf != "LAYOUT" {
+	if !f.isLayout(o.typ) {
 		return l, 0, false, nil
 	}
 	m := o.main
@@ -230,14 +256,22 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	for i := 0; i < 4; i++ {
 		m.bd() // window
 	}
-	m.text()
+	r2004 := f.ver >= R2004
+	if !r2004 {
+		m.text() // plot view name
+	}
 	r.Paper.Num, r.Paper.Den = m.bd(), m.bd()
 	m.text()
 	m.bs()
 	for i := 0; i < 3; i++ {
 		m.bd()
 	}
-	r.Name = decodeString(m.text())
+	if r2004 { // shade plot
+		m.bs()
+		m.bs()
+		m.bs()
+	}
+	r.Name = m.tv()
 	tab = m.bl()
 	m.bs()
 	m.bd3r()
@@ -251,15 +285,34 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	m.bs()
 	m.bd3r()
 	m.bd3r()
+	viewports := 0
+	if r2004 {
+		viewports = int(m.bl())
+		o.ref(5) // plot view
+	}
+	if f.ver >= r2007 {
+		o.ref(4) // visual style
+	}
 	rec := o.ref(4).h
 	o.ref(4)
 	o.ref(5)
 	o.ref(5)
+	if viewports < 0 || viewports > o.hs.left()/8 {
+		return l, 0, false, formatErr("layout %X: %d viewports", h, viewports)
+	}
+	for i := 0; i < viewports; i++ {
+		o.ref(4)
+	}
 	if err := o.done(); err != nil {
 		return l, 0, false, err
 	}
 	if tab <= 0 || rec == 0 || !r.Usable() {
 		return l, 0, false, nil
+	}
+	if r2004 {
+		if err := f.claim(rec); err != nil {
+			return l, 0, false, err
+		}
 	}
 	br, err := f.blockRecord(rec)
 	if err != nil {
@@ -269,32 +322,27 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	// shows the model from above counts.
 	var best isheet.Viewport
 	own := true
-	var loop loopCheck
-	for e := br.first; e != 0; {
-		if loop.seen(e) {
-			return l, 0, false, formatErr("entity list loops")
-		}
-		eo, err := f.obj(e, -1)
-		if err != nil {
-			return l, 0, false, err
+	err = f.walk(br, func(eo *rdObj) error {
+		if eo.lacks != nil && !f.lim.SkipUnsupported {
+			return eo.lacks
 		}
 		if !eo.entity {
-			return l, 0, false, formatErr("object %X of type %#x in a sheet", e, eo.typ)
+			return formatErr("object %X of type %#x in a sheet", eo.handle, eo.typ)
 		}
 		if eo.typ == typeViewport {
 			v, shows, err := f.viewport(eo)
 			if err != nil {
-				return l, 0, false, err
+				return err
 			}
 			if !own && shows && v.Width*v.Height > best.Width*best.Height {
 				best = v
 			}
 			own = false
 		}
-		if e == br.last {
-			break
-		}
-		e = eo.next
+		return nil
+	})
+	if err != nil {
+		return l, 0, false, err
 	}
 	if best.Width == 0 {
 		return l, 0, false, nil
@@ -321,6 +369,9 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 		m.rd() // snap base, snap and grid spacing
 	}
 	m.bs()
+	if f.ver >= r2007 {
+		m.bs() // major grid lines
+	}
 	frozen := int(m.bl())
 	v.Flags = int(m.bl())
 	m.text()
@@ -332,11 +383,29 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 	}
 	m.bd()
 	m.bs()
+	pointer, rest := hardPointer, 3 // clip boundary, two UCSs
+	if f.ver >= R2004 {
+		m.bs()                // shade plot mode
+		pointer = softPointer // §20.4.38 p. 134
+	} else {
+		rest = 4 // VP ENT HDR too
+	}
+	if f.ver >= r2007 {
+		m.bit()      // default lights
+		m.rc()       // their type
+		m.bd()       // brightness
+		m.bd()       // contrast
+		m.cmc(f.ver) // ambient light
+		rest = 7     // background, visual style, shade plot and sun too
+	}
 	if frozen < 0 || frozen > o.hs.left()/8 {
 		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)
 	}
-	for i := 0; i < frozen+4; i++ {
-		o.ref(5) // frozen layers, clip boundary, VP ENT HDR, two UCSs
+	for i := 0; i < frozen; i++ {
+		o.ref(pointer)
+	}
+	for i := 0; i < rest; i++ {
+		o.ref(hardPointer)
 	}
 	v.View.X += target[0]
 	v.View.Y += target[1]

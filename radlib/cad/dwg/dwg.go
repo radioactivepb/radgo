@@ -25,6 +25,9 @@ type Version string
 // File versions that [Write] can produce.
 const (
 	R2000 Version = "AC1015"
+	// R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
+	// makes; no other version has been tried.
+	R2004 Version = "AC1018"
 )
 
 // DefaultVersion is the version [Write] produces when Options.Version is
@@ -44,13 +47,15 @@ var (
 )
 
 // ParseVersion returns the version named by a release name such as
-// "R2000" or "2000", or by a version ID such as "AC1015". Case and
+// "R2000" or "2004", or by a version ID such as "AC1015". Case and
 // surrounding space are ignored. Other names return an error wrapping
 // ErrUnsupported.
 func ParseVersion(name string) (Version, error) {
 	switch strings.ToUpper(strings.TrimSpace(name)) {
 	case "R2000", "2000", "AC1015":
 		return R2000, nil
+	case "R2004", "2004", "AC1018":
+		return R2004, nil
 	}
 	return "", fmt.Errorf("%w: version %q", ErrUnsupported, name)
 }
@@ -128,7 +133,25 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // it to out in one call, so nothing is written when it returns an
 // encoding error.
 //
-// Strings are stored as ASCII bytes (R2000 has no Unicode strings):
+// R2004 stores the true colours of entities and layers, and R2000 the
+// nearest index or the one that is set. An entity with index 7 gets no
+// true colour, as in cad/dxf. A layer with a true colour stores no index:
+// it reads back with the nearest one.
+//
+// AutoCAD draws a TEXT from the start and at the size that a DWG file
+// gives, and works them out from the alignment only when the text is
+// changed. So Write works them out: the start of a text with an alignment
+// other than left and baseline, the width factor of one with
+// [drawing.AlignFit], and the height of an aligned one (3). It knows the
+// widths of the characters of Arial, the font of the Standard style, up to
+// U+00FF, and guesses those of other fonts. For another font, set
+// Text.Insert to the true start or WidthScale to the true factor: one that
+// is within half as much again of the guess, for a start on the right
+// baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a
+// change of such a text's Value or font, set Insert to Align again, or
+// WidthScale to 0.
+//
+// Strings are stored as ASCII bytes (neither version has Unicode strings):
 // other characters are written as the \U+XXXX escapes DXF readers use
 // (a surrogate pair of them for a character beyond U+FFFF), and control
 // characters as spaces. Table names (layers, linetypes, text styles) are
@@ -171,7 +194,8 @@ func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
 	if opt != nil && opt.Version != "" {
 		ver = opt.Version
 	}
-	if _, err := ParseVersion(string(ver)); err != nil {
+	ver, err := ParseVersion(string(ver))
+	if err != nil {
 		return nil, err
 	}
 	if d == nil {
@@ -180,7 +204,7 @@ func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
 	if err := check(d); err != nil {
 		return nil, err
 	}
-	return build(d)
+	return build(d, ver)
 }
 
 func finite(f ...float64) bool {

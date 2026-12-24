@@ -7,6 +7,8 @@ package wayland
 
 // DmabufManager is zwp_linux_dmabuf_v1. Bind it at version 4: before that
 // it has no feedback, and version 6 says some of it in another way.
+//
+// Experimental: new in 0.5.
 type DmabufManager struct{ Proxy }
 
 // Dispatch decodes event op for the DmabufManager (Object). It ignores the
@@ -43,6 +45,8 @@ func (d *DmabufManager) GetSurfaceFeedback(s *Surface) (*DmabufFeedback, error) 
 // table of formats, the main device and then the tranches, best first: the
 // device, flags and formats of each, and OnTrancheDone. OnDone ends the
 // list. The whole of it can come again.
+//
+// Experimental: new in 0.5.
 type DmabufFeedback struct {
 	Proxy
 	OnDone func()
@@ -113,6 +117,8 @@ func (f *DmabufFeedback) Destroy() error { return f.destroy(0) }
 
 // DmabufParams is zwp_linux_buffer_params_v1: a buffer in the making. It
 // makes one buffer; destroy it after that.
+//
+// Experimental: new in 0.5.
 type DmabufParams struct {
 	Proxy
 	OnCreated func(b *Buffer)

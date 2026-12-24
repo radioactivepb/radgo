@@ -76,10 +76,11 @@ Only if you were on 0.3, because these did not exist in 0.2.1:
 
 ## 0.5
 
-No API was removed or changed. The [0.5.0 release notes](../release/v0.5.0-notes.md#what-behaves-differently) list what behaves differently. Check these first:
+No API was removed. One change can stop a build: `cad/drawing.Layer` (Experimental) has new fields, so a `Layer` literal without field names must name them. The [0.5.0 release notes](../release/v0.5.0-notes.md#what-behaves-differently) list what behaves differently. Check these first:
 
 - **Text on Macs is San Francisco**, not Helvetica Neue, and takes a little more or less room. Look at layouts with fixed widths.
-- **Dropped files are copies on Linux** when the app calls `Window.AcceptDrop`. An app that takes what is dropped calls `Window.AcceptDropMove`.
-- **Folder sync** (`storage/filesync`) puts a small marker file in each folder and asks, with a `*DeleteError`, before it deletes or replaces files for a folder without the right one. Handle `DeleteError.Unmarked`.
+- **Dropped files are copies on Linux** when the app calls `Window.AcceptDrop`. An app with windows of its own that takes what is dropped calls `Window.AcceptDropMove`. For the widgets of package `widget`, a drop from another application is always a copy.
+- **Folder sync** (`storage/filesync`) puts a small marker file in each folder and asks, with a `*DeleteError`, before it deletes or replaces files for a folder without the right one. Handle `DeleteError.Unmarked`. The first sync with 0.5 writes the markers and cannot check the folders yet: run it with the right ones in place, and call `Apply` also when the plan is empty.
+- **CAD layers:** to give a layer that was read another colour, reset its `ACI` too; changing `Color` alone no longer does it.
 - **PDF files:** `LoadFont` and `AddFont` refuse fonts whose license forbids embedding, with `ErrNotEmbeddable`.
 - **Windows:** a copy of a single-instance app run as administrator is an instance of its own.

@@ -72,6 +72,8 @@ type FilterFunc = gfx.FilterFunc
 // FilterStep is one step of a Filter that does something, as
 // Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
 //
+// Experimental: new in 0.5.
+//
 // It is an alias of [gfx.FilterStep].
 type FilterStep = gfx.FilterStep
 
@@ -79,6 +81,8 @@ type FilterStep = gfx.FilterStep
 // with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
 // canvases that paint elsewhere, such as on a GPU, and are to look the
 // same as a Surface.
+//
+// Experimental: new in 0.5.
 //
 // It is an alias of [gfx.GradientTable].
 type GradientTable = gfx.GradientTable
@@ -371,6 +375,8 @@ func Invert(a float64) FilterFunc { return gfx.Invert(a) }
 
 // NewGradientTable returns the colours of a gradient with these fields. It
 // returns nil when there are no stops, as such a gradient paints nothing.
+//
+// Experimental: new in 0.5.
 //
 // It calls [gfx.NewGradientTable].
 func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {

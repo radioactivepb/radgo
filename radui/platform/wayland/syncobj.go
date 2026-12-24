@@ -6,6 +6,8 @@ package wayland
 // other with points on a DRM timeline when they are done with a buffer.
 
 // SyncobjManager is wp_linux_drm_syncobj_manager_v1.
+//
+// Experimental: new in 0.5.
 type SyncobjManager struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjManager (Object). It has no
@@ -32,6 +34,8 @@ func (m *SyncobjManager) ImportTimeline(fd int) (*SyncobjTimeline, error) {
 }
 
 // SyncobjTimeline is wp_linux_drm_syncobj_timeline_v1.
+//
+// Experimental: new in 0.5.
 type SyncobjTimeline struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjTimeline (Object). It has no
@@ -42,6 +46,8 @@ func (*SyncobjTimeline) Dispatch(uint16, *Decoder) error { return nil }
 func (t *SyncobjTimeline) Destroy() error { return t.destroy(0) }
 
 // SyncobjSurface is wp_linux_drm_syncobj_surface_v1.
+//
+// Experimental: new in 0.5.
 type SyncobjSurface struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjSurface (Object). It has no

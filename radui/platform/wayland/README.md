@@ -52,7 +52,7 @@ A Conn is not safe for concurrent use. Create objects, send requests and dispatc
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -1531,7 +1531,7 @@ type Display struct {
 func Dial() (*Display, error)
 ```
 
-Dial connects to the compositor named by $WAYLAND\_SOCKET or $WAYLAND\_DISPLAY (default "wayland\-0") under $XDG\_RUNTIME\_DIR; an absolute $WAYLAND\_DISPLAY is used as the socket path. It returns an error when $XDG\_RUNTIME\_DIR is needed and not set, when $WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn().Close.
+Dial connects to the compositor named by \$WAYLAND\_SOCKET or \$WAYLAND\_DISPLAY (default "wayland\-0") under \$XDG\_RUNTIME\_DIR; an absolute \$WAYLAND\_DISPLAY is used as the socket path. It returns an error when \$XDG\_RUNTIME\_DIR is needed and not set, when \$WAYLAND\_SOCKET is not a number or not a Unix socket, or when the connection fails. The caller closes the connection with Conn().Close.
 
 <a name="NewConn"></a>
 ### func NewConn
@@ -1573,6 +1573,8 @@ Sync asks the server to emit done on the returned callback once all earlier requ
 ## type DmabufFeedback
 
 DmabufFeedback is zwp\_linux\_dmabuf\_feedback\_v1. The compositor sends a table of formats, the main device and then the tranches, best first: the device, flags and formats of each, and OnTrancheDone. OnDone ends the list. The whole of it can come again.
+
+Experimental: new in 0.5.
 
 ```go
 type DmabufFeedback struct {
@@ -1617,6 +1619,8 @@ Dispatch decodes event op for the DmabufFeedback (Object).
 ## type DmabufManager
 
 DmabufManager is zwp\_linux\_dmabuf\_v1. Bind it at version 4: before that it has no feedback, and version 6 says some of it in another way.
+
+Experimental: new in 0.5.
 
 ```go
 type DmabufManager struct{ Proxy }
@@ -1671,6 +1675,8 @@ GetSurfaceFeedback asks the same for one surface. The answer changes when the su
 ## type DmabufParams
 
 DmabufParams is zwp\_linux\_buffer\_params\_v1: a buffer in the making. It makes one buffer; destroy it after that.
+
+Experimental: new in 0.5.
 
 ```go
 type DmabufParams struct {
@@ -2582,6 +2588,8 @@ SetSize sets the popup's window geometry size; both must be positive.
 
 Presentation is wp\_presentation.
 
+Experimental: new in 0.5.
+
 ```go
 type Presentation struct {
     Proxy
@@ -2622,6 +2630,8 @@ Feedback asks when the next commit of s is on the screen.
 
 PresentationFeedback is wp\_presentation\_feedback. One of its functions is called once, and then the object is gone.
 
+Experimental: new in 0.5.
+
 ```go
 type PresentationFeedback struct {
     Proxy
@@ -2644,6 +2654,8 @@ Dispatch decodes event op for the PresentationFeedback (Object).
 
 Presented says how a frame got on the screen.
 
+Experimental: new in 0.5.
+
 ```go
 type Presented struct {
     Sec     uint64 // the time, on the clock of Presentation.OnClockID
@@ -2658,6 +2670,8 @@ type Presented struct {
 ## type PresentedFlags
 
 PresentedFlags are details of a [Presented](<#Presented>).
+
+Experimental: new in 0.5.
 
 ```go
 type PresentedFlags uint32
@@ -3506,6 +3520,8 @@ Dispatch decodes event op for the SwipeGesture (Object). A short event calls no 
 
 SyncobjManager is wp\_linux\_drm\_syncobj\_manager\_v1.
 
+Experimental: new in 0.5.
+
 ```go
 type SyncobjManager struct{ Proxy }
 ```
@@ -3551,6 +3567,8 @@ ImportTimeline gives the compositor a DRM syncobj. It gets a copy of fd.
 
 SyncobjSurface is wp\_linux\_drm\_syncobj\_surface\_v1.
 
+Experimental: new in 0.5.
+
 ```go
 type SyncobjSurface struct{ Proxy }
 ```
@@ -3595,6 +3613,8 @@ SetReleasePoint names the point that the compositor signals when it is done with
 ## type SyncobjTimeline
 
 SyncobjTimeline is wp\_linux\_drm\_syncobj\_timeline\_v1.
+
+Experimental: new in 0.5.
 
 ```go
 type SyncobjTimeline struct{ Proxy }

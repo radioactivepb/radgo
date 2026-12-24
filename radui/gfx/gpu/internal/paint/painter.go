@@ -486,7 +486,7 @@ func (p *Painter) table(stops []gfx.Stop, unpremultiplied, dither bool) (uint64,
 	if t := p.tables[key]; t != nil {
 		return key, t
 	}
-	g := gfx.NewGradientTable(stops, unpremultiplied, dither)
+	g := gfx.NewGradientTable(stops, &gfx.GradientTableOptions{Unpremultiplied: unpremultiplied, Dither: dither})
 	if g == nil {
 		return key, nil
 	}

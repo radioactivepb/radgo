@@ -136,11 +136,25 @@ func (l *GradientTable) at(t float64, x, y int) uint32 {
 	return b | g<<8 | r<<16 | a<<24
 }
 
-// NewGradientTable returns the colours of a gradient with these fields. It
-// returns nil when there are no stops, as such a gradient paints nothing.
+// GradientTableOptions are the fields of a gradient, such as a
+// [LinearGradient], that a GradientTable depends on besides the stops.
 //
 // Experimental: new in 0.5.
-func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
+type GradientTableOptions struct {
+	Unpremultiplied bool
+	Dither          bool
+}
+
+// NewGradientTable returns the colours of a gradient with these stops. A nil
+// opt stands for a gradient that sets neither field. It returns nil when
+// there are no stops, as such a gradient paints nothing.
+//
+// Experimental: new in 0.5.
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable {
+	var set GradientTableOptions
+	if opt != nil {
+		set = *opt
+	}
 	if len(stops) == 0 {
 		return nil
 	}
@@ -162,14 +176,14 @@ func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
 	col := make([]rgba, len(stops))
 	for i, s := range stops {
 		c := rgba{float64(s.Color.R), float64(s.Color.G), float64(s.Color.B), float64(s.Color.A)}
-		if !unpremul {
+		if !set.Unpremultiplied {
 			a := c[3] / 255
 			c[0], c[1], c[2] = c[0]*a, c[1]*a, c[2]*a
 		}
 		col[i] = c
 	}
 	lut := new(GradientTable)
-	if dither {
+	if set.Dither {
 		lut.Fine = new([lutN][4]uint16)
 	}
 	j := 0 // stops[j] is the last stop at or before t
@@ -190,7 +204,7 @@ func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
 				c[k] = col[j][k] + (col[j+1][k]-col[j][k])*f
 			}
 		}
-		if unpremul {
+		if set.Unpremultiplied {
 			a := c[3] / 255
 			c[0], c[1], c[2] = c[0]*a, c[1]*a, c[2]*a
 		}
@@ -465,7 +479,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if !(l2 > 0) || math.IsInf(l2, 0) {
 			return nil
 		}
-		lut := NewGradientTable(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil {
 			return nil
 		}
@@ -482,7 +496,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if g.R0 < 0 || g.R1 < 0 || (g.C0 == g.C1 && g.R0 == g.R1) || !finite(g.C0) || !finite(g.C1) {
 			return nil
 		}
-		lut := NewGradientTable(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil {
 			return nil
 		}
@@ -490,7 +504,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		dr := g.R1 - g.R0
 		return &radialPainter{lut: lut, inv: inv, c0: g.C0, r0: g.R0, dr: dr, cd: cd, a: cd.Dot(cd) - dr*dr, spread: g.Spread}
 	case ConicGradient:
-		lut := NewGradientTable(g.Stops, g.Unpremultiplied, g.Dither)
+		lut := NewGradientTable(g.Stops, &GradientTableOptions{g.Unpremultiplied, g.Dither})
 		if lut == nil || !finite(g.Center) {
 			return nil
 		}

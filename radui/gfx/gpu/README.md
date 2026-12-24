@@ -9,7 +9,7 @@ import "git.radon.win/radon/radgo/radui/gfx/gpu"
 Package gpu draws windows with the graphics card instead of the processor. An app makes one Renderer and gives it to its windows:
 
 ```
-card := gpu.New(gpu.Options{})
+card := gpu.New(nil)
 w, err := app.NewWindow(window.Options{Title: "Hello", Renderer: card})
 ```
 

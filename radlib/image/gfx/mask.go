@@ -190,9 +190,10 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 // bottom and left to right; pixels without coverage are left out. cov is
 // valid only until f returns, and f must neither change it nor use z.
 //
-// The result is false if p has no area at all, not even outside of clip,
+// The result is false if p has no line at all, not even outside of clip,
 // such as a path of moves. A Surface then paints nothing, also in the blend
-// modes that clear what a shape doesn't cover.
+// modes that clear what a shape doesn't cover. A path with lines but no
+// area, such as a single straight one, gives true, though f is not called.
 //
 // Runs allocates nothing once z's buffers have grown.
 //

@@ -23,7 +23,8 @@
 // slnt and ital axes in Style. Not covered: variations of Kern and of
 // the GDEF, GPOS, GSUB and COLR tables (font/shape and font/color read
 // those), vertical metrics (VVAR), and Subset, which always writes the
-// default instance. A font with more than 64 axes is treated as not
+// default instance: SubsetInstance writes f's own, for a font with
+// TrueType outlines. A font with more than 64 axes is treated as not
 // variable.
 //
 // # Status

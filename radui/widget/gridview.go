@@ -255,7 +255,7 @@ func (g *GridView) Count() int { return g.count }
 func (g *GridView) SetCount(n int) {
 	g.endBand(false)
 	if n = max(0, n); n != g.count {
-		g.dnd.held.forget(g.count, n)
+		g.dnd.held.forget(g.count, n, len(g.secStarts) == 0)
 	}
 	g.count = n
 	for i := range g.selected {

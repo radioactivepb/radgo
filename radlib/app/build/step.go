@@ -38,6 +38,10 @@ type Step struct {
 	dynOutputs func() []string
 	// exe is set on steps made by Builder.Exe.
 	exe *exeInfo
+	// mac and flatpak are set on steps made by Builder.MacApp and
+	// Builder.Flatpak, for the steps that package their output.
+	mac     *macInfo
+	flatpak *flatpakInfo
 	// invalid, when not nil, makes Run fail before running anything if
 	// the step is to run (a version that cannot go into a file name).
 	invalid error

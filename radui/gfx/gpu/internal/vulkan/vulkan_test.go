@@ -390,7 +390,7 @@ func manyFrames(t *testing.T, d *Device) {
 	wg.Wait()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.free)+len(d.flying) > maxFlying+3 || len(d.dying) > 50 {
+	if len(d.free)+len(d.flying) > maxFlying+extra+3 || len(d.dying) > 50 {
 		t.Errorf("%d free frames, %d in flight, %d objects to destroy", len(d.free), len(d.flying), len(d.dying))
 	}
 }

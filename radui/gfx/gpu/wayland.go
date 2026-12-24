@@ -18,9 +18,9 @@ import (
 )
 
 func (r *Renderer) setup() {
-	all := newCards(r.cacheBytes)
+	all := newCards()
 	r.inside.Wayland = func(reg *wayland.Registry) render.Display {
-		d := &display{cards: all, wake: reg.Conn().Wake}
+		d := &display{cards: all, cacheBytes: r.cacheBytes, wake: reg.Conn().Wake}
 		switch strings.ToLower(os.Getenv("RADUI_GPU")) {
 		case "off", "no", "false", "0":
 			d.err = unsupported(errors.New("it is turned off by RADUI_GPU"))
@@ -65,15 +65,34 @@ func (p presentScreen) NewChain(card present.Card, s *wayland.Surface, transluce
 
 // display draws the windows of a connection.
 type display struct {
-	cards   *cards
-	wake    func()
-	show    screen
-	engine  *engine  // nil until the card is open; the display is a user
-	opening *opening // that the display waits for
-	number  uint64   // of the card that was opened
-	recheck bool     // the compositor may draw with another card now
-	err     error
-	name    string
+	cards      *cards
+	cacheBytes int
+	wake       func()
+	show       screen
+	engine     *engine  // nil until the card is open
+	opening    *opening // that the display waits for
+	number     uint64   // of the card that was opened
+	recheck    bool     // the compositor may draw with another card now
+	err        error
+	name       string
+}
+
+// engine draws with an open card. When that is lost, windows change to
+// another one.
+type engine struct {
+	card    *openedCard
+	painter *paint.Painter
+	users   int  // windows, and the display
+	worked  bool // the compositor took a frame of some window
+}
+
+func (e *engine) drop() {
+	if e.users--; e.users == 0 {
+		go func() { // a driver can take its time to end
+			e.painter.Close()
+			e.card.drop()
+		}()
+	}
 }
 
 // open opens the card in the background and takes it when it is there.
@@ -96,25 +115,27 @@ func (d *display) open() error {
 	if d.engine != nil || d.err != nil {
 		return d.err
 	}
+	var card *openedCard
 	if d.opening == nil {
 		number, err := d.show.Card()
 		if err != nil {
 			return err
 		}
 		d.number = number
-		if d.engine, d.opening, d.err = d.cards.open(number, d); d.err != nil {
+		if card, d.opening, d.err = d.cards.open(number, d); d.err != nil {
 			return d.err
 		}
 	}
 	if d.opening != nil {
 		var err error
-		if d.engine, err = d.cards.opened(d.opening); err != nil {
+		if card, err = d.cards.opened(d.opening); err != nil {
 			d.opening, d.err = nil, unsupported(err)
 			return d.err
 		}
 	}
-	if d.engine != nil {
-		d.opening, d.name = nil, d.engine.card.Info().Name
+	if card != nil {
+		d.opening, d.name = nil, card.Info().Name
+		d.engine = &engine{card: card, painter: paint.New(card, d.cacheBytes), users: 1}
 	}
 	return nil
 }
@@ -140,13 +161,13 @@ func (d *display) NewWindow(s *wayland.Surface, o render.WindowOptions) (render.
 	if err := d.open(); err != nil || d.engine == nil {
 		return nil, err
 	}
-	chain, err := d.show.NewChain(d.engine.card, s, o.Translucent || o.Decorated)
+	chain, err := d.show.NewChain(d.engine.card.Device, s, o.Translucent || o.Decorated)
 	if errors.Is(err, present.ErrUnsupported) {
 		return nil, unsupported(err)
 	} else if err != nil {
 		return nil, err
 	}
-	d.engine.use()
+	d.engine.users++
 	return &surface{engine: d.engine, display: d, chain: chain, options: o}, nil
 }
 
@@ -174,7 +195,7 @@ func (f frame) Kept() bool { return f.kept }
 
 func (s *surface) problem(err error) error {
 	switch {
-	case errors.Is(err, present.ErrUnsupported) && s.worked.Load():
+	case errors.Is(err, present.ErrUnsupported) && s.worked:
 		// It did work, so the compositor may have changed to another card.
 		s.display.recheck = true
 	case errors.Is(err, present.ErrUnsupported):
@@ -268,8 +289,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	if err := s.chain.Attach(p, t); err != nil {
 		return err
 	}
-	s.whole = true
-	s.worked.Store(true)
+	s.whole, s.worked = true, true
 	return nil
 }
 

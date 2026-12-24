@@ -258,7 +258,7 @@ func newFixture(t *testing.T, ring int) *fixture {
 	t.Helper()
 	software(t)
 	f := &fixture{t: t, sc: &testScreen{t: t, ring: ring}, woken: make(chan struct{}, 16)}
-	f.d = &display{cards: newCards(16 << 20), show: f.sc, wake: func() {
+	f.d = &display{cards: newCards(), cacheBytes: 16 << 20, show: f.sc, wake: func() {
 		select {
 		case f.woken <- struct{}{}:
 		default:
@@ -821,12 +821,12 @@ func TestDisplayLostCard(t *testing.T) {
 			// Lost between Begin and End.
 			c = begin(t, s, size, at)
 			c.Clear(gfx.RGB(4, 5, 6))
-			kill(t, s.card)
+			kill(t, s.card.Device)
 			if err := s.End(nil, nil); err == nil {
 				t.Error("End on a lost card")
 			}
 		} else {
-			kill(t, s.card)
+			kill(t, s.card.Device)
 		}
 		if ok, err := s.Ready(size); ok || err == nil {
 			t.Errorf("Ready = %v, %v on a lost card", ok, err)
@@ -851,7 +851,7 @@ func TestDisplayLostCardTwoWindows(t *testing.T) {
 	a := f.window(render.WindowOptions{})
 	b := f.window(render.WindowOptions{})
 	old := a.engine
-	kill(t, old.card)
+	kill(t, old.card.Device)
 	n := f.window(render.WindowOptions{}) // opens another
 	if n.engine == old || f.d.engine != n.engine {
 		t.Fatal("the lost engine is still used")
@@ -928,7 +928,7 @@ func TestDisplayNoDriver(t *testing.T) {
 	t.Setenv("VK_ICD_FILENAMES", "/nonexistent/driver.json")
 	woken := make(chan struct{}, 4)
 	sc := &testScreen{t: t, ring: 1}
-	d := &display{cards: newCards(1 << 20), show: sc, wake: func() { woken <- struct{}{} }}
+	d := &display{cards: newCards(), cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}
 	w, err := d.NewWindow(nil, render.WindowOptions{})
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while opening", w, err)
@@ -939,7 +939,7 @@ func TestDisplayNoDriver(t *testing.T) {
 		t.Fatal("not woken")
 	}
 	refused(t, d, "")
-	if len(sc.chains) != 0 || d.opens() != 1 {
+	if len(sc.chains) != 0 || d.opens() != 0 { // it wasn't lost
 		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens())
 	}
 	gone(t)

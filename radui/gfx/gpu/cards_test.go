@@ -19,7 +19,7 @@ import (
 // another returns a fixture for another connection of the same Renderer.
 func (f *fixture) another() *fixture {
 	g := &fixture{t: f.t, sc: &testScreen{t: f.t, ring: f.sc.ring}, woken: make(chan struct{}, 16)}
-	g.d = &display{cards: f.d.cards, show: g.sc, wake: func() {
+	g.d = &display{cards: f.d.cards, cacheBytes: f.d.cacheBytes, show: g.sc, wake: func() {
 		select {
 		case g.woken <- struct{}{}:
 		default:
@@ -42,28 +42,32 @@ func TestDisplaysShareCard(t *testing.T) {
 	c.d.Close()
 	x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
 	z := d.window(render.WindowOptions{}) // comes later
-	if x.engine != y.engine || x.engine != z.engine || len(helpers(t)) != 1 || a.d.opens() != 1 {
+	if x.card != y.card || x.card != z.card || x.painter == y.painter || len(helpers(t)) != 1 || a.d.opens() != 1 {
 		t.Fatalf("%d helpers, opened %d times", len(helpers(t)), a.d.opens())
 	}
-	e := x.engine
-	if e.users != 6 { // three displays and their windows
-		t.Errorf("%d users", e.users)
+	card := x.card
+	a.d.cards.mu.Lock()
+	if card.users != 3 {
+		t.Errorf("%d users", card.users)
 	}
+	a.d.cards.mu.Unlock()
 	x.Close()
 	a.d.Close()
 	y.Close()
 	b.d.Close()
-	if e.users != 2 || e.card.Err() != nil {
-		t.Errorf("%d users, %v", e.users, e.card.Err())
+	if err := card.Err(); err != nil {
+		t.Error(err)
 	}
 	begin(t, z, image.Pt(8, 8), image.Rect(0, 0, 8, 8)).Clear(gfx.RGB(1, 2, 3))
 	end(t, z, nil, nil)
 	z.Close()
 	d.d.Close()
 	gone(t)
-	if len(a.d.cards.slots) != 1 || a.d.cards.slots[1].engine != nil || a.d.cards.slots[1].opens != 0 {
-		t.Errorf("slots %v", a.d.cards.slots)
+	a.d.cards.mu.Lock()
+	if x := a.d.cards.slots[1]; x.card != nil || x.opens != 0 {
+		t.Errorf("slot %+v", x)
 	}
+	a.d.cards.mu.Unlock()
 
 	// Later on it is opened again.
 	g := a.another()
@@ -80,10 +84,10 @@ func TestDisplaysLoseCard(t *testing.T) {
 	defer b.d.Close()
 	for i := range reopenings + 1 {
 		x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
-		if x.engine != y.engine || a.d.opens() != i+1 {
+		if x.card != y.card || a.d.opens() != i+1 {
 			t.Fatalf("opened %d times, want %d", a.d.opens(), i+1)
 		}
-		kill(t, x.card)
+		kill(t, x.card.Device)
 		x.Close()
 		y.Close()
 	}
@@ -93,7 +97,9 @@ func TestDisplaysLoseCard(t *testing.T) {
 		}
 	}
 	// After a good while it may be tried again.
+	a.d.cards.mu.Lock()
 	a.d.cards.slots[1].opened = time.Now().Add(-2 * goodWhile)
+	a.d.cards.mu.Unlock()
 	g := a.another()
 	g.window(render.WindowOptions{}).Close()
 	g.d.Close()
@@ -114,7 +120,10 @@ func TestDisplaysNoCard(t *testing.T) {
 		}
 	}
 	close(let)
-	for _, f := range []*fixture{a, b} {
+	for _, f := range []*fixture{a, b, a.another(), a.another(), a.another()} { // it isn't a loss
+		if f.d.opening == nil {
+			f.d.NewWindow(nil, render.WindowOptions{})
+		}
 		f.wait()
 		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
 			t.Errorf("NewWindow: %v", err)
@@ -188,6 +197,8 @@ func TestDisplaysAtOnce(t *testing.T) {
 		}()
 	}
 	wait.Wait()
+	a.d.cards.mu.Lock()
+	defer a.d.cards.mu.Unlock()
 	if n := a.d.cards.slots[1].opens; n > 1 {
 		t.Errorf("opened %d times", n)
 	}

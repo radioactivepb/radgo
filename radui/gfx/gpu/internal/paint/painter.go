@@ -75,7 +75,8 @@ const (
 
 type spare struct {
 	texture device.Texture
-	used    uint64 // clock
+	used    uint64  // clock
+	by      *Canvas // that gave it back
 }
 
 // New returns a painter that keeps pictures of up to limit bytes in all.
@@ -266,7 +267,7 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 		if x.by = nil; !ok || x.once {
 			// Another frame may use it, and have uploaded it for itself.
 			if t := p.forget(k); t != nil {
-				p.dead = append(p.dead, spare{t, p.clock})
+				p.dead = append(p.dead, spare{texture: t, used: p.clock})
 			}
 		}
 	}
@@ -419,7 +420,7 @@ func uploadPicture(f *device.Frame, t device.Texture, at image.Point, s *gfx.Sur
 }
 
 // borrow returns a target of at least w x h pixels, with anything in it.
-func (p *Painter) borrow(w, h int) (device.Texture, error) {
+func (p *Painter) borrow(c *Canvas, w, h int) (device.Texture, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// Whole steps, so that a layer that grows a little finds the old one.
@@ -430,6 +431,11 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 	for i, s := range p.spare {
 		z := s.texture.Size()
 		if z.X < w || z.Y < h || z.X*z.Y > 4*w*h {
+			continue
+		}
+		// The frame of another canvas that used it and isn't at its end can
+		// be sent off after a part of this one that is, or before.
+		if began, open := p.open[s.by]; open && s.by != c && s.used >= began {
 			continue
 		}
 		if best < 0 || z.X*z.Y < area(p.spare[best].texture) {
@@ -446,12 +452,13 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 
 func area(t device.Texture) int { return t.Size().X * t.Size().Y }
 
-// giveBack takes a borrowed texture. The frame that used it can borrow it
-// again, and so can others: whoever borrows writes before reading.
-func (p *Painter) giveBack(t device.Texture) {
+// giveBack takes a texture that c has borrowed. The frame that used it can
+// borrow it again, and so can others when that has ended: whoever borrows
+// writes before reading.
+func (p *Painter) giveBack(c *Canvas, t device.Texture) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.spare = append(p.spare, spare{t, p.clock})
+	p.spare = append(p.spare, spare{t, p.clock, c})
 }
 
 // table returns the colours of a gradient as they go into the paints, or

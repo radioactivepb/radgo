@@ -950,3 +950,48 @@ func BenchmarkFrame(b *testing.B) {
 		})
 	}
 }
+
+// Two canvases with a frame open at the same time don't draw on each
+// other's layers, whichever part of a frame is sent off first.
+func TestSpareLayers(t *testing.T) {
+	p := New(open(t), 1<<20)
+	defer p.Close()
+	a, b := newCanvas(t, p, 70, 70), newCanvas(t, p, 70, 70)
+	defer a.Close()
+	defer b.Close()
+	red, green := gfx.RGB(255, 0, 0), gfx.RGB(0, 255, 0)
+	layer := func(c *Canvas, col gfx.Color, inside bool) {
+		c.SaveLayer(1, gfx.SrcOver)
+		c.FillRect(gfx.Rect{W: 70, H: 70}, col)
+		if inside {
+			c.flush()
+		}
+		c.Restore()
+	}
+	for _, first := range []bool{true, false} {
+		begin(t, a)
+		begin(t, b)
+		layer(a, red, first) // its texture is spare then
+		layer(b, green, !first)
+		if first {
+			end(t, b)
+			end(t, a)
+		} else {
+			end(t, a)
+			end(t, b)
+		}
+		at(t, read(t, a), 35, 35, red)
+		at(t, read(t, b), 35, 35, green)
+	}
+	// Later frames take turns with the same ones.
+	for range 4 {
+		for _, c := range []*Canvas{a, b} {
+			begin(t, c)
+			layer(c, red, false)
+			end(t, c)
+		}
+	}
+	if n := len(p.spare); n > 2 {
+		t.Errorf("%d spare textures", n)
+	}
+}

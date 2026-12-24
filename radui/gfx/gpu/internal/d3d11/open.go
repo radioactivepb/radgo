@@ -32,8 +32,9 @@ type Options struct {
 // Device draws with one graphics card. It is a [device.Device].
 type Device struct {
 	info device.Info
-	dev  object // ID3D11Device, whose methods may be called at any time
+	dev  object // ID3D11Device, whose methods can be called by several threads
 
+	life     sync.RWMutex // held for reading by calls of dev without mu, taken before it
 	mu       sync.Mutex // held during calls of ctx, and guards what follows
 	ctx      object     // ID3D11DeviceContext1
 	dxgi     object     // IDXGIDevice2
@@ -47,9 +48,15 @@ type Device struct {
 	sizes    object // the constant buffer
 	streams  [2]streamBuffer
 	args     arguments
-	errMu    sync.Mutex
-	err      error
+	lim      limits
+	free     []*frame
+	flying   []flying // in the order they were submitted
+	wakers   map[waker]func()
 	released bool
+
+	errMu sync.Mutex
+	err   error
+	gone  win32.Handle // the event that the device is lost
 }
 
 // arguments are structs that calls point to. They are here because the
@@ -79,8 +86,14 @@ var pixelShaders = [device.NumShaders]string{
 // Open opens the graphics card that Windows puts first, or the first whose
 // name fits.
 func Open(o Options) (*Device, error) {
-	d := &Device{blends: map[device.Blend]object{}, log: o.Log}
-	err := d.open(o)
+	gone, err := win32.CreateEvent(true, false)
+	if err != nil {
+		return nil, fmt.Errorf("d3d11: %w", err)
+	}
+	d := &Device{blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
+	// Tickets need it for as long as there are any.
+	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
+	err = d.open(o)
 	if err == nil {
 		err = d.setup()
 	}
@@ -125,7 +138,7 @@ func (d *Device) open(o Options) error {
 		}
 	}
 	if o.Software && strings.Contains(softwareName, o.Name) {
-		d.info.Name, d.info.Software = softwareName, true
+		d.info.Name, d.info.Software, d.lim = softwareName, true, softwareLimits
 		return d.create(0, driverWARP, o.Log != nil)
 	}
 	if failed == nil {
@@ -234,6 +247,7 @@ func (d *Device) fail(err error) error {
 	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = fmt.Errorf("d3d11: %w", err)
+		win32.SetEvent(d.gone)
 	}
 	return d.err
 }
@@ -300,3 +314,35 @@ func (d *Device) message(i, to uintptr, size *uintptr) {
 // Lose makes the device lost, as when the card is taken out or its driver
 // starts again. It is for tests.
 func (d *Device) Lose(err error) { d.fail(err) }
+
+// Close ends the device. Frames that the card hasn't drawn yet count as done.
+func (d *Device) Close() {
+	d.fail(errors.New("closed"))
+	d.life.Lock()
+	defer d.life.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.released {
+		return
+	}
+	d.released = true
+	for _, f := range d.flying {
+		f.Done() // closes its event
+	}
+	d.free, d.flying = nil, nil
+	if d.ctx != 0 {
+		d.ctx.call(ctxClearState)
+	}
+	for _, b := range d.blends {
+		b.release()
+	}
+	for _, x := range d.pixel {
+		x.release()
+	}
+	for i := range d.streams {
+		d.streams[i].release()
+	}
+	for _, x := range []object{d.vertex, d.layout, d.raster, d.sizes, d.queue, d.dxgi, d.ctx, d.dev} {
+		x.release()
+	}
+}

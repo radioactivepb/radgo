@@ -13,6 +13,7 @@ var (
 	dxgiLib           = win32.NewDLL("dxgi.dll")
 	createDevice      = d3d11Lib.Proc("D3D11CreateDevice")
 	createDXGIFactory = dxgiLib.Proc("CreateDXGIFactory1")
+	waitForObjects    = win32.NewDLL("kernel32.dll").Proc("WaitForMultipleObjects")
 )
 
 // The interfaces that are asked for by their number.

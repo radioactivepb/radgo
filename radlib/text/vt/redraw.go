@@ -236,7 +236,7 @@ func (s *Screen) promptClears() bool {
 	if other && len(s.cleared.rows) > 0 && total-d.at.Line <= heldMax {
 		s.cleared.was = was
 	}
-	s.cleared.sure = s.edit.answers
+	s.cleared.sure = s.edit.due && s.edit.answers
 	own, guessed := d.own, d.guessed
 	s.promptStarts(false)
 	d = &s.prompt

@@ -27,6 +27,9 @@ type WindowsWindow interface {
 	// Repaint shows the last frame again, for WM_PAINT. It reports false
 	// if that is gone.
 	Repaint() (bool, error)
+	// Missed reports whether Windows left the last frame out, since the
+	// screen is locked, for example. Repaint tries it again.
+	Missed() bool
 	// Finish waits until the last frame has come to the window.
 	Finish(timeout time.Duration) error
 }

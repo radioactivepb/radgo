@@ -70,6 +70,8 @@ func (w windowsWindow) Repaint() (bool, error) {
 	return w.chain.Chain.Repaint()
 }
 
+func (w windowsWindow) Missed() bool { return w.chain.Chain != nil && w.chain.Chain.Missed() }
+
 func (w windowsWindow) Finish(timeout time.Duration) error {
 	if w.chain.Chain == nil {
 		return nil

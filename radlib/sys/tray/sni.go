@@ -208,8 +208,13 @@ func (t *Tray) itemInterface() *dbus.Interface {
 			"ContextMenu": {In: "ii", Call: func(*dbus.Message, []any) ([]any, error) { return nil, nil }},
 			"Activate": {In: "ii", Call: func(*dbus.Message, []any) ([]any, error) {
 				t.mu.Lock()
-				f := t.o.OnActivate
+				f, menu := t.o.OnActivate, len(t.o.Menu) > 0
 				t.mu.Unlock()
+				if f == nil && menu {
+					// Plasma pays no attention to ItemIsMenu; it opens the
+					// menu when Activate fails.
+					return nil, &dbus.CallError{Name: dbus.ErrNameUnknownMethod, Message: "a click opens the menu"}
+				}
 				call(f)
 				return nil, nil
 			}},

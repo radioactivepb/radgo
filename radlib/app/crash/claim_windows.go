@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"syscall"
+	"time"
 )
 
 // lockAfterOpen is false: the file is locked from the moment it is
@@ -38,4 +39,23 @@ func claim(path string) (*os.File, error) {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(h), path), nil
+}
+
+// removeWait is how long removeFile waits for another to let go of a
+// file.
+const removeWait = 2 * time.Second
+
+// removeFile is os.Remove, but tries again while the file is open
+// elsewhere. A second copy of the program that starts while this one
+// closes holds the run's file for a moment, to see whether it crashed
+// (claim), and Windows deletes no file that is open.
+func removeFile(path string) error {
+	end := time.Now().Add(removeWait)
+	for d := time.Millisecond; ; d = min(2*d, 50*time.Millisecond) {
+		err := os.Remove(path)
+		if !errors.Is(err, errorSharingViolation) || time.Now().After(end) {
+			return err
+		}
+		time.Sleep(d)
+	}
 }

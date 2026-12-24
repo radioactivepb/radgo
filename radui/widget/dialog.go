@@ -26,7 +26,8 @@ const (
 // view and scrolls the body: with the wheel, the arrow keys, Page Up and
 // Page Down, and by moving the focus to a widget in it. A body that
 // scrolls by itself (a ScrollView, a List, a Column with a growing one)
-// is made lower instead, until it is only a few lines high.
+// is made lower instead, until it is only a few lines high, and so is an
+// Image that grows.
 type Dialog struct {
 	Base
 	layer *Layer

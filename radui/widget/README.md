@@ -66,7 +66,7 @@ A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new s
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
 
-Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
+Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. With Num Lock off the keypad's keys are Home, the arrows, Delete and so on to every widget: a press nothing used under its own name (KeyKP7) is sent again as that key (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
@@ -840,6 +840,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Interceptor](<#Interceptor>)
 - [type Justify](<#Justify>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e \*KeyEvent) NavKey() window.Key](<#KeyEvent.NavKey>)
   - [func (e \*KeyEvent) Shortcut(mods window.Mods, key window.Key) bool](<#KeyEvent.Shortcut>)
 - [type Keymap](<#Keymap>)
   - [func NewKeymap(actions ...\*Action) \*Keymap](<#NewKeymap>)
@@ -12160,7 +12161,7 @@ const (
 <a name="KeyEvent"></a>
 ## type KeyEvent
 
-KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it.
+KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it. A keypad press that navigates (NavKey) and that nothing used is sent a second time, with the navigation key.
 
 ```go
 type KeyEvent struct {
@@ -12181,6 +12182,17 @@ type KeyEvent struct {
     Layout window.KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (\*KeyEvent) NavKey
+
+```go
+func (e *KeyEvent) NavKey() window.Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Shortcut"></a>
 ### func (\*KeyEvent) Shortcut
@@ -15957,6 +15969,14 @@ type Root struct {
     // actions registered with AddActions, then Tab moves focus, the
     // Menu key and Shift+F10 open the focused widget's context menu,
     // Escape dismisses a layer).
+    //
+    // A keypad key keeps its own Key (KeyKP7) here and in every widget
+    // and shortcut first. When none of them used a press that navigates
+    // (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+    // with the navigation key: to the focused widget and its ancestors,
+    // then OnKey and the shortcuts. So OnKey can see one press twice, and
+    // widgets get the release under both names too. macOS's keypad has no
+    // Num Lock, so there this never happens.
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.

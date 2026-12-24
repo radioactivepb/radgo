@@ -288,8 +288,14 @@ func (le *listEdit) event(h editHost, e Event) bool {
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 		if le.field != nil {
 			// Keys the editor left alone (Up, Down, Page Up) must not
-			// move the items under it. Tab and shortcuts go on.
-			return e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+			// move the items under it. Tab and shortcuts go on. A keypad
+			// key that navigates goes to the editor as that key, as it is
+			// used up here.
+			used := e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+			if n := e.navEvent(); used && n != nil {
+				le.field.Event(n)
+			}
+			return used
 		}
 		if c := h.editCursor(); e.Key == window.KeyF2 && m == 0 && h.editRename() != nil && c < h.editCount() {
 			return le.begin(h, c)

@@ -621,6 +621,9 @@ func (v *ZoomView) key(e *KeyEvent) bool {
 	}
 	b := v.Bounds()
 	mid := gfx.Point{X: b.W / 2, Y: b.H / 2}
+	if (e.Key == window.KeyKP0 || e.Key == window.KeyKP1) && e.NavKey() != e.Key {
+		return false // Insert and End: the Root sends the key again as that
+	}
 	switch e.Key {
 	case window.KeyEqual, window.KeyKPAdd:
 		v.userZoom(zoomStep, mid)

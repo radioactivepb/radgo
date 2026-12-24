@@ -39,6 +39,7 @@ type wlRender struct {
 	wanted, asked bool
 	waiting       bool        // for a buffer; frameReady is set when it is there
 	decorated     bool        // what r was made for
+	alpha         bool        // r's content can be see-through; it stays so
 	canvas        FrameCanvas // of the frame that was begun
 	size          image.Point // of that frame's buffer
 	content       image.Rectangle
@@ -104,7 +105,7 @@ func (ww *wlWindow) startRender() bool {
 	g := &ww.gpu
 	decorated := ww.csd && ww.popup == nil
 	if g.r != nil {
-		if g.decorated == decorated {
+		if g.decorated == decorated && (g.alpha || !ww.w.translucent) {
 			return true
 		}
 		ww.stopRender() // its pictures are of the wrong kind
@@ -119,8 +120,9 @@ func (ww *wlWindow) startRender() bool {
 		z.never = true
 		return false
 	}
+	g.alpha = g.alpha || ww.w.translucent
 	r, err := d.NewWindow(ww.surface, render.WindowOptions{
-		Translucent: ww.w.translucent, Decorated: decorated,
+		Translucent: g.alpha, Decorated: decorated,
 	})
 	if err != nil {
 		ww.renderFailed(err)
@@ -285,6 +287,7 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 		damage = nil // what the other renderer drew can differ everywhere
 	}
 	g.fresh = false
+	ww.judge(nil, nil)
 	if err := ww.commitFrame(damage, at, bw, bh); err != nil {
 		return err
 	}

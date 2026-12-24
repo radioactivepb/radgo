@@ -168,6 +168,15 @@
 // fake compositor and on X11 against Xvfb; on macOS only a press on a
 // title bar button is tested, on GitHub's runners.
 //
+// # Translucent windows
+//
+// A window shows what is behind it where the app leaves the background
+// partly transparent, if Options.Translucent or SetTranslucent says that it
+// may; SetTranslucent(false) tells the desktop that it needn't draw what is
+// behind. SetBlur blurs what shows through, on desktops that can. All of
+// this is for Wayland so far. Experimental: checked against a fake
+// compositor and with KWin 5.27 without a screen.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts

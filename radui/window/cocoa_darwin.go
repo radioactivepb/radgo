@@ -226,6 +226,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 				}
 			}
 		}
+		if d := b.sheetWait(); d >= 0 && (limit < 0 || d < limit) {
+			limit = d
+		}
 		if o := b.dnd.own; o != nil && !o.restAt.IsZero() {
 			if d := max(time.Until(o.restAt), 0); limit < 0 || d < limit {
 				limit = d
@@ -745,7 +748,8 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 		b.trackKey(code, false)
 	}
 	key := macKey(code, b.keys.TranslatePlain(code))
-	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods})
+	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods,
+		Layout: macLayout(code, b.mods, pressed)})
 	if !pressed || ev == 0 {
 		return
 	}
@@ -861,12 +865,20 @@ type cocoaWindow struct {
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	attached  bool         // a child window of owner now
+	title     titleStyle   // cocoatitlebar_darwin.go
+	floating  cocoaPlace   // from before the window was zoomed
+	restyled  bool         // title has changed since then
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
 	grab      bool
 	dismissed bool
 
+	// Sheets (cocoaownedsheet_darwin.go): whether the window shows as
+	// one, the sheets it takes as an owner, and the one on its way out.
+	asSheet     bool
+	sheets      sheetQueue[*cocoaWindow]
+	endingSheet darwin.ID // retained (setEndingSheet)
 	// seenVisible: the window has been on screen since it opened or was
 	// shown (macSuspended).
 	seenVisible bool
@@ -897,8 +909,13 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
-	if o.CustomTitleBar {
-		customTitleStyle(win) // cocoatitlebar_darwin.go
+	if sheetWanted(o) {
+		// A sheet has no title bar to drag or double-click, also after
+		// SetDecorations.
+		w.customOption, w.customTitle = false, false
+	}
+	if cw.title = w.titleStyle(); cw.title != titleSystem {
+		setTitleStyle(win, cw.title) // cocoatitlebar_darwin.go
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
@@ -937,14 +954,14 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
-	if o.Maximized {
+	if o.Maximized && !cw.asSheet {
 		// Before the window is on the screen, so it is not seen growing.
 		// AppKit keeps the frame it has now to go back to.
-		win.Send("zoom:", darwin.ID(0))
+		cw.zoom()
 	}
 	if startsDown(o) { // its owner is minimized: shown when it is restored
 		w.hidden, w.hiddenByOwner = true, true
-	} else {
+	} else if !cw.asSheet { // a sheet is put up at the next Poll
 		win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	}
 	b.windows = append(b.windows, cw)
@@ -958,6 +975,8 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.syncFloating()
+	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
 	nw, nh := max(1, int(math.Round(fr.Size.W))), max(1, int(math.Round(fr.Size.H)))
 	s := cw.win.SendFloat("backingScaleFactor")
@@ -975,10 +994,9 @@ func (cw *cocoaWindow) sync() {
 		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 		w.wantFrame()
 	}
-	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
 	w.setState(WindowState{
-		Maximized:  !full && cw.win.SendBool("isZoomed"),
+		Maximized:  !full && !cw.asSheet && cw.win.SendBool("isZoomed"),
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
@@ -988,20 +1006,23 @@ func (cw *cocoaWindow) sync() {
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
-	if cw.win.SendBool("isZoomed") != on {
-		cw.win.Send("zoom:", darwin.ID(0))
+	if !cw.asSheet && cw.win.SendBool("isZoomed") != on {
+		cw.zoom()
 	}
 	cw.sync()
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
-	const styleFullScreen = 1 << 14
-	if (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
+	if !cw.asSheet && (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
 		cw.win.Send("toggleFullScreen:", darwin.ID(0))
 	}
 }
 
-func (cw *cocoaWindow) minimize() { cw.win.Send("miniaturize:", darwin.ID(0)) }
+func (cw *cocoaWindow) minimize() {
+	if !cw.asSheet {
+		cw.win.Send("miniaturize:", darwin.ID(0))
+	}
+}
 
 // pos returns the event's location in content coordinates, top-left
 // origin, and whether it is inside the content.
@@ -1138,7 +1159,8 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
-		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet {
+		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet ||
+			w.asSheet && !w.win.SendBool("isVisible") { // waits its turn
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {
@@ -1454,6 +1476,7 @@ func (cw *cocoaWindow) close() {
 	b.unobserveWindow(cw.win)
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner()
+	cw.setEndingSheet(0) // its own sheets are closed
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	if wasKey {

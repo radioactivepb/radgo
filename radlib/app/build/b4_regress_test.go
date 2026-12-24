@@ -46,7 +46,7 @@ func TestB4PublishRedirectToHTTPLeaksToken(t *testing.T) {
 	defer func() { http.DefaultTransport = old }()
 
 	b, _ := newTest(t, t.TempDir(), "p")
-	b.Publish("p", &ForgejoRelease{Server: "https://forge.example", Repo: "me/app", Tag: "v1", Token: "secret-token"})
+	b.Publish("p", &Release{Server: "https://forge.example", Repo: "me/app", Tag: "v1", Token: "secret-token"})
 	err := b.Run(context.Background())
 	t.Logf("Run: %v", err)
 	rt.mu.Lock()

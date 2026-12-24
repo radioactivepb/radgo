@@ -70,7 +70,8 @@ type KeyEvent struct {
 	// Window is the window the event concerns, as Target returns it.
 	Window *Window
 	// Key is the logical key for the current layout (what is printed on
-	// the key), or KeyUnknown.
+	// the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+	// Lock on and off alike; NavKey says when it navigates.
 	Key Key
 	// Code is the platform's physical key code (evdev code on Linux,
 	// virtual key code on macOS, scan code on Windows with 0x100 added
@@ -79,6 +80,11 @@ type KeyEvent struct {
 	Pressed bool // false for a release
 	Repeat  bool // a press repeated while the key is held
 	Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+	// Layout is what the key means on the active layout beyond Key, for
+	// programs such as terminals. A made-up event may leave it zero.
+	//
+	// Experimental: new in 0.6.
+	Layout KeyLayout
 }
 
 // TextEvent carries text typed by a key press, after layout, modifiers

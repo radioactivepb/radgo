@@ -115,6 +115,8 @@ func (s *Screen) modeState(mode int, private bool) int {
 		return b(s.modes.AppKeypad)
 	case 6:
 		return b(s.cur.origin)
+	case 69:
+		return b(s.leftRight)
 	case 7:
 		return b(s.autowrap)
 	case 25:
@@ -212,6 +214,8 @@ func (s *Screen) decrqss(pt string) {
 		v = s.sgrString(s.cur.style) + "m"
 	case "r": // DECSTBM
 		v = strconv.Itoa(s.top+1) + ";" + strconv.Itoa(s.bot+1) + "r"
+	case "s": // DECSLRM
+		v = strconv.Itoa(s.left+1) + ";" + strconv.Itoa(s.right+1) + "s"
 	case " q": // DECSCUSR
 		v = strconv.Itoa(s.decscusrParam()) + " q"
 	default:

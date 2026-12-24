@@ -5,6 +5,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
 )
 
 // Object coordinate systems (OCS).
@@ -165,10 +166,10 @@ func (o *ocs) circle(st drawing.Style, cx, cy, cz, r float64, full bool, start, 
 	// with conjugate semi-axes r·X and r·Y and parameter a.
 	ax, ay := o.vec(r, 0), o.vec(0, r)
 	if full {
-		return projectEllipse(st, c, ax, ay, 0, 2*math.Pi, true)
+		return ellipse(st, c, ax, ay, 0, 2*math.Pi, true)
 	}
 	sw := arcsweep.Sweep(start, end)
-	return projectEllipse(st, c, ax, ay, start*math.Pi/180, sw*math.Pi/180, sw >= 360)
+	return ellipse(st, c, ax, ay, start*math.Pi/180, sw*math.Pi/180, sw >= 360)
 }
 
 // ellipse returns the world form of an ELLIPSE with world centre c,
@@ -183,64 +184,23 @@ func (o *ocs) ellipse(st drawing.Style, c drawing.Point, m [3]float64, ratio, st
 		// to -start, here shifted by a whole turn. The sweep is taken
 		// once from the difference, as for arcs.
 		s := 2*math.Pi - end
-		sw, _ := paramSweep(start, end)
+		sw, _ := expand.ParamSweep(start, end)
 		return &drawing.Ellipse{Style: st, Center: c, MajorAxis: drawing.Point{X: m[0], Y: m[1]}, Ratio: ratio,
 			StartParam: s, EndParam: s + sw}
 	}
 	minor := cross3(o.n, m)
 	u := drawing.Point{X: m[0], Y: m[1]}
 	v := drawing.Point{X: ratio * minor[0], Y: ratio * minor[1]}
-	sw, full := paramSweep(start, end)
-	return projectEllipse(st, c, u, v, start, sw, full)
+	sw, full := expand.ParamSweep(start, end)
+	return ellipse(st, c, u, v, start, sw, full)
 }
 
-// paramSweep is [arcsweep.Sweep] in radians: the counterclockwise sweep
-// from start to end, and whether it is a full turn.
-func paramSweep(start, end float64) (float64, bool) {
-	d := end - start
-	if math.Abs(d) >= 2*math.Pi {
-		return 2 * math.Pi, true
+// ellipse is [expand.ProjectEllipse], with a nil Entity for none.
+func ellipse(st drawing.Style, c, u, v drawing.Point, start, sweep float64, full bool) drawing.Entity {
+	if e := expand.ProjectEllipse(st, c, u, v, start, sweep, full); e != nil {
+		return e
 	}
-	if d < 0 {
-		d += 2 * math.Pi
-	}
-	return d, d >= 2*math.Pi
-}
-
-// projectEllipse returns the ellipse c + u·cos t + v·sin t for t from
-// start through sweep radians (all of it when full), where u and v are
-// conjugate semi-axes (the projection of perpendicular ones), as a
-// drawing.Ellipse with its major axis and a counterclockwise parameter.
-// It returns nil when the ellipse has no area (ratio under 1e-10).
-func projectEllipse(st drawing.Style, c, u, v drawing.Point, start, sweep float64, full bool) drawing.Entity {
-	// |u cos t + v sin t|² = A + B cos 2t + C sin 2t is largest at
-	// 2t0 = atan2(C, B): there the point is on the major axis.
-	uu, vv, uv := u.X*u.X+u.Y*u.Y, v.X*v.X+v.Y*v.Y, u.X*v.X+u.Y*v.Y
-	t0 := math.Atan2(2*uv, uu-vv) / 2
-	s0, c0 := math.Sincos(t0)
-	maj := drawing.Point{X: u.X*c0 + v.X*s0, Y: u.Y*c0 + v.Y*s0}
-	mnr := drawing.Point{X: -u.X*s0 + v.X*c0, Y: -u.Y*s0 + v.Y*c0}
-	ml := math.Hypot(maj.X, maj.Y)
-	ratio := math.Hypot(mnr.X, mnr.Y) / ml
-	if !(ml > 0) || !(ratio >= 1e-10) {
-		return nil
-	}
-	ratio = math.Min(ratio, 1)
-	e := &drawing.Ellipse{Style: st, Center: c, MajorAxis: maj, Ratio: ratio}
-	switch {
-	case full:
-		e.EndParam = 2 * math.Pi
-	case maj.X*mnr.Y-maj.Y*mnr.X > 0:
-		// The point at t is the model's point at t-t0.
-		e.StartParam = start - t0
-		e.EndParam = e.StartParam + sweep
-	default:
-		// The minor axis is clockwise of the major: the point at t is
-		// the model's point at t0-t, and the direction turns.
-		e.EndParam = t0 - start
-		e.StartParam = e.EndParam - sweep
-	}
-	return e
+	return nil
 }
 
 // mirrorText turns TEXT read from a mirrored OCS (extrusion -Z, points
@@ -256,19 +216,5 @@ func projectEllipse(st drawing.Style, c, u, v drawing.Point, start, sweep float6
 // and the vertical alignment is unchanged.
 func mirrorText(t *drawing.Text) {
 	t.Rotation = -t.Rotation
-	switch t.HAlign {
-	case drawing.AlignLeft:
-		// Left/baseline text is anchored at Insert, any other at Align.
-		if t.VAlign == 0 {
-			t.Align = t.Insert
-		}
-		t.HAlign = drawing.AlignRight
-	case drawing.AlignRight:
-		if t.VAlign == 0 {
-			t.Insert = t.Align
-		}
-		t.HAlign = drawing.AlignLeft
-	case 3, drawing.AlignFit: // aligned, fit: from Insert to Align
-		t.Insert, t.Align = t.Align, t.Insert
-	}
+	expand.SwapAlign(t)
 }

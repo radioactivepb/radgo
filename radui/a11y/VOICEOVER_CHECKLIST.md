@@ -168,8 +168,10 @@ is that the role, name, value and state are all there and right.
 
 ## G. Lists tab
 
-45. Go to "Lists" tab. The big list: "list" with rows "Row 1", "Row
-    2"... VO-Shift-Down to interact, VO-Down/Right through rows.
+45. Go to "Lists" tab. The big list: "list" or "table" (macOS is shown a
+    table that calls itself a list, issue #272; record which word is
+    said) with rows "Row 1", "Row 2"... VO-Shift-Down to interact,
+    VO-Down through rows.
 46. Tab to the list (keyboard focus), press Down. Expected: VoiceOver
     follows the focused row ("Row 2, selected" or similar). VO-Space on
     a row selects it; status "1 rows selected".
@@ -182,7 +184,26 @@ is that the role, name, value and state are all there and right.
     and closes it again; "main.go" under it is at "level 1". Then open
     another tab while the keyboard is on a row: the app goes on.
 48b. In the big list, VO-Down past the last row in view: the list scrolls
-    along and each row is read once, in order (issue #249).
+    along and each row is read once, in order (issue #249). VO-End
+    goes to "Row 100000" and VO-Home to "Row 1" (issue #272).
+48c. `go run ./examples/lists`, two lists of 500 rows (issue #272).
+    a. "Lines": VO-Shift-Down, VO-End says "Line 500", VO-Home "Section
+       1" (a heading), VO-Down goes on from there past the last row in
+       view, each row once. On "Line 101", which is "Section 2", it says
+       "heading". VO-Space on a line: the text below the lists says that
+       it is selected. VO-Shift-Up.
+    b. "Tasks", rows of a text, a check box and a button: the same keys,
+       "Task 500" and "Task 1". VO-Down past the last row in view scrolls
+       and says the next task, none left out or read twice.
+    c. On a row of "Tasks", also one that has just scrolled into view,
+       VO-Right goes to "Done, unchecked, checkbox" and "Edit, button"
+       (after VO-Shift-Down if VoiceOver asks to interact with the cell),
+       and VO-Space on them checks the box and presses the button.
+    d. Tab to "Tasks", press Down: VoiceOver says the row. Leave the
+       keyboard there and go down with VO-Down for 60 rows: the cursor
+       does not jump back.
+48d. Lists that are menus stay lists: the suggestions of a combo box, the
+    commands of the command palette, the menus.
 49. The reorder list: rows "1. Write the plan" ... reachable.
 
 ## H. Data tab

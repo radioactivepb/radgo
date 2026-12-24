@@ -42,7 +42,7 @@ func (cw *cocoaWindow) screenPosition() (x, y int, ok bool) {
 }
 
 func (cw *cocoaWindow) setScreenPosition(x, y int) bool {
-	if cw.parent != nil || cw.fullOrZoomed() {
+	if cw.parent != nil || cw.asSheet || cw.fullOrZoomed() {
 		return false
 	}
 	pool := darwin.PoolPush()

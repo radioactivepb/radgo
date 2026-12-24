@@ -11,8 +11,10 @@ import "git.radon.win/radon/radgo/radlib/cad/drawing"
 // weight, saved by AutoCAD 2004, gives it: the code is the position of
 // the weight in drawing.Lineweights (the standard list, ascending), and
 // 29, 30 and 31 are ByLayer, ByBlock and Default. See PROVENANCE.md,
-// "Observed".
+// "Observed". Files of later versions also have 28 on entities; AutoCAD
+// writes no weight for them in DXF, which is ByLayer.
 const (
+	lwCodeNone    = 28
 	lwCodeByLayer = 29
 	lwCodeByBlock = 30
 	lwCodeDefault = 31

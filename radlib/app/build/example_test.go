@@ -98,7 +98,7 @@ func ExampleBuilder_Publish() {
 	archives := b.Archive("archives", notes, &build.ArchiveOptions{Version: version, Files: []string{"README.md", "LICENSE"}})
 	sums := b.Checksums("checksums", appimage, archives)
 	sig := b.Sign("sign", &build.SignOptions{KeyFile: "~/.minisign/release.key"}, appimage, archives, sums)
-	b.Publish("release", &build.ForgejoRelease{
+	b.Publish("release", &build.Release{
 		Server: "https://codeberg.org",
 		Repo:   "example/notes",
 		Tag:    "v" + version,
@@ -124,7 +124,7 @@ func ExampleBuilder_App() {
 			return img
 		},
 		Files: []string{"README.md", "LICENSE"},
-		Release: &build.ForgejoRelease{
+		Release: &build.Release{
 			Server: "https://codeberg.org",
 			Repo:   "example/pad",
 			Token:  os.Getenv("FORGEJO_TOKEN"),

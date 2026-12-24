@@ -26,6 +26,12 @@
 // across cells and rows at any scale; Options.FontBoxDrawing uses the
 // font's glyphs instead. Printing and PDF output always use the font's.
 //
+// With Options.TextSizing programs can draw text up to seven times as large
+// or smaller than normal, such as headings and superscripts, with kitty's
+// text sizing protocol (OSC 66). Such text is selected, copied and found
+// like any other, a block of it always whole, and the cursor covers the
+// block it is on. Text too wide for its block is made smaller.
+//
 // Images (kitty graphics, sixel) are not drawn; their cells show as
 // blanks.
 //

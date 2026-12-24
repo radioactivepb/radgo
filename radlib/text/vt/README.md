@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/text/vt"
 ```
 
-Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and sixel images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
+Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, left and right margins, kitty graphics, sixel and iTerm2 inline images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
 The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
@@ -27,14 +27,22 @@ A Screen is not safe for concurrent use: feed it and read it from one goroutine,
 
 Grapheme clusters and character widths come from unicode/segment and unicode/width, and sixel decoding from image/sixel.
 
+### Text of other sizes
+
+With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+
+Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
+
+One text has at most 4096 bytes, as the protocol says; a longer one is shown at the normal size. A Screen keeps 16 MiB of different texts and sizes, with 128 bytes counted for each besides its text, which is about 130,000 short ones. Those that no cell refers to are reclaimed, and if that does not make room, new text is shown at the normal size.
+
 ### Security
 
 Everything Write receives is untrusted: a program on another machine (over ssh) controls it. Write must not panic on it, and what it keeps is bounded:
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
-- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
-- Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times and a sixel twice. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
+- An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
 Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
@@ -187,6 +195,7 @@ func main() {
   - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
   - [func (s \*Screen) Shifted() int](<#Screen.Shifted>)
   - [func (s \*Screen) Size() (int, int)](<#Screen.Size>)
+  - [func (s \*Screen) SizedText(c Cell) (SizedText, bool)](<#Screen.SizedText>)
   - [func (s \*Screen) SyncHold(now time.Time) time.Duration](<#Screen.SyncHold>)
   - [func (s \*Screen) TakeBell() bool](<#Screen.TakeBell>)
   - [func (s \*Screen) TakeCommandEvents() []CommandEvent](<#Screen.TakeCommandEvents>)
@@ -204,6 +213,8 @@ func main() {
   - [func (s \*Screen) WordAt(p Pos) (Pos, Pos)](<#Screen.WordAt>)
   - [func (s \*Screen) WorkingDir() (host, path string, ok bool)](<#Screen.WorkingDir>)
   - [func (s \*Screen) Write(p []byte) (int, error)](<#Screen.Write>)
+- [type SizeAlign](<#SizeAlign>)
+- [type SizedText](<#SizedText>)
 - [type Style](<#Style>)
 - [type UnderlineStyle](<#UnderlineStyle>)
 
@@ -257,7 +268,7 @@ FitPlaceholder returns the size and offset, in pixels, at which a virtual placem
 func IsCluster(r rune) bool
 ```
 
-IsCluster reports whether r stands for a cluster rather than a rune.
+IsCluster reports whether r stands for a cluster rather than a rune, or for sized text (see Screen.SizedText).
 
 <a name="ParseColorSpec"></a>
 ## func ParseColorSpec
@@ -345,7 +356,7 @@ type Cell struct {
 func (c Cell) Spacer() bool
 ```
 
-Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next: it is not part of the text.
+Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next, or one of those left by a block of sized text (see Options.TextSizing): it is not part of the text.
 
 <a name="ClipboardRequest"></a>
 ## type ClipboardRequest
@@ -707,6 +718,16 @@ type Options struct {
     // still have it removed. SetFileMedia changes it later.
     FileMedia bool
 
+    // TextSizing says that the front end draws text of other sizes, which
+    // programs send with kitty's text sizing protocol (OSC 66). Its cells
+    // have a Rune that is no character: ask Screen.SizedText of each cell.
+    // False, the default, shows such text at the normal size, in cells
+    // like any other, and programs that ask are told that sizes are not
+    // supported.
+    //
+    // Experimental: new in 0.6.
+    TextSizing bool
+
     // Version is the answer to XTVERSION (CSI > q), conventionally a name
     // and a version such as "myterm 1.2". Empty means "vt".
     Version string
@@ -1009,6 +1030,8 @@ func (s *Screen) ClusterText(r rune) string
 
 ClusterText returns the text a cell's Rune stands for: the rune itself, or, for a cluster (see IsCluster), its text in s's cluster table. A cluster id means something only in the Screen whose cell holds it.
 
+For sized text (see Screen.SizedText) that is the text in the first cell of its block, and nothing in the others.
+
 <a name="Screen.ColorOverrides"></a>
 ### func (\*Screen) ColorOverrides
 
@@ -1117,7 +1140,7 @@ InputStart is where typing starts at the prompt the shell shows now (OSC 133 B),
 func (s *Screen) IsWordAt(p Pos) bool
 ```
 
-IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does).
+IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does). So does the blank that a wide character left at the end of a row, when a word goes on over it.
 
 <a name="Screen.LastLine"></a>
 ### func (\*Screen) LastLine
@@ -1445,6 +1468,17 @@ func (s *Screen) Size() (int, int)
 
 Size returns columns and rows.
 
+<a name="Screen.SizedText"></a>
+### func (\*Screen) SizedText
+
+```go
+func (s *Screen) SizedText(c Cell) (SizedText, bool)
+```
+
+SizedText returns the block of sized text that c, a cell of s, belongs to. It is false for a cell of normal text, and always so when Options.TextSizing is not set.
+
+Experimental: new in 0.6.
+
 <a name="Screen.SyncHold"></a>
 ### func (\*Screen) SyncHold
 
@@ -1578,7 +1612,7 @@ ViewToPos converts a screen cell under a scrolled view into a Pos.
 func (s *Screen) WordAt(p Pos) (Pos, Pos)
 ```
 
-WordAt returns the start and end of the word around p on its line, for double\-click selection.
+WordAt returns the start and end of the word around p, for double\-click selection. A word goes on over rows that were soft\-wrapped, so the two can be on different lines. It goes at most 500 lines up and 500 down from p, and cuts a longer word there. When p is not in a word, both are p.
 
 <a name="Screen.WorkingDir"></a>
 ### func (\*Screen) WorkingDir
@@ -1597,6 +1631,46 @@ func (s *Screen) Write(p []byte) (int, error)
 ```
 
 Write feeds program output into the terminal.
+
+<a name="SizeAlign"></a>
+## type SizeAlign
+
+SizeAlign says where in its block text goes that is smaller than it (see SizedText).
+
+Experimental: new in 0.6.
+
+```go
+type SizeAlign uint8
+```
+
+<a name="SizeStart"></a>
+
+```go
+const (
+    SizeStart SizeAlign = iota // top or left, the default
+    SizeEnd                    // bottom or right
+    SizeCenter
+)
+```
+
+<a name="SizedText"></a>
+## type SizedText
+
+SizedText is a piece of text drawn over a block of Scale\*Width by Scale cells, at Scale times the normal size. The zero value is normal text.
+
+With Num and Den above 0 the text is drawn at Scale\*Num/Den times the normal size, in the part of the block that VAlign and HAlign say. If it is still too wide for its block, how to make it fit is up to the front end.
+
+Experimental: new in 0.6.
+
+```go
+type SizedText struct {
+    Text           string
+    Scale, Width   int // 1 to 7; Width is in cells of the size Scale
+    Num, Den       int // Num < Den, or both 0
+    VAlign, HAlign SizeAlign
+    Col, Row       int // which cell of the block this one is
+}
+```
 
 <a name="Style"></a>
 ## type Style

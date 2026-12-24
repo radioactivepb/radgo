@@ -2,6 +2,12 @@
 
 package window
 
+import (
+	"unicode"
+
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
+)
+
 // keyFromKeysym maps a base-level keysym to a Key.
 func keyFromKeysym(s uint32) Key {
 	switch {
@@ -19,9 +25,51 @@ func keyFromKeysym(s uint32) Key {
 	if k, ok := keysymKeys[s]; ok {
 		return k
 	}
-	// Non-Latin letters have no Key; fall back to the lower-cased Latin
-	// letter only when the keysym is one (handled above).
-	return KeyUnknown
+	return KeyUnknown // linuxKey has the letters of other scripts
+}
+
+// linuxKey is the Key of the key with an evdev code. sym gives the
+// base-level keysym of a key in one of the keymap's groups (layouts), or
+// with a negative group in the one in use.
+//
+// A key that types a letter, digit or vowel sign of another script than
+// Latin has the Key it has in the user's Latin layout, when the keymap has
+// one: Ctrl+C is then the same key on both, with AZERTY and Dvorak too.
+// Without one it is named by its place on a US keyboard, as on macOS. So
+// are the letter keys that type punctuation on such layouts, such as Q and
+// W on the Hebrew one (#388).
+func linuxKey(code uint32, sym func(code uint32, group int) uint32) Key {
+	s := sym(code, -1)
+	k, pos := keyFromKeysym(s), evdevPosition(code)
+	letter := func(k Key) bool { return k >= KeyA && k <= KeyZ }
+	if !nonLatin(s) && !(letter(pos) && !letter(k) && nonLatinLayout(sym, -1)) {
+		return k
+	}
+	for g := range 4 { // XKB has at most four
+		if s := sym(code, g); s != 0 && !nonLatin(s) && !nonLatinLayout(sym, g) {
+			return keyFromKeysym(s)
+		}
+	}
+	return pos
+}
+
+// nonLatin reports whether a keysym is a letter, digit or mark of another
+// script than Latin.
+func nonLatin(s uint32) bool {
+	r := xkb.Rune(s)
+	return !unicode.Is(unicode.Latin, r) && (unicode.IsLetter(r) || unicode.IsMark(r) || r > '9' && unicode.IsDigit(r))
+}
+
+// nonLatinLayout reports whether most letter keys of a layout type another
+// script than Latin.
+func nonLatinLayout(sym func(code uint32, group int) uint32, group int) bool {
+	n := 0
+	for code := uint32(16); code <= 50; code++ { // from Q to M
+		if k := evdevPosition(code); k >= KeyA && k <= KeyZ && nonLatin(sym(code, group)) {
+			n++
+		}
+	}
+	return n > 13
 }
 
 var keysymKeys = map[uint32]Key{

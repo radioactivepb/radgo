@@ -42,6 +42,12 @@ type Options struct {
 	//
 	// Experimental: new in 0.4.
 	FontBoxDrawing bool
+	// TextSizing lets programs draw text at other sizes, larger or
+	// smaller, with kitty's text sizing protocol (OSC 66): see
+	// vt.Options.TextSizing. Without it such text has the normal size.
+	//
+	// Experimental: new in 0.6.
+	TextSizing bool
 	// Palette is the colours to draw with. Nil means DarkPalette or
 	// LightPalette, following the theme's Scheme.
 	Palette *Palette

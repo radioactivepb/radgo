@@ -44,6 +44,16 @@ type Options struct {
 	// still have it removed. SetFileMedia changes it later.
 	FileMedia bool
 
+	// TextSizing says that the front end draws text of other sizes, which
+	// programs send with kitty's text sizing protocol (OSC 66). Its cells
+	// have a Rune that is no character: ask Screen.SizedText of each cell.
+	// False, the default, shows such text at the normal size, in cells
+	// like any other, and programs that ask are told that sizes are not
+	// supported.
+	//
+	// Experimental: new in 0.6.
+	TextSizing bool
+
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name
 	// and a version such as "myterm 1.2". Empty means "vt".
 	Version string

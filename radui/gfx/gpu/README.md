@@ -33,7 +33,7 @@ Experimental: new in 0.5.
 
 - [type Options](<#Options>)
 - [type Renderer](<#Renderer>)
-  - [func New(o Options) \*Renderer](<#New>)
+  - [func New(opt \*Options) \*Renderer](<#New>)
   - [func (r \*Renderer) WindowRenderer() \*render.Renderer](<#Renderer.WindowRenderer>)
 
 
@@ -49,7 +49,8 @@ type Options struct {
     // CacheBytes is how much of the card's memory pictures may take that
     // are kept for the next time they are drawn; 0 means 256 MiB. Those
     // that weren't drawn for longest go first. What one frame needs is
-    // kept in any case.
+    // kept in any case. The windows of each window.App have a cache of
+    // their own.
     CacheBytes int
 }
 ```
@@ -71,10 +72,10 @@ type Renderer struct {
 ### func New
 
 ```go
-func New(o Options) *Renderer
+func New(opt *Options) *Renderer
 ```
 
-New returns a Renderer for [window.Options]. It doesn't open the card yet and can't fail.
+New returns a Renderer for [window.Options]. It doesn't open the card yet and can't fail. A nil opt means the defaults.
 
 <a name="Renderer.WindowRenderer"></a>
 ### func (\*Renderer) WindowRenderer

@@ -22,6 +22,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
+- widget/widgettest (#326): Element.Text of a password field is "", as its documentation says; it was one bullet for each character.
 
 ## 0.5.1 (2026-12-24)
 

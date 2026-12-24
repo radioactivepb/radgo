@@ -6,33 +6,11 @@ import (
 	"sort"
 )
 
-// FindPage looks for a sheet of paper in g: the largest region brighter
-// than its surroundings, fitted with a quadrilateral whose sides each
-// run along a sharp dark-to-bright edge for most of their length (an
-// outline that fails this is not returned). It returns the
-// corners clockwise from top-left, in g's coordinates (so a SubImage
-// gives positions in its parent), and false when no sheet edge is
-// visible (a scan, or a photo cropped to the paper), when g is nil or
-// malformed, or when g has more than DefaultMaxPixels pixels.
-func FindPage(g *image.Gray) ([4]Point, bool) {
-	if g == nil || !grayValid(g) || g.Rect.Empty() || tooLarge(g.Rect, DefaultMaxPixels) {
-		return [4]Point{}, false
-	}
-	q, ok := findPage(toGray(g))
-	if !ok {
-		return q, false
-	}
-	for i := range q {
-		q[i].X += float64(g.Rect.Min.X)
-		q[i].Y += float64(g.Rect.Min.Y)
-	}
-	return q, true
-}
-
-// findPage is FindPage for a packed image with origin (0, 0), as ToGray
-// returns.
+// brightPage looks for the sheet as the largest bright region of g, a
+// packed image with origin (0, 0), and returns its corners in g's
+// pixels. s is g reduced by the factor f (see workCopy).
 //
-// The bright region comes from an Otsu threshold on a downscaled copy.
+// The bright region comes from an Otsu threshold on the downscaled copy.
 // That threshold can be wrong for the photo: a near-white object
 // touching the sheet merges with it, and a shadow across the sheet can
 // leave the shadowed part below it (issue #77). So every outline is
@@ -42,15 +20,7 @@ func FindPage(g *image.Gray) ([4]Point, bool) {
 // paper, higher ones leave out objects nearly as bright as the paper.
 // The largest outline that passes wins; when none passes, there is no
 // page rather than a wrong one.
-func findPage(g *image.Gray) ([4]Point, bool) {
-	var none [4]Point
-	w, h := g.Rect.Dx(), g.Rect.Dy()
-	f := max(1, (max(w, h)+799)/800)
-	s := downscale(g, f)
-	sw, sh := s.Rect.Dx(), s.Rect.Dy()
-	if sw < 16 || sh < 16 {
-		return none, false
-	}
+func brightPage(g, s *image.Gray, f int) ([4]Point, bool) {
 	var hist [256]int
 	for _, v := range s.Pix {
 		hist[v]++
@@ -187,64 +157,29 @@ func pageAt(s *image.Gray, f, t int) ([4]Point, bool) {
 // largest, over the sides, of the median ratio of the level just outside
 // the side to the level just inside.
 func checkSides(g *image.Gray, q [4]Point) (bool, float64) {
-	w, h := g.Rect.Dx(), g.Rect.Dy()
-	at := func(x, y float64) float64 {
-		return float64(bilinear(g, w, h, x-0.5, y-0.5))
-	}
-	inImage := func(x, y float64) bool {
-		return x >= 0 && y >= 0 && x <= float64(w) && y <= float64(h)
-	}
-	cx, cy := 0.0, 0.0
-	for _, p := range q {
-		cx += p.X / 4
-		cy += p.Y / 4
-	}
-	// Probe up to reach pixels off the fitted side (corners may be off
-	// by a little), and measure the step between the means of 2 to 6
-	// pixels either side, so a gradual shadow edge gives a small step.
-	reach := math.Max(3, float64(max(w, h))/800)
+	reach := sideReach(g)
 	const samples = 40
 	pass, maxRatio := true, 0.0
 	ratios := make([]float64, 0, samples)
 	for i := 0; i < 4; i++ {
-		a, b := q[i], q[(i+1)%4]
-		L := dist(a, b)
-		if !(L > 0) {
+		sd, ok := sideOf(q, i)
+		if !ok {
 			return false, 0
-		}
-		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
-		nx, ny := -uy, ux // normal, pointing inward
-		mx, my := (a.X+b.X)/2, (a.Y+b.Y)/2
-		if (cx-mx)*nx+(cy-my)*ny < 0 {
-			nx, ny = -nx, -ny
 		}
 		good, n := 0, 0
 		ratios = ratios[:0]
 		for k := 0; k < samples; k++ {
-			t := L * (0.1 + 0.8*float64(k)/(samples-1))
-			px, py := a.X+ux*t, a.Y+uy*t
-			far := reach + 6
-			if !inImage(px-nx*far, py-ny*far) || !inImage(px+nx*far, py+ny*far) {
+			p := sd.at(0.1 + 0.8*float64(k)/(samples-1))
+			if !sd.probeFits(g, p, reach) {
 				continue
 			}
 			n++
-			bestStep, bestIn, bestOut := math.Inf(-1), 0.0, 0.0
-			for d := -reach; d <= reach; d++ {
-				in, out := 0.0, 0.0
-				for e := 2.0; e <= 6; e++ {
-					in += at(px+nx*(d+e), py+ny*(d+e))
-					out += at(px+nx*(d-e), py+ny*(d-e))
-				}
-				in, out = in/5, out/5
-				if in-out > bestStep {
-					bestStep, bestIn, bestOut = in-out, in, out
-				}
-			}
-			if bestStep >= math.Max(sideMinStep, sideMinRatio*bestIn) {
+			step, in, out, _ := sd.step(g, p, reach, 1)
+			if step >= math.Max(sideMinStep, sideMinRatio*in) {
 				good++
 			}
-			if bestIn > 0 {
-				ratios = append(ratios, bestOut/bestIn)
+			if in > 0 {
+				ratios = append(ratios, out/in)
 			}
 		}
 		if n > 0 && float64(good) < sideMinGood*float64(n) {
@@ -259,7 +194,7 @@ func checkSides(g *image.Gray, q [4]Point) (bool, float64) {
 }
 
 const (
-	// thresholdStep is the spacing of the thresholds findPage tries.
+	// thresholdStep is the spacing of the thresholds brightPage tries.
 	thresholdStep = 8
 	// brightOutside is the outside-to-inside level ratio above which a
 	// side might be a shadow's edge with more paper beyond it.
@@ -474,8 +409,8 @@ func maxQuad(hull []Point) ([4]Point, bool) {
 // intersects neighbouring lines, which places corners more precisely
 // than hull vertices (rounded corners and dog-ears pull those inward).
 func refineQuad(q [4]Point, pts []Point) [4]Point {
-	type line struct{ px, py, dx, dy float64 }
 	var lines [4]line
+	var near []Point
 	for i := 0; i < 4; i++ {
 		a, b := q[i], q[(i+1)%4]
 		L := dist(a, b)
@@ -484,7 +419,7 @@ func refineQuad(q [4]Point, pts []Point) [4]Point {
 		}
 		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
 		tol := math.Max(2, 0.02*L)
-		var sx, sy, sxx, syy, sxy, n float64
+		near = near[:0]
 		for _, p := range pts {
 			t := (p.X-a.X)*ux + (p.Y-a.Y)*uy
 			if t < 0.15*L || t > 0.85*L {
@@ -494,36 +429,18 @@ func refineQuad(q [4]Point, pts []Point) [4]Point {
 			if d > tol {
 				continue
 			}
-			sx += p.X
-			sy += p.Y
-			sxx += p.X * p.X
-			syy += p.Y * p.Y
-			sxy += p.X * p.Y
-			n++
+			near = append(near, p)
 		}
-		if n < 5 {
+		if len(near) < 5 {
 			lines[i] = line{a.X, a.Y, ux, uy}
 			continue
 		}
-		mx, my := sx/n, sy/n
-		cxx, cyy, cxy := sxx/n-mx*mx, syy/n-my*my, sxy/n-mx*my
-		th := 0.5 * math.Atan2(2*cxy, cxx-cyy)
-		lines[i] = line{mx, my, math.Cos(th), math.Sin(th)}
+		lines[i] = fitLine(near)
 	}
-	var out [4]Point
-	for i := 0; i < 4; i++ {
-		l1, l2 := lines[(i+3)%4], lines[i]
-		den := l1.dx*l2.dy - l1.dy*l2.dx
-		if math.Abs(den) < 1e-6 {
-			return q
-		}
-		t := ((l2.px-l1.px)*l2.dy - (l2.py-l1.py)*l2.dx) / den
-		out[i] = Point{l1.px + t*l1.dx, l1.py + t*l1.dy}
-		if dist(out[i], q[i]) > 0.1*(dist(q[0], q[2])) {
-			return q
-		}
+	if out, ok := joinSides(lines, q, 0.1*dist(q[0], q[2])); ok {
+		return out
 	}
-	return out
+	return q
 }
 
 // orderQuad orders corners clockwise (y down) starting at top-left.
@@ -675,82 +592,20 @@ func focalPixels(f35, w, h float64) float64 {
 // step (outside to inside) within reach pixels in the full-size image,
 // then recomputes the corners.
 func refineEdges(g *image.Gray, q [4]Point, reach float64) [4]Point {
-	w, h := g.Rect.Dx(), g.Rect.Dy()
-	at := func(x, y float64) float64 {
-		return float64(bilinear(g, w, h, x-0.5, y-0.5))
-	}
-	cx, cy := 0.0, 0.0
-	for _, p := range q {
-		cx += p.X / 4
-		cy += p.Y / 4
-	}
-	var pts []Point
-	var sides [4][]Point
-	for i := 0; i < 4; i++ {
-		a, b := q[i], q[(i+1)%4]
-		L := dist(a, b)
-		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
-		nx, ny := -uy, ux // normal; make it point inward
-		mx, my := (a.X+b.X)/2, (a.Y+b.Y)/2
-		if (cx-mx)*nx+(cy-my)*ny < 0 {
-			nx, ny = -nx, -ny
-		}
-		pts = pts[:0]
-		for k := 0; k < 60; k++ {
-			t := L * (0.15 + 0.7*float64(k)/59)
-			px, py := a.X+ux*t, a.Y+uy*t
-			best, bestD := -1.0, 0.0
-			for d := -reach; d <= reach; d += 0.5 {
-				// smoothed step: mean of 3 samples in, minus 3 out
-				in, out := 0.0, 0.0
-				for e := 1.0; e <= 3; e++ {
-					in += at(px+nx*(d+e), py+ny*(d+e))
-					out += at(px+nx*(d-e), py+ny*(d-e))
-				}
-				in, out = in/3, out/3
-				s := in - out
-				if s > best {
-					best, bestD = s, d
-				}
-			}
-			if best > 30 {
-				pts = append(pts, Point{px + nx*bestD, py + ny*bestD})
-			}
-		}
-		sides[i] = append([]Point(nil), pts...)
-	}
-	type line struct{ px, py, dx, dy float64 }
 	var lines [4]line
-	for i, sp := range sides {
-		if len(sp) < 10 {
+	for i := range lines {
+		sd, ok := sideOf(q, i)
+		if !ok {
 			return q
 		}
-		var sx, sy, sxx, syy, sxy float64
-		n := float64(len(sp))
-		for _, p := range sp {
-			sx += p.X
-			sy += p.Y
-			sxx += p.X * p.X
-			syy += p.Y * p.Y
-			sxy += p.X * p.Y
+		pts := sd.edgePoints(g, reach, 30)
+		if len(pts) < 10 {
+			return q
 		}
-		mx, my := sx/n, sy/n
-		cxx, cyy, cxy := sxx/n-mx*mx, syy/n-my*my, sxy/n-mx*my
-		th := 0.5 * math.Atan2(2*cxy, cxx-cyy)
-		lines[i] = line{mx, my, math.Cos(th), math.Sin(th)}
+		lines[i] = fitLine(pts)
 	}
-	var out [4]Point
-	for i := 0; i < 4; i++ {
-		l1, l2 := lines[(i+3)%4], lines[i]
-		den := l1.dx*l2.dy - l1.dy*l2.dx
-		if math.Abs(den) < 1e-6 {
-			return q
-		}
-		t := ((l2.px-l1.px)*l2.dy - (l2.py-l1.py)*l2.dx) / den
-		out[i] = Point{l1.px + t*l1.dx, l1.py + t*l1.dy}
-		if dist(out[i], q[i]) > 4*reach {
-			return q
-		}
+	if out, ok := joinSides(lines, q, 4*reach); ok {
+		return out
 	}
-	return out
+	return q
 }

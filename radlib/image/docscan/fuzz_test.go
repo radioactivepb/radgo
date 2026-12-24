@@ -75,11 +75,15 @@ func FuzzFindPage(f *testing.F) {
 			return
 		}
 		q, ok := FindPage(img)
+		s, sheet := FindSheet(img)
+		if ok && (!sheet || s.Corners != q) || sheet && !ok && s.Cut == [4]bool{} {
+			t.Fatalf("FindPage %v %v, FindSheet %v %v", q, ok, s, sheet)
+		}
 		if !ok {
-			return
+			q = s.Corners
 		}
 		for _, p := range q {
-			if math.IsNaN(p.X) || math.IsNaN(p.Y) {
+			if !finite(p.X) || !finite(p.Y) {
 				t.Fatalf("NaN corner %v", q)
 			}
 		}

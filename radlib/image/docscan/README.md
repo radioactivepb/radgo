@@ -12,7 +12,7 @@ EXPERIMENTAL, WORK IN PROGRESS: tuned on synthetic photos only, and the API may 
 
 Process runs the whole chain:
 
-- the sheet of paper is found (the largest bright region, fitted with a quadrilateral) and its perspective is removed, so a print photographed at an angle comes out rectangular;
+- the sheet of paper is found (the largest bright region, fitted with a quadrilateral, or else four straight edges) and its perspective is removed, so a print photographed at an angle comes out rectangular;
 - the sheet's true width\-to\-height ratio is estimated from the perspective (Zhang and He's whiteboard method), and callers may replace it with a known paper size; a sheet tilted about one axis only cannot fix the camera's focal length, so a typical phone lens is assumed there (Options.FocalLength35mm overrides it, for example from EXIF);
 - uneven lighting and shadows are flattened by dividing by a smooth estimate of the paper's brightness;
 - the remaining small rotation (skew) is measured on the ink and removed in the same resampling step;
@@ -30,10 +30,12 @@ Coordinates are in pixels; pixel (x, y) covers the square from (x, y) to (x\+1, 
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line drawings; not yet checked against a corpus of real phone photos. Page detection (thresholds on a downscaled copy, then the largest bright region) needs the paper to be brighter than what surrounds it. Each outline is checked: every side must run along a sharp dark\-to\-bright edge for most of its length, so an object nearly as bright as the paper touching the sheet, or a shadow across it, gives no page (PageFound false) rather than a wrong outline. A sheet cut off by the photo's edge still gives an outline along that edge. Its tests use drawn images only. tools/synth\_photo.py (a Python helper, not used by the Go code) renders the synthetic photos and scans it was tuned on.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line drawings; not yet checked against a corpus of real phone photos. Page detection works on a downscaled copy: thresholds and the largest bright region, then, where no threshold separates the paper from the desk (a light desk, uneven light) or the sheet is turned far from the photo's directions, the strongest straight edges around the middle of the photo. The paper must be brighter than what lies next to it. Each outline is checked: every side must run along a sharp dark\-to\-bright edge for most of its length, so where objects as bright as the paper cover a side there is no page (PageFound false) rather than a wrong outline. A sheet cut off by the photo's edge gives an outline along that edge on a dark desk, and otherwise no page; FindSheet returns it in both cases and tells the sides that are cut. Its tests use drawn images only. tools/synth\_photo.py (a Python helper, not used by the Go code) renders the synthetic photos and scans it was tuned on.
 
 ### Known issues
 
+- Anything bright with four straight sides can be taken for the sheet: a window pane, a table top. On a light desk a long line of the drawing can be taken for a side, when a threshold already gives four sides that way.
+- Sheets turned more than about 20 degrees that also run out of the photo are often not found.
 - Process takes no context and cannot be cancelled.
 - Peak memory is several times the input's pixel count (about 7 bytes per pixel measured on a 16\-megapixel image, so roughly 1 GB at the default DefaultMaxPixels limit); lower Options.MaxPixels for untrusted input on small machines. A negative MaxPixels removes the limit, for trusted input only.
 
@@ -107,6 +109,8 @@ some ink: true
 - [type Result](<#Result>)
   - [func Process(img image.Image, opt \*Options) (\*Result, error)](<#Process>)
   - [func (r \*Result) ToInput(p Point) Point](<#Result.ToInput>)
+- [type Sheet](<#Sheet>)
+  - [func FindSheet(g \*image.Gray) (Sheet, bool)](<#FindSheet>)
 
 
 ## Constants
@@ -166,7 +170,8 @@ type Options struct {
 
     // Corners, when set, gives the sheet's corners in the input image
     // (top-left, top-right, bottom-right, bottom-left) instead of
-    // detecting them.
+    // detecting them. For a sheet that runs out of the photo, FindSheet
+    // gives an outline of what is visible.
     Corners *[4]Point
 
     // NoPage skips page detection: the whole image is the sheet.
@@ -224,7 +229,15 @@ type Point struct{ X, Y float64 }
 func FindPage(g *image.Gray) ([4]Point, bool)
 ```
 
-FindPage looks for a sheet of paper in g: the largest region brighter than its surroundings, fitted with a quadrilateral whose sides each run along a sharp dark\-to\-bright edge for most of their length (an outline that fails this is not returned). It returns the corners clockwise from top\-left, in g's coordinates (so a SubImage gives positions in its parent), and false when no sheet edge is visible (a scan, or a photo cropped to the paper), when g is nil or malformed, or when g has more than DefaultMaxPixels pixels.
+FindPage looks for a sheet of paper in g, lighter than what it lies on, and returns its corners clockwise from top\-left (the corner with the smallest X\+Y), in g's coordinates, so a SubImage gives positions in its parent.
+
+It first takes the largest bright region that a quadrilateral fits. Where no level of brightness separates the paper from the desk (a light desk, uneven light), it looks for four straight sides, darker outside than inside, around the middle of the photo; the sheet may be turned by any angle. Each side must follow a visible edge for most of its length; a corner may be hidden or a little outside the photo.
+
+It returns false rather than a doubtful outline: when no sheet edge is visible (a scan, or a photo cropped to the paper), when four sides are not all in the photo, when g is nil or malformed, or when it has more than DefaultMaxPixels pixels. One exception: a sheet found by its brightness, on a desk clearly darker than it, may run out of the photo, and a side of the outline then lies along the photo's edge. FindSheet tells which sides those are.
+
+A light box, a window pane or a table top looks like a sheet too.
+
+Safe for concurrent use as long as nothing writes to g.
 
 <a name="Result"></a>
 ## type Result
@@ -240,7 +253,9 @@ type Result struct {
     Ink *image.Gray
 
     // PageFound reports whether a sheet edge was detected (or Corners
-    // were given); when false the whole image was used.
+    // were given); when false the whole image was used. Sheets are found
+    // as by FindPage: one that runs out of the photo may give false, see
+    // FindSheet.
     PageFound bool
     // Corners are the sheet's corners in the input image, clockwise from
     // top-left.
@@ -332,5 +347,94 @@ func (r *Result) ToInput(p Point) Point
 ```
 
 ToInput maps an output position to the input image.
+
+<a name="Sheet"></a>
+## type Sheet
+
+Sheet is the outline of a sheet of paper in a photo, as FindSheet returns it.
+
+```go
+type Sheet struct {
+    // Corners are the outline's corners in pixels, clockwise from
+    // top-left. Where a side is cut they are where the neighbouring sides
+    // meet the photo's edge, not corners of the paper.
+    Corners [4]Point
+    // Cut tells the sides that lie along the photo's edge, with no paper
+    // edge to be seen: top, right, bottom and left, so side i runs from
+    // corner i to the next one. The sheet runs out of the photo there, or
+    // ends right at its edge.
+    Cut [4]bool
+}
+```
+
+<a name="FindSheet"></a>
+### func FindSheet
+
+```go
+func FindSheet(g *image.Gray) (Sheet, bool)
+```
+
+FindSheet is FindPage for sheets that may run out of the photo: it also returns an outline with one side, or two that meet, cut off by the photo's edge, and says which sides those are. Whatever FindPage finds, FindSheet returns with the same corners.
+
+Process does not use an outline FindPage refuses, because the shape of the paper cannot be measured from one with a cut side: the photo's edge need not be parallel to anything on the paper. To straighten what is visible of such a sheet, pass Corners to Process in Options.Corners; drawings can come out skewed, and Options.Aspect cannot be the paper's own.
+
+It returns false where FindPage does for any other reason than a side that is cut. Safe for concurrent use as long as nothing writes to g.
+
+<details><summary>Example</summary>
+<p>
+
+A sheet that runs out of the photo on the right: FindSheet says so, and the visible part can still be straightened.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+
+	"git.radon.win/radon/radgo/radlib/image/docscan"
+)
+
+func main() {
+	img := image.NewGray(image.Rect(0, 0, 600, 500))
+	for y := 0; y < 500; y++ {
+		for x := 0; x < 600; x++ {
+			v := 200 // a light desk
+			if x >= 150 && y >= 80 && y < 420 {
+				v = 240 // paper
+			}
+			img.SetGray(x, y, color.Gray{uint8(v - x/6)}) // darker to the right
+		}
+	}
+	_, ok := docscan.FindPage(img)
+	fmt.Println("whole sheet:", ok)
+	s, ok := docscan.FindSheet(img)
+	fmt.Println("sheet:", ok)
+	for i, side := range []string{"top", "right", "bottom", "left"} {
+		if s.Cut[i] {
+			fmt.Println("cut:", side)
+		}
+	}
+	res, err := docscan.Process(img, &docscan.Options{Corners: &s.Corners})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("wide:", res.Gray.Rect.Dx() > res.Gray.Rect.Dy())
+}
+```
+
+#### Output
+
+```
+whole sheet: false
+sheet: true
+cut: right
+wide: true
+```
+
+</p>
+</details>
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

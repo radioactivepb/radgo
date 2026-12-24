@@ -185,6 +185,33 @@ func (w *bitWriter) cmc(aci int16) {
 	w.cmcValue(aciValue(aci))
 }
 
+// The first byte of a CMC's value from R2004 on. The spec (§2.11 p. 13) calls
+// all of it "RGB value"; these are AutoCAD's (PROVENANCE.md, "Observed").
+// The first byte of the RGB value of an entity's colour is cmcRGB too.
+const (
+	cmcByLayer = 0xC0
+	cmcByBlock = 0xC1
+	cmcRGB     = 0xC2
+	cmcIndex   = 0xC3 // the index is the last byte
+)
+
+// rgbValue is the 32-bit value of a true colour.
+func rgbValue(c drawing.Color) uint32 {
+	return cmcRGB<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
+}
+
+// aciValue is the 32-bit value of a CMC that is a colour index, 0
+// ByBlock, 256 ByLayer.
+func aciValue(aci int16) uint32 {
+	switch aci {
+	case 0:
+		return cmcByBlock << 24
+	case 256:
+		return cmcByLayer << 24
+	}
+	return cmcIndex<<24 | uint32(uint8(aci))
+}
+
 // cmcValue writes a CMC for R2004 and later (§2.11 p. 13): BS 0, the value
 // and a byte that says no names follow.
 func (w *bitWriter) cmcValue(v uint32) {
@@ -203,7 +230,8 @@ const (
 
 // enc writes the colour of an entity for R2004 and later (ENC, §2.11
 // p. 13). The spec has the RGB value as a BS "containing the RGB value
-// (last 24 bits)"; it is a BL here, as in CMC, since a BS has 16.
+// (last 24 bits)", but a BS has 16: AutoCAD writes a BL, as in a CMC, and keeps
+// the index beside it.
 func (w *bitWriter) enc(aci int16, rgb *drawing.Color) {
 	if rgb == nil {
 		w.bs(aci)

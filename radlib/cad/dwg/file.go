@@ -3,6 +3,7 @@ package dwg
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -50,12 +51,15 @@ var classDefs = [numClasses]classDef{
 
 // builder collects the objects of one file.
 type builder struct {
-	d    *drawing.Drawing
-	ver  Version
-	h    fixedHandles
-	next uint64
-	objs []objRec
-	err  error
+	d   *drawing.Drawing
+	ver Version
+	// vertices makes a polyline a 2D POLYLINE with a VERTEX for each vertex,
+	// not an LWPOLYLINE. Only R2000 files have it so, and tests.
+	vertices bool
+	h        fixedHandles
+	next     uint64
+	objs     []objRec
+	err      error
 
 	layers  map[string]uint64
 	layerL  []*layerRec
@@ -88,7 +92,20 @@ func (b *builder) add(o *object) {
 	b.objs = append(b.objs, objRec{o.handle, o.finish()})
 }
 
-func (b *builder) classType(c int) int { return 500 + c }
+// classType is the type number of the objects of a class. The placeholder and
+// the layout have fixed numbers too (§20.3 p. 105): AutoCAD 2004 writes those
+// in R2004 files, and the numbers of the classes in R2000 ones.
+func (b *builder) classType(c int) int {
+	if b.ver >= R2004 {
+		switch c {
+		case classPlaceholder:
+			return typePlaceholder
+		case classLayout:
+			return typeLayout
+		}
+	}
+	return 500 + c
+}
 
 // str encodes s for an R2000 string: printable ASCII as is, other
 // characters as \U+XXXX (a surrogate pair of escapes beyond U+FFFF),
@@ -207,8 +224,13 @@ func (b *builder) styleFor(name string) uint64 {
 
 // build encodes d as a complete file.
 func build(d *drawing.Drawing, ver Version) ([]byte, error) {
+	return buildWith(d, ver, ver < R2004)
+}
+
+// buildWith is build with the form of the polylines, see builder.vertices.
+func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 	b := &builder{
-		d: d, ver: ver,
+		d: d, ver: ver, vertices: vertices,
 		layers: map[string]uint64{}, ltypes: map[string]uint64{}, styles: map[string]uint64{},
 	}
 	h := &b.h
@@ -314,7 +336,7 @@ func build(d *drawing.Drawing, ver Version) ([]byte, error) {
 	starts := make([]uint64, len(d.Entities))
 	for i, e := range d.Entities {
 		starts[i] = b.next + 1
-		b.next += uint64(objectsFor(e))
+		b.next += uint64(b.objectsFor(e))
 	}
 	for i, e := range d.Entities {
 		var prev, next uint64
@@ -382,13 +404,21 @@ func build(d *drawing.Drawing, ver Version) ([]byte, error) {
 
 	// Dictionaries, as cad/dxf writes them, plus an empty
 	// ACAD_PLOTSETTINGS for the header's PLOTSETTINGS handle.
-	b.writeDict(typeDictionary, h.dictNamed, 0, []dictEntry{
+	named := []dictEntry{
 		{"ACAD_GROUP", h.dictGroup},
 		{"ACAD_LAYOUT", h.dictLayouts},
 		{"ACAD_MLINESTYLE", h.dictMline},
 		{"ACAD_PLOTSETTINGS", h.dictPlotSettings},
 		{"ACAD_PLOTSTYLENAME", h.dictPlotStyles},
-	}, 0)
+	}
+	if ver >= R2004 { // empty, as AutoCAD writes them for the header
+		h.dictColors, h.dictMaterials = b.alloc(), b.alloc()
+		named = slices.Insert(named, 2, dictEntry{"ACAD_MATERIAL", h.dictMaterials})
+		named = slices.Insert(named, 0, dictEntry{"ACAD_COLOR", h.dictColors})
+		b.writeDict(typeDictionary, h.dictColors, h.dictNamed, nil, 0)
+		b.writeDict(typeDictionary, h.dictMaterials, h.dictNamed, nil, 0)
+	}
+	b.writeDict(typeDictionary, h.dictNamed, 0, named, 0)
 	b.writeDict(typeDictionary, h.dictGroup, h.dictNamed, nil, 0)
 	b.writeDict(typeDictionary, h.dictMline, h.dictNamed, []dictEntry{{"Standard", h.mlineStd}}, 0)
 	b.writeDict(typeDictionary, h.dictLayouts, h.dictNamed, b.tabEntries(), 0)
@@ -468,7 +498,7 @@ func (b *builder) assemble() ([]byte, error) {
 		if r2004 {
 			cw.bl(int32(used[i]))
 			cw.bs(classDwgVersion)
-			cw.bs(0) // maintenance release version
+			cw.bs(classMaintenance)
 			cw.bl(0) // unknown
 			cw.bl(0) // unknown
 		}

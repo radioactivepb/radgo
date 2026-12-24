@@ -5,8 +5,13 @@ import "encoding/binary"
 // The compression of R2004 pages (ODA spec §4.7 pp. 32-34), an LZ77
 // variant: a first run of literal bytes, then copies of earlier output,
 // each followed by more literals, up to the byte 0x11.
+//
+// An offset field is one less than the distance back from the current
+// position. The spec does not say so for R2004, but R2007's variant adds 1
+// too (§5.10.2 pp. 56-57), and AutoCAD's files read only that way.
 
-// lzEnd ends a compressed stream.
+// lzEnd ends a compressed stream. Two zeros follow it in every page AutoCAD
+// writes (PROVENANCE.md, "Observed").
 const lzEnd = 0x11
 
 // lzMaxOffset is the largest offset field of a near copy, 14 bits.
@@ -77,8 +82,8 @@ func (r *lzReader) long(add int) int {
 // lzDecompress appends the data that src holds to dst. It fails, with
 // ErrFormat, on more than max bytes, a copy from before the data, and a
 // stream that does not end. It allocates no more than max bytes and
-// does work in proportion to them and src. bias is lzOffsetBias.
-func lzDecompress(dst, src []byte, max, bias int) ([]byte, error) {
+// does work in proportion to them and src.
+func lzDecompress(dst, src []byte, max int) ([]byte, error) {
 	start := len(dst)
 	r := &lzReader{src: src, max: max}
 	bad := func(what string) ([]byte, error) {
@@ -134,7 +139,7 @@ func lzDecompress(dst, src []byte, max, bias int) ([]byte, error) {
 		if r.bad {
 			return bad("cut short")
 		}
-		from := len(dst) - offset - bias
+		from := len(dst) - offset - 1
 		if from < start || from >= len(dst) {
 			return bad("copy from outside the data")
 		}
@@ -202,20 +207,15 @@ func (w *lzWriter) flush(lit []byte) {
 }
 
 // lzCompress compresses src, which must hold at least 4 bytes: the first
-// run of literals cannot be shorter. With runsOnly it only uses copies
-// inside a run of one byte value, see lzRunsOnly.
-func lzCompress(src []byte, runsOnly bool) []byte {
+// run of literals cannot be shorter.
+func lzCompress(src []byte) []byte {
 	const minLen = 4
 	w := &lzWriter{}
 	lit := 0 // start of the literals not written yet
-	var head []int32
-	var prev []int32
-	if !runsOnly {
-		head, prev = make([]int32, 1<<13), make([]int32, len(src))
-	}
+	head, prev := make([]int32, 1<<13), make([]int32, len(src))
 	hash := func(i int) uint32 { return binary.LittleEndian.Uint32(src[i:]) * 2654435761 >> 19 }
 	insert := func(i int) {
-		if !runsOnly && i+4 <= len(src) {
+		if i+4 <= len(src) {
 			h := hash(i)
 			prev[i], head[h] = head[h], int32(i+1)
 		}
@@ -225,22 +225,15 @@ func lzCompress(src []byte, runsOnly bool) []byte {
 	}
 	for i := 4; i < len(src); {
 		best, offset := 0, 0
-		if runsOnly {
-			c := src[i]
-			if src[i-1] == c && src[i-2] == c {
-				for best = 1; i+best < len(src) && src[i+best] == c; best++ {
-				}
-				offset = 1 // the source is one or two bytes back: both are c
-			}
-		} else if i+4 <= len(src) {
+		if i+4 <= len(src) {
 			at := int(head[hash(i)]) - 1
-			for tries := 0; at >= 0 && i-at-lzOffsetBias <= lzMaxOffset && tries < 16; tries++ {
+			for tries := 0; at >= 0 && i-at-1 <= lzMaxOffset && tries < 16; tries++ {
 				n := 0
 				for i+n < len(src) && src[at+n] == src[i+n] {
 					n++
 				}
 				if n > best {
-					best, offset = n, i-at-lzOffsetBias
+					best, offset = n, i-at-1
 				}
 				at = int(prev[at]) - 1
 			}
@@ -259,5 +252,5 @@ func lzCompress(src []byte, runsOnly bool) []byte {
 		lit = i
 	}
 	w.flush(src[lit:])
-	return append(w.out, lzEnd)
+	return append(w.out, lzEnd, 0, 0)
 }

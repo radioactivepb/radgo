@@ -20,8 +20,8 @@ func TestPinnedR2004(t *testing.T) {
 		d    *drawing.Drawing
 		want string
 	}{
-		"sample": {sample(), "22a014d392c58117edf7b1ea188665b989cc51cd8846fe1a2d06acc2a9bce446"},
-		"sheets": {sheetDrawing(drawing.Inches), "5e90e9fd46684781fbf21e3dc31e5bddda990eccde9b62930e903d922d473f81"},
+		"sample": {sample(), "cf95429322b8f9bca8e602da911d84d870bb33862e7b1c03a4305b95db7b74d2"},
+		"sheets": {sheetDrawing(drawing.Inches), "1fb9c53637d1f2709cc5a68ebb22721026107fffc52092b7339c354760648a0d"},
 	} {
 		if s := sha256.Sum256(mustWriteAs(t, c.d, R2004)); hex.EncodeToString(s[:]) != c.want {
 			t.Errorf("%s: output sha256 %x, pinned %s", name, s, c.want)
@@ -96,7 +96,6 @@ func lineHead(handle uint64, color func(w *bitWriter)) (*bitWriter, int) {
 	w.bits(2, 2)   // in model space
 	w.bl(0)        // reactors
 	w.bit(true)    // no dictionary
-	w.bit(true)    // no links
 	color(w)       //
 	w.bd(1)        // linetype scale
 	w.bits(0, 2)   // by layer
@@ -268,7 +267,7 @@ func ownVertices(t *testing.T, b []byte, h uint64, count int32, hs []uint64, seq
 func TestReadHostileOwned(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{
 		&drawing.Polyline{Vertices: make([]drawing.Vertex, 3)}, &drawing.Line{P2: drawing.Point{X: 1}}}}
-	b := mustWriteAs(t, d, R2004)
+	b := mustVertices(t, d)
 	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)

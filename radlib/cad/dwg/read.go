@@ -140,17 +140,20 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in
 // any case) reads as NoPlot, whatever the file says.
 //
-// Write makes no LWPOLYLINE, but AutoCAD stores its polylines so. One reads
-// as a [drawing.Polyline] with its bulges, its closed flag and, where all its
-// widths are the same, that width; its elevation, thickness and normal must
-// be the plain ones. The flag for closed is not in the spec's list but taken
-// from its example (see PROVENANCE.md, "Open in R2004"), and no LWPOLYLINE of
-// AutoCAD has been read yet.
+// AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One
+// reads as a [drawing.Polyline] with its bulges, its closed flag and, where
+// all its widths are the same, that width; its elevation, thickness and
+// normal must be the plain ones.
 //
 // The true colours of an R2004 file set TrueColor and Color, as those of a
-// DXF file do. No R2004 file of AutoCAD has been read yet, and how it marks
-// layer colours is a guess (see PROVENANCE.md, "Open in R2004"), so do not
-// rely on the layer colours of one.
+// DXF file do.
+//
+// Read has read four R2004 files that AutoCAD 2004 saved: lines, layers with
+// every setting, each entity Write stores with sheets and text styles, and
+// 3,301 entities. Beside the DXF files they were made from, AutoCAD had
+// worked out again the extents, where aligned text starts, how wide fitted
+// text is, the index beside an entity's true colour and the font file of a
+// bold style.
 //
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a
@@ -187,7 +190,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // crafted R2000 file of equal ones can cost up to about 50 times its size,
 // up to MaxVertices.
 //
-// R2004 files are compressed: 20,000 circles cost about 14 times the file
+// R2004 files are compressed: 20,000 circles cost about 40 times the file
 // size. What a crafted file can cost goes by what its pages decompress to:
 // Read allocates in total up to about 30 times that, plus 2 MB (measured
 // with files of each entity and table that Write makes; circles, layers and
@@ -394,6 +397,7 @@ type rdFile struct {
 	con      *containerReader // R2004 only
 	lim      ReadOptions
 	strict   bool // the test reader: check every value Write fixes
+	exact    bool // a test of files that others wrote: check the end of every object
 	chk      *strictChecks
 	hdr      map[string]any
 	classes  map[int]rdClass
@@ -624,6 +628,12 @@ const minObjectBytes = 2 + 1 + 7 + 2
 // coordinate take 4.5 bytes or more (§2.9 p. 12).
 const minVertexBytes = 2
 
+// maxMapSection is the largest size of an object map section that Read
+// takes. The spec cuts them off at 2032 (§23.1 p. 243), but AutoCAD 2004
+// goes to 2033: it seems to end a section with the entry that reaches 2032,
+// and an entry takes up to 18 bytes.
+const maxMapSection = 2031 + 18
+
 // objectMap reads the object map sections in om (§23.1) and returns the
 // count of entries. When omap is not nil, the entries are stored in it.
 func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
@@ -638,7 +648,7 @@ func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
 			return 0, formatErr("object map truncated")
 		}
 		size := int(om[0])<<8 | int(om[1])
-		if size < 2 || size > 2032 || size+2 > len(om) {
+		if size < 2 || size > maxMapSection || size+2 > len(om) {
 			return 0, formatErr("object map section size %d", size)
 		}
 		if f.strict && crc8(crcSeedSection, om[:size]) != uint16(om[size])<<8|uint16(om[size+1]) {
@@ -781,7 +791,9 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		o.mode = r.bb()
 		o.reactors = int(r.bl())
 		o.noXdic = f.ver >= R2004 && r.bit()
-		o.nolinks = r.bit()
+		if f.ver < R2004 { // the spec has it in R2004 too, AutoCAD does not
+			o.nolinks = r.bit()
+		}
 		colorRef := false
 		if f.ver >= R2004 {
 			o.color, colorRef = r.enc()
@@ -795,13 +807,13 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		}
 		o.invis = int(r.bs())
 		o.lweight = int(r.rc())
-		if o.nolinks && o.mode != 0 && f.ver < R2004 {
+		if o.nolinks && o.mode != 0 {
 			return nil, unsupported("entity %X has implicit links", o.handle)
 		}
 		if err := o.common(); err != nil {
 			return nil, err
 		}
-		if !o.nolinks {
+		if !o.nolinks && f.ver < R2004 {
 			o.prev = o.ref(4).h
 			o.next = o.ref(4).h
 		}
@@ -854,7 +866,7 @@ func (o *rdObj) common() error {
 func (o *rdObj) strictCommon() error {
 	// The dictionary an object is in is its one reactor.
 	want := 0
-	if o.owner != 0 && (o.typ == typeDictionary || o.typ == typeMlinestyle || o.typ >= 500) {
+	if o.owner != 0 && (o.typ == typeDictionary || o.typ == typeMlinestyle || o.typ == typePlaceholder || o.typ == typeLayout || o.typ >= 500) {
 		want = 1
 	}
 	switch {
@@ -862,8 +874,8 @@ func (o *rdObj) strictCommon() error {
 		return fmt.Errorf("%d reactors, want %d", o.reactors, want)
 	case want == 1 && o.reactor != o.owner:
 		return fmt.Errorf("reactor %X, want the owner %X", o.reactor, o.owner)
-	case o.f.ver >= R2004 && (!o.noXdic || o.entity && !o.nolinks):
-		return fmt.Errorf("flags: no xdictionary %v, no links %v", o.noXdic, o.nolinks)
+	case o.f.ver >= R2004 && !o.noXdic:
+		return fmt.Errorf("an extension dictionary")
 	case o.xdic != 0:
 		return fmt.Errorf("xdictionary %X", o.xdic)
 	case o.entity && o.ltscale != 1:
@@ -891,9 +903,15 @@ func (f *rdFile) isEntity(typ int) bool {
 	return false
 }
 
+// isLayout reports whether objects of type typ are LAYOUTs: by the fixed
+// number or that of a class (§20.3 p. 105).
+func (f *rdFile) isLayout(typ int) bool {
+	return typ == typeLayout || typ >= 500 && f.classes[typ].dxf == "LAYOUT"
+}
+
 // note records a handle reference for the strict test reader.
 func (f *rdFile) note(h href) {
-	if f.strict {
+	if f.strict || f.exact {
 		f.refs = append(f.refs, h)
 	}
 }
@@ -930,7 +948,7 @@ func (o *rdObj) done() error {
 		}
 		return formatErr("object %X type %#x: %v", o.handle, o.typ, err)
 	}
-	if !o.f.strict {
+	if !o.f.strict && !o.f.exact {
 		return nil
 	}
 	if o.main.p != o.end {
@@ -1107,8 +1125,8 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		v[n] = r.handle().h
 	}
 	if r2004 {
-		r.handle() // materials
-		r.handle() // colours
+		v["DICT_MATERIALS"] = r.handle().h
+		v["DICT_COLORS"] = r.handle().h
 	}
 	v["FLAGS"] = int(r.bl())
 	v["INSUNITS"] = int(r.bs())
@@ -1995,20 +2013,22 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 	return p, nil
 }
 
-// Flags of an LWPOLYLINE (§20.4.85 pp. 204-205): the fields it has. See
-// lwClosed for one more.
+// Flags of an LWPOLYLINE (§20.4.85 pp. 204-205): the fields it has, and two
+// that the spec does not list and AutoCAD writes (PROVENANCE.md, "Observed").
 const (
 	lwNormal    = 1
 	lwThickness = 2
 	lwWidth     = 4 // one for all
 	lwElevation = 8
 	lwBulges    = 16
-	lwWidths    = 32   // two for each vertex
+	lwWidths    = 32  // two for each vertex
+	lwPlinegen  = 256 // the linetype runs on through the vertices
+	lwClosed    = 512
 	lwIDs       = 1024 // R2010 and later
 )
 
 // lwpolyline decodes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form),
-// which Write does not make: AutoCAD stores its polylines so.
+// which Write makes for R2004.
 func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
 	m := o.main
 	p := &drawing.Polyline{Style: st}

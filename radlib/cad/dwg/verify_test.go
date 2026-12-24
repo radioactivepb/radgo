@@ -228,8 +228,8 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		if o.typ != typeDictionary {
 			o.ref(5)
 		}
-	case 500 + classPlaceholder:
-		if f.classes[o.typ].dxf != "ACDBPLACEHOLDER" {
+	case typePlaceholder, 500 + classPlaceholder:
+		if o.typ >= 500 && f.classes[o.typ].dxf != "ACDBPLACEHOLDER" {
 			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 	case typeMlinestyle:
@@ -245,8 +245,8 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			m.cmc(f.ver)
 			m.bs()
 		}
-	case 500 + classLayout:
-		if f.classes[o.typ].dxf != "LAYOUT" {
+	case typeLayout, 500 + classLayout:
+		if !f.isLayout(o.typ) {
 			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 		m.text()
@@ -295,7 +295,7 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd3r()
 		viewports := 0
 		if r2004 {
-			viewports = int(m.rl())
+			viewports = int(m.bl())
 			o.ref(5) // plot view
 		}
 		br := o.ref(4)

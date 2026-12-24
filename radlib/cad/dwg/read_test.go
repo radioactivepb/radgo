@@ -90,18 +90,34 @@ func mustWriteAs(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	return buf.Bytes()
 }
 
+// mustVertices is an R2004 file with 2D POLYLINEs, which Write does not make.
+func mustVertices(t testing.TB, d *drawing.Drawing) []byte {
+	t.Helper()
+	b, err := buildWith(d, R2004, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // The exported reader gives back what Write stored: every entity, the
 // layer, linetype and text style tables, units and extents.
 func TestReadRoundTrip(t *testing.T) {
 	for _, v := range []Version{R2000, R2004} {
-		t.Run(string(v), func(t *testing.T) { testReadRoundTrip(t, v) })
+		t.Run(string(v), func(t *testing.T) {
+			testReadRoundTrip(t, v, func(d *drawing.Drawing) []byte { return mustWriteAs(t, d, v) })
+		})
 	}
+	// 2D POLYLINEs, which R2004 has too.
+	t.Run("R2004 vertices", func(t *testing.T) {
+		testReadRoundTrip(t, R2004, func(d *drawing.Drawing) []byte { return mustVertices(t, d) })
+	})
 }
 
-func testReadRoundTrip(t *testing.T, v Version) {
+func testReadRoundTrip(t *testing.T, v Version, write func(*drawing.Drawing) []byte) {
 	for name, d := range writerDrawings() {
 		t.Run(name, func(t *testing.T) {
-			b := mustWriteAs(t, d, v)
+			b := write(d)
 			got, err := Read(bytes.NewReader(b), nil)
 			if err != nil {
 				t.Fatal(err)

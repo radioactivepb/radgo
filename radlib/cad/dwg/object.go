@@ -46,6 +46,8 @@ const (
 	typeMlinestyle   = 0x49
 	typeLwpolyline   = 0x4D
 	typeHatch        = 0x4E
+	typePlaceholder  = 0x50
+	typeLayout       = 0x52
 )
 
 // object assembles one object in the R2000 and R2004 layout (ODA spec §20.1
@@ -191,7 +193,7 @@ type entityCommon struct {
 }
 
 // newEntity starts an entity (§20.4.1): the common header, no graphic,
-// then entmode, numreactors, nolinks, colour, linetype scale, linetype
+// then entmode, numreactors, nolinks (R2000 only), colour, linetype scale, linetype
 // and plot style flags, invisibility and lineweight; and the common
 // handles (§20.4.2) in the handle stream.
 func (b *builder) newEntity(typ int, handle uint64, c *entityCommon) *object {
@@ -203,9 +205,8 @@ func (b *builder) newEntity(typ int, handle uint64, c *entityCommon) *object {
 	m.bl(0) // numreactors
 	o.noXdict()
 	if r2004 {
-		// Nolinks is always 1: the owner lists its entities (§20.4.1
-		// p. 107).
-		m.bit(true)
+		// The spec has the bit nolinks here (§20.4.1 p. 107), "always 1";
+		// AutoCAD writes none (PROVENANCE.md, "Observed").
 		m.enc(c.color, c.rgb)
 	} else {
 		// Nolinks 0: previous and next handles are always written, as

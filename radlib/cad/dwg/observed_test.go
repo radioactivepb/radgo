@@ -233,3 +233,90 @@ func TestObjectMapSections(t *testing.T) {
 		t.Errorf("%d sections, want 3 or more", sections)
 	}
 }
+
+// Values of the drawings AutoCAD 2004 saved in its own format on 2026-12-24
+// (PROVENANCE.md, "R2004 drawings").
+func TestR2004Observed(t *testing.T) {
+	// The colours of layers, and of an entity with a true colour, whose
+	// index AutoCAD chose.
+	purple := drawing.Color{R: 128, G: 64, B: 160}
+	for _, c := range []struct {
+		name  string
+		write func(w *bitWriter)
+		want  uint32
+	}{
+		{"ByLayer", func(w *bitWriter) { w.bl(int32(aciValue(256))) }, 0xC0000000},
+		{"ByBlock", func(w *bitWriter) { w.bl(int32(aciValue(0))) }, 0xC1000000},
+		{"RGB", func(w *bitWriter) { w.bl(int32(rgbValue(purple))) }, 0xC28040A0},
+		{"index", func(w *bitWriter) { w.bl(int32(aciValue(7))) }, 0xC3000007},
+	} {
+		w := &bitWriter{ver: R2004}
+		c.write(w)
+		r := &bitReader{b: append(w.bytes(), make([]byte, 8)...)}
+		if v := uint32(r.bl()); v != c.want || r.err != nil {
+			t.Errorf("%s: %X, %v, want %X", c.name, v, r.err, c.want)
+		}
+	}
+	w := &bitWriter{ver: R2004}
+	w.enc(205, &purple)
+	r := &bitReader{b: append(w.bytes(), make([]byte, 8)...)}
+	if i, v := uint16(r.bs()), uint32(r.bl()); i != 0x80CD || v != 0xC28040A0 {
+		t.Errorf("entity colour %X %X, want 80CD C28040A0", i, v)
+	}
+
+	// Whole files: the types that classes have in R2000, and the flags of an
+	// open and a closed polyline with bulges, whose bits no nolinks precedes.
+	d := &drawing.Drawing{Units: drawing.Millimeters}
+	for _, closed := range []bool{false, true} {
+		d.Entities = append(d.Entities, &drawing.Polyline{Closed: closed, Vertices: []drawing.Vertex{{Bulge: 1}, {P: drawing.Point{X: 5}}}})
+	}
+	f, err := readDWG(mustWriteAs(t, d, R2004))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, flags := map[int]int{}, map[int16]int{}
+	for _, at := range f.omap {
+		o, err := f.readObject(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n[o.typ]++
+		if o.typ == 0x4D {
+			flags[o.main.bs()]++
+		}
+	}
+	if n[0x50] != 1 || n[0x52] != 2 || n[500] != 1 || flags[0x110] != 1 || flags[0x310] != 1 {
+		t.Errorf("types %v, polyline flags %v", n, flags)
+	}
+
+	// The header names the dictionaries of materials and of colours, in this
+	// order.
+	o, err := f.obj(f.hv("DICT_NAMED"), typeDictionary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, o.main.bl())
+	o.main.bs()
+	o.main.rc()
+	for i := range names {
+		names[i] = string(o.main.text())
+	}
+	for _, name := range names {
+		h := o.ref(2).h
+		if want, ok := map[string]uint64{"ACAD_MATERIAL": f.hv("DICT_MATERIALS"), "ACAD_COLOR": f.hv("DICT_COLORS")}[name]; ok && h != want {
+			t.Errorf("%s is %X, the header has %X", name, h, want)
+		}
+	}
+
+	// An object map section of 2033 bytes, one more than the spec allows.
+	om := []byte{0x07, 0xF1, 0x81, 0, 0x01}
+	for len(om) < 2033 {
+		om = append(om, 1, 1)
+	}
+	om = append(om, 0, 0, 0, 2, 0, 0)
+	m := map[uint64]int{}
+	rd := &rdFile{b: make([]byte, 1<<16), backed: 1 << 16, lim: readLimits(nil)}
+	if _, err := rd.objectMap(om, m); err != nil || len(m) != 1015 {
+		t.Errorf("object map section of 2033 bytes: %d objects, %v", len(m), err)
+	}
+}

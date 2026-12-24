@@ -56,7 +56,7 @@ func repeated(n int, h uint64) []uint64 {
 // one vertex n times.
 func TestReadRepeatedObjects(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Polyline{Vertices: make([]drawing.Vertex, 3)}}}
-	b := mustWriteAs(t, d, R2004)
+	b := mustVertices(t, d)
 	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +84,8 @@ func TestReadRepeatedObjects(t *testing.T) {
 		"one vertex often":             file(1, 1000, 4<<20, nil),
 		"one polyline often":           file(1000, 1, 4<<20, nil),
 		"both, in a small file":        file(900, 900, 4<<20, nil), // allocated 340 MB
-		"both, with pages of zeros":    file(900, 900, 0, make([]byte, 2<<20)),
-		"both, without pages of zeros": file(900, 900, 0, nil),
+		"both, with pages of one byte": file(900, 900, 0, bytes.Repeat([]byte{1}, 2<<20)),
+		"both, and no more":            file(900, 900, 0, nil),
 	}
 	if !testing.Short() {
 		noise := make([]byte, 4<<20) // so that the file may decompress to more
@@ -134,7 +134,7 @@ func TestReadRepeatedEntries(t *testing.T) {
 				w.handle(hardOwner, h)
 			}
 		})
-		p := craft(t, b, map[uint64][]byte{h: data, f.hv("HANDSEED") + 1<<30: make([]byte, 4<<20)}, n, 0)
+		p := craft(t, b, map[uint64][]byte{h: data, f.hv("HANDSEED") + 1<<30: bytes.Repeat([]byte{1}, 4<<20)}, n, 0)
 		if err := readCost(t, name, p, 6); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

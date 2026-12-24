@@ -114,6 +114,7 @@ filters/feConvolveMatrix/targetX=0
 filters/feConvolveMatrix/targetX=2
 filters/feConvolveMatrix/targetX=3
 filters/feConvolveMatrix/unset-order
+filters/feDiffuseLighting/complex-transform
 filters/feDiffuseLighting/diffuseConstant=-1
 filters/feDiffuseLighting/diffuseConstant=0
 filters/feDiffuseLighting/diffuseConstant=5
@@ -1380,6 +1381,7 @@ text/alignment-baseline/central
 text/alignment-baseline/hanging
 text/alignment-baseline/hanging-and-baseline-shift-eq-20-on-tspan
 text/alignment-baseline/hanging-on-tspan
+text/alignment-baseline/hanging-on-vertical
 text/alignment-baseline/hanging-with-underline
 text/alignment-baseline/ideographic
 text/alignment-baseline/inherit
@@ -1419,6 +1421,7 @@ text/color-font/colrv0
 text/color-font/colrv1
 text/color-font/mixed-text-rtl
 text/direction/rtl
+text/direction/rtl-with-vertical-writing-mode
 text/dominant-baseline/alignment-baseline-and-baseline-shift-on-tspans
 text/dominant-baseline/alignment-baseline=baseline-on-tspan
 text/dominant-baseline/alphabetic
@@ -1534,6 +1537,7 @@ text/kerning/0
 text/kerning/10percent
 text/lengthAdjust/spacingAndGlyphs
 text/lengthAdjust/text-on-path
+text/lengthAdjust/vertical
 text/lengthAdjust/with-underline
 text/letter-spacing/-3
 text/letter-spacing/0
@@ -1737,9 +1741,21 @@ text/word-spacing/large-negative
 text/word-spacing/normal
 text/writing-mode/arabic-with-rl
 text/writing-mode/horizontal-tb
+text/writing-mode/inheritance
 text/writing-mode/invalid-value
 text/writing-mode/lr
 text/writing-mode/lr-tb
+text/writing-mode/mixed-languages-with-tb
+text/writing-mode/mixed-languages-with-tb-and-underline
 text/writing-mode/on-tspan
 text/writing-mode/rl
 text/writing-mode/rl-tb
+text/writing-mode/tb
+text/writing-mode/tb-rl
+text/writing-mode/tb-with-alignment
+text/writing-mode/tb-with-dx-on-second-tspan
+text/writing-mode/tb-with-dx-on-tspan
+text/writing-mode/tb-with-dy-on-second-tspan
+text/writing-mode/tb-with-negative-dy-and-text-anchor
+text/writing-mode/vertical-lr
+text/writing-mode/vertical-rl

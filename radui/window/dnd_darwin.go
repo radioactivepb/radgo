@@ -22,10 +22,15 @@ import (
 // (entered, updated, exited, dropped, a drag ended) are recorded and turned
 // into DropEvents and DragEndEvents by drainStub.
 //
-// A drag's first draggingEntered: is answered "no operation", because the
-// app only says what it accepts once it has seen the DropEnter. AppKit
-// asks again with draggingUpdated: as the pointer moves and periodically
-// while it rests, which picks up AcceptDrop.
+// The app only says what it accepts once it has seen the DropEnter. Until
+// then a drag is answered "copy": told "no operation", AppKit would not
+// drop at all if the button went up before the app's answer (#231).
+// AppKit asks again with draggingUpdated: as the pointer moves and
+// periodically while it rests, which picks up the app's answer, so over a
+// window that takes nothing the pointer shows the copy sign for about a
+// frame. A drop waits until the app has handled the drag's last event
+// (settleDrop); when it does not accept, the drop is a DropLeave, though
+// the source was told of a copy.
 //
 // That works for drags from other applications. While a drag session of
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit
@@ -65,8 +70,8 @@ var dragTypes = []string{
 const utiOurDrag = "win.radon.radgo.drag"
 
 func setDnDDefaults() {
-	darwin.SetReply("draggingEntered:", darwin.Reply{R0: dragOpNone, Record: true, Retain: 1 << 2})
-	darwin.SetReply("draggingUpdated:", darwin.Reply{R0: dragOpNone, Record: true, Retain: 1 << 2})
+	darwin.SetReply("draggingEntered:", darwin.Reply{R0: dragOpCopy, Record: true, Retain: 1 << 2})
+	setDragReply(dragOpCopy)
 	darwin.SetReply("draggingExited:", darwin.Reply{Record: true})
 	darwin.SetReply("prepareForDragOperation:", darwin.Reply{R0: 1})
 	darwin.SetReply("performDragOperation:", darwin.Reply{R0: 1, Record: true, Retain: 1 << 2})
@@ -90,6 +95,10 @@ type dndState struct {
 	accepted string // MIME type the app accepted, "" for none
 	types    map[string]string
 	x, y     float64
+	seq      uint64       // the app has seen the drag's last event when it has handled this many
+	asked    bool         // the app has not dealt with the DropEnter yet
+	pb       darwin.ID    // retained: the pasteboard once the drag was dropped on win
+	pbCount  uint64       // its change count then
 	srcWin   *cocoaWindow // window a drag of ours that AppKit runs started from
 	out      *ownDrag     // that drag
 	session  darwin.ID    // retained: AppKit's session for it
@@ -138,8 +147,11 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				}
 			} else if cw != nil {
 				b.dropOwnDrag()
-				d.win, d.accepted = cw, ""
-				setDragReply(dragOpNone)
+				if d.pb != 0 {
+					b.finishDrop() // the app is slower than the user
+				}
+				d.win, d.accepted, d.asked = cw, "", true
+				setDragReply(dragOpCopy)
 				d.types = map[string]string{}
 				var mimes []string
 				types := sender.Send("draggingPasteboard").Send("types")
@@ -154,22 +166,19 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				}
 				d.x, d.y = cw.dragPos(sender)
 				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes})
+				d.seq = b.app.pushed
 			}
 			sender.Release()
 		case darwin.Sel("draggingUpdated:"):
 			sender := c.Arg(2)
-			if cw != nil && cw == d.win {
-				if x, y := cw.dragPos(sender); x != d.x || y != d.y {
-					d.x, d.y = x, y
-					b.app.push(DropEvent{Window: cw.w, Kind: DropMove, X: x, Y: y})
-				}
+			if cw != nil && cw == d.win && d.pb == 0 {
+				b.moveDrop(sender)
 			}
 			sender.Release()
 		case darwin.Sel("draggingExited:"):
-			if cw != nil && cw == d.win {
+			if cw != nil && cw == d.win && d.pb == 0 {
 				b.app.push(DropEvent{Window: cw.w, Kind: DropLeave, X: d.x, Y: d.y})
-				d.win = nil
-				setDragReply(dragOpNone)
+				b.forgetDrop()
 			}
 			if cw == d.backOver {
 				d.backOver = nil
@@ -179,19 +188,10 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			if cw != nil && d.out != nil {
 				x, y := cw.dragPos(sender)
 				b.droppedBack(cw, cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation")), x, y)
-			} else if cw != nil && cw == d.win {
-				d.x, d.y = cw.dragPos(sender)
-				data, ok := readDrop(sender.Send("draggingPasteboard"), d.accepted, d.types[d.accepted])
-				if d.accepted != "" && ok {
-					b.app.push(DropEvent{Window: cw.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: d.accepted, Data: data})
-				} else {
-					b.app.push(DropEvent{Window: cw.w, Kind: DropLeave, X: d.x, Y: d.y})
-				}
-				if cocoaDebug {
-					println("radui dnd: drop", d.accepted, d.types[d.accepted], ok, len(data))
-				}
-				d.win = nil
-				setDragReply(dragOpNone)
+			} else if cw != nil && cw == d.win && d.pb == 0 {
+				b.moveDrop(sender)
+				d.pb = sender.Send("draggingPasteboard").Retain()
+				d.pbCount = d.pb.SendUint("changeCount")
 			}
 			sender.Release()
 		case darwin.Sel("draggingSession:endedAtPoint:operation:"):
@@ -277,9 +277,74 @@ func setSourceMask(copyOnly bool) {
 	darwin.SetReply("draggingSession:sourceOperationMaskForDraggingContext:", darwin.Reply{R0: mask})
 }
 
+// setDragReply sets what AppKit is told while a drag moves over a window of
+// ours. The reply holds for all of them, so it is "copy" again when the
+// drag is gone: the next one may be dropped before the app hears of it.
 func setDragReply(op uintptr) {
-	darwin.SetReply("draggingEntered:", darwin.Reply{R0: op, Record: true, Retain: 1 << 2})
 	darwin.SetReply("draggingUpdated:", darwin.Reply{R0: op, Record: true, Retain: 1 << 2})
+}
+
+// moveDrop tells the app of a new place of the drag from another
+// application.
+func (b *cocoaBackend) moveDrop(sender darwin.ID) {
+	d := &b.dnd
+	if x, y := d.win.dragPos(sender); x != d.x || y != d.y {
+		d.x, d.y = x, y
+		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: x, Y: y})
+		d.seq = b.app.pushed
+	}
+}
+
+// settleDrop goes by the app's answer to a drag from another application
+// once the app has handled the drag's events: AppKit is told when the
+// window takes nothing, and a drop is finished. It reports whether it
+// queued events.
+func (b *cocoaBackend) settleDrop() bool {
+	d := &b.dnd
+	if d.win == nil || b.app.handled < d.seq {
+		return false
+	}
+	if d.asked {
+		d.asked = false
+		if d.accepted == "" { // it need not have called AcceptDrop
+			setDragReply(dragOpNone)
+		}
+	}
+	if d.pb == 0 {
+		return false
+	}
+	b.finishDrop()
+	return true
+}
+
+// finishDrop gives the app the drop of a drag from another application, or
+// a DropLeave if it has not accepted it.
+func (b *cocoaBackend) finishDrop() {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	d := &b.dnd
+	ev := DropEvent{Window: d.win.w, Kind: DropLeave, X: d.x, Y: d.y}
+	if d.accepted != "" && d.pb.SendUint("changeCount") == d.pbCount { // else it holds another drag by now
+		if data, ok := readDrop(d.pb, d.accepted, d.types[d.accepted]); ok {
+			ev.Kind, ev.Mime, ev.Data = DropDrop, d.accepted, data
+		}
+	}
+	if cocoaDebug {
+		println("radui dnd: drop", d.accepted, d.types[d.accepted], ev.Kind == DropDrop, len(ev.Data))
+	}
+	b.forgetDrop()
+	b.app.push(ev)
+}
+
+// forgetDrop ends the drag from another application for its window.
+func (b *cocoaBackend) forgetDrop() {
+	d := &b.dnd
+	if d.pb != 0 {
+		d.pb.Release()
+		d.pb = 0
+	}
+	d.win, d.asked = nil, false
+	setDragReply(dragOpCopy)
 }
 
 func (b *cocoaBackend) windowForView(v darwin.ID) *cocoaWindow {
@@ -569,7 +634,7 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	d.unwatch = b.watchRelease()
 	// If the button is released before that, the drop is taken and
 	// droppedBack asks the app afterwards whether it accepts it.
-	setDragReply(dragOpCopy)
+	b.forgetDrop()
 	return true
 }
 
@@ -586,7 +651,6 @@ func (b *cocoaBackend) endSession() (*ownDrag, *cocoaWindow) {
 	d.lastSeq = d.session.Send("draggingSequenceNumber")
 	d.session.Release()
 	d.srcWin, d.out, d.session, d.back, d.backOver = nil, nil, 0, false, nil
-	setDragReply(dragOpNone)
 	b.disarmEscape()
 	return o, src
 }

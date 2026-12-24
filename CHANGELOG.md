@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 ### RadUI
+- window (macOS, #231): a drop from another application that is let go right after it came over the window arrives. About one in forty was lost, because the app had not yet said that it takes the drag. Over a window that takes nothing the pointer now shows the copy sign for about a frame, and an application whose drag is dropped in that moment is told it was copied. The app also gets a `DropMove` for the place of the drop, so what it accepts there counts.
 
 ## 0.4.1 (2026-12-23)
 

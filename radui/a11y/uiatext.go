@@ -51,10 +51,15 @@ func bindTextMethods(set func(ifaceIndex, string, func(*comObject, *callArgs) ui
 	set(uiText, "RangeFromPoint", textRangeFromPoint)
 	set(uiText, "get_DocumentRange", textDocumentRange)
 	set(uiText, "get_SupportedTextSelection", func(o *comObject, a *callArgs) uintptr {
-		if _, hr := pattern(o, uiText, false); hr != sOK {
+		c, hr := pattern(o, uiText, false)
+		if hr != sOK {
 			return uintptr(hr)
 		}
-		writeI4(a, 0, supportedTextSelectionSingle)
+		v := int32(supportedTextSelectionSingle)
+		if !accepts(c.n, SetSelection) {
+			v = supportedTextSelectionNone
+		}
+		writeI4(a, 0, v)
 		return uintptr(sOK)
 	})
 

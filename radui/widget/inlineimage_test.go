@@ -102,7 +102,7 @@ func TestRichTextInlineImage(t *testing.T) {
 	// picture is an image node, the linked one with no text a link
 	// named by its address.
 	tr := r.AccessTree("rt")
-	if find(tr, a11y.RoleLabel, "A a red square in text, and  a linked one.") == nil {
+	if find(tr, a11y.RoleLabel, "A a red square in text, and https://example.com a linked one.") == nil {
 		t.Errorf("no label with the alternative text:\n%s", dump(tr))
 	}
 	if find(tr, a11y.RoleImage, "a red square") == nil {

@@ -402,6 +402,7 @@ func (s *Screen) reset() {
 	s.buf = s.primary
 	s.clearImages(true)
 	s.gfx.file = nil
+	s.gfx.pending, s.gfx.pendingBuf = nil, nil
 	s.resetTabs()
 	s.lastRune = 0
 	s.gb, s.lastCell = 0, 0

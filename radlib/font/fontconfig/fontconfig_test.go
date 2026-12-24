@@ -429,6 +429,15 @@ var orderCases = []struct{ rules, in, want string }{
 	// An alias's family test ignores blanks; a <match>'s does not.
 	{`<alias><family>De Vu</family><prefer><family>X</family></prefer></alias>`, "A,devu", "A,X,devu"},
 	{match(placeTest("any", "eq", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,devu"},
+	// ignore-blanks counts for eq and not_eq, not for contains.
+	{match(blanksTest("eq", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,X,devu"},
+	{match(blanksTest("contains", "De Vu") + placeEdit("prepend", "X")), "A,devu", "A,devu"},
+	{match(blanksTest("contains", "devu") + placeEdit("prepend", "X")), "A,De Vu Sans", "A,De Vu Sans"},
+	{match(blanksTest("contains", "de vu") + placeEdit("prepend", "X")), "A,De Vu Sans", "A,X,De Vu Sans"},
+}
+
+func blanksTest(compare, family string) string {
+	return `<test name="family" ignore-blanks="true" compare="` + compare + `"><string>` + family + `</string></test>`
 }
 
 const eqB = `<test name="family"><string>B</string></test>`

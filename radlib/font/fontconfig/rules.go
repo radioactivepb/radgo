@@ -308,8 +308,12 @@ func parseEdit(n *node, obj, modeName, binding string) (edit, bool) {
 		if !ok || val.k != k {
 			return edit{}, false
 		}
-		val.strong = binding == "strong"
-		e.vals = append(e.vals, val)
+		// A property holds no more, so the rest could only cost time: every
+		// run of the edit copies them.
+		if len(e.vals) < maxValues {
+			val.strong = binding == "strong"
+			e.vals = append(e.vals, val)
+		}
 	}
 	if e.same {
 		e.strong = slices.Clone(e.vals)
@@ -377,8 +381,9 @@ func (p pattern) clone() pattern {
 }
 
 // compare evaluates "a op b" as FcConfigCompareValue does for the value
-// types modelled: strings ignoring case (and blanks if asked), contains
-// as a substring for strings and as eq for numbers and booleans.
+// types modelled: strings ignoring case (and blanks if asked, but only for
+// eq and not_eq), contains as a substring for strings and as eq for
+// numbers and booleans.
 func compare(a value, o op, b value, blanks bool) bool {
 	if a.k != b.k {
 		return o == opNotEq || o == opNotContains
@@ -388,12 +393,9 @@ func compare(a value, o op, b value, blanks bool) bool {
 		x, y := a.s, b.s
 		equal := strings.EqualFold
 		if blanks {
-			// Every alias compares so: equality must not allocate.
-			if o == opEq || o == opNotEq {
-				equal = equalNoBlanks
-			} else {
-				x, y = strings.ReplaceAll(x, " ", ""), strings.ReplaceAll(y, " ", "")
-			}
+			// Only equality ignores them: fontconfig 2.15's contains does
+			// not. Every alias compares so, so it must not allocate.
+			equal = equalNoBlanks
 		}
 		switch o {
 		case opEq:

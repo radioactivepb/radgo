@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/objc"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
 // ticket is a [device.Ticket]. The card raises the device's event to the
@@ -83,8 +84,11 @@ func (t *ticket) failed() error {
 	return t.err
 }
 
-// scheduled waits until the card's driver has taken the frame over. From
-// then on others who use an IOSurface that it draws on wait for it.
+// Scheduled waits until the driver has taken over the frame that t stands
+// for. From then on the screen waits for it before it shows an IOSurface
+// that the frame draws on.
+func (d *Device) Scheduled(t device.Ticket) { t.(*ticket).scheduled() }
+
 func (t *ticket) scheduled() {
 	t.mu.Lock()
 	defer t.mu.Unlock()

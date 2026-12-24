@@ -12,6 +12,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/mainloop"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -79,6 +80,9 @@ type cocoaBackend struct {
 	pen          macPen         // pen and trackpad pinch (cocoatouch_darwin.go)
 	delegate     appDelegate    // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
 	loop         *mainloop.Loop // work for this thread from other goroutines (widget/print)
+
+	renderers  renderDisplays[render.Display]
+	renderWake chan struct{} // a Renderer may be ready (cocoarender_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -87,7 +91,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	b := &cocoaBackend{app: a}
+	b := &cocoaBackend{app: a, renderWake: make(chan struct{}, 1)}
 	b.nsapp = darwin.Class("NSApplication").Send("sharedApplication")
 	if b.nsapp == 0 {
 		return nil, errors.New("window: no NSApplication")
@@ -134,6 +138,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 func (b *cocoaBackend) close() {
 	b.loop.Close()
 	b.commitSize()
+	b.renderers.close()
 	b.secure.set(false)
 	b.closePointerLock()
 	b.closeAppDelegate()
@@ -243,9 +248,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		b.drain(date)
 		b.shareAtRest()
 		b.loop.Run()
-		held := b.sizing.win != nil && b.sizing.win.frameWait
+		held := b.sizing.win != nil && b.sizing.win.waitsForFrame()
 		b.pollState()
-		if held && b.sizing.win != nil && !b.sizing.win.frameWait {
+		if held && b.sizing.win != nil && !b.sizing.win.waitsForFrame() {
 			// The drags that eventMask held back. An app that paints
 			// all the time would wait for its next frame again before
 			// they had a turn.
@@ -284,6 +289,7 @@ func (b *cocoaBackend) pollState() {
 			cw.frameWait = false
 			cw.w.frameReady = true
 		}
+		cw.pollRender()
 		if cw.win.SendBool("isKeyWindow") {
 			key = cw
 		}
@@ -851,6 +857,7 @@ type cocoaWindow struct {
 	frameWait bool
 	nextFrame time.Time
 	interval  time.Duration
+	gpu       cocoaRender // cocoarender_darwin.go
 
 	cursor    Cursor
 	inContent bool
@@ -1243,6 +1250,7 @@ func (b *cocoaBackend) showCursor(show bool) {
 }
 
 func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
+	stopRender(cw)
 	if cw.cur != nil {
 		return cw.curView, nil
 	}
@@ -1342,40 +1350,42 @@ func (cw *cocoaWindow) framebufferAge() int {
 	return cw.age
 }
 
-// present shows the current surface. The layer always composites its
-// whole contents, so damage changes nothing here.
+// present shows the current surface.
 func (cw *cocoaWindow) present(damage []gfx.Rect) error {
+	cw.gpu.wanted, cw.gpu.asked = cw.gpu.asked, false
+	if cw.gpu.canvas != nil {
+		cw.presentRender(damage)
+		return nil
+	}
 	if _, err := cw.framebuffer(); err != nil {
 		return err
 	}
 	s := cw.cur
 	s.Unlock()
 	cw.cur, cw.curView = nil, nil
-	tx := darwin.Class("CATransaction")
-	tx.Send("begin")
-	tx.Send("setDisableActions:", true) // no cross-fade between frames
-	cw.layer.Send("setContentsScale:", cw.w.scale)
-	cw.layer.Send("setContents:", darwin.ID(s.Ref))
-	if s == cw.shown && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
-		cw.layer.Send("setContentsChanged")
-	}
-	tx.Send("commit")
-	cw.shown = s
+	cw.showContents(s.Ref, s == cw.shown)
+	cw.shown, cw.gpu.fresh = s, false
 	if cw.frames == nil {
 		cw.frames = map[*darwin.Surface]uint64{}
 	}
 	cw.presents++
 	cw.frames[s] = cw.presents
-	if !cw.frameWait {
-		cw.frameWait = true
-		now := time.Now()
-		next := cw.nextFrame.Add(cw.interval)
-		if cw.b.sizing.win != cw || !next.After(now) {
-			next = now.Add(cw.interval)
-		} // else the time to paint does not slow a resize down
-		cw.nextFrame = next
-	}
+	cw.pace()
 	return nil
+}
+
+// pace has the next frame wait for its time.
+func (cw *cocoaWindow) pace() {
+	if cw.frameWait {
+		return
+	}
+	cw.frameWait = true
+	now := time.Now()
+	next := cw.nextFrame.Add(cw.interval)
+	if cw.b.sizing.win != cw || !next.After(now) {
+		next = now.Add(cw.interval)
+	} // else the time to paint does not slow a resize down
+	cw.nextFrame = next
 }
 
 func (cw *cocoaWindow) setTitle(t string) {
@@ -1442,6 +1452,7 @@ func (cw *cocoaWindow) close() {
 		b.dnd.backOver = nil
 	}
 	b.ownDragClosed(cw)
+	stopRender(cw)
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {
 		cw.closeBtn.Send("setTarget:", darwin.ID(0))
@@ -1469,9 +1480,18 @@ func (cw *cocoaWindow) close() {
 			break
 		}
 	}
+	if cw.w.renderer != nil {
+		left := make([]*Window, 0, len(b.windows))
+		for _, x := range b.windows {
+			left = append(left, x.w)
+		}
+		b.renderers.drop(cw.w.renderer, left)
+	}
 }
 
-func (cw *cocoaWindow) pending() bool { return cw.frameWait }
+func (cw *cocoaWindow) pending() bool {
+	return cw.frameWait || cw.gpu.wanted && cw.gpu.canvas == nil && cw.startRender() && !renderReady(cw)
+}
 
 // --- clipboard ---
 

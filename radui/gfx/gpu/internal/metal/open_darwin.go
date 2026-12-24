@@ -124,7 +124,7 @@ func (d *Device) open(o Options) error {
 	}
 	d.dummy = t
 	if d.nothing, _ = d.newBuffer(256); d.nothing == 0 {
-		return errMemory
+		return ErrMemory
 	}
 	return nil
 }
@@ -162,9 +162,9 @@ func (d *Device) fail(err error) error {
 	return d.err
 }
 
-// errMemory is the error for memory that is used up, after which the device
+// ErrMemory is the error for memory that is used up, after which the device
 // goes on.
-var errMemory = errors.New("metal: out of memory")
+var ErrMemory = errors.New("metal: out of memory")
 
 // Lose makes the device lost, as when the card fails. It is for tests.
 func (d *Device) Lose(err error) { d.fail(err) }

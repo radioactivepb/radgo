@@ -4,9 +4,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -441,6 +441,28 @@ func (c *CodeEditor) openFolds(ln int) {
 	c.Invalidate()
 }
 
+// openFoldsAt is openFolds for many lines, given in order.
+func (c *CodeEditor) openFoldsAt(lines []int) {
+	if c.nClosed == 0 {
+		return
+	}
+	opened := false
+	for i := range c.folds {
+		if !c.folds[i].closed {
+			continue
+		}
+		if a, b, ok := c.foldLines(i); ok {
+			if k := sort.SearchInts(lines, a+1); k < len(lines) && lines[k] <= b {
+				c.folds[i].closed, opened = false, true
+			}
+		}
+	}
+	if opened {
+		c.recountFolds()
+		c.Invalidate()
+	}
+}
+
 // showCaret opens the folds that hide the caret.
 func (c *CodeEditor) showCaret() {
 	if c.nClosed > 0 {
@@ -657,29 +679,215 @@ func (c *CodeEditor) docOff(at int) int {
 
 // accSetText makes the text s as an assistive technology asks. It was
 // given the text without the folded lines, so only what s changes of
-// that is replaced, and the lines it did not see stay.
-func (c *CodeEditor) accSetText(s string) {
+// that is replaced, as one undo step, and the lines it did not see stay:
+// those of a fold go only when s has its "…" no more. It reports false,
+// changing nothing, when it cannot tell where the folded lines belong.
+func (c *CodeEditor) accSetText(s string) bool {
 	c.accBuild()
 	old := c.accText
 	if len(c.accCut) == 0 {
 		c.replace(0, c.buf.Len(), s)
+		return true
+	}
+	// A value with bare "\n" for a CRLF file, or with "\r\n" for an LF
+	// one, takes the file's line breaks: the folded lines keep theirs.
+	if !strings.Contains(s, "\r") || !strings.Contains(old, "\r") {
+		s = c.lineBreaks(s)
+	}
+	edits, ok := codeAccEdits(old, s, c.accCut, nil)
+	if !ok {
+		return false
+	}
+	for i := range edits {
+		a := c.docOff(edits[i].Off)
+		edits[i].Off, edits[i].Len = a, c.docOff(edits[i].Off+edits[i].Len)-a
+	}
+	c.replaceEach(edits)
+	return true
+}
+
+// replaceEach makes edits, which are in the order of the text and do not
+// overlap, as one undo step and one change, and leaves a bare caret
+// after the last.
+func (c *CodeEditor) replaceEach(edits []buffer.Edit) {
+	if len(edits) == 0 || c.readOnly {
 		return
 	}
-	p := 0
-	for p < len(old) && p < len(s) && old[p] == s[p] {
-		p++
+	c.buf.Seal()
+	defer c.buf.Seal()
+	if e := edits[0]; len(edits) == 1 {
+		c.replace(e.Off, e.Off+e.Len, string(e.Text))
+		return
 	}
-	for p > 0 && (p < len(old) && !utf8.RuneStart(old[p]) || p < len(s) && !utf8.RuneStart(s[p])) {
-		p--
+	c.EndSnippet()
+	end := 0
+	lines := make([]int, 0, 2*len(edits)) // those the edits start and end on
+	for i, e := range edits {
+		lines = append(lines, c.buf.LineOf(e.Off), c.buf.LineOf(e.Off+e.Len))
+		if i == len(edits)-1 {
+			end += e.Off + len(e.Text)
+		} else {
+			end += len(e.Text) - e.Len
+		}
 	}
-	q := 0
-	for q < len(old)-p && q < len(s)-p && old[len(old)-1-q] == s[len(s)-1-q] {
-		q++
+	c.openFoldsAt(lines)
+	if err := c.buf.Apply(edits); err != nil {
+		return
 	}
-	for q > 0 && !utf8.RuneStart(old[len(old)-q]) {
-		q--
+	c.caret.Set(end)
+	c.anchor.Set(end)
+	c.edited()
+}
+
+// codeAccEdits returns the edits, with offsets of old, that make old into
+// s. old is the text assistive technology was given, which has "…" for
+// hidden lines at cuts. An edit takes such a "…" out, and so the lines
+// with it, only if s has fewer "…" than old. ok is false when that cannot
+// be kept to. opt is for tests.
+func codeAccEdits(old, s string, cuts []codeHidden, opt *diff.Options) (edits []buffer.Edit, ok bool) {
+	removable := strings.Count(old, codeEllipsis) - strings.Count(s, codeEllipsis)
+	var o diff.Options
+	if opt != nil {
+		o = *opt
 	}
-	c.replace(c.docOff(p), c.docOff(len(old)-q), s[p:len(s)-q])
+	edits, removed, ok := codeAccByLines(old, s, cuts, o)
+	if ok && removed <= max(0, removable) {
+		return edits, true
+	}
+	// The diff failed (the text is too large for it), or lost track of a
+	// "…" that s still has, as when lines are moved. With as many of them
+	// as before, they are taken to be the same ones in order.
+	if removable != 0 {
+		return nil, false
+	}
+	was, now := codeEllipses(old), codeEllipses(s)
+	kept := make([][2]int, len(cuts))
+	for i, h := range cuts {
+		k, _ := slices.BinarySearch(was, h.at)
+		kept[i] = [2]int{h.at, now[k]}
+	}
+	return codeAccBetween(nil, old, s, [2]int{0, len(old)}, [2]int{0, len(s)}, kept), true
+}
+
+// codeEllipses returns where the "…" of s are.
+func codeEllipses(s string) []int {
+	var at []int
+	for i := 0; ; i += len(codeEllipsis) {
+		k := strings.Index(s[i:], codeEllipsis)
+		if k < 0 {
+			return at
+		}
+		i += k
+		at = append(at, i)
+	}
+}
+
+// codeAccByLines is codeAccEdits by a comparison of the lines, and of the
+// words where lines differ. removed is the number of cuts whose "…" the
+// edits take out. ok is false when a comparison is too large.
+func codeAccByLines(old, s string, cuts []codeHidden, o diff.Options) (edits []buffer.Edit, removed int, ok bool) {
+	lines := o
+	lines.StripCR = true // a line keeps its break if that is all that differs
+	sc, err := diff.Text([]byte(old), []byte(s), diff.Lines, &lines)
+	if err != nil {
+		return nil, 0, false
+	}
+	next := 0 // the next cut
+	for i := 0; i < len(sc.Edits); {
+		e := sc.Edits[i]
+		i++
+		if e.Op == diff.Equal {
+			for next < len(cuts) && cuts[next].at < e.AEnd {
+				next++
+			}
+			continue
+		}
+		// A run of lines that differ.
+		was, now := [2]int{e.AStart, e.AEnd}, [2]int{e.BStart, e.BEnd}
+		for ; i < len(sc.Edits) && sc.Edits[i].Op != diff.Equal; i++ {
+			was[1], now[1] = sc.Edits[i].AEnd, sc.Edits[i].BEnd
+		}
+		first := next
+		for next < len(cuts) && cuts[next].at < was[1] {
+			next++
+		}
+		kept, ok := codeAccKept(old, s, was, now, cuts[first:next], o)
+		if !ok {
+			return nil, 0, false
+		}
+		removed += next - first - len(kept)
+		edits = codeAccBetween(edits, old, s, was, now, kept)
+	}
+	return edits, removed, true
+}
+
+// codeAccKept returns, for the cuts in the lines was of old whose "…" is
+// still in the lines now of s, where it is in both.
+func codeAccKept(old, s string, was, now [2]int, cuts []codeHidden, o diff.Options) (kept [][2]int, ok bool) {
+	if len(cuts) == 0 {
+		return nil, true
+	}
+	have, want := old[was[0]:was[1]], s[now[0]:now[1]]
+	a, b := codeEllipses(have), codeEllipses(want)
+	to := map[int]int{} // from a "…" of have to the one of want it stays as
+	switch {
+	case len(a) == len(b):
+		for i := range a {
+			to[a[i]] = b[i]
+		}
+	case len(b) > 0:
+		sc, err := diff.Text([]byte(have), []byte(want), diff.Words, &o)
+		if err != nil {
+			return nil, false
+		}
+		k := 0
+		for _, e := range sc.Edits {
+			if e.Op != diff.Equal {
+				continue
+			}
+			for k < len(a) && a[k] < e.AStart {
+				k++
+			}
+			for ; k < len(a) && a[k] < e.AEnd; k++ {
+				to[a[k]] = a[k] - e.AStart + e.BStart
+			}
+		}
+	}
+	for _, h := range cuts {
+		at := h.at - was[0]
+		x, ok := to[at]
+		// Of "…" that touch, one taken out is as good as another: it is
+		// the user's, not the one that stands for lines.
+		for p := at - len(codeEllipsis); !ok && p >= 0 && strings.HasPrefix(have[p:], codeEllipsis); p -= len(codeEllipsis) {
+			if x, ok = to[p]; ok {
+				delete(to, p)
+			}
+		}
+		if ok {
+			kept = append(kept, [2]int{h.at, now[0] + x})
+		}
+	}
+	return kept, true
+}
+
+// codeAccBetween appends the edits that make the bytes was of old into
+// the bytes now of s, leaving alone the "…" that kept pairs: of each,
+// where it is in old and in s.
+func codeAccBetween(edits []buffer.Edit, old, s string, was, now [2]int, kept [][2]int) []buffer.Edit {
+	a, b := was[0], now[0]
+	add := func(a1, b1 int) {
+		have, want := old[a:a1], s[b:b1]
+		if have != want {
+			p, q := codeCommon(have, want)
+			edits = append(edits, buffer.Edit{Off: a + p, Len: len(have) - p - q, Text: []byte(want[p : len(want)-q])})
+		}
+	}
+	for _, k := range kept {
+		add(k[0], k[1])
+		a, b = k[0]+len(codeEllipsis), k[1]+len(codeEllipsis)
+	}
+	add(was[1], now[1])
+	return edits
 }
 
 // trackPointer keeps the pointer's shape right: a hand over a chevron, a

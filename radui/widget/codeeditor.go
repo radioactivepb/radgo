@@ -98,7 +98,8 @@ type LazyStyler interface {
 // (SetFoldRanges): the gutter then has a column of chevrons, and a
 // closed fold shows "…" after its first line. The caret is never hidden;
 // going into a fold opens it. Assistive technology is given the text
-// without the folded lines, with "…" where they are.
+// without the folded lines, with "…" where they are; a whole value it
+// sets back keeps the lines of every "…" it still has.
 //
 // Inlay hints (SetInlayHints) show types and parameter names inside
 // lines; they are not part of the text. Code lenses (SetCodeLenses) are
@@ -2455,7 +2456,9 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 	}
 	switch r.Kind {
 	case a11y.SetText:
-		c.accSetText(r.Str)
+		if !c.accSetText(r.Str) {
+			return false
+		}
 	case a11y.InsertText:
 		p := clampB(r.Start)
 		c.replace(p, p, r.Str)

@@ -12174,6 +12174,11 @@ type KeyEvent struct {
     Pressed bool
     Repeat  bool
     Mods    window.Mods
+    // Layout is what the key means on the active layout beyond Key, as in
+    // window.KeyEvent.
+    //
+    // Experimental: new in 0.6.
+    Layout window.KeyLayout
 }
 ```
 

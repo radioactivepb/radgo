@@ -2561,7 +2561,7 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.KeyEvent:
 		r.mods = e.Mods
-		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
 	case window.DropEvent:

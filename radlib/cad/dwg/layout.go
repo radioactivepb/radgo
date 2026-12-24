@@ -262,7 +262,7 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 		m.bs()
 		m.bs()
 	}
-	r.Name = decodeString(m.text())
+	r.Name = m.tv()
 	tab = m.bl()
 	m.bs()
 	m.bd3r()
@@ -280,6 +280,9 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	if r2004 {
 		viewports = int(m.bl())
 		o.ref(5) // plot view
+	}
+	if f.ver >= r2007 {
+		o.ref(4) // visual style
 	}
 	rec := o.ref(4).h
 	o.ref(4)
@@ -354,6 +357,9 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 		m.rd() // snap base, snap and grid spacing
 	}
 	m.bs()
+	if f.ver >= r2007 {
+		m.bs() // major grid lines
+	}
 	frozen := int(m.bl())
 	v.Flags = int(m.bl())
 	m.text()
@@ -371,6 +377,14 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 		pointer = softPointer // §20.4.38 p. 134
 	} else {
 		rest = 4 // VP ENT HDR too
+	}
+	if f.ver >= r2007 {
+		m.bit()      // default lights
+		m.rc()       // their type
+		m.bd()       // brightness
+		m.bd()       // contrast
+		m.cmc(f.ver) // ambient light
+		rest = 7     // background, visual style, shade plot and sun too
 	}
 	if frozen < 0 || frozen > o.hs.left()/8 {
 		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)

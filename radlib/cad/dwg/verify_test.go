@@ -37,7 +37,7 @@ func (f *rdFile) verifyAll() error {
 
 func (f *rdFile) verifyObject(o *rdObj) error {
 	m := o.main
-	r2004 := f.ver >= R2004
+	r2004, wide := f.ver >= R2004, f.ver >= r2007
 	ctrl := func(extra int) {
 		n := int(m.bl())
 		if n < 0 || n > m.left()+o.hs.left() {
@@ -59,10 +59,25 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 	entry := func() {
 		m.text()
 		m.bit()
-		m.bs()
+		if !wide {
+			m.bs()
+		}
 		m.bit()
 	}
-	switch o.typ {
+	typ := o.typ
+	if f.exact && typ >= 500 { // a class of another file
+		switch f.classes[typ].dxf {
+		case "ACDBDICTIONARYWDFLT":
+			typ = 500 + classDictWdflt
+		case "ACDBPLACEHOLDER":
+			typ = 500 + classPlaceholder
+		case "LAYOUT":
+			typ = 500 + classLayout
+		default:
+			return nil
+		}
+	}
+	switch typ {
 	case typeBlockControl, typeLtypeControl:
 		ctrl(2)
 	case typeLayerControl, typeStyleControl, typeViewControl, typeUCSControl,
@@ -70,7 +85,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		ctrl(0)
 	case typeDimstyleCtl:
 		ctrl(0)
-		if x := m.rc(); x != 0 {
+		x := m.rc()
+		if f.exact && wide { // a count of handles more
+			for ; x > 0; x-- {
+				o.ref(5)
+			}
+		}
+		if x != 0 {
 			return fmt.Errorf("DIMSTYLE control byte %d", x)
 		}
 	case typeLayer, typeStyle, typeLtype:
@@ -86,10 +107,17 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.bd3r()
 		m.text()
+		inserts := 0
 		for m.rc() != 0 && m.err == nil {
+			inserts++
 		}
 		m.text()
-		m.bl()
+		m.skip(int(m.bl()))
+		if wide {
+			m.bs()
+			m.bit()
+			m.rc()
+		}
 		o.ref(5)
 		blk := o.ref(3).h
 		if r2004 {
@@ -103,6 +131,9 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			o.ref(4)
 		}
 		end := o.ref(3).h
+		for i := 0; i < inserts; i++ {
+			o.ref(4)
+		}
 		o.ref(5)
 		for _, h := range []uint64{blk, end} {
 			if b, ok := f.objs[h]; !ok || (b.typ != typeBlock && b.typ != typeEndblk) {
@@ -138,6 +169,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.bits(4)
 		m.rc()
+		if wide { // lights
+			m.bit()
+			m.rc()
+			m.bd()
+			m.bd()
+			m.cmc(f.ver)
+		}
 		for i := 0; i < 4; i++ {
 			m.rd()
 		}
@@ -162,6 +200,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd3r()
 		m.bd()
 		m.bs()
+		if wide {
+			m.bs() // grid flags
+			m.bs()
+			for i := 0; i < 3; i++ {
+				o.ref([]int{4, 5, 3}[i]) // background, visual style, sun
+			}
+		}
 		for i := 0; i < 3; i++ {
 			o.ref(5)
 		}
@@ -176,10 +221,19 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		for i := 0; i < 9; i++ {
 			m.bd()
 		}
+		if wide {
+			m.bd()
+			m.bd()
+			m.bs()
+			m.cmc(f.ver)
+		}
 		for i := 0; i < 6; i++ {
 			m.bit()
 		}
 		for i := 0; i < 3; i++ {
+			m.bs()
+		}
+		if wide {
 			m.bs()
 		}
 		for i := 0; i < 9; i++ {
@@ -203,14 +257,29 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.bit()
 		m.bs()
+		if wide {
+			m.bit()
+		}
+		if f.ver >= r2010 {
+			m.bit()
+			m.bd()
+			m.text()
+			m.bd()
+			m.text()
+		}
 		m.bs()
 		m.bs()
 		m.bit()
 		for i := 0; i < 6; i++ {
 			o.ref(5)
 		}
+		if wide {
+			for i := 0; i < 3; i++ {
+				o.ref(5)
+			}
+		}
 	case typeDictionary, 500 + classDictWdflt:
-		if o.typ != typeDictionary && f.classes[o.typ].dxf != "ACDBDICTIONARYWDFLT" {
+		if typ != typeDictionary && f.classes[o.typ].dxf != "ACDBDICTIONARYWDFLT" {
 			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 		n := int(m.bl())
@@ -243,7 +312,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		for i := 0; i < n; i++ {
 			m.bd()
 			m.cmc(f.ver)
-			m.bs()
+			if f.ver >= r2018 {
+				o.ref(5)
+			} else {
+				m.bs()
+			}
 		}
 	case typeLayout, 500 + classLayout:
 		if !f.isLayout(o.typ) {
@@ -298,6 +371,9 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			viewports = int(m.bl())
 			o.ref(5) // plot view
 		}
+		if wide {
+			o.ref(4) // visual style
+		}
 		br := o.ref(4)
 		if b, ok := f.objs[br.h]; !ok || b.typ != typeBlockHeader {
 			return fmt.Errorf("layout block record %X", br.h)
@@ -313,6 +389,9 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 	default:
 		if o.entity {
 			return nil // model space entities are decoded by toDrawing
+		}
+		if f.exact {
+			return nil
 		}
 		return fmt.Errorf("unexpected object type")
 	}

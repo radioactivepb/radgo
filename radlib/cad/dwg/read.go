@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -329,10 +330,10 @@ func limit(v, def int) int {
 // checkVersion checks the version ID (§3.2.1 p. 19).
 func checkVersion(b []byte) error {
 	switch v := string(b[:6]); {
-	case v == string(R2000), v == string(R2004):
+	case v == string(R2000), v == string(R2004), v == string(r2010), v == string(r2013), v == string(r2018):
 		return nil
 	case strings.HasPrefix(v, "AC1") && len(strings.Trim(v[3:], "0123456789")) == 0:
-		return fmt.Errorf("%w: version %s (only %s and %s are read)", ErrUnsupported, v, R2000, R2004)
+		return fmt.Errorf("%w: version %s (%s, %s, %s, %s and %s are read)", ErrUnsupported, v, R2000, R2004, r2010, r2013, r2018)
 	}
 	return fmt.Errorf("%w: not a DWG file", ErrFormat)
 }
@@ -346,7 +347,7 @@ type rdObj struct {
 	main   *bitReader // positioned after the common data
 	hs     *bitReader // handle stream, positioned after the common handles
 	noXdic bool       // no extension dictionary handle is stored
-	end    int        // bit position where the handle stream starts
+	end    int        // bit position where the data ends: up to R2004 the handle stream starts there
 	size   int        // bytes after the MS size, before the CRC
 	// Values Read does not use, kept for the strict test reader.
 	reactors int
@@ -362,6 +363,7 @@ type rdObj struct {
 	next    uint64
 	nolinks bool
 	color   color
+	book    uint64 // the colour object, if any
 	ltflags int
 	ltype   uint64
 	layer   uint64
@@ -396,20 +398,26 @@ type rdFile struct {
 	b        []byte           // what object offsets count in: the file, or the objects section of R2004
 	con      *containerReader // R2004 only
 	lim      ReadOptions
-	strict   bool // the test reader: check every value Write fixes
-	exact    bool // a test of files that others wrote: check the end of every object
+	strict   bool        // the test reader: check every value Write fixes
+	exact    bool        // a test of files that others wrote: check the end of every object
+	skipped  map[int]int // tests: if not nil, unsupported entities are left out and counted here, by type
 	chk      *strictChecks
 	hdr      map[string]any
 	classes  map[int]rdClass
 	omap     map[uint64]int
 	recs     map[int][2]int // section locators: number -> offset, size
 	imageAt  int
-	template []byte          // for the strict test reader
-	backed   int64           // bytes of b that pages of the file hold: all but R2004's pages of zeros
-	work     int64           // bytes left in the decode budget
-	verts    int             // vertices left
-	vertsMax int             // the limit they started from
-	claimed  map[uint64]bool // R2004: the objects found in a list of owned ones
+	template []byte // for the strict test reader
+	// longSizes: the sizes of the header and classes sections have 64 bits
+	// (§9 p. 70, §10.2 p. 85).
+	longSizes bool
+	backed    int64            // bytes of b that pages of the file hold: all but R2004's pages of zeros
+	work      int64            // bytes left in the decode budget
+	verts     int              // vertices left
+	vertsMax  int              // the limit they started from
+	books     map[uint64]color // the colour objects read, by handle
+	claimed   map[uint64]bool  // R2004: the objects found in a list of owned ones
+	tab       *tables          // for tests
 	// Filled by the strict test reader only.
 	objs map[uint64]objInfo
 	refs []href // every handle reference seen
@@ -447,6 +455,7 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 		return nil, err
 	}
 	f.ver = Version(b[:6])
+	f.longSizes = f.ver >= r2018 || f.ver >= r2010 && b[0x0B] > 3
 	var header, classes, omap []byte
 	var err error
 	if f.ver >= R2004 {
@@ -571,6 +580,13 @@ func (f *rdFile) readClasses(s []byte) error {
 		return fmt.Errorf("classes: %w", err)
 	}
 	cr := &bitReader{b: cd}
+	end := len(cd)*8 - 8*8 + 1 // too few bits for a class are left from there on
+	if f.ver >= r2007 {
+		if cr, _, err = f.wideSection(cd); err != nil {
+			return fmt.Errorf("classes: %w", err)
+		}
+		end = cr.end
+	}
 	highest := 0
 	if f.ver >= R2004 {
 		highest = int(cr.bs())
@@ -579,7 +595,7 @@ func (f *rdFile) readClasses(s []byte) error {
 		cr.bit()
 	}
 	last := 0
-	for cr.left() >= 8*8 && cr.err == nil {
+	for cr.p < end && cr.err == nil {
 		num := int(cr.bs())
 		cr.bs() // version, proxy flags
 		cr.text()
@@ -588,9 +604,14 @@ func (f *rdFile) readClasses(s []byte) error {
 		cr.bit()
 		id := cr.bs()
 		if f.ver >= R2004 {
-			cr.bl() // count of objects
-			cr.bs() // DWG version, maintenance version
-			cr.bs()
+			cr.bl()             // count of objects
+			if f.ver >= r2007 { // DWG version, maintenance version
+				cr.bl()
+				cr.bl()
+			} else {
+				cr.bs()
+				cr.bs()
+			}
 			cr.bl() // unknown
 			cr.bl()
 		}
@@ -603,7 +624,10 @@ func (f *rdFile) readClasses(s []byte) error {
 	if cr.err != nil {
 		return formatErr("classes: %v", cr.err)
 	}
-	if f.strict && f.ver >= R2004 && (last != highest || cr.left() > 7) {
+	if f.ver >= r2007 && cr.p != end {
+		return formatErr("classes end at bit %d, not %d", cr.p, end)
+	}
+	if f.strict && f.ver >= R2004 && (last != highest || f.ver < r2007 && cr.left() > 7) {
 		return formatErr("classes: the last is %d, not %d, %d bits left", last, highest, cr.left())
 	}
 	return nil
@@ -718,17 +742,22 @@ func (f *rdFile) sentinelSection(s []byte, start, end [16]byte, checkCRC bool) (
 	if len(s) < 38 || !bytes.Equal(s[:16], start[:]) {
 		return nil, formatErr("start sentinel")
 	}
-	n := int64(le32(s[16:]))
-	if 16+4+n+2+16 > int64(len(s)) || f.strict && 16+4+n+2+16 != int64(len(s)) {
+	n, at := int64(le32(s[16:])), int64(20)
+	if f.longSizes {
+		if at = 24; le32(s[20:]) != 0 {
+			return nil, formatErr("size over 32 bits")
+		}
+	}
+	if at+n+2+16 > int64(len(s)) || f.strict && at+n+2+16 != int64(len(s)) {
 		return nil, formatErr("size %d does not fit section size %d", n, len(s))
 	}
-	if checkCRC && crc8(crcSeedSection, s[16:20+n]) != binary.LittleEndian.Uint16(s[20+n:]) {
+	if checkCRC && crc8(crcSeedSection, s[16:at+n]) != binary.LittleEndian.Uint16(s[at+n:]) {
 		return nil, formatErr("CRC")
 	}
-	if !bytes.Equal(s[22+n:38+n], end[:]) {
+	if !bytes.Equal(s[at+n+2:at+n+18], end[:]) {
 		return nil, formatErr("end sentinel")
 	}
-	return s[20 : 20+n], nil
+	return s[at : at+n], nil
 }
 
 // readObject decodes the framing and common data of the object at file
@@ -742,6 +771,14 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 	size, k, err := readMS(b[at:])
 	if err != nil {
 		return nil, formatErr("object size: %v", err)
+	}
+	hbits := uint64(0) // of the handle stream
+	if f.ver >= r2010 {
+		var n int
+		if hbits, n, err = readUMC(b[at+k:]); err != nil || hbits > 8*uint64(size) {
+			return nil, formatErr("object handle stream of %d bits", hbits)
+		}
+		k += n
 	}
 	start := at + k
 	if int64(size) > int64(len(b)-start-2) {
@@ -758,8 +795,21 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 	data := b[start:end]
 	r := &bitReader{b: data}
 	o := &rdObj{at: at, size: int(size), main: r, f: f}
-	o.typ = int(r.bs())
-	o.end = int(r.rl())
+	if f.ver >= r2010 {
+		o.typ = r.ot()
+		o.end = len(data)*8 - int(hbits)
+	} else {
+		o.typ = int(r.bs())
+		o.end = int(r.rl())
+	}
+	hsAt := o.end
+	if f.ver >= r2007 && r.err == nil {
+		var str *bitReader
+		if o.end, str, err = splitStrings(data, hsAt); err != nil {
+			return nil, formatErr("object: %v", err)
+		}
+		r.setStrings(str)
+	}
 	h := r.handle()
 	if r.err == nil && h.code != 0 {
 		return nil, formatErr("object handle code %d", h.code)
@@ -782,11 +832,14 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 	if o.end > len(data)*8 || o.end < r.p {
 		return nil, formatErr("object handle stream at bit %d, outside %d..%d", o.end, r.p, len(data)*8)
 	}
-	o.hs = &bitReader{b: data, p: o.end}
+	o.hs = &bitReader{b: data, p: hsAt}
 	o.entity = f.isEntity(o.typ)
 	if o.entity {
-		if r.bit() {
-			return nil, unsupported("entity %X has a graphic image", o.handle)
+		if r.bit() { // a graphic image
+			if f.ver < r2010 {
+				return nil, unsupported("entity %X has a graphic image", o.handle)
+			}
+			r.skip(int(min(r.bll(), math.MaxInt32)))
 		}
 		o.mode = r.bb()
 		o.reactors = int(r.bl())
@@ -794,16 +847,34 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		if f.ver < R2004 { // the spec has it in R2004 too, AutoCAD does not
 			o.nolinks = r.bit()
 		}
+		if f.ver >= r2013 {
+			r.bit() // has data in the data store (chapter 24)
+		}
 		colorRef := false
 		if f.ver >= R2004 {
-			o.color, colorRef = r.enc()
+			o.color, colorRef = r.enc(f.ver)
 		} else {
 			o.color = r.cmc(f.ver)
 		}
 		o.ltscale = r.bd()
 		o.ltflags = r.bb()
+		more := 0 // handles after the linetype, all hard pointers
 		if ps := r.bb(); ps == 3 {
-			return nil, unsupported("entity %X has a plot style handle", o.handle)
+			if f.ver < r2007 {
+				return nil, unsupported("entity %X has a plot style handle", o.handle)
+			}
+			more++
+		}
+		if f.ver >= r2007 {
+			if r.bb() == 3 { // material
+				more++
+			}
+			r.rc() // shadows
+		}
+		for i := 0; f.ver >= r2010 && i < 3; i++ {
+			if r.bit() { // full, face and edge visual style
+				more++
+			}
 		}
 		o.invis = int(r.bs())
 		o.lweight = int(r.rc())
@@ -818,15 +889,21 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 			o.next = o.ref(4).h
 		}
 		if colorRef {
-			o.ref(5)
+			o.book = o.ref(5).h
 		}
 		o.layer = o.ref(5).h
 		if o.ltflags == 3 {
 			o.ltype = o.ref(5).h
 		}
+		for ; more > 0; more-- {
+			o.ref(5)
+		}
 	} else {
 		o.reactors = int(r.bl())
 		o.noXdic = f.ver >= R2004 && r.bit()
+		if f.ver >= r2013 {
+			r.bit() // has data in the data store
+		}
 		if err := o.common(); err != nil {
 			return nil, err
 		}
@@ -895,6 +972,8 @@ func (f *rdFile) isEntity(typ int) bool {
 		return f.classes[typ].entity
 	case typ > 0 && typ < 0x2A:
 		return true
+	case typ == 0x2B || typ == 0x4A: // OLEFRAME, OLE2FRAME
+		return f.ver >= r2007
 	}
 	switch typ {
 	case 0x2C, 0x2D, 0x2E, 0x2F, 0x4D, 0x4E:
@@ -948,11 +1027,20 @@ func (o *rdObj) done() error {
 		}
 		return formatErr("object %X type %#x: %v", o.handle, o.typ, err)
 	}
+	if o.f.ver >= r2007 && o.main.p > o.end {
+		return formatErr("object %X type %#x: data of %d bits ends at bit %d", o.handle, o.typ, o.end, o.main.p)
+	}
 	if !o.f.strict && !o.f.exact {
 		return nil
 	}
+	if s := o.main.str; s != nil && s.p != s.end {
+		return formatErr("type %#x: strings end at bit %d, not %d", o.typ, s.end, s.p)
+	}
 	if o.main.p != o.end {
 		return formatErr("type %#x: data ends at bit %d, RL says %d", o.typ, o.main.p, o.end)
+	}
+	if o.typ == typeSeqend && !o.f.strict && o.f.ver >= r2007 && o.hs.left() >= 8 {
+		o.ref(5) // AutoCAD writes a null handle more in some, and nothing says so
 	}
 	if pad := o.size*8 - o.hs.p; pad < 0 || pad > 7 {
 		return formatErr("type %#x: %d bits after the handles", o.typ, pad)
@@ -1009,7 +1097,18 @@ func (f *rdFile) claim(h uint64) error {
 // checks.
 func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	r := &bitReader{b: d}
+	hs := r // the handles are between the data, or from R2007 on after it
+	wide := f.ver >= r2007
+	if wide {
+		var err error
+		if r, hs, err = f.wideSection(d); err != nil {
+			return nil, err
+		}
+	}
 	v := map[string]any{}
+	if f.ver >= r2013 {
+		r.bll() // REQUIREDVERSIONS
+	}
 	if x := r.bd(); f.strict && x != 412148564080.0 {
 		return nil, formatErr("header unknown 1: %v", x)
 	}
@@ -1026,7 +1125,7 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	if r2004 {
 		bits, longs = 21, 3
 	} else {
-		v["VPENT_CURRENT"] = r.handle().h
+		v["VPENT_CURRENT"] = hs.handle().h
 	}
 	for i := 0; i < bits; i++ {
 		r.bit() // DIMASO .. PELLIPSE
@@ -1043,14 +1142,17 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	for i := 0; i < 21; i++ {
 		r.bd() // LTSCALE .. CELTSCALE
 	}
-	r.text() // MENUNAME
+	r.text() // MENUNAME, which the spec has up to R2004 only
 	for i := 0; i < 8+longs; i++ {
 		r.bl() // dates
 	}
 	v["CECOLOR"] = r.cmc(f.ver).index
-	v["HANDSEED"] = r.handle().h
-	for _, n := range []string{"CLAYER", "TEXTSTYLE", "CELTYPE", "DIMSTYLE", "CMLSTYLE"} {
-		v[n] = r.handle().h
+	v["HANDSEED"] = r.handle().h // never among the handles (p. 73)
+	for _, n := range []string{"CLAYER", "TEXTSTYLE", "CELTYPE", "CMATERIAL", "DIMSTYLE", "CMLSTYLE"} {
+		if !wide && n == "CMATERIAL" {
+			continue
+		}
+		v[n] = hs.handle().h
 	}
 	r.bd() // PSVPSCALE
 	space := func(prefix string) {
@@ -1062,10 +1164,10 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		r.bd3r()
 		r.bd3r()
 		r.bd3r()
-		r.handle()
-		r.handle()
+		hs.handle()
+		hs.handle()
 		r.bs()
-		r.handle()
+		hs.handle()
 		for i := 0; i < 6; i++ {
 			r.bd3r()
 		}
@@ -1075,13 +1177,22 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	r.text() // DIMPOST
 	r.text() // DIMAPOST
 	for i := 0; i < 9; i++ {
-		r.bd()
+		r.bd() // DIMSCALE .. DIMTM
+	}
+	if wide {
+		r.bd() // DIMFXL
+		r.bd() // DIMJOGANG
+		r.bs() // DIMTFILL
+		r.cmc(f.ver)
 	}
 	for i := 0; i < 6; i++ {
 		r.bit()
 	}
 	for i := 0; i < 3; i++ {
 		r.bs()
+	}
+	if wide {
+		r.bs() // DIMARCSYM
 	}
 	for i := 0; i < 8; i++ {
 		r.bd()
@@ -1105,9 +1216,24 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	r.bit()
 	r.bs() // DIMATFIT
-	v["DIMTXSTY"] = r.handle().h
+	if wide {
+		r.bit() // DIMFXLON
+	}
+	if f.ver >= r2010 {
+		r.bit() // DIMTXTDIRECTION
+		r.bd()  // DIMALTMZF
+		r.text()
+		r.bd() // DIMMZF
+		r.text()
+	}
+	v["DIMTXSTY"] = hs.handle().h
 	for i := 0; i < 4; i++ {
-		r.handle()
+		hs.handle() // DIMLDRBLK .. DIMBLK2
+	}
+	if wide {
+		for i := 0; i < 3; i++ {
+			hs.handle() // DIMLTYPE, DIMLTEX1, DIMLTEX2
+		}
 	}
 	r.bs()
 	r.bs() // DIMLWD, DIMLWE
@@ -1115,23 +1241,29 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		if r2004 && n == "VPENT_CONTROL" {
 			continue
 		}
-		v[n] = r.handle().h
+		v[n] = hs.handle().h
 	}
 	r.bs()
 	r.bs()
 	r.text()
 	r.text()
 	for _, n := range []string{"DICT_LAYOUTS", "DICT_PLOTSETTINGS", "DICT_PLOTSTYLES"} {
-		v[n] = r.handle().h
+		v[n] = hs.handle().h
 	}
 	if r2004 {
-		v["DICT_MATERIALS"] = r.handle().h
-		v["DICT_COLORS"] = r.handle().h
+		v["DICT_MATERIALS"] = hs.handle().h
+		v["DICT_COLORS"] = hs.handle().h
+	}
+	if wide {
+		v["DICT_VISUALSTYLES"] = hs.handle().h
+	}
+	if f.ver >= r2013 {
+		hs.handle() // unknown
 	}
 	v["FLAGS"] = int(r.bl())
 	v["INSUNITS"] = int(r.bs())
 	if r.bs() == 3 {
-		r.handle()
+		hs.handle()
 	}
 	v["FINGERPRINTGUID"] = r.text()
 	v["VERSIONGUID"] = r.text()
@@ -1146,18 +1278,60 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 		r.text()
 	}
 	for _, n := range []string{"BR_PAPER", "BR_MODEL", "LT_BYLAYER", "LT_BYBLOCK", "LT_CONTINUOUS"} {
-		v[n] = r.handle().h
+		v[n] = hs.handle().h
 	}
-	for i := 0; i < 4; i++ {
-		r.bs()
+	if wide {
+		f.viewVars(r, hs)
+	} else {
+		for i := 0; i < 4; i++ {
+			r.bs()
+		}
 	}
-	if r.err != nil {
-		return nil, formatErr("header variables: %v", r.err)
+	if err := cmp.Or(r.err, hs.err); err != nil {
+		return nil, formatErr("header variables: %v", err)
 	}
-	if left := r.left(); f.strict && (left < 0 || left > 7) {
+	if s := r.str; f.strict && s != nil && s.p != s.end {
+		return nil, formatErr("header variables: strings end at bit %d, not %d", s.p, s.end)
+	}
+	if wide && (r.p > r.end || (f.strict || f.exact) && r.p != r.end) {
+		return nil, formatErr("header variables end at bit %d, not %d", r.p, r.end)
+	}
+	if left := hs.left(); f.strict && (left < 0 || left > 7) {
 		return nil, formatErr("header variables: %d bits left over", left)
 	}
 	return v, nil
+}
+
+// viewVars reads the header variables that R2007 added at the end (§9
+// pp. 79-80).
+func (f *rdFile) viewVars(r, hs *bitReader) {
+	r.bit() // CAMERADISPLAY
+	r.bl()
+	r.bl()
+	for i := 0; i < 6; i++ {
+		r.bd() // unknown, STEPSPERSEC .. CAMERAHEIGHT
+	}
+	r.rc() // SOLIDHIST
+	r.rc() // SHOWHIST
+	for i := 0; i < 6; i++ {
+		r.bd() // PSOLWIDTH .. LOFTMAG2
+	}
+	r.bs() // LOFTPARAM
+	r.rc() // LOFTNORMALS
+	for i := 0; i < 3; i++ {
+		r.bd() // LATITUDE, LONGITUDE, NORTHDIRECTION
+	}
+	r.bl() // TIMEZONE
+	for i := 0; i < 4; i++ {
+		r.rc() // LIGHTGLYPHDISPLAY .. DGNFRAME
+	}
+	r.bit()
+	r.cmc(f.ver) // INTERFERECOLOR
+	for i := 0; i < 3; i++ {
+		hs.handle() // INTERFEREOBJVS, INTERFEREVPVS, DRAGVS
+	}
+	r.rc() // CSHADOW
+	r.bd()
 }
 
 func (f *rdFile) hv(name string) uint64 { return f.hdr[name].(uint64) }
@@ -1191,9 +1365,12 @@ func (f *rdFile) control(h uint64, typ, extra int) (entries, hard []uint64, err 
 // tableEntry reads the common table entry fields (§20.4.54 p. 161).
 func (o *rdObj) tableEntry(owner uint64) string {
 	m := o.main
-	name := decodeString(m.text())
+	name := m.tv()
 	m.bit()
-	x := m.bs()
+	x := int16(0)
+	if o.f.ver < r2007 { // later versions do not have it (PROVENANCE.md, "Observed")
+		x = m.bs()
+	}
 	m.bit()
 	if o.f.strict {
 		if x != 0 {
@@ -1236,6 +1413,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 	}
 	t := &tables{layers: map[uint64]string{}, ltypes: map[uint64]string{}, styles: map[uint64]string{}, styleHeight: map[uint64]float64{}}
+	f.tab = t
 	seen := map[string]bool{}
 	entry := func(kind, name string) (bool, error) {
 		k := kind + strings.ToUpper(name)
@@ -1257,8 +1435,8 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
-		if _, ok := t.layers[h]; ok {
-			continue // listed twice
+		if _, ok := t.layers[h]; ok || h == 0 && f.ver >= r2007 {
+			continue // listed twice, or a deleted one
 		}
 		o, err := f.obj(h, typeLayer)
 		if err != nil {
@@ -1269,7 +1447,13 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		col := o.main.cmc(f.ver)
 		o.ref(5) // xref block
 		ps := o.ref(5)
+		if f.ver >= r2007 {
+			o.ref(5) // material
+		}
 		lt := o.ref(5)
+		if f.ver >= r2013 {
+			o.ref(5) // unknown
+		}
 		if err := o.done(); err != nil {
 			return nil, fmt.Errorf("layer %q: %w", name, err)
 		}
@@ -1304,7 +1488,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	for _, h := range ents {
-		if _, ok := t.styles[h]; ok {
+		if _, ok := t.styles[h]; ok || h == 0 && f.ver >= r2007 {
 			continue
 		}
 		o, err := f.obj(h, typeStyle)
@@ -1313,14 +1497,18 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		ts := drawing.TextStyle{Name: o.tableEntry(sc)}
 		m := o.main
-		m.bit() // vertical
-		shape := m.bit()
+		first, shape := m.bit(), m.bit()
+		if f.ver >= r2007 {
+			// The spec calls the first of the two "vertical" and the second
+			// "shape file"; they are the other way round.
+			shape = first
+		}
 		height := m.bd()
 		m.bd() // width factor
 		m.bd() // oblique
 		m.rc() // generation
 		m.bd() // last height
-		ts.FontFile = decodeString(m.text())
+		ts.FontFile = m.tv()
 		m.text() // big font
 		o.ref(5) // xref block
 		if err := o.done(); err != nil {
@@ -1354,7 +1542,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, formatErr("ltype control hard entries %X", hard)
 	}
 	for _, h := range append(ents, hard...) {
-		if _, ok := t.ltypes[h]; ok {
+		if _, ok := t.ltypes[h]; ok || h == 0 && f.ver >= r2007 {
 			continue
 		}
 		o, err := f.obj(h, typeLtype)
@@ -1363,14 +1551,14 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		lt := drawing.Linetype{Name: o.tableEntry(ltc)}
 		m := o.main
-		lt.Description = decodeString(m.text())
+		lt.Description = m.tv()
 		total := m.bd()
 		align := m.rc()
 		nd := int(m.rc())
 		if err := f.take(nd); err != nil {
 			return nil, err
 		}
-		sum := 0.0
+		sum, texts := 0.0, false
 		for i := 0; i < nd && m.err == nil; i++ {
 			v := m.bd()
 			lt.Pattern = append(lt.Pattern, v)
@@ -1380,10 +1568,17 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 			m.rd() // y offset
 			m.bd() // scale
 			m.bd() // rotation
-			m.bs() // shape flag
+			if m.bs()&ltypeText != 0 {
+				texts = true
+			}
 		}
-		m.raw(256) // strings area
-		o.ref(5)   // xref block
+		switch { // the area of the texts
+		case f.ver < r2007:
+			m.skip(256)
+		case texts:
+			m.skip(512)
+		}
+		o.ref(5) // xref block
 		for i := 0; i < nd; i++ {
 			o.ref(5) // shape file
 		}
@@ -1430,6 +1625,10 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 			return fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
 		}
 		e, err := f.entity(o, t)
+		if f.skipped != nil && errors.Is(err, ErrUnsupported) {
+			f.skipped[o.typ]++
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("entity %X: %w", h, err)
 		}
@@ -1504,7 +1703,17 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 		for i := 0; i < n; i++ {
 			p = append(p, r.rc())
 		}
-		if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
+		if f.ver >= r2007 {
+			// A string of 16-bit characters, without a code page.
+			if s := &(bitReader{b: p, p: 8}); len(p) >= 3 && p[0] == 0 {
+				if n := int(s.rs()); len(p) >= 3+2*n+5 && p[3+2*n] == 71 {
+					ts.Family = expandEscapes(s.utf16(n))
+					fl := le32(p[4+2*n:])
+					ts.Bold = fl&0x2000000 != 0
+					ts.Italic = fl&0x1000000 != 0
+				}
+			}
+		} else if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
 			ts.Family = decodeString(string(p[4 : 4+int(p[1])]))
 			fl := le32(p[5+int(p[1]):])
 			ts.Bold = fl&0x2000000 != 0
@@ -1632,7 +1841,12 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	}
 	m.text() // description
 	m.raw(int(m.bl()))
-	if inserts != 0 && m.err == nil {
+	if f.ver >= r2007 {
+		m.bs()  // insert units
+		m.bit() // explodable
+		m.rc()  // scaling
+	}
+	if inserts != 0 && m.err == nil && f.ver < r2007 {
 		return b, unsupported("block record %X with insert count", h)
 	}
 	br.ref(5) // NULL
@@ -1644,6 +1858,9 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 		b.last = br.ref(4).h
 	}
 	b.endblk = br.ref(3).h
+	for i := 0; i < inserts && br.hs.err == nil; i++ {
+		br.ref(4)
+	}
 	b.layout = br.ref(5).h
 	return b, br.done()
 }
@@ -1658,6 +1875,14 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 	}
 	if name != "0" {
 		st.Layer = name
+	}
+	if o.book != 0 && f.ver >= r2007 {
+		if c := f.bookColor(o.book); c.isTrue {
+			o.color.rgb, o.color.isTrue = c.rgb, true
+			if o.color.index == 0 {
+				o.color.index = -1
+			}
+		}
 	}
 	switch n := o.color.index; {
 	case n == -1:
@@ -1700,6 +1925,26 @@ func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
 		return st, formatErr("lineweight code %d", o.lweight)
 	}
 	return st, nil
+}
+
+// bookColor reads the colour object h, which holds a CMC with the names of
+// the colour and its book (PROVENANCE.md, "Observed"). It returns no true
+// colour if the object is damaged: the entity keeps the index beside it.
+func (f *rdFile) bookColor(h uint64) color {
+	if c, ok := f.books[h]; ok {
+		return c
+	}
+	var c color
+	if o, err := f.obj(h, -1); err == nil && !o.entity && f.classes[o.typ].dxf == "DBCOLOR" {
+		if c = o.main.cmc(f.ver); o.done() != nil {
+			c = color{}
+		}
+	}
+	if f.books == nil {
+		f.books = map[uint64]color{}
+	}
+	f.books[h] = c
+	return c
 }
 
 func deg(r float64) float64 { return r * 180 / math.Pi }
@@ -1762,7 +2007,15 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, MajorAxis: drawing.Point{X: ax[0], Y: ax[1]}, Ratio: m.bd(), StartParam: m.bd(), EndParam: m.bd()}
 	case o.typ == typeSpline:
 		// §20.4.40 pp. 136-138, scenario 1.
-		if sc := m.bl(); sc != 1 && m.err == nil {
+		sc := m.bl()
+		if f.ver >= r2013 {
+			// The scenario is always 1 here. Fit points follow if the spline
+			// was made from them and its knots are not custom ones (15).
+			if flags, knots := m.bl(), m.bl(); flags&1 != 0 && knots != 15 {
+				sc = 2
+			}
+		}
+		if sc != 1 && m.err == nil {
 			return nil, unsupported("SPLINE scenario %d", sc)
 		}
 		s := &drawing.Spline{Style: st, Degree: int(m.bl())}
@@ -1863,7 +2116,7 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, err
 	if fl&0x10 == 0 {
 		te.WidthScale = m.rd()
 	}
-	te.Value = controlCodes(decodeString(m.text()))
+	te.Value = controlCodes(m.tv())
 	gen := 0
 	if fl&0x20 == 0 {
 		gen = int(m.bs())
@@ -1974,6 +2227,9 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 			ew = vm.bd()
 		}
 		bulge := vm.bd()
+		if f.ver >= r2010 {
+			vm.bl() // vertex identifier
+		}
 		vm.bd() // tangent direction
 		if err := v.done(); err != nil {
 			return nil, err
@@ -2027,6 +2283,10 @@ const (
 	lwIDs       = 1024 // R2010 and later
 )
 
+// ltypeText is the flag of a dash of an LTYPE that has a text (§20.4.58
+// p. 166).
+const ltypeText = 2
+
 // lwpolyline decodes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form),
 // which Write makes for R2004.
 func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
@@ -2046,9 +2306,12 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	if fl&lwNormal != 0 {
 		normal = m.bd3r()
 	}
-	n, bulges, widths := int(m.bl()), 0, 0
+	n, bulges, ids, widths := int(m.bl()), 0, 0, 0
 	if fl&lwBulges != 0 {
 		bulges = int(m.bl())
+	}
+	if fl&lwIDs != 0 && f.ver >= r2010 {
+		ids = int(m.bl())
 	}
 	if fl&lwWidths != 0 {
 		widths = int(m.bl())
@@ -2056,7 +2319,7 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	switch {
 	case m.err != nil:
 		return p, nil // done reports it
-	case fl&lwIDs != 0:
+	case fl&lwIDs != 0 && f.ver < r2010:
 		return nil, unsupported("LWPOLYLINE with vertex identifiers")
 	case planar(thickness, normal) != nil || elev != 0:
 		return nil, unsupported("LWPOLYLINE out of the XY plane")
@@ -2065,8 +2328,8 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	// The first point takes 128 bits, each other one 4 or more.
 	case n < 0 || n-1 > (o.end-m.p-128)/4:
 		return nil, formatErr("LWPOLYLINE of %d vertices", n)
-	case bulges != 0 && bulges != n || widths != 0 && widths != n:
-		return nil, formatErr("LWPOLYLINE of %d vertices, %d bulges and %d widths", n, bulges, widths)
+	case bulges != 0 && bulges != n || widths != 0 && widths != n || ids != 0 && ids != n:
+		return nil, formatErr("LWPOLYLINE of %d vertices, %d bulges, %d identifiers and %d widths", n, bulges, ids, widths)
 	}
 	if err := f.take(n); err != nil {
 		return nil, err
@@ -2084,6 +2347,9 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style) (*drawing.Polyline, erro
 	}
 	for i := 0; i < bulges; i++ {
 		p.Vertices[i].Bulge = m.bd()
+	}
+	for i := 0; i < ids; i++ {
+		m.bl()
 	}
 	for i := 0; i < widths && m.err == nil; i++ {
 		w1, w2 := m.bd(), m.bd()
@@ -2214,6 +2480,11 @@ func decodeString(v string) string {
 			v = strings.ToValidUTF8(v, "�")
 		}
 	}
+	return expandEscapes(v)
+}
+
+// expandEscapes replaces the \U+XXXX escapes in v.
+func expandEscapes(v string) string {
 	if !strings.Contains(v, `\U+`) {
 		return v
 	}

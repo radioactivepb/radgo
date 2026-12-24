@@ -311,6 +311,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 	for _, o := range bound {
 		held[fileKey(o.uri)] = true
 	}
+	editors := editorFiles() // and of the whole program
 	ownKey := ""
 	if own != nil {
 		ownKey = fileKey(own.uri)
@@ -330,6 +331,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 			return fmt.Errorf("not applied, because %s is open twice", u)
 		}
 		if d := docs[key]; d != nil {
+			if editors[key] > 1 {
+				return fmt.Errorf("not applied, because %s is open in two editors", u)
+			}
 			fv, ok := we.Versions[u]
 			switch {
 			case ok:
@@ -348,6 +352,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		}
 		if held[key] || key == ownKey {
 			return fmt.Errorf("not applied, because %s is open but its server is not running", u)
+		}
+		if editors[key] > 0 {
+			return fmt.Errorf("not applied, because %s is open in an editor of another language server", u)
 		}
 		path, err := localPath(u)
 		if err == nil {
@@ -370,11 +377,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 	})
 	var written []lsp.URI
 	tell := func() {
-		// The server does not watch the disk for us: it would go on with
-		// the old text of the files (radgo issue #294).
-		if c != nil {
-			c.FilesChanged(written...) // an ended client has nothing to tell
-		}
+		tellServers(c, written)
 		written = nil
 	}
 	defer tell()

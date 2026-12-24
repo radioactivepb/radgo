@@ -320,7 +320,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // Invisible entities are skipped. Left out are, among others, XLINE and
 // RAY, which have no end, MULTILEADER, MLINE, images, solids and everything
 // in a tilted plane where the projection cannot be kept, such as inserts and
-// text. The variable ATTMODE, which hides or shows all attributes, is not
+// text, and polylines and hatch paths of fewer than two points, which cad/dxf
+// gives as they are. The variable ATTMODE, which hides or shows all attributes, is not
 // looked at.
 //
 // The same drawing saved as DXF gives the same entities, but for what only

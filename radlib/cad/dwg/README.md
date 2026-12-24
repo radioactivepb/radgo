@@ -210,7 +210,7 @@ With [ReadOptions](<#ReadOptions>).Expand, Read also takes the following, in the
 - HATCH with a boundary of lines and circular arcs, if it is solid. A hatch with a pattern, which SkipUnsupported alone reads as if it were solid, is left out.
 - Rational SPLINEs, without their weights, as in cad/dxf.
 
-Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything in a tilted plane where the projection cannot be kept, such as inserts and text. The variable ATTMODE, which hides or shows all attributes, is not looked at.
+Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything in a tilted plane where the projection cannot be kept, such as inserts and text, and polylines and hatch paths of fewer than two points, which cad/dxf gives as they are. The variable ATTMODE, which hides or shows all attributes, is not looked at.
 
 The same drawing saved as DXF gives the same entities, but for what only one of the files holds: the short last line of a LEADER beside its text and the points of a SPLINE stored as fit points only (which DWG has not, so that spline is left out) are in the DXF; the size of the text in table cells can differ, because the DWG says it more exactly; and the start of aligned text and the width of fitted text are what the program that saved the file worked out.
 

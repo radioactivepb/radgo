@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -345,7 +346,12 @@ func (x *expansion) model(o *rdObj) ([]expand.Item, bool, error) {
 		if len(e.ControlPoints) == 0 {
 			return nil, true, nil
 		}
+	case *drawing.Polyline: // cad/dxf keeps these, but Write takes none under two
+		if len(e.Vertices) < 2 {
+			return nil, true, nil
+		}
 	case *drawing.Hatch:
+		e.Loops = slices.DeleteFunc(e.Loops, func(l []drawing.Vertex) bool { return len(l) < 2 })
 		if len(e.Loops) == 0 {
 			return nil, true, nil
 		}
@@ -568,7 +574,7 @@ func (x *expansion) mtext(o *rdObj, st drawing.Style) (*expand.MText, error) {
 	m.bit()
 	if f.ver >= R2004 {
 		if fl := m.bl(); fl&1 != 0 || f.ver >= r2018 && fl&0x10 != 0 { // the background
-			m.bd()
+			m.bd() // the scale
 			m.cmc(f.ver)
 			m.bl()
 		}
@@ -697,6 +703,7 @@ func (x *expansion) dimension(o *rdObj, st drawing.Style, name string) (*expand.
 		return nil, formatErr("non-finite number")
 	}
 	in := &expand.Insert{Style: st, Cols: 1, Rows: 1, Block: x.ask(block)}
+	in.M = expand.Translate(drawing.Point{}) // for an extrusion of zero, as cad/dxf
 	if cs, ok := ocs.New(ext); ok {
 		in.M = expand.Translate(cs.Point(p.X, p.Y, elev))
 	}

@@ -24,7 +24,7 @@ type Axis struct {
 	Default float64 // the value the font draws at unless Instance says otherwise
 	Max     float64 // largest value
 	Hidden  bool    // the font asks applications not to offer the axis in menus
-	Name    string  // the axis's name from the name table, "" when absent
+	Name    string  // the axis's name from the name table, "" when absent; cut to 256 characters
 }
 
 // maxAxes caps the axes of a variable font: real fonts have fewer than
@@ -78,6 +78,9 @@ func parseVariations(f *Font) *varFont {
 	return v
 }
 
+// maxAxisName caps an axis's Name, in characters.
+const maxAxisName = 256
+
 // Axes returns the variation axes of a variable font, in fvar order, or
 // nil for a font that is not variable. A font that declares more than 64
 // axes is treated as not variable.
@@ -86,8 +89,15 @@ func (f *Font) Axes() []Axis {
 		return nil
 	}
 	out := append([]Axis(nil), f.vf.axes...)
+	// One pass over the name table, each name cut short: all the axes of a
+	// hostile font can name one 64 KB string.
+	names := make(map[NameID]string, len(out))
 	for i := range out {
-		out[i].Name = f.Name(f.axisNameID(i))
+		names[f.axisNameID(i)] = ""
+	}
+	f.namesCapped(names, maxAxisName)
+	for i := range out {
+		out[i].Name = names[f.axisNameID(i)]
 	}
 	return out
 }

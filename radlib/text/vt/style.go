@@ -214,9 +214,8 @@ func (s *Screen) collectUnderlines() {
 	markLines(s.prompt.held)
 	markLines(s.cleared.rows)
 	mark(s.cur.style.UL)
-	for i := 0; i < s.hist.n; i++ {
-		s.hist.line(i).eachUnderline(mark)
-	}
+	markStored := func(cl *cline) { cl.eachUnderline(mark) }
+	s.hist.stored(markStored)
 	if c := s.hist.cache; c != nil {
 		for i := range c {
 			for j := range c[i].cells {
@@ -229,9 +228,7 @@ func (s *Screen) collectUnderlines() {
 		markLines(r.own)
 		mark(r.other.cur.style.UL)
 		mark(r.pos.saved.style.UL)
-		for i := range r.other.hist.n {
-			r.other.hist.line(i).eachUnderline(mark)
-		}
+		r.other.hist.stored(markStored)
 	}
 	t.free = t.free[:0]
 	for i, u := range used {

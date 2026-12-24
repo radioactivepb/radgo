@@ -292,6 +292,7 @@ func localPath(u lsp.URI) (string, error) {
 func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent map[*lsp.Document]int32, bound []*Binding, folders []string) error {
 	type target struct {
 		key  string
+		uri  lsp.URI
 		doc  *lsp.Document
 		path string
 		es   []lsp.TextEdit
@@ -310,6 +311,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 	for _, o := range bound {
 		held[fileKey(o.uri)] = true
 	}
+	anyHeld := heldFiles() // and of the whole program
 	ownKey := ""
 	if own != nil {
 		ownKey = fileKey(own.uri)
@@ -342,11 +344,14 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 			if err := d.CanApply(fv, es); err != nil {
 				return fmt.Errorf("not applied to %s: %w", u, err)
 			}
-			ts = append(ts, target{key: key, doc: d, es: es, v: fv})
+			ts = append(ts, target{key: key, uri: u, doc: d, es: es, v: fv})
 			continue
 		}
 		if held[key] || key == ownKey {
 			return fmt.Errorf("not applied, because %s is open but its server is not running", u)
+		}
+		if anyHeld[key] {
+			return fmt.Errorf("not applied, because %s is open in an editor of another language server", u)
 		}
 		path, err := localPath(u)
 		if err == nil {
@@ -355,7 +360,7 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		if err != nil {
 			return fmt.Errorf("not applied, because it changes %s: %w", u, err)
 		}
-		ts = append(ts, target{key: key, path: path, es: es})
+		ts = append(ts, target{key: key, uri: u, path: path, es: es})
 	}
 	// Files first, in a fixed order, then the open documents.
 	slices.SortFunc(ts, func(a, b target) int {
@@ -367,11 +372,20 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		}
 		return strings.Compare(a.key, b.key)
 	})
+	var written []lsp.URI
+	tell := func() {
+		tellServers(c, written)
+		written = nil
+	}
+	defer tell()
 	for _, t := range ts {
 		var err error
 		if t.doc != nil {
+			tell() // before the documents' changes
 			err = t.doc.Apply(t.v, t.es)
 		} else {
+			// Also after an error: the file may have been written.
+			written = append(written, t.uri)
 			err = lsp.ApplyFile(t.path, t.es)
 		}
 		if err != nil {

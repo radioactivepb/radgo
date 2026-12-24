@@ -29,7 +29,7 @@ Use it to draw your own vector graphics into a PDF. To print a widget tree with 
 
 ### Known limits
 
-The page text (what search, copy and screen readers get) comes from each font's ToUnicode map, filled per shaping cluster; no ActualText marked content is written. When one cluster's glyphs come from different fonts, such as a base letter from the primary font and its combining mark from a fallback font, the cluster's whole text is attached to its first glyph in glyph order, and the glyphs from the other font carry no text. Copying only the second font's glyphs copies nothing, and if the first font is not drawn as PDF text (a colour font, say) the cluster's text is missing. Glyphs not drawn as PDF text (colour emoji, fonts that forbid embedding, rotated or non\-solid text) carry no text at all. Glyphs of fonts doc/pdf cannot embed yet (CFF2 outlines, a variable font's instance) are drawn as vector paths, and their text is written over them in an invisible font, so it copies but its glyph shapes are not in the file as a font. Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn with different texts a code for each), so a letter or mark that is part of a cluster in one place and alone in another copies correctly in both, right\-to\-left text with marks included.
+The page text (what search, copy and screen readers get) comes from each font's ToUnicode map, filled per shaping cluster; no ActualText marked content is written. When one cluster's glyphs come from different fonts, such as a base letter from the primary font and its combining mark from a fallback font, the cluster's whole text is attached to its first glyph in glyph order, and the glyphs from the other font carry no text. Copying only the second font's glyphs copies nothing, and if the first font is not drawn as PDF text (a colour font, say) the cluster's text is missing. Glyphs not drawn as PDF text (colour emoji, fonts without outlines, rotated or non\-solid text) carry no text at all. Glyphs of fonts whose license forbids embedding (see pdf.ErrNotEmbeddable), and of fonts doc/pdf cannot embed yet (CFF2 outlines, an instance of a variable CFF font), are drawn as vector paths, and their text is written over them in an invisible font, so it copies but their glyph shapes are not in the file as a font. Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn with different texts a code for each), so a letter or mark that is part of a cluster in one place and alone in another copies correctly in both, right\-to\-left text with marks included.
 
 ### Status
 
@@ -176,7 +176,7 @@ Concat applies m before the current transform.
 func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool
 ```
 
-DrawGlyphs draws a run as PDF text in an embedded subset of its font (text.GlyphDrawer). Colour fonts, fonts that forbid embedding and rotated text return false and are drawn the usual way.
+DrawGlyphs draws a run as PDF text in an embedded subset of its font (text.GlyphDrawer). A font that is not embedded, for its license or its format, is drawn as vector paths under invisible text. Colour fonts, fonts without outlines and rotated or non\-solid text return false and are drawn the usual way.
 
 <a name="Canvas.DrawImage"></a>
 ### func (\*Canvas) DrawImage

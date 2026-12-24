@@ -227,25 +227,56 @@ func (pl *planner) compile(user []Feature) *plan {
 	return p
 }
 
-// planFor returns the cached plan for props and user features.
-func (f *Font) planFor(props segmentProps, user []Feature) *plan {
+// The bounds on a Font's cached plans: their number, and the lookups and
+// features they hold together (a few MB).
+const (
+	maxPlans    = 256
+	maxPlanSize = 1 << 17
+)
+
+// planFreeLookups is how many lookup numbers per table a plan may read
+// without a charge to Options.Work: more than real fonts have.
+const planFreeLookups = 1024
+
+// size is what a cached plan keeps, in lookups or about as much.
+func (p *plan) size(key string) int {
+	return len(p.m.lookups[0]) + len(p.m.lookups[1]) + len(p.m.features) + len(p.morxFlags) + len(key)/32 + 1
+}
+
+// planFor returns the cached plan for props and user features. A new plan
+// costs what the font's features list, and cost is what to take from
+// Options.Work for it: spare is what is left of that, and a plan that it
+// cuts short is not cached.
+func (f *Font) planFor(props segmentProps, user []Feature, spare int) (p *plan, cost int) {
 	key := planKey(props, user)
 	f.mu.Lock()
-	p := f.plans[key]
+	p = f.plans[key]
 	f.mu.Unlock()
 	if p != nil {
-		return p
+		return p, 0
 	}
 	pl := newPlanner(f, props)
+	pl.mb.visitLimit = planFreeLookups + min(spare, maxPlanLookups-planFreeLookups)
 	pl.collectFeatures(user)
 	p = pl.compile(user)
-	f.mu.Lock()
-	if len(f.plans) > 256 {
-		clear(f.plans)
+	for _, n := range pl.mb.visits {
+		cost += max(0, n-planFreeLookups)
 	}
-	f.plans[key] = p
+	if pl.mb.cut && pl.mb.visitLimit < maxPlanLookups {
+		return p, cost
+	}
+	size := p.size(key)
+	f.mu.Lock()
+	if f.plans[key] == nil {
+		if len(f.plans) >= maxPlans || f.planSize+size > maxPlanSize {
+			clear(f.plans)
+			f.planSize = 0
+		}
+		f.plans[key] = p
+		f.planSize += size
+	}
 	f.mu.Unlock()
-	return p
+	return p, cost
 }
 
 func planKey(props segmentProps, user []Feature) string {

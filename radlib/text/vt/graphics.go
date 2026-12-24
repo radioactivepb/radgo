@@ -776,6 +776,12 @@ var shmDir = "/dev/shm"
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.
 func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func() bool, err error) {
+	if !fileMedium {
+		// Before anything looks at the path: on Windows \\server\share
+		// would make the system sign in to a server of the output's
+		// choice, with the user's name and password hash (#291).
+		return nil, nil, fmt.Errorf("ENOTSUP:file transmission is not supported on this system")
+	}
 	path := name
 	if c.medium == 's' {
 		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {

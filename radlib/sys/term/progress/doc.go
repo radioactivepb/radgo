@@ -26,19 +26,23 @@
 // for whole lines: text without a line break waits for one (or for
 // Close, or 4 KiB). Do not prompt for input while a live display runs.
 //
-// A live display draws only what fits: bars wider than the terminal are
-// cut, and when there are more bars than rows, the rest are counted on
-// one line. It follows resizes: the bars are drawn again once the size
-// has stopped changing for 0.3 seconds, and until then they stand
-// still (Writer output and bars that end do not wait). A window made too
-// short, or so narrow that the bars wrap to more rows than it has,
-// scrolls the top bars off, where they cannot be drawn again. The bars
-// then stand still for up to three seconds, and are drawn again, all of
-// them once, if the window has room again by then. If it has not, or
-// Writer output or a bar that ends cannot wait, the bars are drawn in
-// the rows there are, and the rows that scrolled off stay in the
-// scrollback as a copy. The cursor is not hidden unless
-// [Options].HideCursor is set.
+// A live display draws only what fits: bars wider than the terminal
+// are cut, and when there are more bars than rows, the rest are
+// counted on one line. It follows resizes: the bars are drawn again
+// once the size has stopped changing for 0.3 seconds, and until then
+// they stand still (Writer output and bars that end do not wait for
+// that). A window made too short, or so narrow that the bars wrap to
+// more rows than it has, scrolls the top bars off, where they cannot
+// be drawn again. The bars then stand still for up to three seconds,
+// and are drawn again, all of them once, if the window has room again
+// by then. Finished bars and Writer lines are held back meanwhile, in
+// their order, and written when the bars are drawn again. If the
+// window has not got room in that time, or more than 1 MiB is held,
+// they are written and the bars are drawn in the rows there are, and
+// the rows that scrolled off stay in the scrollback as a copy.
+// [Display.Close] does not wait: it writes what is held and its last
+// lines at once, which leaves such a copy in a window still too short.
+// The cursor is not hidden unless [Options].HideCursor is set.
 //
 // Bars and spinners use block and braille characters, or ASCII when
 // [Options].ASCII is set, TERM is "linux" (the Linux console) or the

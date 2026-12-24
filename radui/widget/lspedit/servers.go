@@ -193,6 +193,7 @@ func (s *Servers) newSpace(cfg *lsp.ServerConfig, root string) *Workspace {
 		}
 		return cfg.Start(ctx, root, o)
 	}, wo)
+	w.root = root // before the caller launches it
 	return w
 }
 

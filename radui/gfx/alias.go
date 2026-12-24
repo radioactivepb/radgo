@@ -69,6 +69,14 @@ type Filter = gfx.Filter
 // It is an alias of [gfx.FilterFunc].
 type FilterFunc = gfx.FilterFunc
 
+// GradientTable holds the premultiplied colours that a gradient is painted
+// with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
+// canvases that paint elsewhere, such as on a GPU, and are to look the
+// same as a Surface.
+//
+// It is an alias of [gfx.GradientTable].
+type GradientTable = gfx.GradientTable
+
 // Join is how two stroked segments meet.
 //
 // It is an alias of [gfx.Join].
@@ -354,6 +362,14 @@ func HueRotate(rad float64) FilterFunc { return gfx.HueRotate(rad) }
 //
 // It calls [gfx.Invert].
 func Invert(a float64) FilterFunc { return gfx.Invert(a) }
+
+// NewGradientTable returns the colours of a gradient with these fields. It
+// returns nil when there are no stops, as such a gradient paints nothing.
+//
+// It calls [gfx.NewGradientTable].
+func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
+	return gfx.NewGradientTable(stops, unpremul, dither)
+}
 
 // NewPath returns an empty path.
 //

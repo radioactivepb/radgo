@@ -282,3 +282,110 @@ func TestUIATextReadOnly(t *testing.T) {
 		}
 	}
 }
+
+// A word's range has the plain space after it, which must not make the
+// word's format mixed (#296).
+func TestRangeValueSpaceAfter(t *testing.T) {
+	const v = "Plain bold it no  \n x"
+	tx := &Text{Value: v, Runs: []TextRun{
+		{Start: 6, End: 10, Attrs: TextBold},
+		{Start: 11, End: 13, Attrs: TextItalic},
+		{Start: 14, End: 16, Attrs: TextStrikethrough},
+	}}
+	for _, c := range []struct {
+		id     int32
+		bs, be int
+		want   int32
+		mixed  bool
+	}{
+		{uiaFontWeightAttributeID, 6, 11, 700, false},
+		{uiaFontWeightAttributeID, 6, 10, 700, false},
+		{uiaFontWeightAttributeID, 10, 11, 400, false}, // the space alone
+		{uiaFontWeightAttributeID, 5, 11, 0, true},     // a space before counts
+		{uiaFontWeightAttributeID, 0, 11, 0, true},
+		{uiaFontWeightAttributeID, 6, 13, 0, true},
+		{uiaIsItalicAttributeID, 11, 14, 1, false},
+		{uiaStrikethroughStyleAttributeID, 14, 18, uiaLineSingle, false},
+		{uiaStrikethroughStyleAttributeID, 14, 20, uiaLineSingle, false},
+		{uiaStrikethroughStyleAttributeID, 16, 20, 0, false},
+	} {
+		got, mixed, ok := rangeValue(tx, c.id, c.bs, c.be)
+		if n := got.n; !ok || mixed != c.mixed || !mixed && n != c.want {
+			t.Errorf("attribute %d of %q: %+v, mixed %v", c.id, v[c.bs:c.be], got, mixed)
+		}
+	}
+}
+
+// TestUIALinkAndHeadingOnce: a link with a bold word is one Format unit
+// and no child of its own text, and a heading element does not say its
+// level in its text again (#296).
+func TestUIALinkAndHeadingOnce(t *testing.T) {
+	r := newRig(t)
+	const s = "Plain a new link end"
+	const link = 100
+	tr := testTree()
+	n := tr.Nodes[7]
+	n.Text = &Text{Value: s, Runs: []TextRun{
+		{Start: 6, End: 8, Link: link, Heading: 1},
+		{Start: 8, End: 11, Attrs: TextBold, Link: link, Heading: 1},
+		{Start: 11, End: 16, Link: link, Heading: 1},
+	}}
+	n.Children = []uint64{link}
+	tr.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "a new link"}
+	for b := range len(s) {
+		want := [2]int{0, 6}
+		if b >= 16 {
+			want = [2]int{16, len(s)}
+		} else if b >= 6 {
+			want = [2]int{6, 16}
+		}
+		if st, en := formatSpan(n.Text, b); st != want[0] || en != want[1] {
+			t.Errorf("format unit at %d: [%d %d), want %v", b, st, en, want)
+		}
+	}
+	for _, role := range []Role{RoleTextArea, RoleHeading} {
+		n.Role, n.Level = role, 1
+		r.ad.Update(1, tr)
+		r.flush()
+		tp := r.pattern(r.element(r.root(rigHWND), 7), uiaTextPatternID)
+		out := testMem.alloc(ptrSize)
+		comCall(tp, 7, out)
+		doc := r.keep(readWord(out))
+		children := func(rg uintptr) int {
+			t.Helper()
+			if hr := hresult(comCall(rg, 20, out)); hr != sOK {
+				t.Fatalf("GetChildren: %#x", hr)
+			}
+			sa := readWord(out)
+			defer outside.destroyArray(sa)
+			return len(arrayWords(sa))
+		}
+		if k := children(doc); k != 1 {
+			t.Errorf("%v: the text has %d children", role, k)
+		}
+		kid, hr := clientQI(r.element(r.root(rigHWND), link), &iidIRawElementProviderSimple)
+		if hr != sOK {
+			t.Fatalf("link: %#x", hr)
+		}
+		r.keep(kid)
+		if hr := hresult(comCall(tp, 5, kid, out)); hr != sOK { // RangeFromChild
+			t.Fatalf("%v: RangeFromChild: %#x", role, hr)
+		}
+		in := r.keep(readWord(out))
+		if k := children(in); k != 0 {
+			t.Errorf("%v: the link's text has %d children", role, k)
+		}
+		comCall(in, 11, out) // GetEnclosingElement
+		if id := r.nodeID(r.keep(readWord(out))); id != link {
+			t.Errorf("%v: the link's text is in node %d", role, id)
+		}
+		want := int32(uiaStyleHeading1)
+		if role == RoleHeading {
+			want = uiaStyleNormal
+		}
+		v := testMem.alloc(unsafe.Sizeof(variant{}))
+		if hr := hresult(comCall(in, 9, uiaStyleIDAttributeID, v)); hr != sOK || (*variant)(ptrAt(v)).i4() != want {
+			t.Errorf("%v: style %d (%#x), want %d", role, (*variant)(ptrAt(v)).i4(), hr, want)
+		}
+	}
+}
